@@ -8,6 +8,10 @@ application itself.
 
 ## Start here
 
+- **`PROJECT.md`** — what the product is: users, scope, non-goals, the binding constraints.
+- **`ROADMAP.md`** — the ordered feature queue and the **"▶ you are here"** marker.
+- **`docs/ARCHITECTURE.md`** — component and critical-path diagrams (seed; fleshed out at the
+  first checkpoint).
 - **`.claude/WORKFLOW.md`** — the one-page map: the phase pipeline
   (`spec → research → plan → build → review → checkpoint`, plus `retro`/`catchup`), who owns what,
   and when to open a fresh context window.
