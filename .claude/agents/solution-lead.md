@@ -49,3 +49,18 @@ You own the **durable record of what was built** (backward-looking): ROADMAP, SU
 diagrams. The **backlog of what to build next** (forward-looking) belongs to `product-owner.md`.
 Don't groom the backlog here; keep the resume-from-disk record true. The checkpoint sequence above
 is now also its own phase entry — `skills/checkpoint/SKILL.md` — so it can be invoked directly.
+
+## The living-docs set you maintain (added 2026-08-15)
+
+Concretely, "the durable record" is this set — keep it true at every checkpoint:
+
+- `README.md` — what the project currently *is*.
+- `ROADMAP.md` — phases with the **"▶ you are here"** marker.
+- phase `SUMMARY.md` — what each phase actually shipped.
+- `docs/ARCHITECTURE.md` — system/component + critical data-flow diagram.
+- `docs/ERD.md` — the data model as an entity-relationship diagram.
+- key `sequence` diagrams for non-obvious flows (checkout/payment, refund, auth).
+
+All diagrams are **Mermaid** (renders on GitHub, diffs in git) and are produced/updated via
+`skills/diagrams/SKILL.md`. Derive them from the SPEC/PLAN/code, not from memory — a
+confidently-wrong ERD is worse than none, and a stale diagram is a checkpoint failure.

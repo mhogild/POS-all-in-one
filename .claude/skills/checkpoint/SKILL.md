@@ -27,6 +27,14 @@ even if the code is fine.
    discipline that holds for code but lapses for the checkpoint is exactly backwards — the
    checkpoint is the thing meant to make state legible.
 
+## Keep the visual docs true
+
+The record includes the **pictures**: `docs/ARCHITECTURE.md`, `docs/ERD.md`, `ROADMAP.md`, and any
+key sequence diagrams — all Mermaid. At each checkpoint, confirm they still match what was actually
+built (cross-check the schema and wiring against `git`), or update them via
+`skills/diagrams/SKILL.md`. A stale ERD or architecture diagram fails the same
+newcomer-resumes-from-disk standard as a stale SUMMARY.
+
 ## Re-checkpoint on late landings
 
 Re-run whenever a previously-blocked unit lands, not only at full-phase end. A phase can read

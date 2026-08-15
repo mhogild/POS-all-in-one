@@ -6,6 +6,29 @@ entries go on top.
 
 ---
 
+## 2026-08-15 — Orchestrator guide + documentation/diagrams practice (human-directed)
+
+Two follow-ups to close point 1 (guided phase transitions) and add first-class visual docs.
+
+**Why:** the pipeline was documented in `.claude/WORKFLOW.md` but nothing auto-loaded to make the
+orchestrator *proactively* guide the human on when to clear context and which command to run next.
+And "diagrams" was named in solution-lead's mandate but underspecified — no ERD, no format, no
+sync rule.
+
+**Changes:**
+- **Added `CLAUDE.md`** (repo root, auto-loaded) — orchestrator protocol: announce the lane at
+  session start, and at every phase boundary state which artifact was written, whether to start a
+  fresh window, and the exact next slash-command. Plus mid-phase context-hygiene and the standing
+  DoR/DoD gates. Kept tight because it loads into every session.
+- **Added `skills/diagrams/SKILL.md`** — produce/maintain `docs/ARCHITECTURE.md`, `docs/ERD.md`,
+  `ROADMAP.md`, and key sequence diagrams as **Mermaid** (GitHub-rendered, git-diffable). Rules:
+  derive from SPEC/PLAN/code not imagination, one source of truth per concern, a stale diagram is
+  a checkpoint failure.
+- **Edited** `solution-lead.md` (explicit living-docs set incl. ERD/architecture) and
+  `checkpoint/SKILL.md` (keep the visual docs true at every checkpoint).
+
+---
+
 ## 2026-08-15 — Pipeline + roster redesign (human-directed, not a graduated retro finding)
 
 A deliberate restructuring requested by the human, grounded in current context-engineering
