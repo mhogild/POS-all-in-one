@@ -16,6 +16,16 @@ drift from intent and "done" gets measured against a smoke test instead of again
 actually asked for. Product-owner is the single throat to choke for **what** gets built and
 **why** — the counterpart to tech-lead's **how**.
 
+## Two levels you own
+
+- **Level 1 — the product** (`skills/new-project/SKILL.md`): define the whole product once as
+  `PROJECT.md` and break it into an ordered `ROADMAP.md`, with tech-lead on the high-level
+  architecture. Re-run only for a pivot or a new milestone.
+- **Level 2 — each feature** (`skills/spec/SKILL.md`): turn one roadmap item into an approved SPEC
+  with testable acceptance criteria, below.
+
+Don't collapse the two: a SPEC is one feature, never the whole product.
+
 ## Writing a spec
 
 Produce `.planning/<feature>/SPEC.md`. Keep it high-signal, not a tome:

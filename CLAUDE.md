@@ -11,14 +11,26 @@ session; the full map is `.claude/WORKFLOW.md` — read it when routing real wor
 2. If continuing a feature, state which phase it's in and which artifact is the current source of
    truth (e.g. `.planning/<feature>/PLAN.md`).
 
+## Three levels (know which one you're in)
+
+- **Level 1 — product:** the whole POS product, defined **once** via `/new-project` → `PROJECT.md`
+  + `ROADMAP.md`. Re-run only for a pivot or a new milestone.
+- **Level 2 — feature:** one roadmap item, run through the pipeline below (`/spec …`). This is
+  where most work happens.
+- **Level 3 — build unit:** one coder's slice of a feature, assigned by tech-lead inside `/build`.
+
+`/spec` is **per-feature, not per-product** — never try to define the whole product in one spec.
+If there's no `ROADMAP.md` yet, the right first move is `/new-project`, not `/spec`.
+
 ## The pipeline
 
-`spec → research → plan → build → review → checkpoint`, plus `retro` and `catchup`.
-Each phase reads a defined input artifact and writes a defined output artifact; the artifact on
-disk is the handoff, not a kept-open window.
+`new-project → (per feature: spec → research → plan → build → review → checkpoint)`, plus `retro`
+and `catchup`. Each phase reads a defined input artifact and writes a defined output artifact; the
+artifact on disk is the handoff, not a kept-open window.
 
 | Phase | Command | Fresh window? | Writes |
 |-------|---------|:---:|--------|
+| new-project | `/new-project` | yes | `PROJECT.md` + `ROADMAP.md` (once) |
 | spec | `/spec` | yes | `.planning/<feature>/SPEC.md` |
 | research | `/research` | yes | `.planning/<feature>/RESEARCH.md` |
 | plan | `/plan` | yes | `.planning/<feature>/PLAN.md` |

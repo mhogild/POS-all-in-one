@@ -17,11 +17,22 @@ Human review is cheapest and highest-leverage *early*: a bad line of research ca
 thousands of bad lines of code; a bad line of a plan, hundreds. So the human gates are on
 **spec, research, and plan** — not mainly on the final diff.
 
+## Three levels
+
+Know which level you're at before picking a command:
+
+- **Level 1 — product** (once): the whole POS product → `/new-project` → `PROJECT.md` + `ROADMAP.md`.
+- **Level 2 — feature** (per roadmap item): the pipeline below, `/spec` through `/checkpoint`.
+- **Level 3 — build unit**: one coder's slice, assigned by tech-lead inside `/build`.
+
+`/spec` is per-feature, not per-product. No `ROADMAP.md` yet? Start with `/new-project`.
+
 ## The pipeline
 
 | Phase | Command | Fresh window? | Reads (input) | Writes (output) | Human gate |
 |-------|---------|:---:|---------------|-----------------|:---:|
-| Spec | `/spec` | yes | an idea / feature request | `.planning/<feature>/SPEC.md` (+ acceptance criteria, DoR) | ✅ approve spec |
+| New project | `/new-project` | yes | your product idea (once) | `PROJECT.md` + `ROADMAP.md` | ✅ sign off vision + roadmap |
+| Spec | `/spec` | yes | a roadmap item | `.planning/<feature>/SPEC.md` (+ acceptance criteria, DoR) | ✅ approve spec |
 | Research | `/research` | yes | `SPEC.md`, the codebase | `.planning/<feature>/RESEARCH.md` | ✅ review findings |
 | Plan | `/plan` | yes | `SPEC.md` + `RESEARCH.md` | `.planning/<feature>/PLAN.md` (units, contracts, tasks) | ✅ approve plan |
 | Build | `/build` | yes (per phase) | `PLAN.md` | code + atomic commits | — |

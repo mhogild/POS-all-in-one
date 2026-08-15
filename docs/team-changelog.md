@@ -6,6 +6,23 @@ entries go on top.
 
 ---
 
+## 2026-08-15 — Add Level-1 project-initiation (`/new-project`)
+
+**Why:** the pipeline started at `/spec`, which is per-feature — there was no home for defining the
+*whole* product idea and breaking it into a buildable order. Without it, "where do I define the
+product?" had no answer, and the risk was cramming the whole product into one oversized spec/build.
+
+**Changes:**
+- **Added `skills/new-project/SKILL.md`** — Level 1, run once: interview the human, write
+  `PROJECT.md` (vision/scope/non-goals/constraints) and an ordered `ROADMAP.md`, sketch high-level
+  architecture with tech-lead, then hand each roadmap item to `/spec`. Owned by product-owner.
+- **Edited** `CLAUDE.md` and `.claude/WORKFLOW.md` to make the three levels explicit
+  (product → feature → build unit) and add `/new-project` as the top of the pipeline table.
+- **Edited** `product-owner.md` to note it owns both Level 1 (`new-project`) and Level 2 (`spec`),
+  and must not collapse them.
+
+---
+
 ## 2026-08-15 — Orchestrator guide + documentation/diagrams practice (human-directed)
 
 Two follow-ups to close point 1 (guided phase transitions) and add first-class visual docs.
