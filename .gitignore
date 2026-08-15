@@ -25,6 +25,10 @@ out/
 .next/
 *.tsbuildinfo
 
+# ...but never ignore the /build *skill* (the build/ rule above is for build-output dirs)
+!.claude/skills/build/
+!.claude/skills/build/**
+
 # Logs / caches
 *.log
 npm-debug.log*
