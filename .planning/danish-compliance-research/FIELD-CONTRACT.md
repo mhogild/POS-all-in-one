@@ -1,7 +1,9 @@
 # FIELD-CONTRACT (draft) — Danish compliance obligations for the event schema
 
 **Level 2 · Roadmap item 1 · Companion to `RESEARCH.md`.** **Written:** 2026-08-16
-**Status:** ⚠️ **draft — awaiting the same human review gate as `RESEARCH.md`**
+**Status:** ✅ **approved as a draft contract, 2026-08-16** — approved alongside `RESEARCH.md`.
+Item 2 is checked against this document. Rows marked **U** remain unresolved and are **not**
+requirements; the four blockers in §G still gate the schema freeze.
 **Purpose:** the checklist item 2's frozen event-log contract is **checked against**, per
 SPEC criterion 8.
 

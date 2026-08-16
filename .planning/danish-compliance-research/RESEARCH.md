@@ -1,7 +1,7 @@
 # RESEARCH — Danish compliance research spike
 
 **Level 2 · Roadmap item 1 · Retires R1.** Phase 2 (`/research`). Owner: this window.
-**Written:** 2026-08-16 · **Status:** ⚠️ awaiting human review (exit gate)
+**Written:** 2026-08-16 · **Status:** ✅ approved by human 2026-08-16 (exit gate passed)
 **Input:** `.planning/danish-compliance-research/SPEC.md` · `PROJECT.md` §5 C1/C3, §6 R1
 **Outputs:** this file + `.planning/danish-compliance-research/FIELD-CONTRACT.md`
 **Next:** human review → `/checkpoint`. There is no `/plan` or `/build` for item 1.
@@ -471,4 +471,12 @@ recorded so the human can open exactly these at the review gate.
 - [x] Verdict on item 2 present (§9)
 - [x] Stayed read-only — no production file edited; `ARCHITECTURE.md` correction is **recommended**
       in §4/§8.1, not applied
-- [ ] **Human reviews and approves** ← the gate. Item 2 does not start until this is ticked.
+- [x] **Human reviews and approves** — 2026-08-16
+
+**What this approval binds.** Item 1 is retired and R1 is closed *as researched*. The findings in
+§1–§8 and the verdict in §9 are settled input to item 2, not open for relitigation.
+
+**What it does not bind.** Approval of this research is **not** authorisation to freeze the event
+schema. §9's verdict — that **U0, U1, U3 and U4 must resolve first** — is part of what was
+approved, not an objection overridden by it. Item 2 opens with those four confirmations, then
+freezes against `FIELD-CONTRACT.md` §G.
