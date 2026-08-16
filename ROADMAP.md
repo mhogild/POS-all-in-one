@@ -2,7 +2,7 @@
 
 **Level 1 artifact.** Derived from `PROJECT.md` (do not edit one without re-deriving the other).
 Owner: product-owner; kept true by solution-lead at every `/checkpoint`.
-**Written:** 2026-08-15 · **Status:** awaiting human sign-off
+**Written:** 2026-08-15 · **Status:** ✅ ordering signed off 2026-08-16
 
 Each item below is one future `/spec` target — a bounded Level-2 slice that runs the full pipeline
 `/spec → /research → /plan → /build → /review → /checkpoint`. **Never spec more than one item at a

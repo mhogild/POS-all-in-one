@@ -1,7 +1,7 @@
 # PROJECT.md — POS-all-in-one
 
 **Level 1 artifact** (the whole product, defined once). Owner: product-owner.
-**Status:** awaiting human sign-off · **Written:** 2026-08-15 · **Supersedes:** nothing (first definition)
+**Status:** ✅ signed off 2026-08-16 · **Written:** 2026-08-15 · **Supersedes:** nothing (first definition)
 
 This document decides *what the product is*. `ROADMAP.md` decides *in what order it gets built*.
 Neither designs nor builds anything — each roadmap item flows down through
@@ -161,9 +161,14 @@ selling through a network outage and reconciles with zero double-charges and zer
 
 | Gate | Owner | Status |
 |------|-------|--------|
-| Vision, users, scope and non-goals agreed | human | ☐ pending |
-| Constraints C1–C7 accepted as binding on the roadmap | human | ☐ pending |
-| `ROADMAP.md` ordering agreed | human | ☐ pending |
+| Vision, users, scope and non-goals agreed | human | ☑ signed off 2026-08-16 |
+| Constraints C1–C7 accepted as binding on the roadmap | human | ☑ signed off 2026-08-16 |
+| `ROADMAP.md` ordering agreed | human | ☑ signed off 2026-08-16 |
+
+**What sign-off binds.** C1–C7 are now constraints on every downstream `/spec` and `/plan`, not
+suggestions — in particular C3 (milestone 1 must not foreclose offline-first) and C7 (money as
+integer minor units). A unit that violates one is a review failure, not a judgement call. Changing
+a constraint means re-running `/new-project`, not editing this file in place.
 
 `ROADMAP.md` derives from this file. If a constraint here changes, the roadmap is re-derived — not
 patched in place.
