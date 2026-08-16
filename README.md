@@ -8,8 +8,11 @@ specialised Claude Code agents and a phased, context-engineered workflow — plu
 record. **No application code exists yet.**
 
 **Current state (2026-08-16):** roadmap item 1, the Danish compliance research spike, is **done**
-and risk R1 is retired. Next up is item 2, the event core & sale contract — which does **not**
-freeze until four named confirmations close (see `ROADMAP.md` → "▶ You are here").
+and risk R1 is retired. Item 2 has since been **split**: item **2a**, a compliance confirmation
+pass, closes the four named unknowns that item 1's verdict left open, and item **2b**, the event
+core & sale contract, is spec'd and frozen only afterwards. **2a is currently blocked on network
+egress** — the authority sources it must read are unreachable from this environment (see
+`ROADMAP.md` → "▶ You are here").
 
 ## Start here
 
@@ -17,7 +20,7 @@ freeze until four named confirmations close (see `ROADMAP.md` → "▶ You are h
 - **`ROADMAP.md`** — the ordered feature queue and the **"▶ you are here"** marker.
 - **`.planning/<feature>/`** — the per-feature planning trail (`SPEC` → `RESEARCH` → `PLAN` →
   `SUMMARY`). Today that is `danish-compliance-research/`, whose `FIELD-CONTRACT.md` is the
-  checklist the event schema will be held against.
+  checklist the event schema will be held against, and `compliance-confirmation-pass/` (item 2a).
 - **`docs/ARCHITECTURE.md`** — component and critical-path diagrams (seed; fleshed out at the
   first checkpoint).
 - **`.claude/WORKFLOW.md`** — the one-page map: the phase pipeline

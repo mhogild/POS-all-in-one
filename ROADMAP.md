@@ -26,12 +26,13 @@ Sequenced by **dependency and risk**, not by feature appeal. The two rules that 
 | # | Feature | Retires / depends on | Done when |
 |---|---------|----------------------|-----------|
 | **1** | ✅ **Danish compliance research spike** — **DONE 2026-08-16** | **R1 retired.** | ✅ Findings written up and human-approved: `.planning/danish-compliance-research/RESEARCH.md` + `FIELD-CONTRACT.md`. **No code**, as specified. **Headline: append-only alone does not satisfy Danish tamper-evidence — signing + chaining is mandated.** Four confirmations (U0/U1/U3/U4) carried into item 2's entry conditions. |
-| **2** | **Event core & sale contract** | **R2**. Needs 1. Blocks everything below. | Append-only event log with client-generated IDs, idempotent replay, projection rebuild, money-as-integer and per-line tax rule. **Plus, from item 1:** per-transaction signature chained per (CVR, cash register), per-register consecutive number, staff identity, store/location key. Proven by replaying a stream to byte-identical projections **and** by verifying an unbroken signature trail. The frozen contract every later unit builds against — checked against `FIELD-CONTRACT.md` §G. |
-| **3** | **Menu & catalogue admin** | Needs 2. Blocks 4 (nothing to sell without it). | Owner creates categories, products, modifiers/variants, prices and a VAT class per item, unaided. |
-| **4** | **Order entry & checkout — the sellable slice** | Needs 2, 3. Exercises the payment port (C2). | A staff member builds an order, takes a cash or manually-confirmed card tender, and gets a compliant receipt. ⭐ **First point the product does its job.** |
-| **5** | **Staff PIN & authority** | Needs 2, 4. | Per-employee PIN on a shared tablet; every sale attributed; manager PIN gates voids, refunds and discounts, each landing in the audit trail. |
+| **2a** | 🆕 **Compliance confirmation pass** | Closes **U0/U1/U3/U4**. Needs 1. **Blocks 2b.** | The four confirmations item 1's verdict made entry conditions, done against **sources actually opened**: momsbekendtgørelsen § 64 enumerated, the SAF-T Cash Register element list at a pinned version, and whether a correction must reference the original transaction number (**decides a column**). `FIELD-CONTRACT.md` revised in place; a verdict on 2b written. **No code.** Spec: `.planning/compliance-confirmation-pass/SPEC.md`. ⚠️ **Blocked on egress** — see the note below. |
+| **2b** | **Event core & sale contract** | **R2**. Needs 2a. Blocks everything below. | Append-only event log with client-generated IDs, idempotent replay, projection rebuild, money-as-integer and per-line tax rule. **Plus, from item 1:** per-transaction signature chained per (CVR, cash register), per-register consecutive number, staff identity, store/location key. Proven by replaying a stream to byte-identical projections **and** by verifying an unbroken signature trail. The frozen contract every later unit builds against — checked against `FIELD-CONTRACT.md` §G. **Scope set by decisions D1–D3** in 2a's spec §4: signing port + dev key · SAF-T sufficiency proof (not the writer) · rendered receipt persisted. |
+| **3** | **Menu & catalogue admin** | Needs 2b. Blocks 4 (nothing to sell without it). | Owner creates categories, products, modifiers/variants, prices and a VAT class per item, unaided. |
+| **4** | **Order entry & checkout — the sellable slice** | Needs 2b, 3. Exercises the payment port (C2). | A staff member builds an order, takes a cash or manually-confirmed card tender, and gets a compliant receipt. ⭐ **First point the product does its job.** |
+| **5** | **Staff PIN & authority** | Needs 2b, 4. | Per-employee PIN on a shared tablet; every sale attributed; manager PIN gates voids, refunds and discounts, each landing in the audit trail. |
 | **6** | **Open tabs & split bills** | Needs 4, 5 (splits and voids need authority). | A tab stays open across time and staff; splits by item or evenly; the defining café behaviour works end to end. |
-| **7** | **Day-end reporting & Z-report** | Needs 4, 5. Reads projections from 2. | Shift open/close, cash count with variance against the drawer, takings by tender and VAT rate, bookkeeper export. |
+| **7** | **Day-end reporting & Z-report** | Needs 4, 5. Reads projections from 2b. | Shift open/close, cash count with variance against the drawer, takings by tender and VAT rate, bookkeeper export. |
 | **8** | **Kitchen ticket routing** | Needs 4, 6. **The cut-line (R4).** | Ordered items reach a kitchen surface. If the milestone must shorten, this is what moves out — it is the only item a café can work around with paper for a while. |
 | **9** | 🆕 **Vendor & registration regime — may we legally sell this?** | Nothing. **Must complete before Milestone 1 exits.** | Whether the POS *software* must itself be registered, certified or approved in Denmark, and how obligations split between us as supplier and the café as operator. Includes the **OCES/eIDAS certificate custody** question (`RESEARCH.md` U6) — one supplier certificate across all cafés, or one per CVR. **Added at checkpoint 2026-08-16** on the recommendation carried in item 1's SPEC §6. |
 
@@ -67,7 +68,7 @@ Anything in PROJECT.md §4 (non-goals) stays off this roadmap until PROJECT.md i
 
 ```mermaid
 flowchart LR
-    M1_1["✅ 1 · Compliance<br/>research (R1 retired)"]:::done --> M1_2["▶ 2 · Event core (R2)"]:::here --> M1_3["3 · Menu admin"] --> M1_4["⭐ 4 · Checkout"]
+    M1_1["✅ 1 · Compliance<br/>research (R1 retired)"]:::done --> M1_2A["▶ 2a · Confirmation<br/>pass (U0/U1/U3/U4)"]:::here --> M1_2B["2b · Event core (R2)"] --> M1_3["3 · Menu admin"] --> M1_4["⭐ 4 · Checkout"]
     M1_4 --> M1_5["5 · Staff PIN"] --> M1_6["6 · Tabs & splits"] --> M1_7["7 · Day-end"] --> M1_8["8 · Kitchen<br/>(cut-line)"]
     M1_8 --> M1_9["9 · Vendor regime<br/>before M1 exits"] --> M2["M2 · Real payments<br/>10–12"] --> M3["M3 · Offline-first<br/>13"] --> M4["M4 · Multi-store<br/>14–15"]
 
@@ -77,27 +78,43 @@ flowchart LR
 
 ### ▶ You are here
 
-**Milestone 1, item 2 — Event core & sale contract.** Item 1 closed 2026-08-16; **R1 is retired**.
-Still no application code: the repository holds the agent team, the Level-1 artifacts, and item 1's
-research output.
+**Milestone 1, item 2a — Compliance confirmation pass.** Item 1 closed 2026-08-16; **R1 is
+retired**. Still no application code: the repository holds the agent team, the Level-1 artifacts,
+item 1's research output, and item 2a's spec.
 
-**Next command:** start a **fresh session** and run `/spec` for *Event core & sale contract*. Its
-inputs are `PROJECT.md` (§5 C3, C5, C7; §6 R2), `docs/ARCHITECTURE.md`, and — load-bearing —
-`.planning/danish-compliance-research/RESEARCH.md` + `FIELD-CONTRACT.md`.
+**Item 2 was split on 2026-08-16.** Item 1's approved verdict was *"these specific unknowns must
+resolve first"*, and approving the research did **not** waive it. Rather than carry four blockers
+inside the build item, the confirmation work is now its own item (**2a**) that produces no code, and
+the event core (**2b**) is spec'd only once 2a lands. What 2a must close:
 
-> **⚠️ Entry conditions for item 2 — do not freeze the schema without these.** Item 1's approved
-> verdict was *"these specific unknowns must resolve first"*, and approving the research did not
-> waive them. Before the event contract freezes, close:
+| | | |
+|---|---|---|
+| **U0** | Nothing in `RESEARCH.md` was read directly — this environment's egress proxy blocked every authority and law-mirror domain | Unblock egress, or open the ~20 URLs in `RESEARCH.md` §12 |
+| **U1** | Full enumeration of momsbekendtgørelsen **§ 64** | One document read |
+| **U3** | SAF-T Cash Register element list, at a pinned version | Two PDFs read |
+| **U4** | Whether a correction must reference the original transaction number — **decides a column** | One code list read |
+
+This is a **verification pass on named documents, not a re-run of `/research`** — an afternoon with
+reachable sources. Then 2b freezes against `FIELD-CONTRACT.md` §G.
+
+> ### ⚠️ 2a is blocked on egress, and so is everything behind it
 >
-> | | | |
-> |---|---|---|
-> | **U0** | Nothing was read directly — this environment's egress proxy blocked every authority and law-mirror domain | Unblock egress, or open the ~20 URLs in `RESEARCH.md` §12 |
-> | **U1** | Full enumeration of momsbekendtgørelsen **§ 64** | One document read |
-> | **U3** | SAF-T Cash Register element list, at a pinned version | Two PDFs read |
-> | **U4** | Whether a correction must reference the original transaction number — **decides a column** | One code list read |
+> Re-verified 2026-08-16: `curl` gets **403 on the CONNECT tunnel** and `WebFetch` returns
+> `EGRESS_BLOCKED` for `skat.dk`, `info.skat.dk`, `retsinformation.dk` and `elov.dk`. **Both
+> channels — the same wall item 1 hit.** 2a cannot run in an agent session until one of these
+> happens:
 >
-> This is a **verification pass on named documents, not a re-run of `/research`.** Estimated at an
-> afternoon with reachable sources. Then freeze against `FIELD-CONTRACT.md` §G.
+> 1. **Allowlist** `skat.dk`, `info.skat.dk`, `retsinformation.dk`, `erhvervsstyrelsen.dk`,
+>    `danskelove.dk`, `elov.dk`, `tax.dk` for a follow-up session — *recommended*; it is a
+>    proxy-policy change and it also unblocks item 9, which faces the same wall; **or**
+> 2. a **human opens** the `RESEARCH.md` §12 URLs and supplies the documents.
+>
+> **This is the critical path for Milestone 1.** Nothing below item 2b can start until it clears.
+
+**Next command:** approve `.planning/compliance-confirmation-pass/SPEC.md` (and answer its §6 egress
+question), then start a **fresh session** and run `/research` for *Compliance confirmation pass*.
+Item 2b's `/spec` comes after that — its inputs will be `PROJECT.md` (§5 C3, C5, C7; §6 R2),
+`docs/ARCHITECTURE.md`, `FIELD-CONTRACT.md` as revised, and 2a's `CONFIRMATIONS.md`.
 
 ## Roadmap hygiene
 
