@@ -1,15 +1,23 @@
 # POS-all-in-one
 
-An all-in-one point-of-sale product (working title), in early construction.
+An all-in-one point-of-sale product (working title) for Danish cafés and small restaurants, in
+early construction.
 
 At this stage the repository holds the **agent team** used to build the product — a set of
-specialised Claude Code agents and a phased, context-engineered workflow — rather than the
-application itself.
+specialised Claude Code agents and a phased, context-engineered workflow — plus the planning
+record. **No application code exists yet.**
+
+**Current state (2026-08-16):** roadmap item 1, the Danish compliance research spike, is **done**
+and risk R1 is retired. Next up is item 2, the event core & sale contract — which does **not**
+freeze until four named confirmations close (see `ROADMAP.md` → "▶ You are here").
 
 ## Start here
 
 - **`PROJECT.md`** — what the product is: users, scope, non-goals, the binding constraints.
 - **`ROADMAP.md`** — the ordered feature queue and the **"▶ you are here"** marker.
+- **`.planning/<feature>/`** — the per-feature planning trail (`SPEC` → `RESEARCH` → `PLAN` →
+  `SUMMARY`). Today that is `danish-compliance-research/`, whose `FIELD-CONTRACT.md` is the
+  checklist the event schema will be held against.
 - **`docs/ARCHITECTURE.md`** — component and critical-path diagrams (seed; fleshed out at the
   first checkpoint).
 - **`.claude/WORKFLOW.md`** — the one-page map: the phase pipeline
