@@ -1,7 +1,7 @@
 # SPEC — Danish compliance research spike
 
 **Level 2 · Roadmap item 1 · Retires R1.** Owner: product-owner.
-**Written:** 2026-08-16 · **Status:** ⏳ awaiting human approval
+**Written:** 2026-08-16 · **Status:** ✅ approved 2026-08-16
 **Inputs:** `PROJECT.md` §5 C1, §6 R1 · `ROADMAP.md` item 1 · `docs/ARCHITECTURE.md` open question 1
 **Output of this phase:** this file. **Next phase:** `/research` → `.planning/danish-compliance-research/RESEARCH.md`
 
@@ -114,7 +114,7 @@ Neither is a blocker for approving this spec.
 
 ## 7. Exit gate (Definition of Ready → `/research`)
 
-- [ ] Human approves this spec
+- [x] Human approves this spec — 2026-08-16
 - [x] Acceptance criteria are testable and observable in `RESEARCH.md`
 - [x] Out of scope stated
 - [x] Dependencies and integration risks named
@@ -126,4 +126,8 @@ Neither is a blocker for approving this spec.
 
 | Gate | Owner | Status |
 |------|-------|--------|
-| Spec approved, criteria testable | human | ☐ pending |
+| Spec approved, criteria testable | human | ☑ signed off 2026-08-16 |
+
+**What approval binds.** The three §6 decisions (schema-constraining scope · primary-source
+confidence bar · findings + field contract) are now settled input to `/research`, not open for
+relitigation in the next window. The two carried items in §6 are open work, tracked there.
