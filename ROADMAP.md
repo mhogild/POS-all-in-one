@@ -97,17 +97,23 @@ the event core (**2b**) is spec'd only once 2a lands. What 2a must close:
 This is a **verification pass on named documents, not a re-run of `/research`** — an afternoon with
 reachable sources. Then 2b freezes against `FIELD-CONTRACT.md` §G.
 
-> ### ⚠️ 2a is blocked on egress, and so is everything behind it
+> ### ⚠️ 2a is blocked on egress — diagnosed, with a two-minute fix
 >
 > Re-verified 2026-08-16: `curl` gets **403 on the CONNECT tunnel** and `WebFetch` returns
-> `EGRESS_BLOCKED` for `skat.dk`, `info.skat.dk`, `retsinformation.dk` and `elov.dk`. **Both
-> channels — the same wall item 1 hit.** 2a cannot run in an agent session until one of these
-> happens:
+> `EGRESS_BLOCKED` for `skat.dk`, `info.skat.dk`, `retsinformation.dk` and `elov.dk`.
 >
-> 1. **Allowlist** `skat.dk`, `info.skat.dk`, `retsinformation.dk`, `erhvervsstyrelsen.dk`,
->    `danskelove.dk`, `elov.dk`, `tax.dk` for a follow-up session — *recommended*; it is a
->    proxy-policy change and it also unblocks item 9, which faces the same wall; **or**
-> 2. a **human opens** the `RESEARCH.md` §12 URLs and supplies the documents.
+> **But item 1's diagnosis was wrong.** It inferred a blanket egress policy; in fact
+> `api.github.com`, `pypi.org` and `registry.npmjs.org` all return `200`. Sessions run in the
+> **`Default` cloud environment at network access `Trusted`** — an Anthropic-curated allowlist of
+> package registries, GitHub and cloud SDKs. The Danish authority domains were never *denied*;
+> they were never *listed*. **The fix is additive and belongs to the human:** set the environment
+> to **Custom**, add the domain list, and keep the default package-manager list checked.
+> **Exact procedure: `.planning/compliance-confirmation-pass/SPEC.md` §6.**
+>
+> Two consequences worth holding onto:
+> - The change applies to **new sessions only**, so 2a's `/research` runs in a **fresh session
+>   started afterwards** — which the workflow wants anyway.
+> - It **also unblocks item 9**, which reads the same sources.
 >
 > **This is the critical path for Milestone 1.** Nothing below item 2b can start until it clears.
 

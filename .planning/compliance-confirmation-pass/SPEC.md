@@ -118,7 +118,7 @@ are **ratifiable — not settled — at item 2b's own spec gate**.
 |---|---|
 | **Depends on** | Item 1 (done 2026-08-16). No code exists. |
 | **Blocks** | Item 2b, and through it every item below it in Milestone 1. |
-| **⚠️ Risk — this environment cannot do the work** | Egress is verified blocked in-session (§1). This pass **cannot run in an agent session under the current network policy.** It needs one of: (a) `skat.dk`, `info.skat.dk`, `retsinformation.dk`, `erhvervsstyrelsen.dk`, `danskelove.dk`, `elov.dk`, `tax.dk` allowlisted for a follow-up session; or (b) a human opening the §12 URLs and supplying the documents. **This is the single thing that decides whether item 2b starts.** |
+| **⚠️ Risk — this environment cannot do the work *as currently configured*** | Egress is verified blocked in-session (§1), but the cause is now diagnosed and the fix is a **two-minute environment setting**, not a support request: the `Default` environment sits at network access **Trusted**, whose curated allowlist never included the Danish authority domains. **§6 has the exact procedure.** Until it is applied, this pass cannot run in an agent session — and **it must run in a session started *after* the change**, since a running session keeps the network it started with. |
 | **Risk — sources still don't settle U3/U4** | Then the human chooses at this pass's gate: freeze 2b on *shape not names* (the defensible call `RESEARCH.md` §9 offers), or add the correction reference column defensively. Either is recoverable; the un-recoverable path is freezing while believing the question is closed. |
 | **Risk — a confirmation contradicts item 1** | 2b's shape changes again before anything is built. That is this pass **working**, not failing, and criterion 9 exists to surface it. |
 | **Risk — scope creep into design** | The pass has a schema-shaped question in front of it (U4 decides a column) and will be tempted to answer it as a design. It records the *obligation*; 2b designs. |
@@ -126,13 +126,61 @@ are **ratifiable — not settled — at item 2b's own spec gate**.
 
 ## 6. Open questions
 
-**For the human at this spec's gate — the load-bearing one:**
+**For the human at this spec's gate — the load-bearing one: how is egress opened?**
 
-- **Who runs this pass, and how is egress solved?** This spec cannot resolve it: I verified the
-  block and cannot lift it. Options are (a) allowlist the seven domains and re-run as an agent
-  session, or (b) you open `RESEARCH.md` §12 and supply the documents. **Option (a) is
-  substantially cheaper and is the recommendation** — it is a proxy-policy change, and it also
-  unblocks roadmap item 9, which faces the same wall.
+**Diagnosed 2026-08-16, and it is a two-minute configuration change — not a support ticket.**
+Item 1 inferred a "blanket egress policy"; that was wrong. `api.github.com`, `pypi.org` and
+`registry.npmjs.org` all return `200` from this container while `skat.dk` and `example.com` fail.
+This session runs in the **`Default` cloud environment** (`env_01QjTfcgeJ3PXPbfz9Hz5ppx`,
+Anthropic-hosted) at network access level **Trusted**, which permits *only* an Anthropic-curated
+allowlist of package registries, GitHub and cloud SDKs. The Danish authority domains were never
+denied by policy — they were simply never on the list. **The fix is additive.**
+
+**The change (owner: the human — it cannot be made from inside a session):**
+
+1. At [claude.ai/code](https://claude.ai/code), select the **cloud icon showing the environment
+   name**, in the row above the message box. *(There is no settings page or direct URL for this
+   selector.)*
+2. Hover the **Default** environment → select the **settings gear** on the right.
+3. Set **Network access** to **Custom**.
+4. In **Allowed domains**, one per line — a leading `*.` matches every subdomain:
+
+   ```
+   skat.dk
+   *.skat.dk
+   retsinformation.dk
+   *.retsinformation.dk
+   erhvervsstyrelsen.dk
+   *.erhvervsstyrelsen.dk
+   danskelove.dk
+   *.danskelove.dk
+   elov.dk
+   *.elov.dk
+   tax.dk
+   *.tax.dk
+   eur-lex.europa.eu
+   ```
+
+   `*.skat.dk` covers `info.skat.dk` (Den juridiske vejledning); the SAF-T and signature PDFs are
+   served from `skat.dk/media/…`. `eur-lex.europa.eu` is for the eIDAS regulation behind `J-12`.
+5. **Check "Also include default list of common package managers."** Unchecked, the list becomes
+   exhaustive and npm/PyPI/toolchain access disappears.
+
+**Two caveats that decide sequencing:**
+
+- **The change affects new sessions only** — a running session keeps the network it started with.
+  So 2a's `/research` must run in a **fresh session started after the change**. This costs nothing:
+  `/research` wants a fresh window regardless.
+- **Prefer `Custom` over `Full`.** `Full` (any domain) also works and is one click, but `Custom`
+  keeps the environment tight and documents *why* these specific hosts are reachable — which, for a
+  compliance-evidence trail, is worth more than the convenience.
+
+**This also unblocks roadmap item 9** (vendor & registration regime), which reads the same sources
+and would otherwise hit the identical wall.
+
+**If the change cannot be made** — an organization policy prevents it, say — the fallback is
+unchanged: a human opens the `RESEARCH.md` §12 URLs and supplies the documents. Slower, and
+criterion 1 then records "human-supplied copy" as the retrieval method.
 
 **Resolved at this spec's gate:**
 
