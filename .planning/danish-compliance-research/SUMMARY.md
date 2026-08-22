@@ -1,7 +1,25 @@
 # SUMMARY — item 1 · Danish compliance research spike
 
 **Checkpoint artifact.** Written 2026-08-16 by the checkpoint pass that closed item 1.
-**Read this first** if you are picking the project up cold; then `RESEARCH.md` for the detail.
+Then `RESEARCH.md` for the detail.
+
+> ### ⚠️ Superseded in part — read `../compliance-confirmation-pass/SUMMARY.md` first
+>
+> **This file is kept as the record of what item 1 concluded, not as current truth.** Item 2a
+> (2026-08-22) opened the primary sources item 1 could only read as search summaries, and corrected
+> five schema-affecting points. **Three corrections land inside this file:**
+>
+> - **"§ 64" cited BEK 808/2015.** Wrong bekendtgørelse — that § 64 covers foreign businesses under
+>   the special schemes. The provision is **§ 64 of BEK nr 1435 af 29/11/2023**.
+> - **"OCES/eIDAS"** below (point 1) — **the eIDAS alternative does not exist.** § 64 nr. 1 names
+>   OCES only; the guideline narrows to **OCES3 VOCES**.
+> - **"scoped per (CVR, cash register)"** below (point 1) — **two scopes were conflated.** The
+>   consecutive number is unique per **CVR**; the signature chain is per **(company, cash register)**.
+>
+> Also: point 1's field list is **incomplete** — § 64 imposes ten further obligations (§A is now 27
+> rows, not 17). And the "carried risk" section at the bottom is **discharged**: U0, U1, U3, U4 and
+> U5 are all closed. What item 1 got right is its *shape* — the headline finding at point 1 was
+> confirmed verbatim at the highest grade.
 
 ---
 

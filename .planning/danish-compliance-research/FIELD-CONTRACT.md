@@ -200,7 +200,8 @@ Item 2b's frozen contract is checked against this document. It is **ready to fre
 - [ ] **X-01 and X-02 are visible in the schema** — signature, previous-signature, **per-CVR**
       consecutive number, **per-register** chain scope, register identity, staff identity,
       store/location key — *item 2b's own check*
-- [ ] `docs/ARCHITECTURE.md` corrected per **X-01** — *carried to `/checkpoint`; still outstanding*
+- [x] `docs/ARCHITECTURE.md` corrected per **X-01** — **done at checkpoint 2026-08-22**: OCES3 VOCES
+      only, the two scopes separated, the citation fixed, the double-hash trap recorded
 
 **Rows blocking the freeze: none.** C-05 and E-09 are resolved; U0 and U1 are closed.
 

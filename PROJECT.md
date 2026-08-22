@@ -60,7 +60,8 @@ Ordered by when they matter, not by size. Milestone 1 membership is set by `ROAD
 - **Day-end reporting** — shift open/close, cash count, takings by tender and VAT rate, variance
   against the drawer; export for the bookkeeper.
 - **Audit trail** — an append-only, tamper-evident record of every sale, void and correction, in
-  unbroken sequence. Not a feature bolted on later; the spine the above hang from.
+  unbroken sequence. Not a feature bolted on later; the spine the above hang from. **Tamper-evidence
+  is a signed, chained record — not append-only storage alone** (see the correction in §5 C3).
 - **Offline-first operation** *(later milestone, protected from day one)* — keep selling with no
   network and reconcile on reconnect. See §5.
 
@@ -106,9 +107,18 @@ CRUD-shaped system is a rewrite. Milestone 1 therefore pays a small, specific ta
 - totals, tabs and reports are **projections** derived from that event stream;
 - no server-generated autoincrement is load-bearing in business logic.
 
-That is the same shape the audit trail of §3 requires — one design decision satisfies both the
-Danish e-journal obligation and the future offline sync. It is the architectural centre of the
+That is the same shape the audit trail of §3 requires, and it is the architectural centre of the
 product.
+
+> **⚠️ Corrected at checkpoint 2026-08-22 (items 1 + 2a).** This paragraph used to end *"one design
+> decision satisfies both the Danish e-journal obligation and the future offline sync."* **It does
+> not.** Append-only buys the *immutability* half; momsbekendtgørelsen **§ 64** (BEK nr 1435 af
+> 29/11/2023, read directly by item 2a) separately mandates a **digital signature per transaction,
+> RSA-SHA512-3072 under an OCES3 VOCES certificate, chained onto the previous transaction's
+> signature** per (company, cash register), with the consecutive number unique per CVR. The offline
+> sync claim stands; the compliance claim was wrong and is the reason risk R1 was funded as roadmap
+> item 1. See `docs/ARCHITECTURE.md` and
+> `.planning/compliance-confirmation-pass/CONFIRMATIONS.md`.
 
 **C4 — Web first, desktop shell later.** A tablet-first responsive web app (installable as a PWA)
 is the single codebase. Hardware that a browser cannot reach — cash drawer, USB receipt printer,
