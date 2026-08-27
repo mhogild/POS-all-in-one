@@ -1,7 +1,7 @@
 # SPEC — Vendor & registration regime (roadmap item 9)
 
 **Level 2 · Roadmap item 9 · Resequenced 2026-08-27 to run before item 2b.** Phase: `/agent-team:spec`.
-**Written:** 2026-08-27 · **Status:** ⏳ awaiting human approval
+**Written:** 2026-08-27 · **Status:** ✅ approved 2026-08-27 (human, in session)
 **Inputs:** `.planning/danish-compliance-research/RESEARCH.md` (§1 split of duty, §10 U6, §11 risk 1) ·
 `.planning/compliance-confirmation-pass/CONFIRMATIONS.md` (§6 certificate reality check, §10 U6) ·
 `.planning/danish-compliance-research/SPEC.md` §6 (the carried recommendation that created this item)
@@ -142,4 +142,4 @@ from a local session on the human's own Windows machine with no agent proxy in t
 - [x] Open questions raised, none blocking (§4)
 - [x] Named integration risk flagged — certificate acquisition, item 1 §11 risk 1 (§2 criterion 5)
 - [x] Execution constraint recorded — run locally (§6)
-- [ ] **Human approves this spec** ← *item 9's entry gate; research does not start without it*
+- [x] **Human approves this spec** — approved 2026-08-27; `/agent-team:research` started on that approval
