@@ -1,12 +1,19 @@
 # ROADMAP.md — POS-all-in-one
 
 **Level 1 artifact.** Derived from `PROJECT.md` (do not edit one without re-deriving the other).
-Owner: product-owner; kept true by solution-lead at every `/checkpoint`.
+Owner: product-manager; kept true by solution-lead at every `/checkpoint`.
 **Written:** 2026-08-15 · **Status:** ✅ ordering signed off 2026-08-16
 
-Each item below is one future `/spec` target — a bounded Level-2 slice that runs the full pipeline
-`/spec → /research → /plan → /build → /review → /checkpoint`. **Never spec more than one item at a
-time.**
+Each item below is one future **opportunity** — a bounded Level-2 slice that runs the full pipeline
+`/discovery → /spec → /research → /plan → /build → /review → /checkpoint`. **Never spec more than one
+item at a time.**
+
+> **⚠ Team v1.2 (2026-08-27) added two gates upstream of this list.** An item may not reach `/spec`
+> until it traces to an objective + key result in `.planning/STRATEGY.md` and its `DISCOVERY.md`
+> verdict is *validated* (or the human accepts the open risks in writing). **`STRATEGY.md` does not
+> exist yet**, so no item below currently traces to a measurable result. Items 1, 2a and 2b are
+> compliance/feasibility work whose risk was retired by items 1+2a; items **3, 4 and 6** are the
+> ones where value and usability are genuinely untested.
 
 ## Ordering principle
 
@@ -116,7 +123,7 @@ signer isn't done until it **validates against Skattestyrelsen's script**, repro
 double-hash construction · re-base D3's rationale.
 
 **Next command:** **approve `CONFIRMATIONS.md`** (its §13 exit gate — the last box is yours). Then
-start a **fresh session** and run `/spec` for *Event core & sale contract* (2b). Its inputs are
+start a **fresh session** and run `/agent-team:spec` for *Event core & sale contract* (2b). Its inputs are
 `PROJECT.md` (§5 C3, C5, C7; §6 R2), `docs/ARCHITECTURE.md`, `FIELD-CONTRACT.md` as revised, and
 `CONFIRMATIONS.md`. **Nothing about 2b is spec'd until that approval exists.**
 

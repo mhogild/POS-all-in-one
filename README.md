@@ -30,15 +30,17 @@ standing between here and item 2b** (see `ROADMAP.md` → "▶ You are here", an
   feature's `SUMMARY.md`** — item 1's is superseded in part by item 2a's.
 - **`docs/ARCHITECTURE.md`** — component and critical-path diagrams (seed; fleshed out at the
   first checkpoint).
-- **`.claude/WORKFLOW.md`** — the one-page map: the phase pipeline
-  (`spec → research → plan → build → review → checkpoint`, plus `retro`/`catchup`), who owns what,
-  and when to open a fresh context window.
-- **`.claude/agents/`** — the roster (product-owner, tech-lead, coder, frontend-engineer,
-  code-reviewer, verifier, solution-lead, retro).
-- **`.claude/skills/`** — the phase skills each agent runs.
+- **The agent team** — **not stored in this repo.** It ships from
+  <https://github.com/mhogild/claude-agent-team> as the `agent-team` plugin, pinned in
+  `.claude/settings.json`. Run `/agent-team:team-map` for the one-page map: the pipeline
+  (`product-strategy → discovery → spec → research → plan → build → review → checkpoint`, plus
+  `retro`/`catchup`), the roster (product-manager, product-designer, tech-lead, coder,
+  frontend-engineer, code-reviewer, verifier, solution-lead, retro), and when to open a fresh
+  context window. Update with `claude plugin update agent-team`.
 - **`docs/team-changelog.md`** — why the team is shaped the way it is.
-- **`README-PROVENANCE.md`** — how the current `.claude/` team was reconstructed, and how to
-  reconcile it with the original once recovered.
+- **`README-PROVENANCE.md`** — historical: how the team was reconstructed in Aug 2026 before it
+  moved to the plugin. The vendored `.claude/agents/` + `.claude/skills/` copies it describes were
+  deleted 2026-08-27; the plugin is the source of truth now.
 
 ## Approach
 

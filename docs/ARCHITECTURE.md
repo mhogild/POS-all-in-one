@@ -3,7 +3,7 @@
 > **Status: seed, not a design.** Written at `/new-project` (Level 1) only to inform roadmap
 > ordering. Component boundaries here are deliberate and load-bearing; the internals are not
 > decided. solution-lead fleshes this out at the first `/checkpoint`, from what was actually built.
-> **A stale diagram is a bug** — see `.claude/skills/diagrams/SKILL.md`.
+> **A stale diagram is a bug** — see the `agent-team:diagrams` skill.
 >
 > Derived from `PROJECT.md` §5 (constraints) and §6 (risks).
 >

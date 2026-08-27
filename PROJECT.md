@@ -1,11 +1,12 @@
 # PROJECT.md — POS-all-in-one
 
-**Level 1 artifact** (the whole product, defined once). Owner: product-owner.
+**Level 1 artifact** (the whole product, defined once). Owner: product-manager.
 **Status:** ✅ signed off 2026-08-16 · **Written:** 2026-08-15 · **Supersedes:** nothing (first definition)
 
 This document decides *what the product is*. `ROADMAP.md` decides *in what order it gets built*.
 Neither designs nor builds anything — each roadmap item flows down through
-`/spec → /research → /plan → /build → /review → /checkpoint` as its own bounded slice.
+`/discovery → /spec → /research → /plan → /build → /review → /checkpoint` as its own bounded
+slice, under a milestone `STRATEGY.md`.
 
 ---
 
@@ -175,7 +176,7 @@ selling through a network outage and reconciles with zero double-charges and zer
 | Constraints C1–C7 accepted as binding on the roadmap | human | ☑ signed off 2026-08-16 |
 | `ROADMAP.md` ordering agreed | human | ☑ signed off 2026-08-16 |
 
-**What sign-off binds.** C1–C7 are now constraints on every downstream `/spec` and `/plan`, not
+**What sign-off binds.** C1–C7 are now constraints on every downstream `/discovery`, `/spec` and `/plan`, not
 suggestions — in particular C3 (milestone 1 must not foreclose offline-first) and C7 (money as
 integer minor units). A unit that violates one is a review failure, not a judgement call. Changing
 a constraint means re-running `/new-project`, not editing this file in place.

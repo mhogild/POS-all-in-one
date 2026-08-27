@@ -84,3 +84,38 @@ a two-file self-improvement loop heavier than a solo-run team needs.
 **Deliberately deferred:** a dedicated security/PCI specialist (folded into ordinary review for
 now; revisit when payments work actually starts) and a standalone researcher agent (research runs
 as a skill delegating to built-in `Explore` subagents).
+
+---
+
+## 2026-08-27 — the team left this repo, and grew two upstream phases
+
+Two separate changes landed the same day. Both were record corrections, not redesign — the
+redesign happened in `mhogild/claude-agent-team`.
+
+**1. The vendored copies were deleted.** `.claude/agents/` (8 files), `.claude/skills/` (13 skills)
+and `.claude/WORKFLOW.md` were still git-tracked in this repo at team **v1.0**, while the plugin
+was serving **v1.2.0**. Both were loading. That meant a bare `/spec` ran the *old* skill off disk
+and a bare `product-owner` agent was still spawnable — the exact drift `CLAUDE.md` warns about,
+sitting inside the repo that warns about it. The plugin (pinned in `.claude/settings.json` via
+`extraKnownMarketplaces` + `enabledPlugins`) is now the only source. Use the `agent-team:` prefix.
+
+**2. `CLAUDE.md` was re-derived against v1.2.0's `WORKFLOW.md`.** It had been re-pointed at the
+plugin the day before, but its pipeline table was still v1.0's. What was missing:
+
+- **`/agent-team:product-strategy`** (Level 1.5, per milestone) → `.planning/STRATEGY.md`.
+- **`/agent-team:discovery`** (Phase 1, per opportunity) → `DISCOVERY.md`, ending *validated*,
+  *killed* or *pivoted*. Discovery that never kills anything isn't discovery.
+- **Outcome over output** as a standing rule: an item traces to a key result and retires the four
+  risks (value, usability, feasibility, business viability) before it may be specced.
+- **`checkpoint` now writes `OUTCOME.md`** — did the key result actually move? — which is what
+  closes the loop the two upstream phases open.
+- **`product-owner` split** into `product-manager` (value + viability, holds Definition of Ready)
+  and `product-designer` (usability + throwaway prototype). With `tech-lead` (feasibility) those
+  three are the *product trio* that runs discovery.
+
+**What this exposed about the project, recorded rather than papered over:** there is no
+`STRATEGY.md`, so no roadmap item traces to a measurable business result; `PROJECT.md` §7's success
+criteria are capability statements, every one satisfiable by shipping the feature. Of the four
+risks, feasibility is retired to an unusually high standard (items 1 + 2a, 16 primary sources) and
+value and usability have **no evidence at all**. Noted in `ROADMAP.md`'s header and in `CLAUDE.md`
+under "This project."
