@@ -15,6 +15,13 @@ item at a time.**
 > compliance/feasibility work whose risk was retired by items 1+2a; items **3, 4 and 6** are the
 > ones where value and usability are genuinely untested.
 
+> **Numbers are IDs, not sequence positions** (since 2026-08-27). The running order is carried by
+> the ▶ marker and the diagram below, not by the column. **Item 9 was resequenced to run before
+> 2b** — it depends on nothing, it reads the same authority sources item 2a just proved reachable
+> from a local session, and its certificate-model answer is an **input** to 2b's contract rather
+> than a consequence of it. Freezing the schema before deciding whose key signs it is the wrong
+> order. Its ID stays 9 so every existing cross-reference keeps resolving.
+
 ## Ordering principle
 
 Sequenced by **dependency and risk**, not by feature appeal. The two rules that produced this order:
@@ -34,6 +41,7 @@ Sequenced by **dependency and risk**, not by feature appeal. The two rules that 
 |---|---------|----------------------|-----------|
 | **1** | ✅ **Danish compliance research spike** — **DONE 2026-08-16** | **R1 retired.** | ✅ Findings written up and human-approved: `.planning/danish-compliance-research/RESEARCH.md` + `FIELD-CONTRACT.md`. **No code**, as specified. **Headline: append-only alone does not satisfy Danish tamper-evidence — signing + chaining is mandated.** Four confirmations (U0/U1/U3/U4) carried into item 2's entry conditions. |
 | **2a** | ✅ **Compliance confirmation pass** — **DONE, approved 2026-08-27** | Closes **U0/U1/U3/U4** — all four **closed**. Needs 1. **Blocks 2b.** | ✅ Sources opened directly for the first time in this project (16 primary documents, each with URL, date read and retrieval method); § 64 enumerated; SAF-T pinned at **v1.5.3**; the correction question answered both ways. `FIELD-CONTRACT.md` revised in place, §0 caveat **lifted**, §A grown **17 → 27 rows**. Verdict written: **the event contract may freeze**, on four conditions. **No code**, as specified. ✅ **Approved by the human 2026-08-27 — item 2b is open.** `.planning/compliance-confirmation-pass/CONFIRMATIONS.md` (§13 exit gate) + `SUMMARY.md`. |
+| **9** | ▶ **Vendor & registration regime — may we legally sell this?** — **RUNS NEXT (resequenced 2026-08-27)** | Nothing. **Must complete before Milestone 1 exits.** | Whether the POS *software* must itself be registered, certified or approved in Denmark, and how obligations split between us as supplier and the café as operator. Includes the **OCES3 VOCES certificate custody** question (U6) — one supplier certificate across all cafés, or one per CVR. **Narrowed at checkpoint 2026-08-22:** a single supplier certificate covering many cafés **is permissible**, and supplier-or-trader is an either/or, never both; what remains is our choice and the key-custody design. **Added at checkpoint 2026-08-16** on the recommendation carried in item 1's SPEC §6. ⚠️ Reads the same authority sources as 2a — **run it locally**, or apply `.planning/compliance-confirmation-pass/SPEC.md` §6 first if it runs in the cloud. |
 | **2b** | ▶ **Event core & sale contract** — **next up, not yet spec'd** | **R2**. 2a's approval ✅ **granted 2026-08-27**. Blocks everything below. | Append-only event log with client-generated IDs, idempotent replay, projection rebuild, money-as-integer and per-line tax rule. **Plus, as confirmed by 2a:** per-transaction signature chained per **(company, cash register)**, consecutive number unique per **CVR** (*two different keys*), payment method, X/Z-report and clock-adjustment events, staff identity, store/location key. Proven by replaying a stream to byte-identical projections **and** by verifying an unbroken signature trail. The frozen contract every later unit builds against — checked against `FIELD-CONTRACT.md` §G, now **27 rows**. **Scope set by decisions D1–D3** (2a spec §4), with **D1 narrowed to OCES3 VOCES** and **D3's rationale re-based** on bogføringsloven § 22 — both ratifiable at 2b's own spec gate. |
 | **3** | **Menu & catalogue admin** | Needs 2b. Blocks 4 (nothing to sell without it). | Owner creates categories, products, modifiers/variants, prices and a VAT class per item, unaided. |
 | **4** | **Order entry & checkout — the sellable slice** | Needs 2b, 3. Exercises the payment port (C2). | A staff member builds an order, takes a cash or manually-confirmed card tender, and gets a compliant receipt. ⭐ **First point the product does its job.** |
@@ -41,7 +49,6 @@ Sequenced by **dependency and risk**, not by feature appeal. The two rules that 
 | **6** | **Open tabs & split bills** | Needs 4, 5 (splits and voids need authority). | A tab stays open across time and staff; splits by item or evenly; the defining café behaviour works end to end. |
 | **7** | **Day-end reporting & Z-report** | Needs 4, 5. Reads projections from 2b. | Shift open/close, cash count with variance against the drawer, takings by tender and VAT rate, bookkeeper export. |
 | **8** | **Kitchen ticket routing** | Needs 4, 6. **The cut-line (R4).** | Ordered items reach a kitchen surface. If the milestone must shorten, this is what moves out — it is the only item a café can work around with paper for a while. |
-| **9** | 🆕 **Vendor & registration regime — may we legally sell this?** | Nothing. **Must complete before Milestone 1 exits.** | Whether the POS *software* must itself be registered, certified or approved in Denmark, and how obligations split between us as supplier and the café as operator. Includes the **OCES3 VOCES certificate custody** question (U6) — one supplier certificate across all cafés, or one per CVR. **Narrowed at checkpoint 2026-08-22:** a single supplier certificate covering many cafés **is permissible**, and supplier-or-trader is an either/or, never both; what remains is our choice and the key-custody design. **Added at checkpoint 2026-08-16** on the recommendation carried in item 1's SPEC §6. ⚠️ Reads the same authority sources as 2a — **run it locally**, or apply `.planning/compliance-confirmation-pass/SPEC.md` §6 first if it runs in the cloud. |
 
 **Milestone 1 exits** when PROJECT.md §7's five criteria pass on a real rendered artifact — not
 when the last item merges — **and** item 9 has answered whether we may sell it.
@@ -75,9 +82,9 @@ Anything in PROJECT.md §4 (non-goals) stays off this roadmap until PROJECT.md i
 
 ```mermaid
 flowchart LR
-    M1_1["✅ 1 · Compliance<br/>research (R1 retired)"]:::done --> M1_2A["✅ 2a · Confirmation pass<br/>U0/U1/U3/U4 closed<br/>approved 2026-08-27"]:::done --> M1_2B["▶ 2b · Event core (R2)"]:::here --> M1_3["3 · Menu admin"] --> M1_4["⭐ 4 · Checkout"]
+    M1_1["✅ 1 · Compliance<br/>research (R1 retired)"]:::done --> M1_2A["✅ 2a · Confirmation pass<br/>U0/U1/U3/U4 closed<br/>approved 2026-08-27"]:::done --> M1_9["▶ 9 · Vendor regime<br/>may we sell it?"]:::here --> M1_2B["2b · Event core (R2)"] --> M1_3["3 · Menu admin"] --> M1_4["⭐ 4 · Checkout"]
     M1_4 --> M1_5["5 · Staff PIN"] --> M1_6["6 · Tabs & splits"] --> M1_7["7 · Day-end"] --> M1_8["8 · Kitchen<br/>(cut-line)"]
-    M1_8 --> M1_9["9 · Vendor regime<br/>before M1 exits"] --> M2["M2 · Real payments<br/>10–12"] --> M3["M3 · Offline-first<br/>13"] --> M4["M4 · Multi-store<br/>14–15"]
+    M1_8 --> M2["M2 · Real payments<br/>10–12"] --> M3["M3 · Offline-first<br/>13"] --> M4["M4 · Multi-store<br/>14–15"]
 
     classDef here fill:#2d6a4f,stroke:#95d5b2,stroke-width:3px,color:#ffffff
     classDef done fill:#1b4332,stroke:#52b788,stroke-width:2px,color:#d8f3dc
@@ -85,10 +92,10 @@ flowchart LR
 
 ### ▶ You are here
 
-**Milestone 1, item 2b — Event core & sale contract, not yet spec'd.** Item 2a's exit gate was
-**approved by the human on 2026-08-27**, which is what opened 2b. Items 1 and 2a are closed; the
-event contract may now freeze, on the four conditions below. Still no application code: the
-repository holds the Level-1 artifacts, item 1's research, and item 2a's spec + confirmations.
+**Milestone 1, item 9 — Vendor & registration regime, running now.** Item 2a's exit gate was
+**approved by the human on 2026-08-27**, which opened 2b; item 9 was resequenced ahead of it the
+same day for the reason in the note above. Items 1 and 2a are closed. Still no application code:
+the repository holds the Level-1 artifacts, item 1's research, and item 2a's spec + confirmations.
 
 **Read `.planning/compliance-confirmation-pass/SUMMARY.md` first if you are picking this up cold.**
 
@@ -122,8 +129,10 @@ not 17 · honour the **two scopes** (number per CVR, chain per (company, registe
 signer isn't done until it **validates against Skattestyrelsen's script**, reproducing the
 double-hash construction · re-base D3's rationale.
 
-**Next command:** start a **fresh session** and run `/agent-team:spec` for *Event core & sale
-contract* (2b). Its inputs are `PROJECT.md` (§5 C3, C5, C7; §6 R2), `docs/ARCHITECTURE.md`,
+**Next command:** run **item 9** — `.planning/vendor-registration-regime/SPEC.md` is written and
+awaiting approval; then a **fresh session** for `/agent-team:research`. ⚠️ **Run it locally** — it
+reads the same Danish authority domains that are blocked from cloud sessions. **2b's spec follows
+item 9**, seeded with `PROJECT.md` (§5 C3, C5, C7; §6 R2), `docs/ARCHITECTURE.md`,
 `FIELD-CONTRACT.md` as revised, and `CONFIRMATIONS.md`.
 
 > **Two upstream gates are knowingly waived for 2b, and only for 2b.** Team v1.2 requires a
