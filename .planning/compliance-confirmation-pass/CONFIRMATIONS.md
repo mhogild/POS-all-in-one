@@ -1,7 +1,7 @@
 # CONFIRMATIONS — Compliance confirmation pass (roadmap item 2a)
 
 **Level 2 · Roadmap item 2a · Gates item 2b.** Phase: `/research`.
-**Written:** 2026-08-22 · **Status:** ⏳ awaiting human approval (this is item 2a's exit gate)
+**Written:** 2026-08-22 · **Status:** ✅ **approved by human 2026-08-27** — exit gate passed, item 2b is open
 **Inputs:** `.planning/compliance-confirmation-pass/SPEC.md` ·
 `.planning/danish-compliance-research/RESEARCH.md` (§9 verdict, §10 unknowns, §12 sources) ·
 `.planning/danish-compliance-research/FIELD-CONTRACT.md`
@@ -530,7 +530,7 @@ proposing tables or types; §7.1 corrects D3's rationale without reopening D3.
 - [x] **Remaining unknowns** listed with cost and blocking status; four new ones recorded (§10)
 - [x] **Verdict on item 2b written** (§11)
 - [x] **No code** (§12)
-- [ ] **Human reviews and approves** ← *this is item 2a's exit gate, and it is what unblocks item 2b's schema freeze*
+- [x] **Human reviewed and approved — 2026-08-27.** Item 2a's exit gate is passed; item 2b's schema freeze is unblocked.
 
 **What approval will bind.** That the four blockers are closed, that §3's corrected 27-row §A is the
 contract item 2b is checked against, and that item 2b may open. **D1–D3 remain the agent team's
