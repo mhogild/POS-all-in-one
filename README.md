@@ -7,17 +7,32 @@ At this stage the repository holds the **agent team** used to build the product 
 specialised Claude Code agents and a phased, context-engineered workflow — plus the planning
 record. **No application code exists yet.**
 
-**Current state (2026-08-22):** roadmap item 1, the Danish compliance research spike, is **done**
-and risk R1 is retired. Item 2 was **split**: item **2a**, a compliance confirmation pass, closes
-the four named unknowns that item 1's verdict left open, and item **2b**, the event core & sale
-contract, is spec'd and frozen only afterwards.
+**Current state (2026-09-01):** three research passes are complete and **item 2b — the event core
+& sale contract — is next up.**
 
-**Item 2a's research landed 2026-08-22 and is at its human gate.** All four blockers are closed —
-the Danish authority sources were opened directly for the first time in this project, which
-corrected five schema-affecting points and grew the field contract from 17 obligations to 27. The
-verdict is *"the event contract may freeze"*, on four conditions. **That approval is the one thing
-standing between here and item 2b** (see `ROADMAP.md` → "▶ You are here", and
-`.planning/compliance-confirmation-pass/SUMMARY.md`).
+- **Item 1** (Danish compliance research spike) — done 2026-08-16, **R1 retired**.
+- **Item 2a** (compliance confirmation pass) — **approved 2026-08-27**. The Danish authority sources
+  were opened directly for the first time in this project, which corrected five schema-affecting
+  points and grew the field contract from 17 obligations to **27**. Verdict: *the event contract may
+  freeze*, on four conditions.
+- **Item 9** (vendor & registration regime) — research landed 2026-08-27, ⏳ **at its human review
+  gate**. It answers the product-existence question: **yes, we may lawfully sell this to a Danish
+  café** — no authority licenses or registers POS suppliers under the VAT rules, and Skattestyrelsen
+  says so affirmatively. It also closes the certificate-custody question to a decision (**supplier-
+  held OCES3 VOCES, modelled per-tenant**) and clears 2b on five further conditions.
+
+⚠️ **One thing is open and travels to launch, not to the next item.** Searching the supplier-facing
+surface finds no vendor regime; searching Danish law finds **bogføringsloven § 19**, a real
+pre-market notification duty for suppliers of digital *bookkeeping* systems. Whether a POS is caught
+is genuinely ambiguous. It is **priced, not resolved** (tracked as U15), it does **not** block item
+2b, and it is the highest-value question for a Danish advisor before GA.
+
+⚠️ **There is still no `.planning/STRATEGY.md`**, so no roadmap item traces to a measurable key
+result — three items have now closed without one. That is named deliberately rather than worked
+around; it needs closing before item 3 is specced.
+
+See `ROADMAP.md` → "▶ You are here" and
+`.planning/vendor-registration-regime/SUMMARY.md`.
 
 ## Start here
 
@@ -25,11 +40,13 @@ standing between here and item 2b** (see `ROADMAP.md` → "▶ You are here", an
 - **`ROADMAP.md`** — the ordered feature queue and the **"▶ you are here"** marker.
 - **`.planning/<feature>/`** — the per-feature planning trail (`SPEC` → `RESEARCH` → `PLAN` →
   `SUMMARY`). Today that is `danish-compliance-research/` (item 1), whose `FIELD-CONTRACT.md` is
-  the checklist the event schema will be held against, and `compliance-confirmation-pass/` (item
-  2a), whose `CONFIRMATIONS.md` is the evidence that contract now rests on. **Start at either
-  feature's `SUMMARY.md`** — item 1's is superseded in part by item 2a's.
-- **`docs/ARCHITECTURE.md`** — component and critical-path diagrams (seed; fleshed out at the
-  first checkpoint).
+  the checklist the event schema will be held against; `compliance-confirmation-pass/` (item 2a),
+  whose `CONFIRMATIONS.md` is the evidence that contract now rests on; and
+  `vendor-registration-regime/` (item 9), whose `FINDINGS.md` says whether the product may be sold
+  at all and whose key signs its journal. **Start at `vendor-registration-regime/SUMMARY.md`** —
+  it is the most recent, and item 1's is superseded in part by item 2a's.
+- **`docs/ARCHITECTURE.md`** — component and critical-path diagrams (still a **seed**: no code
+  exists yet, so it records constraints the compliance passes established, not a built system).
 - **The agent team** — **not stored in this repo.** It ships from
   <https://github.com/mhogild/claude-agent-team> as the `agent-team` plugin, pinned in
   `.claude/settings.json`. Run `/agent-team:team-map` for the one-page map: the pipeline

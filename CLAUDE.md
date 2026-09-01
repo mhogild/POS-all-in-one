@@ -121,7 +121,15 @@ requirements. Feature-level detail lives in `PROJECT.md`, `ROADMAP.md`, and `.pl
 
 Danish authority domains are blocked from cloud sessions — run compliance research passes locally.
 
-**Current state (2026-08-27):** Milestone 1, item 2a is at its human gate — `.planning/
-compliance-confirmation-pass/CONFIRMATIONS.md` §13, last box. Item 2b is not spec'd until that
-approval exists. There is **no `.planning/STRATEGY.md` yet**, so no roadmap item currently traces to
-a measurable key result; that gap is named here deliberately rather than worked around.
+**Current state (2026-09-01):** Milestone 1, **item 2b is next up and not yet spec'd**. Items 1, 2a
+and 9 are closed on substance — item 2a was approved 2026-08-27; item 9's research landed the same
+day and sits at its human review gate (`.planning/vendor-registration-regime/FINDINGS.md` §11, last
+box), which does **not** block 2b. Nine conditions ride into 2b's spec gate: 2a's four plus item 9's
+five. No application code exists yet.
+
+Two things are open and named deliberately rather than worked around:
+- **U15** — whether bogføringsloven § 19's supplier notification duty reaches a POS. Priced, not
+  resolved. Doesn't block 2b; **may block GA**; the top question for a Danish advisor.
+- There is still **no `.planning/STRATEGY.md`**, so no roadmap item traces to a measurable key
+  result and no `OUTCOME.md` can be written truthfully. **Three items have now closed without one.**
+  Run `/agent-team:product-strategy` before item 3 is specced.

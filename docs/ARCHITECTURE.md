@@ -21,6 +21,16 @@
 > provision is **§ 64 of BEK nr 1435 af 29/11/2023** (item 1 cited the wrong bekendtgørelse), and
 > three further journalled facts are mandated. Source:
 > `.planning/compliance-confirmation-pass/CONFIRMATIONS.md`.
+>
+> **Checkpoint 2026-09-01 (item 9).** Still a seed — no code exists yet. This pass closes **open
+> question 6** (certificate custody) to a decision and turns it into a **structural constraint on
+> the signing port**: the certificate + key are resolved **per `(company, cash register)`**, never a
+> global constant, even though in Milestone 1 every lookup returns the same supplier certificate.
+> That indirection is what keeps Milestone 3's offline fork (open question 5) a config change rather
+> than a fleet-wide re-signing migration. Two identities now coexist inside one signature — the
+> **certificate** is *us*, `companyIdent` is the **café's CVR**. Open question 9 is added for chain
+> continuity across certificate rotation. Source:
+> `.planning/vendor-registration-regime/FINDINGS.md` (§3.2, §4.1).
 
 ## The one idea
 
@@ -93,7 +103,7 @@ flowchart TB
         LOG[("Event log<br/>append-only · client IDs<br/>idempotent replay")]
         PROJ["Projections<br/>tabs · totals · reports"]
         TAX["Tax engine<br/>rule recorded per line (C7)"]
-        SIGN["Signing + chaining<br/>OCES3 VOCES · RSA-SHA512-3072<br/>chain per (company, register)<br/>MANDATED (mombek. § 64)"]
+        SIGN["Signing + chaining<br/>OCES3 VOCES · RSA-SHA512-3072<br/>chain per (company, register)<br/>cert+key resolved PER TENANT<br/>MANDATED (mombek. § 64)"]
     end
 
     subgraph ports["Ports — boundaries chosen now, drivers added later"]
@@ -193,7 +203,8 @@ a mobile-native client. Each is a plausible later step and none is needed to sat
 
 ## Open questions
 
-Re-scored at checkpoint 2026-08-22 against item 2a's confirmations.
+Re-scored at checkpoint 2026-08-22 against item 2a's confirmations, and again at checkpoint
+2026-09-01 against item 9's findings (6 answered, 5 sharpened, 9 added).
 
 1. ✅ **Answered — residue now discharged.** What the Danish e-journal obliges the event schema to
    contain (R1). The four confirmations that gated the schema freeze (**U0, U1, U3, U4**) are
@@ -218,13 +229,31 @@ Re-scored at checkpoint 2026-08-22 against item 2a's confirmations.
    cannot chain onto a sequence it cannot observe. Largest known threat to C3's funded offline-first
    milestone (`RESEARCH.md` U7). Must be answered before milestone 3, and ideally understood before
    the event contract freezes. **Unchanged by item 2a** — the guideline does not address it.
-6. ⬜ **Certificate custody for a multi-tenant cloud POS** — **materially narrowed 2026-08-22, not
-   yet closed.** The guideline permits a trader to use *the system supplier's* certified keypair,
-   and the FAQ requires **either** the supplier's **or** the trader's certificate, **never both**.
-   So a single supplier VOCES certificate covering many cafés **is permissible** — the remaining
-   question is which model we choose and how the private key is custodied (the trader's own
-   certificate is recommended for offline-only deployments). Still needs the end-to-end spike:
-   obtain a test certificate, sign a transaction, verify the chain. → **roadmap item 9** (U6).
+   **Sharpened 2026-09-01 by item 9:** the *certificate model* is the fork. Skattestyrelsen
+   recommends the **trader's own** certificate for offline solutions not cloud-connected to the
+   supplier, so an offline register may need to sign under a different subject than an online one.
+   Question 6's per-tenant resolution is precisely what keeps that a configuration change.
+6. ✅ **Answered 2026-09-01 — closed to a decision, and it became a structural constraint.**
+   Certificate custody for a multi-tenant cloud POS is **supplier-held OCES3 VOCES**, with the
+   certificate subject modelled as **per-tenant configuration**. The cost argument that seemed to
+   decide this is dead — an organisationscertifikat is **20 kr**, so "one is cheaper than many"
+   decides nothing. The real driver is **blast radius**: signaturvejledning v1.5.2 §3.5 obliges the
+   supplier to rectify or **withdraw the system from the market** on key compromise, which under a
+   genuinely shared certificate is fleet-wide by construction.
+
+   **What this obliges of the signing port**, and it is not optional:
+   - Certificate + private key are resolved **per `(company, cash register)`**. In Milestone 1 every
+     lookup returns the supplier certificate. **No `SUPPLIER_CERT` global, nothing baked into the
+     signer's construction** — this is the one condition with a real migration cost if skipped.
+   - **Two identities coexist in one signature and must not be collapsed:** the **certificate**
+     identifies *us* (the leverandør, permitted by § 64 nr. 1's *"eller leverandøren"*); the signed
+     string's **`companyIdent`** is the **café's CVR**. Different values, different meanings.
+   - Key custody is a supplier obligation: *"the private key is the supplier's unique knowledge,
+     properly protected in the software environment"* — storage, access control, rotation and
+     revocation are ours to run. → `FINDINGS.md` §3–§4.
+
+   The end-to-end spike is now **procurable and unblocked**: free MitID Erhverv integration test
+   environment, 20 kr for a real certificate, no lead-time barrier (`FINDINGS.md` §5).
 7. ⬜ **Does momsloven § 55 d's duty to integrate digital payment solutions bite on us or on the
    operator's terminal setup?** Constrains the payment port's contract (R3) and sits in tension with
    C2's "payments start unintegrated" (`RESEARCH.md` §8.2, U8). **Not re-read by item 2a** — out of
@@ -234,6 +263,14 @@ Re-scored at checkpoint 2026-08-22 against item 2a's confirmations.
    script and a sample `saf-t.zip`, and names "not using it" as a classic pitfall. **D1's dev-key
    signer is not done until it validates against that script** (`CONFIRMATIONS.md` U11). Belongs to
    item 2b, recorded here because it constrains the signing port's shape.
+9. 🆕 **Does the signature chain survive certificate rotation, and how?** OCES3 certificates expire
+   every **3 years**; the journal must be retained **5**. So a `(company, register)` chain
+   *necessarily* spans more than one certificate within its own retention window. Does the chain
+   continue across the boundary or re-seed? Must superseded certificates stay retrievable for
+   verification? Do signatures made before a revocation survive it? **No source answers this**
+   (`FINDINGS.md` §4.1, U16 — the reading there is inference from field semantics, not a stated
+   rule). 2b's job is **not** to resolve it, but the schema must not foreclose it: `keyVersion` is
+   load-bearing, and **chain segment boundaries must be representable**.
 
 > **No ERD yet, and that is correct.** `docs/ERD.md` does not exist because no schema does. The
 > first ERD is item 2b's deliverable, drawn from the frozen event contract and checked against
