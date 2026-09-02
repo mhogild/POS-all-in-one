@@ -115,7 +115,10 @@ src/contract/    the frozen contract in TypeScript — types and interop constan
 src/db/          the Db port and its two drivers
 src/format/      the canonical signed-string formatter (a U-0 stub; U-2 implements it)
 tests/           Vitest, mirroring src/
-tools/authority/ the four pinned Skattestyrelsen documents, with URLs, read dates and checksums
+tools/authority/ vendored Skattestyrelsen assets — the four PINNED documents plus the two
+                 validation scripts, the sample export and a superseded XSD kept for provenance;
+                 URLs, read dates and checksums in its README and SHA256SUMS. Which four are
+                 pinned, and what changing each costs, is docs/CONTRACT.md §1.
 docs/CONTRACT.md the frozen contract in prose — what may not change without a replan
 ```
 

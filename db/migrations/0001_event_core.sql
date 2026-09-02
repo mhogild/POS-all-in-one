@@ -52,7 +52,11 @@ CREATE TABLE IF NOT EXISTS cash_register (
     -- TWO DISTINCT IDENTIFIERS (J-06 (a) and (b)). Do not collapse them.
     --   register_id           — the SAF-T `registerID`. It is one of the 11 SIGNED fields.
     --   system_serial_number  — the statutory serial number of the system itself. Never signed.
-    register_id          text        NOT NULL CHECK (char_length(register_id) BETWEEN 1 AND 36),
+    -- String100, per XSD v1.0.4 line 341 — NOT IdentificationString36. The 36 cap that stood here
+    -- was borrowed from the type that governs nr/transID/empID/artID and does not govern this
+    -- field. `registerID` is one of the 11 signed fields, so a too-tight cap is unfixable later.
+    -- The sample export's value is `123.45678-A`.
+    register_id          text        NOT NULL CHECK (char_length(register_id) BETWEEN 1 AND 100),
     system_serial_number text        NOT NULL,
     created_at           timestamptz NOT NULL DEFAULT now(),
     UNIQUE (company_id, register_id)
@@ -162,11 +166,14 @@ CREATE TABLE IF NOT EXISTS journal_event (
     -- columns here because they hold two different things, and a single `saft_event_code` column
     -- would mislead U-6:
     --
-    --   saft_predefined_basic_id — an integer `predefinedBasicID` on a `basics` row of
-    --     `basicType` 13. This is where the 13xxx values live. U10 is CLOSED (Code list v1.3.0,
-    --     extracted with `pdftotext -raw`, cross-checked against technical description v1.5.3
-    --     §5.2): 13008 = X report, 13009 = Z report, 13017/13023/13024 = training. The full table
-    --     is in `tools/authority/README.md` §Correction 5.
+    --   saft_predefined_basic_id — a `predefinedBasicID` on a `basics` row of `basicType` 13.
+    --     This is where the 13xxx values live. U10 is CLOSED (Code list v1.3.0, extracted with
+    --     `pdftotext -raw`, cross-checked against technical description v1.5.3 §5.2): 13008 =
+    --     X report, 13009 = Z report, 13017/13023/13024 = training. Full table in
+    --     `tools/authority/README.md` §Correction 5.
+    --     TEXT, not integer: XSD v1.0.4 line 305 types `predefinedBasicID` as **String9**. The
+    --     range guard below preserves the 13001-13028 meaning without pretending the field is
+    --     numeric — the same field on `transaction_payment` is text for the same reason.
     --
     --   saft_event_type — SAF-T's `eventType`, which is a FREE IdentificationString36, not an
     --     enumeration. v1.5.3's own example is the string `DRAWOPEN`; the vendored sample export
@@ -174,7 +181,10 @@ CREATE TABLE IF NOT EXISTS journal_event (
     --
     -- Both are nullable and unpopulated at U-0. U-6 owns the mapping; the constant table lives in
     -- `src/contract/types.ts`.
-    saft_predefined_basic_id integer CHECK (saft_predefined_basic_id BETWEEN 13001 AND 13028),
+    saft_predefined_basic_id text CHECK (
+                                 saft_predefined_basic_id ~ '^[0-9]{5}$'
+                             AND saft_predefined_basic_id::integer BETWEEN 13001 AND 13028
+                             ),
     saft_event_type          text    CHECK (char_length(saft_event_type) BETWEEN 1 AND 36)
 );
 CREATE INDEX IF NOT EXISTS journal_event_company_register_idx
@@ -211,7 +221,14 @@ CREATE TABLE IF NOT EXISTS journal_transaction (
     -- `timestamptz`: these two are display-shaped values that must reproduce byte-for-byte in
     -- year four, and they are deliberately NOT the truth. `journal_event.occurred_at` is.
     trans_date              date        NOT NULL,
-    trans_time              time        NOT NULL,
+    -- ⚠️ Unqualified `time` is time(6) and SILENTLY ACCEPTS a fraction: '12:34:56.789' round-trips
+    -- intact. §4.4 fixes the format at hh:mm:ss, so a stray fraction yields a signed string that
+    -- no longer re-derives from the row. The CHECK rejects it instead.
+    -- *** NOT time(0): that ROUNDS FORWARD *** — '12:34:56.789'::time(0) is 12:34:57, which would
+    -- silently move a transaction into the next second rather than refuse it.
+    trans_time              time        NOT NULL CHECK (
+                                            extract(second from trans_time) = floor(extract(second from trans_time))
+                                        ),
 
     emp_id                  text        NOT NULL CHECK (char_length(emp_id) BETWEEN 1 AND 36),
 
@@ -222,6 +239,10 @@ CREATE TABLE IF NOT EXISTS journal_transaction (
     -- application boundary as well, because the published format never will.
     trans_amnt_in_minor     bigint      NOT NULL CHECK (trans_amnt_in_minor >= 0),
     trans_amnt_ex_minor     bigint      NOT NULL CHECK (trans_amnt_ex_minor >= 0),
+    -- ISO 4217 shape. Deliberately LOOSER than the XSD: v1.0.4's `Currencycode` enumerates only
+    -- DKK and EUR, so anything else is storable here but not exportable. Recorded rather than
+    -- enforced — a too-tight CHECK on our own storage is the `register_id` mistake again, and the
+    -- export boundary is U-6's to police.
     currency                text        NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
     -- C = revenue increase (sale), D = revenue decrease (return). NOT one of the 11 signed fields,
     -- so the signature does not distinguish a return from an equivalent sale.
@@ -254,6 +275,12 @@ CREATE TABLE IF NOT EXISTS journal_transaction (
 
     -- AC-5: one gap-free series per CVR, spanning registers.
     UNIQUE (company_id, nr),
+    -- The client-minted transaction identity is unique within a CVR.
+    UNIQUE (company_id, trans_id),
+    -- AC-6 chain-fork detection: two transactions may not both claim the same predecessor.
+    -- SCOPED TO THE SEGMENT, not the register, because two segments legitimately both seed with
+    -- the literal '0' while U16 (chain behaviour across certificate rotation) stays open.
+    UNIQUE (chain_segment_id, previous_signature),
     -- A correction_kind without a target, or a target without a kind, is not a state we can
     -- describe (C-04 needs both to tell a full cancellation from a partial refund).
     CHECK ((corrects_transaction_id IS NULL) = (correction_kind IS NULL))
@@ -279,7 +306,9 @@ CREATE TABLE IF NOT EXISTS transaction_line (
     art_id              text    CHECK (char_length(art_id) BETWEEN 1 AND 36),
     -- SAF-T Amount6decimals. `numeric` is EXACT — it is not a float, and it is read into
     -- TypeScript as a string, never a number. Quantity, not money, so it is not minor units.
-    qnt                 numeric(24, 6),
+    -- Unsigned for the same reason every amount is (P-D7): the magnitude is a magnitude, and the
+    -- sign lives on `amnt_tp`.
+    qnt                 numeric(24, 6) CHECK (qnt >= 0),
     -- THE RULE AS APPLIED, ON THE LINE (AC-3, C7, R-10). This is what lets a historical receipt
     -- re-derive exactly after a VAT-rate change: the rate is not looked up at read time.
     tax_rule            jsonb   NOT NULL,
@@ -288,16 +317,57 @@ CREATE TABLE IF NOT EXISTS transaction_line (
 CREATE INDEX IF NOT EXISTS transaction_line_transaction_idx ON transaction_line (transaction_id);
 
 
+-- The SAF-T `payment` sequence, XSD v1.0.4 lines 1089-1113, in schema order:
+--   paymentType (IdentificationString36, required) · paidAmnt (Amount2decimals, required) ·
+--   empID (IdentificationString36, *** REQUIRED — no minOccurs="0" ***) · curCode (optional) ·
+--   exchRt (optional) · paymentRefID (String999, optional) · accID (optional).
+--
+-- 🛑 PLAN.md §4.2 says `payment_code` (12001-12999). *** THE PLAN IS WRONG ***, in exactly the way
+-- S-2 corrected for event codes: it conflates two different fields. Confirmed against the
+-- authority's own sample export, which a 12001-12999 CHECK would have REJECTED:
+--
+--     <payment><paymentType>101</paymentType><paidAmnt>50.00</paidAmnt><empID>1002</empID></payment>
+--     <basic><basicType>12</basicType><basicID>101</basicID>
+--            <predefinedBasicID>12001</predefinedBasicID><basicDesc>Kontantbetaling</basicDesc></basic>
+--
+-- `paymentType` is a POINTER: it carries the supplier's own `basicID` (here `101`), which resolves
+-- to a `basics` row of `basicType` 12. The 12xxx value lives on THAT row, as `predefinedBasicID`.
+-- Two fields, two columns — mirroring the split on `journal_event`.
 CREATE TABLE IF NOT EXISTS transaction_payment (
     id                  uuid    PRIMARY KEY,
     transaction_id      uuid    NOT NULL REFERENCES journal_transaction (id),
-    -- SAF-T payment-method domain (J-18). The range is checked here; the individual codes are
-    -- U-6's to map, not U-0's to enumerate.
-    payment_code        integer NOT NULL CHECK (payment_code BETWEEN 12001 AND 12999),
-    -- Minor units, in `journal_transaction.currency` — currency is carried once, on the
-    -- transaction, rather than repeated per payment where it could drift.
+
+    -- SAF-T `paymentType`. The supplier-chosen `basicID` of a `basics` row of `basicType` 12 —
+    -- NOT a 12xxx code. Free IdentificationString36; the sample uses `101`.
+    payment_type        text    NOT NULL CHECK (char_length(payment_type) BETWEEN 1 AND 36),
+
+    -- The `predefinedBasicID` on the `basics` row that `payment_type` points at (J-18). This is
+    -- where the 12001-12999 domain actually lives. Text, because XSD v1.0.4 line 305 types
+    -- `predefinedBasicID` as String9. Nullable and unpopulated at U-0 — U-6 owns the mapping,
+    -- exactly as for the identically named column on `journal_event`.
+    saft_predefined_basic_id text CHECK (
+                                 saft_predefined_basic_id ~ '^[0-9]{5}$'
+                             AND saft_predefined_basic_id::integer BETWEEN 12001 AND 12999
+                             ),
+
+    -- SAF-T `paidAmnt`. Minor units, unsigned (P-D7).
     amount_minor        bigint  NOT NULL CHECK (amount_minor >= 0),
-    digital_payment_ref text
+
+    -- SAF-T `empID`, REQUIRED on every payment by the XSD and present on all three in the sample.
+    -- A separate column rather than an inference from `journal_transaction.emp_id`: at café scale
+    -- they will usually agree, but "usually agree" is not something a schema nobody can amend
+    -- later should assume on our behalf.
+    emp_id              text    NOT NULL CHECK (char_length(emp_id) BETWEEN 1 AND 36),
+
+    -- SAF-T `curCode` / `exchRt`, both optional. Present because a foreign-currency tender IS
+    -- representable in SAF-T. NULL means "the transaction's own currency" — the transaction is
+    -- still where currency is carried by default, which remains the right call for
+    -- `transaction_line` (the XSD has no per-line curCode at all).
+    cur_code            text    CHECK (cur_code ~ '^[A-Z]{3}$'),
+    exch_rt             numeric(24, 6) CHECK (exch_rt >= 0),
+
+    -- SAF-T `paymentRefID` (String999) — the digital-payment reference (J-21, X-04).
+    digital_payment_ref text    CHECK (char_length(digital_payment_ref) BETWEEN 1 AND 999)
 );
 CREATE INDEX IF NOT EXISTS transaction_payment_transaction_idx ON transaction_payment (transaction_id);
 
@@ -336,15 +406,17 @@ CREATE TABLE IF NOT EXISTS proj_register_day_totals (
     PRIMARY KEY (company_id, cash_register_id, business_date, currency)
 );
 
+-- Keyed on `payment_type`, not a 12xxx code — it inherits `transaction_payment`'s correction, and
+-- the tender's identity is the supplier's own `basicID`, which is what a Z report groups by.
 CREATE TABLE IF NOT EXISTS proj_tender_totals (
-    company_id        uuid    NOT NULL,
-    cash_register_id  uuid    NOT NULL,
-    business_date     date    NOT NULL,
-    payment_code      integer NOT NULL,
-    currency          text    NOT NULL,
-    total_minor       bigint  NOT NULL,
-    payment_count     bigint  NOT NULL,
-    PRIMARY KEY (company_id, cash_register_id, business_date, payment_code, currency)
+    company_id        uuid   NOT NULL,
+    cash_register_id  uuid   NOT NULL,
+    business_date     date   NOT NULL,
+    payment_type      text   NOT NULL,
+    currency          text   NOT NULL,
+    total_minor       bigint NOT NULL,
+    payment_count     bigint NOT NULL,
+    PRIMARY KEY (company_id, cash_register_id, business_date, payment_type, currency)
 );
 
 CREATE TABLE IF NOT EXISTS proj_seller_totals (

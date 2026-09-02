@@ -159,16 +159,42 @@ export type EventType = (typeof EVENT_TYPES)[number];
  * §5.2 ("predefinedBasicID 13008 or 13009" for X/Z reports). Full table:
  * `tools/authority/README.md` §Correction 5.
  *
- * Only the four event types the authority's table actually names are mapped. The rest are U-6's
- * to map with the same evidence standard, and no code may be inferred.
+ * Only the event types the authority's table actually names are mapped. The rest are U-6's to map
+ * with the same evidence standard, and no code may be inferred.
+ *
+ * STRINGS, not numbers: XSD v1.0.4 line 305 types `predefinedBasicID` as **String9**. The matching
+ * database columns (`journal_event.saft_predefined_basic_id`,
+ * `transaction_payment.saft_predefined_basic_id`) are `text` for the same reason.
  */
-export const SAFT_PREDEFINED_BASIC_ID: Readonly<Partial<Record<EventType, readonly number[]>>> = {
-  'report.x_generated': [13008],
-  'report.z_generated': [13009],
+export const SAFT_PREDEFINED_BASIC_ID: Readonly<Partial<Record<EventType, readonly string[]>>> = {
+  'report.x_generated': ['13008'],
+  'report.z_generated': ['13009'],
   // 13017 training receipt · 13023 training mode on · 13024 training mode off. Which one applies
   // depends on what the registration records, so all three are the legitimate range (J-17).
-  'training.registration': [13017, 13023, 13024],
+  'training.registration': ['13017', '13023', '13024'],
 };
+
+/**
+ * SAF-T `paymentType` is a POINTER, not a code (XSD v1.0.4 lines 1089-1113).
+ *
+ * 🛑 PLAN.md §4.2's "`payment_code` (12001–12999)" is WRONG — the same conflation S-2 corrected for
+ * event codes. The authority's own sample export proves it:
+ *
+ *   <payment><paymentType>101</paymentType><paidAmnt>50.00</paidAmnt><empID>1002</empID></payment>
+ *   <basic><basicType>12</basicType><basicID>101</basicID>
+ *          <predefinedBasicID>12001</predefinedBasicID><basicDesc>Kontantbetaling</basicDesc></basic>
+ *
+ * `paymentType` carries the supplier's own `basicID` (`101` here), which resolves to a `basics` row
+ * of `basicType` 12. The 12xxx value lives on THAT row, as `predefinedBasicID`. A CHECK of
+ * 12001–12999 on `paymentType` would have rejected the authority's own file.
+ *
+ * So `transaction_payment` carries `payment_type` (the pointer) and `saft_predefined_basic_id`
+ * (the domain value), exactly as `journal_event` carries `saft_event_type` and
+ * `saft_predefined_basic_id`. U-4 writes the pointer; U-6 owns the mapping to the 12xxx domain.
+ */
+export type PaymentType = Brand<string, 'PaymentType'>;
+
+export const asPaymentType = (value: string): PaymentType => value as PaymentType;
 
 /**
  * C-05, ratified in SPEC §2 as a *** PRODUCT DECISION ***.
@@ -194,9 +220,9 @@ export type CorrectionKind = 'full_cancellation' | 'partial_refund';
  * Eleven fields, ten `;` separators. UTF-8. Adding a twelfth field breaks AC-7 — this is why the
  * receipt digest is not inside the signature (P-D5).
  *
- * Amounts arrive here ALREADY FORMATTED to exactly two decimals with `.`, no thousand separators,
- * `"0.00"` where there is no amount, never empty. The formatting of `MinorUnits` into that shape
- * is the canonical formatter's job and happens nowhere else.
+ * Amounts arrive here as `MinorUnits` — raw `bigint`, UNFORMATTED. Rendering them to exactly two
+ * decimals with `.`, no thousand separators, `"0.00"` where there is no amount and never empty, is
+ * the canonical formatter's job and happens there and nowhere else.
  */
 export interface CanonicalTransactionFields {
   /** The previous transaction's signature for the SAME (company, register). Literal `0` at a chain head. */
@@ -269,5 +295,8 @@ export const AUTHORITY_PINS = {
   xsd: 'v1.0.4',
 } as const;
 
-/** The version of `docs/CONTRACT.md` this file corresponds to. Both move together or neither does. */
-export const CONTRACT_VERSION = '1.0.0';
+/**
+ * The version of `docs/CONTRACT.md` this file corresponds to. Both move together or neither does,
+ * and `tests/db/migrate.test.ts` asserts that mechanically rather than trusting the sentence.
+ */
+export const CONTRACT_VERSION = '1.1.0';
