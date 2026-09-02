@@ -34,7 +34,7 @@ later, bounded item rather than a reason to reopen the contract now.
 
 ---
 
-## B-2 · U20 has no in-house answer — it may need the authority
+## B-2 · ~~U20 has no in-house answer~~ — ✅ **CLOSED by S-2, 2026-09-02**
 
 **Raised:** 2026-09-02, during P-1 verification. **Affects 2b, does not block it.**
 
@@ -46,3 +46,13 @@ If S-2 also fails to settle U20 from `technical-description-v153.pdf` and the si
 **U20 joins U19 + U16 in P-3's email** to `digital.salg@sktst.dk`. That would make P-3 — currently
 "blocks nothing" — a **blocker on U-4's correction path**. Flagged now so the escalation is cheap
 if S-2 comes back empty.
+
+
+> **B-2 closed.** S-2 answered U20 from the technical description and signature guideline rather
+> than the sample: **P-D7 confirmed** — amounts stay positive, sign carried by `amntTp`. U20 does
+> **not** go into P-3's email. **U10 does**, and that is now tracked in `PLAN.md` §3 P-3 rather
+> than here, because it changed a pre-build item's blocking status instead of being new scope.
+>
+> S-2 did leave a consequence for U-4 that is *not* backlog and *is* in scope: the authority
+> applies `abs()` before the `amntTp` sign, so a leading `-` is silently swallowed and the XSD
+> won't catch it. Recorded at `PLAN.md` §2 P-D7.

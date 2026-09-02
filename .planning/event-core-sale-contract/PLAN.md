@@ -71,7 +71,7 @@ Each is a decision, not a preference; each carries what it costs.
 | **P-D4** | **Projections rebuild synchronously, inside the finalisation transaction.** (Closes SPEC O-2 / `ARCHITECTURE.md` open question 2.) | X-03 already serialises finalisation per register, and P-D6 serialises it per CVR — asynchronous projections would buy latency we are not spending anyway, while making AC-2's byte-identical comparison a race. Projections stay **pure functions of the event stream**, so the async option remains open without a schema change. | Finalisation latency includes projection writes. At a café's ~10³ transactions/day this is not a throughput concern; if it ever is, the purity is what makes the switch cheap. |
 | **P-D5** | **AC-15's "covered by the transaction signature" is built as: the receipt is a deterministic pure function of signed transaction data, and its SHA-256 digest is stored on the transaction row.** | The signed string is **fixed at 11 fields by AC-8**; a twelfth field fails AC-7. So the bytes cannot be inside the signature. What *is* achievable — and what § 22 and § 64 nr. 10–11 actually need — is that the receipt is re-derivable, tamper-evident and provably the one issued. Determinism + a stored digest gives that, and the digest is protected by the append-only journal. | The digest is not itself signed by OCES3. Stated plainly rather than implied. **Flagged for human confirmation at this gate** (§0). |
 | **P-D6** | **The consecutive number is allocated by a `SELECT … FOR UPDATE` / `UPDATE … RETURNING` on a per-company counter row, inside the finalisation transaction.** Behind a `NumberAllocator` port. | RESEARCH §2's recommended option. Gap-free *because* it rolls back with the transaction — unlike a Postgres `SEQUENCE`, which rolls forward and leaves gaps. Row-level locking works identically on PGlite and Postgres; advisory locks are avoided for that reason. | Finalisation is serialised **per CVR**, stricter than X-03's per-register. Accepted at café volumes. The port is what lets Milestone 3 replace the strategy without touching the schema. |
-| **P-D7** | **Negative amounts default to: amounts stay positive, sign is carried by `amntTp = D`.** (RESEARCH U20.) | CONFIRMATIONS §4.2 publishes the rule *"revenue increase = `C`, decrease = `D`"*, which is only meaningful if the magnitude is unsigned. This is the reading, not a guess — but it is a reading. | **S-2 must confirm it against the sample `saf-t.zip` before U-4 finalises a correction.** If the sample disagrees, one constant in `format/canonical.ts` changes and its test vectors are regenerated — deliberately a one-file blast radius. |
+| **P-D7** | **Negative amounts default to: amounts stay positive, sign is carried by `amntTp = D`.** (RESEARCH U20.) | CONFIRMATIONS §4.2 publishes the rule *"revenue increase = `C`, decrease = `D`"*, which is only meaningful if the magnitude is unsigned. This was the reading, not a guess. | ✅ **CONFIRMED by S-2, 2026-09-02** — from the technical description and signature guideline, *not* from the sample, which contains no negative amount at all (`tools/authority/README.md` §Correction 2). **U20 is closed.** ⚠️ **But S-2 found the consequence:** the authority applies `abs()` before applying the `amntTp` sign, so a leading `-` is **silently swallowed** — `-50.00` with `amntTp=C` reads as **+50.00** — and the XSD will not catch it (`Amount2decimals` has no `minInclusive`). **U-4 must reject a negative magnitude at the boundary rather than rely on the format.** |
 | **P-D8** | **The signed message is persisted verbatim** on the transaction row (`signed_message`), alongside the signature. | A 5-year statutory record must be verifiable in year four by someone who does not have our formatter. Storing the exact bytes signed makes re-verification independent of code drift, and makes AC-8 checkable by inspection. | ~150 bytes/transaction of redundancy. A test asserts the stored bytes equal a fresh re-derivation, so the redundancy cannot silently diverge. |
 | **P-D9** | **Migrations are plain numbered `.sql` files with a ~50-line runner.** No ORM, no migration library. Data access is hand-written SQL in a narrow repository module. | AC-1 requires a **review pass finding no mutating statement against journal tables**. That review is only cheap if the SQL is visible and confined to a handful of files. An ORM would scatter generated mutation paths across the codebase and make the criterion unreviewable. | Hand-written SQL and hand-written row mapping. Accepted; the schema is frozen by statute, so the churn an ORM saves does not exist here. |
 | **P-D10** | **Node 22 LTS pinned** in `.nvmrc` and `engines`. | RESEARCH R-5. Node 20 is EOL (April 2026) and this is the first commit of a product with 5-year retention. RESEARCH's spike used only long-standing `node:crypto` API, so the result is stable across 20 → 22. | **The machine currently runs 20.10.0** — installing Node 22 is a pre-build human action (§3, P-2). |
@@ -86,7 +86,7 @@ Build does not start until every box is ticked. Three of the four are the human'
 |---|---|---|---|---|
 | **P-1** | **Vendor the authority assets into the repo** — signature validation script **v1.0.9 (12/06/2026)**, the **krypterings-verifikationsscript**, the sample **`saf-t.zip`**, and the pinned technical description **v1.5.3** (for §6.2 `ctLine`) — into `tools/authority/`, each with URL + read date per this project's convention. | **agent, local session — human verifies versions + checksums** (reassigned 2026-09-02, §0) | **S-2, U-2, U-6** | RESEARCH R-1. **Four separate open items wait on this one action** — AC-7, U20, `ctLine`'s field list, and U10's mid-range event codes. ~~Danish authority domains are recorded as blocked from cloud sessions, so no agent can do it.~~ **Withdrawn 2026-09-02** — that is the cloud-session finding, and this is a local session with proven direct egress (§0). **This is the single highest-value pre-build action.** |
 | **P-2** | **Install Node 22 LTS.** | human | U-0 | P-D10. Cheap now, a migration of `engines` + CI matrix later. |
-| **P-3** | **Send one email to `digital.salg@sktst.dk` covering U19 + U16.** (Mon/Wed 10–12, Thu 14–16.) | human | **nothing** | RESEARCH §9.7. U19's answer changes what Milestone 3 costs; asking early beats asking accurately. Explicitly **not** a blocker — 2b builds to AC-5 as written either way. |
+| **P-3** | **Send one email to `digital.salg@sktst.dk` covering U19 + U16 — and now `U10` as a third question.** (Mon/Wed 10–12, Thu 14–16.) | human | ⚠️ **U-6** (was: nothing) | RESEARCH §9.7. U19's answer changes what Milestone 3 costs; asking early beats asking accurately. **Status changed 2026-09-02:** S-2 could not close **U10** from any vendored asset and declined to infer it, so U10 now rides on this email. 2b still builds to AC-5 as written either way, so P-3 does **not** block U-0…U-5 — but `docs/COMPLIANCE-MAP.md` cannot state a mid-range event code until it is answered. **See SPIKE.md §5 for the cheaper step to try first: vendor the standalone Code list v1.3.0 before emailing.** |
 | **P-4** | **Approve SPEC, review RESEARCH, approve this plan** — three commits. | human | everything | §0. |
 
 ---
@@ -152,6 +152,14 @@ the row most likely to be missed) · `sale.finalised` · `correction.recorded` �
 `report.x_generated` (J-20) · `report.z_generated` (J-19, logged **before** the counter reset) ·
 `system.clock_adjusted` (J-22) · `training.registration` (J-17).
 
+> 🛑 **Corrected by S-2, 2026-09-02 — this paragraph conflated two different fields.** The `13xxx`
+> values are **`predefinedBasicID`** values on a `basics` row of `basicType` 13. They are **not**
+> `eventType` values. `eventType` is a free `IdentificationString36` whose v1.5.3 example is the
+> string **`DRAWOPEN`** and whose value in the vendored sample export is **`104`** — not a 5-digit
+> code at all. **So U10 is two questions, not one**, and the column name **`saft_event_code` will
+> mislead U-6.** U-0 owns the schema: name the column for whichever field it actually holds, and if
+> both are needed they are two columns. The prohibition below stands and hardens.
+>
 > ⚠️ **`saft_event_code` is nullable and unpopulated at unit 0.** CONFIRMATIONS §4.3 records that
 > mid-range event codes `13003`–`13025` are unreliable in the code-list PDF (column misalignment) —
 > **U10**. **No mid-range event-code integer may be hard-coded** until S-2 reads them from the XSD in
@@ -262,6 +270,23 @@ ownership column is exhaustive and non-overlapping by construction.
 - **Key material:** **generated in test setup, in memory, or injected by env var. Never a fixture file** — RESEARCH R-3: `.gitignore` excludes `*.pem`/`*.key` and `.claude/settings.json` **denies** `Read(**/*.pem)`, so a coder agent reaching for a key fixture will be blocked by policy, and committing one would be wrong regardless. RSA-3072 keygen is ~1–2 s: once per suite, not per test.
 - **Verify:** **AC-7 — the vendored authority script v1.0.9 and the krypterings-verifikationsscript accept our signature, run as a test in CI** · a two-register stream walks **both** chains unbroken end to end (AC-6) · the first transaction seeds with literal `0` · **two tenants with two different keys** both sign and verify (AC-9) · a certificate whose subject ≠ CVR proves the two identities are not collapsed (AC-10) · the hex-string misreading and the single-hash variant are each asserted to produce a *different* signature — RESEARCH §3 showed the hex trap is **silent**, so it gets a test, not a comment.
 
+> **Three things S-2 established that U-2 must build to (2026-09-02):**
+> 1. **The construction is not what "SHA-512(SHA-512(message))" literally says.** Inner SHA-512 over
+>    the UTF-8 message; its **raw 64 bytes** are passed to an ordinary **RSA-PKCS1v15-SHA512** sign
+>    that applies the outer hash itself. Hashing twice and raw-signing the result is a *different*
+>    signature with no warning. The exact recipe and a verifying one-liner are in
+>    `tests/fixtures/authority-vectors.json` → `canonical_form.construction`. **This trap caught the
+>    orchestrator during review; assume it will catch you.**
+> 2. **The assertion about the single-hash variant must stay "differs", never "the script rejects it".**
+>    S-2 found both authority scripts try a *list* of padding × message-form combinations and
+>    therefore **accept the single-hash variant too** (as `type was: encoded`). Only the hex misread
+>    is actually rejected. The plan's wording above is already correct — do not "improve" it.
+> 3. ⚠️ **v1.0.9 never verifies the first transaction of a register.** It seeds `prev_signature = "0"`,
+>    skips that transaction and starts at the second. So **any CI fixture for AC-7 needs ≥2
+>    transactions per register, or v1.0.9 silently verifies nothing and the test is worthless.**
+>    AC-6's literal-`0` chain head is therefore *not* testable through v1.0.9 — the
+>    krypterings-verifikationsscript is what proves it.
+
 #### **U-3 · Consecutive number allocator**
 - **spec-ref:** **AC-5** · J-04 · X-02(a).
 - **Owns:** `src/numbering/port.ts` · `src/numbering/counter-allocator.ts` · `tests/numbering/**`
@@ -292,6 +317,11 @@ ownership column is exhaustive and non-overlapping by construction.
 - **Depends on:** U-0 (schema) **and S-2** (`ctLine`, U10, U20).
 - **Owns:** `docs/COMPLIANCE-MAP.md` · `docs/SAFT-SUFFICIENCY.md` · **`docs/ERD.md`** · `tests/compliance/field-contract.test.ts` · `tests/compliance/saft-sufficiency.test.ts`
 - **Contract:** `docs/COMPLIANCE-MAP.md` is a **row-by-row table over J-01…J-27**, naming for each: a field, an event type, a capability deferred *with its roadmap item*, or a deployment constraint. `docs/SAFT-SUFFICIENCY.md` covers **all 16 mandatory `cashtransaction` elements** plus `ctLine`, over `company → location → cash register → cash transaction`, pinned **v1.5.3 / v1.5.2 / v1.3.0**.
+  ⚠️ **Build it from the XSD, not the PDF (S-2, 2026-09-02).** The §6.2 column misalignment
+  CONFIRMATIONS §4.3 flagged is **not cosmetic**: read from the PDF, the `vat` and `savings`
+  repetitions come out as `0..U`/`0..1` — the **reverse** of the XSD's `0..1`/`0..U`. Use the PDF
+  **only** for the conditional `Req` flags the XSD cannot express. `ctLine`'s 23 children are
+  already tabulated in `SPIKE.md`.
 - **Must not:** ship an XML writer. **D2 is a sufficiency proof, not the writer** — E-10 is its own later item. **Every unmapped element gets a pending or failing test naming it.** Under-building stays *visible*; that is the whole purpose of R1.
 - **Citation hygiene (U14, SPEC O-3):** cite **the provision and the read date**, never `BEK 1435/2023 § 64` as *the* consolidated text.
 - **Verify:** **`docs/ERD.md` exists — 2b's deliverable and the project's first** — drawn from the frozen contract and checked against §A · the field-contract test enumerates all 27 rows and fails on any unaccounted one · the sufficiency test fails on any unmapped mandatory element.
@@ -359,7 +389,8 @@ as **"review pending,"** never silently "done."
 | Verification steps tied to acceptance criteria | tech-lead | ✅ §8 |
 | Decisions `/plan` owed carry their trade-offs | tech-lead | ✅ §2 — P-D1…P-D10 |
 | **P-D5's reading of AC-15 confirmed** | **human** | ✅ **confirmed 2026-09-02** — built as deterministic render + stored digest; the digest is *not* itself OCES3-signed, and this is recorded rather than implied |
-| **Pre-build checklist P-1…P-3 complete** | **human** | ⏳ **P-1 reassigned to agent** (egress proven from this session — see below) · **P-2 open, blocks U-0** · P-3 blocks nothing |
+| **Pre-build checklist P-1…P-3 complete** | **human** | ⏳ **P-1 ✅ done** (`1583358`, agent-fetched, *human verification outstanding*) · **P-2 ☐ open — blocks U-0**, this machine runs Node 20.10.0 · **P-3 ☐ open — now blocks U-6**, U10 rides on it |
+| **S-2 spike passed** | tech-lead | ✅ **GREEN 2026-09-02** (`7777042`) — both authority scripts accept our signature; §4.4 frozen, U-2 may proceed |
 | **⚠️ Upstream: `SPEC.md` approved** | **human** | ✅ `455d5fc` |
 | **⚠️ Upstream: `RESEARCH.md` reviewed** | **human** | ✅ `6e3ac80` |
 | **Plan approved** | **human** | ✅ **approved 2026-09-02** |
