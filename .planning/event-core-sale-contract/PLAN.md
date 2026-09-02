@@ -86,7 +86,7 @@ Build does not start until every box is ticked. Three of the four are the human'
 |---|---|---|---|---|
 | **P-1** | **Vendor the authority assets into the repo** — signature validation script **v1.0.9 (12/06/2026)**, the **krypterings-verifikationsscript**, the sample **`saf-t.zip`**, and the pinned technical description **v1.5.3** (for §6.2 `ctLine`) — into `tools/authority/`, each with URL + read date per this project's convention. | **agent, local session — human verifies versions + checksums** (reassigned 2026-09-02, §0) | **S-2, U-2, U-6** | RESEARCH R-1. **Four separate open items wait on this one action** — AC-7, U20, `ctLine`'s field list, and U10's mid-range event codes. ~~Danish authority domains are recorded as blocked from cloud sessions, so no agent can do it.~~ **Withdrawn 2026-09-02** — that is the cloud-session finding, and this is a local session with proven direct egress (§0). **This is the single highest-value pre-build action.** |
 | **P-2** | **Install Node 22 LTS.** | human | U-0 | P-D10. Cheap now, a migration of `engines` + CI matrix later. |
-| **P-3** | **Send one email to `digital.salg@sktst.dk` covering U19 + U16 — and now `U10` as a third question.** (Mon/Wed 10–12, Thu 14–16.) | human | ⚠️ **U-6** (was: nothing) | RESEARCH §9.7. U19's answer changes what Milestone 3 costs; asking early beats asking accurately. **Status changed 2026-09-02:** S-2 could not close **U10** from any vendored asset and declined to infer it, so U10 now rides on this email. 2b still builds to AC-5 as written either way, so P-3 does **not** block U-0…U-5 — but `docs/COMPLIANCE-MAP.md` cannot state a mid-range event code until it is answered. **See SPIKE.md §5 for the cheaper step to try first: vendor the standalone Code list v1.3.0 before emailing.** |
+| **P-3** | **Send one email to `digital.salg@sktst.dk` covering U19 + U16.** (Mon/Wed 10–12, Thu 14–16.) | human | **nothing** — ✅ reverted 2026-09-02 | RESEARCH §9.7. U19's answer changes what Milestone 3 costs; asking early beats asking accurately. **Briefly escalated to blocking U-6 when S-2 could not close U10, then reverted the same day:** SPIKE.md §5's "cheaper step first" was taken — the pinned Code list v1.3.0 had simply never been vendored — and it closed U10 outright. **U10 is off this email.** P-3 is back to blocking nothing; 2b builds to AC-5 as written either way. |
 | **P-4** | **Approve SPEC, review RESEARCH, approve this plan** — three commits. | human | everything | §0. |
 
 ---
@@ -152,6 +152,19 @@ the row most likely to be missed) · `sale.finalised` · `correction.recorded` �
 `report.x_generated` (J-20) · `report.z_generated` (J-19, logged **before** the counter reset) ·
 `system.clock_adjusted` (J-22) · `training.registration` (J-17).
 
+> ✅ **U10 CLOSED 2026-09-02 at code review.** The Code list v1.3.0 was pinned but had never been
+> vendored; it is now (`tools/authority/code-list-v130.pdf`) and it settles the codes outright — no
+> email needed. The "column misalignment" was a **`pdftotext -layout` artifact, not a defect in the
+> source**: with **`-raw`**, §2.5 is a clean contiguous table `13001`–`13028`. **Use `-raw`.**
+> `-layout` is not merely lossy, it is *wrong* — it reports `13008` as *"Open cash drawer"* when
+> `13008` is **X report** (`13005` is the drawer). Corroborated independently:
+> `technical-description-v153.pdf` §5.2 says X/Z reports use *"predefinedBasicID 13008 or 13009."*
+> The full table is in `tools/authority/README.md` §Correction 5. Mapping for §4.3's event types:
+> **`report.x_generated` → 13008 · `report.z_generated` → 13009 · `training.registration` → 13017 /
+> 13023 / 13024.** The ban below is lifted **for codes read from the Code list with `-raw` and
+> cross-checked against the technical description**; it still stands for any code taken from a
+> `-layout` extraction or inferred.
+>
 > 🛑 **Corrected by S-2, 2026-09-02 — this paragraph conflated two different fields.** The `13xxx`
 > values are **`predefinedBasicID`** values on a `basics` row of `basicType` 13. They are **not**
 > `eventType` values. `eventType` is a free `IdentificationString36` whose v1.5.3 example is the
@@ -176,7 +189,13 @@ there is no amount, never empty · `transDate` `YYYY-MM-DD` · `transTime` `hh:m
 = the café's **8-digit CVR**, no surrounding spaces · chain head seeds with the literal one-character
 string **`0`**.
 
-Signed value is **SHA-512(SHA-512(message))**, PKCS#1 v1.5, RSA-3072. The authority's **Python sample
+Signed value is **SHA-512(SHA-512(message))**, PKCS#1 v1.5, RSA-3072 — ⚠️ **but that phrase is
+ambiguous and the wrong reading is silent.** The construction is: inner SHA-512 over the UTF-8
+message, its **raw 64 bytes** passed to an ordinary **RSA-PKCS1v15-SHA512** sign that applies the
+outer hash itself. Hashing twice and raw-signing the result yields a *different* signature with no
+warning. **`docs/CONTRACT.md` must carry the unambiguous form, not this phrase** — the exact recipe
+and a verifying one-liner are in `tests/fixtures/authority-vectors.json` → `canonical_form.construction`,
+and match `signature-guideline-v152.pdf` §2.4.7's own published code. The authority's **Python sample
 and §4.2 format string govern; its C sample is erroneous** (omits the `;` after the previous
 signature) — both facts get a code comment, per RESEARCH §3.
 
@@ -251,7 +270,7 @@ ownership column is exhaustive and non-overlapping by construction.
 - **Owns:** `package.json` · `tsconfig.json` · `.nvmrc` · `vitest.config.ts` · `.github/workflows/ci.yml` · `db/migrations/0001_event_core.sql` · `db/migrate.ts` · `src/db/port.ts` · `src/db/pglite.ts` · `src/db/postgres.ts` · `src/contract/types.ts` · `docs/CONTRACT.md` · `README.md` (dev setup section)
 - **Contract it lands (frozen from here):** §4.1 identifiers · §4.2 entities · §4.3 event types · §4.5 `Db` port · §4.4's module *location* (empty file with the exported signature).
 - **Must not:** implement any behaviour. No signer, no allocator, no projections. **Empty but structurally real.**
-- **Verify:** `npm test` green on PGlite *and* CI green on real Postgres 17 · migration applies to an empty database and is idempotent · `docs/CONTRACT.md` states its version and the pins **v1.5.3 / v1.5.2 / v1.3.0** and what changing it costs.
+- **Verify:** `npm test` green on PGlite *and* CI green on real Postgres 17 · migration applies to an empty database and is idempotent · `docs/CONTRACT.md` states its version and the pins **v1.5.3 / v1.5.2 / v1.3.0 / XSD v1.0.4** — four documents, all four now vendored in `tools/authority/` — and what changing each costs.
 
 ### Wave B — three units in parallel *(all depend only on U-0)*
 
@@ -281,7 +300,17 @@ ownership column is exhaustive and non-overlapping by construction.
 >    S-2 found both authority scripts try a *list* of padding × message-form combinations and
 >    therefore **accept the single-hash variant too** (as `type was: encoded`). Only the hex misread
 >    is actually rejected. The plan's wording above is already correct — do not "improve" it.
-> 3. ⚠️ **v1.0.9 never verifies the first transaction of a register.** It seeds `prev_signature = "0"`,
+> 3. ⚠️ **AC-7's "run as a test in CI" is not free, and S-2 did not retire it.** Neither authority
+>    script has a non-interactive entry point: the krypterings script is an unbounded `while True:`
+>    `input()` loop that **never exits** and reports success only via loguru to stderr; v1.0.9 prompts
+>    for a path and for "delete report?", and emits an **XLSX report rather than an exit code**. Its
+>    `requirements.txt` pulls pandas/numpy/lxml/openpyxl/XlsxWriter/pyOpenSSL into a Node project's CI,
+>    and `validate_certificate.py` performs **live OCSP over the network on every run**. **U-2's first
+>    task is to decide and write down how AC-7 actually runs in CI** — a wrapper harness driving stdin
+>    and scraping output, scoped to the `Signature check` row while tolerating the three expected
+>    certificate findings; or AC-7's CI leg scoped to a re-implementation with the vendored scripts
+>    kept as a **manual** gate. Either is acceptable; leaving it undecided is not.
+> 4. ⚠️ **v1.0.9 never verifies the first transaction of a register.** It seeds `prev_signature = "0"`,
 >    skips that transaction and starts at the second. So **any CI fixture for AC-7 needs ≥2
 >    transactions per register, or v1.0.9 silently verifies nothing and the test is worthless.**
 >    AC-6's literal-`0` chain head is therefore *not* testable through v1.0.9 — the
@@ -316,7 +345,11 @@ ownership column is exhaustive and non-overlapping by construction.
 - **spec-ref:** **AC-12, AC-14, AC-16** · D2 · E-04, E-07, E-09.
 - **Depends on:** U-0 (schema) **and S-2** (`ctLine`, U10, U20).
 - **Owns:** `docs/COMPLIANCE-MAP.md` · `docs/SAFT-SUFFICIENCY.md` · **`docs/ERD.md`** · `tests/compliance/field-contract.test.ts` · `tests/compliance/saft-sufficiency.test.ts`
-- **Contract:** `docs/COMPLIANCE-MAP.md` is a **row-by-row table over J-01…J-27**, naming for each: a field, an event type, a capability deferred *with its roadmap item*, or a deployment constraint. `docs/SAFT-SUFFICIENCY.md` covers **all 16 mandatory `cashtransaction` elements** plus `ctLine`, over `company → location → cash register → cash transaction`, pinned **v1.5.3 / v1.5.2 / v1.3.0**.
+- **Contract:** `docs/COMPLIANCE-MAP.md` is a **row-by-row table over J-01…J-27**, naming for each: a field, an event type, a capability deferred *with its roadmap item*, or a deployment constraint. `docs/SAFT-SUFFICIENCY.md` covers **all 16 mandatory `cashtransaction` elements** plus `ctLine`, over `company → location → cash register → cash transaction`, pinned **v1.5.3 / v1.5.2 / v1.3.0 / XSD v1.0.4** (four documents — the XSD joined the set at code review, 2026-09-02).
+  ⚠️ **Build it from `saf-t.zip`'s XSD — which is v1.0.4, not the v1.0.3 also vendored.** The two
+  differ semantically (`Decimal8` loses `minInclusive="0"` in v1.0.4, and `Decimal8` types `vatPerc`,
+  so a negative VAT percentage is invalid under one and valid under the other). Do **not** diff them
+  as a cross-check. See `tools/authority/README.md` §Correction 4.
   ⚠️ **Build it from the XSD, not the PDF (S-2, 2026-09-02).** The §6.2 column misalignment
   CONFIRMATIONS §4.3 flagged is **not cosmetic**: read from the PDF, the `vat` and `savings`
   repetitions come out as `0..U`/`0..1` — the **reverse** of the XSD's `0..1`/`0..U`. Use the PDF
@@ -389,7 +422,7 @@ as **"review pending,"** never silently "done."
 | Verification steps tied to acceptance criteria | tech-lead | ✅ §8 |
 | Decisions `/plan` owed carry their trade-offs | tech-lead | ✅ §2 — P-D1…P-D10 |
 | **P-D5's reading of AC-15 confirmed** | **human** | ✅ **confirmed 2026-09-02** — built as deterministic render + stored digest; the digest is *not* itself OCES3-signed, and this is recorded rather than implied |
-| **Pre-build checklist P-1…P-3 complete** | **human** | ⏳ **P-1 ✅ done** (`1583358`, agent-fetched, *human verification outstanding*) · **P-2 ☐ open — blocks U-0**, this machine runs Node 20.10.0 · **P-3 ☐ open — now blocks U-6**, U10 rides on it |
+| **Pre-build checklist P-1…P-3 complete** | **human** | ⏳ **P-1 ✅ done** (`1583358`, agent-fetched, *human verification outstanding*) · **P-2 ☐ open — blocks U-0**, this machine runs Node 20.10.0 · **P-3 ☐ open — blocks nothing**, U10 closed without it |
 | **S-2 spike passed** | tech-lead | ✅ **GREEN 2026-09-02** (`7777042`) — both authority scripts accept our signature; §4.4 frozen, U-2 may proceed |
 | **⚠️ Upstream: `SPEC.md` approved** | **human** | ✅ `455d5fc` |
 | **⚠️ Upstream: `RESEARCH.md` reviewed** | **human** | ✅ `6e3ac80` |

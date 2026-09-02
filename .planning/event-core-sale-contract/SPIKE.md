@@ -169,3 +169,36 @@ column-misaligned.** No file we hold can adjudicate it.
    is the only route — but that is one download to find out.
 3. **No replan of §4.4.** It is confirmed verbatim against guideline v1.5.2 §4.2 and accepted by both
    scripts.
+
+---
+
+## Postscript — what changed after the code review (2026-09-02)
+
+S-2's verdict is unchanged and green. Four things it recorded have since moved, and this section is
+the correction rather than a rewrite of the sections above.
+
+**U10 is CLOSED — §5's recommendation was right and was taken.** §5 named vendoring the standalone
+Code list v1.3.0 as the cheap step before P-3's email. It was taken and it worked: the Code list was
+**pinned by the plan but had never been vendored**, and nobody had noticed. Extracted with
+`pdftotext -raw` (not `-layout`), §2.5 is a clean contiguous table `13001`–`13028`. The "column
+misalignment" `CONFIRMATIONS.md` §4.3 blamed on the PDF is **our own extraction mode**. `-layout` is
+actively wrong here — it reports `13008` as *"Open cash drawer"* when `13008` is **X report**.
+Corroborated from a second document: `technical-description-v153.pdf` §5.2 says X/Z reports use
+*"predefinedBasicID 13008 or 13009."* Full table in `tools/authority/README.md` §Correction 5.
+**P-3 is back to blocking nothing.**
+
+**The `13xxx` vs `eventType` diagnosis in §4 stands** and is the reason the closure is trustworthy —
+it is what made "read the Code list's `predefinedBasicID` table" the right move instead of hunting
+for an `eventType` enumeration that does not exist.
+
+**Two XSD versions are vendored and they differ.** Not noticed during the spike. `saf-t.zip` holds
+**v1.0.4**; `xsd-schema-definition-v103.zip` holds **v1.0.3**; the sole semantic difference is
+`Decimal8` losing `minInclusive="0"`, and `Decimal8` types `vatPerc`. §2's `ctLine` table is
+**unaffected** — none of its 23 children is `Decimal8` — but §2's phrase *"`SAF-T.xsd`, which is
+authoritative"* should have named the version. **U-6 uses v1.0.4.**
+
+**AC-7's CI leg is not retired.** The spike ran both scripts by hand with piped stdin. Neither has a
+non-interactive entry point — the krypterings script is a `while True:` `input()` loop that never
+exits; v1.0.9 prompts twice and emits an XLSX rather than an exit code, and does live OCSP on every
+run. **This is the integration cost S-2 was meant to retire and did not.** It is now U-2's first
+task, recorded at `PLAN.md` §6 U-2 note 3.

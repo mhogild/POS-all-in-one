@@ -5,7 +5,14 @@
     "never written into this repository. The private key is intentionally absent and unrecoverable,",
     "so these vectors are verify-only: U-2 asserts that OUR signer reproduces `signature` from",
     "`message` using its own key, and asserts the traps differ. It cannot re-sign these vectors.",
-    "Every signature here was accepted by Skattestyrelsen's own scripts - see SPIKE.md."
+    "PROVENANCE, precisely (corrected at code review 2026-09-02 - the earlier wording said",
+    "'accepted by Skattestyrelsen's own scripts', plural, which overstated it):",
+    "  * krypterings-verifikationsscript - accepted BOTH vectors below directly.",
+    "  * validation script v1.0.9 - was run on a DIFFERENT artifact: the vendored sample export",
+    "    re-signed with this key. It cannot ever have verified `v1-chain-head`, because v1.0.9",
+    "    seeds prev_signature='0' and SKIPS the first transaction of every register.",
+    "Do not cite this file as evidence that v1.0.9 blessed the chain head - it did not, and could",
+    "not. See SPIKE.md section 1 for exactly what each script covered."
   ],
   "spike": "S-2",
   "plan_ref": ".planning/event-core-sale-contract/PLAN.md#44",
@@ -39,7 +46,8 @@
       "Verify:         crypto.verify('sha512', crypto.createHash('sha512').update(msg).digest(), pub, sig)",
       "The `hex_misread` trap is passing that inner digest as a 128-char hex STRING instead of",
       "raw bytes. It does not verify, and nothing warns you - which is why it is a test, not a comment."
-    ]
+    ],
+    "companyIdent": "the cafe's 8-digit CVR, no surrounding spaces (PLAN.md 4.4). Both vectors use 12345678."
   },
   "key_material": {
     "$comment": "PUBLIC ONLY. No private key is present in this file or anywhere in this repository.",
