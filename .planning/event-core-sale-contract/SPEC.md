@@ -247,7 +247,7 @@ Every condition riding in from items 2a and 9 is discharged into a numbered crit
 | Acceptance criteria testable | product-manager | ✅ §3 — sixteen, each observable on the built artifact |
 | Out of scope stated | product-manager | ✅ §4 |
 | Dependencies and integration risks flagged | product-manager | ✅ §5 |
-| **Spec approved** | **human** | ☐ **pending** |
+| **Spec approved** | **human** | ✅ **approved 2026-09-02** — recorded as its own commit, per convention |
 
 > **An unapproved spec does not proceed to `/agent-team:research`.** Record approval as its own
 > commit, per this project's convention (`c16407c` item 1, `7099d05` item 2a).
