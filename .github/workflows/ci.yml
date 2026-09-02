@@ -1,0 +1,77 @@
+# CI — build unit U-0, item 2b.
+#
+# PLAN.md P-D2: two drivers behind one `Db` port, and the SAME migrations and the SAME suite run
+# against both. The PGlite leg is what a developer runs locally; the Postgres 17 leg is the only
+# thing that catches a PGlite-versus-Postgres divergence, so it runs on every push.
+#
+# PLAN.md P-D10, AS AMENDED 2026-09-02: Node **24** LTS, not 22. See `docs/CONTRACT.md` §8.
+#
+# Not here, and deliberately: Python 3.12 + `cryptography` (P-D3) and the authority validation
+# scripts (AC-7). PLAN.md §6 U-2 note 3 records that neither vendored script has a non-interactive
+# entry point, and that deciding how AC-7 actually runs in CI is U-2's first task. U-0 does not
+# pre-empt that decision by installing a toolchain for a job nobody has designed yet.
+
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: typecheck + suite (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['24']
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: pos
+          POSTGRES_PASSWORD: pos
+          POSTGRES_DB: pos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pos -d pos_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # Leg 1 — PGlite, in-process. DATABASE_URL is unset, which is what selects it.
+      - name: Migrate and test on PGlite
+        run: npm test
+
+      # Leg 2 — real Postgres 17. Same migration files, same suite, same assertions.
+      - name: Migrate on Postgres 17
+        run: npm run migrate
+        env:
+          DATABASE_URL: postgres://pos:pos@localhost:5432/pos_test
+
+      - name: Test on Postgres 17
+        run: npm test
+        env:
+          DATABASE_URL: postgres://pos:pos@localhost:5432/pos_test
