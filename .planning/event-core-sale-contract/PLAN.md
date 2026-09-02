@@ -1,0 +1,369 @@
+# PLAN — Item 2b · Event core & sale contract
+
+**Level 2 artifact · roadmap item 2b · phase `/plan`.** Owner: tech-lead.
+**Written:** 2026-09-02 · **Status:** ⏳ awaiting human approval (§9)
+**Inputs (the only two):** `.planning/event-core-sale-contract/SPEC.md` ·
+`.planning/event-core-sale-contract/RESEARCH.md`
+**Output consumed by:** `/agent-team:build` — one coder per build unit, in an isolated worktree.
+
+> **What this document is.** The executable decomposition: which units exist, what each one owns,
+> what contract it may not silently change, and how each is verified against the SPEC's acceptance
+> criteria. It makes the calls SPEC and RESEARCH deliberately left to `/plan` — stack, store,
+> module boundaries, sequencing — and names the ones it is *not* entitled to make.
+
+---
+
+## 0. ⚠️ Three gates are open upstream of this plan. Read before approving.
+
+| Gate | Owner | State | Consequence |
+|---|---|---|---|
+| **`SPEC.md` approved** | human | ☐ **open** — its own §7 last box is unticked, and **no approval commit exists**. This project records approvals as their own commit (`c16407c` item 1, `7099d05` item 2a); 2b's spec arrived inside `5a20e11 wip: auto-save`. | The Definition of Ready in `CLAUDE.md` forbids `/build` touching a unit without an approved spec. **This plan does not carry the spec through its gate.** |
+| **`RESEARCH.md` reviewed** | human | ☐ **open** — §Sign-off last two boxes unticked. | Same. This plan rests on RESEARCH §1–§5 heavily; if any of it is rejected at review, §2 and §4 below are the sections that move. |
+| **`PLAN.md` approved** | human | ☐ **open** — this document, §9. | Third of three. |
+
+**Recommended order:** approve SPEC (one commit) → review RESEARCH (one commit) → complete the
+pre-build checklist §3 → approve this plan (one commit) → `/agent-team:build`. Approving this plan
+while the spec is unapproved would invert the pipeline and is not recommended.
+
+**One SPEC criterion cannot be built as literally worded.** AC-15 says the rendered receipt is
+*"covered by the transaction signature."* It cannot be, in the literal sense: AC-8 fixes the signed
+string as exactly **11 published fields** and adding a twelfth would break AC-7. §2 **P-D5** records
+the reading this plan builds to, and the human should confirm it at the gate — it is the only place
+this plan interprets rather than implements.
+
+---
+
+## 1. Sizing, honestly
+
+RESEARCH §0.2 is right and the plan adopts it: **2b is the first commit of application code in this
+repository.** It lands the toolchain, the migration mechanism, the test runner, the database
+strategy and CI *at the same time* as it lands the event core. Seven units, four waves, two spikes
+ahead of them. That is the size; shrinking the plan would not shrink the work.
+
+**What makes it tractable:** the schema is dictated by statute rather than discovered, and item 2a
+already enumerated it. The units below are mostly *transcription under a frozen contract*, and the
+genuinely uncertain part — the signature — has one spike in front of it and one authority-owned
+script as its judge.
+
+---
+
+## 2. Decisions this plan makes (SPEC and RESEARCH left these to `/plan`)
+
+Each is a decision, not a preference; each carries what it costs.
+
+| # | Decision | Rationale | Trade-off accepted |
+|---|---|---|---|
+| **P-D1** | **Stack ratified: TypeScript on Node, Postgres, one deployable, one package.** `docs/ARCHITECTURE.md`'s candidate stack is confirmed, not re-opened. **npm** (present, 10.2.3) — not pnpm (absent). **Vitest** as the only test framework. | RESEARCH §3 proved on this exact stack that Node's standard library reproduces the authority's construction **byte-identically, with no third-party crypto dependency**. That is evidence, and it is the highest-risk part of the item. Vitest is TS-native, so the first commit needs no build step to run a test. | A second language (Python) enters the toolchain anyway — see P-D3. Accepted; it is an acceptance-test dependency, not a runtime one. |
+| **P-D2** | **Two database drivers behind one `Db` port: PGlite in local dev/test, real Postgres 17 in CI and production.** Migrations and the whole suite run identically against both. | Verified on this machine: **no Docker, no `psql`, no pnpm**. Testcontainers is not an option, and AC-2 needs a *disposable empty store per run*. PGlite is in-process, needs no install, and gives a genuinely empty database per test file. The remote `mhogild/POS-all-in-one` exists, so CI gets a real Postgres service container for free — divergence is caught there, every push. | PGlite is Postgres-in-WASM; a behaviour that differs silently would be caught only in CI, not locally. Mitigated by running the *same* migrations and the *same* suite on both, and by keeping SQL plain (no extensions, no advisory locks — see P-D6). |
+| **P-D3** | **Python is a build-time dependency, declared.** `python 3.12` + `cryptography` in the CI image; the authority's validation scripts invoked as acceptance tests. | RESEARCH R-2. AC-7 is one of the verifier's two headline tests and the script is Python. Pretending otherwise means AC-7 never runs in CI. Both are already present locally (3.12.10 / `cryptography` 45.0.5). | Contributors need Python. Named in the README rather than discovered. |
+| **P-D4** | **Projections rebuild synchronously, inside the finalisation transaction.** (Closes SPEC O-2 / `ARCHITECTURE.md` open question 2.) | X-03 already serialises finalisation per register, and P-D6 serialises it per CVR — asynchronous projections would buy latency we are not spending anyway, while making AC-2's byte-identical comparison a race. Projections stay **pure functions of the event stream**, so the async option remains open without a schema change. | Finalisation latency includes projection writes. At a café's ~10³ transactions/day this is not a throughput concern; if it ever is, the purity is what makes the switch cheap. |
+| **P-D5** | **AC-15's "covered by the transaction signature" is built as: the receipt is a deterministic pure function of signed transaction data, and its SHA-256 digest is stored on the transaction row.** | The signed string is **fixed at 11 fields by AC-8**; a twelfth field fails AC-7. So the bytes cannot be inside the signature. What *is* achievable — and what § 22 and § 64 nr. 10–11 actually need — is that the receipt is re-derivable, tamper-evident and provably the one issued. Determinism + a stored digest gives that, and the digest is protected by the append-only journal. | The digest is not itself signed by OCES3. Stated plainly rather than implied. **Flagged for human confirmation at this gate** (§0). |
+| **P-D6** | **The consecutive number is allocated by a `SELECT … FOR UPDATE` / `UPDATE … RETURNING` on a per-company counter row, inside the finalisation transaction.** Behind a `NumberAllocator` port. | RESEARCH §2's recommended option. Gap-free *because* it rolls back with the transaction — unlike a Postgres `SEQUENCE`, which rolls forward and leaves gaps. Row-level locking works identically on PGlite and Postgres; advisory locks are avoided for that reason. | Finalisation is serialised **per CVR**, stricter than X-03's per-register. Accepted at café volumes. The port is what lets Milestone 3 replace the strategy without touching the schema. |
+| **P-D7** | **Negative amounts default to: amounts stay positive, sign is carried by `amntTp = D`.** (RESEARCH U20.) | CONFIRMATIONS §4.2 publishes the rule *"revenue increase = `C`, decrease = `D`"*, which is only meaningful if the magnitude is unsigned. This is the reading, not a guess — but it is a reading. | **S-2 must confirm it against the sample `saf-t.zip` before U-4 finalises a correction.** If the sample disagrees, one constant in `format/canonical.ts` changes and its test vectors are regenerated — deliberately a one-file blast radius. |
+| **P-D8** | **The signed message is persisted verbatim** on the transaction row (`signed_message`), alongside the signature. | A 5-year statutory record must be verifiable in year four by someone who does not have our formatter. Storing the exact bytes signed makes re-verification independent of code drift, and makes AC-8 checkable by inspection. | ~150 bytes/transaction of redundancy. A test asserts the stored bytes equal a fresh re-derivation, so the redundancy cannot silently diverge. |
+| **P-D9** | **Migrations are plain numbered `.sql` files with a ~50-line runner.** No ORM, no migration library. Data access is hand-written SQL in a narrow repository module. | AC-1 requires a **review pass finding no mutating statement against journal tables**. That review is only cheap if the SQL is visible and confined to a handful of files. An ORM would scatter generated mutation paths across the codebase and make the criterion unreviewable. | Hand-written SQL and hand-written row mapping. Accepted; the schema is frozen by statute, so the churn an ORM saves does not exist here. |
+| **P-D10** | **Node 22 LTS pinned** in `.nvmrc` and `engines`. | RESEARCH R-5. Node 20 is EOL (April 2026) and this is the first commit of a product with 5-year retention. RESEARCH's spike used only long-standing `node:crypto` API, so the result is stable across 20 → 22. | **The machine currently runs 20.10.0** — installing Node 22 is a pre-build human action (§3, P-2). |
+
+---
+
+## 3. Pre-build checklist — none of this is a coder's job
+
+Build does not start until every box is ticked. Three of the four are the human's.
+
+| # | Action | Owner | Blocks | Why it cannot wait |
+|---|---|---|---|---|
+| **P-1** | **Vendor the authority assets into the repo** — signature validation script **v1.0.9 (12/06/2026)**, the **krypterings-verifikationsscript**, the sample **`saf-t.zip`**, and the pinned technical description **v1.5.3** (for §6.2 `ctLine`) — into `tools/authority/`, each with URL + read date per this project's convention. | **human, local session** | **S-2, U-2, U-6** | RESEARCH R-1. **Four separate open items wait on this one action** — AC-7, U20, `ctLine`'s field list, and U10's mid-range event codes. Danish authority domains are recorded as blocked from cloud sessions, so no agent can do it. **This is the single highest-value pre-build action.** |
+| **P-2** | **Install Node 22 LTS.** | human | U-0 | P-D10. Cheap now, a migration of `engines` + CI matrix later. |
+| **P-3** | **Send one email to `digital.salg@sktst.dk` covering U19 + U16.** (Mon/Wed 10–12, Thu 14–16.) | human | **nothing** | RESEARCH §9.7. U19's answer changes what Milestone 3 costs; asking early beats asking accurately. Explicitly **not** a blocker — 2b builds to AC-5 as written either way. |
+| **P-4** | **Approve SPEC, review RESEARCH, approve this plan** — three commits. | human | everything | §0. |
+
+---
+
+## 4. The frozen contract
+
+This is what unit 0 lands and what **no later unit may change without coming back to this document**.
+It is written here so a reviewer can evaluate it cold, before any code exists.
+
+### 4.1 The three identifiers — frozen, and never collapsed
+
+RESEARCH §1 names this as the single most likely thing for a coder to collapse. It is therefore the
+first line of the contract.
+
+| Identifier | Minted by | When | Load-bearing on | Replay behaviour |
+|---|---|---|---|---|
+| `event_id` (UUID v7) | **client** | at user action | idempotent replay, dedup, offline (C3) | **the dedup key** |
+| `trans_id` | **client** (may equal the event id) | at user action | internal transaction identity → SAF-T `transID` | replayed as data |
+| `nr` | **server**, per CVR | **at finalisation, immediately before signing** | momsbekendtgørelsen § 64 nr. 2 litra b | **read from the event, never re-allocated** |
+
+> **The rule that makes AC-2 and AC-5 compatible:** `nr` is not business logic — it is a *statutory
+> attribute recorded onto the event at finalisation and immutable thereafter*. Replay reads it.
+> A replay that re-derives `nr` fails AC-2 the moment two registers interleave. A test asserts this
+> directly (`replay-does-not-reallocate-nr`).
+
+A canonical UUID string is exactly 36 characters, so `trans_id` fits `IdentificationString36`
+without truncation. Used deliberately.
+
+### 4.2 Entities (migration `0001_event_core.sql`, owned by unit 0)
+
+Hierarchy is the mandated SAF-T export shape (E-04), not a guess:
+`company → location → cash_register → journal_transaction → transaction_line`.
+
+| Table | Carries | Discharges |
+|---|---|---|
+| `company` | `cvr` (8 chars), name | J-03, AC-4 |
+| `location` | company_id, name | E-04, C5, AC-4 |
+| `cash_register` | company_id, location_id, **`register_id`** (SAF-T, signed) **and** **`system_serial_number`** (statutory system serial) — **two distinct identifiers** | **J-06 (a) and (b)**, AC-4 |
+| `employee` | company_id, `emp_id` | J-07, AC-4 |
+| `signing_key` | company_id, cash_register_id, `key_version`, `certificate_pem`, valid_from/to | **R-6**, AC-9, AC-11 |
+| `chain_segment` | company_id, cash_register_id, signing_key_id, `seed_signature`, opened_at, closed_at | **AC-11** — chain segments representable across certificate rotation (U16) without resolving U16 |
+| `consecutive_number_counter` | company_id **PK**, `next_value` | **AC-5**, P-D6 |
+| `journal_event` | `event_id` **PK** (client), company/location/register/employee, `event_type`, `occurred_at` (timestamptz, **UTC is the truth**), `recorded_at`, `payload` jsonb, `schema_version` | AC-1, AC-2, **J-01** |
+| `journal_transaction` | company_id, cash_register_id, `nr`, `trans_id`, `trans_type`, `trans_date`, `trans_time`, `emp_id`, `trans_amnt_in_minor`, `trans_amnt_ex_minor`, `currency`, `amnt_tp`, `void_transaction`, `training_id`, `signature`, `previous_signature`, `signed_message`, `signing_key_id`, `chain_segment_id`, `receipt_digest`, `corrects_transaction_id`, `correction_kind`, `started_at`, `finalised_at` | AC-3, AC-5, AC-6, AC-8, AC-13, AC-15, **J-04, J-05, J-08–J-11, J-17** |
+| `transaction_line` | transaction_id, `nr`, `line_id`, `line_type`, `line_amnt_in_minor`, `line_amnt_ex_minor`, `amnt_tp`, `art_id`, `qnt`, **`tax_rule` jsonb (the rule as applied, on the line)** | **AC-3, C7, R-10**, `ctLine` |
+| `transaction_payment` | transaction_id, `payment_code` (12001–12999), `amount_minor`, `digital_payment_ref` | **J-18, J-21, X-04** |
+| `rendered_receipt` | transaction_id, `bytes`, `content_type`, `renderer_version`, rendered_at | **AC-15, D3, T-05** |
+| `proj_register_day_totals`, `proj_tender_totals`, `proj_seller_totals` | derived only | AC-2, **J-21, J-25** |
+| `schema_migrations` | runner bookkeeping | — |
+
+**Money:** every amount is `bigint` minor units with `currency` explicit. **No float anywhere, at any
+layer** (C7). Formatting to two decimals happens *only* at the canonical-form boundary.
+
+**Time:** `occurred_at` is a UTC instant and is the truth. `trans_date`/`trans_time` are the
+**Europe/Copenhagen rendering** used for the signed string. **Nothing orders by timestamp** —
+RESEARCH §4.1: during the October DST fallback two transactions an hour apart render the same local
+string. Chain order and `nr` are the only orderings, which is what S-08 §2.2 requires anyway.
+
+### 4.3 Event types (AC-12 — event types, not fields)
+
+`sale.started` · `sale.line_added` · **`sale.discontinued`** (J-01 + J-05 — RESEARCH §6 names this
+the row most likely to be missed) · `sale.finalised` · `correction.recorded` · `void.recorded` ·
+`report.x_generated` (J-20) · `report.z_generated` (J-19, logged **before** the counter reset) ·
+`system.clock_adjusted` (J-22) · `training.registration` (J-17).
+
+> ⚠️ **`saft_event_code` is nullable and unpopulated at unit 0.** CONFIRMATIONS §4.3 records that
+> mid-range event codes `13003`–`13025` are unreliable in the code-list PDF (column misalignment) —
+> **U10**. **No mid-range event-code integer may be hard-coded** until S-2 reads them from the XSD in
+> `saf-t.zip`. `13001`, `13002` and `13028` are unambiguous and may be used.
+
+### 4.4 The canonical form (AC-8) — frozen, one module, one implementation
+
+```
+previous_signature;nr;transID;transType;transDate;transTime;empID;transAmntIn;transAmntEx;registerID;companyIdent
+```
+
+UTF-8 · separator `;` · amounts exactly two decimals with `.`, no thousand separators, `"0.00"` where
+there is no amount, never empty · `transDate` `YYYY-MM-DD` · `transTime` `hh:mm:ss` · `companyIdent`
+= the café's **8-digit CVR**, no surrounding spaces · chain head seeds with the literal one-character
+string **`0`**.
+
+Signed value is **SHA-512(SHA-512(message))**, PKCS#1 v1.5, RSA-3072. The authority's **Python sample
+and §4.2 format string govern; its C sample is erroneous** (omits the `;` after the previous
+signature) — both facts get a code comment, per RESEARCH §3.
+
+**One formatter, shared by the signer and the future SAF-T writer** (RESEARCH §4.5). Not two
+implementations that agree today. `src/format/canonical.ts` is owned by exactly one unit and imported
+by the rest.
+
+### 4.5 Ports (frozen signatures — a unit may implement, never widen)
+
+```ts
+// src/db/port.ts            — unit 0
+interface Db { query<T>(sql: string, params?: unknown[]): Promise<T[]>; transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T>; }
+
+// src/signing/port.ts       — unit 2
+interface SigningPort {
+  resolve(companyId: string, cashRegisterId: string): Promise<{ keyVersion: string; certificatePem: string }>;
+  sign(companyId: string, cashRegisterId: string, message: string): Promise<{ signature: string; keyVersion: string }>;
+}
+
+// src/numbering/port.ts     — unit 3
+interface NumberAllocator { allocate(tx: Db, companyId: string): Promise<string>; }
+```
+
+**`resolve` takes `(company, cashRegister)` and there is no other overload.** AC-9: no
+`SUPPLIER_CERT` global, nothing baked into the signer's construction. In Milestone 1 every lookup
+returns the supplier certificate — **the indirection is the point**, and it is the one condition with
+a real migration cost if skipped.
+
+**AC-10 belongs to the signer, asserted not commented:** the **certificate** identifies *us*, the
+leverandør; `companyIdent` in the signed string is the **café's CVR**. A test configures a certificate
+whose subject is *not* the CVR and asserts both values reach their correct places.
+
+---
+
+## 5. Spikes — sequenced ahead of the units that depend on them
+
+Per the plan skill: any named top risk from RESEARCH gets a real end-to-end spike **before** its
+dependents. Not a docs read.
+
+### S-1 · Vendor the authority assets *(human, local session — see §3 P-1)*
+Not an agent task. It is listed as a spike because **S-2 and U-2 are blocked on it**, and blocked
+work should be visible in the sequence rather than discovered at build time.
+
+### S-2 · End-to-end signature validation spike
+**Retires:** RESEARCH R-1's consequences · **U20** · `ctLine`'s field list · **U10**.
+**Depends on:** S-1. **Blocks:** U-2 (done-ness), U-4 (corrections), U-6 (mapping completeness).
+
+Throwaway, in the scratchpad; the *outputs* are committed, the spike code is not.
+
+| Question | Method | Output committed |
+|---|---|---|
+| Does script **v1.0.9** accept a signature produced by our canonical form + double hash? | Generate an RSA-3072 dev key, sign a known vector, run the vendored script and the krypterings-verifikationsscript against it. | `tests/fixtures/authority-vectors.json` — message, key, expected signature |
+| **U20** — how is a negative amount represented inside the signed string? | Read a correction/return transaction out of the sample `saf-t.zip`. | Confirms or overturns **P-D7**; one constant in `format/canonical.ts` |
+| **`ctLine`** — the full field list at v1.5.3 §6.2 | Read the vendored technical description + XSD. | `docs/SAFT-SUFFICIENCY.md` seed |
+| **U10** — mid-range event codes `13003`–`13025` | Read the XSD in `saf-t.zip`, not the PDF. | The `saft_event_code` values U-6 may use |
+
+**Exit:** a `SPIKE.md` of ≤1 page in `.planning/event-core-sale-contract/`, the fixtures committed,
+and RESEARCH's U20 answered either way. **If the script rejects our signature, build does not start
+— we replan §4.4.** That is the whole reason the spike is first.
+
+---
+
+## 6. Build units
+
+Seven units. Every unit: one coder, one fresh worktree, **zero shared production files** — the
+ownership column is exhaustive and non-overlapping by construction.
+
+### Wave A — the contract foundation *(serial, alone)*
+
+#### **U-0 · Toolchain, schema and frozen contract**
+- **spec-ref:** enables all; directly AC-4 (dimensions exist from the first migration), AC-16 (contract written down).
+- **Owns:** `package.json` · `tsconfig.json` · `.nvmrc` · `vitest.config.ts` · `.github/workflows/ci.yml` · `db/migrations/0001_event_core.sql` · `db/migrate.ts` · `src/db/port.ts` · `src/db/pglite.ts` · `src/db/postgres.ts` · `src/contract/types.ts` · `docs/CONTRACT.md` · `README.md` (dev setup section)
+- **Contract it lands (frozen from here):** §4.1 identifiers · §4.2 entities · §4.3 event types · §4.5 `Db` port · §4.4's module *location* (empty file with the exported signature).
+- **Must not:** implement any behaviour. No signer, no allocator, no projections. **Empty but structurally real.**
+- **Verify:** `npm test` green on PGlite *and* CI green on real Postgres 17 · migration applies to an empty database and is idempotent · `docs/CONTRACT.md` states its version and the pins **v1.5.3 / v1.5.2 / v1.3.0** and what changing it costs.
+
+### Wave B — three units in parallel *(all depend only on U-0)*
+
+#### **U-1 · Append-only enforcement and the journal repository**
+- **spec-ref:** **AC-1** · J-14 stk. 2 · C-01, C-02.
+- **Owns:** `src/journal/repository.ts` · `src/journal/append-only.ts` · `tests/journal/**` · `tools/lint/no-journal-mutation.ts`
+- **Contract:** the repository exposes `append(tx, event)` and read functions **only**. No `update*`, no `delete*`, at any visibility.
+- **Must not:** touch migrations. Database-level GRANTs and backup posture are **SPEC O-4's named residue**, deliberately out of this unit — application-code enforcement only.
+- **Verify:** a test attempts `UPDATE` and `DELETE` on `journal_event` and `journal_transaction` through every exported path and **fails** · `tools/lint/no-journal-mutation.ts` greps the whole `src/` tree for mutating SQL against journal tables and **fails CI** on a hit · a reviewer's read of the data layer finds no mutating statement.
+
+#### **U-2 · Canonical formatter, signing port, dev-key driver, chain**
+- **spec-ref:** **AC-6, AC-7, AC-8, AC-9, AC-10, AC-11** · J-08–J-13.
+- **Depends on:** U-0 **and S-2**.
+- **Owns:** `src/format/canonical.ts` · `src/signing/port.ts` · `src/signing/dev-key-driver.ts` · `src/signing/chain.ts` · `src/signing/key-store.ts` · `tests/signing/**` · `tests/acceptance/authority-script.test.ts`
+- **Contract:** §4.4 canonical form · §4.5 `SigningPort`. **`resolve(company, cashRegister)` has no other overload.**
+- **Key material:** **generated in test setup, in memory, or injected by env var. Never a fixture file** — RESEARCH R-3: `.gitignore` excludes `*.pem`/`*.key` and `.claude/settings.json` **denies** `Read(**/*.pem)`, so a coder agent reaching for a key fixture will be blocked by policy, and committing one would be wrong regardless. RSA-3072 keygen is ~1–2 s: once per suite, not per test.
+- **Verify:** **AC-7 — the vendored authority script v1.0.9 and the krypterings-verifikationsscript accept our signature, run as a test in CI** · a two-register stream walks **both** chains unbroken end to end (AC-6) · the first transaction seeds with literal `0` · **two tenants with two different keys** both sign and verify (AC-9) · a certificate whose subject ≠ CVR proves the two identities are not collapsed (AC-10) · the hex-string misreading and the single-hash variant are each asserted to produce a *different* signature — RESEARCH §3 showed the hex trap is **silent**, so it gets a test, not a comment.
+
+#### **U-3 · Consecutive number allocator**
+- **spec-ref:** **AC-5** · J-04 · X-02(a).
+- **Owns:** `src/numbering/port.ts` · `src/numbering/counter-allocator.ts` · `tests/numbering/**`
+- **Contract:** §4.5 `NumberAllocator`. Allocation happens **inside the caller's transaction** (P-D6) — the port takes `tx`, never opens its own.
+- **Must not:** use a Postgres `SEQUENCE` or `IDENTITY` (rolls forward on rollback → gaps), or advisory locks (P-D2 portability).
+- **Verify:** **two registers under one CVR interleaving transactions produce a single gap-free series** (AC-5's stated demonstration) · a rolled-back finalisation consumes **no** number · two companies' series are independent · concurrent allocation under load produces no duplicate and no gap.
+
+### Wave C — the integrating unit *(serial, after B)*
+
+#### **U-4 · Event log, finalisation, replay, projections, money and tax**
+- **spec-ref:** **AC-2, AC-3, AC-13** · C3, C7, R-10 · C-01…C-05 · J-24.
+- **Depends on:** U-1, U-2, U-3.
+- **Owns:** `src/core/money.ts` · `src/core/tax.ts` · `src/core/finalise.ts` · `src/core/replay.ts` · `src/core/projections/*.ts` · `src/core/correction.ts` · `tests/core/**` · `tests/acceptance/replay.test.ts`
+- **Contract:** finalisation ordering is fixed and may not be reordered — **allocate `nr` → format canonical message → sign → append → project, all in one transaction** (J-10: at finalisation, never batched). Projections are **pure functions of the event stream** (P-D4).
+- **Corrections (AC-13):** a correction is a **further recorded transaction** — signed, chained, numbered; the original stays in the journal and in the chain. Carries `transType`, `amntTp`, `voidTransaction`, `lineType`, **plus `corrects_transaction_id` and `correction_kind`** — the C-05 product decision. **`docs/CONTRACT.md` must state, in the words of SPEC §2, that this is a product decision and may never be described as a compliance requirement, nor its absence as a gap.**
+- **Verify:** **AC-2 — replaying a recorded stream into an empty store produces byte-identical projections, and replaying the same stream twice produces no duplicate rows and no changed projection** · `replay-does-not-reallocate-nr` · AC-3 — a historical receipt re-derives exactly after a VAT-rate change, because the rule is on the line · a full cancellation is distinguishable from a partial refund (C-04) · no float appears in any money path (a type-level test).
+
+### Wave D — two units in parallel *(after C)*
+
+#### **U-5 · Receipt rendering and persistence**
+- **spec-ref:** **AC-15** · D3 · T-05 · J-24 · bogføringsloven § 22, § 64 nr. 10–11.
+- **Owns:** `src/receipt/render.ts` · `src/receipt/store.ts` · `tests/receipt/**`
+- **Contract:** `render(transaction) → bytes` is **pure and deterministic**; `renderer_version` is stored with the bytes. Digest per **P-D5**.
+- **Verify:** re-rendering the same transaction produces the same bytes · the stored document is retrievable and printable on demand · **positive and negative amounts are visibly distinguished** (J-24) · the stored `receipt_digest` matches a fresh render.
+
+#### **U-6 · The 27 obligations, SAF-T sufficiency, and the ERD**
+- **spec-ref:** **AC-12, AC-14, AC-16** · D2 · E-04, E-07, E-09.
+- **Depends on:** U-0 (schema) **and S-2** (`ctLine`, U10, U20).
+- **Owns:** `docs/COMPLIANCE-MAP.md` · `docs/SAFT-SUFFICIENCY.md` · **`docs/ERD.md`** · `tests/compliance/field-contract.test.ts` · `tests/compliance/saft-sufficiency.test.ts`
+- **Contract:** `docs/COMPLIANCE-MAP.md` is a **row-by-row table over J-01…J-27**, naming for each: a field, an event type, a capability deferred *with its roadmap item*, or a deployment constraint. `docs/SAFT-SUFFICIENCY.md` covers **all 16 mandatory `cashtransaction` elements** plus `ctLine`, over `company → location → cash register → cash transaction`, pinned **v1.5.3 / v1.5.2 / v1.3.0**.
+- **Must not:** ship an XML writer. **D2 is a sufficiency proof, not the writer** — E-10 is its own later item. **Every unmapped element gets a pending or failing test naming it.** Under-building stays *visible*; that is the whole purpose of R1.
+- **Citation hygiene (U14, SPEC O-3):** cite **the provision and the read date**, never `BEK 1435/2023 § 64` as *the* consolidated text.
+- **Verify:** **`docs/ERD.md` exists — 2b's deliverable and the project's first** — drawn from the frozen contract and checked against §A · the field-contract test enumerates all 27 rows and fails on any unaccounted one · the sufficiency test fails on any unmapped mandatory element.
+
+---
+
+## 7. Sequence and dependencies
+
+```mermaid
+flowchart LR
+    P1["P-1 · vendor authority assets<br/>HUMAN, local session"]:::human --> S2["S-2 · signature validation spike<br/>closes U20 · ctLine · U10"]:::spike
+    P2["P-2 · install Node 22"]:::human --> U0
+    GATE["P-4 · approve SPEC<br/>review RESEARCH · approve PLAN"]:::human --> U0["U-0 · toolchain + schema<br/>+ frozen contract"]:::wave
+    U0 --> U1["U-1 · append-only"]:::wave
+    U0 --> U2["U-2 · formatter + signer"]:::wave
+    U0 --> U3["U-3 · number allocator"]:::wave
+    S2 --> U2
+    U1 & U2 & U3 --> U4["U-4 · event log · replay<br/>projections · corrections"]:::wave
+    U4 --> U5["U-5 · receipt"]:::wave
+    U4 --> U6["U-6 · 27 rows · SAF-T · ERD"]:::wave
+    S2 --> U6
+    U5 & U6 --> V["Phase verification<br/>AC-2 + AC-7 headline"]:::gate
+
+    classDef human fill:#5c2c06,stroke:#e9a23b,color:#ffe8c2
+    classDef spike fill:#3d2c5c,stroke:#b08fe0,color:#efe4ff
+    classDef wave fill:#1b4332,stroke:#52b788,color:#d8f3dc
+    classDef gate fill:#2d6a4f,stroke:#95d5b2,stroke-width:3px,color:#ffffff
+```
+
+**Critical path:** P-1 → S-2 → U-2 → U-4 → U-6. **P-1 is on it**, which is why §3 puts it first.
+
+---
+
+## 8. Phase verification — how 2b as a whole is proven
+
+Per unit, the Verify line above is the coder's gate. The **phase** gate is the verifier's, and it is
+a real smoke test of the built artifact, not a re-read of green unit tests.
+
+| # | Test | Criterion | Who |
+|---|---|---|---|
+| **V-1** | **Headline.** Record a stream across two registers under one CVR, replay it into an empty store, diff projections **byte for byte**. Replay again; assert no duplicates and no change. | **AC-2** | verifier |
+| **V-2** | **Headline.** Run **Skattestyrelsen's own validation script v1.0.9** and the krypterings-verifikationsscript against signatures our system produced. | **AC-7** | verifier |
+| **V-3** | Walk both chains of a two-register stream end to end; assert unbroken, and that the head seeds with `0`. | AC-6 | verifier |
+| **V-4** | Two registers interleaving under one CVR → one gap-free series. Roll one back → still gap-free. | AC-5 | verifier |
+| **V-5** | Two tenants, two different keys, both sign and verify; certificate subject ≠ `companyIdent`. | AC-9, AC-10 | verifier |
+| **V-6** | Attempt `UPDATE` and `DELETE` on journal rows through every application path; all fail. Reviewer confirms no mutating SQL in the data layer. | AC-1 | code-reviewer + verifier |
+| **V-7** | Re-render a historical receipt after a VAT-rate change; identical to as-issued. Digest matches. | AC-3, AC-15 | verifier |
+| **V-8** | `docs/COMPLIANCE-MAP.md` accounts for all **27** rows; `docs/SAFT-SUFFICIENCY.md` covers all **16** mandatory elements + `ctLine`; every unmapped element has a failing or pending test. `docs/ERD.md` exists. | AC-12, AC-14, AC-16 | code-reviewer |
+
+**Definition of Done for 2b:** independent code review → V-1…V-8 pass on the built artifact → human
+confirms. If any gate cannot run — most likely **V-2, if P-1 was skipped** — the phase is presented
+as **"review pending,"** never silently "done."
+
+---
+
+## 9. Sign-off
+
+| Gate | Owner | Status |
+|---|---|---|
+| Every unit carries a spec-ref | tech-lead | ✅ §6 — U-0…U-6, all 16 ACs covered |
+| Every unit carries a frozen contract | tech-lead | ✅ §4 + per-unit contract lines |
+| Units own disjoint files | tech-lead | ✅ §6 — ownership is exhaustive and non-overlapping |
+| Contract foundation lands as unit 0 before parallel units | tech-lead | ✅ §7 — U-0 is serial and alone |
+| Integration-risk spikes sequenced ahead of dependents | tech-lead | ✅ §5 — S-2 precedes U-2, U-4, U-6 |
+| Verification steps tied to acceptance criteria | tech-lead | ✅ §8 |
+| Decisions `/plan` owed carry their trade-offs | tech-lead | ✅ §2 — P-D1…P-D10 |
+| **P-D5's reading of AC-15 confirmed** | **human** | ☐ **pending** — §0, the one interpretation |
+| **Pre-build checklist P-1…P-3 complete** | **human** | ☐ **pending** — §3 |
+| **⚠️ Upstream: `SPEC.md` approved** | **human** | ☐ **pending** — §0 |
+| **⚠️ Upstream: `RESEARCH.md` reviewed** | **human** | ☐ **pending** — §0 |
+| **Plan approved** | **human** | ☐ **pending** |
+
+> **An unapproved plan does not proceed to `/agent-team:build`.** Record approval as its own commit,
+> per this project's convention.
+
+**Residues this plan carries forward unchanged, and does not pretend to close:** **U7** (offline
+numbering — P-D6's port is what keeps it a strategy swap) · **U14** (citation hygiene — U-6) ·
+**U15** (bogføringsloven § 19 — travels to GA) · **U16** (chain across certificate rotation —
+`chain_segment` keeps both answers open, per AC-11) · **U19** (does *fortløbende* prohibit gaps —
+P-3's email; 2b builds to AC-5 as written either way) · **SPEC O-4** (infrastructure access
+management, backup, § 15 nr. 1–2 — a live obligation, deferred with eyes open, and it must be
+sequenced before Milestone 1 exits).
+
+> **⚠️ Still no `.planning/STRATEGY.md`.** 2b is the **fourth** consecutive item closing without a
+> business objective or key result, so no truthful `OUTCOME.md` can be written for it either.
+> `/agent-team:product-strategy` must run **before item 3 is specced** — the SPEC's waiver expires
+> with this item, and compliance work is the last kind that survives its absence.
