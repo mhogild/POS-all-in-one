@@ -1,0 +1,73 @@
+{
+  "$comment": [
+    "S-2 spike output. Committed evidence for PLAN.md AC-7 / V-2; asserted by build unit U-2.",
+    "Generated 2026-09-02 by a THROWAWAY RSA-3072 key that exists only in a scratchpad and was",
+    "never written into this repository. The private key is intentionally absent and unrecoverable,",
+    "so these vectors are verify-only: U-2 asserts that OUR signer reproduces `signature` from",
+    "`message` using its own key, and asserts the traps differ. It cannot re-sign these vectors.",
+    "Every signature here was accepted by Skattestyrelsen's own scripts - see SPIKE.md."
+  ],
+  "spike": "S-2",
+  "plan_ref": ".planning/event-core-sale-contract/PLAN.md#44",
+  "generated": "2026-09-02",
+  "authority_assets": {
+    "signature_validation_script": "ufst-xml-validation-v109.zip (v1.0.9, 2026-06-12)",
+    "encryption_validation_script": "ufst-xml-encryptionvalidation-script.zip (2024-08-06)",
+    "signature_guideline": "signature-guideline-v152.pdf (v1.5.2)"
+  },
+  "canonical_form": {
+    "format": "previous_signature;nr;transID;transType;transDate;transTime;empID;transAmntIn;transAmntEx;registerID;companyIdent",
+    "source": "signature-guideline-v152.pdf section 4.2 - verbatim; matches PLAN.md 4.4",
+    "encoding": "UTF-8",
+    "separator": ";",
+    "separator_count": 10,
+    "amounts": "exactly two decimals, '.' decimal separator, no thousand separators, '0.00' when no amount, never empty",
+    "trans_date": "YYYY-MM-DD",
+    "trans_time": "hh:mm:ss",
+    "chain_head_seed": "0",
+    "digest": "SHA-512(SHA-512(message)) - but see `construction`, which is the unambiguous form",
+    "padding": "PKCS#1 v1.5",
+    "key": "RSA-3072",
+    "signature_encoding": "base64",
+    "construction": [
+      "VERIFIED INDEPENDENTLY 2026-09-02, at the orchestrator's review of this spike.",
+      "The phrase 'SHA-512(SHA-512(message))' is ambiguous and the wrong reading is SILENT.",
+      "The inner SHA-512 is computed explicitly over the UTF-8 message and its RAW 64 BYTES",
+      "are then passed to an ordinary RSA-PKCS1v15-SHA512 sign, which applies the outer SHA-512",
+      "itself. Do NOT hash twice and then raw-sign the result: that is a different signature.",
+      "Node, exactly:  crypto.sign('sha512', crypto.createHash('sha512').update(msg).digest(), key)",
+      "Verify:         crypto.verify('sha512', crypto.createHash('sha512').update(msg).digest(), pub, sig)",
+      "The `hex_misread` trap is passing that inner digest as a 128-char hex STRING instead of",
+      "raw bytes. It does not verify, and nothing warns you - which is why it is a test, not a comment."
+    ]
+  },
+  "key_material": {
+    "$comment": "PUBLIC ONLY. No private key is present in this file or anywhere in this repository.",
+    "certificate_pem": "-----BEGIN CERTIFICATE-----\nMIIEdjCCAt6gAwIBAgIUM6fIShMVtSol4IOZNw6e8CglGyEwDQYJKoZIhvcNAQEN\nBQAwdTELMAkGA1UEBhMCREsxKDAmBgNVBAoMH1MtMiBUSFJPV0FXQVkgU1BJS0Ug\nTEVWRVJBTkRPRVIxIzAhBgNVBAMMGlMtMi1USFJPV0FXQVktRE8tTk9ULVRSVVNU\nMRcwFQYDVQRhDA5OVFJESy05OTk5OTk5OTAeFw0yNDAxMDEwMDAwMDBaFw0zMDAx\nMDEwMDAwMDBaMHUxCzAJBgNVBAYTAkRLMSgwJgYDVQQKDB9TLTIgVEhST1dBV0FZ\nIFNQSUtFIExFVkVSQU5ET0VSMSMwIQYDVQQDDBpTLTItVEhST1dBV0FZLURPLU5P\nVC1UUlVTVDEXMBUGA1UEYQwOTlRSREstOTk5OTk5OTkwggGiMA0GCSqGSIb3DQEB\nAQUAA4IBjwAwggGKAoIBgQCkTTCmPQteB16FS+DbEC+xEZkAiweYS/RtRsDA+6Cf\ndFmOoZa3lzY54y6wYRYdnJqYu1vKnGSjnbgSkH3lxcKB98ST2fRDmn1ctyy4PCQz\nPcourWxzPRhtUwUuKxGinZFILl1oxSkEdj6IsGWtAlIZ0mCb399vWwO3TcoEuM1z\nxY+MfOofF7rjsctdhO7SUA5xlJuAcywA5OlkwyBKnxpRYQQIBpsbsKIlkQUtTcgc\nBi+3oD0YKCAI3CxEToLm0n6Lr0pIIEhd9HeF/eJqVLTRvPs7zGp83zZJY5+oF7L1\nLHz5u+GhUftsraK/cIrKbaxg5FrjsNrFg/AUX5KoadSuDhpN4bOrYu6ifN2cwFuT\nlsE2avhvO7ipwwg5cxLpJOS205Uozo1M4aj3A4QXJ9jePXuSddlhU4akAKRr3x8i\nvWqT0NS5RLH4Qzn2oLmIbAxbmHjU4r8uGBF2zXPCrxubbDdGRHkmUm8rEmUf/0cd\ngzgv8Ts533qPrdC4pUzn+0ECAwEAATANBgkqhkiG9w0BAQ0FAAOCAYEABoxxR/D6\n8wyXNodGA0NCjpsRmUoUqJP/j7rCQ3X4R7228+i1tJmlrWpvZ4Zik4dzu0unKJMf\nXnY2IKtkdAkT7Uld5nqA3QWhJPDHSJBY3zV7nD35iF83woItOxk5xXwOzPIbILAG\nMvxxOPkXe5F+A+wY9XuPWfmuuwdbrGpP1hDI9Xd9eGWzPdY67uW5OoJY9IlNtPab\n3NQd91Xrg8OPGgjWvgT0QRdnusC6OaZkkFt6nsIT4A+cI+7QELIIy0b4gRmQnVWu\nnWmBzqI2R3FmOgURFDaDMv6NJ9RXoUAthQKFXcamWJx9FEf4iMzMIH0DtrWOiLBn\n6kjGx0XsH4lXPNo6rBnHtMgIyDL2dCTgfYUBy3kacJwh916xO/ECqlCcRVz5gNGL\nn8ZFGh2ZrG5V96KW4YnXcCvPEaQvohWpuHIwfo5Xn2G9d95o/nzhOxzVTeHt9ftx\nU/TuFJjojMd3NUZ5rRGbD5MCNSX4GMx0VybRopuRi9MHUmwZJ01NDga9\n-----END CERTIFICATE-----",
+    "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEApE0wpj0LXgdehUvg2xAv\nsRGZAIsHmEv0bUbAwPugn3RZjqGWt5c2OeMusGEWHZyamLtbypxko524EpB95cXC\ngffEk9n0Q5p9XLcsuDwkMz3KLq1scz0YbVMFLisRop2RSC5daMUpBHY+iLBlrQJS\nGdJgm9/fb1sDt03KBLjNc8WPjHzqHxe647HLXYTu0lAOcZSbgHMsAOTpZMMgSp8a\nUWEECAabG7CiJZEFLU3IHAYvt6A9GCggCNwsRE6C5tJ+i69KSCBIXfR3hf3ialS0\n0bz7O8xqfN82SWOfqBey9Sx8+bvhoVH7bK2iv3CKym2sYORa47DaxYPwFF+SqGnU\nrg4aTeGzq2LuonzdnMBbk5bBNmr4bzu4qcMIOXMS6STkttOVKM6NTOGo9wOEFyfY\n3j17knXZYVOGpACka98fIr1qk9DUuUSx+EM59qC5iGwMW5h41OK/LhgRds1zwq8b\nm2w3RkR5JlJvKxJlH/9HHYM4L/E7Od96j63QuKVM5/tBAgMBAAE=\n-----END PUBLIC KEY-----",
+    "certificate_subject": "C=DK, O=S-2 THROWAWAY SPIKE LEVERANDOER, CN=S-2-THROWAWAY-DO-NOT-TRUST, organizationIdentifier=NTRDK-99999999",
+    "note": "Subject organizationIdentifier (NTRDK-99999999) is deliberately NOT the cafe CVR (12345678) in companyIdent - exercises PLAN AC-10."
+  },
+  "vectors": [
+    {
+      "id": "v1-chain-head",
+      "message": "0;123456789;11334455;CASHSAL;2024-01-29;23:59:59;1003;1250.00;1000.00;123.45678-A;12345678",
+      "signature": "YexrTavskxN7vPyGNoKO3Kd3Nq5P3XmM6m1xltsoVokfTgiE8LklsC3NChp+dGff97mLmitqfJN/P3ZqRJWuSt3OHqS8hxCuKxs68PSuzpJqYugBKwgxmH6lTH/3W4kdQVXNaq3JMIa033Q+NMpu3M2IrTxP88gjTMMky2rzPCIYZ+IbVDB4o2rSQoF77c30Eg0Xb+0PZvy3HBJ9Z/YzLIwQbxrSgNxb6/ODjJY1nXkVsbcIYRcs/SISa89FTT1bZ/PMZUIHBe2SeBvSvAGVK3i9KgEyoV5YBRHXBcoQ27NhMuuRz9sgaG8zy+YhTQU/A5UzQEYB51qXXuyPvkfG6veDySKGMcvhfTZFerNQcr5Du0el/RYfWXDFpJPl5Vow0D9XiITPPrdR0BlnJpu9Vv/ozDJBLQ5s5eFy928dvQU2jV0L5RGnrSWiIfR1Qfxvry5ABMzkD9aEW2+jziIuHeAAI+FatH3E32L0XNHcsS2E7vhUyJXaX1JDktJPxi3a",
+      "traps": {
+        "$comment": "RESEARCH section 3. Both MUST differ from `signature`. See SPIKE.md: the authority script ACCEPTS single_hash and REJECTS hex_misread, so only a byte-comparison catches the single-hash trap.",
+        "single_hash": "IEg4j/wGS7H1mIN5Lx4rJgXmCz/8bkLvkI/h6MGLe2QZStb92Jt90hvH+u85IX638ES2YCIh+nfDwaGBfP9YtwMge5gBWHdu/eB/zrokVv5DXWCAyiZJCi9Qraimxng2W+KYxCkHh6EUcHh5VrmG9BuqEN4nh3verVpl/lz/j2VBCldYa4yMndTyvEzsdM3MSmICDkAASXd4Me2REEe21rWBjub6GGRhv0RdadsYrjTkHuAF0yY7RyCDXCVaepnJo++llAw+uvrIce1Zez/eDS3BDtgCBl0FLZ/bwn16eQ3o4Hn3phlXT+6DDPvV1neBYPdwXlLUMupwIMObppsPlIK+QUIlfadlEqDlPVUrYXqJ9xYNrc5oL+TzP7lzR76w+vABpW8K2oLoKbo6Z9vKuHENACuVLl/D2TihfzfLIKbWylEaPLsV7VqoPdbjeksYtRctpY5aAFc+/nuv7OfKmf2MbJdcizvxkowIsGit09ty5dPxWtDmlAU9dCZPyYzn",
+        "hex_misread": "eevCE9tAY0APtKO485Anq95O4nFJsfl+AO0n3ng62guWwKbkhr2Nvn6rvEk9WJKA4llEssDPq98wSj05QhoCGr/O6GNGWXyee9u8NW3bZgMe2ubxCS76qz+2DBHzSlbw3+iPiMMa0Z+Ue5YTc6MZKfEBh/tgMSLcz+8crhEAizFXGYXSiwyAIoUrY+djxH34I1skTBp0Z+jSk59gR0wevt0bug9rVC/JVROjdeYX6NNqStAXZx36CqzQ+RrupVd3iEVTO6ziSLLWWZBRvl130Qc3gSsnKCpEZ64bEreGQYU9JqTVbWJ2AmUeerJvTMjHOJtEz5TE8QpPoXhJBGsSfyA1jqQUFBlwpdc+fZZE7BvoPWeO7FzchIiMdE0Loxc/x0HldwRrDditA7TmySxoDf2042f9D26Tf7iiGANhvGFa38X++TbspRp/Q+XGujSN/3aKz7S2wzl7Mt8MN5F2392HcPBL8M/jYh/6+eEtLQrxia0UVz9vGv3t189tQBRo"
+      }
+    },
+    {
+      "id": "v2-chain-link",
+      "message": "YexrTavskxN7vPyGNoKO3Kd3Nq5P3XmM6m1xltsoVokfTgiE8LklsC3NChp+dGff97mLmitqfJN/P3ZqRJWuSt3OHqS8hxCuKxs68PSuzpJqYugBKwgxmH6lTH/3W4kdQVXNaq3JMIa033Q+NMpu3M2IrTxP88gjTMMky2rzPCIYZ+IbVDB4o2rSQoF77c30Eg0Xb+0PZvy3HBJ9Z/YzLIwQbxrSgNxb6/ODjJY1nXkVsbcIYRcs/SISa89FTT1bZ/PMZUIHBe2SeBvSvAGVK3i9KgEyoV5YBRHXBcoQ27NhMuuRz9sgaG8zy+YhTQU/A5UzQEYB51qXXuyPvkfG6veDySKGMcvhfTZFerNQcr5Du0el/RYfWXDFpJPl5Vow0D9XiITPPrdR0BlnJpu9Vv/ozDJBLQ5s5eFy928dvQU2jV0L5RGnrSWiIfR1Qfxvry5ABMzkD9aEW2+jziIuHeAAI+FatH3E32L0XNHcsS2E7vhUyJXaX1JDktJPxi3a;123456790;11334456;CASHSAL;2024-01-30;00:00:01;1003;0.00;0.00;123.45678-A;12345678",
+      "signature": "CLLNHSaz3uyE9lpDmFAtWJhbgb21lN06ajdNdume2o4Zb+EMyRIHg+LKw3gXlc1RuwMfpxaUGGIS3I8yyThWGDJPkUozQ7w6c7ZJZuPz24DvYIT0j9+XouDROOEnBhs//rRK4XpTz+3PD0SLgK4icOj5j2BP/7RZUVwzP3Hqk+MNvSL31rtoc9QIqVUI+SpxxlN7HNlWxCSWeFzlbXB8K7EtriVqlS6XAjrpiYz98fYAb3fGhs7fifI4ZY9y+lHMPjJcw2oNxbhaFLXq2HNRKvv2NNF+sF5qdLLCgxEWJvR4yfAW/HnSZTe89JR4A1qz/mb2I+EyReB+Vt4qYYz2RC9tc3HTcTA1tXI0iWk6sUuAU2DIgJr+a97aYqS/CrmEnlAcwjJY29yRhu6c5j58+A0DUnyxQe8hy5ABd8JPdEAQq81vh5E9BAZjPZXPPi9QVZdc5BeeYpRifdcT4wXSb9cPnFnrZp0EyazlQrJbWgJh0KFfvAcALX0/j1Wgf/Y0",
+      "traps": {
+        "$comment": "RESEARCH section 3. Both MUST differ from `signature`. See SPIKE.md: the authority script ACCEPTS single_hash and REJECTS hex_misread, so only a byte-comparison catches the single-hash trap.",
+        "single_hash": "IJbKSN4CeRvfWtvRlgVxeZJPTaSLyUR/EfXd8krYQPY25Y3dRVvc+79B2pU4N0a57WGYLERyD2WX8goCaVScJ2JwFP5k/BVOlmcNZ0TzRu16R2myfzMbNEbgItAiD7vn16wuacacpzyApQpiiIUxQKhyeJdsaqzt/fUpeoG8EPUbiZcNl9anCMqgSgUbvwwK5zLUhbO8ppX1FDdbCd0uns7wNL0hDrSVpKAuPpfckO1yzzJQAFdqstEKwkj1o1jw22T0Um7DWO7WMlUuC2e4EUy0KBL5vpbjWyqKHbuhgRJaZnr1vRGgVb9mcfYk3Nga5e+CgGuzDNWjXz7iy+ZFbOLKVzTnKEXSLk3UejES/gRAyOnbgukKFzlPkY/hbSAS6UbaZF8ewKdPXlgChiTy7C4eX93IdguOF0BaNb4OLyU+hhbDd6uzEfCEeNiyNolEwVvAchqkgzzThxY7/AgRjvLo3h3lb7RT4VLjK9S9g/3VDpMwtUvvOpx2RYuP8hkq",
+        "hex_misread": "ch+JBZFhev4JI/StXn9gTxTtUeFHtCekS8SJbXZSUuziHwjOQUtoFLiMBCnhve1JO6Z74888M6apJlGEiObFQDflBQs+L8osupT5WAY8gkg+dHNhMupBptyTCybbeSWuzWEa68N5u13VSwrKwEWG1tWjpqa9oS41LscAX5rAyxnd5xddPoBGOMJ7/wGGx4Cl6i0KsoCQgi2HfI1a1ok9aJQSe4zN29x7YMVIXL5BPlEZygx+o8OFvKAwPe//U/c32lfbihV/auU8lDAyKOdfLlcWo6LimTWi2lJfvp6+XhScX3oiJAEgnlKgE9419sNJuor9z1TZ69DZAo6pQgdbmRQzeIOA53h3vZn2Tu8VEF5SygWpx14qHXZHREk32y6Q+rl8+wO1lP0QI05IGlpot0TJaGIBgWJsawezNzL3lIPh4lPKOKbJjy9EUXPotq0UU8qC3bwsBNraWSSqPK/rZOrqlCdN6QcHe76UjnRLsHs6qpqJ9ooitbSM8CIi4EOk"
+      }
+    }
+  ]
+}
