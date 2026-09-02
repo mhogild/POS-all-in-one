@@ -64,3 +64,60 @@ See `ROADMAP.md` → "▶ You are here" and
 The workflow is built around context engineering: each phase compacts noisy work into a small
 durable artifact on disk, then the next phase starts in a fresh window seeded by that artifact.
 Human review is concentrated at the highest-leverage points — spec, research, and plan.
+
+## Development setup
+
+The first application code landed with roadmap item **2b** (build unit U-0): the toolchain, the
+event-core migration, the database port and CI. The frozen contract everything else builds against
+is **`docs/CONTRACT.md`** — read it before changing anything under `db/` or `src/`.
+
+### What you need
+
+| | | Why |
+|---|---|---|
+| **Node 24 LTS** | pinned in `.nvmrc` and `package.json` `engines` | Active LTS to 2028-04-30. This amends `PLAN.md` P-D10, which said 22 — see `docs/CONTRACT.md` §9 for why, so nobody "fixes" it back. |
+| **npm** | ≥ 10.2.3 | `PLAN.md` P-D1. Not pnpm, not yarn. |
+| *(nothing else)* | | **No Docker, no local Postgres, no `psql`.** Tests run on PGlite — Postgres compiled to WASM, in-process — so a clean checkout can run the whole suite immediately. |
+
+**Python 3.12 + `cryptography` is a declared build-time dependency** (`PLAN.md` P-D3) for the
+authority's own validation scripts, which are the acceptance test for the signature (AC-7). It is
+**not** needed for the current suite; build unit U-2 owns how that leg runs.
+
+### Commands
+
+```bash
+npm install         # first time
+npm run typecheck   # tsc --noEmit over src/, db/, tests/, tools/ — CI runs exactly this
+npm test            # the whole suite (Vitest, the only test framework here)
+npm run migrate     # apply db/migrations/*.sql
+npm run check       # typecheck + test, i.e. what CI gates on
+```
+
+### Choosing a database
+
+One `Db` port, two drivers (`PLAN.md` P-D2), selected by one environment variable:
+
+```bash
+npm test                                                     # PGlite, in-process, empty per run
+DATABASE_URL=postgres://user:pass@localhost:5432/pos npm test  # real Postgres 17
+```
+
+The **same migrations and the same suite** run against both, and CI runs **both legs on every
+push** — that second run is the only thing that catches a PGlite/Postgres divergence, so please do
+not add a test that only makes sense on one of them.
+
+### Layout
+
+```
+db/migrations/   plain numbered .sql — no ORM, no migration library (P-D9)
+db/migrate.ts    the ~50-line runner: applies once, checksums, refuses an edited migration
+src/contract/    the frozen contract in TypeScript — types and interop constants, no behaviour
+src/db/          the Db port and its two drivers
+src/format/      the canonical signed-string formatter (a U-0 stub; U-2 implements it)
+tests/           Vitest, mirroring src/
+tools/authority/ the four pinned Skattestyrelsen documents, with URLs, read dates and checksums
+docs/CONTRACT.md the frozen contract in prose — what may not change without a replan
+```
+
+Migrations are **append-only**: the runner records a SHA-256 of each applied file and refuses to
+run if one has changed. Add a new numbered file; never edit an applied one.
