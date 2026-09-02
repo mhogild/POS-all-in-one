@@ -259,5 +259,5 @@ Named so the plan does not mistake absence for confirmation.
 | Root cause / data flow understood | orchestrator | ✅ §1, §2 |
 | Integration risks named, spikes identified | orchestrator | ✅ §5 — R-1 is the blocking one |
 | Options presented with trade-offs | orchestrator | ✅ §2, §5, §9 |
-| **Research reviewed** | **human** | ☐ **pending** |
-| **⚠️ Upstream: `SPEC.md` approved** | **human** | ☐ **still pending — see §0.1** |
+| **Research reviewed** | **human** | ✅ **reviewed 2026-09-02** — accepted in full; §1–§5 stand |
+| **⚠️ Upstream: `SPEC.md` approved** | **human** | ✅ **approved 2026-09-02** (`455d5fc`) |
