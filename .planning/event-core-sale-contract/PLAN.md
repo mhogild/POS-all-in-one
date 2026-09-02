@@ -13,23 +13,35 @@
 
 ---
 
-## 0. ⚠️ Three gates are open upstream of this plan. Read before approving.
+## 0. ✅ The three upstream gates are closed. Approved 2026-09-02.
 
 | Gate | Owner | State | Consequence |
 |---|---|---|---|
-| **`SPEC.md` approved** | human | ☐ **open** — its own §7 last box is unticked, and **no approval commit exists**. This project records approvals as their own commit (`c16407c` item 1, `7099d05` item 2a); 2b's spec arrived inside `5a20e11 wip: auto-save`. | The Definition of Ready in `CLAUDE.md` forbids `/build` touching a unit without an approved spec. **This plan does not carry the spec through its gate.** |
-| **`RESEARCH.md` reviewed** | human | ☐ **open** — §Sign-off last two boxes unticked. | Same. This plan rests on RESEARCH §1–§5 heavily; if any of it is rejected at review, §2 and §4 below are the sections that move. |
-| **`PLAN.md` approved** | human | ☐ **open** — this document, §9. | Third of three. |
+| **`SPEC.md` approved** | human | ✅ **approved 2026-09-02** — `455d5fc`, its own commit per convention. | Definition of Ready satisfied. Build may touch a unit. |
+| **`RESEARCH.md` reviewed** | human | ✅ **reviewed 2026-09-02** — `6e3ac80`, accepted in full. | §1–§5 stand, so §2 and §4 below do not move. U-0 may freeze the contract. |
+| **`PLAN.md` approved** | human | ✅ **approved 2026-09-02** — this commit. | Third of three. |
 
-**Recommended order:** approve SPEC (one commit) → review RESEARCH (one commit) → complete the
-pre-build checklist §3 → approve this plan (one commit) → `/agent-team:build`. Approving this plan
-while the spec is unapproved would invert the pipeline and is not recommended.
+**Order as actually executed:** SPEC approved (`455d5fc`) → RESEARCH reviewed (`6e3ac80`) → this
+plan approved, with **P-D5 confirmed** at the same gate. The pre-build checklist §3 was **not**
+complete at approval — P-1 and P-2 remain, and §3 records who owns each. U-0 does not start until
+P-2 lands; S-2 does not start until P-1 lands.
+
+**P-1 was reassigned from human to agent at this gate.** §3's stated reason for making it
+human-only — *"Danish authority domains are recorded as blocked from cloud sessions"* — does not
+hold for this session. `CONFIRMATIONS.md` §1 already recorded item 2a retrieving all sixteen
+sources *"local session, direct HTTPS"* from this machine, and a probe at this gate confirmed it
+(`skat.dk` 308, `retsinformation.dk` 301, sub-second). The pessimistic default was tested rather
+than inherited. The **human still verifies** the vendored versions and checksums before S-2
+depends on them.
 
 **One SPEC criterion cannot be built as literally worded.** AC-15 says the rendered receipt is
 *"covered by the transaction signature."* It cannot be, in the literal sense: AC-8 fixes the signed
 string as exactly **11 published fields** and adding a twelfth would break AC-7. §2 **P-D5** records
-the reading this plan builds to, and the human should confirm it at the gate — it is the only place
-this plan interprets rather than implements.
+the reading this plan builds to. **Confirmed by the human 2026-09-02** at this gate: the receipt is
+a deterministic pure function of signed transaction data and its SHA-256 digest is stored on the
+transaction row, protected by the append-only journal. The digest is **not** itself covered by the
+OCES3 signature, and U-5 and `docs/CONTRACT.md` must say so plainly rather than implying otherwise.
+It remains the only place this plan interprets rather than implements.
 
 ---
 
@@ -72,7 +84,7 @@ Build does not start until every box is ticked. Three of the four are the human'
 
 | # | Action | Owner | Blocks | Why it cannot wait |
 |---|---|---|---|---|
-| **P-1** | **Vendor the authority assets into the repo** — signature validation script **v1.0.9 (12/06/2026)**, the **krypterings-verifikationsscript**, the sample **`saf-t.zip`**, and the pinned technical description **v1.5.3** (for §6.2 `ctLine`) — into `tools/authority/`, each with URL + read date per this project's convention. | **human, local session** | **S-2, U-2, U-6** | RESEARCH R-1. **Four separate open items wait on this one action** — AC-7, U20, `ctLine`'s field list, and U10's mid-range event codes. Danish authority domains are recorded as blocked from cloud sessions, so no agent can do it. **This is the single highest-value pre-build action.** |
+| **P-1** | **Vendor the authority assets into the repo** — signature validation script **v1.0.9 (12/06/2026)**, the **krypterings-verifikationsscript**, the sample **`saf-t.zip`**, and the pinned technical description **v1.5.3** (for §6.2 `ctLine`) — into `tools/authority/`, each with URL + read date per this project's convention. | **agent, local session — human verifies versions + checksums** (reassigned 2026-09-02, §0) | **S-2, U-2, U-6** | RESEARCH R-1. **Four separate open items wait on this one action** — AC-7, U20, `ctLine`'s field list, and U10's mid-range event codes. ~~Danish authority domains are recorded as blocked from cloud sessions, so no agent can do it.~~ **Withdrawn 2026-09-02** — that is the cloud-session finding, and this is a local session with proven direct egress (§0). **This is the single highest-value pre-build action.** |
 | **P-2** | **Install Node 22 LTS.** | human | U-0 | P-D10. Cheap now, a migration of `engines` + CI matrix later. |
 | **P-3** | **Send one email to `digital.salg@sktst.dk` covering U19 + U16.** (Mon/Wed 10–12, Thu 14–16.) | human | **nothing** | RESEARCH §9.7. U19's answer changes what Milestone 3 costs; asking early beats asking accurately. Explicitly **not** a blocker — 2b builds to AC-5 as written either way. |
 | **P-4** | **Approve SPEC, review RESEARCH, approve this plan** — three commits. | human | everything | §0. |
@@ -346,11 +358,11 @@ as **"review pending,"** never silently "done."
 | Integration-risk spikes sequenced ahead of dependents | tech-lead | ✅ §5 — S-2 precedes U-2, U-4, U-6 |
 | Verification steps tied to acceptance criteria | tech-lead | ✅ §8 |
 | Decisions `/plan` owed carry their trade-offs | tech-lead | ✅ §2 — P-D1…P-D10 |
-| **P-D5's reading of AC-15 confirmed** | **human** | ☐ **pending** — §0, the one interpretation |
-| **Pre-build checklist P-1…P-3 complete** | **human** | ☐ **pending** — §3 |
-| **⚠️ Upstream: `SPEC.md` approved** | **human** | ☐ **pending** — §0 |
-| **⚠️ Upstream: `RESEARCH.md` reviewed** | **human** | ☐ **pending** — §0 |
-| **Plan approved** | **human** | ☐ **pending** |
+| **P-D5's reading of AC-15 confirmed** | **human** | ✅ **confirmed 2026-09-02** — built as deterministic render + stored digest; the digest is *not* itself OCES3-signed, and this is recorded rather than implied |
+| **Pre-build checklist P-1…P-3 complete** | **human** | ⏳ **P-1 reassigned to agent** (egress proven from this session — see below) · **P-2 open, blocks U-0** · P-3 blocks nothing |
+| **⚠️ Upstream: `SPEC.md` approved** | **human** | ✅ `455d5fc` |
+| **⚠️ Upstream: `RESEARCH.md` reviewed** | **human** | ✅ `6e3ac80` |
+| **Plan approved** | **human** | ✅ **approved 2026-09-02** |
 
 > **An unapproved plan does not proceed to `/agent-team:build`.** Record approval as its own commit,
 > per this project's convention.
