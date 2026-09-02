@@ -1,9 +1,11 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.1.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.2.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
+**Changed in 1.2.0** (re-review): chain-fork detection strengthened to catch the cross-segment case
+(§3.3), and `signature`/`previous_signature` bounded at `String999`.
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `src/db/port.ts`.
@@ -139,11 +141,34 @@ silently accepts a fraction — `'12:34:56.789'` round-trips intact — but §6 
 The column is **not** declared `time(0)`: that would **round forward**, turning `12:34:56.789` into
 `12:34:57` and silently moving the transaction into the next second rather than refusing it.
 
-**Three constraints exist to make the orderings and the chain checkable**, and U-4 builds to them:
-`UNIQUE (company_id, nr)` (AC-5), `UNIQUE (company_id, trans_id)`, and
-`UNIQUE (chain_segment_id, previous_signature)` — chain-fork detection for AC-6, scoped to the
-**segment** rather than the register, because two segments legitimately both seed with the literal
-`0` while U16 stays open.
+**Four constraints exist to make the orderings and the chain checkable**, and U-4 builds to them:
+
+| Constraint | Catches |
+|---|---|
+| `UNIQUE (company_id, nr)` | a duplicated consecutive number (AC-5) |
+| `UNIQUE (company_id, trans_id)` | a duplicated client transaction identity |
+| `UNIQUE (chain_segment_id, previous_signature)` | a fork **within** a segment — including a segment with **two heads**, both claiming `0` |
+| `journal_transaction_chain_fork_idx` — partial unique index on `(cash_register_id, previous_signature) WHERE previous_signature <> '0'` | a fork **across** segments: a segment-2 transaction claiming a predecessor that lives in segment 1 |
+
+**Both chain constraints are kept, deliberately — neither subsumes the other**, and that was
+verified by probe across all four fork cases rather than reasoned about. The segment-scoped UNIQUE
+alone lets a cross-segment fork through; the partial index alone newly accepts two heads in one
+segment, because its `WHERE` exempts exactly the rows that carry `0`.
+
+> **The partial index is U16-agnostic, which is why it is safe to add while U16 is open.** Under
+> *reseed-at-`0`*, every segment head is exempted by the `WHERE` and non-head predecessors stay
+> unique per register. Under *continue-from-the-prior-segment*, segment 2's head carries segment 1's
+> last signature, which is unique within the register and is correctly guarded. It presumes no
+> answer to U16; it is simply correct under both.
+
+⚠️ **The `'0'` in that index predicate is `CHAIN_HEAD_SEED` in `src/contract/types.ts`.** Plain SQL
+cannot reference a TypeScript constant, so a test asserts the two agree rather than trusting a
+comment.
+
+`signature` and `previous_signature` are bounded at **999 characters** — the XSD types both as
+`String999`. RSA-3072 base64 is 684 characters, so the bound is unreachable in practice, but
+`previous_signature` is an index key and an unbounded value there would fail with `index row size
+exceeds btree maximum` instead of a clean constraint violation.
 
 ---
 

@@ -253,8 +253,12 @@ CREATE TABLE IF NOT EXISTS journal_transaction (
 
     -- The signature trail. `signed_message` is persisted VERBATIM (P-D8) so a signature stays
     -- re-verifiable in year four by someone who does not have our formatter.
-    signature               text        NOT NULL,
-    previous_signature      text        NOT NULL CHECK (char_length(previous_signature) >= 1),
+    -- String999, per XSD v1.0.4 (`<xsd:element name="signature" type="String999"/>`). RSA-3072
+    -- base64 is 684 characters, so the bound is never reached in practice — but `previous_signature`
+    -- is an INDEX KEY below, and an unbounded value there fails with `index row size exceeds btree
+    -- maximum` rather than a clean constraint violation.
+    signature               text        NOT NULL CHECK (char_length(signature) BETWEEN 1 AND 999),
+    previous_signature      text        NOT NULL CHECK (char_length(previous_signature) BETWEEN 1 AND 999),
     signed_message          text        NOT NULL,
     signing_key_id          uuid        NOT NULL REFERENCES signing_key (id),
     chain_segment_id        uuid        NOT NULL REFERENCES chain_segment (id),
@@ -277,9 +281,9 @@ CREATE TABLE IF NOT EXISTS journal_transaction (
     UNIQUE (company_id, nr),
     -- The client-minted transaction identity is unique within a CVR.
     UNIQUE (company_id, trans_id),
-    -- AC-6 chain-fork detection: two transactions may not both claim the same predecessor.
-    -- SCOPED TO THE SEGMENT, not the register, because two segments legitimately both seed with
-    -- the literal '0' while U16 (chain behaviour across certificate rotation) stays open.
+    -- AC-6 chain-fork detection, WITHIN a segment. This one catches the case the partial index
+    -- below cannot: two transactions in the SAME segment both claiming the chain head — i.e. a
+    -- segment with two heads. Both are needed; see the index comment.
     UNIQUE (chain_segment_id, previous_signature),
     -- A correction_kind without a target, or a target without a kind, is not a state we can
     -- describe (C-04 needs both to tell a full cancellation from a partial refund).
@@ -291,6 +295,34 @@ CREATE INDEX IF NOT EXISTS journal_transaction_corrects_idx
     ON journal_transaction (corrects_transaction_id);
 CREATE INDEX IF NOT EXISTS journal_transaction_signing_key_idx
     ON journal_transaction (signing_key_id);
+
+-- AC-6 chain-fork detection, ACROSS segments — the other half of the guard.
+--
+-- The table-level UNIQUE (chain_segment_id, previous_signature) is scoped to one segment, so a
+-- segment-2 transaction claiming a predecessor signature that lives in segment 1 slips past it.
+-- Proven empirically before this index was written, not assumed.
+--
+-- Unreachable today, because a rotated segment reseeds at the literal '0'. But *** U16 — chain
+-- behaviour across certificate rotation — IS EXPLICITLY OPEN ***, and if it is later answered
+-- "a rotated segment continues from the prior segment's last signature", the gap goes live in a
+-- file no unit after U-0 owns.
+--
+-- This index is U16-AGNOSTIC, which is the point. Check both readings:
+--   * reseed-at-'0'          — every segment head carries '0' and is exempted by the WHERE, while
+--                              non-head predecessors stay unique per register.
+--   * continue-from-previous — segment 2's head carries segment 1's last signature, which is
+--                              unique within the register and is therefore correctly guarded.
+--
+-- *** BOTH CONSTRAINTS ARE KEPT, DELIBERATELY. *** Replacing the table-level UNIQUE with this
+-- index alone would newly ACCEPT two transactions in one segment both seeding '0' — a segment with
+-- two heads — because the WHERE clause exempts exactly those rows. Verified by probe across all
+-- four fork cases. Together they reject every fork and accept only legitimate multi-segment seeding.
+--
+-- ⚠️ The '0' literal here is `CHAIN_HEAD_SEED` in `src/contract/types.ts`. Plain SQL cannot
+-- reference a TypeScript constant, so a test asserts the two agree rather than trusting this note.
+CREATE UNIQUE INDEX IF NOT EXISTS journal_transaction_chain_fork_idx
+    ON journal_transaction (cash_register_id, previous_signature)
+    WHERE previous_signature <> '0';
 
 
 CREATE TABLE IF NOT EXISTS transaction_line (

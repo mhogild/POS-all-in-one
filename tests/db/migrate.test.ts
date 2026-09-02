@@ -14,7 +14,7 @@ import { readFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import { migrate } from '../../db/migrate';
 import { createDb, type Db, type DbDriver } from '../../src/db/port';
-import { CONTRACT_VERSION, EVENT_TYPES } from '../../src/contract/types';
+import { CHAIN_HEAD_SEED, CONTRACT_VERSION, EVENT_TYPES } from '../../src/contract/types';
 
 const drivers: DbDriver[] = [];
 
@@ -75,6 +75,7 @@ const ID = {
   employee: '018f5f6e-0000-7000-8000-000000000004',
   signingKey: '018f5f6e-0000-7000-8000-000000000005',
   chainSegment: '018f5f6e-0000-7000-8000-000000000006',
+  chainSegment2: '018f5f6e-0000-7000-8000-000000000009',
   event: '018f5f6e-0000-7000-8000-000000000007',
   transaction: '018f5f6e-0000-7000-8000-000000000008',
 } as const;
@@ -102,11 +103,14 @@ async function seed(db: Db): Promise<void> {
      VALUES ($1, $2, $3, $4, $5, now())`,
     [ID.signingKey, ID.company, ID.register, 'v1', '-----BEGIN CERTIFICATE-----test-----END CERTIFICATE-----'],
   );
-  await db.query(
-    `INSERT INTO chain_segment (id, company_id, cash_register_id, signing_key_id, seed_signature, opened_at)
-     VALUES ($1, $2, $3, $4, $5, now())`,
-    [ID.chainSegment, ID.company, ID.register, ID.signingKey, '0'],
-  );
+  for (const segment of [ID.chainSegment, ID.chainSegment2]) {
+    await db.query(
+      `INSERT INTO chain_segment (id, company_id, cash_register_id, signing_key_id, seed_signature, opened_at)
+       VALUES ($1, $2, $3, $4, $5, now())`,
+      // Two segments on one register: the shape a certificate rotation produces (AC-11, U16 open).
+      [segment, ID.company, ID.register, ID.signingKey, CHAIN_HEAD_SEED],
+    );
+  }
 }
 
 async function insertEvent(db: Db, eventId: string, eventType: string): Promise<void> {
@@ -125,6 +129,8 @@ interface TxOverrides {
   transTime?: string;
   amountIn?: bigint;
   previousSignature?: string;
+  signature?: string;
+  chainSegmentId?: string;
 }
 
 async function insertTransaction(db: Db, o: TxOverrides = {}): Promise<void> {
@@ -137,7 +143,7 @@ async function insertTransaction(db: Db, o: TxOverrides = {}): Promise<void> {
         signing_key_id, chain_segment_id, finalised_at)
      VALUES ($1, $2, $3, $4, $5, $6, 'sale',
              '2026-10-25', $7, '1002', $8, 4000,
-             'DKK', 'C', 'sig', $9, 'msg',
+             'DKK', 'C', $12, $9, 'msg',
              $10, $11, now())`,
     [
       o.id ?? ID.transaction,
@@ -150,9 +156,33 @@ async function insertTransaction(db: Db, o: TxOverrides = {}): Promise<void> {
       o.amountIn ?? 5000n,
       o.previousSignature ?? '0',
       ID.signingKey,
-      ID.chainSegment,
+      o.chainSegmentId ?? ID.chainSegment,
+      o.signature ?? 'sig',
     ],
   );
+}
+
+/** Appends one transaction to a register, in a named segment, claiming `previousSignature`. */
+let sequence = 0;
+async function appendTransaction(
+  db: Db,
+  segmentId: string,
+  previousSignature: string,
+  signature: string,
+): Promise<void> {
+  sequence += 1;
+  const suffix = (0x200 + sequence).toString(16);
+  const id = `018f5f6e-0000-7000-8000-0000000${suffix.padStart(5, '0')}`;
+  await insertEvent(db, id, 'sale.finalised');
+  await insertTransaction(db, {
+    id,
+    eventId: id,
+    nr: String(sequence),
+    transId: id,
+    chainSegmentId: segmentId,
+    previousSignature,
+    signature,
+  });
 }
 
 /**
@@ -501,9 +531,9 @@ describe('the signed rendering cannot drift out of the row', () => {
     await expectRejectedBy('journal_transaction_company_id_trans_id_key', () =>
       second({ transId: '018f5f6e-0000-7000-8000-0000000000aa' }),
     );
-    // AC-6 — two transactions may not both claim the same predecessor within a chain segment.
+    // AC-6 — two heads in one segment. Cross-segment forks have their own describe block below.
     await expectRejectedBy('journal_transaction_chain_segment_id_previous_signature_key', () =>
-      second({ previousSignature: '0' }),
+      second({ previousSignature: CHAIN_HEAD_SEED }),
     );
     // One transaction per finalisation event (§3.4).
     await expectRejectedBy('journal_transaction_event_id_key', () =>
@@ -511,6 +541,89 @@ describe('the signed rendering cannot drift out of the row', () => {
     );
 
     await second({}); // all four distinct: accepted
+  });
+});
+
+describe('chain-fork detection (AC-6) — the two constraints, and why neither subsumes the other', () => {
+  it('ACCEPTS two segments on one register both seeding with the chain head', async () => {
+    const db = await migratedDb();
+    await seed(db);
+
+    await appendTransaction(db, ID.chainSegment, CHAIN_HEAD_SEED, 'sig-a1');
+    // A rotated segment reseeding at '0' is legal while U16 is open. Both are exempted by the
+    // partial index's WHERE clause, and they differ by chain_segment_id for the table UNIQUE.
+    await appendTransaction(db, ID.chainSegment2, CHAIN_HEAD_SEED, 'sig-b1');
+
+    const rows = await db.query<{ n: bigint }>('SELECT count(*) AS n FROM journal_transaction');
+    expect(rows[0]?.n).toBe(2n);
+  });
+
+  it('REJECTS the same predecessor claimed twice within one segment', async () => {
+    const db = await migratedDb();
+    await seed(db);
+
+    await appendTransaction(db, ID.chainSegment, CHAIN_HEAD_SEED, 'sig-a1');
+    await appendTransaction(db, ID.chainSegment, 'sig-a1', 'sig-a2');
+
+    // Both constraints would catch this one; the segment-scoped UNIQUE is simply evaluated first.
+    // The case only the partial index can see is the cross-segment one, below.
+    await expectRejectedBy('journal_transaction_chain_segment_id_previous_signature_key', () =>
+      appendTransaction(db, ID.chainSegment, 'sig-a1', 'sig-a3'),
+    );
+  });
+
+  // *** The regression test for the whole change. *** Before the partial unique index this was
+  // ACCEPTED: the table-level UNIQUE is scoped to one segment, so a segment-2 transaction claiming
+  // a predecessor that lives in segment 1 slipped straight past it.
+  it('REJECTS a cross-segment fork — a segment-2 row claiming a segment-1 predecessor', async () => {
+    const db = await migratedDb();
+    await seed(db);
+
+    await appendTransaction(db, ID.chainSegment, CHAIN_HEAD_SEED, 'sig-a1');
+    await appendTransaction(db, ID.chainSegment, 'sig-a1', 'sig-a2');
+
+    await expectRejectedBy('journal_transaction_chain_fork_idx', () =>
+      appendTransaction(db, ID.chainSegment2, 'sig-a1', 'sig-b1'),
+    );
+  });
+
+  // ...and this is why the table-level UNIQUE is KEPT rather than replaced. The partial index's
+  // WHERE clause exempts exactly the rows carrying the head seed, so it cannot see this one.
+  it('REJECTS two heads in the SAME segment, which the partial index alone would accept', async () => {
+    const db = await migratedDb();
+    await seed(db);
+
+    await appendTransaction(db, ID.chainSegment, CHAIN_HEAD_SEED, 'sig-a1');
+
+    await expectRejectedBy('journal_transaction_chain_segment_id_previous_signature_key', () =>
+      appendTransaction(db, ID.chainSegment, CHAIN_HEAD_SEED, 'sig-a2'),
+    );
+  });
+
+  it('keeps the SQL index predicate and CHAIN_HEAD_SEED in agreement', async () => {
+    const db = await migratedDb();
+
+    const [index] = await db.query<{ indexdef: string }>(
+      `SELECT indexdef FROM pg_indexes
+        WHERE schemaname = 'public' AND indexname = 'journal_transaction_chain_fork_idx'`,
+    );
+    expect(index?.indexdef).toBeDefined();
+    // Plain SQL cannot reference a TypeScript constant, so this is the guard against drift.
+    expect(index?.indexdef).toContain(`previous_signature <> '${CHAIN_HEAD_SEED}'`);
+    expect(index?.indexdef).toContain('UNIQUE');
+  });
+
+  it('bounds signature and previous_signature at String999, as the XSD does', async () => {
+    const db = await migratedDb();
+    await seed(db);
+
+    await appendTransaction(db, ID.chainSegment, CHAIN_HEAD_SEED, 'S'.repeat(999));
+    await expectRejectedBy('journal_transaction_signature_check', () =>
+      appendTransaction(db, ID.chainSegment2, CHAIN_HEAD_SEED, 'S'.repeat(1000)),
+    );
+    await expectRejectedBy('journal_transaction_previous_signature_check', () =>
+      appendTransaction(db, ID.chainSegment2, 'P'.repeat(1000), 'sig-b1'),
+    );
   });
 });
 

@@ -243,7 +243,13 @@ export interface CanonicalTransactionFields {
   readonly companyIdent: string;
 }
 
-/** The literal one-character string a register's first chain seeds with (AC-6). Not `"00"`, not `""`. */
+/**
+ * The literal one-character string a register's first chain seeds with (AC-6). Not `"00"`, not `""`.
+ *
+ * ⚠️ This value is also hard-coded in `db/migrations/0001_event_core.sql`, in the `WHERE` clause of
+ * `journal_transaction_chain_fork_idx` — plain SQL cannot reference a TypeScript constant. A test
+ * asserts the two agree, so they cannot drift apart silently.
+ */
 export const CHAIN_HEAD_SEED = '0';
 
 /** The field separator. Ten of them; the authority's C sample omits the first and is erroneous. */
@@ -299,4 +305,4 @@ export const AUTHORITY_PINS = {
  * The version of `docs/CONTRACT.md` this file corresponds to. Both move together or neither does,
  * and `tests/db/migrate.test.ts` asserts that mechanically rather than trusting the sentence.
  */
-export const CONTRACT_VERSION = '1.1.0';
+export const CONTRACT_VERSION = '1.2.0';
