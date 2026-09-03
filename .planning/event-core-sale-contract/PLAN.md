@@ -74,7 +74,7 @@ Each is a decision, not a preference; each carries what it costs.
 | **P-D7** | **Negative amounts default to: amounts stay positive, sign is carried by `amntTp = D`.** (RESEARCH U20.) | CONFIRMATIONS §4.2 publishes the rule *"revenue increase = `C`, decrease = `D`"*, which is only meaningful if the magnitude is unsigned. This was the reading, not a guess. | ✅ **CONFIRMED by S-2, 2026-09-02** — from the technical description and signature guideline, *not* from the sample, which contains no negative amount at all (`tools/authority/README.md` §Correction 2). **U20 is closed.** ⚠️ **But S-2 found the consequence:** the authority applies `abs()` before applying the `amntTp` sign, so a leading `-` is **silently swallowed** — `-50.00` with `amntTp=C` reads as **+50.00** — and the XSD will not catch it (`Amount2decimals` has no `minInclusive`). **U-4 must reject a negative magnitude at the boundary rather than rely on the format.** |
 | **P-D8** | **The signed message is persisted verbatim** on the transaction row (`signed_message`), alongside the signature. | A 5-year statutory record must be verifiable in year four by someone who does not have our formatter. Storing the exact bytes signed makes re-verification independent of code drift, and makes AC-8 checkable by inspection. | ~150 bytes/transaction of redundancy. A test asserts the stored bytes equal a fresh re-derivation, so the redundancy cannot silently diverge. |
 | **P-D9** | **Migrations are plain numbered `.sql` files with a ~50-line runner.** No ORM, no migration library. Data access is hand-written SQL in a narrow repository module. | AC-1 requires a **review pass finding no mutating statement against journal tables**. That review is only cheap if the SQL is visible and confined to a handful of files. An ORM would scatter generated mutation paths across the codebase and make the criterion unreviewable. | Hand-written SQL and hand-written row mapping. Accepted; the schema is frozen by statute, so the churn an ORM saves does not exist here. |
-| **P-D10** | **Node 22 LTS pinned** in `.nvmrc` and `engines`. | RESEARCH R-5. Node 20 is EOL (April 2026) and this is the first commit of a product with 5-year retention. RESEARCH's spike used only long-standing `node:crypto` API, so the result is stable across 20 → 22. | **The machine currently runs 20.10.0** — installing Node 22 is a pre-build human action (§3, P-2). |
+| **P-D10** | ~~**Node 22 LTS pinned**~~ → ⚠️ **AMENDED 2026-09-02: Node 24 LTS**, pinned in `.nvmrc`, `engines` and the CI matrix. Approved by the human at the U-0 gate, against the Node project's own `schedule.json`: **Node 22 entered Maintenance 2025-10-21 and EOLs 2027-04-30**, while **Node 24 is Active LTS to 2028-04-30**. P-D10's own rationale — first commit of a product with 5-year retention — argues for 24; "22" was inherited from RESEARCH R-5 without re-checking the calendar. (`winget` also carries no 22.x.) **Do not "correct" this back to 22.** | RESEARCH R-5. Node 20 is EOL (April 2026) and this is the first commit of a product with 5-year retention. RESEARCH's spike used only long-standing `node:crypto` API, so the result is stable across 20 → 22. | **The machine currently runs 20.10.0** — installing Node 22 is a pre-build human action (§3, P-2). |
 
 ---
 
@@ -85,7 +85,7 @@ Build does not start until every box is ticked. Three of the four are the human'
 | # | Action | Owner | Blocks | Why it cannot wait |
 |---|---|---|---|---|
 | **P-1** | **Vendor the authority assets into the repo** — signature validation script **v1.0.9 (12/06/2026)**, the **krypterings-verifikationsscript**, the sample **`saf-t.zip`**, and the pinned technical description **v1.5.3** (for §6.2 `ctLine`) — into `tools/authority/`, each with URL + read date per this project's convention. | **agent, local session — human verifies versions + checksums** (reassigned 2026-09-02, §0) | **S-2, U-2, U-6** | RESEARCH R-1. **Four separate open items wait on this one action** — AC-7, U20, `ctLine`'s field list, and U10's mid-range event codes. ~~Danish authority domains are recorded as blocked from cloud sessions, so no agent can do it.~~ **Withdrawn 2026-09-02** — that is the cloud-session finding, and this is a local session with proven direct egress (§0). **This is the single highest-value pre-build action.** |
-| **P-2** | **Install Node 22 LTS.** | human | U-0 | P-D10. Cheap now, a migration of `engines` + CI matrix later. |
+| **P-2** | ~~Install Node 22 LTS~~ → **Install Node 24 LTS.** | human | U-0 | ✅ **DONE 2026-09-02** — `node v24.19.0`, `npm 11.17.0`. See P-D10's amendment for why 24 and not 22. |
 | **P-3** | **Send one email to `digital.salg@sktst.dk` covering U19 + U16.** (Mon/Wed 10–12, Thu 14–16.) | human | **nothing** — ✅ reverted 2026-09-02 | RESEARCH §9.7. U19's answer changes what Milestone 3 costs; asking early beats asking accurately. **Briefly escalated to blocking U-6 when S-2 could not close U10, then reverted the same day:** SPIKE.md §5's "cheaper step first" was taken — the pinned Code list v1.3.0 had simply never been vendored — and it closed U10 outright. **U10 is off this email.** P-3 is back to blocking nothing; 2b builds to AC-5 as written either way. |
 | **P-4** | **Approve SPEC, review RESEARCH, approve this plan** — three commits. | human | everything | §0. |
 
@@ -132,10 +132,26 @@ Hierarchy is the mandated SAF-T export shape (E-04), not a guess:
 | `journal_event` | `event_id` **PK** (client), company/location/register/employee, `event_type`, `occurred_at` (timestamptz, **UTC is the truth**), `recorded_at`, `payload` jsonb, `schema_version` | AC-1, AC-2, **J-01** |
 | `journal_transaction` | company_id, cash_register_id, `nr`, `trans_id`, `trans_type`, `trans_date`, `trans_time`, `emp_id`, `trans_amnt_in_minor`, `trans_amnt_ex_minor`, `currency`, `amnt_tp`, `void_transaction`, `training_id`, `signature`, `previous_signature`, `signed_message`, `signing_key_id`, `chain_segment_id`, `receipt_digest`, `corrects_transaction_id`, `correction_kind`, `started_at`, `finalised_at` | AC-3, AC-5, AC-6, AC-8, AC-13, AC-15, **J-04, J-05, J-08–J-11, J-17** |
 | `transaction_line` | transaction_id, `nr`, `line_id`, `line_type`, `line_amnt_in_minor`, `line_amnt_ex_minor`, `amnt_tp`, `art_id`, `qnt`, **`tax_rule` jsonb (the rule as applied, on the line)** | **AC-3, C7, R-10**, `ctLine` |
-| `transaction_payment` | transaction_id, `payment_code` (12001–12999), `amount_minor`, `digital_payment_ref` | **J-18, J-21, X-04** |
+| `transaction_payment` | 🛑 **CORRECTED 2026-09-02 — see below.** ~~`payment_code` (12001–12999)~~ → transaction_id, **`payment_type`** (text, `IdentificationString36` — the *pointer*), **`saft_predefined_basic_id`** (text `String9`, nullable — where `12001`–`12999` actually lives), `amount_minor`, **`emp_id` (NOT NULL — required by the XSD)**, **`cur_code`**, **`exch_rt`**, `digital_payment_ref` | **J-18, J-21, X-04** |
 | `rendered_receipt` | transaction_id, `bytes`, `content_type`, `renderer_version`, rendered_at | **AC-15, D3, T-05** |
 | `proj_register_day_totals`, `proj_tender_totals`, `proj_seller_totals` | derived only | AC-2, **J-21, J-25** |
 | `schema_migrations` | runner bookkeeping | — |
+
+> 🛑 **`payment_code` was this plan's error, and it is the second instance of one pattern.**
+> Caught at U-0's code review, confirmed against the authority's own sample export:
+> `<paymentType>101</paymentType>` carries the supplier's **`basicID`**, while `12001` lives on the
+> `basics` row as `predefinedBasicID`. **A `CHECK (payment_code BETWEEN 12001 AND 12999)` would have
+> rejected the authority's own file.** This is structurally identical to §4.3's `saft_event_code`
+> error — **`basicType` 12 and 13 have now both been wrong in this document.**
+>
+> **The general rule, so there is not a third:** wherever this plan names a `1xxxx` code, check
+> whether the SAF-T element *holds* it or merely *points at* a `basics` row. Almost always it points.
+>
+> **Type ruling (2026-09-02):** `predefinedBasicID` is `String9` in the XSD, so it is **`text`** on
+> *both* `journal_event` and `transaction_payment` — one SAF-T field name, one SQL type. Range
+> preserved as a regex plus cast. Currency is carried once on `journal_transaction` for lines (the
+> XSD has no per-line `curCode`) but **payments carry their own `cur_code` + `exch_rt`**, because a
+> foreign-currency tender is representable in SAF-T.
 
 **Money:** every amount is `bigint` minor units with `currency` explicit. **No float anywhere, at any
 layer** (C7). Formatting to two decimals happens *only* at the canonical-form boundary.
@@ -424,6 +440,8 @@ as **"review pending,"** never silently "done."
 | **P-D5's reading of AC-15 confirmed** | **human** | ✅ **confirmed 2026-09-02** — built as deterministic render + stored digest; the digest is *not* itself OCES3-signed, and this is recorded rather than implied |
 | **Pre-build checklist P-1…P-3 complete** | **human** | ⏳ **P-1 ✅ done** (`1583358`, agent-fetched, *human verification outstanding*) · **P-2 ☐ open — blocks U-0**, this machine runs Node 20.10.0 · **P-3 ☐ open — blocks nothing**, U10 closed without it |
 | **S-2 spike passed** | tech-lead | ✅ **GREEN 2026-09-02** (`7777042`) — both authority scripts accept our signature; §4.4 frozen, U-2 may proceed |
+| **U-0 built, reviewed, verified** | tech-lead | ✅ **2026-09-02/03**, branch `build/2b-u0-toolchain-schema-contract`. Independent review **BLOCKED** it once (the `payment_code` conflation above); fixed, re-reviewed, cleared. Verifier: 28/28 on PGlite from a clean `npm ci`. Contract **v1.2.0**. |
+| **⚠️ U-0 on real Postgres 17** | — | ☐ **UNPROVEN BY EXECUTION** — no Postgres, Docker or `psql` on this machine. `ci.yml` is correct-by-construction only. **U-0 must not be described as "proven on Postgres" until a CI run is green.** First real test of `DROP SCHEMA public CASCADE` and the pg wire round-trip. |
 | **⚠️ Upstream: `SPEC.md` approved** | **human** | ✅ `455d5fc` |
 | **⚠️ Upstream: `RESEARCH.md` reviewed** | **human** | ✅ `6e3ac80` |
 | **Plan approved** | **human** | ✅ **approved 2026-09-02** |
