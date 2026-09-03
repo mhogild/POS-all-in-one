@@ -1,0 +1,530 @@
+/**
+ * The journal repository — PLAN.md §6 U-1, SPEC AC-1, C-01, C-02.
+ *
+ * *** THE CONTRACT THIS FILE IS UNDER (PLAN.md §6 U-1): it exposes `append(tx, event)` and READ
+ * FUNCTIONS ONLY. No `update*`, no `delete*`, at any visibility — not private, not "internal", not
+ * a helper. *** If a later unit believes it needs a mutating path here, that is an escalation to
+ * the tech-lead, not an edit to this file.
+ *
+ * Written to PLAN.md §2 P-D9: PLAIN SQL, no ORM and no query builder, in one narrow module. Rows
+ * come back in the database's own snake_case rather than through a mapping layer, because a
+ * mapping layer is a second place for a column name to be wrong.
+ *
+ * Every function here takes a `Db` (PLAN.md §4.5) and immediately wraps it with `appendOnly()`, so
+ * the repository's own statements are checked by the same runtime guard that protects callers. A
+ * mutating statement introduced into this file by a later edit fails on the first test that runs
+ * it, rather than at a code review that might not happen.
+ *
+ * WRITE FUNCTIONS AND IDEMPOTENT REPLAY (AC-2). `docs/CONTRACT.md` §3.4 is explicit that
+ * `journal_transaction.event_id`'s UNIQUE constraint is *necessary but not sufficient*: without an
+ * `ON CONFLICT … DO NOTHING` clause a second replay does not quietly no-op, it raises a unique
+ * violation and aborts the enclosing transaction. That clause is therefore written HERE, on every
+ * append, rather than left as an obligation on U-4 to remember at each call site. Each append
+ * reports `{ inserted }` so a caller can tell an append from a replayed duplicate.
+ */
+import type {
+  AmountType,
+  ConsecutiveNumber,
+  CorrectionKind,
+  CurrencyCode,
+  EventId,
+  EventType,
+  MinorUnits,
+  PaymentType,
+  TransId,
+} from '../contract/types';
+import type { Db } from '../db/port';
+import { appendOnly } from './append-only';
+
+// ---------------------------------------------------------------------------
+// Results
+// ---------------------------------------------------------------------------
+
+/**
+ * `inserted: false` means the row was already present under the same conflict key — a replay, not
+ * an error. AC-2 requires replaying the same stream twice to produce no duplicate rows, and this
+ * is how a caller observes that it did not.
+ */
+export interface AppendResult {
+  readonly inserted: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// journal_event
+// ---------------------------------------------------------------------------
+
+/**
+ * An event as the CLIENT minted it. `eventId` is a client-generated UUID v7 and is THE DEDUP KEY
+ * (`docs/CONTRACT.md` §2); no server-side autoincrement is load-bearing here.
+ *
+ * `recorded_at` is deliberately absent — it is the server's own receipt stamp and defaults to
+ * `now()`. Letting a caller supply it would let a replay rewrite when we received something.
+ */
+export interface JournalEventInput {
+  readonly eventId: EventId;
+  readonly companyId: string;
+  readonly locationId?: string | null;
+  readonly cashRegisterId?: string | null;
+  readonly employeeId?: string | null;
+  readonly eventType: EventType;
+  /** A UTC instant, and the truth (`docs/CONTRACT.md` §3.3). */
+  readonly occurredAt: Date;
+  /** Serialised to `jsonb`. Any JSON-serialisable value. */
+  readonly payload: unknown;
+  readonly schemaVersion: number;
+  /** `predefinedBasicID` on a `basicType` 13 row. Unpopulated until U-6 owns the mapping. */
+  readonly saftPredefinedBasicId?: string | null;
+  /** SAF-T `eventType` — a free `IdentificationString36`, NOT a 13xxx code. */
+  readonly saftEventType?: string | null;
+}
+
+/** A `journal_event` row, in the database's own column names. */
+export interface JournalEventRow {
+  readonly event_id: string;
+  readonly company_id: string;
+  readonly location_id: string | null;
+  readonly cash_register_id: string | null;
+  readonly employee_id: string | null;
+  readonly event_type: EventType;
+  readonly occurred_at: Date;
+  readonly recorded_at: Date;
+  readonly payload: unknown;
+  readonly schema_version: number;
+  readonly saft_predefined_basic_id: string | null;
+  readonly saft_event_type: string | null;
+}
+
+const EVENT_COLUMNS = `event_id, company_id, location_id, cash_register_id, employee_id,
+       event_type, occurred_at, recorded_at, payload, schema_version,
+       saft_predefined_basic_id, saft_event_type`;
+
+/**
+ * Append one event to the journal. THE write function of PLAN.md §6 U-1's contract.
+ *
+ * Takes the caller's transaction, never opens its own — the same rule `NumberAllocator.allocate`
+ * is under (P-D6). A rolled-back finalisation must leave no event behind.
+ */
+export async function append(tx: Db, event: JournalEventInput): Promise<AppendResult> {
+  const db = appendOnly(tx);
+  const rows = await db.query<{ event_id: string }>(
+    `INSERT INTO journal_event
+         (event_id, company_id, location_id, cash_register_id, employee_id,
+          event_type, occurred_at, payload, schema_version,
+          saft_predefined_basic_id, saft_event_type)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $8::jsonb, $9, $10, $11)
+     ON CONFLICT (event_id) DO NOTHING
+     RETURNING event_id`,
+    [
+      event.eventId,
+      event.companyId,
+      event.locationId ?? null,
+      event.cashRegisterId ?? null,
+      event.employeeId ?? null,
+      event.eventType,
+      // ISO-8601 UTC with an explicit cast rather than a `Date` parameter: the two drivers do not
+      // have to agree on how they serialise a `Date`, and `occurred_at` is the truth (§3.3).
+      event.occurredAt.toISOString(),
+      JSON.stringify(event.payload ?? null),
+      event.schemaVersion,
+      event.saftPredefinedBasicId ?? null,
+      event.saftEventType ?? null,
+    ],
+  );
+  return { inserted: rows.length > 0 };
+}
+
+export async function readEventById(db: Db, eventId: EventId): Promise<JournalEventRow | undefined> {
+  const rows = await appendOnly(db).query<JournalEventRow>(
+    `SELECT ${EVENT_COLUMNS} FROM journal_event WHERE event_id = $1`,
+    [eventId],
+  );
+  return rows[0];
+}
+
+/**
+ * The whole event stream of one company, in a STABLE, TOTAL order.
+ *
+ * ⚠️ Read `docs/CONTRACT.md` §3.3 before assuming what this order means. The contract's rule is
+ * that nothing orders by TIMESTAMP: `trans_date`/`trans_time` are a Europe/Copenhagen *rendering*
+ * and the October DST fallback makes two instants an hour apart render identically. That rule is
+ * about the local rendering and about the signature chain, whose only orderings are the chain
+ * itself and `nr`.
+ *
+ * `occurred_at` is a different thing: a `timestamptz`, an unambiguous UTC instant, and the truth.
+ * Ordering by it, with `event_id` as the tie-break, is a *retrieval* order that is total and
+ * deterministic — which is what AC-2's "byte-identical projections" needs from a replay source.
+ * It is NOT a claim that business meaning follows the clock, and it is NOT the chain order.
+ *
+ * U-4 owns replay semantics. If it needs a different order, it should say so rather than reorder
+ * in memory and leave two orderings that agree today.
+ */
+export async function readEventsForReplay(db: Db, companyId: string): Promise<JournalEventRow[]> {
+  return appendOnly(db).query<JournalEventRow>(
+    `SELECT ${EVENT_COLUMNS} FROM journal_event
+      WHERE company_id = $1
+      ORDER BY occurred_at ASC, event_id ASC`,
+    [companyId],
+  );
+}
+
+// ---------------------------------------------------------------------------
+// journal_transaction
+// ---------------------------------------------------------------------------
+
+/**
+ * A finalised transaction and its whole signature trail.
+ *
+ * `id` is supplied by the caller and not generated here: a server-minted random id would differ
+ * between a first run and a replay, and AC-2 forbids that. U-4 decides what it is (the event id is
+ * the obvious choice).
+ *
+ * Amounts are `MinorUnits` — `bigint`, unsigned MAGNITUDES. The sign lives on `amntTp` (P-D7), and
+ * the authority applies `abs()` to the published amount before applying that sign, so a leading
+ * `-` is silently swallowed downstream. The schema's `CHECK (… >= 0)` is one half of that guard;
+ * `docs/CONTRACT.md` §7.1 puts the other half on U-4, at the application boundary.
+ */
+export interface JournalTransactionInput {
+  readonly id: string;
+  /** Provenance link to the event that produced this row, and the replay conflict key (§3.4). */
+  readonly eventId: EventId;
+  readonly companyId: string;
+  readonly cashRegisterId: string;
+  /** SERVER-minted at finalisation. On replay it is READ FROM THE EVENT, never re-allocated. */
+  readonly nr: ConsecutiveNumber;
+  readonly transId: TransId;
+  readonly transType: string;
+  /** `YYYY-MM-DD`, Europe/Copenhagen. A string, never a `Date`. */
+  readonly transDate: string;
+  /** `hh:mm:ss`, Europe/Copenhagen. Whole seconds — a fraction is refused by the schema. */
+  readonly transTime: string;
+  readonly empId: string;
+  readonly transAmntInMinor: MinorUnits;
+  readonly transAmntExMinor: MinorUnits;
+  readonly currency: CurrencyCode;
+  readonly amntTp: AmountType;
+  readonly signature: string;
+  /** The previous signature for the same register. The literal `0` at a chain head (AC-6). */
+  readonly previousSignature: string;
+  /** Persisted VERBATIM (P-D8) so the signature stays re-verifiable without our formatter. */
+  readonly signedMessage: string;
+  readonly signingKeyId: string;
+  readonly chainSegmentId: string;
+  readonly finalisedAt: Date;
+  readonly voidTransaction?: boolean;
+  readonly trainingId?: string | null;
+  /**
+   * SHA-256 (lowercase hex) of the deterministic receipt render (P-D5).
+   *
+   * ⚠️ SUPPLY IT AT APPEND TIME. It is nullable in the schema, whose comment says "U-5 writes it" —
+   * but U-5 cannot write it later, because that would be an `UPDATE` of a journal row and AC-1
+   * forbids it. The receipt is a pure function of signed transaction data, so it can be rendered
+   * after signing and before this insert. See this unit's report; the tension is real and it is
+   * resolved in favour of AC-1.
+   */
+  readonly receiptDigest?: string | null;
+  /** C-05, a PRODUCT decision. Never describable as a compliance requirement (§7.3). */
+  readonly correctsTransactionId?: string | null;
+  readonly correctionKind?: CorrectionKind | null;
+  readonly startedAt?: Date | null;
+}
+
+export interface JournalTransactionRow {
+  readonly id: string;
+  readonly event_id: string;
+  readonly company_id: string;
+  readonly cash_register_id: string;
+  readonly nr: string;
+  readonly trans_id: string;
+  readonly trans_type: string;
+  readonly trans_date: string;
+  readonly trans_time: string;
+  readonly emp_id: string;
+  readonly trans_amnt_in_minor: bigint;
+  readonly trans_amnt_ex_minor: bigint;
+  readonly currency: string;
+  readonly amnt_tp: AmountType;
+  readonly void_transaction: boolean;
+  readonly training_id: string | null;
+  readonly signature: string;
+  readonly previous_signature: string;
+  readonly signed_message: string;
+  readonly signing_key_id: string;
+  readonly chain_segment_id: string;
+  readonly receipt_digest: string | null;
+  readonly corrects_transaction_id: string | null;
+  readonly correction_kind: CorrectionKind | null;
+  readonly started_at: Date | null;
+  readonly finalised_at: Date;
+}
+
+const TRANSACTION_COLUMNS = `id, event_id, company_id, cash_register_id, nr, trans_id, trans_type,
+       trans_date, trans_time, emp_id, trans_amnt_in_minor, trans_amnt_ex_minor,
+       currency, amnt_tp, void_transaction, training_id, signature, previous_signature,
+       signed_message, signing_key_id, chain_segment_id, receipt_digest,
+       corrects_transaction_id, correction_kind, started_at, finalised_at`;
+
+/**
+ * Append a finalised transaction.
+ *
+ * The conflict key is `event_id`, not `id`: `docs/CONTRACT.md` §3.4 makes that column the unit of
+ * idempotent replay, and it is what a second replay of the same stream collides on.
+ */
+export async function appendTransaction(
+  tx: Db,
+  transaction: JournalTransactionInput,
+): Promise<AppendResult> {
+  const db = appendOnly(tx);
+  const rows = await db.query<{ id: string }>(
+    `INSERT INTO journal_transaction
+         (id, event_id, company_id, cash_register_id, nr, trans_id, trans_type,
+          trans_date, trans_time, emp_id, trans_amnt_in_minor, trans_amnt_ex_minor,
+          currency, amnt_tp, void_transaction, training_id, signature, previous_signature,
+          signed_message, signing_key_id, chain_segment_id, receipt_digest,
+          corrects_transaction_id, correction_kind, started_at, finalised_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9::time, $10, $11, $12, $13, $14, $15, $16,
+             $17, $18, $19, $20, $21, $22, $23, $24, $25::timestamptz, $26::timestamptz)
+     ON CONFLICT (event_id) DO NOTHING
+     RETURNING id`,
+    [
+      transaction.id,
+      transaction.eventId,
+      transaction.companyId,
+      transaction.cashRegisterId,
+      transaction.nr,
+      transaction.transId,
+      transaction.transType,
+      transaction.transDate,
+      transaction.transTime,
+      transaction.empId,
+      transaction.transAmntInMinor,
+      transaction.transAmntExMinor,
+      transaction.currency,
+      transaction.amntTp,
+      transaction.voidTransaction ?? false,
+      transaction.trainingId ?? null,
+      transaction.signature,
+      transaction.previousSignature,
+      transaction.signedMessage,
+      transaction.signingKeyId,
+      transaction.chainSegmentId,
+      transaction.receiptDigest ?? null,
+      transaction.correctsTransactionId ?? null,
+      transaction.correctionKind ?? null,
+      // ISO-8601 UTC with an explicit cast, for the same reason as `occurred_at` above.
+      transaction.startedAt?.toISOString() ?? null,
+      transaction.finalisedAt.toISOString(),
+    ],
+  );
+  return { inserted: rows.length > 0 };
+}
+
+export async function readTransactionById(
+  db: Db,
+  id: string,
+): Promise<JournalTransactionRow | undefined> {
+  const rows = await appendOnly(db).query<JournalTransactionRow>(
+    `SELECT ${TRANSACTION_COLUMNS} FROM journal_transaction WHERE id = $1`,
+    [id],
+  );
+  return rows[0];
+}
+
+/** The provenance lookup §3.4 exists for: which transaction did this event produce? */
+export async function readTransactionByEventId(
+  db: Db,
+  eventId: EventId,
+): Promise<JournalTransactionRow | undefined> {
+  const rows = await appendOnly(db).query<JournalTransactionRow>(
+    `SELECT ${TRANSACTION_COLUMNS} FROM journal_transaction WHERE event_id = $1`,
+    [eventId],
+  );
+  return rows[0];
+}
+
+/**
+ * A company's transactions, ordered by `nr`.
+ *
+ * `nr` is one of the contract's two legitimate orderings (§3.3) and is gap-free per CVR (AC-5).
+ * It is `text` in the schema because SAF-T types it as `IdentificationString36`, so the sort is
+ * lexical and NOT numeric — `'10'` sorts before `'9'`. That is stated rather than hidden: a caller
+ * that needs numeric order must say so, and the fix belongs wherever `nr`'s rendering is decided
+ * (U-3), not in a `::bigint` cast smuggled into a read.
+ */
+export async function readTransactionsByNr(
+  db: Db,
+  companyId: string,
+): Promise<JournalTransactionRow[]> {
+  return appendOnly(db).query<JournalTransactionRow>(
+    `SELECT ${TRANSACTION_COLUMNS} FROM journal_transaction
+      WHERE company_id = $1
+      ORDER BY nr ASC`,
+    [companyId],
+  );
+}
+
+// ---------------------------------------------------------------------------
+// transaction_line
+// ---------------------------------------------------------------------------
+
+export interface TransactionLineInput {
+  readonly id: string;
+  readonly transactionId: string;
+  /** The line's sequence within the transaction — SAF-T `ctLine` `nr`. The conflict key. */
+  readonly nr: string;
+  readonly lineId: string;
+  readonly lineType: string;
+  readonly lineAmntInMinor: MinorUnits;
+  readonly lineAmntExMinor: MinorUnits;
+  readonly amntTp: AmountType;
+  readonly artId?: string | null;
+  /** SAF-T `Amount6decimals`. A STRING, never a number — `numeric` must not become a float. */
+  readonly qnt?: string | null;
+  /** THE RULE AS APPLIED, ON THE LINE (AC-3, C7, R-10). Serialised to `jsonb`. */
+  readonly taxRule: unknown;
+}
+
+export interface TransactionLineRow {
+  readonly id: string;
+  readonly transaction_id: string;
+  readonly nr: string;
+  readonly line_id: string;
+  readonly line_type: string;
+  readonly line_amnt_in_minor: bigint;
+  readonly line_amnt_ex_minor: bigint;
+  readonly amnt_tp: AmountType;
+  readonly art_id: string | null;
+  readonly qnt: string | null;
+  readonly tax_rule: unknown;
+}
+
+const LINE_COLUMNS = `id, transaction_id, nr, line_id, line_type, line_amnt_in_minor,
+       line_amnt_ex_minor, amnt_tp, art_id, qnt, tax_rule`;
+
+/**
+ * Append one transaction line.
+ *
+ * The conflict key is the business key `(transaction_id, nr)` rather than `id`, so a replay that
+ * mints a fresh `id` still no-ops instead of duplicating the line.
+ */
+export async function appendTransactionLine(
+  tx: Db,
+  line: TransactionLineInput,
+): Promise<AppendResult> {
+  const db = appendOnly(tx);
+  const rows = await db.query<{ id: string }>(
+    `INSERT INTO transaction_line
+         (id, transaction_id, nr, line_id, line_type, line_amnt_in_minor,
+          line_amnt_ex_minor, amnt_tp, art_id, qnt, tax_rule)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
+     ON CONFLICT (transaction_id, nr) DO NOTHING
+     RETURNING id`,
+    [
+      line.id,
+      line.transactionId,
+      line.nr,
+      line.lineId,
+      line.lineType,
+      line.lineAmntInMinor,
+      line.lineAmntExMinor,
+      line.amntTp,
+      line.artId ?? null,
+      line.qnt ?? null,
+      JSON.stringify(line.taxRule ?? null),
+    ],
+  );
+  return { inserted: rows.length > 0 };
+}
+
+export async function readTransactionLines(
+  db: Db,
+  transactionId: string,
+): Promise<TransactionLineRow[]> {
+  return appendOnly(db).query<TransactionLineRow>(
+    `SELECT ${LINE_COLUMNS} FROM transaction_line WHERE transaction_id = $1 ORDER BY nr ASC`,
+    [transactionId],
+  );
+}
+
+// ---------------------------------------------------------------------------
+// transaction_payment
+// ---------------------------------------------------------------------------
+
+/**
+ * One tender against a transaction — the SAF-T `payment` sequence (`docs/CONTRACT.md` §4.3).
+ *
+ * `paymentType` is a POINTER — the supplier's own `basicID`, free text. It is NOT a `12xxx` code;
+ * that value lives on the `basics` row it points at, in `saftPredefinedBasicId`. PLAN.md §4.2 got
+ * this wrong and the correction is frozen in the contract.
+ *
+ * `empId` is per-payment and required by the XSD. It is not inferred from the transaction.
+ */
+export interface TransactionPaymentInput {
+  /**
+   * ⚠️ MINT THIS DETERMINISTICALLY. `transaction_payment` has no unique key other than its primary
+   * key, so `id` is the ONLY thing a replay can collide on. A random id per run makes payment rows
+   * duplicate on replay and silently doubles `proj_tender_totals`. See this unit's report.
+   */
+  readonly id: string;
+  readonly transactionId: string;
+  readonly paymentType: PaymentType;
+  readonly saftPredefinedBasicId?: string | null;
+  readonly amountMinor: MinorUnits;
+  readonly empId: string;
+  /** `NULL` means the transaction's own currency. */
+  readonly curCode?: string | null;
+  /** `Amount6decimals`. A STRING, never a number. */
+  readonly exchRt?: string | null;
+  readonly digitalPaymentRef?: string | null;
+}
+
+export interface TransactionPaymentRow {
+  readonly id: string;
+  readonly transaction_id: string;
+  readonly payment_type: string;
+  readonly saft_predefined_basic_id: string | null;
+  readonly amount_minor: bigint;
+  readonly emp_id: string;
+  readonly cur_code: string | null;
+  readonly exch_rt: string | null;
+  readonly digital_payment_ref: string | null;
+}
+
+const PAYMENT_COLUMNS = `id, transaction_id, payment_type, saft_predefined_basic_id,
+       amount_minor, emp_id, cur_code, exch_rt, digital_payment_ref`;
+
+export async function appendTransactionPayment(
+  tx: Db,
+  payment: TransactionPaymentInput,
+): Promise<AppendResult> {
+  const db = appendOnly(tx);
+  const rows = await db.query<{ id: string }>(
+    `INSERT INTO transaction_payment
+         (id, transaction_id, payment_type, saft_predefined_basic_id,
+          amount_minor, emp_id, cur_code, exch_rt, digital_payment_ref)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     ON CONFLICT (id) DO NOTHING
+     RETURNING id`,
+    [
+      payment.id,
+      payment.transactionId,
+      payment.paymentType,
+      payment.saftPredefinedBasicId ?? null,
+      payment.amountMinor,
+      payment.empId,
+      payment.curCode ?? null,
+      payment.exchRt ?? null,
+      payment.digitalPaymentRef ?? null,
+    ],
+  );
+  return { inserted: rows.length > 0 };
+}
+
+export async function readTransactionPayments(
+  db: Db,
+  transactionId: string,
+): Promise<TransactionPaymentRow[]> {
+  return appendOnly(db).query<TransactionPaymentRow>(
+    `SELECT ${PAYMENT_COLUMNS} FROM transaction_payment WHERE transaction_id = $1 ORDER BY id ASC`,
+    [transactionId],
+  );
+}
