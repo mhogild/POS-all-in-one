@@ -82,53 +82,107 @@ export type JournalTable = (typeof JOURNAL_TABLES)[number];
  * what lets `tools/lint/no-journal-mutation.ts` scan `src/` — including this file — without
  * special-casing itself. An allowlisted file is a hole; there is none.
  */
-const MUTATING_VERBS: ReadonlyArray<{ readonly rule: string; readonly verb: string }> = [
+const MUTATING_VERBS: ReadonlyArray<{
+  readonly rule: string;
+  readonly verb: string;
+  /** Postgres lets this verb take a COMMA LIST of objects. See `OBJECT_LIST_PREFIX`. */
+  readonly takesObjectList?: boolean;
+}> = [
   { rule: 'update', verb: 'update' },
   { rule: 'delete', verb: 'delete\\s+from' },
-  { rule: 'truncate', verb: 'truncate(?:\\s+table)?' },
+  { rule: 'truncate', verb: 'truncate(?:\\s+table)?', takesObjectList: true },
   { rule: 'merge', verb: 'merge\\s+into' },
-  { rule: 'drop-table', verb: 'drop\\s+table(?:\\s+if\\s+exists)?' },
+  { rule: 'drop-table', verb: 'drop\\s+table(?:\\s+if\\s+exists)?', takesObjectList: true },
   { rule: 'alter-table', verb: 'alter\\s+table(?:\\s+if\\s+exists)?' },
 ];
 
 /**
- * The spellings of one table name that all mean the same table: bare, quoted, schema-qualified,
- * and — because SQL embedded in a double-quoted JavaScript string arrives with its quotes escaped
- * — quoted with a leading backslash.
+ * How a table can be SPELLED, which is the thing the first version of this file got wrong.
+ *
+ * ⚠️ A narrower version of `IDENTIFIER` matched the schema qualifier bare only, and `pg_dump`'s own
+ * spelling — `UPDATE "public"."journal_event"` — walked straight past every rule. It was found by
+ * executing it against a real database through the guard, not by reading the regex. Any change
+ * here needs the same treatment: the spelling matrix in `tests/journal/append-only.test.ts` is
+ * where a narrowing gets caught, and it must grow before this shrinks.
+ *
+ * `QUOTE` allows a leading backslash because SQL embedded in a double-quoted JavaScript string
+ * arrives with its quotes escaped.
  */
-function tablePattern(table: JournalTable): string {
-  return `(?:public\\s*\\.\\s*)?\\\\?"?${table}\\\\?"?\\b`;
+const QUOTE = '\\\\?"';
+const IDENTIFIER = `(?:[a-z_][a-z0-9_$]*|${QUOTE}[^"]+${QUOTE})`;
+/** An optional `schema.` prefix, quoted or bare — `public.`, `"public".`, `"public" . `. */
+const QUALIFIER = `(?:${IDENTIFIER}\\s*\\.\\s*)?`;
+/** Right after the table name: refuse to match a LONGER identifier that merely starts with it. */
+const NOT_IDENTIFIER_CHAR = '(?![a-z0-9_$])';
+
+/**
+ * The objects a `TRUNCATE` or `DROP TABLE` names BEFORE the one we care about.
+ *
+ * ⚠️ Both verbs take a comma list, and the first version of this file checked only the object
+ * immediately after the verb. `TRUNCATE TABLE proj_tender_totals, journal_event CASCADE` was
+ * therefore allowed — and leading with a permitted table is the natural thing to write, because
+ * `docs/CONTRACT.md` §7.5 advertises the three projections as freely mutable.
+ */
+const OBJECT_LIST_PREFIX = `(?:(?:only\\s+)?${QUALIFIER}${IDENTIFIER}\\s*(?:\\*\\s*)?,\\s*)*`;
+
+function tableReference(table: JournalTable): string {
+  return `${QUALIFIER}(?:${QUOTE})?${table}${NOT_IDENTIFIER_CHAR}`;
 }
+
+/**
+ * What a finding is aimed at. `DROP SCHEMA` takes out all five tables in one statement, so it has
+ * no single table to name.
+ */
+export const WHOLE_SCHEMA = 'the whole schema' as const;
+export type MutationTarget = JournalTable | typeof WHOLE_SCHEMA;
 
 interface Rule {
   readonly rule: string;
-  readonly table: JournalTable;
+  readonly target: MutationTarget;
   readonly pattern: RegExp;
+  /**
+   * When set, the rule fires only if `pattern` AND this both match the same statement. Used for
+   * the upsert, where the two halves can be arbitrarily far apart.
+   */
+  readonly alsoRequires?: RegExp;
 }
+
+/** `ON CONFLICT … DO UPDATE`. `DO NOTHING` — which §3.4 REQUIRES — is deliberately not matched. */
+const DO_UPDATE = /\bdo\s+update\b/i;
 
 function buildRules(): Rule[] {
   const rules: Rule[] = [];
   for (const table of JOURNAL_TABLES) {
-    for (const { rule, verb } of MUTATING_VERBS) {
+    for (const { rule, verb, takesObjectList } of MUTATING_VERBS) {
+      const list = takesObjectList === true ? OBJECT_LIST_PREFIX : '';
       rules.push({
         rule,
-        table,
-        pattern: new RegExp(`\\b${verb}\\s+(?:only\\s+)?${tablePattern(table)}`, 'gi'),
+        target: table,
+        pattern: new RegExp(`\\b${verb}\\s+${list}(?:only\\s+)?${tableReference(table)}`, 'gi'),
       });
     }
-    // An upsert is an UPDATE wearing an INSERT's clothes. `ON CONFLICT … DO NOTHING` is the
-    // idempotent-replay clause the contract REQUIRES (§3.4) and is not matched here; only
-    // `DO UPDATE` is. `[^;]` bounds the search to the one statement — `ON CONFLICT` is part of
-    // the INSERT, so no statement terminator can legitimately fall between the two.
+    // An upsert is an UPDATE wearing an INSERT's clothes.
+    //
+    // ⚠️ This used to be one regex with a `[^;]{0,4000}` window between the two halves, on the
+    // reasoning that no statement terminator can fall between them. It can — inside a string
+    // literal — and a payload holding `a;b` sailed through and tampered with a recorded event.
+    // The 4000-char cap was a second escape, since a real finalisation payload exceeds it.
+    // BOTH are gone: `findJournalMutations` blanks literal CONTENTS and then splits on `;`, so
+    // "the same statement" is now a fact about the text rather than a guess about its length.
     rules.push({
       rule: 'upsert-do-update',
-      table,
-      pattern: new RegExp(
-        `\\binsert\\s+into\\s+(?:only\\s+)?${tablePattern(table)}[^;]{0,4000}?\\bdo\\s+update\\b`,
-        'gi',
-      ),
+      target: table,
+      pattern: new RegExp(`\\binsert\\s+into\\s+(?:only\\s+)?${tableReference(table)}`, 'gi'),
+      alsoRequires: DO_UPDATE,
     });
   }
+  // Not table-scoped: this one statement removes every protected table at once, and the guard was
+  // entirely silent on it.
+  rules.push({
+    rule: 'drop-schema',
+    target: WHOLE_SCHEMA,
+    pattern: /\bdrop\s+schema\b/gi,
+  });
   return rules;
 }
 
@@ -137,7 +191,7 @@ const RULES: readonly Rule[] = buildRules();
 /** One detected mutating statement. `offset` is a character index into the text that was scanned. */
 export interface JournalMutation {
   readonly rule: string;
-  readonly table: JournalTable;
+  readonly target: MutationTarget;
   readonly offset: number;
   /** The matched text, collapsed to one line and capped, so a finding is readable in CI output. */
   readonly excerpt: string;
@@ -149,21 +203,45 @@ function excerptOf(match: string): string {
 }
 
 /**
- * Every mutating statement against a journal table in `text`, in the order they appear.
+ * Every mutating statement against a journal table in `sql`, in the order they appear.
  *
- * `text` is expected to be comment-free — use `stripSqlComments` for SQL and
- * `stripTypeScriptComments` for source. Scanning raw text would flag a comment that merely
- * *mentions* a mutation, which is how a lint gets disabled by the first person it annoys.
+ * Takes RAW SQL. It blanks comments and then the CONTENTS of string literals itself, so no caller
+ * can forget to — that was how the upsert bypass got in. Blanking is offset-preserving, so a
+ * finding still points at the right place in the text that was passed in.
+ *
+ * Matching is then done PER STATEMENT, split on `;`. Because literal contents are already gone, a
+ * `;` that survives really is a statement terminator, which is what makes the upsert rule's
+ * "both halves in the same statement" test sound rather than a length heuristic.
  */
-export function findJournalMutations(text: string): JournalMutation[] {
+export function findJournalMutations(sql: string): JournalMutation[] {
+  const scannable = blankSqlStringLiterals(stripSqlComments(sql));
   const found: JournalMutation[] = [];
-  for (const { rule, table, pattern } of RULES) {
-    pattern.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = pattern.exec(text)) !== null) {
-      found.push({ rule, table, offset: match.index, excerpt: excerptOf(match[0]) });
-      if (match[0].length === 0) pattern.lastIndex += 1;
+
+  let statementStart = 0;
+  while (statementStart <= scannable.length) {
+    const terminator = scannable.indexOf(';', statementStart);
+    const statementEnd = terminator === -1 ? scannable.length : terminator;
+    const statement = scannable.slice(statementStart, statementEnd);
+
+    for (const { rule, target, pattern, alsoRequires } of RULES) {
+      if (alsoRequires !== undefined && !alsoRequires.test(statement)) continue;
+      pattern.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = pattern.exec(statement)) !== null) {
+        found.push({
+          rule,
+          target,
+          offset: statementStart + match.index,
+          // Report the real text, not the blanked one — a finding with its literals whited out
+          // would be unreadable in CI.
+          excerpt: excerptOf(sql.slice(statementStart + match.index, statementStart + statementEnd)),
+        });
+        if (match[0].length === 0) pattern.lastIndex += 1;
+      }
     }
+
+    if (terminator === -1) break;
+    statementStart = terminator + 1;
   }
   return found.sort((a, b) => a.offset - b.offset || a.rule.localeCompare(b.rule));
 }
@@ -180,21 +258,90 @@ export function findJournalMutations(text: string): JournalMutation[] {
  */
 export class JournalMutationError extends Error {
   readonly rule: string;
-  readonly table: JournalTable;
+  readonly target: MutationTarget;
   readonly statement: string;
 
   constructor(mutation: JournalMutation, statement: string) {
+    const against =
+      mutation.target === WHOLE_SCHEMA
+        ? 'the schema holding every journal table'
+        : `the journal table "${mutation.target}"`;
     super(
-      `Append-only violation (AC-1): a "${mutation.rule}" statement against the journal table ` +
-        `"${mutation.table}" was refused before it reached the database. ` +
+      `Append-only violation (AC-1): a "${mutation.rule}" statement against ${against} ` +
+        `was refused before it reached the database. ` +
         `No application code path may UPDATE or DELETE a journal row. ` +
         `Offending fragment: ${mutation.excerpt}`,
     );
     this.name = 'JournalMutationError';
     this.rule = mutation.rule;
-    this.table = mutation.table;
+    this.target = mutation.target;
     this.statement = statement;
   }
+}
+
+/**
+ * Blank the CONTENTS of SQL string literals, preserving offsets and newlines.
+ *
+ * ⚠️ THIS EXISTS BECAUSE OF AN EXECUTED BYPASS. `stripSqlComments` deliberately preserves literals
+ * — it is a comment stripper — and the upsert rule used to bound itself with `[^;]`, reasoning
+ * that no statement terminator could fall between `INSERT INTO` and `DO UPDATE`. One inside a
+ * literal can:
+ *
+ *     … VALUES (…, '{"note":"a;b"}'::jsonb, 1) ON CONFLICT (event_id) DO UPDATE SET …
+ *
+ * That statement executed through the guard and tampered with an already-recorded event. Blanking
+ * literal contents first is what makes the `;` split mean what it says.
+ *
+ * Handles standard `'…'` with the `''` escape, `E'…'` with backslash escapes, and `$tag$…$tag$`
+ * dollar quoting. The delimiters are kept; only what is between them is blanked, so a literal
+ * cannot hide SQL and cannot swallow the statement around it either.
+ */
+export function blankSqlStringLiterals(sql: string): string {
+  const out = sql.split('');
+  const blank = (from: number, to: number): void => {
+    for (let k = from; k < to && k < out.length; k += 1) {
+      if (out[k] !== '\n') out[k] = ' ';
+    }
+  };
+
+  let i = 0;
+  while (i < sql.length) {
+    const dollarTag = /^\$[a-z_]*\$/i.exec(sql.slice(i, i + 64));
+    if (dollarTag !== null) {
+      const tag = dollarTag[0];
+      const close = sql.indexOf(tag, i + tag.length);
+      const end = close === -1 ? sql.length : close;
+      blank(i + tag.length, end);
+      i = close === -1 ? sql.length : close + tag.length;
+      continue;
+    }
+    if (sql[i] === "'") {
+      // `E'…'` (and `e'…'`) gives backslash its escaping meaning; plain literals do not, where
+      // `standard_conforming_strings` is on — which is the Postgres default.
+      const escapes = i > 0 && (sql[i - 1] === 'E' || sql[i - 1] === 'e');
+      const contentStart = i + 1;
+      let j = contentStart;
+      while (j < sql.length) {
+        if (escapes && sql[j] === '\\') {
+          j += 2;
+          continue;
+        }
+        if (sql[j] === "'") {
+          if (sql[j + 1] === "'") {
+            j += 2;
+            continue;
+          }
+          break;
+        }
+        j += 1;
+      }
+      blank(contentStart, Math.min(j, sql.length));
+      i = j + 1;
+      continue;
+    }
+    i += 1;
+  }
+  return out.join('');
 }
 
 /**
@@ -253,7 +400,9 @@ export function stripSqlComments(sql: string): string {
  * wrapper.
  */
 export function assertNoJournalMutation(sql: string): void {
-  const [first] = findJournalMutations(stripSqlComments(sql));
+  // Raw SQL: `findJournalMutations` owns the comment stripping and the literal blanking, so no
+  // caller can forget a step. Forgetting one is how the upsert bypass shipped.
+  const [first] = findJournalMutations(sql);
   if (first !== undefined) throw new JournalMutationError(first, sql);
 }
 
@@ -288,22 +437,41 @@ export function appendOnly(db: Db): Db {
 // ---------------------------------------------------------------------------
 
 /**
- * Blank out TypeScript comments, preserving offsets and newlines, and leaving string and template
- * literal CONTENTS intact — that is where SQL lives, and it is what must still be scanned.
+ * Every string and template literal in a TypeScript source file, as SQL CANDIDATES with their
+ * absolute offsets. Comments are skipped; `${…}` interpolations are excluded, so each candidate is
+ * a contiguous run of literal text.
  *
- * Why this exists at all: without it the first honest comment someone writes ("we never UPDATE
- * journal_event here") turns CI red for saying the right thing, and the lint gets deleted.
+ * ⚠️ WHY CANDIDATES AND NOT ONE BLANKED BLOB. The lint used to scan the whole comment-stripped file
+ * as a single string, which meant `findJournalMutations` could not do to it what it does to real
+ * SQL: blank the contents of SQL string literals. It cannot, because in a `.ts` file the OUTER
+ * quotes are the SQL container — blanking them would erase the very SQL being looked for. Handing
+ * it one literal at a time resolves that: inside a candidate, quotes mean what they mean in SQL.
+ * The upsert bypass (a `;` inside a JSON payload) is invisible to the old shape and caught by this
+ * one.
  *
- * Known limits, stated rather than discovered: a regex literal whose source ends in `//`, and a
- * nested template literal inside a `${…}` interpolation, can each confuse the scan. Both err
- * toward blanking too much — a false negative in layer 3 only, which layers 1 and 2 still cover.
+ * Comments are skipped rather than scanned because otherwise the first honest comment someone
+ * writes ("we never UPDATE journal_event here") turns CI red for saying the right thing, and the
+ * lint gets deleted by the first person it annoys.
+ *
+ * Known limits, stated rather than discovered: a regex literal containing a quote character, and a
+ * template literal nested inside a `${…}` interpolation, can each confuse the walk. Both err toward
+ * extracting too little — a false negative in layer 3 only, which layers 1 and 2 still cover. SQL
+ * concatenated across two literals is likewise only seen one piece at a time.
  */
-export function stripTypeScriptComments(source: string): string {
-  const out = source.split(""); // by UTF-16 code unit, so indices match `source[i]` exactly
-  const blank = (from: number, to: number): void => {
-    for (let k = from; k < to && k < out.length; k += 1) {
-      if (out[k] !== '\n') out[k] = ' ';
-    }
+export interface SqlCandidate {
+  readonly text: string;
+  /** Absolute character offset of `text` within the source file. */
+  readonly offset: number;
+}
+
+/** Written as escapes rather than inline so this file stays easy to read at the byte level. */
+const NEWLINE_CHAR = String.fromCharCode(10);
+const BACKSLASH_CHAR = String.fromCharCode(92);
+
+export function extractSqlCandidates(source: string): SqlCandidate[] {
+  const candidates: SqlCandidate[] = [];
+  const take = (from: number, to: number): void => {
+    if (to > from) candidates.push({ text: source.slice(from, to), offset: from });
   };
 
   let i = 0;
@@ -312,51 +480,43 @@ export function stripTypeScriptComments(source: string): string {
     const next = source[i + 1];
 
     if (c === '/' && next === '/') {
-      let j = i;
-      while (j < source.length && source[j] !== '\n') j += 1;
-      blank(i, j);
-      i = j;
+      while (i < source.length && source[i] !== NEWLINE_CHAR) i += 1;
       continue;
     }
     if (c === '/' && next === '*') {
       const close = source.indexOf('*/', i + 2);
-      const j = close === -1 ? source.length : close + 2;
-      blank(i, j);
-      i = j;
+      i = close === -1 ? source.length : close + 2;
       continue;
     }
     if (c === "'" || c === '"') {
       const quote = c;
       let j = i + 1;
       while (j < source.length) {
-        if (source[j] === '\\') {
+        if (source[j] === BACKSLASH_CHAR) {
           j += 2;
           continue;
         }
-        if (source[j] === quote || source[j] === '\n') {
-          j += 1;
-          break;
-        }
+        if (source[j] === quote || source[j] === NEWLINE_CHAR) break;
         j += 1;
       }
-      i = j;
+      take(i + 1, Math.min(j, source.length));
+      i = j + 1;
       continue;
     }
     if (c === '`') {
       let j = i + 1;
+      let segmentStart = j;
       let depth = 0;
       while (j < source.length) {
         const d = source[j];
-        if (d === '\\') {
+        if (d === BACKSLASH_CHAR) {
           j += 2;
           continue;
         }
         if (depth === 0) {
-          if (d === '`') {
-            j += 1;
-            break;
-          }
+          if (d === '`') break;
           if (d === '$' && source[j + 1] === '{') {
+            take(segmentStart, j);
             depth = 1;
             j += 2;
             continue;
@@ -365,13 +525,17 @@ export function stripTypeScriptComments(source: string): string {
           continue;
         }
         if (d === '{') depth += 1;
-        else if (d === '}') depth -= 1;
+        else if (d === '}') {
+          depth -= 1;
+          if (depth === 0) segmentStart = j + 1;
+        }
         j += 1;
       }
-      i = j;
+      if (depth === 0) take(segmentStart, Math.min(j, source.length));
+      i = j + 1;
       continue;
     }
     i += 1;
   }
-  return out.join('');
+  return candidates;
 }

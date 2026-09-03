@@ -90,6 +90,33 @@ describe('RED — the lint fails on a planted violation', () => {
     }
   });
 
+  /**
+   * Layer 3 imports `findJournalMutations` from layer 2, so every layer-2 bypass was automatically
+   * a lint bypass — the code review confirmed the lint was silent on all five of its probes. These
+   * are those probes, written as source a coder would actually commit.
+   */
+  it('catches every statement the code review executed, written as real source', async () => {
+    const violations = [
+      'const a = `UPDATE "public"."journal_event" SET schema_version = 99`;',
+      'const b = `DELETE FROM "public"."journal_event"`;',
+      'const c = `DELETE FROM "public".journal_event`;',
+      'const d = `TRUNCATE TABLE proj_tender_totals, journal_event CASCADE`;',
+      'const e = `DROP TABLE IF EXISTS proj_tender_totals, rendered_receipt CASCADE`;',
+      'const f = `TRUNCATE public.company, public.journal_event`;',
+      'const g = `DROP SCHEMA public CASCADE`;',
+      // The `;` lives inside a SQL literal nested in a TS template literal — the exact shape that
+      // defeated the old `[^;]` window, and the reason the lint now scans literal by literal.
+      'const h = `INSERT INTO journal_event (event_id, payload) VALUES ($1, \'{"note":"a;b"}\'::jsonb)' +
+        ' ON CONFLICT (event_id) DO UPDATE SET payload = $2`;',
+    ];
+
+    for (const [index, line] of violations.entries()) {
+      const base = await fixture({ 'src/x.ts': line });
+      const report = await scanTree(base, ['src']);
+      expect(report.findings.length, `probe #${index}: ${line.slice(0, 70)}`).toBeGreaterThan(0);
+    }
+  });
+
   it('sees a mutation in a plain string and in a schema-qualified or quoted name', async () => {
     const base = await fixture({
       'src/a.ts': "const q = 'DELETE FROM public.journal_event';",

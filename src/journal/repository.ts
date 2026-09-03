@@ -150,13 +150,23 @@ export async function readEventById(db: Db, eventId: EventId): Promise<JournalEv
  * about the local rendering and about the signature chain, whose only orderings are the chain
  * itself and `nr`.
  *
- * `occurred_at` is a different thing: a `timestamptz`, an unambiguous UTC instant, and the truth.
- * Ordering by it, with `event_id` as the tie-break, is a *retrieval* order that is total and
- * deterministic — which is what AC-2's "byte-identical projections" needs from a replay source.
- * It is NOT a claim that business meaning follows the clock, and it is NOT the chain order.
+ * `occurred_at` is a different thing: a `timestamptz`, an unambiguous UTC instant. Ordering by it,
+ * with `event_id` as the tie-break, gives a *retrieval* order that is **total and stable** — the
+ * same rows come back in the same sequence every time. **That is all this function claims.**
  *
- * U-4 owns replay semantics. If it needs a different order, it should say so rather than reorder
- * in memory and leave two orderings that agree today.
+ * ⚠️ WHAT IT DOES NOT CLAIM, said plainly because an earlier version of this comment overreached
+ * and asserted this was "what AC-2's byte-identical projections needs". Stability is not
+ * sufficiency. `occurred_at` is **client-minted, on an offline-capable terminal** (C3), and this
+ * schema carries a `system.clock_adjusted` event type precisely because clock skew is expected —
+ * so **replay order need not equal recording order**, and an incremental build and a replay could
+ * legitimately order two events differently while both are perfectly stable. The tests in this
+ * unit prove replay-twice determinism only. They do **not** prove the incremental-versus-replay
+ * half of AC-2, and nothing in U-1 does.
+ *
+ * **This is a stated assumption, not a settled answer, and the decision is U-4's** — it owns
+ * replay and the projections. A defensible alternative is a server-assigned recording sequence
+ * rather than a client clock. If U-4 needs a different order it should change this function, not
+ * reorder in memory and leave two orderings that happen to agree today.
  */
 export async function readEventsForReplay(db: Db, companyId: string): Promise<JournalEventRow[]> {
   return appendOnly(db).query<JournalEventRow>(
@@ -215,11 +225,12 @@ export interface JournalTransactionInput {
   /**
    * SHA-256 (lowercase hex) of the deterministic receipt render (P-D5).
    *
-   * ⚠️ SUPPLY IT AT APPEND TIME. It is nullable in the schema, whose comment says "U-5 writes it" —
-   * but U-5 cannot write it later, because that would be an `UPDATE` of a journal row and AC-1
-   * forbids it. The receipt is a pure function of signed transaction data, so it can be rendered
-   * after signing and before this insert. See this unit's report; the tension is real and it is
-   * resolved in favour of AC-1.
+   * ⚠️ SUPPLY IT AT APPEND TIME. U-5 cannot write it later: that would be an `UPDATE` of a journal
+   * row, which AC-1 forbids and the guard refuses. The receipt is a deterministic pure function of
+   * SIGNED transaction data, so it is rendered inside finalisation, between `sign` and `append`.
+   * The schema comment used to read "Nullable: U-5 writes it"; that was corrected upstream on
+   * 2026-09-03 (D-14), along with CONTRACT §7.4's finalisation ordering, which now carries the
+   * render step. Nullable only for rows written before U-5 lands.
    */
   readonly receiptDigest?: string | null;
   /** C-05, a PRODUCT decision. Never describable as a compliance requirement (§7.3). */

@@ -68,23 +68,77 @@ describe('the repository exposes append and read functions ONLY (PLAN §6 U-1 co
   });
 });
 
+/**
+ * *** THE SPELLING MATRIX. This is the load-bearing part of the file. ***
+ *
+ * The first version of this unit shipped green with three executed bypasses, and the reason was
+ * here rather than in the guard: the matrix ran ONE spelling per verb, so nothing in it would have
+ * caught a narrowing of the table pattern. Every entry below is a spelling a real tool or a real
+ * person writes — `pg_dump` quotes both halves of `"public"."journal_event"`, and a comma list is
+ * the natural way to truncate several tables at once, especially since CONTRACT §7.5 advertises
+ * the projections as freely mutable.
+ *
+ * ⚠️ If `tableReference`, `OBJECT_LIST_PREFIX` or the upsert rule is narrowed, this matrix must go
+ * red. Add spellings here BEFORE touching the patterns, never after.
+ */
 const ATTEMPTS = [
   { rule: 'update', sql: (t: string) => `UPDATE ${t} SET company_id = company_id` },
+  { rule: 'update', sql: (t: string) => `UPDATE "public"."${t}" SET schema_version = 99` },
+  { rule: 'update', sql: (t: string) => `UPDATE public."${t}" SET schema_version = 99` },
+  { rule: 'update', sql: (t: string) => `UPDATE "public" . ${t} SET schema_version = 99` },
+  { rule: 'update', sql: (t: string) => `UPDATE ONLY "${t}" SET schema_version = 99` },
   { rule: 'delete', sql: (t: string) => `DELETE FROM ${t}` },
+  { rule: 'delete', sql: (t: string) => `DELETE FROM "public"."${t}"` },
+  { rule: 'delete', sql: (t: string) => `DELETE FROM "public".${t}` },
+  { rule: 'delete', sql: (t: string) => `delete from ONLY public."${t}"` },
   { rule: 'truncate', sql: (t: string) => `TRUNCATE TABLE ${t}` },
+  // The comma-list bypass: leading with a table the guard permits used to disarm it.
+  { rule: 'truncate', sql: (t: string) => `TRUNCATE TABLE proj_tender_totals, ${t} CASCADE` },
+  { rule: 'truncate', sql: (t: string) => `TRUNCATE public.company, public.${t}` },
+  {
+    rule: 'truncate',
+    sql: (t: string) => `TRUNCATE company, location, "public"."${t}" RESTART IDENTITY`,
+  },
   { rule: 'drop-table', sql: (t: string) => `DROP TABLE ${t}` },
+  { rule: 'drop-table', sql: (t: string) => `DROP TABLE IF EXISTS proj_tender_totals, ${t} CASCADE` },
+  { rule: 'drop-table', sql: (t: string) => `DROP TABLE IF EXISTS "public"."${t}"` },
   { rule: 'alter-table', sql: (t: string) => `ALTER TABLE ${t} ADD COLUMN x integer` },
+  { rule: 'alter-table', sql: (t: string) => `ALTER TABLE "public"."${t}" DROP COLUMN x` },
   { rule: 'merge', sql: (t: string) => `MERGE INTO ${t} USING x ON true WHEN MATCHED THEN DELETE` },
+  {
+    rule: 'merge',
+    sql: (t: string) => `MERGE INTO "public"."${t}" m USING s ON true WHEN MATCHED THEN DELETE`,
+  },
+  // Both escapes from the old `[^;]{0,4000}` upsert window get an entry each.
+  {
+    rule: 'upsert-do-update',
+    sql: (t: string) =>
+      `INSERT INTO ${t} (id) VALUES ('x') ON CONFLICT (id) DO UPDATE SET schema_version = 42`,
+  },
+  {
+    rule: 'upsert-do-update',
+    sql: (t: string) =>
+      `INSERT INTO ${t} (id, payload) VALUES ('x', '{"note":"a;b"}'::jsonb) ` +
+      `ON CONFLICT (id) DO UPDATE SET payload = '{"tampered":true}'::jsonb`,
+  },
+  {
+    rule: 'upsert-do-update',
+    sql: (t: string) =>
+      `INSERT INTO ${t} (id, payload) VALUES ('x', '{"pad":"${'x'.repeat(5000)}"}'::jsonb) ` +
+      `ON CONFLICT (id) DO UPDATE SET schema_version = 43`,
+  },
 ] as const;
 
-describe('AC-1 — every mutating form, on every protected table, is refused', () => {
+describe('AC-1 — every mutating form and spelling, on every protected table, is refused', () => {
   // No database here on purpose: the refusal happens before a driver is ever reached, and giving
-  // thirty of these their own PGlite instance would buy nothing but four minutes of CI. The real
-  // handle is exercised in the block below, on the two tables PLAN.md §6 U-1 names.
+  // each of these its own PGlite instance would buy nothing but minutes of CI. The real handle is
+  // exercised in the block below, including the reviewer's probe statements verbatim.
   for (const table of JOURNAL_TABLES) {
-    for (const { rule, sql } of ATTEMPTS) {
-      it(`refuses ${rule.toUpperCase()} on ${table}`, () => {
-        expect(() => assertNoJournalMutation(sql(table))).toThrow(JournalMutationError);
+    for (const [index, { rule, sql }] of ATTEMPTS.entries()) {
+      it(`refuses ${rule} #${index} on ${table}`, () => {
+        expect(() => assertNoJournalMutation(sql(table)), sql(table).slice(0, 90)).toThrow(
+          JournalMutationError,
+        );
         expect(() => assertNoJournalMutation(sql(table))).toThrow(
           new RegExp(`"${rule}" statement against the journal table "${table}"`),
         );
@@ -92,14 +146,36 @@ describe('AC-1 — every mutating form, on every protected table, is refused', (
     }
   }
 
-  it('refuses the same statements when they are qualified, quoted, or use ONLY', () => {
+  it('refuses DROP SCHEMA, which takes out all five protected tables in one statement', () => {
     for (const sql of [
-      'UPDATE public.journal_event SET schema_version = 2',
-      'UPDATE "journal_transaction" SET nr = \'9\'',
-      'DELETE FROM ONLY journal_event',
-      'delete from public."journal_transaction"',
+      'DROP SCHEMA public CASCADE',
+      'drop schema if exists "public" cascade',
+      'DROP SCHEMA app, public CASCADE',
     ]) {
       expect(() => assertNoJournalMutation(sql), sql).toThrow(JournalMutationError);
+      expect(() => assertNoJournalMutation(sql)).toThrow(
+        /"drop-schema" statement against the schema holding every journal table/,
+      );
+    }
+  });
+
+  it('does not fire on a longer identifier that merely starts with a protected name', () => {
+    for (const sql of [
+      'DELETE FROM journal_events_archive',
+      'UPDATE journal_transaction_backup SET x = 1',
+      'TRUNCATE TABLE transaction_line_staging',
+    ]) {
+      expect(() => assertNoJournalMutation(sql), sql).not.toThrow();
+    }
+  });
+
+  it('does not fire on a comma list that names only permitted tables', () => {
+    for (const sql of [
+      'TRUNCATE TABLE proj_tender_totals, proj_seller_totals CASCADE',
+      'DROP TABLE IF EXISTS proj_register_day_totals, proj_tender_totals',
+      'UPDATE consecutive_number_counter SET next_value = next_value + 1',
+    ]) {
+      expect(() => assertNoJournalMutation(sql), sql).not.toThrow();
     }
   });
 });
@@ -116,13 +192,43 @@ describe('AC-1 — a real guarded Db handle refuses UPDATE and DELETE on the jou
     }
   });
 
-  it('refuses an upsert that hides an UPDATE behind ON CONFLICT DO UPDATE', () => {
-    expect(() =>
-      assertNoJournalMutation(
-        `INSERT INTO journal_event (event_id) VALUES ($1)
-         ON CONFLICT (event_id) DO UPDATE SET schema_version = 2`,
-      ),
-    ).toThrow(JournalMutationError);
+  /**
+   * *** THE REGRESSION TEST FOR THE BLOCK. ***
+   *
+   * These are the code review's probe statements, verbatim. Every one of them EXECUTED through
+   * `appendOnly(db)` against a real migrated database and mutated or destroyed real journal rows.
+   * They are asserted here against a real handle, not against `assertNoJournalMutation`, because
+   * that is how they were found and it is the only form that proves it.
+   */
+  it('refuses every statement the code review executed through the guard', async () => {
+    const raw = await migratedDb();
+    await repository.append(raw, anEvent());
+    const db = appendOnly(raw);
+
+    const probe = [
+      'UPDATE "public"."journal_event" SET schema_version = 99',
+      'DELETE FROM "public"."journal_event"',
+      'DELETE FROM "public".journal_event',
+      'MERGE INTO "public"."journal_event" t USING s ON true WHEN MATCHED THEN DELETE',
+      'TRUNCATE TABLE proj_tender_totals, journal_event CASCADE',
+      'DROP TABLE IF EXISTS proj_tender_totals, rendered_receipt CASCADE',
+      'TRUNCATE public.company, public.journal_event',
+      'DROP SCHEMA public CASCADE',
+      `INSERT INTO journal_event (event_id, company_id, event_type, occurred_at, payload, schema_version)
+       VALUES ('x', 'y', 'sale.finalised', now(), '{"note":"a;b"}'::jsonb, 1)
+       ON CONFLICT (event_id) DO UPDATE SET schema_version = 42, payload = '{"tampered":true}'::jsonb`,
+    ];
+
+    for (const sql of probe) {
+      await expect(db.query(sql), sql.slice(0, 80)).rejects.toThrow(JournalMutationError);
+    }
+
+    // Nothing got through: the row is still the one that was appended, untampered.
+    const rows = await raw.query<{ n: bigint; v: number }>(
+      'SELECT count(*) AS n, max(schema_version) AS v FROM journal_event',
+    );
+    expect(rows[0]?.n).toBe(1n);
+    expect(rows[0]?.v).toBe(1);
   });
 
   it('refuses a mutation hidden inside a CTE, not just one in leading position', () => {
@@ -258,7 +364,7 @@ describe('the error names which protection fired', () => {
       expect(error).toBeInstanceOf(JournalMutationError);
       const mutation = error as JournalMutationError;
       expect(mutation.rule).toBe('delete');
-      expect(mutation.table).toBe('journal_transaction');
+      expect(mutation.target).toBe('journal_transaction');
       expect(mutation.statement).toContain('DELETE FROM journal_transaction');
       expect(mutation.name).toBe('JournalMutationError');
     }

@@ -31,9 +31,9 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
+  extractSqlCandidates,
   findJournalMutations,
   JOURNAL_TABLES,
-  stripTypeScriptComments,
 } from '../../src/journal/append-only';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -104,16 +104,20 @@ export async function scanTree(
   const findings: Finding[] = [];
   for (const file of files) {
     const source = await readFile(file, 'utf8');
-    for (const mutation of findJournalMutations(stripTypeScriptComments(source))) {
-      const { line, column } = positionOf(source, mutation.offset);
-      findings.push({
-        file: relative(base, file).split(sep).join('/'),
-        line,
-        column,
-        rule: mutation.rule,
-        table: mutation.table,
-        excerpt: mutation.excerpt,
-      });
+    // One literal at a time, each scanned as SQL. `extractSqlCandidates` explains why the whole
+    // file cannot be scanned as one blob without reopening the upsert bypass.
+    for (const candidate of extractSqlCandidates(source)) {
+      for (const mutation of findJournalMutations(candidate.text)) {
+        const { line, column } = positionOf(source, candidate.offset + mutation.offset);
+        findings.push({
+          file: relative(base, file).split(sep).join('/'),
+          line,
+          column,
+          rule: mutation.rule,
+          table: mutation.target,
+          excerpt: mutation.excerpt,
+        });
+      }
     }
   }
   return { filesScanned: files.length, findings };
