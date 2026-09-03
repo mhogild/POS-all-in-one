@@ -74,7 +74,7 @@ Each is a decision, not a preference; each carries what it costs.
 | **P-D7** | **Negative amounts default to: amounts stay positive, sign is carried by `amntTp = D`.** (RESEARCH U20.) | CONFIRMATIONS §4.2 publishes the rule *"revenue increase = `C`, decrease = `D`"*, which is only meaningful if the magnitude is unsigned. This was the reading, not a guess. | ✅ **CONFIRMED by S-2, 2026-09-02** — from the technical description and signature guideline, *not* from the sample, which contains no negative amount at all (`tools/authority/README.md` §Correction 2). **U20 is closed.** ⚠️ **But S-2 found the consequence:** the authority applies `abs()` before applying the `amntTp` sign, so a leading `-` is **silently swallowed** — `-50.00` with `amntTp=C` reads as **+50.00** — and the XSD will not catch it (`Amount2decimals` has no `minInclusive`). **U-4 must reject a negative magnitude at the boundary rather than rely on the format.** |
 | **P-D8** | **The signed message is persisted verbatim** on the transaction row (`signed_message`), alongside the signature. | A 5-year statutory record must be verifiable in year four by someone who does not have our formatter. Storing the exact bytes signed makes re-verification independent of code drift, and makes AC-8 checkable by inspection. | ~150 bytes/transaction of redundancy. A test asserts the stored bytes equal a fresh re-derivation, so the redundancy cannot silently diverge. |
 | **P-D9** | **Migrations are plain numbered `.sql` files with a ~50-line runner.** No ORM, no migration library. Data access is hand-written SQL in a narrow repository module. | AC-1 requires a **review pass finding no mutating statement against journal tables**. That review is only cheap if the SQL is visible and confined to a handful of files. An ORM would scatter generated mutation paths across the codebase and make the criterion unreviewable. | Hand-written SQL and hand-written row mapping. Accepted; the schema is frozen by statute, so the churn an ORM saves does not exist here. |
-| **P-D10** | ~~**Node 22 LTS pinned**~~ → ⚠️ **AMENDED 2026-09-02: Node 24 LTS**, pinned in `.nvmrc`, `engines` and the CI matrix. Approved by the human at the U-0 gate, against the Node project's own `schedule.json`: **Node 22 entered Maintenance 2025-10-21 and EOLs 2027-04-30**, while **Node 24 is Active LTS to 2028-04-30**. P-D10's own rationale — first commit of a product with 5-year retention — argues for 24; "22" was inherited from RESEARCH R-5 without re-checking the calendar. (`winget` also carries no 22.x.) **Do not "correct" this back to 22.** | RESEARCH R-5. Node 20 is EOL (April 2026) and this is the first commit of a product with 5-year retention. RESEARCH's spike used only long-standing `node:crypto` API, so the result is stable across 20 → 22. | **The machine currently runs 20.10.0** — installing Node 22 is a pre-build human action (§3, P-2). |
+| **P-D10** | ~~**Node 22 LTS pinned**~~ → ⚠️ **AMENDED 2026-09-02: Node 24 LTS**, pinned in `.nvmrc`, `engines` and the CI matrix. Approved by the human at the U-0 gate, against the Node project's own `schedule.json`: **Node 22 entered Maintenance 2025-10-21 and EOLs 2027-04-30**, while **Node 24 is Active LTS to 2028-04-30**. P-D10's own rationale — first commit of a product with 5-year retention — argues for 24; "22" was inherited from RESEARCH R-5 without re-checking the calendar. (`winget` also carries no 22.x.) **Do not "correct" this back to 22.** | RESEARCH R-5. Node 20 is EOL (April 2026) and this is the first commit of a product with 5-year retention. RESEARCH's spike used only long-standing `node:crypto` API, so the result is stable across 20 → 22 → 24. | ~~The machine currently runs 20.10.0~~ — ✅ **resolved 2026-09-02: `node v24.19.0`, `npm 11.17.0` installed.** P-2 discharged. |
 
 ---
 
@@ -381,12 +381,13 @@ ownership column is exhaustive and non-overlapping by construction.
 
 ```mermaid
 flowchart LR
-    P1["P-1 · vendor authority assets<br/>HUMAN, local session"]:::human --> S2["S-2 · signature validation spike<br/>closes U20 · ctLine · U10"]:::spike
-    P2["P-2 · install Node 22"]:::human --> U0
-    GATE["P-4 · approve SPEC<br/>review RESEARCH · approve PLAN"]:::human --> U0["U-0 · toolchain + schema<br/>+ frozen contract"]:::wave
+    P1["✅ P-1 · authority assets vendored<br/>agent, local session · 1583358"]:::done --> S2["✅ S-2 · signature spike GREEN<br/>U20 + ctLine closed · U10 closed at review"]:::done
+    P2["✅ P-2 · Node 24 LTS installed<br/>v24.19.0 — amended from 22"]:::done --> U0
+    GATE["✅ P-4 · SPEC + RESEARCH + PLAN approved<br/>455d5fc · 6e3ac80 · 8c02a96"]:::done --> U0["✅ U-0 · toolchain + schema<br/>+ frozen contract v1.2.0<br/>reviewed · blocked · fixed · cleared"]:::done
     U0 --> U1["U-1 · append-only"]:::wave
     U0 --> U2["U-2 · formatter + signer"]:::wave
     U0 --> U3["U-3 · number allocator"]:::wave
+    U0 -.-> CI{{"⚠️ UNPROVEN<br/>CI on real Postgres 17<br/>no Postgres on this machine"}}:::unproven
     S2 --> U2
     U1 & U2 & U3 --> U4["U-4 · event log · replay<br/>projections · corrections"]:::wave
     U4 --> U5["U-5 · receipt"]:::wave
@@ -394,13 +395,15 @@ flowchart LR
     S2 --> U6
     U5 & U6 --> V["Phase verification<br/>AC-2 + AC-7 headline"]:::gate
 
+    classDef done fill:#14532d,stroke:#4ade80,stroke-width:2px,color:#dcfce7
+    classDef unproven fill:#5c1a1a,stroke:#f87171,stroke-width:2px,color:#fee2e2
     classDef human fill:#5c2c06,stroke:#e9a23b,color:#ffe8c2
     classDef spike fill:#3d2c5c,stroke:#b08fe0,color:#efe4ff
     classDef wave fill:#1b4332,stroke:#52b788,color:#d8f3dc
     classDef gate fill:#2d6a4f,stroke:#95d5b2,stroke-width:3px,color:#ffffff
 ```
 
-**Critical path:** P-1 → S-2 → U-2 → U-4 → U-6. **P-1 is on it**, which is why §3 puts it first.
+**Critical path:** ~~P-1 → S-2~~ → **U-2 → U-4 → U-6.** P-1 and S-2 are **closed**, so the critical path now starts at **U-2**, and wave B (U-1, U-2, U-3) is unblocked and runs in parallel.
 
 ---
 

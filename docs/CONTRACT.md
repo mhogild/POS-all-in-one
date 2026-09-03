@@ -501,9 +501,10 @@ stays a string, and `bytea` is a `Buffer` on `pg` and a `Uint8Array` on PGlite â
 
 ## 9. Amendment: Node 24 LTS, not Node 22
 
-`PLAN.md` **P-D10 says Node 22**. **This contract pins Node 24**, in `.nvmrc`, `package.json`
-`engines`, and the CI matrix. **Approved by the human 2026-09-02**, after checking the Node
-project's own `schedule.json`:
+**`PLAN.md` P-D10 has since been amended to match this contract** (`4b86dad`), so the two now
+agree â€” this section is the reasoning, not a divergence. Both pin **Node 24**, in `.nvmrc`,
+`package.json` `engines`, and the CI matrix. **Approved by the human 2026-09-02**, after checking
+the Node project's own `schedule.json`:
 
 | | Node 22 | **Node 24** |
 |---|---|---|
