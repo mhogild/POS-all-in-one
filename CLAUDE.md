@@ -129,7 +129,8 @@ something**; that pessimistic default cost real time twice.
 
 ## Current state (2026-09-03)
 
-**Milestone 1, item 2b (event core & sale contract) — U-0 landed, wave B is next.**
+**Milestone 1, item 2b (event core & sale contract) — U-0 is on `main` and green on real
+Postgres 17. Wave B is running.**
 
 Items 1, 2a and 9 are closed. Item 2b has run spec → research → plan → build/U-0:
 
@@ -137,16 +138,22 @@ Items 1, 2a and 9 are closed. Item 2b has run spec → research → plan → bui
   approval gates this project will have; 2.0.0 removed them.
 - **P-1 done** — 8 authority assets vendored in `tools/authority/` with provenance + checksums.
 - **S-2 GREEN** (`7777042`) — Skattestyrelsen's own scripts accept our signature. §4.4 is frozen.
-- **U-0 done** — branch `build/2b-u0-toolchain-schema-contract`, 12 commits, contract v1.2.0,
-  28/28 green on Node 24. Review **BLOCKED** it once on a real schema defect; fixed and cleared.
+- **U-0 done and merged** — `build/2b-u0-toolchain-schema-contract`, 13 commits, contract
+  v1.2.0. Landed on `main` as merge `ca90fe7` and pushed 2026-09-03. Review **BLOCKED** it once on
+  a real schema defect; fixed and cleared.
 
 **Open, and load-bearing:**
 
-- ⚠️ **The U-0 branch is unmerged and unpushed.** Wave B (U-1, U-2, U-3, parallel) must branch
-  from it.
-- ⚠️ **CI on real Postgres 17 is UNPROVEN BY EXECUTION.** 28/28 is PGlite only; no Postgres,
-  Docker or `psql` exists on this machine. Never describe U-0 as proven on Postgres until a CI run
-  is green. First real test of `DROP SCHEMA public CASCADE` and the pg wire round-trip.
+- ✅ **RETIRED 2026-09-03 — CI on real Postgres 17 is PROVEN BY EXECUTION.** Run
+  [`33795038506`](https://github.com/mhogild/POS-all-in-one/actions/runs/33795038506) went green on
+  the first attempt: PostgreSQL **17.11** service container, `DATABASE_URL` set, `apply
+  0001_event_core` against the wire driver, **28/28 in 2.16 s** (PGlite takes ~38 s, so the legs are
+  genuinely different drivers, not a silent fallback). `DROP SCHEMA public CASCADE` needed no
+  change — `pos` owns `pos_test`, which makes it a member of `pg_database_owner`. **This is the one
+  standing risk that is now closed; do not re-open it in a later summary.**
+- Still true, and the reason the above matters: **no Postgres, Docker or `psql` exists on this
+  machine.** Local green is always PGlite-only. CI is the only place a PGlite-vs-Postgres
+  divergence can surface, so a unit is not proven until its push is green.
 - **Node is 24 LTS, not the 22 the plan originally pinned.** Amended 2026-09-02 against the Node
   project's `schedule.json` (22 is in maintenance, EOL 2027-04-30). Do not "correct" it back.
 - **PLAN §4.2 and §4.3 were both wrong the same way** — naming a `1xxxx` code where the SAF-T
