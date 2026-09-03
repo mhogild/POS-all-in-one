@@ -127,3 +127,95 @@ question none of them reads.
 **Reversal cost:** n/a — nothing was built on either reading.
 **Confidence:** high that it does not block 2b. **It may still block GA**, and it stays the top
 question for a Danish advisor.
+
+---
+
+# Wave B · U-3 (consecutive number allocator)
+
+Reported by the U-3 coder, appended verbatim in substance. Review verdict recorded at the end of
+the block.
+
+## D-8 · The allocator creates a company's counter row lazily, on first allocation
+**Date:** 2026-09-03 · **Phase:** build/U-3 · **Would once have been:** a human gate
+**Decided:** `SELECT … FOR UPDATE`; on a miss, `INSERT … ON CONFLICT (company_id) DO NOTHING`, then
+`UPDATE … RETURNING`. The INSERT happens inside the caller's transaction.
+**Because:** `0001_event_core.sql` gives `next_value` a `DEFAULT 1` but inserts no rows, and
+**neither `PLAN.md` §4.5, §6 U-3, nor `docs/CONTRACT.md` §7.6 assigns the INSERT to anyone.** Doing
+it in the caller's transaction preserves the gap-free property through cold start — a rolled-back
+first finalisation takes the row with it and the series still begins at 1. The FK to `company (id)`
+means an unknown company is refused rather than silently opening a series.
+**Alternative not taken:** Require the row to pre-exist and throw otherwise, pushing the INSERT onto
+U-4 or onto company onboarding.
+**Reversal cost:** Cheap — one statement and one branch.
+**Confidence:** high on correctness, **medium that this is where the team wants the responsibility
+to sit.** If onboarding should own it, that is a small change confined to this module.
+
+## D-9 · The concrete allocator returns a branded `ConsecutiveNumber`, while the frozen port keeps `Promise<string>`
+**Date:** 2026-09-03 · **Phase:** build/U-3 · **Would once have been:** a human gate
+**Decided:** `CounterNumberAllocator extends NumberAllocator` with a narrowed return type. The frozen
+port file in `PLAN.md` §4.5 is transcribed verbatim and left unmodified.
+**Because:** `RESEARCH.md` §1 names collapsing `event_id` / `trans_id` / `nr` as the most likely
+error in the whole item, and U-4 is the unit that would make it. A branded type is the cheapest
+standing guard. Narrowing a return type is assignable, so the frozen signature does not move.
+**Alternative not taken:** Changing `NumberAllocator` itself to return `ConsecutiveNumber` — an edit
+to a frozen signature, which a coder may not make unilaterally.
+**Reversal cost:** Cheap.
+**Confidence:** high.
+**Surfaced a real inconsistency between two frozen artifacts:** §4.5 types `nr` as `string` while
+U-0's frozen `src/contract/types.ts` defines a branded `ConsecutiveNumber` for exactly that value.
+Worth deciding **once**, across all of §4.5's ports, rather than per unit — see D-11.
+
+## D-10 · The concurrency assertion is leg-conditional, and prints the measured figure
+**Date:** 2026-09-03 · **Phase:** build/U-3 · **Would once have been:** a human gate
+**Decided:** Assert **≥2** concurrently-open transactions on Postgres and **exactly 1** on PGlite,
+and `console.log` the measured number so the CI log carries evidence rather than a verdict.
+**Because:** PGlite is single-connection and physically cannot run two transactions at once, so one
+uniform assertion would be either vacuous or permanently failing. The PGlite `toBe(1)` is
+deliberate: if PGlite ever gains real concurrency, that test **should** fail, because it changes
+what a local green run means.
+**Alternative not taken:** Skip the test on PGlite, or assert nothing about concurrency — both hide
+the asymmetry instead of recording it.
+**Reversal cost:** Cheap.
+**Confidence:** high.
+**Evidence produced (CI run `33797413314`):** `driver=pglite … max concurrently-open transactions=1`
+· `driver=postgres … workers=8 allocations=96 max concurrently-open transactions=8`. Eight
+transactions genuinely open at once on Postgres 17, serialised into a gap-free 1..96 by `FOR UPDATE`
+and nothing else. **That is real evidence for P-D6**, and it is the first of its kind in this repo.
+**Near miss worth keeping:** the coder's first instrumentation measured *inside* the critical
+section, where by construction only one transaction can ever be. It would have reported "1" on
+Postgres too, and the unit would have been reported as unproven when it was not.
+
+## D-11 · Project convention: §4.5 ports declare the base type; concrete implementations narrow to the branded type
+**Date:** 2026-09-03 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** Adopt what U-3 did as the rule for **all** of `PLAN.md` §4.5's ports, rather than
+amending §4.5 mid-wave. The frozen port signatures stay as written; each concrete implementation
+may narrow its return to the branded type from `src/contract/types.ts`. **U-4 must consume the
+branded types**, because U-4 is the unit that would collapse the three identifiers.
+**Because:** `PLAN.md` §4.5 types `nr` as `string` while U-0's frozen `src/contract/types.ts`
+defines a branded `ConsecutiveNumber` for the same value — a real inconsistency between two frozen
+artifacts, surfaced by U-3. Narrowing is assignable, so it buys the type safety without moving a
+frozen signature. Amending §4.5 right now would change a contract **while U-2 is mid-flight against
+it**, which is exactly the drift the freeze exists to prevent.
+**Alternative not taken:** Amend §4.5 to carry branded types on every port. Cleaner as an end state,
+and it should happen at the next contract version bump — but not as a live edit under three
+concurrent coders.
+**Reversal cost:** One contract version bump plus a mechanical signature edit. Cheap now, and
+cheaper than it looks later because the branded types already exist.
+**Confidence:** high.
+
+## D-12 · Correct `RESEARCH.md` §2 rather than leave it contradicting the PLAN on advisory locks
+**Date:** 2026-09-03 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** Struck the advisory-lock variant from `RESEARCH.md` §2's recommended-option row and
+annotated *why*, and annotated `PLAN.md` §6 U-3's fourth verification to say it is provable on the
+Postgres leg only.
+**Because:** U-3 found `RESEARCH.md` §2 offering "or a per-CVR advisory lock" as an acceptable
+variant of the winning option, while PLAN P-D6 and §6 U-3 forbid advisory locks outright. RESEARCH
+was not wrong about correctness — `pg_advisory_xact_lock` does release on rollback — it was wrong
+about **portability** under P-D2. Left alone, a future reader would restore the forbidden thing
+citing RESEARCH. Separately, PLAN read as though a local green run discharged the concurrency
+verification; it does not, and now says so.
+**Alternative not taken:** Leave both as-is and rely on the PLAN winning by precedence. That is how
+the `payment_code` error survived two phases — this project has already been bitten twice by a
+stale line nobody corrected.
+**Reversal cost:** Cheap.
+**Confidence:** high.

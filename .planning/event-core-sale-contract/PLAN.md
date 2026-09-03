@@ -337,7 +337,7 @@ ownership column is exhaustive and non-overlapping by construction.
 - **Owns:** `src/numbering/port.ts` · `src/numbering/counter-allocator.ts` · `tests/numbering/**`
 - **Contract:** §4.5 `NumberAllocator`. Allocation happens **inside the caller's transaction** (P-D6) — the port takes `tx`, never opens its own.
 - **Must not:** use a Postgres `SEQUENCE` or `IDENTITY` (rolls forward on rollback → gaps), or advisory locks (P-D2 portability).
-- **Verify:** **two registers under one CVR interleaving transactions produce a single gap-free series** (AC-5's stated demonstration) · a rolled-back finalisation consumes **no** number · two companies' series are independent · concurrent allocation under load produces no duplicate and no gap.
+- **Verify:** **two registers under one CVR interleaving transactions produce a single gap-free series** (AC-5's stated demonstration) · a rolled-back finalisation consumes **no** number · two companies' series are independent · concurrent allocation under load produces no duplicate and no gap. ⚠️ **This last one is provable on the Postgres leg only** (added 2026-09-03 from the U-3 build). PGlite is single-connection and physically cannot open two transactions at once, so `FOR UPDATE` is never contended there and a local green run says nothing whatever about locking. P-D2 and CONTRACT §8.1 say the two legs run the same suite; **for this unit they are not equivalent.** The test asserts leg-conditionally and prints the measured concurrency, so the CI log carries the evidence — CI run `33797413314` recorded **8** genuinely concurrent transactions on Postgres 17 against 1 on PGlite.
 
 ### Wave C — the integrating unit *(serial, after B)*
 
