@@ -100,7 +100,7 @@ three independent CI signals into one confounded run, and a red would not say wh
 **Decided:** U-2 implements the signing construction without stopping for the human, under three
 named tripwires that *do* stop: needing real key material or a real OCES3 certificate, persisting a
 private key anywhere, or concluding the frozen §4.4 construction is wrong and must change.
-**Because:** `ESCALATION.md` S-1 covers *crypto choices*, and U-2 makes none. The construction is
+**Because:** `ESCALATION.md` S-1 covers *crypto choices*, and U-2 makes none **on the production signing path** (wording tightened 2026-09-03 — see D-25; the original blanket "makes none" was broader than the evidence, because the test-only X.509 builder is new cryptographic-format code). The construction is
 dictated by Skattestyrelsen, frozen in `PLAN.md` §4.4, and already verified end-to-end against the
 authority's **own** validation scripts by spike S-2 (GREEN, `7777042`). §1's own narrowing principle
 applies: applying an interpretation already made is ordinary work. Keys are generated in memory per
@@ -557,5 +557,115 @@ the hazard D-15 removed. Same failure shape as `payment_code`: a stale line nobo
 **Alternative not taken:** Leave it; it is only a comment in an already-landed migration. Rejected —
 comment-only edits to an unreleased migration are safe, and this project has been bitten twice by
 precisely this.
+**Reversal cost:** Cheap.
+**Confidence:** high.
+
+### U-2 review verdict — **PASS WITH FINDINGS** (2026-09-03)
+
+Independent code review of `build/2b-u2-signing`. **No finding touches the signing construction.**
+
+**The headline claim is PROVEN, by independent re-derivation — not by "the authority script passed",
+which by trap 2 would not have been proof.** The reviewer recovered the padded block from each
+reference signature by raw RSA arithmetic (`pow(sig, e, n)`) in Python, parsed the PKCS#1 v1.5
+encoded message by hand, and compared the embedded digest against every candidate: both vectors match
+`SHA512(SHA512(msg))` **only** — single-hash, hex-misread and hex-uppercase all fail. It then
+repeated the recovery on a signature freshly produced by `signCanonicalMessage` under a new RSA-3072
+key, same result. PKCS#1 v1.5 is deterministic, so identical encoded message means identical
+signature bytes. **This is the strongest evidence produced anywhere in item 2b.**
+
+**Also confirmed by execution, not report:** AC-7's skip count was **0 on both CI legs** (run
+`33798978368`, commit `67410bd`) — all five `runIf` tests executed, and the distinctive asymmetry
+printed green on both legs: hex misread **rejected**, single-hash **accepted**. That asymmetry cannot
+come from the project's own verifier, which rejects *both* traps; only the authority's imported code
+accepts single-hash. And `tools/authority/SHA256SUMS` still matches on all 8 entries — the harness
+opens each zip read-only and extracts into a per-run temp directory, and the commit touched **not one
+byte** under that path.
+
+**Findings:** F-1+F-2 joint **MEDIUM** (unratified validation rules + a false mechanism in a comment
+— see D-24) · F-3 **LOW-MEDIUM** (a vacuous test — see below) · F-4 **LOW** (`key-store.ts` is
+binary to git) · F-5 **LOW** (unpinned pip dependencies on the AC-7 gate) · F-6 informational (the
+684/512 error, already corrected as D-16).
+
+**F-3 is the U-1 defect class again, and worth naming as a pattern.** `construction.test.ts:212-220`
+is the test named for the trap that once caught the orchestrator — *"is NOT what hashing twice and
+raw-signing would give"* — and it **cannot fail**. It builds the wrong variant (`sha512(hex(sha512(
+msg)))` rather than raw-signing `sha512(sha512(msg))`, folding in the *other* trap), and its
+assertion compares base64 output of two structurally different algorithms — one raw-signs a 64-byte
+payload with no DigestInfo wrapper, the other emits a full PKCS#1 v1.5 DigestInfo signature. They
+cannot collide, so it holds for any implementation, correct or broken. No correctness hole: the
+vector byte-equality tests are the real protection and they are sound. **Second unit in a row where
+the test written to catch the most-feared defect was the test that could not catch it.**
+
+## D-24 · Ratify U-2's formatter validation rules into `docs/CONTRACT.md` §6, and push the failure upstream to provisioning
+**Date:** 2026-09-03 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** Keep U-2's rejections of empty values and surrounding whitespace on all eleven canonical
+fields, **write them into `docs/CONTRACT.md` §6** (which declares itself the governing text over
+PLAN §4.4's ambiguous phrasing), and add a schema `CHECK` in **U-S1** rejecting surrounding
+whitespace on `cash_register.register_id` and `employee.emp_id`.
+**Because:** The reviewer established that **no governing document states these rules** — PLAN §4.4,
+SPEC AC-8, SPIKE and CONTRACT §6 are all silent for the eight non-amount fields. §4.4's "never
+empty" sits inside the *amounts* clause and its only whitespace sentence is scoped to `companyIdent`.
+So this is enforcement U-2 invented. It is nonetheless **right** for a five-year statutory record —
+but a hardening of a statutory contract must not live only in an implementation, where the next
+formatter author will not find it.
+**The failure it currently creates, and why the upstream guard matters:** the rules only bite on
+`registerId` and `empId` — the rest are machine-minted or regex-guarded — and **both accept
+whitespace at the schema today** (`CHECK (char_length BETWEEN 1 AND 100)` / `BETWEEN 1 AND 36)`). A
+register provisioned as `'REG-01 '` is schema-legal, and once U-4 wires finalisation
+`canonicalMessage` would throw on **every sale for that register**. The till stops, and it stops at
+signing time rather than at provisioning where the fix is cheap.
+**Alternative not taken:** Relax the formatter to accept whitespace and sign it verbatim. Genuinely
+harmless — the space is signed, and both `chain.ts`'s re-derivation and the authority's own
+`full_message` join reproduce it byte-identically. Rejected because a trailing space in a statutory
+identifier is a data-entry defect that should be caught, not immortalised in a five-year record.
+**Reversal cost:** Cheap for the contract text; one migration for the CHECK.
+**Confidence:** high on keeping the rules; high that they needed ratifying somewhere other than code.
+
+## D-25 · Reword D-6 — U-2 makes no crypto choice **on the production signing path**
+**Date:** 2026-09-03 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** Amend D-6's claim that "U-2 makes no crypto choices" to "U-2 makes no crypto choice **on
+the production signing path**." The §1 conclusion is unchanged.
+**Because:** The reviewer agreed with D-6's verdict and verified all three of its tripwires rather
+than trusting them — no real key material needed, **no private key persisted anywhere** (no
+`.pem`/`.key` tracked, no `BEGIN … PRIVATE KEY` block in the repo), §4.4 unaltered — but correctly
+noted the blanket sentence is not literally true: the ~120-line hand-rolled ASN.1/X.509 builder in
+`tests/signing/helpers/dev-certificates.ts` **is** new cryptographic-format code, dictated by no
+authority. It does not convert U-2 into an S-1 stop (test-only, imported by no `src/` module, issues
+only self-signed throwaway certificates for AC-10, and `new X509Certificate()` rejects bad DER so it
+is self-validating). But **a future reader citing D-6's blanket sentence could wave through a real
+crypto choice**, and D-6 was already the run's lowest-confidence §1 judgement.
+**Alternative not taken:** Leave D-6 as written. Rejected — a decision log whose wording is broader
+than its evidence is worse than no entry, because it will be cited.
+**Reversal cost:** Cheap.
+**Confidence:** high.
+
+## D-26 · Four U-2 findings sent back rather than deferred to a follow-up
+**Date:** 2026-09-03 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** Returned F-2 (the false mechanism in the comment), F-3 (the vacuous test), F-4
+(`key-store.ts` binary to git) and F-5 (unpinned pip dependencies) to the U-2 coder before merge,
+rather than logging them as follow-ups on a PASS.
+**Because:** All four are cheap, and two of them get materially more expensive after merge. **F-4 in
+particular:** `key-store.ts` embeds two literal NUL bytes in a map key, so git classifies the file as
+**binary** — `git diff`, `git blame` and line-level merge produce nothing for the one file governing
+which key signs a statutory record. Merging it means the real OCES3 driver eventually lands with **no
+diff a reviewer can read**, which defeats the review gate on the highest-risk file in the product.
+F-5 is the same shape a level up: an unpinned `cryptography` release could change what the AC-7 gate
+*accepts*, silently, with no commit in this repo to point at.
+**Alternative not taken:** Merge on the PASS and open follow-ups. This project's own history is the
+argument against it — the `payment_code` error and the §7.5 "ONLY tables" sentence both survived
+because someone deferred a cheap correction.
+**Reversal cost:** n/a.
+**Confidence:** high.
+
+## D-27 · `tools/authority/SHA256SUMS` has CRLF endings — routed to U-S1 before anything depends on it
+**Date:** 2026-09-03 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** Fix the line endings in **U-S1**, and only then consider wiring a checksum verification
+step into CI.
+**Because:** Surfaced by the U-2 reviewer while verifying the vendored assets. All 8 checksums are
+**correct**, but the file has CRLF endings, so `sha256sum -c` fails on all 8 lines — the `\r` becomes
+part of the filename. **Nothing runs that check today**, so nothing is currently broken; the hazard
+is that the first person to add a provenance gate to CI would see 8 failures on 8 correct files and
+conclude the vendored authority assets had been tampered with.
+**Alternative not taken:** Add the CI check now. Wrong order — fix the data, then add the gate.
 **Reversal cost:** Cheap.
 **Confidence:** high.

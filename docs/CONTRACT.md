@@ -368,6 +368,44 @@ omits the `;` after the previous signature. Both facts carry a code comment (RES
 (RESEARCH §4.5) — not two implementations that agree today. **U-0 landed it as a stub with the
 exported signature only; U-2 owns and implements it.**
 
+### 6.4 Field validation — what the formatter rejects, and why (ratified 2026-09-03, D-24)
+
+**These rules were enforcement U-2 invented.** No governing document stated them: PLAN §4.4, SPEC
+AC-8, SPIKE.md and this section were all **silent** for the eight non-amount fields — §4.4's "never
+empty" sits inside the *amounts* clause, and its only whitespace sentence is scoped to
+`companyIdent`. They are ratified here because they are right for a five-year statutory record, and
+because a hardening of a statutory contract must not live only in an implementation where the next
+formatter author will not find it.
+
+`canonicalMessage` **throws** rather than signing, on any of:
+
+| Rejected | Why |
+|---|---|
+| a `;` inside any field value | The authority splits on exactly ten `;`. A separator inside a value shifts every later field. |
+| a line break inside any field value | Same class; also breaks the line-oriented reading of the signed string. |
+| an **empty** value, in any of the eleven fields | Signature guideline **v1.5.2 §4.2**: a field *"cannot be left empty or excluded."* |
+| **surrounding whitespace**, in any of the eleven fields | A trailing space in a statutory identifier is a data-entry defect. Signed verbatim it would be immortalised for five years and silently break any later exact-match lookup. |
+| a malformed `transDate` / `transTime` / `companyIdent` | §6's formats are fixed; a malformed value is not a signature question but a data question. |
+| a **negative** amount magnitude | P-D7. S-2 found the authority applies `abs()` **before** applying the `amntTp` sign, so a leading `-` is **silently swallowed** — `-50.00` with `amntTp=C` reads as **+50.00** — and XSD v1.0.4's `Amount2decimals` has no `minInclusive` to catch it. |
+| an over-length `previous_signature` | `previous_signature` is an index key; an unbounded value fails with `index row size exceeds btree maximum` rather than a clean constraint violation. |
+
+> ⚠️ **One mechanism is commonly misstated, including once in this repo's own code comments.** An
+> **empty value** does *not* collapse two separators and does *not* shift later fields: `a;;b` still
+> has two separators, the count stays 10, the authority's
+> `len([x for x in string if x == ";"]) == 10` gate still passes, and `full_message` reads an empty
+> value **in its correct slot**. It is field **omission** — a field dropped from the join — that
+> shifts positions, and that is a different bug. The empty-field rule rests on guideline v1.5.2
+> §4.2, not on a shift.
+
+**Where the rules bite, and the upstream guard that belongs with them.** Nine of the eleven fields
+are machine-minted or regex-guarded, so in practice these rules only ever fire on `registerID` and
+`empID` — and **both accept surrounding whitespace at the schema today**
+(`cash_register.register_id CHECK (char_length BETWEEN 1 AND 100)`,
+`employee.emp_id CHECK (char_length BETWEEN 1 AND 36)`). A register provisioned as `'REG-01 '` is
+schema-legal, and would throw on **every sale for that register** — at signing time, not at
+provisioning where the fix is cheap. **U-S1 adds a `CHECK` rejecting surrounding whitespace on both
+columns**, so the failure lands where it can be fixed.
+
 ### 6.2 The two identities are not collapsed (AC-10)
 
 The **certificate** identifies **us, the leverandør**. `companyIdent` in the signed string is the
