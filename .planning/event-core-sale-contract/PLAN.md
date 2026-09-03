@@ -1,7 +1,7 @@
 # PLAN — Item 2b · Event core & sale contract
 
 **Level 2 artifact · roadmap item 2b · phase `/plan`.** Owner: tech-lead.
-**Written:** 2026-09-02 · **Status:** ⏳ awaiting human approval (§9)
+**Written:** 2026-09-02 · **Status:** ✅ approved 2026-09-02 (`8c02a96`) · in build — wave B running 2026-09-03
 **Inputs (the only two):** `.planning/event-core-sale-contract/SPEC.md` ·
 `.planning/event-core-sale-contract/RESEARCH.md`
 **Output consumed by:** `/agent-team:build` — one coder per build unit, in an isolated worktree.
@@ -423,9 +423,12 @@ a real smoke test of the built artifact, not a re-read of green unit tests.
 | **V-7** | Re-render a historical receipt after a VAT-rate change; identical to as-issued. Digest matches. | AC-3, AC-15 | verifier |
 | **V-8** | `docs/COMPLIANCE-MAP.md` accounts for all **27** rows; `docs/SAFT-SUFFICIENCY.md` covers all **16** mandatory elements + `ctLine`; every unmapped element has a failing or pending test. `docs/ERD.md` exists. | AC-12, AC-14, AC-16 | code-reviewer |
 
-**Definition of Done for 2b:** independent code review → V-1…V-8 pass on the built artifact → human
-confirms. If any gate cannot run — most likely **V-2, if P-1 was skipped** — the phase is presented
-as **"review pending,"** never silently "done."
+**Definition of Done for 2b:** independent code review → V-1…V-8 pass on the built artifact → **the
+verifier confirms the rendered artifact.** (Written as "human confirms" under agent-team 1.x;
+`ESCALATION.md` 2.0.0 moved that confirmation to the verifier and it outranks this file. The gate
+did not get weaker — it is now the only backstop.) If any gate cannot run — most likely **V-2**,
+whose authority scripts have no non-interactive entry point — the phase is presented as **"review
+pending,"** never silently "done."
 
 ---
 
@@ -441,10 +444,10 @@ as **"review pending,"** never silently "done."
 | Verification steps tied to acceptance criteria | tech-lead | ✅ §8 |
 | Decisions `/plan` owed carry their trade-offs | tech-lead | ✅ §2 — P-D1…P-D10 |
 | **P-D5's reading of AC-15 confirmed** | **human** | ✅ **confirmed 2026-09-02** — built as deterministic render + stored digest; the digest is *not* itself OCES3-signed, and this is recorded rather than implied |
-| **Pre-build checklist P-1…P-3 complete** | **human** | ⏳ **P-1 ✅ done** (`1583358`, agent-fetched, *human verification outstanding*) · **P-2 ☐ open — blocks U-0**, this machine runs Node 20.10.0 · **P-3 ☐ open — blocks nothing**, U10 closed without it |
+| **Pre-build checklist P-1…P-3 complete** | **human** | ✅ **P-1 done** (`1583358`, agent-fetched, *human verification of versions + checksums still outstanding*) · ✅ **P-2 done 2026-09-02** — `node v24.19.0`, `npm 11.17.0`; the "Node 20.10.0" text here was stale and is corrected · **P-3 ☐ open — blocks nothing**, U10 closed without it |
 | **S-2 spike passed** | tech-lead | ✅ **GREEN 2026-09-02** (`7777042`) — both authority scripts accept our signature; §4.4 frozen, U-2 may proceed |
 | **U-0 built, reviewed, verified** | tech-lead | ✅ **2026-09-02/03**, branch `build/2b-u0-toolchain-schema-contract`. Independent review **BLOCKED** it once (the `payment_code` conflation above); fixed, re-reviewed, cleared. Verifier: 28/28 on PGlite from a clean `npm ci`. Contract **v1.2.0**. |
-| **⚠️ U-0 on real Postgres 17** | — | ☐ **UNPROVEN BY EXECUTION** — no Postgres, Docker or `psql` on this machine. `ci.yml` is correct-by-construction only. **U-0 must not be described as "proven on Postgres" until a CI run is green.** First real test of `DROP SCHEMA public CASCADE` and the pg wire round-trip. |
+| **U-0 on real Postgres 17** | verifier | ✅ **PROVEN BY EXECUTION 2026-09-03** — CI run [`33795038506`](https://github.com/mhogild/POS-all-in-one/actions/runs/33795038506), green first attempt on merge `ca90fe7`. PostgreSQL **17.11** service container, `DATABASE_URL` set, `0001_event_core` applied over the pg wire driver, **28/28 in 2.16 s** (~38 s on PGlite, so the two legs are genuinely different drivers). `DROP SCHEMA public CASCADE` needed no change: `pos` owns `pos_test` and is therefore a member of `pg_database_owner`. Still true: no Postgres, Docker or `psql` on the dev machine, so local green remains PGlite-only and CI stays the only place divergence surfaces. |
 | **⚠️ Upstream: `SPEC.md` approved** | **human** | ✅ `455d5fc` |
 | **⚠️ Upstream: `RESEARCH.md` reviewed** | **human** | ✅ `6e3ac80` |
 | **Plan approved** | **human** | ✅ **approved 2026-09-02** |
