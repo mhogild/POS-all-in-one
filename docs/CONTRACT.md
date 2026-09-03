@@ -430,16 +430,35 @@ original stays in the journal and in the chain.
 
 ### 7.4 Finalisation ordering is fixed (U-4, J-10)
 
-**Allocate `nr` → format the canonical message → sign → append → project**, all in **one
-transaction**, at finalisation, never batched. Projections are **pure functions of the event
-stream** (P-D4) and are rebuilt synchronously inside that transaction.
+**Allocate `nr` → format the canonical message → sign → render the receipt → append → project**,
+all in **one transaction**, at finalisation, never batched. Projections are **pure functions of the
+event stream** (P-D4) and are rebuilt synchronously inside that transaction.
+
+> ⚠️ **`render` was inserted into this ordering on 2026-09-03 (D-14), and the ordering is otherwise
+> unchanged.** U-1's build proved the previous version unbuildable: §7.2 puts `receipt_digest` on
+> the journal row and the migration said "U-5 writes it", but U-5 writing it after the fact is an
+> `UPDATE` of a journal row — which **AC-1 forbids** and U-1's append-only guard now refuses at
+> runtime. The receipt is a deterministic pure function of **signed** transaction data, so it can be
+> rendered after `sign` and before `append`, and `receipt_digest` becomes an **append-time input**.
+> **Consequence for sequencing: U-5 moves from wave D into wave C, ahead of U-4** — U-4 cannot
+> finalise without a renderer. `rendered_receipt` rows are appended after `journal_transaction`,
+> inside the same transaction, because of the foreign key.
 
 ### 7.5 Append-only (AC-1, J-14 stk. 2)
 
 No application code path may `UPDATE` or `DELETE` a journal row. The migration contains no
 triggers, no rules and no functions, so the required review pass over the data layer is a read.
-`proj_register_day_totals`, `proj_tender_totals` and `proj_seller_totals` are the **only** tables in
-this schema a later unit may legitimately mutate.
+`proj_register_day_totals`, `proj_tender_totals` and `proj_seller_totals` are the projections, and
+they are mutable.
+
+> ⚠️ **CORRECTED 2026-09-03 (D-15).** This sentence used to say those three were the **only** tables
+> a later unit may legitimately mutate. **That is false as written**, and a coder implementing it
+> literally would have built a guard that breaks U-3: §7.6 *requires* `UPDATE … RETURNING` on
+> `consecutive_number_counter`, and AC-11 *requires* setting `chain_segment.closed_at`. The real
+> rule is an **allowlist of five protected journal tables** — `journal_event`,
+> `journal_transaction`, `transaction_line`, `transaction_payment`, `rendered_receipt` — which no
+> application code path may `UPDATE` or `DELETE`. Everything else, including the counter, the chain
+> segments and the dimension tables, stays mutable. U-1 caught this while building the guard.
 
 Database-level GRANTs, backup posture and access management under bogføringsloven § 15 nr. 1–2 are
 **SPEC O-4's named residue** — deferred with eyes open, not dropped, and sequenced before Milestone 1
@@ -455,6 +474,27 @@ transaction**, so a rolled-back finalisation consumes **no** number. **Not** a P
 or `IDENTITY` — those roll *forward* on rollback and leave gaps. **No advisory locks** (P-D2
 portability). Both drivers' `transaction()` **join** an enclosing transaction rather than opening a
 second one, which is what makes this hold.
+
+**The allocator requires `READ COMMITTED`, and this is a real requirement, not an implementation
+detail** (added 2026-09-03, D-19 — found independently by both the U-3 reviewer and the U-3
+verifier). Both drivers issue a bare `BEGIN` and inherit the server's
+`default_transaction_isolation`, which is `read committed` by default. Two things depend on it:
+
+* the contended `SELECT … FOR UPDATE` **blocks and then re-reads** the committed row, rather than
+  raising a serialization failure — `allocate` has **no retry**;
+* the cold-start path's post-`ON CONFLICT` re-`SELECT` must see a **concurrently committed** row,
+  which a REPEATABLE READ snapshot would hide.
+
+Under `REPEATABLE READ` or `SERIALIZABLE` the allocator **fails loudly** — it cannot produce a gap
+or a duplicate, which is why neither gate called it blocking — but it fails at a company's first
+sale of the day with an error that reads like an impossible-state bug. **Anyone changing
+`default_transaction_isolation` on a server running this product must add a retry to `allocate`
+first.**
+
+**Also observed, and untested beyond it:** `pg.Pool`'s default `max` is **10**. Concurrency was
+proven at 6 (verifier) and 8 (coder) genuinely simultaneous allocations. Above 10, `pool.connect()`
+queues — no deadlock risk, since `allocate` never needs a second connection, but every finalisation
+under one CVR then serialises on the counter row **and** on the pool.
 
 ---
 

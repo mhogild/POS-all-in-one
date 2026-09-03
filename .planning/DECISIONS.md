@@ -275,3 +275,162 @@ behind.
 **Confidence:** high that it is not a §1 stop; high that it must be fixed before U-4.
 **The guard to build:** refuse to run unless the target database name matches a test pattern, or
 unless an explicit opt-in variable is set. Fail loudly, never silently skip.
+
+---
+
+# Wave B · U-1 (append-only) and U-2 (formatter, signing, chain)
+
+## D-14 · The receipt is rendered *inside* finalisation; `receipt_digest` is an append-time input; **U-5 moves from wave D into wave C, ahead of U-4**
+**Date:** 2026-09-03 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** `CONTRACT.md` §7.4's finalisation ordering becomes **allocate `nr` → format → sign →
+render the receipt → append → project**. `receipt_digest` is supplied at INSERT, never written
+afterwards. U-5 is resequenced ahead of U-4, because U-4 cannot finalise without a renderer.
+**Because:** U-1's build found a contradiction between two frozen artifacts that had survived three
+phases. `0001_event_core.sql` said of `journal_transaction.receipt_digest`: *"Nullable: U-5 writes
+it"*, and CONTRACT §7.2 puts the digest on the journal row. **But U-5 writing it later is an
+`UPDATE` of a journal row — which AC-1 forbids, and which U-1's guard now refuses at runtime.** The
+old ordering was literally unbuildable. The resolution is available because P-D5 already says the
+receipt is a **deterministic pure function of signed transaction data**: that data exists after
+`sign` and before `append`, so the render fits between them and the digest can be an input.
+**Alternative not taken (1):** Keep the column nullable and permit exactly one `UPDATE` to fill it.
+That breaks **AC-1** — the single criterion this unit exists to satisfy — and U-1's guard would
+refuse it anyway. Rejected outright.
+**Alternative not taken (2):** Move the digest off the transaction row onto `rendered_receipt`. It
+would avoid the ordering change, but P-D5 says "stored **on the transaction row**", and P-D5 is the
+one place in this item that interprets rather than implements — it was **confirmed by the human on
+2026-09-02**, and it is not mine to quietly re-open. Rejected for that reason, not on technical
+merit.
+**Reversal cost:** **Expensive-ish, and the most expensive call in this run.** It changes a frozen
+contract section and the wave order. No migration and no data change, but U-4's whole finalisation
+path is written against it, so reversing after U-4 lands means rewriting that unit.
+**Confidence:** **high** that the contradiction is real and that alternative (1) is dead.
+**medium-high** on the resolution. What would change my mind: if the human says P-D5's "on the
+transaction row" was about tamper-evidence rather than the literal column, alternative (2) becomes
+cleaner and cheaper. **Flagged for review — this is the entry to read first.**
+
+## D-15 · `CONTRACT.md` §7.5's "only mutable tables" sentence was false; corrected to a five-table protected allowlist
+**Date:** 2026-09-03 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** Replaced §7.5's claim that the three projections are the **only** tables a later unit
+may mutate with the real rule: five **protected** journal tables (`journal_event`,
+`journal_transaction`, `transaction_line`, `transaction_payment`, `rendered_receipt`) that no
+application path may `UPDATE`/`DELETE`; everything else stays mutable.
+**Because:** As written it was false, and dangerously so — §7.6 *requires* `UPDATE … RETURNING` on
+`consecutive_number_counter`, and AC-11 *requires* setting `chain_segment.closed_at`. **A coder
+implementing §7.5 literally would have built a guard that breaks U-3.** U-1 caught it by building
+the guard and finding it could not obey both sentences. U-1's own choice to protect five tables
+rather than the two PLAN §6 names is the correct reading: lines and payments *are* the content of a
+transaction, and `rendered_receipt` is the issued document.
+**Alternative not taken:** Protect only the two tables PLAN §6 U-1 names. Repricing a line would
+then rewrite the record without touching its header — the exact tampering AC-1 exists to prevent.
+**Reversal cost:** Cheap (one array in `append-only.ts`).
+**Confidence:** high.
+
+## D-16 · Two factual errors in frozen upstream files, corrected in place
+**Date:** 2026-09-03 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** Corrected `0001_event_core.sql`'s comment "RSA-3072 base64 is 684 characters" to
+**512**, and struck `RESEARCH.md` §3's claim that the single-hash variant is "actively rejected".
+**Because:** I checked the first myself rather than taking U-2's word: 384 bytes → 512 base64
+characters; **684 is RSA-4096**. Harmless to behaviour (both under String999's bound) but it is
+exactly the kind of wrong number that gets copied into a later design. On the second, U-2 re-proved
+from the vendored code what SPIKE.md §1 already found: **both authority scripts accept the
+single-hash variant**; only the hex misread is rejected. Left standing, RESEARCH §3 would lead
+someone to "fix" a correct assertion into a wrong one.
+**Alternative not taken:** Leave both — they are only comments. That is precisely how the
+`payment_code` error survived two phases in this project.
+**Reversal cost:** Cheap.
+**Confidence:** high (arithmetic verified directly).
+
+## D-17 · U-2's AC-7 harness at the *import* boundary, over the plan's two named options
+**Date:** 2026-09-03 · **Phase:** build/U-2 · **Would once have been:** a human gate
+**Decided:** Accepted U-2's third option: extract both vendored zips to a temp dir and import their
+**unmodified verification cores**, rather than driving `main.py` over stdin (plan option a) or
+falling back to a re-implementation with the scripts kept manual (plan option b).
+**Because:** Neither authority entry point is automatable — an unbounded `while True: input()` loop
+in one, an XLSX report instead of an exit code in the other, and a live **OCSP** call with a 3 s
+timeout on every run in v1.0.9. A CI gate that flakes on someone else's OCSP responder is a gate
+that gets disabled. Importing the cores runs **the authority's real acceptance logic** on every
+push, with no network and no stdout scraping. The plan also **over-priced** this option: it warned
+of pandas/numpy/lxml/openpyxl/XlsxWriter/pyOpenSSL, but the signature path needs only
+`cryptography` + `loguru`, plus `pandas`/`lxml` transitively — no numpy, XlsxWriter, pyOpenSSL or
+requests.
+**Alternative not taken:** Option (b), a re-implementation with both scripts manual. Weaker — it
+runs none of the authority's code per push.
+**Reversal cost:** Low; the full pipeline can be added alongside when the SAF-T writer ships (E-10).
+**Confidence:** high — the coder probed the scripts before designing around them.
+**What it does NOT cover, and is therefore unproven per push:** v1.0.9's XML naming/structure/value
+and certificate checks, the OCSP path, and anything involving a real OCES3 certificate. Those stay a
+**documented manual gate**, last green under S-2 on 2026-09-02 and **not re-run in this run**.
+
+## D-18 · Passing the authority scripts is necessary, not sufficient — and the suite now says so
+**Date:** 2026-09-03 · **Phase:** build/U-2 · **Would once have been:** a human gate
+**Decided:** Keep a test that asserts the single-hash variant **is accepted** by the authority
+scripts — deliberately asserting the authority's own permissiveness — alongside byte-equality
+against the S-2 vectors.
+**Because:** Both scripts try a *list* of padding × message-form combinations, so "the authority
+accepted it" does not identify **which** member of that set we produced. Only byte-equality against
+`tests/fixtures/authority-vectors.json` proves we picked the right one. Asserting the permissiveness
+means a future authority change surfaces as a **failing test** rather than a stale comment.
+**Alternative not taken:** Assert the scripts *reject* the single-hash variant — which is what
+`RESEARCH.md` §3 says, and what a reasonable reader would write. It is false, the test would have
+failed immediately, and the likely "fix" would have been to the implementation.
+**Reversal cost:** Cheap.
+**Confidence:** high.
+
+### U-3 verification — **V-4 VERIFIED** (2026-09-03)
+
+Independent verifier, own exercise (`tests/acceptance/u3-v4-verifier.test.ts`, 9 tests, importing
+nothing from the coder's suite), run on both legs; Postgres 17 leg executed in CI run
+`33799338418`. **Both V-4 clauses verified on PGlite *and* real Postgres 17.**
+
+**What it proved that the coder's own suite did not:**
+- **Cold start with rollback under contention.** It gated every party immediately after the
+  allocator's *first* statement — the cold `SELECT … FOR UPDATE` that finds no row and locks
+  nothing — and released them together. 6 parties co-resident 6/6, 3 rolling back: committed series
+  exactly `1,2,3`. Had `ON CONFLICT DO NOTHING` not made the losers wait on the winner's uncommitted
+  tuple, a rolled-back winner would have **stranded number 1** and the series would start at 2 — a
+  gap on a company's very first sale, on Postgres only. **It could not be broken.**
+- **The mechanism, observed from a second connection while one allocation held the row and another
+  was blocked:** advisory locks held during allocation **0**; locks on
+  `consecutive_number_counter` **4** with **1 ungranted wait**; the blocked party received **3**
+  where the holder received **2**. Catalogue read via `pg_class`/`pg_attribute`/`pg_attrdef` — a
+  different code path from the coder's `information_schema` query.
+- **A negative control**, to prove the criterion has teeth rather than merely passing: a planted
+  `SEQUENCE` produced series `[1,2,4]` and was caught; a per-register series was refused by
+  `UNIQUE (company_id, nr)`.
+
+**Weaknesses it found in the coder's tests (neither a defect in the code):** `concurrent allocation
+under load` would **pass against an implementation broken only in the cold-start-with-rollback
+case**, because it never rolls back. And `two registers interleaving` uses strict A,B,A,B
+alternation, which makes the expected odds/evens sets derivable from the pattern rather than from
+allocation order — the verifier broke the alternation and re-derived from actual order; it still
+holds.
+
+**Caveats carried into U-4 (none block V-4):**
+1. **`pg.Pool` default max is 10.** 6-way proven by the verifier, 8-way by the coder. Above 10,
+   `pool.connect()` queues. No deadlock risk — `allocate` never needs a second connection — but
+   every finalisation under one CVR now serialises on one row **and** on the pool. Untested above 10.
+2. **Correctness depends on READ COMMITTED**, obtained implicitly by both drivers issuing a bare
+   `BEGIN`. Under REPEATABLE READ the contended `FOR UPDATE` raises a serialization failure instead
+   of blocking-and-re-reading, and the allocator has **no retry**. See D-19.
+3. PGlite green on this unit is a **materially weaker** claim than elsewhere — now measured and
+   printed on every run rather than asserted in prose.
+
+**Housekeeping:** the verifier pushed `verify/2b-u3-v4` (commit `4cf432c`) to obtain a Postgres run,
+since no Postgres exists on this machine. It contains no `src/` change and must be **deleted once
+U-3 merges**.
+
+## D-19 · Pin READ COMMITTED explicitly in the contract rather than inheriting it
+**Date:** 2026-09-03 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** Record the READ COMMITTED dependency in `docs/CONTRACT.md` §7.6 as an explicit
+requirement of the numbering mechanism, and fold it into **U-S1**'s scope.
+**Because:** Both the U-3 reviewer (finding D) and the U-3 verifier (caveat 2) found the same thing
+independently, which is the strongest signal in this run that it is real. Both drivers issue a bare
+`BEGIN` and inherit the server's `default_transaction_isolation`. Under REPEATABLE READ the
+contended `FOR UPDATE` raises a serialization failure rather than blocking and re-reading, and
+`allocate` has no retry. It **fails loudly and cannot produce a gap or duplicate**, which is why
+neither called it blocking — but it would fail at a café's first sale of the day with an error that
+reads like an impossible-state bug, and nothing in the record would explain it.
+**Alternative not taken:** Add a retry loop to `allocate`. More code on the statutory path to
+tolerate a configuration nobody has asked for; pinning the assumption is cheaper and more honest.
+**Reversal cost:** Cheap.
+**Confidence:** high.

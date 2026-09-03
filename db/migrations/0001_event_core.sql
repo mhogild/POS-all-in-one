@@ -254,7 +254,8 @@ CREATE TABLE IF NOT EXISTS journal_transaction (
     -- The signature trail. `signed_message` is persisted VERBATIM (P-D8) so a signature stays
     -- re-verifiable in year four by someone who does not have our formatter.
     -- String999, per XSD v1.0.4 (`<xsd:element name="signature" type="String999"/>`). RSA-3072
-    -- base64 is 684 characters, so the bound is never reached in practice — but `previous_signature`
+    -- base64 is 512 characters (384 bytes; 684 would be RSA-4096 — corrected 2026-09-03 at the U-2
+    -- build, which pinned 512 in a test), so the bound is never reached in practice — but `previous_signature`
     -- is an INDEX KEY below, and an unbounded value there fails with `index row size exceeds btree
     -- maximum` rather than a clean constraint violation.
     signature               text        NOT NULL CHECK (char_length(signature) BETWEEN 1 AND 999),
@@ -265,7 +266,15 @@ CREATE TABLE IF NOT EXISTS journal_transaction (
 
     -- SHA-256 (lowercase hex) of the deterministic receipt render (P-D5). It is protected by the
     -- append-only journal. It is *** NOT *** itself covered by the OCES3 signature — the signed
-    -- string is fixed at 11 fields by AC-8 and a twelfth would fail AC-7. Nullable: U-5 writes it.
+    -- string is fixed at 11 fields by AC-8 and a twelfth would fail AC-7.
+    --
+    -- ⚠️ CORRECTED 2026-09-03 (D-14). This comment used to read "Nullable: U-5 writes it." That is
+    -- UNBUILDABLE: U-5 writing it later is an UPDATE of a journal row, which AC-1 forbids and U-1's
+    -- append-only guard now refuses at runtime. The receipt is a deterministic pure function of
+    -- SIGNED transaction data, so it is rendered INSIDE finalisation, between `sign` and `append`,
+    -- and `receipt_digest` is an APPEND-TIME INPUT. See CONTRACT §7.4. The column stays nullable
+    -- only for rows written before U-5 lands; once wave C is complete a non-null digest is expected
+    -- on every finalised transaction.
     receipt_digest          text        CHECK (receipt_digest ~ '^[0-9a-f]{64}$'),
 
     -- C-05, ratified in SPEC §2 as a PRODUCT DECISION. SAF-T requires it at no published version
