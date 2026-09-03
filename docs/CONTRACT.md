@@ -1,0 +1,545 @@
+# CONTRACT — the event core & sale contract
+
+**Version 1.2.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
+conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
+CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
+**Changed in 1.2.0** (re-review): chain-fork detection strengthened to catch the cross-segment case
+(§3.3), and `signature`/`previous_signature` bounded at `String999`.
+**Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
+**In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
+`db/migrations/0001_event_core.sql` · `src/db/port.ts`.
+
+> **What this document is.** The frozen agreement that units U-1 through U-6 build against, in
+> prose, so it can be read cold by someone who was not in the room. **No unit may change anything
+> in it without coming back to `PLAN.md`.** A silent contract change is the one thing this item
+> must never do — the chain, once signed wrong, cannot be re-signed.
+>
+> **What it is not.** It is not an implementation. U-0 landed the schema, the port, the toolchain
+> and this document, and deliberately no behaviour: no signer, no allocator, no projections, no
+> repository logic. "Empty but structurally real" is what lets three units build in parallel.
+
+---
+
+## 1. The four pinned authority documents, and what changing each costs
+
+All four are vendored in `tools/authority/` with URLs, read dates and checksums
+(`tools/authority/README.md`). The pin set is **four documents, not three** — the XSD joined at
+code review, 2026-09-02, because `PLAN.md` §6 U-6 makes it the load-bearing source for the SAF-T
+sufficiency proof.
+
+| # | Document | Pin | Vendored as | What it governs | **Cost of changing the pin** |
+|---|---|---|---|---|---|
+| 1 | Technical description, Danish SAF-T for cash register data | **v1.5.3** | `technical-description-v153.pdf` | `ctLine`'s 23 children, the 16 mandatory `cashtransaction` elements, `amntTp` semantics, the X/Z report structure | **High.** Field-level. A changed element list re-opens `docs/SAFT-SUFFICIENCY.md`, the `transaction_line` columns and `docs/COMPLIANCE-MAP.md`. Re-run U-6 in full. |
+| 2 | Guideline for implementing digital signature in digital cash registers | **v1.5.2** | `signature-guideline-v152.pdf` | §4.2's format string — the 11 signed fields, their order, `"0.00"`, `hh:mm:ss`, `.` decimals; the pass criterion S-2 met | **Highest, and partly unpayable.** The signed string is fixed at 11 fields (AC-8). A change means every future signature differs — and **history cannot be re-signed**. Any move here is a replan of §4.4, not an edit. |
+| 3 | Code list, Danish SAF-T for cash register data | **v1.3.0** | `code-list-v130.pdf` | The `predefinedBasicID` tables — `basicType` 13 (`13001`–`13028`) and `basicType` 12 (`12001`–`12999`, the payment domain). ⚠️ Both are `predefinedBasicID` values, **not** `eventType`/`paymentType` values — see §4.2 | **Medium.** Data-level. Re-check `SAFT_PREDEFINED_BASIC_ID` in `src/contract/types.ts` and the `journal_event` / `transaction_payment` CHECK ranges. ⚠️ Extract with **`pdftotext -raw`** — see §5. |
+| 4 | SAF-T XSD (`SAF-T.xsd`, from `saf-t.zip`) | **v1.0.4** | `saf-t.zip` | Types, repetitions and enumerations — **authoritative over the PDF** wherever they disagree | **Medium–high.** Validity-level. v1.0.4 is what U-6 builds from. ⚠️ `xsd-schema-definition-v103.zip` holds **v1.0.3** and is **provenance only** — see §5. |
+
+**One document is newer than all four and is deliberately not read.**
+`technical_description_...-v20_18082026.docx` (v2.0, 18/08/2026) is published on the same page.
+Whether item 2b re-pins to v2.0 is a **human scope decision**, captured in `BACKLOG.md`.
+
+---
+
+## 2. The three identifiers — frozen, and never collapsed
+
+`RESEARCH.md` §1 names collapsing these as **the single most likely coder error in this item.** It
+is therefore the first line of the contract, and the compiler enforces it: `EventId`, `TransId` and
+`ConsecutiveNumber` are branded types in `src/contract/types.ts` and are not assignable to one
+another, although all three are strings at runtime.
+
+| Identifier | Minted by | When | Load-bearing on | Replay behaviour |
+|---|---|---|---|---|
+| **`event_id`** (UUID v7) | **client** | at the user action | idempotent replay, dedup, offline capture (C3) | **the dedup key** |
+| **`trans_id`** | **client** (may equal the event id) | at the user action | internal transaction identity → SAF-T `transID` | replayed as data |
+| **`nr`** | **server**, per CVR | **at finalisation, immediately before signing** | momsbekendtgørelsen § 64 nr. 2 litra b | **read from the event, never re-allocated** |
+
+> **The rule that makes AC-2 and AC-5 compatible.** `nr` is not business logic — it is a *statutory
+> attribute recorded onto the event at finalisation and immutable thereafter*. **Replay reads it.**
+> A replay that re-derives `nr` fails AC-2 the moment two registers interleave. U-4 asserts this
+> directly, in a test named `replay-does-not-reallocate-nr`.
+
+A canonical UUID string is exactly 36 characters, so `trans_id` fits SAF-T's
+`IdentificationString36` without truncation. That is a deliberate choice, not a coincidence.
+
+**`nr` is stored and passed as a string**, not an integer: SAF-T `nr` is an
+`IdentificationString36` and the signed string carries it verbatim. The counter behind it is a
+`bigint`; the rendering to text happens once, at allocation.
+
+---
+
+## 3. Entities
+
+The hierarchy is the mandated SAF-T export shape (E-04), not a design preference:
+
+```
+company → location → cash_register → journal_transaction → transaction_line
+```
+
+Every table below exists in `db/migrations/0001_event_core.sql` from the first migration — including
+the ones Milestone 1 will only ever have one row in. AC-4 is *dimensions exist*, not *dimensions are
+used*.
+
+| Table | Carries | Discharges |
+|---|---|---|
+| `company` | `cvr` (8 digits), name | J-03, AC-4 |
+| `location` | company, name | E-04, C5, AC-4 |
+| `cash_register` | company, location, **`register_id`** *and* **`system_serial_number`** — two distinct identifiers | **J-06 (a) and (b)**, AC-4 |
+| `employee` | company, `emp_id` | J-07, AC-4 |
+| `signing_key` | company, register, `key_version`, `certificate_pem`, valid_from/to | R-6, AC-9, AC-11 |
+| `chain_segment` | company, register, signing key, `seed_signature`, opened/closed | AC-11 — keeps **U16** open |
+| `consecutive_number_counter` | `company_id` **PK**, `next_value` | AC-5, P-D6 |
+| `journal_event` | `event_id` **PK**, dimensions, `event_type`, `occurred_at`, `recorded_at`, `payload`, `schema_version`, the two SAF-T code columns | AC-1, AC-2, J-01 |
+| `journal_transaction` | `event_id` (**§3.4**), the transaction, and its whole signature trail | AC-3, AC-5, AC-6, AC-8, AC-13, AC-15, J-04, J-05, J-08–J-11, J-17 |
+| `transaction_line` | line amounts, `amnt_tp`, `art_id`, `qnt`, **`tax_rule` as applied, on the line** | AC-3, C7, R-10, `ctLine` |
+| `transaction_payment` | `payment_type` (a **pointer**, not a code — §4.2), `saft_predefined_basic_id`, `amount_minor`, `emp_id`, `cur_code`, `exch_rt`, `digital_payment_ref` | J-18, J-21, X-04 |
+| `rendered_receipt` | `bytes`, `content_type`, `renderer_version` | AC-15, D3, T-05 |
+| `proj_register_day_totals`, `proj_tender_totals`, `proj_seller_totals` | **derived only** | AC-2, J-21, J-25 |
+| `schema_migrations` | runner bookkeeping (bootstrapped by `db/migrate.ts`) | — |
+
+### 3.1 `cash_register` carries two identifiers. Do not collapse them.
+
+* **`register_id`** — SAF-T `registerID`. **It is one of the 11 signed fields.**
+* **`system_serial_number`** — the statutory serial number of the system. **Never signed.**
+
+Two values, two obligations, two lifetimes. J-06 (a) and (b) are separate rows of the field
+contract for that reason.
+
+### 3.2 Money
+
+**Every amount is `bigint` minor units with `currency` explicit. There is no float anywhere, at any
+layer** (C7). The migration has no `real` and no `double precision` column, and a test asserts it.
+
+Currency is carried **once, on `journal_transaction`**, and `transaction_line` inherits it — the
+XSD has no per-line `curCode`, so repeating it there would only let it drift. **Payments are the
+exception**: SAF-T gives `payment` its own optional `curCode`/`exchRt`, so `transaction_payment`
+carries `cur_code` and `exch_rt` and a foreign-currency tender is representable (§4.3). `NULL` means
+the transaction's own currency.
+
+`transaction_line.qnt` is `numeric(24,6)` (SAF-T `Amount6decimals`) — exact, not a float, read into
+TypeScript as a **string**, never a number, and `CHECK (qnt >= 0)` for the same reason every amount
+is unsigned (§7.1): the magnitude is a magnitude and the sign lives on `amnt_tp`.
+
+Formatting to two decimals happens in exactly one place: the canonical-form boundary in
+`src/format/canonical.ts`.
+
+### 3.3 Time, and the ordering rule
+
+`journal_event.occurred_at` is a **UTC instant and it is the truth**.
+`journal_transaction.trans_date` / `trans_time` are the **Europe/Copenhagen rendering** used to
+build the signed string — display-shaped values that must reproduce byte-for-byte in year four.
+
+> ⚠️ **NOTHING ORDERS BY TIMESTAMP.** During the October DST fallback, two transactions an hour
+> apart render **the same** local string. **The signature chain and `nr` are the only orderings**,
+> which is what S-08 §2.2 requires anyway. No index in the migration exists to serve a business
+> ordering by time, and `src/db/port.ts` forces `date` columns to be read as raw strings on both
+> drivers so a UTC CI runner cannot silently shift one.
+
+⚠️ **`trans_time` carries a CHECK that its seconds are whole.** Unqualified `time` is `time(6)` and
+silently accepts a fraction — `'12:34:56.789'` round-trips intact — but §6 fixes the signed format at
+`hh:mm:ss`, so a stray fraction produces a signed string that no longer re-derives from the row.
+The column is **not** declared `time(0)`: that would **round forward**, turning `12:34:56.789` into
+`12:34:57` and silently moving the transaction into the next second rather than refusing it.
+
+**Four constraints exist to make the orderings and the chain checkable**, and U-4 builds to them:
+
+| Constraint | Catches |
+|---|---|
+| `UNIQUE (company_id, nr)` | a duplicated consecutive number (AC-5) |
+| `UNIQUE (company_id, trans_id)` | a duplicated client transaction identity |
+| `UNIQUE (chain_segment_id, previous_signature)` | a fork **within** a segment — including a segment with **two heads**, both claiming `0` |
+| `journal_transaction_chain_fork_idx` — partial unique index on `(cash_register_id, previous_signature) WHERE previous_signature <> '0'` | a fork **across** segments: a segment-2 transaction claiming a predecessor that lives in segment 1 |
+
+**Both chain constraints are kept, deliberately — neither subsumes the other**, and that was
+verified by probe across all four fork cases rather than reasoned about. The segment-scoped UNIQUE
+alone lets a cross-segment fork through; the partial index alone newly accepts two heads in one
+segment, because its `WHERE` exempts exactly the rows that carry `0`.
+
+> **The partial index is U16-agnostic, which is why it is safe to add while U16 is open.** Under
+> *reseed-at-`0`*, every segment head is exempted by the `WHERE` and non-head predecessors stay
+> unique per register. Under *continue-from-the-prior-segment*, segment 2's head carries segment 1's
+> last signature, which is unique within the register and is correctly guarded. It presumes no
+> answer to U16; it is simply correct under both.
+
+⚠️ **The `'0'` in that index predicate is `CHAIN_HEAD_SEED` in `src/contract/types.ts`.** Plain SQL
+cannot reference a TypeScript constant, so a test asserts the two agree rather than trusting a
+comment.
+
+`signature` and `previous_signature` are bounded at **999 characters** — the XSD types both as
+`String999`. RSA-3072 base64 is 684 characters, so the bound is unreachable in practice, but
+`previous_signature` is an index key and an unbounded value there would fail with `index row size
+exceeds btree maximum` instead of a clean constraint violation.
+
+---
+
+### 3.4 `journal_transaction.event_id`, and what it does *not* buy
+
+`journal_transaction.event_id` is **`NOT NULL UNIQUE`**, a foreign key to `journal_event`. It is
+the provenance link back to the `sale.finalised` / `correction.recorded` / `void.recorded` event
+that produced the row.
+
+**It is not in `PLAN.md` §4.2's column list.** U-0 added it, flagged, because no unit after U-0
+owns `db/migrations/` — a link omitted here could not have been added later without a replan.
+
+> ⚠️ **A U-4 obligation, stated because the UNIQUE constraint alone implies more than it delivers.**
+> The UNIQUE makes idempotent replay *expressible* — it is what lets an insert say
+> `ON CONFLICT (event_id) DO NOTHING`. **It does not make replay idempotent by itself.** Without
+> that clause a second replay does not quietly no-op; it **raises a unique-violation and aborts the
+> transaction**. AC-2 requires "replaying the same stream twice produces no duplicate rows and no
+> changed projection", so **U-4 must write the conflict clause on every journal insert.** Necessary,
+> not sufficient.
+
+---
+
+## 4. The ten event types
+
+`sale.started` · `sale.line_added` · **`sale.discontinued`** · `sale.finalised` ·
+`correction.recorded` · `void.recorded` · `report.x_generated` (J-20) · `report.z_generated`
+(J-19, logged **before** the counter reset) · `system.clock_adjusted` (J-22) ·
+`training.registration` (J-17).
+
+`sale.discontinued` is the row `RESEARCH.md` §6 names as most likely to be missed (J-01 + J-05): an
+abandoned sale is itself a recordable event. The list is a `CHECK` constraint on `journal_event` and
+a `const` in `src/contract/types.ts`; adding an eleventh type is a migration, on purpose.
+
+### 4.1 `predefinedBasicID` and `eventType` are two different SAF-T fields
+
+`PLAN.md` §4.3 conflated them and called the column `saft_event_code`. **That name does not exist in
+this schema.** S-2 diagnosed it; there are two columns on `journal_event`:
+
+| Column | Holds | Shape |
+|---|---|---|
+| `saft_predefined_basic_id` | a `predefinedBasicID` on a `basics` row of **`basicType` 13** — this is where the `13xxx` values live | integer, 13001–13028 |
+| `saft_event_type` | SAF-T's **`eventType`**, which is a **free `IdentificationString36`, not an enumeration** — v1.5.3's own example is the string `DRAWOPEN`, and the vendored sample export uses `104` | text, ≤36 chars |
+
+Both are **nullable and unpopulated at U-0**. U-6 owns the mapping.
+
+**U10 is CLOSED** (2026-09-02), from Code list **v1.3.0** §2.5, cross-checked against technical
+description v1.5.3 §5.2. The mappings the authority's table actually names, and the only ones in
+`SAFT_PREDEFINED_BASIC_ID`:
+
+* `report.x_generated` → **13008** (X report)
+* `report.z_generated` → **13009** (Z report)
+* `training.registration` → **13017 / 13023 / 13024** (training receipt · training mode on · off)
+
+The full 13001–13028 table is in `tools/authority/README.md` §Correction 5. **No code may be
+inferred.** See §5 for how to extract it.
+
+---
+
+### 4.2 `paymentType` is a pointer, not a code — and `PLAN.md` §4.2 is wrong about it
+
+🛑 **`PLAN.md` §4.2 says `payment_code` (12001–12999). That is wrong**, in exactly the way S-2
+corrected for event codes: it conflates two different SAF-T fields. Caught at independent review of
+U-0, before any unit consumed the schema.
+
+The authority's own sample export — which a `12001–12999` CHECK would have **rejected**:
+
+```xml
+<payment><paymentType>101</paymentType><paidAmnt>50.00</paidAmnt><empID>1002</empID></payment>
+<basic><basicType>12</basicType><basicID>101</basicID>
+       <predefinedBasicID>12001</predefinedBasicID><basicDesc>Kontantbetaling</basicDesc></basic>
+```
+
+**`paymentType` is a POINTER.** It carries the supplier's own **`basicID`** (`101` here), an
+`IdentificationString36` (XSD v1.0.4 line 1094). It resolves to a `basics` row of `basicType` 12,
+and the `12xxx` value lives on **that** row as `predefinedBasicID`.
+
+So `transaction_payment` carries **two columns**, mirroring `journal_event` exactly:
+
+| Column | Holds | Shape |
+|---|---|---|
+| `payment_type` | SAF-T `paymentType` — the supplier's `basicID`. **Free text, no 12xxx range.** | text, ≤36 |
+| `saft_predefined_basic_id` | the `predefinedBasicID` on the `basics` row it points at — where `12001`–`12999` actually lives | text (**`String9`**, XSD line 305), nullable |
+
+`proj_tender_totals` is keyed on **`payment_type`**, not a code, for the same reason: a Z report
+groups by the tender the supplier defined.
+
+> **The general rule, now caught twice.** Wherever the plan names a `1xxxx` code, check whether the
+> element actually holds it or merely points at a `basics` row that does. `basicType` 12 (payments)
+> and 13 (events) have both now been wrong in `PLAN.md`. **`predefinedBasicID` is `String9` in the
+> XSD, not an integer**, so both columns are `text`.
+
+### 4.3 The rest of the SAF-T `payment` sequence
+
+XSD v1.0.4 lines 1089–1113, in schema order:
+
+| Element | Type | Required | Our column |
+|---|---|---|---|
+| `paymentType` | IdentificationString36 | **yes** | `payment_type` |
+| `paidAmnt` | Amount2decimals | **yes** | `amount_minor` |
+| `empID` | IdentificationString36 | **yes — no `minOccurs="0"`** | `emp_id` |
+| `curCode` | Currencycode | no | `cur_code` |
+| `exchRt` | Amount6decimals | no | `exch_rt` |
+| `paymentRefID` | String999 | no | `digital_payment_ref` |
+| `accID` | IdentificationString36 | no | — *(not carried; no obligation maps to it)* |
+
+**`emp_id` is a per-payment column, not an inference** from `journal_transaction.emp_id`. At café
+scale the two will usually agree; "usually agree" is not something a schema nobody can amend later
+should assume on our behalf.
+
+**`cur_code` and `exch_rt` are carried.** §3.2's "currency once, on the transaction" rule stands for
+`transaction_line` — the XSD has no per-line `curCode` — but it was **wrong for payments**: a
+foreign-currency tender is representable in SAF-T and must be representable here. `NULL` means the
+transaction's own currency.
+
+⚠️ **`Currencycode` in XSD v1.0.4 enumerates only `DKK` and `EUR`.** Our CHECK is the looser ISO
+4217 shape `^[A-Z]{3}$`, deliberately: a too-tight CHECK on our own storage is the `register_id`
+mistake repeated, and policing the export boundary is U-6's job.
+
+---
+
+## 5. Two extraction traps that are silent, and have already produced wrong values
+
+**⚠️ `pdftotext -layout` is WRONG on the Code list, not merely lossy.** It reports `13008` as *"Open
+cash drawer"* when `13008` is the **X report** (`13005` is the drawer). Use **`pdftotext -raw`**,
+under which §2.5 is a clean, contiguous, gap-free table. Anyone hard-coding from a `-layout`
+extraction would have written the wrong code **and been schema-valid while doing it**, because the
+XSD does not enforce the code lists. Cross-check any code against the technical description before
+it reaches the schema.
+
+**⚠️ Two XSD versions are vendored and they differ semantically.** `saf-t.zip` holds **v1.0.4** and
+is authoritative; `xsd-schema-definition-v103.zip` holds v1.0.3 and is **provenance only**. The sole
+difference is that `Decimal8` loses `minInclusive="0"` in v1.0.4 — and `Decimal8` types `vatPerc`,
+so a negative VAT percentage is schema-**invalid** under v1.0.3 and schema-**valid** under v1.0.4.
+**Do not diff them as a cross-check**; that manufactures false discrepancies.
+
+**⚠️ The technical description's §6.2 table also interleaves under `pdftotext`,** and not
+cosmetically: read from the PDF, `vat` and `savings` come out as `0..U`/`0..1`, the **reverse** of
+the XSD's `0..1`/`0..U`. **Build from the XSD; use the PDF only for the conditional `Req` flags the
+XSD cannot express.**
+
+---
+
+## 6. The canonical form (AC-8) — frozen, one module, one implementation
+
+```
+previous_signature;nr;transID;transType;transDate;transTime;empID;transAmntIn;transAmntEx;registerID;companyIdent
+```
+
+**Eleven fields, ten `;` separators.** UTF-8. Amounts at exactly two decimals with `.`, no thousand
+separators, `"0.00"` where there is no amount, **never empty**. `transDate` `YYYY-MM-DD`;
+`transTime` `hh:mm:ss`. `companyIdent` is the **café's 8-digit CVR**, no surrounding spaces. A
+register's first chain seeds with the **literal one-character string `0`**.
+
+Verbatim in `signature-guideline-v152.pdf` §4.2, and accepted by both authority scripts (S-2).
+
+### 6.1 The construction, stated unambiguously
+
+> ⚠️ `PLAN.md` §4.4 also carries the phrase **"SHA-512(SHA-512(message))"**. *That phrase is
+> ambiguous and the wrong reading is silent.* It has already caught two people. **This section, not
+> that phrase, is the contract.**
+
+The inner SHA-512 is computed **explicitly over the UTF-8 message**, and its **raw 64 bytes** are
+passed to an ordinary **RSA-PKCS1v15-SHA512** sign, **which applies the outer SHA-512 itself.**
+
+In Node, exactly:
+
+```js
+// sign
+crypto.sign('sha512', crypto.createHash('sha512').update(message, 'utf8').digest(), privateKey)
+// verify
+crypto.verify('sha512', crypto.createHash('sha512').update(message, 'utf8').digest(), publicKey, signature)
+```
+
+RSA-3072, PKCS#1 v1.5 padding, signature base64-encoded. Reference vectors and the same recipe:
+`tests/fixtures/authority-vectors.json` → `canonical_form.construction`.
+
+**Two silent traps, both asserted as tests in U-2 rather than left as comments:**
+
+1. **Hashing twice and raw-signing the result** produces a *different* signature, with no warning.
+2. **Passing the inner digest as a 128-character hex string** instead of raw bytes also produces a
+   different signature. This one the authority scripts *do* reject.
+
+> ⚠️ **What U-2 must not assume.** Both authority scripts try a *list* of padding × message-form
+> combinations and therefore **accept the single-hash variant too** (reported as `type was:
+> encoded`). The single-hash assertion must stay **"produces a different signature"** and must never
+> be weakened to "the script rejects it", because it does not.
+
+> ⚠️ **`ufst-xml-validation-v109` never verifies the first transaction of a register** — it seeds
+> `prev_signature = "0"`, skips that one and starts at the second. Any CI fixture for AC-7 needs
+> **≥2 transactions per register**, or the script silently verifies nothing. AC-6's literal-`0`
+> chain head is provable only through the krypterings-verifikationsscript.
+
+**The authority's Python sample and §4.2 format string govern. Its C sample is erroneous** — it
+omits the `;` after the previous signature. Both facts carry a code comment (RESEARCH §3).
+
+**One formatter**, `src/format/canonical.ts`, shared by the signer and the future SAF-T writer
+(RESEARCH §4.5) — not two implementations that agree today. **U-0 landed it as a stub with the
+exported signature only; U-2 owns and implements it.**
+
+### 6.2 The two identities are not collapsed (AC-10)
+
+The **certificate** identifies **us, the leverandør**. `companyIdent` in the signed string is the
+**café's CVR**. Two values, two meanings, one signature. U-2 configures a certificate whose subject
+is *not* the CVR and asserts both values reach their correct places — a test, not a comment.
+
+### 6.3 `amntTp` is not one of the 11 signed fields
+
+A return and an equivalent sale therefore differ in the signed string only by `nr`, `transID`, date
+and time. That follows from AC-8's frozen field list and is **not fixable here**. It is stated so
+that nothing implies the signature encodes the direction of an amount.
+
+---
+
+## 7. Rules that later units must build to
+
+### 7.1 Amounts are positive magnitudes; the sign is `amntTp` (P-D7 — confirmed)
+
+`C` = revenue increase (a sale), `D` = revenue decrease (a return). Confirmed by S-2 from technical
+description v1.5.3 §6.2 and, decisively, from the authority's own v1.0.9 arithmetic
+(`modules/conventions/variables_value_test.py`, at both `cashtransaction` and `ctLine` level).
+
+> ⚠️ **A constraint U-4 must enforce at the boundary.** The authority applies **`abs()`** to the
+> published amount before applying the sign. A leading `-` is therefore **silently swallowed**:
+> `-50.00` with `amntTp = C` is read as **+50.00**. **The XSD will not catch it** —
+> `Amount2decimals` is `xsd:decimal` with `totalDigits 20`, `fractionDigits 2` and **no
+> `minInclusive`**, so a negative amount is schema-valid and passes structure checks. Emitting a
+> sign is at best redundant and at worst silently wrong. **U-4 rejects a negative magnitude in
+> code**; the migration's `CHECK (… >= 0)` — on every money column, on `transaction_line.qnt` and on
+> `transaction_payment.exch_rt` — is only the schema's half of that guard.
+
+### 7.2 The receipt digest is **not** signed (P-D5 — confirmed by the human)
+
+AC-15's phrase *"covered by the transaction signature"* **cannot be built literally**: AC-8 fixes
+the signed string at exactly 11 fields, and a twelfth breaks AC-7.
+
+**What is built instead, and this document says it plainly rather than implying otherwise:**
+
+* the receipt is a **deterministic pure function** of signed transaction data;
+* its **SHA-256 digest is stored on the transaction row** (`journal_transaction.receipt_digest`);
+* that digest is protected by the **append-only journal**;
+* **the digest is NOT itself covered by the OCES3 signature.**
+
+That gives what bogføringsloven § 22 and § 64 nr. 10–11 actually need — re-derivable, tamper-evident
+and provably the document issued. It is the only place item 2b interprets rather than implements,
+and it was confirmed by the human at the plan gate.
+
+### 7.3 Corrections carry an explicit reference — as a **product decision** (C-05)
+
+`journal_transaction.corrects_transaction_id` and `correction_kind` exist because C-04's
+full-versus-partial VAT distinction and J-24's positive/negative rule must both be derivable, and
+because adding them after the freeze would be a migration.
+
+> **In the words of SPEC §2: this is a product decision and it must be documented as one. SAF-T
+> requires it at no published version through v1.5.3 — `refID` is not a correction pointer. It may
+> never be described as a compliance requirement, nor its absence as a gap.**
+
+A correction is a **further recorded transaction** — signed, chained, consecutively numbered. The
+original stays in the journal and in the chain.
+
+### 7.4 Finalisation ordering is fixed (U-4, J-10)
+
+**Allocate `nr` → format the canonical message → sign → append → project**, all in **one
+transaction**, at finalisation, never batched. Projections are **pure functions of the event
+stream** (P-D4) and are rebuilt synchronously inside that transaction.
+
+### 7.5 Append-only (AC-1, J-14 stk. 2)
+
+No application code path may `UPDATE` or `DELETE` a journal row. The migration contains no
+triggers, no rules and no functions, so the required review pass over the data layer is a read.
+`proj_register_day_totals`, `proj_tender_totals` and `proj_seller_totals` are the **only** tables in
+this schema a later unit may legitimately mutate.
+
+Database-level GRANTs, backup posture and access management under bogføringsloven § 15 nr. 1–2 are
+**SPEC O-4's named residue** — deferred with eyes open, not dropped, and sequenced before Milestone 1
+exits.
+
+### 7.6 The consecutive number (AC-5, P-D6)
+
+Scope is **per CVR, spanning registers** — not per register. That is the correction item 2a exists
+for, and the `company_id` primary key on `consecutive_number_counter` is what enforces it.
+
+Allocation is `SELECT … FOR UPDATE` / `UPDATE … RETURNING` **inside the caller's finalisation
+transaction**, so a rolled-back finalisation consumes **no** number. **Not** a Postgres `SEQUENCE`
+or `IDENTITY` — those roll *forward* on rollback and leave gaps. **No advisory locks** (P-D2
+portability). Both drivers' `transaction()` **join** an enclosing transaction rather than opening a
+second one, which is what makes this hold.
+
+---
+
+## 8. The `Db` port (§4.5) — frozen signature
+
+```ts
+// src/db/port.ts — unit 0
+interface Db {
+  query<T>(sql: string, params?: unknown[]): Promise<T[]>;
+  transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T>;
+}
+```
+
+**A unit may implement it. No unit may widen it** without coming back to `PLAN.md`. `DbDriver`
+adds `close()` for connection lifecycle only; nothing in `src/` should take a `DbDriver` where a
+`Db` would do.
+
+The two ports U-0 does **not** own are frozen in `PLAN.md` §4.5 and land with their units:
+`SigningPort` (U-2) — **`resolve(companyId, cashRegisterId)` has no other overload**, AC-9 — and
+`NumberAllocator` (U-3), whose `allocate(tx, companyId)` **takes** the caller's transaction and
+never opens its own.
+
+### 8.1 Driver parity is part of the contract
+
+Two drivers behind one port (P-D2): **PGlite** in local dev and test (in-process, no Docker, a
+genuinely empty database per run), **real Postgres 17** in CI and production, selected by
+`DATABASE_URL`. The **same migrations and the same suite** run against both — that second run is
+the only thing catching a PGlite divergence.
+
+Three Postgres type mappings differ between the drivers by default, or are wrong in both, and are
+overridden identically in each (`PG_TYPE` in `src/db/port.ts`):
+
+| OID | Type | Default | Forced to | Why |
+|---|---|---|---|---|
+| 20 | `int8` | **`pg` → string, PGlite → bigint** | `bigint` | Money is minor units. A `number` here is a precision bug that surfaces in year five. |
+| 1082 | `date` | **both → a `Date` in the process's local zone** | raw `YYYY-MM-DD` string | `trans_date` is a Europe/Copenhagen *rendering* that must reproduce byte-for-byte; a UTC CI runner would shift it. |
+| 1700 | `numeric` | string in both | string | `qnt` must never become a float. Pinned so an upgrade cannot change it. |
+
+Deliberately **not** overridden: `timestamptz` stays a `Date` (a UTC instant is what it is), `time`
+stays a string, and `bytea` is a `Buffer` on `pg` and a `Uint8Array` on PGlite — `Buffer` *is* a
+`Uint8Array`, so typing the column as `Uint8Array` is correct against both.
+
+---
+
+## 9. Amendment: Node 24 LTS, not Node 22
+
+**`PLAN.md` P-D10 has since been amended to match this contract** (`4b86dad`), so the two now
+agree — this section is the reasoning, not a divergence. Both pin **Node 24**, in `.nvmrc`,
+`package.json` `engines`, and the CI matrix. **Approved by the human 2026-09-02**, after checking
+the Node project's own `schedule.json`:
+
+| | Node 22 | **Node 24** |
+|---|---|---|
+| Status | **Maintenance** since 2025-10-21 | **Active LTS** |
+| End of life | 2027-04-30 | **2028-04-30** |
+
+**P-D10's own rationale argues for 24.** It pins an LTS *because* this is the first commit of a
+product with a **5-year statutory retention window**; pinning a release already in Maintenance,
+which EOLs inside that window, works against the reason for the decision. RESEARCH R-5's underlying
+point — Node 20 is EOL and `node:crypto`'s long-standing API is stable across majors — is unaffected.
+
+> **This is recorded so the next reader does not "fix" it back to 22.** It is an amendment approved
+> at the gate, not drift.
+
+---
+
+## 10. What U-0 deliberately did not do
+
+Named here so the gap is visible rather than discovered:
+
+* **No behaviour.** No signer, no canonical formatter body, no number allocator, no projections, no
+  repository, no append-only lint. Those are U-1 through U-6.
+* **`src/format/canonical.ts` is a stub** that throws. Its location and exported signature are the
+  frozen part; U-2 owns the implementation.
+* **`saft_predefined_basic_id` (on both `journal_event` and `transaction_payment`) and
+  `saft_event_type` are unpopulated.** U-6 owns the mapping.
+* **`journal_transaction.event_id` was added beyond `PLAN.md` §4.2's column list**, deliberately and
+  flagged (§3.4). Its `UNIQUE` is **necessary but not sufficient** for AC-2 — **U-4 must write
+  `ON CONFLICT (event_id) DO NOTHING`**, or a second replay aborts instead of no-opping.
+* **`accID` on `payment` is not carried** (§4.3). Optional in the XSD and no obligation in
+  `FIELD-CONTRACT.md` §A maps to it. If U-6 finds one, that is a migration and a replan.
+* **No Python and no authority scripts in CI.** `PLAN.md` §6 U-2 note 3 records that neither
+  vendored script has a non-interactive entry point and that **deciding how AC-7 actually runs in CI
+  is U-2's first task**. U-0 does not pre-empt that by installing a toolchain for an undesigned job.
+* **No linter.** `PLAN.md` chose a test framework (Vitest, P-D1) and did not choose a linter.
+  Adding one is a decision, not a default. CI's static gate is `npm run typecheck` (`tsc --noEmit`
+  over `src/`, `db/`, `tests/`, `tools/`).
+* **No database-level GRANTs or backup posture** — SPEC O-4's residue, deferred deliberately.

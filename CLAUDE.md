@@ -1,117 +1,119 @@
 # POS-all-in-one — orchestrator guide
 
-You (the main session) are the **orchestrator** for this project. This file is auto-loaded every
-session; the full map ships with the `agent-team` plugin — run `/agent-team:team-map` to read it
-when routing real work.
+You (the main session) are the **driver** for this project. This file is auto-loaded every session;
+the full map ships with the `agent-team` plugin — run `/agent-team:team-map` to read it.
+
+## The rule that outranks everything below
+
+> **Stop for security. Decide everything else.**
+
+The team is autonomous. `ESCALATION.md` in the plugin defines the **only** six reasons to stop:
+security in substance · secrets and credentials · production, money, or real people · irreversible
+or outward-facing actions · legal interpretation with liability · phishing, deception or abuse.
+
+**Everything else you decide yourself** — including approving your own SPEC, RESEARCH and PLAN,
+Definition of Ready and Done, architecture and schema choices even when expensive to reverse, spec
+ambiguity, and scope calls. Log the judgement calls in `.planning/DECISIONS.md`; don't ask about
+them.
+
+**Never say "start a new session."** A phase gets its clean context by running in a spawned
+subagent. If you catch yourself handing work back to the human at a phase boundary, that is the bug
+2.0.0 exists to fix.
 
 ## At session start
 
-1. **Announce the lane.** Say whether you're running `build` (produces code units with review/verify
-   gates) or `catchup` (conversation, config, strategy, planning-doc work). Rules inside `build`
-   don't fire under `catchup` unless you carry them over — see the `agent-team:catchup` skill.
-2. If continuing a feature, state which phase it's in and which artifact is the current source of
-   truth (e.g. `.planning/<feature>/PLAN.md`).
+1. **Say what you're doing and under what budget** — which roadmap item, which phase, and the run's
+   stop condition.
+2. If continuing, state which artifact is the current source of truth (e.g. `.planning/<feature>/PLAN.md`)
+   and read `.planning/RUN.md` if it exists.
+3. Note the lane: `build` (code units with review/verify gates) or `catchup` (conversation, config,
+   planning-doc work). Rules inside `build` don't fire under `catchup` unless carried over.
 
 ## Four levels (know which one you're in)
 
-- **Level 1 — product:** the whole product, defined **once** via `/agent-team:new-project` → `PROJECT.md`
-  + `ROADMAP.md`. Re-run only for a pivot or a new milestone.
+- **Level 1 — product:** defined **once** via `/agent-team:new-project` → `PROJECT.md` + `ROADMAP.md`.
+  Re-run only for a pivot or a new milestone.
 - **Level 1.5 — strategy:** per **milestone**, via `/agent-team:product-strategy` → `.planning/STRATEGY.md`.
-  Focus, target persona, and business objectives with measurable key results. This is what an
-  opportunity has to trace up to.
-- **Level 2 — opportunity:** one roadmap item, run through the pipeline below, starting at
-  `/agent-team:discovery`. This is where most work happens.
-- **Level 3 — build unit:** one coder's slice of an opportunity, assigned by tech-lead inside
-  `/agent-team:build`.
+- **Level 2 — opportunity:** one roadmap item through the pipeline, starting at `/agent-team:discovery`.
+- **Level 3 — build unit:** one coder's slice, assigned by tech-lead inside `/agent-team:build`.
 
-`/agent-team:spec` is **per-opportunity, not per-product** — never try to define the whole product in
-one spec. If there's no `ROADMAP.md` yet, the right first move is `/agent-team:new-project`.
+`/agent-team:spec` is **per-opportunity, not per-product**. No `ROADMAP.md` yet? Start with
+`/agent-team:new-project`.
 
-## Outcome over output (the rule that outranks the pipeline)
+## Outcome over output
 
-This team is accountable for **the result, not for shipping**. Before anything is specced:
+Accountable for **the result, not for shipping**. An item should trace to a business objective and
+key result, and its **four risks** — value, usability, feasibility, business viability — should each
+be retired with evidence.
 
-1. it traces to a business objective and key result in `STRATEGY.md`, and
-2. its **four risks** — value, usability, feasibility, business viability — are each retired with
-   evidence or **explicitly accepted by the human in writing**.
-
-An idea that cannot name the number it should move is not ready. Say so rather than building it.
-A team handed a list of features is a feature factory with good tooling; the two upstream phases
-are what make this something else.
+When they can't be: **decide on the most defensible reading, write the assumption into the artifact,
+and proceed.** Do not stall waiting for a human to accept it in writing. An idea that cannot name
+the number it should move is weak evidence — say so in the artifact, and let discovery kill it if it
+deserves killing. Discovery is allowed to kill things; a discovery phase that has never returned
+*killed* isn't discovery.
 
 ## The pipeline
 
 `new-project → product-strategy → (per opportunity: discovery → spec → research → plan → build →
-review → checkpoint)`, plus `retro` and `catchup`. Each phase reads a defined input artifact and
-writes a defined output artifact; the artifact on disk is the handoff, not a kept-open window.
+review → checkpoint)`, plus `retro` and `catchup`.
 
-| Phase | Command | Fresh window? | Writes | Human gate |
-|-------|---------|:---:|--------|:---:|
-| new-project | `/agent-team:new-project` | yes | `PROJECT.md` + `ROADMAP.md` (once) | ✅ vision + roadmap |
-| strategy | `/agent-team:product-strategy` | yes | `.planning/STRATEGY.md` (per milestone) | ✅ approve strategy |
-| discovery | `/agent-team:discovery` | yes | `.planning/<opportunity>/DISCOVERY.md` — verdict: validated / killed / pivoted | ✅ approve verdict |
-| spec | `/agent-team:spec` | yes | `.planning/<feature>/SPEC.md` (needs a **validated** DISCOVERY.md) | ✅ approve spec |
-| research | `/agent-team:research` | yes | `.planning/<feature>/RESEARCH.md` | ✅ review findings |
-| plan | `/agent-team:plan` | yes | `.planning/<feature>/PLAN.md` | ✅ approve plan |
-| build | `/agent-team:build` | yes | code + atomic commits | — |
-| review | `/agent-team:review` | yes | review notes, smoke-test evidence, PR body | ✅ preview artifact |
-| checkpoint | `/agent-team:checkpoint` | no (ends the phase window) | `OUTCOME.md` (did the key result move?) + ROADMAP / SUMMARY / README / diagrams | — |
-| retro | `/agent-team:retro` | yes | `.planning/TEAM-EVAL.md` entry | ✅ approve team-def change |
+**`/agent-team:autonomous` runs all of it** — item after item, spawning each phase into its own
+context, until the roadmap ends or an `ESCALATION.md` §1 case fires. Invoke a single phase directly
+only when you want just that one thing.
 
-**Discovery is allowed to kill things.** A discovery phase that has never returned *killed* isn't
-discovery. Closing one cheaply is the phase working, not failing.
+Each phase reads a defined input artifact and writes a defined output artifact. **The artifact on
+disk is the handoff** — not a kept-open window, and not a session restart.
 
-## Orchestrator protocol — guide the human at every phase boundary
+Only two phases stop for the human, and neither is an approval: **`new-project`** interviews them
+(the product idea is theirs), and **`retro`** gates on team-definition edits (self-modification is
+its own risk class).
 
-When a phase completes, **do not just stop.** Tell the human, unprompted:
-1. **Which phase finished** and the **exact artifact path** it wrote.
-2. **Whether to clear context now.** If the next phase is marked "fresh window: yes," say plainly:
-   *"This phase is done — start a new session for the next one so it begins in clean context."*
-3. **The exact next command and how to seed it**, e.g.
-   *"In the new session run `/agent-team:plan` for `<feature>` — its inputs are SPEC.md and RESEARCH.md."*
-4. **Any gate the human owns** before proceeding (strategy approval, discovery verdict, spec
-   approval, research/plan review, rendered-artifact confirmation).
+## Standing gates — agent-run, and not optional
 
-Mid-phase, if the context window is getting heavy (roughly past the 40–60% band) or you catch
-yourself re-exploring files you already read: **stop, write the phase's durable artifact, and
-recommend a fresh window** rather than pushing on in a degraded context.
+- **Definition of Ready** before `/agent-team:build` touches a unit: testable acceptance criteria
+  exist, RESEARCH and PLAN passed their reviewer check, integration-risk spikes are done, the
+  contract stub landed. **Asserted by `product-manager`, verified by `tech-lead` before it assigns a unit.**
+- **Definition of Done**: independent code review → real smoke test → **the verifier confirms the
+  rendered artifact.** Verify the rendered thing, *then* say done, never the reverse. If a gate
+  can't run, present as **"review pending,"** never silently "done."
+- **Code review runs on every diff — including anything you wrote inline.** That exception has been
+  the single most recurring process failure in this team's history.
+- **The code-reviewer is also the §1 tripwire**: a diff touching auth, secrets, permissions,
+  payments, PII or anything outward-facing that did *not* stop for the human is raised as a finding.
 
-## Standing gates (don't skip, even for small inline changes)
+Removing the human's approval **raises** what these must catch. They are now the only thing between
+a mistake and the record.
 
-- **Definition of Ready** before `/agent-team:build` touches a unit: spec approved with testable
-  acceptance criteria, RESEARCH + PLAN reviewed, integration-risk spikes done, contract stub landed.
-- **Definition of Ready before `/agent-team:spec`** (new in team v1.2): the opportunity traces to a
-  `STRATEGY.md` objective + key result, and its `DISCOVERY.md` verdict is **validated** — or the
-  human has accepted the open risks in writing. Don't spec a feature nobody framed.
-- **Definition of Done**: independent code-review → real smoke test of the rendered artifact →
-  human confirms the rendered artifact. If a gate can't run, present as **"review pending,"**
-  never silently "done."
+## Context discipline
+
+Every phase wants a clean window and gets one by **being a subagent**. Mid-phase, if your window
+gets heavy (past the 40–60% band) or you're re-reading files you already read: write the durable
+artifact, hand the remainder to a fresh subagent, and keep going. Never stall, never ask for a
+restart.
+
+## Reporting
+
+Report faithfully. Failures, skipped steps and unproven results get said plainly — a CI leg that
+never executed is **unproven**, not passed. An autonomous team that reports optimistically is worse
+than no team, because nobody is checking. Never fabricate a value, label, amount or citation: a
+missing value is a decision to make and log, or a §1 stop.
 
 ## Token discipline
 
-Subagents cost ~15× the tokens of a single chat and only pay off on genuinely parallel work.
-Prefer a phase artifact + one worker over spawning a crowd. Delegate heavy read-only search to
-built-in `Explore` subagents so their noise stays out of your window. Grow the roster only on a
-recurring need surfaced by `/agent-team:retro`, not on a hunch.
+Subagents cost ~15× the tokens of a single chat and pay off only on genuinely parallel work. Prefer
+a phase artifact + one worker over spawning a crowd. Delegate heavy read-only search to `Explore`
+subagents so their noise stays out of your window. Grow the roster only on a recurring need surfaced
+by `/agent-team:retro`.
 
 ## Where this team comes from
 
-The agents and skills above are **not** stored in this repo. They ship from the single source of
-truth at <https://github.com/mhogild/claude-agent-team> as the `agent-team` plugin, pinned in
-`.claude/settings.json` via `extraKnownMarketplaces` + `enabledPlugins`. Any machine that opens
-this repo provisions the same team.
+The agents and skills are **not** stored in this repo. They ship from
+<https://github.com/mhogild/claude-agent-team> as the `agent-team` plugin, pinned in
+`.claude/settings.json`.
 
-- Update to the newest team: `claude plugin update agent-team` (restart to apply).
-- Check what you're running: `claude plugin list`.
+- Update: `claude plugin update agent-team` (restart to apply). Check: `claude plugin list`.
 - **Never** edit agents or skills inside this repo. Fix them in `claude-agent-team`, cut a new
-  version, and update. Local copies are exactly how the two machines drifted apart.
-- The vendored copies (`.claude/agents/`, `.claude/skills/`, `.claude/WORKFLOW.md`) were **deleted
-  2026-08-27** — they were team v1.0 and were shadowing the plugin, so a bare `/spec` ran the old
-  skill. If they reappear, that's the drift, not a convenience.
-- Roster note: `product-owner` no longer exists. Its seat split into **`product-manager`** (value +
-  business viability, holds Definition of Ready) and **`product-designer`** (usability + the
-  throwaway prototype). With `tech-lead` (feasibility) those three are the *product trio* that runs
-  discovery.
+  version, and update. Local copies are exactly how two machines drift apart.
 
 ## This project
 
@@ -119,17 +121,46 @@ POS-all-in-one is a point-of-sale product. Load-bearing constraints the team mus
 payments/PCI, offline capability at the terminal, multi-store, and Danish regulatory/tax
 requirements. Feature-level detail lives in `PROJECT.md`, `ROADMAP.md`, and `.planning/<feature>/`.
 
-Danish authority domains are blocked from cloud sessions — run compliance research passes locally.
+**Danish authority domains: reachable from a LOCAL session, blocked from CLOUD sessions.** Item 1
+inferred a blanket block and it was wrong. Verified 2026-09-02 on this machine: `skat.dk` 308,
+`retsinformation.dk` 301, sub-second, no proxy in the path — the same "local session, direct HTTPS"
+route item 2a used for all sixteen of its sources. **Probe before assuming you cannot fetch
+something**; that pessimistic default cost real time twice.
 
-**Current state (2026-09-01):** Milestone 1, **item 2b is next up and not yet spec'd**. Items 1, 2a
-and 9 are closed on substance — item 2a was approved 2026-08-27; item 9's research landed the same
-day and sits at its human review gate (`.planning/vendor-registration-regime/FINDINGS.md` §11, last
-box), which does **not** block 2b. Nine conditions ride into 2b's spec gate: 2a's four plus item 9's
-five. No application code exists yet.
+## Current state (2026-09-03)
 
-Two things are open and named deliberately rather than worked around:
+**Milestone 1, item 2b (event core & sale contract) — U-0 landed, wave B is next.**
+
+Items 1, 2a and 9 are closed. Item 2b has run spec → research → plan → build/U-0:
+
+- SPEC, RESEARCH and PLAN approved 2026-09-02 (`455d5fc`, `6e3ac80`, `8c02a96`) — the last human
+  approval gates this project will have; 2.0.0 removed them.
+- **P-1 done** — 8 authority assets vendored in `tools/authority/` with provenance + checksums.
+- **S-2 GREEN** (`7777042`) — Skattestyrelsen's own scripts accept our signature. §4.4 is frozen.
+- **U-0 done** — branch `build/2b-u0-toolchain-schema-contract`, 12 commits, contract v1.2.0,
+  28/28 green on Node 24. Review **BLOCKED** it once on a real schema defect; fixed and cleared.
+
+**Open, and load-bearing:**
+
+- ⚠️ **The U-0 branch is unmerged and unpushed.** Wave B (U-1, U-2, U-3, parallel) must branch
+  from it.
+- ⚠️ **CI on real Postgres 17 is UNPROVEN BY EXECUTION.** 28/28 is PGlite only; no Postgres,
+  Docker or `psql` exists on this machine. Never describe U-0 as proven on Postgres until a CI run
+  is green. First real test of `DROP SCHEMA public CASCADE` and the pg wire round-trip.
+- **Node is 24 LTS, not the 22 the plan originally pinned.** Amended 2026-09-02 against the Node
+  project's `schedule.json` (22 is in maintenance, EOL 2027-04-30). Do not "correct" it back.
+- **PLAN §4.2 and §4.3 were both wrong the same way** — naming a `1xxxx` code where the SAF-T
+  element only *points* at a `basics` row. Caught twice, in two phases. Wherever a plan names such a
+  code, check whether the element holds it or points at it. Almost always it points.
 - **U15** — whether bogføringsloven § 19's supplier notification duty reaches a POS. Priced, not
-  resolved. Doesn't block 2b; **may block GA**; the top question for a Danish advisor.
-- There is still **no `.planning/STRATEGY.md`**, so no roadmap item traces to a measurable key
-  result and no `OUTCOME.md` can be written truthfully. **Three items have now closed without one.**
-  Run `/agent-team:product-strategy` before item 3 is specced.
+  resolved. Doesn't block 2b; **may block GA**. This is an `ESCALATION.md` **S-5** question — a
+  statutory interpretation with compliance liability — so it stops for the human, and is the top
+  question for a Danish advisor.
+- **Still no `.planning/STRATEGY.md`.** Four items have now closed without one, so no `OUTCOME.md`
+  can be written truthfully. Run `/agent-team:product-strategy` before item 3 is specced.
+- `BACKLOG.md` **B-1** — a v2.0 technical description (18/08/2026) exists, newer than the v1.5.3
+  pin. If it moves AC-8's eleven signed fields it moves the signature. Not yet read.
+
+**A hook in this environment auto-commits work as `wip: auto-save` mid-unit.** It interrupted a
+build unit once; the coder recovered by resetting and re-committing atomically. Worth disabling
+before three parallel coders run at once.
