@@ -219,3 +219,59 @@ the `payment_code` error survived two phases — this project has already been b
 stale line nobody corrected.
 **Reversal cost:** Cheap.
 **Confidence:** high.
+
+### U-3 review verdict — **PASS WITH FINDINGS** (2026-09-03)
+
+Independent code review of `build/2b-u3-numbering`. No defect in gap-freeness, uniqueness or
+per-CVR scope. Five findings, none blocking; the reviewer independently confirmed all five of the
+coder's self-reported risk areas rather than taking them on trust.
+
+**What the review proved rather than argued:**
+- The cold-start race is **not** a race. `ON CONFLICT DO NOTHING` does not skip a conflicting
+  *in-progress* tuple — Postgres' unique pre-check waits on the inserter's speculative token, then
+  on its xid, then retries. The loser blocks until the winner's transaction ends, so both paths land
+  on exactly one row, locked. And it is empirically exercised: the concurrency test starts from a
+  **cold** counter, so its eight workers race precisely on the first allocation.
+- The concurrency gauge is in the right place (transaction open, before the row lock), and
+  `onClose` decrements inside the callback before COMMIT, making the measurement a **lower bound** —
+  conservative in the correct direction.
+- AC-5's demonstration is **discriminating**: register A gets `[1,3,…,19]`, B gets `[2,4,…,20]`. A
+  per-register allocator cannot reach that assertion; it would hand B `nr=1` and die on
+  `UNIQUE (company_id, nr)`.
+- Ownership clean: three files, 649 insertions, **zero deletions**. No merge hazard for U-1 or U-2.
+
+**Findings carried forward:** A (LOW — the anti-sequence guard reads the schema without ever calling
+`allocate`, so it cannot catch the regression it names) · B (LOW — unfiltered
+`information_schema.sequences` query) · C (**MEDIUM — see D-13**) · D (LOW — undocumented dependency
+on READ COMMITTED; fails loud, cannot gap) · E (LOW — the port docstring warns about the wrong
+transaction but not about allocating twice in one finalisation, which **would** leave a permanent
+gap in a statutory series with no constraint and no test to notice — U-4 is the consumer that could
+make this mistake).
+
+**§1 tripwire:** no missed stop. S-5 was considered and correctly declined — the statutory reading
+(one gap-free series per CVR spanning registers) was ratified upstream in SPEC AC-5 / PLAN P-D6 /
+CONTRACT §7.6 on 2026-09-02, and this diff implements it without introducing a new interpretation.
+
+## D-13 · Fix the unguarded `DROP SCHEMA public CASCADE` once, as its own reviewed unit, after wave B merges
+**Date:** 2026-09-03 · **Phase:** build (driver) · **Would once have been:** arguably S-3
+**Decided:** Not an S-3 stop, and not a hot-fix mid-wave. Scheduled as **U-S1**, a dedicated unit
+run immediately after wave B integrates and **before U-4**, converting every copy to one guarded
+shared helper in a single reviewed diff.
+**Because:** The U-3 reviewer raised this under S-3 without asserting a missed stop, and I agree with
+both halves. It is real: `npm test` with `DATABASE_URL` pointing at a live database destroys the
+whole `public` schema — including `journal_event` and `journal_transaction`, a record this product
+must retain **five years** — with no confirmation and no environment check. But it is not a §1 stop:
+**no production database exists for this product** (2b is the first application code in the
+repository), no production code path is added, and the destructive action requires an operator to
+aim `DATABASE_URL` at a real database and run a test suite. It is a defect to fix, not a decision
+the human must make.
+It is also **spreading**: a count across the three worktrees found **8 copies**, inherited from
+U-0's `tests/db/migrate.test.ts` — 2 in U-1, 4 in U-2, 3 in U-3. U-4 and wave D would add more.
+**Alternative not taken:** Patch it on `main` right now. It would fix one copy while three coders
+are actively writing seven more against a base that no longer matches, and would need a second pass
+anyway. Fixing every copy once, after they land, is one diff instead of two and leaves no copy
+behind.
+**Reversal cost:** Cheap.
+**Confidence:** high that it is not a §1 stop; high that it must be fixed before U-4.
+**The guard to build:** refuse to run unless the target database name matches a test pattern, or
+unless an explicit opt-in variable is set. Fail loudly, never silently skip.
