@@ -434,3 +434,128 @@ reads like an impossible-state bug, and nothing in the record would explain it.
 tolerate a configuration nobody has asked for; pinning the assumption is cheaper and more honest.
 **Reversal cost:** Cheap.
 **Confidence:** high.
+
+### U-1 review verdict — **BLOCK** (2026-09-03), then returned to the coder
+
+Independent code review of `build/2b-u1-append-only`. **Three demonstrated bypasses of the runtime
+guard** — not argued, *executed* against a real migrated database through `appendOnly(db)`, mutating
+and destroying real journal rows. AC-1 claims no application code path **can** `UPDATE` or `DELETE`
+a journal row; three ordinary, valid SQL spellings can. This is the second time review has BLOCKED a
+unit in this item on a real defect, and the second time it was right.
+
+- **F-1 HIGH — a quoted schema qualifier defeats every rule.** `tablePattern` matched the qualifier
+  bare only, so `UPDATE "public"."journal_event" …` — **`pg_dump`'s own spelling** — walked past the
+  guard *and* the lint, which share one pattern set.
+- **F-2 HIGH — `TRUNCATE`/`DROP TABLE` take a comma list and only the first object was checked.**
+  `TRUNCATE proj_tender_totals, journal_event CASCADE` executed. Leading with a **permitted** table
+  disarms the guard for everything after the comma — and §7.5 advertises the three projections as
+  freely mutable, so that is the natural thing to write. `DROP SCHEMA public CASCADE` was not a rule
+  at all.
+- **F-3 HIGH — the upsert window was escapable via a semicolon inside a string literal**, which
+  `stripSqlComments` deliberately preserves. An `ON CONFLICT … DO UPDATE` carrying
+  `'{"note":"a;b"}'::jsonb` set `payload = {"tampered":true}` on an already-recorded event. The
+  4000-character cap was a second escape. **The most dangerous of the three**, because an upsert is
+  exactly what a well-meaning "make replay idempotent" edit reaches for, and §3.4 has trained
+  everyone in this repo to write `ON CONFLICT` clauses.
+
+**Why they shipped green:** `append-only.test.ts:84-93` is 30 tests over the table × verb matrix
+with **one spelling each** — the bulk of the unit's 103 tests, adding no spelling-variance coverage.
+**No test in that file would catch a narrowing of `tablePattern`.** Layering did not help: layer 3
+imports `findJournalMutations` from layer 2, so every layer-2 bypass is automatically a lint bypass.
+This is the "volume is not evidence" case in its purest form.
+
+**What survived the attack and stands:** the five-table allowlist (D-15); the four append functions
+(adjudicated **not** a contract violation — D-20); `transaction()` re-wrapping with no raw-handle
+leak; the lint's exit-2-on-zero-files and its proven red path; no allowlist, including for the
+module that defines the patterns. Closed vectors the reviewer tried and could **not** break: CTE
+`DELETE`, writable CTE inside `INSERT`, `UPDATE ONLY`/`DELETE FROM ONLY`/`ALTER TABLE ONLY`,
+unquoted `public . journal_event` with spaces, casing, tabs/newlines, a comment between verb and
+table, a dollar-quoted `DO $$ … $$` body, and `PREPARE p AS DELETE …` (caught at the PREPARE).
+
+## D-20 · U-1's repository may expose four append functions, not literally `append(tx, event)` alone
+**Date:** 2026-09-03 · **Phase:** build/U-1 · **Would once have been:** a human gate
+**Decided:** `append` plus `appendTransaction` / `appendTransactionLine` / `appendTransactionPayment`
+is **not** a contract violation. PLAN §6 U-1 stands as written; this is the correct reading of it.
+**Because:** PLAN's prohibition is *"No `update*`, no `delete*`, at any visibility"* — the surface it
+names is illustrative of a journal **write path**, not an exhaustive list of one function. PLAN §4.2
+lists `journal_transaction`, `transaction_line` and `transaction_payment` as tables something must
+write, and **no other unit owns a write path for them**. The alternative is raw INSERTs scattered
+through `src/core/`, which defeats **P-D9's stated purpose verbatim** — *"that review is only cheap
+if the SQL is visible and confined to a handful of files"* — and pushes §3.4's `ON CONFLICT DO
+NOTHING` obligation onto every call site, which is the trap §3.4 exists to warn about. Every export
+is `append*` or `read*`, and a reflection test enforces it.
+**Alternative not taken:** Event-only, with U-4 writing its own SQL. It reads the frozen text more
+literally at the cost of the criterion the frozen text exists to protect.
+**Reversal cost:** Cheap.
+**Confidence:** high (the coder rated its own call *medium* and invited disagreement; the reviewer
+and I both independently landed on "correct").
+
+## D-21 · `transaction_payment` needs a business unique key — folded into U-S1 as a migration
+**Date:** 2026-09-03 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** Add `nr text NOT NULL` (the payment's ordinal in the transaction's SAF-T `payment`
+sequence) plus `UNIQUE (transaction_id, nr)`, mirroring `transaction_line`, in **U-S1**'s migration
+`0002`. Switch `readTransactionPayments` from `ORDER BY id` to `ORDER BY nr`. Until it lands, U-4
+carries an explicit obligation to mint payment ids **deterministically**.
+**Because:** `transaction_payment` has `id uuid PRIMARY KEY` and nothing else unique, while **every**
+sibling has a business key — `journal_event.event_id`, `journal_transaction.event_id`,
+`transaction_line (transaction_id, nr)`, `rendered_receipt (transaction_id, renderer_version)`. So
+`ON CONFLICT (id) DO NOTHING` can only dedup on a value the *caller* mints. Concrete failure: U-4
+replays a `sale.finalised` stream minting payment ids with `randomUUID()` — the obvious
+implementation, and nothing prevents it. Events, transactions and lines all no-op correctly;
+`transaction_payment` inserts a second 5000-øre row, and `proj_tender_totals` sums both and reports
+**100.00 DKK cash against a 50.00 DKK sale**. That is a SAF-T-exported tender total (J-21) — an
+authority-facing number — and **AC-2 is violated with no constraint to catch it.**
+**Why `nr` and not a content key:** a content-derived key (`transaction_id, payment_type,
+amount_minor`) would collapse two legitimate identical split tenders — 25.00 cash twice on one 50.00
+sale — into one row and **under-report the takings**. With `nr` they are `'1'` and `'2'`:
+distinguishable, both retained, both idempotent on replay.
+**Alternative not taken:** Leave it and rely on U-4's discipline. The hazard currently lives only in
+a doc comment and a test that deliberately asserts the bug, on an unmerged branch. **That is the
+exact shape of the `payment_code` error this project has already been bitten by twice.**
+**Reversal cost:** One migration. Cheap now, expensive once real data exists.
+**Confidence:** high.
+**Note for whoever lands it:** `tests/journal/repository.test.ts:158-169` deliberately encodes the
+bug as expected behaviour, as a tripwire. When the unique key lands, that test **will go red**. It
+must be updated, not "fixed" by relaxing the constraint.
+
+## D-22 · The replay ordering question is U-4's to decide, and is recorded as open rather than settled
+**Date:** 2026-09-03 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** `readEventsForReplay`'s `ORDER BY (occurred_at, event_id)` **stays as code** — it is a
+strict total order and does not violate §3.3, whose stated reason targets the local
+`trans_date`/`trans_time` rendering and the chain, neither of which this is. But U-1's doc comment
+claiming this is "what AC-2's byte-identical projections needs from a replay source" is **softened**,
+and the underlying question is handed to **U-4** as an explicit decision rather than left as a
+comment.
+**Because:** `occurred_at` is **client-minted on an offline-capable terminal**, and the schema itself
+ships `system.clock_adjusted` as one of ten event types — it *anticipates* terminal clock skew. So
+replay order need not equal recording order. Concrete scenario: terminal T1 is offline with a slow
+clock and buffers sales stamped 10:30Z and 10:45Z, syncing at 12:15; meanwhile T2 records a sale at
+11:00Z. Incremental build order is T2's sale first; replay order is 10:30, 10:45, 11:00. **AC-2's
+first half — "replaying into an empty store produces projections byte-identical to those built
+incrementally" — is the half at risk**, and U-1's test proves only the second half (replay-twice
+determinism).
+**Why it is not settled here:** `recorded_at` is the candidate that tracks arrival order, but it
+defaults to `now()` (transaction start) and therefore **ties under concurrency**. Neither column is
+clean. That is precisely why it deserves a decision by the unit that owns projections, with a test,
+rather than a driver's guess.
+**Also noted:** §3.3 and the migration header both state, deliberately, that **no index serves a
+business ordering by time**. This is therefore an unindexed sort over a journal retained five years,
+per company. Fine at café scale — but state it or fix it, do not leave it implicit.
+**Reversal cost:** Cheap while U-4 is unwritten; one rebuild afterwards.
+**Confidence:** **low** that `occurred_at` is the right replay key. High that leaving it undecided
+in a source comment was wrong. **This is a low-confidence entry and is named in the run report.**
+
+## D-23 · `0001_event_core.sql`'s "ONLY tables" comment corrected in place (F-7)
+**Date:** 2026-09-03 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** Corrected the migration's projections header, which still carried the same false
+sentence D-15 fixed in `CONTRACT.md` §7.5: *"These three are the ONLY tables in this schema that a
+later unit may legitimately UPDATE or DELETE."*
+**Because:** D-15 corrected the contract but not the migration, and **the migration is the file a
+coder opens first**. D-15's own reasoning says a coder implementing that sentence literally "would
+have built a guard that breaks U-3" — leaving it standing in the more-read file preserves exactly
+the hazard D-15 removed. Same failure shape as `payment_code`: a stale line nobody corrected.
+**Alternative not taken:** Leave it; it is only a comment in an already-landed migration. Rejected —
+comment-only edits to an unreleased migration are safe, and this project has been bitten twice by
+precisely this.
+**Reversal cost:** Cheap.
+**Confidence:** high.

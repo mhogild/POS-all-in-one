@@ -432,8 +432,16 @@ CREATE TABLE IF NOT EXISTS rendered_receipt (
 -- finalisation transaction. Nothing may be read from here that cannot be recomputed from the
 -- journal. `business_date` is the Europe/Copenhagen `trans_date`, matching the signed string.
 --
--- These three are the ONLY tables in this schema that a later unit may legitimately UPDATE or
--- DELETE. The journal tables are not.
+-- These three are mutable, and they are rebuilt rather than edited.
+--
+-- ⚠️ CORRECTED 2026-09-03 (D-15/F-7). This used to read "These three are the ONLY tables in this
+-- schema that a later unit may legitimately UPDATE or DELETE." That is FALSE, and a coder
+-- implementing it literally would build a guard that breaks U-3: §7.6 REQUIRES
+-- `UPDATE consecutive_number_counter ... RETURNING`, and AC-11 REQUIRES setting
+-- `chain_segment.closed_at`. The real rule is an allowlist of five PROTECTED journal tables --
+-- journal_event, journal_transaction, transaction_line, transaction_payment, rendered_receipt --
+-- which no application code path may UPDATE or DELETE. Everything else, including the counter,
+-- the chain segments and the dimension tables, stays mutable. See docs/CONTRACT.md §7.5.
 -- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS proj_register_day_totals (
