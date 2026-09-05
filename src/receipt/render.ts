@@ -1,0 +1,746 @@
+/**
+ * The receipt renderer — PLAN.md §6 U-5, SPEC AC-15, D3, T-05, J-24,
+ * bogføringsloven § 22 and momsbekendtgørelsen § 64 nr. 10–11.
+ *
+ * ===========================================================================
+ * THE THREE THINGS THIS MODULE MUST NEVER STOP BEING
+ * ===========================================================================
+ *
+ * 1. *** PURE AND DETERMINISTIC. *** No clock, no locale lookup, no randomness, no I/O, no
+ *    environment, no module-level mutable state. The same `ReceiptSource` produces the same bytes
+ *    forever. A five-year statutory record depends on it (R-10, PROJECT.md C7): AC-3 requires a
+ *    historical receipt to re-derive EXACTLY after a VAT-rate change, and that works only because
+ *    the tax rule lives on the LINE and this renderer never looks a rate up anywhere.
+ *
+ *    Concretely, and these are the traps rather than the rule:
+ *      * `Intl` / `toLocaleString` are BANNED. They depend on the ICU data compiled into the Node
+ *        binary, which is not part of this repository and changes between releases. Danish number
+ *        formatting is hand-rolled below, from `bigint`, for exactly that reason.
+ *      * `\n` only, never `\r\n`. A platform-dependent line ending is a platform-dependent digest.
+ *      * No `Date` anywhere. `transDate` / `transTime` arrive already rendered to
+ *        Europe/Copenhagen by the caller — they are the same display-shaped values the signed
+ *        string carries (CONTRACT §3.3), and re-deriving them here would be a second
+ *        implementation that agrees today.
+ *      * Ordering is derived from the DATA, never from array order — see `sortLines` /
+ *        `sortPayments`. A caller that shuffles `lines` or `payments` gets identical bytes.
+ *
+ * 2. *** CALLABLE ON A SIGNED-BUT-UNPERSISTED TRANSACTION. *** (D-14, CONTRACT §7.4.) `render`
+ *    takes a VALUE OBJECT. It takes no row id, queries nothing, and must not assume
+ *    `journal_transaction` has a row yet. The finalisation ordering is
+ *      allocate `nr` -> format -> sign -> RENDER -> append -> project,
+ *    and `journal_transaction.receipt_digest` is an APPEND-TIME INPUT. U-5 writing the digest
+ *    afterwards would be an UPDATE of a journal row, which AC-1 forbids and U-1's append-only
+ *    guard refuses at runtime.
+ *
+ * 3. *** `renderer_version` IS STORED WITH THE BYTES. *** A render is only reproducible against
+ *    the renderer that made it. ANY change to the bytes this module produces, for ANY input,
+ *    REQUIRES a new `RENDERER_VERSION`. `tests/receipt/render.test.ts` pins the exact bytes of a
+ *    golden fixture so an accidental change cannot land quietly.
+ *
+ * ===========================================================================
+ * P-D5, STATED PLAINLY RATHER THAN IMPLIED (CONTRACT §7.2 requires exactly this)
+ * ===========================================================================
+ *
+ * The SHA-256 digest of these bytes is stored on `journal_transaction.receipt_digest` and is
+ * protected by the append-only journal.
+ *
+ *   *** THE RECEIPT DIGEST IS **NOT** COVERED BY THE OCES3 SIGNATURE. ***
+ *
+ * AC-8 fixes the signed string at exactly ELEVEN fields and a twelfth breaks AC-7, so the receipt
+ * bytes cannot be inside the signature and no amount of wishing makes them so. What is built
+ * instead — a deterministic render, a stored digest, an append-only journal — is what
+ * bogføringsloven § 22 and § 64 nr. 10–11 actually need: re-derivable, tamper-evident, and
+ * provably the document that was issued. This is the ONE place item 2b interprets rather than
+ * implements, and the human confirmed it at the plan gate on 2026-09-02.
+ */
+import { createHash } from 'node:crypto';
+import type {
+  AmountType,
+  ConsecutiveNumber,
+  CorrectionKind,
+  CurrencyCode,
+  MinorUnits,
+  TransId,
+} from '../contract/types';
+
+// ---------------------------------------------------------------------------
+// The input. U-4 is written against this shape.
+// ---------------------------------------------------------------------------
+
+/** The seller, per R-02. A kassebon may show either the name or the CVR; we show both. */
+export interface ReceiptSeller {
+  /** The café's 8-digit CVR — the same value that reaches `companyIdent` in the signed string. */
+  readonly cvr: string;
+  readonly name: string;
+  /**
+   * `location.name`, when the caller has it. Shown as a sub-heading.
+   *
+   * ⚠️ R-02 also asks for the seller's ADDRESS. Neither `company` nor `location` carries one in
+   * `0001_event_core.sql`, so this renderer cannot show it. Reported as a schema finding by U-5;
+   * NOT worked around here, and never fabricated.
+   */
+  readonly locationName?: string;
+}
+
+export interface ReceiptRegister {
+  /** SAF-T `registerID` — one of the 11 signed fields. NOT the system serial number (J-06). */
+  readonly registerId: string;
+}
+
+/**
+ * `transaction_line.tax_rule` — THE RULE AS APPLIED, ON THE LINE (AC-3, C7, R-10).
+ *
+ * *** THE RENDERER TREATS THIS AS OPAQUE DATA. *** It reads the two optional display fields below
+ * and NOTHING else, and it never consults a rate table, a clock or a configuration. That is the
+ * whole mechanism behind AC-3: after a VAT-rate change, a historical receipt re-derives byte-for-
+ * byte because the rate it prints came off the line it was issued from.
+ *
+ * ⚠️ The concrete shape of `tax_rule` is owned by U-4 (`src/core/tax.ts`), which has not been
+ * built. `label` and `rate` are the only two keys U-5 asks for; every other key is carried,
+ * ignored for display, and still participates in VAT grouping via the canonical key below, so a
+ * richer rule cannot silently merge two different rates into one VAT line.
+ */
+export interface ReceiptTaxRule {
+  /** e.g. `"Moms 25%"`. Preferred display. */
+  readonly label?: string;
+  /** e.g. `"25%"`. Used when there is no `label`. */
+  readonly rate?: string;
+  readonly [key: string]: unknown;
+}
+
+export interface ReceiptLine {
+  /** `transaction_line.nr` — the line's sequence within the transaction. The ordering key. */
+  readonly nr: string;
+  /** `transaction_line.line_id`. */
+  readonly lineId: string;
+  /** `transaction_line.line_type` (SAF-T `lineType`). */
+  readonly lineType: string;
+  /**
+   * The nature of the goods or service (R-03).
+   *
+   * ⚠️ `transaction_line` has NO description column — it carries `art_id`, an identifier, not a
+   * name. The description therefore travels on the value object (U-4 lifts it from the
+   * `sale.finalised` event payload, which IS journalled). When it is absent the renderer falls
+   * back to `artId`, then to `lineId`. *** It never invents one. *** Reported as a schema
+   * finding by U-5 against J-02/R-03.
+   */
+  readonly description?: string;
+  /** `C` = revenue increase, `D` = revenue decrease. THE SIGN LIVES HERE (P-D7). */
+  readonly amntTp: AmountType;
+  /** Magnitude, minor units, `>= 0`. */
+  readonly lineAmntInMinor: MinorUnits;
+  /** Magnitude, minor units, `>= 0`. */
+  readonly lineAmntExMinor: MinorUnits;
+  /** SAF-T `Amount6decimals`, read from `numeric(24,6)` as a STRING. Never a number (C7). */
+  readonly qnt?: string;
+  readonly artId?: string;
+  readonly taxRule: ReceiptTaxRule;
+}
+
+export interface ReceiptPayment {
+  /**
+   * SAF-T `paymentType` — the supplier's own `basicID`, a POINTER to a `basics` row of
+   * `basicType` 12. NOT a `12xxx` code (CONTRACT §4.2).
+   */
+  readonly paymentType: string;
+  /** Magnitude, minor units, `>= 0`. */
+  readonly amountMinor: MinorUnits;
+  readonly empId: string;
+  /** `undefined` means the transaction's own currency (CONTRACT §4.3). */
+  readonly curCode?: string;
+  /** SAF-T `Amount6decimals`, as a string. */
+  readonly exchRt?: string;
+  readonly digitalPaymentRef?: string;
+  /**
+   * An optional human label for the tender (e.g. `"Kontant"`). *** Never inferred from
+   * `paymentType`. *** The pointer is supplier-defined and only the supplier knows what it means;
+   * U-6 owns the mapping to the `12xxx` domain, and a guess here would be a fabricated value on a
+   * statutory document.
+   */
+  readonly label?: string;
+}
+
+/**
+ * Everything the renderer is allowed to know — a SIGNED transaction that has not been inserted.
+ *
+ * There is deliberately no `id`, no `eventId` and no database handle on this object. If a future
+ * change wants one of those, that is a contract question for the tech-lead, not an edit.
+ */
+export interface ReceiptSource {
+  readonly seller: ReceiptSeller;
+  readonly register: ReceiptRegister;
+
+  /** Server-minted, per CVR, at finalisation. Branded so it cannot be confused with `transId`. */
+  readonly nr: ConsecutiveNumber;
+  /** Client-minted. Branded. Becomes SAF-T `transID`. */
+  readonly transId: TransId;
+  readonly transType: string;
+  /** `YYYY-MM-DD`, Europe/Copenhagen. R-01's issue date, and the signed string's `transDate`. */
+  readonly transDate: string;
+  /** `hh:mm:ss`, Europe/Copenhagen. */
+  readonly transTime: string;
+  readonly empId: string;
+  readonly currency: CurrencyCode;
+  /** The transaction's direction. `C` = sale, `D` = return (P-D7). */
+  readonly amntTp: AmountType;
+  /** Magnitude, minor units. Taken from the SIGNED header — never re-summed from the lines. */
+  readonly transAmntInMinor: MinorUnits;
+  /** Magnitude, minor units. Taken from the SIGNED header — never re-summed from the lines. */
+  readonly transAmntExMinor: MinorUnits;
+
+  readonly voidTransaction: boolean;
+  /** `journal_transaction.training_id`. Present => R-09's "not a valid receipt" label. */
+  readonly trainingId?: string;
+  /** C-04. A PRODUCT decision (C-05) — never described as a compliance requirement. */
+  readonly correctionKind?: CorrectionKind;
+  /**
+   * The `nr` of the transaction being corrected, as a DISPLAY value.
+   *
+   * `journal_transaction.corrects_transaction_id` is a uuid FK; resolving it to an `nr` is a
+   * database read, and this renderer does not read. The caller resolves it.
+   */
+  readonly correctsTransactionNr?: string;
+
+  /** The OCES3 signature, base64 (CONTRACT §6.1). */
+  readonly signature: string;
+  /** The predecessor's signature, or the literal one-character `'0'` at a chain head (AC-6). */
+  readonly previousSignature: string;
+
+  readonly lines: readonly ReceiptLine[];
+  readonly payments: readonly ReceiptPayment[];
+}
+
+/** What `render` returns. `bytes`, `contentType` and `rendererVersion` are stored TOGETHER. */
+export interface RenderedReceipt {
+  /** UTF-8, `\n` line endings, no BOM, one trailing newline. */
+  readonly bytes: Uint8Array;
+  readonly contentType: string;
+  readonly rendererVersion: string;
+  /** SHA-256 of `bytes`, lowercase hex. Exactly what `receipt_digest`'s CHECK accepts. */
+  readonly digest: string;
+}
+
+// ---------------------------------------------------------------------------
+// The two constants that are stored alongside every rendered document.
+// ---------------------------------------------------------------------------
+
+/**
+ * ⚠️ CHANGE THIS THE MOMENT THE OUTPUT BYTES CHANGE FOR ANY INPUT, AND NEVER OTHERWISE.
+ *
+ * `rendered_receipt` is `UNIQUE (transaction_id, renderer_version)`, so a new version renders and
+ * stores ALONGSIDE the old one rather than replacing it — which is what makes "re-derives exactly
+ * as issued" survive a renderer change at all. A different presentation (ESC/POS for a thermal
+ * printer, a PDF for § 22 delivery) is a NEW VERSION, never an edit to this one.
+ */
+export const RENDERER_VERSION = 'text-40col-da-v1';
+
+/**
+ * `text/plain` over PDF, deliberately (U-5 judgement call).
+ *
+ * A PDF needs a third-party library the plan never sanctioned, and every common PDF writer stamps
+ * a creation date and a document id into the file — non-determinism baked into the format, on a
+ * document whose entire purpose is to re-derive byte-for-byte in year five. UTF-8 text is a
+ * recognised file format for bogføringsloven § 22, prints on demand, and diffs in git.
+ */
+export const RECEIPT_CONTENT_TYPE = 'text/plain; charset=utf-8';
+
+/** The fixed paper width, in characters. Part of `RENDERER_VERSION`; changing it is a new version. */
+const WIDTH = 40;
+
+// ---------------------------------------------------------------------------
+// Danish presentation vocabulary.
+//
+// A fixed, compiled-in string table — NOT a locale lookup, and not translated at runtime. The
+// receipt is the customer-facing statutory document of a Danish café, so it is in Danish; the code
+// around it is in English. Changing any string here changes the bytes and therefore the version.
+// ---------------------------------------------------------------------------
+const DA = {
+  sale: 'SALG',
+  return: 'RETUR',
+  void: 'ANNULLERET',
+  training: 'TRÆNING - IKKE GYLDIG KVITTERING',
+  correctionFull: 'FULD ANNULLERING',
+  correctionPartial: 'DELVIS RETURNERING',
+  corrects: 'Retter bon-nr.',
+  cvr: 'CVR',
+  date: 'Dato',
+  time: 'Tid',
+  receiptNo: 'Bon-nr.',
+  transId: 'Trans-id',
+  transType: 'Trans-type',
+  register: 'Kasse',
+  clerk: 'Ekspedient',
+  currency: 'Valuta',
+  itemsHeading: 'VARER',
+  vatHeading: 'MOMS',
+  paymentHeading: 'BETALING',
+  signatureHeading: 'DIGITAL SIGNATUR (OCES3)',
+  previousSignatureHeading: 'FORRIGE SIGNATUR',
+  totalEx: 'Total ekskl. moms',
+  totalVat: 'Moms',
+  totalIn: 'TOTAL inkl. moms',
+  vatBase: '  Grundlag',
+  vatAmount: '  Moms',
+  quantity: 'stk',
+} as const;
+
+// ---------------------------------------------------------------------------
+// Pure formatting primitives.
+// ---------------------------------------------------------------------------
+
+/** Display width in CODE POINTS, so `æ`/`ø`/`å` count as one column. */
+function width(text: string): number {
+  return [...text].length;
+}
+
+function padRight(text: string, columns: number): string {
+  const pad = columns - width(text);
+  return pad > 0 ? text + ' '.repeat(pad) : text;
+}
+
+function padLeft(text: string, columns: number): string {
+  const pad = columns - width(text);
+  return pad > 0 ? ' '.repeat(pad) + text : text;
+}
+
+function centre(text: string): string {
+  const pad = WIDTH - width(text);
+  if (pad <= 0) return text;
+  return ' '.repeat(Math.floor(pad / 2)) + text;
+}
+
+const RULE_HEAVY = '='.repeat(WIDTH);
+const RULE_LIGHT = '-'.repeat(WIDTH);
+
+/**
+ * Hard-wraps at `columns` code points, breaking mid-token.
+ *
+ * This is the right behaviour for base64 signatures and uuids, which have no word boundaries and
+ * must not be silently truncated. Prose uses `wrapWords`.
+ */
+function wrap(text: string, columns: number = WIDTH): string[] {
+  const points = [...text];
+  if (points.length === 0) return [''];
+  const out: string[] = [];
+  for (let i = 0; i < points.length; i += columns) {
+    out.push(points.slice(i, i + columns).join(''));
+  }
+  return out;
+}
+
+/**
+ * Wraps on spaces, falling back to a hard break for a single token longer than the column.
+ *
+ * Deterministic in both branches: the split is `' '`, never a locale-aware word boundary, and
+ * never a line-breaking algorithm whose tables live outside this repository.
+ */
+function wrapWords(text: string, columns: number): string[] {
+  const out: string[] = [];
+  let current = '';
+  for (const token of text.split(' ')) {
+    if (current.length === 0) {
+      current = token;
+    } else if (width(current) + 1 + width(token) <= columns) {
+      current += ` ${token}`;
+    } else {
+      out.push(current);
+      current = token;
+    }
+    while (width(current) > columns) {
+      const points = [...current];
+      out.push(points.slice(0, columns).join(''));
+      current = points.slice(columns).join('');
+    }
+  }
+  out.push(current);
+  return out;
+}
+
+/**
+ * `bigint` minor units -> Danish presentation, e.g. `1.234.567,89`.
+ *
+ * Hand-rolled from the integer. `Intl.NumberFormat('da-DK')` would produce the same string today
+ * on this machine and is still the wrong tool: its output depends on the ICU data compiled into
+ * whichever Node binary opens the record in year five.
+ *
+ * Two decimals for every currency. DKK and EUR — the only two `Currencycode` enumerates in XSD
+ * v1.0.4 — are both two-decimal, and the canonical signed form is fixed at two decimals as well
+ * (CONTRACT §6). A zero-decimal currency would need a new renderer version, not a runtime branch.
+ */
+function formatMagnitude(minor: MinorUnits): string {
+  if (minor < 0n) {
+    // P-D7: amounts are unsigned magnitudes and the sign is carried by `amntTp`. A negative
+    // magnitude reaching here means a caller has encoded the sign twice, which the authority's
+    // own arithmetic would silently swallow (it applies abs() first). Refuse it loudly.
+    throw new Error(
+      `render: amounts are unsigned magnitudes (P-D7); the sign belongs on amntTp, got ${minor}`,
+    );
+  }
+  const digits = minor.toString().padStart(3, '0');
+  const whole = digits.slice(0, -2);
+  const fraction = digits.slice(-2);
+
+  let grouped = '';
+  for (let i = 0; i < whole.length; i += 1) {
+    const fromEnd = whole.length - i;
+    grouped += whole[i];
+    if (fromEnd > 1 && fromEnd % 3 === 1) grouped += '.';
+  }
+  return `${grouped},${fraction}`;
+}
+
+/**
+ * J-24 — POSITIVE AND NEGATIVE AMOUNTS ARE VISIBLY DISTINGUISHED, and this is the single place
+ * that decides how.
+ *
+ * ⚠️ A leading `-` ALONE IS NOT ENOUGH, and that is not a style opinion. S-2 established that the
+ * authority applies `abs()` to a published amount before applying `amntTp`, so a sign character is
+ * a decoration that carries no meaning in the surrounding system — and a decoration is exactly
+ * what gets lost to a narrow printer, a fax of a receipt or a photocopy. So a decrease is marked
+ * BOTH by the sign AND by the word `RETUR`, and the document also carries a full-width direction
+ * banner at the top. Three independent signals, any one of which a reader can act on.
+ *
+ * `tests/receipt/render.test.ts` asserts this discriminatingly: strip every `-` from a `C` render
+ * and from the otherwise-identical `D` render, and they must STILL differ.
+ */
+function directedAmount(minor: MinorUnits, amntTp: AmountType): string {
+  const magnitude = formatMagnitude(minor);
+  return amntTp === 'D' ? `-${magnitude} ${DA.return}` : magnitude;
+}
+
+/** A label on the left, a value on the right; the value drops to its own line if it cannot fit. */
+function row(label: string, value: string): string[] {
+  // No value: emit the label alone rather than a line padded out with trailing spaces. Trailing
+  // whitespace is invisible in a diff and would be baked into the digest forever.
+  if (value.length === 0) return wrapWords(label, WIDTH).map((l) => l.trimEnd());
+  if (width(label) + 1 + width(value) <= WIDTH) {
+    return [padRight(label, WIDTH - width(value)) + value];
+  }
+  // Too wide together. The label wraps and the value takes the next line, right-aligned — no
+  // caller can produce a line wider than the paper, whatever a café names its tender.
+  return [...wrapWords(label, WIDTH), padLeft(value, WIDTH)];
+}
+
+/** Centres a possibly-over-wide string by wrapping it first. Never emits a line wider than WIDTH. */
+function centreBlock(text: string): string[] {
+  return wrapWords(text, WIDTH).map(centre);
+}
+
+/**
+ * A fixed-column key/value line for the header block.
+ *
+ * A value too long for the 28 columns beside the key drops WHOLE onto its own indented line rather
+ * than being split across the key column — a `trans_id` cut in half at column 28 is a value a
+ * reader has to reassemble, and this document exists to be read by a human and an auditor.
+ */
+function field(label: string, value: string): string[] {
+  const key = padRight(label, 12);
+  if (width(value) <= WIDTH - 12) return [key + value];
+  return [label, ...wrap(value, WIDTH - 2).map((line) => `  ${line}`)];
+}
+
+/**
+ * `numeric(24,6)` as it arrives from the driver (a string, never a number) -> Danish presentation.
+ *
+ * Trailing zeros are trimmed so `"2.000000"` prints as `2`, and the decimal separator becomes a
+ * comma. Pure string surgery: parsing it into a `number` would put a float on the money path, and
+ * CONTRACT §3.2 forbids that at every layer.
+ */
+function formatQuantity(qnt: string): string {
+  const [whole = '', fraction] = qnt.split('.');
+  if (fraction === undefined) return whole;
+  const trimmed = fraction.replace(/0+$/, '');
+  return trimmed.length === 0 ? whole : `${whole},${trimmed}`;
+}
+
+// ---------------------------------------------------------------------------
+// Ordering. Derived from the DATA, never from the caller's array order.
+// ---------------------------------------------------------------------------
+
+/**
+ * A canonical, stable key for a tax rule — the whole rule, not just its display fields.
+ *
+ * Two lines share a VAT group only if their rules are IDENTICAL, so a richer rule that U-4 later
+ * invents cannot silently merge two different rates into one VAT line just because they happen to
+ * share a label. Keys are sorted so object insertion order — which is not part of the data — can
+ * never reach the bytes.
+ */
+function taxRuleKey(rule: ReceiptTaxRule): string {
+  return JSON.stringify(rule, Object.keys(rule).sort());
+}
+
+/**
+ * Lines are ordered by `nr`, which `UNIQUE (transaction_id, nr)` guarantees is unique.
+ *
+ * Numeric ascending when every `nr` in the transaction is a non-negative integer (the practical
+ * case, and the one where a plain string sort puts line 10 before line 2); otherwise by code
+ * point. `nr` is an `IdentificationString36` and nothing forbids a non-numeric one, so both
+ * branches are real. `lineId` breaks a tie that the UNIQUE constraint says cannot happen, because
+ * "cannot happen" is not a total order.
+ */
+function sortLines(lines: readonly ReceiptLine[]): ReceiptLine[] {
+  const allNumeric = lines.every((line) => /^\d+$/.test(line.nr));
+  return [...lines].sort((a, b) => {
+    if (allNumeric) {
+      const left = BigInt(a.nr);
+      const right = BigInt(b.nr);
+      if (left !== right) return left < right ? -1 : 1;
+    } else if (a.nr !== b.nr) {
+      return a.nr < b.nr ? -1 : 1;
+    }
+    return a.lineId < b.lineId ? -1 : a.lineId > b.lineId ? 1 : 0;
+  });
+}
+
+/**
+ * Payments are ordered by their CONTENT, because `transaction_payment` has no business ordering
+ * key — `id uuid PRIMARY KEY` and nothing else (this is D-21, which schedules a `nr` column into
+ * U-S1's migration `0002`).
+ *
+ * Sorting by content rather than by array order is what makes the bytes reproducible from a
+ * database read, where rows come back in whatever order the planner chose. Two payments that tie
+ * on every field render IDENTICALLY — two legitimate 25,00 cash tenders on one 50,00 sale — so
+ * their relative order is unobservable in the output and the order is total for our purposes.
+ *
+ * ⚠️ When D-21's `nr` lands, this should sort by `nr`. That changes no bytes for any transaction
+ * whose payments already differ, but it is still a renderer change and therefore a new
+ * `RENDERER_VERSION`.
+ */
+function sortPayments(payments: readonly ReceiptPayment[]): ReceiptPayment[] {
+  const key = (p: ReceiptPayment): string =>
+    [
+      p.paymentType,
+      p.amountMinor.toString().padStart(24, '0'),
+      p.empId,
+      p.curCode ?? '',
+      p.exchRt ?? '',
+      p.digitalPaymentRef ?? '',
+      p.label ?? '',
+    ].join(' ');
+  return [...payments].sort((a, b) => {
+    const left = key(a);
+    const right = key(b);
+    return left < right ? -1 : left > right ? 1 : 0;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// The document.
+// ---------------------------------------------------------------------------
+
+function banner(source: ReceiptSource): string[] {
+  const lines: string[] = [];
+  // R-09 first and unconditionally: a training receipt must never be mistakable for a real one,
+  // and it is the one label whose absence is dangerous rather than merely untidy.
+  if (source.trainingId !== undefined) {
+    lines.push(...centreBlock(`** ${DA.training} **`));
+  }
+  lines.push(...centreBlock(`** ${source.amntTp === 'D' ? DA.return : DA.sale} **`));
+  if (source.voidTransaction) {
+    lines.push(...centreBlock(`** ${DA.void} **`));
+  }
+  if (source.correctionKind !== undefined) {
+    const kind =
+      source.correctionKind === 'full_cancellation' ? DA.correctionFull : DA.correctionPartial;
+    lines.push(...centreBlock(`** ${kind} **`));
+    if (source.correctsTransactionNr !== undefined) {
+      lines.push(...centreBlock(`${DA.corrects} ${source.correctsTransactionNr}`));
+    }
+  }
+  return lines;
+}
+
+function itemBlock(lines: readonly ReceiptLine[]): string[] {
+  const out: string[] = [DA.itemsHeading];
+  for (const line of sortLines(lines)) {
+    const description = line.description ?? line.artId ?? line.lineId;
+    const amount = directedAmount(line.lineAmntInMinor, line.amntTp);
+    const head = `${line.nr}. `;
+    const [first = '', ...rest] = wrapWords(description, WIDTH - width(head));
+    out.push(head + first);
+    for (const continued of rest) out.push(' '.repeat(width(head)) + continued);
+
+    const quantity =
+      line.qnt === undefined ? '' : `${formatQuantity(line.qnt)} ${DA.quantity}`;
+    out.push(...row(' '.repeat(width(head)) + quantity, amount));
+  }
+  return out;
+}
+
+interface VatGroup {
+  readonly label: string;
+  readonly amntTp: AmountType;
+  baseMinor: bigint;
+  vatMinor: bigint;
+}
+
+/**
+ * The VAT block (R-04, R-05, R-08), grouped by `(tax rule, direction)`.
+ *
+ * The VAT amount is `in - ex` ON THE LINE — arithmetic over two magnitudes that were recorded at
+ * the moment of sale. *** No rate is ever applied here. *** That is the whole of AC-3: after the
+ * rate changes, a historical receipt re-derives because nothing in this function knows what the
+ * rate is today, or what it was then.
+ *
+ * Direction is part of the group key so a receipt mixing a sale line and a return line shows two
+ * VAT rows with their own markers, rather than a net figure whose direction has been erased.
+ */
+function vatBlock(lines: readonly ReceiptLine[]): string[] {
+  const groups = new Map<string, VatGroup>();
+  for (const line of sortLines(lines)) {
+    const rule = line.taxRule;
+    const label = rule.label ?? rule.rate ?? taxRuleKey(rule);
+    const key = `${taxRuleKey(rule)} ${line.amntTp}`;
+    const existing = groups.get(key);
+    const base = line.lineAmntExMinor;
+    const vat = line.lineAmntInMinor - line.lineAmntExMinor;
+    if (existing === undefined) {
+      groups.set(key, { label, amntTp: line.amntTp, baseMinor: base, vatMinor: vat });
+    } else {
+      existing.baseMinor += base;
+      existing.vatMinor += vat;
+    }
+  }
+  if (groups.size === 0) return [];
+
+  const out: string[] = [DA.vatHeading];
+  // Insertion order here is line order, which `sortLines` already made a function of the data.
+  for (const group of groups.values()) {
+    for (const labelLine of wrapWords(group.label, WIDTH)) out.push(labelLine);
+    out.push(...row(DA.vatBase, directedAmount(group.baseMinor, group.amntTp)));
+    out.push(...row(DA.vatAmount, directedAmount(group.vatMinor, group.amntTp)));
+  }
+  return out;
+}
+
+function paymentBlock(payments: readonly ReceiptPayment[]): string[] {
+  if (payments.length === 0) return [];
+  const out: string[] = [DA.paymentHeading];
+  for (const payment of sortPayments(payments)) {
+    // The pointer is always shown. The label, when the caller has one, is shown WITH it rather
+    // than instead of it — `paymentType` is what SAF-T and `proj_tender_totals` are keyed on, and
+    // it is the value an auditor will be matching against.
+    const name =
+      payment.label === undefined
+        ? payment.paymentType
+        : `${payment.label} (${payment.paymentType})`;
+    // A payment carries no `amntTp` in the schema; its direction is the transaction's, and the
+    // banner already states that. Printed as a magnitude, deliberately, so a tender can never be
+    // read as the opposite of what the document says it is.
+    out.push(...row(name, formatMagnitude(payment.amountMinor)));
+    if (payment.curCode !== undefined) {
+      out.push(
+        ...row(
+          `  ${payment.curCode}`,
+          payment.exchRt === undefined ? '' : `kurs ${formatQuantity(payment.exchRt)}`,
+        ),
+      );
+    }
+    if (payment.digitalPaymentRef !== undefined) {
+      for (const continued of wrap(`  ref. ${payment.digitalPaymentRef}`, WIDTH)) {
+        out.push(continued);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Renders one signed-but-unpersisted transaction to its receipt document.
+ *
+ * Pure. Deterministic. No clock, no locale, no randomness, no I/O, no database.
+ */
+export function render(source: ReceiptSource): RenderedReceipt {
+  const lines: string[] = [];
+
+  lines.push(RULE_HEAVY);
+  lines.push(...centreBlock(source.seller.name));
+  lines.push(...centreBlock(`${DA.cvr} ${source.seller.cvr}`));
+  if (source.seller.locationName !== undefined) {
+    lines.push(...centreBlock(source.seller.locationName));
+  }
+  lines.push(RULE_HEAVY);
+
+  lines.push(...banner(source));
+  lines.push(RULE_LIGHT);
+
+  lines.push(...field(DA.date, source.transDate));
+  lines.push(...field(DA.time, source.transTime));
+  lines.push(...field(DA.receiptNo, source.nr));
+  lines.push(...field(DA.transId, source.transId));
+  lines.push(...field(DA.transType, source.transType));
+  lines.push(...field(DA.register, source.register.registerId));
+  lines.push(...field(DA.clerk, source.empId));
+  lines.push(...field(DA.currency, source.currency));
+  lines.push(RULE_LIGHT);
+
+  if (source.lines.length > 0) {
+    lines.push(...itemBlock(source.lines));
+    lines.push(RULE_LIGHT);
+  }
+
+  // R-04: the total turnover amount and the VAT amount. Both taken from the SIGNED header, never
+  // re-summed from the lines — the header values are what the OCES3 signature covers, and a
+  // receipt total that disagreed with the signed total would be the worst possible defect here.
+  const vat = source.transAmntInMinor - source.transAmntExMinor;
+  lines.push(...row(DA.totalEx, directedAmount(source.transAmntExMinor, source.amntTp)));
+  lines.push(...row(DA.totalVat, directedAmount(vat, source.amntTp)));
+  // Currency in the LABEL, not trailing the value: `-50,00 RETUR DKK` reads as though `RETUR` were
+  // part of the amount's unit, and the direction marker must be the last thing modifying the number.
+  lines.push(
+    ...row(
+      `${DA.totalIn} (${source.currency})`,
+      directedAmount(source.transAmntInMinor, source.amntTp),
+    ),
+  );
+  lines.push(RULE_LIGHT);
+
+  const vatLines = vatBlock(source.lines);
+  if (vatLines.length > 0) {
+    lines.push(...vatLines);
+    lines.push(RULE_LIGHT);
+  }
+
+  const paymentLines = paymentBlock(source.payments);
+  if (paymentLines.length > 0) {
+    lines.push(...paymentLines);
+    lines.push(RULE_LIGHT);
+  }
+
+  // The signature travels ON the document. The stored receipt is the artefact bogføringsloven
+  // § 22 has to be able to hand an authority, and a self-verifying one is worth the paper: with
+  // the signature and its predecessor present, the document can be checked against the chain
+  // without the database that produced it.
+  //
+  // NOT truncated and NOT abbreviated. A shortened signature is an unverifiable signature.
+  lines.push(DA.signatureHeading);
+  lines.push(...wrap(source.signature));
+  lines.push(DA.previousSignatureHeading);
+  lines.push(...wrap(source.previousSignature));
+  lines.push(RULE_HEAVY);
+
+  const text = `${lines.join('\n')}\n`;
+  const bytes = new Uint8Array(Buffer.from(text, 'utf8'));
+  return {
+    bytes,
+    contentType: RECEIPT_CONTENT_TYPE,
+    rendererVersion: RENDERER_VERSION,
+    digest: receiptDigest(bytes),
+  };
+}
+
+/**
+ * SHA-256 of the rendered bytes, LOWERCASE HEX (P-D5).
+ *
+ * Exactly the shape `journal_transaction.receipt_digest`'s `CHECK (~ '^[0-9a-f]{64}$')` accepts.
+ * Exported separately so a verifier can re-derive the digest from stored bytes without re-running
+ * the renderer.
+ */
+export function receiptDigest(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** The document as text, for a human or a printer. Convenience over `TextDecoder` at call sites. */
+export function receiptText(bytes: Uint8Array): string {
+  return Buffer.from(bytes).toString('utf8');
+}
