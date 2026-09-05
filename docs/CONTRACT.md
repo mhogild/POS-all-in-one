@@ -120,8 +120,18 @@ the transaction's own currency.
 TypeScript as a **string**, never a number, and `CHECK (qnt >= 0)` for the same reason every amount
 is unsigned (§7.1): the magnitude is a magnitude and the sign lives on `amnt_tp`.
 
-Formatting to two decimals happens in exactly one place: the canonical-form boundary in
-`src/format/canonical.ts`.
+Formatting to the **canonical / SAF-T** two-decimal form happens in exactly one place: the
+canonical-form boundary in `src/format/canonical.ts`.
+
+> ⚠️ **NARROWED 2026-09-05 (D-45).** This sentence used to read *"Formatting to two decimals
+> happens in exactly one place"* — over-broad in the same way §7.5's "only mutable tables" was
+> (D-15), and read literally it **forbids what AC-15 requires**, since a receipt must show amounts as
+> text. U-5 adds a second money-to-text function **deliberately**, and it is a genuinely different
+> thing: different separators (`,` decimal and `.` grouping, versus the authority's `.` decimal and
+> no grouping), a different consumer (a human versus a signature), and a different failure mode (an
+> ugly receipt versus a rejected signature). The rule that matters is that **exactly one** function
+> produces the *signed* form. `Intl`/`toLocaleString` is banned in the receipt renderer too, for a
+> different reason — see D-38.
 
 ### 3.3 Time, and the ordering rule
 

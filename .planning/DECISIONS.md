@@ -713,3 +713,178 @@ wall-clock and loses the property that U-4 is written against a schema that is a
 and U-4 is the integrating unit, the most expensive one to rewrite.
 **Reversal cost:** Cheap (merge order only).
 **Confidence:** high.
+
+---
+
+# Wave C · U-5 (receipt rendering and persistence)
+
+> **Numbering note.** The U-5 coder numbered its own decisions D-24…D-37, which collided with
+> D-24…D-29 already in this log. They are renumbered **D-30…D-43** below; content is unchanged.
+
+## D-30 · `render` returns a struct, not raw bytes
+**Phase:** build/U-5 · **Decided:** `render(source) → {bytes, contentType, rendererVersion, digest}`,
+where PLAN §6 U-5 says `render(transaction) → bytes`.
+**Because:** the same PLAN sentence says *"`renderer_version` is stored with the bytes"*. A function
+returning bytes alone forces every caller to re-associate the three, and bundling the digest makes a
+digest/bytes mismatch **unrepresentable** on a five-year record.
+**Alternative not taken:** bytes plus exported constants (the constants are exported anyway), leaving
+the digest to the caller. **Reversal:** cheap, one signature. **Confidence:** high on the design;
+the coder rated it *medium that it was its to decide*, since it widens a PLAN-stated signature —
+**ratified by the driver as D-46.**
+
+## D-31 · `text/plain; charset=utf-8`, fixed 40 columns — not PDF
+**Because:** every common PDF writer stamps a creation date and document id into the file — 
+non-determinism baked into the format, on a document whose entire purpose is byte-identical
+re-derivation in year five — and it needs a dependency the plan never sanctioned. UTF-8 text is a
+recognised format for § 22, prints on demand, and diffs in git.
+**Alternative not taken:** PDF/A. **Reversal:** cheap — a PDF renderer is a *new* `renderer_version`
+stored alongside, never a replacement. **Confidence:** high.
+
+## D-32 · The receipt is in Danish, from a compiled-in string table
+**Because:** it is the customer-facing statutory document of a Danish café. A fixed `const` table is
+not a locale lookup and stays deterministic. **Alternative not taken:** English, or runtime i18n —
+which would put a lookup table outside the digest's reach. **Reversal:** any string change changes
+the bytes → new `renderer_version`. **Confidence:** medium-high; nothing upstream states a language.
+
+## D-33 · J-24 is answered by a WORD, a banner, and the sign — three signals
+**Decided:** a decrease prints `-50,00 RETUR` plus a full-width `** RETUR **` banner.
+**Because:** a minus sign alone is not what J-24 asks. S-2 established the authority applies `abs()`
+**before** applying `amntTp`, so the sign carries no meaning downstream — and a glyph is exactly what
+a photocopy or a narrow printer loses. **Proven discriminatingly:** a test strips every `-` from a
+sale and its equivalent return and asserts they *still* differ; a sign-only renderer fails it.
+**Confidence:** high.
+
+## D-34 · Danish number formatting is hand-rolled from `bigint`; `Intl` is banned
+**Because:** `Intl.NumberFormat('da-DK')` output depends on the **ICU data compiled into whichever
+Node binary opens the record in year five**, and that data is not in this repository. **Alternative
+not taken:** `toLocaleString`. **Reversal:** cheap. **Confidence:** high.
+
+## D-35 · VAT is `in − ex` on the line; `tax_rule` is opaque but for optional `label`/`rate`
+**Because:** U-4 owns `tax_rule`'s shape and does not exist yet, and **deriving VAT arithmetically
+means the renderer never applies a rate at all** — the strongest possible form of AC-3. Grouping by a
+canonicalised serialisation of the *whole* rule stops a richer rule silently merging two rates that
+share a label. **Alternative not taken:** define `tax_rule`'s schema here (not U-5's), or print raw
+JSON. **Confidence:** medium-high. **Carries an obligation: U-4 must put `label` on every tax rule**,
+or receipts will show canonical JSON.
+
+## D-36 · Ordering is derived from the data, never from array order
+**Decided:** lines by `nr` (numeric-aware when every `nr` parses as an integer, else code point, with
+`lineId` as tie-break); payments by a content tuple.
+**Because:** `transaction_payment` has **no business ordering key** until D-21's migration lands, and
+a rebuild from the database returns rows in whatever order the planner chose. Rendering in the
+caller's order would make the digest depend on a query plan.
+**Reversal:** cheap. **When D-21's `nr` lands, payments should sort by it — a new
+`renderer_version`.** **Confidence:** high.
+
+## D-37 · The full signature and previous signature are printed, untruncated
+**Because:** the stored receipt is the artefact § 22 hands an authority, and a self-verifying one can
+be checked against the chain **without the database that produced it**. A shortened signature is an
+unverifiable one. **Alternative not taken:** omit, truncate, or QR-encode.
+**Confidence:** **medium** — the coder did **not** verify whether signature guideline v1.5.2
+*requires* it on paper, and explicitly did not claim it does. A thermal-paper presentation variant
+would be a separate `renderer_version` regardless. **Low-ish confidence entry; named in the report.**
+
+## D-38 · "The digest is not covered by the OCES3 signature" is stated in code and docs, not on the paper
+**Because:** CONTRACT §7.2 requires it stated *plainly*; the coder read that as an obligation on our
+documentation, not on the customer's receipt, where it would confuse rather than inform. It appears
+in both module headers, in `verifyStoredReceipt`'s docstring, and in commit messages.
+**Confidence:** high. *(Sent to the U-5 reviewer to adjudicate the reading.)*
+
+## D-39 · `RENDERER_VERSION = 'text-40col-da-v1'`; any byte change for any input requires a bump
+**Enforced by** two committed golden files whose failure message says exactly that. A new version
+stores **alongside** the old row (`UNIQUE (transaction_id, renderer_version)`), which is what lets
+"re-derives exactly as issued" survive a renderer change. **Confidence:** high.
+
+## D-40 · `verifyStoredReceipt` compares and reports; it never repairs
+**Because:** a disagreement between the journal digest and the stored bytes is **evidence** and must
+survive being found. Any repair would also be an `UPDATE` of a protected table. **Confidence:** high.
+
+## D-41 · A root `.gitattributes` with one scoped rule
+`tests/receipt/golden/*.txt -text`. `core.autocrlf=true` on this machine, so without it a fresh
+checkout rewrites the golden bytes to CRLF and the byte comparison fails for a reason unrelated to
+the renderer. Scoped to U-5's own directory. **The one edit outside U-5's ownership list**, flagged
+by the coder rather than slipped in. **Confidence:** high.
+
+## D-42 · Never fabricate receipt text
+Description falls back `description → artId → lineId`; the tender's `12xxx` code is **never** inferred
+from the `basicID` pointer; no placeholder is ever invented. **Confidence:** high.
+
+## D-43 · `render` throws on a negative magnitude (P-D7)
+A caller that encoded the sign in the magnitude would be **silently misread** by the authority's
+`abs()`. Fails loudly where it is cheap. Also throws if `ex > in` on the header, since VAT is the
+difference. **Confidence:** high.
+
+---
+
+# Driver decisions arising from U-5
+
+## D-44 · Add `description text` to `transaction_line` in U-S1's migration `0002`
+**Date:** 2026-09-05 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** Add the column alongside D-21's `nr`, rather than declaring `journal_event.payload`
+load-bearing for receipt re-derivation. *(Sent to the U-5 reviewer to confirm before it lands.)*
+**Because:** U-5 found `transaction_line` carries `art_id` and `qnt` but **no name**, so a receipt
+rebuilt from `journal_transaction` + `transaction_line` can print `ART-100` and never "Kaffe, stor"
+— while **R-03 requires the nature of the goods** and **J-02 states the journal is a superset of the
+receipt, never a subset.** The description *is* recoverable from `journal_event.payload` (jsonb), so
+J-02 may hold today — **but that silently makes the event payload load-bearing for AC-3/R-10
+re-derivation, and nothing upstream says so.** An implicit dependency on an unpinned jsonb shape is
+exactly the class of thing this item has been bitten by twice.
+**Alternative not taken:** State the payload dependency explicitly in CONTRACT §3. Cheaper today,
+but it pins a jsonb shape by prose instead of by schema, and AC-3 demands *exact* re-derivation in
+year five.
+**Reversal cost:** One migration. **Cheap now — no data exists.** Expensive after go-live.
+**Confidence:** medium-high. What would change my mind: the reviewer concluding J-02 is genuinely
+satisfied by the payload and that pinning the payload shape is the better contract.
+
+## D-45 · Narrow `CONTRACT.md` §3.2's "exactly one place" sentence
+**Date:** 2026-09-05 · **Phase:** build (driver)
+**Decided:** Changed *"Formatting to two decimals happens in exactly one place"* to *"Formatting to
+the **canonical / SAF-T** two-decimal form happens in exactly one place."*
+**Because:** over-broad in the same way §7.5's "only mutable tables" was (D-15) — **read literally it
+forbids what AC-15 requires**, since a receipt must show amounts as text. U-5's second money-to-text
+function is a genuinely different thing: different separators (`,`/`.` versus the authority's `.`/
+none), a different consumer (a human versus a signature), a different failure mode (an ugly receipt
+versus a rejected signature). The rule that matters is that exactly one function produces the
+**signed** form. **Third over-broad absolute found in this contract in one run.**
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-46 · Ratify U-5's widened `render` signature
+**Date:** 2026-09-05 · **Phase:** build (driver)
+**Decided:** `render(source) → {bytes, contentType, rendererVersion, digest}` **stands**, and PLAN
+§6 U-5's `render(transaction) → bytes` is superseded.
+**Because:** the coder was right to flag it and right not to decide it alone. PLAN's own sentence
+requires `renderer_version` to be stored *with* the bytes, so a bytes-only return contradicts the
+line two clauses later. Bundling the digest makes a digest/bytes mismatch unrepresentable — worth
+more than literal fidelity to a signature sketch written before the unit was resequenced.
+**Alternative not taken:** hold U-5 to `→ bytes`. It would satisfy the letter of a line whose own
+next clause it fails.
+**Reversal cost:** cheap, mechanical. **Confidence:** high.
+
+## D-47 · Pull U-6 forward to run in parallel with wave C
+**Date:** 2026-09-05 · **Phase:** build (driver)
+**Decided:** U-6 started immediately rather than after U-4, and PLAN §6's "Wave D" heading is
+amended to say so.
+**Because:** §7's mermaid draws `U4 → U6`, but **§6's own dependency line for U-6 says U-0 (schema)
+and S-2** — both closed. U-6 produces `COMPLIANCE-MAP.md`, `SAFT-SUFFICIENCY.md`, `ERD.md` and two
+enumeration tests over the frozen schema and the vendored authority documents; **none of it needs
+finalisation code.** The diagram edge was conservative, not a real dependency. This takes U-6 off the
+critical path entirely.
+**Alternative not taken:** Follow the diagram. It would serialise ~a full unit of documentation work
+behind the largest and riskiest unit in the item for no stated reason.
+**Reversal cost:** none — if U-6 hits something that genuinely needs U-4, it stops and reports.
+**Confidence:** high.
+
+## D-48 · Correct PLAN §6 U-4's stale finalisation ordering before U-4 is assigned
+**Date:** 2026-09-05 · **Phase:** build (driver)
+**Decided:** Amended `PLAN.md` §6 U-4's Contract line to carry the `render` step, amended the Wave D
+heading, and corrected the §7 mermaid edges.
+**Because:** U-5 found §6 U-4 still reading *"allocate `nr` → format → sign → append → project"* —
+**the pre-D-14 ordering, with no render step.** D-14 corrected `CONTRACT.md` §7.4 and the migration
+comment on 2026-09-03 but not this line. **This is exactly the D-23 failure shape** (contract fixed,
+the more-read file left stale), and it sits in the section U-4's coder opens *first*. A coder given
+PLAN §6 alone would have rebuilt the precise unbuildable ordering D-14 exists to remove — and would
+have discovered it only when U-1's guard refused the `UPDATE` at runtime.
+**This is the fourth stale-record defect found in this run**, and the second of the same shape.
+**Alternative not taken:** Rely on the U-4 brief to carry the correction. Briefs are not durable; the
+plan is.
+**Reversal cost:** cheap. **Confidence:** high.

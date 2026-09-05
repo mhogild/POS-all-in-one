@@ -345,11 +345,18 @@ ownership column is exhaustive and non-overlapping by construction.
 - **spec-ref:** **AC-2, AC-3, AC-13** · C3, C7, R-10 · C-01…C-05 · J-24.
 - **Depends on:** U-1, U-2, U-3.
 - **Owns:** `src/core/money.ts` · `src/core/tax.ts` · `src/core/finalise.ts` · `src/core/replay.ts` · `src/core/projections/*.ts` · `src/core/correction.ts` · `tests/core/**` · `tests/acceptance/replay.test.ts`
-- **Contract:** finalisation ordering is fixed and may not be reordered — **allocate `nr` → format canonical message → sign → append → project, all in one transaction** (J-10: at finalisation, never batched). Projections are **pure functions of the event stream** (P-D4).
+- **Contract:** finalisation ordering is fixed and may not be reordered — **allocate `nr` → format canonical message → sign → render the receipt → append → project, all in one transaction** (J-10: at finalisation, never batched). ⚠️ **`render` was inserted 2026-09-03 (D-14) and this line was stale until 2026-09-05** — it read "sign → append" with no render step, which is **unbuildable**: `receipt_digest` sits on the journal row, and writing it afterwards is an `UPDATE` that AC-1 forbids and U-1's guard refuses at runtime. **U-5 has moved out of wave D into wave C, ahead of U-4**, and is already built — call `render(source) → {bytes, contentType, rendererVersion, digest}` between `sign` and `append`, pass `rendered.digest` into the `journal_transaction` INSERT, then append the `rendered_receipt` row after the journal row exists (FK). Projections are **pure functions of the event stream** (P-D4).
 - **Corrections (AC-13):** a correction is a **further recorded transaction** — signed, chained, numbered; the original stays in the journal and in the chain. Carries `transType`, `amntTp`, `voidTransaction`, `lineType`, **plus `corrects_transaction_id` and `correction_kind`** — the C-05 product decision. **`docs/CONTRACT.md` must state, in the words of SPEC §2, that this is a product decision and may never be described as a compliance requirement, nor its absence as a gap.**
 - **Verify:** **AC-2 — replaying a recorded stream into an empty store produces byte-identical projections, and replaying the same stream twice produces no duplicate rows and no changed projection** · `replay-does-not-reallocate-nr` · AC-3 — a historical receipt re-derives exactly after a VAT-rate change, because the rule is on the line · a full cancellation is distinguishable from a partial refund (C-04) · no float appears in any money path (a type-level test).
 
-### Wave D — two units in parallel *(after C)*
+### Wave D — ~~two units in parallel *(after C)*~~ → **see the amendment below**
+
+> ⚠️ **AMENDED 2026-09-05.** This wave no longer exists as written.
+> **U-5 moved into wave C, ahead of U-4** (D-14) — U-4 cannot finalise without a renderer, because
+> `receipt_digest` is an append-time input. **U-6 was pulled forward to run in parallel with wave C**
+> (D-47): §7's diagram draws `U4 --> U6`, but U-6's own dependency line below says **U-0 and S-2**,
+> both closed, and U-6 produces documentation and sufficiency proofs rather than finalisation code.
+> The §7 mermaid diagram still shows the old edges and is **stale**; this text governs.
 
 #### **U-5 · Receipt rendering and persistence**
 - **spec-ref:** **AC-15** · D3 · T-05 · J-24 · bogføringsloven § 22, § 64 nr. 10–11.
@@ -390,8 +397,9 @@ flowchart LR
     U0 -.-> CI{{"⚠️ UNPROVEN<br/>CI on real Postgres 17<br/>no Postgres on this machine"}}:::unproven
     S2 --> U2
     U1 & U2 & U3 --> U4["U-4 · event log · replay<br/>projections · corrections"]:::wave
-    U4 --> U5["U-5 · receipt"]:::wave
-    U4 --> U6["U-6 · 27 rows · SAF-T · ERD"]:::wave
+    U0 --> U5["U-5 · receipt<br/>MOVED to wave C, ahead of U-4"]:::wave
+    U5 --> U4
+    U0 --> U6["U-6 · 27 rows · SAF-T · ERD<br/>pulled forward, parallel with wave C"]:::wave
     S2 --> U6
     U5 & U6 --> V["Phase verification<br/>AC-2 + AC-7 headline"]:::gate
 
