@@ -1,0 +1,39 @@
+========================================
+           Café Nordstjernen
+              CVR 12345678
+                Nørrebro
+========================================
+               ** SALG **
+----------------------------------------
+Dato        2026-10-25
+Tid         12:34:56
+Bon-nr.     1
+Trans-id
+  018f5f6e-0005-7000-8000-0000000000aa
+Trans-type  sale
+Kasse       123.45678-A
+Ekspedient  1002
+Valuta      DKK
+----------------------------------------
+VARER
+1. Kaffe, stor
+   2 stk                           50,00
+----------------------------------------
+Total ekskl. moms                  40,00
+Moms                               10,00
+TOTAL inkl. moms (DKK)             50,00
+----------------------------------------
+MOMS
+Moms 25%
+  Grundlag                         40,00
+  Moms                             10,00
+----------------------------------------
+BETALING
+Kontant (101)                      50,00
+----------------------------------------
+DIGITAL SIGNATUR (OCES3)
+S0lHTkFUVVJFLUZJWFRVUkUtVEhJUy1JUy1OT1Qt
+QS1SRUFMLU9DRVMzLVNJR05BVFVSRQ==
+FORRIGE SIGNATUR
+0
+========================================
