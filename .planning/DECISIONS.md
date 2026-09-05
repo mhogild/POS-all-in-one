@@ -888,3 +888,75 @@ have discovered it only when U-1's guard refused the `UPDATE` at runtime.
 **Alternative not taken:** Rely on the U-4 brief to carry the correction. Briefs are not durable; the
 plan is.
 **Reversal cost:** cheap. **Confidence:** high.
+
+### U-1 second review verdict — **STILL BLOCKED** (2026-09-05)
+
+Four **new** bypasses, executed against a real migrated database through `appendOnly(db)`, mutating
+and destroying real journal rows. Not variants: all three original bypasses are genuinely closed,
+and two of the three new defects live *inside* `blankSqlStringLiterals`, a function that did not
+exist at the first review.
+
+- **N-2 HIGH — the E-string test fires on any token ending in `e`.**
+  `const escapes = i > 0 && (sql[i-1] === 'E' || sql[i-1] === 'e')` tests for **the letter `e`**, not
+  for an E-string. `ESCAPE'\'` — idiomatic SQL — satisfies it; the blanker then runs past the
+  literal's real end and **hides all downstream SQL**. `… LIKE 'a\_b' ESCAPE'\'; DELETE FROM
+  journal_event` **emptied the journal**. `DATE'…'`, `LIKE'…'`, `TABLE'…'` all reach the same branch.
+  The control is exact: the same statement with **one added space** is correctly refused.
+- **N-1 MEDIUM-HIGH — a double-quoted identifier containing `;` splits the statement.** `"…"` was
+  not blanked, so `INSERT INTO journal_event AS "a;b" … ON CONFLICT … DO UPDATE` tampered with an
+  already-recorded event. This falsifies the function's own comment claiming the `;` split is "sound
+  rather than a length heuristic" — it is still a heuristic.
+- **N-3 MEDIUM-HIGH — a dollar tag containing a digit is unrecognised.** `/^\$[a-z_]*\$/i` misses
+  `$q1$`, which Postgres permits; `$q$` and `$$` are correctly refused, which pins the cause.
+
+**Everything else passed, by execution:** all ten previous probes refused; **22 non-regression cases
+with no false positive** (`journal_events_archive`, `journal_event$old`, `stg.journal_event_archive`,
+the counter `UPDATE … RETURNING`, the `chain_segment` close, `FOR UPDATE OF journal_event`); the four
+verbs excluded from object-list handling genuinely reject comma lists in Postgres; offset
+preservation holds with no drift across seven shapes including unterminated literals and embedded
+newlines; layer 3 catches all ten as committable source with correct `file:line:col`. The mutation
+check reproduced at **58 tests red** — one *more* than the coder claimed — against a 191-test
+baseline where the same mutation would previously have gone unnoticed by every test.
+
+## D-49 · Downgrade what the append-only runtime guard claims to guarantee
+**Date:** 2026-09-05 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** U-1 fixes the three lexer defects **and** rewrites the guarantee: `appendOnly(db)`'s
+runtime interception is **defence in depth, not a proof**, and the module must say so plainly.
+AC-1's load is carried by the **repository's shape** — no mutating path on any exported function —
+with the lint and the runtime guard as additional layers. Every known limit gets enumerated in one
+place. Explicitly **not** rewriting this around a SQL-parser dependency.
+**Because:** this is the **second BLOCK on the same unit, both the same shape** — a regex guard over
+arbitrary SQL being asked to behave like a lexer, and losing. Seven distinct bypasses across two
+rounds. The honest reading is that a textual guard over arbitrary SQL **cannot be complete**, so a
+module comment claiming a statement "cannot" reach a journal table is an overclaim that will be
+believed by the next person. Both reviews confirmed the part that *is* sound: the repository exposes
+only `append*` and `read*`, enforced by a reflection test.
+**Alternative not taken (1):** Add a real SQL parser (`libpg-query`). It would make the guard sound,
+but the plan sanctions no such dependency, it is native, and it is a far larger change than this
+unit's scope — for a layer that is not the primary control.
+**Alternative not taken (2):** Delete the runtime guard and rely on the repository shape plus the
+lint, which is literally what PLAN §6 U-1 asks for. Tempting, and it would have avoided both BLOCKs
+— but the guard has now *demonstrated* its value: it is the thing the reviewer attacked, and each
+attack taught us something real about the lexer that the lint shares. Keeping it as an honest
+tripwire is better than removing it or than believing it.
+**Reversal cost:** cheap.
+**Confidence:** high on the reframing. **Medium on the fix converging** — this is round three, and
+each round has found defects inside the previous round's fix. If round three produces new bypasses of
+the same class, the right answer flips to alternative (2), and I will take it rather than run a
+fourth round.
+**Note:** the limits matter beyond the runtime guard, because **the lint shares the same pattern
+set** — so a lexer hole is also a hole in AC-1's own second verification criterion, not merely in a
+defence-in-depth layer.
+
+## D-50 · Enumerate against the Postgres lexer rather than reasoning again
+**Date:** 2026-09-05 · **Phase:** build (driver)
+**Decided:** U-1 must enumerate **every** construct that can contain a semicolon from the Postgres
+lexical-structure documentation and write one test per construct — including **Unicode escape**
+literals and identifiers (`U&'d\0061t\+000061'`, `U&"…"`, with the optional `UESCAPE '<char>'`
+clause), which no round has tested.
+**Because:** both rounds failed the same way — by reasoning about a grammar rather than enumerating
+it. The coder diagnosed this itself after round one and then repeated it inside the fix. A
+per-construct test list is the only artifact that makes the next narrowing visible.
+**Alternative not taken:** Ask for another fix round without the enumeration requirement. That is
+what produced round two's defects.
+**Reversal cost:** none. **Confidence:** high.
