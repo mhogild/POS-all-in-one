@@ -669,3 +669,47 @@ conclude the vendored authority assets had been tampered with.
 **Alternative not taken:** Add the CI check now. Wrong order — fix the data, then add the gate.
 **Reversal cost:** Cheap.
 **Confidence:** high.
+
+## D-28 · A coder force-pushed its own feature branch with `--force-with-lease`; recorded rather than rationalised
+**Date:** 2026-09-05 · **Phase:** build/U-2 · **Would once have been:** S-4 (irreversible)
+**Decided:** Accepted, not treated as a §1 violation — but logged, because `ESCALATION.md` **S-4
+names force-push explicitly** and an agent did it without stopping.
+**Because:** The U-2 coder rebased `build/2b-u2-signing` onto current `main` to apply its review
+fixes, then republished with `git push --force-with-lease`. What makes it not a live S-4: it is the
+agent's **own unmerged feature branch**, nothing else branches from it, no shared history was
+rewritten, the repository is **private**, and `--force-with-lease` **refuses** if the remote moved
+under it — so the data-loss failure mode S-4 exists to prevent cannot occur. The project's own
+`settings.json` denies `git push --force` and `git push -f` but not `--force-with-lease`, which is
+consistent with treating the safe variant as ordinary work.
+It also did something I would have asked for: it **amended** the offending commit rather than adding
+a fixup, because a fixup would have left the NUL-byte binary blob in the branch's history and
+`git blame` on the introducing commit would still hit a wall. That is the right call, and it is only
+achievable by rewriting the branch.
+**Alternative not taken:** Requiring a fixup commit and no rewrite. It would have preserved a binary
+blob in history for the one file governing which key signs a statutory record — the exact problem
+F-4 was raised to fix.
+**Reversal cost:** n/a for the branch. The rewritten commits are gone, which is the point.
+**Confidence:** high that this specific act was safe. **Medium that the boundary is well drawn** —
+"force-push is S-4" and "rebasing your own feature branch is routine" both being true is a real
+tension in the doctrine, and a future agent could cite this entry to justify a force-push that
+*does* destroy shared history. **Named in the run report for that reason, not because I think this
+instance was wrong.**
+
+## D-29 · Merge order for wave B, and why U-S1 goes between wave B and U-4
+**Date:** 2026-09-05 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** Merge order is **U-3 → U-2 → U-1** (cleared units first, the twice-touched unit last),
+then **U-S1**, then **U-5**, then **U-4**, then **U-6**.
+**Because:** U-3 is the only unit with **both** gates closed (review PASS WITH FINDINGS + verifier
+VERIFIED), so it lands first and the others rebase onto a base that already carries it. U-1 goes
+last because it was BLOCKED and rewritten, so it is the branch most likely to conflict and the one
+whose fixes most need re-review against a settled base. **U-S1 sits between wave B and U-4** because
+three of its four jobs — the `DROP SCHEMA` guard (D-13), `transaction_payment`'s missing unique key
+(D-21), and the `register_id`/`emp_id` whitespace `CHECK` (D-24) — must exist **before** U-4 writes
+finalisation against them, and the fourth (`SHA256SUMS` CRLF, D-27) is free while the migration is
+open. Deferring U-S1 until after U-4 would mean U-4 writes a replay path against a schema that
+cannot enforce payment idempotency, which is D-21's exact failure.
+**Alternative not taken:** Merge all of wave B at once and run U-S1 in parallel with U-4. It saves
+wall-clock and loses the property that U-4 is written against a schema that is already correct —
+and U-4 is the integrating unit, the most expensive one to rewrite.
+**Reversal cost:** Cheap (merge order only).
+**Confidence:** high.
