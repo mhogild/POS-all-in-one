@@ -1,0 +1,11 @@
+# Added by build unit U-5 (item 2b). Deliberately ONE scoped rule, not a repo-wide policy.
+#
+# `tests/receipt/golden/*.txt` are the exact bytes of two rendered receipts, and
+# `tests/receipt/render.test.ts` compares the renderer's output to them byte for byte. The renderer
+# emits `\n` only — a platform-dependent line ending would be a platform-dependent digest, and the
+# digest is what `journal_transaction.receipt_digest` records for five years.
+#
+# This machine has `core.autocrlf=true`, so WITHOUT this rule a fresh checkout here would rewrite
+# the golden files to CRLF and the golden test would fail for a reason that has nothing to do with
+# the renderer. Marked `-text` so git never converts them in either direction.
+tests/receipt/golden/*.txt -text
