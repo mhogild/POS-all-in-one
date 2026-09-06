@@ -1307,3 +1307,65 @@ persisted `jsonb` round trip would otherwise change the grouping between render 
 report a mismatch on a **genuine** record.
 **Because:** both were found by a gate that could not itself close them, and neither is visible from
 `PLAN.md` §6 U-4. **Confidence:** high.
+
+### U-1 third review verdict — **CLEARED** (2026-09-06)
+
+**D-49's stop condition was tested and not met.** Rounds one and two each produced bypasses reachable
+by SQL a developer would plausibly type — `pg_dump`'s `"public"."journal_event"`, then `ESCAPE'\'`.
+**Round three produced none of that class.** The reviewer ran ~90 attacks across two batteries, and
+the first battery of sixty-plus returned **zero** unexpected results — which had not happened before
+on this unit. So the guard stays; the fallback in D-49's alternative (2) is not taken.
+
+**The enumeration was verified against PostgreSQL 17 §4.1 by the reviewer, not accepted from the
+coder.** The constructs that can carry a `;` are exactly: string constants, C-style escape strings,
+Unicode escape strings, dollar-quoted strings, quoted identifiers (including `U&"…"`), and comments.
+Numeric constants, operators (`;` is not in the permitted operator character set) and bit-string
+constants cannot. All handled. Every construct was also crossed against every other — a quote, `--`,
+`/*`, a dollar tag and an `E'` opened *inside* a quoted identifier, and the reverse.
+
+**The comment-nesting code, which nobody but its author had tested, passed all ten shapes** in both
+directions — including a block comment containing `--` on the same line as following SQL, a line
+comment containing an unmatched `/*`, and CRLF.
+
+**The coder's own vacuous-test catch is confirmed genuinely fixed:** the `n3` mutant's 7 failures
+include the bare `$q1$a;b$q1$` matrix case, so the rewritten spelling really does fail when
+dollar-quoting breaks. Both spellings are kept — the bare one in the matrix, the reviewer's JSON one
+in the probe test.
+
+**Two findings, neither a BLOCK, both sent back as one-line follow-ups:**
+- **R3-1** — `$` inside an unquoted identifier opens a false dollar quote. `DOLLAR_QUOTE_TAG` is
+  applied wherever a `$` appears with no check on what precedes it, while `isEscapeStringConstant`
+  does exactly that check for `E` and `U&` gets one too. Executed: `SELECT a$b$c FROM t$x$y; DELETE
+  FROM journal_event` emptied the journal, because the scanner opens a quote at `$b$`, finds no
+  closing tag, and blanks to end of input. The reviewer **declined to stretch this into the BLOCK
+  category** and I agree — `journal_event$old`, the plausible trailing-dollar shape, correctly
+  passes; a `$`-infixed column name is exotic; nothing in this schema has one.
+- **R3-2** — `KNOWN_LIMITS` documents only *under*-matching. The semicolon-only identifier blanking
+  (endorsed as the right call — full blanking would re-open F-1) over-matches on valid SQL such as
+  `SELECT 1 AS "delete from journal_event"`. Fails loudly at development time rather than silently
+  corrupting a five-year record, which is the right direction to err — and precisely why it should
+  be stated rather than discovered.
+
+## D-61 · Keep the runtime guard: D-49's stop condition was tested and not met
+**Date:** 2026-09-06 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** `appendOnly(db)` **stays**. D-49's alternative (2) — delete the runtime guard and rely on
+the repository shape plus the lint — is **not** taken.
+**Because:** I wrote the stop condition down before the round rather than after, precisely so this
+would not be decided by sunk cost: *"if round three produces new bypasses of the same class, the
+answer flips."* It did not. The two findings it produced need an identifier with a `$` in the middle
+of it, or a quoted identifier deliberately named after a SQL statement — neither is SQL anyone here
+would plausibly type, and both fail loudly rather than silently. The convergence is real and
+measurable: **7 bypasses in round one and two, 0 of that class in round three**, against ~90 attacks.
+**What actually changed between rounds:** the coder stopped reasoning about the grammar and read
+PostgreSQL 17 §4.1 (D-50), and the reviewer then **independently verified the enumeration against the
+same source** rather than accepting it. Rounds one and two both failed by argument; round three
+succeeded by enumeration. That is the transferable lesson, not "try harder".
+**Alternative not taken:** delete the guard now anyway, on the grounds that a text guard over
+arbitrary SQL is unsound in principle. It *is* unsound in principle — which is exactly what D-49
+already made the module say. But it is now demonstrably useful in practice: every round of attack on
+it taught us something real about the lexer, and **the lint shares its pattern set**, so the same
+work hardens AC-1's own second verification criterion.
+**Reversal cost:** cheap — deleting it later remains a small change, and the repository shape carries
+the guarantee either way.
+**Confidence:** high on keeping it. The honest caveat stands and is in the module header: this is
+defence in depth and cannot be complete.
