@@ -37,10 +37,24 @@ import { GOLDEN, VAT_20, VAT_25, line, payment, source } from './fixture';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const RENDER_TS = join(HERE, '..', '..', 'src', 'receipt', 'render.ts');
 
-const golden = (name: string): string =>
-  // Normalised because `core.autocrlf` is true on the build machine. `.gitattributes` marks these
-  // files `-text` so git cannot rewrite them; this is belt-and-braces for a stale checkout.
-  readFileSync(join(HERE, 'golden', `${name}.txt`), 'utf8').split('\r\n').join('\n');
+/**
+ * Reads a golden file EXACTLY, with no line-ending normalisation.
+ *
+ * ⚠️ IT USED TO NORMALISE CRLF, AND THAT WAS MASKING. It untested the `.gitattributes` `-text`
+ * rule — delete the rule and the suite stayed green — and it held the two sides of one comparison
+ * to different standards, since `assertRenderInvariants` asserts no CR on the rendered side. A
+ * golden going red because the working tree holds CRLF is CORRECT: it is the fixture reporting a
+ * bad checkout, which is precisely what it is for.
+ *
+ * ⚠️ OPERATIONAL NOTE, MEASURED ON THIS BRANCH. `.gitattributes` does NOT protect intermediate
+ * rebase states: the attributes file is itself being replayed commit by commit, and
+ * `.git/info/attributes` is not replayed at all. After rebasing this branch onto `main`, both
+ * golden files came back as CRLF — 1146 bytes with 39 CRs instead of 1107 with none — while
+ * `git status` otherwise looked ordinary. A plain `git checkout -- tests/receipt/golden` restored
+ * them byte-exactly, because the attribute IS in effect for a normal checkout. If this assertion
+ * fails immediately after a rebase, that is the cause and that is the fix.
+ */
+const golden = (name: string): string => readFileSync(join(HERE, 'golden', `${name}.txt`), 'utf8');
 
 /** The exact CHECK on `journal_transaction.receipt_digest` in `0001_event_core.sql`. */
 const DIGEST_SHAPE = /^[0-9a-f]{64}$/;
@@ -164,8 +178,13 @@ function assertRenderInvariants(src: ReceiptSource, name: string): void {
   expect(text.normalize('NFC'), `${name}: output is NFC`).toBe(text);
   for (const l of text.split('\n')) {
     expect(l, `${name}: trailing whitespace in ${JSON.stringify(l)}`).toBe(l.trimEnd());
-    // Code points, not UTF-16 units: `æ` and `é` occupy one column of paper each.
-    expect([...l].length, `${name}: line wider than the paper: ${l}`).toBeLessThanOrEqual(40);
+    // ⚠️ CODE POINTS, NOT PRINTED COLUMNS — and the assertion message says so rather than
+    // claiming a guarantee the renderer does not provide (NF-2). A CJK product name of 38 code
+    // points prints at roughly 68 columns. That is accepted deliberately: invisible characters are
+    // rejected at the boundary because they forge layout undetectably, while visible-but-wide ones
+    // are accepted because they only LOOK wide, and refusing them would fail a sale at the till
+    // over a cosmetic issue. See `width()` in render.ts.
+    expect([...l].length, `${name}: line longer than 40 CODE POINTS: ${l}`).toBeLessThanOrEqual(40);
   }
 }
 
@@ -209,6 +228,19 @@ describe('render — determinism (PLAN §6 U-5 verification 1)', () => {
     // golden file and move on; bump the version, and leave the old golden in place.
     for (const { name, source: src } of GOLDEN) {
       expect(receiptText(render(src).bytes), `golden/${name}.txt`).toBe(golden(name));
+    }
+  });
+
+  it('keeps the golden files themselves free of CR, which is what tests the -text rule', () => {
+    // Asserted about the FILE ON DISK, not about a normalised reading of it. Without this the
+    // `.gitattributes` `-text` rule is untested: delete the rule, let a checkout rewrite these
+    // files to CRLF, and a normalising reader would still report green.
+    for (const { name } of GOLDEN) {
+      const bytes = readFileSync(join(HERE, 'golden', `${name}.txt`));
+      expect(
+        bytes.includes(13),
+        `golden/${name}.txt holds CR — the working tree was rewritten (see the note on golden())`,
+      ).toBe(false);
     }
   });
 
@@ -613,6 +645,142 @@ describe('render — the sanitisation boundary (F-2, F-3, NFC)', () => {
     expect(() => render(source({ transType: 42 as never }))).toThrow(
       /transType must be a string, got number/,
     );
+  });
+
+  it('REJECTS the whole invisible/format class, not an enumerated list of code points (NF-1)', () => {
+    // ⚠️ ALL OF THESE WERE ACCEPTED INTO THE DIGEST by the first version of the guard, which
+    // enumerated the bidirectional overrides by hand. Executed at review: a payment label of
+    // `Kontant` plus twenty ZWSPs is 40 CODE POINTS — passing the length invariant — at 20 visible
+    // columns, dragging the amount fourteen columns left of every other amount on the receipt.
+    // U+00AD is the sharpest: it displays as a HYPHEN on many devices, and on this document a
+    // hyphen is the sign character (J-24).
+    const invisible: ReadonlyArray<readonly [string, number]> = [
+      ['ZERO WIDTH SPACE', 0x200b],
+      ['ZERO WIDTH NON-JOINER', 0x200c],
+      ['ZERO WIDTH JOINER', 0x200d],
+      ['WORD JOINER', 0x2060],
+      ['SOFT HYPHEN', 0x00ad],
+      ['INVISIBLE TIMES', 0x2061],
+      ['TAG LATIN A', 0xe0041],
+      ['BYTE ORDER MARK', 0xfeff],
+      ['LINE SEPARATOR', 0x2028],
+      ['PARAGRAPH SEPARATOR', 0x2029],
+      ['PRIVATE USE', 0xe000],
+    ];
+    for (const [name, code] of invisible) {
+      expect(
+        () =>
+          render(
+            source({ lines: [line({ description: `Kaffe${String.fromCodePoint(code)}stor` })] }),
+          ),
+        `${name} must be rejected`,
+      ).toThrow(/contains a control or bidirectional character/);
+    }
+  });
+
+  it('still COLLAPSES the visible-space class rather than rejecting it', () => {
+    // NBSP, NARROW NBSP and IDEOGRAPHIC SPACE are `Zs`, not `Cf`. They are spaces, so they
+    // collapse; they are not invisible-and-zero-width, so they do not forge layout.
+    const clean = render(source({ lines: [line({ description: 'Kaffe stor' })] })).digest;
+    for (const [name, code] of [
+      ['NBSP', 0x00a0],
+      ['NARROW NBSP', 0x202f],
+      ['IDEOGRAPHIC SPACE', 0x3000],
+    ] as const) {
+      expect(
+        render(source({ lines: [line({ description: `Kaffe${String.fromCodePoint(code)}stor` })] }))
+          .digest,
+        name,
+      ).toBe(clean);
+    }
+  });
+
+  it('REFUSES a JavaScript number anywhere on the money path (NF-3, CONTRACT §3.2 / C7)', () => {
+    // ⚠️ THE BOUNDARY USED TO VALIDATE EVERY STRING EXHAUSTIVELY AND NO AMOUNT AT ALL. A `number`
+    // reached `formatMagnitude`, whose `toString().padStart(3, '0')` produced a CORRUPT AMOUNT with
+    // no error: review rendered `Total ekskl. moms 40.00.,25` and `Kontant (101) 1.2.3,45`, and
+    // the append-only journal would have kept them for five years. A mixed bigint/number pair was
+    // worse in its own way — a raw `TypeError: Cannot mix BigInt and other types` naming no field.
+    const cases: ReadonlyArray<readonly [string, () => unknown]> = [
+      ['transAmntInMinor', () => render(source({ transAmntInMinor: 500000 as never }))],
+      ['transAmntExMinor', () => render(source({ transAmntExMinor: 4000.25 as never }))],
+      [
+        'lines[0].lineAmntInMinor',
+        () => render(source({ lines: [line({ lineAmntInMinor: 5000 as never })] })),
+      ],
+      [
+        'lines[0].lineAmntExMinor',
+        () => render(source({ lines: [line({ lineAmntExMinor: 4000.25 as never })] })),
+      ],
+      [
+        'payments[0].amountMinor',
+        () => render(source({ payments: [payment({ amountMinor: 12345 as never })] })),
+      ],
+    ];
+    for (const [field, fn] of cases) {
+      expect(fn, field).toThrow(
+        new RegExp(
+          `render: ${field.replace(/[[\]]/g, '\\$&')} must be bigint minor units \\(CONTRACT §3\\.2\\), got number`,
+        ),
+      );
+    }
+    // A string amount is refused the same way, and named.
+    expect(() => render(source({ transAmntExMinor: '4000' as never }))).toThrow(
+      /transAmntExMinor must be bigint minor units \(CONTRACT §3\.2\), got string/,
+    );
+  });
+
+  it('REJECTS a non-plain object in a tax rule instead of flattening it to {} (NF-4)', () => {
+    // ⚠️ THE ONE PLACE THE BOUNDARY BROKE ITS OWN "REJECT, NEVER REPLACE" RULE. `Object.entries`
+    // on a `Date`, a `Map` or a class instance returns no own enumerable keys, so the value
+    // normalised to `{}`. Executed at review: two rules differing only in a `Date`, and two
+    // differing only in a `Map`, each merged into ONE VAT group at `Grundlag 80,00` — the exact
+    // F-1 symptom, reintroduced by a different route. The concrete failure is worse than a merge:
+    // U-4 builds a rule with `new Date(...)`, renders (grouping sees `{}`), persists to `jsonb`
+    // where the Date becomes a STRING, and on AC-3 re-derivation it groups differently, the bytes
+    // no longer match, and `verifyStoredReceipt` reports a mismatch on a GENUINE record.
+    class Rate {}
+    const rejected: ReadonlyArray<readonly [string, unknown, RegExp]> = [
+      ['Date', new Date('2020-01-01'), /taxRule\.v is a Date, which has no canonical form/],
+      ['Map', new Map(), /taxRule\.v is a Map, which has no canonical form/],
+      ['class instance', new Rate(), /taxRule\.v is a Rate, which has no canonical form/],
+      ['Set', new Set(), /taxRule\.v is a Set, which has no canonical form/],
+    ];
+    for (const [name, value, message] of rejected) {
+      expect(
+        () => render(source({ lines: [line({ taxRule: { label: 'M', v: value } })] })),
+        name,
+      ).toThrow(message);
+    }
+  });
+
+  it('still accepts plain data however it was constructed (NF-4 must not over-reject)', () => {
+    const accepted: ReadonlyArray<readonly [string, unknown]> = [
+      ['plain nested object', { rate: '25%' }],
+      ['null-prototype object', Object.assign(Object.create(null), { rate: '25%' })],
+      ['array of plain objects', [{ rate: '25%' }, { rate: '6.25%' }]],
+      ['object with a shadowed constructor key', { constructor: 'shadowed', rate: '25%' }],
+    ];
+    for (const [name, value] of accepted) {
+      expect(
+        () => render(source({ lines: [line({ taxRule: { label: 'M', v: value } })] })),
+        name,
+      ).not.toThrow();
+    }
+  });
+
+  it('flattens inherited properties before either the key or the label reads them', () => {
+    // ⚠️ LOAD-BEARING, NOT INCIDENTAL — confirmed at review and kept deliberately.
+    // `normaliseValue`'s `Object.entries`/`fromEntries` reduces a rule to its OWN enumerable
+    // properties BEFORE `canonicalKey` computes the grouping key and BEFORE `rule.label` is read
+    // for display. That is what makes it impossible for the two to disagree about which properties
+    // exist. A rule built on a prototype carrying `label` therefore prints its OWN `rate` and
+    // never the inherited label.
+    const inheriting = Object.create({ label: 'PROTO-LABEL' }) as Record<string, unknown>;
+    inheriting['rate'] = '25%';
+    const text = receiptText(render(source({ lines: [line({ taxRule: inheriting })] })).bytes);
+    expect(text).toContain('25%');
+    expect(text).not.toContain('PROTO-LABEL');
   });
 
   it('refuses a tax rule that has no canonical form, naming the offending key', () => {
