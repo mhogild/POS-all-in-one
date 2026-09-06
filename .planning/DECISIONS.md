@@ -1559,3 +1559,124 @@ AC-1 actually rests on.
 between four merged units is precisely what a branch-only verification cannot see.
 **Reversal cost:** cheap; the merge is revertible and nothing depends on it yet.
 **Confidence:** high.
+
+## D-57 · Duplicate the SQL and markdown parsers across U-6's two test files rather than add a third
+**Date:** 2026-09-06 · **Phase:** build/U-6 · **Would once have been:** a human gate
+**Decided:** `tests/compliance/field-contract.test.ts` and `tests/compliance/saft-sufficiency.test.ts`
+each carry their own copy of the ~40-line migration parser and markdown-table reader, instead of
+sharing one `tests/compliance/schema.ts`.
+**Because:** `PLAN.md` §6 U-6's ownership list is **by file and stated exhaustive** — those two test
+files and three documents. A shared helper is a fourth file the contract does not name. With three
+other coders in flight, *"the ownership column is exhaustive and non-overlapping by construction"* is
+the property that lets them run in parallel, and quietly widening my own list is the same class of
+move as quietly widening a contract.
+**Alternative not taken:** Extract the helper anyway; nothing else owns `tests/compliance/**`, so the
+collision risk is nil. Rejected on discipline, not on risk — and offered as a cheap follow-up.
+**Reversal cost:** Trivial (one extraction, no behaviour change).
+**Confidence:** medium-high on the call, high that the duplication is small enough not to rot. What
+would change my mind: a reviewer preferring DRY here, in which case extract it.
+
+## D-58 · J-14 recorded as a **deployment constraint**, rather than inventing a fifth disposition kind
+**Date:** 2026-09-06 · **Phase:** build/U-6 · **Would once have been:** a human gate
+**Decided:** `docs/COMPLIANCE-MAP.md` uses exactly the four dispositions `PLAN.md` §6 U-6 names —
+field · event type · deferred (with its roadmap item) · deployment constraint — combined with `+`
+where a row genuinely lands in two places. **J-14 stk. 2** (no function may add, edit or delete) is
+recorded as a *deployment constraint*, alongside stk. 3.
+**Because:** stk. 2 is enforced by U-1's runtime guard and a lint, which is neither a field nor an
+event type. The honest options were a fifth kind — `code invariant` — or reading stk. 2 as a
+constraint on what we ship. § 64 stk. 2 is literally a property of the *system delivered*, so the
+second reading is defensible, and it keeps the document's shape exactly as the plan froze it. A
+fifth kind would have been a silent change to my own deliverable's contract.
+**Alternative not taken:** Add `code invariant` and escalate it. It reads better, and it is a
+deviation from a frozen line for a cosmetic gain on one row of twenty-seven.
+**Reversal cost:** Cheap (one cell plus one constant in the test).
+**Confidence:** medium-high. What would change my mind: a reviewer who thinks "deployment
+constraint" understates that stk. 2 is *tested*, not merely intended.
+
+## D-59 · E-10 recorded as **unscheduled**, rather than assigned a roadmap item number
+**Date:** 2026-09-06 · **Phase:** build/U-6 · **Would once have been:** a human gate
+**Decided:** `docs/COMPLIANCE-MAP.md` §4 states that the statutory SAF-T XML writer (**E-10**) has
+**no roadmap item**, and that every finding routed "→ E-10" is routed to an item that does not exist.
+Rows deferring a capability with no destination say `unscheduled` in as many words.
+**Because:** `SPEC.md` §4 and `PLAN.md` §6 U-6 both defer E-10 to *"its own later item"*, and
+`ROADMAP.md` has fifteen items and none of them is it. Item 7 is *day-end reporting & Z-report …
+bookkeeper export*, and **E-08 says in terms that the bookkeeper export is a different artifact and
+does not discharge the statutory one**. Writing "item 7" would have been a fabricated citation in a
+compliance document — the one thing this project's reporting rule forbids outright.
+**Alternative not taken:** Pick the nearest plausible item. That is exactly how `payment_code`
+survived two phases: a plausible value nobody checked.
+**Reversal cost:** Free — it is a sentence, and it stops costing anything the moment the item exists.
+**Confidence:** high that no such item exists (`ROADMAP.md` read in full). **Scheduling it is not
+U-6's**; it is named for the next checkpoint or plan.
+
+## D-60 · A mandatory SAF-T gap is a hard test failure; an optional one is `it.todo`
+**Date:** 2026-09-06 · **Phase:** build/U-6 · **Would once have been:** a human gate
+**Decided:** `tests/compliance/saft-sufficiency.test.ts` **fails** when a mandatory element is
+unmapped, with exactly one escape: the document's `GAP` cell names a finding ID that exists in §5's
+findings table. Optional elements we do not carry become `it.todo`, one per element, 42 of them.
+Separately, a mandatory element resting on a **nullable** column fails unless §5.1's register
+declares it with a finding.
+**Because:** `PLAN.md` §6 U-6 says *"every unmapped element gets a **pending or failing** test naming
+it"*, and the Definition of Done says `npm run check` green. Six mandatory elements genuinely cannot
+be produced today (F-1, F-4, F-5, F-6), so a blanket hard failure would leave the suite permanently
+red and the gate meaningless. Making every gap a `todo` would let the next person silence a real
+regression by adding a row. The finding-ID escape is what separates *known and routed* from *newly
+broken*, and it cannot be used without writing the finding down.
+**Alternative not taken:** Fail hard on every mandatory gap and present the unit as "review pending".
+Defensible, and rejected because the gaps are U-S1's and E-10's, not 2b's — 2b's own scope, the 16
+`cashtransaction` elements, is fully carried.
+**Reversal cost:** Cheap (one predicate).
+**Confidence:** high. **Proven by mutation**, not asserted: turning `signature` into an undeclared
+gap goes red, and so does citing a finding ID that does not exist.
+
+## D-61 · Cover `cashregister/event` even though AC-14 does not require it
+**Date:** 2026-09-06 · **Phase:** build/U-6 · **Would once have been:** a human gate
+**Decided:** `docs/SAFT-SUFFICIENCY.md` §6.4 maps all eight children of SAF-T `event`, which sits
+beside `cashtransaction` rather than on AC-14's stated `company → location → cash register → cash
+transaction` path.
+**Because:** **J-19 (Z-report), J-20 (X-report) and J-22 (clock adjustment) export through `event`
+and nowhere else.** A sufficiency proof that stopped at the stated path would have declared those
+three obligations "accounted for" in the compliance map while proving nothing about whether they can
+leave the building. Covering it is what found **F-7** and **F-9**.
+**Alternative not taken:** Stay inside the literal scope. Cheaper, and it would have shipped two
+undiscovered defects on the three obligations item 7 depends on.
+**Reversal cost:** n/a — it is additional coverage, not a changed decision.
+**Confidence:** high.
+
+## D-62 · §7's `predefinedBasicID` proposal is written down but **not** landed as a constant
+**Date:** 2026-09-06 · **Phase:** build/U-6 · **Would once have been:** a human gate
+**Decided:** `docs/SAFT-SUFFICIENCY.md` §7 proposes `13012` for `sale.finalised`, `13028` for
+`void.recorded` and `13999` for the three in-progress sale events, and states plainly that these are
+**this document's proposal, not a landed constant**. `SAFT_PREDEFINED_BASIC_ID` in
+`src/contract/types.ts` is untouched — it still carries only the three mappings the authority's own
+table names for our event types.
+**Because:** `src/contract/types.ts` is **U-0's file and frozen**; U-6 owns documents and tests. And
+two of the proposals could not be landed anyway: `13999` is rejected by the current `CHECK`
+(**F-3**), and `correction.recorded` has **no `basicType` 13 code at all**, because a correction is a
+transaction rather than an event. Writing the proposal down where the next unit will find it is the
+whole value; writing it into a frozen file would be the silent contract change.
+**Alternative not taken:** Extend the constant and flag it. That is a frozen-file edit outside my
+ownership, and it would land a value the schema rejects.
+**Reversal cost:** Free.
+**Confidence:** high on the codes read from Code list v1.3.0 §2.5 with `-raw`; **medium** that
+`13012` is the right code for `sale.finalised`, because whether we also write an `event` row per
+sales receipt is item 7's design question and is not settled here. Recorded as a proposal for that
+reason.
+
+## D-63 · `training_id`'s type is reported as a finding, not fixed
+**Date:** 2026-09-06 · **Phase:** build/U-6 · **Would once have been:** a human gate
+**Decided:** **F-2** records that `journal_transaction.training_id` is nullable `text` where SAF-T
+`trainingID` is a mandatory `Flag` (`xsd:boolean`), that its sibling mandatory `Flag`
+`void_transaction` is `boolean NOT NULL DEFAULT false`, and routes it to **U-S1**'s migration `0002`.
+No migration is written here. The same treatment covers F-1 and F-3 through F-9.
+**Because:** `PLAN.md` §6 U-6 says in terms: *"Must not: touch `db/migrations/**`. If the schema
+cannot satisfy a mandatory element, that is a **finding** — report it."* U-S1's `0002` is already
+scheduled and already carries three migration fixes (D-13, D-21, D-24); a further finding costs it
+almost nothing and costs the frozen schema nothing at all.
+**Alternative not taken:** Write `0002` myself. It is one line, and it is somebody else's file, on a
+branch three other coders are about to rebase onto.
+**Reversal cost:** n/a.
+**Confidence:** high on the defect (XSD line 1127 and tech. desc. v1.5.3 §6.1 agree); **medium** on
+the fix being a straight retype, because `NOT NULL DEFAULT false` on an existing nullable column
+silently reinterprets any row already carrying `NULL` as "not training" — irrelevant today, since no
+rows exist, and worth U-S1 stating rather than discovering.
