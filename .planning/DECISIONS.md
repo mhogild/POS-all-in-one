@@ -1198,3 +1198,112 @@ anyway**, because a reader skimming the code could mistake a dev mechanism for a
 comparison turns it into a fatal `SigningKeyUnusableError` rather than a silent wrong-key signature.
 And `signing-port.test.ts:176`'s `not.toContain('99999999')` runs against a message containing a
 random UUID, so it is theoretically flaky.
+
+### U-5 delta re-review — **CLEARED** (2026-09-06)
+
+All four blockers confirmed fixed **by execution**, and the reviewer judged each fix stronger than the
+minimum: F-1 is a real canonicaliser rather than a patch, F-3 removes the disagreement instead of
+papering over it, F-4's replacement asserts the fact directly rather than by difference, and the AC-3
+rebuild now proves the fix on the path that matters. **Goldens byte-identical with
+`RENDERER_VERSION` unchanged** is the correct signal that nothing changed for valid input.
+
+**The canonicaliser survived a real attack** — eleven axes (nested objects, nested arrays of objects,
+array length, array-vs-object, `null` vs absent, `undefined` vs absent, `''` vs `null`, quote/brace
+injection, bigint vs string, number vs string, boolean vs string), **no collision found**. Keys *and*
+string values both go through `JSON.stringify`, so structural characters inside data are escaped and
+cannot be confused with structure.
+
+**One dependency worth knowing is load-bearing rather than incidental:** a rule built with
+`Object.create({label:'PROTO-LABEL'})` and an own `rate` prints the **own** property, because
+`normaliseValue` flattens to a plain object *before* either `canonicalKey` or `rule.label` reads it.
+The grouping key and the printed label therefore cannot disagree about which properties exist.
+
+**F-4 reproduced exactly:** the rewritten suite gives **4 failures** against the no-word/no-banner
+mutant where the old file gave 1.
+
+## D-57 · Fold the U-5 reviewer's three MEDIUM findings into the U-5 branch rather than into U-S1
+**Date:** 2026-09-06 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** NF-1, NF-3 and NF-4 — plus the golden-CRLF fix, the F-7 test question and NF-5 — go into
+**one follow-up commit on `build/2b-u5-receipt`** before it merges, not into U-S1.
+**Because:** all are one-to-three-line changes **in the boundary that was just written**, none moves
+the goldens, and all are cheapest while the module is in the author's head. It is also the reviewer's
+own recommendation, and it keeps U-S1 to schema and shared-fixture work rather than mixing in
+module-internal hardening.
+**NF-3 is the one that would have hurt.** The boundary validates every string exhaustively and **no
+amount at all**, so JS `number`s on the money path render, digest and store silently corrupt amounts
+with no error — `40.00.,25`, `5.000,.5`, `1.2.3,45` — and the append-only journal then keeps them for
+five years. A direct **CONTRACT §3.2 / C7** violation ("no float anywhere, at any layer") on the
+receipt path, in the module meant to be the exhaustive input gate. Not reachable from the real read
+path (both drivers pin `PG_TYPE.INT8 → bigint`, every amount column is `bigint NOT NULL`), so the
+exposure is **U-4 hand-constructing a source** — which is precisely why the check belongs at U-5's
+boundary and not in U-4.
+**Alternative not taken:** defer all six to U-S1. It would put module-internal hardening into a
+migration unit, and would leave NF-3 open across the U-4 build — the reviewer said plainly it would
+not merge U-4 with NF-3 open.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-58 · Invisible characters are rejected; visible-but-wide characters are accepted
+**Date:** 2026-09-06 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** Take the reviewer's **option (c)** for NF-2, not option (a). Replace the enumerated
+forbidden-character list with `/[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}]/u` (NF-1), and for NF-2 **fix
+the `width()` docstring and the invariant's name to say "code points"** rather than rejecting wide
+characters.
+**Because:** the two findings pull in opposite directions and the line has to be drawn deliberately.
+**Invisible characters are rejected because they can forge layout undetectably** — executed, a
+payment label of `Kontant` + 20×ZWSP is **40 code points, passing the ≤40 invariant, but 20 visible
+columns**, pulling the amount ~14 columns out of line; and U+00AD renders as a **hyphen** on many
+devices, on a document where a hyphen is the sign character. **Visible-but-wide characters are
+accepted because they only look wide** — a CJK name is 38 code points and ~68 columns, `☕ Kaffe ☕ …`
+is 36 and ~41, but nothing is hidden and nothing is forged.
+The deciding factor against rejecting wide characters: **an emoji in a product name is entirely
+realistic, and a hard rejection means a failed sale at the till over a cosmetic misalignment.** 2b is
+about the integrity of the statutory record, not print aesthetics. What is not acceptable is the
+module *claiming* a column guarantee it does not provide — an overclaiming docstring is exactly what
+produced F-1.
+The Unicode-property form is also strictly better than an enumerated deny-list: **an enumerated list
+is not closed under future Unicode additions, and this record outlives the Unicode version that wrote
+it.** Two consequences accepted deliberately: U+FEFF becomes rejected rather than collapsed (correct —
+a BOM mid-string is not whitespace), and ZWJ becomes rejected, which rejects multi-person emoji
+sequences.
+**Alternative not taken:** reject East-Asian Wide/Fullwidth, `\p{Emoji_Presentation}` and `\p{M}` at
+the boundary. Consistent with "reject, don't guess", but it fails legitimate product names at the
+till. The third option — implementing an East-Asian width table — is dead on arrival: that is a data
+table living outside this repository, which is precisely what D-34 banned `Intl` for.
+**Reversal cost:** cheap either way. **Confidence:** medium-high. What would change my mind: a real
+Danish café catalogue that routinely contains CJK or emoji product names *and* a printer that clips
+rather than wraps.
+
+## D-59 · Remove the golden test's CRLF normalisation instead of keeping it green
+**Date:** 2026-09-06 · **Phase:** build (driver)
+**Decided:** The golden comparison reads with plain `readFileSync(..., 'utf8')` and compares exactly,
+**plus** a new assertion that the golden file on disk contains no `\r` at all.
+**Because:** `.split('\r\n').join('\n')` was masking. It **untests the `.gitattributes` rule** — delete
+`-text`, let a tool rewrite the file, and the suite stays green — and it holds the two sides of the
+same comparison to different standards, since `assertRenderInvariants` asserts no CR on the rendered
+side while the golden side tolerated it. F-2's whole thesis is that line endings must not vary.
+**A golden going red because the working tree holds CRLF goldens is the correct behaviour**: it is the
+fixture reporting that the checkout is wrong. Making it green through a rebase converts a true signal
+into silence — and this run has now found **five stale-record defects**, every one of them something
+nothing was checking.
+**Alternative not taken:** keep the normalisation because it survived the rebase. Optimising a test
+for surviving a rebase is optimising for the wrong thing.
+**The underlying observation is real and is being written down rather than absorbed:**
+`.gitattributes` does **not** protect intermediate rebase states, because the attributes file is
+itself being replayed alongside the content. `.git/info/attributes` is not replayed. That is a note,
+not a laxer assertion. **Third CRLF problem in this repository in this run.**
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-60 · Two additions to the D-55 obligations register, from U-5's review
+**Date:** 2026-09-06 · **Phase:** build (driver)
+**Decided:** Add to D-55:
+**(9)** Whichever unit owns product/catalogue import must reject the same control- and
+format-character class **at the point of entry**. U-5's `render` rejection is the last line of defence
+and must hold — but a tab or a control character in a product name is a broken CSV import, and a hard
+failure at `render` surfaces **at the till, mid-sale**. The café should hit it while editing a
+product, not while a customer waits.
+**(10)** `tax_rule` values must be JSON-plain. NF-4's fix makes `render` reject a `Date` or a `Map`
+rather than flattening it to `{}`, so U-4 must not build rules carrying non-plain objects — the
+persisted `jsonb` round trip would otherwise change the grouping between render and re-derivation and
+report a mismatch on a **genuine** record.
+**Because:** both were found by a gate that could not itself close them, and neither is visible from
+`PLAN.md` §6 U-4. **Confidence:** high.
