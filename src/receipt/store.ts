@@ -153,8 +153,9 @@ export async function readRenderedReceipt(
  * the old document rather than replacing it, which is what lets "re-derives exactly as issued"
  * survive a renderer change at all.
  *
- * `ORDER BY renderer_version` — a text sort over a caller-controlled constant, which is total and
- * stable. Deliberately NOT `ORDER BY rendered_at`: CONTRACT §3.3 is emphatic that nothing in this
+ * `ORDER BY renderer_version COLLATE "C"` — a byte-order sort. Without the explicit collation the
+ * order is the database's default, which differs between PGlite and Postgres 17: the exact
+ * PGlite-versus-Postgres divergence class P-D2 exists to catch, hidden in an ORDER BY. Deliberately NOT `ORDER BY rendered_at`: CONTRACT §3.3 is emphatic that nothing in this
  * system orders by a timestamp, and two rows written in one transaction share `now()` exactly.
  */
 export async function readRenderedReceipts(
@@ -165,7 +166,7 @@ export async function readRenderedReceipts(
     `SELECT id, transaction_id, bytes, content_type, renderer_version, rendered_at
        FROM rendered_receipt
       WHERE transaction_id = $1
-      ORDER BY renderer_version`,
+      ORDER BY renderer_version COLLATE "C"`,
     [transactionId],
   );
   return rows.map(toStored);
