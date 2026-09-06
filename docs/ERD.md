@@ -1,0 +1,360 @@
+# ERD — the event core
+
+**Item 2b, build unit U-6. This is the project's first ERD**, and it is 2b's deliverable
+(SPEC **AC-16**, PLAN §6 U-6). `docs/ARCHITECTURE.md` said *"no ERD yet, and that is correct —
+the first one is item 2b's deliverable, drawn from the frozen event contract."* This is it.
+
+**Drawn from:** `docs/CONTRACT.md` **v1.2.0** (the frozen contract, §3) ·
+**checked against:** `db/migrations/0001_event_core.sql` as it actually stands.
+
+> **This file is machine-checked.** `tests/compliance/field-contract.test.ts` parses
+> `0001_event_core.sql` and asserts that the set of tables here and the set of tables there are
+> **equal** — a table added to the migration and not drawn here fails the suite, and so does a table
+> drawn here that does not exist. It also asserts every `table.column` named in
+> `docs/COMPLIANCE-MAP.md` exists. Keep the "Every table" list below in sync; the diagrams are prose
+> to the test, the list is not.
+
+---
+
+## 1. The whole schema, relationships only
+
+**16 tables.** Twelve are joined by foreign keys. The three `proj_*` projections have **no foreign
+keys at all**, deliberately — they are derived, rebuilt rather than edited, and nothing may be read
+from them that cannot be recomputed from the journal (P-D4). `schema_migrations` is runner
+bookkeeping and stands alone. *(The count is asserted by the test against the parsed migration, so
+it cannot drift.)*
+
+```mermaid
+erDiagram
+    COMPANY                     ||--o{ LOCATION                   : "operates"
+    COMPANY                     ||--o{ CASH_REGISTER              : "owns"
+    LOCATION                    ||--o{ CASH_REGISTER              : "houses"
+    COMPANY                     ||--o{ EMPLOYEE                   : "employs"
+    COMPANY                     ||--|| CONSECUTIVE_NUMBER_COUNTER : "one counter per CVR"
+
+    COMPANY                     ||--o{ SIGNING_KEY                : "holds"
+    CASH_REGISTER               ||--o{ SIGNING_KEY                : "resolved per register"
+    SIGNING_KEY                 ||--o{ CHAIN_SEGMENT              : "opens"
+    CASH_REGISTER               ||--o{ CHAIN_SEGMENT              : "one chain per register"
+
+    COMPANY                     ||--o{ JOURNAL_EVENT              : "scopes"
+    LOCATION                    ||--o{ JOURNAL_EVENT              : "scopes"
+    CASH_REGISTER               ||--o{ JOURNAL_EVENT              : "records"
+    EMPLOYEE                    ||--o{ JOURNAL_EVENT              : "performs"
+
+    JOURNAL_EVENT               ||--|| JOURNAL_TRANSACTION        : "finalises into"
+    COMPANY                     ||--o{ JOURNAL_TRANSACTION        : "scopes"
+    CASH_REGISTER               ||--o{ JOURNAL_TRANSACTION        : "chains"
+    SIGNING_KEY                 ||--o{ JOURNAL_TRANSACTION        : "signs"
+    CHAIN_SEGMENT               ||--o{ JOURNAL_TRANSACTION        : "contains"
+    JOURNAL_TRANSACTION         ||--o{ JOURNAL_TRANSACTION        : "corrects"
+
+    JOURNAL_TRANSACTION         ||--o{ TRANSACTION_LINE           : "itemises"
+    JOURNAL_TRANSACTION         ||--o{ TRANSACTION_PAYMENT        : "is tendered by"
+    JOURNAL_TRANSACTION         ||--o{ RENDERED_RECEIPT           : "issues"
+
+    PROJ_REGISTER_DAY_TOTALS    }o..o{ JOURNAL_TRANSACTION        : "derived from (no FK)"
+    PROJ_TENDER_TOTALS          }o..o{ TRANSACTION_PAYMENT        : "derived from (no FK)"
+    PROJ_SELLER_TOTALS          }o..o{ JOURNAL_TRANSACTION        : "derived from (no FK)"
+
+    SCHEMA_MIGRATIONS {
+        text version "runner bookkeeping; no relationships"
+    }
+```
+
+> **`JOURNAL_EVENT ||--|| JOURNAL_TRANSACTION` is one-to-**at-most**-one.** Mermaid has no
+> `||--o|`-with-optionality that reads cleanly here. In the schema it is
+> `journal_transaction.event_id NOT NULL UNIQUE` → `journal_event(event_id)`: every transaction has
+> exactly one originating event, and an event has at most one transaction. Six of the ten event
+> types (`sale.started`, `sale.line_added`, `sale.discontinued`, `report.*`, `system.clock_adjusted`)
+> produce **no** transaction row at all.
+
+---
+
+## 2. The journal core, with attributes
+
+The five **protected** tables (`docs/CONTRACT.md` §7.5, as corrected by **D-15**): no application
+code path may `UPDATE` or `DELETE` any of them.
+
+```mermaid
+erDiagram
+    JOURNAL_EVENT {
+        uuid        event_id                 PK "CLIENT-minted UUID v7. THE DEDUP KEY (AC-2, C3)"
+        uuid        company_id               FK ""
+        uuid        location_id              FK "nullable"
+        uuid        cash_register_id         FK "nullable"
+        uuid        employee_id              FK "nullable"
+        text        event_type                  "CHECK: the ten types of CONTRACT §4"
+        timestamptz occurred_at                 "UTC instant. THE TRUTH. Never ordered by"
+        timestamptz recorded_at                 "default now()"
+        jsonb       payload                     ""
+        integer     schema_version              "CHECK >= 1"
+        text        saft_predefined_basic_id    "basicType 13; CHECK 13001-13028. U-6 maps"
+        text        saft_event_type             "SAF-T eventType - free string, NOT a code"
+    }
+
+    JOURNAL_TRANSACTION {
+        uuid        id                       PK ""
+        uuid        event_id                 FK "NOT NULL UNIQUE - provenance, and AC-2's dedup key"
+        uuid        company_id               FK ""
+        uuid        cash_register_id         FK ""
+        text        nr                          "SERVER, per CVR. UNIQUE(company_id, nr). Signed"
+        text        trans_id                    "CLIENT. UNIQUE(company_id, trans_id). Signed"
+        text        trans_type                  "pointer to a basics row of basicType 11. Signed"
+        date        trans_date                  "Europe/Copenhagen rendering. Signed"
+        time        trans_time                  "CHECK whole seconds - hh-mm-ss is signed"
+        text        emp_id                      "Signed"
+        bigint      trans_amnt_in_minor         "CHECK >= 0. Signed as 2 decimals"
+        bigint      trans_amnt_ex_minor         "CHECK >= 0. Signed as 2 decimals"
+        text        currency                    "CHECK ISO-4217 shape"
+        text        amnt_tp                     "C or D. NOT one of the 11 signed fields"
+        boolean     void_transaction            "NOT NULL DEFAULT false"
+        text        training_id                 "SAF-T trainingID. NULLABLE - see the defect note"
+        text        signature                   "base64. CHECK 1..999"
+        text        previous_signature          "literal 0 at a chain head. CHECK 1..999"
+        text        signed_message              "persisted VERBATIM (P-D8)"
+        uuid        signing_key_id           FK ""
+        uuid        chain_segment_id         FK ""
+        text        receipt_digest              "SHA-256 hex. NOT covered by the OCES3 signature"
+        uuid        corrects_transaction_id  FK "self-reference. A PRODUCT decision (C-05)"
+        text        correction_kind             "full_cancellation or partial_refund"
+        timestamptz started_at                  "nullable"
+        timestamptz finalised_at                ""
+    }
+
+    TRANSACTION_LINE {
+        uuid    id                 PK ""
+        uuid    transaction_id     FK ""
+        text    nr                    "UNIQUE(transaction_id, nr)"
+        text    line_id               ""
+        text    line_type             "pointer to a basics row of basicType 05"
+        bigint  line_amnt_in_minor    "CHECK >= 0"
+        bigint  line_amnt_ex_minor    "CHECK >= 0"
+        text    amnt_tp               "C or D"
+        text    art_id                "nullable"
+        numeric qnt                   "numeric(24,6), CHECK >= 0. Read as a STRING, never a number"
+        jsonb   tax_rule              "THE RULE AS APPLIED, ON THE LINE (AC-3, C7, R-10)"
+    }
+
+    TRANSACTION_PAYMENT {
+        uuid    id                       PK ""
+        uuid    transaction_id           FK ""
+        text    payment_type                "SAF-T paymentType - a POINTER, not a 12xxx code"
+        text    saft_predefined_basic_id    "basicType 12; CHECK 12001-12999. U-6 maps"
+        bigint  amount_minor                "CHECK >= 0"
+        text    emp_id                      "NOT NULL - the XSD requires empID per payment"
+        text    cur_code                    "nullable; NULL means the transaction's currency"
+        numeric exch_rt                     "numeric(24,6), CHECK >= 0"
+        text    digital_payment_ref         "SAF-T paymentRefID (X-04)"
+    }
+
+    RENDERED_RECEIPT {
+        uuid        id               PK ""
+        uuid        transaction_id   FK ""
+        bytea       bytes               ""
+        text        content_type        ""
+        text        renderer_version    "UNIQUE(transaction_id, renderer_version)"
+        timestamptz rendered_at         ""
+    }
+
+    JOURNAL_EVENT       ||--|| JOURNAL_TRANSACTION : "event_id"
+    JOURNAL_TRANSACTION ||--o{ TRANSACTION_LINE    : "transaction_id"
+    JOURNAL_TRANSACTION ||--o{ TRANSACTION_PAYMENT : "transaction_id"
+    JOURNAL_TRANSACTION ||--o{ RENDERED_RECEIPT    : "transaction_id"
+    JOURNAL_TRANSACTION ||--o{ JOURNAL_TRANSACTION : "corrects_transaction_id"
+```
+
+### The three constraints a reader will look for, and where they are
+
+| What it guarantees | Where |
+|---|---|
+| One gap-free consecutive series **per CVR**, spanning registers (**AC-5**, J-04) | `UNIQUE (company_id, nr)` + `consecutive_number_counter.company_id` **PK** |
+| No chain fork **inside** a segment — including a segment with two heads | `UNIQUE (chain_segment_id, previous_signature)` |
+| No chain fork **across** segments (goes live only if **U16** is answered "continue") | partial unique index `journal_transaction_chain_fork_idx` on `(cash_register_id, previous_signature) WHERE previous_signature <> '0'` |
+
+**Both chain constraints are kept and neither subsumes the other** — `docs/CONTRACT.md` §3.3 records
+that this was verified by probe across all four fork cases, not reasoned about.
+
+> ⚠️ **`training_id` is nullable `text` where SAF-T `trainingID` is a mandatory `Flag`
+> (`xsd:boolean`, `minOccurs` default 1, XSD v1.0.4 line 1127; technical description v1.5.3 §6.1
+> marks it **M 1..1**).** Its sibling mandatory `Flag`, `voidTransaction`, is
+> `boolean NOT NULL DEFAULT false`. The asymmetry is a defect, not a design; it is registered in
+> `docs/SAFT-SUFFICIENCY.md` §5 and routed to **U-S1**'s migration `0002`. U-6 does not touch
+> `db/migrations/**`.
+
+---
+
+## 3. The dimensions and the signing material
+
+```mermaid
+erDiagram
+    COMPANY {
+        uuid        id         PK ""
+        text        cvr           "8 digits. CHECK. This is what reaches companyIdent in the signed string"
+        text        name          ""
+        timestamptz created_at    ""
+    }
+
+    LOCATION {
+        uuid        id         PK ""
+        uuid        company_id FK ""
+        text        name          ""
+        timestamptz created_at    ""
+    }
+
+    CASH_REGISTER {
+        uuid        id                   PK ""
+        uuid        company_id           FK ""
+        uuid        location_id          FK ""
+        text        register_id             "SAF-T registerID (String100). ONE OF THE 11 SIGNED FIELDS"
+        text        system_serial_number    "the statutory system serial. NEVER signed"
+        timestamptz created_at              "UNIQUE(company_id, register_id)"
+    }
+
+    EMPLOYEE {
+        uuid        id         PK ""
+        uuid        company_id FK ""
+        text        emp_id        "SAF-T empID. One of the 11 signed fields. UNIQUE(company_id, emp_id)"
+        text        name          "nullable - see the SAF-T employee gap"
+        timestamptz created_at    ""
+    }
+
+    SIGNING_KEY {
+        uuid        id               PK ""
+        uuid        company_id       FK "AC-9: resolution is per (company, register). No global cert"
+        uuid        cash_register_id FK ""
+        text        key_version         "SAF-T keyVersion. UNIQUE(company, register, key_version)"
+        text        certificate_pem     "SAF-T certificateData. Identifies US, the leverandoer"
+        timestamptz valid_from          ""
+        timestamptz valid_to            "nullable"
+        timestamptz created_at          ""
+    }
+
+    CHAIN_SEGMENT {
+        uuid        id               PK ""
+        uuid        company_id       FK ""
+        uuid        cash_register_id FK ""
+        uuid        signing_key_id   FK ""
+        text        seed_signature      "literal 0 at a first chain. Keeps U16 open (AC-11)"
+        timestamptz opened_at           ""
+        timestamptz closed_at           "nullable"
+    }
+
+    CONSECUTIVE_NUMBER_COUNTER {
+        uuid   company_id PK "PK IS THE SCOPE: per CVR, spanning registers (AC-5)"
+        bigint next_value    "CHECK >= 1. UPDATE ... RETURNING inside the caller's transaction"
+    }
+
+    COMPANY       ||--o{ LOCATION                   : "company_id"
+    COMPANY       ||--o{ CASH_REGISTER              : "company_id"
+    LOCATION      ||--o{ CASH_REGISTER              : "location_id"
+    COMPANY       ||--o{ EMPLOYEE                   : "company_id"
+    COMPANY       ||--o{ SIGNING_KEY                : "company_id"
+    CASH_REGISTER ||--o{ SIGNING_KEY                : "cash_register_id"
+    SIGNING_KEY   ||--o{ CHAIN_SEGMENT              : "signing_key_id"
+    COMPANY       ||--|| CONSECUTIVE_NUMBER_COUNTER : "company_id"
+```
+
+**`cash_register` carries two identifiers and they are never collapsed** (J-06 (a) and (b)).
+`register_id` is signed; `system_serial_number` is not. Two values, two obligations, two lifetimes.
+
+---
+
+## 4. The projections — derived only, and deliberately unconstrained
+
+```mermaid
+erDiagram
+    PROJ_REGISTER_DAY_TOTALS {
+        uuid   company_id        PK ""
+        uuid   cash_register_id  PK ""
+        date   business_date     PK "the Europe/Copenhagen trans_date, matching the signed string"
+        text   currency          PK ""
+        bigint total_in_minor       ""
+        bigint total_ex_minor       ""
+        bigint transaction_count    ""
+    }
+
+    PROJ_TENDER_TOTALS {
+        uuid   company_id        PK ""
+        uuid   cash_register_id  PK ""
+        date   business_date     PK ""
+        text   payment_type      PK "keyed on the POINTER, not a 12xxx code - what a Z report groups by"
+        text   currency          PK ""
+        bigint total_minor          "J-21 - separate totals per tender type"
+        bigint payment_count        ""
+    }
+
+    PROJ_SELLER_TOTALS {
+        uuid   company_id        PK ""
+        uuid   cash_register_id  PK ""
+        date   business_date     PK ""
+        text   emp_id            PK "J-25 - transactions and totals recorded separately per seller"
+        text   currency          PK ""
+        bigint total_in_minor       ""
+        bigint total_ex_minor       ""
+        bigint transaction_count    ""
+    }
+```
+
+**No foreign keys, on purpose.** A projection is a pure function of the event stream and is rebuilt,
+not edited; a foreign key would make a rebuild depend on delete order. They are the three tables
+outside the protected set that a later unit *is* expected to mutate.
+
+---
+
+## 5. Every table, what it discharges, and where it lands in SAF-T
+
+**This list is what the test checks.** It must name every table in `0001_event_core.sql` and no
+others.
+
+<!-- erd-tables -->
+
+| Table | SAF-T element it feeds | Discharges |
+|---|---|---|
+| `company` | `auditfile/company` (`companyIdent`) | J-03, AC-4 |
+| `location` | `company/location` | E-04, C5, AC-4 |
+| `cash_register` | `location/cashregister` (`registerID`) | **J-06 (a) + (b)**, AC-4 |
+| `employee` | `company/employees/employee` (`empID`) | J-07, AC-4 |
+| `signing_key` | `cashtransaction/keyVersion`, `certificateData` | R-6, AC-9, AC-11, J-12, J-13 |
+| `chain_segment` | — (internal; keeps **U16** open) | AC-11 |
+| `consecutive_number_counter` | — (internal; produces `cashtransaction/nr`) | AC-5, J-04, P-D6 |
+| `journal_event` | `cashregister/event` | AC-1, AC-2, **J-01**, J-05, J-19, J-20, J-22, J-17 |
+| `journal_transaction` | `cashregister/cashtransaction` | AC-3, AC-5, AC-6, AC-8, AC-13, AC-15, J-04, J-05, J-08–J-11, J-17 |
+| `transaction_line` | `cashtransaction/ctLine` | AC-3, C7, R-10 |
+| `transaction_payment` | `cashtransaction/payment` | J-18, J-21, X-04 |
+| `rendered_receipt` | — (statutory record, not a SAF-T element) | AC-15, D3, T-05, J-24 |
+| `proj_register_day_totals` | — (derived) | AC-2 |
+| `proj_tender_totals` | — (derived) | AC-2, **J-21** |
+| `proj_seller_totals` | — (derived) | AC-2, **J-25** |
+| `schema_migrations` | — (runner bookkeeping) | — |
+
+> `schema_migrations` is created by `db/migrate.ts`, not by `0001_event_core.sql`, so the test's
+> table-set comparison treats it as a known exception rather than expecting to find it in the
+> migration file.
+
+---
+
+## 6. What this ERD does **not** show
+
+Named so the gap is visible rather than discovered:
+
+* **No `basics` table.** SAF-T `company/basics` is **mandatory** and there is nowhere to build it
+  from for `transType` (basicType 11). See `docs/SAFT-SUFFICIENCY.md` §5 — this is a finding, not an
+  omission of this diagram.
+* **No addresses.** `company/streetAddress` and `location/streetAddress` are both **mandatory 1..U**
+  in SAF-T and neither table has an address column. Also §5 of the sufficiency proof.
+* **No `articles`, `periods`, `vatCodeDetails`, `generalLedger`, `customersSuppliers`.** The first
+  is item 3; the rest are recorded in the sufficiency proof with their dispositions.
+* **No database-level GRANTs and no backup posture** — SPEC **O-4**'s named residue
+  (bogføringsloven § 15 nr. 1–2), deferred with eyes open and sequenced before Milestone 1 exits.
+* **`0002`, U-S1's migration, is not drawn.** It does not exist yet. When it lands this file and the
+  test move together.
+
+---
+
+### Provenance
+
+Drawn 2026-09-05/06 from `docs/CONTRACT.md` v1.2.0 and `db/migrations/0001_event_core.sql` at
+`build/2b-u6-compliance`. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
+(`tools/authority/saf-t.zip`, read 2026-09-05) and **technical description v1.5.3** (March 2025,
+`tools/authority/technical-description-v153.pdf`, read 2026-09-05 with `pdftotext -raw`).
