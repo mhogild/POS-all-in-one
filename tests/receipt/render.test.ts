@@ -6,10 +6,17 @@
  *
  * *** WHAT THESE TESTS ARE DESIGNED NOT TO BE. *** The U-1 review BLOCKED a unit whose 103 tests
  * were largely one spelling each over a matrix, none of which could catch the narrowing that let
- * three bypasses through. So the assertions below are chosen to be DISCRIMINATING: several of them
- * name the plausible broken implementation they exist to reject, and the J-24 test in particular is
- * built to fail against the obvious wrong answer (print a minus sign) rather than merely to pass
- * against the right one.
+ * three bypasses through. The U-5 review then BLOCKED this file for the same disease in a subtler
+ * form: three tests asserted guarantees the code did not provide, and the headline J-24 assertion
+ * was satisfied by WHITESPACE rather than by the direction word — it passed against a mutant with
+ * no direction word and no direction banner anywhere on the paper.
+ *
+ * So the rules this file is now written under:
+ *   1. Every invariant is asserted over EVERY source rendered in the file, not over the two golden
+ *      fixtures the author happened to choose (`RENDER_INVARIANTS`).
+ *   2. Any test named for a hazard must exercise that hazard — nested rules for nested grouping,
+ *      two array orders for order-independence.
+ *   3. Assertions a mutant can satisfy by accident are rewritten until it cannot.
  */
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -22,16 +29,154 @@ import {
   receiptDigest,
   receiptText,
   render,
+  type ReceiptPayment,
+  type ReceiptSource,
 } from '../../src/receipt/render';
 import { GOLDEN, VAT_20, VAT_25, line, payment, source } from './fixture';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const golden = (name: string): Buffer => readFileSync(join(HERE, 'golden', `${name}.txt`));
+const RENDER_TS = join(HERE, '..', '..', 'src', 'receipt', 'render.ts');
+
+const golden = (name: string): string =>
+  // Normalised because `core.autocrlf` is true on the build machine. `.gitattributes` marks these
+  // files `-text` so git cannot rewrite them; this is belt-and-braces for a stale checkout.
+  readFileSync(join(HERE, 'golden', `${name}.txt`), 'utf8').split('\r\n').join('\n');
 
 /** The exact CHECK on `journal_transaction.receipt_digest` in `0001_event_core.sql`. */
 const DIGEST_SHAPE = /^[0-9a-f]{64}$/;
 
+// Built by code point, never typed as a literal: a raw control character in a test file is
+// invisible in review, which is the property this module refuses to allow in its own output.
+const CR = String.fromCharCode(13);
+const LF = String.fromCharCode(10);
+const TAB = String.fromCharCode(9);
+const NUL = String.fromCharCode(0);
+const BIDI_OVERRIDE = String.fromCharCode(0x202e);
+const COMBINING_RING = String.fromCharCode(0x030a);
+const NBSP = String.fromCharCode(0x00a0);
+const NNBSP = String.fromCharCode(0x202f);
+const RULE = '-'.repeat(40);
+
 const lines = (bytes: Uint8Array): string[] => receiptText(bytes).split('\n');
+
+/**
+ * Every source this file renders, so the invariants below are asserted about THE RENDERER rather
+ * than about two documents the author wrote.
+ *
+ * ⚠️ This registry is the direct fix for review finding F-9: the invariants that matter most —
+ * no CR, no line wider than the paper, no trailing whitespace — were previously checked over the
+ * two golden fixtures only, which are exactly the inputs least likely to break them.
+ */
+const RENDER_INVARIANTS: ReadonlyArray<{ readonly name: string; readonly source: ReceiptSource }> =
+  [
+    ...GOLDEN,
+    { name: 'no lines, no payments', source: source({ lines: [], payments: [] }) },
+    {
+      name: 'zero amounts',
+      source: source({
+        transAmntInMinor: 0n,
+        transAmntExMinor: 0n,
+        lines: [line({ lineAmntInMinor: 0n, lineAmntExMinor: 0n })],
+        payments: [payment({ amountMinor: 0n })],
+      }),
+    },
+    {
+      name: 'very large amounts',
+      source: source({
+        transAmntInMinor: 999999999999n,
+        transAmntExMinor: 799999999999n,
+        lines: [line({ lineAmntInMinor: 999999999999n, lineAmntExMinor: 799999999999n })],
+        payments: [payment({ amountMinor: 999999999999n })],
+      }),
+    },
+    {
+      name: 'adversarial — unbroken tokens, over-wide labels, every optional present',
+      source: source({
+        seller: {
+          cvr: '12345678',
+          name: 'Andelsselskabet Nordstjernen Kaffebar og Bageri ApS under stiftelse',
+          locationName: 'Nørrebrogade 123, 4. sal, 2200 København N',
+        },
+        register: {
+          registerId:
+            'REGISTER-IDENTIFIER-THAT-IS-EXACTLY-ONE-HUNDRED-CHARACTERS-LONG-01234567890123456789012345',
+        },
+        trainingId: 'T-1',
+        voidTransaction: true,
+        correctionKind: 'full_cancellation',
+        correctsTransactionNr: '000000000000000000000000000000004711',
+        amntTp: 'D',
+        transAmntInMinor: 2500n,
+        transAmntExMinor: 2000n,
+        lines: [
+          line({
+            nr: '1',
+            lineId: 'L1',
+            description:
+              'Supercalifragilisticexpialidocious-kaffe-med-havremælk-og-kanel-uden-mellemrum',
+            amntTp: 'D',
+          }),
+          line({
+            nr: '2',
+            lineId: 'L2',
+            description: 'Kanelsnegl',
+            artId: 'ART-2',
+            qnt: '123456.123456',
+            taxRule: { label: 'Moms 20% på fødevarer solgt til afhentning uden for åbningstiden' },
+          }),
+          line({ nr: '3', lineId: 'L3', description: undefined, artId: undefined, taxRule: {} }),
+        ],
+        payments: [
+          payment({
+            paymentType: 'BETALINGSMIDDEL-101',
+            label: 'Kontant betaling i danske kroner ved kassen',
+            amountMinor: 2500n,
+            curCode: 'EUR',
+            exchRt: '7.460000',
+            digitalPaymentRef:
+              'MP-9988-A-VERY-LONG-DIGITAL-PAYMENT-REFERENCE-WITH-NO-SPACES-AT-ALL-0123456789',
+          }),
+        ],
+      }),
+    },
+    {
+      name: 'every optional absent',
+      source: source({
+        seller: { cvr: '12345678', name: 'Café' },
+        lines: [line({ description: undefined, artId: undefined, qnt: undefined, taxRule: {} })],
+        payments: [payment({ label: undefined })],
+      }),
+    },
+  ];
+
+/** The invariants that make a rendered receipt a stable statutory artefact. */
+function assertRenderInvariants(src: ReceiptSource, name: string): void {
+  const text = receiptText(render(src).bytes);
+  expect(text, `${name}: no CR may reach the bytes`).not.toContain(CR);
+  expect(text, `${name}: no NUL`).not.toContain(NUL);
+  expect(text, `${name}: no TAB`).not.toContain(TAB);
+  // A non-breaking space is what `Intl.NumberFormat` emits as a group separator in several
+  // locales. Its absence is evidence the hand-rolled formatter is the one that ran.
+  expect(text, `${name}: no NBSP`).not.toContain(NBSP);
+  expect(text, `${name}: no narrow NBSP`).not.toContain(NNBSP);
+  expect(text.endsWith('\n'), `${name}: ends with a newline`).toBe(true);
+  expect(text.endsWith('\n\n'), `${name}: exactly one trailing newline`).toBe(false);
+  expect(text.normalize('NFC'), `${name}: output is NFC`).toBe(text);
+  for (const l of text.split('\n')) {
+    expect(l, `${name}: trailing whitespace in ${JSON.stringify(l)}`).toBe(l.trimEnd());
+    // Code points, not UTF-16 units: `æ` and `é` occupy one column of paper each.
+    expect([...l].length, `${name}: line wider than the paper: ${l}`).toBeLessThanOrEqual(40);
+  }
+}
+
+describe('render — invariants, over every source this file renders (F-9)', () => {
+  it.each(RENDER_INVARIANTS.map((c) => [c.name, c.source] as const))(
+    'holds every rendering invariant for: %s',
+    (name, src) => {
+      assertRenderInvariants(src, name);
+    },
+  );
+});
 
 describe('render — determinism (PLAN §6 U-5 verification 1)', () => {
   it('re-rendering the same transaction produces the same bytes and the same digest', () => {
@@ -46,40 +191,28 @@ describe('render — determinism (PLAN §6 U-5 verification 1)', () => {
     expect(third.bytes).toEqual(first.bytes);
   });
 
+  it('does not mutate the caller`s object while normalising it', () => {
+    // `render` normalises into a COPY. A renderer that normalised in place would silently edit the
+    // transaction U-4 is about to append to the journal.
+    const src = source({ lines: [line({ description: 'Kaffe, stor ' })] });
+    const snapshot = (v: unknown): string =>
+      JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? String(x) : x));
+    const before = snapshot(src);
+    render(src);
+    expect(snapshot(src)).toBe(before);
+  });
+
   it('pins the exact bytes of every golden document, so a change cannot land quietly', () => {
     // ⚠️ IF THIS FAILS, THE OUTPUT BYTES CHANGED. That is allowed — but it REQUIRES a new
     // `RENDERER_VERSION`, because `rendered_receipt` stores the version WITH the bytes and a
     // receipt is only reproducible against the renderer that made it. Do not regenerate the
     // golden file and move on; bump the version, and leave the old golden in place.
     for (const { name, source: src } of GOLDEN) {
-      expect(receiptText(render(src).bytes), `golden/${name}.txt`).toBe(
-        golden(name).toString('utf8'),
-      );
-    }
-  });
-
-  it('renders in bytes that carry no platform, clock or locale dependence', () => {
-    for (const { name, source: src } of GOLDEN) {
-      const text = receiptText(render(src).bytes);
-      expect(text, name).not.toContain('\r');
-      expect(text.endsWith('\n'), `${name} ends with exactly one newline`).toBe(true);
-      expect(text.endsWith('\n\n'), name).toBe(false);
-      // A non-breaking space is what `Intl.NumberFormat` emits as a group separator in several
-      // locales. Its absence is evidence the hand-rolled formatter is the one that ran.
-      expect(text, name).not.toContain(String.fromCharCode(0x00a0));
-      expect(text, name).not.toContain(String.fromCharCode(0x202f));
-      for (const l of text.split('\n')) {
-        expect(l, `trailing whitespace in ${name}: ${JSON.stringify(l)}`).toBe(l.trimEnd());
-        // Code points, not UTF-16 units: `æ` and `é` occupy one column of paper each.
-        expect([...l].length, `${name}: ${l}`).toBeLessThanOrEqual(40);
-      }
+      expect(receiptText(render(src).bytes), `golden/${name}.txt`).toBe(golden(name));
     }
   });
 
   it('derives its ordering from the data, not from the caller`s array order', () => {
-    // A renderer that walked `source.lines` in the order handed to it would produce different
-    // bytes here — and would then produce different bytes again when the same transaction was
-    // re-read from a database, where row order is whatever the planner chose.
     const forwards = source({
       lines: [
         line({ nr: '1', lineId: 'L1' }),
@@ -115,19 +248,57 @@ describe('render — determinism (PLAN §6 U-5 verification 1)', () => {
     expect(text.indexOf('1. En')).toBeLessThan(text.indexOf('2. To'));
     expect(text.indexOf('2. To')).toBeLessThan(text.indexOf('10. Ti'));
   });
+});
 
-  it('renders two identical split tenders identically, so their order cannot be observed', () => {
-    // `transaction_payment` has no business ordering key until D-21's migration lands, so the
-    // renderer sorts payments by CONTENT. This is the case that makes that sound: two legitimate
-    // 25,00 cash tenders on one 50,00 sale tie on every field, and ties are unobservable.
-    const twice = source({
-      transAmntInMinor: 5000n,
-      transAmntExMinor: 4000n,
-      payments: [payment({ amountMinor: 2500n }), payment({ amountMinor: 2500n })],
-    });
-    const text = receiptText(render(twice).bytes);
-    expect(text.split('Kontant (101)').length - 1).toBe(2);
-    expect(render(twice).bytes).toEqual(render(source({ ...twice })).bytes);
+describe('render — payment ordering is independent of the caller (F-5)', () => {
+  /** Renders every permutation of `payments` and returns the set of distinct digests. */
+  function digestsOverPermutations(payments: readonly ReceiptPayment[]): Set<string> {
+    const out = new Set<string>();
+    const permute = (rest: readonly ReceiptPayment[], acc: ReceiptPayment[]): void => {
+      if (rest.length === 0) {
+        out.add(render(source({ payments: acc })).digest);
+        return;
+      }
+      rest.forEach((p, i) => permute([...rest.slice(0, i), ...rest.slice(i + 1)], [...acc, p]));
+    };
+    permute(payments, []);
+    return out;
+  }
+
+  it('renders the same bytes for every permutation of a mixed tender list', () => {
+    const digests = digestsOverPermutations([
+      payment({ paymentType: '102', label: 'Dankort', amountMinor: 2500n }),
+      payment({ paymentType: '101', label: 'Kontant', amountMinor: 1500n }),
+      payment({ paymentType: '101', label: 'Kontant', amountMinor: 1000n, digitalPaymentRef: 'X' }),
+    ]);
+    expect(digests.size, 'array order must not be observable in the bytes').toBe(1);
+  });
+
+  it('renders the same bytes when a tender label is "" in one order and undefined in the other', () => {
+    // ⚠️ THE EXACT DEFECT REVIEW FINDING F-5 PROVED BY EXECUTION. `sortPayments` keyed on
+    // `label ?? ''` while the renderer branched on `label !== undefined`, so `''` and `undefined`
+    // SHARED a sort key and RENDERED DIFFERENTLY — the same two payments in two array orders
+    // produced different bytes, which is precisely what that function exists to prevent. The
+    // sanitisation boundary now collapses `''` to `undefined`, so the two agree by construction.
+    const empty = payment({ paymentType: '101', label: '', amountMinor: 2500n });
+    const absent = payment({ paymentType: '101', label: undefined, amountMinor: 2500n });
+    expect(render(source({ payments: [empty, absent] })).digest).toBe(
+      render(source({ payments: [absent, empty] })).digest,
+    );
+  });
+
+  it('renders two identical split tenders identically, and their order is unobservable', () => {
+    // The tie case the content sort relies on: two legitimate 25,00 cash tenders on one 50,00 sale
+    // tie on every field, so their relative order cannot reach the bytes. Named for this hazard,
+    // and now actually exercising it by rendering both orders of two distinct objects that compare
+    // equal on every field.
+    const a = payment({ amountMinor: 2500n });
+    const b = payment({ amountMinor: 2500n });
+    expect(a).not.toBe(b);
+    const forwards = render(source({ payments: [a, b] }));
+    const backwards = render(source({ payments: [b, a] }));
+    expect(backwards.bytes).toEqual(forwards.bytes);
+    expect(receiptText(forwards.bytes).split('Kontant (101)').length - 1).toBe(2);
   });
 });
 
@@ -135,28 +306,41 @@ describe('render — J-24, positive and negative amounts visibly distinguished',
   const increase = source({ amntTp: 'C', lines: [line({ amntTp: 'C' })] });
   const decrease = source({ amntTp: 'D', lines: [line({ amntTp: 'D' })] });
 
-  it('distinguishes direction by a WORD, not only by a sign character', () => {
+  /**
+   * Removes BOTH the sign character and all column padding.
+   *
+   * ⚠️ THE WHOLE POINT OF THIS HELPER, AND THE REASON REVIEW FINDING F-4 BLOCKED THIS UNIT.
+   * The previous version stripped only `-`. `row()` right-aligns by padding to
+   * `WIDTH - width(value)`, so a six-character `-40,00` and a five-character `40,00` leave a
+   * ONE-SPACE alignment difference — and the old assertion was satisfied by that whitespace rather
+   * than by any direction word. Mutation-tested at review: a renderer emitting `-${magnitude}` and
+   * an unconditional `** SALG **` banner — NO direction word and NO direction banner anywhere on
+   * the paper — passed the old test. It must not pass this one.
+   */
+  const withoutSignOrSpacing = (text: string): string =>
+    text.replaceAll('-', '').replace(/ +/g, ' ');
+
+  it('distinguishes direction by a WORD that survives losing the sign and the spacing', () => {
     const plus = receiptText(render(increase).bytes);
     const minus = receiptText(render(decrease).bytes);
     expect(plus).not.toBe(minus);
-
-    // *** THE DISCRIMINATING ASSERTION. *** Delete every `-` from both documents. If the only
-    // difference between a sale and a return were the minus sign — the obvious implementation, and
-    // the one P-D7/S-2 shows is worthless downstream, because the authority applies abs() before
-    // applying `amntTp` and swallows the sign — the two would now be identical and this fails.
-    const stripped = (text: string): string => text.replaceAll('-', '');
-    expect(stripped(minus)).not.toBe(stripped(plus));
+    expect(withoutSignOrSpacing(minus)).not.toBe(withoutSignOrSpacing(plus));
   });
 
-  it('states the direction in a full-width banner and beside every directed amount', () => {
+  it('names the direction in words, on the banner and beside every directed amount', () => {
+    // Asserted directly rather than by difference, so no amount of incidental formatting can
+    // satisfy it. These are the two facts a human reading the paper actually relies on.
     const minus = lines(render(decrease).bytes);
-    expect(minus.some((l) => l.includes('** RETUR **'))).toBe(true);
-    expect(minus.filter((l) => l.includes('RETUR')).length).toBeGreaterThan(1);
+    const plus = lines(render(increase).bytes);
 
-    const plus = receiptText(render(increase).bytes);
-    expect(plus).toContain('** SALG **');
-    // A sale must not be marked as a return anywhere, or the marker means nothing.
-    expect(plus).not.toContain('RETUR');
+    expect(minus.filter((l) => l.includes('** RETUR **')), 'return banner').toHaveLength(1);
+    expect(
+      minus.filter((l) => l.includes('RETUR')).length,
+      'RETUR beside the directed amounts too',
+    ).toBeGreaterThanOrEqual(4);
+
+    expect(plus.filter((l) => l.includes('** SALG **')), 'sale banner').toHaveLength(1);
+    expect(plus.filter((l) => l.includes('RETUR')), 'a sale is never marked RETUR').toHaveLength(0);
   });
 
   it('shows a mixed transaction`s directions per line rather than netting them away', () => {
@@ -165,22 +349,20 @@ describe('render — J-24, positive and negative amounts visibly distinguished',
         source({
           lines: [
             line({ nr: '1', lineId: 'L1', amntTp: 'C' }),
-            line({ nr: '2', lineId: 'L2', description: 'Retur kage', amntTp: 'D' }),
+            line({ nr: '2', lineId: 'L2', description: 'Returneret kage', amntTp: 'D' }),
           ],
         }),
       ).bytes,
     );
     const items = mixed.slice(mixed.indexOf('VARER'), mixed.indexOf('Total ekskl.'));
     expect(items).toContain('Kaffe, stor');
-    expect(items).toContain('Retur kage');
-    expect(items.split('RETUR').length - 1).toBe(1);
+    expect(items).toContain('Returneret kage');
+    expect(items.split('RETUR').length - 1, 'exactly one directed line').toBe(1);
   });
 });
 
 describe('render — AC-3, the tax rule lives on the line', () => {
   it('prints the rule recorded ON THE LINE, so a rate change cannot reach a historical receipt', () => {
-    // Same transaction, same amounts, different recorded rule. If the renderer looked a rate up
-    // anywhere — a constant, a config, a clock-dependent table — these two would render the same.
     const at25 = render(source({ lines: [line({ taxRule: VAT_25 })] }));
     const at20 = render(source({ lines: [line({ taxRule: VAT_20 })] }));
     expect(receiptText(at25.bytes)).toContain('Moms 25%');
@@ -188,9 +370,49 @@ describe('render — AC-3, the tax rule lives on the line', () => {
     expect(at20.bytes).not.toEqual(at25.bytes);
   });
 
-  it('keeps two different rules in two VAT groups even when their labels collide', () => {
-    // The grouping key is the WHOLE rule, canonicalised — not its label. Two rules that print the
-    // same but differ underneath must not be silently summed into one VAT figure.
+  it('keeps two rules apart when they differ only INSIDE A NESTED OBJECT (F-1)', () => {
+    // ⚠️ THE TEST THAT USED TO GIVE FALSE ASSURANCE. It exercised only FLAT rules, so it passed
+    // while the canonicaliser was `JSON.stringify(rule, Object.keys(rule).sort())` — whose second
+    // argument is a property ALLOW-LIST APPLIED AT EVERY DEPTH, not a top-level key order. Every
+    // nested object was serialised against a key list it shared no members with and came out as
+    // `{}`, so two lines at 25 % and 6,25 % differing only inside `applied` merged into ONE VAT
+    // group with ONE summed base — byte-committed, digested, and attested for five years.
+    //
+    // The distinguishing key `rate` is deliberately NOT also a top-level key, which is exactly
+    // what the old implementation needed in order to fail.
+    const rule = (rate: string) => ({ label: 'Moms', applied: { rate, ratePpm: rate } });
+    const text = receiptText(
+      render(
+        source({
+          transAmntInMinor: 10000n,
+          transAmntExMinor: 8000n,
+          lines: [
+            line({
+              nr: '1',
+              lineId: 'L1',
+              lineAmntInMinor: 5000n,
+              lineAmntExMinor: 4000n,
+              taxRule: rule('25%'),
+            }),
+            line({
+              nr: '2',
+              lineId: 'L2',
+              lineAmntInMinor: 5000n,
+              lineAmntExMinor: 4000n,
+              taxRule: rule('6.25%'),
+            }),
+          ],
+        }),
+      ).bytes,
+    );
+    const vat = text.slice(text.indexOf('MOMS\n'), text.indexOf('BETALING'));
+    expect(vat.split('Grundlag').length - 1, 'two rules must give two VAT groups').toBe(2);
+    // And the two bases must NOT have been summed into one figure.
+    expect(vat).toContain('40,00');
+    expect(vat).not.toContain('80,00');
+  });
+
+  it('keeps two different rules apart even when their labels collide', () => {
     const text = receiptText(
       render(
         source({
@@ -206,11 +428,55 @@ describe('render — AC-3, the tax rule lives on the line', () => {
     expect(text.split('Moms 25%').length - 1).toBe(2);
   });
 
-  it('is not confused by key order inside the rule object', () => {
-    // Object insertion order is not part of the data and must never reach the bytes.
-    const a = render(source({ lines: [line({ taxRule: { label: 'Moms 25%', code: 'X' } })] }));
-    const b = render(source({ lines: [line({ taxRule: { code: 'X', label: 'Moms 25%' } })] }));
+  it('is not confused by key order at any depth inside the rule', () => {
+    const a = render(
+      source({ lines: [line({ taxRule: { label: 'M', applied: { rate: '25%', id: 1 } } })] }),
+    );
+    const b = render(
+      source({ lines: [line({ taxRule: { applied: { id: 1, rate: '25%' }, label: 'M' } })] }),
+    );
     expect(b.bytes).toEqual(a.bytes);
+  });
+
+  it('carries a bigint inside a tax rule instead of throwing mid-finalisation (F-6)', () => {
+    // "Money is bigint minor units" is this codebase's rule (CONTRACT §3.2), so a rule carrying
+    // one is entirely plausible. The old canonicaliser raised a raw
+    // `TypeError: Do not know how to serialize a BigInt` from inside `JSON.stringify`, in the
+    // middle of a finalisation transaction.
+    const withBigint = () =>
+      render(source({ lines: [line({ taxRule: { label: 'Moms 25%', basisMinor: 4000n } })] }));
+    expect(withBigint).not.toThrow();
+    expect(receiptText(withBigint().bytes)).toContain('Moms 25%');
+
+    // And two rules differing ONLY in a bigint are still two rules — which is only observable
+    // inside one transaction, where a merge would collapse two VAT groups into one summed base.
+    const grouped = receiptText(
+      render(
+        source({
+          transAmntInMinor: 10000n,
+          transAmntExMinor: 8000n,
+          lines: [
+            line({
+              nr: '1',
+              lineId: 'L1',
+              lineAmntInMinor: 5000n,
+              lineAmntExMinor: 4000n,
+              taxRule: { label: 'M', basisMinor: 1n },
+            }),
+            line({
+              nr: '2',
+              lineId: 'L2',
+              lineAmntInMinor: 5000n,
+              lineAmntExMinor: 4000n,
+              taxRule: { label: 'M', basisMinor: 2n },
+            }),
+          ],
+        }),
+      ).bytes,
+    );
+    const vat = grouped.slice(grouped.indexOf('MOMS\n'), grouped.indexOf('BETALING'));
+    expect(vat.split('Grundlag').length - 1).toBe(2);
+    expect(vat).not.toContain('80,00');
   });
 
   it('computes VAT as in minus ex on the line, never by applying a rate', () => {
@@ -227,6 +493,137 @@ describe('render — AC-3, the tax rule lives on the line', () => {
     );
     expect(text).toContain('2,50');
     expect(text).not.toContain('10,00');
+  });
+});
+
+describe('render — the sanitisation boundary (F-2, F-3, NFC)', () => {
+  it('REJECTS a newline in a description instead of letting it forge receipt lines', () => {
+    // ⚠️ PROVEN AT REVIEW BY EXECUTION: a description carrying newlines produced a document with a
+    // fabricated `** ANNULLERET **` banner and a fabricated zero total, and `verifyStoredReceipt`
+    // reported `intact: true` — because the forgery IS the bytes that were rendered and digested.
+    // The append-only journal would then guarantee it could never be corrected.
+    const forged = `Kaffe${LF}${'='.repeat(40)}${LF}            ** ANNULLERET **`;
+    expect(() => render(source({ lines: [line({ description: forged })] }))).toThrow(
+      /lines\[0\]\.description contains a control or bidirectional character \(U\+000A/,
+    );
+  });
+
+  it('REJECTS a carriage return — the only path by which CRLF can reach the rendered bytes', () => {
+    // git cannot do this; untrusted input can.
+    expect(() => render(source({ lines: [line({ artId: `A${CR}B` })] }))).toThrow(/U\+000D/);
+  });
+
+  it('REJECTS a bidirectional override, which reorders a line about money without changing a byte', () => {
+    expect(() =>
+      render(source({ seller: { cvr: '12345678', name: `Kafe${BIDI_OVERRIDE}x` } })),
+    ).toThrow(/seller\.name contains a control or bidirectional character \(U\+202E/);
+  });
+
+  it('rejects rather than strips, and names both the field and the character', () => {
+    // D-43: never fabricate receipt text. Silently removing the character would issue a document
+    // that disagrees with the record it was rendered from, which is worse than refusing to issue.
+    try {
+      render(source({ lines: [line({ description: `a${TAB}b` })] }));
+      expect.unreachable('a control character must be refused');
+    } catch (error) {
+      const message = (error as Error).message;
+      expect(message).toContain('lines[0].description');
+      expect(message).toContain('U+0009');
+      expect(message).toContain('never silently stripped');
+    }
+  });
+
+  it('treats every optional arriving as null exactly as if it were absent (F-3)', () => {
+    // ⚠️ EVERY OPTIONAL ARRIVES AS `null` FROM A POSTGRES READ on the AC-3 re-derivation path.
+    // With `!== undefined` checks and no boundary, review proved this rendered
+    // "TRÆNING - IKKE GYLDIG KVITTERING" on a perfectly valid sale — inverting R-09, the one label
+    // this module itself calls dangerous rather than merely untidy — plus a fabricated
+    // "DELVIS RETURNERING" banner and two literal `null`s.
+    const asNull = render(
+      source({
+        trainingId: null as unknown as undefined,
+        correctionKind: null as unknown as undefined,
+        correctsTransactionNr: null as unknown as undefined,
+        lines: [
+          line({
+            description: null as unknown as undefined,
+            qnt: null as unknown as undefined,
+            artId: 'ART-100',
+          }),
+        ],
+        payments: [
+          payment({
+            label: null as unknown as undefined,
+            curCode: null as unknown as undefined,
+            exchRt: null as unknown as undefined,
+            digitalPaymentRef: null as unknown as undefined,
+          }),
+        ],
+      }),
+    );
+    const asUndefined = render(
+      source({
+        lines: [line({ description: undefined, qnt: undefined, artId: 'ART-100' })],
+        payments: [payment({ label: undefined })],
+      }),
+    );
+    expect(asNull.digest).toBe(asUndefined.digest);
+
+    const text = receiptText(asNull.bytes);
+    expect(text, 'a valid sale must not declare itself invalid').not.toContain('IKKE GYLDIG');
+    expect(text, 'no fabricated correction banner').not.toContain('RETURNERING');
+    expect(text, 'never print the four characters "null"').not.toContain('null');
+    expect(text).toContain('** SALG **');
+  });
+
+  it('treats an empty-string optional as absent', () => {
+    expect(render(source({ trainingId: '' })).digest).toBe(render(source()).digest);
+    expect(receiptText(render(source({ trainingId: '' })).bytes)).not.toContain('IKKE GYLDIG');
+  });
+
+  it('normalises to NFC, so the same visible text is the same bytes and the same width', () => {
+    const composed = render(source({ seller: { cvr: '12345678', name: 'Kafeå' } }));
+    const decomposed = render(
+      source({ seller: { cvr: '12345678', name: `Kafea${COMBINING_RING}` } }),
+    );
+    expect(decomposed.digest).toBe(composed.digest);
+  });
+
+  it('leaves the canonical signed string out of scope — this module never touches it', () => {
+    // The asymmetry is deliberate and recorded in CONTRACT §3: the RECEIPT is normalised, the
+    // 11-field SIGNED string is NOT, because a signature must reproduce whatever was actually
+    // signed, byte for byte, forever. Asserted structurally: this module imports no formatter.
+    const text = readFileSync(RENDER_TS, 'utf8');
+    expect(text).not.toContain("from '../format/canonical'");
+    expect(text).not.toContain('canonicalMessage');
+  });
+
+  it('collapses whitespace runs so a stray space cannot enter the digest forever', () => {
+    const clean = render(source({ lines: [line({ description: 'Kaffe, stor' })] })).digest;
+    for (const messy of ['Kaffe, stor ', ' Kaffe, stor', 'Kaffe,  stor', '  Kaffe,   stor  ']) {
+      expect(render(source({ lines: [line({ description: messy })] })).digest, messy).toBe(clean);
+    }
+  });
+
+  it('refuses a required field that is missing, rather than printing "null" or "undefined"', () => {
+    expect(() => render(source({ nr: null as never }))).toThrow(/nr is required and was null/);
+    expect(() => render(source({ empId: undefined as never }))).toThrow(
+      /empId is required and was undefined/,
+    );
+    expect(() => render(source({ transType: 42 as never }))).toThrow(
+      /transType must be a string, got number/,
+    );
+  });
+
+  it('refuses a tax rule that has no canonical form, naming the offending key', () => {
+    const circular: Record<string, unknown> = { label: 'M' };
+    circular['self'] = circular;
+    expect(() => render(source({ lines: [line({ taxRule: circular })] }))).toThrow(
+      /lines\[0\]\.taxRule\.self is circular/,
+    );
+    expect(() => render(source({ lines: [line({ taxRule: { label: 'M', f: () => 1 } })] }))).toThrow(
+      /lines\[0\]\.taxRule\.f is a function/,
+    );
   });
 });
 
@@ -315,13 +712,32 @@ describe('render — formatting and refusals', () => {
     expect(text).toContain('TOTAL inkl. moms (DKK)');
   });
 
-  it('shows the payment pointer itself, never a guessed 12xxx code', () => {
-    const text = receiptText(render(source()).bytes);
-    expect(text).toContain('Kontant (101)');
-    // `paymentType` is a pointer to a `basics` row of basicType 12; the 12xxx domain lives on THAT
-    // row and U-6 owns the mapping. Inferring one here would be a fabricated value on a statutory
-    // document (CONTRACT §4.2).
-    expect(text).not.toMatch(/\b12[0-9]{3}\b/);
+  it('renders the tender block EXACTLY as the pointer plus the caller`s label, and nothing else', () => {
+    // ⚠️ REPLACES A VACUOUS ASSERTION. The old test said the document contained no `12xxx`
+    // substring — true of almost any receipt, and satisfied by a renderer that printed nothing at
+    // all. `paymentType` is a POINTER to a `basics` row of basicType 12; the 12xxx domain lives on
+    // THAT row and U-6 owns the mapping, so inferring one here would be a fabricated value on a
+    // statutory document (CONTRACT §4.2). Asserted as exact block equality, which a renderer that
+    // substituted a code — or dropped the pointer — cannot satisfy.
+    const all = lines(
+      render(
+        source({
+          transAmntInMinor: 5000n,
+          transAmntExMinor: 4000n,
+          payments: [
+            payment({ paymentType: '101', label: 'Kontant', amountMinor: 2500n }),
+            payment({ paymentType: '102', label: undefined, amountMinor: 2500n }),
+          ],
+        }),
+      ).bytes,
+    );
+    const start = all.indexOf('BETALING');
+    expect(start).toBeGreaterThan(0);
+    expect(all.slice(start, all.indexOf(RULE, start))).toEqual([
+      'BETALING',
+      'Kontant (101)                      25,00',
+      '102                                25,00',
+    ]);
   });
 
   it('publishes a stable renderer version and content type, stored with every document', () => {
@@ -341,7 +757,7 @@ describe('render — the module`s own purity, read from its source', () => {
    * amount look nicer — not a proof. The proofs are the golden bytes and the AC-3 tests above.
    */
   it('contains no clock, locale, randomness, environment or filesystem call', () => {
-    const text = readFileSync(join(HERE, '..', '..', 'src', 'receipt', 'render.ts'), 'utf8');
+    const text = readFileSync(RENDER_TS, 'utf8');
     // Strip comments first: this file DISCUSSES `Intl` and `Date` at length, and a naive grep
     // would fail on the documentation that exists to prevent the very thing it is checking for.
     const code = text
@@ -349,8 +765,8 @@ describe('render — the module`s own purity, read from its source', () => {
       .split('\n')
       .filter((l) => !l.trimStart().startsWith('//'))
       .join('\n');
-    // Word-bounded, so `transDate` -- a STRING the caller supplies, already rendered to
-    // Europe/Copenhagen -- is not mistaken for the `Date` constructor.
+    // Word-bounded, so `transDate` — a STRING the caller supplies, already rendered to
+    // Europe/Copenhagen — is not mistaken for the `Date` constructor.
     for (const banned of [
       /\bDate\b/,
       /\bIntl\b/,
@@ -362,6 +778,22 @@ describe('render — the module`s own purity, read from its source', () => {
       /performance\.now/,
     ]) {
       expect(code, `render.ts must not reference ${String(banned)}`).not.toMatch(banned);
+    }
+  });
+
+  it('carries no raw control or bidirectional character in its own source', () => {
+    // The sanitiser's character class and the key separator are written as `\uXXXX` ESCAPES. A raw
+    // U+0000 in source is invisible in review — exactly the property this module refuses to allow
+    // in the documents it produces, so it should not tolerate it in itself either.
+    const text = readFileSync(RENDER_TS, 'utf8');
+    for (const ch of text) {
+      const code = ch.codePointAt(0) ?? 0;
+      const raw =
+        (code <= 0x1f && ch !== '\n' && ch !== '\r') ||
+        (code >= 0x7f && code <= 0x9f) ||
+        (code >= 0x202a && code <= 0x202e) ||
+        (code >= 0x2066 && code <= 0x2069);
+      expect(raw, `raw U+${code.toString(16)} in render.ts`).toBe(false);
     }
   });
 });

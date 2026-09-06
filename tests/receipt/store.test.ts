@@ -112,6 +112,37 @@ describe('rendered_receipt — retrievable and printable on demand (§ 22, § 64
     const all = await readRenderedReceipts(db, transactionId);
     expect(all.map((r) => r.rendererVersion)).toEqual(['text-40col-da-v1', 'text-40col-da-v2']);
   });
+
+  it('orders versions by BYTE order, not by the database`s default collation (F-7)', async () => {
+    // ⚠️ `ORDER BY renderer_version` alone takes the database's default collation, and that
+    // differs between PGlite and Postgres 17 — the exact PGlite-versus-Postgres divergence class
+    // P-D2 exists to catch, hidden in an ORDER BY. `COLLATE "C"` pins it to byte order on both.
+    //
+    // These three version strings discriminate: under byte order the uppercase `V` (0x56) sorts
+    // BEFORE the lowercase `v` (0x76), while a locale collation compares letters
+    // case-insensitively first and would give v1, v10, V2.
+    const db = await migratedDb();
+    await seed(db);
+    const src = source();
+    const rendered = render(src);
+    const { transactionId } = await appendTransaction(db, {
+      suffix: 'a',
+      digest: rendered.digest,
+      source: src,
+    });
+
+    const versions = ['text-v1', 'text-V2', 'text-v10'];
+    for (const [i, rendererVersion] of versions.entries()) {
+      await appendRenderedReceipt(db, {
+        id: `018f5f6e-0005-7000-8000-00000000e00${i}`,
+        transactionId,
+        rendered: { ...rendered, rendererVersion },
+      });
+    }
+
+    const all = await readRenderedReceipts(db, transactionId);
+    expect(all.map((r) => r.rendererVersion)).toEqual(['text-V2', 'text-v1', 'text-v10']);
+  });
 });
 
 describe('rendered_receipt — idempotent replay (AC-2, CONTRACT §3.4)', () => {

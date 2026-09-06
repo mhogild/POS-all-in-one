@@ -129,18 +129,31 @@ async function rebuildSource(db: Db, transactionId: string): Promise<ReceiptSour
     [transactionId],
   );
 
+  // ⚠️ *** THE `null`s FROM POSTGRES ARE PASSED STRAIGHT THROUGH, DELIBERATELY. ***
+  //
+  // This mapping used to launder eight nullable columns through `?? undefined`, and review finding
+  // F-3 was precisely that: nothing would make U-4 write those eight. Every optional here arrives
+  // as `null` from a real read, and the renderer's `!== undefined` checks then treated
+  // `training_id: null` as PRESENT — printing "TRÆNING - IKKE GYLDIG KVITTERING" on a valid sale,
+  // plus a fabricated correction banner and two literal `null`s.
+  //
+  // `render` now normalises `null` to absent at its own boundary, so this fixture hands it exactly
+  // what the driver produced. That makes this a real proof of the fix on the real re-derivation
+  // path, rather than a test that pre-cleans the very input it exists to exercise.
+  const nullable = (value: string | null): string | undefined => value as unknown as undefined;
+
   const lines: ReceiptLine[] = lineRows.map((r) => ({
     nr: r.nr,
     lineId: r.line_id,
     lineType: r.line_type,
-    // ⚠️ NO DESCRIPTION COLUMN EXISTS on `transaction_line` (a U-5 finding against J-02/R-03), so
-    // a rebuild from the journal alone can only offer `art_id`. The renderer falls back to it and
+    // NO DESCRIPTION COLUMN EXISTS on `transaction_line` (a U-5 finding against J-02/R-03), so a
+    // rebuild from the journal alone can only offer `art_id`. The renderer falls back to it and
     // never invents one.
     amntTp: r.amnt_tp as AmountType,
     lineAmntInMinor: r.line_amnt_in_minor,
     lineAmntExMinor: r.line_amnt_ex_minor,
-    qnt: r.qnt ?? undefined,
-    artId: r.art_id ?? undefined,
+    qnt: nullable(r.qnt),
+    artId: nullable(r.art_id),
     taxRule: r.tax_rule,
   }));
 
@@ -148,9 +161,9 @@ async function rebuildSource(db: Db, transactionId: string): Promise<ReceiptSour
     paymentType: r.payment_type,
     amountMinor: r.amount_minor,
     empId: r.emp_id,
-    curCode: r.cur_code ?? undefined,
-    exchRt: r.exch_rt ?? undefined,
-    digitalPaymentRef: r.digital_payment_ref ?? undefined,
+    curCode: nullable(r.cur_code),
+    exchRt: nullable(r.exch_rt),
+    digitalPaymentRef: nullable(r.digital_payment_ref),
   }));
 
   return {
@@ -167,7 +180,7 @@ async function rebuildSource(db: Db, transactionId: string): Promise<ReceiptSour
     transAmntInMinor: t.trans_amnt_in_minor,
     transAmntExMinor: t.trans_amnt_ex_minor,
     voidTransaction: t.void_transaction,
-    trainingId: t.training_id ?? undefined,
+    trainingId: nullable(t.training_id),
     signature: t.signature,
     previousSignature: t.previous_signature,
     lines,
