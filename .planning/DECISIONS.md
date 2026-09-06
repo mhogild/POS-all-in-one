@@ -1369,3 +1369,43 @@ work hardens AC-1's own second verification criterion.
 the guarantee either way.
 **Confidence:** high on keeping it. The honest caveat stands and is in the module header: this is
 defence in depth and cannot be complete.
+
+## D-62 · The U-5 coder corrected the reviewer's suggested guard, and was right to
+**Date:** 2026-09-06 · **Phase:** build/U-5 · **Would once have been:** a human gate
+**Decided:** NF-4's guard discriminates on the **prototype's constructor**, not on the reviewer's
+suggested `proto !== Object.prototype && proto !== null`.
+**Because:** the suggested form would also have rejected `Object.create({label:'PROTO-LABEL'})` — the
+prototype-flattening the **same reviewer** had identified two sections earlier as *load-bearing*,
+because it is what stops the grouping key and the printed label disagreeing about which properties
+exist. The suggestion would have broken the thing its author had just called essential. The coder
+caught it, said so, and implemented the discriminating form: `Object.create({...})`,
+`Object.create(null)` and a shadowed `{constructor:'x'}` key all stay accepted, while `Date`, `Map`,
+`Set` and class instances are refused. The `normaliseValue` → `canonicalKey` ordering dependency is
+now written into the code as load-bearing, with a test asserting the own `rate` prints and
+`PROTO-LABEL` never does.
+**Worth recording as a process point:** a reviewer's *fix* does not carry the authority its *finding*
+does. The finding was correct and executed; the suggested remedy was written without re-checking it
+against the reviewer's own earlier analysis. A coder that applies review suggestions verbatim would
+have shipped a regression.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-63 · F-7 settled by measurement rather than by a deliberately-broken push
+**Date:** 2026-09-06 · **Phase:** build/U-5
+**Decided:** The collation test reads `datcollate`, prints both orderings, asserts byte order
+unconditionally, and asserts the *relationship* conditioned on what it measured.
+**Because:** the reviewer found the test vacuous **locally** — dropping `COLLATE "C"` left 12/12
+passing, because PGlite's default collation is already byte order — and a green on both legs
+therefore said nothing about whether the unmutated code was doing work. The measurement settles it
+with evidence carried in the CI log rather than an assertion:
+```
+driver=pglite   datcollate=C           default=["text-V2","text-v1","text-v10"]  collate-C=[same]
+driver=postgres datcollate=en_US.utf8  default=["text-v1","text-v10","text-V2"]  collate-C=["text-V2","text-v1","text-v10"]
+```
+**It discriminates on exactly one leg, and the file now says so.** That is the first direct proof in
+this unit that the collation change does any work — obtained without a deliberately-broken push.
+**Alternative not taken:** push a mutant to observe red on the Postgres leg. It would have proven the
+same thing at the cost of a red CI run in the record.
+**Reversal cost:** none. **Confidence:** high.
+**Generalisable:** a leg-conditional assertion that *prints what it measured* is stronger than a
+uniform assertion that quietly holds for the wrong reason. U-3's concurrency test (D-10) reached the
+same shape independently, which is now twice in this item.
