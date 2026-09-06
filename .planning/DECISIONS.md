@@ -1409,3 +1409,46 @@ same thing at the cost of a red CI run in the record.
 **Generalisable:** a leg-conditional assertion that *prints what it measured* is stronger than a
 uniform assertion that quietly holds for the wrong reason. U-3's concurrency test (D-10) reached the
 same shape independently, which is now twice in this item.
+
+## D-64 · Add roadmap item 16 — the SAF-T statutory writer (E-10) — to Milestone 2
+**Date:** 2026-09-06 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** Added **item 16, "SAF-T Cash Register export — the statutory writer (E-10)"**, to
+Milestone 2, flagged as a **GA blocker**.
+**Because:** U-6 found that `ROADMAP.md` runs 1, 2a, 2b, 3–15 and has **no item for E-10 at all**,
+while `docs/SAFT-SUFFICIENCY.md` routes findings *"→ E-10"*. **Every one of those routes pointed at
+nothing.** The reviewer confirmed independently, and confirmed that all of U-6's *other* routed items
+(3, 4, 5, 6, 7, 10, 12, 15) do exist. Item 7's "bookkeeper export" is **not** this artifact — E-08
+says so explicitly; this is the authority-facing standard file the Danish rules require on demand.
+**Why Milestone 2 rather than Milestone 1:** 2b ships a **sufficiency proof, not the writer** (PLAN
+§6 U-6's Must-not), and the writer cannot be built until the data exists. U-6's F-4/F-5/F-6 establish
+that the mandated `company → location → cash register → transaction` hierarchy **cannot be exported
+today** — no address, no `taxRegistrationCountry`, no `basics`/`periods`/`vatCodeDetails`, and
+`employee` cannot produce its four mandatory children. Milestone 1 is *"a real café can run a real
+day"*, and an authority export is not needed for that; it **is** needed before GA.
+**Alternative not taken:** leave E-10 unscheduled and let the sufficiency document say so. It is
+honest but it loses the obligation — an unscheduled statutory export is exactly the kind of thing
+that is remembered at an audit rather than at a planning session.
+**Reversal cost:** cheap (a roadmap row). **Confidence:** high that it belongs on the roadmap;
+**medium on the placement** — if a customer is asked for a SAF-T export before Milestone 2 closes, it
+moves earlier. Note this is a **scheduling** call, not a legal one: *whether* the obligation exists
+was settled by item 2a, and only *when we build it* is mine.
+
+## D-65 · F-8 leads migration `0002`, at HIGH rather than the MEDIUM U-6 assigned it
+**Date:** 2026-09-06 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** `trans_type`'s missing length `CHECK` is **HIGH** and is the **first** item in U-S1's
+migration `0002`, not the last.
+**Because:** the U-6 reviewer rates it higher than the document does, and its reasoning is right.
+`docs/CONTRACT.md:317` puts **`transType` as field 4 of the 11 signed fields**, and because the
+canonical form is `;`-joined, an **empty** `trans_type` is representable and produces a signed string
+indistinguishable from a shifted field. Its siblings all carry length `CHECK`s; this one does not.
+**It is unfixable after signing:** a 40-character or empty value is accepted, signed, and appended to
+the immutable chain, and the defect surfaces only at E-10 export when the XSD rejects
+`IdentificationString36`. At that point the transaction cannot be re-signed, cannot be `UPDATE`d
+under append-only, and cannot be exported.
+Same class as the `register_id` cap defect review already caught once in U-0, **on a field in the
+same eleven.** That is twice, on the same eleven fields, from the same cause.
+**Alternative not taken:** leave it at MEDIUM and let it ride with the rest of `0002`. Same migration
+either way — but severity drives what gets dropped if `0002` is ever split, and this is the one that
+must not be.
+**Reversal cost:** cheap now (no data exists); **unbounded after go-live**, which is the point.
+**Confidence:** high.
