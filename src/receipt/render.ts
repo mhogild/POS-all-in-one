@@ -288,7 +288,24 @@ const DA = {
 // Pure formatting primitives.
 // ---------------------------------------------------------------------------
 
-/** Display width in CODE POINTS, so `æ`/`ø`/`å` count as one column. */
+/**
+ * Length in CODE POINTS. *** NOT display width, and this module does not know display width. ***
+ *
+ * Counting code points rather than UTF-16 units is what makes `æ`, `ø`, `å` and `é` occupy one
+ * unit each, which is the case that actually arises in Danish. It is NOT a column count:
+ * a CJK product name of 38 code points prints at roughly 68 columns, and `☕ Kaffe ☕` at 36
+ * code points prints at roughly 41. Measured at review.
+ *
+ * ⚠️ THE LINE THIS MODULE DRAWS, STATED SO IT IS NOT MISTAKEN FOR AN OVERSIGHT.
+ * INVISIBLE characters are REJECTED, because they can forge layout undetectably -- twenty
+ * zero-width spaces look like nothing and move an amount fourteen columns.
+ * VISIBLE-BUT-WIDE characters are ACCEPTED, because they only LOOK wide: an emoji or a CJK
+ * name in a product description is entirely realistic, and rejecting it would mean a failed
+ * sale at the till over a cosmetic issue. A wide receipt line is untidy; a forged one is not.
+ *
+ * So the wrapping below is code-point-accurate and column-approximate, and it says so rather
+ * than claiming otherwise. An overclaiming docstring is exactly what produced F-1.
+ */
 function width(text: string): number {
   return [...text].length;
 }
@@ -489,11 +506,35 @@ function formatQuantity(qnt: string): string {
 // ---------------------------------------------------------------------------
 
 /**
- * C0 controls, DEL, C1 controls, the Unicode line/paragraph separators, and the bidirectional
- * formatting characters. None has a legitimate place in a receipt field.
+ * Everything a receipt field may not contain, as UNICODE PROPERTIES rather than an enumerated
+ * list of code points.
+ *
+ *   Cc  control (C0, DEL, C1)        Cf  format -- and this is the one that matters
+ *   Co  private use                  Cs  surrogate
+ *   Zl  line separator               Zp  paragraph separator
+ *
+ * ⚠️ WHY A PROPERTY CLASS AND NOT A LIST. An enumerated deny-list is not closed under future
+ * Unicode additions, and this record outlives the Unicode version that wrote it. The first
+ * version of this guard listed the bidirectional overrides by hand and let through the entire
+ * invisible/format class: ZWSP, ZWNJ, ZWJ, WORD JOINER, INVISIBLE TIMES, TAG characters, and
+ * SOFT HYPHEN. Proven by execution at review -- a payment label of `Kontant` plus twenty ZWSPs
+ * is 40 CODE POINTS, so it passed the "no line wider than the paper" invariant, while occupying
+ * 20 visible columns and dragging the amount fourteen columns left of every other amount on the
+ * receipt. Caller text controlling document layout, again.
+ *
+ * U+00AD SOFT HYPHEN is the sharpest of them: it displays as a HYPHEN on many devices, and this
+ * is a document where a hyphen is the sign character (J-24).
+ *
+ * Two deliberate consequences, both accepted:
+ *   * U+FEFF is now REJECTED rather than collapsed as whitespace. A byte-order mark in the
+ *     middle of a product name is not whitespace, whatever `\s` thinks.
+ *   * ZERO WIDTH JOINER is rejected, which rejects multi-person emoji sequences. A receipt is
+ *     not the place to litigate that, and the alternative is admitting an invisible character.
+ *
+ * NOT rejected, deliberately: NBSP, NARROW NBSP and IDEOGRAPHIC SPACE are `Zs`, and they
+ * collapse to a single ordinary space through `WHITESPACE_RUN` below.
  */
-const FORBIDDEN_CHARACTER =
-  /[\u0000-\u001F\u007F-\u009F\u2028\u2029\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
+const FORBIDDEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}]/u;
 
 /**
  * The separator used inside composite sort and grouping keys.
@@ -565,6 +606,32 @@ function optionalText(value: unknown, field: string): string | undefined {
  * it carries neither display field its canonical form IS the printed label. Sanitising only the
  * two display fields would leave the fallback path unguarded.
  */
+/**
+ * A money magnitude. `bigint` or nothing.
+ *
+ * ⚠️ THE BOUNDARY USED TO VALIDATE EVERY STRING EXHAUSTIVELY AND NO AMOUNT AT ALL. A JavaScript
+ * `number` passed straight through to `formatMagnitude`, whose `toString().padStart(3, "0")`
+ * then produced a corrupt amount with no error whatever: review rendered
+ * `Total ekskl. moms 40.00.,25` and `Kontant (101) 1.2.3,45`, and the append-only journal would
+ * have kept them for five years. That is a direct CONTRACT §3.2 / C7 violation -- "no float
+ * anywhere, at any layer" -- going undetected in the module that is meant to BE the input gate.
+ * A mixed `bigint`/`number` pair was worse in a different way: a raw
+ * `TypeError: Cannot mix BigInt and other types` naming no field at all, from the module that
+ * otherwise says `render: payments[0].label contains ...`.
+ *
+ * Not reachable from the real read path -- both drivers pin `PG_TYPE.INT8` to `bigint` and every
+ * amount column is `bigint NOT NULL` -- so the exposure is a caller hand-constructing a source.
+ * Which is precisely why it belongs here rather than in U-4.
+ */
+function amount(value: unknown, field: string): MinorUnits {
+  if (typeof value !== 'bigint') {
+    throw new Error(
+      `render: ${field} must be bigint minor units (CONTRACT §3.2), got ${typeof value}`,
+    );
+  }
+  return value;
+}
+
 function normaliseValue(value: unknown, field: string, seen: Set<object>): unknown {
   if (value === null || value === undefined) return value;
   if (typeof value === 'string') return text(value, field);
@@ -575,6 +642,38 @@ function normaliseValue(value: unknown, field: string, seen: Set<object>): unkno
   }
   if (typeof value === 'object') {
     if (seen.has(value as object)) throw new Error(`render: ${field} is circular`);
+    // ⚠️ REJECT, DO NOT FLATTEN. `Object.entries` on a `Date`, a `Map` or a class instance
+    // returns NO own enumerable keys, so such a value used to normalise to `{}` -- the one
+    // place this boundary broke its own "reject, never replace" rule. Proven by execution at
+    // review: two tax rules differing only in a `Date`, and two differing only in a `Map`, each
+    // merged into ONE VAT group at `Grundlag 80,00` -- the exact F-1 symptom, reintroduced.
+    // The concrete failure is worse than a merge: U-4 builds a rule with `new Date(...)`,
+    // renders (grouping sees `{}`), persists to `jsonb` where the Date becomes a STRING, and on
+    // AC-3 re-derivation it groups differently and the bytes no longer match -- so
+    // `verifyStoredReceipt` reports a mismatch on a GENUINE record.
+    if (!Array.isArray(value)) {
+      // The discriminator is the PROTOTYPE'S constructor, not the value's own. That accepts
+      // plain data however it was built and rejects anything carrying state in internal slots:
+      //
+      //   {}                                  -> Object       accepted
+      //   Object.create({ label: 'x' })        -> Object       accepted  (see below -- REQUIRED)
+      //   Object.create(null)                  -> undefined    accepted
+      //   { constructor: 'shadowed' }          -> Object       accepted  (own key is not the proto)
+      //   new Date() / new Map() / new Rate()  -> Date/Map/... REJECTED
+      //
+      // ⚠️ `Object.create({ label: 'PROTO-LABEL' })` with an own `rate` MUST stay accepted, and
+      // this is load-bearing rather than incidental. `Object.entries`/`fromEntries` below
+      // flattens to OWN enumerable properties BEFORE either `canonicalKey` or `rule.label` reads
+      // the rule, so the grouping key and the printed label can never disagree about which
+      // properties exist. Rejecting inherited-property objects here would not make that safer;
+      // it would only move the flattening somewhere less visible.
+      const proto = Object.getPrototypeOf(value as object) as { constructor?: unknown } | null;
+      const ctor = proto === null ? undefined : proto.constructor;
+      if (ctor !== undefined && ctor !== Object) {
+        const name = (value as object).constructor?.name ?? 'non-plain object';
+        throw new Error(`render: ${field} is a ${name}, which has no canonical form`);
+      }
+    }
     seen.add(value as object);
     const result = Array.isArray(value)
       ? value.map((item, i) => normaliseValue(item, `${field}[${i}]`, seen))
@@ -608,8 +707,8 @@ function normaliseLine(line: ReceiptLine, index: number): ReceiptLine {
     lineType: text(line?.lineType, `${at}.lineType`),
     description: optionalText(line?.description, `${at}.description`),
     amntTp: line?.amntTp === 'D' ? 'D' : 'C',
-    lineAmntInMinor: line?.lineAmntInMinor,
-    lineAmntExMinor: line?.lineAmntExMinor,
+    lineAmntInMinor: amount(line?.lineAmntInMinor, `${at}.lineAmntInMinor`),
+    lineAmntExMinor: amount(line?.lineAmntExMinor, `${at}.lineAmntExMinor`),
     qnt: optionalText(line?.qnt, `${at}.qnt`),
     artId: optionalText(line?.artId, `${at}.artId`),
     taxRule: normaliseTaxRule(line?.taxRule, `${at}.taxRule`),
@@ -620,7 +719,7 @@ function normalisePayment(payment: ReceiptPayment, index: number): ReceiptPaymen
   const at = `payments[${index}]`;
   return {
     paymentType: text(payment?.paymentType, `${at}.paymentType`),
-    amountMinor: payment?.amountMinor,
+    amountMinor: amount(payment?.amountMinor, `${at}.amountMinor`),
     empId: text(payment?.empId, `${at}.empId`),
     curCode: optionalText(payment?.curCode, `${at}.curCode`),
     exchRt: optionalText(payment?.exchRt, `${at}.exchRt`),
@@ -646,8 +745,8 @@ function normaliseSource(source: ReceiptSource): ReceiptSource {
     empId: text(source.empId, 'empId'),
     currency: text(source.currency, 'currency') as CurrencyCode,
     amntTp: source.amntTp === 'D' ? 'D' : 'C',
-    transAmntInMinor: source.transAmntInMinor,
-    transAmntExMinor: source.transAmntExMinor,
+    transAmntInMinor: amount(source.transAmntInMinor, 'transAmntInMinor'),
+    transAmntExMinor: amount(source.transAmntExMinor, 'transAmntExMinor'),
     voidTransaction: source.voidTransaction === true,
     trainingId: optionalText(source.trainingId, 'trainingId'),
     correctionKind:
@@ -770,10 +869,15 @@ function sortPayments(payments: readonly ReceiptPayment[]): ReceiptPayment[] {
       p.paymentType,
       p.amountMinor.toString().padStart(24, '0'),
       p.empId,
-      p.curCode ?? '',
-      p.exchRt ?? '',
-      p.digitalPaymentRef ?? '',
-      p.label ?? '',
+      p.curCode,
+      p.exchRt,
+      p.digitalPaymentRef,
+      p.label,
+      // No `?? ''` fallbacks: `Array.prototype.join` already renders an absent field as empty,
+      // and the boundary guarantees no field is ever the empty STRING -- `optionalText` collapses
+      // `''` to `undefined`. So absent and empty cannot collide here. Defending against it a
+      // second time would read as though the key still had to, which is what made the original
+      // bug hard to see.
     ].join(FIELD_SEPARATOR);
   return [...payments].sort((a, b) => {
     const left = key(a);
