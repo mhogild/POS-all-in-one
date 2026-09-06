@@ -28,8 +28,11 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EVENT_TYPES } from '../../src/contract/types';
 
+// Line endings are normalised at the door. `core.autocrlf` gives this repo CRLF working copies
+// on Windows and LF on the ubuntu CI runner, and a regex anchored on `\n` would then pass on one
+// and fail on the other — the exact PGlite-versus-Postgres divergence class P-D2 exists to catch.
 const read = (relative: string): string =>
-  readFileSync(new URL(relative, import.meta.url), 'utf8');
+  readFileSync(new URL(relative, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 /** `noUncheckedIndexedAccess` is on: index once, loudly, rather than sprinkling `!`. */
 function at<T>(items: readonly T[], index: number): T {

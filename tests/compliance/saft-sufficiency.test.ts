@@ -37,7 +37,10 @@ import { describe, expect, it } from 'vitest';
 import { AUTHORITY_PINS } from '../../src/contract/types';
 
 const url = (relative: string): URL => new URL(relative, import.meta.url);
-const readText = (relative: string): string => readFileSync(url(relative), 'utf8');
+// Line endings normalised at the door — see the note in `field-contract.test.ts`. The XSD is read
+// out of a ZIP and is unaffected; the markdown is not.
+const readText = (relative: string): string =>
+  readFileSync(url(relative), 'utf8').replace(/\r\n/g, '\n');
 
 /** `noUncheckedIndexedAccess` is on: index once, loudly, rather than sprinkling `!`. */
 function at<T>(items: readonly T[], index: number): T {
