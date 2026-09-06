@@ -113,14 +113,24 @@ describe('rendered_receipt — retrievable and printable on demand (§ 22, § 64
     expect(all.map((r) => r.rendererVersion)).toEqual(['text-40col-da-v1', 'text-40col-da-v2']);
   });
 
-  it('orders versions by BYTE order, not by the database`s default collation (F-7)', async () => {
-    // ⚠️ `ORDER BY renderer_version` alone takes the database's default collation, and that
-    // differs between PGlite and Postgres 17 — the exact PGlite-versus-Postgres divergence class
-    // P-D2 exists to catch, hidden in an ORDER BY. `COLLATE "C"` pins it to byte order on both.
+  it('orders versions by BYTE order, and MEASURES whether that discriminates on this leg (F-7)', async () => {
+    // ⚠️ THIS TEST DISCRIMINATES ON ONE LEG ONLY, AND SAYS SO RATHER THAN IMPLYING COVERAGE.
     //
-    // These three version strings discriminate: under byte order the uppercase `V` (0x56) sorts
-    // BEFORE the lowercase `v` (0x76), while a locale collation compares letters
-    // case-insensitively first and would give v1, v10, V2.
+    // `ORDER BY renderer_version` alone takes the database's DEFAULT collation. Review found that
+    // dropping `COLLATE "C"` leaves this suite fully green locally, because PGlite's default
+    // collation is ALREADY `C` — so a green on both legs would say nothing about whether the
+    // unmutated code was doing any work. That is the D-51 bar in this item, and this is its own
+    // instance of the pattern.
+    //
+    // So, following U-3's D-10: measure the collation, PRINT it so the CI log carries evidence
+    // rather than a verdict, assert byte order unconditionally, and assert the RELATIONSHIP
+    // between the two orderings conditioned on what was actually measured. If a future image
+    // starts defaulting to `C` as well, the conditional branch flips and the log says so instead
+    // of the claim silently going stale.
+    //
+    // The three version strings are chosen to discriminate: in byte order the uppercase `V`
+    // (0x56) sorts BEFORE the lowercase `v` (0x76); a locale collation compares letters
+    // case-insensitively at the primary level and gives v1, v10, V2.
     const db = await migratedDb();
     await seed(db);
     const src = source();
@@ -140,8 +150,48 @@ describe('rendered_receipt — retrievable and printable on demand (§ 22, § 64
       });
     }
 
-    const all = await readRenderedReceipts(db, transactionId);
-    expect(all.map((r) => r.rendererVersion)).toEqual(['text-V2', 'text-v1', 'text-v10']);
+    const [database] = await db.query<{ datcollate: string }>(
+      'SELECT datcollate FROM pg_database WHERE datname = current_database()',
+    );
+    const collation = database?.datcollate ?? 'unknown';
+    const driver = process.env['DATABASE_URL'] ? 'postgres' : 'pglite';
+
+    const defaultOrder = (
+      await db.query<{ renderer_version: string }>(
+        `SELECT renderer_version FROM rendered_receipt
+          WHERE transaction_id = $1 ORDER BY renderer_version`,
+        [transactionId],
+      )
+    ).map((r) => r.renderer_version);
+
+    // What `readRenderedReceipts` actually returns — the thing under test.
+    const byteOrder = (await readRenderedReceipts(db, transactionId)).map((r) => r.rendererVersion);
+
+    console.log(
+      `driver=${driver} datcollate=${collation} default=${JSON.stringify(defaultOrder)} ` +
+        `collate-C=${JSON.stringify(byteOrder)}`,
+    );
+
+    // Holds on both legs, and is the guarantee callers depend on.
+    expect(byteOrder).toEqual(['text-V2', 'text-v1', 'text-v10']);
+
+    if (collation === 'C' || collation === 'POSIX' || collation.startsWith('C.')) {
+      // NO DISCRIMINATION AVAILABLE ON THIS LEG. The database already sorts by byte order, so
+      // removing `COLLATE "C"` would not change this result. Asserted deliberately rather than
+      // skipped: if this leg ever stops defaulting to C, the line goes red and the coverage claim
+      // gets revisited instead of quietly becoming false.
+      expect(
+        defaultOrder,
+        `${driver} defaults to ${collation}: COLLATE "C" is a no-op on this leg`,
+      ).toEqual(byteOrder);
+    } else {
+      // A locale collation. Here the explicit `COLLATE "C"` is doing real work, and this branch is
+      // the only place in the suite that proves it.
+      expect(
+        defaultOrder,
+        `${driver} defaults to ${collation}: COLLATE "C" must change the order`,
+      ).not.toEqual(byteOrder);
+    }
   });
 });
 
