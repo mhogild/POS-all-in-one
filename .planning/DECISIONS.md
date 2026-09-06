@@ -960,3 +960,123 @@ per-construct test list is the only artifact that makes the next narrowing visib
 **Alternative not taken:** Ask for another fix round without the enumeration requirement. That is
 what produced round two's defects.
 **Reversal cost:** none. **Confidence:** high.
+
+### U-5 review verdict — **BLOCK** (2026-09-05)
+
+Four blocking findings, **all proven by execution**. The reviewer calls the unit unusually well-built
+and unusually well-documented, and most of what it claims is true — but **three of the module's own
+stated invariants are provably false**, and the test the coder named as its flagship discriminating
+assertion does not discriminate.
+
+- **F-1 HIGH — `taxRuleKey` silently merges two different VAT rates into one line.**
+  `JSON.stringify(rule, Object.keys(rule).sort())`. The second argument is a property allow-list
+  that applies **at every nesting depth**; `Object.keys(rule)` yields only top-level keys, so every
+  nested object is serialised against a key list it shares no members with and comes out as `{}`.
+  The docstring promises the exact opposite. Executed: 25 % and 6,25 % lines differing only inside a
+  nested object printed as **one VAT group, one label, one summed base** — byte-committed, digested,
+  and attested by the append-only journal for five years. The defending test uses only *flat* rules,
+  so it passes while asserting a guarantee the code does not provide.
+- **F-2 HIGH — caller text is never sanitised, so a product description forges receipt lines.**
+  Executed: a `description` containing newlines produced a forged `** ANNULLERET **` banner and a
+  forged zero total, and `verifyStoredReceipt` reported `intact: true` — because the forgery *is* the
+  bytes that were rendered and digested, after which the append-only journal guarantees it can never
+  be corrected. Also **the one path by which the CRLF hazard reaches the rendered bytes**: git cannot,
+  untrusted input can.
+- **F-3 HIGH — a `null` optional prints "IKKE GYLDIG KVITTERING" on a valid receipt.** Optionals are
+  tested with `!== undefined`, and **every one arrives as `null` from a Postgres read on the AC-3
+  re-derivation path.** Executed: a genuine sale declaring itself not a valid receipt (inverting
+  R-09), a fabricated correction banner, and two literal `null`s — from the module whose D-42 is
+  *"never fabricate receipt text."* The unit's own AC-3 test needs **eight hand-written `?? undefined`
+  mappings** to avoid it, and nothing makes U-4 write them.
+- **F-4 HIGH — the J-24 flagship test does not discriminate.** Mutation-tested: against a renderer
+  with **no direction word and no direction banner anywhere**, the test **passed**. `row()`
+  right-aligns, so a 6-character `-40,00` and a 5-character `40,00` leave a one-space alignment
+  difference that `replaceAll('-','')` does not remove. **The test is satisfied by whitespace, not by
+  the word.**
+
+**What the reviewer confirmed sound:** `sortLines`; VAT as `in − ex` (a 25 %-rate mutant fails 2
+tests); the negative-magnitude refusal with **no over-rejection** (zero-VAT, zero-amount and
+fully-discounted lines all render); `store.ts` as INSERT/SELECT only, on which U-1's guard would not
+fire; `verifyStoredReceipt` never repairing; the `.gitattributes` `-text` rule; and D-38's reading
+that §7.2 binds our documentation rather than the customer's paper — endorsed in writing.
+
+## D-51 · Three units in a row shipped a flagship test that could not fail — treat it as systemic
+**Date:** 2026-09-05 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** Record this as a **systemic finding for `/agent-team:retro`**, not as three coincidences,
+and make "mutation-test your headline assertion" a standing instruction in every remaining coder and
+reviewer brief for this item.
+**Because:** the pattern is now unmistakable, and in each case it was **the test written to catch the
+most-feared defect** that could not catch it:
+* **U-1** — 30 of 103 tests were one spelling each over a table × verb matrix; **none** would catch a
+  narrowing of `tablePattern`, which is exactly how three real bypasses shipped green. BLOCKED.
+* **U-2** — `construction.test.ts:212-220`, the test named for the trap that once caught the
+  orchestrator, built the wrong variant *and* compared two structurally incompatible algorithms that
+  can never collide. Always true.
+* **U-5** — the J-24 test whose own comment says *"if the only difference were the minus sign … this
+  fails"* passes against a renderer with no direction word and no banner at all.
+Each unit self-reported honest weak-test lists, and in **each case the vacuous flagship test was not
+on its own list** — U-5 named seven weak tests and missed the four that mattered, including the two
+that would have caught F-1 and F-2. **Self-assessment is not finding this class; adversarial mutation
+is.** Every one was caught by a reviewer *executing* a mutant, never by reading.
+**Alternative not taken:** Treat each as a unit-level defect and move on. That is what the first two
+looked like; the third makes it a process property.
+**Reversal cost:** none. **Confidence:** high.
+
+## D-52 · Normalise caller strings to NFC at the receipt render boundary; the signed string keeps signing verbatim
+**Date:** 2026-09-05 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** U-5 normalises every caller-supplied string to **NFC** as part of F-2's sanitisation
+pass. `src/format/canonical.ts` is **explicitly out of scope** and keeps signing exactly the bytes it
+is given.
+**Because:** the reviewer found the renderer does not `normalize()`, so `å` as U+00E5 and as
+`a`+U+030A produce **different bytes and different column widths for the same visible text** — a
+determinism hole on a document whose whole purpose is byte-identical re-derivation in year five, and
+one that arrives through ordinary input the moment U-4 mints descriptions. NFC is the right form:
+it is what virtually every input method and database already produces, so normalising is a no-op for
+almost all real data.
+**Why the asymmetry, and why it is deliberate:** normalising inside the canonical form would change
+**what gets signed**, and §4.4 is frozen, human-approved, and validated byte-for-byte against
+Skattestyrelsen's own scripts. Changing it is an S-1-adjacent act I will not take as a side effect of
+a receipt fix. The signed string signs what it is handed; the receipt renders a normalised view. The
+asymmetry is recorded in `CONTRACT.md` §3 rather than left for someone to discover.
+**Alternative not taken:** Normalise on write, in the database or in U-4. Arguably the better long-term
+home — it fixes every consumer at once — but it is a schema/ingest decision touching a unit that does
+not exist yet, and the render boundary is where the determinism guarantee actually lives.
+**Reversal cost:** cheap. **Confidence:** medium-high. **Open, and handed on:** whether the database
+should normalise on write is genuinely unresolved and belongs to U-4/U-S1.
+
+## D-53 · Adopt the reviewer's two refinements to D-44's `description` column
+**Date:** 2026-09-05 · **Phase:** build (driver)
+**Decided:** D-44 stands — `description text` goes into `transaction_line` in U-S1's migration `0002`
+— with two refinements the reviewer added: make it **nullable with
+`CHECK (char_length(description) BETWEEN 1 AND 255)`**, and write into `CONTRACT.md` §3 that a NULL
+description means **`art_id` stands as R-03's *summary* statement of nature**. Also **re-point the
+AC-3 round-trip test at a source that carries a description**.
+**Because:** the reviewer agreed J-02 is **not satisfied today in any load-bearing sense**, and its
+first reason is the strongest evidence in the run: **the proof is inside U-5's own diff.** Its
+fixture writes `payload = '{}'::jsonb`, and its AC-3 test builds the historical transaction with
+`description: undefined` *and* `label: undefined` precisely so the round trip can close. **So the only
+proof of AC-3 in this repository is a proof that a receipt re-derives only when it carries no item
+names and no tender labels** — which is not a receipt any customer will ever hold. Second: `ART-100`
+is an opaque identifier, not a summary statement of the nature of goods, so J-02's superset claim
+fails at `transaction_line`. Third: the payload route makes J-02 true only by accident, since nothing
+pins the `sale.finalised` payload shape.
+Making the fallback a **documented compliance position** rather than a silent default is what turns
+`description → artId` from a convenience into a defensible reading. `lineId` as a third fallback
+should be reconsidered when it lands — a uuid-ish line id is not a summary of anything.
+**Reversal cost:** one migration, cheap now (no data exists). **Confidence:** high.
+
+## D-54 · Fix PLAN §6 U-5's stale contract line (F-8) — the fifth stale-record defect this run
+**Date:** 2026-09-05 · **Phase:** build (driver)
+**Decided:** Amended `PLAN.md` §6 U-5's Contract line to the ratified
+`render(source) → {bytes, contentType, rendererVersion, digest}`, and recorded that `source` is a
+**value object, not a row id**.
+**Because:** D-46 ratified the widened signature and D-48 amended §6 **U-4**'s stale ordering in the
+same commit — **and I left §6 U-5's own line as written.** That is my miss, of exactly the shape I
+had just corrected in someone else's work.
+**This is the fifth stale-record defect in this run and the third of the shape "decision recorded in
+`DECISIONS.md`, the more-read file left stale"** (D-23, D-48, now D-54). All five were found by a
+unit or a reviewer building against the document, never by anyone reading it. **That is the single
+most repeated failure of this run and it belongs in the retro** — the durable fix is probably a check
+that every `DECISIONS.md` entry naming a contract or plan section is reflected in that section, not
+more diligence.
+**Reversal cost:** cheap. **Confidence:** high.

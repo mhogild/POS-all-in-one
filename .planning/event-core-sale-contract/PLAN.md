@@ -361,7 +361,7 @@ ownership column is exhaustive and non-overlapping by construction.
 #### **U-5 · Receipt rendering and persistence**
 - **spec-ref:** **AC-15** · D3 · T-05 · J-24 · bogføringsloven § 22, § 64 nr. 10–11.
 - **Owns:** `src/receipt/render.ts` · `src/receipt/store.ts` · `tests/receipt/**`
-- **Contract:** `render(transaction) → bytes` is **pure and deterministic**; `renderer_version` is stored with the bytes. Digest per **P-D5**.
+- **Contract:** ~~`render(transaction) → bytes`~~ → ⚠️ **AMENDED 2026-09-05 (D-46), and this line was stale until now (F-8):** `render(source) → {bytes, contentType, rendererVersion, digest}`, **pure and deterministic**. The bytes-only return contradicted this line's own next clause — `renderer_version` cannot be "stored with the bytes" if the function returns only bytes — and bundling the digest makes a digest/bytes mismatch unrepresentable on a five-year record. `source` is a **value object**, not a row id: `render` is called on **signed-but-not-yet-inserted** data, between `sign` and `append` (D-14), and queries nothing. `renderer_version` is stored with the bytes; digest per **P-D5**. **U-5 ran in wave C, ahead of U-4.**
 - **Verify:** re-rendering the same transaction produces the same bytes · the stored document is retrievable and printable on demand · **positive and negative amounts are visibly distinguished** (J-24) · the stored `receipt_digest` matches a fresh render.
 
 #### **U-6 · The 27 obligations, SAF-T sufficiency, and the ERD**
