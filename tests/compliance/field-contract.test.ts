@@ -329,11 +329,16 @@ describe('the map resolves against the schema and the frozen contract', () => {
 describe('U15 is recorded as open, and is not resolved here', () => {
   it('the map carries bogføringsloven § 19 as an open, human-owned question', () => {
     // ESCALATION.md S-5. U-6 may record how a settled reading is written down; it may not decide
-    // what a statute requires. If this section ever disappears, that is the failure to catch.
-    expect(COMPLIANCE_MAP).toMatch(/U15/);
-    expect(COMPLIANCE_MAP).toMatch(/§\s*19/);
-    expect(COMPLIANCE_MAP).toMatch(/S-5/);
-    expect(COMPLIANCE_MAP, 'U15 must be stated as unresolved').toMatch(/unresolved|open/i);
+    // what a statute requires. Scoped to the section that carries it, not to the file: a
+    // whole-file `toMatch` stays green while the section is deleted, which is how the first
+    // version of this test survived a mutation that removed the heading.
+    const section = /^## \d+\..*U15.*$([\s\S]*?)(?=^## |$(?![\s\S]))/m.exec(COMPLIANCE_MAP);
+    expect(section, 'no section of docs/COMPLIANCE-MAP.md is about U15').not.toBeNull();
+    const body = at(section as RegExpExecArray, 1);
+    expect(body, 'U15 must cite bogføringsloven § 19').toMatch(/§\s*19/);
+    expect(body, 'U15 must be marked ESCALATION.md S-5').toMatch(/S-5/);
+    expect(body, 'U15 must be stated as unresolved').toMatch(/unresolved|open/i);
+    expect(body, "U15 is the human's, and no agent may resolve it").toMatch(/human/i);
   });
 
   it('no J-row claims to discharge it', () => {
