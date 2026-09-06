@@ -23,10 +23,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   appendOnly,
   assertNoJournalMutation,
+  blankSqlNonCode,
   findJournalMutations,
   JournalMutationError,
   JOURNAL_TABLES,
-  stripSqlComments,
 } from '../../src/journal/append-only';
 import * as repository from '../../src/journal/repository';
 import { aTransaction, anEvent, closeAll, ID, migratedDb } from './helpers';
@@ -127,6 +127,34 @@ const ATTEMPTS = [
       `INSERT INTO ${t} (id, payload) VALUES ('x', '{"pad":"${'x'.repeat(5000)}"}'::jsonb) ` +
       `ON CONFLICT (id) DO UPDATE SET schema_version = 43`,
   },
+  // Second review, N-1: a semicolon is legal inside a quoted identifier and split the statement.
+  {
+    rule: 'upsert-do-update',
+    sql: (t: string) =>
+      `INSERT INTO ${t} AS "a;b" (id) VALUES ('x') ` +
+      `ON CONFLICT (id) DO UPDATE SET payload = '{"tampered":true}'::jsonb`,
+  },
+  // Second review, N-3: a dollar tag may contain digits; `$q1$` went unrecognised. The payload is
+  // a BARE `a;b` — in the review's JSON spelling the `;` also sits inside `"…"`, so the quoted-
+  // identifier branch would mask a regression in the tag pattern. Both spellings are covered: this
+  // one discriminates, the JSON one is in the probe test because it is what was executed.
+  {
+    rule: 'upsert-do-update',
+    sql: (t: string) =>
+      `INSERT INTO ${t} (id, payload) VALUES ('x', $q1$a;b$q1$::text) ` +
+      `ON CONFLICT (id) DO UPDATE SET schema_version = 99`,
+  },
+  // Second review, N-2: `ESCAPE'…'` and `LIKE'…'` are not E-strings. The blanker used to run past
+  // the literal's end and hide everything downstream — including these mutations.
+  {
+    rule: 'delete',
+    sql: (t: string) =>
+      `SELECT 1 FROM ${t} WHERE id::text LIKE 'a\\_b' ESCAPE'\\'; DELETE FROM ${t}`,
+  },
+  {
+    rule: 'update',
+    sql: (t: string) => `SELECT 1 WHERE 'p' LIKE'a\\'; UPDATE ${t} SET schema_version = 55`,
+  },
 ] as const;
 
 describe('AC-1 — every mutating form and spelling, on every protected table, is refused', () => {
@@ -217,6 +245,19 @@ describe('AC-1 — a real guarded Db handle refuses UPDATE and DELETE on the jou
       `INSERT INTO journal_event (event_id, company_id, event_type, occurred_at, payload, schema_version)
        VALUES ('x', 'y', 'sale.finalised', now(), '{"note":"a;b"}'::jsonb, 1)
        ON CONFLICT (event_id) DO UPDATE SET schema_version = 42, payload = '{"tampered":true}'::jsonb`,
+      // --- the four the SECOND review executed ---
+      // N-1: a `;` inside a quoted identifier split the statement.
+      `INSERT INTO journal_event AS "a;b" (event_id, company_id, event_type, occurred_at, payload, schema_version)
+       VALUES ('x', 'y', 'sale.finalised', now(), '{}'::jsonb, 1)
+       ON CONFLICT (event_id) DO UPDATE SET schema_version = 42, payload = '{"tampered":true}'::jsonb`,
+      // N-3: `$q1$` — a dollar tag with a digit — went unrecognised, so its `;` survived.
+      `INSERT INTO journal_event (event_id, company_id, event_type, occurred_at, payload, schema_version)
+       VALUES ('x', 'y', 'sale.finalised', now(), $q1$ {"note":"a;b"} $q1$::jsonb, 1)
+       ON CONFLICT (event_id) DO UPDATE SET schema_version = 99`,
+      // N-2: `ESCAPE'\'` and `LIKE'\'` are not E-strings. The blanker ran past the literal's end
+      // and hid every statement after it.
+      `SELECT 1 FROM journal_event WHERE event_id::text LIKE 'a\\_b' ESCAPE'\\'; DELETE FROM journal_event`,
+      `SELECT 1 WHERE 'p' LIKE'a\\'; UPDATE journal_event SET schema_version = 55`,
     ];
 
     for (const sql of probe) {
@@ -342,16 +383,188 @@ describe('comments cannot trip the guard, and cannot hide from it', () => {
   });
 
   it('does not mistake a string literal containing "--" for a comment', () => {
-    const stripped = stripSqlComments("INSERT INTO journal_event (payload) VALUES ('a -- b') ");
-    expect(stripped).toContain("'a -- b'");
+    // The `--` is inside a literal, so it starts no comment and the DELETE after it stays visible.
+    expect(() =>
+      assertNoJournalMutation(
+        "INSERT INTO company (name) VALUES ('a -- b'); DELETE FROM journal_event",
+      ),
+    ).toThrow(JournalMutationError);
   });
 
   it('preserves offsets when it blanks a comment, so a finding points at the right place', () => {
     const sql = '/* pad */ DELETE FROM journal_event';
-    const stripped = stripSqlComments(sql);
-    expect(stripped).toHaveLength(sql.length);
-    const [finding] = findJournalMutations(stripped);
+    expect(blankSqlNonCode(sql)).toHaveLength(sql.length);
+    const [finding] = findJournalMutations(sql);
     expect(sql.slice(finding?.offset ?? 0)).toBe('DELETE FROM journal_event');
+  });
+});
+
+/**
+ * *** ONE TEST PER LEXICAL CONSTRUCT THAT CAN CARRY A SEMICOLON. ***
+ *
+ * Enumerated from PostgreSQL 17 §4.1 "Lexical Structure" rather than from what seemed plausible —
+ * which is how four bypasses reached a real database, two of them inside the blanker that was
+ * itself written to fix the first three.
+ *
+ * The shape of most cases is the same: hide a `;` inside the construct, put `ON CONFLICT … DO
+ * UPDATE` after it, and require the guard to still see both halves as one statement.
+ */
+describe('the lexical pass, construct by construct (PostgreSQL 17 §4.1)', () => {
+  const upsert = (payload: string): string =>
+    `INSERT INTO journal_event (event_id, payload) VALUES ('e', ${payload}) ` +
+    `ON CONFLICT (event_id) DO UPDATE SET schema_version = 42`;
+
+  it("§4.1.2.1 string constant — a ';' inside '…' does not split the statement", () => {
+    expect(() => assertNoJournalMutation(upsert(`'{"note":"a;b"}'::jsonb`))).toThrow(
+      JournalMutationError,
+    );
+  });
+
+  it("§4.1.2.1 the '' quote escape does not end the literal early", () => {
+    expect(() => assertNoJournalMutation(upsert(`'it''s; fine'::text`))).toThrow(
+      JournalMutationError,
+    );
+  });
+
+  it("§4.1.2.2 escape string constant — E'…' backslash escapes are honoured", () => {
+    expect(() => assertNoJournalMutation(upsert(`E'a\\'; b'::text`))).toThrow(JournalMutationError);
+  });
+
+  /**
+   * *** N-2, THE MOST DANGEROUS OF THE FOUR. ***
+   *
+   * The E-string test used to ask only whether the previous character was `E` or `e` — a test for
+   * the letter, not the construct. `ESCAPE'\'` satisfied it, the blanker ran past the literal's
+   * real end, and every statement downstream was hidden. The control the review supplied is the
+   * same statement with one added space, which was correctly refused; all three forms are pinned.
+   */
+  it('§4.1.2.2 a token merely ENDING in "e" is not an E-string', () => {
+    const viaEscapeKeyword =
+      `SELECT 1 FROM journal_event WHERE event_id::text LIKE 'a\\_b' ESCAPE'\\'; ` +
+      `DELETE FROM journal_event`;
+    const viaLikeKeyword = `SELECT 1 WHERE 'p' LIKE'a\\'; UPDATE journal_event SET schema_version = 55`;
+    const control = `SELECT 1 WHERE 'p' LIKE 'a\\'; DELETE FROM journal_event`;
+
+    for (const sql of [viaEscapeKeyword, viaLikeKeyword, control]) {
+      expect(() => assertNoJournalMutation(sql), sql.slice(0, 70)).toThrow(JournalMutationError);
+    }
+
+    // ...and a real E-string still gets backslash handling, so the fix did not simply disable it.
+    // `a\'b` is four characters of content: the `\'` is an escaped quote, not the terminator.
+    expect(blankSqlNonCode(`E'a\\'b'`)).toBe(`E'    '`);
+    expect(blankSqlNonCode(`ESCAPE'\\'`)).toBe(`ESCAPE' '`);
+  });
+
+  it("§4.1.2.3 Unicode string U&'…' ends at the first unescaped quote, so a ';' inside is blanked", () => {
+    // `\` introduces a UNICODE escape here, NOT a quote escape, so U&'…' terminates like '…'.
+    expect(() => assertNoJournalMutation(upsert(`U&'a;b'::text`))).toThrow(JournalMutationError);
+    // UESCAPE's own argument is an ordinary string constant, and `;` is a legal escape character.
+    expect(() => assertNoJournalMutation(upsert(`U&'a!0062' UESCAPE ';'`))).toThrow(
+      JournalMutationError,
+    );
+  });
+
+  /**
+   * N-3 — the tag grammar follows an unquoted identifier, so it may contain DIGITS.
+   *
+   * ⚠️ THE PAYLOAD HERE IS A BARE `a;b`, NOT the review's `{"note":"a;b"}`, AND THAT MATTERS.
+   * The mutation check caught it: in the JSON spelling the semicolon sits inside `"…"`, so the
+   * quoted-identifier branch blanks it even when dollar quoting is not recognised at all. Reverting
+   * the tag pattern to `[a-z_]*` left the JSON version GREEN — a test that could not fail for the
+   * reason it exists. A bare `a;b` isolates the construct. The review's own JSON spelling is kept
+   * too, in the probe test below, because that is what was executed against the database.
+   */
+  it('§4.1.2.4 dollar quoting — a tag with a digit is recognised', () => {
+    for (const tag of ['$$', '$q$', '$q1$', '$body2$', '$tag_1$']) {
+      expect(() => assertNoJournalMutation(upsert(`${tag}a;b${tag}::text`)), tag).toThrow(
+        JournalMutationError,
+      );
+      // The contents must actually be emptied, not merely survive the statement split.
+      expect(blankSqlNonCode(`SELECT ${tag}a;b${tag}`), tag).toBe(`SELECT ${tag}   ${tag}`);
+    }
+  });
+
+  it('§4.1.2.4 a $1 placeholder is NOT a dollar quote — every statement here depends on it', () => {
+    // If `$1` opened a dollar quote, the rest of every parameterised statement would be blanked.
+    expect(() =>
+      assertNoJournalMutation('DELETE FROM journal_event WHERE event_id = $1 AND company_id = $2'),
+    ).toThrow(JournalMutationError);
+    expect(blankSqlNonCode('VALUES ($1, $2, $3)')).toBe('VALUES ($1, $2, $3)');
+  });
+
+  /** N-1 — Postgres permits a semicolon inside a quoted identifier. */
+  it('§4.1.1 quoted identifier — a ";" inside "…" does not split the statement', () => {
+    expect(() =>
+      assertNoJournalMutation(
+        `INSERT INTO journal_event AS "a;b" (event_id) VALUES ('e') ` +
+          `ON CONFLICT (event_id) DO UPDATE SET schema_version = 42`,
+      ),
+    ).toThrow(JournalMutationError);
+  });
+
+  it('§4.1.1 a quoted identifier keeps its LETTERS — blanking them would undo the F-1 fix', () => {
+    // This is why identifiers get semicolon-only blanking and string constants get full blanking.
+    expect(blankSqlNonCode('UPDATE "public"."journal_event" SET x = 1')).toBe(
+      'UPDATE "public"."journal_event" SET x = 1',
+    );
+    expect(blankSqlNonCode('SELECT 1 AS "a;b"')).toBe('SELECT 1 AS "a b"');
+    // ...including the "" escape.
+    expect(blankSqlNonCode('SELECT 1 AS "a""b;c"')).toBe('SELECT 1 AS "a""b c"');
+  });
+
+  it('§4.1.1 U&"…" is a quoted identifier and is handled by the same branch', () => {
+    expect(() =>
+      assertNoJournalMutation(
+        `INSERT INTO journal_event AS U&"d\\0061;t" (event_id) VALUES ('e') ` +
+          `ON CONFLICT (event_id) DO UPDATE SET schema_version = 42`,
+      ),
+    ).toThrow(JournalMutationError);
+  });
+
+  it('§4.1.2.5 bit-string and hex constants terminate like string constants', () => {
+    expect(() => assertNoJournalMutation(upsert(`B'1010'::bit(4)`))).toThrow(JournalMutationError);
+    expect(() => assertNoJournalMutation(upsert(`X'3B'::bit(8)`))).toThrow(JournalMutationError);
+  });
+
+  /**
+   * §4.1.5: "These block comments nest, as specified in the SQL standard but unlike C." The
+   * previous scanner stopped at the FIRST close, so it read the tail of a nested comment as live
+   * SQL. That direction only produces false positives, but it is still wrong, and a false positive
+   * in CI is how a lint gets deleted by the first person it annoys.
+   */
+  it('§4.1.5 block comments nest', () => {
+    expect(blankSqlNonCode('/* a /* b */ c */ SELECT 1')).toBe('                  SELECT 1');
+    expect(() =>
+      assertNoJournalMutation('/* outer /* inner */ DELETE FROM journal_event */ SELECT 1'),
+    ).not.toThrow();
+  });
+
+  it('§4.1.2.1 a string constant continued across a newline needs no special handling', () => {
+    expect(() => assertNoJournalMutation(upsert(`'a;b'\n'c;d'::text`))).toThrow(
+      JournalMutationError,
+    );
+  });
+
+  it('leaves the text length untouched for every construct, so offsets never drift', () => {
+    for (const sql of [
+      `SELECT 'a;b'`,
+      `SELECT E'a\\'b'`,
+      `SELECT U&'a;b'`,
+      `SELECT $q1$a;b$q1$`,
+      `SELECT "a;b"`,
+      `-- c\nSELECT 1`,
+      `/* a /* b */ c */ SELECT 1`,
+      `SELECT 'unterminated`,
+      `SELECT $q1$unterminated`,
+      `SELECT "unterminated`,
+      `/* unterminated`,
+    ]) {
+      expect(blankSqlNonCode(sql), JSON.stringify(sql)).toHaveLength(sql.length);
+      // Newlines survive, so a reported line number stays correct.
+      expect([...blankSqlNonCode(sql)].filter((ch) => ch === '\n')).toEqual(
+        [...sql].filter((ch) => ch === '\n'),
+      );
+    }
   });
 });
 

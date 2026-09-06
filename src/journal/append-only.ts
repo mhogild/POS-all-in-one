@@ -1,31 +1,90 @@
 /**
  * Append-only enforcement — PLAN.md §6 U-1, SPEC AC-1, J-14 stk. 2, C-01, C-02.
  *
- * AC-1 is not "we intend not to mutate the journal". It is: *no application code path can*
- * `UPDATE` or `DELETE` a journal row, demonstrated by a test that attempts each and fails.
+ * *** READ THIS BEFORE TRUSTING ANYTHING BELOW. ***
  *
- * THREE LAYERS, because any one of them alone is defeatable:
+ * AC-1's verification is three things: no mutating path on any exported repository function, the
+ * lint failing CI on mutating SQL in source, and a reviewer's read of the data layer. THE
+ * GUARANTEE IS CARRIED BY THE FIRST OF THOSE — the repository's SHAPE. `src/journal/repository.ts`
+ * exports `append*` and `read*` and nothing else, at any visibility, so the mutating call a caller
+ * would reach for does not exist to be reached for. That is a property of the module's surface,
+ * not of a text match, and it is what two independent reviews confirmed.
  *
- *   1. API SHAPE   — `src/journal/repository.ts` exports `append*` and `read*` and nothing else.
- *                    There is no `update*` or `delete*` at any visibility, so the mutating call
- *                    a caller would reach for does not exist to be reached for.
- *   2. RUNTIME     — `appendOnly(db)` returns a `Db` that refuses a mutating statement against a
- *                    journal table before it reaches a driver. This is what catches raw SQL
- *                    handed to `Db.query` — the hole layer 1 cannot close, because `Db.query`
- *                    takes an arbitrary string by design.
- *   3. STATIC      — `tools/lint/no-journal-mutation.ts` scans the whole `src/` tree with the
- *                    same patterns this module defines, and fails CI on a hit. That is what
- *                    catches code which simply never went through layer 2.
+ * `appendOnly(db)` — this module's runtime interception — is DEFENCE IN DEPTH. It is a textual
+ * guard over arbitrary SQL strings, and **a textual guard over arbitrary SQL cannot be complete.**
+ * It is a very good net. It is not a proof, and no sentence here may say that a statement "cannot"
+ * reach a journal table through it. What is true is narrower and worth having:
  *
- * All three share ONE definition of "a mutating statement against a journal table": the patterns
- * below. There is deliberately not a second list that agrees with this one today.
+ *   Every mutating statement form and spelling in `tests/journal/append-only.test.ts`'s matrix is
+ *   refused, and that matrix is what fails when the patterns are narrowed.
+ *
+ * This distinction is not pedantry. This unit has been BLOCKED TWICE, both times because a textual
+ * guard was written from what seemed reasonable and then described as though it were a lexer. Four
+ * bypasses were executed against a real database the second time, two of them inside the literal
+ * blanker that the first fix introduced. `KNOWN_LIMITS` below is the honest list; it is expected to
+ * grow, and growing it is not a defect report against this file.
+ *
+ * THE THREE LAYERS, restated with the right weights:
+ *
+ *   1. API SHAPE (carries the guarantee) — the repository exposes no mutating function.
+ *   2. RUNTIME (defence in depth)        — `appendOnly(db)` refuses recognised mutating statements
+ *                                          against journal tables before a driver is reached. This
+ *                                          covers raw SQL handed to `Db.query`, which layer 1
+ *                                          cannot, because `Db.query` takes an arbitrary string by
+ *                                          design — and cannot cover it completely.
+ *   3. STATIC (defence in depth)         — `tools/lint/no-journal-mutation.ts` scans `src/` and
+ *                                          `db/` with the SAME patterns and fails CI on a hit.
+ *                                          Shares layers 2's limits by construction.
+ *
+ * Layers 2 and 3 share ONE definition of "a mutating statement against a journal table" — the
+ * patterns below. There is deliberately not a second list that agrees with this one today.
+ *
+ * *** THE STANDING BAR FOR CHANGING THIS FILE. ***
+ *
+ * A spelling goes into the matrix in `tests/journal/append-only.test.ts` BEFORE a pattern is
+ * tightened, never after. And any change to the patterns or to `blankSqlNonCode` must be checked
+ * by MUTATION: narrow the thing you changed, confirm the matrix goes red, restore. Reading the
+ * regex and concluding it looks right is exactly the step that failed twice here. Execute it.
  *
  * WHAT THIS UNIT IS NOT. Database-level `GRANT`s, role separation and backup posture are SPEC
  * O-4's *named residue* (`docs/CONTRACT.md` §7.5) — deferred with eyes open and sequenced before
- * Milestone 1 exits. This module is application-code enforcement, and says so rather than
- * implying it is the whole of § 64 stk. 3.
+ * Milestone 1 exits. This module is application-code enforcement and says so, rather than implying
+ * it is the whole of § 64 stk. 3. The database will happily execute every statement this module
+ * refuses, whenever the handle is not a guarded one; a test asserts exactly that.
  */
 import type { Db } from '../db/port';
+
+/**
+ * *** WHAT LAYERS 2 AND 3 DO NOT CATCH. One list, kept here, kept current. ***
+ *
+ * None of these is a hole in AC-1: layer 1 — the repository exposing no mutating function — is
+ * what carries the guarantee, and every item below requires an application path that has already
+ * left the repository behind and is issuing hand-written SQL.
+ *
+ *  1. SQL ASSEMBLED AT RUNTIME. `'DELETE FROM ' + table` defeats both layers: the table name is
+ *     not in the text. Layer 3 sees one literal at a time and layer 2 sees a string that is only
+ *     dangerous once a variable is substituted.
+ *  2. AN INTERPOLATED TABLE NAME. `UPDATE ${table} SET …` — same reason.
+ *  3. SQL FROM OUTSIDE `src/` AND `db/`. Migrations, psql sessions, a DBA at a console.
+ *  4. LEXICAL CONSTRUCTS NOT MODELLED. `blankSqlNonCode` covers the constructs enumerated from
+ *     PostgreSQL 17 §4.1 that can carry a semicolon. Anything Postgres adds later, or that the
+ *     enumeration missed, can in principle split a statement and hide the second half of an
+ *     upsert. Two such misses have already been found by execution rather than by reading.
+ *  5. `DROP OWNED BY <role> CASCADE` removes every journal table and is NOT matched. This is a
+ *     DBA statement that no application code path issues, and catching it in a text guard would
+ *     add false-positive surface for no real coverage. It belongs to **SPEC O-4** — database-level
+ *     roles and permissions — and is named here so the gap is visible rather than discovered.
+ *  6. A CALLER THAT NEVER WRAPS ITS `Db`. Layer 3 is the backstop for that, and layer 3 only sees
+ *     the two trees it scans.
+ */
+export const KNOWN_LIMITS = [
+  'SQL assembled from fragments at runtime',
+  'a table name supplied by interpolation',
+  'SQL originating outside src/ and db/',
+  'Postgres lexical constructs not modelled by blankSqlNonCode',
+  'DROP OWNED BY <role> CASCADE — SPEC O-4 residue, deliberately not matched',
+  'a caller that never wraps its Db and is not in a scanned tree',
+] as const;
 
 // ---------------------------------------------------------------------------
 // What is a journal row?
@@ -205,16 +264,17 @@ function excerptOf(match: string): string {
 /**
  * Every mutating statement against a journal table in `sql`, in the order they appear.
  *
- * Takes RAW SQL. It blanks comments and then the CONTENTS of string literals itself, so no caller
- * can forget to — that was how the upsert bypass got in. Blanking is offset-preserving, so a
- * finding still points at the right place in the text that was passed in.
+ * Takes RAW SQL. It runs the lexical pass itself, so no caller can forget a step — forgetting one
+ * is how the first upsert bypass shipped. Blanking is offset-preserving, so a finding still points
+ * at the right place in the text that was passed in.
  *
- * Matching is then done PER STATEMENT, split on `;`. Because literal contents are already gone, a
- * `;` that survives really is a statement terminator, which is what makes the upsert rule's
- * "both halves in the same statement" test sound rather than a length heuristic.
+ * Matching is then done PER STATEMENT, split on `;`. A `;` survives the lexical pass only when it
+ * is outside every construct in `blankSqlNonCode`'s list, so the upsert rule's "both halves in the
+ * same statement" test is sound *for the constructs that pass models* — see `KNOWN_LIMITS`. It is
+ * no longer a length heuristic, and it is not a parser either.
  */
 export function findJournalMutations(sql: string): JournalMutation[] {
-  const scannable = blankSqlStringLiterals(stripSqlComments(sql));
+  const scannable = blankSqlNonCode(sql);
   const found: JournalMutation[] = [];
 
   let statementStart = 0;
@@ -279,46 +339,176 @@ export class JournalMutationError extends Error {
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// The lexical pass.
+//
+// ⚠️ THIS IS THE PART THAT HAS BEEN WRONG TWICE. Both blocks on this unit came from writing a
+// scanner out of what seemed reasonable instead of out of Postgres's lexical structure. It is now
+// written from the enumeration in PostgreSQL 17 §4.1 "Lexical Structure", construct by construct,
+// with one test per construct in `tests/journal/append-only.test.ts`. If a construct is added
+// here, its test goes in first.
+// ---------------------------------------------------------------------------
+
+/** Letters, digits, `_` and `$` — what may continue an unquoted identifier (PG §4.1.1). */
+const IDENTIFIER_CHAR = /[A-Za-z0-9_$\u0080-\uFFFF]/;
+
 /**
- * Blank the CONTENTS of SQL string literals, preserving offsets and newlines.
+ * A dollar-quote delimiter: `$$`, or `$tag$` where the tag "follows the same rules as an unquoted
+ * identifier, except that it cannot contain a dollar sign" (PG §4.1.2.4) — so it may contain
+ * DIGITS after the first character, which the previous `[a-z_]*` pattern refused. `$q1$` went
+ * unrecognised, its contents stayed unblanked, and an embedded `;` split the statement.
  *
- * ⚠️ THIS EXISTS BECAUSE OF AN EXECUTED BYPASS. `stripSqlComments` deliberately preserves literals
- * — it is a comment stripper — and the upsert rule used to bound itself with `[^;]`, reasoning
- * that no statement terminator could fall between `INSERT INTO` and `DO UPDATE`. One inside a
- * literal can:
+ * Sticky, so it is anchored at the scan position with no slicing and no tag-length limit.
  *
- *     … VALUES (…, '{"note":"a;b"}'::jsonb, 1) ON CONFLICT (event_id) DO UPDATE SET …
- *
- * That statement executed through the guard and tampered with an already-recorded event. Blanking
- * literal contents first is what makes the `;` split mean what it says.
- *
- * Handles standard `'…'` with the `''` escape, `E'…'` with backslash escapes, and `$tag$…$tag$`
- * dollar quoting. The delimiters are kept; only what is between them is blanked, so a literal
- * cannot hide SQL and cannot swallow the statement around it either.
+ * It deliberately does NOT match a `$1` placeholder: a tag must start with a letter or underscore,
+ * so `$1` leaves the optional group empty and then fails to find the closing `$`. A test pins that,
+ * because every parameterised statement in this repository depends on it.
  */
-export function blankSqlStringLiterals(sql: string): string {
-  const out = sql.split('');
-  const blank = (from: number, to: number): void => {
+const DOLLAR_QUOTE_TAG = /\$(?:[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_\u0080-\uFFFF]*)?\$/y;
+
+/**
+ * Is the quote at `index` the start of an `E'…'` escape-string constant?
+ *
+ * ⚠️ The previous version asked only whether the preceding character was `E` or `e`. That is a
+ * test for the LETTER, not for the construct, and `ESCAPE'\'` — the idiomatic way to declare a
+ * `LIKE` escape character — satisfied it. The blanker then read the closing `\'` as an escaped
+ * quote, ran past the end of the literal, and blanked every statement downstream, hiding a
+ * `DELETE FROM journal_event` that then executed. `DATE'…'`, `TIME'…'`, `LIKE'…'` and `TABLE'…'`
+ * all reached the same branch.
+ *
+ * `E` must therefore be a token of its own: preceded by the start of the string or by something
+ * that cannot continue an identifier.
+ */
+function isEscapeStringConstant(sql: string, index: number): boolean {
+  const marker = sql[index - 1];
+  if (marker !== 'E' && marker !== 'e') return false;
+  if (index < 2) return true;
+  const before = sql[index - 2];
+  return before === undefined || !IDENTIFIER_CHAR.test(before);
+}
+
+/**
+ * Blank everything that is not executable SQL code, preserving offsets and newlines, so that the
+ * `;` characters which survive really are statement terminators.
+ *
+ * ONE left-to-right pass, because the constructs interact: a `--` inside a string constant is not
+ * a comment, a `'` inside a comment is not a string, and a `;` inside either is not a terminator.
+ * The previous two-pass arrangement (comments, then literals) could not see those interactions,
+ * and each pass carried its own idea of where a literal ended.
+ *
+ * *** TWO DIFFERENT BLANKING RULES, and the difference is load-bearing: ***
+ *
+ *   * STRING CONSTANTS and COMMENTS are blanked ENTIRELY. They are values and prose; nothing in
+ *     them is a table reference.
+ *   * QUOTED IDENTIFIERS have ONLY their semicolons blanked. Blanking them entirely would erase
+ *     the table name out of `UPDATE "public"."journal_event"` and re-open the very bypass the
+ *     previous round fixed. What must not survive an identifier is a `;` (PG §4.1.1 permits one
+ *     there, which is how `AS "a;b"` split a statement and let an upsert through); the letters
+ *     must survive, or the rules have nothing to match.
+ *
+ * Constructs handled, from PostgreSQL 17 §4.1:
+ *
+ *   `-- …` to end of line                      · comment, blanked
+ *   `/* … *\/`, NESTING as the SQL standard     · comment, blanked
+ *   `'…'` with the `''` escape                 · string, blanked
+ *   `E'…'` with C-style backslash escapes      · string, blanked
+ *   `U&'…'` (`''` escape; `\` is a UNICODE     · string, blanked — reached by the `'` branch,
+ *      introducer, NOT a quote escape)             which is correct for finding its end
+ *   `B'…'`, `X'…'` bit-string constants        · string, blanked — same branch
+ *   `$tag$…$tag$` dollar quoting, nestable     · string, blanked
+ *   `"…"` with the `""` escape                 · identifier, semicolons blanked
+ *   `U&"…"`                                    · identifier, same branch
+ *   `UESCAPE 'c'`                              · an ordinary `'…'`, already covered
+ *
+ * String-constant continuation across a newline (`'foo'\n'bar'`, PG §4.1.2.1) needs nothing: each
+ * half is blanked on its own and the whitespace between them holds no `;`.
+ */
+export function blankSqlNonCode(sql: string): string {
+  const out = sql.split(''); // by UTF-16 code unit, so indices match `sql[i]` and `sql.length`
+  const blankAll = (from: number, to: number): void => {
     for (let k = from; k < to && k < out.length; k += 1) {
       if (out[k] !== '\n') out[k] = ' ';
+    }
+  };
+  const blankSemicolons = (from: number, to: number): void => {
+    for (let k = from; k < to && k < out.length; k += 1) {
+      if (out[k] === ';') out[k] = ' ';
     }
   };
 
   let i = 0;
   while (i < sql.length) {
-    const dollarTag = /^\$[a-z_]*\$/i.exec(sql.slice(i, i + 64));
-    if (dollarTag !== null) {
-      const tag = dollarTag[0];
-      const close = sql.indexOf(tag, i + tag.length);
-      const end = close === -1 ? sql.length : close;
-      blank(i + tag.length, end);
-      i = close === -1 ? sql.length : close + tag.length;
+    const c = sql[i];
+
+    // `-- …` to end of line.
+    if (c === '-' && sql[i + 1] === '-') {
+      let j = i;
+      while (j < sql.length && sql[j] !== '\n') j += 1;
+      blankAll(i, j);
+      i = j;
       continue;
     }
-    if (sql[i] === "'") {
-      // `E'…'` (and `e'…'`) gives backslash its escaping meaning; plain literals do not, where
-      // `standard_conforming_strings` is on — which is the Postgres default.
-      const escapes = i > 0 && (sql[i - 1] === 'E' || sql[i - 1] === 'e');
+
+    // `/* … */`, which NESTS in Postgres unlike in C (PG §4.1.5). Stopping at the first `*/` — as
+    // the previous version did — ends the comment early and reads the remainder as live SQL.
+    if (c === '/' && sql[i + 1] === '*') {
+      let depth = 1;
+      let j = i + 2;
+      while (j < sql.length && depth > 0) {
+        if (sql[j] === '/' && sql[j + 1] === '*') {
+          depth += 1;
+          j += 2;
+          continue;
+        }
+        if (sql[j] === '*' && sql[j + 1] === '/') {
+          depth -= 1;
+          j += 2;
+          continue;
+        }
+        j += 1;
+      }
+      blankAll(i, j);
+      i = j;
+      continue;
+    }
+
+    // `$tag$ … $tag$`. No escapes exist inside; it ends at the next identical tag.
+    if (c === '$') {
+      DOLLAR_QUOTE_TAG.lastIndex = i;
+      const tag = DOLLAR_QUOTE_TAG.exec(sql);
+      if (tag !== null) {
+        const contentStart = i + tag[0].length;
+        const close = sql.indexOf(tag[0], contentStart);
+        const contentEnd = close === -1 ? sql.length : close;
+        blankAll(contentStart, contentEnd);
+        i = close === -1 ? sql.length : close + tag[0].length;
+        continue;
+      }
+    }
+
+    // `"…"` and `U&"…"` — quoted identifiers. Semicolons only; the name must stay readable.
+    if (c === '"') {
+      const contentStart = i + 1;
+      let j = contentStart;
+      while (j < sql.length) {
+        if (sql[j] === '"') {
+          if (sql[j + 1] === '"') {
+            j += 2;
+            continue;
+          }
+          break;
+        }
+        j += 1;
+      }
+      blankSemicolons(contentStart, Math.min(j, sql.length));
+      i = j + 1;
+      continue;
+    }
+
+    // `'…'`, `E'…'`, `U&'…'`, `B'…'`, `X'…'` — string constants. Blanked entirely.
+    if (c === "'") {
+      const escapes = isEscapeStringConstant(sql, i);
       const contentStart = i + 1;
       let j = contentStart;
       while (j < sql.length) {
@@ -335,60 +525,11 @@ export function blankSqlStringLiterals(sql: string): string {
         }
         j += 1;
       }
-      blank(contentStart, Math.min(j, sql.length));
+      blankAll(contentStart, Math.min(j, sql.length));
       i = j + 1;
       continue;
     }
-    i += 1;
-  }
-  return out.join('');
-}
 
-/**
- * Blank out SQL comments so a comment cannot trip the guard — and, equally, cannot hide a
- * mutation from it. Handles `--` to end of line, `/* … *\/` blocks, and `'…'` literals with the
- * SQL `''` escape. Characters are replaced with spaces rather than removed, so offsets survive.
- */
-export function stripSqlComments(sql: string): string {
-  const out = sql.split(""); // by UTF-16 code unit, so indices match `sql[i]` and `sql.length` exactly
-  const blank = (from: number, to: number): void => {
-    for (let k = from; k < to && k < out.length; k += 1) {
-      if (out[k] !== '\n') out[k] = ' ';
-    }
-  };
-
-  let i = 0;
-  while (i < sql.length) {
-    const c = sql[i];
-    if (c === "'") {
-      i += 1;
-      while (i < sql.length) {
-        if (sql[i] === "'") {
-          if (sql[i + 1] === "'") {
-            i += 2;
-            continue;
-          }
-          i += 1;
-          break;
-        }
-        i += 1;
-      }
-      continue;
-    }
-    if (c === '-' && sql[i + 1] === '-') {
-      let j = i;
-      while (j < sql.length && sql[j] !== '\n') j += 1;
-      blank(i, j);
-      i = j;
-      continue;
-    }
-    if (c === '/' && sql[i + 1] === '*') {
-      const close = sql.indexOf('*/', i + 2);
-      const j = close === -1 ? sql.length : close + 2;
-      blank(i, j);
-      i = j;
-      continue;
-    }
     i += 1;
   }
   return out.join('');

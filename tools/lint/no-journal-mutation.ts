@@ -34,6 +34,7 @@ import {
   extractSqlCandidates,
   findJournalMutations,
   JOURNAL_TABLES,
+  KNOWN_LIMITS,
 } from '../../src/journal/append-only';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -145,6 +146,15 @@ function render(report: ScanReport, roots: readonly string[]): string[] {
     lines.push(
       `no-journal-mutation: clean — ${report.filesScanned} file(s) in ${roots.join(', ')}, ` +
         `0 mutating statements against ${JOURNAL_TABLES.length} protected journal tables.`,
+    );
+    // A clean run must not read as a proof. This lint is a net over SQL TEXT; the guarantee AC-1
+    // rests on is the repository exposing no mutating function at all. Printing what is NOT
+    // covered, every run, is the cheapest place to keep that honest — a green line with no
+    // caveat is how "the lint passed" turns into "it cannot happen".
+    lines.push(
+      `  Not covered by this scan (see src/journal/append-only.ts KNOWN_LIMITS):\n` +
+        KNOWN_LIMITS.map((limit) => `    · ${limit}`).join('\n') +
+        `\n  The guarantee is carried by the repository's shape, not by this scan.`,
     );
   }
   return lines;
