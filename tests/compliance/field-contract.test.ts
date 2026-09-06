@@ -267,9 +267,15 @@ describe('AC-12 — all 27 obligations are accounted for', () => {
     const row = MAP_ROWS.find((r) => r.id === id) as (typeof MAP_ROWS)[number];
     expect(row.obligation.length, `${id} has an empty obligation`).toBeGreaterThan(10);
     expect(row.landsIn.length, `${id} does not say where it lands`).toBeGreaterThan(10);
-    // Citation hygiene (U14 / SPEC O-3): the provision AND the date it was read.
+    // Citation hygiene (U14 / SPEC O-3): the provision AND the date it was read. Asserting only
+    // that the cell contains *a* date is too weak — a row citing two sources stayed green with one
+    // of them stripped. EVERY bracketed grade must carry its own date, which is the actual rule.
     expect(row.evidence, `${id} cites no source`).toMatch(/§|guideline|FAQ|SAF-T|Code list/);
-    expect(row.evidence, `${id} cites a source without a read date`).toMatch(/\d{4}-\d{2}-\d{2}/);
+    const grades = [...row.evidence.matchAll(/\[([^\]]*)\]/g)].map((m) => at(m, 1));
+    expect(grades.length, `${id} carries no [grade, read date] citation`).toBeGreaterThan(0);
+    for (const grade of grades) {
+      expect(grade, `${id} cites "[${grade}]" with no read date`).toMatch(/\d{4}-\d{2}-\d{2}/);
+    }
   });
 
   it('every deferred capability names a roadmap item or says "unscheduled"', () => {
