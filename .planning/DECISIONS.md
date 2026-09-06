@@ -1080,3 +1080,121 @@ most repeated failure of this run and it belongs in the retro** — the durable 
 that every `DECISIONS.md` entry naming a contract or plan section is reflected in that section, not
 more diligence.
 **Reversal cost:** cheap. **Confidence:** high.
+
+---
+
+# Wave B · U-2 verification, and the obligations wave B hands to U-4
+
+### U-2 verification — **V-2 VERIFIED · V-3 VERIFIED · V-5 VERIFIED WITH CAVEATS** (2026-09-06)
+
+The verifier deliberately **did not** repeat the reviewer's raw-RSA method, so a shared mistake could
+not survive both passes. It attacked from four directions with no common failure mode.
+
+**V-2 — this is the strongest evidence in item 2b.** It ran Skattestyrelsen's krypterings script **as
+an actual program** — `python main.py` on the unmodified vendored script, PEM and 11-field strings
+piped into its `input()` loop — for six signatures our system produced, including two chain heads
+whose message begins `0;`:
+
+```
+It worked with: PKCS1V15 and the type was: SHA512     (x6)
+```
+
+And the negative control, on the same program, over one key:
+
+```
+It worked with: PKCS1V15 and the type was: SHA512      <- correct construction
+It worked with: PKCS1V15 and the type was: encoded     <- single-hash variant
+```
+
+Both are accepted — the trap is real — **but the report discriminates, and every one of ours reported
+`SHA512`.** That is the thing "the authority script passed" could never establish: **the authority's
+own program names which member of its accepted set we produced.** Corroborated by Python
+`cryptography`'s `public_key.verify` over all 9 links, by OpenSSL CLI (`Verified OK` over the inner
+digest, `bad signature` over the raw message), by a canonical message **built by hand** from §4.4 and
+byte-identical 9/9, and by the S-2 vectors, which are non-circular because their key no longer exists.
+
+It also ran v1.0.9 through a **higher entry point** than the unit's own harness — its chain-walker
+`XMLSignatureValidator.validate()` — clean on 9/9 links, and **proved the clean was not vacuous** by
+getting `signature_error=True` from tampered signatures, tampered amounts, tampered empID/transTime,
+a removed link, reordered links and a swapped CVR.
+
+**V-3 — 13 breakage cases, every one detected**: tampered `signed_message` (P-D8), tampered signed
+field, tampered signature bytes, broken head, orphan, a DB-level fork **rejected by the unique
+constraint**, an in-memory fork, a self-loop, a removed middle link, and a cross-register link.
+
+**V-5 — the caveat matters and is now a U-4 obligation.** AC-10 is **not genuinely tested at the
+level the criterion states**: both values in its test come from helpers (the subject is hard-coded in
+`dev-certificates.ts`, and `companyIdent` is the literal `tenant.cvr` in a fixture whose own header
+says *"THIS IS NOT U-4's FINALISATION"*). **No production code chooses between the two identities**,
+so a finalisation path deriving `companyIdent` from the certificate's `organizationIdentifier` would
+leave every assertion green. What *does* carry AC-10 in production is
+`COMPANY_IDENT_PATTERN = /^\d{8}$/`, which is mutation-tested and blocks `NTRDK-99999999` — **but
+would not block a collapse onto a numeric 8-digit leverandør CVR.**
+
+**Eight more tests that cannot fail**, found by mutation testing (all 14 mutants were caught overall,
+so there is no hole in the unit's guarantees — but these individual tests are not carrying what their
+names claim). The worst: `chain.test.ts`'s *"survives the October DST fallback"* **stays green** under
+a mutant that replaces the link-following walk with `sort by trans_date/trans_time` — the exact bug
+the module header warns about.
+
+## D-55 · The U-4 obligations register — what wave B did *not* close
+**Date:** 2026-09-06 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** Collect every obligation wave B and wave C discovered but could not discharge into one
+list, and make it a mandatory input to U-4's brief. **U-4 is not done until every line here is
+answered with a test.**
+
+1. **AC-6's literal-`0` chain head is a property of the WRITER, not of U-2.** A register's first
+   segment can be seeded with a non-`0` value and `walkChain` reports `intact=true` — executed and
+   confirmed. This is deliberate U16-agnosticism (migration lines 97–99). **Nothing in U-2 enforces
+   it; U-4 must.**
+2. **AC-10 — the two identities must not collapse in the finalisation path.** See V-5 above. U-4 is
+   the first code that actually *chooses* `companyIdent`, so it is the first place the criterion can
+   really be tested.
+3. **AC-8's "timezone offsets identical on both sides"** is in U-2's spec-ref but **not discharged by
+   U-2** — the formatter takes `transDate`/`transTime` as already-rendered strings and validates only
+   their shape. The Europe/Copenhagen rendering is U-4's. **The checkpoint must not tick AC-8 whole.**
+4. **Allocate exactly once per finalisation.** Two `allocate` calls in one transaction are permitted
+   by the API and would leave a **permanent gap in a statutory series**, with no constraint and no
+   test to notice (U-3 review, finding E).
+5. **The replay ordering key is genuinely open — D-22, logged at LOW confidence.** `occurred_at` is
+   client-minted on an offline-capable terminal; `recorded_at` ties under concurrency. U-4 decides,
+   with a test, and AC-2's incremental-vs-replay half is the part at risk.
+6. **Every tax rule must carry a `label`** (D-35), or receipts print canonical JSON.
+7. **Mint payment ids deterministically** until D-21's `nr` + `UNIQUE (transaction_id, nr)` lands,
+   or a replay silently doubles a SAF-T tender total.
+8. **`render` is called between `sign` and `append`** (D-14), takes a **value object**, and its
+   `digest` goes into the `journal_transaction` INSERT. The `rendered_receipt` row is appended after
+   the journal row exists, for the FK.
+**Because:** each of these was found by a unit or a gate that could not itself close it, and every
+one of them is invisible from `PLAN.md` §6 U-4 alone. Left uncollected they would be rediscovered by
+whoever runs the phase verification, or not at all.
+**Reversal cost:** none. **Confidence:** high that the list is right; **medium that it is complete** —
+it is assembled from four gate reports, and the pattern of this run is that building against a
+document finds what reading it does not.
+
+## D-56 · `envPrivateKeyProvider` is not a missed S-2 stop — but production key storage will be
+**Date:** 2026-09-06 · **Phase:** build (driver) · **Would once have been:** S-2
+**Decided:** U-2's `envPrivateKeyProvider` — a mechanism for injecting an RSA private key via
+environment variable — did **not** owe an S-2 stop. But **how the real OCES3 private key is stored in
+production is an S-2 decision that must stop, and it is explicitly not settled by this.**
+**Because:** the U-2 verifier raised this rather than swallowing it, correctly — `ESCALATION.md` S-2
+covers *"changing how secrets are stored"*, and introducing an injection mechanism is arguably
+exactly that. What settles it: **PLAN §6 U-2's own Key material line says the key is "generated in
+test setup, in memory, or injected by env var."** The human approved that plan on 2026-09-02, so the
+mechanism was specified upstream and implementing it is applying a decision already made — §1's own
+narrowing principle. Verified independently besides: **no key material is committed** — no tracked
+`*.pem`/`*.key`, no `BEGIN … PRIVATE KEY` anywhere in the repo, `.gitignore` covers `*.pem`, `*.key`
+and `.env*`, and every key in the suite is generated in-process and dies with it.
+**What is NOT settled, and is flagged forward:** this is a **dev-key driver**. When the real OCES3
+driver lands — not in 2b — the question of where a production private key lives (env var? HSM? a
+secrets manager? per-tenant isolation?) is **S-1 and S-2 in substance and must stop for the human.**
+An env-var mechanism existing in the codebase must not be read as that question having been answered.
+**Alternative not taken:** Treat it as a live S-2 and stop now. It would halt the critical path to
+re-confirm a line the human already approved, which `ESCALATION.md` §4 forbids.
+**Reversal cost:** cheap. **Confidence:** high that no stop was owed. **Named in the run report
+anyway**, because a reader skimming the code could mistake a dev mechanism for a production decision.
+**Two lower-severity notes, reported not fixed:** `privateKeyEnvVar` normalises non-alphanumerics to
+`_`, so key versions `a-b` and `a_b` collide — defended downstream, since `assertKeyUsable`'s SPKI
+comparison turns it into a fatal `SigningKeyUnusableError` rather than a silent wrong-key signature.
+And `signing-port.test.ts:176`'s `not.toContain('99999999')` runs against a message containing a
+random UUID, so it is theoretically flaky.
