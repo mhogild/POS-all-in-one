@@ -337,7 +337,7 @@ function wrap(text: string, columns: number = WIDTH): string[] {
 function wrapWords(text: string, columns: number): string[] {
   const out: string[] = [];
   let current = '';
-  for (const token of text.split(' ')) {
+  for (const token of text.split(' ').filter((t) => t.length > 0)) {
     if (current.length === 0) {
       current = token;
     } else if (width(current) + 1 + width(token) <= columns) {
@@ -454,19 +454,277 @@ function formatQuantity(qnt: string): string {
 }
 
 // ---------------------------------------------------------------------------
+// THE SANITISATION BOUNDARY.
+//
+// Everything below `normaliseSource` may assume: every string is NFC, carries no control or
+// bidirectional-formatting character, has no leading/trailing space and no internal whitespace
+// run; every absent optional is `undefined` and never `null` or `''`. Nothing else in this file
+// re-checks, because the boundary is the single place that can be tested exhaustively.
+//
+// This exists because three separate classes of caller-supplied text could otherwise reach the
+// digest, and the append-only journal would then preserve the damage for five years:
+//
+//   * A `\n` in a product description FORGES RECEIPT LINES. Proven by execution at review: a
+//     description carrying newlines produced a document with a fabricated `** ANNULLERET **`
+//     banner and a fabricated zero total — and `verifyStoredReceipt` reported `intact: true`,
+//     because the forgery IS the bytes that were rendered and digested. The source of that text
+//     is the product catalogue or the event payload: anything an employee or an imported feed can
+//     name an article. A `\r` in the same field is also the only path by which the CRLF hazard can
+//     reach the RENDERED bytes rather than merely the fixtures on disk — git cannot do it,
+//     untrusted input can.
+//   * Bidirectional overrides (U+202A–U+202E, U+2066–U+2069) reorder a line visually without
+//     changing a byte, which on a document about money is forgery with extra steps.
+//   * `å` as U+00E5 and as `a` + U+030A are the same visible text and DIFFERENT bytes, different
+//     digests, and different column widths. NFC settles it.
+//
+// *** REJECT, DO NOT REPLACE *** (consistent with D-43, never fabricate receipt text). Silently
+// stripping a forbidden character would issue a receipt that disagrees with the record it was
+// rendered from. Whitespace is the single exception, and it is a layout normalisation on a
+// fixed-column document rather than a change of content.
+//
+// ⚠️ SCOPE. This boundary is the RECEIPT's. `src/format/canonical.ts` — the 11-field signed
+// string — is NOT in scope and must keep signing VERBATIM: the signature must reproduce whatever
+// was actually signed, byte for byte, forever. The asymmetry is deliberate and is recorded in
+// `docs/CONTRACT.md` §3.
+// ---------------------------------------------------------------------------
+
+/**
+ * C0 controls, DEL, C1 controls, the Unicode line/paragraph separators, and the bidirectional
+ * formatting characters. None has a legitimate place in a receipt field.
+ */
+const FORBIDDEN_CHARACTER =
+  /[\u0000-\u001F\u007F-\u009F\u2028\u2029\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
+
+/**
+ * The separator used inside composite sort and grouping keys.
+ *
+ * U+0000, and not a space, precisely because the sanitisation boundary above REJECTS it in
+ * every caller-supplied string. No field can contain it, so no two different field tuples can
+ * collide on one key by shifting a boundary. A space could: `["a b", "c"]` and `["a", "b c"]`
+ * join to the same string.
+ */
+const FIELD_SEPARATOR = '\u0000';
+
+/** Runs of any whitespace collapse to one space; a fixed-column document has no use for them. */
+const WHITESPACE_RUN = /\s+/gu;
+
+function describeCharacter(value: string): string {
+  const match = FORBIDDEN_CHARACTER.exec(value);
+  const point = match?.[0]?.codePointAt(0) ?? 0;
+  return `U+${point.toString(16).toUpperCase().padStart(4, '0')} at index ${match?.index ?? -1}`;
+}
+
+/**
+ * A required caller-supplied string, normalised and checked. Throws — naming the field — rather
+ * than rendering `String(null)` as the four characters `null` on a statutory document.
+ */
+function text(value: unknown, field: string): string {
+  if (value === null || value === undefined) {
+    throw new Error(`render: ${field} is required and was ${String(value)}`);
+  }
+  if (typeof value !== 'string') {
+    throw new Error(`render: ${field} must be a string, got ${typeof value}`);
+  }
+  const normalised = value.normalize('NFC');
+  if (FORBIDDEN_CHARACTER.test(normalised)) {
+    throw new Error(
+      `render: ${field} contains a control or bidirectional character (${describeCharacter(normalised)}); ` +
+        'receipt text is rejected, never silently stripped',
+    );
+  }
+  return normalised.replace(WHITESPACE_RUN, ' ').trim();
+}
+
+/**
+ * An optional caller-supplied string.
+ *
+ * *** `null` AND `''` BOTH BECOME `undefined`. *** This is the fix for two separate defects the
+ * review proved by execution:
+ *
+ *   * every optional on this object arrives as `null` from a Postgres read on the AC-3
+ *     re-derivation path, and a `!== undefined` check then treated `trainingId: null` as PRESENT —
+ *     printing "TRÆNING - IKKE GYLDIG KVITTERING" on a perfectly valid sale, inverting R-09, plus
+ *     a fabricated correction banner and two literal `null`s;
+ *   * `label: ''` and `label: undefined` shared a sort key in `sortPayments` but rendered
+ *     differently, so the same two payments in two array orders produced DIFFERENT BYTES — the
+ *     precise failure that function exists to prevent.
+ *
+ * Collapsing both to `undefined` here is what lets every `!== undefined` check downstream be
+ * correct, and lets the sort key and the renderer agree by construction.
+ */
+function optionalText(value: unknown, field: string): string | undefined {
+  if (value === null || value === undefined) return undefined;
+  const normalised = text(value, field);
+  return normalised.length === 0 ? undefined : normalised;
+}
+
+/**
+ * Deep-normalises a tax rule: every string inside it is sanitised, at any depth.
+ *
+ * The whole rule matters, not just `label` and `rate` — the rule is the VAT grouping key, and when
+ * it carries neither display field its canonical form IS the printed label. Sanitising only the
+ * two display fields would leave the fallback path unguarded.
+ */
+function normaliseValue(value: unknown, field: string, seen: Set<object>): unknown {
+  if (value === null || value === undefined) return value;
+  if (typeof value === 'string') return text(value, field);
+  if (typeof value === 'boolean' || typeof value === 'bigint') return value;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new Error(`render: ${field} is ${String(value)}`);
+    return value;
+  }
+  if (typeof value === 'object') {
+    if (seen.has(value as object)) throw new Error(`render: ${field} is circular`);
+    seen.add(value as object);
+    const result = Array.isArray(value)
+      ? value.map((item, i) => normaliseValue(item, `${field}[${i}]`, seen))
+      : Object.fromEntries(
+          Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+            key,
+            normaliseValue(item, `${field}.${key}`, seen),
+          ]),
+        );
+    seen.delete(value as object);
+    return result;
+  }
+  throw new Error(`render: ${field} is a ${typeof value}, which cannot appear on a receipt`);
+}
+
+function normaliseTaxRule(rule: unknown, field: string): ReceiptTaxRule {
+  if (rule === null || rule === undefined) {
+    throw new Error(`render: ${field} is required and was ${String(rule)}`);
+  }
+  if (typeof rule !== 'object' || Array.isArray(rule)) {
+    throw new Error(`render: ${field} must be an object, got ${typeof rule}`);
+  }
+  return normaliseValue(rule, field, new Set()) as ReceiptTaxRule;
+}
+
+function normaliseLine(line: ReceiptLine, index: number): ReceiptLine {
+  const at = `lines[${index}]`;
+  return {
+    nr: text(line?.nr, `${at}.nr`),
+    lineId: text(line?.lineId, `${at}.lineId`),
+    lineType: text(line?.lineType, `${at}.lineType`),
+    description: optionalText(line?.description, `${at}.description`),
+    amntTp: line?.amntTp === 'D' ? 'D' : 'C',
+    lineAmntInMinor: line?.lineAmntInMinor,
+    lineAmntExMinor: line?.lineAmntExMinor,
+    qnt: optionalText(line?.qnt, `${at}.qnt`),
+    artId: optionalText(line?.artId, `${at}.artId`),
+    taxRule: normaliseTaxRule(line?.taxRule, `${at}.taxRule`),
+  };
+}
+
+function normalisePayment(payment: ReceiptPayment, index: number): ReceiptPayment {
+  const at = `payments[${index}]`;
+  return {
+    paymentType: text(payment?.paymentType, `${at}.paymentType`),
+    amountMinor: payment?.amountMinor,
+    empId: text(payment?.empId, `${at}.empId`),
+    curCode: optionalText(payment?.curCode, `${at}.curCode`),
+    exchRt: optionalText(payment?.exchRt, `${at}.exchRt`),
+    digitalPaymentRef: optionalText(payment?.digitalPaymentRef, `${at}.digitalPaymentRef`),
+    label: optionalText(payment?.label, `${at}.label`),
+  };
+}
+
+/** The single entry point to the boundary. `render` calls it first and works only on the result. */
+function normaliseSource(source: ReceiptSource): ReceiptSource {
+  return {
+    seller: {
+      cvr: text(source.seller?.cvr, 'seller.cvr'),
+      name: text(source.seller?.name, 'seller.name'),
+      locationName: optionalText(source.seller?.locationName, 'seller.locationName'),
+    },
+    register: { registerId: text(source.register?.registerId, 'register.registerId') },
+    nr: text(source.nr, 'nr') as ConsecutiveNumber,
+    transId: text(source.transId, 'transId') as TransId,
+    transType: text(source.transType, 'transType'),
+    transDate: text(source.transDate, 'transDate'),
+    transTime: text(source.transTime, 'transTime'),
+    empId: text(source.empId, 'empId'),
+    currency: text(source.currency, 'currency') as CurrencyCode,
+    amntTp: source.amntTp === 'D' ? 'D' : 'C',
+    transAmntInMinor: source.transAmntInMinor,
+    transAmntExMinor: source.transAmntExMinor,
+    voidTransaction: source.voidTransaction === true,
+    trainingId: optionalText(source.trainingId, 'trainingId'),
+    correctionKind:
+      source.correctionKind === 'full_cancellation' || source.correctionKind === 'partial_refund'
+        ? source.correctionKind
+        : undefined,
+    correctsTransactionNr: optionalText(source.correctsTransactionNr, 'correctsTransactionNr'),
+    signature: text(source.signature, 'signature'),
+    previousSignature: text(source.previousSignature, 'previousSignature'),
+    lines: (source.lines ?? []).map(normaliseLine),
+    payments: (source.payments ?? []).map(normalisePayment),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Ordering. Derived from the DATA, never from the caller's array order.
 // ---------------------------------------------------------------------------
 
 /**
- * A canonical, stable key for a tax rule — the whole rule, not just its display fields.
+ * A canonical, stable key for a tax rule — the WHOLE rule, at EVERY depth.
  *
- * Two lines share a VAT group only if their rules are IDENTICAL, so a richer rule that U-4 later
- * invents cannot silently merge two different rates into one VAT line just because they happen to
- * share a label. Keys are sorted so object insertion order — which is not part of the data — can
- * never reach the bytes.
+ * ⚠️ THIS WAS WRONG AND THE DOCSTRING PROMISED THE OPPOSITE OF WHAT THE CODE DID. It used to be
+ * `JSON.stringify(rule, Object.keys(rule).sort())`. `JSON.stringify`'s second argument is a
+ * property ALLOW-LIST THAT APPLIES AT EVERY NESTING DEPTH, not a top-level key order:
+ * `Object.keys(rule)` yields only top-level keys, so every nested object was serialised against a
+ * key list it shared no members with and came out as `{}`. Proven by execution at review — two
+ * lines at 25 % and 6,25 % differing only inside a nested `applied` object canonicalised to the
+ * same key, merged into ONE VAT group, and printed ONE summed base. Byte-committed, digested, and
+ * attested by the append-only journal for five years.
+ *
+ * Rebuilt as an explicit recursive canonicaliser. Two lines share a VAT group only if their rules
+ * are identical all the way down. Object keys are sorted at every level, so insertion order —
+ * which is not part of the data — can never reach the bytes.
+ *
+ * `bigint` is serialised as `<digits>n` rather than throwing: "money is bigint minor units" is
+ * this codebase's rule (CONTRACT §3.2), so a rule carrying one is entirely plausible, and the old
+ * code raised a raw `TypeError: Do not know how to serialize a BigInt` from inside
+ * `JSON.stringify` MID-FINALISATION. There is no collision with the string `"123n"`, which
+ * canonicalises with quotes.
  */
+function canonicalKey(value: unknown, field: string, seen: Set<object> = new Set()): string {
+  if (value === null) return 'null';
+  if (value === undefined) return 'undefined';
+  if (typeof value === 'string') return JSON.stringify(value);
+  if (typeof value === 'boolean') return String(value);
+  if (typeof value === 'bigint') return `${value}n`;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new Error(`render: ${field} is ${String(value)}`);
+    return String(value);
+  }
+  if (typeof value === 'object') {
+    if (seen.has(value)) throw new Error(`render: ${field} is circular`);
+    seen.add(value);
+    let out: string;
+    if (Array.isArray(value)) {
+      out = `[${value.map((item, i) => canonicalKey(item, `${field}[${i}]`, seen)).join(',')}]`;
+    } else {
+      const entries = Object.keys(value as Record<string, unknown>)
+        .sort()
+        .map(
+          (key) =>
+            `${JSON.stringify(key)}:${canonicalKey(
+              (value as Record<string, unknown>)[key],
+              `${field}.${key}`,
+              seen,
+            )}`,
+        );
+      out = `{${entries.join(',')}}`;
+    }
+    seen.delete(value);
+    return out;
+  }
+  throw new Error(`render: ${field} is a ${typeof value}, which has no canonical form`);
+}
+
 function taxRuleKey(rule: ReceiptTaxRule): string {
-  return JSON.stringify(rule, Object.keys(rule).sort());
+  return canonicalKey(rule, 'taxRule');
 }
 
 /**
@@ -516,7 +774,7 @@ function sortPayments(payments: readonly ReceiptPayment[]): ReceiptPayment[] {
       p.exchRt ?? '',
       p.digitalPaymentRef ?? '',
       p.label ?? '',
-    ].join(' ');
+    ].join(FIELD_SEPARATOR);
   return [...payments].sort((a, b) => {
     const left = key(a);
     const right = key(b);
@@ -590,7 +848,7 @@ function vatBlock(lines: readonly ReceiptLine[]): string[] {
   for (const line of sortLines(lines)) {
     const rule = line.taxRule;
     const label = rule.label ?? rule.rate ?? taxRuleKey(rule);
-    const key = `${taxRuleKey(rule)} ${line.amntTp}`;
+    const key = `${taxRuleKey(rule)}${FIELD_SEPARATOR}${line.amntTp}`;
     const existing = groups.get(key);
     const base = line.lineAmntExMinor;
     const vat = line.lineAmntInMinor - line.lineAmntExMinor;
@@ -650,7 +908,13 @@ function paymentBlock(payments: readonly ReceiptPayment[]): string[] {
  *
  * Pure. Deterministic. No clock, no locale, no randomness, no I/O, no database.
  */
-export function render(source: ReceiptSource): RenderedReceipt {
+export function render(input: ReceiptSource): RenderedReceipt {
+  // *** EVERYTHING BELOW WORKS ON THE NORMALISED COPY, NEVER ON THE CALLER'S OBJECT. ***
+  // See "THE SANITISATION BOUNDARY" above: after this line every string is NFC and free of
+  // control and bidirectional characters, and every absent optional is `undefined` rather than
+  // `null` or `""`. That is what makes every `!== undefined` check below correct, and what stops
+  // a product description forging a receipt line into the digest.
+  const source = normaliseSource(input);
   const lines: string[] = [];
 
   lines.push(RULE_HEAVY);
