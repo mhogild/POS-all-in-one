@@ -27,6 +27,7 @@ import {
   findJournalMutations,
   JournalMutationError,
   JOURNAL_TABLES,
+  KNOWN_LIMITS,
 } from '../../src/journal/append-only';
 import * as repository from '../../src/journal/repository';
 import { aTransaction, anEvent, closeAll, ID, migratedDb } from './helpers';
@@ -154,6 +155,13 @@ const ATTEMPTS = [
   {
     rule: 'update',
     sql: (t: string) => `SELECT 1 WHERE 'p' LIKE'a\\'; UPDATE ${t} SET schema_version = 55`,
+  },
+  // Third review, R3-1: `$` is legal INSIDE an unquoted identifier, so `a$b$c` is one identifier
+  // and opens no dollar quote. Without the token-start check the scanner blanked to end of input
+  // and lost everything after the terminator.
+  {
+    rule: 'delete',
+    sql: (t: string) => `SELECT a$b$c FROM t$x$y; DELETE FROM ${t}`,
   },
 ] as const;
 
@@ -490,6 +498,51 @@ describe('the lexical pass, construct by construct (PostgreSQL 17 §4.1)', () =>
       assertNoJournalMutation('DELETE FROM journal_event WHERE event_id = $1 AND company_id = $2'),
     ).toThrow(JournalMutationError);
     expect(blankSqlNonCode('VALUES ($1, $2, $3)')).toBe('VALUES ($1, $2, $3)');
+  });
+
+  /**
+   * R3-1 — a `$` INSIDE an unquoted identifier (PG §4.1.1) opens nothing, because a dollar tag
+   * "follows the same rules as an unquoted identifier". Verified against a real server before being
+   * fixed here: Postgres accepts `SELECT 1 AS a$b$c` and `CREATE TABLE t$x$y (a$b$c integer)`.
+   *
+   * Without `isTokenStart` the scanner opened a quote at `$b$`, found no closing tag, blanked to
+   * end of input, and the `DELETE` after the terminator vanished. The predicate already existed in
+   * this file for `E'…'`; the dollar branch was the one that did not use it.
+   */
+  it('§4.1.1 a $ continuing an identifier opens nothing (a$b$c is one identifier)', () => {
+    expect(() =>
+      assertNoJournalMutation('SELECT a$b$c FROM t$x$y; DELETE FROM journal_event'),
+    ).toThrow(JournalMutationError);
+    // Nothing after the identifier may be blanked away.
+    expect(blankSqlNonCode('SELECT a$b$c FROM t$x$y; DELETE FROM x')).toBe(
+      'SELECT a$b$c FROM t$x$y; DELETE FROM x',
+    );
+    // ...while a genuine dollar quote, which does start a token, still blanks its contents.
+    expect(blankSqlNonCode('SELECT $b$a;b$b$')).toBe('SELECT $b$   $b$');
+  });
+
+  it('§4.1.1 the plausible trailing-$ shape was never affected, and is pinned rather than assumed', () => {
+    // `journal_event$old` has no second `$` to close on, so it never opened a quote. It is the
+    // realistic spelling, so it gets a test instead of a claim.
+    expect(() => assertNoJournalMutation('DELETE FROM journal_event$old')).not.toThrow();
+    expect(blankSqlNonCode('DELETE FROM journal_event$old')).toBe('DELETE FROM journal_event$old');
+  });
+
+  /**
+   * R3-2 — the COST of semicolon-only identifier blanking, pinned so it stays a known trade rather
+   * than becoming someone's surprise. Both statements below are valid SQL that Postgres accepts,
+   * and both are refused. The alternative — blanking identifier contents entirely — would erase the
+   * table name out of `UPDATE "public"."journal_event"` and re-open F-1, which is strictly worse.
+   */
+  it('OVER-matches a quoted identifier that reads like a mutation — a stated, accepted cost', () => {
+    for (const sql of [
+      'SELECT 1 AS "delete from journal_event"',
+      'SELECT 1 AS "Update journal_event count"',
+    ]) {
+      expect(() => assertNoJournalMutation(sql), sql).toThrow(JournalMutationError);
+    }
+    // Advertised, not merely tolerated: the lint prints this list on every clean run.
+    expect(KNOWN_LIMITS.some((limit) => limit.startsWith('OVER-matches'))).toBe(true);
   });
 
   /** N-1 — Postgres permits a semicolon inside a quoted identifier. */

@@ -76,6 +76,24 @@ import type { Db } from '../db/port';
  *     roles and permissions — and is named here so the gap is visible rather than discovered.
  *  6. A CALLER THAT NEVER WRAPS ITS `Db`. Layer 3 is the backstop for that, and layer 3 only sees
  *     the two trees it scans.
+ *
+ * *** AND ONE THE OTHER WAY — THE GUARD CAN ALSO OVER-MATCH. ***
+ *
+ *  7. A QUOTED IDENTIFIER THAT READS LIKE A MUTATION IS REFUSED, THOUGH IT IS NOT ONE:
+ *
+ *         SELECT 1 AS "delete from journal_event"    -- valid SQL; Postgres returns that column
+ *         SELECT 1 AS "Update journal_event count"   -- a plausible report label
+ *
+ *     This is the price of blanking only the SEMICOLONS inside a quoted identifier rather than its
+ *     whole contents, and the trade is deliberate: full blanking would erase the table name out of
+ *     `UPDATE "public"."journal_event"` and re-open F-1 — a HIGH finding, idiomatic, and what
+ *     `pg_dump` emits. Semicolon-only preserves strictly more text, so it can only ADD matches,
+ *     never lose one.
+ *
+ *     Erring this way is right: it fails loudly at development time instead of silently corrupting
+ *     a five-year statutory record, and the workaround is to rename the column. It is written down
+ *     because a limits list that only ever admits to MISSING things is a half-honest list, and the
+ *     person this costs an hour should find it here rather than discover it.
  */
 export const KNOWN_LIMITS = [
   'SQL assembled from fragments at runtime',
@@ -84,6 +102,11 @@ export const KNOWN_LIMITS = [
   'Postgres lexical constructs not modelled by blankSqlNonCode',
   'DROP OWNED BY <role> CASCADE — SPEC O-4 residue, deliberately not matched',
   'a caller that never wraps its Db and is not in a scanned tree',
+  // ⚠️ The two example spellings live in the doc comment above, NOT here. Written out in this
+  // array they are a string literal in `src/`, and the lint — which allowlists no file, including
+  // this one — matches them and fails CI. It caught exactly that on the first attempt. The comment
+  // is where a reader looks anyway, and comments are skipped by `extractSqlCandidates`.
+  'OVER-matches: a quoted identifier whose text spells a mutation against a journal table (item 7)',
 ] as const;
 
 // ---------------------------------------------------------------------------
@@ -383,8 +406,28 @@ const DOLLAR_QUOTE_TAG = /\$(?:[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_\u0080-\uFFFF]*)
 function isEscapeStringConstant(sql: string, index: number): boolean {
   const marker = sql[index - 1];
   if (marker !== 'E' && marker !== 'e') return false;
-  if (index < 2) return true;
-  const before = sql[index - 2];
+  return isTokenStart(sql, index - 1);
+}
+
+/**
+ * Does a token START at `index`, rather than continuing the identifier in front of it?
+ *
+ * ⚠️ THE PREDICATE ABOVE, EXTRACTED — because writing it once and applying it to only one of the
+ * three constructs that need it is exactly what R3-1 was. `E'…'` got this check; `$tag$…$tag$` did
+ * not. PostgreSQL §4.1.1 permits `$` INSIDE an unquoted identifier, and §4.1.2.4 defines a dollar
+ * tag as "the same rules as an unquoted identifier, except that it cannot contain a dollar sign" —
+ * so a `$` immediately after an identifier character belongs to that identifier and opens nothing.
+ *
+ * Without this, `SELECT a$b$c FROM t$x$y; DELETE FROM journal_event` opened a dollar quote at
+ * `$b$`, found no closing tag, blanked to end of input and lost the `DELETE`. Confirmed against a
+ * real server first: Postgres accepts `SELECT 1 AS a$b$c`.
+ *
+ * `journal_event$old` was never affected — a trailing `$` has no second `$` to close on — and a
+ * test pins that, because it is the plausible shape.
+ */
+function isTokenStart(sql: string, index: number): boolean {
+  if (index < 1) return true;
+  const before = sql[index - 1];
   return before === undefined || !IDENTIFIER_CHAR.test(before);
 }
 
@@ -474,7 +517,8 @@ export function blankSqlNonCode(sql: string): string {
     }
 
     // `$tag$ … $tag$`. No escapes exist inside; it ends at the next identical tag.
-    if (c === '$') {
+    // `isTokenStart` is R3-1: a `$` continuing an identifier (`a$b$c`) opens nothing.
+    if (c === '$' && isTokenStart(sql, i)) {
       DOLLAR_QUOTE_TAG.lastIndex = i;
       const tag = DOLLAR_QUOTE_TAG.exec(sql);
       if (tag !== null) {
