@@ -67,6 +67,7 @@ const TAB = String.fromCharCode(9);
 const NUL = String.fromCharCode(0);
 const BIDI_OVERRIDE = String.fromCharCode(0x202e);
 const COMBINING_RING = String.fromCharCode(0x030a);
+const COMBINING_ACUTE = String.fromCharCode(0x0301);
 const NBSP = String.fromCharCode(0x00a0);
 const NNBSP = String.fromCharCode(0x202f);
 const RULE = '-'.repeat(40);
@@ -460,14 +461,47 @@ describe('render — AC-3, the tax rule lives on the line', () => {
     expect(text.split('Moms 25%').length - 1).toBe(2);
   });
 
-  it('is not confused by key order at any depth inside the rule', () => {
-    const a = render(
-      source({ lines: [line({ taxRule: { label: 'M', applied: { rate: '25%', id: 1 } } })] }),
+  it('MERGES two lines whose rules differ only in key order, at every depth', () => {
+    // ⚠️ THIS TEST USED TO PROVE NOTHING — and it is D-51 in the one function whose docstring
+    // already says the previous version "promised the opposite of what the code did".
+    //
+    // It rendered ONE line per source and compared two digests. With one line there is one VAT
+    // group whatever the key order, and the printed label comes from `rule.label` — so
+    // `canonicalKey`'s output never reached the bytes at all. Mutant M01, "canonicalKey stops
+    // sorting object keys entirely", SURVIVED THE WHOLE SUITE.
+    //
+    // The discriminating shape is TWO LINES IN ONE TRANSACTION carrying the same rule content in
+    // different key order: they must canonicalise identically and MERGE into a single VAT group
+    // with the summed base. Under M01 the keys differ and the receipt shows two groups of 40,00
+    // instead of one of 80,00.
+    const text = receiptText(
+      render(
+        source({
+          transAmntInMinor: 10000n,
+          transAmntExMinor: 8000n,
+          lines: [
+            line({
+              nr: '1',
+              lineId: 'L1',
+              lineAmntInMinor: 5000n,
+              lineAmntExMinor: 4000n,
+              taxRule: { label: 'M', applied: { rate: '25%', id: 1 }, code: 'DK' },
+            }),
+            line({
+              nr: '2',
+              lineId: 'L2',
+              lineAmntInMinor: 5000n,
+              lineAmntExMinor: 4000n,
+              taxRule: { code: 'DK', applied: { id: 1, rate: '25%' }, label: 'M' },
+            }),
+          ],
+        }),
+      ).bytes,
     );
-    const b = render(
-      source({ lines: [line({ taxRule: { applied: { id: 1, rate: '25%' }, label: 'M' } })] }),
-    );
-    expect(b.bytes).toEqual(a.bytes);
+    const vat = text.slice(text.indexOf('MOMS\n'), text.indexOf('BETALING'));
+    expect(vat.split('Grundlag').length - 1, 'key order must not split the group').toBe(1);
+    expect(vat, 'the two bases must be summed').toContain('80,00');
+    expect(vat, 'an unsummed 40,00 means the keys did not match').not.toContain('40,00');
   });
 
   it('carries a bigint inside a tax rule instead of throwing mid-finalisation (F-6)', () => {
@@ -781,6 +815,131 @@ describe('render — the sanitisation boundary (F-2, F-3, NFC)', () => {
     const text = receiptText(render(source({ lines: [line({ taxRule: inheriting })] })).bytes);
     expect(text).toContain('25%');
     expect(text).not.toContain('PROTO-LABEL');
+  });
+
+  it('REJECTS an explicit undefined inside a tax rule, naming the key (F-A)', () => {
+    // ⚠️ IT BREAKS AC-3 THROUGH `jsonb`, SILENTLY, AND IT IS EXACTLY WHAT THE NF-4 GUARD EXISTS
+    // FOR. `normaliseValue` passed `undefined` through, so it reached `canonicalKey` as
+    // `"legacyKey":undefined` and took part in the grouping key — but `JSON.stringify` DROPS the
+    // key on the way into the column, so on re-derivation the rule no longer carries it and the
+    // grouping differs. Proven end to end through a real `jsonb` column at verification: two VAT
+    // groups of 100,00 as issued became one group of 200,00 re-derived, and the digest moved.
+    // `Date` and `Map` were rejected loudly; `undefined` produced no error at all.
+    expect(() =>
+      render(source({ lines: [line({ taxRule: { label: 'Moms 25%', legacyKey: undefined } })] })),
+    ).toThrow(/lines\[0\]\.taxRule\.legacyKey is undefined/);
+
+    // Nested and in arrays too — a rule built by spread from a partial object is the reachable case.
+    expect(() =>
+      render(source({ lines: [line({ taxRule: { label: 'M', applied: { rate: undefined } } })] })),
+    ).toThrow(/taxRule\.applied\.rate is undefined/);
+    expect(() =>
+      render(source({ lines: [line({ taxRule: { label: 'M', steps: [{ rate: '25%' }, undefined] } })] })),
+    ).toThrow(/taxRule\.steps\[1\] is undefined/);
+
+    // `null` is fine: it survives the round trip intact, so it cannot regroup anything.
+    expect(() =>
+      render(source({ lines: [line({ taxRule: { label: 'Moms 25%', legacyKey: null } })] })),
+    ).not.toThrow();
+  });
+
+  it('REJECTS zero-advance-width characters outside the C and Z categories (F-B)', () => {
+    // ⚠️ THE CATEGORY GUARD ALONE LET THE ZWSP LAYOUT ATTACK BACK IN, WITH A DIFFERENT CODE POINT.
+    // All of these are zero-advance-width and none is `Cc`/`Cf`/`Co`/`Cs`/`Zl`/`Zp`. Verification
+    // measured `Kontant` + twenty U+FE0F at 40 CODE POINTS — passing the length invariant — and
+    // 14 visible columns, putting the amount twenty columns left of every other amount.
+    const invisible: ReadonlyArray<readonly [string, number]> = [
+      ['VARIATION SELECTOR-1', 0xfe00],
+      ['VARIATION SELECTOR-16', 0xfe0f],
+      ['VARIATION SELECTOR-17', 0xe0100],
+      ['COMBINING GRAPHEME JOINER', 0x034f],
+      ['MONGOLIAN FVS1', 0x180b],
+      ['HANGUL CHOSEONG FILLER', 0x115f],
+      ['HANGUL JUNGSEONG FILLER', 0x1160],
+      ['HANGUL FILLER', 0x3164],
+      ['HALFWIDTH HANGUL FILLER', 0xffa0],
+      ['BRAILLE PATTERN BLANK', 0x2800],
+    ];
+    for (const [name, code] of invisible) {
+      expect(
+        () =>
+          render(
+            source({ lines: [line({ description: `Kaffe${String.fromCodePoint(code)}stor` })] }),
+          ),
+        `${name} must be rejected`,
+      ).toThrow(/contains a control or bidirectional character/);
+    }
+
+    // And the attack itself, on the field the finding used.
+    expect(() =>
+      render(
+        source({
+          payments: [
+            payment({ label: `Kontant${String.fromCodePoint(0xfe0f).repeat(20)}`, amountMinor: 12500n }),
+          ],
+        }),
+      ),
+    ).toThrow(/payments\[0\]\.label contains a control or bidirectional character \(U\+FE0F/);
+  });
+
+  it('composes accented Danish text BEFORE rejecting bare combining marks (D-58 interaction)', () => {
+    // The ordering inside `text()` is load-bearing: NFC first, forbidden-class second. `e` + acute
+    // has a composed form, so it becomes `é` and no combining mark survives to be rejected. A
+    // combining mark with NO composed form does survive, and on a fixed-width receipt that is a
+    // layout attack rather than a word.
+    const composed = receiptText(
+      render(source({ lines: [line({ description: `Kaffe${COMBINING_ACUTE} stor` })] })).bytes,
+    );
+    expect(composed).toContain('Kaffé stor');
+
+    expect(() =>
+      render(source({ lines: [line({ description: `Kaffx${COMBINING_ACUTE} stor` })] })),
+    ).toThrow(/U\+0301/);
+  });
+
+  it('BOUNDS every string, so no field can starve the wrapper of columns (F-D)', () => {
+    // ⚠️ `render()` USED TO NEVER RETURN for a line `nr` of 38 or more characters. `itemBlock`
+    // computes `wrapWords(description, WIDTH - width(head))` with `head` = `` `${nr}. ` ``, so at
+    // 38 the budget is 0 and `wrapWords` spins forever. Measured before the fix: 37 characters
+    // returned in 6 ms; 38 was killed by a timeout having never returned. That is a till that
+    // stops finalising mid-sale, and it is worse than a wrong receipt because nothing reports it.
+    // `transaction_line.nr` is CHECKed at 1..36 — but per D-14 `render` runs BEFORE the row is
+    // inserted, so the constraint fires after the hang.
+    //
+    // The boundary validated string CONTENT exhaustively and string LENGTH not at all. It now
+    // bounds both, at the schema's own limits wherever the schema has one.
+    expect(() => render(source({ lines: [line({ nr: 'x'.repeat(36) })] }))).not.toThrow();
+    for (const over of [37, 38, 39, 100]) {
+      expect(
+        () => render(source({ lines: [line({ nr: 'x'.repeat(over) })] })),
+        `nr of ${over} characters must be refused, not hang`,
+      ).toThrow(/lines\[0\]\.nr is \d+ characters, over the 36 this document allows/);
+    }
+
+    // The caps mirror `0001_event_core.sql` where it has one, so a render can never succeed on
+    // data the database will refuse — and is never stricter than the database either.
+    const cases: ReadonlyArray<readonly [string, number, () => unknown]> = [
+      ['nr', 36, () => render(source({ nr: 'x'.repeat(37) as never }))],
+      ['transId', 36, () => render(source({ transId: 'x'.repeat(37) as never }))],
+      ['empId', 36, () => render(source({ empId: 'x'.repeat(37) }))],
+      ['register.registerId', 100, () =>
+        render(source({ register: { registerId: 'x'.repeat(101) } }))],
+      ['signature', 999, () => render(source({ signature: 'x'.repeat(1000) }))],
+      ['seller.cvr', 8, () =>
+        render(source({ seller: { cvr: '1'.repeat(9), name: 'Café' } }))],
+      ['currency', 3, () => render(source({ currency: 'DKKK' as never }))],
+      ['lines[0].lineId', 36, () => render(source({ lines: [line({ lineId: 'x'.repeat(37) })] }))],
+      ['lines[0].artId', 36, () => render(source({ lines: [line({ artId: 'x'.repeat(37) })] }))],
+      ['payments[0].paymentType', 36, () =>
+        render(source({ payments: [payment({ paymentType: 'x'.repeat(37) })] }))],
+      ['payments[0].digitalPaymentRef', 999, () =>
+        render(source({ payments: [payment({ digitalPaymentRef: 'x'.repeat(1000) })] }))],
+    ];
+    for (const [field, cap, fn] of cases) {
+      expect(fn, field).toThrow(
+        new RegExp(`${field.replace(/[[\]]/g, '\\$&')} is \\d+ characters, over the ${cap} `),
+      );
+    }
   });
 
   it('refuses a tax rule that has no canonical form, naming the offending key', () => {
