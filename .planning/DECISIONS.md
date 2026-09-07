@@ -1512,3 +1512,50 @@ but says nothing about **reporting cadence** — so an agent can follow every ru
 human feel like a reviewer-in-the-loop. That gap is probably worth a line in `ESCALATION.md` §5's
 anti-pattern table: *"✗ A status report every turn · ✓ One report at the end; `DECISIONS.md` in
 between."*
+
+### U-1 merged — three review rounds, seven bypasses, all executed (2026-09-07)
+
+Merged at `2154cb9`. 316 tests green on both legs, CI `34152433958`. Lint clean over 14 files and
+printing all seven `KNOWN_LIMITS` on every run, so a green CI line cannot be misread as a proof.
+
+**The no-allowlist property caught its own author.** Written into the exported `KNOWN_LIMITS` array,
+the example `SELECT 1 AS "delete from journal_event"` is a string literal in `src/`, and the lint
+allowlists **no** file — including the one defining its patterns. Three lint tests went red. The
+examples moved to a doc comment (which `extractSqlCandidates` skips) and the array entry became a
+label. That is the cheapest possible demonstration that the no-allowlist rule works.
+
+**Two mutation-runner defects the coder found and reported, both of the same dangerous shape — a
+mutant looking *dead* when it had not run at all**, which is the exact failure a mutation check
+exists to prevent:
+1. **`$'` is a special replacement pattern in `String.replace`.** The `r31` replacement `if (c ===
+   '$') {` expanded to "everything after the match", producing source that would not parse. Vitest
+   reported `1 failed` — the *file* failing to load — which reads identically to one test failing.
+   Fixed with a function replacer. Only `r31` had a `$`, so earlier counts stand.
+2. **CRLF again** (the fourth incident, D-66). The backup picked up CRLF from a rebase, so every
+   multi-line anchor missed and `n2` reported "anchor not found". **A less careful runner would have
+   reported that as a surviving mutant.**
+
+**Carried to U-S1:** the `nest` mutant kills only **one** test — the thinnest of the eight. Block
+comment nesting is genuinely covered (the reviewer's ten cross-construct shapes passed both ways),
+but a regression would be caught by exactly one assertion. The coder deliberately did **not** widen it
+now, because that would mean editing the matrix *after* this round's review rather than before —
+which is the rule the file itself now states. Correct call; the follow-up belongs in U-S1.
+
+## D-68 · Merge U-1 on its third clearance, and run V-6 against the integrated tree rather than the branch
+**Date:** 2026-09-07 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** Merged U-1 after the third review cleared it and its two follow-ups landed exactly as
+specified, and spawned the **V-6** verification against `main` — with U-0, U-1, U-2 and U-3 all
+merged — instead of against the branch in isolation.
+**Because:** V-6 is a **phase** gate in PLAN §8, not a per-unit one, and the interesting question is
+no longer whether U-1's guard holds in isolation — three rounds and ~90 executed attacks settled
+that. It is whether **the primary control holds when the units run together**, which nothing has yet
+tested. Specifically: `KNOWN_LIMITS` names *"a caller that never wraps its `Db`"* as an uncovered
+gap, and U-2's chain code and U-3's allocator are now real callers in the same tree. That is the
+question the lint cannot answer and none of the three reviews asked.
+The verification is also pointed away from an eighth lexer bypass on purpose. Hunting one more would
+re-run work already done and would test the layer D-49 explicitly demoted, rather than the layer
+AC-1 actually rests on.
+**Alternative not taken:** verify the branch first, then merge. It would prove less — the seam
+between four merged units is precisely what a branch-only verification cannot see.
+**Reversal cost:** cheap; the merge is revertible and nothing depends on it yet.
+**Confidence:** high.
