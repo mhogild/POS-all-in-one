@@ -45,7 +45,7 @@ not the date it was written. §5 explains why the dates matter and what is *not*
 | **J-09** | The signature **includes the previous transaction's signature**, scoped to the same company in the same register | field | `journal_transaction.previous_signature`, scoped by `chain_segment` and guarded by two constraints that catch a fork **within** and **across** segments. A chain head seeds with the literal `0` in `chain_segment.seed_signature` | signature guideline v1.5.2 §2.1 nr. 6 [B, via S-2 2026-09-02] |
 | **J-10** | The signature is created **at finalisation**, never batched | field | `journal_transaction.finalised_at` and `journal_transaction.signed_message` are written in the one finalisation transaction. The ordering — allocate → format → sign → render → append → project — is fixed and owned by U-4 | § 64 nr. 1 [A, read 2026-08-22] · sig. guideline §2.1 nr. 5 [B, via S-2 2026-09-02] |
 | **J-11** | **Every** journalled transaction is signed; nothing sits outside the chain | field | `journal_transaction.signature`, `journal_transaction.previous_signature` and `journal_transaction.signed_message` are all `NOT NULL`, as are `journal_transaction.signing_key_id` and `journal_transaction.chain_segment_id`. There is no representable unsigned transaction | sig. guideline §2.3 [B, via S-2 2026-09-02] |
-| **J-12** | The certificate is a Danish **OCES3 organisationscertifikat (VOCES)** — identifying the trader **or** the supplier, never both | field | `signing_key.certificate_pem`, resolved per `(company, cash_register)`. There is no global certificate row, by design (AC-9). The eIDAS alternative item 1 asserted was **withdrawn** — no such clause exists in § 64 | § 64 nr. 1 [A, read 2026-08-22] · sig. guideline §1.5.2 [B, via S-2 2026-09-02] |
+| **J-12** | The certificate is a Danish **OCES3 organisationscertifikat (VOCES)** — identifying the trader **or** the supplier, never both | field | `signing_key.certificate_pem`, resolved per `(company, cash_register)`. There is no global certificate row, by design (AC-9). The eIDAS alternative asserted by the first compliance spike was **withdrawn** — no such clause exists in § 64 | § 64 nr. 1 [A, read 2026-08-22] · sig. guideline §1.5.2 [B, via S-2 2026-09-02] |
 | **J-13** | Signing uses **RSA-SHA512-3072**, PKCS#1 v1.5 | field | `signing_key.key_version` — stored per transaction so a signature survives rotation. The construction is frozen and unambiguous in the contract, and was accepted by both of Skattestyrelsen's own scripts | sig. guideline §2.4 [B, via S-2 2026-09-02, GREEN] |
 | **J-14** | The system contains **no function** (stk. 2) and is **not connectable** to software or hardware (stk. 3) that can add, edit or delete journal information | deployment constraint | Five **protected** tables — `journal_event`, `journal_transaction`, `transaction_line`, `transaction_payment`, `rendered_receipt` — which no application path may `UPDATE` or `DELETE`, enforced at runtime by U-1's guard and by a lint over `src/`. **stk. 3 reaches infrastructure**: database GRANTs, backup posture and access management are SPEC **O-4**'s named residue, deferred with eyes open and sequenced before Milestone 1 exits | § 64 **stk. 2 + stk. 3** [A, read 2026-08-22] |
 | **J-15** | **Digital payments are registered automatically** into the journal | field + deferred → **item 10** | `transaction_payment.digital_payment_ref` carries the terminal's reference from the first migration. The *automatic* capture needs a terminal, which is **item 10** (payment terminal integration, momsloven § 55 d / X-04). 2b makes the tender model able to carry it; it does not integrate a terminal | § 64 nr. 7 [A, read 2026-08-22] |
@@ -83,6 +83,26 @@ not the date it was written. §5 explains why the dates matter and what is *not*
 **This summary is prose; §1 is the record.** The test counts the parsed §1 table, not this one — a
 figure here that drifts from §1 is a documentation bug, and the way to find it is to read §1.
 
+### 2.1 ⚠️ Three rows are dispositioned but **not dischargeable today**
+
+**The table above counts the Disposition column, and a reader who stops there gets a cleaner picture
+than the truth.** Three obligations name a field or an event type — which is honest, the field and
+the event type exist — while a schema defect stops them being satisfied. §1's `Lands in` cells flag
+each one; this table is so that §2 does too.
+
+<!-- compliance-blocking -->
+
+| ID | §1 says | But this blocks it | Until |
+|---|---|---|---|
+| **J-01** | event type | **F-3** — `13999` is the only correct `predefinedBasicID` for `sale.started`, `sale.line_added` and `sale.discontinued`, and the `CHECK` rejects it | **U-S1** widens the range |
+| **J-07** | field | **F-7** — `journal_event.employee_id` is nullable while SAF-T `event/empID` is `M 1..1`, so an event without an operator cannot be exported | **item 16** decides: require an operator, or define a system pseudo-employee |
+| **J-17** | event type + field | **F-2** — `journal_transaction.training_id` is nullable `text` where `trainingID` is a mandatory boolean, so "unknown" and "not training" are indistinguishable | **U-S1** retypes the column |
+
+The findings are `docs/SAFT-SUFFICIENCY.md` §5. The test asserts this table names **exactly** the
+J-rows whose `Lands in` cell cites an `F-n`, and that each cited finding actually exists over
+there — so a finding cannot be quietly dropped from one document while the other still points at
+it.
+
 **Nothing in §1 is deferred without a roadmap item or an explicit `unscheduled`.** Six rows carry a
 `deferred`: J-15 → **item 10**; J-19 and J-20 → **item 7**; J-23, J-24 and J-26 → **item 12**. Two
 of those rows also name an `unscheduled` half — see §4.
@@ -107,20 +127,23 @@ features.** That is SPEC §4's line and it is the single most misreadable thing 
 
 ## 4. ⚠️ Two obligations whose destination does not exist on the roadmap
 
-Recorded rather than invented. **`ROADMAP.md` has fifteen numbered items and none of them is the one
-named here** — that is a finding about the durable record, not a guess at a number.
+Recorded rather than invented — and **the first of the two has since been fixed by the coordinator,
+because this section named it.**
 
-1. **E-10 — the statutory SAF-T XML writer, schema validation, and the `Name_ID_Date_Filenumber`
-   naming standard.** SPEC §4 defers it to *"its own later item"*; `PLAN.md` §6 U-6 repeats it. **No
-   such item exists.** Item 7 is *day-end reporting & Z-report … bookkeeper export*, and **E-08 says
-   in terms that the commercial bookkeeper export is a different artifact and shipping it does not
-   discharge the statutory export.** So E-01…E-07 and E-10 currently have no owner. Every finding in
-   `docs/SAFT-SUFFICIENCY.md` §5 routed "→ E-10" is routed to an item that has not been created.
+1. ✅ **E-10 — the statutory SAF-T XML writer — now has an item, and this document is why.** When
+   U-6 wrote this section, `ROADMAP.md` ran 1, 2a, 2b, 3–15 and **none of them was the statutory
+   export**: SPEC §4 deferred it to *"its own later item"*, `PLAN.md` §6 U-6 repeated it, and no such
+   item had ever been created — so every finding routed *"→ E-10"* pointed at nothing. Item 7 is
+   *day-end reporting & Z-report … bookkeeper export*, and **E-08 says in terms that the commercial
+   bookkeeper export is a different artifact and does not discharge the statutory one.**
+   **Closed 2026-09-06 (D-64): `ROADMAP.md` item 16, Milestone 2, flagged a GA blocker.** Every
+   route in `docs/SAFT-SUFFICIENCY.md` §5 now points at item 16, and the test resolves every routed
+   item number against `ROADMAP.md` rather than trusting the arrow.
 2. **J-23's digital-delivery pre-acceptance** and **J-26's float / vekselkasse breakdown** — the
    halves of those two rows that item 12 does not cover. Both marked `unscheduled` above.
 
-**This is not U-6's to schedule.** It is named here so a checkpoint or a `/agent-team:plan` for
-item 3 sees it.
+**Item 16 was the coordinator's to schedule and is done.** The two half-obligations in 2 remain
+unscheduled and are named here so a checkpoint or a `/agent-team:plan` for item 3 sees them.
 
 ---
 

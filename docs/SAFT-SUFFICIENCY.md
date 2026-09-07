@@ -59,6 +59,15 @@ not be a proof of anything those obligations need.
   maps to a row · `derived —` where it is computed at export from something we do hold · or
   **`GAP —`**, which means *we cannot produce this element today* and obliges an entry in §5.
 
+> ⚠️ **`Carried by` is verified structurally, not semantically, and a green suite does not mean the
+> mapping is *right*.** The test resolves every name in that column against
+> `0001_event_core.sql` — the table exists, the column exists, and a mandatory element does not rest
+> on a nullable column. It cannot tell whether the column is the *correct* one: re-pointing
+> `trainingID` at `journal_transaction.currency`, a real and non-null column, stays green. That
+> limit is inherent to a mapping document, so **the `Carried by` column is a human assertion**, and
+> a later reader should not read green as agreement. Every row was checked by eye against the XSD
+> when written, and again at independent review.
+
 ---
 
 ## 1. The pointer rule — read this before any `basicType` mapping
@@ -232,24 +241,64 @@ fifteen are `O`.
 
 **These are findings, not omissions.** U-6 owns documentation and tests; it **does not touch
 `db/migrations/**`**. Migration `0002` is already scheduled in **U-S1** and can carry every fix
-below. Each finding has a `pending` test naming it in
-`tests/compliance/saft-sufficiency.test.ts`, so none of them can quietly disappear.
+below; **F-8 leads it** (D-65).
+
+> 🛑 **This paragraph used to claim every finding had a pending test naming it, "so none of them
+> can quietly disappear." That was false, and independent review proved it by deleting each row in
+> turn: F-1, F-3, F-6 and F-8 could all be removed with the suite green.** F-3, F-6 and F-8 were
+> named in no test at all, because they are assertions about `CHECK` clauses and column types that
+> the migration parser did not read. In a unit whose entire purpose is that nothing is silently
+> unmapped, that was the one claim that had to be true.
+>
+> **What is true now, and it is asserted rather than described.** Every `F-n` in the table below
+> must be cited from a place the test actually reads — a `Carried by` cell in one of §2, §3, §4 or
+> §6's tables, the **schema-defect register in §5.1**, or the nullable-mandatory register in §5.2.
+> §5.1 is new and exists for exactly the findings that had no other anchor. An uncited finding fails
+> the suite; so does a citation to a finding that is not in the table. **Deleting any of the nine now
+> goes red.**
 
 <!-- saft-findings -->
 
-| ID | Finding | Evidence | Blocks | Route |
-|---|---|---|---|---|
-| **F-1** | **`journal_transaction` has no `predefinedBasicID` companion for `trans_type`.** `journal_event` and `transaction_payment` each carry the two-column pointer split; `journal_transaction` carries only the pointer. So the `basics` rows of **`basicType` 11** — the domain that includes `11009` Correction, `11013` Return products, `11006` Return payment, `11016`/`11017` — **cannot be synthesised from our data**, and an exporter would have to infer them in code. **This is the third instance of the `1xxxx` pointer confusion in this project**, and the first that is an omission rather than a miscoding. | Code list v1.3.0 §2 (read 2026-09-05): `basicType` 11 carries `Predef. X`. Tech. desc. v1.5.3 §6.1 `transType`: *"Description of the code MUST be declared as a 'basic' in the 'basics' table … (basicType 11)"*. `FIELD-CONTRACT.md` C-05(a). | **E-10** | **U-S1** — add `journal_transaction.saft_predefined_basic_id`, `text`, `CHECK` `11001`–`11999` |
-| **F-2** | **`journal_transaction.training_id` is nullable `text` where SAF-T `trainingID` is a mandatory `Flag` (`xsd:boolean`).** Its sibling mandatory `Flag`, `voidTransaction`, is `boolean NOT NULL DEFAULT false`. A `NULL` cannot render a `1..1` element, and `text` makes "unknown" indistinguishable from "not training" — which is precisely the distinction **J-17** requires. | XSD v1.0.4 line 1127 `<xsd:element name="trainingID" type="Flag"/>`, `Flag` = `xsd:boolean`, `minOccurs` absent. Tech. desc. v1.5.3 §6.1: `Flag` **M** `1..1`. | **E-10**, and weakens **J-17** | **U-S1** — retype to `boolean NOT NULL DEFAULT false` |
-| **F-3** | **`journal_event.saft_predefined_basic_id`'s `CHECK` excludes `13999` "Other".** The constraint is `BETWEEN 13001 AND 13028`, but the published `basicType` 13 domain also contains **`13999` Øvrige hændelser**, and code list §1.1 directs suppliers to it: *"If no predefined is suitable, please use the 'other' types."* The sibling column on `transaction_payment` is `12001`–`12999` and **does** admit `12999`. Concretely: `sale.started`, `sale.line_added` and `sale.discontinued` have **no** predefined `13xxx` code, so `13999` is their only correct value — and the schema rejects it. | Code list v1.3.0 §2.5 (read 2026-09-05, `-raw`), last row `13999`. `tools/authority/README.md` §Correction 5's table stops at `13028` and is where the ceiling came from. | **J-01** for three of the ten event types | **U-S1** — widen to `13001`–`13999`, or `13001`–`13028` ∪ `13999` |
-| **F-4** | **Five mandatory `company` children have nowhere to live.** `taxRegistrationCountry` (M), `streetAddress` (M `1..U`), `vatCodeDetails` (M `1..1`), `periods` (M `1..1`), `basics` (M `1..1`) — and `articles` (M `1..1`), which is item 3's. `company` holds only `id`, `cvr`, `name`, `created_at`. | XSD v1.0.4 lines 90–318; tech. desc. v1.5.3 §3.1 (read 2026-09-05). | **E-10** | **U-S1** for `taxRegistrationCountry` + address; `basics` and `vatCodeDetails` are **E-10 design questions** (synthesised at export vs stored); `periods` is E-10's; `articles` is **item 3** |
-| **F-5** | **`location` has no address, and `location/streetAddress` is mandatory `1..U`** with mandatory children `streetname`, `number`, `city`, `postalCode`, `country`. `location` holds only `id`, `company_id`, `name`, `created_at`. | XSD v1.0.4 lines 319–337; tech. desc. v1.5.3 §4.1. | **E-10** | **U-S1** |
-| **F-6** | **`employee` cannot produce four mandatory `employee` children** — `dateOfEntry` (M), `timeOfEntry` (M), `firstName` (M), `surName` (M). We hold `emp_id` and one nullable `name`. | XSD v1.0.4 lines 247–273; tech. desc. v1.5.3 §3.15. | **E-10** | **U-S1**, or **item 5** (staff PIN & authority) where employee records get real |
-| **F-7** | **`journal_event.employee_id` is nullable, but SAF-T `event/empID` is `M 1..1`.** An event recorded without an operator — `system.clock_adjusted` is the obvious one — cannot be exported. | XSD v1.0.4 line 353; tech. desc. v1.5.3 §5.1. | **E-10** for `event` | **E-10 / item 7** to decide: require an operator, or define a system pseudo-employee |
-| **F-8** | **`journal_transaction.trans_type` has no length `CHECK`**, while `nr`, `trans_id`, `emp_id` and `art_id` all carry `BETWEEN 1 AND 36`. SAF-T types `transType` as `IdentificationString36`. `trans_type` is **one of the 11 signed fields**, so an over-length or empty value would be signed first and rejected by the XSD only at export — after the signature is immortalised and *cannot be re-signed*. | `db/migrations/0001_event_core.sql` l. 218 vs ll. 212/216/233; XSD v1.0.4 line 846. Same class as `docs/CONTRACT.md` §6.4's `register_id`/`emp_id` whitespace hole, already routed to U-S1. | **AC-8 in the worst case** | **U-S1** — add `CHECK (char_length(trans_type) BETWEEN 1 AND 36)` |
-| **F-9** | **`journal_event.saft_event_type` is nullable, but SAF-T `event/eventType` is `M 1..1`.** Both SAF-T columns on `journal_event` are nullable and unpopulated — correct at U-0, which landed no behaviour — but **no `event` row can be exported until whichever unit writes events populates them**, and nothing in the schema forces that. The same is not true of `cashtransaction`, whose mandatory columns are all `NOT NULL`. | XSD v1.0.4 line 348; tech. desc. v1.5.3 §5.1. `docs/CONTRACT.md` §4.1: *"Both are nullable and unpopulated at U-0. U-6 owns the mapping."* §7 below is that mapping; **populating the column is not U-6's**. | `event` export, and therefore **J-19, J-20, J-22** | **U-4** (which writes events) and **item 7**; the `CHECK` cannot be made `NOT NULL` until §7's proposal is landed as constants |
+| ID | Sev. | Finding | Evidence | Blocks | Route |
+|---|---|---|---|---|---|
+| **F-1** | MEDIUM | **`journal_transaction` has no `predefinedBasicID` companion for `trans_type`.** `journal_event` and `transaction_payment` each carry the two-column pointer split; `journal_transaction` carries only the pointer. So the `basics` rows of **`basicType` 11** — the domain that includes `11009` Correction, `11013` Return products, `11006` Return payment, `11016`/`11017` — **cannot be synthesised from our data**, and an exporter would have to infer them in code. **This is the third instance of the `1xxxx` pointer confusion in this project**, and the first that is an omission rather than a miscoding. | Code list v1.3.0 §2 (read 2026-09-05): `basicType` 11 carries `Predef. X`. Tech. desc. v1.5.3 §6.1 `transType`: *"Description of the code MUST be declared as a 'basic' in the 'basics' table … (basicType 11)"*. `FIELD-CONTRACT.md` C-05(a). | **item 16** (E-10) | **U-S1** — add `journal_transaction.saft_predefined_basic_id`, `text`, `CHECK` `11001`–`11999` |
+| **F-2** | MEDIUM | **`journal_transaction.training_id` is nullable `text` where SAF-T `trainingID` is a mandatory `Flag` (`xsd:boolean`).** Its sibling mandatory `Flag`, `voidTransaction`, is `boolean NOT NULL DEFAULT false`. A `NULL` cannot render a `1..1` element, and `text` makes "unknown" indistinguishable from "not training" — which is precisely the distinction **J-17** requires. | XSD v1.0.4 line 1127 `<xsd:element name="trainingID" type="Flag"/>`, `Flag` = `xsd:boolean`, `minOccurs` absent. Tech. desc. v1.5.3 §6.1: `Flag` **M** `1..1`. | **item 16** (E-10), and weakens **J-17** | **U-S1** — retype to `boolean NOT NULL DEFAULT false` |
+| **F-3** | MEDIUM | **`journal_event.saft_predefined_basic_id`'s `CHECK` excludes `13999` "Other".** The constraint is `BETWEEN 13001 AND 13028`, but the published `basicType` 13 domain also contains **`13999` Øvrige hændelser**, and code list §1.1 directs suppliers to it: *"If no predefined is suitable, please use the 'other' types."* The sibling column on `transaction_payment` is `12001`–`12999` and **does** admit `12999`. Concretely: `sale.started`, `sale.line_added` and `sale.discontinued` have **no** predefined `13xxx` code, so `13999` is their only correct value — and the schema rejects it. | Code list v1.3.0 §2.5 (read 2026-09-05, `-raw`), last row `13999`. `tools/authority/README.md` §Correction 5's table stops at `13028` and is where the ceiling came from. | **J-01** for three of the ten event types | **U-S1** — widen to `13001`–`13999`, or `13001`–`13028` ∪ `13999` |
+| **F-4** | MEDIUM | **Five mandatory `company` children have nowhere to live.** `taxRegistrationCountry` (M), `streetAddress` (M `1..U`), `vatCodeDetails` (M `1..1`), `periods` (M `1..U`), `basics` (M `1..1`) — and `articles` (M `1..1`), which is item 3's. `company` holds only `id`, `cvr`, `name`, `created_at`. | XSD v1.0.4 lines 90–318; tech. desc. v1.5.3 §3.1 (read 2026-09-05). | **item 16** (E-10) | **U-S1** for `taxRegistrationCountry` + address; `basics` and `vatCodeDetails` are **item 16** (E-10) design questions (synthesised at export vs stored); `periods` is **item 16**'s; `articles` is **item 3** |
+| **F-5** | MEDIUM | **`location` has no address, and `location/streetAddress` is mandatory `1..U`** with mandatory children `streetname`, `number`, `city`, `postalCode`, `country`. `location` holds only `id`, `company_id`, `name`, `created_at`. | XSD v1.0.4 lines 319–337; tech. desc. v1.5.3 §4.1. | **item 16** (E-10) | **U-S1** |
+| **F-6** | MEDIUM | **`employee` cannot produce four mandatory `employee` children** — `dateOfEntry` (M), `timeOfEntry` (M), `firstName` (M), `surName` (M). We hold `emp_id` and one nullable `name`. | XSD v1.0.4 lines 247–273; tech. desc. v1.5.3 §3.15. | **item 16** (E-10) | **U-S1**, or **item 5** (staff PIN & authority) where employee records get real |
+| **F-7** | LOW | **`journal_event.employee_id` is nullable, but SAF-T `event/empID` is `M 1..1`.** An event recorded without an operator — `system.clock_adjusted` is the obvious one — cannot be exported. | XSD v1.0.4 line 353; tech. desc. v1.5.3 §5.1. | **item 16** (E-10) for `event` | **item 16** (E-10) / **item 7** to decide: require an operator, or define a system pseudo-employee |
+| **F-8** | **HIGH** | **`journal_transaction.trans_type` has no length `CHECK`**, while `nr`, `trans_id`, `emp_id` and `art_id` all carry `BETWEEN 1 AND 36`. SAF-T types `transType` as `IdentificationString36`, and `docs/CONTRACT.md` §6 puts `transType` at **field 4 of the 11 signed fields**. Because the canonical form is `;`-joined, an **empty** `trans_type` is representable and produces a signed string **indistinguishable from one whose fields have shifted** — the separator count still reaches ten, so the authority's own `== 10` gate still passes. An over-length value is signed first and rejected by the XSD only at export. **Either is unfixable after signing:** the transaction cannot be re-signed, cannot be `UPDATE`d under append-only, and cannot be exported. | `db/migrations/0001_event_core.sql` l. 218 vs ll. 212/216/233; XSD v1.0.4 line 846; `docs/CONTRACT.md` §6 for the eleven fields and §6.4 for the same hole on `register_id`/`emp_id`, already routed. Same class as U-0's `register_id` cap defect that review caught once already, on a field in the same eleven. | **AC-8**, irrecoverably | **U-S1 — leads migration `0002`** (D-65): add `CHECK (char_length(trans_type) BETWEEN 1 AND 36)` |
+| **F-9** | MEDIUM | **`journal_event.saft_event_type` is nullable, but SAF-T `event/eventType` is `M 1..1`.** Both SAF-T columns on `journal_event` are nullable and unpopulated — correct at U-0, which landed no behaviour — but **no `event` row can be exported until whichever unit writes events populates them**, and nothing in the schema forces that. The same is not true of `cashtransaction`, whose mandatory columns are all `NOT NULL`. | XSD v1.0.4 line 348; tech. desc. v1.5.3 §5.1. `docs/CONTRACT.md` §4.1: *"Both are nullable and unpopulated at U-0. U-6 owns the mapping."* §7 below is that mapping; **populating the column is not U-6's**. | `event` export, and therefore **J-19, J-20, J-22** | **U-4** (which writes events) and **item 7**; the `CHECK` cannot be made `NOT NULL` until §7's proposal is landed as constants |
 
-### 5.1 The nullable-mandatory register
+### 5.1 The schema-defect register — the anchor for findings no mapping table reaches
+
+**F-1, F-2, F-3, F-6 and F-8 are assertions about `0001_event_core.sql` itself**, not about a
+mapping, and three of them were pinned by nothing at all until independent review deleted them and
+watched the suite stay green. Each row below carries a **probe** the test evaluates against the
+parsed migration, and the test asserts the probe is **still true** — the defect is still there. Two
+consequences, both intended:
+
+* **deleting a finding while the defect stands goes red**, which is the hole review found;
+* **fixing the defect and deleting both rows together goes green**, which is what U-S1 should do.
+  Fixing it and *leaving* the rows red-flags with *"F-n appears fixed — remove it from §5 and from
+  this register."*
+
+<!-- saft-schema-defects -->
+
+| Finding | Probe against `db/migrations/0001_event_core.sql` | Probe key |
+|---|---|---|
+| **F-1** | `journal_transaction` has no `saft_predefined_basic_id` column | `f1-no-transtype-companion` |
+| **F-2** | `journal_transaction.training_id` is not a `NOT NULL boolean` | `f2-training-id-not-boolean` |
+| **F-3** | `journal_event.saft_predefined_basic_id`'s `CHECK` stops at `13028`, so `13999` is rejected | `f3-event-code-excludes-13999` |
+| **F-6** | `employee` carries none of `date_of_entry`, `time_of_entry`, `first_name`, `sur_name` | `f6-employee-missing-children` |
+| **F-8** | `journal_transaction.trans_type` carries no `char_length` `CHECK` | `f8-trans-type-unbounded` |
+
+> The probe key names a function in `tests/compliance/saft-sufficiency.test.ts`. A key the test does
+> not implement fails the suite, so a row cannot be added here to silence something without also
+> writing the probe that backs it.
+
+### 5.2 The nullable-mandatory register
 
 **A mandatory SAF-T element cannot be produced from a nullable column.** The test derives the
 mandatory set from the XSD, resolves each element's column in `0001_event_core.sql`, and asserts
@@ -268,7 +317,7 @@ hard failure — this register is the only way to have one, and each entry carri
 > a fix does not turn the suite red in someone else's unit — but a stale entry here is dead weight
 > and should be removed with the migration that retires it.
 
-### 5.2 Residues — real, and not findings
+### 5.3 Residues — real, and not findings
 
 | ID | Residue | Why it is not a finding |
 |---|---|---|
@@ -298,11 +347,11 @@ Covered because E-04 makes it the **mandated** export shape and AC-14 names it a
 | 6 | `postalAddress` | `<structure>` | O | `0..U` | GAP — deferred → unscheduled |
 | 7 | `customersSuppliers` | `<structure>` | O | `0..1` | GAP — deferred → unscheduled |
 | 8 | `generalLedger` | `<structure>` | O | `0..1` | GAP — deferred → unscheduled |
-| 9 | `vatCodeDetails` | `<structure>` | M | `1..1` | GAP — **F-4**; deferred → E-10 |
-| 10 | `periods` | `<structure>` | M | `1..U` | GAP — **F-4**; deferred → E-10 |
+| 9 | `vatCodeDetails` | `<structure>` | M | `1..1` | GAP — **F-4**; deferred → **item 16** (E-10) |
+| 10 | `periods` | `<structure>` | M | `1..U` | GAP — **F-4**; deferred → **item 16** (E-10) |
 | 11 | `employees` | `<structure>` | M | `1..U` | `employee` — partial; four mandatory children missing, **F-6** |
 | 12 | `articles` | `<structure>` | M | `1..1` | GAP — **F-4**; deferred → item 3 |
-| 13 | `basics` | `<structure>` | M | `1..1` | GAP — **F-1** and **F-4**; deferred → E-10 |
+| 13 | `basics` | `<structure>` | M | `1..1` | GAP — **F-1** and **F-4**; deferred → **item 16** (E-10) |
 | 14 | `location` | `<structure>` | M | `1..U` | `location` — §6.2 |
 
 ### 6.2 `location` — 3 children
@@ -378,10 +427,11 @@ Beyond AC-14's required scope. Covered because **J-19 (Z-report), J-20 (X-report
 
 ## 8. What this document deliberately does **not** do
 
-* **No XML writer, no schema validation, no file naming.** D2. **E-10** owns all three, and
-  ⚠️ **E-10 has no roadmap item** — see `docs/COMPLIANCE-MAP.md` §4.
+* **No XML writer, no schema validation, no file naming.** D2. **E-10** owns all three, and it is
+  now **roadmap item 16** — *"SAF-T Cash Register export — the statutory writer"*, Milestone 2, a
+  **GA blocker** (added 2026-09-06, D-64, because this document found it had no item at all).
 * **No claim that the export is valid.** It is not, today: **F-1 and F-4 through F-7** each block a
-  mandatory element. What is proven is the `cashtransaction` subtree, which is what AC-14 asks for.
+  mandatory element, and **F-8 is HIGH and irrecoverable once a transaction is signed**. What is proven is the `cashtransaction` subtree, which is what AC-14 asks for.
 * **No migration.** U-6 does not touch `db/migrations/**`. Every finding is routed.
 * **No re-reading of the statute.** Provision citations here are carried from item 2a's confirmation
   pass with their read dates; see `docs/COMPLIANCE-MAP.md` §5 on citation hygiene (**U14**).

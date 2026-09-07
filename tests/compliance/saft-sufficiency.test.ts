@@ -52,6 +52,7 @@ function at<T>(items: readonly T[], index: number): T {
 const DOC = readText('../../docs/SAFT-SUFFICIENCY.md');
 const FIELD_CONTRACT = readText('../../.planning/danish-compliance-research/FIELD-CONTRACT.md');
 const MIGRATION = readText('../../db/migrations/0001_event_core.sql');
+const ROADMAP = readText('../../ROADMAP.md');
 
 // ── The authoritative XSD, read out of the vendored archive ──────────────────────────────────────
 
@@ -223,9 +224,20 @@ function splitTopLevel(body: string): string[] {
 
 const CONSTRAINT_KEYWORDS = new Set(['unique', 'check', 'primary', 'foreign', 'constraint']);
 
-function parseMigration(sql: string): Map<string, Map<string, boolean>> {
+interface Column {
+  readonly notNull: boolean;
+  /**
+   * The column's whole definition, `CHECK` clauses included. Independent review found that the
+   * parser previously kept only `notNull`, which is why F-3 and F-8 — findings *about* `CHECK`
+   * clauses — could not be pinned by anything and could be deleted with the suite green. The
+   * probes in §5.1 read this.
+   */
+  readonly definition: string;
+}
+
+function parseMigration(sql: string): Map<string, Map<string, Column>> {
   const clean = stripSqlComments(sql);
-  const tables = new Map<string, Map<string, boolean>>();
+  const tables = new Map<string, Map<string, Column>>();
   const re = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-z_][a-z0-9_]*)\s*\(/gi;
   let match: RegExpExecArray | null;
   while ((match = re.exec(clean)) !== null) {
@@ -235,13 +247,16 @@ function parseMigration(sql: string): Map<string, Map<string, boolean>> {
       if (clean.charAt(i) === '(') depth += 1;
       else if (clean.charAt(i) === ')') depth -= 1;
     }
-    const columns = new Map<string, boolean>(); // name -> NOT NULL
+    const columns = new Map<string, Column>();
     for (const part of splitTopLevel(clean.slice(re.lastIndex, i - 1))) {
-      const trimmed = part.trim();
-      const first = trimmed.split(/\s+/)[0]?.toLowerCase() ?? '';
+      const trimmed = part.trim().replace(/\s+/g, ' ');
+      const first = trimmed.split(' ')[0]?.toLowerCase() ?? '';
       if (first === '' || CONSTRAINT_KEYWORDS.has(first)) continue;
       if (!/^[a-z_][a-z0-9_]*$/.test(first)) continue;
-      columns.set(first, /\bNOT\s+NULL\b/i.test(trimmed) || /\bPRIMARY\s+KEY\b/i.test(trimmed));
+      columns.set(first, {
+        notNull: /\bNOT\s+NULL\b/i.test(trimmed) || /\bPRIMARY\s+KEY\b/i.test(trimmed),
+        definition: trimmed,
+      });
     }
     tables.set(at(match, 1), columns);
   }
@@ -249,6 +264,8 @@ function parseMigration(sql: string): Map<string, Map<string, boolean>> {
 }
 
 const SCHEMA = parseMigration(MIGRATION);
+
+const column = (table: string, name: string): Column | undefined => SCHEMA.get(table)?.get(name);
 
 // ── The document, parsed ─────────────────────────────────────────────────────────────────────────
 
@@ -303,15 +320,40 @@ function docTable(marker: string): DocRow[] {
   }));
 }
 
-const FINDINGS = tableAfter(DOC, 'saft-findings');
-const FINDING_IDS = new Set(FINDINGS.map((cells) => bare(at(cells, 0))));
+/** §5's findings table: `| ID | Sev. | Finding | Evidence | Blocks | Route |`. */
+const FINDINGS = tableAfter(DOC, 'saft-findings').map((cells) => ({
+  id: bare(at(cells, 0)),
+  severity: bare(at(cells, 1)),
+  finding: at(cells, 2),
+  evidence: at(cells, 3),
+  blocks: at(cells, 4),
+  route: at(cells, 5),
+}));
+const FINDING_IDS = new Set(FINDINGS.map((f) => f.id));
 
+/** §5.1 — one probe per finding that is an assertion about the migration rather than a mapping. */
+const SCHEMA_DEFECT_REGISTER = tableAfter(DOC, 'saft-schema-defects').map((cells) => ({
+  finding: bare(at(cells, 0)),
+  probeKey: bare(at(cells, 2)),
+}));
+
+/** §5.2 — mandatory elements that rest on a nullable column, each with its finding. */
 const NULLABLE_MANDATORY_REGISTER = tableAfter(DOC, 'saft-nullable-mandatory').map((cells) => ({
   element: at(bare(at(cells, 0)).split(' on '), 0).trim(),
   finding: bare(at(cells, 2)),
 }));
 
 const isGap = (carriedBy: string): boolean => bare(carriedBy).startsWith('GAP');
+
+const findingsIn = (text: string): string[] => [...text.matchAll(/\bF-\d+\b/g)].map((m) => at(m, 0));
+
+/** Roadmap item numbers a routing arrow may legitimately name. */
+const ROADMAP_ITEMS = new Set(
+  [...ROADMAP.matchAll(/^\|\s*\*{0,2}(\d+)[a-z]?\*{0,2}\s*\|/gm)].map((m) => at(m, 1)),
+);
+
+const routedItemsIn = (text: string): string[] =>
+  [...text.matchAll(/\bitem\s+\*{0,2}(\d+)/gi)].map((m) => at(m, 1));
 
 /**
  * The parents covered. `cashtransaction` is the only one whose conditional `(M)` children count
@@ -331,6 +373,37 @@ const PARENTS = [
 const requiredIn = (parent: string, row: DocRow): boolean =>
   row.req === 'M' || (parent === 'cashtransaction' && row.req === '(M)');
 
+/**
+ * §5.1's probes. Each returns **true while the defect is still present** in the migration.
+ *
+ * These exist because independent review deleted each finding row in turn and found F-1, F-3, F-6
+ * and F-8 could all go with the suite green: three of them are claims about `CHECK` clauses and
+ * column types that nothing read. A probe makes the finding's *subject* checkable, so the row can
+ * only be removed once the defect is actually gone.
+ */
+const PROBES: Readonly<Record<string, () => boolean>> = {
+  'f1-no-transtype-companion': () => column('journal_transaction', 'saft_predefined_basic_id') === undefined,
+  'f2-training-id-not-boolean': () => {
+    const c = column('journal_transaction', 'training_id');
+    return c === undefined || !c.notNull || !/\bboolean\b/i.test(c.definition);
+  },
+  'f3-event-code-excludes-13999': () => {
+    const c = column('journal_event', 'saft_predefined_basic_id');
+    return c !== undefined && /13028/.test(c.definition) && !/13999/.test(c.definition);
+  },
+  'f6-employee-missing-children': () => {
+    const employee = SCHEMA.get('employee');
+    return (
+      employee !== undefined &&
+      ['date_of_entry', 'time_of_entry', 'first_name', 'sur_name'].every((n) => !employee.has(n))
+    );
+  },
+  'f8-trans-type-unbounded': () => {
+    const c = column('journal_transaction', 'trans_type');
+    return c !== undefined && !/char_length/i.test(c.definition);
+  },
+};
+
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 describe('the source this proof is built from', () => {
@@ -349,8 +422,10 @@ describe('the source this proof is built from', () => {
   });
 
   it('parses the migration rather than trusting a hard-coded column list', () => {
-    expect(SCHEMA.get('journal_transaction')?.get('signature')).toBe(true);
-    expect(SCHEMA.get('journal_transaction')?.get('training_id')).toBe(false);
+    expect(column('journal_transaction', 'signature')?.notNull).toBe(true);
+    expect(column('journal_transaction', 'training_id')?.notNull).toBe(false);
+    // The parser must keep CHECK clauses, or §5.1's probes silently pass on empty definitions.
+    expect(column('journal_transaction', 'nr')?.definition).toMatch(/char_length/i);
   });
 });
 
@@ -454,8 +529,8 @@ describe('AC-14 — every mandatory element is carried', () => {
           .map((m) => at(m, 1))
           .filter((i) => i.includes('.'))
           .filter((i) => {
-            const [table = '', column = ''] = i.split('.');
-            return SCHEMA.get(table)?.get(column) === false;
+            const [table = '', name = ''] = i.split('.');
+            return column(table, name)?.notNull === false;
           });
         if (nullable.length > 0 && !registered.has(row.element)) {
           offenders.push(`${parent}/${row.element} rests on nullable ${nullable.join(', ')}`);
@@ -494,17 +569,108 @@ describe('D2 — this is a sufficiency proof, and no XML writer ships', () => {
     expect(offenders, 'D2 is a sufficiency proof, not the writer').toEqual([]);
   });
 
-  it('every finding names what it blocks and where it is routed', () => {
-    for (const cells of FINDINGS) {
-      const id = bare(at(cells, 0));
-      expect(id).toMatch(/^F-\d+$/);
-      expect(at(cells, 2), `${id} cites no evidence`).toMatch(/XSD|tech\. desc\.|Code list|\.sql/);
-      expect(at(cells, 4), `${id} is not routed`).toMatch(/U-S1|E-10|item\s+\d+|U-\d/);
+  it('every finding names a severity, what it blocks, and where it is routed', () => {
+    for (const f of FINDINGS) {
+      expect(f.id).toMatch(/^F-\d+$/);
+      expect(['HIGH', 'MEDIUM', 'LOW'], `${f.id} has severity "${f.severity}"`).toContain(f.severity);
+      expect(f.evidence, `${f.id} cites no evidence`).toMatch(/XSD|tech\. desc\.|Code list|\.sql/);
+      expect(f.route, `${f.id} is not routed`).toMatch(/U-S1|item\s+\*{0,2}\d+|U-\d/);
     }
+  });
+
+  it('F-8 is HIGH, and leads migration 0002', () => {
+    // Raised from MEDIUM at review (D-65): `transType` is field 4 of the 11 signed fields, the form
+    // is `;`-joined, and an empty value is indistinguishable from a shifted one. Unfixable after
+    // signing — the row cannot be re-signed, cannot be UPDATEd, cannot be exported.
+    const f8 = FINDINGS.find((f) => f.id === 'F-8');
+    expect(f8, 'F-8 has left the findings table').toBeDefined();
+    expect((f8 as (typeof FINDINGS)[number]).severity).toBe('HIGH');
+    expect((f8 as (typeof FINDINGS)[number]).route).toMatch(/leads migration `0002`/);
   });
 
   it('states plainly that the export is not valid today', () => {
     expect(DOC).toMatch(/No claim that the export is valid/);
+  });
+});
+
+/**
+ * The claim §5 makes about itself. Independent review deleted each finding row in turn and found
+ * **F-1, F-3, F-6 and F-8 could all go with the suite green** — in a unit whose whole purpose is
+ * that nothing is silently unmapped, that was the one claim that had to be true. These four tests
+ * are what makes it true, and each of them was verified by mutation.
+ */
+describe('no finding can quietly disappear', () => {
+  /** Every place the test actually reads that may cite an `F-n`. */
+  const anchors = (): Map<string, string[]> => {
+    const found = new Map<string, string[]>();
+    const note = (id: string, where: string): void => {
+      found.set(id, [...(found.get(id) ?? []), where]);
+    };
+    for (const parent of PARENTS) {
+      for (const row of docTable(parent)) {
+        for (const id of findingsIn(row.carriedBy)) note(id, `${parent}/${row.element}`);
+      }
+    }
+    for (const e of NULLABLE_MANDATORY_REGISTER) note(e.finding, `§5.2 (${e.element})`);
+    for (const e of SCHEMA_DEFECT_REGISTER) note(e.finding, `§5.1 (${e.probeKey})`);
+    return found;
+  };
+
+  it('every finding in §5 is cited from somewhere the test reads', () => {
+    const cited = anchors();
+    const orphans = FINDINGS.filter((f) => !cited.has(f.id)).map(
+      (f) => `${f.id} is in §5 but nothing the test reads cites it — add a §5.1 probe or a GAP cell`,
+    );
+    expect(orphans).toEqual([]);
+  });
+
+  it('nothing cites a finding that §5 does not have', () => {
+    const dangling = [...anchors().entries()]
+      .filter(([id]) => !FINDING_IDS.has(id))
+      .map(([id, where]) => `${id} is cited by ${where.join(', ')} but is not in §5`);
+    expect(dangling).toEqual([]);
+  });
+
+  it('every §5.1 probe key is implemented, and every probe still finds its defect', () => {
+    expect(SCHEMA_DEFECT_REGISTER.length).toBeGreaterThan(0);
+    for (const entry of SCHEMA_DEFECT_REGISTER) {
+      const probe = PROBES[entry.probeKey];
+      expect(probe, `§5.1 names probe "${entry.probeKey}", which the test does not implement`).toBeDefined();
+      expect(
+        (probe as () => boolean)(),
+        `${entry.finding} appears FIXED in 0001_event_core.sql — remove it from §5 and from §5.1`,
+      ).toBe(true);
+    }
+  });
+
+  it('every implemented probe is claimed by §5.1, so none is dead code', () => {
+    const claimed = new Set(SCHEMA_DEFECT_REGISTER.map((e) => e.probeKey));
+    expect(Object.keys(PROBES).filter((k) => !claimed.has(k))).toEqual([]);
+  });
+});
+
+describe('a route points at a roadmap item that exists', () => {
+  it('ROADMAP.md parses into real item numbers', () => {
+    // Guard: if this ever comes back empty the membership checks below assert nothing.
+    expect(ROADMAP_ITEMS.size).toBeGreaterThan(10);
+    expect([...ROADMAP_ITEMS]).toContain('16'); // the SAF-T writer, added because this document found it missing
+  });
+
+  it('every item a mapping or a finding routes to is on the roadmap', () => {
+    const unknown: string[] = [];
+    for (const parent of PARENTS) {
+      for (const row of docTable(parent)) {
+        for (const n of routedItemsIn(row.carriedBy)) {
+          if (!ROADMAP_ITEMS.has(n)) unknown.push(`${parent}/${row.element} routes to item ${n}`);
+        }
+      }
+    }
+    for (const f of FINDINGS) {
+      for (const n of routedItemsIn(`${f.blocks} ${f.route}`)) {
+        if (!ROADMAP_ITEMS.has(n)) unknown.push(`${f.id} routes to item ${n}`);
+      }
+    }
+    expect(unknown, 'a deferral that routes nowhere is how E-10 stayed invisible').toEqual([]);
   });
 });
 

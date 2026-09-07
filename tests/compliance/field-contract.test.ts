@@ -43,8 +43,10 @@ function at<T>(items: readonly T[], index: number): T {
 
 const FIELD_CONTRACT = read('../../.planning/danish-compliance-research/FIELD-CONTRACT.md');
 const COMPLIANCE_MAP = read('../../docs/COMPLIANCE-MAP.md');
+const SUFFICIENCY = read('../../docs/SAFT-SUFFICIENCY.md');
 const ERD = read('../../docs/ERD.md');
 const MIGRATION = read('../../db/migrations/0001_event_core.sql');
+const ROADMAP = read('../../ROADMAP.md');
 
 // ── Migration parsing ────────────────────────────────────────────────────────────────────────────
 //
@@ -218,6 +220,28 @@ function dispositionKinds(cell: string): string[] {
     .map((part) => (part.toLowerCase().startsWith('deferred') ? 'deferred' : part.toLowerCase()));
 }
 
+/** §2.1 — the J-rows whose disposition looks discharged but whose `Lands in` names a blocker. */
+const BLOCKING_ROWS = tableAfter(COMPLIANCE_MAP, 'compliance-blocking').map((cells) => ({
+  id: at(cells, 0).replace(/\*/g, '').trim(),
+  finding: (/\bF-\d+\b/.exec(at(cells, 2)) ?? [''])[0],
+}));
+
+const findingsIn = (text: string): string[] => [...text.matchAll(/\bF-\d+\b/g)].map((m) => at(m, 0));
+
+/** Every `F-n` `docs/SAFT-SUFFICIENCY.md` §5 actually declares. */
+const SUFFICIENCY_FINDINGS = new Set(
+  [...SUFFICIENCY.matchAll(/^\|\s*\*\*(F-\d+)\*\*\s*\|/gm)].map((m) => at(m, 1)),
+);
+
+/** Item numbers `ROADMAP.md` actually has. `2a`/`2b` collapse to `2`; no route names them. */
+const ROADMAP_ITEMS = new Set(
+  [...ROADMAP.matchAll(/^\|\s*\*{0,2}(\d+)[a-z]?\*{0,2}\s*\|/gm)].map((m) => at(m, 1)),
+);
+
+/** Roadmap items a row claims to route to. Bold is optional: `→ **item 12**` and `item 12` both. */
+const routedItemsIn = (text: string): string[] =>
+  [...text.matchAll(/\bitem\s+\*{0,2}(\d+)/gi)].map((m) => at(m, 1));
+
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 describe('the parse itself (guards against a silently empty test)', () => {
@@ -284,9 +308,71 @@ describe('AC-12 — all 27 obligations are accounted for', () => {
     for (const row of deferred) {
       const text = `${row.disposition} ${row.landsIn}`;
       expect(text, `${row.id} defers a capability without naming where it goes`).toMatch(
-        /item\s+\d+|unscheduled/i,
+        /item\s+\*{0,2}\d+|unscheduled/i,
       );
     }
+  });
+
+  it('and the inverse: a row that names a roadmap item must BE deferred', () => {
+    // The check above selects its population *by disposition*, so relabelling a row from
+    // `deferred` to `field` removes it from the check rather than failing it — a shrinking
+    // population, found at review. Relabelling J-19 to `field` claims the Z-report obligation is
+    // discharged by a column while its own cell still routes the work to item 7. That is the first
+    // failure mode this document exists to prevent, so it is asserted from both ends.
+    const wrong: string[] = [];
+    for (const row of MAP_ROWS) {
+      const items = routedItemsIn(`${row.disposition} ${row.landsIn}`);
+      if (items.length > 0 && !dispositionKinds(row.disposition).includes('deferred')) {
+        wrong.push(`${row.id} routes work to item ${items.join(', ')} but is not marked deferred`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('every roadmap item a row routes to actually exists', () => {
+    // `toMatch(/item \d+/)` never resolved the number, so `→ item 47` was green. This document's
+    // own §4 exists precisely because E-10 routed to an item nobody had created; that gap is now
+    // roadmap item 16, and this is the check that would have caught it.
+    expect(ROADMAP_ITEMS.size, 'ROADMAP.md parsed to nothing').toBeGreaterThan(10);
+    const unknown: string[] = [];
+    for (const row of MAP_ROWS) {
+      for (const n of routedItemsIn(`${row.disposition} ${row.landsIn}`)) {
+        if (!ROADMAP_ITEMS.has(n)) unknown.push(`${row.id} routes to item ${n}, which ROADMAP.md lacks`);
+      }
+    }
+    expect(unknown).toEqual([]);
+  });
+});
+
+describe('§2.1 — a disposition that reads discharged but is blocked', () => {
+  it('names exactly the rows whose "Lands in" cites a finding', () => {
+    // §2's summary counts the Disposition column, so J-01, J-07 and J-17 read as discharged while
+    // a schema defect stops them. The `Lands in` cells were honest; the summary was not.
+    const citing = MAP_ROWS.filter((r) => findingsIn(r.landsIn).length > 0).map((r) => r.id).sort();
+    expect(BLOCKING_ROWS.map((r) => r.id).sort()).toEqual(citing);
+  });
+
+  it('each blocked row names the same finding its "Lands in" cell does, and that finding is real', () => {
+    for (const blocked of BLOCKING_ROWS) {
+      const row = MAP_ROWS.find((r) => r.id === blocked.id);
+      expect(row, `§2.1 lists ${blocked.id}, which §1 does not have`).toBeDefined();
+      expect(findingsIn((row as (typeof MAP_ROWS)[number]).landsIn)).toContain(blocked.finding);
+      // Cross-document: a finding cited here must exist in the sufficiency proof's §5.
+      expect(
+        SUFFICIENCY_FINDINGS,
+        `${blocked.id} cites ${blocked.finding}, which docs/SAFT-SUFFICIENCY.md §5 does not have`,
+      ).toContain(blocked.finding);
+    }
+  });
+
+  it('every finding the map cites anywhere exists in the sufficiency proof', () => {
+    const dangling: string[] = [];
+    for (const row of MAP_ROWS) {
+      for (const id of findingsIn(row.landsIn)) {
+        if (!SUFFICIENCY_FINDINGS.has(id)) dangling.push(`${row.id} cites ${id}, which §5 lacks`);
+      }
+    }
+    expect(dangling).toEqual([]);
   });
 });
 
@@ -380,7 +466,10 @@ describe('AC-16 — docs/ERD.md exists and matches the schema', () => {
 
   it('renders as Mermaid so GitHub draws it and git diffs it', () => {
     const fences = [...ERD.matchAll(/```mermaid\n([\s\S]*?)```/g)].map((m) => at(m, 1));
-    expect(fences.length).toBeGreaterThanOrEqual(3);
+    // Pinned exactly, not `>= 3`: under a floor, one whole diagram can be deleted silently, which
+    // is the same shrinking-population hole review found in the deferred check. Four diagrams —
+    // the whole schema, the journal core, the dimensions, the projections.
+    expect(fences.length, 'docs/ERD.md must carry exactly four erDiagram blocks').toBe(4);
     for (const fence of fences) {
       expect(fence.trimStart().startsWith('erDiagram')).toBe(true);
     }
