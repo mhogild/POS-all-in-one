@@ -1560,7 +1560,7 @@ between four merged units is precisely what a branch-only verification cannot se
 **Reversal cost:** cheap; the merge is revertible and nothing depends on it yet.
 **Confidence:** high.
 
-## D-57 · Duplicate the SQL and markdown parsers across U-6's two test files rather than add a third
+## D-69 · Duplicate the SQL and markdown parsers across U-6's two test files rather than add a third
 **Date:** 2026-09-06 · **Phase:** build/U-6 · **Would once have been:** a human gate
 **Decided:** `tests/compliance/field-contract.test.ts` and `tests/compliance/saft-sufficiency.test.ts`
 each carry their own copy of the ~40-line migration parser and markdown-table reader, instead of
@@ -1576,7 +1576,7 @@ collision risk is nil. Rejected on discipline, not on risk — and offered as a 
 **Confidence:** medium-high on the call, high that the duplication is small enough not to rot. What
 would change my mind: a reviewer preferring DRY here, in which case extract it.
 
-## D-58 · J-14 recorded as a **deployment constraint**, rather than inventing a fifth disposition kind
+## D-70 · J-14 recorded as a **deployment constraint**, rather than inventing a fifth disposition kind
 **Date:** 2026-09-06 · **Phase:** build/U-6 · **Would once have been:** a human gate
 **Decided:** `docs/COMPLIANCE-MAP.md` uses exactly the four dispositions `PLAN.md` §6 U-6 names —
 field · event type · deferred (with its roadmap item) · deployment constraint — combined with `+`
@@ -1593,7 +1593,7 @@ deviation from a frozen line for a cosmetic gain on one row of twenty-seven.
 **Confidence:** medium-high. What would change my mind: a reviewer who thinks "deployment
 constraint" understates that stk. 2 is *tested*, not merely intended.
 
-## D-59 · E-10 recorded as **unscheduled**, rather than assigned a roadmap item number
+## D-71 · E-10 recorded as **unscheduled**, rather than assigned a roadmap item number
 **Date:** 2026-09-06 · **Phase:** build/U-6 · **Would once have been:** a human gate
 **Decided:** `docs/COMPLIANCE-MAP.md` §4 states that the statutory SAF-T XML writer (**E-10**) has
 **no roadmap item**, and that every finding routed "→ E-10" is routed to an item that does not exist.
@@ -1609,7 +1609,7 @@ survived two phases: a plausible value nobody checked.
 **Confidence:** high that no such item exists (`ROADMAP.md` read in full). **Scheduling it is not
 U-6's**; it is named for the next checkpoint or plan.
 
-## D-60 · A mandatory SAF-T gap is a hard test failure; an optional one is `it.todo`
+## D-72 · A mandatory SAF-T gap is a hard test failure; an optional one is `it.todo`
 **Date:** 2026-09-06 · **Phase:** build/U-6 · **Would once have been:** a human gate
 **Decided:** `tests/compliance/saft-sufficiency.test.ts` **fails** when a mandatory element is
 unmapped, with exactly one escape: the document's `GAP` cell names a finding ID that exists in §5's
@@ -1629,7 +1629,7 @@ Defensible, and rejected because the gaps are U-S1's and E-10's, not 2b's — 2b
 **Confidence:** high. **Proven by mutation**, not asserted: turning `signature` into an undeclared
 gap goes red, and so does citing a finding ID that does not exist.
 
-## D-61 · Cover `cashregister/event` even though AC-14 does not require it
+## D-73 · Cover `cashregister/event` even though AC-14 does not require it
 **Date:** 2026-09-06 · **Phase:** build/U-6 · **Would once have been:** a human gate
 **Decided:** `docs/SAFT-SUFFICIENCY.md` §6.4 maps all eight children of SAF-T `event`, which sits
 beside `cashtransaction` rather than on AC-14's stated `company → location → cash register → cash
@@ -1643,7 +1643,7 @@ undiscovered defects on the three obligations item 7 depends on.
 **Reversal cost:** n/a — it is additional coverage, not a changed decision.
 **Confidence:** high.
 
-## D-62 · §7's `predefinedBasicID` proposal is written down but **not** landed as a constant
+## D-74 · §7's `predefinedBasicID` proposal is written down but **not** landed as a constant
 **Date:** 2026-09-06 · **Phase:** build/U-6 · **Would once have been:** a human gate
 **Decided:** `docs/SAFT-SUFFICIENCY.md` §7 proposes `13012` for `sale.finalised`, `13028` for
 `void.recorded` and `13999` for the three in-progress sale events, and states plainly that these are
@@ -1663,7 +1663,7 @@ ownership, and it would land a value the schema rejects.
 sales receipt is item 7's design question and is not settled here. Recorded as a proposal for that
 reason.
 
-## D-63 · `training_id`'s type is reported as a finding, not fixed
+## D-75 · `training_id`'s type is reported as a finding, not fixed
 **Date:** 2026-09-06 · **Phase:** build/U-6 · **Would once have been:** a human gate
 **Decided:** **F-2** records that `journal_transaction.training_id` is nullable `text` where SAF-T
 `trainingID` is a mandatory `Flag` (`xsd:boolean`), that its sibling mandatory `Flag`
