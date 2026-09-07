@@ -591,6 +591,17 @@ describe('D2 — this is a sufficiency proof, and no XML writer ships', () => {
   it('states plainly that the export is not valid today', () => {
     expect(DOC).toMatch(/No claim that the export is valid/);
   });
+
+  it('states plainly what a green suite does NOT prove about the mapping', () => {
+    // The one mutant that survived the round after review: the caveat is prose, so deleting it
+    // left the suite green while the document silently started claiming more than it verifies.
+    // `Carried by` is resolved structurally — the table and column exist, and a mandatory element
+    // does not rest on a nullable one. Nothing checks the column is the *right* one.
+    expect(DOC, 'the limits of what the test proves must stay stated').toMatch(
+      /verified structurally, not semantically/,
+    );
+    expect(DOC).toMatch(/human assertion/);
+  });
 });
 
 /**
