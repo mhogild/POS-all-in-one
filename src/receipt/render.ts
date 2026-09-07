@@ -52,6 +52,43 @@
  * bogføringsloven § 22 and § 64 nr. 10–11 actually need: re-derivable, tamper-evident, and
  * provably the document that was issued. This is the ONE place item 2b interprets rather than
  * implements, and the human confirmed it at the plan gate on 2026-09-02.
+ *
+ * ===========================================================================
+ * KNOWN LIMITS — what caller text can still do to this document (F-C)
+ * ===========================================================================
+ *
+ * Stated here rather than left to be rediscovered, in the shape U-1's `KNOWN_LIMITS` uses.
+ *
+ * *** CLOSED, and proven by execution: *** line FORGING. No caller string can introduce a line
+ * break, a carriage return, or a line longer than the paper. Verification fuzzed 8,460 code
+ * points through every field and got 0 CRs and 0 over-length lines, and the sanitisation boundary
+ * now rejects the control, format, private-use, surrogate, separator, non-spacing-mark and
+ * enclosing-mark classes plus the five zero-width fillers, with per-field length caps on top.
+ *
+ * *** OPEN, and accepted: *** caller text can still IMITATE the document's own visual grammar
+ * inside a line it legitimately occupies.
+ *
+ *   * A tender label of forty hyphens emits a line byte-identical to `RULE_LIGHT`, so a reader
+ *     may see a section break where there is none.
+ *   * `row()` right-aligns, so a sufficiently long label plus an amount can be shaped to resemble
+ *     the total line.
+ *
+ * Why it is not fixed here rather than merely deferred:
+ *
+ *   1. It is a legibility problem, not an integrity one. Every character is a character the
+ *      caller actually supplied; nothing is fabricated, nothing is hidden, and the digest covers
+ *      exactly what was rendered. Contrast the invisible-character class, which is rejected
+ *      precisely because it changes what a reader sees WITHOUT appearing in what they read.
+ *   2. Closing it means changing the bytes — prefixing content lines, or reserving the rule
+ *      characters — and every such change moves the goldens and burns a `RENDERER_VERSION` for a
+ *      cosmetic gain. That trade is worth making deliberately, at the next version bump, not as a
+ *      hurried edit to a unit under review.
+ *   3. The length caps and the character classes above already narrow it a long way: the label
+ *      that does this is capped at 200 code points and cannot contain anything invisible.
+ *
+ * The real fix belongs one layer out, and is recorded on the obligations register: whichever unit
+ * owns catalogue import should reject the same character classes AT THE POINT OF ENTRY, so a café
+ * meets them while editing a product rather than while a customer waits at the till.
  */
 import { createHash } from 'node:crypto';
 import type {
@@ -330,12 +367,44 @@ const RULE_HEAVY = '='.repeat(WIDTH);
 const RULE_LIGHT = '-'.repeat(WIDTH);
 
 /**
+ * A wrapper cannot make progress on a column budget of zero or less, and *** IT MUST FAIL
+ * RATHER THAN SPIN. ***
+ *
+ * Verification found `render()` NEVER RETURNING for a line `nr` of 38 or more characters:
+ * `itemBlock` computes `wrapWords(description, WIDTH - width(head))` where `head` is
+ * `` `${nr}. ` ``, so at 38 the budget is 0 and `wrapWords` loops forever. Measured: 37
+ * characters returned in 6 ms, 38 was killed by a timeout having never returned. That is a
+ * till that stops finalising mid-sale, and it is worse than a wrong receipt because nothing
+ * reports it. `transaction_line.nr` is CHECKed at 1..36 -- but per D-14 `render` runs BEFORE
+ * the row is inserted, so the constraint fires after the hang.
+ *
+ * TWO INDEPENDENT LAYERS CLOSE THIS, and each was mutation-tested on its own:
+ *
+ *   1. `MAX_LENGTH.nr` caps the line number at the schema's own 36, so the budget cannot reach 0.
+ *      Loosening it to 37 makes the F-D test fail cleanly (mutant M-D1, killed).
+ *   2. This guard. It is unreachable WHILE layer 1 holds — every call site passes `WIDTH`,
+ *      `WIDTH - 2`, or `WIDTH - width(head)` with `head` bounded to 38 — but it is NOT untested
+ *      and NOT decorative: with the length cap removed entirely (mutant M-D2), `nr` of 38 stops
+ *      hanging and throws `wrapWords cannot make progress on a column budget of 0` instead.
+ *
+ * So the hang is closed by either layer alone, and the failure mode if both are ever weakened is a
+ * loud error rather than a till that stops responding. A guard that cannot make progress must
+ * fail, not spin.
+ */
+function requireProgress(columns: number, fn: string): void {
+  if (columns <= 0) {
+    throw new Error(`render: ${fn} cannot make progress on a column budget of ${columns}`);
+  }
+}
+
+/**
  * Hard-wraps at `columns` code points, breaking mid-token.
  *
  * This is the right behaviour for base64 signatures and uuids, which have no word boundaries and
  * must not be silently truncated. Prose uses `wrapWords`.
  */
 function wrap(text: string, columns: number = WIDTH): string[] {
+  requireProgress(columns, 'wrap');
   const points = [...text];
   if (points.length === 0) return [''];
   const out: string[] = [];
@@ -352,6 +421,7 @@ function wrap(text: string, columns: number = WIDTH): string[] {
  * never a line-breaking algorithm whose tables live outside this repository.
  */
 function wrapWords(text: string, columns: number): string[] {
+  requireProgress(columns, 'wrapWords');
   const out: string[] = [];
   let current = '';
   for (const token of text.split(' ').filter((t) => t.length > 0)) {
@@ -506,35 +576,33 @@ function formatQuantity(qnt: string): string {
 // ---------------------------------------------------------------------------
 
 /**
- * Everything a receipt field may not contain, as UNICODE PROPERTIES rather than an enumerated
- * list of code points.
+ * ⚠️ THE CATEGORY GUARD ALONE WAS NOT ENOUGH, AND THE ZWSP LAYOUT ATTACK CAME BACK.
  *
- *   Cc  control (C0, DEL, C1)        Cf  format -- and this is the one that matters
- *   Co  private use                  Cs  surrogate
- *   Zl  line separator               Zp  paragraph separator
+ * `Cc Cf Co Cs Zl Zp` closed the first version of this hole. Verification then found ELEVEN
+ * more zero-advance-width code points that live OUTSIDE those categories and were admitted:
+ * VARIATION SELECTOR-1/16/17 (U+FE00, U+FE0F, U+E0100), COMBINING GRAPHEME JOINER (U+034F),
+ * MONGOLIAN FVS1 (U+180B) and COMBINING ACUTE (U+0301) -- all `Mn`, not `Cf` -- plus the
+ * HANGUL FILLERS (U+115F, U+1160, U+3164, U+FFA0, all `Lo`) and BRAILLE PATTERN BLANK
+ * (U+2800, `So`). `Kontant` plus twenty U+FE0F is 40 CODE POINTS -- it passes the length
+ * invariant -- at 14 visible columns, putting the amount twenty columns left of every other
+ * amount on the receipt. That is the original finding character-for-character, with a code
+ * point the category guard admits.
  *
- * ⚠️ WHY A PROPERTY CLASS AND NOT A LIST. An enumerated deny-list is not closed under future
- * Unicode additions, and this record outlives the Unicode version that wrote it. The first
- * version of this guard listed the bidirectional overrides by hand and let through the entire
- * invisible/format class: ZWSP, ZWNJ, ZWJ, WORD JOINER, INVISIBLE TIMES, TAG characters, and
- * SOFT HYPHEN. Proven by execution at review -- a payment label of `Kontant` plus twenty ZWSPs
- * is 40 CODE POINTS, so it passed the "no line wider than the paper" invariant, while occupying
- * 20 visible columns and dragging the amount fourteen columns left of every other amount on the
- * receipt. Caller text controlling document layout, again.
+ * So: `Mn` and `Me` join the class -- they are zero-advance-width by definition and have no
+ * place in a fixed-width statutory document -- and the five fillers are rejected by CODE POINT,
+ * because their categories (`Lo`, `So`) must otherwise stay open. *** Do NOT widen to all of
+ * `Lo` or `So`: that would reject ordinary letters and symbols. ***
  *
- * U+00AD SOFT HYPHEN is the sharpest of them: it displays as a HYPHEN on many devices, and this
- * is a document where a hyphen is the sign character (J-24).
+ * ⚠️ WHY REJECTING BARE COMBINING MARKS IS CONSISTENT WITH ACCEPTING `æ`/`ø`/`å`. `text()`
+ * normalises to NFC BEFORE this test runs, so `a` + U+030A has already become `å` (U+00E5) and
+ * never reaches here as a combining mark. What `Mn` rejects is a combining mark that survived
+ * composition -- i.e. one with no composed form, which on a Danish receipt is a layout attack
+ * rather than a word. The ordering of those two steps is load-bearing; do not swap them.
  *
- * Two deliberate consequences, both accepted:
- *   * U+FEFF is now REJECTED rather than collapsed as whitespace. A byte-order mark in the
- *     middle of a product name is not whitespace, whatever `\s` thinks.
- *   * ZERO WIDTH JOINER is rejected, which rejects multi-person emoji sequences. A receipt is
- *     not the place to litigate that, and the alternative is admitting an invisible character.
- *
- * NOT rejected, deliberately: NBSP, NARROW NBSP and IDEOGRAPHIC SPACE are `Zs`, and they
+ * Still NOT rejected, deliberately: NBSP, NARROW NBSP and IDEOGRAPHIC SPACE are `Zs` and
  * collapse to a single ordinary space through `WHITESPACE_RUN` below.
  */
-const FORBIDDEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}]/u;
+const FORBIDDEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Mn}\p{Me}\u115F\u1160\u3164\uFFA0\u2800]/u;
 
 /**
  * The separator used inside composite sort and grouping keys.
@@ -549,6 +617,48 @@ const FIELD_SEPARATOR = '\u0000';
 /** Runs of any whitespace collapse to one space; a fixed-column document has no use for them. */
 const WHITESPACE_RUN = /\s+/gu;
 
+/**
+ * Length caps, in CODE POINTS, for every caller-supplied string.
+ *
+ * ⚠️ THE BOUNDARY VALIDATED STRING CONTENT EXHAUSTIVELY AND STRING LENGTH NOT AT ALL, and
+ * that asymmetry is what let F-D through. Where `0001_event_core.sql` bounds the column, the
+ * cap is the column's, so a render can never succeed on data the database will refuse:
+ *
+ *   nr / transId / empId / lineId / lineType / artId / paymentType   36   CHECK 1..36
+ *   registerId                                                      100   CHECK 1..100
+ *   signature / previousSignature / digitalPaymentRef               999   String999
+ *   cvr 8, currency/curCode 3, transDate 10, transTime 8                  shape CHECKs
+ *
+ * Where no column bounds it -- `company.name`, `location.name`, `trans_type`, `training_id`,
+ * the line description (which HAS no column at all), and anything inside the `jsonb` tax rule
+ * -- the cap is a generous display bound. Deliberately NOT tighter than the schema anywhere:
+ * inventing a stricter rule here would fail a sale the database would have accepted.
+ */
+const MAX_LENGTH = {
+  cvr: 8,
+  sellerName: 200,
+  locationName: 200,
+  registerId: 100,
+  nr: 36,
+  transId: 36,
+  transType: 200,
+  transDate: 10,
+  transTime: 8,
+  empId: 36,
+  currency: 3,
+  trainingId: 200,
+  signature: 999,
+  lineId: 36,
+  lineType: 36,
+  description: 200,
+  quantity: 40,
+  artId: 36,
+  paymentType: 36,
+  paymentRef: 999,
+  paymentLabel: 200,
+  taxRuleValue: 200,
+} as const;
+
 function describeCharacter(value: string): string {
   const match = FORBIDDEN_CHARACTER.exec(value);
   const point = match?.[0]?.codePointAt(0) ?? 0;
@@ -559,7 +669,7 @@ function describeCharacter(value: string): string {
  * A required caller-supplied string, normalised and checked. Throws — naming the field — rather
  * than rendering `String(null)` as the four characters `null` on a statutory document.
  */
-function text(value: unknown, field: string): string {
+function text(value: unknown, field: string, maxLength: number): string {
   if (value === null || value === undefined) {
     throw new Error(`render: ${field} is required and was ${String(value)}`);
   }
@@ -573,7 +683,14 @@ function text(value: unknown, field: string): string {
         'receipt text is rejected, never silently stripped',
     );
   }
-  return normalised.replace(WHITESPACE_RUN, ' ').trim();
+  const collapsed = normalised.replace(WHITESPACE_RUN, ' ').trim();
+  const length = [...collapsed].length;
+  if (length > maxLength) {
+    throw new Error(
+      `render: ${field} is ${length} characters, over the ${maxLength} this document allows`,
+    );
+  }
+  return collapsed;
 }
 
 /**
@@ -593,9 +710,9 @@ function text(value: unknown, field: string): string {
  * Collapsing both to `undefined` here is what lets every `!== undefined` check downstream be
  * correct, and lets the sort key and the renderer agree by construction.
  */
-function optionalText(value: unknown, field: string): string | undefined {
+function optionalText(value: unknown, field: string, maxLength: number): string | undefined {
   if (value === null || value === undefined) return undefined;
-  const normalised = text(value, field);
+  const normalised = text(value, field, maxLength);
   return normalised.length === 0 ? undefined : normalised;
 }
 
@@ -633,8 +750,28 @@ function amount(value: unknown, field: string): MinorUnits {
 }
 
 function normaliseValue(value: unknown, field: string, seen: Set<object>): unknown {
-  if (value === null || value === undefined) return value;
-  if (typeof value === 'string') return text(value, field);
+  // ⚠️ *** AN EXPLICIT `undefined` BREAKS AC-3 THROUGH `jsonb`, SILENTLY. *** This used to
+  // return the value untouched, so it reached `canonicalKey` as `"legacyKey":undefined` and
+  // took part in the grouping key. `JSON.stringify` DROPS the key on the way into the `jsonb`
+  // column, so on re-derivation the rule no longer carries it, the grouping differs, and the
+  // bytes do not reproduce. Proven end to end through a real column at verification: two VAT
+  // groups of 100,00 as issued became one group of 200,00 re-derived, and the digest moved.
+  //
+  // This is EXACTLY the failure the NF-4 guard above was written for -- its own comment
+  // describes a `Date` persisting to `jsonb` and regrouping on re-derivation. A `Date` is
+  // rejected loudly; `undefined` produced no error at all. Reachable whenever a caller builds a
+  // rule by spread from a partial object.
+  //
+  // Rejected, not stripped: a caller that meant to carry the key deserves to be told it cannot.
+  // `null` is fine and passes through -- it survives the round trip intact.
+  if (value === undefined) {
+    throw new Error(
+      `render: ${field} is undefined; a key with no value is dropped by jsonb and would ` +
+        'regroup the receipt on re-derivation. Omit the key, or give it null.',
+    );
+  }
+  if (value === null) return null;
+  if (typeof value === 'string') return text(value, field, MAX_LENGTH.taxRuleValue);
   if (typeof value === 'boolean' || typeof value === 'bigint') return value;
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) throw new Error(`render: ${field} is ${String(value)}`);
@@ -702,15 +839,15 @@ function normaliseTaxRule(rule: unknown, field: string): ReceiptTaxRule {
 function normaliseLine(line: ReceiptLine, index: number): ReceiptLine {
   const at = `lines[${index}]`;
   return {
-    nr: text(line?.nr, `${at}.nr`),
-    lineId: text(line?.lineId, `${at}.lineId`),
-    lineType: text(line?.lineType, `${at}.lineType`),
-    description: optionalText(line?.description, `${at}.description`),
+    nr: text(line?.nr, `${at}.nr`, MAX_LENGTH.nr),
+    lineId: text(line?.lineId, `${at}.lineId`, MAX_LENGTH.lineId),
+    lineType: text(line?.lineType, `${at}.lineType`, MAX_LENGTH.lineType),
+    description: optionalText(line?.description, `${at}.description`, MAX_LENGTH.description),
     amntTp: line?.amntTp === 'D' ? 'D' : 'C',
     lineAmntInMinor: amount(line?.lineAmntInMinor, `${at}.lineAmntInMinor`),
     lineAmntExMinor: amount(line?.lineAmntExMinor, `${at}.lineAmntExMinor`),
-    qnt: optionalText(line?.qnt, `${at}.qnt`),
-    artId: optionalText(line?.artId, `${at}.artId`),
+    qnt: optionalText(line?.qnt, `${at}.qnt`, MAX_LENGTH.quantity),
+    artId: optionalText(line?.artId, `${at}.artId`, MAX_LENGTH.artId),
     taxRule: normaliseTaxRule(line?.taxRule, `${at}.taxRule`),
   };
 }
@@ -718,13 +855,13 @@ function normaliseLine(line: ReceiptLine, index: number): ReceiptLine {
 function normalisePayment(payment: ReceiptPayment, index: number): ReceiptPayment {
   const at = `payments[${index}]`;
   return {
-    paymentType: text(payment?.paymentType, `${at}.paymentType`),
+    paymentType: text(payment?.paymentType, `${at}.paymentType`, MAX_LENGTH.paymentType),
     amountMinor: amount(payment?.amountMinor, `${at}.amountMinor`),
-    empId: text(payment?.empId, `${at}.empId`),
-    curCode: optionalText(payment?.curCode, `${at}.curCode`),
-    exchRt: optionalText(payment?.exchRt, `${at}.exchRt`),
-    digitalPaymentRef: optionalText(payment?.digitalPaymentRef, `${at}.digitalPaymentRef`),
-    label: optionalText(payment?.label, `${at}.label`),
+    empId: text(payment?.empId, `${at}.empId`, MAX_LENGTH.empId),
+    curCode: optionalText(payment?.curCode, `${at}.curCode`, MAX_LENGTH.currency),
+    exchRt: optionalText(payment?.exchRt, `${at}.exchRt`, MAX_LENGTH.quantity),
+    digitalPaymentRef: optionalText(payment?.digitalPaymentRef, `${at}.digitalPaymentRef`, MAX_LENGTH.paymentRef),
+    label: optionalText(payment?.label, `${at}.label`, MAX_LENGTH.paymentLabel),
   };
 }
 
@@ -732,30 +869,30 @@ function normalisePayment(payment: ReceiptPayment, index: number): ReceiptPaymen
 function normaliseSource(source: ReceiptSource): ReceiptSource {
   return {
     seller: {
-      cvr: text(source.seller?.cvr, 'seller.cvr'),
-      name: text(source.seller?.name, 'seller.name'),
-      locationName: optionalText(source.seller?.locationName, 'seller.locationName'),
+      cvr: text(source.seller?.cvr, 'seller.cvr', MAX_LENGTH.cvr),
+      name: text(source.seller?.name, 'seller.name', MAX_LENGTH.sellerName),
+      locationName: optionalText(source.seller?.locationName, 'seller.locationName', MAX_LENGTH.locationName),
     },
-    register: { registerId: text(source.register?.registerId, 'register.registerId') },
-    nr: text(source.nr, 'nr') as ConsecutiveNumber,
-    transId: text(source.transId, 'transId') as TransId,
-    transType: text(source.transType, 'transType'),
-    transDate: text(source.transDate, 'transDate'),
-    transTime: text(source.transTime, 'transTime'),
-    empId: text(source.empId, 'empId'),
-    currency: text(source.currency, 'currency') as CurrencyCode,
+    register: { registerId: text(source.register?.registerId, 'register.registerId', MAX_LENGTH.registerId) },
+    nr: text(source.nr, 'nr', MAX_LENGTH.nr) as ConsecutiveNumber,
+    transId: text(source.transId, 'transId', MAX_LENGTH.transId) as TransId,
+    transType: text(source.transType, 'transType', MAX_LENGTH.transType),
+    transDate: text(source.transDate, 'transDate', MAX_LENGTH.transDate),
+    transTime: text(source.transTime, 'transTime', MAX_LENGTH.transTime),
+    empId: text(source.empId, 'empId', MAX_LENGTH.empId),
+    currency: text(source.currency, 'currency', MAX_LENGTH.currency) as CurrencyCode,
     amntTp: source.amntTp === 'D' ? 'D' : 'C',
     transAmntInMinor: amount(source.transAmntInMinor, 'transAmntInMinor'),
     transAmntExMinor: amount(source.transAmntExMinor, 'transAmntExMinor'),
     voidTransaction: source.voidTransaction === true,
-    trainingId: optionalText(source.trainingId, 'trainingId'),
+    trainingId: optionalText(source.trainingId, 'trainingId', MAX_LENGTH.trainingId),
     correctionKind:
       source.correctionKind === 'full_cancellation' || source.correctionKind === 'partial_refund'
         ? source.correctionKind
         : undefined,
-    correctsTransactionNr: optionalText(source.correctsTransactionNr, 'correctsTransactionNr'),
-    signature: text(source.signature, 'signature'),
-    previousSignature: text(source.previousSignature, 'previousSignature'),
+    correctsTransactionNr: optionalText(source.correctsTransactionNr, 'correctsTransactionNr', MAX_LENGTH.nr),
+    signature: text(source.signature, 'signature', MAX_LENGTH.signature),
+    previousSignature: text(source.previousSignature, 'previousSignature', MAX_LENGTH.signature),
     lines: (source.lines ?? []).map(normaliseLine),
     payments: (source.payments ?? []).map(normalisePayment),
   };
