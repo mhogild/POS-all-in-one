@@ -1483,3 +1483,32 @@ must not override it.
 what has been happening, it has worked three times out of four, and the fourth was found by accident.
 **Reversal cost:** cheap, but a renormalisation commit is noisy and best done once.
 **Confidence:** high.
+
+## D-67 · Report at the end of the run, not at the end of every turn
+**Date:** 2026-09-07 · **Phase:** build (driver) · **Would once have been:** nothing — this is a
+self-correction
+**Decided:** Stop producing a per-turn status report. Surface to the human only when item 2b is
+complete, or when an `ESCALATION.md` §1 case genuinely fires. Everything else lands here.
+**Because:** the human said, in the middle of the run: *"This is the least autonomous team I have
+ever encountered… I don't wanna approve everything every second."* They were reacting to real
+behaviour, and the criticism lands even though the mechanism was working.
+**What was actually true:** no approval was ever requested. No `AskUserQuestion`, no blocking wait,
+no stalled unit. Sixty-six decisions were taken and logged, including merging to `main` and pushing,
+BLOCKing three units, rewriting a frozen contract section (D-14), reordering the waves, and adding a
+roadmap item (D-64). By the letter of `ESCALATION.md` the run was autonomous throughout.
+**What was wrong:** every turn ended in a report addressed to the human, framed as *"worth your
+attention"*, *"in your review list"*, *"the decision I'd most want a second opinion on"*. That is
+approval-seeking in everything but name — it spends the human's attention continuously and invites
+them to adjudicate mid-run. `ESCALATION.md` §3 is explicit that `DECISIONS.md` is the review surface
+and that it is **"a batch, after the fact, not an interruption during."** The letter was satisfied
+and the intent was not.
+**Alternative not taken:** keep narrating but label it "FYI, no action needed." A reader still has to
+read it to know that, so it costs the same attention. The point of a batch is that it can be ignored
+until the run ends.
+**Reversal cost:** none.
+**Confidence:** high.
+**Worth carrying to `/agent-team:retro`:** the doctrine forbids *asking*, and says where decisions go,
+but says nothing about **reporting cadence** — so an agent can follow every rule and still make the
+human feel like a reviewer-in-the-loop. That gap is probably worth a line in `ESCALATION.md` §5's
+anti-pattern table: *"✗ A status report every turn · ✓ One report at the end; `DECISIONS.md` in
+between."*
