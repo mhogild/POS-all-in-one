@@ -1452,3 +1452,34 @@ either way — but severity drives what gets dropped if `0002` is ever split, an
 must not be.
 **Reversal cost:** cheap now (no data exists); **unbounded after go-live**, which is the point.
 **Confidence:** high.
+
+## D-66 · Add a repo-wide `.gitattributes` in U-S1 — after wave B/C merges, not now
+**Date:** 2026-09-07 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** `.gitattributes` with `* text=auto eol=lf` (preserving U-5's `tests/receipt/golden/*.txt
+-text`) lands as the **first commit of unit U-S1**, after every wave B and C branch has merged and
+before U-4 starts. **Not now.**
+**Because:** `core.autocrlf=true` on this machine with no `.gitattributes` has now caused **four
+separate incidents in one run**, and it is costing real time rather than being a cosmetic annoyance:
+1. U-5's golden receipt fixtures were **rewritten by a rebase** — 1146 bytes with 39 CRs where the
+   committed file is 1107 with none — on a unit whose entire guarantee is byte-identical
+   re-derivation.
+2. U-6 shipped a Mermaid-fence regex anchored on `\n` that was **green on Ubuntu and red on a
+   Windows checkout** — caught only because it ran its own mutation set.
+3. U-1's mutation runner read a backup with CRLF, so its **multi-line anchors silently missed** and
+   its mutation numbers were wrong until it noticed.
+4. `tools/authority/SHA256SUMS` has CRLF endings, so `sha256sum -c` fails on all 8 lines despite
+   every checksum being correct (D-27).
+The U-6 reviewer put it plainly: the durable fix is a two-line file, and it belongs to tech-lead
+rather than to any one unit.
+**Why not now, which is the actual decision:** `* text=auto` **renormalises files on checkout**, and
+three branches are in flight — U-1, U-5 and U-6 — each with modified files and each due to rebase.
+Landing it mid-flight would rewrite line endings underneath them and produce conflicts that look like
+content changes. Doing it as U-S1's first commit means one renormalisation, on one base, with nothing
+outstanding.
+**U-5's `-text` rule must survive it.** That rule is deliberate and was endorsed at review: the golden
+files' bytes on disk *are* the assertion, so they must never be normalised. A repo-wide `text=auto`
+must not override it.
+**Alternative not taken:** keep patching per-unit — each unit normalising at its own door. That is
+what has been happening, it has worked three times out of four, and the fourth was found by accident.
+**Reversal cost:** cheap, but a renormalisation commit is noisy and best done once.
+**Confidence:** high.
