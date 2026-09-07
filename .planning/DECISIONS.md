@@ -1680,3 +1680,91 @@ branch three other coders are about to rebase onto.
 the fix being a straight retype, because `NOT NULL DEFAULT false` on an existing nullable column
 silently reinterprets any row already carrying `NULL` as "not training" — irrelevant today, since no
 rows exist, and worth U-S1 stating rather than discovering.
+
+### U-5 verification — **V-7 VERIFIED WITH CAVEATS** (2026-09-07), then four defects returned
+
+**The gate passes on both legs.** The verifier wrote its own exercise importing nothing from the
+unit's fixtures, rebuilt the `ReceiptSource` **entirely from the database** — `journal_transaction`
+joined to `company`/`location`/`cash_register`, lines and payments fetched `ORDER BY random()`,
+descriptions lifted from `journal_event.payload` jsonb (the D-44/D-53 path U-4 will use) — changed
+the VAT rate, and re-rendered **byte-identically 25 times**. Postgres 17 leg executed via a throwaway
+branch, run `34155640838`, 106/106 both legs. Branch deleted (D-77).
+
+**Three PGlite/Postgres divergence risks closed by execution, not argument:** `bytea` normalises to a
+plain `Uint8Array` from `pg`'s Buffer as well as from PGlite; `numeric(24,6)`, `date` and `time`
+arrive as strings on both; and **jsonb reorders the rule's keys identically on both** (`label,rate,
+pct,basisId` in → `pct,rate,label,basisId` out) while the bytes still match — which proves
+`canonicalKey`'s sort is doing real work through a real column rather than in a fixture.
+
+**Determinism held against everything:** 24 payment permutations and 24 line permutations → one
+digest each; `null`/`undefined`/`''`/whitespace-only equivalent across all ten optionals; NFD == NFC;
+and identical digests across **three separate processes** under
+`TZ=Pacific/Kiritimati LANG=ja_JP.UTF-8 LC_ALL=tr_TR.UTF-8` — the Turkish-locale trap.
+
+**D-51 confirmed working:** the no-word/no-banner mutant killed exactly **four** tests. 22 mutants,
+20 killed.
+
+**Four defects returned — F-A, F-B and F-D block the merge:**
+- **F-A — an explicit `undefined` in a tax rule breaks AC-3 through jsonb.** `normaliseValue` passes
+  `undefined` through, it reaches `canonicalKey` as a key, `JSON.stringify` **drops it on the way
+  into jsonb**, and re-derivation groups differently — two VAT groups become one and the bytes do not
+  reproduce. **Exactly the failure mode the NF-4 guard was written for**: `Date` and `Map` are
+  rejected loudly, `undefined` produces no error at all. Reachable whenever U-4 builds a rule by
+  spread from a partial object.
+- **F-B — the category guard admits ten zero-width characters.** `\p{Mn}` (variation selectors,
+  combining grapheme joiner, Mongolian FVS1 — which the unit's tests wrongly assume is `Cf` — and
+  bare combining marks), plus `Lo` Hangul fillers and the `So` Braille blank. `Kontant` + twenty
+  U+FE0F is **40 code points, passing the ≤40 invariant**, at 14 visible columns: the reviewer's
+  original ZWSP attack, character-for-character, with a code point the new guard admits.
+- **F-D — `render()` never returns for a line `nr` of 38+ characters.** The column budget reaches 0
+  and `wrapWords`' loop makes no progress: an **infinite loop, not a throw**. `transaction_line.nr`
+  caps at 36, but **per D-14 `render` runs before the row is inserted**, so the constraint fires
+  after the hang. A till that stops finalising mid-sale. The unit validates string *content*
+  exhaustively and string *length* not at all.
+- **F-C — caller text can synthesise the document's visual grammar.** 40 hyphens in a tender label
+  emit a line byte-identical to `RULE_LIGHT`; a `paymentType` can imitate the total line. Line
+  *forging* proper is closed — 8,460 code points fuzzed, **0 CRs and 0 over-length lines**.
+
+**One more test that could not fail — D-51's fifth instance, in the worst possible place.** Mutant
+M01, *`canonicalKey` stops sorting object keys entirely*, **survived the whole suite**. The test named
+*"is not confused by key order at any depth inside the rule"* renders **one line**, so there is one
+VAT group either way and the printed label is `rule.label` — `canonicalKey`'s output never reaches
+the bytes. This is the function whose docstring already records that its previous version *"promised
+the opposite of what the code did"*. The verifier's own first-pass check had the identical blind spot.
+
+**M19 — unproven, not a defect.** Passing a bare `Uint8Array` instead of `Buffer.from(...)` survives
+the suite, and **on PGlite it is undetectable in principle**; only the Postgres leg can kill it, and
+no mutant was run through CI. The real path round-trips on Postgres, so the conversion is *exercised*
+but not proven *load-bearing*.
+
+## D-76 · Add `receipt_renderer_version` to `journal_transaction` in migration `0002`
+**Date:** 2026-09-07 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** `journal_transaction` gains a `receipt_renderer_version` companion to `receipt_digest`,
+in U-S1's migration `0002`. `verifyStoredReceipt` then compares only against the version the journal
+digest actually belongs to, and returns a **distinct** result — not `intact: false` — for a version
+that was never the issued one.
+**Because:** the verifier found a real design gap. `rendered_receipt` is `UNIQUE (transaction_id,
+renderer_version)` and `readRenderedReceipts` is built to return many versions side by side — that is
+the documented mechanism by which *"re-derives exactly as issued"* survives a renderer change (D-39).
+But `receipt_digest` is **one column with no version attached**, so `verifyStoredReceipt(db, tx, v2)`
+compares v2's bytes against v1's digest and reports `intact: false` **on a perfectly genuine
+document**. The moment `RENDERER_VERSION` is bumped, every historical receipt re-rendered at the new
+version reads as tampered.
+The failure direction is currently the safe one — a false alarm, never a false pass, and the function
+cannot be made to claim `intact: true` for anything it did not compare. **But a tamper-detector that
+cries wolf on every genuine document after a version bump is a tamper-detector that gets ignored**,
+and this one guards a five-year statutory record.
+**Alternative not taken:** store a digest per `rendered_receipt` row instead. It would work, but P-D5
+— **human-confirmed 2026-09-02** — says the digest is *"stored on the transaction row"*, and that is
+not mine to quietly relocate. Adding a version column keeps P-D5's placement and fixes the ambiguity.
+**Reversal cost:** one migration; cheap now, no data exists.
+**Confidence:** high on the gap; medium-high on the remedy — if the team later decides a receipt may
+legitimately have **no** issued version, a `NOT NULL` column becomes wrong.
+
+## D-77 · Deleted both verifier scratch branches
+**Date:** 2026-09-07 · **Phase:** build (driver)
+Deleted `verify/2b-u5-v7-postgres` and `verify/2b-u3-v4` from `origin`. Both were throwaway branches
+pushed by verifiers as the only route to a real Postgres 17 leg, since no Postgres, Docker or `psql`
+exists on this machine. Both carried verification scaffolding only, no `src/` change, and no PR was
+opened. Recorded because both verifiers correctly flagged the push as S-4-adjacent rather than
+assuming it was fine — and because deleting a remote branch is itself the kind of act worth a line.
