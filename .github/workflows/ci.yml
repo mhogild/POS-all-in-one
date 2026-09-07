@@ -82,6 +82,10 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      # AC-1's static gate (U-1). Fails the build on any mutating SQL against a journal table.
+      - name: Append-only lint
+        run: npm run lint:append-only
+
       # Leg 1 — PGlite, in-process. DATABASE_URL is unset, which is what selects it.
       - name: Migrate and test on PGlite
         run: npm test
