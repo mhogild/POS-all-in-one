@@ -1768,3 +1768,43 @@ pushed by verifiers as the only route to a real Postgres 17 leg, since no Postgr
 exists on this machine. Both carried verification scaffolding only, no `src/` change, and no PR was
 opened. Recorded because both verifiers correctly flagged the push as S-4-adjacent rather than
 assuming it was fine — and because deleting a remote branch is itself the kind of act worth a line.
+
+## D-78 · Prove `Buffer.from` load-bearing with a permanent Postgres-leg assertion in U-S1, not a one-off mutant now
+**Date:** 2026-09-07 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** M19 — `appendRenderedReceipt` passing a bare `Uint8Array` instead of `Buffer.from(...)`
+— gets a **standing Postgres-conditional assertion** added in **U-S1**, not the throwaway CI mutant
+the U-5 coder offered to push before merge.
+**Because:** the gap is real and worth closing. The mutant **survives the entire suite**, and on
+PGlite it is **undetectable in principle** — only the Postgres leg can kill it. The code comment says
+`pg` would "fall through to JSON and store the wrong bytes, silently", which on a five-year statutory
+record is exactly the class of defect that must not be merely *exercised*. The verifier proved the
+real path round-trips (`storedBytesCtor=Uint8Array` on both legs) but explicitly did **not** prove
+the conversion is load-bearing.
+**Why not the mutant:** a one-off broken push proves it once, on one commit, and leaves a red run in
+the record with nothing to stop the regression returning. A permanent assertion — read the stored
+`bytea` back on the Postgres leg and require byte-equality with what was written — catches it on
+every push forever, and costs the same to write.
+**Alternative not taken:** merge and leave it. The verifier flagged it as *unproven* rather than a
+defect, so leaving it would be defensible — but "unproven" on a byte-exactness guarantee is precisely
+what this run has been correcting everywhere else.
+**Reversal cost:** none. **Confidence:** high.
+**Note for whoever writes it:** it must assert on **bytes read back from the database**, not on the
+value passed in. Asserting the input proves nothing about the driver's serialisation, which is the
+whole failure mode.
+
+## D-79 · `verifyStoredReceipt` must thread the version into the *digest* lookup, not only the receipt lookup
+**Date:** 2026-09-07 · **Phase:** build (driver)
+**Decided:** When D-76's `receipt_renderer_version` column lands in migration `0002`, the contract
+change handed back to U-5 must specify that `verifyStoredReceipt` compares the stored bytes against
+the digest **belonging to that version** — the version is threaded into both lookups, not just the
+`rendered_receipt` selection.
+**Because:** the U-5 coder raised this unprompted when told the column was coming, and it is the
+non-obvious half. Adding the column fixes nothing on its own: if the function still reads
+`journal_transaction.receipt_digest` unconditionally while selecting `rendered_receipt` by version,
+it keeps comparing v2's bytes to v1's digest — the exact false alarm D-76 exists to remove, now with
+a column that makes it *look* handled.
+**Reversal cost:** cheap. **Confidence:** high.
+**Consequence to state in the contract change:** a version that is not the issued one must return a
+**distinct** result — "not the issued version" — never `intact: false`. Conflating "this is a
+different rendering" with "this document has been tampered with" is what makes a tamper-detector
+ignorable.
