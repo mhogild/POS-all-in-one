@@ -423,10 +423,24 @@ describe('concurrent allocation under load', () => {
 describe('the mechanism is a counter row, not a sequence (P-D6)', () => {
   it('has no sequence and no identity column anywhere in the schema', async () => {
     const db = await migratedDb();
+    const company = await seedCompany(db, 1);
+
+    // ⚠️ ALLOCATE FIRST (U-3 review finding A, closed by U-S1). This guard used to read the schema
+    // without ever calling `allocate`, so it could not catch the regression it names: a rewrite
+    // that created a sequence LAZILY, on first allocation, left the catalogue empty at migration
+    // time and the test green. One real allocation is what makes the query mean anything.
+    expect(await allocator.allocate(db, company.id)).toBe('1');
 
     // A `SEQUENCE`, a `serial`/`bigserial` column or a `GENERATED … AS IDENTITY` column would all
     // show up here, and all three roll forward on rollback.
-    const sequences = await db.query('SELECT sequence_name FROM information_schema.sequences');
+    //
+    // ⚠️ `sequence_schema = 'public'` (U-3 review finding B). Its sibling below already filtered on
+    // the schema and this one did not — an asymmetry that would have made this half of the guard
+    // report a system sequence from another schema and fail for the wrong reason, or, once the
+    // application runs under a non-`public` search_path, miss the sequence it exists to catch.
+    const sequences = await db.query(
+      `SELECT sequence_name FROM information_schema.sequences WHERE sequence_schema = 'public'`,
+    );
     expect(sequences).toEqual([]);
 
     const identities = await db.query(
@@ -460,5 +474,47 @@ describe('the mechanism is a counter row, not a sequence (P-D6)', () => {
     ).rejects.toThrow('outer rolls back');
 
     expect(await counterValue(db, company)).toBeUndefined();
+  });
+
+  /**
+   * ⚠️ A KNOWN HAZARD, PINNED RATHER THAN LEFT TO BE DISCOVERED (U-3 review finding E, written down
+   * by U-S1).
+   *
+   * `src/numbering/port.ts` warned at length about passing the WRONG TRANSACTION and said nothing
+   * about the other way to break the same guarantee: **allocating twice inside one finalisation.**
+   * Every call consumes a number. A finalisation that allocates, re-allocates on some retry path,
+   * then COMMITS has burned a number that appears on no transaction — a permanent gap in a series
+   * § 64 nr. 2 litra b requires to be gap-free.
+   *
+   * **Nothing catches it, and no constraint could**: the counter cannot tell a number that was
+   * consumed and used from one that was consumed and dropped, and the transaction commits, so
+   * nothing rolls back. It is invisible until an audit counts the series.
+   *
+   * This test ASSERTS THE HAZARD EXISTS. It is the shape U-1 used for the `transaction_payment`
+   * duplicate before D-21 closed it: if a later unit adds a guard — a per-finalisation allocation
+   * token, say — this goes red and somebody removes it deliberately rather than the guard being
+   * added on top of a test that never noticed. **U-4 is the consumer that could make this mistake.**
+   */
+  it('BURNS A NUMBER when one finalisation allocates twice and commits — an undetectable gap', async () => {
+    const db = await migratedDb();
+    const company = await seedCompany(db, 1);
+
+    const used: string[] = [];
+    await db.transaction(async (tx) => {
+      // The accident: an allocation, then a "retry" that allocates again inside the same
+      // transaction instead of retrying the transaction.
+      const abandoned = await allocator.allocate(tx, company.id);
+      const actuallyUsed = await allocator.allocate(tx, company.id);
+      expect(abandoned).toBe('1');
+      used.push(actuallyUsed);
+    });
+    await db.transaction(async (tx) => {
+      used.push(await allocator.allocate(tx, company.id));
+    });
+
+    // '1' was consumed and dropped on the floor. The series that reaches the journal starts at '2'.
+    expect(used).toEqual(['2', '3']);
+    // And the counter agrees with itself — there is no state anywhere recording that '1' is missing.
+    expect(await counterValue(db, company)).toBe(4n);
   });
 });

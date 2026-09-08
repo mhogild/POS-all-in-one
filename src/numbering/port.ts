@@ -16,6 +16,24 @@
  * reintroduce exactly the gaps a Postgres `SEQUENCE` produces, and would still pass a happy-path
  * test.
  *
+ * *** AND CALL IT EXACTLY ONCE PER FINALISATION. *** (U-3 review finding E, written down by U-S1.)
+ *
+ * This docstring warned at length about the WRONG TRANSACTION and said nothing at all about the
+ * other way to break the same guarantee, which is the one a caller is more likely to reach by
+ * accident: **calling `allocate` twice inside one finalisation.** Every call consumes a number.
+ * A finalisation that allocates, then re-allocates on a retry path, then commits, has burned a
+ * number that appears on no transaction — **a permanent gap in a statutory series**, and
+ * § 64 nr. 2 litra b requires it to be gap-free.
+ *
+ * ⚠️ **Nothing catches it.** There is no constraint that could: the counter cannot tell a number
+ * that was consumed and used from one that was consumed and dropped. It does not roll back, because
+ * the transaction commits. It is invisible until an audit counts the series.
+ * `tests/numbering/counter-allocator.test.ts` pins the hazard with a test that *demonstrates* the
+ * gap, so a future guard has something to turn red.
+ *
+ * **U-4 is the consumer that could make this mistake**, and it is the unit that owns finalisation.
+ * If a retry is needed, retry the whole transaction — do not re-allocate inside one.
+ *
  * The port exists so Milestone 3 can replace the *strategy* (U7, offline finalisation — see
  * RESEARCH §2's closing paragraph and §7 U19) without touching the schema or the callers.
  */

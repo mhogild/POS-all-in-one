@@ -31,6 +31,23 @@ path. Retrieved **2026-09-02**, *local session, direct HTTPS* — the retrieval 
 Checksums in `SHA256SUMS`. Every file was type-checked after download (`file`) — all are genuine
 archives/PDFs, none is an HTML error page.
 
+> **Line endings, and D-27.** The U-2 reviewer found `sha256sum -c SHA256SUMS` failing on **all 8
+> lines despite every checksum being correct**: the checkout carried CRLF, and the `\r` becomes part
+> of the filename. Nothing runs that check today, so nothing was broken — the hazard was that the
+> first person to add a provenance gate to CI would see 8 failures on 8 correct files and conclude
+> the vendored authority assets had been tampered with.
+>
+> ✅ **Closed by U-S1's repo-wide `.gitattributes` (D-66), which pins `eol=lf` for every text file.**
+>
+> ⚠️ **A correction to D-27, which reads as though the file itself needed fixing.** It did not. The
+> committed blob has always been LF — `git add --renormalize .` produced no diff at all. The CRLF
+> existed only in the **Windows working tree**, put there on checkout by `core.autocrlf=true`, which
+> means CI (Ubuntu) would always have passed and only the development machine ever failed. There was
+> no data to fix; there was a missing `.gitattributes`.
+>
+> Verified on this machine after the change: `sha256sum -c SHA256SUMS` reports **8 of 8 OK**. Adding
+> the CI provenance gate is still deliberately **not** done here — fix the data, then add the gate.
+
 ## Five corrections P-1 and the code review force on `PLAN.md`
 
 > **Corrections 1–3 were written before S-2 ran; 2 and 3 have since been superseded.** They are kept
