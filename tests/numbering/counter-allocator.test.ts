@@ -22,6 +22,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import { migrate } from '../../db/migrate';
 import { createDb, type Db, type DbDriver } from '../../src/db/port';
+import { resetPublicSchema } from '../support/reset-schema';
 import { CHAIN_HEAD_SEED } from '../../src/contract/types';
 import { createCounterAllocator } from '../../src/numbering/counter-allocator';
 
@@ -34,7 +35,9 @@ async function migratedDb(): Promise<DbDriver> {
   drivers.push(db);
   // On the Postgres leg the database is shared across the run, so each test starts from a known
   // empty schema. On PGlite this is a no-op against a brand-new in-process database.
-  await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  // GUARDED (D-13): refuses unless DATABASE_URL is unset, names a test database, or the
+  // explicit opt-in is set. See `tests/support/reset-schema.ts`.
+  await resetPublicSchema(db);
   await migrate(db);
   return db;
 }

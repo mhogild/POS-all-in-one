@@ -9,6 +9,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { generateKeyPairSync, randomUUID, X509Certificate } from 'node:crypto';
 import { migrate } from '../../db/migrate';
 import { createDb, type DbDriver } from '../../src/db/port';
+import { resetPublicSchema } from '../support/reset-schema';
 import {
   DbSigningKeyStore,
   InMemoryPrivateKeyProvider,
@@ -30,7 +31,9 @@ const drivers: DbDriver[] = [];
 async function migratedDb(): Promise<DbDriver> {
   const db = await createDb();
   drivers.push(db);
-  await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  // GUARDED (D-13): refuses unless DATABASE_URL is unset, names a test database, or the
+  // explicit opt-in is set. See `tests/support/reset-schema.ts`.
+  await resetPublicSchema(db);
   await migrate(db);
   return db;
 }

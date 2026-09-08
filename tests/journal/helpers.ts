@@ -7,6 +7,7 @@
  */
 import { migrate } from '../../db/migrate';
 import { createDb, type Db, type DbDriver } from '../../src/db/port';
+import { resetPublicSchema } from '../support/reset-schema';
 import {
   asConsecutiveNumber,
   asEventId,
@@ -46,7 +47,9 @@ export async function migratedDb(): Promise<DbDriver> {
   openDrivers.push(db);
   // On the Postgres leg the database is shared across the run, so every test starts from a known
   // empty schema. On PGlite this is a no-op against a brand-new in-process database.
-  await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  // GUARDED (D-13): refuses unless DATABASE_URL is unset, names a test database, or the explicit
+  // opt-in is set. See `tests/support/reset-schema.ts`.
+  await resetPublicSchema(db);
   await migrate(db);
   await seed(db);
   return db;

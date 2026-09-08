@@ -20,6 +20,7 @@ import {
   type CurrencyCode,
 } from '../../src/contract/types';
 import { createDb, type Db, type DbDriver } from '../../src/db/port';
+import { resetPublicSchema } from '../support/reset-schema';
 import type { ReceiptLine, ReceiptPayment, ReceiptSource } from '../../src/receipt/render';
 
 export const DKK = 'DKK' as CurrencyCode;
@@ -157,15 +158,16 @@ export const GOLDEN: ReadonlyArray<{ readonly name: string; readonly source: Rec
 const drivers: DbDriver[] = [];
 
 /**
- * ⚠️ The unguarded `DROP SCHEMA public CASCADE` is a KNOWN, LOGGED DEFECT — D-13, scheduled as
- * unit U-S1, which converts every copy in the repository to one guarded helper in a single
- * reviewed diff. U-5 follows the existing pattern deliberately so U-S1 has one shape to convert,
- * and does not fix it here.
+ * ✅ D-13 CLOSED by U-S1: the reset now goes through `tests/support/reset-schema.ts`, which refuses
+ * to drop a schema in a database it cannot vouch for. This comment used to warn that the unguarded
+ * `DROP SCHEMA public CASCADE` here was a known, logged defect.
  */
 export async function migratedDb(): Promise<DbDriver> {
   const db = await createDb();
   drivers.push(db);
-  await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  // GUARDED (D-13): refuses unless DATABASE_URL is unset, names a test database, or the
+  // explicit opt-in is set. See `tests/support/reset-schema.ts`.
+  await resetPublicSchema(db);
   await migrate(db);
   return db;
 }
