@@ -1872,3 +1872,29 @@ identical content-validated / length-unvalidated asymmetry that produced F-D, on
 rejection message still reads *"contains a control or bidirectional character"* while now firing on
 combining marks and on BRAILLE PATTERN BLANK — a café reading it would go looking for a control
 character.
+
+## D-82 · Five commits were stranded on a verifier's branch for a day, and `-q` hid it
+**Date:** 2026-09-08 · **Phase:** build (driver) · **Would once have been:** nothing — this is a
+self-correction, and the second in this run
+**What happened:** The V-6 verifier created `verify/2b-v6-smoke` **in the main worktree** and left it
+checked out before a rate limit killed it. Every commit I made afterwards — the U-6 merge, the D-69…
+D-75 renumber, the V-7 verdict, D-78/D-79, D-80/D-81 — landed on that branch rather than on `main`.
+`main` sat at `b42db2e` for a day while I believed I was advancing it.
+**Why it was invisible:** I had switched to `git push -q origin main`. Because `main` genuinely had
+not moved, each push was a no-op, and **`-q` suppressed the "Everything up-to-date" line that would
+have told me.** Five successive pushes reported nothing and I read nothing into it.
+**Who caught it:** the **U-5 coder**, not me. It was told to rebase onto `650d49a`, found the commit
+absent from `origin/main`, checked `git branch -r --contains`, and reported that three planning
+commits appeared to be unpushed — while correctly rebasing onto published `main` instead and carrying
+on. That is a coder auditing its driver's git state, which is not something I asked for.
+**Fixed:** `main` fast-forwarded to `eaf873d` (verified `merge-base --is-ancestor` first), pushed,
+and `verify/2b-v6-smoke` deleted. **Nothing was lost** — every commit was reachable the whole time.
+**Decided, going forward:** verifiers get told explicitly to work in their **own** worktree and never
+to leave a branch checked out in the main worktree; and I stop using `-q` on `git push`. A quiet
+success and a quiet no-op look identical, and on a five-day run that difference compounds.
+**Reversal cost:** n/a. **Confidence:** high.
+**Worth carrying to `/agent-team:retro`:** this is the second self-inflicted process defect in this
+run (D-67 was the first), and both had the same shape — **I stopped reading output I had decided was
+routine.** The gates in this project are excellent at catching defects in *code*; nothing was
+watching the driver's own mechanics, and the thing that finally did was a subagent doing more than it
+was asked.
