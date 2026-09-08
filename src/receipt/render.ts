@@ -576,33 +576,50 @@ function formatQuantity(qnt: string): string {
 // ---------------------------------------------------------------------------
 
 /**
- * ⚠️ THE CATEGORY GUARD ALONE WAS NOT ENOUGH, AND THE ZWSP LAYOUT ATTACK CAME BACK.
+ * Everything a receipt field may not contain.
  *
- * `Cc Cf Co Cs Zl Zp` closed the first version of this hole. Verification then found ELEVEN
- * more zero-advance-width code points that live OUTSIDE those categories and were admitted:
- * VARIATION SELECTOR-1/16/17 (U+FE00, U+FE0F, U+E0100), COMBINING GRAPHEME JOINER (U+034F),
- * MONGOLIAN FVS1 (U+180B) and COMBINING ACUTE (U+0301) -- all `Mn`, not `Cf` -- plus the
- * HANGUL FILLERS (U+115F, U+1160, U+3164, U+FFA0, all `Lo`) and BRAILLE PATTERN BLANK
- * (U+2800, `So`). `Kontant` plus twenty U+FE0F is 40 CODE POINTS -- it passes the length
- * invariant -- at 14 visible columns, putting the amount twenty columns left of every other
- * amount on the receipt. That is the original finding character-for-character, with a code
- * point the category guard admits.
+ * *** THE PRINCIPLE, AND IT IS THE WHOLE OF D-58: INVISIBLE IS REJECTED, VISIBLE IS
+ * ACCEPTED. *** An invisible character can move an amount across the paper without appearing
+ * in what a reader reads; a visible one, however unfamiliar, is just text.
  *
- * So: `Mn` and `Me` join the class -- they are zero-advance-width by definition and have no
- * place in a fixed-width statutory document -- and the five fillers are rejected by CODE POINT,
- * because their categories (`Lo`, `So`) must otherwise stay open. *** Do NOT widen to all of
- * `Lo` or `So`: that would reject ordinary letters and symbols. ***
+ * Whole categories, where every member is invisible by definition:
+ *   Cc control (C0, DEL, C1)   Cf format   Co private use   Cs surrogate
+ *   Zl line separator          Zp paragraph separator
  *
- * ⚠️ WHY REJECTING BARE COMBINING MARKS IS CONSISTENT WITH ACCEPTING `æ`/`ø`/`å`. `text()`
- * normalises to NFC BEFORE this test runs, so `a` + U+030A has already become `å` (U+00E5) and
- * never reaches here as a combining mark. What `Mn` rejects is a combining mark that survived
- * composition -- i.e. one with no composed form, which on a Danish receipt is a layout attack
- * rather than a word. The ordering of those two steps is load-bearing; do not swap them.
+ * Individual code points, because their CATEGORIES MUST STAY OPEN:
+ *   U+034F            COMBINING GRAPHEME JOINER                      (Mn)
+ *   U+115F U+1160     HANGUL CHOSEONG / JUNGSEONG FILLER             (Lo)
+ *   U+180B-U+180F     MONGOLIAN FREE VARIATION SELECTORS + separator (Mn/Cf)
+ *   U+2800            BRAILLE PATTERN BLANK                          (So)
+ *   U+3164 U+FFA0     HANGUL FILLER / HALFWIDTH HANGUL FILLER        (Lo)
+ *   U+FE00-U+FE0F     VARIATION SELECTOR-1..16                       (Mn)
+ *   U+E0100-U+E01EF   VARIATION SELECTOR-17..256                     (Mn)
+ *
+ * ⚠️ THIS GUARD USED TO REJECT ALL OF `Mn` AND `Me`, AND THAT WAS A REAL BUG -- one that
+ * would have failed sales at the till. Thai tone and vowel marks, Arabic harakat, Hebrew
+ * points, Devanagari matras and Vietnamese tone marks are `Mn` and HAVE NO NFC COMPOSITION,
+ * so they survive normalisation and were refused: a Copenhagen cafe could not name
+ * `ข้าวผัด` on its menu. Those marks are VISIBLE -- they are the word -- and the blanket rule
+ * also contradicted the line right below it, which warns against widening to all of `Lo` or
+ * `So` for exactly the same reason. The invisible members of `Mn` are a small CLOSED set and
+ * are enumerated above; legitimate combining marks are open-ended and are not our business.
+ *
+ * *** Do NOT widen this to a category again -- not `Mn`, not `Me`, not `Lo`, not `So`. ***
+ * Every one of them contains ordinary letters, marks or symbols that belong in a product name.
+ * If a new invisible character appears, add its code point here and a test beside it.
+ *
+ * ⚠️ NFC RUNS BEFORE THIS TEST, AND THE ORDER IS LOAD-BEARING. `a` + U+030A composes to `å`
+ * before it is checked, which is what makes composed and decomposed spellings produce the same
+ * digest. Swapping the two steps kills exactly TWO tests -- the NFC digest-equality test and the
+ * D-58 ordering test -- and that figure is stated precisely because it CHANGED: while this guard
+ * still rejected all of `Mn`, the same swap killed eight. Narrowing the guard narrowed what the
+ * ordering protects, from "marks are composed away before rejection" down to "composed and
+ * decomposed spellings digest identically". The second is the reason that still stands.
  *
  * Still NOT rejected, deliberately: NBSP, NARROW NBSP and IDEOGRAPHIC SPACE are `Zs` and
  * collapse to a single ordinary space through `WHITESPACE_RUN` below.
  */
-const FORBIDDEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Mn}\p{Me}\u115F\u1160\u3164\uFFA0\u2800]/u;
+const FORBIDDEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\u034F\u115F\u1160\u180B-\u180F\u2800\u3164\uFE00-\uFE0F\uFFA0\u{E0100}-\u{E01EF}]/u;
 
 /**
  * The separator used inside composite sort and grouping keys.
@@ -629,10 +646,25 @@ const WHITESPACE_RUN = /\s+/gu;
  *   signature / previousSignature / digitalPaymentRef               999   String999
  *   cvr 8, currency/curCode 3, transDate 10, transTime 8                  shape CHECKs
  *
- * Where no column bounds it -- `company.name`, `location.name`, `trans_type`, `training_id`,
- * the line description (which HAS no column at all), and anything inside the `jsonb` tax rule
- * -- the cap is a generous display bound. Deliberately NOT tighter than the schema anywhere:
- * inventing a stricter rule here would fail a sale the database would have accepted.
+ * ⚠️ THREE COLUMNS ARE UNBOUNDED IN THE SCHEMA AND ARE BOUNDED HERE, so this cap IS tighter
+ * than the database for them. Stated plainly, because an earlier version of this very comment
+ * claimed the caps were "deliberately NOT tighter than the schema anywhere" while the lines
+ * above already contradicted it -- the third docstring in this module to promise something the
+ * code did not do, and the pattern is worth more attention than any one line of it.
+ *
+ *   company.name            text NOT NULL, unbounded  -> 200 here (seller.name)
+ *   location.name           text NOT NULL, unbounded  -> 200 here (seller.locationName)
+ *   journal_transaction     trans_type, unbounded     -> 200 here (transType)
+ *
+ * Also capped with no column behind them at all: the line description (there IS no column --
+ * it travels on the event payload), `training_id`, the tender label, and anything inside the
+ * `jsonb` tax rule.
+ *
+ * The consequence is real and accepted: a 201-character cafe name or `transType` throws here
+ * where the database would have stored it. 200 code points is roughly five full lines of a
+ * 40-column receipt, so anything longer is a data error rather than a name, and the failure is
+ * loud and named rather than a document nobody can read. Every BOUNDED column above is
+ * mirrored EXACTLY and is never tightened.
  */
 const MAX_LENGTH = {
   cvr: 8,
@@ -679,8 +711,9 @@ function text(value: unknown, field: string, maxLength: number): string {
   const normalised = value.normalize('NFC');
   if (FORBIDDEN_CHARACTER.test(normalised)) {
     throw new Error(
-      `render: ${field} contains a control or bidirectional character (${describeCharacter(normalised)}); ` +
-        'receipt text is rejected, never silently stripped',
+      `render: ${field} contains a character that may not appear on a receipt ` +
+        `(${describeCharacter(normalised)}); control, format, private-use, surrogate, ` +
+        'line/paragraph-separator and zero-width characters are rejected, never silently stripped',
     );
   }
   const collapsed = normalised.replace(WHITESPACE_RUN, ' ').trim();
@@ -740,10 +773,31 @@ function optionalText(value: unknown, field: string, maxLength: number): string 
  * amount column is `bigint NOT NULL` -- so the exposure is a caller hand-constructing a source.
  * Which is precisely why it belongs here rather than in U-4.
  */
+/**
+ * The largest magnitude a `bigint` column can hold: `int64` max, 9,223,372,036,854,775,807.
+ *
+ * ⚠️ AMOUNTS WERE THE ONE CALLER FIELD WITH NO BOUND -- `amount()` checked the TYPE and never
+ * the MAGNITUDE, and `MAX_LENGTH` covers every string and no number. That is the identical
+ * content-validated / length-unvalidated asymmetry that produced F-D, one field over.
+ * `transAmntInMinor: 10n ** 40n` returned successfully and emitted five lines wider than the
+ * paper, because `padLeft` silently no-ops above `WIDTH`.
+ *
+ * Unreachable from any value a `bigint` column can actually hold -- int64 max formats to 25
+ * characters, comfortably inside 40 -- so this is a boundary completing its own contract
+ * rather than a live defect. It mirrors the column the way `MAX_LENGTH` mirrors the
+ * `char_length` CHECKs.
+ */
+const MAX_AMOUNT_MINOR = 9223372036854775807n;
+
 function amount(value: unknown, field: string): MinorUnits {
   if (typeof value !== 'bigint') {
     throw new Error(
       `render: ${field} must be bigint minor units (CONTRACT §3.2), got ${typeof value}`,
+    );
+  }
+  if (value > MAX_AMOUNT_MINOR) {
+    throw new Error(
+      `render: ${field} is ${value}, over the ${MAX_AMOUNT_MINOR} a bigint column can hold`,
     );
   }
   return value;
