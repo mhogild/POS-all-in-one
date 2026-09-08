@@ -1808,3 +1808,67 @@ a column that makes it *look* handled.
 **distinct** result — "not the issued version" — never `intact: false`. Conflating "this is a
 different rendering" with "this document has been tampered with" is what makes a tamper-detector
 ignorable.
+
+### U-5 delta re-review — **CLEARED** (2026-09-08)
+
+All four V-7 defects confirmed genuinely closed, every coder claim verified **by execution**, and
+every `MAX_LENGTH` cap checked against `0001_event_core.sql` and found exact — never tighter — on
+every bounded column. M01 reproduced and killed. The corrected `requireProgress` docstring was
+verified by removing the cap and getting the coder's exact error text back.
+
+**One incidental result is the best evidence in the unit.** The reviewer wrote a `null`-bearing tax
+rule through a **real PGlite `jsonb` column** and read it back: `null` survives intact, the digest
+reproduces — **and jsonb returned the keys in a different order than they were written**. That makes
+M01 a live AC-3 defect on the real read path rather than a theoretical mutant, and it is why the
+rewritten test earns its place.
+
+**The NFC-before-reject ordering is genuinely pinned**: swapping it fails 8 tests, one of them by
+name (`composes accented Danish text BEFORE rejecting bare combining marks (D-58 interaction)`).
+
+## D-80 · Correct D-58's implementation: reject *invisible* code points, not the `Mn`/`Me` categories
+**Date:** 2026-09-08 · **Phase:** build (driver) · **Would once have been:** a human gate
+**Decided:** U-5 stops rejecting `\p{Mn}` and `\p{Me}` wholesale and instead rejects the **enumerated
+invisible** code points: variation selectors U+FE00–U+FE0F and U+E0100–U+E01EF, U+034F COMBINING
+GRAPHEME JOINER, and the Mongolian free variation selectors U+180B–U+180D.
+**Because:** the reviewer executed it — Thai `U+0E31` and a Hebrew point `U+05B4` in a product
+description both throw. Thai tone and vowel marks, Arabic harakat and Hebrew points **have no NFC
+composition**, so under the category guard a Copenhagen café selling `ข้าวผัด` cannot name the product
+and **the sale fails at the till**. It also caught the self-contradiction: the module warns *"Do NOT
+widen to all of `Lo` or `So`: that would reject ordinary letters and symbols"* on one line and does
+exactly that to `Mn` on the next.
+**This is me correcting D-58's wording, not the coder misreading it.** D-58's principle was *invisible
+is rejected, visible is accepted* — and **a Thai tone mark is visible**. I wrote "combining marks"
+where I meant "zero-advance-width format characters", and the implementation followed my words.
+The remedy is the same enumerate-the-invisible principle already applied to the Hangul fillers and
+the Braille blank: the invisible `Mn` characters are a **small closed set**, while legitimate
+combining marks are open-ended. Every one of the eleven characters from the original F-B attack stays
+blocked.
+**Alternative not taken:** keep the category guard and document the limit, which is what the reviewer
+suggested (it rated this a finding, not a BLOCK, because it fails loudly and the merchant can
+rename). Rejected: "the merchant can rename their product" is not an acceptable answer for a POS
+sold in a city where a Thai or Arabic menu is ordinary, and the fix costs one line.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-81 · Three unbounded columns carry a display-only cap, and the comment must say so
+**Date:** 2026-09-08 · **Phase:** build (driver)
+**Decided:** `company.name`, `location.name` and `journal_transaction.trans_type` are unbounded `text
+NOT NULL` in the schema and carry a 200-character **display** cap in the renderer. The `MAX_LENGTH`
+comment must state that plainly instead of claiming the caps are *"deliberately NOT tighter than the
+schema anywhere"*.
+**Because:** the claim is false for exactly those three, and the reviewer proved it — a 201-character
+`seller.name` or `transType` throws where the database would have accepted it. The comment's own
+previous sentence carves the exception out and then contradicts itself two lines later.
+**Worth naming as a pattern rather than a line:** this is the **third** time this unit has been bitten
+by a docstring promising something the code does not do — the `taxRuleKey` comment that "promised the
+opposite of what the code did" (F-1), the `requireProgress` comment the coder corrected mid-fix, and
+now this. The unit's substance has been strong every time; its *self-description* is what keeps
+failing. That belongs in the retro next to D-51, because it is the same failure in prose that D-51 is
+in tests: **a claim nothing checks.**
+**Reversal cost:** cheap. **Confidence:** high.
+**Also folded into the same round:** `amount()` validates type but never magnitude — `10n ** 40n`
+renders successfully and emits five lines wider than 40 columns, since `padLeft` no-ops above
+`WIDTH`. Unreachable from a `bigint` column (int64 max formats to 25 characters), but it is the
+identical content-validated / length-unvalidated asymmetry that produced F-D, one field over. And the
+rejection message still reads *"contains a control or bidirectional character"* while now firing on
+combining marks and on BRAILLE PATTERN BLANK — a café reading it would go looking for a control
+character.
