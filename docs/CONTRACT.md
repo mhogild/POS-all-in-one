@@ -80,6 +80,11 @@ Every table below exists in `db/migrations/0001_event_core.sql` from the first m
 the ones Milestone 1 will only ever have one row in. AC-4 is *dimensions exist*, not *dimensions are
 used*.
 
+**`db/migrations/0002_saft_and_replay_corrections.sql` (build unit U-S1) amends eight of them.** It
+adds no table. Its own header states each change and why; the columns it introduces are marked
+**`0002`** in the table below, and the two that carry a compliance position of their own are
+**§3.5–§3.6** (`description`) and **§3.7** (`receipt_renderer_version`).
+
 | Table | Carries | Discharges |
 |---|---|---|
 | `company` | `cvr` (8 digits), name | J-03, AC-4 |
@@ -90,9 +95,9 @@ used*.
 | `chain_segment` | company, register, signing key, `seed_signature`, opened/closed | AC-11 — keeps **U16** open |
 | `consecutive_number_counter` | `company_id` **PK**, `next_value` | AC-5, P-D6 |
 | `journal_event` | `event_id` **PK**, dimensions, `event_type`, `occurred_at`, `recorded_at`, `payload`, `schema_version`, the two SAF-T code columns | AC-1, AC-2, J-01 |
-| `journal_transaction` | `event_id` (**§3.4**), the transaction, and its whole signature trail | AC-3, AC-5, AC-6, AC-8, AC-13, AC-15, J-04, J-05, J-08–J-11, J-17 |
-| `transaction_line` | line amounts, `amnt_tp`, `art_id`, `qnt`, **`tax_rule` as applied, on the line** | AC-3, C7, R-10, `ctLine` |
-| `transaction_payment` | `payment_type` (a **pointer**, not a code — §4.2), `saft_predefined_basic_id`, `amount_minor`, `emp_id`, `cur_code`, `exch_rt`, `digital_payment_ref` | J-18, J-21, X-04 |
+| `journal_transaction` | `event_id` (**§3.4**), the transaction, and its whole signature trail; **`0002`**: `saft_predefined_basic_id` (the `basicType` 11 companion to `trans_type`), `receipt_renderer_version` (**§3.7**), `training_id` retyped to `boolean NOT NULL`, and a length bound on `trans_type` | AC-3, AC-5, AC-6, AC-8, AC-13, AC-15, J-04, J-05, J-08–J-11, J-17 |
+| `transaction_line` | line amounts, `amnt_tp`, `art_id`, `qnt`, **`tax_rule` as applied, on the line**; **`0002`**: `description` (**§3.5–§3.6**) | AC-3, C7, R-10, R-03, J-02, `ctLine` |
+| `transaction_payment` | `payment_type` (a **pointer**, not a code — §4.2), `saft_predefined_basic_id`, `amount_minor`, `emp_id`, `cur_code`, `exch_rt`, `digital_payment_ref`; **`0002`**: `nr` + `UNIQUE (transaction_id, nr)` — the replay conflict key | J-18, J-21, X-04, AC-2 |
 | `rendered_receipt` | `bytes`, `content_type`, `renderer_version` | AC-15, D3, T-05 |
 | `proj_register_day_totals`, `proj_tender_totals`, `proj_seller_totals` | **derived only** | AC-2, J-21, J-25 |
 | `schema_migrations` | runner bookkeeping (bootstrapped by `db/migrate.ts`) | — |
@@ -198,6 +203,53 @@ owns `db/migrations/` — a link omitted here could not have been added later wi
 > transaction**. AC-2 requires "replaying the same stream twice produces no duplicate rows and no
 > changed projection", so **U-4 must write the conflict clause on every journal insert.** Necessary,
 > not sufficient.
+
+> ✅ **`transaction_payment` now has the same expressibility, and it did not before.** Until
+> migration `0002` §2 it had `id uuid PRIMARY KEY` and nothing else unique, so `ON CONFLICT` could
+> only dedup on a value the caller minted. A replay that minted a fresh uuid inserted a second
+> tender row and `proj_tender_totals` reported **100.00 DKK cash against a 50.00 DKK sale** — an
+> authority-facing J-21 figure. `0002` adds `nr` and `UNIQUE (transaction_id, nr)`; the same U-4
+> obligation applies, and `src/journal/repository.ts` already carries the clause.
+
+### 3.5 `transaction_line.description` — R-03's statement of the nature of the goods (`0002` §3)
+
+`transaction_line` carried `art_id` and `qnt` but no name, so a receipt rebuilt from the journal
+printed `ART-100` and never "Kaffe, stor" — while **R-03 requires the nature of the goods** and
+**J-02 states the journal is a superset of the receipt, never a subset.**
+
+The description *was* recoverable from `journal_event.payload` (jsonb), so J-02 arguably held. It
+held **by accident**: nothing pins the `sale.finalised` payload shape, and AC-3 demands exact
+re-derivation in year five. Pinning a jsonb shape by prose is not a contract.
+
+### 3.6 A NULL `description` is a documented compliance position, not a default
+
+> **A NULL `transaction_line.description` means `art_id` stands as R-03's *summary* statement of the
+> nature of the goods.**
+
+This is the position, written here rather than left implicit in a renderer fallback. `line_id` is
+**not** a third fallback: a uuid-ish line id is not a summary of anything, and a receipt that
+printed one would satisfy nobody reading R-03.
+
+The column is nullable and bounded at 255 characters. That bound is **storage, not SAF-T** — `ctLine`
+has no `description` element at any published version, so no XSD type governs it. It exists for the
+receipt and for J-02.
+
+### 3.7 `journal_transaction.receipt_renderer_version` — the digest's version (`0002` §8)
+
+`receipt_digest` is a digest of *some* rendering. `rendered_receipt` is
+`UNIQUE (transaction_id, renderer_version)` and legitimately holds several renderings of one
+document side by side — that is the documented mechanism by which "re-derives exactly as issued"
+survives a renderer change (D-39). With the digest carrying no version, `verifyStoredReceipt(db, tx,
+v2)` compared v2's bytes to v1's digest and reported `intact: false` **on a genuine document**.
+
+The two columns are **null together or set together**, enforced by
+`CHECK ((receipt_digest IS NULL) = (receipt_renderer_version IS NULL))`.
+
+> ⚠️ **The column alone fixes nothing.** `verifyStoredReceipt` threads the version into **both**
+> lookups, and returns a **distinct** result — `'not-the-issued-version'` — for a version that was
+> never the issued one. **Never `intact: false`.** Conflating "this is a different rendering" with
+> "this document has been tampered with" is what makes a tamper-detector ignorable, and this one
+> guards a five-year statutory record.
 
 ---
 
@@ -409,12 +461,31 @@ formatter author will not find it.
 
 **Where the rules bite, and the upstream guard that belongs with them.** Nine of the eleven fields
 are machine-minted or regex-guarded, so in practice these rules only ever fire on `registerID` and
-`empID` — and **both accept surrounding whitespace at the schema today**
+`empID` — and **both accepted surrounding whitespace at the schema** until migration `0002`
 (`cash_register.register_id CHECK (char_length BETWEEN 1 AND 100)`,
-`employee.emp_id CHECK (char_length BETWEEN 1 AND 36)`). A register provisioned as `'REG-01 '` is
+`employee.emp_id CHECK (char_length BETWEEN 1 AND 36)`). A register provisioned as `'REG-01 '` was
 schema-legal, and would throw on **every sale for that register** — at signing time, not at
-provisioning where the fix is cheap. **U-S1 adds a `CHECK` rejecting surrounding whitespace on both
-columns**, so the failure lands where it can be fixed.
+provisioning where the fix is cheap.
+
+✅ **Migration `0002` §7 closed it.** Both columns now carry a `CHECK` refusing surrounding
+whitespace, an embedded `;`, and an embedded CR or LF, so the failure lands at provisioning.
+
+> **The character class is enumerated, not `[[:space:]]`.** It is exactly the set ECMA-262
+> `String.prototype.trim` strips, because `value !== value.trim()` is what the formatter tests, and
+> **a character the schema accepts and the formatter refuses is this same defect all over again.**
+> `[[:space:]]` is the wrong set twice over: it omits U+00A0, U+2007, U+202F and U+FEFF — a
+> non-breaking space pasted out of a PDF is the realistic case — and its membership depends on the
+> database's ctype, which is not something a five-year record should vary by. U+200B ZERO WIDTH
+> SPACE is deliberately **absent** from the class: `trim()` does not strip it, so the formatter
+> accepts it, so the schema must too. `tests/db/migration-0002.test.ts` walks the list character by
+> character against a real `INSERT` **and** against `trim()` itself.
+>
+> **Scope note.** D-24 named only the whitespace half; U-S1 added the `;` and CR/LF halves with it,
+> because they fail in the same place for the same reason and half a guard leaves the same till
+> stopped on the same day. Recorded as a scope call in U-S1's report.
+>
+> ⚠️ **Interior whitespace is NOT rejected.** `'REG 01'` is a legitimate identifier and
+> `assertFieldSafe` accepts it. A schema tighter than the formatter is the same defect mirrored.
 
 ### 6.2 The two identities are not collapsed (AC-10)
 

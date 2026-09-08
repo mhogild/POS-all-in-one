@@ -24,7 +24,7 @@ import {
   readTransactionPayments,
   readTransactionsByNr,
 } from '../../src/journal/repository';
-import { asConsecutiveNumber, asTransId } from '../../src/contract/types';
+import { asConsecutiveNumber, asPaymentType, asTransId } from '../../src/contract/types';
 import { aLine, aPayment, aTransaction, anEvent, closeAll, eventId, ID, migratedDb } from './helpers';
 
 afterEach(closeAll);
@@ -150,22 +150,73 @@ describe('a repeated append no-ops instead of aborting the transaction (AC-2, §
   });
 
   /**
-   * ⚠️ A KNOWN LIMIT, pinned rather than left to be discovered. `transaction_payment` has no
-   * unique key other than its primary key (see the migration), so `id` is the ONLY thing a replay
-   * can collide on. This test asserts the hazard exists, so that if a later migration adds a
-   * business key the test goes red and someone tightens the append. See U-1's report.
+   * ✅ THE TRIPWIRE FIRED, AND THIS IS ITS REPLACEMENT (D-21, migration `0002` §2).
+   *
+   * U-1 wrote a test here asserting the *hazard*: `transaction_payment` had no unique key other
+   * than its primary key, so a replay minting a fresh `id` duplicated the tender and
+   * `proj_tender_totals` reported 100.00 DKK cash against a 50.00 DKK sale. It was written to go
+   * red the moment a business key landed, so that nobody could add one and leave the append keyed
+   * on `id`. It went red; the append was tightened rather than the constraint relaxed.
    */
-  it('can only deduplicate a payment by its id — a fresh id duplicates it', async () => {
+  it('keys the payment conflict on (transaction_id, nr), the business key, not on the row id', async () => {
     const db = await migratedDb();
     await append(db, anEvent());
     await appendTransaction(db, aTransaction());
     await appendTransactionPayment(db, aPayment());
 
     expect(await appendTransactionPayment(db, aPayment())).toEqual({ inserted: false });
+    // The exact replay U-4 would perform: same tender, freshly minted uuid. It must NOT duplicate.
     expect(await appendTransactionPayment(db, aPayment({ id: eventId('c9') }))).toEqual({
-      inserted: true,
+      inserted: false,
     });
-    expect(await readTransactionPayments(db, eventId('a1'))).toHaveLength(2);
+    expect(await readTransactionPayments(db, eventId('a1'))).toHaveLength(1);
+  });
+
+  /**
+   * The other half of D-21, and the reason the key is `nr` rather than a content key: two
+   * legitimate identical split tenders must stay TWO rows. A key of
+   * `(transaction_id, payment_type, amount_minor)` would collapse 25.00 cash twice into one row and
+   * UNDER-REPORT the takings — a SAF-T-exported J-21 figure, wrong in the other direction.
+   */
+  it('keeps two identical split tenders as two rows, because they differ only by nr', async () => {
+    const db = await migratedDb();
+    await append(db, anEvent());
+    await appendTransaction(db, aTransaction());
+
+    const half = { paymentType: asPaymentType('101'), amountMinor: 2500n } as const;
+    expect(
+      await appendTransactionPayment(db, aPayment({ id: eventId('c1'), nr: '1', ...half })),
+    ).toEqual({ inserted: true });
+    expect(
+      await appendTransactionPayment(db, aPayment({ id: eventId('c2'), nr: '2', ...half })),
+    ).toEqual({ inserted: true });
+
+    const payments = await readTransactionPayments(db, eventId('a1'));
+    expect(payments).toHaveLength(2);
+    expect(payments.map((p) => p.amount_minor)).toEqual([2500n, 2500n]);
+    expect(payments.map((p) => p.nr)).toEqual(['1', '2']);
+  });
+
+  /**
+   * `readTransactionPayments` orders by `nr`, and this proves it is `nr` rather than `id` doing the
+   * ordering: the tenders are appended with row ids whose ascending order is the REVERSE of their
+   * `nr` order, so an `ORDER BY id` returns `['2', '1']` and only an `ORDER BY nr` returns
+   * `['1', '2']`.
+   */
+  it('orders tenders by nr, and the row ids are arranged so ORDER BY id would disagree', async () => {
+    const db = await migratedDb();
+    await append(db, anEvent());
+    await appendTransaction(db, aTransaction());
+
+    await appendTransactionPayment(db, aPayment({ id: eventId('c9'), nr: '1' }));
+    await appendTransactionPayment(db, aPayment({ id: eventId('c1'), nr: '2' }));
+
+    const payments = await readTransactionPayments(db, eventId('a1'));
+    expect(payments.map((p) => p.nr)).toEqual(['1', '2']);
+    // The guard on the guard: if the ids were NOT in the opposite order, the test above would pass
+    // against `ORDER BY id` too and would prove nothing.
+    expect(payments.map((p) => p.id)).toEqual([eventId('c9'), eventId('c1')]);
+    expect(eventId('c9') > eventId('c1')).toBe(true);
   });
 });
 

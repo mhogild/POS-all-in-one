@@ -21,7 +21,12 @@ import {
 } from '../../src/contract/types';
 import { createDb, type Db, type DbDriver } from '../../src/db/port';
 import { resetPublicSchema } from '../support/reset-schema';
-import type { ReceiptLine, ReceiptPayment, ReceiptSource } from '../../src/receipt/render';
+import {
+  RENDERER_VERSION,
+  type ReceiptLine,
+  type ReceiptPayment,
+  type ReceiptSource,
+} from '../../src/receipt/render';
 
 export const DKK = 'DKK' as CurrencyCode;
 
@@ -243,6 +248,13 @@ export async function appendTransaction(
     /** Defaults to the value object's own `nr`, so a round trip cannot disagree with itself. */
     readonly nr?: string;
     readonly digest: string;
+    /**
+     * The `RENDERER_VERSION` the digest belongs to (D-76, migration `0002` §8). Defaults to the
+     * current one. The schema requires it and the digest to be null together, so a fixture cannot
+     * write a digest with no version attached — which is the state that made `verifyStoredReceipt`
+     * report genuine documents as tampered.
+     */
+    readonly rendererVersion?: string;
     readonly source: ReceiptSource;
     readonly previousSignature?: string;
     readonly signature?: string;
@@ -255,13 +267,16 @@ export async function appendTransaction(
     [id, ID.company, ID.register],
   );
   await db.query(
+    // `training_id` is supplied explicitly because migration `0002` §6 makes it `boolean NOT NULL`
+    // with NO `DEFAULT` — deliberately, so that "this was not a training transaction" is a claim a
+    // writer makes rather than one the schema makes on its behalf.
     `INSERT INTO journal_transaction (
         id, event_id, company_id, cash_register_id, nr, trans_id, trans_type,
         trans_date, trans_time, emp_id, trans_amnt_in_minor, trans_amnt_ex_minor,
-        currency, amnt_tp, signature, previous_signature, signed_message,
-        signing_key_id, chain_segment_id, receipt_digest, finalised_at)
-     VALUES ($1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-             'fixture-signed-message', $16, $17, $18, now())`,
+        currency, amnt_tp, training_id, signature, previous_signature, signed_message,
+        signing_key_id, chain_segment_id, receipt_digest, receipt_renderer_version, finalised_at)
+     VALUES ($1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, false, $14, $15,
+             'fixture-signed-message', $16, $17, $18, $19, now())`,
     [
       id,
       ID.company,
@@ -287,6 +302,7 @@ export async function appendTransaction(
       ID.signingKey,
       ID.chainSegment,
       options.digest,
+      options.rendererVersion ?? RENDERER_VERSION,
     ],
   );
   return { transactionId: id, source: options.source };
@@ -295,23 +311,27 @@ export async function appendTransaction(
 /**
  * Writes the transaction's payments.
  *
- * ⚠️ `transaction_payment` has no business ordering key — `id uuid PRIMARY KEY` and nothing else
- * (D-21 schedules `nr` into U-S1's migration `0002`). Ids here are minted DETERMINISTICALLY from
- * the ordinal, which is the obligation D-21 puts on every writer until that lands.
+ * ✅ `transaction_payment` now HAS a business key — `(transaction_id, nr)`, added by migration
+ * `0002` §2 (D-21) — so the row id no longer has to be deterministic. `nr` is the tender's ordinal
+ * within this transaction, taken from the array position, which is the order the value object
+ * presents them in.
  */
 export async function appendPayments(
   db: Db,
   transactionId: string,
   payments: readonly ReceiptPayment[],
 ): Promise<void> {
+  let ordinal = 0;
   for (const p of payments) {
+    ordinal += 1;
     await db.query(
       `INSERT INTO transaction_payment (
-          id, transaction_id, payment_type, amount_minor, emp_id, cur_code, exch_rt, digital_payment_ref)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          id, transaction_id, nr, payment_type, amount_minor, emp_id, cur_code, exch_rt, digital_payment_ref)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         nextRowId(),
         transactionId,
+        String(ordinal),
         p.paymentType,
         p.amountMinor,
         p.empId,
@@ -333,8 +353,8 @@ export async function appendLines(
     await db.query(
       `INSERT INTO transaction_line (
           id, transaction_id, nr, line_id, line_type, line_amnt_in_minor, line_amnt_ex_minor,
-          amnt_tp, art_id, qnt, tax_rule)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)`,
+          amnt_tp, art_id, description, qnt, tax_rule)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb)`,
       [
         nextRowId(),
         transactionId,
@@ -345,6 +365,10 @@ export async function appendLines(
         l.lineAmntExMinor,
         l.amntTp,
         l.artId ?? null,
+        // The nature of the goods, in words (D-44/D-53, migration `0002` §3). Before that column
+        // existed this value was dropped on the floor here, which is why the AC-3 round trip could
+        // only close for a receipt carrying no item names at all.
+        l.description ?? null,
         l.qnt ?? null,
         JSON.stringify(l.taxRule),
       ],

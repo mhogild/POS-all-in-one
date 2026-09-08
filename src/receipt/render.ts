@@ -155,11 +155,14 @@ export interface ReceiptLine {
   /**
    * The nature of the goods or service (R-03).
    *
-   * ⚠️ `transaction_line` has NO description column — it carries `art_id`, an identifier, not a
-   * name. The description therefore travels on the value object (U-4 lifts it from the
-   * `sale.finalised` event payload, which IS journalled). When it is absent the renderer falls
-   * back to `artId`, then to `lineId`. *** It never invents one. *** Reported as a schema
-   * finding by U-5 against J-02/R-03.
+   * ✅ `transaction_line.description` EXISTS since migration `0002` §3 (D-44/D-53). This comment
+   * used to read *"`transaction_line` has NO description column"* and note the value travelled on
+   * the unpinned `sale.finalised` payload — which was true, and was the finding U-5 raised against
+   * J-02/R-03. The column closed it.
+   *
+   * When it is absent the renderer falls back to `artId`, then to `lineId`. *** It never invents
+   * one. *** A NULL description is a **documented compliance position** (`docs/CONTRACT.md` §3.6):
+   * `art_id` stands as R-03's *summary* statement of the nature of the goods.
    */
   readonly description?: string;
   /** `C` = revenue increase, `D` = revenue decrease. THE SIGN LIVES HERE (P-D7). */
@@ -642,11 +645,13 @@ const WHITESPACE_RUN = /\s+/gu;
  * cap is the column's, so a render can never succeed on data the database will refuse:
  *
  *   nr / transId / empId / lineId / lineType / artId / paymentType   36   CHECK 1..36
+ *   transType                                                        36   CHECK 1..36  (0002 §1)
  *   registerId                                                      100   CHECK 1..100
+ *   description                                                     255   CHECK 1..255 (0002 §3)
  *   signature / previousSignature / digitalPaymentRef               999   String999
  *   cvr 8, currency/curCode 3, transDate 10, transTime 8                  shape CHECKs
  *
- * ⚠️ THREE COLUMNS ARE UNBOUNDED IN THE SCHEMA AND ARE BOUNDED HERE, so this cap IS tighter
+ * ⚠️ TWO COLUMNS ARE UNBOUNDED IN THE SCHEMA AND ARE BOUNDED HERE, so this cap IS tighter
  * than the database for them. Stated plainly, because an earlier version of this very comment
  * claimed the caps were "deliberately NOT tighter than the schema anywhere" while the lines
  * above already contradicted it -- the third docstring in this module to promise something the
@@ -654,17 +659,30 @@ const WHITESPACE_RUN = /\s+/gu;
  *
  *   company.name            text NOT NULL, unbounded  -> 200 here (seller.name)
  *   location.name           text NOT NULL, unbounded  -> 200 here (seller.locationName)
- *   journal_transaction     trans_type, unbounded     -> 200 here (transType)
  *
- * Also capped with no column behind them at all: the line description (there IS no column --
- * it travels on the event payload), `training_id`, the tender label, and anything inside the
+ * ⚠️ UPDATED BY U-S1, because migration `0002` moved two of these lines and this comment would
+ * otherwise have been wrong in the same way D-81 caught it being wrong before:
+ *
+ *   * `trans_type` WAS unbounded and capped at 200 here. `0002` §1 bounds it at 1..36 -- it is
+ *     field 4 of the 11 signed fields -- so the cap here is now the column's own 36. It moved
+ *     from "tighter than the schema" to "mirrors the schema", and tightening it can now only
+ *     refuse a value the database would refuse a moment later anyway (render runs BEFORE the
+ *     insert, per D-14).
+ *   * The line `description` HAD NO COLUMN -- it travelled on the event payload -- and was
+ *     capped at 200 with nothing behind it. `0002` §3 gives it a real column at 1..255, so the
+ *     cap here is now 255. Keeping 200 would have made a legal, storable description
+ *     unrenderable, which is a receipt that cannot be produced for a lawful sale.
+ *
+ * Still capped with no text column behind them at all: `trainingId` (`training_id` is a
+ * `boolean` Flag since `0002` §6, and this value object still models it as an optional string
+ * whose PRESENCE is the signal -- see `banner`), the tender label, and anything inside the
  * `jsonb` tax rule.
  *
- * The consequence is real and accepted: a 201-character cafe name or `transType` throws here
- * where the database would have stored it. 200 code points is roughly five full lines of a
- * 40-column receipt, so anything longer is a data error rather than a name, and the failure is
- * loud and named rather than a document nobody can read. Every BOUNDED column above is
- * mirrored EXACTLY and is never tightened.
+ * The consequence is real and accepted: a 201-character cafe name throws here where the
+ * database would have stored it. 200 code points is roughly five full lines of a 40-column
+ * receipt, so anything longer is a data error rather than a name, and the failure is loud and
+ * named rather than a document nobody can read. Every BOUNDED column above is mirrored EXACTLY
+ * and is never tightened.
  */
 const MAX_LENGTH = {
   cvr: 8,
@@ -673,7 +691,7 @@ const MAX_LENGTH = {
   registerId: 100,
   nr: 36,
   transId: 36,
-  transType: 200,
+  transType: 36,
   transDate: 10,
   transTime: 8,
   empId: 36,
@@ -682,7 +700,7 @@ const MAX_LENGTH = {
   signature: 999,
   lineId: 36,
   lineType: 36,
-  description: 200,
+  description: 255,
   quantity: 40,
   artId: 36,
   paymentType: 36,

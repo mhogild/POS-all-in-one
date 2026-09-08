@@ -223,9 +223,9 @@ export async function recordTransaction(
     `INSERT INTO journal_transaction
        (id, event_id, company_id, cash_register_id, nr, trans_id, trans_type,
         trans_date, trans_time, emp_id, trans_amnt_in_minor, trans_amnt_ex_minor,
-        currency, amnt_tp, signature, previous_signature, signed_message,
+        currency, amnt_tp, training_id, signature, previous_signature, signed_message,
         signing_key_id, chain_segment_id, finalised_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'DKK', $13, $14, $15, $16, $17, $18, $19)`,
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'DKK', $13, false, $14, $15, $16, $17, $18, $19)`,
     [
       transactionId,
       eventId,

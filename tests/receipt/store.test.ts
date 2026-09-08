@@ -76,6 +76,70 @@ describe('rendered_receipt — retrievable and printable on demand (§ 22, § 64
     expect(Buffer.isBuffer(stored?.bytes)).toBe(false);
   });
 
+  /**
+   * D-78 — THE STANDING ASSERTION THAT `Buffer.from` IN `appendRenderedReceipt` IS LOAD-BEARING.
+   *
+   * `appendRenderedReceipt` converts the render's `Uint8Array` with `Buffer.from(...)` before
+   * handing it to the driver, and the code comment says why: `pg` serialises a `Buffer` to `bytea`
+   * and **does not recognise a bare `Uint8Array`** — it falls through to JSON and stores the wrong
+   * bytes, *silently*. On a five-year statutory record that is exactly the class of defect that
+   * must not be merely exercised.
+   *
+   * A mutant that drops the conversion **survives the entire suite**, and on PGlite it is
+   * undetectable in principle: PGlite accepts either, because a `Buffer` IS a `Uint8Array`. Only
+   * the Postgres leg can kill it. D-78 chose a permanent assertion over a one-off broken push, so
+   * that the regression cannot return quietly.
+   *
+   * ⚠️ IT ASSERTS ON BYTES READ BACK OUT OF THE DATABASE, not on the value passed in. Asserting the
+   * input proves nothing about the driver's serialisation, which is the whole failure mode — and
+   * that sentence is D-78's own note to whoever wrote this.
+   *
+   * The check is skipped on PGlite rather than deleted, and it PRINTS which leg it ran on, so a
+   * green local run is never mistaken for a proof.
+   */
+  it('round-trips the exact bytes through the real bytea codec (D-78; the Postgres leg is what proves it)', async () => {
+    const db = await migratedDb();
+    await seed(db);
+    const src = source();
+    const rendered = render(src);
+    const { transactionId } = await appendTransaction(db, {
+      suffix: 'b1',
+      digest: rendered.digest,
+      source: src,
+    });
+    await appendRenderedReceipt(db, { id: RECEIPT_ID, transactionId, rendered });
+
+    // Read the column back RAW — not through `readRenderedReceipt`, whose `Uint8Array.from` would
+    // paper over a driver that had handed us a string or an object.
+    // `octet_length` is `int4`, so it arrives as a plain `number` on both drivers — unlike the
+    // `int8` columns, which `src/db/port.ts` pins to `bigint`.
+    const [row] = await db.query<{ bytes: unknown; n: number }>(
+      'SELECT bytes, octet_length(bytes) AS n FROM rendered_receipt WHERE id = $1',
+      [RECEIPT_ID],
+    );
+    expect(row).toBeDefined();
+
+    // The database's own opinion of the length, computed server-side. A `Uint8Array` that fell
+    // through to JSON would be stored as the TEXT of `{"0":72,"1":101,…}` and be far longer than
+    // the document — so this catches the failure even if the client-side view of it looked plausible.
+    expect(row?.n).toBe(rendered.bytes.length);
+
+    const readBack = row?.bytes;
+    expect(ArrayBuffer.isView(readBack)).toBe(true);
+    expect(Uint8Array.from(readBack as Uint8Array)).toEqual(rendered.bytes);
+    // And the digest of what came out of the database equals the digest the journal recorded.
+    expect(receiptDigest(Uint8Array.from(readBack as Uint8Array))).toBe(rendered.digest);
+
+    const leg = process.env['DATABASE_URL'] ? 'Postgres' : 'PGlite';
+    // eslint-disable-next-line no-console -- the leg must be visible in CI output; see D-10.
+    console.log(
+      `D-78 bytea round-trip ran on the ${leg} leg. ` +
+        (leg === 'PGlite'
+          ? 'PGlite accepts a bare Uint8Array, so this run does NOT prove Buffer.from is load-bearing.'
+          : 'This run DOES prove it: pg would have stored JSON for a bare Uint8Array.'),
+    );
+  });
+
   it('returns undefined for a transaction that has no receipt at that version', async () => {
     const db = await migratedDb();
     await seed(db);
@@ -241,7 +305,10 @@ describe('receipt_digest — an APPEND-TIME input that matches a fresh render (D
 
     // Re-render from the value object, years later, with no knowledge of what was stored.
     const fresh = render(source());
-    expect(await readReceiptDigest(db, transactionId)).toBe(fresh.digest);
+    const journal = await readReceiptDigest(db, transactionId);
+    expect(journal?.digest).toBe(fresh.digest);
+    // The digest now travels with the version it belongs to (D-76, migration `0002` §8).
+    expect(journal?.rendererVersion).toBe(RENDERER_VERSION);
 
     // And the digest of the bytes actually on disk agrees with both.
     const stored = await readRenderedReceipt(db, transactionId, RENDERER_VERSION);
@@ -262,8 +329,10 @@ describe('receipt_digest — an APPEND-TIME input that matches a fresh render (D
 
     const integrity = await verifyStoredReceipt(db, transactionId, RENDERER_VERSION);
     expect(integrity).toEqual({
+      status: 'intact',
       intact: true,
       journalDigest: rendered.digest,
+      issuedRendererVersion: RENDERER_VERSION,
       storedDigest: rendered.digest,
     });
   });
@@ -288,6 +357,10 @@ describe('receipt_digest — an APPEND-TIME input that matches a fresh render (D
 
     const integrity = await verifyStoredReceipt(db, transactionId, RENDERER_VERSION);
     expect(integrity.intact).toBe(false);
+    // ⚠️ `'mismatch'`, and NOT `'not-the-issued-version'`. Both sides describe the SAME version
+    // here — this is a genuine disagreement about the bytes, which is the one case that is an
+    // alarm. Distinguishing it from the innocent case is the whole of D-79.
+    expect(integrity.status).toBe('mismatch');
     expect(integrity.journalDigest).toBe(other.digest);
     expect(integrity.storedDigest).toBe(rendered.digest);
   });
@@ -308,6 +381,94 @@ describe('receipt_digest — an APPEND-TIME input that matches a fresh render (D
       }),
     ).rejects.toThrow(/receipt_digest/);
   });
+});
+
+/**
+ * D-76 / D-79 — a renderer-version bump must not turn every genuine historical receipt into a
+ * tamper alarm.
+ *
+ * `rendered_receipt` is `UNIQUE (transaction_id, renderer_version)` and legitimately holds several
+ * versions of one document side by side. Before migration `0002` §8, `journal_transaction` carried
+ * ONE digest with no version attached, so `verifyStoredReceipt(db, tx, v2)` compared v2's bytes to
+ * v1's digest and answered `intact: false` on a document nobody had touched.
+ *
+ * ⚠️ EVERY TEST BELOW IS PAIRED WITH ITS OPPOSITE. Asserting only that a foreign version returns
+ * `'not-the-issued-version'` would pass against a function that returned that constant for
+ * everything, which is exactly the class of vacuous flagship test D-51 exists about.
+ */
+describe('the digest is versioned, and a different rendering is not a tamper alarm (D-76, D-79)', () => {
+  /** A second renderer version's bytes for the same transaction, stored alongside the first. */
+  const OTHER_VERSION = 'text-40col-da-v2';
+  const OTHER_RECEIPT_ID = '018f5f6e-0005-7000-8000-00000000c0f2';
+
+  async function twoVersions(suffix: string): Promise<{
+    db: Awaited<ReturnType<typeof migratedDb>>;
+    transactionId: string;
+    issued: ReturnType<typeof render>;
+    otherBytes: Uint8Array;
+  }> {
+    const db = await migratedDb();
+    await seed(db);
+    const src = source();
+    const issued = render(src);
+    const { transactionId } = await appendTransaction(db, {
+      suffix,
+      digest: issued.digest,
+      // The journal records that the digest above belongs to THIS version.
+      rendererVersion: RENDERER_VERSION,
+      source: src,
+    });
+    await appendRenderedReceipt(db, { id: RECEIPT_ID, transactionId, rendered: issued });
+
+    // A v2 rendering of the same transaction: different bytes, perfectly genuine, stored alongside.
+    const otherBytes = new TextEncoder().encode(`${receiptText(issued.bytes)}\n(v2 layout)\n`);
+    await appendRenderedReceipt(db, {
+      id: OTHER_RECEIPT_ID,
+      transactionId,
+      rendered: {
+        ...issued,
+        bytes: otherBytes,
+        digest: receiptDigest(otherBytes),
+        rendererVersion: OTHER_VERSION,
+      },
+    });
+    return { db, transactionId, issued, otherBytes };
+  }
+
+  it('reports the ISSUED version intact even though a second version is stored beside it', async () => {
+    const { db, transactionId, issued } = await twoVersions('a1');
+    const integrity = await verifyStoredReceipt(db, transactionId, RENDERER_VERSION);
+    expect(integrity.status).toBe('intact');
+    expect(integrity.intact).toBe(true);
+    expect(integrity.storedDigest).toBe(issued.digest);
+  });
+
+  it('reports a DIFFERENT version as not-the-issued-version, and NEVER as tampered', async () => {
+    const { db, transactionId, otherBytes } = await twoVersions('a2');
+    const integrity = await verifyStoredReceipt(db, transactionId, OTHER_VERSION);
+
+    // The load-bearing assertion. Before `0002` this returned `intact: false` with a `storedDigest`
+    // that disagreed with the journal's — indistinguishable from a real tamper alarm.
+    expect(integrity.status).toBe('not-the-issued-version');
+    expect(integrity.status).not.toBe('mismatch');
+    expect(integrity.issuedRendererVersion).toBe(RENDERER_VERSION);
+    // The facts are still reported — the caller can see exactly why it got that answer, and can see
+    // that the v2 bytes really are on disk and really do hash to something else.
+    expect(integrity.storedDigest).toBe(receiptDigest(otherBytes));
+    expect(integrity.storedDigest).not.toBe(integrity.journalDigest);
+  });
+
+  it('reports nothing-to-compare for a version with no stored document at all', async () => {
+    const { db, transactionId } = await twoVersions('a3');
+    const integrity = await verifyStoredReceipt(db, transactionId, 'text-40col-da-v99');
+    expect(integrity.status).toBe('nothing-to-compare');
+    expect(integrity.storedDigest).toBeUndefined();
+  });
+
+  // The schema-level pairing — `(receipt_digest IS NULL) = (receipt_renderer_version IS NULL)`,
+  // without which `readReceiptDigest` could be handed a digest it cannot attribute to any version —
+  // is proved by real insert in `tests/db/migration-0002.test.ts`, which has the row-building
+  // helper for it.
 });
 
 describe('rendered_receipt is a PROTECTED journal table (D-15, CONTRACT §7.5)', () => {

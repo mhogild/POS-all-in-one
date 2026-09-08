@@ -173,11 +173,11 @@ async function finalise(
         `INSERT INTO journal_transaction (
             id, event_id, company_id, cash_register_id, nr, trans_id, trans_type,
             trans_date, trans_time, emp_id, trans_amnt_in_minor, trans_amnt_ex_minor,
-            currency, amnt_tp, signature, previous_signature, signed_message,
+            currency, amnt_tp, training_id, signature, previous_signature, signed_message,
             signing_key_id, chain_segment_id, finalised_at)
          VALUES ($1, $2, $3, $4, $5, $6, 'sale',
                  '2026-09-03', '12:34:56', '1002', 5000, 4000,
-                 'DKK', 'C', $7, $8, 'msg',
+                 'DKK', 'C', false, $7, $8, 'msg',
                  $9, $10, now())`,
         [
           randomUUID(),

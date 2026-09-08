@@ -150,6 +150,9 @@ export function aLine(overrides: Partial<TransactionLineInput> = {}): Transactio
     lineAmntExMinor: 4000n,
     amntTp: 'C',
     artId: 'COFFEE',
+    // R-03's statement of the nature of the goods, in words (D-44/D-53). The fixture carries one so
+    // that the default row exercises the column rather than only its NULL fallback.
+    description: 'Kaffe, stor',
     qnt: '1.000000',
     taxRule: { rate: 25, basis: 'standard' },
     ...overrides,
@@ -160,6 +163,8 @@ export function aPayment(overrides: Partial<TransactionPaymentInput> = {}): Tran
   return {
     id: eventId('c1'),
     transactionId: eventId('a1'),
+    // The tender's ordinal in the SAF-T `payment` sequence, and the replay conflict key (D-21).
+    nr: '1',
     // The authority sample's own paymentType — a POINTER (`basicID`), not a 12xxx code.
     paymentType: asPaymentType('101'),
     saftPredefinedBasicId: '12001',

@@ -305,10 +305,10 @@ describe('the database refuses a fork even if application code tries', () => {
         `INSERT INTO journal_transaction
            (id, event_id, company_id, cash_register_id, nr, trans_id, trans_type,
             trans_date, trans_time, emp_id, trans_amnt_in_minor, trans_amnt_ex_minor,
-            currency, amnt_tp, signature, previous_signature, signed_message,
+            currency, amnt_tp, training_id, signature, previous_signature, signed_message,
             signing_key_id, chain_segment_id, finalised_at)
          SELECT $1, e.event_id, $2, $3, '99', $4, 'CASHSAL', DATE '2024-01-29', TIME '23:59:59',
-                '1003', 1, 1, 'DKK', 'C', 'FORKED-SIGNATURE', '0', 'x', $5, $6, now()
+                '1003', 1, 1, 'DKK', 'C', false, 'FORKED-SIGNATURE', '0', 'x', $5, $6, now()
            FROM journal_event e
           WHERE e.company_id = $2
           ORDER BY e.recorded_at DESC
