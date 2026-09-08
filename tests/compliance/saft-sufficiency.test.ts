@@ -564,6 +564,40 @@ describe('the source this proof is built from', () => {
     expect(column('journal_transaction', 'nr')?.definition).toMatch(/char_length/i);
   });
 
+  /**
+   * ⚠️ ADDED AFTER A SURVIVING MUTANT (D-51). `applyAlters` claims in its own docstring that it
+   * throws on any `ALTER TABLE` form it does not model — *"that is the whole safety property"* —
+   * and replacing that `throw` with a `continue` left the suite green. A docstring asserting a
+   * behaviour nothing runs is the failure D-81 named; this is the check that makes it true.
+   */
+  it('applyAlters REFUSES an ALTER TABLE form it does not model, rather than ignoring it', () => {
+    const base = 'CREATE TABLE t (a text NOT NULL);\n';
+
+    // A form with no model. Silently ignoring it would leave the schema model describing a table
+    // that no longer exists — which is how a fixed defect goes on reporting as present.
+    expect(() => parseMigration(`${base}ALTER TABLE t DROP COLUMN a;`)).toThrow(/unmodelled/);
+    expect(() => parseMigration(`${base}ALTER TABLE t RENAME TO u;`)).toThrow(/unmodelled/);
+
+    // A table or column the CREATE statements never mentioned is a broken model, not a no-op.
+    expect(() => parseMigration(`${base}ALTER TABLE nope ADD COLUMN b text;`)).toThrow(/unknown table/);
+    expect(() => parseMigration(`${base}ALTER TABLE t ALTER COLUMN b SET NOT NULL;`)).toThrow(
+      /unknown column/,
+    );
+
+    // The controls: every form the file DOES use parses. Without these the test above would pass
+    // against a function that threw on everything, which models nothing at all.
+    for (const clause of [
+      'ADD COLUMN IF NOT EXISTS b text',
+      'ALTER COLUMN a SET NOT NULL',
+      'ALTER COLUMN a TYPE boolean USING (a::boolean)',
+      "ADD CONSTRAINT t_a_chk CHECK (char_length(a) BETWEEN 1 AND 36)",
+      'ADD CONSTRAINT t_a_key UNIQUE (a)',
+      'DROP CONSTRAINT IF EXISTS t_a_chk',
+    ]) {
+      expect(() => parseMigration(`${base}ALTER TABLE t ${clause};`), clause).not.toThrow();
+    }
+  });
+
   it('models EVERY migration, not only 0001 — the ALTERs in 0002 are applied on top', () => {
     // ⚠️ Until U-S1 this file read `0001_event_core.sql` alone. Once `0002` landed, that model
     // would have gone on reporting four already-fixed defects as present, with §5.1's probes

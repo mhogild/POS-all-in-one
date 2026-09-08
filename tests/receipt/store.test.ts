@@ -9,6 +9,7 @@
  * doing real work on the Postgres leg that they cannot do locally.
  */
 import { afterEach, describe, expect, it } from 'vitest';
+import type { Db } from '../../src/db/port';
 import { receiptDigest, receiptText, render, RENDERER_VERSION } from '../../src/receipt/render';
 import {
   appendRenderedReceipt,
@@ -138,6 +139,49 @@ describe('rendered_receipt — retrievable and printable on demand (§ 22, § 64
           ? 'PGlite accepts a bare Uint8Array, so this run does NOT prove Buffer.from is load-bearing.'
           : 'This run DOES prove it: pg would have stored JSON for a bare Uint8Array.'),
     );
+  });
+
+  /**
+   * The local half of D-78 — a REGRESSION TRIPWIRE, **not** the proof.
+   *
+   * D-78's own note is explicit: *"it must assert on bytes read back from the database, not on the
+   * value passed in. Asserting the input proves nothing about the driver's serialisation, which is
+   * the whole failure mode."* That is why the test above exists and why it is the one that matters.
+   *
+   * ⚠️ But the test above is **undetectable in principle on PGlite** — PGlite accepts a bare
+   * `Uint8Array`, so the mutant that drops `Buffer.from` survives every local run, and a coder
+   * working on this file would get no signal at all until CI. This test closes that: it inspects
+   * what `appendRenderedReceipt` hands the driver, so the mutant dies locally too.
+   *
+   * **It does not license removing the round-trip test.** A `Buffer` reaching the driver and the
+   * right bytes reaching the column are two different claims; only the Postgres leg proves the
+   * second.
+   */
+  it('hands the driver a Buffer, not a bare Uint8Array (D-78, the local tripwire)', async () => {
+    const params: unknown[][] = [];
+    const spy: Db = {
+      async query<T>(_sql: string, p?: unknown[]): Promise<T[]> {
+        params.push(p ?? []);
+        return [];
+      },
+      async transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
+        return fn(spy);
+      },
+    };
+    const rendered = render(source());
+    await appendRenderedReceipt(spy, {
+      id: RECEIPT_ID,
+      transactionId: '018f5f6e-0005-7000-8000-0000000000b9',
+      rendered,
+    });
+
+    const bytesParam = params[0]?.[2];
+    expect(Buffer.isBuffer(bytesParam), '`pg` does not recognise a bare Uint8Array for bytea').toBe(
+      true,
+    );
+    // …and it is the right bytes, so "wrap it in a Buffer" cannot become "wrap something in a
+    // Buffer".
+    expect(Uint8Array.from(bytesParam as Buffer)).toEqual(rendered.bytes);
   });
 
   it('returns undefined for a transaction that has no receipt at that version', async () => {
@@ -451,6 +495,11 @@ describe('the digest is versioned, and a different rendering is not a tamper ala
     // that disagreed with the journal's — indistinguishable from a real tamper alarm.
     expect(integrity.status).toBe('not-the-issued-version');
     expect(integrity.status).not.toBe('mismatch');
+    // ⚠️ AND `intact` IS FALSE. A mutant deriving `intact` as `status !== 'mismatch'` survived
+    // while this test checked only `status`, and that mutant answers `intact: true` for a document
+    // it never compared — a FALSE PASS on a tamper-detector, the one direction that must not
+    // happen. `intact` is true for `'intact'` and for nothing else.
+    expect(integrity.intact).toBe(false);
     expect(integrity.issuedRendererVersion).toBe(RENDERER_VERSION);
     // The facts are still reported — the caller can see exactly why it got that answer, and can see
     // that the v2 bytes really are on disk and really do hash to something else.
@@ -463,6 +512,46 @@ describe('the digest is versioned, and a different rendering is not a tamper ala
     const integrity = await verifyStoredReceipt(db, transactionId, 'text-40col-da-v99');
     expect(integrity.status).toBe('nothing-to-compare');
     expect(integrity.storedDigest).toBeUndefined();
+    // Nothing was compared, so nothing is intact. Same false-pass mutant as above.
+    expect(integrity.intact).toBe(false);
+  });
+
+  /**
+   * ⚠️ THE ISSUED VERSION IS READ FROM THE ROW, NOT ASSUMED TO BE THE CURRENT ONE.
+   *
+   * A mutant that made `readReceiptDigest` return the module's own `RENDERER_VERSION` constant
+   * instead of the stored column SURVIVED every test above, because every one of them stored a
+   * receipt at the current version. That mutant is D-76 restored in full: the case the column
+   * exists for is precisely a receipt issued under an OLD renderer and inspected under a new one.
+   *
+   * So this test writes a journal digest belonging to a version that is NOT `RENDERER_VERSION`,
+   * and asks about `RENDERER_VERSION`.
+   */
+  it('reads the issued version off the row — a receipt issued under an OLD renderer', async () => {
+    const HISTORIC = 'text-40col-da-v0-historic';
+    const db = await migratedDb();
+    await seed(db);
+    const src = source();
+    const issued = render(src);
+    const { transactionId } = await appendTransaction(db, {
+      suffix: 'a5',
+      digest: issued.digest,
+      rendererVersion: HISTORIC, // the journal says the digest belongs to the OLD renderer
+      source: src,
+    });
+    // The bytes on disk are stored under today's version — a re-render, not the issued document.
+    await appendRenderedReceipt(db, { id: RECEIPT_ID, transactionId, rendered: issued });
+
+    const integrity = await verifyStoredReceipt(db, transactionId, RENDERER_VERSION);
+    expect(integrity.issuedRendererVersion).toBe(HISTORIC);
+    expect(integrity.status).toBe('not-the-issued-version');
+    expect(integrity.intact).toBe(false);
+
+    // And the control: asking about the version that WAS issued finds no bytes stored for it, so
+    // there is nothing to compare — not a mismatch, and certainly not intact.
+    const atIssued = await verifyStoredReceipt(db, transactionId, HISTORIC);
+    expect(atIssued.status).toBe('nothing-to-compare');
+    expect(atIssued.issuedRendererVersion).toBe(HISTORIC);
   });
 
   // The schema-level pairing — `(receipt_digest IS NULL) = (receipt_renderer_version IS NULL)`,

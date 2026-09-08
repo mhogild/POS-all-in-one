@@ -150,6 +150,116 @@ describe('a repeated append no-ops instead of aborting the transaction (AC-2, §
   });
 
   /**
+   * ⚠️ ADDED AFTER A SURVIVING MUTANT (D-51). Replacing `line.description ?? null` in
+   * `appendTransactionLine` with a bare `null` — the write path silently dropping R-03's statement
+   * of the nature of the goods on the floor — **survived the entire suite**. Nothing round-tripped
+   * the column through the repository: the AC-3 test writes its lines with raw SQL from
+   * `tests/receipt/fixture.ts`, and every assertion here was about `nr` and idempotency.
+   *
+   * A column that J-02 and R-03 rest on, written by a function no test reads it back from, is
+   * exactly the shape of gap this item keeps finding.
+   */
+  it('round-trips every column of a line through the repository, description included', async () => {
+    const db = await migratedDb();
+    await append(db, anEvent());
+    await appendTransaction(db, aTransaction());
+    await appendTransactionLine(db, aLine());
+
+    const [row] = await readTransactionLines(db, eventId('a1'));
+    expect(row).toBeDefined();
+    // The nature of the goods, in words — not `art_id`, which is an opaque identifier.
+    expect(row?.description).toBe('Kaffe, stor');
+    expect(row?.art_id).toBe('COFFEE');
+    expect(row?.nr).toBe('1');
+    expect(row?.line_id).toBe('L1');
+    expect(row?.line_type).toBe('article');
+    expect(row?.line_amnt_in_minor).toBe(5000n);
+    expect(row?.line_amnt_ex_minor).toBe(4000n);
+    expect(row?.amnt_tp).toBe('C');
+    expect(row?.qnt).toBe('1.000000');
+    expect(row?.tax_rule).toEqual({ rate: 25, basis: 'standard' });
+  });
+
+  it('writes a NULL description when the caller supplies none, and does not invent one', async () => {
+    // The negative control for the test above: without it, an implementation that hard-coded
+    // "Kaffe, stor" would pass. It also pins `docs/CONTRACT.md` §3.6 — a NULL description means
+    // `art_id` stands as R-03's summary, so the repository must not substitute anything.
+    const db = await migratedDb();
+    await append(db, anEvent());
+    await appendTransaction(db, aTransaction());
+    await appendTransactionLine(db, aLine({ description: null }));
+
+    const [row] = await readTransactionLines(db, eventId('a1'));
+    expect(row?.description).toBeNull();
+    expect(row?.art_id).toBe('COFFEE');
+  });
+
+  /**
+   * The same gap, one table over: a payment appended through the repository must round-trip every
+   * column it was given. `nr` in particular — it is the replay conflict key, and a write path that
+   * silently dropped it would fail loudly on the NOT NULL, but one that wrote the WRONG value
+   * would not.
+   */
+  it('round-trips every column of a payment through the repository', async () => {
+    const db = await migratedDb();
+    await append(db, anEvent());
+    await appendTransaction(db, aTransaction());
+    await appendTransactionPayment(
+      db,
+      aPayment({ nr: '2', curCode: 'EUR', exchRt: '7.460000', digitalPaymentRef: 'REF-9' }),
+    );
+
+    const [row] = await readTransactionPayments(db, eventId('a1'));
+    expect(row?.nr).toBe('2');
+    expect(row?.payment_type).toBe('101');
+    expect(row?.saft_predefined_basic_id).toBe('12001');
+    expect(row?.amount_minor).toBe(5000n);
+    expect(row?.emp_id).toBe('1002');
+    expect(row?.cur_code).toBe('EUR');
+    expect(row?.exch_rt).toBe('7.460000');
+    expect(row?.digital_payment_ref).toBe('REF-9');
+  });
+
+  /**
+   * `journal_transaction`'s two new columns, for the same reason. `receipt_renderer_version` is the
+   * one D-79 turns on: if the append dropped it the schema's pairing CHECK would catch a digest
+   * with no version, but a transaction with NEITHER would sail through and `verifyStoredReceipt`
+   * would answer `nothing-to-compare` for a document that has one.
+   */
+  it('round-trips the transaction columns migration 0002 added', async () => {
+    const db = await migratedDb();
+    await append(db, anEvent());
+    await appendTransaction(
+      db,
+      aTransaction({
+        trainingId: true,
+        saftPredefinedBasicId: '11009',
+        receiptDigest: 'b'.repeat(64),
+        // ⚠️ DELIBERATELY NOT the current `RENDERER_VERSION`. A mutant that ignored this input and
+        // wrote the module's own constant instead SURVIVED while this test used
+        // `'text-40col-da-v1'` — and that mutant is the whole of D-76: a digest attributed to the
+        // wrong version reports a genuine historical receipt as tampered.
+        receiptRendererVersion: 'text-40col-da-v0-historic',
+      }),
+    );
+
+    const row = await readTransactionById(db, eventId('a1'));
+    expect(row?.training_id).toBe(true);
+    expect(row?.saft_predefined_basic_id).toBe('11009');
+    expect(row?.receipt_digest).toBe('b'.repeat(64));
+    expect(row?.receipt_renderer_version).toBe('text-40col-da-v0-historic');
+  });
+
+  it('defaults training_id to false rather than leaving it for the schema to assert', async () => {
+    // The control for the test above, and the reason `0002` §6 carries no `DEFAULT`: the claim
+    // "this was not a training transaction" is made HERE, by a caller, on a five-year record.
+    const db = await migratedDb();
+    await append(db, anEvent());
+    await appendTransaction(db, aTransaction());
+    expect((await readTransactionById(db, eventId('a1')))?.training_id).toBe(false);
+  });
+
+  /**
    * ✅ THE TRIPWIRE FIRED, AND THIS IS ITS REPLACEMENT (D-21, migration `0002` §2).
    *
    * U-1 wrote a test here asserting the *hazard*: `transaction_payment` had no unique key other
