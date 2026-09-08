@@ -1,0 +1,57 @@
+========================================
+           Café Nordstjernen
+              CVR 12345678
+                Nørrebro
+========================================
+ ** TRÆNING - IKKE GYLDIG KVITTERING **
+              ** RETUR **
+            ** ANNULLERET **
+        ** DELVIS RETURNERING **
+           Retter bon-nr. 17
+----------------------------------------
+Dato        2026-10-25
+Tid         12:34:56
+Bon-nr.     4711
+Trans-id
+  018f5f6e-0005-7000-8000-0000000000aa
+Trans-type  return
+Kasse       123.45678-A
+Ekspedient  1002
+Valuta      DKK
+----------------------------------------
+VARER
+1. Kaffe, stor
+   2 stk                    -50,00 RETUR
+2. ART-300
+                                   12,00
+10. Kanelsnegl med en usædvanligt lang
+    varebeskrivelse
+    1,5 stk                        25,00
+----------------------------------------
+Total ekskl. moms           -20,00 RETUR
+Moms                         -5,00 RETUR
+TOTAL inkl. moms (DKK)      -25,00 RETUR
+----------------------------------------
+MOMS
+Moms 25%
+  Grundlag                  -40,00 RETUR
+  Moms                      -10,00 RETUR
+Moms 20%
+  Grundlag                         10,00
+  Moms                              2,00
+Moms 25%
+  Grundlag                         20,00
+  Moms                              5,00
+----------------------------------------
+BETALING
+Kontant (101)                      25,00
+  EUR                          kurs 7,46
+  ref. MP-9988
+Dankort (102)                      25,00
+----------------------------------------
+DIGITAL SIGNATUR (OCES3)
+S0lHTkFUVVJFLUZJWFRVUkUtVEhJUy1JUy1OT1Qt
+QS1SRUFMLU9DRVMzLVNJR05BVFVSRQ==
+FORRIGE SIGNATUR
+0
+========================================
