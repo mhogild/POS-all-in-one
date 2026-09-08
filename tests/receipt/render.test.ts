@@ -570,7 +570,7 @@ describe('render — the sanitisation boundary (F-2, F-3, NFC)', () => {
     // The append-only journal would then guarantee it could never be corrected.
     const forged = `Kaffe${LF}${'='.repeat(40)}${LF}            ** ANNULLERET **`;
     expect(() => render(source({ lines: [line({ description: forged })] }))).toThrow(
-      /lines\[0\]\.description contains a control or bidirectional character \(U\+000A/,
+      /lines\[0\]\.description contains a character that may not appear on a receipt \(U\+000A/,
     );
   });
 
@@ -582,7 +582,7 @@ describe('render — the sanitisation boundary (F-2, F-3, NFC)', () => {
   it('REJECTS a bidirectional override, which reorders a line about money without changing a byte', () => {
     expect(() =>
       render(source({ seller: { cvr: '12345678', name: `Kafe${BIDI_OVERRIDE}x` } })),
-    ).toThrow(/seller\.name contains a control or bidirectional character \(U\+202E/);
+    ).toThrow(/seller\.name contains a character that may not appear on a receipt \(U\+202E/);
   });
 
   it('rejects rather than strips, and names both the field and the character', () => {
@@ -708,7 +708,7 @@ describe('render — the sanitisation boundary (F-2, F-3, NFC)', () => {
             source({ lines: [line({ description: `Kaffe${String.fromCodePoint(code)}stor` })] }),
           ),
         `${name} must be rejected`,
-      ).toThrow(/contains a control or bidirectional character/);
+      ).toThrow(/contains a character that may not appear on a receipt/);
     }
   });
 
@@ -762,6 +762,53 @@ describe('render — the sanitisation boundary (F-2, F-3, NFC)', () => {
     expect(() => render(source({ transAmntExMinor: '4000' as never }))).toThrow(
       /transAmntExMinor must be bigint minor units \(CONTRACT §3\.2\), got string/,
     );
+  });
+
+  it('BOUNDS the amount MAGNITUDE, not only its type (F-F)', () => {
+    // ⚠️ AMOUNTS WERE THE ONE CALLER FIELD WITH NO BOUND — `amount()` checked the type and never
+    // the magnitude, and `MAX_LENGTH` covers every string and no number. The identical
+    // content-validated / length-unvalidated asymmetry that produced F-D, one field over.
+    // `transAmntInMinor: 10n ** 40n` returned successfully and emitted FIVE lines wider than the
+    // paper, because `padLeft` silently no-ops above `WIDTH`.
+    expect(() => render(source({ transAmntInMinor: 10n ** 40n }))).toThrow(
+      /transAmntInMinor is 10000000000000000000000000000000000000000, over the 9223372036854775807/,
+    );
+    expect(() => render(source({ transAmntInMinor: 9223372036854775808n }))).toThrow(
+      /over the 9223372036854775807 a bigint column can hold/,
+    );
+    for (const [field, fn] of [
+      ['lines[0].lineAmntInMinor', () =>
+        render(source({ lines: [line({ lineAmntInMinor: 10n ** 30n })] }))],
+      ['payments[0].amountMinor', () =>
+        render(source({ payments: [payment({ amountMinor: 10n ** 30n })] }))],
+    ] as const) {
+      expect(fn, field).toThrow(/a bigint column can hold/);
+    }
+
+    // The bound is the column's, never tighter: int64 max itself renders, and fits the paper.
+    const atMax = render(source({ transAmntInMinor: 9223372036854775807n, transAmntExMinor: 0n }));
+    for (const l of receiptText(atMax.bytes).split('\n')) {
+      expect([...l].length, `int64 max must still fit: ${l}`).toBeLessThanOrEqual(40);
+    }
+  });
+
+  it('describes the class it actually rejects, not the one it used to (F-H)', () => {
+    // The message read "contains a control or bidirectional character" while being emitted for
+    // BRAILLE PATTERN BLANK and for the Hangul fillers. A café reading that would go looking for
+    // a control character it does not have.
+    try {
+      render(source({ lines: [line({ description: `a${String.fromCodePoint(0x2800)}b` })] }));
+      expect.unreachable('U+2800 must be refused');
+    } catch (error) {
+      const message = (error as Error).message;
+      expect(message).toContain('may not appear on a receipt');
+      expect(message).toContain('U+2800');
+      expect(message).toContain('zero-width');
+      expect(message).toContain('never silently stripped');
+      expect(message, 'no longer claims this is a control character').not.toContain(
+        'control or bidirectional',
+      );
+    }
   });
 
   it('REJECTS a non-plain object in a tax rule instead of flattening it to {} (NF-4)', () => {
@@ -867,7 +914,7 @@ describe('render — the sanitisation boundary (F-2, F-3, NFC)', () => {
             source({ lines: [line({ description: `Kaffe${String.fromCodePoint(code)}stor` })] }),
           ),
         `${name} must be rejected`,
-      ).toThrow(/contains a control or bidirectional character/);
+      ).toThrow(/contains a character that may not appear on a receipt/);
     }
 
     // And the attack itself, on the field the finding used.
@@ -879,22 +926,49 @@ describe('render — the sanitisation boundary (F-2, F-3, NFC)', () => {
           ],
         }),
       ),
-    ).toThrow(/payments\[0\]\.label contains a control or bidirectional character \(U\+FE0F/);
+    ).toThrow(/payments\[0\]\.label contains a character that may not appear on a receipt \(U\+FE0F/);
   });
 
-  it('composes accented Danish text BEFORE rejecting bare combining marks (D-58 interaction)', () => {
-    // The ordering inside `text()` is load-bearing: NFC first, forbidden-class second. `e` + acute
-    // has a composed form, so it becomes `é` and no combining mark survives to be rejected. A
-    // combining mark with NO composed form does survive, and on a fixed-width receipt that is a
-    // layout attack rather than a word.
+  it('ACCEPTS visible combining marks, so a living-script product name renders (F-E)', () => {
+    // ⚠️ THIS GUARD USED TO REJECT ALL OF `Mn`, WHICH WOULD HAVE FAILED SALES AT THE TILL. Thai
+    // tone and vowel marks, Arabic harakat, Hebrew points, Devanagari matras and Vietnamese tone
+    // marks are `Mn` and have NO NFC composition, so they survive normalisation and were refused:
+    // a Copenhagen café could not name `ข้าวผัด` on its menu. Those marks are VISIBLE — they are
+    // the word — and D-58's rule is invisible-rejected / visible-accepted, not mark-rejected.
+    // The invisible members of `Mn` are a closed set and are enumerated by code point instead.
+    const names: ReadonlyArray<readonly [string, string]> = [
+      ['Thai', 'ข้าวผัด'],
+      ['Arabic with harakat', 'قَهْوَة'],
+      ['Hebrew with points', 'קָפֶה'],
+      ['Devanagari', 'चाय'],
+      ['Vietnamese', 'Cà phê sữa đá'],
+      ['Danish', 'Rødgrød med fløde'],
+    ];
+    for (const [script, name] of names) {
+      const text = receiptText(
+        render(source({ lines: [line({ description: name })] })).bytes,
+      );
+      expect(text, `${script} must render`).toContain(name.normalize('NFC'));
+    }
+
+    // A bare combining mark on a base with no composed form is now ACCEPTED too — `x` + acute is
+    // visible, and refusing it was the same over-reach one code point further along.
+    expect(() =>
+      render(source({ lines: [line({ description: `Kaffx${COMBINING_ACUTE} stor` })] })),
+    ).not.toThrow();
+  });
+
+  it('still composes accented text before checking, and the order is load-bearing (D-58)', () => {
+    // NFC first, forbidden-class second. `e` + acute has a composed form, so it becomes `é` and
+    // the composed and decomposed spellings produce the SAME digest — which is what the ordering
+    // actually buys now that visible marks are accepted. Swapping the two steps fails eight tests.
     const composed = receiptText(
       render(source({ lines: [line({ description: `Kaffe${COMBINING_ACUTE} stor` })] })).bytes,
     );
     expect(composed).toContain('Kaffé stor');
-
-    expect(() =>
-      render(source({ lines: [line({ description: `Kaffx${COMBINING_ACUTE} stor` })] })),
-    ).toThrow(/U\+0301/);
+    expect(
+      render(source({ lines: [line({ description: `Kaffe${COMBINING_ACUTE} stor` })] })).digest,
+    ).toBe(render(source({ lines: [line({ description: 'Kaffé stor' })] })).digest);
   });
 
   it('BOUNDS every string, so no field can starve the wrapper of columns (F-D)', () => {
