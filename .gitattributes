@@ -1,11 +1,29 @@
-# Added by build unit U-5 (item 2b). Deliberately ONE scoped rule, not a repo-wide policy.
+# Repo-wide line-ending policy. Landed by build unit U-S1 (item 2b), decision D-66.
+#
+# `core.autocrlf=true` on the development machine, with no `.gitattributes`, caused FOUR separate
+# incidents in a single run of item 2b:
+#   1. U-5's golden receipt fixtures were rewritten by a rebase (1146 bytes / 39 CRs where the
+#      committed file is 1107 / 0) — on a unit whose whole guarantee is byte-identical re-derivation.
+#   2. U-6 shipped a Mermaid-fence regex anchored on `\n` that was green on Ubuntu and red on a
+#      Windows checkout.
+#   3. U-1's mutation runner read a backup with CRLF, so its multi-line anchors silently missed and
+#      its mutation numbers were wrong.
+#   4. `tools/authority/SHA256SUMS` had CRLF endings, so `sha256sum -c` failed on all 8 lines
+#      despite every checksum being correct (D-27).
+#
+# `text=auto eol=lf` normalises every file git considers text to LF *in the working tree as well as
+# in the index*, on every platform. CI runs on Ubuntu; the machine that writes the code runs
+# Windows. The bytes must not differ between them.
+* text=auto eol=lf
+
+# ---------------------------------------------------------------------------------------------
+# The one deliberate exception, added by U-5 and endorsed at review. It MUST survive the rule
+# above: `text=auto` would otherwise claim these files.
 #
 # `tests/receipt/golden/*.txt` are the exact bytes of two rendered receipts, and
 # `tests/receipt/render.test.ts` compares the renderer's output to them byte for byte. The renderer
 # emits `\n` only — a platform-dependent line ending would be a platform-dependent digest, and the
-# digest is what `journal_transaction.receipt_digest` records for five years.
-#
-# This machine has `core.autocrlf=true`, so WITHOUT this rule a fresh checkout here would rewrite
-# the golden files to CRLF and the golden test would fail for a reason that has nothing to do with
-# the renderer. Marked `-text` so git never converts them in either direction.
+# digest is what `journal_transaction.receipt_digest` records for five years. These files' bytes on
+# disk ARE the assertion. Marked `-text` so git never converts them in either direction, rather than
+# `eol=lf`, which would still route them through the text filter.
 tests/receipt/golden/*.txt -text
