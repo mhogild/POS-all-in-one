@@ -1898,3 +1898,25 @@ run (D-67 was the first), and both had the same shape — **I stopped reading ou
 routine.** The gates in this project are excellent at catching defects in *code*; nothing was
 watching the driver's own mechanics, and the thing that finally did was a subagent doing more than it
 was asked.
+
+## D-83 · D-78's premise was refuted by execution: `Buffer.from` stays, but it is not load-bearing
+**Date:** 2026-09-15 · **Phase:** build (driver) · **Supersedes:** the *premise* of D-78, not its assertion
+**What was found:** U-S1 ran the experiment D-78 was built on. It removed `Buffer.from` from
+`appendRenderedReceipt` on a throwaway branch, and CI run **34270704542** (2026-09-08) went **green on
+both legs, 603 passed**, with the byte round-trip test executing against real Postgres 17 over `pg@8`.
+`pg` accepts any `ArrayBuffer` view for `bytea` and stores the exact bytes. The code comment that
+D-78 quoted, that it would "fall through to JSON and store the wrong bytes, silently", was never true
+against the pinned driver.
+**Decided:** keep `Buffer.from`, because it is explicit, free, and safe for any driver that does not
+accept a view. Rewrite the comment to say it is *not* load-bearing. Keep D-78's standing assertion,
+reframed as what it actually guarantees: **bytes read back from the real database equal the bytes
+written**, on every push. The mutant D-78 aimed at is not a defect, so there is nothing to kill.
+**Alternative not taken:** remove `Buffer.from`. It is legal today, but that would make correctness
+depend on a driver behaviour that no test pins beyond `pg@8`, and it gains nothing.
+**Reversal cost:** none. **Confidence:** high, for `pg@8` as pinned. A driver major-version bump
+should re-run the byte round-trip, which CI already does.
+**Worth carrying to `/agent-team:retro`:** a code comment's claim about driver behaviour was
+promoted into a decision, and then into scheduled work, without anyone executing it. The unit that
+was asked to *prove* the claim is the one that disproved it. That is the gate working, but it is also
+the third instance in this run of an unexecuted assertion being treated as fact (compare PLAN §4.2
+and §4.3).
