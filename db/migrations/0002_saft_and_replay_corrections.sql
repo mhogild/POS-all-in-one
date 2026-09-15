@@ -1,7 +1,7 @@
 -- ============================================================================
 -- 0002_saft_and_replay_corrections.sql — item 2b, build unit U-S1.
 --
--- Eight corrections that wave B, wave C and their review/verify gates each raised and none of them
+-- Nine corrections that wave B, wave C and their review/verify gates each raised and none of them
 -- owned: `PLAN.md` §6 gives `db/migrations/**` to U-0 alone, so every unit after it could only
 -- report. This file is where they are collected. It runs AFTER wave B/C merge and BEFORE U-4, which
 -- must not write its replay path against a schema that cannot enforce payment idempotency.
@@ -11,6 +11,7 @@
 --   §2  D-21                      §6  U-6 F-2, D-75
 --   §3  D-44 / D-53               §7  D-24
 --   §4  U-6 F-1                   §8  D-76 / D-79
+--                                 §9  D-91 / D-92
 --
 -- ---------------------------------------------------------------------------
 -- THE RULES `0001_event_core.sql` IS WRITTEN UNDER, AND WHICH THIS FILE KEEPS
@@ -418,3 +419,56 @@ ALTER TABLE journal_transaction
 ALTER TABLE journal_transaction
     ADD CONSTRAINT journal_transaction_receipt_digest_versioned_chk
     CHECK ((receipt_digest IS NULL) = (receipt_renderer_version IS NULL));
+
+
+-- ---------------------------------------------------------------------------
+-- §9 · D-91 / D-92 — `nr` is ordered as text, so line 10 reads back before line 2.
+--
+-- `nr` is `text` on all three tables, and `readTransactionLines`, `readTransactionPayments` and
+-- `readTransactionsByNr` said `ORDER BY nr`. That sorts '10' before '2', and for anything that is
+-- not plain ASCII the result also depends on the database's collation. Line and payment order feeds
+-- the byte-deterministic receipt and replay (AC-2), so a sale with ten or more lines read back in
+-- the wrong order.
+--
+-- THE FIX IS TWO HALVES, AND NEITHER WORKS ALONE. The reads now say
+-- `ORDER BY char_length(nr), nr COLLATE "C"` — shorter first, then byte order. That equals numeric
+-- order EXACTLY WHEN every value is a canonical positive decimal: ASCII digits, no sign, no leading
+-- zero, not zero. This CHECK is what makes that "when" a schema fact rather than a hope. Without it,
+-- `'01'` and `'1'` would both be storable (they are distinct under `UNIQUE`), would sort by length
+-- as 1 < 01, and would mean the same number. `nr::bigint` was rejected as the read: a legal
+-- 20–36-digit value overflows it and the read would THROW.
+--
+-- ⚠️ THIS IS OUR PRODUCT CHOICE, NOT A SAF-T REQUIREMENT. SAF-T types `nr` as
+-- `IdentificationString36`, a free string of up to 36 characters; `'A-7'`, `'007'` and `'0'` are
+-- all valid SAF-T. We narrow to a subset of what the standard allows, inside it, so every value this
+-- accepts is still a valid `IdentificationString36`. Nothing in the standard asks for it.
+--
+-- `journal_transaction.nr` already satisfies it by construction: `src/numbering/counter-allocator.ts`
+-- renders a `bigint` counter with `String()`, and `consecutive_number_counter.next_value` is
+-- `CHECK (next_value >= 1)`, so no sign, no zero and no leading zero can come out. The CHECK is
+-- added there too so the three sequence columns share one rule and one read.
+--
+-- `[0-9]`, not `\d` or `[[:digit:]]`: those classes can admit non-ASCII digits depending on the
+-- database's locale, which is exactly the collation dependence this section removes. The existing
+-- 1..36 length CHECKs stay, and bound the digit count. §0 guarantees `journal_transaction` and
+-- `transaction_payment` are empty; `transaction_line` cannot hold a row without a
+-- `journal_transaction` (foreign key), so no stored value is ever re-validated against this.
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE journal_transaction
+    DROP CONSTRAINT IF EXISTS journal_transaction_nr_canonical_chk;
+ALTER TABLE journal_transaction
+    ADD CONSTRAINT journal_transaction_nr_canonical_chk
+    CHECK (nr ~ '^[1-9][0-9]*$');
+
+ALTER TABLE transaction_line
+    DROP CONSTRAINT IF EXISTS transaction_line_nr_canonical_chk;
+ALTER TABLE transaction_line
+    ADD CONSTRAINT transaction_line_nr_canonical_chk
+    CHECK (nr ~ '^[1-9][0-9]*$');
+
+ALTER TABLE transaction_payment
+    DROP CONSTRAINT IF EXISTS transaction_payment_nr_canonical_chk;
+ALTER TABLE transaction_payment
+    ADD CONSTRAINT transaction_payment_nr_canonical_chk
+    CHECK (nr ~ '^[1-9][0-9]*$');

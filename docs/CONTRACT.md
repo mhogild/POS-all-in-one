@@ -14,10 +14,14 @@ change is listed here.
   nullable, 11001..11999 · `journal_event.saft_predefined_basic_id` widened to 13001..13999 ·
   `journal_transaction.training_id` retyped to `boolean NOT NULL`, no `DEFAULT` ·
   `cash_register.register_id` and `employee.emp_id` refuse surrounding whitespace, `;`, CR and LF ·
-  `journal_transaction.receipt_renderer_version` added, null together with `receipt_digest` (§3.7).
+  `journal_transaction.receipt_renderer_version` added, null together with `receipt_digest` (§3.7) ·
+  `nr` on `journal_transaction`, `transaction_line` and `transaction_payment` must match
+  `^[1-9][0-9]*$` (D-92) — our narrowing inside SAF-T `IdentificationString36`, not a SAF-T rule.
   **`0002` refuses a database whose `journal_transaction` or `transaction_payment` holds rows (D-87).**
 - **`src/journal/repository.ts`.** `TransactionPaymentInput.nr` is **required**; payments
-  deduplicate on `(transaction_id, nr)`, not `id`, and `readTransactionPayments` orders by `nr`.
+  deduplicate on `(transaction_id, nr)`, not `id`. `readTransactionLines`, `readTransactionPayments`
+  and `readTransactionsByNr` return rows in **numeric** `nr` order, whatever the collation (was text
+  order, so 10 came before 2; D-91/D-92).
   `JournalTransactionInput.trainingId` is `boolean` (was `string | null`) and defaults to `false`; new
   optional `saftPredefinedBasicId` and `receiptRendererVersion`. `TransactionLineInput` gains
   optional `description`. Row types: `training_id` is `boolean`; `receipt_renderer_version`,

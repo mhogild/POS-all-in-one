@@ -201,6 +201,7 @@ columns and changes constraints on existing ones. Each change is proved by a rea
 | 6 | `journal_transaction.training_id` retyped from nullable `text` to `boolean NOT NULL`. There is no `DEFAULT` and no backfill, unlike `void_transaction`, which is `NOT NULL DEFAULT false` | U-6 F-2, D-75 |
 | 7 | `cash_register.register_id` and `employee.emp_id` refuse surrounding whitespace, `;`, CR and LF | D-24 |
 | 8 | `journal_transaction.receipt_renderer_version` added, nullable, `CHECK >= 1`, and `NULL` exactly when `receipt_digest` is `NULL` | D-76, D-79 |
+| 9 | `nr` on `journal_transaction`, `transaction_line` and `transaction_payment` gains `CHECK (nr ~ '^[1-9][0-9]*$')`, so `ORDER BY char_length(nr), nr COLLATE "C"` is numeric order. Our narrowing inside SAF-T `IdentificationString36`, not a SAF-T rule | D-91, D-92 |
 
 `0002` adds no foreign key, so the relationship diagram in §1 is unchanged.
 

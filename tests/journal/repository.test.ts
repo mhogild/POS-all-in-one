@@ -419,9 +419,11 @@ describe('reads', () => {
     expect(await readEventsForReplay(db, '018f6a00-0000-7000-8000-0000000000ff')).toEqual([]);
   });
 
-  it('orders transactions by nr — lexically, which is what a text column does', async () => {
+  it('orders transactions by nr NUMERICALLY, whatever the insert order and the collation (D-91/D-92)', async () => {
     const db = await migratedDb();
-    for (const [index, nr] of ['1', '9', '10'].entries()) {
+    // Inserted out of order, and chosen so every plausible wrong sort disagrees: a text sort gives
+    // 1, 10, 100, 11, 2, 9. The chain links follow insert order, which is irrelevant to this read.
+    for (const [index, nr] of ['10', '2', '100', '1', '11', '9'].entries()) {
       const id = eventId(`e${index}`);
       await append(db, anEvent({ eventId: id }));
       await appendTransaction(
@@ -437,8 +439,33 @@ describe('reads', () => {
       );
     }
 
-    // '10' before '9': `nr` is SAF-T IdentificationString36, so the sort is lexical. Stated in the
-    // read's own doc comment rather than papered over with a cast.
-    expect((await readTransactionsByNr(db, ID.company)).map((row) => row.nr)).toEqual(['1', '10', '9']);
+    expect((await readTransactionsByNr(db, ID.company)).map((row) => row.nr)).toEqual([
+      '1', '2', '9', '10', '11', '100',
+    ]);
+  });
+
+  /**
+   * D-91. Line and payment order feeds the byte-deterministic receipt and replay (AC-2), and `nr` is
+   * `text`, so `ORDER BY nr` put line 10 before line 2 — and could vary with the database collation.
+   * 12 lines and 11 payments, so both sequences cross the one-digit/two-digit boundary more than
+   * once, inserted in a fixed shuffle so the insert order cannot be what produces the right answer.
+   */
+  it('reads 12 lines and 11 payments back in numeric nr order, not text order (D-91)', async () => {
+    const db = await migratedDb();
+    await append(db, anEvent());
+    await appendTransaction(db, aTransaction());
+
+    const shuffledLines = ['7', '12', '1', '10', '3', '11', '2', '9', '5', '8', '4', '6'];
+    const shuffledPayments = ['10', '3', '1', '11', '6', '2', '9', '4', '8', '5', '7'];
+    for (const [i, nr] of shuffledLines.entries()) {
+      await appendTransactionLine(db, aLine({ id: eventId(`b${i + 10}`), nr, lineId: `L${nr}` }));
+    }
+    for (const [i, nr] of shuffledPayments.entries()) {
+      await appendTransactionPayment(db, aPayment({ id: eventId(`c${i + 10}`), nr }));
+    }
+
+    const numeric = (n: number): string[] => Array.from({ length: n }, (_, i) => String(i + 1));
+    expect((await readTransactionLines(db, eventId('a1'))).map((r) => r.nr)).toEqual(numeric(12));
+    expect((await readTransactionPayments(db, eventId('a1'))).map((r) => r.nr)).toEqual(numeric(11));
   });
 });

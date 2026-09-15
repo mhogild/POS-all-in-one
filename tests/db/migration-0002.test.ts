@@ -148,7 +148,9 @@ async function insertAnotherTransaction(db: Db, o: TransactionOverrides = {}): P
   await insertTransaction(db, {
     id: nextId('a0'),
     eventId: await insertEventFor(db),
-    nr: `n${n}`,
+    // Digits only, no leading zero (§9, D-92), and offset clear of the literal '1' and '2' that
+    // individual tests write directly.
+    nr: String(1_000_000 + n),
     transId: `T-${n}`,
     signature: `sig-${n}`,
     previousSignature: `prev-${n}`,
@@ -302,14 +304,17 @@ describe('§2 · D-21 — transaction_payment has a business key on (transaction
     await expect(insertPayment(db, null, '018f7a00-0002-7000-8000-00000000c005')).rejects.toThrow(
       /nr/,
     );
+    // An empty string breaks BOTH the length bound and §9's canonical-decimal CHECK; Postgres names
+    // whichever it evaluates first, so either is a correct refusal.
     await expect(insertPayment(db, '', '018f7a00-0002-7000-8000-00000000c006')).rejects.toThrow(
-      /transaction_payment_nr_length_chk/,
+      /transaction_payment_nr_(length|canonical)_chk/,
     );
+    // Digits, so only the length bound can refuse it (§9 would accept 37 nines).
     await expect(
-      insertPayment(db, 'x'.repeat(37), '018f7a00-0002-7000-8000-00000000c007'),
+      insertPayment(db, '9'.repeat(37), '018f7a00-0002-7000-8000-00000000c007'),
     ).rejects.toThrow(/transaction_payment_nr_length_chk/);
     // …and 36 is fine, so the bound is 1..36 and not "everything is refused".
-    await insertPayment(db, 'x'.repeat(36), '018f7a00-0002-7000-8000-00000000c008');
+    await insertPayment(db, '9'.repeat(36), '018f7a00-0002-7000-8000-00000000c008');
   });
 });
 
@@ -677,6 +682,74 @@ describe('§8 · D-76/D-79 — the receipt digest is paired with the version it 
       receiptDigest: DIGEST,
       receiptRendererVersion: 'v'.repeat(1000),
     });
+  });
+});
+
+/**
+ * §9 · D-91 / D-92 — every `nr` is a canonical positive decimal, on all three tables.
+ *
+ * The reads order by `char_length(nr), nr COLLATE "C"`, which is numeric ONLY if the value is
+ * digits with no leading zero. These tests are what make that "only if" a schema fact. Each refused
+ * value is one edit away from an accepted one, so a constraint that quietly vanished — or a regex
+ * loosened to `^[0-9]+$` — cannot leave this block green.
+ */
+describe('§9 · D-91/D-92 — nr is a canonical positive decimal on journal_transaction, transaction_line and transaction_payment', () => {
+  /** Refused: non-digit, leading zero, zero, signed, decimal, surrounding space, non-ASCII digit. */
+  const REFUSED = ['a', '1a', 'n1', '01', '007', '0', '-1', '+1', '1.0', ' 1', '1 ', '١'];
+  /** Accepted: the smallest, a multi-digit, one with an interior zero, and the 36-digit ceiling. */
+  const ACCEPTED = ['1', '10', '101', '9'.repeat(36)];
+
+  async function withTransaction(): Promise<Db> {
+    const db = await migratedDb();
+    await seed(db);
+    await insertTransaction(db);
+    return db;
+  }
+
+  const insertLine = (db: Db, nr: string): Promise<unknown[]> =>
+    db.query(
+      `INSERT INTO transaction_line (id, transaction_id, nr, line_id, line_type,
+                                     line_amnt_in_minor, line_amnt_ex_minor, amnt_tp, tax_rule)
+       VALUES ($1, $2, $3, 'L1', 'article', 5000, 4000, 'C', '{}'::jsonb)`,
+      [nextId('b9'), ID.transaction, nr],
+    );
+
+  const insertPayment = (db: Db, nr: string): Promise<unknown[]> =>
+    db.query(
+      `INSERT INTO transaction_payment (id, transaction_id, nr, payment_type, amount_minor, emp_id)
+       VALUES ($1, $2, $3, '101', 5000, '1002')`,
+      [nextId('c9'), ID.transaction, nr],
+    );
+
+  it('REFUSES a non-canonical transaction_line.nr and ACCEPTS the canonical neighbours', async () => {
+    const db = await withTransaction();
+    for (const nr of REFUSED) {
+      await expect(insertLine(db, nr), JSON.stringify(nr)).rejects.toThrow(
+        /transaction_line_nr_canonical_chk/,
+      );
+    }
+    for (const nr of ACCEPTED) await insertLine(db, nr);
+  });
+
+  it('REFUSES a non-canonical transaction_payment.nr and ACCEPTS the canonical neighbours', async () => {
+    const db = await withTransaction();
+    for (const nr of REFUSED) {
+      await expect(insertPayment(db, nr), JSON.stringify(nr)).rejects.toThrow(
+        /transaction_payment_nr_canonical_chk/,
+      );
+    }
+    for (const nr of ACCEPTED) await insertPayment(db, nr);
+  });
+
+  it('REFUSES a non-canonical journal_transaction.nr and ACCEPTS the canonical neighbours', async () => {
+    const db = await migratedDb();
+    await seed(db);
+    for (const nr of REFUSED) {
+      await expect(insertAnotherTransaction(db, { nr }), JSON.stringify(nr)).rejects.toThrow(
+        /journal_transaction_nr_canonical_chk/,
+      );
+    }
+    for (const nr of ACCEPTED) await insertAnotherTransaction(db, { nr });
   });
 });
 

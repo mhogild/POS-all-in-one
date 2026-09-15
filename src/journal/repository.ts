@@ -392,13 +392,26 @@ export async function readTransactionByEventId(
 }
 
 /**
- * A company's transactions, ordered by `nr`.
+ * The one ordering for every `nr` column: NUMERIC, and independent of the database collation
+ * (D-91, D-92).
+ *
+ * Shorter first, then byte order. That equals numeric order exactly because migration `0002` §9
+ * CHECKs every `nr` on `journal_transaction`, `transaction_line` and `transaction_payment` against
+ * `^[1-9][0-9]*$`: ASCII digits, no leading zero. `COLLATE "C"` makes the tiebreak between
+ * equal-length values a byte comparison on every database. Under `UNIQUE` no two rows in one scope
+ * share an `nr`, so the order is total and needs no further key.
+ *
+ * NOT `nr::bigint`: a legal 20–36-digit `nr` overflows `bigint` and the read would throw.
+ */
+const ORDER_BY_NR = 'ORDER BY char_length(nr) ASC, nr COLLATE "C" ASC';
+
+/**
+ * A company's transactions, in numeric `nr` order.
  *
  * `nr` is one of the contract's two legitimate orderings (§3.3) and is gap-free per CVR (AC-5).
- * It is `text` in the schema because SAF-T types it as `IdentificationString36`, so the sort is
- * lexical and NOT numeric — `'10'` sorts before `'9'`. That is stated rather than hidden: a caller
- * that needs numeric order must say so, and the fix belongs wherever `nr`'s rendering is decided
- * (U-3), not in a `::bigint` cast smuggled into a read.
+ * It is `text` because SAF-T types it as `IdentificationString36`. This docstring used to say the
+ * text sort (`'10'` before `'9'`) was deliberate. It was the defect D-91 names, and the ordering is
+ * now numeric: see `ORDER_BY_NR`.
  */
 export async function readTransactionsByNr(
   db: Db,
@@ -407,7 +420,7 @@ export async function readTransactionsByNr(
   return appendOnly(db).query<JournalTransactionRow>(
     `SELECT ${TRANSACTION_COLUMNS} FROM journal_transaction
       WHERE company_id = $1
-      ORDER BY nr ASC`,
+      ${ORDER_BY_NR}`,
     [companyId],
   );
 }
@@ -501,12 +514,13 @@ export async function appendTransactionLine(
   return { inserted: rows.length > 0 };
 }
 
+/** One transaction's lines, in numeric `nr` order (D-91) — see `ORDER_BY_NR`. */
 export async function readTransactionLines(
   db: Db,
   transactionId: string,
 ): Promise<TransactionLineRow[]> {
   return appendOnly(db).query<TransactionLineRow>(
-    `SELECT ${LINE_COLUMNS} FROM transaction_line WHERE transaction_id = $1 ORDER BY nr ASC`,
+    `SELECT ${LINE_COLUMNS} FROM transaction_line WHERE transaction_id = $1 ${ORDER_BY_NR}`,
     [transactionId],
   );
 }
@@ -616,16 +630,15 @@ export async function appendTransactionPayment(
  * them in a *different* order. `nr` is the payment's ordinal in the SAF-T `payment` sequence and is
  * the order the tenders were taken in.
  *
- * The sort is LEXICAL, not numeric — `nr` is `text` because SAF-T types it as
- * `IdentificationString36 `— so `'10'` sorts before `'9'`, exactly as `readTransactionsByNr`
- * documents for the transaction series. Stated rather than hidden behind a `::bigint` cast.
+ * The sort is NUMERIC (D-91, D-92): see `ORDER_BY_NR`. This docstring used to say the sort was
+ * lexical, so tender 10 read back before tender 2.
  */
 export async function readTransactionPayments(
   db: Db,
   transactionId: string,
 ): Promise<TransactionPaymentRow[]> {
   return appendOnly(db).query<TransactionPaymentRow>(
-    `SELECT ${PAYMENT_COLUMNS} FROM transaction_payment WHERE transaction_id = $1 ORDER BY nr ASC`,
+    `SELECT ${PAYMENT_COLUMNS} FROM transaction_payment WHERE transaction_id = $1 ${ORDER_BY_NR}`,
     [transactionId],
   );
 }
