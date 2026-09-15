@@ -247,7 +247,11 @@ export async function appendTransaction(
     readonly suffix: string;
     /** Defaults to the value object's own `nr`, so a round trip cannot disagree with itself. */
     readonly nr?: string;
-    readonly digest: string;
+    /**
+     * `null` writes a transaction with NO digest and no version: the pre-U-5 shape, and the only
+     * state in which `verifyStoredReceipt` answers `'nothing-to-compare'` (D-86).
+     */
+    readonly digest: string | null;
     /**
      * The `RENDERER_VERSION` the digest belongs to (D-76, migration `0002` §8). Defaults to the
      * current one. The schema requires it and the digest to be null together, so a fixture cannot
@@ -302,7 +306,7 @@ export async function appendTransaction(
       ID.signingKey,
       ID.chainSegment,
       options.digest,
-      options.rendererVersion ?? RENDERER_VERSION,
+      options.digest === null ? null : (options.rendererVersion ?? RENDERER_VERSION),
     ],
   );
   return { transactionId: id, source: options.source };

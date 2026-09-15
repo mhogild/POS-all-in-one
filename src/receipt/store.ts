@@ -230,21 +230,29 @@ export async function readReceiptDigest(
 /**
  * What a tamper-evidence check found. Every field is a fact, not a verdict, except `status`.
  *
- * ⚠️ `status` IS FOUR-VALUED, NOT A BOOLEAN, and that is D-79's whole point. `rendered_receipt` is
+ * ⚠️ `status` IS FIVE-VALUED, NOT A BOOLEAN. `rendered_receipt` is
  * `UNIQUE (transaction_id, renderer_version)` and legitimately holds several versions side by side,
  * so "you asked about a rendering that is not the one this transaction issued" is a real and
- * innocent answer. Reporting it as `intact: false` — which is what this function did before
- * migration `0002` — makes a tamper-detector cry wolf on every genuine document the moment
- * `RENDERER_VERSION` is bumped, and **a tamper-detector that cries wolf is one that gets ignored.**
+ * innocent answer (D-79). But the statuses are split so that **every state that should worry an
+ * auditor is an alarm of its own** (D-86): a disagreement, and a missing issued document. The quiet
+ * statuses are the ones where nothing was on record to check.
  */
 export type ReceiptIntegrityStatus =
-  /** The stored bytes hash to the digest the journal recorded for this very version. */
+  /** The stored bytes at the issued version hash to the digest the journal recorded. */
   | 'intact'
-  /** Both sides are present for the issued version and they DISAGREE. This is the alarm. */
+  /** ALARM. Both sides are present for the issued version and they DISAGREE. */
   | 'mismatch'
-  /** The version asked about is not the one the journal recorded a digest for. NOT an alarm. */
+  /**
+   * ALARM. The journal recorded a digest and the version it belongs to, and there is NO stored
+   * document at that version. A statutory receipt the journal says was issued is missing (D-86).
+   */
+  | 'missing-issued-receipt'
+  /**
+   * Not an alarm, and reachable ONLY when the caller explicitly names a version other than the
+   * issued one. No digest is on record for that version, so nothing was compared.
+   */
   | 'not-the-issued-version'
-  /** No receipt row, or no journal digest, at any version. Nothing was compared. */
+  /** Not an alarm. The journal holds no digest for this transaction, so nothing was compared. */
   | 'nothing-to-compare';
 
 export interface ReceiptIntegrity {
@@ -252,16 +260,20 @@ export interface ReceiptIntegrity {
   /**
    * `true` only for `status === 'intact'`.
    *
-   * ⚠️ `false` here NO LONGER MEANS "tampered with" — read `status` before drawing a conclusion.
-   * Kept as a convenience for the common "is this the document as issued?" question, and typed as a
-   * derived field rather than an independent one so the two cannot drift apart.
+   * ⚠️ `false` does NOT by itself mean "tampered with". Read `status` before drawing a conclusion.
+   * Derived from `status` so the two cannot drift apart.
    */
   readonly intact: boolean;
   /** The digest recorded on the journal row at append time, if any. */
   readonly journalDigest: string | undefined;
   /** The version that digest belongs to — the ISSUED version — if the journal recorded one. */
   readonly issuedRendererVersion: string | undefined;
-  /** The digest of the bytes actually stored at the version asked about, if that row exists. */
+  /**
+   * The version whose stored bytes were examined: the caller's `rendererVersion` when given,
+   * otherwise the issued version. `undefined` only when neither exists.
+   */
+  readonly checkedRendererVersion: string | undefined;
+  /** The digest of the bytes actually stored at `checkedRendererVersion`, if that row exists. */
   readonly storedDigest: string | undefined;
 }
 
@@ -280,40 +292,51 @@ export interface ReceiptIntegrity {
  * survive being found.
  *
  * ===========================================================================
+ * STRICT BY DEFAULT (D-86)
+ * ===========================================================================
+ *
+ * **Omit `rendererVersion` and the check runs against the journal's ISSUED version**, so the default
+ * call always compares bytes to digest whenever the journal has one. It answers `'intact'`,
+ * `'mismatch'`, `'missing-issued-receipt'` or, with no digest on record, `'nothing-to-compare'`.
+ *
+ * Before D-86 the version was required, and a caller passing the CURRENT `RENDERER_VERSION` after a
+ * version bump got the non-alarm `'not-the-issued-version'` for every historical receipt, tampered
+ * or not. Passing a version is now an explicit request to look at one particular rendering.
+ *
+ * ===========================================================================
  * THE VERSION IS THREADED INTO **BOTH** LOOKUPS (D-79)
  * ===========================================================================
  *
- * Adding `journal_transaction.receipt_renderer_version` fixes nothing on its own. If this function
- * selected `rendered_receipt` by version while still reading `receipt_digest` unconditionally, it
- * would keep comparing v2's bytes to v1's digest — the exact false alarm the column exists to
- * remove, now with a column that makes it *look* handled.
- *
- * So: the journal's digest is read WITH the version it belongs to, and a `rendererVersion` that is
- * not that version returns `'not-the-issued-version'` — a **distinct** result, never `'mismatch'`.
- * The bytes for that version may well exist and be perfectly genuine; there is simply no digest on
- * record to compare them against, and saying "tampered" would be a lie about a document nobody
- * touched.
+ * The journal's digest is read WITH the version it belongs to. An explicit `rendererVersion` that is
+ * not that version returns `'not-the-issued-version'`, never `'mismatch'`: the bytes for that
+ * version may be perfectly genuine, and there is no digest on record to compare them against.
  */
 export async function verifyStoredReceipt(
   db: Db,
   transactionId: string,
-  rendererVersion: string,
+  rendererVersion?: string,
 ): Promise<ReceiptIntegrity> {
-  const stored = await readRenderedReceipt(db, transactionId, rendererVersion);
   const journal = await readReceiptDigest(db, transactionId);
+  const checkedRendererVersion = rendererVersion ?? journal?.rendererVersion;
+  const stored =
+    checkedRendererVersion === undefined
+      ? undefined
+      : await readRenderedReceipt(db, transactionId, checkedRendererVersion);
   const storedDigest = stored === undefined ? undefined : receiptDigest(stored.bytes);
 
   const facts = {
     journalDigest: journal?.digest,
     issuedRendererVersion: journal?.rendererVersion,
+    checkedRendererVersion,
     storedDigest,
   } as const;
 
   const status = ((): ReceiptIntegrityStatus => {
-    if (journal === undefined || storedDigest === undefined) return 'nothing-to-compare';
-    // Checked BEFORE comparing the digests, not after. The other order would report `'mismatch'`
-    // for a different-but-genuine rendering, which is precisely the conflation D-79 forbids.
-    if (journal.rendererVersion !== rendererVersion) return 'not-the-issued-version';
+    if (journal === undefined) return 'nothing-to-compare';
+    // Checked BEFORE looking at the bytes. The other order would report `'mismatch'` or
+    // `'missing-issued-receipt'` for a different-but-genuine rendering, the conflation D-79 forbids.
+    if (checkedRendererVersion !== journal.rendererVersion) return 'not-the-issued-version';
+    if (storedDigest === undefined) return 'missing-issued-receipt';
     return storedDigest === journal.digest ? 'intact' : 'mismatch';
   })();
 

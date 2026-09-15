@@ -246,10 +246,24 @@ The two columns are **null together or set together**, enforced by
 `CHECK ((receipt_digest IS NULL) = (receipt_renderer_version IS NULL))`.
 
 > ⚠️ **The column alone fixes nothing.** `verifyStoredReceipt` threads the version into **both**
-> lookups, and returns a **distinct** result — `'not-the-issued-version'` — for a version that was
-> never the issued one. **Never `intact: false`.** Conflating "this is a different rendering" with
-> "this document has been tampered with" is what makes a tamper-detector ignorable, and this one
-> guards a five-year statutory record.
+> lookups. Conflating "this is a different rendering" with "this document has been tampered with"
+> is what makes a tamper-detector ignorable, and this one guards a five-year statutory record.
+
+**`verifyStoredReceipt(db, transactionId, rendererVersion?)` is strict by default (D-86).** With
+`rendererVersion` omitted it checks the journal's **issued** version, so the default call compares
+bytes to digest whenever a digest exists. Its `status` is one of five values:
+
+| `status` | When | Alarm? |
+|---|---|---|
+| `'intact'` | the stored bytes at the issued version hash to the journal digest | no |
+| `'mismatch'` | both are present for the issued version and disagree | **yes** |
+| `'missing-issued-receipt'` | the journal has a digest and issued version, and no `rendered_receipt` row exists at that version | **yes** |
+| `'not-the-issued-version'` | the caller **explicitly** named a version other than the issued one. Nothing was compared | no |
+| `'nothing-to-compare'` | the journal holds no digest for the transaction | no |
+
+`intact` is `true` only for `'intact'`. The result also reports `journalDigest`,
+`issuedRendererVersion`, `checkedRendererVersion` and `storedDigest`, so a caller can see why it
+got its answer.
 
 ---
 

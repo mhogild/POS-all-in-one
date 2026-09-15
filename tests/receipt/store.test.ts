@@ -383,6 +383,7 @@ describe('receipt_digest — an APPEND-TIME input that matches a fresh render (D
       intact: true,
       journalDigest: rendered.digest,
       issuedRendererVersion: RENDERER_VERSION,
+      checkedRendererVersion: RENDERER_VERSION,
       storedDigest: rendered.digest,
     });
   });
@@ -513,10 +514,13 @@ describe('the digest is versioned, and a different rendering is not a tamper ala
     expect(integrity.storedDigest).not.toBe(integrity.journalDigest);
   });
 
-  it('reports nothing-to-compare for a version with no stored document at all', async () => {
+  it('reports an explicitly named version with no stored document as not-the-issued-version', async () => {
+    // Before D-86 this was `'nothing-to-compare'`. That status now means only "the journal holds no
+    // digest". A version the caller named that is not the issued one is `'not-the-issued-version'`
+    // whether or not bytes exist for it.
     const { db, transactionId } = await twoVersions('a3');
     const integrity = await verifyStoredReceipt(db, transactionId, 'text-40col-da-v99');
-    expect(integrity.status).toBe('nothing-to-compare');
+    expect(integrity.status).toBe('not-the-issued-version');
     expect(integrity.storedDigest).toBeUndefined();
     // Nothing was compared, so nothing is intact. Same false-pass mutant as above.
     expect(integrity.intact).toBe(false);
@@ -553,17 +557,152 @@ describe('the digest is versioned, and a different rendering is not a tamper ala
     expect(integrity.status).toBe('not-the-issued-version');
     expect(integrity.intact).toBe(false);
 
-    // And the control: asking about the version that WAS issued finds no bytes stored for it, so
-    // there is nothing to compare — not a mismatch, and certainly not intact.
+    // And the control: the version that WAS issued has no bytes stored for it. The journal says a
+    // document was issued at HISTORIC and it is not there, so that is an ALARM (D-86), whether the
+    // caller names the version or takes the default.
     const atIssued = await verifyStoredReceipt(db, transactionId, HISTORIC);
-    expect(atIssued.status).toBe('nothing-to-compare');
+    expect(atIssued.status).toBe('missing-issued-receipt');
     expect(atIssued.issuedRendererVersion).toBe(HISTORIC);
+    const byDefault = await verifyStoredReceipt(db, transactionId);
+    expect(byDefault.status).toBe('missing-issued-receipt');
+    expect(byDefault.checkedRendererVersion).toBe(HISTORIC);
+    expect(byDefault.intact).toBe(false);
   });
 
   // The schema-level pairing — `(receipt_digest IS NULL) = (receipt_renderer_version IS NULL)`,
   // without which `readReceiptDigest` could be handed a digest it cannot attribute to any version —
   // is proved by real insert in `tests/db/migration-0002.test.ts`, which has the row-building
   // helper for it.
+});
+
+/**
+ * D-86 — the integrity check is STRICT BY DEFAULT, and a missing issued receipt is an alarm.
+ *
+ * One test per status, each reached through the call a caller is most likely to write:
+ * `verifyStoredReceipt(db, tx)` with no version. `'not-the-issued-version'` is the exception, and
+ * that is the point: it is reachable only by naming a version explicitly.
+ */
+describe('verifyStoredReceipt is strict by default (D-86)', () => {
+  async function issued(suffix: string, withReceipt: boolean) {
+    const db = await migratedDb();
+    await seed(db);
+    const src = source();
+    const rendered = render(src);
+    const { transactionId } = await appendTransaction(db, {
+      suffix,
+      digest: rendered.digest,
+      source: src,
+    });
+    if (withReceipt) await appendRenderedReceipt(db, { id: RECEIPT_ID, transactionId, rendered });
+    return { db, transactionId, rendered };
+  }
+
+  it('intact: the default call compares the issued bytes to the journal digest', async () => {
+    const { db, transactionId, rendered } = await issued('d1', true);
+    expect(await verifyStoredReceipt(db, transactionId)).toEqual({
+      status: 'intact',
+      intact: true,
+      journalDigest: rendered.digest,
+      issuedRendererVersion: RENDERER_VERSION,
+      checkedRendererVersion: RENDERER_VERSION,
+      storedDigest: rendered.digest,
+    });
+  });
+
+  it('mismatch: ONE tampered byte at the issued version, found by the default call', async () => {
+    const { db, transactionId, rendered } = await issued('d2', true);
+    // Tamper the way someone with database access would: bypass the application and rewrite the
+    // stored document in place. This raw handle is not wrapped in U-1's guard, which is exactly the
+    // threat the digest exists for. One bit of one byte, flipped.
+    const tampered = Uint8Array.from(rendered.bytes);
+    tampered[10] = (tampered[10] ?? 0) ^ 0x01;
+    await db.query('UPDATE rendered_receipt SET bytes = $1 WHERE id = $2', [
+      Buffer.from(tampered),
+      RECEIPT_ID,
+    ]);
+
+    const integrity = await verifyStoredReceipt(db, transactionId);
+    expect(integrity.status).toBe('mismatch');
+    expect(integrity.intact).toBe(false);
+    expect(integrity.checkedRendererVersion).toBe(RENDERER_VERSION);
+    expect(integrity.journalDigest).toBe(rendered.digest);
+    expect(integrity.storedDigest).toBe(receiptDigest(tampered));
+  });
+
+  it('missing-issued-receipt: the journal has a digest and the document is not there', async () => {
+    const { db, transactionId, rendered } = await issued('d3', false);
+    const integrity = await verifyStoredReceipt(db, transactionId);
+    expect(integrity.status).toBe('missing-issued-receipt');
+    expect(integrity.intact).toBe(false);
+    expect(integrity.journalDigest).toBe(rendered.digest);
+    expect(integrity.storedDigest).toBeUndefined();
+  });
+
+  it('missing-issued-receipt: after a version bump, when only a re-render at the new version is stored', async () => {
+    // The scenario D-86 was raised about. The issued document at the OLD version is absent and a
+    // genuine re-render exists at the current one. The default call must not be distracted by it.
+    const db = await migratedDb();
+    await seed(db);
+    const src = source();
+    const rendered = render(src);
+    const { transactionId } = await appendTransaction(db, {
+      suffix: 'd4',
+      digest: rendered.digest,
+      rendererVersion: 'text-40col-da-v0-historic',
+      source: src,
+    });
+    await appendRenderedReceipt(db, { id: RECEIPT_ID, transactionId, rendered });
+
+    expect((await verifyStoredReceipt(db, transactionId)).status).toBe('missing-issued-receipt');
+    // Naming the current version explicitly is still the innocent answer, and only then.
+    const explicit = await verifyStoredReceipt(db, transactionId, RENDERER_VERSION);
+    expect(explicit.status).toBe('not-the-issued-version');
+    expect(explicit.intact).toBe(false);
+  });
+
+  it('not-the-issued-version: only when the caller explicitly names another version', async () => {
+    const { db, transactionId } = await issued('d5', true);
+    const other = await verifyStoredReceipt(db, transactionId, 'text-40col-da-v2');
+    expect(other.status).toBe('not-the-issued-version');
+    expect(other.checkedRendererVersion).toBe('text-40col-da-v2');
+    // Control: the same transaction through the default call is compared, and is intact.
+    expect((await verifyStoredReceipt(db, transactionId)).status).toBe('intact');
+  });
+
+  it('nothing-to-compare: only when the journal holds no digest', async () => {
+    const db = await migratedDb();
+    await seed(db);
+    const src = source();
+    const rendered = render(src);
+    const { transactionId } = await appendTransaction(db, {
+      suffix: 'd6',
+      digest: null,
+      source: src,
+    });
+    // Bytes exist, and still nothing can be compared: there is no digest on record.
+    await appendRenderedReceipt(db, { id: RECEIPT_ID, transactionId, rendered });
+
+    const byDefault = await verifyStoredReceipt(db, transactionId);
+    expect(byDefault.status).toBe('nothing-to-compare');
+    expect(byDefault.intact).toBe(false);
+    expect(byDefault.journalDigest).toBeUndefined();
+    expect(byDefault.checkedRendererVersion).toBeUndefined();
+    const explicit = await verifyStoredReceipt(db, transactionId, RENDERER_VERSION);
+    expect(explicit.status).toBe('nothing-to-compare');
+    expect(explicit.storedDigest).toBe(rendered.digest);
+  });
+
+  it('the status union is exactly the five statuses tested above', () => {
+    // Adding a sixth status without a test here breaks this object literal at typecheck.
+    const exhaustive: Record<store.ReceiptIntegrityStatus, true> = {
+      intact: true,
+      mismatch: true,
+      'missing-issued-receipt': true,
+      'not-the-issued-version': true,
+      'nothing-to-compare': true,
+    };
+    expect(Object.keys(exhaustive)).toHaveLength(5);
+  });
 });
 
 describe('rendered_receipt is a PROTECTED journal table (D-15, CONTRACT §7.5)', () => {
