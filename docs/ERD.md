@@ -4,7 +4,7 @@
 (SPEC **AC-16**, PLAN §6 U-6). `docs/ARCHITECTURE.md` said *"no ERD yet, and that is correct —
 the first one is item 2b's deliverable, drawn from the frozen event contract."* This is it.
 
-**Drawn from:** `docs/CONTRACT.md` **v1.2.0** (the frozen contract, §3) ·
+**Drawn from:** `docs/CONTRACT.md` **v1.3.0** (the frozen contract, §3; drawn at v1.2.0 and brought up to v1.3.0 with `0002`) ·
 **checked against:** the schema `db/migrations/0001_event_core.sql` and
 `db/migrations/0002_saft_and_replay_corrections.sql` build together, as they actually stand.
 

@@ -1,14 +1,38 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.2.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.3.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
 **Changed in 1.2.0** (re-review): chain-fork detection strengthened to catch the cross-segment case
 (§3.3), and `signature`/`previous_signature` bounded at `String999`.
+**Changed in 1.3.0** (build unit U-S1, migration `0002`, with review round 1): every caller-visible
+change is listed here.
+- **Schema (`0002`).** `journal_transaction.trans_type` bounded 1..36 · `transaction_payment.nr`
+  added, `NOT NULL`, with business key `UNIQUE (transaction_id, nr)` · `transaction_line.description`
+  added, nullable, 1..255 (§3.5–§3.6) · `journal_transaction.saft_predefined_basic_id` added,
+  nullable, 11001..11999 · `journal_event.saft_predefined_basic_id` widened to 13001..13999 ·
+  `journal_transaction.training_id` retyped to `boolean NOT NULL`, no `DEFAULT` ·
+  `cash_register.register_id` and `employee.emp_id` refuse surrounding whitespace, `;`, CR and LF ·
+  `journal_transaction.receipt_renderer_version` added, null together with `receipt_digest` (§3.7).
+  **`0002` refuses a database whose `journal_transaction` or `transaction_payment` holds rows (D-87).**
+- **`src/journal/repository.ts`.** `TransactionPaymentInput.nr` is **required**; payments
+  deduplicate on `(transaction_id, nr)`, not `id`, and `readTransactionPayments` orders by `nr`.
+  `JournalTransactionInput.trainingId` is `boolean` (was `string | null`) and defaults to `false`; new
+  optional `saftPredefinedBasicId` and `receiptRendererVersion`. `TransactionLineInput` gains
+  optional `description`. Row types: `training_id` is `boolean`; `receipt_renderer_version`,
+  `saft_predefined_basic_id` and line `description` are new.
+- **`src/receipt/store.ts`.** `readReceiptDigest` returns `{ digest, rendererVersion }` instead of
+  a bare string. `verifyStoredReceipt(db, transactionId, rendererVersion?)`: the version is now
+  optional and defaults to the journal's issued version (D-86). `ReceiptIntegrity` gains `status`
+  (five values, §3.7), `issuedRendererVersion` and `checkedRendererVersion`; `intact` is `true` only
+  for `status === 'intact'`.
+- **`src/receipt/render.ts`.** `ReceiptSource.trainingId` is a **required `boolean`** (was an
+  optional string whose presence meant "training"); any non-boolean throws. Display caps now mirror
+  the columns: `transType` 36 (was 200), line `description` 255 (was 200).
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
-`db/migrations/0001_event_core.sql` · `src/db/port.ts`.
+`db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` · `src/db/port.ts`.
 
 > **What this document is.** The frozen agreement that units U-1 through U-6 build against, in
 > prose, so it can be read cold by someone who was not in the room. **No unit may change anything
