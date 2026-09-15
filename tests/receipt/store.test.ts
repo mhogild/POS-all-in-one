@@ -220,11 +220,11 @@ describe('rendered_receipt — retrievable and printable on demand (§ 22, § 64
     await appendRenderedReceipt(db, {
       id: '018f5f6e-0005-7000-8000-00000000c002',
       transactionId,
-      rendered: { ...rendered, rendererVersion: 'text-40col-da-v2' },
+      rendered: { ...rendered, rendererVersion: 'text-40col-da-v9' },
     });
 
     const all = await readRenderedReceipts(db, transactionId);
-    expect(all.map((r) => r.rendererVersion)).toEqual(['text-40col-da-v1', 'text-40col-da-v2']);
+    expect(all.map((r) => r.rendererVersion)).toEqual([RENDERER_VERSION, 'text-40col-da-v9']);
   });
 
   it('orders versions by BYTE order, and MEASURES whether that discriminates on this leg (F-7)', async () => {
@@ -449,7 +449,7 @@ describe('receipt_digest — an APPEND-TIME input that matches a fresh render (D
  */
 describe('the digest is versioned, and a different rendering is not a tamper alarm (D-76, D-79)', () => {
   /** A second renderer version's bytes for the same transaction, stored alongside the first. */
-  const OTHER_VERSION = 'text-40col-da-v2';
+  const OTHER_VERSION = 'text-40col-da-v9';
   const OTHER_RECEIPT_ID = '018f5f6e-0005-7000-8000-00000000c0f2';
 
   async function twoVersions(suffix: string): Promise<{
@@ -662,9 +662,9 @@ describe('verifyStoredReceipt is strict by default (D-86)', () => {
 
   it('not-the-issued-version: only when the caller explicitly names another version', async () => {
     const { db, transactionId } = await issued('d5', true);
-    const other = await verifyStoredReceipt(db, transactionId, 'text-40col-da-v2');
+    const other = await verifyStoredReceipt(db, transactionId, 'text-40col-da-v9');
     expect(other.status).toBe('not-the-issued-version');
-    expect(other.checkedRendererVersion).toBe('text-40col-da-v2');
+    expect(other.checkedRendererVersion).toBe('text-40col-da-v9');
     // Control: the same transaction through the default call is compared, and is intact.
     expect((await verifyStoredReceipt(db, transactionId)).status).toBe('intact');
   });

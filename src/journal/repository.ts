@@ -402,6 +402,9 @@ export async function readTransactionByEventId(
  * share an `nr`, so the order is total and needs no further key.
  *
  * NOT `nr::bigint`: a legal 20–36-digit `nr` overflows `bigint` and the read would throw.
+ *
+ * `src/receipt/render.ts` `compareNr` is the same rule in TypeScript, so a receipt rendered from
+ * these rows and one rendered from the value object cannot order differently.
  */
 const ORDER_BY_NR = 'ORDER BY char_length(nr) ASC, nr COLLATE "C" ASC';
 

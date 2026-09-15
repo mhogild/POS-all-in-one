@@ -65,6 +65,10 @@ export function line(overrides: Partial<ReceiptLine> = {}): ReceiptLine {
 
 export function payment(overrides: Partial<ReceiptPayment> = {}): ReceiptPayment {
   return {
+    // The tender's ordinal in the SAF-T `payment` sequence, and the renderer's ordering key (D-92).
+    // A test with more than one tender must give each its own, exactly as the schema's
+    // `UNIQUE (transaction_id, nr)` would demand.
+    nr: '1',
     paymentType: '101',
     label: 'Kontant',
     amountMinor: 5000n,
@@ -145,12 +149,13 @@ export const GOLDEN: ReadonlyArray<{ readonly name: string; readonly source: Rec
       ],
       payments: [
         payment({
+          nr: '1',
           amountMinor: 2500n,
           curCode: 'EUR',
           exchRt: '7.460000',
           digitalPaymentRef: 'MP-9988',
         }),
-        payment({ paymentType: '102', label: 'Dankort', amountMinor: 2500n }),
+        payment({ nr: '2', paymentType: '102', label: 'Dankort', amountMinor: 2500n }),
       ],
     }),
   },
@@ -318,18 +323,16 @@ export async function appendTransaction(
  * Writes the transaction's payments.
  *
  * ✅ `transaction_payment` now HAS a business key — `(transaction_id, nr)`, added by migration
- * `0002` §2 (D-21) — so the row id no longer has to be deterministic. `nr` is the tender's ordinal
- * within this transaction, taken from the array position, which is the order the value object
- * presents them in.
+ * `0002` §2 (D-21) — so the row id no longer has to be deterministic. `nr` is the value object's
+ * own `payment.nr` (D-92). It used to be the array position, which only coincided with the tender's
+ * identity for as long as the renderer ignored `nr`.
  */
 export async function appendPayments(
   db: Db,
   transactionId: string,
   payments: readonly ReceiptPayment[],
 ): Promise<void> {
-  let ordinal = 0;
   for (const p of payments) {
-    ordinal += 1;
     await db.query(
       `INSERT INTO transaction_payment (
           id, transaction_id, nr, payment_type, amount_minor, emp_id, cur_code, exch_rt, digital_payment_ref)
@@ -337,7 +340,7 @@ export async function appendPayments(
       [
         nextRowId(),
         transactionId,
-        String(ordinal),
+        p.nr,
         p.paymentType,
         p.amountMinor,
         p.empId,

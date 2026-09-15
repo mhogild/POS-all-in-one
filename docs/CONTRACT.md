@@ -33,7 +33,10 @@ change is listed here.
   for `status === 'intact'`.
 - **`src/receipt/render.ts`.** `ReceiptSource.trainingId` is a **required `boolean`** (was an
   optional string whose presence meant "training"); any non-boolean throws. Display caps now mirror
-  the columns: `transType` 36 (was 200), line `description` 255 (was 200).
+  the columns: `transType` 36 (was 200), line `description` 255 (was 200). `ReceiptPayment.nr` is
+  **required**, and tenders are ordered by `nr`, no longer by content; lines and tenders share the
+  SQL reads' numeric rule (`compareNr`), and a non-canonical or duplicated `nr` on a line, a tender or
+  the transaction throws (D-92). `RENDERER_VERSION` is `text-40col-da-v2`.
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` · `src/db/port.ts`.

@@ -124,14 +124,16 @@ async function rebuildSource(db: Db, transactionId: string): Promise<ReceiptSour
   const lineRows = await db.query<LineRow>(
     `SELECT nr, line_id, line_type, amnt_tp, line_amnt_in_minor, line_amnt_ex_minor,
             art_id, description, qnt, tax_rule
-       FROM transaction_line WHERE transaction_id = $1 ORDER BY nr`,
+       FROM transaction_line WHERE transaction_id = $1
+      ORDER BY char_length(nr), nr COLLATE "C"`,
     [transactionId],
   );
   // ORDER BY nr, not ORDER BY id (D-21, migration `0002` §2). `id` is a caller-minted uuid whose
   // order carries no business meaning and changes when a replay re-mints it.
   const paymentRows = await db.query<PaymentRow>(
     `SELECT nr, payment_type, amount_minor, emp_id, cur_code, exch_rt, digital_payment_ref
-       FROM transaction_payment WHERE transaction_id = $1 ORDER BY nr`,
+       FROM transaction_payment WHERE transaction_id = $1
+      ORDER BY char_length(nr), nr COLLATE "C"`,
     [transactionId],
   );
 
@@ -167,6 +169,8 @@ async function rebuildSource(db: Db, transactionId: string): Promise<ReceiptSour
   }));
 
   const payments: ReceiptPayment[] = paymentRows.map((r) => ({
+    // The renderer's tender ordering key since D-92, so a rebuild must carry it.
+    nr: r.nr,
     paymentType: r.payment_type,
     amountMinor: r.amount_minor,
     empId: r.emp_id,

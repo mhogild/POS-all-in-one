@@ -253,8 +253,8 @@ describe('render — determinism (PLAN §6 U-5 verification 1)', () => {
         line({ nr: '10', lineId: 'L10', description: 'Te' }),
       ],
       payments: [
-        payment({ paymentType: '101', label: 'Kontant', amountMinor: 2500n }),
-        payment({ paymentType: '102', label: 'Dankort', amountMinor: 2500n }),
+        payment({ nr: '1', paymentType: '101', label: 'Kontant', amountMinor: 2500n }),
+        payment({ nr: '2', paymentType: '102', label: 'Dankort', amountMinor: 2500n }),
       ],
     });
     const backwards = source({
@@ -300,9 +300,9 @@ describe('render — payment ordering is independent of the caller (F-5)', () =>
 
   it('renders the same bytes for every permutation of a mixed tender list', () => {
     const digests = digestsOverPermutations([
-      payment({ paymentType: '102', label: 'Dankort', amountMinor: 2500n }),
-      payment({ paymentType: '101', label: 'Kontant', amountMinor: 1500n }),
-      payment({ paymentType: '101', label: 'Kontant', amountMinor: 1000n, digitalPaymentRef: 'X' }),
+      payment({ nr: '1', paymentType: '102', label: 'Dankort', amountMinor: 2500n }),
+      payment({ nr: '2', paymentType: '101', label: 'Kontant', amountMinor: 1500n }),
+      payment({ nr: '10', paymentType: '101', label: 'Kontant', amountMinor: 1000n, digitalPaymentRef: 'X' }),
     ]);
     expect(digests.size, 'array order must not be observable in the bytes').toBe(1);
   });
@@ -313,25 +313,89 @@ describe('render — payment ordering is independent of the caller (F-5)', () =>
     // SHARED a sort key and RENDERED DIFFERENTLY — the same two payments in two array orders
     // produced different bytes, which is precisely what that function exists to prevent. The
     // sanitisation boundary now collapses `''` to `undefined`, so the two agree by construction.
-    const empty = payment({ paymentType: '101', label: '', amountMinor: 2500n });
-    const absent = payment({ paymentType: '101', label: undefined, amountMinor: 2500n });
+    const empty = payment({ nr: '1', paymentType: '101', label: '', amountMinor: 2500n });
+    const absent = payment({ nr: '2', paymentType: '101', label: undefined, amountMinor: 2500n });
     expect(render(source({ payments: [empty, absent] })).digest).toBe(
       render(source({ payments: [absent, empty] })).digest,
     );
   });
 
   it('renders two identical split tenders identically, and their order is unobservable', () => {
-    // The tie case the content sort relies on: two legitimate 25,00 cash tenders on one 50,00 sale
-    // tie on every field, so their relative order cannot reach the bytes. Named for this hazard,
-    // and now actually exercising it by rendering both orders of two distinct objects that compare
-    // equal on every field.
-    const a = payment({ amountMinor: 2500n });
-    const b = payment({ amountMinor: 2500n });
+    // Two legitimate 25,00 cash tenders on one 50,00 sale tie on every CONTENT field. Before D-92
+    // the renderer sorted by content and relied on that tie being unobservable; it now sorts by
+    // `nr`, which the two tenders do NOT share, so both array orders render identically by
+    // construction. Still rendered both ways, because that is the hazard the name promises.
+    const a = payment({ nr: '1', amountMinor: 2500n });
+    const b = payment({ nr: '2', amountMinor: 2500n });
     expect(a).not.toBe(b);
     const forwards = render(source({ payments: [a, b] }));
     const backwards = render(source({ payments: [b, a] }));
     expect(backwards.bytes).toEqual(forwards.bytes);
     expect(receiptText(forwards.bytes).split('Kontant (101)').length - 1).toBe(2);
+  });
+});
+
+describe('render — nr is the one ordering, for lines AND tenders (D-91/D-92)', () => {
+  /** The printed tender names, top to bottom. */
+  const tenderOrder = (src: ReceiptSource): string[] => {
+    const all = lines(render(src).bytes);
+    const start = all.indexOf('BETALING');
+    return all.slice(start + 1, all.indexOf(RULE, start)).map((l) => l.split('  ')[0] ?? '');
+  };
+
+  it('orders tenders by nr, where content order would put them the other way round', () => {
+    // 101 sorts before 102 by content, and 10,00 before 20,00. Both content keys say Kontant first;
+    // `nr` says Dankort first. Only an `nr` sort prints Dankort on top.
+    const src = source({
+      transAmntInMinor: 3000n,
+      transAmntExMinor: 2400n,
+      payments: [
+        payment({ nr: '2', paymentType: '101', label: 'Kontant', amountMinor: 1000n }),
+        payment({ nr: '1', paymentType: '102', label: 'Dankort', amountMinor: 2000n }),
+      ],
+    });
+    expect(tenderOrder(src)).toEqual(['Dankort (102)', 'Kontant (101)']);
+  });
+
+  it('orders tender 10 after tender 9, and the same bytes arrive from any array order', () => {
+    const numbered = Array.from({ length: 11 }, (_, i) =>
+      payment({ nr: String(i + 1), label: `T${i + 1}`, amountMinor: BigInt(100 * (20 - i)) }),
+    );
+    const forwards = source({ payments: numbered });
+    const shuffled = source({
+      payments: [7, 10, 0, 3, 9, 1, 5, 8, 2, 6, 4].map((i) => numbered[i] as ReceiptPayment),
+    });
+    expect(tenderOrder(forwards)).toEqual(numbered.map((p) => `${p.label} (101)`));
+    expect(render(shuffled).bytes).toEqual(render(forwards).bytes);
+  });
+
+  it('REFUSES a non-canonical nr on a line, a tender and the transaction — what the schema refuses', () => {
+    // `render` runs BEFORE the row is inserted (D-14), so a value `0002` §9 will refuse must be
+    // refused here too — otherwise a receipt is produced for a sale that can never be recorded.
+    // It is also what makes the renderer's order and the SQL read's order the same rule.
+    for (const bad of ['a', '1a', '01', '0', '-1', '1.0', '1x', '\u0661']) {
+      const shown = JSON.stringify(bad);
+      expect(() => render(source({ lines: [line({ nr: bad })] })), `line ${shown}`).toThrow(
+        /lines\[0\]\.nr must be a positive decimal with no leading zero/,
+      );
+      expect(() => render(source({ payments: [payment({ nr: bad })] })), `tender ${shown}`).toThrow(
+        /payments\[0\]\.nr must be a positive decimal with no leading zero/,
+      );
+      expect(() => render(source({ nr: bad as never })), `transaction ${shown}`).toThrow(
+        /^render: nr must be a positive decimal with no leading zero/,
+      );
+    }
+  });
+
+  it('REFUSES two lines or two tenders sharing an nr — the order would be a guess', () => {
+    // `UNIQUE (transaction_id, nr)` refuses this at append; the renderer refuses it first, because
+    // with a tie there is no single order for SQL and render to agree on.
+    expect(() =>
+      render(source({ lines: [line({ nr: '2', lineId: 'A' }), line({ nr: '2', lineId: 'B' })] })),
+    ).toThrow(/lines\[1\]\.nr "2" duplicates lines\[0\]\.nr/);
+    expect(() =>
+      render(source({ payments: [payment({ nr: '3' }), payment({ nr: '3', amountMinor: 1n })] })),
+    ).toThrow(/payments\[1\]\.nr "3" duplicates payments\[0\]\.nr/);
   });
 });
 
@@ -985,10 +1049,12 @@ describe('render — the sanitisation boundary (F-2, F-3, NFC)', () => {
     //
     // The boundary validated string CONTENT exhaustively and string LENGTH not at all. It now
     // bounds both, at the schema's own limits wherever the schema has one.
-    expect(() => render(source({ lines: [line({ nr: 'x'.repeat(36) })] }))).not.toThrow();
+    // Digits, so the canonical-decimal rule (D-92) accepts every one of these and only the length
+    // bound can refuse them.
+    expect(() => render(source({ lines: [line({ nr: '9'.repeat(36) })] }))).not.toThrow();
     for (const over of [37, 38, 39, 100]) {
       expect(
-        () => render(source({ lines: [line({ nr: 'x'.repeat(over) })] })),
+        () => render(source({ lines: [line({ nr: '9'.repeat(over) })] })),
         `nr of ${over} characters must be refused, not hang`,
       ).toThrow(/lines\[0\]\.nr is \d+ characters, over the 36 this document allows/);
     }
@@ -1007,6 +1073,7 @@ describe('render — the sanitisation boundary (F-2, F-3, NFC)', () => {
       ['currency', 3, () => render(source({ currency: 'DKKK' as never }))],
       ['lines[0].lineId', 36, () => render(source({ lines: [line({ lineId: 'x'.repeat(37) })] }))],
       ['lines[0].artId', 36, () => render(source({ lines: [line({ artId: 'x'.repeat(37) })] }))],
+      ['payments[0].nr', 36, () => render(source({ payments: [payment({ nr: '9'.repeat(37) })] }))],
       ['payments[0].paymentType', 36, () =>
         render(source({ payments: [payment({ paymentType: 'x'.repeat(37) })] }))],
       ['payments[0].digitalPaymentRef', 999, () =>
@@ -1148,8 +1215,8 @@ describe('render — formatting and refusals', () => {
           transAmntInMinor: 5000n,
           transAmntExMinor: 4000n,
           payments: [
-            payment({ paymentType: '101', label: 'Kontant', amountMinor: 2500n }),
-            payment({ paymentType: '102', label: undefined, amountMinor: 2500n }),
+            payment({ nr: '1', paymentType: '101', label: 'Kontant', amountMinor: 2500n }),
+            payment({ nr: '2', paymentType: '102', label: undefined, amountMinor: 2500n }),
           ],
         }),
       ).bytes,
@@ -1164,7 +1231,10 @@ describe('render — formatting and refusals', () => {
   });
 
   it('publishes a stable renderer version and content type, stored with every document', () => {
-    expect(RENDERER_VERSION).toBe('text-40col-da-v1');
+    // v2 (D-92): tenders are ordered by `nr`, no longer by content. Same bytes for both goldens and
+    // for every source whose tenders' `nr` order matches their content order; different bytes
+    // otherwise, which is why this is a new version and not an edit to v1.
+    expect(RENDERER_VERSION).toBe('text-40col-da-v2');
     expect(RECEIPT_CONTENT_TYPE).toBe('text/plain; charset=utf-8');
     const rendered = render(source());
     expect(rendered.rendererVersion).toBe(RENDERER_VERSION);

@@ -179,6 +179,12 @@ export interface ReceiptLine {
 
 export interface ReceiptPayment {
   /**
+   * `transaction_payment.nr` — the tender's ordinal in the SAF-T `payment` sequence, and THE
+   * ORDERING KEY (D-92). Required: before D-92 tenders were ordered by their content, which could
+   * disagree with the order the journal reads them back in.
+   */
+  readonly nr: string;
+  /**
    * SAF-T `paymentType` — the supplier's own `basicID`, a POINTER to a `basics` row of
    * `basicType` 12. NOT a `12xxx` code (CONTRACT §4.2).
    */
@@ -280,7 +286,7 @@ export interface RenderedReceipt {
  * as issued" survive a renderer change at all. A different presentation (ESC/POS for a thermal
  * printer, a PDF for § 22 delivery) is a NEW VERSION, never an edit to this one.
  */
-export const RENDERER_VERSION = 'text-40col-da-v1';
+export const RENDERER_VERSION = 'text-40col-da-v2';
 
 /**
  * `text/plain` over PDF, deliberately (U-5 judgement call).
@@ -930,10 +936,50 @@ function normaliseTaxRule(rule: unknown, field: string): ReceiptTaxRule {
   return normaliseValue(rule, field, new Set()) as ReceiptTaxRule;
 }
 
+/**
+ * `0002` §9's CHECK, character for character: ASCII digits, no leading zero (D-92).
+ *
+ * `[0-9]`, not `\d`: with the `u` flag or not, `\d` is ASCII-only in JavaScript, but spelling the
+ * range keeps this visibly identical to the SQL.
+ */
+const CANONICAL_NR = /^[1-9][0-9]*$/;
+
+/**
+ * A sequence number (`nr`) — required, bounded like any string, and a canonical positive decimal.
+ *
+ * `render` runs BEFORE the row is inserted (D-14), so it refuses what the schema will refuse rather
+ * than producing a receipt for a sale that can never be recorded. It is also the precondition that
+ * makes `compareNr` numeric.
+ */
+function sequenceNr(value: unknown, field: string): string {
+  const nr = text(value, field, MAX_LENGTH.nr);
+  if (!CANONICAL_NR.test(nr)) {
+    throw new Error(
+      `render: ${field} must be a positive decimal with no leading zero (D-92), got ${JSON.stringify(nr)}`,
+    );
+  }
+  return nr;
+}
+
+/** Refuses two entries sharing an `nr`: with a tie there is no single order to agree on. */
+function assertDistinctNr(items: readonly { readonly nr: string }[], name: string): void {
+  const seen = new Map<string, number>();
+  items.forEach((item, index) => {
+    const first = seen.get(item.nr);
+    if (first !== undefined) {
+      throw new Error(
+        `render: ${name}[${index}].nr ${JSON.stringify(item.nr)} duplicates ${name}[${first}].nr; ` +
+          'UNIQUE (transaction_id, nr) would refuse it, and a tie has no order',
+      );
+    }
+    seen.set(item.nr, index);
+  });
+}
+
 function normaliseLine(line: ReceiptLine, index: number): ReceiptLine {
   const at = `lines[${index}]`;
   return {
-    nr: text(line?.nr, `${at}.nr`, MAX_LENGTH.nr),
+    nr: sequenceNr(line?.nr, `${at}.nr`),
     lineId: text(line?.lineId, `${at}.lineId`, MAX_LENGTH.lineId),
     lineType: text(line?.lineType, `${at}.lineType`, MAX_LENGTH.lineType),
     description: optionalText(line?.description, `${at}.description`, MAX_LENGTH.description),
@@ -949,6 +995,7 @@ function normaliseLine(line: ReceiptLine, index: number): ReceiptLine {
 function normalisePayment(payment: ReceiptPayment, index: number): ReceiptPayment {
   const at = `payments[${index}]`;
   return {
+    nr: sequenceNr(payment?.nr, `${at}.nr`),
     paymentType: text(payment?.paymentType, `${at}.paymentType`, MAX_LENGTH.paymentType),
     amountMinor: amount(payment?.amountMinor, `${at}.amountMinor`),
     empId: text(payment?.empId, `${at}.empId`, MAX_LENGTH.empId),
@@ -961,6 +1008,11 @@ function normalisePayment(payment: ReceiptPayment, index: number): ReceiptPaymen
 
 /** The single entry point to the boundary. `render` calls it first and works only on the result. */
 function normaliseSource(source: ReceiptSource): ReceiptSource {
+  const lines = (source.lines ?? []).map(normaliseLine);
+  const payments = (source.payments ?? []).map(normalisePayment);
+  // Checked on the NORMALISED values, so two spellings that normalise alike cannot slip past.
+  assertDistinctNr(lines, 'lines');
+  assertDistinctNr(payments, 'payments');
   return {
     seller: {
       cvr: text(source.seller?.cvr, 'seller.cvr', MAX_LENGTH.cvr),
@@ -968,7 +1020,7 @@ function normaliseSource(source: ReceiptSource): ReceiptSource {
       locationName: optionalText(source.seller?.locationName, 'seller.locationName', MAX_LENGTH.locationName),
     },
     register: { registerId: text(source.register?.registerId, 'register.registerId', MAX_LENGTH.registerId) },
-    nr: text(source.nr, 'nr', MAX_LENGTH.nr) as ConsecutiveNumber,
+    nr: sequenceNr(source.nr, 'nr') as ConsecutiveNumber,
     transId: text(source.transId, 'transId', MAX_LENGTH.transId) as TransId,
     transType: text(source.transType, 'transType', MAX_LENGTH.transType),
     transDate: text(source.transDate, 'transDate', MAX_LENGTH.transDate),
@@ -987,8 +1039,8 @@ function normaliseSource(source: ReceiptSource): ReceiptSource {
     correctsTransactionNr: optionalText(source.correctsTransactionNr, 'correctsTransactionNr', MAX_LENGTH.nr),
     signature: text(source.signature, 'signature', MAX_LENGTH.signature),
     previousSignature: text(source.previousSignature, 'previousSignature', MAX_LENGTH.signature),
-    lines: (source.lines ?? []).map(normaliseLine),
-    payments: (source.payments ?? []).map(normalisePayment),
+    lines,
+    payments,
   };
 }
 
@@ -1058,63 +1110,47 @@ function taxRuleKey(rule: ReceiptTaxRule): string {
 }
 
 /**
- * Lines are ordered by `nr`, which `UNIQUE (transaction_id, nr)` guarantees is unique.
+ * THE ordering for lines and tenders — the SQL read's rule, in TypeScript (D-91, D-92).
  *
- * Numeric ascending when every `nr` in the transaction is a non-negative integer (the practical
- * case, and the one where a plain string sort puts line 10 before line 2); otherwise by code
- * point. `nr` is an `IdentificationString36` and nothing forbids a non-numeric one, so both
- * branches are real. `lineId` breaks a tie that the UNIQUE constraint says cannot happen, because
- * "cannot happen" is not a total order.
+ * `src/journal/repository.ts` reads with `ORDER BY char_length(nr), nr COLLATE "C"`. This is that,
+ * clause for clause: shorter first, then code-unit order. Both are numeric order because
+ * `sequenceNr` (and `0002` §9 in the schema) admit only ASCII digits with no leading zero, where
+ * `.length` is `char_length` and a UTF-16 comparison is a byte comparison. One rule on both sides
+ * means a receipt rendered from the value object and one re-derived from the journal cannot order
+ * differently. `tests/receipt/nr-order-agreement.test.ts` runs both on the same shuffled data.
+ *
+ * Returns 0 only for equal `nr`s, which `assertDistinctNr` has already refused, so the sort is total.
  */
-function sortLines(lines: readonly ReceiptLine[]): ReceiptLine[] {
-  const allNumeric = lines.every((line) => /^\d+$/.test(line.nr));
-  return [...lines].sort((a, b) => {
-    if (allNumeric) {
-      const left = BigInt(a.nr);
-      const right = BigInt(b.nr);
-      if (left !== right) return left < right ? -1 : 1;
-    } else if (a.nr !== b.nr) {
-      return a.nr < b.nr ? -1 : 1;
-    }
-    return a.lineId < b.lineId ? -1 : a.lineId > b.lineId ? 1 : 0;
-  });
+export function compareNr(a: string, b: string): number {
+  if (a.length !== b.length) return a.length < b.length ? -1 : 1;
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 /**
- * Payments are ordered by their CONTENT, because `transaction_payment` has no business ordering
- * key — `id uuid PRIMARY KEY` and nothing else (this is D-21, which schedules a `nr` column into
- * U-S1's migration `0002`).
+ * Lines in `nr` order.
  *
- * Sorting by content rather than by array order is what makes the bytes reproducible from a
- * database read, where rows come back in whatever order the planner chose. Two payments that tie
- * on every field render IDENTICALLY — two legitimate 25,00 cash tenders on one 50,00 sale — so
- * their relative order is unobservable in the output and the order is total for our purposes.
+ * This used to be numeric only when every `nr` was digits and code-point order otherwise, with
+ * `lineId` as a tiebreak. The boundary now refuses a non-digit or duplicated `nr`, so neither the
+ * fallback branch nor the tiebreak can be reached, and the rule is the SQL read's.
+ */
+function sortLines(lines: readonly ReceiptLine[]): ReceiptLine[] {
+  return [...lines].sort((a, b) => compareNr(a.nr, b.nr));
+}
+
+/**
+ * Tenders in `nr` order (D-92) — the same rule as lines, and as the SQL read.
  *
- * ⚠️ When D-21's `nr` lands, this should sort by `nr`. That changes no bytes for any transaction
- * whose payments already differ, but it is still a renderer change and therefore a new
- * `RENDERER_VERSION`.
+ * ⚠️ THIS USED TO SORT BY CONTENT (`paymentType`, then amount, then the rest), because
+ * `transaction_payment` had no ordering key until migration `0002` §2 added `nr` (D-21). Content
+ * order and `nr` order agree only by coincidence, so a receipt re-derived from the journal could
+ * list tenders differently from the rows a replay read. Sorting by `nr` is a byte change for any
+ * transaction where the two disagree, hence `RENDERER_VERSION` v2.
+ *
+ * Two identical split tenders (25,00 cash twice) no longer need their tie to be unobservable: they
+ * have different `nr`s.
  */
 function sortPayments(payments: readonly ReceiptPayment[]): ReceiptPayment[] {
-  const key = (p: ReceiptPayment): string =>
-    [
-      p.paymentType,
-      p.amountMinor.toString().padStart(24, '0'),
-      p.empId,
-      p.curCode,
-      p.exchRt,
-      p.digitalPaymentRef,
-      p.label,
-      // No `?? ''` fallbacks: `Array.prototype.join` already renders an absent field as empty,
-      // and the boundary guarantees no field is ever the empty STRING -- `optionalText` collapses
-      // `''` to `undefined`. So absent and empty cannot collide here. Defending against it a
-      // second time would read as though the key still had to, which is what made the original
-      // bug hard to see.
-    ].join(FIELD_SEPARATOR);
-  return [...payments].sort((a, b) => {
-    const left = key(a);
-    const right = key(b);
-    return left < right ? -1 : left > right ? 1 : 0;
-  });
+  return [...payments].sort((a, b) => compareNr(a.nr, b.nr));
 }
 
 // ---------------------------------------------------------------------------
