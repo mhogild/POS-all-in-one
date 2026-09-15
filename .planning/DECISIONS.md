@@ -2095,3 +2095,22 @@ U-4, because the defect already exists on `main` for lines. **Confidence:** high
 **Noted, not acted on:** PGlite reports PostgreSQL **18.3**, while CI's server leg is **17.11**. The
 local leg is therefore a different major version, not only a different driver. That is one more
 reason CI on 17 is the only proof. A later deployment target of 18 would need its own CI leg.
+
+## D-92 · Line, payment and transaction `nr` are canonical positive integers without leading zeros, and one ordering rule governs SQL and the renderer
+**Date:** 2026-09-15 · **Phase:** build (driver) · **Refines:** D-91
+**Found:** `nr` on `transaction_line` and `transaction_payment` is free text up to 36 characters. SAF-T
+types it as `IdentificationString36`, so `ORDER BY nr::bigint` is not even safe. `readTransactionsByNr`
+has the same text-sort defect. The renderer's `sortPayments` orders by *content*, not by `nr`, so the
+database and the receipt can disagree on payment order.
+**Decided:**
+- Migration `0002` (still unmerged) adds `CHECK (nr ~ '^[1-9][0-9]*$')` on all three tables.
+- The reads use `ORDER BY char_length(nr), nr COLLATE "C"`. That is exactly numeric for canonical
+  integers, independent of collation, and cannot overflow. `UNIQUE (transaction_id, nr)` makes the
+  order total.
+- The renderer orders lines and payments by that same rule, and `RENDERER_VERSION` is bumped.
+**This narrows a product choice *inside* the standard.** SAF-T allows any 36-character string; we
+choose to emit canonical integers. It is not presented as a compliance requirement.
+**Alternative not taken:** mirror the renderer's mixed digit/text rule in SQL. It is more complex,
+`'01'` and `'1'` would tie, and it would keep two rules that can drift apart.
+**Reversal cost:** low now (no data, 0002 unmerged). Relaxing it after real sales exist would be a
+migration, and so would tightening it. **Confidence:** high.
