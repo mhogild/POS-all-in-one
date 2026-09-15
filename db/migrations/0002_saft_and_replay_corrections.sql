@@ -18,16 +18,40 @@
 --
 --  * PLAIN SQL ONLY (P-D9). No extensions, no functions, no `DO $$ … $$` blocks, no advisory locks.
 --    The same file must apply byte-for-byte to PGlite (local and test) and to Postgres 17 (CI).
---  * NO MUTATION PATHS. AC-1's review pass must find no UPDATE or DELETE against a journal table.
---    There is none below — every statement is `ALTER TABLE` or `CREATE INDEX`.
---    ⚠️ In particular there is NO BACKFILL. §2 and §6 both introduce a `NOT NULL` where a nullable
---    value stood; each is written so that an existing NULL makes the migration FAIL LOUDLY rather
---    than be silently reinterpreted. See the note in each section.
+--  * NO UPDATE, DELETE OR INSERT. AC-1's review pass must find no row-level mutation of a journal
+--    table, and there is none: apart from §0's read-only pre-checks, every statement is
+--    `ALTER TABLE`. Stated precisely, because "no mutation" would overclaim:
+--      - §6's `ALTER COLUMN … TYPE … USING` REWRITES the table's storage. On a table with rows it
+--        would convert every stored `training_id`. §0 guarantees the table is empty, so in practice
+--        it rewrites no row.
+--      - `ADD CONSTRAINT … CHECK`, `ADD CONSTRAINT … UNIQUE` and `SET NOT NULL` SCAN existing rows
+--        to validate them (UNIQUE also builds an index). They change no row.
+--      - `ADD COLUMN` without a `DEFAULT` changes no stored row.
+--    ⚠️ There is NO BACKFILL. §2 and §6 both introduce a `NOT NULL` where a nullable value stood.
 --  * IDEMPOTENT. Applying this file twice is a no-op, in addition to `db/migrate.ts` recording and
 --    skipping an applied version. Postgres has no `ADD CONSTRAINT IF NOT EXISTS`, so the idiom
---    throughout is `DROP CONSTRAINT IF EXISTS` immediately followed by `ADD CONSTRAINT`. Verified
---    by probe, not assumed: `ALTER COLUMN … TYPE boolean USING (x::boolean)` against an already
---    `boolean` column, and `SET NOT NULL` against an already `NOT NULL` column, are both accepted.
+--    throughout is `DROP CONSTRAINT IF EXISTS` immediately followed by `ADD CONSTRAINT`. §6's retype
+--    against an already-`boolean` column, and `SET NOT NULL` against an already `NOT NULL` column,
+--    are both accepted; `tests/db/migration-0002.test.ts` re-executes the file to prove it.
+--
+-- ---------------------------------------------------------------------------
+-- WHAT DATABASE THIS MAY BE APPLIED TO (D-87)
+-- ---------------------------------------------------------------------------
+--
+-- **0002 requires `journal_transaction` and `transaction_payment` to hold no rows.** §0 refuses
+-- otherwise, with one message, and `db/migrate.ts` runs the file in one transaction, so the whole
+-- file rolls back and `0002` is not recorded in `schema_migrations`.
+--
+-- A deliberate precondition, not an accident of the `NOT NULL`s. No real sales data exists anywhere
+-- before GA, and an upgrade path from a populated `0001` would have to invent a payment ordinal (§2)
+-- and assert a training flag (§6) for rows that never carried either: claims about a five-year
+-- statutory record that no migration is entitled to make. Without §0 the verifier measured (CI run
+-- 35010353112) that a populated database already failed, on payments with a NULL `nr`, on a NULL
+-- `training_id` (the normal `0001` state) and on `training_id = 'T-1'`, and rolled back each time.
+-- That outcome was correct but accidental, with three different messages. §0 makes it explicit.
+--
+-- `journal_event` and the dimension tables MAY hold rows. §5 only widens a `CHECK`, and §7's
+-- `CHECK`s validate existing `register_id` / `emp_id` values like any other constraint.
 --  * `0001_event_core.sql`'s DDL IS NOT TOUCHED. It has been applied; `db/migrate.ts` checksums
 --    applied migrations and editing one is a hard error. A schema's history is not editable.
 --
@@ -47,6 +71,37 @@
 --
 -- Names use the `_chk` suffix so they cannot collide with Postgres's own `_check` generation.
 -- ============================================================================
+
+
+-- ---------------------------------------------------------------------------
+-- §0 · D-87 — refuse a database that already holds sales.
+--
+-- Plain SQL has no `RAISE` (P-D9 rules out `DO $$ … $$`), so each check raises by casting its
+-- message to `integer`, which fails with the message quoted in the error:
+--
+--   invalid input syntax for type integer: "0002 requires journal tables with no pre-0002 sales;
+--   see D-87 (journal_transaction holds 3 rows)"
+--
+-- ⚠️ THE CAST MUST NOT BE A CONSTANT. Postgres folds a constant expression at plan time, so
+-- `CAST('literal' AS integer)` raises on EVERY database, including an empty one. Measured, not
+-- assumed: with the message made constant, an empty database failed to migrate on PGlite. The message is
+-- concatenated with `count(*)`, an aggregate, which is not folded, and `HAVING count(*) > 0` means
+-- the target list is evaluated only when rows exist. `tests/db/migration-0002.test.ts` proves both
+-- directions: an empty `0001` database migrates, and a populated one is refused.
+--
+-- `transaction_payment` cannot hold a row without a `journal_transaction` (foreign key), so its
+-- check is redundant today. It is kept so the precondition reads as stated, table by table.
+-- ---------------------------------------------------------------------------
+
+SELECT CAST('0002 requires journal tables with no pre-0002 sales; see D-87 (journal_transaction holds '
+            || count(*) || ' rows)' AS integer)
+  FROM journal_transaction
+HAVING count(*) > 0;
+
+SELECT CAST('0002 requires journal tables with no pre-0002 sales; see D-87 (transaction_payment holds '
+            || count(*) || ' rows)' AS integer)
+  FROM transaction_payment
+HAVING count(*) > 0;
 
 
 -- ---------------------------------------------------------------------------
@@ -249,15 +304,19 @@ ALTER TABLE journal_event
 --     a caller making the claim rather than the schema making it for them.
 --     THIS IS A DELIBERATE ASYMMETRY WITH `void_transaction`, not an oversight.
 --
--- Irrelevant today — no rows exist — and stated because D-75 asked for it to be stated rather than
--- discovered.
+-- §0 refuses any database whose `journal_transaction` holds rows (D-87), so this retype converts
+-- no stored value. It is nonetheless written so that it could never turn a legacy value into a
+-- statutory claim:
 --
--- `text::boolean` accepts 'true'/'false'/'t'/'f'/'yes'/'no'/'on'/'off'/'1'/'0' and raises on
--- anything else, so a value that was never a flag stops the migration instead of being coerced.
+-- ⚠️ NOT `training_id::boolean`. Postgres's `text::boolean` silently accepts 't', 'yes', 'y', 'on'
+-- and '1' as TRUE (and their opposites as FALSE), so a legacy '1' would have become "this was a
+-- training transaction". The `USING` below accepts EXACTLY 'true' and 'false'. Every other value,
+-- including NULL, becomes NULL, and the `SET NOT NULL` that follows then fails the migration.
 -- ---------------------------------------------------------------------------
 
 ALTER TABLE journal_transaction
-    ALTER COLUMN training_id TYPE boolean USING (training_id::boolean);
+    ALTER COLUMN training_id TYPE boolean
+    USING (CASE training_id WHEN 'true' THEN true WHEN 'false' THEN false END);
 ALTER TABLE journal_transaction
     ALTER COLUMN training_id SET NOT NULL;
 

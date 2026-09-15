@@ -679,3 +679,195 @@ describe('§8 · D-76/D-79 — the receipt digest is paired with the version it 
     });
   });
 });
+
+/**
+ * R-2 / D-87 — the upgrade path from a populated `0001` database.
+ *
+ * `0002` REQUIRES `journal_transaction` and `transaction_payment` to be empty. These tests apply
+ * `0001` alone (by pointing `migrate` at a directory holding only that file), write realistic
+ * pre-0002 rows, then run the real runner over the real migrations directory, and assert:
+ *
+ *   * the refusal names D-87,
+ *   * the whole file rolled back: no `0002` column exists and `training_id` is still `text`,
+ *   * `0002` is NOT recorded in `schema_migrations`, and
+ *   * the rows are exactly as they were written.
+ *
+ * And the control: an empty `0001` database, and one holding only dimension and event rows,
+ * migrate successfully.
+ */
+describe('R-2 / D-87 — 0002 refuses a database that already holds sales, and rolls back', () => {
+  const T0001 = {
+    transaction: '018f7a00-0002-7000-8000-0000000000a1',
+    transactionBad: '018f7a00-0002-7000-8000-0000000000a2',
+    eventBad: '018f7a00-0002-7000-8000-0000000000e2',
+    line: '018f7a00-0002-7000-8000-0000000000b1',
+    payment: '018f7a00-0002-7000-8000-0000000000c1',
+  } as const;
+
+  /** A database with `0001` applied and nothing else. */
+  async function db0001(): Promise<DbDriver> {
+    const { mkdtemp, copyFile } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const dir = await mkdtemp(join(tmpdir(), 'pos-0001-only-'));
+    await copyFile(
+      fileURLToPath(new URL('../../db/migrations/0001_event_core.sql', import.meta.url)),
+      join(dir, '0001_event_core.sql'),
+    );
+    const db = await createDb();
+    drivers.push(db);
+    await resetPublicSchema(db);
+    await migrate(db, dir);
+    return db;
+  }
+
+  /** A realistic 0001-era sale: one transaction (training_id as 0001 allowed it), a line, a payment. */
+  async function writeSale(
+    db: Db,
+    o: { id: string; eventId: string; nr: string; trainingId: string | null },
+  ): Promise<void> {
+    await db.query(
+      `INSERT INTO journal_event (event_id, company_id, cash_register_id, event_type, occurred_at,
+                                  payload, schema_version)
+       VALUES ($1, $2, $3, 'sale.finalised', now(), '{}'::jsonb, 1)
+       ON CONFLICT (event_id) DO NOTHING`, // `seed` has already written ID.event
+      [o.eventId, ID.company, ID.register],
+    );
+    await db.query(
+      `INSERT INTO journal_transaction (
+          id, event_id, company_id, cash_register_id, nr, trans_id, trans_type, trans_date,
+          trans_time, emp_id, trans_amnt_in_minor, trans_amnt_ex_minor, currency, amnt_tp,
+          void_transaction, training_id, signature, previous_signature, signed_message,
+          signing_key_id, chain_segment_id, finalised_at)
+       VALUES ($1, $2, $3, $4, $5, $6, 'sale', '2026-10-25', '12:34:56', '1002', 5000, 4000,
+               'DKK', 'C', false, $7, $8, $11, 'msg', $9, $10, now())`,
+      [o.id, o.eventId, ID.company, ID.register, o.nr, `T-${o.nr}`, o.trainingId, `sig-${o.nr}`,
+        ID.signingKey, ID.chainSegment,
+        // A chain, not a fork: sale 1 heads the segment, sale n points at sale n-1.
+        o.nr === '1' ? '0' : `sig-${Number(o.nr) - 1}`],
+    );
+  }
+
+  async function snapshot(db: Db) {
+    const versions = (
+      await db.query<{ version: string }>('SELECT version FROM schema_migrations ORDER BY version')
+    ).map((r) => r.version);
+    const columns = await db.query<{ table_name: string; column_name: string; data_type: string }>(
+      `SELECT table_name, column_name, data_type FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name IN ('journal_transaction', 'transaction_line', 'transaction_payment')
+          AND column_name IN ('training_id', 'nr', 'description', 'receipt_renderer_version',
+                              'saft_predefined_basic_id')
+        ORDER BY table_name, column_name`,
+    );
+    const transactions = await db.query<{ id: string; training_id: unknown }>(
+      'SELECT id, training_id FROM journal_transaction ORDER BY id',
+    );
+    const payments = await db.query<{ n: number }>(
+      'SELECT count(*)::int AS n FROM transaction_payment',
+    );
+    return { versions, columns, transactions, payments: payments[0]?.n };
+  }
+
+  async function expectRefusedAndRolledBack(db: Db, table: string): Promise<void> {
+    const before = await snapshot(db);
+    await expect(migrate(db)).rejects.toThrow(
+      new RegExp(`0002 requires journal tables with no pre-0002 sales; see D-87 \\(${table} holds`),
+    );
+    const after = await snapshot(db);
+    // The whole file rolled back, and 0002 is not recorded.
+    expect(after).toEqual(before);
+    expect(after.versions).toEqual(['0001_event_core']);
+    expect(after.columns.find((c) => c.column_name === 'training_id')?.data_type).toBe('text');
+    expect(after.columns.map((c) => `${c.table_name}.${c.column_name}`)).not.toContain(
+      'transaction_payment.nr',
+    );
+  }
+
+  it('REFUSES a populated 0001 database that includes a bad training_id, and rolls back', async () => {
+    const db = await db0001();
+    await seed(db);
+    // `seed` wrote a journal_event with ID.event; reuse it for the first sale.
+    await writeSale(db, { id: T0001.transaction, eventId: ID.event, nr: '1', trainingId: null });
+    // '1' is what Postgres's text::boolean would have silently read as TRUE — a training claim.
+    await writeSale(db, { id: T0001.transactionBad, eventId: T0001.eventBad, nr: '2', trainingId: '1' });
+    await db.query(
+      `INSERT INTO transaction_payment (id, transaction_id, payment_type, amount_minor, emp_id)
+       VALUES ($1, $2, '101', 5000, '1002')`,
+      [T0001.payment, T0001.transaction],
+    );
+
+    await expectRefusedAndRolledBack(db, 'journal_transaction');
+    const rows = await db.query<{ id: string; training_id: string | null }>(
+      'SELECT id, training_id FROM journal_transaction ORDER BY id',
+    );
+    expect(rows).toEqual([
+      { id: T0001.transaction, training_id: null },
+      { id: T0001.transactionBad, training_id: '1' },
+    ]);
+  });
+
+  it('REFUSES a populated 0001 database whose rows are all CLEAN, too: D-87 is about any sale', async () => {
+    const db = await db0001();
+    await seed(db);
+    await writeSale(db, { id: T0001.transaction, eventId: ID.event, nr: '1', trainingId: 'false' });
+
+    await expectRefusedAndRolledBack(db, 'journal_transaction');
+    // What happens to the clean rows: nothing. They stay exactly as 0001 stored them.
+    expect(
+      await db.query('SELECT id, training_id FROM journal_transaction'),
+    ).toEqual([{ id: T0001.transaction, training_id: 'false' }]);
+  });
+
+  it('MIGRATES an empty 0001 database, and records 0002', async () => {
+    const db = await db0001();
+    expect((await migrate(db)).map((m) => [m.version, m.skipped])).toEqual([
+      ['0001_event_core', true],
+      ['0002_saft_and_replay_corrections', false],
+    ]);
+    const { versions, columns } = await snapshot(db);
+    expect(versions).toEqual(['0001_event_core', '0002_saft_and_replay_corrections']);
+    expect(columns.find((c) => c.column_name === 'training_id')?.data_type).toBe('boolean');
+  });
+
+  it('MIGRATES a 0001 database holding dimension and event rows but no sales, keeping those rows', async () => {
+    const db = await db0001();
+    await seed(db); // company, location, register, employee, signing key, chain segment, one event
+    await migrate(db);
+    const events = await db.query<{ event_id: string }>('SELECT event_id FROM journal_event');
+    expect(events).toEqual([{ event_id: ID.event }]);
+    expect((await snapshot(db)).versions).toContain('0002_saft_and_replay_corrections');
+  });
+});
+
+describe('§6 · the training_id retype accepts EXACTLY true and false (R-2)', () => {
+  it("does not read '1', 't', 'yes' or 'on' as TRUE, as text::boolean would", async () => {
+    // The retype's USING expression, executed against every spelling Postgres's own cast accepts.
+    // §0 means no stored row reaches it today; this pins it so it could never make a training claim.
+    const db = await createDb();
+    drivers.push(db);
+    const spellings = ['true', 'false', '1', '0', 't', 'f', 'yes', 'no', 'y', 'n', 'on', 'off', 'TRUE', ' true'];
+    const rows = await db.query<{ v: string; b: boolean | null }>(
+      `SELECT v, CASE v WHEN 'true' THEN true WHEN 'false' THEN false END AS b
+         FROM unnest($1::text[]) AS v`,
+      [spellings],
+    );
+    const accepted = rows.filter((r) => r.b !== null).map((r) => [r.v, r.b]);
+    expect(accepted).toEqual([
+      ['true', true],
+      ['false', false],
+    ]);
+    // Control: Postgres's own cast really would have accepted the others, so the test is not vacuous.
+    const lax = await db.query<{ b: boolean }>("SELECT '1'::boolean AS b");
+    expect(lax[0]?.b).toBe(true);
+
+    // And the migration file carries that exact expression, not `training_id::boolean`.
+    const { readFile } = await import('node:fs/promises');
+    const sql = await readFile(
+      new URL('../../db/migrations/0002_saft_and_replay_corrections.sql', import.meta.url),
+      'utf8',
+    );
+    expect(sql).toContain("USING (CASE training_id WHEN 'true' THEN true WHEN 'false' THEN false END)");
+  });
+});
