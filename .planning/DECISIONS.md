@@ -1920,3 +1920,50 @@ promoted into a decision, and then into scheduled work, without anyone executing
 was asked to *prove* the claim is the one that disproved it. That is the gate working, but it is also
 the third instance in this run of an unexecuted assertion being treated as fact (compare PLAN §4.2
 and §4.3).
+
+## D-84 · Take U-6's F-4, F-5 and F-6 out of U-S1: company/location master data goes to item 16, employee names to item 5
+**Date:** 2026-09-15 · **Phase:** build (driver)
+**Decided:** `docs/SAFT-SUFFICIENCY.md` §5 routed **F-4** (`company` `taxRegistrationCountry` and
+`streetAddress`), **F-5** (`location/streetAddress`) and **F-6** (`employee` `dateOfEntry`,
+`timeOfEntry`, `firstName`, `surName`) to U-S1. **None of them is built in 2b.**
+- **F-4 and F-5 → item 16** (the SAF-T writer, E-10). `ROADMAP.md` item 16 already names these three
+  findings as its content, and its done-condition is emitting them from real data.
+- **F-6 → item 5** (staff PIN & authority). That is where employee records become real. Item 16 reads them.
+The failing or pending tests U-6 wrote for each gap (`f6-employee-missing-children` and siblings)
+**stay**, so the gap stays visible, as R1 requires.
+**Because:** U-S1 was scoped as schema corrections that wave B and C *raised against the frozen
+contract*. These are new master-data entities: how an address is structured, whether one location
+has several, and what counts as an employee's "date of entry". Guessing their shape in a follow-up
+unit, with no admin surface to populate them, would freeze a design no one has specced. None of
+2b's sixteen acceptance criteria needs them. The export needs them, and the export has its own
+item, which must precede GA.
+**Alternative not taken:** add nullable address and name columns now, in migration `0002`. It is
+cheap today, but the columns would sit empty and unvalidated until item 16, and would probably be
+reshaped then. That is two migrations instead of one, with nothing proven in between.
+**Reversal cost:** low. It is an additive migration whenever it lands. **Confidence:** high.
+**Follow-up owed at checkpoint:** update `docs/SAFT-SUFFICIENCY.md` §5's routing column to match, so
+the doc stops pointing at U-S1.
+
+## D-85 · D-52's open half: normalise caller text to NFC at U-4's finalisation ingress, before numbering and signing
+**Date:** 2026-09-15 · **Phase:** build (driver) · **Resolves:** the question D-52 handed to "U-4/U-S1"
+**Decided:** U-4's finalisation normalises every caller-supplied text field (line description, and
+any free text that reaches the journal) to **NFC** *before* anything else touches it. After that
+step, the journal row, the canonical message, the signature and the rendered receipt all see the
+same code points. **`src/format/canonical.ts` is unchanged.** It still signs exactly the string it is
+handed, so §4.4 and the S-2 validation against Skattestyrelsen's scripts still hold. The database
+does not normalise on write: there is no trigger and no `CHECK`.
+**Because:** under D-52 alone, the receipt renders a normalised view while the journal and the
+signature hold whatever arrived. Two visually identical sales can then carry different signed bytes,
+and a stored description can differ from its own receipt. Normalising once at ingress removes that
+asymmetry for every consumer, and keeps D-52's render-side NFC as a harmless idempotent backstop.
+Ingress is U-4's code, so this adds no contract change and no new unit.
+**Why not in the database:** a trigger would normalise *after* signing, so the stored string could
+differ from the signed one. That is exactly the divergence this decision exists to prevent, and it
+would be an `UPDATE`-shaped mutation on a journal path.
+**Why not a `CHECK (text IS NFC NORMALIZED)` guard:** it is worth considering later. It is a
+belt-and-braces refusal, not a fix, and PGlite's support for `IS NORMALIZED` would need a probe.
+**Reversal cost:** low before the first real sale. After that it is cheap going forward, but historical
+rows keep what they were signed with. That is correct, since the journal is append-only.
+**Confidence:** medium-high.
+**U-4 must test:** `å` as U+00E5 and as `a`+U+030A finalise to the same journal bytes, the same
+canonical message, and the same receipt digest.
