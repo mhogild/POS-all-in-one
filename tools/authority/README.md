@@ -26,6 +26,7 @@ path. Retrieved **2026-09-02**, *local session, direct HTTPS* — the retrieval 
 | `signature-guideline-v152.pdf` | Guideline: digital signature in digital cash registers | **v1.5.2** — the pin | `/media/i4xilbvg/guideline-for-implementing-digital-signature-in-digital-cash-registers-v152.pdf` | §4.4, U-2 |
 | `xsd-schema-definition-v103.zip` | XSD schema definition (standalone) — ⚠️ **older**, kept for provenance only | **v1.0.3**, 2024-06-10 | `/media/4ddbvodx/xsd-schema-definition-v103.zip` | ⚠️ **NOT a cross-check — see §Correction 4** |
 | `code-list-v130.pdf` | **Code list**, Danish SAF-T for cash register data — the third pinned document | **v1.3.0** (Jun 2024) | `/media/skmjttne/code_list_danish-saf-t-format-for-cash-register-data-v130.pdf` | **U10 (closes it), U-6** |
+| `technical-description-v20.docx` | Technical description, Danish SAF-T for cash register data — **newer than the pin, NOT pinned** (added 2026-09-15, B-1) | **v2.0**, title page "August 2026", filename date 18/08/2026; HTTP `last-modified` 2026-08-28 | `/media/rpfevxk5/technical_description_danish-saf-t-format-for-cash-register-data-v20_18082026.docx` | **B-1** — delta vs v1.5.3 in `.planning/event-core-sale-contract/B1-V20-DELTA.md` |
 
 Checksums in `SHA256SUMS`. Every file was type-checked after download (`file`) — all are genuine
 archives/PDFs, none is an HTML error page.
@@ -83,6 +84,16 @@ pins **v1.5.3 / v1.5.2 / v1.3.0** (see §Correction 4 — the XSD must join that
 `docs/CONTRACT.md` must state what changing a pin costs.
 Whether 2b re-pins to v2.0 is a **human scope decision**, not a build-time one — captured in
 `BACKLOG.md`, not folded into this item.
+>
+> ✅ **SUPERSEDED 2026-09-15 — vendored and read for B-1.** Retrieved 2026-09-15, local session,
+> direct HTTPS, from the same source page (HTTP 200, `application/vnd.openxmlformats-officedocument.wordprocessingml.document`,
+> 696 283 bytes; fetched twice, identical SHA-256; `file` → *Microsoft Word 2007+*). On that date the
+> page lists v2.0 under **"Gældende vejledninger"** and v1.5.3 under **"Historiske vejledninger"**;
+> no effective date is stated anywhere. Word-level diff against `technical-description-v153.pdf`
+> (`pdftotext -raw -enc UTF-8`): **no change to any element list, Req/Rep, type, or code reference**;
+> the signed-string, hash and chain rules are not in either technical description (they live in
+> `signature-guideline-v152.pdf`, still listed as current). Findings and verdict:
+> `.planning/event-core-sale-contract/B1-V20-DELTA.md`. **The pin is unchanged by this vendoring.**
 
 
 ---

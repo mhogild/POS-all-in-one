@@ -98,6 +98,18 @@ the prototype exist to change.
 
 ---
 
+> **Amended by the driver 2026-09-15 (D-89), on the founder's stated intent.** Small local retail,
+> such as independent clothing shops, is a first-class target, not a "later" one. The persona below
+> stays the milestone-1 lead, but: **(1)** KR3.1's owner conversations include **≥ 3 small-shop
+> owners** alongside the café owners, and the two are reported separately, so evidence can say which
+> segment pulls harder; **(2)** item 3's catalogue model must represent a retail variant grid
+> (size × colour, SKU per variant) as well as café modifiers; **(3)** the checkout prototype adds
+> **one** retail flow (scan or pick a sized item, then an exchange) as a secondary task for any shop
+> participant, while UQ-1 and UQ-2 stay primary. **Watch:** a clothing shop's branch code (47.71) is
+> not among the codes I1 records as covered by the sales-registration obligation. That is to be
+> confirmed against the skat.dk list, not assumed. If it holds, then for retail, "compliant" is not a reason to buy at
+> all. Value there has to come from something else, and discovery must name what.
+
 ## 4. Target persona — one
 
 ### Mette's counter — the counter barista in an owner-run café

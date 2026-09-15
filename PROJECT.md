@@ -46,6 +46,16 @@ counter or table service, one location, 2–10 staff on shared tablets.
 **Secondary, later:** small retail; multi-store operators. Explicitly **not** designed for in
 milestone 1 — see §4.
 
+> **The founder's intent, stated 2026-09-15, outranks the ordering above:** this product is **not
+> only for cafés**. A central hope is to help **small, local shops and stores, such as independent
+> clothing brands**. Cafés stay the *first* segment in milestone 1 (D-89), because the event core was
+> built for the regulated branches. Small retail is a **first-class target the product must grow
+> into**, not an afterthought:
+> - Catalogue design (item 3) must not close the door on retail variants (size × colour, SKU per variant).
+> - Discovery conversations include shop owners from now on, so evidence rather than habit decides
+>   which segment leads.
+> See `.planning/DECISIONS.md` D-89.
+
 ## 3. In scope — the capabilities that define the product
 
 Ordered by when they matter, not by size. Milestone 1 membership is set by `ROADMAP.md`.

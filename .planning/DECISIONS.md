@@ -2027,3 +2027,46 @@ None of these blocks 2b or the prototype *build*. The recruiting does block the 
 applied since 2024-01-01 and competitors already advertise compliance, so we are selling a
 replacement, not filling a vacuum. KR3.1 exists to test whether that still justifies the product.
 **Reversal cost:** low (a document). **Confidence:** medium overall.
+
+## D-89 · Small local retail is a first-class target; cafés stay milestone 1's lead segment, and evidence decides the rest
+**Date:** 2026-09-15 · **Phase:** strategy (driver, on the founder's stated intent)
+**Input, the human's own words:** *"this is not only for barista but a huge hope of mine is to help
+small and local shops and stores, like clothing brands, etc."* `PROJECT.md` §2 had small retail as
+"secondary, later", and `STRATEGY.md` (D-88) chose a café barista persona.
+**Decided:**
+1. **`PROJECT.md` §2 records the founder's intent**: small local retail is a first-class target the
+   product must grow into.
+2. **Milestone 1 keeps cafés as the lead segment.** 2b's event core, signing and SAF-T work was built
+   for the regulated branches, and the checkout prototype's two questions are café-shaped. Switching
+   the lead now would throw away the one segment with a legal reason to need what 2b builds.
+3. **Evidence will decide which segment leads after milestone 1.** KR3.1's conversations include
+   ≥ 3 small-shop owners, reported separately from café owners.
+4. **Item 3's catalogue must model a retail variant grid** (size × colour, SKU per variant) as well as
+   café modifiers. This is the one place where ignoring retail now would be expensive later.
+5. **The checkout prototype adds one secondary retail flow** for shop participants.
+**Because:** this broadens the product; it does not pivot it. The cheap, reversible moves (who we
+talk to, one extra prototype flow, a catalogue that doesn't box us in) cost little now. Re-sequencing
+the milestone around retail before any shop owner has been heard would be a guess.
+**Watch (unverified, to confirm):** a clothing shop's branch code (47.71) is not among the codes
+STRATEGY I1 records as covered by the sales-registration obligation. If that holds, compliance sells
+nothing to retail, and retail's value must come from elsewhere. Candidates: variants and stock, and
+exchanges and returns. Webshop sync is also plausible, but `PROJECT.md` §4 currently names
+integrations as out of scope. Discovery must name that value.
+**Alternative not taken:** re-run `/new-project` to make retail co-primary in milestone 1. That is
+premature without evidence, and it would reopen items 3–8.
+**Reversal cost:** low. **Confidence:** medium. The founder may want retail to lead sooner, and if so
+this decision is theirs to overrule.
+
+## D-90 · B-1 closed: technical description v2.0 has no impact on 2b; re-pin at checkpoint
+**Date:** 2026-09-15 · **Phase:** build (driver) · **Evidence:** `.planning/event-core-sale-contract/B1-V20-DELTA.md`
+**Found:** v2.0 was read in full and diffed against v1.5.3. The signed fields, construction,
+chaining, per-CVR numbering, `ctLine` (23 children), the 16 mandatory `cashtransaction` elements,
+the code list v1.3.0 and XSD v1.0.4 are all **unchanged**. No effective date is stated: the supplier
+page lists v2.0 as current, yet still calls validation script v1.0.9 "1.5.3". Real changes land on
+item 16: the date fallback is removed, empty elements are now "must be excluded", the export must be a
+single file, and training sales keep their `ctLine`. Item 10 gets `paymentRefID` uniqueness.
+**Decided:** U-4 proceeds on the current pins. At 2b's checkpoint, `CONTRACT.md` §1 re-pins the
+technical description to v2.0, and `BACKLOG.md` B-1 and the stale "not read" text are updated. The
+item-16 and item-10 deltas get carried into those items' backlog notes.
+**Reversal cost:** none. **Confidence:** high on the field-level delta. The structure diagrams are
+images and were not compared.
