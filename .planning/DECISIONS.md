@@ -1989,3 +1989,22 @@ tamper-detector stricter?", and there is no plausible "no".
 **What would make it §1:** any change that *weakens* detection, or that moves what the digest or the
 signature covers. Neither happens here.
 **Reversal cost:** low. It is an API shape inside the 1.3.0 contract bump. **Confidence:** high.
+
+## D-87 · Pre-GA migrations may require journal tables with no sales yet; from the first real deployment they may not
+**Date:** 2026-09-15 · **Phase:** build (driver) · **Raised by:** U-S1 verifier (CI run `35010353112`)
+**Found:** migration `0002` cannot upgrade a database that already holds 0001-era sales. It fails on
+any `transaction_payment` row (new NOT NULL `nr`), on the ordinary NULL `training_id`, and on any
+non-boolean `training_id`. It rolls back cleanly each time, so nothing is corrupted, but those
+databases cannot move forward.
+**Decided:** accept it, and make it explicit. `0002` checks first and refuses, with one clear message
+naming this decision, if the journal tables hold any rows. It no longer fails on whichever column
+happens to be hit first. **This is allowed because no journal data exists anywhere.** There is no
+finalisation path (U-4 is unbuilt), no deployment, and no real sale. Inventing a backfill for data
+that does not exist would mean making up payment order and training flags, which on a statutory
+record is fabrication.
+**The line this draws:** from the first deployment that records a real sale, every migration must
+upgrade a populated database without rewriting any journal row. That constraint belongs in `PLAN.md`
+of whichever item first deploys, and at checkpoint it goes into `CONTRACT.md` §8.
+**Alternative not taken:** a backfill (`nr` by insertion order, NULL → `false`). It would work
+mechanically, but it asserts facts no one recorded.
+**Reversal cost:** none today. **Confidence:** high.
