@@ -264,9 +264,9 @@ deleted. The five below are still open.
 
 | ID | Sev. | Finding | Evidence | Blocks | Route |
 |---|---|---|---|---|---|
-| **F-4** | MEDIUM | **Five mandatory `company` children have nowhere to live.** `taxRegistrationCountry` (M), `streetAddress` (M `1..U`), `vatCodeDetails` (M `1..1`), `periods` (M `1..U`), `basics` (M `1..1`) — and `articles` (M `1..1`), which is item 3's. `company` holds only `id`, `cvr`, `name`, `created_at`. | XSD v1.0.4 lines 90–318; tech. desc. v1.5.3 §3.1 (read 2026-09-05). | **item 16** (E-10) | **U-S1** for `taxRegistrationCountry` + address; `basics` and `vatCodeDetails` are **item 16** (E-10) design questions (synthesised at export vs stored); `periods` is **item 16**'s; `articles` is **item 3** |
-| **F-5** | MEDIUM | **`location` has no address, and `location/streetAddress` is mandatory `1..U`** with mandatory children `streetname`, `number`, `city`, `postalCode`, `country`. `location` holds only `id`, `company_id`, `name`, `created_at`. | XSD v1.0.4 lines 319–337; tech. desc. v1.5.3 §4.1. | **item 16** (E-10) | **U-S1** |
-| **F-6** | MEDIUM | **`employee` cannot produce four mandatory `employee` children** — `dateOfEntry` (M), `timeOfEntry` (M), `firstName` (M), `surName` (M). We hold `emp_id` and one nullable `name`. | XSD v1.0.4 lines 247–273; tech. desc. v1.5.3 §3.15. | **item 16** (E-10) | **U-S1**, or **item 5** (staff PIN & authority) where employee records get real |
+| **F-4** | MEDIUM | **Five mandatory `company` children have nowhere to live.** `taxRegistrationCountry` (M), `streetAddress` (M `1..U`), `vatCodeDetails` (M `1..1`), `periods` (M `1..U`), `basics` (M `1..1`) — and `articles` (M `1..1`), which is item 3's. `company` holds only `id`, `cvr`, `name`, `created_at`. | XSD v1.0.4 lines 90–318; tech. desc. v1.5.3 §3.1 (read 2026-09-05). | **item 16** (E-10) | **item 16** (E-10) for `taxRegistrationCountry` + address (D-84: new master data, not a U-S1 correction); `basics` and `vatCodeDetails` are **item 16** (E-10) design questions (synthesised at export vs stored); `periods` is **item 16**'s; `articles` is **item 3** |
+| **F-5** | MEDIUM | **`location` has no address, and `location/streetAddress` is mandatory `1..U`** with mandatory children `streetname`, `number`, `city`, `postalCode`, `country`. `location` holds only `id`, `company_id`, `name`, `created_at`. | XSD v1.0.4 lines 319–337; tech. desc. v1.5.3 §4.1. | **item 16** (E-10) | **item 16** (E-10), per D-84 |
+| **F-6** | MEDIUM | **`employee` cannot produce four mandatory `employee` children** — `dateOfEntry` (M), `timeOfEntry` (M), `firstName` (M), `surName` (M). We hold `emp_id` and one nullable `name`. | XSD v1.0.4 lines 247–273; tech. desc. v1.5.3 §3.15. | **item 16** (E-10) | **item 5** (staff PIN & authority), where employee records get real, per D-84. Item 16 reads them |
 | **F-7** | LOW | **`journal_event.employee_id` is nullable, but SAF-T `event/empID` is `M 1..1`.** An event recorded without an operator — `system.clock_adjusted` is the obvious one — cannot be exported. | XSD v1.0.4 line 353; tech. desc. v1.5.3 §5.1. | **item 16** (E-10) for `event` | **item 16** (E-10) / **item 7** to decide: require an operator, or define a system pseudo-employee |
 | **F-9** | MEDIUM | **`journal_event.saft_event_type` is nullable, but SAF-T `event/eventType` is `M 1..1`.** Both SAF-T columns on `journal_event` are nullable and unpopulated — correct at U-0, which landed no behaviour — but **no `event` row can be exported until whichever unit writes events populates them**, and nothing in the schema forces that. The same is not true of `cashtransaction`, whose mandatory columns are all `NOT NULL`. | XSD v1.0.4 line 348; tech. desc. v1.5.3 §5.1. `docs/CONTRACT.md` §4.1: *"Both are nullable and unpopulated at U-0. U-6 owns the mapping."* §7 below is that mapping; **populating the column is not U-6's**. | `event` export, and therefore **J-19, J-20, J-22** | **U-4** (which writes events) and **item 7**; the `CHECK` cannot be made `NOT NULL` until §7's proposal is landed as constants |
 
@@ -332,12 +332,11 @@ value and a rejected one for each — never by reading the migration's text.
 | **F-3** | `journal_event.saft_predefined_basic_id` was `BETWEEN 13001 AND 13028` and rejected **`13999` Øvrige hændelser**, which code list §1.1 directs suppliers to and which is the only correct code for `sale.started`, `sale.line_added` and `sale.discontinued`. | `BETWEEN 13001 AND 13999`, mirroring the `12xxx` sibling that already admitted `12999`. | §5 |
 | **F-8** | **HIGH.** `trans_type` carried no length `CHECK` while its siblings in the same eleven signed fields all did, so an empty or 40-character value was storable — signed, chained, and unfixable afterwards. | `CHECK (char_length(trans_type) BETWEEN 1 AND 36)`, and it **leads** the migration (D-65). | §1 |
 
-> **F-4, F-5, F-6, F-7 and F-9 remain open.** ⚠️ Note that §5 routes **F-4, F-5 and F-6 to U-S1**,
-> and U-S1 did **not** address them: its brief listed eight specific changes and those three were not
-> among them. They are company/location addresses and employee `dateOfEntry`/`firstName`/`surName`
-> — real product design that reaches into item 5 and item 16, not a migration a schema-corrections
-> unit should have taken on its own authority. **The routing in §5 is therefore optimistic and should
-> be re-decided** by whoever schedules them.
+> **F-4, F-5, F-6, F-7 and F-9 remain open.** §5 used to route F-4, F-5 and F-6 to U-S1, which did
+> not address them. **D-84 re-routed them:** F-4's `taxRegistrationCountry` and address and F-5's
+> `location` address go to **item 16** (E-10), and F-6's employee names and entry date go to
+> **item 5**. They are new master data, not corrections to the frozen schema. Their failing and
+> pending tests stay, so the gaps stay visible.
 
 ### 5.3 Residues — real, and not findings
 
@@ -363,9 +362,9 @@ Covered because E-04 makes it the **mandated** export shape and AC-14 names it a
 |---|---|---|---|---|---|
 | 1 | `companyIdent` | `IdentificationString36` | M | `1..1` | `company.cvr` — the café's 8-digit CVR, and what reaches `companyIdent` in the signed string |
 | 2 | `companyName` | `String100` | M | `1..1` | `company.name` |
-| 3 | `taxRegistrationCountry` | `Countrycode` | M | `1..1` | GAP — **F-4**; deferred → U-S1 |
+| 3 | `taxRegistrationCountry` | `Countrycode` | M | `1..1` | GAP — **F-4**; deferred → **item 16** (E-10), per D-84 |
 | 4 | `taxRegIdent` | `String50` | O | `0..1` | `company.cvr` — *"If taxRegistrationCountry is DK: Danish CVR-number"* |
-| 5 | `streetAddress` | `<structure>` | M | `1..U` | GAP — **F-4**; deferred → U-S1 |
+| 5 | `streetAddress` | `<structure>` | M | `1..U` | GAP — **F-4**; deferred → **item 16** (E-10), per D-84 |
 | 6 | `postalAddress` | `<structure>` | O | `0..U` | GAP — deferred → unscheduled |
 | 7 | `customersSuppliers` | `<structure>` | O | `0..1` | GAP — deferred → unscheduled |
 | 8 | `generalLedger` | `<structure>` | O | `0..1` | GAP — deferred → unscheduled |
@@ -383,7 +382,7 @@ Covered because E-04 makes it the **mandated** export shape and AC-14 names it a
 | # | Element | Type (XSD v1.0.4) | Req | Rep. | Carried by |
 |---|---|---|---|---|---|
 | 1 | `name` | `String100` | O | `0..1` | `location.name` |
-| 2 | `streetAddress` | `<structure>` | M | `1..U` | GAP — **F-5**; deferred → U-S1 |
+| 2 | `streetAddress` | `<structure>` | M | `1..U` | GAP — **F-5**; deferred → **item 16** (E-10), per D-84 |
 | 3 | `cashregister` | `<structure>` | M | `1..U` | `cash_register` — §6.3 |
 
 ### 6.3 `cashregister` — 4 children

@@ -34,7 +34,7 @@ not the date it was written. §5 explains why the dates matter and what is *not*
 
 | ID | Obligation | Disposition | Lands in | Evidence |
 |---|---|---|---|---|
-| **J-01** | Every **action** through the system is recorded — not only completed sales | event type | The ten types on `journal_event`. An abandoned purchase is `sale.discontinued`; in-progress actions are `sale.started` and `sale.line_added` — none of the three produces a transaction row. ⚠️ all three need `predefinedBasicID` **13999**, which the current `CHECK` rejects: finding **F-3** | § 64 nr. 1 [A, read 2026-08-22] |
+| **J-01** | Every **action** through the system is recorded — not only completed sales | event type | The ten types on `journal_event`. An abandoned purchase is `sale.discontinued`; in-progress actions are `sale.started` and `sale.line_added` — none of the three produces a transaction row. all three need `predefinedBasicID` **13999**, which the `CHECK` has admitted since migration `0002` §5 (it was rejected before) | § 64 nr. 1 [A, read 2026-08-22] |
 | **J-02** | The journal records **all information required on the customer receipt** — a superset, never a subset | field | `journal_transaction`, `transaction_line` and `transaction_payment` hold every §B datum; `rendered_receipt` additionally stores the issued bytes, so the journal is strictly richer than the receipt | § 64 nr. 2 1. pkt. → § 66 [A, read 2026-08-22] |
 | **J-03** | The **CVR number** of the erhvervsdrivende, per transaction | field | `company.cvr`, reached from `journal_transaction.company_id`; the same value is inside `journal_transaction.signed_message` as `companyIdent` | § 64 nr. 2 litra a [A, read 2026-08-22] |
 | **J-04** | A **consecutive transaction number, unique per CVR**, with no gaps | field | `journal_transaction.nr`, allocated from `consecutive_number_counter.next_value` whose primary key **is** the scope. `UNIQUE (company_id, nr)`. Gap-free because the counter rolls back with the transaction — never a `SEQUENCE` | § 64 nr. 2 litra b [A, read 2026-08-22] · SAF-T §6.1 `nr` [B, read 2026-09-05] |
@@ -50,7 +50,7 @@ not the date it was written. §5 explains why the dates matter and what is *not*
 | **J-14** | The system contains **no function** (stk. 2) and is **not connectable** to software or hardware (stk. 3) that can add, edit or delete journal information | deployment constraint | Five **protected** tables — `journal_event`, `journal_transaction`, `transaction_line`, `transaction_payment`, `rendered_receipt` — which no application path may `UPDATE` or `DELETE`, enforced at runtime by U-1's guard and by a lint over `src/`. **stk. 3 reaches infrastructure**: database GRANTs, backup posture and access management are SPEC **O-4**'s named residue, deferred with eyes open and sequenced before Milestone 1 exits | § 64 **stk. 2 + stk. 3** [A, read 2026-08-22] |
 | **J-15** | **Digital payments are registered automatically** into the journal | field + deferred → **item 10** | `transaction_payment.digital_payment_ref` carries the terminal's reference from the first migration. The *automatic* capture needs a terminal, which is **item 10** (payment terminal integration, momsloven § 55 d / X-04). 2b makes the tender model able to carry it; it does not integrate a terminal | § 64 nr. 7 [A, read 2026-08-22] |
 | **J-16** | **Any voluntary data** the system stores about a transaction is **also** in the journal — never richer outside than inside | deployment constraint | `journal_event.payload` is where voluntary data goes. The obligation is a prohibition on a *second* store, so it binds every later unit rather than adding a column: no unit may hold transaction data outside the journal. Residue **R-B** records that the payload's shape is not pinned | FAQ (leverandører) Q7 [B, read 2026-08-22] |
-| **J-17** | **Training / test registrations** are journalled **and** distinguishable as non-sales | event type + field | `training.registration`, and `journal_transaction.training_id` → SAF-T `trainingID`. ⚠️ **Mapped with a defect:** the column is nullable *text* where the element is a mandatory boolean — finding **F-2**, routed to U-S1 | § 64 nr. 13 [A, read 2026-08-22] · SAF-T `trainingID` **M** [B, read 2026-09-05] |
+| **J-17** | **Training / test registrations** are journalled **and** distinguishable as non-sales | event type + field | `training.registration`, and `journal_transaction.training_id` → SAF-T `trainingID`. The column is `boolean NOT NULL` with no `DEFAULT` since migration `0002` §6, matching the mandatory boolean element (before `0002` it was nullable *text*) | § 64 nr. 13 [A, read 2026-08-22] · SAF-T `trainingID` **M** [B, read 2026-09-05] |
 | **J-18** | The **payment method used**, per transaction | field | `transaction_payment.payment_type` — the supplier's own `basicID`, a **pointer** — plus `transaction_payment.saft_predefined_basic_id`, where the `12001`–`12999` domain actually lives. A `CHECK` of `12001`–`12999` on the *pointer* would have rejected the authority's own sample file | § 64 nr. 2 litra d [A, read 2026-08-22] · Code list v1.3.0 §2.4 [B, read 2026-09-05] |
 | **J-19** | A **Z-report** whose generation is registered in the journal **before** counters reset | event type + deferred → **item 7** | `report.z_generated`, `predefinedBasicID` **13009**. 2b builds the event type so the generation can be recorded; the report itself — shift close, cash count, takings by tender and VAT rate — is **item 7** (day-end reporting & Z-report). The `eventReport` sub-structure is a gap, routed to item 7 | § 64 nr. 5 [A, read 2026-08-22] · Code list v1.3.0 §2.5 [B, read 2026-09-05] |
 | **J-20** | An **X-report** (turnover to date, no reset) | event type + deferred → **item 7** | `report.x_generated`, `predefinedBasicID` **13008**. Same split as J-19: the event type is 2b's, the report is item 7's | § 64 nr. 6 [A, read 2026-08-22] · Code list v1.3.0 §2.5 [B, read 2026-09-05] |
@@ -83,20 +83,21 @@ not the date it was written. §5 explains why the dates matter and what is *not*
 **This summary is prose; §1 is the record.** The test counts the parsed §1 table, not this one — a
 figure here that drifts from §1 is a documentation bug, and the way to find it is to read §1.
 
-### 2.1 ⚠️ Three rows are dispositioned but **not dischargeable today**
+### 2.1 ⚠️ One row is dispositioned but **not dischargeable today**
 
 **The table above counts the Disposition column, and a reader who stops there gets a cleaner picture
-than the truth.** Three obligations name a field or an event type — which is honest, the field and
-the event type exist — while a schema defect stops them being satisfied. §1's `Lands in` cells flag
-each one; this table is so that §2 does too.
+than the truth.** One obligation names a field, which is honest because the field exists, while a
+schema defect stops it being satisfied. §1's `Lands in` cell flags it; this table is so that §2
+does too.
+
+J-01 (F-3) and J-17 (F-2) were in this table until migration `0002` (build unit U-S1) resolved both
+findings. See `docs/SAFT-SUFFICIENCY.md` §5.4.
 
 <!-- compliance-blocking -->
 
 | ID | §1 says | But this blocks it | Until |
 |---|---|---|---|
-| **J-01** | event type | **F-3** — `13999` is the only correct `predefinedBasicID` for `sale.started`, `sale.line_added` and `sale.discontinued`, and the `CHECK` rejects it | **U-S1** widens the range |
 | **J-07** | field | **F-7** — `journal_event.employee_id` is nullable while SAF-T `event/empID` is `M 1..1`, so an event without an operator cannot be exported | **item 16** decides: require an operator, or define a system pseudo-employee |
-| **J-17** | event type + field | **F-2** — `journal_transaction.training_id` is nullable `text` where `trainingID` is a mandatory boolean, so "unknown" and "not training" are indistinguishable | **U-S1** retypes the column |
 
 The findings are `docs/SAFT-SUFFICIENCY.md` §5. The test asserts this table names **exactly** the
 J-rows whose `Lands in` cell cites an `F-n`, and that each cited finding actually exists over
@@ -222,5 +223,8 @@ bookkeeping is no longer only a product decision — it changes the odds on U15.
 
 Written 2026-09-05/06 at `build/2b-u6-compliance`, against `FIELD-CONTRACT.md` as revised 2026-08-22
 (27 rows), `docs/CONTRACT.md` v1.2.0, and `db/migrations/0001_event_core.sql` as it actually stands.
+Brought up to migration `0002` on 2026-09-15 at `build/2b-us1-schema`: J-01 and J-17 are no longer
+blocked (F-3 and F-2 resolved), and column references resolve against the schema every migration
+builds.
 Roadmap item numbers are read from `ROADMAP.md`; where no item exists, §4 says so instead of
 inventing one.

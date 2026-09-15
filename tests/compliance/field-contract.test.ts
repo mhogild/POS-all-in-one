@@ -463,8 +463,9 @@ describe('AC-12 — all 27 obligations are accounted for', () => {
 
 describe('§2.1 — a disposition that reads discharged but is blocked', () => {
   it('names exactly the rows whose "Lands in" cites a finding', () => {
-    // §2's summary counts the Disposition column, so J-01, J-07 and J-17 read as discharged while
-    // a schema defect stops them. The `Lands in` cells were honest; the summary was not.
+    // §2's summary counts the Disposition column, so a blocked row reads as discharged while a
+    // schema defect stops it. It was J-01, J-07 and J-17 until migration `0002` resolved F-3 and
+    // F-2; it is J-07 alone now. The `Lands in` cells were honest; the summary was not.
     const citing = MAP_ROWS.filter((r) => findingsIn(r.landsIn).length > 0).map((r) => r.id).sort();
     expect(BLOCKING_ROWS.map((r) => r.id).sort()).toEqual(citing);
   });

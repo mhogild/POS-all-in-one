@@ -32,7 +32,7 @@ sufficiency proof.
 |---|---|---|---|---|---|
 | 1 | Technical description, Danish SAF-T for cash register data | **v1.5.3** | `technical-description-v153.pdf` | `ctLine`'s 23 children, the 16 mandatory `cashtransaction` elements, `amntTp` semantics, the X/Z report structure | **High.** Field-level. A changed element list re-opens `docs/SAFT-SUFFICIENCY.md`, the `transaction_line` columns and `docs/COMPLIANCE-MAP.md`. Re-run U-6 in full. |
 | 2 | Guideline for implementing digital signature in digital cash registers | **v1.5.2** | `signature-guideline-v152.pdf` | §4.2's format string — the 11 signed fields, their order, `"0.00"`, `hh:mm:ss`, `.` decimals; the pass criterion S-2 met | **Highest, and partly unpayable.** The signed string is fixed at 11 fields (AC-8). A change means every future signature differs — and **history cannot be re-signed**. Any move here is a replan of §4.4, not an edit. |
-| 3 | Code list, Danish SAF-T for cash register data | **v1.3.0** | `code-list-v130.pdf` | The `predefinedBasicID` tables — `basicType` 13 (`13001`–`13028`) and `basicType` 12 (`12001`–`12999`, the payment domain). ⚠️ Both are `predefinedBasicID` values, **not** `eventType`/`paymentType` values — see §4.2 | **Medium.** Data-level. Re-check `SAFT_PREDEFINED_BASIC_ID` in `src/contract/types.ts` and the `journal_event` / `transaction_payment` CHECK ranges. ⚠️ Extract with **`pdftotext -raw`** — see §5. |
+| 3 | Code list, Danish SAF-T for cash register data | **v1.3.0** | `code-list-v130.pdf` | The `predefinedBasicID` tables — `basicType` 13 (`13001`–`13028`, plus `13999` Other; the `journal_event` CHECK admits `13001`–`13999` since migration `0002` §5) and `basicType` 12 (`12001`–`12999`, the payment domain). ⚠️ Both are `predefinedBasicID` values, **not** `eventType`/`paymentType` values — see §4.2 | **Medium.** Data-level. Re-check `SAFT_PREDEFINED_BASIC_ID` in `src/contract/types.ts` and the `journal_event` / `transaction_payment` CHECK ranges. ⚠️ Extract with **`pdftotext -raw`** — see §5. |
 | 4 | SAF-T XSD (`SAF-T.xsd`, from `saf-t.zip`) | **v1.0.4** | `saf-t.zip` | Types, repetitions and enumerations — **authoritative over the PDF** wherever they disagree | **Medium–high.** Validity-level. v1.0.4 is what U-6 builds from. ⚠️ `xsd-schema-definition-v103.zip` holds **v1.0.3** and is **provenance only** — see §5. |
 
 **One document is newer than all four and is deliberately not read.**
@@ -285,7 +285,7 @@ this schema.** S-2 diagnosed it; there are two columns on `journal_event`:
 
 | Column | Holds | Shape |
 |---|---|---|
-| `saft_predefined_basic_id` | a `predefinedBasicID` on a `basics` row of **`basicType` 13** — this is where the `13xxx` values live | integer, 13001–13028 |
+| `saft_predefined_basic_id` | a `predefinedBasicID` on a `basics` row of **`basicType` 13** — this is where the `13xxx` values live | five-digit text, CHECK 13001–13999 since `0002` §5 (13001–13028 at U-0) |
 | `saft_event_type` | SAF-T's **`eventType`**, which is a **free `IdentificationString36`, not an enumeration** — v1.5.3's own example is the string `DRAWOPEN`, and the vendored sample export uses `104` | text, ≤36 chars |
 
 Both are **nullable and unpopulated at U-0**. U-6 owns the mapping.
