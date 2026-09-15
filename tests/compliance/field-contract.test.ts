@@ -15,16 +15,17 @@
  *     §A + §A.2 — the upstream source of truth, which U-6 does not own — and the map is asserted
  *     EQUAL to that set. A row added upstream and not answered here goes red; so does a row here
  *     that upstream does not have;
- *   * every `table.column` the map names is resolved against `db/migrations/0001_event_core.sql`,
- *     parsed at test time. A renamed column goes red;
+ *   * every `table.column` the map names is resolved against the schema ALL of `db/migrations/`
+ *     builds, parsed at test time with each later `ALTER TABLE` applied. A renamed column goes red;
  *   * every `event.type` the map names is resolved against `EVENT_TYPES` in the frozen contract;
- *   * the ERD's table list is compared to the migration's, both parsed.
+ *   * the ERD's table list is compared to the schema's, and each ERD attribute block's column names
+ *     to that table's columns, in both directions.
  *
  * The only literals below are the four disposition kinds `PLAN.md` §6 U-6 fixes as this document's
  * contract, and `schema_migrations` — which `db/migrate.ts` bootstraps and the migration file
  * therefore does not contain.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EVENT_TYPES } from '../../src/contract/types';
 
@@ -45,7 +46,20 @@ const FIELD_CONTRACT = read('../../.planning/danish-compliance-research/FIELD-CO
 const COMPLIANCE_MAP = read('../../docs/COMPLIANCE-MAP.md');
 const SUFFICIENCY = read('../../docs/SAFT-SUFFICIENCY.md');
 const ERD = read('../../docs/ERD.md');
-const MIGRATION = read('../../db/migrations/0001_event_core.sql');
+/**
+ * EVERY migration, in order — not just `0001`.
+ *
+ * ⚠️ This used to read `0001_event_core.sql` alone. That was correct while it was the only
+ * migration, and stopped being correct when U-S1's `0002` landed: `docs/ERD.md` went on drawing
+ * `training_id` as nullable `text` and saying `0002` "does not exist yet", and this file stayed
+ * green, because the schema it compared the ERD against was also the pre-`0002` one.
+ * `tests/compliance/saft-sufficiency.test.ts` made the same change for the same reason (D-69 keeps
+ * the two parsers as copies).
+ */
+const MIGRATION_FILES = readdirSync(new URL('../../db/migrations/', import.meta.url))
+  .filter((name) => name.endsWith('.sql'))
+  .sort();
+const MIGRATION = MIGRATION_FILES.map((name) => read(`../../db/migrations/${name}`)).join('\n');
 const ROADMAP = read('../../ROADMAP.md');
 
 // ── Migration parsing ────────────────────────────────────────────────────────────────────────────
@@ -148,7 +162,88 @@ function parseMigration(sql: string): Map<string, Map<string, ParsedColumn>> {
     }
     tables.set(name, columns);
   }
+  applyAlters(clean, tables);
   return tables;
+}
+
+/**
+ * Splits SQL on `;`, but not on a `;` inside a string literal. `0002` §7's `CHECK` holds a literal
+ * `;`, and a naive split cuts that statement in half. `E'…'` backslash escapes are consumed.
+ * A copy of the function in `saft-sufficiency.test.ts` (D-69).
+ */
+function splitStatements(sql: string): string[] {
+  const out: string[] = [];
+  let current = '';
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < sql.length; i += 1) {
+    const c = sql.charAt(i);
+    if (inString) {
+      current += c;
+      if (escaped) escaped = false;
+      else if (c === '\\') escaped = true;
+      else if (c === "'") inString = false;
+      continue;
+    }
+    if (c === "'") {
+      inString = true;
+      current += c;
+      continue;
+    }
+    if (c === ';') {
+      out.push(current);
+      current = '';
+      continue;
+    }
+    current += c;
+  }
+  if (current.trim() !== '') out.push(current);
+  return out;
+}
+
+/**
+ * Applies the later migrations' `ALTER TABLE` statements to the column model: which columns
+ * exist, and whether each is `NOT NULL`. That is all this file reads.
+ *
+ * ⚠️ IT THROWS ON ANY `ALTER TABLE` FORM IT DOES NOT MODEL. A migration written in a shape this
+ * does not understand fails the suite loudly. Ignoring it would put the model back to describing a
+ * schema that no longer exists, which is the failure this function was added to fix.
+ * `CHECK`, `UNIQUE` and `DROP CONSTRAINT` are recognised and do not change the column model.
+ */
+function applyAlters(clean: string, tables: Map<string, Map<string, ParsedColumn>>): void {
+  const statements = splitStatements(clean)
+    .map((s) => s.trim().replace(/\s+/g, ' '))
+    .filter((s) => /^ALTER\s+TABLE\b/i.test(s));
+
+  for (const statement of statements) {
+    const head = /^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?([a-z_][a-z0-9_]*)\s+(.*)$/i.exec(statement);
+    if (head === null) throw new Error(`unmodelled ALTER TABLE: ${statement}`);
+    const table = at(head, 1);
+    const rest = at(head, 2);
+    const columns = tables.get(table);
+    if (columns === undefined) throw new Error(`ALTER TABLE names an unknown table: ${table}`);
+
+    let m: RegExpExecArray | null;
+    if ((m = /^ADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-z_][a-z0-9_]*)\s+(.+)$/i.exec(rest))) {
+      const name = at(m, 1);
+      columns.set(name, { name, notNull: /\bNOT\s+NULL\b/i.test(at(m, 2)) });
+      continue;
+    }
+    if ((m = /^ALTER\s+COLUMN\s+([a-z_][a-z0-9_]*)\s+SET\s+NOT\s+NULL$/i.exec(rest))) {
+      const name = at(m, 1);
+      if (!columns.has(name)) throw new Error(`SET NOT NULL on unknown column ${table}.${name}`);
+      columns.set(name, { name, notNull: true });
+      continue;
+    }
+    if ((m = /^ALTER\s+COLUMN\s+([a-z_][a-z0-9_]*)\s+TYPE\s+[a-z][a-z0-9_ ]*?(?:\s+USING\s+.*)?$/i.exec(rest))) {
+      if (!columns.has(at(m, 1))) throw new Error(`ALTER TYPE on unknown column ${table}.${at(m, 1)}`);
+      continue;
+    }
+    if (/^ADD\s+CONSTRAINT\s+[a-z_][a-z0-9_]*\s+(?:CHECK|UNIQUE)\s*\(.*\)$/i.test(rest)) continue;
+    if (/^DROP\s+CONSTRAINT\s+(?:IF\s+EXISTS\s+)?[a-z_][a-z0-9_]*$/i.test(rest)) continue;
+
+    throw new Error(`unmodelled ALTER TABLE clause on ${table}: ${rest}`);
+  }
 }
 
 const SCHEMA = parseMigration(MIGRATION);
@@ -253,11 +348,33 @@ describe('the parse itself (guards against a silently empty test)', () => {
     expect(UPSTREAM_OBLIGATIONS.at(-1)).toBe('J-27');
   });
 
-  it('parses the migration into the tables it actually declares', () => {
+  it('parses the migrations into the tables they actually declare, with every ALTER applied', () => {
     expect(SCHEMA.size).toBeGreaterThan(10);
+    expect(MIGRATION_FILES).toContain('0002_saft_and_replay_corrections.sql');
     // Spot-check a column whose absence would mean the SQL parser silently returned junk.
     expect(SCHEMA.get('journal_transaction')?.get('previous_signature')?.notNull).toBe(true);
-    expect(SCHEMA.get('journal_transaction')?.get('training_id')?.notNull).toBe(false);
+    // `0001` declares `training_id` nullable; `0002` §6 makes it NOT NULL. If this reads `false`,
+    // the ALTERs were not applied and every schema check below is against the old schema.
+    expect(SCHEMA.get('journal_transaction')?.get('training_id')?.notNull).toBe(true);
+    // Added by `0002` §2 through ADD COLUMN and then SET NOT NULL: both ALTER forms, one column.
+    expect(SCHEMA.get('transaction_payment')?.get('nr')?.notNull).toBe(true);
+  });
+
+  it('applyAlters REFUSES an ALTER TABLE form it does not model, rather than ignoring it', () => {
+    const base = 'CREATE TABLE t (a text);\n';
+    expect(() => parseMigration(`${base}ALTER TABLE t RENAME COLUMN a TO b;`)).toThrow(/unmodelled/);
+    expect(() => parseMigration(`${base}ALTER TABLE t DROP COLUMN a;`)).toThrow(/unmodelled/);
+    // Controls: every form the migrations actually use is accepted.
+    expect(() =>
+      parseMigration(
+        `${base}ALTER TABLE t ADD COLUMN IF NOT EXISTS c text;` +
+          `ALTER TABLE t ALTER COLUMN c SET NOT NULL;` +
+          `ALTER TABLE t ALTER COLUMN a TYPE boolean USING (a::boolean);` +
+          `ALTER TABLE t DROP CONSTRAINT IF EXISTS k;` +
+          `ALTER TABLE t ADD CONSTRAINT k CHECK (char_length(c) >= 1);` +
+          `ALTER TABLE t ADD CONSTRAINT u UNIQUE (a, c);`,
+      ),
+    ).not.toThrow();
   });
 
   it('parses a compliance-map row per obligation', () => {
@@ -377,7 +494,7 @@ describe('§2.1 — a disposition that reads discharged but is blocked', () => {
 });
 
 describe('the map resolves against the schema and the frozen contract', () => {
-  it('every table.column the map names exists in 0001_event_core.sql', () => {
+  it('every table.column the map names exists in the schema every migration builds', () => {
     const unresolved: string[] = [];
     for (const row of MAP_ROWS) {
       for (const identifier of identifiersIn(row.landsIn)) {
@@ -458,10 +575,53 @@ describe('AC-16 — docs/ERD.md exists and matches the schema', () => {
     expect(ERD).toContain(`**${SCHEMA.size + 1} tables.**`);
   });
 
-  it('states what it is drawn from, and what it deliberately omits', () => {
-    expect(ERD).toMatch(/db\/migrations\/0001_event_core\.sql/);
+  it('states what it is drawn from, naming EVERY migration, and what it deliberately omits', () => {
+    // Every file in db/migrations/ must be named, so a `0003` that lands without the ERD moving
+    // turns this red instead of leaving the ERD silently one migration behind, as it was for `0002`.
+    for (const file of MIGRATION_FILES) {
+      expect(ERD, `docs/ERD.md does not name db/migrations/${file}`).toContain(
+        `db/migrations/${file}`,
+      );
+    }
     expect(ERD).toMatch(/docs\/CONTRACT\.md/);
     expect(ERD).toMatch(/does \*\*not\*\* show|What this ERD does/);
+  });
+
+  it('every attribute block draws exactly the columns the migrated schema has', () => {
+    // The diagrams used to be prose to this test, which is how §2 kept drawing `training_id` as
+    // nullable text after `0002` retyped it. Column NAMES are now checked in both directions for
+    // every entity drawn with attributes: a column added by a migration and not drawn goes red, and
+    // so does a drawn column that does not exist. Types and comments stay prose.
+    const blocks = new Map<string, string[]>();
+    for (const fence of ERD.matchAll(/```mermaid\n([\s\S]*?)```/g)) {
+      for (const block of at(fence, 1).matchAll(/^\s*([A-Z][A-Z0-9_]*)\s*\{\n([\s\S]*?)^\s*\}/gm)) {
+        const table = at(block, 1).toLowerCase();
+        const columns = at(block, 2)
+          .split('\n')
+          .map((line) => line.trim().split(/\s+/)[1])
+          .filter((c): c is string => c !== undefined && c !== '');
+        blocks.set(table, [...(blocks.get(table) ?? []), ...columns]);
+      }
+    }
+    blocks.delete(RUNNER_TABLE);
+    // Guard against a parse that silently finds nothing: the core, dimensions and projections.
+    expect(blocks.size).toBe(SCHEMA.size);
+
+    const mismatches: string[] = [];
+    for (const [table, drawn] of blocks) {
+      const actual = SCHEMA.get(table);
+      if (actual === undefined) {
+        mismatches.push(`${table}: drawn, but no such table`);
+        continue;
+      }
+      for (const column of actual.keys()) {
+        if (!drawn.includes(column)) mismatches.push(`${table}.${column}: in the schema, not drawn`);
+      }
+      for (const column of drawn) {
+        if (!actual.has(column)) mismatches.push(`${table}.${column}: drawn, not in the schema`);
+      }
+    }
+    expect(mismatches).toEqual([]);
   });
 
   it('renders as Mermaid so GitHub draws it and git diffs it', () => {

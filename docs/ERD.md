@@ -5,14 +5,20 @@
 the first one is item 2b's deliverable, drawn from the frozen event contract."* This is it.
 
 **Drawn from:** `docs/CONTRACT.md` **v1.2.0** (the frozen contract, §3) ·
-**checked against:** `db/migrations/0001_event_core.sql` as it actually stands.
+**checked against:** the schema `db/migrations/0001_event_core.sql` and
+`db/migrations/0002_saft_and_replay_corrections.sql` build together, as they actually stand.
 
-> **This file is machine-checked.** `tests/compliance/field-contract.test.ts` parses
-> `0001_event_core.sql` and asserts that the set of tables here and the set of tables there are
-> **equal** — a table added to the migration and not drawn here fails the suite, and so does a table
-> drawn here that does not exist. It also asserts every `table.column` named in
-> `docs/COMPLIANCE-MAP.md` exists. Keep the "Every table" list below in sync; the diagrams are prose
-> to the test, the list is not.
+> **This file is machine-checked.** `tests/compliance/field-contract.test.ts` parses **every**
+> migration, applies each later `ALTER TABLE` to the tables `0001` creates, and asserts:
+>
+> * the set of tables in the "Every table" list below equals the set of tables in the schema;
+> * every entity drawn with attributes draws **exactly** the columns that table has, by name, in
+>   both directions. A column a migration adds and this file does not draw fails the suite, and so
+>   does a drawn column that does not exist. Types and quoted comments are still prose to the test;
+> * every file in `db/migrations/` is named in this document;
+> * every `table.column` named in `docs/COMPLIANCE-MAP.md` exists.
+>
+> A new migration therefore moves this file and the test in the same commit.
 
 ---
 
@@ -89,7 +95,7 @@ erDiagram
         timestamptz recorded_at                 "default now()"
         jsonb       payload                     ""
         integer     schema_version              "CHECK >= 1"
-        text        saft_predefined_basic_id    "basicType 13; CHECK 13001-13028. U-6 maps"
+        text        saft_predefined_basic_id    "basicType 13. CHECK 13001-13999 since 0002 §5"
         text        saft_event_type             "SAF-T eventType - free string, NOT a code"
     }
 
@@ -100,7 +106,8 @@ erDiagram
         uuid        cash_register_id         FK ""
         text        nr                          "SERVER, per CVR. UNIQUE(company_id, nr). Signed"
         text        trans_id                    "CLIENT. UNIQUE(company_id, trans_id). Signed"
-        text        trans_type                  "pointer to a basics row of basicType 11. Signed"
+        text        trans_type                  "pointer to a basics row of basicType 11. CHECK 1..36 since 0002 §1. Signed"
+        text        saft_predefined_basic_id    "basicType 11 companion, 0002 §4. Nullable. CHECK 11001-11999"
         date        trans_date                  "Europe/Copenhagen rendering. Signed"
         time        trans_time                  "CHECK whole seconds - hh-mm-ss is signed"
         text        emp_id                      "Signed"
@@ -109,13 +116,14 @@ erDiagram
         text        currency                    "CHECK ISO-4217 shape"
         text        amnt_tp                     "C or D. NOT one of the 11 signed fields"
         boolean     void_transaction            "NOT NULL DEFAULT false"
-        text        training_id                 "SAF-T trainingID. NULLABLE - see the defect note"
+        boolean     training_id                 "SAF-T trainingID. NOT NULL, NO default, since 0002 §6"
         text        signature                   "base64. CHECK 1..999"
         text        previous_signature          "literal 0 at a chain head. CHECK 1..999"
         text        signed_message              "persisted VERBATIM (P-D8)"
         uuid        signing_key_id           FK ""
         uuid        chain_segment_id         FK ""
         text        receipt_digest              "SHA-256 hex. NOT covered by the OCES3 signature"
+        text        receipt_renderer_version    "the version the digest belongs to, 0002 §8. NULL together with the digest"
         uuid        corrects_transaction_id  FK "self-reference. A PRODUCT decision (C-05)"
         text        correction_kind             "full_cancellation or partial_refund"
         timestamptz started_at                  "nullable"
@@ -132,6 +140,7 @@ erDiagram
         bigint  line_amnt_ex_minor    "CHECK >= 0"
         text    amnt_tp               "C or D"
         text    art_id                "nullable"
+        text    description           "0002 §3. Nullable, CHECK 1..255. NULL means art_id is the summary"
         numeric qnt                   "numeric(24,6), CHECK >= 0. Read as a STRING, never a number"
         jsonb   tax_rule              "THE RULE AS APPLIED, ON THE LINE (AC-3, C7, R-10)"
     }
@@ -139,6 +148,7 @@ erDiagram
     TRANSACTION_PAYMENT {
         uuid    id                       PK ""
         uuid    transaction_id           FK ""
+        text    nr                          "0002 §2. NOT NULL, CHECK 1..36. UNIQUE(transaction_id, nr)"
         text    payment_type                "SAF-T paymentType - a POINTER, not a 12xxx code"
         text    saft_predefined_basic_id    "basicType 12; CHECK 12001-12999. U-6 maps"
         bigint  amount_minor                "CHECK >= 0"
@@ -175,12 +185,24 @@ erDiagram
 **Both chain constraints are kept and neither subsumes the other** — `docs/CONTRACT.md` §3.3 records
 that this was verified by probe across all four fork cases, not reasoned about.
 
-> ⚠️ **`training_id` is nullable `text` where SAF-T `trainingID` is a mandatory `Flag`
-> (`xsd:boolean`, `minOccurs` default 1, XSD v1.0.4 line 1127; technical description v1.5.3 §6.1
-> marks it **M 1..1**).** Its sibling mandatory `Flag`, `voidTransaction`, is
-> `boolean NOT NULL DEFAULT false`. The asymmetry is a defect, not a design; it is registered in
-> `docs/SAFT-SUFFICIENCY.md` §5 and routed to **U-S1**'s migration `0002`. U-6 does not touch
-> `db/migrations/**`.
+### What migration `0002` changed on these tables
+
+`db/migrations/0002_saft_and_replay_corrections.sql` (build unit U-S1) adds no table. It adds four
+columns and changes constraints on existing ones. Each change is proved by a real `INSERT` in
+`tests/db/migration-0002.test.ts`.
+
+| § | Change | Source |
+|---|---|---|
+| 1 | `journal_transaction.trans_type` gains `CHECK (char_length BETWEEN 1 AND 36)`. It is field 4 of the 11 signed fields | U-6 F-8, D-65 |
+| 2 | `transaction_payment.nr` added, `NOT NULL`, `CHECK 1..36`, with `UNIQUE (transaction_id, nr)` as the business key. No backfill | D-21 |
+| 3 | `transaction_line.description` added, nullable, `CHECK 1..255` | D-44, D-53 |
+| 4 | `journal_transaction.saft_predefined_basic_id` added, nullable, `CHECK 11001..11999`. It is the `basicType` 11 companion to `trans_type` | U-6 F-1 |
+| 5 | `journal_event.saft_predefined_basic_id` `CHECK` widened from `13001..13028` to `13001..13999`, so it admits `13999` | U-6 F-3 |
+| 6 | `journal_transaction.training_id` retyped from nullable `text` to `boolean NOT NULL`. There is no `DEFAULT` and no backfill, unlike `void_transaction`, which is `NOT NULL DEFAULT false` | U-6 F-2, D-75 |
+| 7 | `cash_register.register_id` and `employee.emp_id` refuse surrounding whitespace, `;`, CR and LF | D-24 |
+| 8 | `journal_transaction.receipt_renderer_version` added, nullable, `CHECK >= 1`, and `NULL` exactly when `receipt_digest` is `NULL` | D-76, D-79 |
+
+`0002` adds no foreign key, so the relationship diagram in §1 is unchanged.
 
 ---
 
@@ -206,7 +228,7 @@ erDiagram
         uuid        id                   PK ""
         uuid        company_id           FK ""
         uuid        location_id          FK ""
-        text        register_id             "SAF-T registerID (String100). ONE OF THE 11 SIGNED FIELDS"
+        text        register_id             "SAF-T registerID (String100). ONE OF THE 11 SIGNED FIELDS. Field-safe CHECK since 0002 §7"
         text        system_serial_number    "the statutory system serial. NEVER signed"
         timestamptz created_at              "UNIQUE(company_id, register_id)"
     }
@@ -214,7 +236,7 @@ erDiagram
     EMPLOYEE {
         uuid        id         PK ""
         uuid        company_id FK ""
-        text        emp_id        "SAF-T empID. One of the 11 signed fields. UNIQUE(company_id, emp_id)"
+        text        emp_id        "SAF-T empID. One of the 11 signed fields. UNIQUE(company_id, emp_id). Field-safe CHECK since 0002 §7"
         text        name          "nullable - see the SAF-T employee gap"
         timestamptz created_at    ""
     }
@@ -338,23 +360,25 @@ others.
 
 Named so the gap is visible rather than discovered:
 
-* **No `basics` table.** SAF-T `company/basics` is **mandatory** and there is nowhere to build it
-  from for `transType` (basicType 11). See `docs/SAFT-SUFFICIENCY.md` §5 — this is a finding, not an
-  omission of this diagram.
+* **No `basics` table.** SAF-T `company/basics` is **mandatory**. Since `0002` §4 the `basicType` 11
+  rows for `transType` have a source column (`journal_transaction.saft_predefined_basic_id`), but no
+  table holds the `basics` rows themselves. See `docs/SAFT-SUFFICIENCY.md` §5. This is a finding,
+  not an omission of this diagram.
 * **No addresses.** `company/streetAddress` and `location/streetAddress` are both **mandatory 1..U**
   in SAF-T and neither table has an address column. Also §5 of the sufficiency proof.
 * **No `articles`, `periods`, `vatCodeDetails`, `generalLedger`, `customersSuppliers`.** The first
   is item 3; the rest are recorded in the sufficiency proof with their dispositions.
 * **No database-level GRANTs and no backup posture** — SPEC **O-4**'s named residue
   (bogføringsloven § 15 nr. 1–2), deferred with eyes open and sequenced before Milestone 1 exits.
-* **`0002`, U-S1's migration, is not drawn.** It does not exist yet. When it lands this file and the
-  test move together.
+* **No constraint names or `CHECK` bodies.** The comments above summarise the bounds. The migrations
+  are the authority for the exact expressions, and `tests/db/migration-0002.test.ts` executes them.
 
 ---
 
 ### Provenance
 
 Drawn 2026-09-05/06 from `docs/CONTRACT.md` v1.2.0 and `db/migrations/0001_event_core.sql` at
-`build/2b-u6-compliance`. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
+`build/2b-u6-compliance`. Brought up to `db/migrations/0002_saft_and_replay_corrections.sql` on
+2026-09-15 at `build/2b-us1-schema`, with the test changed in the same commit. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
 (`tools/authority/saf-t.zip`, read 2026-09-05) and **technical description v1.5.3** (March 2025,
 `tools/authority/technical-description-v153.pdf`, read 2026-09-05 with `pdftotext -raw`).
