@@ -2070,3 +2070,28 @@ technical description to v2.0, and `BACKLOG.md` B-1 and the stale "not read" tex
 item-16 and item-10 deltas get carried into those items' backlog notes.
 **Reversal cost:** none. **Confidence:** high on the field-level delta. The structure diagrams are
 images and were not compared.
+
+## D-91 · Record U-S1's round-1 judgement calls; order lines and payments by numeric `nr`; note that the local PGlite leg runs Postgres 18
+**Date:** 2026-09-15 · **Phase:** build (driver) · **Source:** U-S1 coder's R-6 list, after review round 1
+**Adopted as the coder made them.** Each is "what · the alternative not taken". All are low-cost to reverse.
+1. `;` and CR/LF are refused in the signed text fields, beyond D-24's whitespace-only scope · whitespace only.
+2. Renderer caps match their columns: `transType` 36, `description` 255 · keep 200.
+3. `ReceiptIntegrity.checkedRendererVersion` says which bytes the default call examined · leave it implicit.
+4. A named version with no stored row returns `'not-the-issued-version'` · a sixth status.
+5. `trainingId` throws on anything but a boolean · coerce null to false. A wrong value either voids a real sale or passes off a training receipt.
+6. The reset guard identifies PGlite from `version()`, because the `Db` port is frozen · widen the port with a driver tag.
+7. The whole-word "test" database-name pattern is kept · require exactly `pos_test`. **Low-medium confidence**; revisit if the name ever varies.
+8. The strict `'true'`/`'false'` retype is kept, though D-87 makes it unreachable · plain `::boolean`.
+9. 0002 §0 refuses by raising a cast error, since plain SQL has no `RAISE` · `CHECK (false)`.
+10. The redundant payment-table emptiness check is kept · drop it.
+11. The ERD↔schema test duplicates the migration parser, as D-69 says · a shared helper. **Owed:** extract it when a third copy is needed.
+12. `training_id` has no DEFAULT: the caller makes the claim, not the schema · `DEFAULT false`.
+13. 0002 ranges: 13001–13999 and 11001–11999, and no cap on `receipt_renderer_version` · tighter checks.
+14. Record corrections: D-13 said 8 guard copies (it was 7); D-27's committed file was always LF.
+**Decided, new:** `readTransactionLines` and `readTransactionPayments` order by `ORDER BY nr` on a text
+column, so `'10'` sorts before `'2'`, depending on collation. That silently reorders any sale with ten or
+more lines, on a byte-deterministic receipt. **This is fixed in U-S1 before re-review**, not carried to
+U-4, because the defect already exists on `main` for lines. **Confidence:** high.
+**Noted, not acted on:** PGlite reports PostgreSQL **18.3**, while CI's server leg is **17.11**. The
+local leg is therefore a different major version, not only a different driver. That is one more
+reason CI on 17 is the only proof. A later deployment target of 18 would need its own CI leg.
