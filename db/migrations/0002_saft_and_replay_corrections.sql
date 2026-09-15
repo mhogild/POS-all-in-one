@@ -301,9 +301,12 @@ ALTER TABLE journal_event
 --     surviving NULL, which is the loud outcome.
 --   * There is no `DEFAULT false` either, unlike `void_transaction`. `trainingID` is mandatory
 --     `1..1`; a default would let a direct-SQL writer omit it and have "not training" asserted on
---     its behalf. The repository supplies `false` explicitly (`src/journal/repository.ts`), which is
---     a caller making the claim rather than the schema making it for them.
---     THIS IS A DELIBERATE ASYMMETRY WITH `void_transaction`, not an oversight.
+--     its behalf. `src/journal/repository.ts` does not supply one either: `trainingId` is a REQUIRED
+--     boolean on the append input and a missing or non-boolean value throws (N-1). An earlier
+--     version wrote `trainingId ?? false` there, which was this same default moved into code.
+--     THIS IS A DELIBERATE ASYMMETRY WITH `void_transaction`, not an oversight. `0001`'s
+--     `DEFAULT false` on `void_transaction` is left standing (not this migration's to remove), but
+--     the repository requires `voidTransaction` too, so no caller of the write path relies on it.
 --
 -- §0 refuses any database whose `journal_transaction` holds rows (D-87), so this retype converts
 -- no stored value. It is nonetheless written so that it could never turn a legacy value into a

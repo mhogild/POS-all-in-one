@@ -250,13 +250,74 @@ describe('a repeated append no-ops instead of aborting the transaction (AC-2, §
     expect(row?.receipt_renderer_version).toBe('text-40col-da-v0-historic');
   });
 
-  it('defaults training_id to false rather than leaving it for the schema to assert', async () => {
-    // The control for the test above, and the reason `0002` §6 carries no `DEFAULT`: the claim
-    // "this was not a training transaction" is made HERE, by a caller, on a five-year record.
+  it('writes void_transaction as the caller stated it, true as well as false', async () => {
     const db = await migratedDb();
     await append(db, anEvent());
-    await appendTransaction(db, aTransaction());
-    expect((await readTransactionById(db, eventId('a1')))?.training_id).toBe(false);
+    await appendTransaction(db, aTransaction({ voidTransaction: true }));
+    expect((await readTransactionById(db, eventId('a1')))?.void_transaction).toBe(true);
+  });
+
+  /**
+   * N-1 (review round 2, HIGH). `trainingId` used to be optional here and the write path did
+   * `?? false`, so the journal claimed "not training" on the caller's behalf. The scenario: U-4
+   * passes `trainingId: true` to `render` and omits it on append, and a training sale is journaled,
+   * signed and exported as revenue with no alarm. `voidTransaction` had the identical shape — a void
+   * journaled as a real sale — so it is held to the same rule.
+   *
+   * Both halves are asserted: the COMPILER refuses the omission (`@ts-expect-error` fails
+   * `npm run typecheck` if the property ever becomes optional again), and the RUNTIME refuses it for
+   * a caller that got past the compiler, writing nothing.
+   */
+  describe('the statutory Flags are required and never defaulted (N-1)', () => {
+    const complete = aTransaction();
+    const { trainingId: _training, ...withoutTraining } = complete;
+    const { voidTransaction: _void, ...withoutVoid } = complete;
+
+    it('refuses to compile an append that omits trainingId or voidTransaction', () => {
+      // Type-level only; the calls are never executed.
+      const typeCheck = (db: Parameters<typeof appendTransaction>[0]): unknown[] => [
+        // @ts-expect-error — trainingId is required (N-1).
+        appendTransaction(db, withoutTraining),
+        // @ts-expect-error — voidTransaction is required (N-1).
+        appendTransaction(db, withoutVoid),
+      ];
+      expect(typeof typeCheck).toBe('function');
+    });
+
+    it('THROWS at runtime when trainingId is omitted, and writes no row', async () => {
+      const db = await migratedDb();
+      await append(db, anEvent());
+      await expect(appendTransaction(db, withoutTraining as never)).rejects.toThrow(
+        /appendTransaction: trainingId must be a boolean, got undefined/,
+      );
+      expect(await readTransactionById(db, eventId('a1'))).toBeUndefined();
+    });
+
+    it('THROWS at runtime when voidTransaction is omitted, and writes no row', async () => {
+      const db = await migratedDb();
+      await append(db, anEvent());
+      await expect(appendTransaction(db, withoutVoid as never)).rejects.toThrow(
+        /appendTransaction: voidTransaction must be a boolean, got undefined/,
+      );
+      expect(await readTransactionById(db, eventId('a1'))).toBeUndefined();
+    });
+
+    it('THROWS on every non-boolean spelling rather than coercing it', async () => {
+      const db = await migratedDb();
+      await append(db, anEvent());
+      for (const bad of [null, 'false', 'true', 0, 1, 'T-1']) {
+        const shown = JSON.stringify(bad);
+        await expect(
+          appendTransaction(db, aTransaction({ trainingId: bad as never })),
+          `trainingId ${shown}`,
+        ).rejects.toThrow(/appendTransaction: trainingId must be a boolean/);
+        await expect(
+          appendTransaction(db, aTransaction({ voidTransaction: bad as never })),
+          `voidTransaction ${shown}`,
+        ).rejects.toThrow(/appendTransaction: voidTransaction must be a boolean/);
+      }
+      expect(await readTransactionById(db, eventId('a1'))).toBeUndefined();
+    });
   });
 
   /**

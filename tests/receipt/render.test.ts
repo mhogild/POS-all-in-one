@@ -1193,6 +1193,18 @@ describe('render — formatting and refusals', () => {
     }
   });
 
+  it('refuses a voidTransaction that is not a boolean, rather than reading it as "not void" (N-1)', () => {
+    // It used to be `source.voidTransaction === true`, so a missing or mistyped flag silently printed
+    // a voided transaction as a normal sale — the same class of silent claim N-1 removed from the
+    // journal write path.
+    for (const value of ['false', 'true', '', 0, 1, null, undefined]) {
+      expect(
+        () => render(source({ voidTransaction: value as unknown as boolean })),
+        `voidTransaction ${JSON.stringify(value)}`,
+      ).toThrow(/voidTransaction must be a boolean/);
+    }
+  });
+
   it('shows the seller, the date and the totals a receipt must carry (R-01, R-02, R-04)', () => {
     const text = receiptText(render(source()).bytes);
     expect(text).toContain('Café Nordstjernen');

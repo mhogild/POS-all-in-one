@@ -220,7 +220,15 @@ export interface JournalTransactionInput {
   readonly signingKeyId: string;
   readonly chainSegmentId: string;
   readonly finalisedAt: Date;
-  readonly voidTransaction?: boolean;
+  /**
+   * SAF-T `voidTransaction` — a mandatory `Flag`, `M 1..1` (`docs/SAFT-SUFFICIENCY.md` row 31).
+   *
+   * ⚠️ REQUIRED, AND NEVER DEFAULTED HERE (N-1). This used to be optional with `?? false` in the
+   * write path, so omitting it journaled a voided transaction as a real sale — signed, exported and
+   * counted as revenue — with no error. The schema's `DEFAULT false` (from `0001`) still exists for
+   * direct-SQL writers; this function no longer relies on it, and never lets it speak for a caller.
+   */
+  readonly voidTransaction: boolean;
   /**
    * SAF-T `trainingID` — a mandatory `Flag` (`xsd:boolean`), `M 1..1`.
    *
@@ -228,11 +236,14 @@ export interface JournalTransactionInput {
    * indistinguishable from "not training", which is precisely the distinction J-17 requires, and a
    * NULL cannot render a `1..1` element at all.
    *
-   * Defaulted to `false` HERE rather than by a schema `DEFAULT`, deliberately: the column is
-   * `NOT NULL` with no default, so a direct-SQL writer that omits it is refused, while a caller
-   * going through this function makes the claim explicitly. See `0002` §6.
+   * ⚠️ REQUIRED, AND NEVER DEFAULTED (N-1, D-91 #12, R-5). The column is `NOT NULL` with no
+   * `DEFAULT`, so the claim "this was not a training transaction" is the caller's to make. This
+   * property used to be optional and the write path supplied `false` itself — which is the schema
+   * default D-91 #12 rejected, moved one layer up. The scenario it allowed: U-4 renders with
+   * `trainingId: true`, omits it on append, and a training sale is journaled as revenue. A missing or
+   * non-boolean value now throws before anything is written, exactly as `render` does.
    */
-  readonly trainingId?: boolean;
+  readonly trainingId: boolean;
   /**
    * `predefinedBasicID` on the `basicType` 11 `basics` row that `transType` POINTS AT — the domain
    * holding 11009 Correction and 11013 Return products. NOT a value `transType` itself carries;
@@ -308,6 +319,23 @@ const TRANSACTION_COLUMNS = `id, event_id, company_id, cash_register_id, nr, tra
        corrects_transaction_id, correction_kind, started_at, finalised_at`;
 
 /**
+ * A mandatory SAF-T `Flag` as the caller stated it: `true` or `false`, and nothing else (N-1).
+ *
+ * ⚠️ NOT COERCED AND NOT DEFAULTED. `undefined`, `null`, `'false'`, `0` and `1` all throw. Postgres
+ * would happily cast `'false'` or `'t'` into a `boolean` column, and `?? false` would turn an
+ * omission into "not training" / "not void" — a claim about a five-year statutory record made by
+ * the write path on the caller's behalf. Mirrors `flag()` in `src/receipt/render.ts`.
+ */
+function statutoryFlag(value: unknown, field: string): boolean {
+  if (typeof value !== 'boolean') {
+    throw new Error(
+      `appendTransaction: ${field} must be a boolean, got ${value === null ? 'null' : typeof value}`,
+    );
+  }
+  return value;
+}
+
+/**
  * Append a finalised transaction.
  *
  * The conflict key is `event_id`, not `id`: `docs/CONTRACT.md` §3.4 makes that column the unit of
@@ -317,6 +345,9 @@ export async function appendTransaction(
   tx: Db,
   transaction: JournalTransactionInput,
 ): Promise<AppendResult> {
+  // Checked before the database is touched, so a refused append writes nothing (N-1).
+  const voidTransaction = statutoryFlag(transaction.voidTransaction, 'voidTransaction');
+  const trainingId = statutoryFlag(transaction.trainingId, 'trainingId');
   const db = appendOnly(tx);
   const rows = await db.query<{ id: string }>(
     `INSERT INTO journal_transaction
@@ -345,11 +376,9 @@ export async function appendTransaction(
       transaction.transAmntExMinor,
       transaction.currency,
       transaction.amntTp,
-      transaction.voidTransaction ?? false,
-      // `?? false` mirrors `voidTransaction` above. The schema carries NO `DEFAULT` for this column
-      // (0002 §6), so the claim "this was not a training transaction" is made here, by a caller,
-      // rather than by the database on a writer's behalf.
-      transaction.trainingId ?? false,
+      // Both as the caller stated them, validated above. No `?? false`: see `statutoryFlag`.
+      voidTransaction,
+      trainingId,
       transaction.signature,
       transaction.previousSignature,
       transaction.signedMessage,

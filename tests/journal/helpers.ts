@@ -130,6 +130,10 @@ export function aTransaction(
     transAmntExMinor: 4000n,
     currency: DKK,
     amntTp: 'C',
+    // Both statutory Flags are STATED by the fixture, never left for the write path to assume
+    // (N-1): `appendTransaction` requires them and throws on anything but a boolean.
+    voidTransaction: false,
+    trainingId: false,
     signature: 'sig-1',
     previousSignature: CHAIN_HEAD_SEED,
     signedMessage: '0;1;…',

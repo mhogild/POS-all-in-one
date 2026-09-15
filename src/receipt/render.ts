@@ -1030,7 +1030,9 @@ function normaliseSource(source: ReceiptSource): ReceiptSource {
     amntTp: source.amntTp === 'D' ? 'D' : 'C',
     transAmntInMinor: amount(source.transAmntInMinor, 'transAmntInMinor'),
     transAmntExMinor: amount(source.transAmntExMinor, 'transAmntExMinor'),
-    voidTransaction: source.voidTransaction === true,
+    // A mandatory Flag, refused unless boolean (N-1). It used to be `=== true`, which read a missing
+    // or mistyped flag as "not void".
+    voidTransaction: flag(source.voidTransaction, 'voidTransaction'),
     trainingId: flag(source.trainingId, 'trainingId'),
     correctionKind:
       source.correctionKind === 'full_cancellation' || source.correctionKind === 'partial_refund'

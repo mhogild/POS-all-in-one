@@ -22,7 +22,9 @@ change is listed here.
   deduplicate on `(transaction_id, nr)`, not `id`. `readTransactionLines`, `readTransactionPayments`
   and `readTransactionsByNr` return rows in **numeric** `nr` order, whatever the collation (was text
   order, so 10 came before 2; D-91/D-92).
-  `JournalTransactionInput.trainingId` is `boolean` (was `string | null`) and defaults to `false`; new
+  `JournalTransactionInput.trainingId` is a **required `boolean`** (was `string | null`) and
+  `voidTransaction` is now **required** too (was optional); neither is defaulted, and
+  `appendTransaction` throws on a missing or non-boolean value before writing (N-1). New
   optional `saftPredefinedBasicId` and `receiptRendererVersion`. `TransactionLineInput` gains
   optional `description`. Row types: `training_id` is `boolean`; `receipt_renderer_version`,
   `saft_predefined_basic_id` and line `description` are new.
@@ -32,7 +34,8 @@ change is listed here.
   (five values, §3.7), `issuedRendererVersion` and `checkedRendererVersion`; `intact` is `true` only
   for `status === 'intact'`.
 - **`src/receipt/render.ts`.** `ReceiptSource.trainingId` is a **required `boolean`** (was an
-  optional string whose presence meant "training"); any non-boolean throws. Display caps now mirror
+  optional string whose presence meant "training"); any non-boolean throws, and a non-boolean
+  `voidTransaction` now throws too (was read as `false`; N-1). Display caps now mirror
   the columns: `transType` 36 (was 200), line `description` 255 (was 200). `ReceiptPayment.nr` is
   **required**, and tenders are ordered by `nr`, no longer by content; lines and tenders share the
   SQL reads' numeric rule (`compareNr`), and a non-canonical or duplicated `nr` on a line, a tender or
