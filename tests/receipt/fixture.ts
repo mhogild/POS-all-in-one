@@ -171,8 +171,9 @@ const drivers: DbDriver[] = [];
 export async function migratedDb(): Promise<DbDriver> {
   const db = await createDb();
   drivers.push(db);
-  // GUARDED (D-13): refuses unless DATABASE_URL is unset, names a test database, or the
-  // explicit opt-in is set. See `tests/support/reset-schema.ts`.
+  // GUARDED (D-13, R-3): asks this connection what it is, and refuses unless it is PGlite,
+  // its current_database() is a test database, or the opt-in is exactly 1. See
+  // `tests/support/reset-schema.ts`.
   await resetPublicSchema(db);
   await migrate(db);
   return db;

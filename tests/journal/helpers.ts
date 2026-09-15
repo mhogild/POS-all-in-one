@@ -47,8 +47,9 @@ export async function migratedDb(): Promise<DbDriver> {
   openDrivers.push(db);
   // On the Postgres leg the database is shared across the run, so every test starts from a known
   // empty schema. On PGlite this is a no-op against a brand-new in-process database.
-  // GUARDED (D-13): refuses unless DATABASE_URL is unset, names a test database, or the explicit
-  // opt-in is set. See `tests/support/reset-schema.ts`.
+  // GUARDED (D-13, R-3): asks this connection what it is, and refuses unless it is PGlite,
+  // its current_database() is a test database, or the opt-in is exactly 1. See
+  // `tests/support/reset-schema.ts`.
   await resetPublicSchema(db);
   await migrate(db);
   await seed(db);

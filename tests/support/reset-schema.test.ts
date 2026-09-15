@@ -1,20 +1,21 @@
 /**
- * The guarded test-schema reset — build unit U-S1, decision D-13.
+ * The guarded test-schema reset — build unit U-S1, decision D-13, review finding R-3.
  *
- * ⚠️ THE POINT OF THIS FILE IS THE REFUSAL PATH. D-13 exists because seven copies of an unguarded
- * `DROP SCHEMA public CASCADE` would each have destroyed a five-year statutory record if
- * `DATABASE_URL` pointed at a real database. A guard that has only ever been observed saying "yes"
- * is not known to be a guard, so every test below that asserts an ALLOW is paired with one that
- * asserts a REFUSAL on the neighbouring input.
+ * ⚠️ THE POINT OF THIS FILE IS THE REFUSAL PATH. A guard that has only ever been observed saying
+ * "yes" is not known to be a guard, so every ALLOW below is paired with a REFUSAL on the
+ * neighbouring input, and every refusal asserts the DROP was NOT issued: "it threw" and "it did not
+ * run the DROP" are two different claims, and only the second one matters.
  *
- * The last test drives the real `resetPublicSchema` against a fake `Db` and asserts the statement
- * was NOT issued — because "it threw" and "it did not run the DROP" are two different claims, and
- * only the second one is the one that matters.
+ * R-3 is the reason the guard asks the connection. The verifier dropped a real Postgres database
+ * called `pos_prodlike` with `resetPublicSchema(prodDb, {})`, because the empty environment read as
+ * PGlite. That exact call is reproduced here twice: against a fake connection that reports itself
+ * as that server (both legs), and against a REAL throwaway Postgres database (Postgres leg only).
  */
-import { describe, expect, it } from 'vitest';
-import type { Db } from '../../src/db/port';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createDb, type Db, type DbDriver } from '../../src/db/port';
 import {
-  databaseNameFromUrl,
+  connectionIdentity,
+  type ConnectionIdentity,
   RefusedSchemaResetError,
   RESET_OPT_IN_VARIABLE,
   resetPermission,
@@ -22,11 +23,25 @@ import {
   TEST_DATABASE_NAME_PATTERN,
 } from './reset-schema';
 
-/** Records every statement it is asked to run, and runs none of them. */
-function recordingDb(): { db: Db; statements: string[] } {
+const DROP = 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;';
+const POSTGRES_VERSION =
+  'PostgreSQL 17.11 (Debian 17.11-1.pgdg120+1) on x86_64-pc-linux-gnu, compiled by gcc, 64-bit';
+const PGLITE_VERSION =
+  'PostgreSQL 18.3 (PGlite 0.5.8) on wasm32-unknown-emscripten, compiled by emcc, 32-bit';
+
+const postgres = (database: string): ConnectionIdentity => ({ version: POSTGRES_VERSION, database });
+
+/**
+ * A fake connection that answers the identity query as the given server, records every other
+ * statement, and runs none of them.
+ */
+function fakeConnection(identity: ConnectionIdentity | undefined): { db: Db; statements: string[] } {
   const statements: string[] = [];
   const db: Db = {
     async query<T>(sql: string): Promise<T[]> {
+      if (sql.includes('current_database()')) {
+        return (identity === undefined ? [] : [identity]) as T[];
+      }
       statements.push(sql);
       return [];
     },
@@ -37,30 +52,6 @@ function recordingDb(): { db: Db; statements: string[] } {
   return { db, statements };
 }
 
-describe('databaseNameFromUrl', () => {
-  it('reads the database name from a postgres URL', () => {
-    expect(databaseNameFromUrl('postgres://pos:pos@localhost:5432/pos_test')).toBe('pos_test');
-  });
-
-  it('reads a percent-encoded name', () => {
-    expect(databaseNameFromUrl('postgres://h/pos%20test')).toBe('pos test');
-  });
-
-  it('returns undefined for a URL with no database path', () => {
-    expect(databaseNameFromUrl('postgres://pos:pos@localhost:5432')).toBeUndefined();
-    expect(databaseNameFromUrl('postgres://pos:pos@localhost:5432/')).toBeUndefined();
-  });
-
-  it('returns undefined for something that is not a URL at all', () => {
-    expect(databaseNameFromUrl('not a url')).toBeUndefined();
-    expect(databaseNameFromUrl('')).toBeUndefined();
-  });
-
-  it('returns undefined rather than guessing when the path has more than one segment', () => {
-    expect(databaseNameFromUrl('postgres://h/a/b')).toBeUndefined();
-  });
-});
-
 describe('TEST_DATABASE_NAME_PATTERN', () => {
   // Each ACCEPTED name is one edit away from a REJECTED one. A pattern that accepted everything,
   // or that was a bare `includes('test')`, fails at least one row of each table.
@@ -69,6 +60,7 @@ describe('TEST_DATABASE_NAME_PATTERN', () => {
     'pos',
     'postgres',
     'pos_production',
+    'pos_prodlike', // the database the verifier dropped
     'latest', // the substring trap: `la|test`, no delimiter before it
     'mytestdb', // no delimiter on either side
     'testing', // `test` is a prefix of a longer word, not a segment
@@ -85,87 +77,157 @@ describe('TEST_DATABASE_NAME_PATTERN', () => {
   });
 });
 
-describe('resetPermission', () => {
-  it('allows an unset DATABASE_URL, because that selects an in-process PGlite database', () => {
-    expect(resetPermission(undefined, undefined)).toEqual({ allowed: true, reason: 'pglite' });
-    expect(resetPermission('', undefined)).toEqual({ allowed: true, reason: 'pglite' });
+describe('resetPermission — decided from what the connection reports', () => {
+  it('allows a PGlite connection, whatever it calls its database', () => {
+    expect(resetPermission({ version: PGLITE_VERSION, database: 'postgres' }, undefined)).toEqual({
+      allowed: true,
+      reason: 'pglite',
+    });
   });
 
-  it("allows CI's own DATABASE_URL", () => {
-    // Kept byte-identical to `.github/workflows/ci.yml`. If CI's database is ever renamed to
-    // something without "test" in it, this test is where that is found out.
-    expect(resetPermission('postgres://pos:pos@localhost:5432/pos_test', undefined)).toEqual({
+  it('REFUSES a non-PGlite server on the same database name PGlite reports', () => {
+    // The pair to the test above: `postgres` is PGlite's database name AND the default name of a
+    // real server. Only the version string separates them.
+    expect(resetPermission(postgres('postgres'), undefined).allowed).toBe(false);
+  });
+
+  it("allows a real server whose current_database() is CI's pos_test", () => {
+    expect(resetPermission(postgres('pos_test'), undefined)).toEqual({
       allowed: true,
       reason: 'test-database-name',
     });
   });
 
-  it('REFUSES a database whose name does not carry "test" as a segment', () => {
-    const permission = resetPermission('postgres://pos:pos@db.internal:5432/pos', undefined);
+  it('REFUSES pos_prodlike, and names it in the reason', () => {
+    const permission = resetPermission(postgres('pos_prodlike'), undefined);
     expect(permission.allowed).toBe(false);
-    expect(permission.reason).toContain('"pos"');
+    expect(permission.reason).toContain('"pos_prodlike"');
   });
 
   it('REFUSES a name that merely contains the substring "test"', () => {
-    expect(resetPermission('postgres://h/latest_orders', undefined).allowed).toBe(false);
+    expect(resetPermission(postgres('latest_orders'), undefined).allowed).toBe(false);
   });
 
-  it('REFUSES a DATABASE_URL it cannot read a database name out of', () => {
-    const permission = resetPermission('postgres://h', undefined);
-    expect(permission.allowed).toBe(false);
-    expect(permission.reason).toContain('cannot be vouched for');
-  });
-
-  it('allows any target when the explicit opt-in is set', () => {
-    expect(resetPermission('postgres://h/pos_production', '1')).toEqual({
+  it('allows any real server when the opt-in is exactly "1"', () => {
+    expect(resetPermission(postgres('pos_production'), '1')).toEqual({
       allowed: true,
       reason: 'explicit-opt-in',
     });
   });
 
-  it('does NOT treat an empty, "0" or "false" opt-in as opting in', () => {
-    // A variable exported as empty in a shell profile must not silently disarm the guard.
-    for (const value of ['', '0', 'false', 'FALSE']) {
-      expect(resetPermission('postgres://h/pos_production', value).allowed).toBe(false);
+  it('does NOT read any other opt-in value as consent, including "no", "off" and "yes"', () => {
+    // The previous guard accepted anything but '', '0' and 'false', so `no` and `off` opted IN.
+    for (const value of [undefined, '', '0', 'false', 'FALSE', 'no', 'off', 'yes', 'true', 'on', ' 1', '1 ', '01']) {
+      expect(resetPermission(postgres('pos_production'), value).allowed, JSON.stringify(value)).toBe(
+        false,
+      );
     }
   });
 });
 
-describe('resetPublicSchema', () => {
-  it('issues the DROP when the target is allowed', async () => {
-    const { db, statements } = recordingDb();
-    await resetPublicSchema(db, { DATABASE_URL: 'postgres://h/pos_test' });
-    expect(statements).toEqual(['DROP SCHEMA public CASCADE; CREATE SCHEMA public;']);
-  });
-
-  it('THROWS and issues NO STATEMENT AT ALL when the target is refused', async () => {
-    const { db, statements } = recordingDb();
-    await expect(
-      resetPublicSchema(db, { DATABASE_URL: 'postgres://pos@prod.internal:5432/pos' }),
-    ).rejects.toBeInstanceOf(RefusedSchemaResetError);
-    // The load-bearing half. `rejects` alone would still pass against a helper that dropped the
-    // schema and then threw.
+describe('resetPublicSchema — asks the connection it is about to drop (R-3)', () => {
+  it("THE VERIFIER'S CALL: resetPublicSchema(prodDb, {}) REFUSES and issues no DROP", async () => {
+    // An EMPTY environment. Before R-3 that meant "DATABASE_URL unset, so PGlite", and the DROP ran
+    // against whatever `prodDb` really was.
+    const { db, statements } = fakeConnection(postgres('pos_prodlike'));
+    await expect(resetPublicSchema(db, {})).rejects.toBeInstanceOf(RefusedSchemaResetError);
     expect(statements).toEqual([]);
   });
 
-  it('names the opt-in variable in the refusal, so the message is actionable', async () => {
-    const { db } = recordingDb();
+  it('ignores DATABASE_URL entirely: a URL naming pos_test does not unlock a pos_prodlike connection', async () => {
+    const { db, statements } = fakeConnection(postgres('pos_prodlike'));
     await expect(
-      resetPublicSchema(db, { DATABASE_URL: 'postgres://h/pos' }),
-    ).rejects.toThrow(RESET_OPT_IN_VARIABLE);
+      resetPublicSchema(db, { DATABASE_URL: 'postgres://pos:pos@localhost:5432/pos_test' }),
+    ).rejects.toBeInstanceOf(RefusedSchemaResetError);
+    expect(statements).toEqual([]);
   });
 
-  it('does not silently skip: a refused reset is never a resolved promise', async () => {
-    const { db } = recordingDb();
-    // Written as an explicit try/catch rather than `.rejects`, because "returned undefined" and
-    // "threw" are the two outcomes D-13 says must not be confused, and this spells out which
-    // one happened.
-    let threw = false;
-    try {
-      await resetPublicSchema(db, { DATABASE_URL: 'postgres://h/pos' });
-    } catch {
-      threw = true;
+  it('issues the DROP when the connection reports a test database', async () => {
+    const { db, statements } = fakeConnection(postgres('pos_test'));
+    await resetPublicSchema(db, {});
+    expect(statements).toEqual([DROP]);
+  });
+
+  it('REFUSES, and issues no DROP, when the connection does not report who it is', async () => {
+    const { db, statements } = fakeConnection(undefined);
+    await expect(resetPublicSchema(db, {})).rejects.toThrow(/cannot be vouched for/);
+    expect(statements).toEqual([]);
+  });
+
+  it('REFUSES with opt-in "yes", and names the exact opt-in in the message', async () => {
+    const { db, statements } = fakeConnection(postgres('pos'));
+    await expect(resetPublicSchema(db, { [RESET_OPT_IN_VARIABLE]: 'yes' })).rejects.toThrow(
+      `${RESET_OPT_IN_VARIABLE}=1 exactly`,
+    );
+    expect(statements).toEqual([]);
+  });
+
+  it('issues the DROP on a real server only with the opt-in exactly "1"', async () => {
+    const { db, statements } = fakeConnection(postgres('pos'));
+    await resetPublicSchema(db, { [RESET_OPT_IN_VARIABLE]: '1' });
+    expect(statements).toEqual([DROP]);
+  });
+});
+
+describe('connectionIdentity — against the real driver this leg selects', () => {
+  const drivers: DbDriver[] = [];
+  afterEach(async () => {
+    while (drivers.length > 0) await drivers.pop()?.close();
+  });
+
+  it('identifies the leg the suite is running on, and allows it', async () => {
+    const db = await createDb();
+    drivers.push(db);
+    const identity = await connectionIdentity(db);
+    const permission = resetPermission(identity, undefined);
+    if (process.env['DATABASE_URL']) {
+      expect(identity.version).not.toMatch(/PGlite/);
+      expect(identity.database).toBe('pos_test');
+      expect(permission).toEqual({ allowed: true, reason: 'test-database-name' });
+    } else {
+      expect(identity.version).toMatch(/\(PGlite \d/);
+      expect(permission).toEqual({ allowed: true, reason: 'pglite' });
     }
-    expect(threw).toBe(true);
+  });
+});
+
+/**
+ * R-3 BY EXECUTION, on the Postgres leg. Creates a real database whose name does not carry "test",
+ * connects to it by explicit URL, and makes the verifier's call. The table must survive.
+ *
+ * Skipped on PGlite, which has no second database to create. It prints which leg it ran on.
+ */
+describe.skipIf(!process.env['DATABASE_URL'])('R-3 against a REAL non-test Postgres database', () => {
+  const PRODLIKE = 'pos_prodlike_r3';
+  const drivers: DbDriver[] = [];
+  afterEach(async () => {
+    while (drivers.length > 0) await drivers.pop()?.close();
+    const admin = await createDb();
+    try {
+      await admin.query(`DROP DATABASE IF EXISTS ${PRODLIKE}`);
+    } finally {
+      await admin.close();
+    }
+  });
+
+  it('resetPublicSchema(prodDb, {}) refuses, and the table in that database survives', async () => {
+    const admin = await createDb();
+    drivers.push(admin);
+    await admin.query(`DROP DATABASE IF EXISTS ${PRODLIKE}`);
+    await admin.query(`CREATE DATABASE ${PRODLIKE}`);
+
+    const url = new URL(process.env['DATABASE_URL'] as string);
+    url.pathname = `/${PRODLIKE}`;
+    const prodDb = await createDb(url.toString());
+    drivers.push(prodDb);
+    await prodDb.query('CREATE TABLE journal_event (event_id uuid PRIMARY KEY)');
+    await prodDb.query("INSERT INTO journal_event VALUES ('018f5f6e-0000-7000-8000-000000000001')");
+
+    await expect(resetPublicSchema(prodDb, {})).rejects.toBeInstanceOf(RefusedSchemaResetError);
+
+    const rows = await prodDb.query<{ n: number }>('SELECT count(*)::int AS n FROM journal_event');
+    expect(rows[0]?.n).toBe(1);
+    // eslint-disable-next-line no-console -- the leg must be visible in CI output; see D-10.
+    console.log(`R-3: refused to drop ${PRODLIKE} on a real Postgres server; its row survived.`);
   });
 });
