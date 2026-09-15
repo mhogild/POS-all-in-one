@@ -9,7 +9,8 @@
 | Step | State |
 |---|---|
 | U-0, U-1, U-2, U-3, U-5, U-6 | ✅ merged on `main` (as of `4291348`) |
-| 1 · U-S1 schema follow-ups | 🟡 built — head `935cd72`, CI `35006908953` green both legs (606 pass, 42 todo). **Review + verify running in parallel.** F-4/5/6 routed out (D-84); D-52 resolved to U-4 (D-85) |
+| 1 · U-S1 schema follow-ups | 🟡 **gate strike 2 of 3.** R1 BLOCKED @`935cd72` (R-1…R-8); R2 BLOCKED @`f43beb8` (N-1 HIGH: journal `trainingId` defaulted false; N-2…N-4 LOW). Fixing round 3. Verifier R1: VERIFIED WITH CAVEATS; R2 running. Decisions D-84…D-87, D-91, D-92 |
+| — checkpoint carry-over | S-5 check before re-pinning to v2.0 (no effective date published) — raised by R2 review |
 | 2 · U-4 event log / finalise / replay / projections / corrections | ⬜ |
 | 3 · Phase verification V-1…V-8 | ⬜ |
 | 4 · Checkpoint (CLAUDE.md current state, PLAN §7 diagram, worktree cleanup) | ⬜ |
@@ -17,8 +18,9 @@
 ## Running in parallel with 2b (no dependency on 2b code)
 | Track | State |
 |---|---|
-| B-1 · read SAF-T technical description v2.0 → `B1-V20-DELTA.md` | 🟡 running — **must land before U-4 starts** (may move AC-8's signed fields) |
-| `/product-strategy` → `.planning/STRATEGY.md` | 🟡 running |
+| B-1 · read SAF-T technical description v2.0 → `B1-V20-DELTA.md` | ✅ NO IMPACT ON 2b (D-90); vendoring reviewed clean in U-S1 R2 |
+| `/product-strategy` → `.planning/STRATEGY.md` | ✅ adopted (D-88); retail made first-class on founder's intent (D-89) |
+| U-4 readiness brief → `U4-BRIEF.md` | 🟡 running (tech-lead) |
 
 ## Queued after 2b (human direction, 2026-09-15)
 - **Checkout UI prototype**, pulled forward from item 4's discovery. Runs straight after 2b's
