@@ -78,27 +78,32 @@ describe('rendered_receipt — retrievable and printable on demand (§ 22, § 64
   });
 
   /**
-   * D-78 — THE STANDING ASSERTION THAT `Buffer.from` IN `appendRenderedReceipt` IS LOAD-BEARING.
+   * D-78 — THE STANDING BYTE-EXACTNESS ASSERTION, and **the finding that D-78's premise was wrong.**
    *
-   * `appendRenderedReceipt` converts the render's `Uint8Array` with `Buffer.from(...)` before
-   * handing it to the driver, and the code comment says why: `pg` serialises a `Buffer` to `bytea`
-   * and **does not recognise a bare `Uint8Array`** — it falls through to JSON and stores the wrong
-   * bytes, *silently*. On a five-year statutory record that is exactly the class of defect that
-   * must not be merely exercised.
+   * D-78 asked for a permanent Postgres-conditional assertion proving `Buffer.from` in
+   * `appendRenderedReceipt` is load-bearing. Its premise came from that function's own comment:
+   * *"`pg` … does NOT recognise a bare `Uint8Array` — it would fall through to JSON and store the
+   * wrong bytes, silently."*
    *
-   * A mutant that drops the conversion **survives the entire suite**, and on PGlite it is
-   * undetectable in principle: PGlite accepts either, because a `Buffer` IS a `Uint8Array`. Only
-   * the Postgres leg can kill it. D-78 chose a permanent assertion over a one-off broken push, so
-   * that the regression cannot return quietly.
+   * 🛑 **U-S1 RAN IT. THE PREMISE IS FALSE.** `Buffer.from` removed, pushed to a throwaway branch,
+   * CI run **34270704542** (2026-09-08): **both legs GREEN, 603 passed** (the local tripwire below
+   * skipped), with this very test executing on real Postgres 17 against the locked `pg` 8.23.0,
+   * whose `prepareValue` wraps any `ArrayBuffer` view in a `Buffer` itself. The exact bytes landed.
+   * **Against that driver version the mutant D-78 was written to kill is not a defect.**
    *
-   * ⚠️ IT ASSERTS ON BYTES READ BACK OUT OF THE DATABASE, not on the value passed in. Asserting the
-   * input proves nothing about the driver's serialisation, which is the whole failure mode — and
-   * that sentence is D-78's own note to whoever wrote this.
+   * ⚠️ SO READ WHAT THIS TEST ACTUALLY CLAIMS. It is **not** a proof that `Buffer.from` is
+   * load-bearing; on the pinned driver it is not. It is the assertion worth keeping either
+   * way: **the bytes read back out of the database equal the bytes written**, measured server-side
+   * as well as client-side, on whichever driver the leg selects. That is the guarantee a five-year
+   * statutory record needs, it is driver-agnostic, and it would catch a real serialisation
+   * regression in either driver.
    *
-   * The check is skipped on PGlite rather than deleted, and it PRINTS which leg it ran on, so a
-   * green local run is never mistaken for a proof.
+   * It still asserts on **bytes read back from the database**, never on the value passed in —
+   * D-78's own instruction, and right for a different reason than D-78 gave.
+   *
+   * It PRINTS which leg it ran on, so a green local run is never mistaken for a Postgres result.
    */
-  it('round-trips the exact bytes through the real bytea codec (D-78; the Postgres leg is what proves it)', async () => {
+  it('round-trips the exact bytes through the real bytea codec, measured server-side (D-78)', async () => {
     const db = await migratedDb();
     await seed(db);
     const src = source();
@@ -131,33 +136,33 @@ describe('rendered_receipt — retrievable and printable on demand (§ 22, § 64
     // And the digest of what came out of the database equals the digest the journal recorded.
     expect(receiptDigest(Uint8Array.from(readBack as Uint8Array))).toBe(rendered.digest);
 
-    const leg = process.env['DATABASE_URL'] ? 'Postgres' : 'PGlite';
+    const leg = process.env['DATABASE_URL'] ? 'Postgres 17' : 'PGlite';
     // eslint-disable-next-line no-console -- the leg must be visible in CI output; see D-10.
     console.log(
-      `D-78 bytea round-trip ran on the ${leg} leg. ` +
-        (leg === 'PGlite'
-          ? 'PGlite accepts a bare Uint8Array, so this run does NOT prove Buffer.from is load-bearing.'
-          : 'This run DOES prove it: pg would have stored JSON for a bare Uint8Array.'),
+      `D-78 bytea round-trip: ${rendered.bytes.length} bytes written and read back identically ` +
+        `on the ${leg} leg. This asserts BYTE EXACTNESS through the real codec. It does NOT ` +
+        `prove Buffer.from is load-bearing — measured 2026-09-08, CI run 34270704542: removing ` +
+        `Buffer.from leaves BOTH legs green, so that premise of D-78 is false.`,
     );
   });
 
   /**
-   * The local half of D-78 — a REGRESSION TRIPWIRE, **not** the proof.
+   * Pins the `Buffer.from` conversion as a DELIBERATE choice — and nothing more than that.
    *
-   * D-78's own note is explicit: *"it must assert on bytes read back from the database, not on the
-   * value passed in. Asserting the input proves nothing about the driver's serialisation, which is
-   * the whole failure mode."* That is why the test above exists and why it is the one that matters.
+   * ⚠️ BE CLEAR ABOUT WHAT THIS IS WORTH, because the honest answer is "not much, and it is kept
+   * anyway." It was written as a local tripwire for the mutant D-78 named, on the belief that `pg`
+   * would store JSON for a bare `Uint8Array`. **That belief was measured and is false** (CI run
+   * 34270704542): removing `Buffer.from` leaves both legs green, so there is no defect behind this
+   * assertion.
    *
-   * ⚠️ But the test above is **undetectable in principle on PGlite** — PGlite accepts a bare
-   * `Uint8Array`, so the mutant that drops `Buffer.from` survives every local run, and a coder
-   * working on this file would get no signal at all until CI. This test closes that: it inspects
-   * what `appendRenderedReceipt` hands the driver, so the mutant dies locally too.
+   * It is kept for one narrow reason: it makes REMOVING the conversion a deliberate, reviewed act
+   * rather than a silent tidy-up. `pg`'s acceptance of an `ArrayBuffer` view is a property of the
+   * pinned driver, not of the `bytea` protocol, and the conversion costs nothing.
    *
-   * **It does not license removing the round-trip test.** A `Buffer` reaching the driver and the
-   * right bytes reaching the column are two different claims; only the Postgres leg proves the
-   * second.
+   * **The guarantee lives in the test above**, which reads the bytes back out of the database. If
+   * these two ever disagree about which one matters, the round-trip one wins.
    */
-  it('hands the driver a Buffer, not a bare Uint8Array (D-78, the local tripwire)', async () => {
+  it('hands the driver a Buffer — a deliberate conversion, pinned (not a proof of anything)', async () => {
     const params: unknown[][] = [];
     const spy: Db = {
       async query<T>(_sql: string, p?: unknown[]): Promise<T[]> {
@@ -176,9 +181,10 @@ describe('rendered_receipt — retrievable and printable on demand (§ 22, § 64
     });
 
     const bytesParam = params[0]?.[2];
-    expect(Buffer.isBuffer(bytesParam), '`pg` does not recognise a bare Uint8Array for bytea').toBe(
-      true,
-    );
+    expect(
+      Buffer.isBuffer(bytesParam),
+      'the conversion is deliberate; removing it is a reviewed change, not a tidy-up',
+    ).toBe(true);
     // …and it is the right bytes, so "wrap it in a Buffer" cannot become "wrap something in a
     // Buffer".
     expect(Uint8Array.from(bytesParam as Buffer)).toEqual(rendered.bytes);

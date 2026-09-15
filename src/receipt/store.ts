@@ -114,9 +114,23 @@ export async function appendRenderedReceipt(
     [
       input.id,
       input.transactionId,
-      // `pg` serialises a `Buffer` to bytea and does NOT recognise a bare `Uint8Array` — it would
-      // fall through to JSON and store the wrong bytes, silently. PGlite accepts either, since a
-      // `Buffer` is a `Uint8Array`. Convert once, here.
+      // ⚠️ THIS COMMENT USED TO SAY SOMETHING MEASUREMENT REFUTES, and the correction matters more
+      // than the line of code. It read: *"`pg` serialises a `Buffer` to bytea and does NOT
+      // recognise a bare `Uint8Array` — it would fall through to JSON and store the wrong bytes,
+      // silently."* D-78 was raised on that premise and scheduled a standing assertion to prove the
+      // conversion load-bearing.
+      //
+      // **U-S1 ran the experiment on real Postgres 17 (CI run 34270704542, 2026-09-08):
+      // `Buffer.from` removed, both legs GREEN, 603 passed with only the local Buffer tripwire
+      // skipped.** The byte round-trip test ran on the Postgres leg and passed, so against the
+      // locked `pg` 8.23.0 a bare `Uint8Array` reached `bytea` with the exact bytes. The driver's
+      // source agrees: `prepareValue` in `pg/lib/utils.js` wraps any `ArrayBuffer.isView` value in
+      // a `Buffer` itself. That is one run on one driver version, not a claim about every `pg`.
+      //
+      // The conversion is KEPT because it is explicit, free, and correct for any driver that does
+      // not accept a view. It is NOT load-bearing today, and no comment here may say it is again.
+      // The guarantee that matters — bytes written equal bytes read back — is asserted against the
+      // real database on every push by `tests/receipt/store.test.ts`.
       Buffer.from(input.rendered.bytes),
       input.rendered.contentType,
       input.rendered.rendererVersion,
