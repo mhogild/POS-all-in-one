@@ -1967,3 +1967,25 @@ rows keep what they were signed with. That is correct, since the journal is appe
 **Confidence:** medium-high.
 **U-4 must test:** `å` as U+00E5 and as `a`+U+030A finalise to the same journal bytes, the same
 canonical message, and the same receipt digest.
+
+## D-86 · R-7 is not an S-1 stop: make the receipt integrity check strict by default, and give a missing issued receipt its own alarm
+**Date:** 2026-09-15 · **Phase:** build (driver) · **Raised by:** U-S1 code review, R-7, as a possible §1 case
+**The concern:** `verifyStoredReceipt` returned `'not-the-issued-version'` without comparing any
+digest. A caller passing the *current* `RENDERER_VERSION` after a version bump would get a non-alarm
+for every historical receipt, tampered or not.
+**Decided: not §1, fixed in U-S1.** S-1 covers security *in substance*: authentication, permissions,
+cryptography, attack surface. This finding changes none of them. The integrity guarantee itself is
+unchanged: a digest on an append-only journal row, written at append time. The defect is in how a
+read-only reporting function presents its result, and the fix moves it strictly *toward* raising
+alarms, which needs no human sign-off. The changes:
+- `rendererVersion` becomes optional. **When omitted, the check uses the journal's issued version**,
+  so the default call always compares bytes to digest.
+- A journal digest with **no stored receipt at the issued version** becomes its own alarm status,
+  `'missing-issued-receipt'`. Before, it collapsed into the quiet `'nothing-to-compare'`, and a deleted
+  statutory document read as "nothing to see".
+- `'not-the-issued-version'` is reachable only when a caller explicitly names another version.
+**Alternative not taken:** ask the human. The §4 write-up would have been "may I make a
+tamper-detector stricter?", and there is no plausible "no".
+**What would make it §1:** any change that *weakens* detection, or that moves what the digest or the
+signature covers. Neither happens here.
+**Reversal cost:** low. It is an API shape inside the 1.3.0 contract bump. **Confidence:** high.

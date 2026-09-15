@@ -9,7 +9,7 @@
 | Step | State |
 |---|---|
 | U-0, U-1, U-2, U-3, U-5, U-6 | ✅ merged on `main` (as of `4291348`) |
-| 1 · U-S1 schema follow-ups | 🟡 in progress — branch `build/2b-us1-schema`, 5 commits, CI green; uncommitted D-78 refutation in worktree; **not reviewed** |
+| 1 · U-S1 schema follow-ups | 🟡 built — head `935cd72`, CI `35006908953` green both legs (606 pass, 42 todo). **Review + verify running in parallel.** F-4/5/6 routed out (D-84); D-52 resolved to U-4 (D-85) |
 | 2 · U-4 event log / finalise / replay / projections / corrections | ⬜ |
 | 3 · Phase verification V-1…V-8 | ⬜ |
 | 4 · Checkpoint (CLAUDE.md current state, PLAN §7 diagram, worktree cleanup) | ⬜ |
