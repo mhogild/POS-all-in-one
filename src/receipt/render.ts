@@ -229,8 +229,16 @@ export interface ReceiptSource {
   readonly transAmntExMinor: MinorUnits;
 
   readonly voidTransaction: boolean;
-  /** `journal_transaction.training_id`. Present => R-09's "not a valid receipt" label. */
-  readonly trainingId?: string;
+  /**
+   * `journal_transaction.training_id`, a `boolean NOT NULL` Flag since migration `0002` §6.
+   * `true` => R-09's "not a valid receipt" label.
+   *
+   * ⚠️ REQUIRED AND BOOLEAN, like `voidTransaction`. This used to be an optional string whose
+   * PRESENCE was the signal, so a non-empty value such as `'false'` would have printed
+   * "TRÆNING - IKKE GYLDIG KVITTERING" on a valid sale. The caller now states the flag, and anything
+   * that is not a boolean is refused at the boundary rather than guessed at.
+   */
+  readonly trainingId: boolean;
   /** C-04. A PRODUCT decision (C-05) — never described as a compliance requirement. */
   readonly correctionKind?: CorrectionKind;
   /**
@@ -673,10 +681,9 @@ const WHITESPACE_RUN = /\s+/gu;
  *     cap here is now 255. Keeping 200 would have made a legal, storable description
  *     unrenderable, which is a receipt that cannot be produced for a lawful sale.
  *
- * Still capped with no text column behind them at all: `trainingId` (`training_id` is a
- * `boolean` Flag since `0002` §6, and this value object still models it as an optional string
- * whose PRESENCE is the signal -- see `banner`), the tender label, and anything inside the
- * `jsonb` tax rule.
+ * Still capped with no text column behind them at all: the tender label, and anything inside the
+ * `jsonb` tax rule. (`trainingId` used to be on this list as a capped string. It is a boolean now,
+ * matching `training_id` since `0002` §6, and has no cap.)
  *
  * The consequence is real and accepted: a 201-character cafe name throws here where the
  * database would have stored it. 200 code points is roughly five full lines of a 40-column
@@ -696,7 +703,6 @@ const MAX_LENGTH = {
   transTime: 8,
   empId: 36,
   currency: 3,
-  trainingId: 200,
   signature: 999,
   lineId: 36,
   lineType: 36,
@@ -761,6 +767,22 @@ function text(value: unknown, field: string, maxLength: number): string {
  * Collapsing both to `undefined` here is what lets every `!== undefined` check downstream be
  * correct, and lets the sort key and the renderer agree by construction.
  */
+/**
+ * A mandatory SAF-T `Flag`: `true` or `false`, and nothing else.
+ *
+ * ⚠️ NOT COERCED. `null`, `undefined`, `'false'`, `'T-1'` and `1` all throw. The flag this guards is
+ * R-09's training label, and a wrong value either invalidates a real sale or passes a training
+ * registration off as a real receipt, so the boundary refuses to guess.
+ */
+function flag(value: unknown, field: string): boolean {
+  if (typeof value !== 'boolean') {
+    throw new Error(
+      `render: ${field} must be a boolean, got ${value === null ? 'null' : typeof value}`,
+    );
+  }
+  return value;
+}
+
 function optionalText(value: unknown, field: string, maxLength: number): string | undefined {
   if (value === null || value === undefined) return undefined;
   const normalised = text(value, field, maxLength);
@@ -957,7 +979,7 @@ function normaliseSource(source: ReceiptSource): ReceiptSource {
     transAmntInMinor: amount(source.transAmntInMinor, 'transAmntInMinor'),
     transAmntExMinor: amount(source.transAmntExMinor, 'transAmntExMinor'),
     voidTransaction: source.voidTransaction === true,
-    trainingId: optionalText(source.trainingId, 'trainingId', MAX_LENGTH.trainingId),
+    trainingId: flag(source.trainingId, 'trainingId'),
     correctionKind:
       source.correctionKind === 'full_cancellation' || source.correctionKind === 'partial_refund'
         ? source.correctionKind
@@ -1103,7 +1125,7 @@ function banner(source: ReceiptSource): string[] {
   const lines: string[] = [];
   // R-09 first and unconditionally: a training receipt must never be mistakable for a real one,
   // and it is the one label whose absence is dangerous rather than merely untidy.
-  if (source.trainingId !== undefined) {
+  if (source.trainingId) {
     lines.push(...centreBlock(`** ${DA.training} **`));
   }
   lines.push(...centreBlock(`** ${source.amntTp === 'D' ? DA.return : DA.sale} **`));

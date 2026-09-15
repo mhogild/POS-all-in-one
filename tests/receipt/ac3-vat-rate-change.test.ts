@@ -189,12 +189,10 @@ async function rebuildSource(db: Db, transactionId: string): Promise<ReceiptSour
     transAmntInMinor: t.trans_amnt_in_minor,
     transAmntExMinor: t.trans_amnt_ex_minor,
     voidTransaction: t.void_transaction,
-    // ⚠️ `journal_transaction.training_id` is a `boolean` Flag since migration `0002` §6, but the
-    // renderer's value object still models this as an optional STRING whose PRESENCE is the signal
-    // — `banner()` never prints the value. So the flag maps to presence, and the text used when it
-    // is set is the XSD boolean's own lexical form rather than anything invented here. The type
-    // mismatch is real and is reported by U-S1 as a follow-up for whoever owns `render`.
-    trainingId: t.training_id ? 'true' : undefined,
+    // `journal_transaction.training_id` is `boolean NOT NULL` since migration `0002` §6, and the
+    // renderer's value object is a required boolean to match (R-5), so the column passes straight
+    // through.
+    trainingId: t.training_id,
     signature: t.signature,
     previousSignature: t.previous_signature,
     lines,

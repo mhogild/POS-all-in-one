@@ -116,7 +116,7 @@ const RENDER_INVARIANTS: ReadonlyArray<{ readonly name: string; readonly source:
           registerId:
             'REGISTER-IDENTIFIER-THAT-IS-EXACTLY-ONE-HUNDRED-CHARACTERS-LONG-01234567890123456789012345',
         },
-        trainingId: 'T-1',
+        trainingId: true,
         voidTransaction: true,
         correctionKind: 'full_cancellation',
         correctsTransactionNr: '000000000000000000000000000000004711',
@@ -605,9 +605,10 @@ describe('render — the sanitisation boundary (F-2, F-3, NFC)', () => {
     // "TRÆNING - IKKE GYLDIG KVITTERING" on a perfectly valid sale — inverting R-09, the one label
     // this module itself calls dangerous rather than merely untidy — plus a fabricated
     // "DELVIS RETURNERING" banner and two literal `null`s.
+    // `trainingId` is no longer in this list: it is a required boolean since R-5, and `null` for it
+    // is refused rather than read as absent. See the training-flag tests below.
     const asNull = render(
       source({
-        trainingId: null as unknown as undefined,
         correctionKind: null as unknown as undefined,
         correctsTransactionNr: null as unknown as undefined,
         lines: [
@@ -643,8 +644,10 @@ describe('render — the sanitisation boundary (F-2, F-3, NFC)', () => {
   });
 
   it('treats an empty-string optional as absent', () => {
-    expect(render(source({ trainingId: '' })).digest).toBe(render(source()).digest);
-    expect(receiptText(render(source({ trainingId: '' })).bytes)).not.toContain('IKKE GYLDIG');
+    expect(render(source({ correctsTransactionNr: '' })).digest).toBe(render(source()).digest);
+    expect(receiptText(render(source({ correctsTransactionNr: '' })).bytes)).not.toContain(
+      'RETURNERING',
+    );
   });
 
   it('normalises to NFC, so the same visible text is the same bytes and the same width', () => {
@@ -1098,10 +1101,29 @@ describe('render — formatting and refusals', () => {
   });
 
   it('labels a training registration so it cannot be mistaken for a valid receipt (R-09)', () => {
-    expect(receiptText(render(source({ trainingId: 'T-1' })).bytes)).toContain(
+    expect(receiptText(render(source({ trainingId: true })).bytes)).toContain(
       'IKKE GYLDIG KVITTERING',
     );
     expect(receiptText(render(source()).bytes)).not.toContain('IKKE GYLDIG');
+  });
+
+  it('trainingId false renders NO training marker, and true does (R-5)', () => {
+    const valid = receiptText(render(source({ trainingId: false })).bytes);
+    expect(valid).not.toContain('TRÆNING');
+    expect(valid).not.toContain('IKKE GYLDIG');
+    const training = receiptText(render(source({ trainingId: true })).bytes);
+    expect(training).toContain('** TRÆNING - IKKE GYLDIG KVITTERING **');
+  });
+
+  it('refuses a trainingId that is not a boolean, rather than guessing (R-5)', () => {
+    // `'false'` is the defect R-5 was raised about: under the old presence check it printed the
+    // training label on a valid sale. None of these may be coerced in either direction.
+    for (const value of ['false', 'true', 'T-1', '', 0, 1, null, undefined]) {
+      expect(
+        () => render(source({ trainingId: value as unknown as boolean })),
+        `trainingId ${JSON.stringify(value)}`,
+      ).toThrow(/trainingId must be a boolean/);
+    }
   });
 
   it('shows the seller, the date and the totals a receipt must carry (R-01, R-02, R-04)', () => {
