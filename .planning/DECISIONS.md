@@ -2008,3 +2008,22 @@ of whichever item first deploys, and at checkpoint it goes into `CONTRACT.md` §
 **Alternative not taken:** a backfill (`nr` by insertion order, NULL → `false`). It would work
 mechanically, but it asserts facts no one recorded.
 **Reversal cost:** none today. **Confidence:** high.
+
+## D-88 · Adopt `STRATEGY.md` for Milestone 1 as written; its fourteen calls are in its §10
+**Date:** 2026-09-15 · **Phase:** product-strategy (driver adopts the product-manager's artifact)
+**Decided:** `.planning/STRATEGY.md` is Milestone 1's strategy. Its fourteen judgement calls are
+listed with confidence in its §10 and are not repeated here. **Low confidence:** §10.5 (KR1.1 ≤ 1.0 /
+≤ 0.9, KR1.2 ≤ 5 %, KR1.3 thresholds) and §10.6 (KR3.1 kill signal, KR3.2 re-scope rule). These are
+judgement thresholds, to be revised after the first prototype round.
+**Not adopted yet:** §10.10, moving item 7 ahead of item 6. It is recorded as a recommendation and
+decided at the item-5 boundary, once there is evidence on how many orders are tabs.
+**Flagged for the human (not decided):**
+- **S-3:** recruiting prototype participants, an outside accountant and a Danish advisor means
+  contacting real people.
+- **S-5:** whether a shadow-day register may use `trainingID`, or keep a journal at all.
+- **S-5:** U15, as before.
+None of these blocks 2b or the prototype *build*. The recruiting does block the prototype *test*.
+**Most important finding:** `PROJECT.md` §1's "why now" has partly expired. The obligation has
+applied since 2024-01-01 and competitors already advertise compliance, so we are selling a
+replacement, not filling a vacuum. KR3.1 exists to test whether that still justifies the product.
+**Reversal cost:** low (a document). **Confidence:** medium overall.

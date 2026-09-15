@@ -14,6 +14,16 @@
 | 3 · Phase verification V-1…V-8 | ⬜ |
 | 4 · Checkpoint (CLAUDE.md current state, PLAN §7 diagram, worktree cleanup) | ⬜ |
 
+## Running in parallel with 2b (no dependency on 2b code)
+| Track | State |
+|---|---|
+| B-1 · read SAF-T technical description v2.0 → `B1-V20-DELTA.md` | 🟡 running — **must land before U-4 starts** (may move AC-8's signed fields) |
+| `/product-strategy` → `.planning/STRATEGY.md` | 🟡 running |
+
+## Queued after 2b (human direction, 2026-09-15)
+- **Checkout UI prototype**, pulled forward from item 4's discovery. Runs straight after 2b's
+  checkpoint, before item 3. The human asked for this; it is not a driver decision.
+
 ## Standing run rules (carried from D-82)
 - Every subagent works in **its own worktree**; never leaves a branch checked out in the main worktree.
 - No `git push -q`. Read push output.
