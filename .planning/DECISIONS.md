@@ -2114,3 +2114,32 @@ choose to emit canonical integers. It is not presented as a compliance requireme
 `'01'` and `'1'` would tie, and it would keep two rules that can drift apart.
 **Reversal cost:** low now (no data, 0002 unmerged). Relaxing it after real sales exist would be a
 migration, and so would tightening it. **Confidence:** high.
+
+## D-93 · Adopt `U4-BRIEF.md`: U-4 splits into four sequential sub-units, and U-4a starts before U-S1 merges
+**Date:** 2026-09-17 · **Phase:** build (driver adopts the tech-lead's brief)
+**Decided:** `.planning/event-core-sale-contract/U4-BRIEF.md` governs U-4. Its fifteen risk decisions
+(R-1…R-15) and its 33-obligation register are adopted as written.
+- **Four sub-units, serial, each reviewed and merged before the next:** **U-4a** money, tax and spike
+  S-3 · **U-4b** finalise · **U-4c** replay and projections · **U-4d** corrections.
+- **U-4a starts now, branched from `main`.** It is new files only, imports nothing that differs
+  between contract 1.2.0 and 1.3.0 beyond the version constant, and touches no schema. It rebases
+  after U-S1 merges.
+- **Definition of Ready: NOT READY as a whole**, and every ❌ has a named clearing event. U-4b waits
+  for U-S1's merge and for S-3 to be green on both legs.
+**Because:** in this run U-1 took three review rounds and U-5 two blocks plus a returned verification,
+and every defect came from breadth. One diff carrying six modules and 33 obligations is the review
+least likely to catch that class. The seams follow real dependencies, and four serial contexts are
+still one coder at a time.
+**The brief's most valuable find — spike S-3, which nobody had scheduled.** Signing has never been
+executed *inside* a `Db.transaction`, yet the frozen finalisation order requires exactly that. On
+PGlite, which is single-connection, a key-store query on the driver handle while a transaction is
+open is expected to **hang**; on Postgres it would read `signing_key` outside the finalisation
+snapshot, silently. **S-3 runs in U-4a, before U-4b needs it.** If the `signerFor(tx)` factory is not
+enough, U-4 stops rather than working around it in `src/signing`.
+**Alternative not taken:** build U-4 as one unit. Cheapest in tokens, rejected on the evidence above.
+**Reversal cost:** low. **Confidence:** high on the split, medium-high on R-3's payload design, which
+is the expensive-to-reverse one: after the first real sale the event payload can only go to v2, never
+be edited.
+**Also carried:** R-13's stale records (CONTRACT §1's "v2.0 not read", §3.3's "684 characters" where
+D-16 says 512, `store.ts`'s stale unique-key comment, PLAN §7's stale diagram) go on the 2b
+checkpoint list; U-4 does not edit them.
