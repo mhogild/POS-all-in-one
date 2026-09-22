@@ -31,11 +31,11 @@ path. Retrieved **2026-09-02**, *local session, direct HTTPS* — the retrieval 
 Checksums in `SHA256SUMS`. Every file was type-checked after download (`file`) — all are genuine
 archives/PDFs, none is an HTML error page.
 
-> **Line endings, and D-27.** The U-2 reviewer found `sha256sum -c SHA256SUMS` failing on **all 8
-> lines despite every checksum being correct**: the checkout carried CRLF, and the `\r` becomes part
-> of the filename. Nothing runs that check today, so nothing was broken — the hazard was that the
-> first person to add a provenance gate to CI would see 8 failures on 8 correct files and conclude
-> the vendored authority assets had been tampered with.
+> **Line endings, and D-27.** The U-2 reviewer found `sha256sum -c SHA256SUMS` failing on **every
+> line despite every checksum being correct** (8 lines at the time; 9 since the v2.0 `.docx` was
+> added): the checkout carried CRLF, and the `\r` becomes part of the filename. Nothing runs that
+> check today, so nothing was broken — the hazard was that the first person to add a provenance gate
+> to CI would see every file fail and conclude the vendored authority assets had been tampered with.
 >
 > ✅ **Closed by U-S1's repo-wide `.gitattributes` (D-66), which pins `eol=lf` for every text file.**
 >
@@ -45,8 +45,24 @@ archives/PDFs, none is an HTML error page.
 > means CI (Ubuntu) would always have passed and only the development machine ever failed. There was
 > no data to fix; there was a missing `.gitattributes`.
 >
-> Verified on this machine after the change: `sha256sum -c SHA256SUMS` reports **8 of 8 OK**. Adding
-> the CI provenance gate is still deliberately **not** done here — fix the data, then add the gate.
+> **Verified by execution on this machine, 2026-09-22 (N-2): `sha256sum -c SHA256SUMS` reports
+> 9 of 9 OK.** The inventory is **nine** files, not eight — `technical-description-v20.docx` was
+> added for B-1 on 2026-09-15 — and the note said "8 of 8" after `SHA256SUMS` had grown to nine
+> lines. A count that no longer matches the file is the same hazard in miniature: the next reader
+> compares it to the real output and cannot tell a stale note from a missing asset. **Whoever adds a
+> line to `SHA256SUMS` re-runs the check and updates this number.**
+>
+> ⚠️ **And the D-27 symptom recurs on any working tree written before `.gitattributes` applied.**
+> Seen again on 2026-09-22 in the U-S1 worktree: the rebase checked out `main`'s tree — `main` has
+> no `.gitattributes`, that file lives on this branch — so `core.autocrlf=true` wrote CRLF into the
+> six text files that came from `main`, `SHA256SUMS` among them, and all 9 lines failed again. The
+> **committed blob was LF throughout** (`git ls-files --eol` reported `i/lf w/crlf`), so CI was
+> never at risk and nothing needed committing; `git checkout --` over the affected paths restored
+> LF and the check then passed 9 of 9. D-27's conclusion stands — the fix is `.gitattributes`, and
+> its reach is limited to files git writes *after* it is in place.
+>
+> Adding the CI provenance gate is still deliberately **not** done here — fix the data, then add the
+> gate.
 
 ## Five corrections P-1 and the code review force on `PLAN.md`
 
