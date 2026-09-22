@@ -2161,3 +2161,28 @@ checkpoint list; U-4 does not edit them.
 can still have "not void" asserted for it, while `training_id` now refuses the same omission. No code
 path relies on it, `0002` §6 names the asymmetry, and the application write path requires both flags
 explicitly. Dropping the default is a future migration; nothing in 2b needs it. **Medium-high.**
+
+## D-95 · Spike S-3 GREEN: `signerFor(tx)` is sufficient, and the driver-handle alternative fails *silently* on Postgres
+**Date:** 2026-09-22 · **Phase:** build (U-4a) · **Clears:** the U4-BRIEF R-2 risk and U-4b's spike gate
+**Question:** the frozen finalisation order signs *inside* one database transaction, and that had never
+been executed. Does a signer whose key store is bound to `tx` work on both legs?
+**Answer: yes.** Evidence, from CI run `35759141835`, both legs green (PGlite 19/19 files, Postgres 17
+19/19). The `signing_key` row is written **inside** the transaction, so only a signer reading that
+snapshot can resolve it, and `signerFor(tx)` did on both legs. `DevKeySigningDriver` caches nothing:
+it holds the store it is given, which holds the `Db` it is given.
+**The finding that justifies the spike — the counterfactual is not symmetric:**
+- **PGlite:** a signer over the driver handle **HUNG** (no answer in 5000 ms), because PGlite is
+  single-connection. Loud, local, unmissable.
+- **Postgres 17:** the same code **SIGNED SILENTLY, with the previously COMMITTED key version, not the
+  one the transaction installed, and nothing failed.** A real deployment would have produced
+  signatures against the wrong key with a green CI.
+**Why the test will keep catching it:** the assertion is stated over *which key signed*, not over
+hang-versus-success, so a future driver that removed the hang cannot turn it green for the wrong
+reason. A third assertion pins the failure *reason* (`SigningKeyNotFoundError`).
+**Also found, and fixed, by mutation:** mutant M9 **survived** at first. A JSONB round-trip test
+compared the stored rule against `buildTaxRule`'s own output, so dropping a key from the builder and
+the validator together moved both sides at once and the test could not see it. Replaced with a
+literal expectation. That is the real defect this sub-unit found, and it is the D-51 pattern again:
+a test that compares a thing to itself proves nothing.
+**Escalation not owed:** `src/core` loads, stores and selects no key material; the private half never
+leaves `InMemoryPrivateKeyProvider`. **Confidence:** high, on execution on both legs.
