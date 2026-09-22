@@ -2186,3 +2186,28 @@ literal expectation. That is the real defect this sub-unit found, and it is the 
 a test that compares a thing to itself proves nothing.
 **Escalation not owed:** `src/core` loads, stores and selects no key material; the private half never
 leaves `InMemoryPrivateKeyProvider`. **Confidence:** high, on execution on both legs.
+
+## D-96 · U-4a review findings: one fixed, one routed to U-4b, and two corrections to the record
+**Date:** 2026-09-22 · **Phase:** build (driver) · **Source:** U-4a code review, CLEARED with five findings
+**Fixed before merge (finding 1, MEDIUM):** `buildTaxRule` validated `rateBasisPoints` only as a
+non-negative bigint; the XSD `Decimal8` `totalDigits 8` bound lived only in `vatPercFromBasisPoints`,
+and `assertTaxRuleV1` accepted the same over-long value on read-back. An over-long rate could have
+been written to the **append-only** `transaction_line.tax_rule`, signed and numbered, and then thrown
+in item 16's SAF-T export on a row that can never be corrected. Both entry points now route through
+the digit bound. **Fixed rather than carried**, because the cost of being wrong is an uncorrectable
+statutory row, and the fix is a few lines in a file U-4a already owns.
+**Routed to U-4b (finding 3, LOW → obligation):** nothing ties `rateBasisPoints` to the recorded
+`in`/`ex` amounts. `deriveCtLineVat({in: 12500n, ex: 12000n, rule: 25%})` emits a self-consistent-looking
+but wrong `vatPerc '25.00'` over `vatBasAmnt '120.00'`, which is XSD-valid and silently wrong. An
+*exact* invariant would be incorrect because per-line rounding is legitimate, so this is a **tolerance
+design call at U-4b's ingress** and becomes an obligation there. It is in no obligation row today.
+**Correction to D-95 (finding 4):** D-95 says the spike "pins the failure reason" with a third
+assertion. That assertion executes on **neither** leg — PGlite takes the timed-out branch and Postgres
+the resolved branch. The leg-independent claim about *which key signed* is what actually does the
+work. D-95's verdict is unchanged; its description of the third assertion overstated what runs.
+**Correction to the record (finding 2, MEDIUM, artifact not code):** U4-BRIEF §6 makes a mutation list
+a U-4a merge gate. Only M9 was recorded. The other nine were reported by the coder but exist nowhere
+on disk, which under this project's reporting rule makes them **unproven, not passed**. The full list
+is being recorded before merge.
+**Noted, not acted on (finding 5, LOW):** the spike's outer `db.transaction` is not under `guarded()`;
+vitest's 30 s timeout bounds it, so it fails rather than hangs CI.
