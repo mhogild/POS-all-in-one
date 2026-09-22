@@ -189,6 +189,77 @@ describe('connectionIdentity — against the real driver this leg selects', () =
       expect(permission).toEqual({ allowed: true, reason: 'pglite' });
     }
   });
+
+  /**
+   * N-3 (review round 2). The guard asks the CONNECTION rather than the environment (R-3) precisely
+   * because the environment can be staged. An unqualified `version()` / `current_database()` can be
+   * staged too — but only under one configuration, and that was measured rather than assumed:
+   *
+   *   * DEFAULT `search_path` (`public`, `pg_catalog` unnamed): `pg_catalog` is searched implicitly
+   *     FIRST, and a `public.version()` does NOT win. Probed by execution on this driver.
+   *   * `search_path` that NAMES `pg_catalog` after `public` — `SET search_path = public,
+   *     pg_catalog`, ordinary and legal, and something a role or application default may set: the
+   *     implicit-first rule no longer applies and `public.version()` answers. That is the case
+   *     reproduced below.
+   *
+   * So this pins hardening against a configuration the guard does not control, not a live hole.
+   *
+   * The attack this forecloses, in the direction that actually destroys data: on a real server,
+   * shadow `version()` to say `(PGlite 0.5.8)` and `resetPermission` returns `{allowed: 'pglite'}`
+   * for a connection that is not in-process at all — `DROP SCHEMA public CASCADE` against a live
+   * journal. The values below are chosen to FLIP the verdict on whichever leg this runs on, so the
+   * test fails on both if the qualification is ever removed.
+   *
+   * Everything happens inside one transaction that is deliberately rolled back, so the shadowing
+   * functions never outlive the assertion — on the Postgres leg `pos_test` is shared with the rest
+   * of the suite.
+   */
+  it('reads pg_catalog, so a shadowing public.version() cannot fool it (N-3)', async () => {
+    const db = await createDb();
+    drivers.push(db);
+    const truth = await connectionIdentity(db);
+    const ROLLBACK = 'N-3: rolled back on purpose';
+
+    await expect(
+      db.transaction(async (tx) => {
+        // `public` ahead of `pg_catalog`: the only configuration in which the shadow can win.
+        await tx.query('SET LOCAL search_path = public, pg_catalog');
+        await tx.query(
+          `CREATE FUNCTION public.version() RETURNS text LANGUAGE sql AS ` +
+            `$$ SELECT 'PostgreSQL 18.3 (PGlite 0.5.8) on wasm32-unknown-emscripten'::text $$`,
+        );
+        await tx.query(
+          `CREATE FUNCTION public.current_database() RETURNS name LANGUAGE sql AS ` +
+            `$$ SELECT 'pos_production'::name $$`,
+        );
+
+        // The shadow really is in force on this session — otherwise the assertion below proves
+        // nothing, and this test would pass against the unqualified query it exists to forbid.
+        const shadowed = await tx.query<{ v: string; d: string }>(
+          'SELECT version() AS v, current_database() AS d',
+        );
+        expect(shadowed[0]?.v).toMatch(/\(PGlite 0\.5\.8\)/);
+        expect(shadowed[0]?.d).toBe('pos_production');
+
+        // The guard is unmoved: it still reports what the server itself is.
+        const identity = await connectionIdentity(tx);
+        expect(identity).toEqual(truth);
+        expect(resetPermission(identity, undefined)).toEqual(
+          resetPermission(truth, undefined),
+        );
+
+        throw new Error(ROLLBACK);
+      }),
+    ).rejects.toThrow(ROLLBACK);
+
+    // The rollback held: no shadowing function survives into the rest of the suite.
+    const leftovers = await db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM pg_catalog.pg_proc p
+         JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND p.proname IN ('version', 'current_database')`,
+    );
+    expect(leftovers[0]?.n).toBe(0);
+  });
 });
 
 /**

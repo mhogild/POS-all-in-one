@@ -29,7 +29,9 @@
  *
  * So the guard now interrogates the very `Db` it is about to drop, with one read-only query:
  *
- *     SELECT version() AS version, current_database() AS database
+ *     SELECT pg_catalog.version() AS version, pg_catalog.current_database() AS database
+ *
+ * (schema-qualified since N-3, so a `public.version()` cannot answer for the server)
  *
  * and allows the DROP only when:
  *
@@ -110,10 +112,26 @@ export class RefusedSchemaResetError extends Error {
   }
 }
 
-/** Asks the connection what it is. Read-only. */
+/**
+ * Asks the connection what it is. Read-only.
+ *
+ * ⚠️ SCHEMA-QUALIFIED TO `pg_catalog`, DELIBERATELY (N-3). The whole point of asking the connection
+ * rather than the environment (R-3) is that the answer cannot be staged — and an answer a `public`
+ * function can shadow is staged. A `public.version()` returning `'… (PGlite 0.5.8) …'` makes
+ * `resetPermission` answer `pglite` for a connection that is not in-process at all, which is
+ * `DROP SCHEMA public CASCADE` against a live five-year journal.
+ *
+ * ⚠️ MEASURED, NOT ASSUMED — and narrower than it first looks. With the DEFAULT `search_path`
+ * (`public`, with `pg_catalog` unnamed) Postgres searches `pg_catalog` implicitly FIRST, and the
+ * shadow does NOT win: probed by execution on this driver, an unqualified `version()` still
+ * returned the real `PostgreSQL 18.3 (PGlite 0.5.8)` with a `public.version()` in place. The shadow
+ * wins only when `search_path` names `public` BEFORE `pg_catalog` — ordinary, legal, and something
+ * an application or a role default may well do. So this is hardening against a configuration the
+ * guard does not control, not a live hole; the test pins the behaviour either way.
+ */
 export async function connectionIdentity(db: Db): Promise<ConnectionIdentity> {
   const rows = await db.query<{ version: unknown; database: unknown }>(
-    'SELECT version() AS version, current_database() AS database',
+    'SELECT pg_catalog.version() AS version, pg_catalog.current_database() AS database',
   );
   const row = rows[0];
   if (row === undefined || typeof row.version !== 'string' || typeof row.database !== 'string') {
