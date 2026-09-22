@@ -2143,3 +2143,21 @@ be edited.
 **Also carried:** R-13's stale records (CONTRACT §1's "v2.0 not read", §3.3's "684 characters" where
 D-16 says 512, `store.ts`'s stale unique-key comment, PLAN §7's stale diagram) go on the 2b
 checkpoint list; U-4 does not edit them.
+
+## D-94 · U-S1 round-3 judgement calls, and the `void_transaction` default asymmetry left standing
+**Date:** 2026-09-22 · **Phase:** build (driver) · **Source:** U-S1 round-3 review, CLEARED
+**Logged, both already argued in code and both following rules that exist:**
+1. **No `RENDERER_VERSION` bump for N-4.** Validating `nr` before whitespace normalisation only
+   *narrows what is refused*. Any value passing `^[1-9][0-9]*$` raw is pure ASCII digits, which NFC
+   normalisation, whitespace collapse and trim leave byte-identical, so no previously accepted input
+   renders different bytes. D-39 requires a bump only for a byte change on valid input. Both goldens
+   re-render byte-identical on both legs, which is execution-level proof, not argument. **High.**
+2. **N-3 is hardening, not a live hole.** Measured, not assumed: under the default `search_path`,
+   Postgres searches `pg_catalog` implicitly first, so a `public.version()` does not win. It wins only
+   where `search_path` names `public` first. The explicit `pg_catalog.` qualification is correct
+   regardless, and the test asserts the shadow is actually in force before asserting the guard is
+   unmoved, so it cannot pass vacuously. **High.**
+**Left standing, deliberately:** `0001`'s `DEFAULT false` on `void_transaction`. A direct-SQL writer
+can still have "not void" asserted for it, while `training_id` now refuses the same omission. No code
+path relies on it, `0002` §6 names the asymmetry, and the application write path requires both flags
+explicitly. Dropping the default is a future migration; nothing in 2b needs it. **Medium-high.**
