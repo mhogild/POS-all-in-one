@@ -256,6 +256,31 @@ describe(`SPIKE S-3 · signing inside Db.transaction (${LEG})`, () => {
     console.log(`[S-3 ${LEG}] signerFor(tx) signed inside the transaction: key ${signingKeyId}`);
   });
 
+  it("classifies a genuine failure as 'threw', not as a hang", async () => {
+    // Review finding: the probe below has a third assertion that pins the REASON a handle-bound
+    // signer failed (`SigningKeyNotFoundError`), and on neither leg does that branch execute —
+    // PGlite takes the timed-out branch, Postgres the resolved one. So the branch is a guard
+    // against an outcome neither leg currently produces, and the machinery it depends on was
+    // never exercised.
+    //
+    // This exercises it, on BOTH legs, without touching the probe: `guarded()` must report a real
+    // rejection as `threw` and carry the error's name out, rather than swallowing it into
+    // `timed-out` (which would make the probe's assertion 2 pass for the wrong reason — a hang it
+    // never had). No transaction is opened, so nothing here can hang.
+    const noKeyForThisRegister = '018f7a00-0004-7000-8000-00000000ffff';
+    const outcome = await guarded(() =>
+      new DevKeySigningDriver(new DbSigningKeyStore(db, SPIKE_CLOCK), keys).sign(
+        ID.company,
+        noKeyForThisRegister,
+        aMessage('4'),
+      ),
+    );
+
+    expect(outcome.kind, JSON.stringify(outcome)).toBe('threw');
+    if (outcome.kind !== 'threw') return;
+    expect(outcome.error).toMatch(/SigningKeyNotFoundError/);
+  });
+
   it('rolls the whole finalisation back, signature included, when a later step throws', async () => {
     // The property the frozen order depends on: signing is INSIDE the transaction, so a failure
     // after it (render, append, project) undoes everything the transaction did. If the signer had

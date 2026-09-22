@@ -156,6 +156,39 @@ function assertText(value: unknown, field: string, max: number): string {
 }
 
 /**
+ * The ONE gate every `rateBasisPoints` passes through, whichever door it came in by —
+ * `buildTaxRule` (code) or `assertTaxRuleV1` (a jsonb column, a payload, the wire).
+ *
+ * ---------------------------------------------------------------------------
+ *  WHY THE DIGIT BOUND IS ENFORCED HERE AND NOT ONLY AT RENDER TIME
+ * ---------------------------------------------------------------------------
+ *
+ * `vatPercFromBasisPoints` owns the XSD `Decimal8` `totalDigits 8` bound, and for a while it was
+ * the only thing that checked it. That put the refusal in the wrong place on an APPEND-ONLY table:
+ * a rate of `100000000` basis points would build, be written to `transaction_line.tax_rule`, and be
+ * numbered and signed — and then item 16's SAF-T export would throw, every time, on a row that can
+ * never be corrected. The module's docstring says refusals happen at ingress (I-2), before a
+ * consecutive number is drawn. This is what makes that true of the rate as well.
+ *
+ * The bound is DERIVED, not restated: this function calls the renderer and discards the result,
+ * so `vatPercFromBasisPoints` remains the single place the `Decimal8` limit is written down. A
+ * second copy of `8` here is a second copy that agrees today and drifts later.
+ */
+function assertBasisPoints(value: unknown, field: string): string {
+  if (typeof value !== 'string' || !BASIS_POINTS_TEXT.test(value)) {
+    throw new TaxRuleError(
+      field,
+      `is ${describeValue(value)}; it must be canonical base-10 text, hundredths of a ` +
+        "percent ('2500' is 25%).",
+    );
+  }
+  // Throws if the rate could not be rendered as a schema-valid `vatPerc`. The value is what we
+  // return; the rendering is only ever used as the test.
+  vatPercFromBasisPoints(value, field);
+  return value;
+}
+
+/**
  * **O-10.** Refuses anything `JSON.stringify` would change, drop or throw on.
  *
  * Not a taste check. Each refusal below corresponds to a way the same rule renders into two
@@ -263,7 +296,9 @@ export function buildTaxRule(input: TaxRuleInput, field = 'taxRule'): TaxRuleV1 
   const rule: Record<string, unknown> = {
     schemaVersion: TAX_RULE_SCHEMA_VERSION,
     label,
-    rateBasisPoints: String(input.rateBasisPoints),
+    // Entry point 1 of 2. The refusal names the builder's own field and happens before anything is
+    // assembled, rather than surfacing later out of the read-back validator this function ends in.
+    rateBasisPoints: assertBasisPoints(String(input.rateBasisPoints), `${field}.rateBasisPoints`),
   };
   if (input.vatCode !== undefined) {
     rule['vatCode'] = assertText(input.vatCode, `${field}.vatCode`, MAX_LENGTH.vatCode);
@@ -300,14 +335,10 @@ export function assertTaxRuleV1(value: unknown, field = 'taxRule'): TaxRuleV1 {
   }
   const label = assertText(rule['label'], `${field}.label`, MAX_LENGTH.label);
 
-  const rateBasisPoints = rule['rateBasisPoints'];
-  if (typeof rateBasisPoints !== 'string' || !BASIS_POINTS_TEXT.test(rateBasisPoints)) {
-    throw new TaxRuleError(
-      `${field}.rateBasisPoints`,
-      `is ${describeValue(rateBasisPoints)}; it must be canonical base-10 text, hundredths of a ` +
-        "percent ('2500' is 25%).",
-    );
-  }
+  // Entry point 2 of 2, and the one that matters most: this is what a rule coming back out of a
+  // jsonb column, a `sale.finalised` payload or the wire passes through. A rule written before this
+  // bound existed is refused HERE rather than at SAF-T export time.
+  const rateBasisPoints = assertBasisPoints(rule['rateBasisPoints'], `${field}.rateBasisPoints`);
 
   const known = new Set(['schemaVersion', 'label', 'rateBasisPoints', 'vatCode', 'accId']);
   for (const key of Object.keys(rule)) {

@@ -129,6 +129,44 @@ describe('O-10 · a tax rule is JSON-plain, and the builder never emits an undef
     expect(() => buildTaxRule({ label: 'x', rateBasisPoints: 25.5 })).toThrow(/not a bigint/);
     expect(() => buildTaxRule({ label: 'x', rateBasisPoints: -2500n })).toThrow(/is negative/);
   });
+
+  it('refuses-a-rate-that-cannot-render-as-a-schema-valid-vatPerc', () => {
+    // ⚠️ THE APPEND-ONLY ARGUMENT, and the reason this refusal is at the boundary rather than at
+    // render time. `transaction_line` cannot be corrected. A rate the XSD cannot express would
+    // otherwise build, be written to `tax_rule`, and be NUMBERED AND SIGNED — and then item 16's
+    // SAF-T export would throw on that row, every time, forever. The bound belongs where the
+    // module's docstring says all its refusals are: at ingress (I-2), before a number is drawn.
+    //
+    // Both doors are tested, because a rule reaches `tax_rule` through either: `buildTaxRule` from
+    // code, and `assertTaxRuleV1` from a jsonb column, a payload or the wire. The read-back door is
+    // the one that also catches a row written before this bound existed.
+    const TOO_MANY_DIGITS = 100_000_000n; // vatPerc would render '1000000.00' — 9 digits, Decimal8 allows 8
+
+    // Door 1 — the builder.
+    expect(() => buildTaxRule({ label: 'x', rateBasisPoints: TOO_MANY_DIGITS })).toThrow(TaxRuleError);
+    expect(() => buildTaxRule({ label: 'x', rateBasisPoints: TOO_MANY_DIGITS })).toThrow(
+      /taxRule\.rateBasisPoints renders vatPerc as 1000000\.00, which has 9 digits; XSD v1\.0\.4 Decimal8 allows 8/,
+    );
+
+    // Door 2 — read-back. Written as raw text, which is what actually comes out of a column.
+    expect(() =>
+      assertTaxRuleV1({ schemaVersion: 1, label: 'x', rateBasisPoints: '100000000' }),
+    ).toThrow(TaxRuleError);
+    expect(() =>
+      assertTaxRuleV1({ schemaVersion: 1, label: 'x', rateBasisPoints: '100000000' }),
+    ).toThrow(/Decimal8 allows 8/);
+
+    // The boundary itself is ACCEPTED through both doors — an off-by-one here would refuse a legal
+    // rate on a statutory document, which is its own defect.
+    expect(buildTaxRule({ label: 'x', rateBasisPoints: 99_999_999n }).rateBasisPoints).toBe('99999999');
+    expect(
+      assertTaxRuleV1({ schemaVersion: 1, label: 'x', rateBasisPoints: '99999999' }).rateBasisPoints,
+    ).toBe('99999999');
+
+    // And a rule that passed the builder always survives its own read-back. The two doors cannot
+    // disagree, because they are the same gate.
+    expect(assertTaxRuleV1(buildTaxRule({ ...STANDARD })).rateBasisPoints).toBe('2500');
+  });
 });
 
 describe('O-21 / R-A · the pinned shape derives ctLine/vat', () => {
