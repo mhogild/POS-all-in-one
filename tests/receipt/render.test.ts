@@ -373,7 +373,10 @@ describe('render — nr is the one ordering, for lines AND tenders (D-91/D-92)',
     // `render` runs BEFORE the row is inserted (D-14), so a value `0002` §9 will refuse must be
     // refused here too — otherwise a receipt is produced for a sale that can never be recorded.
     // It is also what makes the renderer's order and the SQL read's order the same rule.
-    for (const bad of ['a', '1a', '01', '0', '-1', '1.0', '1x', '\u0661']) {
+    // N-4: the whitespace cases. `text()` trims and collapses whitespace, so validating AFTER it let
+    // `' 1'` render as `1` while `0002` \u00a79 refuses `' 1'` outright. The raw value is checked first.
+    const WHITESPACE = [' 1', '1 ', '1\n', '\t1', ' 1 ', '1 2', '\u00a01', '1\u3000'];
+    for (const bad of ['a', '1a', '01', '0', '-1', '1.0', '1x', '\u0661', ...WHITESPACE]) {
       const shown = JSON.stringify(bad);
       expect(() => render(source({ lines: [line({ nr: bad })] })), `line ${shown}`).toThrow(
         /lines\[0\]\.nr must be a positive decimal with no leading zero/,
@@ -1062,7 +1065,10 @@ describe('render — the sanitisation boundary (F-2, F-3, NFC)', () => {
     // The caps mirror `0001_event_core.sql` where it has one, so a render can never succeed on
     // data the database will refuse — and is never stricter than the database either.
     const cases: ReadonlyArray<readonly [string, number, () => unknown]> = [
-      ['nr', 36, () => render(source({ nr: 'x'.repeat(37) as never }))],
+      // Digits, like `payments[0].nr` below: N-4 checks the RAW value against D-92 before `text()`
+      // runs, so an over-long `x` string is refused as non-canonical and never reaches the length
+      // bound this row exists to prove. `9`s isolate the bound.
+      ['nr', 36, () => render(source({ nr: '9'.repeat(37) as never }))],
       ['transId', 36, () => render(source({ transId: 'x'.repeat(37) as never }))],
       ['empId', 36, () => render(source({ empId: 'x'.repeat(37) }))],
       ['register.registerId', 100, () =>

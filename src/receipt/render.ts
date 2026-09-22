@@ -950,15 +950,31 @@ const CANONICAL_NR = /^[1-9][0-9]*$/;
  * `render` runs BEFORE the row is inserted (D-14), so it refuses what the schema will refuse rather
  * than producing a receipt for a sale that can never be recorded. It is also the precondition that
  * makes `compareNr` numeric.
+ *
+ * ⚠️ THE RAW VALUE IS CHECKED, BEFORE ANY NORMALISATION (N-4). This used to call `text()` first and
+ * test its RESULT, and `text()` trims and collapses whitespace — so `' 1'`, `'1 '` and `'1\n'` were
+ * normalised to `'1'`, passed `CANONICAL_NR`, and rendered a receipt carrying `nr = 1` for a sale
+ * `0002` §9 refuses outright. That is the exact divergence this function exists to prevent: a
+ * receipt is produced, the caller then appends the value it actually holds, and the insert fails
+ * after the statutory document was already rendered. Whatever the caller passes must survive the
+ * schema unchanged, so nothing may be silently repaired on the way in.
+ *
+ * `text()` still runs, after the check, for the 36-character column bound — a no-op on an accepted
+ * value, since a canonical `nr` has no whitespace to collapse and no forbidden character to reject.
  */
 function sequenceNr(value: unknown, field: string): string {
-  const nr = text(value, field, MAX_LENGTH.nr);
-  if (!CANONICAL_NR.test(nr)) {
+  if (value === null || value === undefined) {
+    throw new Error(`render: ${field} is required and was ${String(value)}`);
+  }
+  if (typeof value !== 'string') {
+    throw new Error(`render: ${field} must be a string, got ${typeof value}`);
+  }
+  if (!CANONICAL_NR.test(value)) {
     throw new Error(
-      `render: ${field} must be a positive decimal with no leading zero (D-92), got ${JSON.stringify(nr)}`,
+      `render: ${field} must be a positive decimal with no leading zero (D-92), got ${JSON.stringify(value)}`,
     );
   }
-  return nr;
+  return text(value, field, MAX_LENGTH.nr);
 }
 
 /** Refuses two entries sharing an `nr`: with a tie there is no single order to agree on. */
