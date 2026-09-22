@@ -114,9 +114,23 @@ export async function appendRenderedReceipt(
     [
       input.id,
       input.transactionId,
-      // `pg` serialises a `Buffer` to bytea and does NOT recognise a bare `Uint8Array` — it would
-      // fall through to JSON and store the wrong bytes, silently. PGlite accepts either, since a
-      // `Buffer` is a `Uint8Array`. Convert once, here.
+      // ⚠️ THIS COMMENT USED TO SAY SOMETHING MEASUREMENT REFUTES, and the correction matters more
+      // than the line of code. It read: *"`pg` serialises a `Buffer` to bytea and does NOT
+      // recognise a bare `Uint8Array` — it would fall through to JSON and store the wrong bytes,
+      // silently."* D-78 was raised on that premise and scheduled a standing assertion to prove the
+      // conversion load-bearing.
+      //
+      // **U-S1 ran the experiment on real Postgres 17 (CI run 34270704542, 2026-09-08):
+      // `Buffer.from` removed, both legs GREEN, 603 passed with only the local Buffer tripwire
+      // skipped.** The byte round-trip test ran on the Postgres leg and passed, so against the
+      // locked `pg` 8.23.0 a bare `Uint8Array` reached `bytea` with the exact bytes. The driver's
+      // source agrees: `prepareValue` in `pg/lib/utils.js` wraps any `ArrayBuffer.isView` value in
+      // a `Buffer` itself. That is one run on one driver version, not a claim about every `pg`.
+      //
+      // The conversion is KEPT because it is explicit, free, and correct for any driver that does
+      // not accept a view. It is NOT load-bearing today, and no comment here may say it is again.
+      // The guarantee that matters — bytes written equal bytes read back — is asserted against the
+      // real database on every push by `tests/receipt/store.test.ts`.
       Buffer.from(input.rendered.bytes),
       input.rendered.contentType,
       input.rendered.rendererVersion,
@@ -172,32 +186,94 @@ export async function readRenderedReceipts(
   return rows.map(toStored);
 }
 
+/** The digest the journal recorded, together with the renderer version it belongs to. */
+export interface JournalReceiptDigest {
+  readonly digest: string;
+  /**
+   * The `RENDERER_VERSION` that produced the bytes `digest` was taken over — THE ISSUED VERSION.
+   * `NOT NULL` alongside the digest by schema (`0002` §8 CHECKs the two are null together), so a
+   * digest without a version is not a state this can be handed.
+   */
+  readonly rendererVersion: string;
+}
+
 /**
- * Reads back the digest the journal recorded for a transaction (P-D5).
+ * Reads back the digest the journal recorded for a transaction, and the version it belongs to
+ * (P-D5, D-76).
  *
  * Separate from the receipt itself on purpose: the digest lives on the protected
  * `journal_transaction` row, the bytes live in `rendered_receipt`, and the whole tamper-evidence
  * argument is that the two are compared rather than trusted.
+ *
+ * ⚠️ RETURNS THE VERSION TOO, and that is the half that matters (D-79). Before migration `0002`
+ * this returned a bare digest, so a caller comparing a v2 rendering had no way to know the digest
+ * described v1 — and reported a genuine document as tampered.
  */
 export async function readReceiptDigest(
   db: Db,
   transactionId: string,
-): Promise<string | undefined> {
-  const rows = await db.query<{ receipt_digest: string | null }>(
-    'SELECT receipt_digest FROM journal_transaction WHERE id = $1',
+): Promise<JournalReceiptDigest | undefined> {
+  const rows = await db.query<{
+    receipt_digest: string | null;
+    receipt_renderer_version: string | null;
+  }>(
+    'SELECT receipt_digest, receipt_renderer_version FROM journal_transaction WHERE id = $1',
     [transactionId],
   );
   const row = rows[0];
-  return row === undefined || row.receipt_digest === null ? undefined : row.receipt_digest;
+  if (row === undefined || row.receipt_digest === null || row.receipt_renderer_version === null) {
+    return undefined;
+  }
+  return { digest: row.receipt_digest, rendererVersion: row.receipt_renderer_version };
 }
 
-/** What a tamper-evidence check found. Every field is a fact, not a verdict, except `intact`. */
+/**
+ * What a tamper-evidence check found. Every field is a fact, not a verdict, except `status`.
+ *
+ * ⚠️ `status` IS FIVE-VALUED, NOT A BOOLEAN. `rendered_receipt` is
+ * `UNIQUE (transaction_id, renderer_version)` and legitimately holds several versions side by side,
+ * so "you asked about a rendering that is not the one this transaction issued" is a real and
+ * innocent answer (D-79). But the statuses are split so that **every state that should worry an
+ * auditor is an alarm of its own** (D-86): a disagreement, and a missing issued document. The quiet
+ * statuses are the ones where nothing was on record to check.
+ */
+export type ReceiptIntegrityStatus =
+  /** The stored bytes at the issued version hash to the digest the journal recorded. */
+  | 'intact'
+  /** ALARM. Both sides are present for the issued version and they DISAGREE. */
+  | 'mismatch'
+  /**
+   * ALARM. The journal recorded a digest and the version it belongs to, and there is NO stored
+   * document at that version. A statutory receipt the journal says was issued is missing (D-86).
+   */
+  | 'missing-issued-receipt'
+  /**
+   * Not an alarm, and reachable ONLY when the caller explicitly names a version other than the
+   * issued one. No digest is on record for that version, so nothing was compared.
+   */
+  | 'not-the-issued-version'
+  /** Not an alarm. The journal holds no digest for this transaction, so nothing was compared. */
+  | 'nothing-to-compare';
+
 export interface ReceiptIntegrity {
-  /** `false` when the receipt row is missing, the journal digest is missing, or they disagree. */
+  readonly status: ReceiptIntegrityStatus;
+  /**
+   * `true` only for `status === 'intact'`.
+   *
+   * ⚠️ `false` does NOT by itself mean "tampered with". Read `status` before drawing a conclusion.
+   * Derived from `status` so the two cannot drift apart.
+   */
   readonly intact: boolean;
   /** The digest recorded on the journal row at append time, if any. */
   readonly journalDigest: string | undefined;
-  /** The digest of the bytes actually stored in `rendered_receipt`, if the row exists. */
+  /** The version that digest belongs to — the ISSUED version — if the journal recorded one. */
+  readonly issuedRendererVersion: string | undefined;
+  /**
+   * The version whose stored bytes were examined: the caller's `rendererVersion` when given,
+   * otherwise the issued version. `undefined` only when neither exists.
+   */
+  readonly checkedRendererVersion: string | undefined;
+  /** The digest of the bytes actually stored at `checkedRendererVersion`, if that row exists. */
   readonly storedDigest: string | undefined;
 }
 
@@ -214,19 +290,55 @@ export interface ReceiptIntegrity {
  *
  * Read-only. No `UPDATE`, no repair, no "self-healing": a disagreement is evidence and must
  * survive being found.
+ *
+ * ===========================================================================
+ * STRICT BY DEFAULT (D-86)
+ * ===========================================================================
+ *
+ * **Omit `rendererVersion` and the check runs against the journal's ISSUED version**, so the default
+ * call always compares bytes to digest whenever the journal has one. It answers `'intact'`,
+ * `'mismatch'`, `'missing-issued-receipt'` or, with no digest on record, `'nothing-to-compare'`.
+ *
+ * Before D-86 the version was required, and a caller passing the CURRENT `RENDERER_VERSION` after a
+ * version bump got the non-alarm `'not-the-issued-version'` for every historical receipt, tampered
+ * or not. Passing a version is now an explicit request to look at one particular rendering.
+ *
+ * ===========================================================================
+ * THE VERSION IS THREADED INTO **BOTH** LOOKUPS (D-79)
+ * ===========================================================================
+ *
+ * The journal's digest is read WITH the version it belongs to. An explicit `rendererVersion` that is
+ * not that version returns `'not-the-issued-version'`, never `'mismatch'`: the bytes for that
+ * version may be perfectly genuine, and there is no digest on record to compare them against.
  */
 export async function verifyStoredReceipt(
   db: Db,
   transactionId: string,
-  rendererVersion: string,
+  rendererVersion?: string,
 ): Promise<ReceiptIntegrity> {
-  const stored = await readRenderedReceipt(db, transactionId, rendererVersion);
-  const journalDigest = await readReceiptDigest(db, transactionId);
+  const journal = await readReceiptDigest(db, transactionId);
+  const checkedRendererVersion = rendererVersion ?? journal?.rendererVersion;
+  const stored =
+    checkedRendererVersion === undefined
+      ? undefined
+      : await readRenderedReceipt(db, transactionId, checkedRendererVersion);
   const storedDigest = stored === undefined ? undefined : receiptDigest(stored.bytes);
-  return {
-    intact:
-      storedDigest !== undefined && journalDigest !== undefined && storedDigest === journalDigest,
-    journalDigest,
+
+  const facts = {
+    journalDigest: journal?.digest,
+    issuedRendererVersion: journal?.rendererVersion,
+    checkedRendererVersion,
     storedDigest,
-  };
+  } as const;
+
+  const status = ((): ReceiptIntegrityStatus => {
+    if (journal === undefined) return 'nothing-to-compare';
+    // Checked BEFORE looking at the bytes. The other order would report `'mismatch'` or
+    // `'missing-issued-receipt'` for a different-but-genuine rendering, the conflation D-79 forbids.
+    if (checkedRendererVersion !== journal.rendererVersion) return 'not-the-issued-version';
+    if (storedDigest === undefined) return 'missing-issued-receipt';
+    return storedDigest === journal.digest ? 'intact' : 'mismatch';
+  })();
+
+  return { status, intact: status === 'intact', ...facts };
 }

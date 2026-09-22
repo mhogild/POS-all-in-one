@@ -592,6 +592,64 @@ describe('the lexical pass, construct by construct (PostgreSQL 17 §4.1)', () =>
     ).not.toThrow();
   });
 
+  /**
+   * ⚠️ WIDENED BY U-S1, because the mutant that removes the nesting — `depth` handling deleted, so
+   * the scanner stops at the FIRST close marker — killed only the ONE test above.
+   *
+   * A single spelling is not a matrix, and this file's own standing rule is: **add the spelling
+   * before tightening anything.** Each row below is a shape a real SQL comment can take, and each
+   * one goes red under that mutant while the case above alone would have let four of the five
+   * through.
+   *
+   * The failure direction is false POSITIVES — the scanner reads the tail of a nested comment as
+   * live SQL and reports a mutation in a comment. That is the safe direction, and it is still
+   * wrong: **a false positive in CI is how a lint gets deleted by the first person it annoys.**
+   *
+   * Every expectation here was measured against the current implementation before it was written
+   * down, not predicted.
+   */
+  it('§4.1.5 nesting holds for depth, siblings and a comment that opens with a nested one', () => {
+    // Each of these puts a MUTATION in the tail of an outer comment, after a nested comment has
+    // closed. A scanner without nesting ends the comment early and throws on a comment.
+    for (const sql of [
+      // depth 3: the mutation sits after the innermost close, still inside two open comments.
+      '/* a /* b /* c */ DELETE FROM journal_event */ d */ SELECT 1',
+      // two sibling nested comments, mutation between them.
+      '/* a /* b */ DELETE FROM journal_event /* c */ d */ SELECT 1',
+      // the outer comment opens with a nested one immediately, no space.
+      "/*/* x */ UPDATE journal_transaction SET nr = '1' */ SELECT 1",
+      // a different verb, in the tail of the outer comment.
+      '/* a /* b */ c TRUNCATE journal_event */ SELECT 1',
+    ]) {
+      expect(() => assertNoJournalMutation(sql), sql).not.toThrow();
+      // …and the whole comment is blanked, so nothing inside it can reach any later scan either.
+      expect(blankSqlNonCode(sql).trim(), sql).toBe('SELECT 1');
+    }
+  });
+
+  it('§4.1.5 a mutation AFTER a nested comment closes is still caught', () => {
+    // The negative control for the four above. Without it they would all pass against a scanner
+    // that blanked everything from the first open marker to end of input — which would silently disable
+    // the guard for any statement containing a comment.
+    expect(() =>
+      assertNoJournalMutation('/* a /* b */ c */ DELETE FROM transaction_payment'),
+    ).toThrow(JournalMutationError);
+    expect(blankSqlNonCode('/* a /* b */ c */ DELETE FROM transaction_payment')).toBe(
+      '                  DELETE FROM transaction_payment',
+    );
+  });
+
+  it('§4.1.5 nesting survives an unterminated inner comment and a comment ending at EOF', () => {
+    // Both were measured: an unterminated comment blanks to end of input, and a comment that ends
+    // exactly at EOF blanks to exactly its own length.
+    expect(blankSqlNonCode('SELECT 1 /* a /* b */')).toBe('SELECT 1             ');
+    expect(blankSqlNonCode('SELECT 1 /* a /* b */ c */')).toBe('SELECT 1                  ');
+    // The length invariant the whole blanker rests on — offsets must never drift.
+    for (const sql of ['SELECT 1 /* a /* b */', 'SELECT 1 /* a /* b */ c */', '/*/* x */*/ SELECT 1']) {
+      expect(blankSqlNonCode(sql).length, sql).toBe(sql.length);
+    }
+  });
+
   it('§4.1.2.1 a string constant continued across a newline needs no special handling', () => {
     expect(() => assertNoJournalMutation(upsert(`'a;b'\n'c;d'::text`))).toThrow(
       JournalMutationError,

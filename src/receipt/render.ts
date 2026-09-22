@@ -155,11 +155,14 @@ export interface ReceiptLine {
   /**
    * The nature of the goods or service (R-03).
    *
-   * ⚠️ `transaction_line` has NO description column — it carries `art_id`, an identifier, not a
-   * name. The description therefore travels on the value object (U-4 lifts it from the
-   * `sale.finalised` event payload, which IS journalled). When it is absent the renderer falls
-   * back to `artId`, then to `lineId`. *** It never invents one. *** Reported as a schema
-   * finding by U-5 against J-02/R-03.
+   * ✅ `transaction_line.description` EXISTS since migration `0002` §3 (D-44/D-53). This comment
+   * used to read *"`transaction_line` has NO description column"* and note the value travelled on
+   * the unpinned `sale.finalised` payload — which was true, and was the finding U-5 raised against
+   * J-02/R-03. The column closed it.
+   *
+   * When it is absent the renderer falls back to `artId`, then to `lineId`. *** It never invents
+   * one. *** A NULL description is a **documented compliance position** (`docs/CONTRACT.md` §3.6):
+   * `art_id` stands as R-03's *summary* statement of the nature of the goods.
    */
   readonly description?: string;
   /** `C` = revenue increase, `D` = revenue decrease. THE SIGN LIVES HERE (P-D7). */
@@ -175,6 +178,12 @@ export interface ReceiptLine {
 }
 
 export interface ReceiptPayment {
+  /**
+   * `transaction_payment.nr` — the tender's ordinal in the SAF-T `payment` sequence, and THE
+   * ORDERING KEY (D-92). Required: before D-92 tenders were ordered by their content, which could
+   * disagree with the order the journal reads them back in.
+   */
+  readonly nr: string;
   /**
    * SAF-T `paymentType` — the supplier's own `basicID`, a POINTER to a `basics` row of
    * `basicType` 12. NOT a `12xxx` code (CONTRACT §4.2).
@@ -226,8 +235,16 @@ export interface ReceiptSource {
   readonly transAmntExMinor: MinorUnits;
 
   readonly voidTransaction: boolean;
-  /** `journal_transaction.training_id`. Present => R-09's "not a valid receipt" label. */
-  readonly trainingId?: string;
+  /**
+   * `journal_transaction.training_id`, a `boolean NOT NULL` Flag since migration `0002` §6.
+   * `true` => R-09's "not a valid receipt" label.
+   *
+   * ⚠️ REQUIRED AND BOOLEAN, like `voidTransaction`. This used to be an optional string whose
+   * PRESENCE was the signal, so a non-empty value such as `'false'` would have printed
+   * "TRÆNING - IKKE GYLDIG KVITTERING" on a valid sale. The caller now states the flag, and anything
+   * that is not a boolean is refused at the boundary rather than guessed at.
+   */
+  readonly trainingId: boolean;
   /** C-04. A PRODUCT decision (C-05) — never described as a compliance requirement. */
   readonly correctionKind?: CorrectionKind;
   /**
@@ -269,7 +286,7 @@ export interface RenderedReceipt {
  * as issued" survive a renderer change at all. A different presentation (ESC/POS for a thermal
  * printer, a PDF for § 22 delivery) is a NEW VERSION, never an edit to this one.
  */
-export const RENDERER_VERSION = 'text-40col-da-v1';
+export const RENDERER_VERSION = 'text-40col-da-v2';
 
 /**
  * `text/plain` over PDF, deliberately (U-5 judgement call).
@@ -642,11 +659,13 @@ const WHITESPACE_RUN = /\s+/gu;
  * cap is the column's, so a render can never succeed on data the database will refuse:
  *
  *   nr / transId / empId / lineId / lineType / artId / paymentType   36   CHECK 1..36
+ *   transType                                                        36   CHECK 1..36  (0002 §1)
  *   registerId                                                      100   CHECK 1..100
+ *   description                                                     255   CHECK 1..255 (0002 §3)
  *   signature / previousSignature / digitalPaymentRef               999   String999
  *   cvr 8, currency/curCode 3, transDate 10, transTime 8                  shape CHECKs
  *
- * ⚠️ THREE COLUMNS ARE UNBOUNDED IN THE SCHEMA AND ARE BOUNDED HERE, so this cap IS tighter
+ * ⚠️ TWO COLUMNS ARE UNBOUNDED IN THE SCHEMA AND ARE BOUNDED HERE, so this cap IS tighter
  * than the database for them. Stated plainly, because an earlier version of this very comment
  * claimed the caps were "deliberately NOT tighter than the schema anywhere" while the lines
  * above already contradicted it -- the third docstring in this module to promise something the
@@ -654,17 +673,29 @@ const WHITESPACE_RUN = /\s+/gu;
  *
  *   company.name            text NOT NULL, unbounded  -> 200 here (seller.name)
  *   location.name           text NOT NULL, unbounded  -> 200 here (seller.locationName)
- *   journal_transaction     trans_type, unbounded     -> 200 here (transType)
  *
- * Also capped with no column behind them at all: the line description (there IS no column --
- * it travels on the event payload), `training_id`, the tender label, and anything inside the
- * `jsonb` tax rule.
+ * ⚠️ UPDATED BY U-S1, because migration `0002` moved two of these lines and this comment would
+ * otherwise have been wrong in the same way D-81 caught it being wrong before:
  *
- * The consequence is real and accepted: a 201-character cafe name or `transType` throws here
- * where the database would have stored it. 200 code points is roughly five full lines of a
- * 40-column receipt, so anything longer is a data error rather than a name, and the failure is
- * loud and named rather than a document nobody can read. Every BOUNDED column above is
- * mirrored EXACTLY and is never tightened.
+ *   * `trans_type` WAS unbounded and capped at 200 here. `0002` §1 bounds it at 1..36 -- it is
+ *     field 4 of the 11 signed fields -- so the cap here is now the column's own 36. It moved
+ *     from "tighter than the schema" to "mirrors the schema", and tightening it can now only
+ *     refuse a value the database would refuse a moment later anyway (render runs BEFORE the
+ *     insert, per D-14).
+ *   * The line `description` HAD NO COLUMN -- it travelled on the event payload -- and was
+ *     capped at 200 with nothing behind it. `0002` §3 gives it a real column at 1..255, so the
+ *     cap here is now 255. Keeping 200 would have made a legal, storable description
+ *     unrenderable, which is a receipt that cannot be produced for a lawful sale.
+ *
+ * Still capped with no text column behind them at all: the tender label, and anything inside the
+ * `jsonb` tax rule. (`trainingId` used to be on this list as a capped string. It is a boolean now,
+ * matching `training_id` since `0002` §6, and has no cap.)
+ *
+ * The consequence is real and accepted: a 201-character cafe name throws here where the
+ * database would have stored it. 200 code points is roughly five full lines of a 40-column
+ * receipt, so anything longer is a data error rather than a name, and the failure is loud and
+ * named rather than a document nobody can read. Every BOUNDED column above is mirrored EXACTLY
+ * and is never tightened.
  */
 const MAX_LENGTH = {
   cvr: 8,
@@ -673,16 +704,15 @@ const MAX_LENGTH = {
   registerId: 100,
   nr: 36,
   transId: 36,
-  transType: 200,
+  transType: 36,
   transDate: 10,
   transTime: 8,
   empId: 36,
   currency: 3,
-  trainingId: 200,
   signature: 999,
   lineId: 36,
   lineType: 36,
-  description: 200,
+  description: 255,
   quantity: 40,
   artId: 36,
   paymentType: 36,
@@ -743,6 +773,22 @@ function text(value: unknown, field: string, maxLength: number): string {
  * Collapsing both to `undefined` here is what lets every `!== undefined` check downstream be
  * correct, and lets the sort key and the renderer agree by construction.
  */
+/**
+ * A mandatory SAF-T `Flag`: `true` or `false`, and nothing else.
+ *
+ * ⚠️ NOT COERCED. `null`, `undefined`, `'false'`, `'T-1'` and `1` all throw. The flag this guards is
+ * R-09's training label, and a wrong value either invalidates a real sale or passes a training
+ * registration off as a real receipt, so the boundary refuses to guess.
+ */
+function flag(value: unknown, field: string): boolean {
+  if (typeof value !== 'boolean') {
+    throw new Error(
+      `render: ${field} must be a boolean, got ${value === null ? 'null' : typeof value}`,
+    );
+  }
+  return value;
+}
+
 function optionalText(value: unknown, field: string, maxLength: number): string | undefined {
   if (value === null || value === undefined) return undefined;
   const normalised = text(value, field, maxLength);
@@ -890,10 +936,66 @@ function normaliseTaxRule(rule: unknown, field: string): ReceiptTaxRule {
   return normaliseValue(rule, field, new Set()) as ReceiptTaxRule;
 }
 
+/**
+ * `0002` §9's CHECK, character for character: ASCII digits, no leading zero (D-92).
+ *
+ * `[0-9]`, not `\d`: with the `u` flag or not, `\d` is ASCII-only in JavaScript, but spelling the
+ * range keeps this visibly identical to the SQL.
+ */
+const CANONICAL_NR = /^[1-9][0-9]*$/;
+
+/**
+ * A sequence number (`nr`) — required, bounded like any string, and a canonical positive decimal.
+ *
+ * `render` runs BEFORE the row is inserted (D-14), so it refuses what the schema will refuse rather
+ * than producing a receipt for a sale that can never be recorded. It is also the precondition that
+ * makes `compareNr` numeric.
+ *
+ * ⚠️ THE RAW VALUE IS CHECKED, BEFORE ANY NORMALISATION (N-4). This used to call `text()` first and
+ * test its RESULT, and `text()` trims and collapses whitespace — so `' 1'`, `'1 '` and `'1\n'` were
+ * normalised to `'1'`, passed `CANONICAL_NR`, and rendered a receipt carrying `nr = 1` for a sale
+ * `0002` §9 refuses outright. That is the exact divergence this function exists to prevent: a
+ * receipt is produced, the caller then appends the value it actually holds, and the insert fails
+ * after the statutory document was already rendered. Whatever the caller passes must survive the
+ * schema unchanged, so nothing may be silently repaired on the way in.
+ *
+ * `text()` still runs, after the check, for the 36-character column bound — a no-op on an accepted
+ * value, since a canonical `nr` has no whitespace to collapse and no forbidden character to reject.
+ */
+function sequenceNr(value: unknown, field: string): string {
+  if (value === null || value === undefined) {
+    throw new Error(`render: ${field} is required and was ${String(value)}`);
+  }
+  if (typeof value !== 'string') {
+    throw new Error(`render: ${field} must be a string, got ${typeof value}`);
+  }
+  if (!CANONICAL_NR.test(value)) {
+    throw new Error(
+      `render: ${field} must be a positive decimal with no leading zero (D-92), got ${JSON.stringify(value)}`,
+    );
+  }
+  return text(value, field, MAX_LENGTH.nr);
+}
+
+/** Refuses two entries sharing an `nr`: with a tie there is no single order to agree on. */
+function assertDistinctNr(items: readonly { readonly nr: string }[], name: string): void {
+  const seen = new Map<string, number>();
+  items.forEach((item, index) => {
+    const first = seen.get(item.nr);
+    if (first !== undefined) {
+      throw new Error(
+        `render: ${name}[${index}].nr ${JSON.stringify(item.nr)} duplicates ${name}[${first}].nr; ` +
+          'UNIQUE (transaction_id, nr) would refuse it, and a tie has no order',
+      );
+    }
+    seen.set(item.nr, index);
+  });
+}
+
 function normaliseLine(line: ReceiptLine, index: number): ReceiptLine {
   const at = `lines[${index}]`;
   return {
-    nr: text(line?.nr, `${at}.nr`, MAX_LENGTH.nr),
+    nr: sequenceNr(line?.nr, `${at}.nr`),
     lineId: text(line?.lineId, `${at}.lineId`, MAX_LENGTH.lineId),
     lineType: text(line?.lineType, `${at}.lineType`, MAX_LENGTH.lineType),
     description: optionalText(line?.description, `${at}.description`, MAX_LENGTH.description),
@@ -909,6 +1011,7 @@ function normaliseLine(line: ReceiptLine, index: number): ReceiptLine {
 function normalisePayment(payment: ReceiptPayment, index: number): ReceiptPayment {
   const at = `payments[${index}]`;
   return {
+    nr: sequenceNr(payment?.nr, `${at}.nr`),
     paymentType: text(payment?.paymentType, `${at}.paymentType`, MAX_LENGTH.paymentType),
     amountMinor: amount(payment?.amountMinor, `${at}.amountMinor`),
     empId: text(payment?.empId, `${at}.empId`, MAX_LENGTH.empId),
@@ -921,6 +1024,11 @@ function normalisePayment(payment: ReceiptPayment, index: number): ReceiptPaymen
 
 /** The single entry point to the boundary. `render` calls it first and works only on the result. */
 function normaliseSource(source: ReceiptSource): ReceiptSource {
+  const lines = (source.lines ?? []).map(normaliseLine);
+  const payments = (source.payments ?? []).map(normalisePayment);
+  // Checked on the NORMALISED values, so two spellings that normalise alike cannot slip past.
+  assertDistinctNr(lines, 'lines');
+  assertDistinctNr(payments, 'payments');
   return {
     seller: {
       cvr: text(source.seller?.cvr, 'seller.cvr', MAX_LENGTH.cvr),
@@ -928,7 +1036,7 @@ function normaliseSource(source: ReceiptSource): ReceiptSource {
       locationName: optionalText(source.seller?.locationName, 'seller.locationName', MAX_LENGTH.locationName),
     },
     register: { registerId: text(source.register?.registerId, 'register.registerId', MAX_LENGTH.registerId) },
-    nr: text(source.nr, 'nr', MAX_LENGTH.nr) as ConsecutiveNumber,
+    nr: sequenceNr(source.nr, 'nr') as ConsecutiveNumber,
     transId: text(source.transId, 'transId', MAX_LENGTH.transId) as TransId,
     transType: text(source.transType, 'transType', MAX_LENGTH.transType),
     transDate: text(source.transDate, 'transDate', MAX_LENGTH.transDate),
@@ -938,8 +1046,10 @@ function normaliseSource(source: ReceiptSource): ReceiptSource {
     amntTp: source.amntTp === 'D' ? 'D' : 'C',
     transAmntInMinor: amount(source.transAmntInMinor, 'transAmntInMinor'),
     transAmntExMinor: amount(source.transAmntExMinor, 'transAmntExMinor'),
-    voidTransaction: source.voidTransaction === true,
-    trainingId: optionalText(source.trainingId, 'trainingId', MAX_LENGTH.trainingId),
+    // A mandatory Flag, refused unless boolean (N-1). It used to be `=== true`, which read a missing
+    // or mistyped flag as "not void".
+    voidTransaction: flag(source.voidTransaction, 'voidTransaction'),
+    trainingId: flag(source.trainingId, 'trainingId'),
     correctionKind:
       source.correctionKind === 'full_cancellation' || source.correctionKind === 'partial_refund'
         ? source.correctionKind
@@ -947,8 +1057,8 @@ function normaliseSource(source: ReceiptSource): ReceiptSource {
     correctsTransactionNr: optionalText(source.correctsTransactionNr, 'correctsTransactionNr', MAX_LENGTH.nr),
     signature: text(source.signature, 'signature', MAX_LENGTH.signature),
     previousSignature: text(source.previousSignature, 'previousSignature', MAX_LENGTH.signature),
-    lines: (source.lines ?? []).map(normaliseLine),
-    payments: (source.payments ?? []).map(normalisePayment),
+    lines,
+    payments,
   };
 }
 
@@ -1018,63 +1128,47 @@ function taxRuleKey(rule: ReceiptTaxRule): string {
 }
 
 /**
- * Lines are ordered by `nr`, which `UNIQUE (transaction_id, nr)` guarantees is unique.
+ * THE ordering for lines and tenders — the SQL read's rule, in TypeScript (D-91, D-92).
  *
- * Numeric ascending when every `nr` in the transaction is a non-negative integer (the practical
- * case, and the one where a plain string sort puts line 10 before line 2); otherwise by code
- * point. `nr` is an `IdentificationString36` and nothing forbids a non-numeric one, so both
- * branches are real. `lineId` breaks a tie that the UNIQUE constraint says cannot happen, because
- * "cannot happen" is not a total order.
+ * `src/journal/repository.ts` reads with `ORDER BY char_length(nr), nr COLLATE "C"`. This is that,
+ * clause for clause: shorter first, then code-unit order. Both are numeric order because
+ * `sequenceNr` (and `0002` §9 in the schema) admit only ASCII digits with no leading zero, where
+ * `.length` is `char_length` and a UTF-16 comparison is a byte comparison. One rule on both sides
+ * means a receipt rendered from the value object and one re-derived from the journal cannot order
+ * differently. `tests/receipt/nr-order-agreement.test.ts` runs both on the same shuffled data.
+ *
+ * Returns 0 only for equal `nr`s, which `assertDistinctNr` has already refused, so the sort is total.
  */
-function sortLines(lines: readonly ReceiptLine[]): ReceiptLine[] {
-  const allNumeric = lines.every((line) => /^\d+$/.test(line.nr));
-  return [...lines].sort((a, b) => {
-    if (allNumeric) {
-      const left = BigInt(a.nr);
-      const right = BigInt(b.nr);
-      if (left !== right) return left < right ? -1 : 1;
-    } else if (a.nr !== b.nr) {
-      return a.nr < b.nr ? -1 : 1;
-    }
-    return a.lineId < b.lineId ? -1 : a.lineId > b.lineId ? 1 : 0;
-  });
+export function compareNr(a: string, b: string): number {
+  if (a.length !== b.length) return a.length < b.length ? -1 : 1;
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 /**
- * Payments are ordered by their CONTENT, because `transaction_payment` has no business ordering
- * key — `id uuid PRIMARY KEY` and nothing else (this is D-21, which schedules a `nr` column into
- * U-S1's migration `0002`).
+ * Lines in `nr` order.
  *
- * Sorting by content rather than by array order is what makes the bytes reproducible from a
- * database read, where rows come back in whatever order the planner chose. Two payments that tie
- * on every field render IDENTICALLY — two legitimate 25,00 cash tenders on one 50,00 sale — so
- * their relative order is unobservable in the output and the order is total for our purposes.
+ * This used to be numeric only when every `nr` was digits and code-point order otherwise, with
+ * `lineId` as a tiebreak. The boundary now refuses a non-digit or duplicated `nr`, so neither the
+ * fallback branch nor the tiebreak can be reached, and the rule is the SQL read's.
+ */
+function sortLines(lines: readonly ReceiptLine[]): ReceiptLine[] {
+  return [...lines].sort((a, b) => compareNr(a.nr, b.nr));
+}
+
+/**
+ * Tenders in `nr` order (D-92) — the same rule as lines, and as the SQL read.
  *
- * ⚠️ When D-21's `nr` lands, this should sort by `nr`. That changes no bytes for any transaction
- * whose payments already differ, but it is still a renderer change and therefore a new
- * `RENDERER_VERSION`.
+ * ⚠️ THIS USED TO SORT BY CONTENT (`paymentType`, then amount, then the rest), because
+ * `transaction_payment` had no ordering key until migration `0002` §2 added `nr` (D-21). Content
+ * order and `nr` order agree only by coincidence, so a receipt re-derived from the journal could
+ * list tenders differently from the rows a replay read. Sorting by `nr` is a byte change for any
+ * transaction where the two disagree, hence `RENDERER_VERSION` v2.
+ *
+ * Two identical split tenders (25,00 cash twice) no longer need their tie to be unobservable: they
+ * have different `nr`s.
  */
 function sortPayments(payments: readonly ReceiptPayment[]): ReceiptPayment[] {
-  const key = (p: ReceiptPayment): string =>
-    [
-      p.paymentType,
-      p.amountMinor.toString().padStart(24, '0'),
-      p.empId,
-      p.curCode,
-      p.exchRt,
-      p.digitalPaymentRef,
-      p.label,
-      // No `?? ''` fallbacks: `Array.prototype.join` already renders an absent field as empty,
-      // and the boundary guarantees no field is ever the empty STRING -- `optionalText` collapses
-      // `''` to `undefined`. So absent and empty cannot collide here. Defending against it a
-      // second time would read as though the key still had to, which is what made the original
-      // bug hard to see.
-    ].join(FIELD_SEPARATOR);
-  return [...payments].sort((a, b) => {
-    const left = key(a);
-    const right = key(b);
-    return left < right ? -1 : left > right ? 1 : 0;
-  });
+  return [...payments].sort((a, b) => compareNr(a.nr, b.nr));
 }
 
 // ---------------------------------------------------------------------------
@@ -1085,7 +1179,7 @@ function banner(source: ReceiptSource): string[] {
   const lines: string[] = [];
   // R-09 first and unconditionally: a training receipt must never be mistakable for a real one,
   // and it is the one label whose absence is dangerous rather than merely untidy.
-  if (source.trainingId !== undefined) {
+  if (source.trainingId) {
     lines.push(...centreBlock(`** ${DA.training} **`));
   }
   lines.push(...centreBlock(`** ${source.amntTp === 'D' ? DA.return : DA.sale} **`));

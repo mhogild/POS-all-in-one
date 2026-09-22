@@ -51,7 +51,19 @@ function at<T>(items: readonly T[], index: number): T {
 
 const DOC = readText('../../docs/SAFT-SUFFICIENCY.md');
 const FIELD_CONTRACT = readText('../../.planning/danish-compliance-research/FIELD-CONTRACT.md');
-const MIGRATION = readText('../../db/migrations/0001_event_core.sql');
+/**
+ * EVERY migration, in order — not just `0001`.
+ *
+ * ⚠️ This used to read `0001_event_core.sql` alone, which was correct while it was the only
+ * migration and became a **silent lie** the moment U-S1's `0002` landed: four of §5's findings were
+ * fixed there, and a model built from `0001` would have gone on reporting the defects as present
+ * while `§5.1`'s probes obligingly confirmed them. The register exists so a fixed defect cannot be
+ * left claimed; reading one file would have defeated it.
+ */
+const MIGRATION_FILES = readdirSync(url('../../db/migrations/'))
+  .filter((name) => name.endsWith('.sql'))
+  .sort();
+const MIGRATION = MIGRATION_FILES.map((name) => readText(`../../db/migrations/${name}`)).join('\n');
 const ROADMAP = readText('../../ROADMAP.md');
 
 // ── The authoritative XSD, read out of the vendored archive ──────────────────────────────────────
@@ -260,7 +272,138 @@ function parseMigration(sql: string): Map<string, Map<string, Column>> {
     }
     tables.set(at(match, 1), columns);
   }
+  applyAlters(clean, tables);
   return tables;
+}
+
+/**
+ * Splits SQL on `;` — but NOT on a `;` inside a string literal.
+ *
+ * ⚠️ This is not fussiness. `0002` §7's `CHECK` holds a literal `;` inside a string literal — it is
+ * there precisely because a `;` in a canonical field re-partitions the signed message — and a naive
+ * `sql.split(';')` cut that statement in half and made the model reject it as unparseable. Caught
+ * by this file failing loudly, which is the behaviour `applyAlters` was written to have.
+ *
+ * `E'…'` treats a backslash as an escape; a plain `'…'` does not, and doubles `''` to embed a
+ * quote. Both are handled by consuming the escape and by letting the doubled quote re-open the
+ * literal on the next character.
+ */
+function splitStatements(sql: string): string[] {
+  const out: string[] = [];
+  let current = '';
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < sql.length; i += 1) {
+    const c = sql.charAt(i);
+    if (inString) {
+      current += c;
+      if (escaped) escaped = false;
+      else if (c === '\\') escaped = true;
+      else if (c === "'") inString = false;
+      continue;
+    }
+    if (c === "'") {
+      inString = true;
+      current += c;
+      continue;
+    }
+    if (c === ';') {
+      out.push(current);
+      current = '';
+      continue;
+    }
+    current += c;
+  }
+  if (current.trim() !== '') out.push(current);
+  return out;
+}
+
+/**
+ * Applies the `ALTER TABLE` statements the later migrations carry, on top of the `CREATE TABLE`s.
+ *
+ * ⚠️ IT THROWS ON ANY `ALTER TABLE` FORM IT DOES NOT MODEL. That is the whole safety property: a
+ * future migration written in a shape this does not understand fails the suite loudly instead of
+ * being silently ignored, which would put the model back to describing a schema that no longer
+ * exists — the exact failure this function was added to fix.
+ *
+ * ⚠️ STATED LIMIT: `DROP CONSTRAINT` is recognised and then IGNORED. This model has no constraint
+ * names for the inline `CHECK`s `0001` writes, so a dropped-and-replaced constraint leaves both
+ * texts in the column's `definition`. Nothing in this file depends on that today — the surviving
+ * §5.1 probe (`f6`) is about column EXISTENCE, and the nullable-mandatory register is about
+ * NULLability, both of which are modelled exactly. The place `CHECK` semantics are actually proved
+ * is `tests/db/migration-0002.test.ts`, which inserts real rows and lets the database answer.
+ */
+function applyAlters(clean: string, tables: Map<string, Map<string, Column>>): void {
+  const statements = splitStatements(clean)
+    .map((s) => s.trim().replace(/\s+/g, ' '))
+    .filter((s) => /^ALTER\s+TABLE\b/i.test(s));
+
+  for (const statement of statements) {
+    const head = /^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?([a-z_][a-z0-9_]*)\s+(.*)$/i.exec(statement);
+    if (head === null) throw new Error(`unmodelled ALTER TABLE: ${statement}`);
+    const table = at(head, 1);
+    const rest = at(head, 2);
+    const columns = tables.get(table);
+    if (columns === undefined) throw new Error(`ALTER TABLE names an unknown table: ${table}`);
+
+    let m: RegExpExecArray | null;
+
+    if ((m = /^ADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-z_][a-z0-9_]*)\s+(.+)$/i.exec(rest))) {
+      const name = at(m, 1);
+      const tail = at(m, 2);
+      columns.set(name, {
+        notNull: /\bNOT\s+NULL\b/i.test(tail),
+        definition: `${name} ${tail}`,
+      });
+      continue;
+    }
+
+    if ((m = /^ALTER\s+COLUMN\s+([a-z_][a-z0-9_]*)\s+SET\s+NOT\s+NULL$/i.exec(rest))) {
+      const name = at(m, 1);
+      const existing = columns.get(name);
+      if (existing === undefined) throw new Error(`SET NOT NULL on unknown column ${table}.${name}`);
+      columns.set(name, { notNull: true, definition: `${existing.definition} NOT NULL` });
+      continue;
+    }
+
+    if ((m = /^ALTER\s+COLUMN\s+([a-z_][a-z0-9_]*)\s+TYPE\s+([a-z][a-z0-9_ ]*?)(?:\s+USING\s+.*)?$/i.exec(rest))) {
+      const name = at(m, 1);
+      const type = at(m, 2).trim();
+      const existing = columns.get(name);
+      if (existing === undefined) throw new Error(`ALTER TYPE on unknown column ${table}.${name}`);
+      // Replace the declared type, keeping everything the definition said after it.
+      columns.set(name, {
+        notNull: existing.notNull,
+        definition: existing.definition.replace(/^([a-z_][a-z0-9_]*)\s+\S+/i, `$1 ${type}`),
+      });
+      continue;
+    }
+
+    if ((m = /^ADD\s+CONSTRAINT\s+[a-z_][a-z0-9_]*\s+CHECK\s*\((.*)\)$/i.exec(rest))) {
+      const expression = at(m, 1);
+      // Attach the check to the column it names, when it names exactly one. A multi-column check
+      // (the `receipt_digest`/`receipt_renderer_version` pairing, say) is table-level here.
+      const named = [...columns.keys()].filter((c) =>
+        new RegExp(`\\b${c}\\b`).test(expression),
+      );
+      const only = named.length === 1 ? named[0] : undefined;
+      if (only !== undefined) {
+        const existing = columns.get(only);
+        if (existing !== undefined) {
+          columns.set(only, {
+            notNull: existing.notNull,
+            definition: `${existing.definition} CHECK (${expression})`,
+          });
+        }
+      }
+      continue;
+    }
+
+    if (/^ADD\s+CONSTRAINT\s+[a-z_][a-z0-9_]*\s+UNIQUE\s*\(.*\)$/i.test(rest)) continue;
+    if (/^DROP\s+CONSTRAINT\s+(?:IF\s+EXISTS\s+)?[a-z_][a-z0-9_]*$/i.test(rest)) continue;
+
+    throw new Error(`unmodelled ALTER TABLE clause on ${table}: ${rest}`);
+  }
 }
 
 const SCHEMA = parseMigration(MIGRATION);
@@ -382,25 +525,18 @@ const requiredIn = (parent: string, row: DocRow): boolean =>
  * only be removed once the defect is actually gone.
  */
 const PROBES: Readonly<Record<string, () => boolean>> = {
-  'f1-no-transtype-companion': () => column('journal_transaction', 'saft_predefined_basic_id') === undefined,
-  'f2-training-id-not-boolean': () => {
-    const c = column('journal_transaction', 'training_id');
-    return c === undefined || !c.notNull || !/\bboolean\b/i.test(c.definition);
-  },
-  'f3-event-code-excludes-13999': () => {
-    const c = column('journal_event', 'saft_predefined_basic_id');
-    return c !== undefined && /13028/.test(c.definition) && !/13999/.test(c.definition);
-  },
+  // ⚠️ `f1-no-transtype-companion`, `f2-training-id-not-boolean`, `f3-event-code-excludes-13999`
+  // and `f8-trans-type-unbounded` were REMOVED with their §5 and §5.1 rows when migration `0002`
+  // closed those four defects. They are not commented out: a probe with no §5.1 row fails
+  // "every implemented probe is claimed by §5.1", which is the check that keeps this map honest in
+  // the other direction. The four fixes are proved by real insert in
+  // `tests/db/migration-0002.test.ts` and recorded in §5.4.
   'f6-employee-missing-children': () => {
     const employee = SCHEMA.get('employee');
     return (
       employee !== undefined &&
       ['date_of_entry', 'time_of_entry', 'first_name', 'sur_name'].every((n) => !employee.has(n))
     );
-  },
-  'f8-trans-type-unbounded': () => {
-    const c = column('journal_transaction', 'trans_type');
-    return c !== undefined && !/char_length/i.test(c.definition);
   },
 };
 
@@ -423,9 +559,58 @@ describe('the source this proof is built from', () => {
 
   it('parses the migration rather than trusting a hard-coded column list', () => {
     expect(column('journal_transaction', 'signature')?.notNull).toBe(true);
-    expect(column('journal_transaction', 'training_id')?.notNull).toBe(false);
+    expect(column('journal_transaction', 'corrects_transaction_id')?.notNull).toBe(false);
     // The parser must keep CHECK clauses, or §5.1's probes silently pass on empty definitions.
     expect(column('journal_transaction', 'nr')?.definition).toMatch(/char_length/i);
+  });
+
+  /**
+   * ⚠️ ADDED AFTER A SURVIVING MUTANT (D-51). `applyAlters` claims in its own docstring that it
+   * throws on any `ALTER TABLE` form it does not model — *"that is the whole safety property"* —
+   * and replacing that `throw` with a `continue` left the suite green. A docstring asserting a
+   * behaviour nothing runs is the failure D-81 named; this is the check that makes it true.
+   */
+  it('applyAlters REFUSES an ALTER TABLE form it does not model, rather than ignoring it', () => {
+    const base = 'CREATE TABLE t (a text NOT NULL);\n';
+
+    // A form with no model. Silently ignoring it would leave the schema model describing a table
+    // that no longer exists — which is how a fixed defect goes on reporting as present.
+    expect(() => parseMigration(`${base}ALTER TABLE t DROP COLUMN a;`)).toThrow(/unmodelled/);
+    expect(() => parseMigration(`${base}ALTER TABLE t RENAME TO u;`)).toThrow(/unmodelled/);
+
+    // A table or column the CREATE statements never mentioned is a broken model, not a no-op.
+    expect(() => parseMigration(`${base}ALTER TABLE nope ADD COLUMN b text;`)).toThrow(/unknown table/);
+    expect(() => parseMigration(`${base}ALTER TABLE t ALTER COLUMN b SET NOT NULL;`)).toThrow(
+      /unknown column/,
+    );
+
+    // The controls: every form the file DOES use parses. Without these the test above would pass
+    // against a function that threw on everything, which models nothing at all.
+    for (const clause of [
+      'ADD COLUMN IF NOT EXISTS b text',
+      'ALTER COLUMN a SET NOT NULL',
+      'ALTER COLUMN a TYPE boolean USING (a::boolean)',
+      "ADD CONSTRAINT t_a_chk CHECK (char_length(a) BETWEEN 1 AND 36)",
+      'ADD CONSTRAINT t_a_key UNIQUE (a)',
+      'DROP CONSTRAINT IF EXISTS t_a_chk',
+    ]) {
+      expect(() => parseMigration(`${base}ALTER TABLE t ${clause};`), clause).not.toThrow();
+    }
+  });
+
+  it('models EVERY migration, not only 0001 — the ALTERs in 0002 are applied on top', () => {
+    // ⚠️ Until U-S1 this file read `0001_event_core.sql` alone. Once `0002` landed, that model
+    // would have gone on reporting four already-fixed defects as present, with §5.1's probes
+    // confirming them — a register whose entire purpose is that a fixed defect cannot stay claimed.
+    expect(MIGRATION_FILES).toContain('0002_saft_and_replay_corrections.sql');
+
+    // A column ADDED by 0002.
+    expect(column('journal_transaction', 'saft_predefined_basic_id')).toBeDefined();
+    // A column whose TYPE and nullability 0002 changed. `text` -> `boolean NOT NULL`.
+    expect(column('journal_transaction', 'training_id')?.notNull).toBe(true);
+    expect(column('journal_transaction', 'training_id')?.definition).toMatch(/\bboolean\b/i);
+    // A CHECK 0002 added to a column that had none.
+    expect(column('journal_transaction', 'trans_type')?.definition).toMatch(/char_length/i);
   });
 });
 
@@ -578,14 +763,44 @@ describe('D2 — this is a sufficiency proof, and no XML writer ships', () => {
     }
   });
 
-  it('F-8 is HIGH, and leads migration 0002', () => {
-    // Raised from MEDIUM at review (D-65): `transType` is field 4 of the 11 signed fields, the form
-    // is `;`-joined, and an empty value is indistinguishable from a shifted one. Unfixable after
-    // signing — the row cannot be re-signed, cannot be UPDATEd, cannot be exported.
-    const f8 = FINDINGS.find((f) => f.id === 'F-8');
-    expect(f8, 'F-8 has left the findings table').toBeDefined();
-    expect((f8 as (typeof FINDINGS)[number]).severity).toBe('HIGH');
-    expect((f8 as (typeof FINDINGS)[number]).route).toMatch(/leads migration `0002`/);
+  /**
+   * §5.4 — the four findings migration `0002` closed.
+   *
+   * ⚠️ THIS REPLACED "F-8 is HIGH, and leads migration 0002". That test was right while F-8 was
+   * open and became wrong the moment U-S1 closed it. The claim worth keeping is not "F-8 is still
+   * listed as HIGH" but "**each resolved finding really is resolved in the schema, and is still
+   * explained somewhere**" — a resolved finding that vanishes without trace is how a column ends up
+   * with nobody able to say why it exists, which is the failure this whole document was written
+   * against.
+   */
+  it('every finding §5.4 claims is resolved has actually left §5 AND is gone from the schema', () => {
+    const resolved = tableAfter(DOC, 'saft-resolved').map((cells) => bare(at(cells, 0)));
+    expect(resolved).toEqual(['F-1', 'F-2', 'F-3', 'F-8']);
+
+    for (const id of resolved) {
+      // It cannot be in both places: §5 is the OPEN findings, §5.4 the closed ones.
+      expect(FINDING_IDS, `${id} is claimed resolved but is still in §5`).not.toContain(id);
+    }
+
+    // …and the schema really does carry each fix. Read off the EFFECTIVE schema, so a `0002` that
+    // was reverted or never ran turns this red rather than leaving §5.4 asserting a fiction.
+    // (The constraints' BEHAVIOUR is proved by real insert in `tests/db/migration-0002.test.ts`;
+    // this is the document-versus-schema tie, not a second-guess of the database.)
+    expect(column('journal_transaction', 'saft_predefined_basic_id'), 'F-1').toBeDefined(); // F-1
+    expect(column('journal_transaction', 'training_id')?.notNull, 'F-2').toBe(true); // F-2
+    expect(column('journal_event', 'saft_predefined_basic_id')?.definition, 'F-3').toMatch(/13999/);
+    expect(column('journal_transaction', 'trans_type')?.definition, 'F-8').toMatch(/char_length/i);
+  });
+
+  it('§5.4 explains WHY each closed finding existed, so the columns stay traceable', () => {
+    const rows = tableAfter(DOC, 'saft-resolved');
+    for (const cells of rows) {
+      expect(cells.length, `${bare(at(cells, 0))} row shape`).toBe(4);
+      // "Was" and "Now" both non-trivial, and a migration section named.
+      expect(at(cells, 1).length, `${bare(at(cells, 0))} has no "Was"`).toBeGreaterThan(60);
+      expect(at(cells, 2).length, `${bare(at(cells, 0))} has no "Now"`).toBeGreaterThan(20);
+      expect(at(cells, 3), `${bare(at(cells, 0))} names no migration section`).toMatch(/§\d/);
+    }
   });
 
   it('states plainly that the export is not valid today', () => {

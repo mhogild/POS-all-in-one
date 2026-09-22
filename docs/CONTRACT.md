@@ -1,14 +1,48 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.2.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.3.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
 **Changed in 1.2.0** (re-review): chain-fork detection strengthened to catch the cross-segment case
 (§3.3), and `signature`/`previous_signature` bounded at `String999`.
+**Changed in 1.3.0** (build unit U-S1, migration `0002`, with review round 1): every caller-visible
+change is listed here.
+- **Schema (`0002`).** `journal_transaction.trans_type` bounded 1..36 · `transaction_payment.nr`
+  added, `NOT NULL`, with business key `UNIQUE (transaction_id, nr)` · `transaction_line.description`
+  added, nullable, 1..255 (§3.5–§3.6) · `journal_transaction.saft_predefined_basic_id` added,
+  nullable, 11001..11999 · `journal_event.saft_predefined_basic_id` widened to 13001..13999 ·
+  `journal_transaction.training_id` retyped to `boolean NOT NULL`, no `DEFAULT` ·
+  `cash_register.register_id` and `employee.emp_id` refuse surrounding whitespace, `;`, CR and LF ·
+  `journal_transaction.receipt_renderer_version` added, null together with `receipt_digest` (§3.7) ·
+  `nr` on `journal_transaction`, `transaction_line` and `transaction_payment` must match
+  `^[1-9][0-9]*$` (D-92) — our narrowing inside SAF-T `IdentificationString36`, not a SAF-T rule.
+  **`0002` refuses a database whose `journal_transaction` or `transaction_payment` holds rows (D-87).**
+- **`src/journal/repository.ts`.** `TransactionPaymentInput.nr` is **required**; payments
+  deduplicate on `(transaction_id, nr)`, not `id`. `readTransactionLines`, `readTransactionPayments`
+  and `readTransactionsByNr` return rows in **numeric** `nr` order, whatever the collation (was text
+  order, so 10 came before 2; D-91/D-92).
+  `JournalTransactionInput.trainingId` is a **required `boolean`** (was `string | null`) and
+  `voidTransaction` is now **required** too (was optional); neither is defaulted, and
+  `appendTransaction` throws on a missing or non-boolean value before writing (N-1). New
+  optional `saftPredefinedBasicId` and `receiptRendererVersion`. `TransactionLineInput` gains
+  optional `description`. Row types: `training_id` is `boolean`; `receipt_renderer_version`,
+  `saft_predefined_basic_id` and line `description` are new.
+- **`src/receipt/store.ts`.** `readReceiptDigest` returns `{ digest, rendererVersion }` instead of
+  a bare string. `verifyStoredReceipt(db, transactionId, rendererVersion?)`: the version is now
+  optional and defaults to the journal's issued version (D-86). `ReceiptIntegrity` gains `status`
+  (five values, §3.7), `issuedRendererVersion` and `checkedRendererVersion`; `intact` is `true` only
+  for `status === 'intact'`.
+- **`src/receipt/render.ts`.** `ReceiptSource.trainingId` is a **required `boolean`** (was an
+  optional string whose presence meant "training"); any non-boolean throws, and a non-boolean
+  `voidTransaction` now throws too (was read as `false`; N-1). Display caps now mirror
+  the columns: `transType` 36 (was 200), line `description` 255 (was 200). `ReceiptPayment.nr` is
+  **required**, and tenders are ordered by `nr`, no longer by content; lines and tenders share the
+  SQL reads' numeric rule (`compareNr`), and a non-canonical or duplicated `nr` on a line, a tender or
+  the transaction throws (D-92). `RENDERER_VERSION` is `text-40col-da-v2`.
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
-`db/migrations/0001_event_core.sql` · `src/db/port.ts`.
+`db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` · `src/db/port.ts`.
 
 > **What this document is.** The frozen agreement that units U-1 through U-6 build against, in
 > prose, so it can be read cold by someone who was not in the room. **No unit may change anything
@@ -32,7 +66,7 @@ sufficiency proof.
 |---|---|---|---|---|---|
 | 1 | Technical description, Danish SAF-T for cash register data | **v1.5.3** | `technical-description-v153.pdf` | `ctLine`'s 23 children, the 16 mandatory `cashtransaction` elements, `amntTp` semantics, the X/Z report structure | **High.** Field-level. A changed element list re-opens `docs/SAFT-SUFFICIENCY.md`, the `transaction_line` columns and `docs/COMPLIANCE-MAP.md`. Re-run U-6 in full. |
 | 2 | Guideline for implementing digital signature in digital cash registers | **v1.5.2** | `signature-guideline-v152.pdf` | §4.2's format string — the 11 signed fields, their order, `"0.00"`, `hh:mm:ss`, `.` decimals; the pass criterion S-2 met | **Highest, and partly unpayable.** The signed string is fixed at 11 fields (AC-8). A change means every future signature differs — and **history cannot be re-signed**. Any move here is a replan of §4.4, not an edit. |
-| 3 | Code list, Danish SAF-T for cash register data | **v1.3.0** | `code-list-v130.pdf` | The `predefinedBasicID` tables — `basicType` 13 (`13001`–`13028`) and `basicType` 12 (`12001`–`12999`, the payment domain). ⚠️ Both are `predefinedBasicID` values, **not** `eventType`/`paymentType` values — see §4.2 | **Medium.** Data-level. Re-check `SAFT_PREDEFINED_BASIC_ID` in `src/contract/types.ts` and the `journal_event` / `transaction_payment` CHECK ranges. ⚠️ Extract with **`pdftotext -raw`** — see §5. |
+| 3 | Code list, Danish SAF-T for cash register data | **v1.3.0** | `code-list-v130.pdf` | The `predefinedBasicID` tables — `basicType` 13 (`13001`–`13028`, plus `13999` Other; the `journal_event` CHECK admits `13001`–`13999` since migration `0002` §5) and `basicType` 12 (`12001`–`12999`, the payment domain). ⚠️ Both are `predefinedBasicID` values, **not** `eventType`/`paymentType` values — see §4.2 | **Medium.** Data-level. Re-check `SAFT_PREDEFINED_BASIC_ID` in `src/contract/types.ts` and the `journal_event` / `transaction_payment` CHECK ranges. ⚠️ Extract with **`pdftotext -raw`** — see §5. |
 | 4 | SAF-T XSD (`SAF-T.xsd`, from `saf-t.zip`) | **v1.0.4** | `saf-t.zip` | Types, repetitions and enumerations — **authoritative over the PDF** wherever they disagree | **Medium–high.** Validity-level. v1.0.4 is what U-6 builds from. ⚠️ `xsd-schema-definition-v103.zip` holds **v1.0.3** and is **provenance only** — see §5. |
 
 **One document is newer than all four and is deliberately not read.**
@@ -80,6 +114,11 @@ Every table below exists in `db/migrations/0001_event_core.sql` from the first m
 the ones Milestone 1 will only ever have one row in. AC-4 is *dimensions exist*, not *dimensions are
 used*.
 
+**`db/migrations/0002_saft_and_replay_corrections.sql` (build unit U-S1) amends eight of them.** It
+adds no table. Its own header states each change and why; the columns it introduces are marked
+**`0002`** in the table below, and the two that carry a compliance position of their own are
+**§3.5–§3.6** (`description`) and **§3.7** (`receipt_renderer_version`).
+
 | Table | Carries | Discharges |
 |---|---|---|
 | `company` | `cvr` (8 digits), name | J-03, AC-4 |
@@ -90,9 +129,9 @@ used*.
 | `chain_segment` | company, register, signing key, `seed_signature`, opened/closed | AC-11 — keeps **U16** open |
 | `consecutive_number_counter` | `company_id` **PK**, `next_value` | AC-5, P-D6 |
 | `journal_event` | `event_id` **PK**, dimensions, `event_type`, `occurred_at`, `recorded_at`, `payload`, `schema_version`, the two SAF-T code columns | AC-1, AC-2, J-01 |
-| `journal_transaction` | `event_id` (**§3.4**), the transaction, and its whole signature trail | AC-3, AC-5, AC-6, AC-8, AC-13, AC-15, J-04, J-05, J-08–J-11, J-17 |
-| `transaction_line` | line amounts, `amnt_tp`, `art_id`, `qnt`, **`tax_rule` as applied, on the line** | AC-3, C7, R-10, `ctLine` |
-| `transaction_payment` | `payment_type` (a **pointer**, not a code — §4.2), `saft_predefined_basic_id`, `amount_minor`, `emp_id`, `cur_code`, `exch_rt`, `digital_payment_ref` | J-18, J-21, X-04 |
+| `journal_transaction` | `event_id` (**§3.4**), the transaction, and its whole signature trail; **`0002`**: `saft_predefined_basic_id` (the `basicType` 11 companion to `trans_type`), `receipt_renderer_version` (**§3.7**), `training_id` retyped to `boolean NOT NULL`, and a length bound on `trans_type` | AC-3, AC-5, AC-6, AC-8, AC-13, AC-15, J-04, J-05, J-08–J-11, J-17 |
+| `transaction_line` | line amounts, `amnt_tp`, `art_id`, `qnt`, **`tax_rule` as applied, on the line**; **`0002`**: `description` (**§3.5–§3.6**) | AC-3, C7, R-10, R-03, J-02, `ctLine` |
+| `transaction_payment` | `payment_type` (a **pointer**, not a code — §4.2), `saft_predefined_basic_id`, `amount_minor`, `emp_id`, `cur_code`, `exch_rt`, `digital_payment_ref`; **`0002`**: `nr` + `UNIQUE (transaction_id, nr)` — the replay conflict key | J-18, J-21, X-04, AC-2 |
 | `rendered_receipt` | `bytes`, `content_type`, `renderer_version` | AC-15, D3, T-05 |
 | `proj_register_day_totals`, `proj_tender_totals`, `proj_seller_totals` | **derived only** | AC-2, J-21, J-25 |
 | `schema_migrations` | runner bookkeeping (bootstrapped by `db/migrate.ts`) | — |
@@ -199,6 +238,67 @@ owns `db/migrations/` — a link omitted here could not have been added later wi
 > changed projection", so **U-4 must write the conflict clause on every journal insert.** Necessary,
 > not sufficient.
 
+> ✅ **`transaction_payment` now has the same expressibility, and it did not before.** Until
+> migration `0002` §2 it had `id uuid PRIMARY KEY` and nothing else unique, so `ON CONFLICT` could
+> only dedup on a value the caller minted. A replay that minted a fresh uuid inserted a second
+> tender row and `proj_tender_totals` reported **100.00 DKK cash against a 50.00 DKK sale** — an
+> authority-facing J-21 figure. `0002` adds `nr` and `UNIQUE (transaction_id, nr)`; the same U-4
+> obligation applies, and `src/journal/repository.ts` already carries the clause.
+
+### 3.5 `transaction_line.description` — R-03's statement of the nature of the goods (`0002` §3)
+
+`transaction_line` carried `art_id` and `qnt` but no name, so a receipt rebuilt from the journal
+printed `ART-100` and never "Kaffe, stor" — while **R-03 requires the nature of the goods** and
+**J-02 states the journal is a superset of the receipt, never a subset.**
+
+The description *was* recoverable from `journal_event.payload` (jsonb), so J-02 arguably held. It
+held **by accident**: nothing pins the `sale.finalised` payload shape, and AC-3 demands exact
+re-derivation in year five. Pinning a jsonb shape by prose is not a contract.
+
+### 3.6 A NULL `description` is a documented compliance position, not a default
+
+> **A NULL `transaction_line.description` means `art_id` stands as R-03's *summary* statement of the
+> nature of the goods.**
+
+This is the position, written here rather than left implicit in a renderer fallback. `line_id` is
+**not** a third fallback: a uuid-ish line id is not a summary of anything, and a receipt that
+printed one would satisfy nobody reading R-03.
+
+The column is nullable and bounded at 255 characters. That bound is **storage, not SAF-T** — `ctLine`
+has no `description` element at any published version, so no XSD type governs it. It exists for the
+receipt and for J-02.
+
+### 3.7 `journal_transaction.receipt_renderer_version` — the digest's version (`0002` §8)
+
+`receipt_digest` is a digest of *some* rendering. `rendered_receipt` is
+`UNIQUE (transaction_id, renderer_version)` and legitimately holds several renderings of one
+document side by side — that is the documented mechanism by which "re-derives exactly as issued"
+survives a renderer change (D-39). With the digest carrying no version, `verifyStoredReceipt(db, tx,
+v2)` compared v2's bytes to v1's digest and reported `intact: false` **on a genuine document**.
+
+The two columns are **null together or set together**, enforced by
+`CHECK ((receipt_digest IS NULL) = (receipt_renderer_version IS NULL))`.
+
+> ⚠️ **The column alone fixes nothing.** `verifyStoredReceipt` threads the version into **both**
+> lookups. Conflating "this is a different rendering" with "this document has been tampered with"
+> is what makes a tamper-detector ignorable, and this one guards a five-year statutory record.
+
+**`verifyStoredReceipt(db, transactionId, rendererVersion?)` is strict by default (D-86).** With
+`rendererVersion` omitted it checks the journal's **issued** version, so the default call compares
+bytes to digest whenever a digest exists. Its `status` is one of five values:
+
+| `status` | When | Alarm? |
+|---|---|---|
+| `'intact'` | the stored bytes at the issued version hash to the journal digest | no |
+| `'mismatch'` | both are present for the issued version and disagree | **yes** |
+| `'missing-issued-receipt'` | the journal has a digest and issued version, and no `rendered_receipt` row exists at that version | **yes** |
+| `'not-the-issued-version'` | the caller **explicitly** named a version other than the issued one. Nothing was compared | no |
+| `'nothing-to-compare'` | the journal holds no digest for the transaction | no |
+
+`intact` is `true` only for `'intact'`. The result also reports `journalDigest`,
+`issuedRendererVersion`, `checkedRendererVersion` and `storedDigest`, so a caller can see why it
+got its answer.
+
 ---
 
 ## 4. The ten event types
@@ -219,7 +319,7 @@ this schema.** S-2 diagnosed it; there are two columns on `journal_event`:
 
 | Column | Holds | Shape |
 |---|---|---|
-| `saft_predefined_basic_id` | a `predefinedBasicID` on a `basics` row of **`basicType` 13** — this is where the `13xxx` values live | integer, 13001–13028 |
+| `saft_predefined_basic_id` | a `predefinedBasicID` on a `basics` row of **`basicType` 13** — this is where the `13xxx` values live | five-digit text, CHECK 13001–13999 since `0002` §5 (13001–13028 at U-0) |
 | `saft_event_type` | SAF-T's **`eventType`**, which is a **free `IdentificationString36`, not an enumeration** — v1.5.3's own example is the string `DRAWOPEN`, and the vendored sample export uses `104` | text, ≤36 chars |
 
 Both are **nullable and unpopulated at U-0**. U-6 owns the mapping.
@@ -409,12 +509,31 @@ formatter author will not find it.
 
 **Where the rules bite, and the upstream guard that belongs with them.** Nine of the eleven fields
 are machine-minted or regex-guarded, so in practice these rules only ever fire on `registerID` and
-`empID` — and **both accept surrounding whitespace at the schema today**
+`empID` — and **both accepted surrounding whitespace at the schema** until migration `0002`
 (`cash_register.register_id CHECK (char_length BETWEEN 1 AND 100)`,
-`employee.emp_id CHECK (char_length BETWEEN 1 AND 36)`). A register provisioned as `'REG-01 '` is
+`employee.emp_id CHECK (char_length BETWEEN 1 AND 36)`). A register provisioned as `'REG-01 '` was
 schema-legal, and would throw on **every sale for that register** — at signing time, not at
-provisioning where the fix is cheap. **U-S1 adds a `CHECK` rejecting surrounding whitespace on both
-columns**, so the failure lands where it can be fixed.
+provisioning where the fix is cheap.
+
+✅ **Migration `0002` §7 closed it.** Both columns now carry a `CHECK` refusing surrounding
+whitespace, an embedded `;`, and an embedded CR or LF, so the failure lands at provisioning.
+
+> **The character class is enumerated, not `[[:space:]]`.** It is exactly the set ECMA-262
+> `String.prototype.trim` strips, because `value !== value.trim()` is what the formatter tests, and
+> **a character the schema accepts and the formatter refuses is this same defect all over again.**
+> `[[:space:]]` is the wrong set twice over: it omits U+00A0, U+2007, U+202F and U+FEFF — a
+> non-breaking space pasted out of a PDF is the realistic case — and its membership depends on the
+> database's ctype, which is not something a five-year record should vary by. U+200B ZERO WIDTH
+> SPACE is deliberately **absent** from the class: `trim()` does not strip it, so the formatter
+> accepts it, so the schema must too. `tests/db/migration-0002.test.ts` walks the list character by
+> character against a real `INSERT` **and** against `trim()` itself.
+>
+> **Scope note.** D-24 named only the whitespace half; U-S1 added the `;` and CR/LF halves with it,
+> because they fail in the same place for the same reason and half a guard leaves the same till
+> stopped on the same day. Recorded as a scope call in U-S1's report.
+>
+> ⚠️ **Interior whitespace is NOT rejected.** `'REG 01'` is a legitimate identifier and
+> `assertFieldSafe` accepts it. A schema tighter than the formatter is the same defect mirrored.
 
 ### 6.2 The two identities are not collapsed (AC-10)
 

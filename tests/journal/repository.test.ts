@@ -24,7 +24,7 @@ import {
   readTransactionPayments,
   readTransactionsByNr,
 } from '../../src/journal/repository';
-import { asConsecutiveNumber, asTransId } from '../../src/contract/types';
+import { asConsecutiveNumber, asPaymentType, asTransId } from '../../src/contract/types';
 import { aLine, aPayment, aTransaction, anEvent, closeAll, eventId, ID, migratedDb } from './helpers';
 
 afterEach(closeAll);
@@ -150,22 +150,244 @@ describe('a repeated append no-ops instead of aborting the transaction (AC-2, §
   });
 
   /**
-   * ⚠️ A KNOWN LIMIT, pinned rather than left to be discovered. `transaction_payment` has no
-   * unique key other than its primary key (see the migration), so `id` is the ONLY thing a replay
-   * can collide on. This test asserts the hazard exists, so that if a later migration adds a
-   * business key the test goes red and someone tightens the append. See U-1's report.
+   * ⚠️ ADDED AFTER A SURVIVING MUTANT (D-51). Replacing `line.description ?? null` in
+   * `appendTransactionLine` with a bare `null` — the write path silently dropping R-03's statement
+   * of the nature of the goods on the floor — **survived the entire suite**. Nothing round-tripped
+   * the column through the repository: the AC-3 test writes its lines with raw SQL from
+   * `tests/receipt/fixture.ts`, and every assertion here was about `nr` and idempotency.
+   *
+   * A column that J-02 and R-03 rest on, written by a function no test reads it back from, is
+   * exactly the shape of gap this item keeps finding.
    */
-  it('can only deduplicate a payment by its id — a fresh id duplicates it', async () => {
+  it('round-trips every column of a line through the repository, description included', async () => {
+    const db = await migratedDb();
+    await append(db, anEvent());
+    await appendTransaction(db, aTransaction());
+    await appendTransactionLine(db, aLine());
+
+    const [row] = await readTransactionLines(db, eventId('a1'));
+    expect(row).toBeDefined();
+    // The nature of the goods, in words — not `art_id`, which is an opaque identifier.
+    expect(row?.description).toBe('Kaffe, stor');
+    expect(row?.art_id).toBe('COFFEE');
+    expect(row?.nr).toBe('1');
+    expect(row?.line_id).toBe('L1');
+    expect(row?.line_type).toBe('article');
+    expect(row?.line_amnt_in_minor).toBe(5000n);
+    expect(row?.line_amnt_ex_minor).toBe(4000n);
+    expect(row?.amnt_tp).toBe('C');
+    expect(row?.qnt).toBe('1.000000');
+    expect(row?.tax_rule).toEqual({ rate: 25, basis: 'standard' });
+  });
+
+  it('writes a NULL description when the caller supplies none, and does not invent one', async () => {
+    // The negative control for the test above: without it, an implementation that hard-coded
+    // "Kaffe, stor" would pass. It also pins `docs/CONTRACT.md` §3.6 — a NULL description means
+    // `art_id` stands as R-03's summary, so the repository must not substitute anything.
+    const db = await migratedDb();
+    await append(db, anEvent());
+    await appendTransaction(db, aTransaction());
+    await appendTransactionLine(db, aLine({ description: null }));
+
+    const [row] = await readTransactionLines(db, eventId('a1'));
+    expect(row?.description).toBeNull();
+    expect(row?.art_id).toBe('COFFEE');
+  });
+
+  /**
+   * The same gap, one table over: a payment appended through the repository must round-trip every
+   * column it was given. `nr` in particular — it is the replay conflict key, and a write path that
+   * silently dropped it would fail loudly on the NOT NULL, but one that wrote the WRONG value
+   * would not.
+   */
+  it('round-trips every column of a payment through the repository', async () => {
+    const db = await migratedDb();
+    await append(db, anEvent());
+    await appendTransaction(db, aTransaction());
+    await appendTransactionPayment(
+      db,
+      aPayment({ nr: '2', curCode: 'EUR', exchRt: '7.460000', digitalPaymentRef: 'REF-9' }),
+    );
+
+    const [row] = await readTransactionPayments(db, eventId('a1'));
+    expect(row?.nr).toBe('2');
+    expect(row?.payment_type).toBe('101');
+    expect(row?.saft_predefined_basic_id).toBe('12001');
+    expect(row?.amount_minor).toBe(5000n);
+    expect(row?.emp_id).toBe('1002');
+    expect(row?.cur_code).toBe('EUR');
+    expect(row?.exch_rt).toBe('7.460000');
+    expect(row?.digital_payment_ref).toBe('REF-9');
+  });
+
+  /**
+   * `journal_transaction`'s two new columns, for the same reason. `receipt_renderer_version` is the
+   * one D-79 turns on: if the append dropped it the schema's pairing CHECK would catch a digest
+   * with no version, but a transaction with NEITHER would sail through and `verifyStoredReceipt`
+   * would answer `nothing-to-compare` for a document that has one.
+   */
+  it('round-trips the transaction columns migration 0002 added', async () => {
+    const db = await migratedDb();
+    await append(db, anEvent());
+    await appendTransaction(
+      db,
+      aTransaction({
+        trainingId: true,
+        saftPredefinedBasicId: '11009',
+        receiptDigest: 'b'.repeat(64),
+        // ⚠️ DELIBERATELY NOT the current `RENDERER_VERSION`. A mutant that ignored this input and
+        // wrote the module's own constant instead SURVIVED while this test used
+        // `'text-40col-da-v1'` — and that mutant is the whole of D-76: a digest attributed to the
+        // wrong version reports a genuine historical receipt as tampered.
+        receiptRendererVersion: 'text-40col-da-v0-historic',
+      }),
+    );
+
+    const row = await readTransactionById(db, eventId('a1'));
+    expect(row?.training_id).toBe(true);
+    expect(row?.saft_predefined_basic_id).toBe('11009');
+    expect(row?.receipt_digest).toBe('b'.repeat(64));
+    expect(row?.receipt_renderer_version).toBe('text-40col-da-v0-historic');
+  });
+
+  it('writes void_transaction as the caller stated it, true as well as false', async () => {
+    const db = await migratedDb();
+    await append(db, anEvent());
+    await appendTransaction(db, aTransaction({ voidTransaction: true }));
+    expect((await readTransactionById(db, eventId('a1')))?.void_transaction).toBe(true);
+  });
+
+  /**
+   * N-1 (review round 2, HIGH). `trainingId` used to be optional here and the write path did
+   * `?? false`, so the journal claimed "not training" on the caller's behalf. The scenario: U-4
+   * passes `trainingId: true` to `render` and omits it on append, and a training sale is journaled,
+   * signed and exported as revenue with no alarm. `voidTransaction` had the identical shape — a void
+   * journaled as a real sale — so it is held to the same rule.
+   *
+   * Both halves are asserted: the COMPILER refuses the omission (`@ts-expect-error` fails
+   * `npm run typecheck` if the property ever becomes optional again), and the RUNTIME refuses it for
+   * a caller that got past the compiler, writing nothing.
+   */
+  describe('the statutory Flags are required and never defaulted (N-1)', () => {
+    const complete = aTransaction();
+    const { trainingId: _training, ...withoutTraining } = complete;
+    const { voidTransaction: _void, ...withoutVoid } = complete;
+
+    it('refuses to compile an append that omits trainingId or voidTransaction', () => {
+      // Type-level only; the calls are never executed.
+      const typeCheck = (db: Parameters<typeof appendTransaction>[0]): unknown[] => [
+        // @ts-expect-error — trainingId is required (N-1).
+        appendTransaction(db, withoutTraining),
+        // @ts-expect-error — voidTransaction is required (N-1).
+        appendTransaction(db, withoutVoid),
+      ];
+      expect(typeof typeCheck).toBe('function');
+    });
+
+    it('THROWS at runtime when trainingId is omitted, and writes no row', async () => {
+      const db = await migratedDb();
+      await append(db, anEvent());
+      await expect(appendTransaction(db, withoutTraining as never)).rejects.toThrow(
+        /appendTransaction: trainingId must be a boolean, got undefined/,
+      );
+      expect(await readTransactionById(db, eventId('a1'))).toBeUndefined();
+    });
+
+    it('THROWS at runtime when voidTransaction is omitted, and writes no row', async () => {
+      const db = await migratedDb();
+      await append(db, anEvent());
+      await expect(appendTransaction(db, withoutVoid as never)).rejects.toThrow(
+        /appendTransaction: voidTransaction must be a boolean, got undefined/,
+      );
+      expect(await readTransactionById(db, eventId('a1'))).toBeUndefined();
+    });
+
+    it('THROWS on every non-boolean spelling rather than coercing it', async () => {
+      const db = await migratedDb();
+      await append(db, anEvent());
+      for (const bad of [null, 'false', 'true', 0, 1, 'T-1']) {
+        const shown = JSON.stringify(bad);
+        await expect(
+          appendTransaction(db, aTransaction({ trainingId: bad as never })),
+          `trainingId ${shown}`,
+        ).rejects.toThrow(/appendTransaction: trainingId must be a boolean/);
+        await expect(
+          appendTransaction(db, aTransaction({ voidTransaction: bad as never })),
+          `voidTransaction ${shown}`,
+        ).rejects.toThrow(/appendTransaction: voidTransaction must be a boolean/);
+      }
+      expect(await readTransactionById(db, eventId('a1'))).toBeUndefined();
+    });
+  });
+
+  /**
+   * ✅ THE TRIPWIRE FIRED, AND THIS IS ITS REPLACEMENT (D-21, migration `0002` §2).
+   *
+   * U-1 wrote a test here asserting the *hazard*: `transaction_payment` had no unique key other
+   * than its primary key, so a replay minting a fresh `id` duplicated the tender and
+   * `proj_tender_totals` reported 100.00 DKK cash against a 50.00 DKK sale. It was written to go
+   * red the moment a business key landed, so that nobody could add one and leave the append keyed
+   * on `id`. It went red; the append was tightened rather than the constraint relaxed.
+   */
+  it('keys the payment conflict on (transaction_id, nr), the business key, not on the row id', async () => {
     const db = await migratedDb();
     await append(db, anEvent());
     await appendTransaction(db, aTransaction());
     await appendTransactionPayment(db, aPayment());
 
     expect(await appendTransactionPayment(db, aPayment())).toEqual({ inserted: false });
+    // The exact replay U-4 would perform: same tender, freshly minted uuid. It must NOT duplicate.
     expect(await appendTransactionPayment(db, aPayment({ id: eventId('c9') }))).toEqual({
-      inserted: true,
+      inserted: false,
     });
-    expect(await readTransactionPayments(db, eventId('a1'))).toHaveLength(2);
+    expect(await readTransactionPayments(db, eventId('a1'))).toHaveLength(1);
+  });
+
+  /**
+   * The other half of D-21, and the reason the key is `nr` rather than a content key: two
+   * legitimate identical split tenders must stay TWO rows. A key of
+   * `(transaction_id, payment_type, amount_minor)` would collapse 25.00 cash twice into one row and
+   * UNDER-REPORT the takings — a SAF-T-exported J-21 figure, wrong in the other direction.
+   */
+  it('keeps two identical split tenders as two rows, because they differ only by nr', async () => {
+    const db = await migratedDb();
+    await append(db, anEvent());
+    await appendTransaction(db, aTransaction());
+
+    const half = { paymentType: asPaymentType('101'), amountMinor: 2500n } as const;
+    expect(
+      await appendTransactionPayment(db, aPayment({ id: eventId('c1'), nr: '1', ...half })),
+    ).toEqual({ inserted: true });
+    expect(
+      await appendTransactionPayment(db, aPayment({ id: eventId('c2'), nr: '2', ...half })),
+    ).toEqual({ inserted: true });
+
+    const payments = await readTransactionPayments(db, eventId('a1'));
+    expect(payments).toHaveLength(2);
+    expect(payments.map((p) => p.amount_minor)).toEqual([2500n, 2500n]);
+    expect(payments.map((p) => p.nr)).toEqual(['1', '2']);
+  });
+
+  /**
+   * `readTransactionPayments` orders by `nr`, and this proves it is `nr` rather than `id` doing the
+   * ordering: the tenders are appended with row ids whose ascending order is the REVERSE of their
+   * `nr` order, so an `ORDER BY id` returns `['2', '1']` and only an `ORDER BY nr` returns
+   * `['1', '2']`.
+   */
+  it('orders tenders by nr, and the row ids are arranged so ORDER BY id would disagree', async () => {
+    const db = await migratedDb();
+    await append(db, anEvent());
+    await appendTransaction(db, aTransaction());
+
+    await appendTransactionPayment(db, aPayment({ id: eventId('c9'), nr: '1' }));
+    await appendTransactionPayment(db, aPayment({ id: eventId('c1'), nr: '2' }));
+
+    const payments = await readTransactionPayments(db, eventId('a1'));
+    expect(payments.map((p) => p.nr)).toEqual(['1', '2']);
+    // The guard on the guard: if the ids were NOT in the opposite order, the test above would pass
+    // against `ORDER BY id` too and would prove nothing.
+    expect(payments.map((p) => p.id)).toEqual([eventId('c9'), eventId('c1')]);
+    expect(eventId('c9') > eventId('c1')).toBe(true);
   });
 });
 
@@ -258,9 +480,11 @@ describe('reads', () => {
     expect(await readEventsForReplay(db, '018f6a00-0000-7000-8000-0000000000ff')).toEqual([]);
   });
 
-  it('orders transactions by nr — lexically, which is what a text column does', async () => {
+  it('orders transactions by nr NUMERICALLY, whatever the insert order and the collation (D-91/D-92)', async () => {
     const db = await migratedDb();
-    for (const [index, nr] of ['1', '9', '10'].entries()) {
+    // Inserted out of order, and chosen so every plausible wrong sort disagrees: a text sort gives
+    // 1, 10, 100, 11, 2, 9. The chain links follow insert order, which is irrelevant to this read.
+    for (const [index, nr] of ['10', '2', '100', '1', '11', '9'].entries()) {
       const id = eventId(`e${index}`);
       await append(db, anEvent({ eventId: id }));
       await appendTransaction(
@@ -276,8 +500,33 @@ describe('reads', () => {
       );
     }
 
-    // '10' before '9': `nr` is SAF-T IdentificationString36, so the sort is lexical. Stated in the
-    // read's own doc comment rather than papered over with a cast.
-    expect((await readTransactionsByNr(db, ID.company)).map((row) => row.nr)).toEqual(['1', '10', '9']);
+    expect((await readTransactionsByNr(db, ID.company)).map((row) => row.nr)).toEqual([
+      '1', '2', '9', '10', '11', '100',
+    ]);
+  });
+
+  /**
+   * D-91. Line and payment order feeds the byte-deterministic receipt and replay (AC-2), and `nr` is
+   * `text`, so `ORDER BY nr` put line 10 before line 2 — and could vary with the database collation.
+   * 12 lines and 11 payments, so both sequences cross the one-digit/two-digit boundary more than
+   * once, inserted in a fixed shuffle so the insert order cannot be what produces the right answer.
+   */
+  it('reads 12 lines and 11 payments back in numeric nr order, not text order (D-91)', async () => {
+    const db = await migratedDb();
+    await append(db, anEvent());
+    await appendTransaction(db, aTransaction());
+
+    const shuffledLines = ['7', '12', '1', '10', '3', '11', '2', '9', '5', '8', '4', '6'];
+    const shuffledPayments = ['10', '3', '1', '11', '6', '2', '9', '4', '8', '5', '7'];
+    for (const [i, nr] of shuffledLines.entries()) {
+      await appendTransactionLine(db, aLine({ id: eventId(`b${i + 10}`), nr, lineId: `L${nr}` }));
+    }
+    for (const [i, nr] of shuffledPayments.entries()) {
+      await appendTransactionPayment(db, aPayment({ id: eventId(`c${i + 10}`), nr }));
+    }
+
+    const numeric = (n: number): string[] => Array.from({ length: n }, (_, i) => String(i + 1));
+    expect((await readTransactionLines(db, eventId('a1'))).map((r) => r.nr)).toEqual(numeric(12));
+    expect((await readTransactionPayments(db, eventId('a1'))).map((r) => r.nr)).toEqual(numeric(11));
   });
 });

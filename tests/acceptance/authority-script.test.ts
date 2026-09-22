@@ -27,6 +27,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { migrate } from '../../db/migrate';
 import { createDb, type DbDriver } from '../../src/db/port';
+import { resetPublicSchema } from '../support/reset-schema';
 import { formatAmount } from '../../src/format/canonical';
 import { InMemoryPrivateKeyProvider } from '../../src/signing/key-store';
 import { walkChain } from '../../src/signing/chain';
@@ -125,7 +126,10 @@ const CVR = '12345678';
 async function buildStream(): Promise<{ certificatePem: string; cases: Case[]; perRegister: number[] }> {
   const db = await createDb();
   drivers.push(db);
-  await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  // GUARDED (D-13, R-3): asks this connection what it is, and refuses unless it is PGlite,
+  // its current_database() is a test database, or the opt-in is exactly 1. See
+  // `tests/support/reset-schema.ts`.
+  await resetPublicSchema(db);
   await migrate(db);
 
   const privateKeys = new InMemoryPrivateKeyProvider();

@@ -272,6 +272,7 @@ Re-scored at checkpoint 2026-08-22 against item 2a's confirmations, and again at
    rule). 2b's job is **not** to resolve it, but the schema must not foreclose it: `keyVersion` is
    load-bearing, and **chain segment boundaries must be representable**.
 
-> **No ERD yet, and that is correct.** `docs/ERD.md` does not exist because no schema does. The
-> first ERD is item 2b's deliverable, drawn from the frozen event contract and checked against
-> `FIELD-CONTRACT.md` §A — not before.
+> **The ERD is `docs/ERD.md`.** It was item 2b's deliverable (U-6), drawn from the frozen event
+> contract, and is machine-checked against every migration in `db/migrations/` (currently `0001`
+> and `0002`) by `tests/compliance/field-contract.test.ts`. This note used to say no ERD existed,
+> which was true before 2b.

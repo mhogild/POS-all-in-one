@@ -71,7 +71,8 @@ interface TransactionRow {
   signature: string;
   previous_signature: string;
   void_transaction: boolean;
-  training_id: string | null;
+  /** `boolean NOT NULL` since migration `0002` §6 — SAF-T `trainingID` is a mandatory Flag. */
+  training_id: boolean;
   cvr: string;
   company_name: string;
   location_name: string;
@@ -86,11 +87,14 @@ interface LineRow {
   line_amnt_in_minor: bigint;
   line_amnt_ex_minor: bigint;
   art_id: string | null;
+  /** Added by migration `0002` §3 (D-44/D-53). NULL means `art_id` stands as R-03's summary. */
+  description: string | null;
   qnt: string | null;
   tax_rule: ReceiptTaxRule;
 }
 
 interface PaymentRow {
+  nr: string;
   payment_type: string;
   amount_minor: bigint;
   emp_id: string;
@@ -119,13 +123,17 @@ async function rebuildSource(db: Db, transactionId: string): Promise<ReceiptSour
   // anyway, which is exactly why the bytes survive a database that hands rows back in any order.
   const lineRows = await db.query<LineRow>(
     `SELECT nr, line_id, line_type, amnt_tp, line_amnt_in_minor, line_amnt_ex_minor,
-            art_id, qnt, tax_rule
-       FROM transaction_line WHERE transaction_id = $1 ORDER BY nr`,
+            art_id, description, qnt, tax_rule
+       FROM transaction_line WHERE transaction_id = $1
+      ORDER BY char_length(nr), nr COLLATE "C"`,
     [transactionId],
   );
+  // ORDER BY nr, not ORDER BY id (D-21, migration `0002` §2). `id` is a caller-minted uuid whose
+  // order carries no business meaning and changes when a replay re-mints it.
   const paymentRows = await db.query<PaymentRow>(
-    `SELECT payment_type, amount_minor, emp_id, cur_code, exch_rt, digital_payment_ref
-       FROM transaction_payment WHERE transaction_id = $1 ORDER BY id`,
+    `SELECT nr, payment_type, amount_minor, emp_id, cur_code, exch_rt, digital_payment_ref
+       FROM transaction_payment WHERE transaction_id = $1
+      ORDER BY char_length(nr), nr COLLATE "C"`,
     [transactionId],
   );
 
@@ -146,9 +154,12 @@ async function rebuildSource(db: Db, transactionId: string): Promise<ReceiptSour
     nr: r.nr,
     lineId: r.line_id,
     lineType: r.line_type,
-    // NO DESCRIPTION COLUMN EXISTS on `transaction_line` (a U-5 finding against J-02/R-03), so a
-    // rebuild from the journal alone can only offer `art_id`. The renderer falls back to it and
-    // never invents one.
+    // ✅ `transaction_line.description` EXISTS since migration `0002` §3 (D-44/D-53), so a rebuild
+    // from the journal alone now carries the nature of the goods in words — which is what R-03
+    // requires and what J-02's "the journal is a superset of the receipt" claims. Before it landed,
+    // this rebuild could only offer `art_id`, and the whole AC-3 proof below rested on a receipt
+    // deliberately built with NO item names, because that was the only shape that could round-trip.
+    description: nullable(r.description),
     amntTp: r.amnt_tp as AmountType,
     lineAmntInMinor: r.line_amnt_in_minor,
     lineAmntExMinor: r.line_amnt_ex_minor,
@@ -158,6 +169,8 @@ async function rebuildSource(db: Db, transactionId: string): Promise<ReceiptSour
   }));
 
   const payments: ReceiptPayment[] = paymentRows.map((r) => ({
+    // The renderer's tender ordering key since D-92, so a rebuild must carry it.
+    nr: r.nr,
     paymentType: r.payment_type,
     amountMinor: r.amount_minor,
     empId: r.emp_id,
@@ -180,7 +193,10 @@ async function rebuildSource(db: Db, transactionId: string): Promise<ReceiptSour
     transAmntInMinor: t.trans_amnt_in_minor,
     transAmntExMinor: t.trans_amnt_ex_minor,
     voidTransaction: t.void_transaction,
-    trainingId: nullable(t.training_id),
+    // `journal_transaction.training_id` is `boolean NOT NULL` since migration `0002` §6, and the
+    // renderer's value object is a required boolean to match (R-5), so the column passes straight
+    // through.
+    trainingId: t.training_id,
     signature: t.signature,
     previousSignature: t.previous_signature,
     lines,
@@ -189,10 +205,24 @@ async function rebuildSource(db: Db, transactionId: string): Promise<ReceiptSour
 }
 
 /**
- * The as-issued transaction. Deliberately built with NO description and NO payment label, because
- * neither has a column to be stored in — so the value object a rebuild can produce is the value
- * object the original render must have been given, or the comparison would be rigged.
+ * The as-issued transaction — **and it CARRIES AN ITEM NAME** (D-53).
+ *
+ * ⚠️ THIS IS THE POINT OF THE D-53 CHANGE, so it is spelled out. This function used to build the
+ * source with `description: undefined` *and* `label: undefined`, because neither had a column to be
+ * stored in — so the rebuilt value object could only ever match the issued one if the issued one had
+ * no item names. **The only proof of AC-3 in this repository was therefore a proof that a receipt
+ * re-derives when it prints no item names**, which is not a receipt any customer will ever hold.
+ *
+ * `transaction_line.description` exists now (migration `0002` §3), so the line below carries
+ * "Kaffe, stor" and the round trip has to go through the column to close.
+ *
+ * ⚠️ `payment({ label: undefined })` REMAINS, and that is a real residue rather than an oversight:
+ * `transaction_payment` still has no label column, so a tender label genuinely cannot survive a
+ * rebuild. U-S1 was not scoped to add one. Reported, not hidden — and the test below asserts the
+ * *description* half specifically so this file cannot quietly go back to proving nothing.
  */
+const HISTORICAL_DESCRIPTION = 'Kaffe, stor';
+
 function historicalSource(options: {
   readonly taxRule: ReceiptTaxRule;
   readonly nr: string;
@@ -205,7 +235,7 @@ function historicalSource(options: {
     transId: asTransId(options.transId),
     signature: options.signature,
     previousSignature: options.previousSignature,
-    lines: [line({ description: undefined, taxRule: options.taxRule })],
+    lines: [line({ description: HISTORICAL_DESCRIPTION, artId: 'ART-100', taxRule: options.taxRule })],
     payments: [payment({ label: undefined })],
   });
 }
@@ -237,6 +267,10 @@ describe('AC-3 — a historical receipt re-derives exactly after a VAT-rate chan
       rendered: asIssued,
     });
     expect(receiptText(asIssued.bytes)).toContain('Moms 25%');
+    // The document being round-tripped names the goods. Asserted at the source, so this file cannot
+    // silently revert to proving AC-3 about a receipt with no item names (D-53).
+    expect(receiptText(asIssued.bytes)).toContain(HISTORICAL_DESCRIPTION);
+    expect(receiptText(asIssued.bytes)).not.toContain('ART-100');
 
     // ---- 2. The rate changes. A later sale is recorded under the 20 % rule. -----------------
     const afterChange = historicalSource({
@@ -260,11 +294,19 @@ describe('AC-3 — a historical receipt re-derives exactly after a VAT-rate chan
     const rebuilt = await rebuildSource(db, transactionId);
     const reDerived = render(rebuilt);
 
+    // The rebuild carried the item name out of `transaction_line.description` — not out of the
+    // renderer's `artId` fallback and not out of the unpinned `journal_event.payload` (D-44).
+    expect(rebuilt.lines[0]?.description).toBe(HISTORICAL_DESCRIPTION);
+
     // ---- 4. It is the same document, byte for byte. ------------------------------------------
     const stored = await readRenderedReceipt(db, transactionId, RENDERER_VERSION);
     expect(reDerived.bytes).toEqual(stored?.bytes);
     expect(reDerived.bytes).toEqual(asIssued.bytes);
-    expect(reDerived.digest).toBe(await readReceiptDigest(db, transactionId));
+    const journal = await readReceiptDigest(db, transactionId);
+    expect(reDerived.digest).toBe(journal?.digest);
+    // The version the digest belongs to travels with it (D-76), so a later `RENDERER_VERSION` bump
+    // cannot make this genuine document read as tampered.
+    expect(journal?.rendererVersion).toBe(RENDERER_VERSION);
 
     // And it still says 25 %, because the rule it printed came off the line it was issued from.
     expect(receiptText(reDerived.bytes)).toContain('Moms 25%');

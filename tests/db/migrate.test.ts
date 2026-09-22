@@ -14,6 +14,7 @@ import { readFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import { migrate } from '../../db/migrate';
 import { createDb, type Db, type DbDriver } from '../../src/db/port';
+import { resetPublicSchema } from '../support/reset-schema';
 import { CHAIN_HEAD_SEED, CONTRACT_VERSION, EVENT_TYPES } from '../../src/contract/types';
 
 const drivers: DbDriver[] = [];
@@ -23,7 +24,10 @@ async function freshDb(): Promise<DbDriver> {
   drivers.push(db);
   // On the Postgres leg the database is shared across the run, so each test starts from a known
   // empty schema. On PGlite this is a no-op against a brand-new in-process database.
-  await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  // GUARDED (D-13, R-3): asks this connection what it is, and refuses unless it is PGlite,
+  // its current_database() is a test database, or the opt-in is exactly 1. See
+  // `tests/support/reset-schema.ts`.
+  await resetPublicSchema(db);
   return db;
 }
 
@@ -139,11 +143,11 @@ async function insertTransaction(db: Db, o: TxOverrides = {}): Promise<void> {
     `INSERT INTO journal_transaction (
         id, event_id, company_id, cash_register_id, nr, trans_id, trans_type,
         trans_date, trans_time, emp_id, trans_amnt_in_minor, trans_amnt_ex_minor,
-        currency, amnt_tp, signature, previous_signature, signed_message,
+        currency, amnt_tp, training_id, signature, previous_signature, signed_message,
         signing_key_id, chain_segment_id, finalised_at)
      VALUES ($1, $2, $3, $4, $5, $6, 'sale',
              '2026-10-25', $7, '1002', $8, 4000,
-             'DKK', 'C', $12, $9, 'msg',
+             'DKK', 'C', false, $12, $9, 'msg',
              $10, $11, now())`,
     [
       o.id ?? ID.transaction,
@@ -200,7 +204,10 @@ describe('0001_event_core', () => {
     const db = await freshDb();
     const applied = await migrate(db);
 
-    expect(applied).toEqual([{ version: '0001_event_core', skipped: false }]);
+    expect(applied).toEqual([
+      { version: '0001_event_core', skipped: false },
+      { version: '0002_saft_and_replay_corrections', skipped: false },
+    ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
   });
 
@@ -208,10 +215,13 @@ describe('0001_event_core', () => {
     const db = await migratedDb();
     const second = await migrate(db);
 
-    expect(second).toEqual([{ version: '0001_event_core', skipped: true }]);
+    expect(second).toEqual([
+      { version: '0001_event_core', skipped: true },
+      { version: '0002_saft_and_replay_corrections', skipped: true },
+    ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
     const recorded = await db.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations');
-    expect(recorded[0]?.n).toBe(1n);
+    expect(recorded[0]?.n).toBe(2n);
   });
 
   it('is idempotent as raw SQL too — applying the file twice by hand is safe', async () => {
@@ -417,9 +427,9 @@ describe('amounts are unsigned magnitudes — the sign lives on amnt_tp (P-D7)',
 
     const payment = (id: string, amount: bigint, exchRt: string | null) =>
       db.query(
-        `INSERT INTO transaction_payment (id, transaction_id, payment_type, amount_minor, emp_id, exch_rt)
-         VALUES ($1, $2, '101', $3, '1002', $4)`,
-        [id, ID.transaction, amount, exchRt],
+        `INSERT INTO transaction_payment (id, transaction_id, nr, payment_type, amount_minor, emp_id, exch_rt)
+         VALUES ($1, $2, $3, '101', $4, '1002', $5)`,
+        [id, ID.transaction, id.slice(-2), amount, exchRt],
       );
 
     await payment('018f5f6e-0000-7000-8000-000000000041', 5000n, null);
@@ -441,8 +451,8 @@ describe('transaction_payment models the SAF-T payment sequence, not PLAN §4.2 
 
     await db.query(
       `INSERT INTO transaction_payment
-           (id, transaction_id, payment_type, saft_predefined_basic_id, amount_minor, emp_id, cur_code, exch_rt)
-       VALUES ($1, $2, '101', '12001', 5000, '1002', 'EUR', '7.460000')`,
+           (id, transaction_id, nr, payment_type, saft_predefined_basic_id, amount_minor, emp_id, cur_code, exch_rt)
+       VALUES ($1, $2, '1', '101', '12001', 5000, '1002', 'EUR', '7.460000')`,
       ['018f5f6e-0000-7000-8000-000000000051', ID.transaction],
     );
 
@@ -485,8 +495,8 @@ describe('transaction_payment models the SAF-T payment sequence, not PLAN §4.2 
     await expectRejectedBy('transaction_payment_saft_predefined_basic_id_check', () =>
       db.query(
         `INSERT INTO transaction_payment
-             (id, transaction_id, payment_type, saft_predefined_basic_id, amount_minor, emp_id)
-         VALUES ($1, $2, '101', '13008', 5000, '1002')`,
+             (id, transaction_id, nr, payment_type, saft_predefined_basic_id, amount_minor, emp_id)
+         VALUES ($1, $2, '1', '101', '13008', 5000, '1002')`,
         ['018f5f6e-0000-7000-8000-000000000052', ID.transaction],
       ),
     );

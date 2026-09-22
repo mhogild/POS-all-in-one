@@ -7,6 +7,7 @@
  */
 import { migrate } from '../../db/migrate';
 import { createDb, type Db, type DbDriver } from '../../src/db/port';
+import { resetPublicSchema } from '../support/reset-schema';
 import {
   asConsecutiveNumber,
   asEventId,
@@ -46,7 +47,10 @@ export async function migratedDb(): Promise<DbDriver> {
   openDrivers.push(db);
   // On the Postgres leg the database is shared across the run, so every test starts from a known
   // empty schema. On PGlite this is a no-op against a brand-new in-process database.
-  await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  // GUARDED (D-13, R-3): asks this connection what it is, and refuses unless it is PGlite,
+  // its current_database() is a test database, or the opt-in is exactly 1. See
+  // `tests/support/reset-schema.ts`.
+  await resetPublicSchema(db);
   await migrate(db);
   await seed(db);
   return db;
@@ -126,6 +130,10 @@ export function aTransaction(
     transAmntExMinor: 4000n,
     currency: DKK,
     amntTp: 'C',
+    // Both statutory Flags are STATED by the fixture, never left for the write path to assume
+    // (N-1): `appendTransaction` requires them and throws on anything but a boolean.
+    voidTransaction: false,
+    trainingId: false,
     signature: 'sig-1',
     previousSignature: CHAIN_HEAD_SEED,
     signedMessage: '0;1;…',
@@ -147,6 +155,9 @@ export function aLine(overrides: Partial<TransactionLineInput> = {}): Transactio
     lineAmntExMinor: 4000n,
     amntTp: 'C',
     artId: 'COFFEE',
+    // R-03's statement of the nature of the goods, in words (D-44/D-53). The fixture carries one so
+    // that the default row exercises the column rather than only its NULL fallback.
+    description: 'Kaffe, stor',
     qnt: '1.000000',
     taxRule: { rate: 25, basis: 'standard' },
     ...overrides,
@@ -157,6 +168,8 @@ export function aPayment(overrides: Partial<TransactionPaymentInput> = {}): Tran
   return {
     id: eventId('c1'),
     transactionId: eventId('a1'),
+    // The tender's ordinal in the SAF-T `payment` sequence, and the replay conflict key (D-21).
+    nr: '1',
     // The authority sample's own paymentType — a POINTER (`basicID`), not a 12xxx code.
     paymentType: asPaymentType('101'),
     saftPredefinedBasicId: '12001',

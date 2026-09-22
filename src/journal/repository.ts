@@ -220,8 +220,37 @@ export interface JournalTransactionInput {
   readonly signingKeyId: string;
   readonly chainSegmentId: string;
   readonly finalisedAt: Date;
-  readonly voidTransaction?: boolean;
-  readonly trainingId?: string | null;
+  /**
+   * SAF-T `voidTransaction` — a mandatory `Flag`, `M 1..1` (`docs/SAFT-SUFFICIENCY.md` row 31).
+   *
+   * ⚠️ REQUIRED, AND NEVER DEFAULTED HERE (N-1). This used to be optional with `?? false` in the
+   * write path, so omitting it journaled a voided transaction as a real sale — signed, exported and
+   * counted as revenue — with no error. The schema's `DEFAULT false` (from `0001`) still exists for
+   * direct-SQL writers; this function no longer relies on it, and never lets it speak for a caller.
+   */
+  readonly voidTransaction: boolean;
+  /**
+   * SAF-T `trainingID` — a mandatory `Flag` (`xsd:boolean`), `M 1..1`.
+   *
+   * ⚠️ `boolean`, not `string | null`, since migration `0002` §6 (U-6 F-2). `text` made "unknown"
+   * indistinguishable from "not training", which is precisely the distinction J-17 requires, and a
+   * NULL cannot render a `1..1` element at all.
+   *
+   * ⚠️ REQUIRED, AND NEVER DEFAULTED (N-1, D-91 #12, R-5). The column is `NOT NULL` with no
+   * `DEFAULT`, so the claim "this was not a training transaction" is the caller's to make. This
+   * property used to be optional and the write path supplied `false` itself — which is the schema
+   * default D-91 #12 rejected, moved one layer up. The scenario it allowed: U-4 renders with
+   * `trainingId: true`, omits it on append, and a training sale is journaled as revenue. A missing or
+   * non-boolean value now throws before anything is written, exactly as `render` does.
+   */
+  readonly trainingId: boolean;
+  /**
+   * `predefinedBasicID` on the `basicType` 11 `basics` row that `transType` POINTS AT — the domain
+   * holding 11009 Correction and 11013 Return products. NOT a value `transType` itself carries;
+   * see `docs/SAFT-SUFFICIENCY.md` §1. Added by migration `0002` §4 (U-6 F-1). Unpopulated until
+   * U-4 / item 16 own the mapping, exactly like its two siblings.
+   */
+  readonly saftPredefinedBasicId?: string | null;
   /**
    * SHA-256 (lowercase hex) of the deterministic receipt render (P-D5).
    *
@@ -233,6 +262,15 @@ export interface JournalTransactionInput {
    * render step. Nullable only for rows written before U-5 lands.
    */
   readonly receiptDigest?: string | null;
+  /**
+   * The `RENDERER_VERSION` the digest above belongs to (D-76, migration `0002` §8).
+   *
+   * ⚠️ SUPPLY IT WITH THE DIGEST OR WITH NEITHER. The schema enforces
+   * `(receipt_digest IS NULL) = (receipt_renderer_version IS NULL)`. Without it,
+   * `verifyStoredReceipt` compares a v2 rendering's bytes against a v1 digest and reports a
+   * genuine document as tampered the moment `RENDERER_VERSION` is bumped.
+   */
+  readonly receiptRendererVersion?: string | null;
   /** C-05, a PRODUCT decision. Never describable as a compliance requirement (§7.3). */
   readonly correctsTransactionId?: string | null;
   readonly correctionKind?: CorrectionKind | null;
@@ -255,13 +293,18 @@ export interface JournalTransactionRow {
   readonly currency: string;
   readonly amnt_tp: AmountType;
   readonly void_transaction: boolean;
-  readonly training_id: string | null;
+  /** `boolean NOT NULL` since migration `0002` §6 — SAF-T `trainingID` is a mandatory Flag. */
+  readonly training_id: boolean;
   readonly signature: string;
   readonly previous_signature: string;
   readonly signed_message: string;
   readonly signing_key_id: string;
   readonly chain_segment_id: string;
   readonly receipt_digest: string | null;
+  /** The `RENDERER_VERSION` `receipt_digest` belongs to. Added by `0002` §8; nullable with it. */
+  readonly receipt_renderer_version: string | null;
+  /** `predefinedBasicID` for the `basicType` 11 row `trans_type` points at. Added by `0002` §4. */
+  readonly saft_predefined_basic_id: string | null;
   readonly corrects_transaction_id: string | null;
   readonly correction_kind: CorrectionKind | null;
   readonly started_at: Date | null;
@@ -272,7 +315,25 @@ const TRANSACTION_COLUMNS = `id, event_id, company_id, cash_register_id, nr, tra
        trans_date, trans_time, emp_id, trans_amnt_in_minor, trans_amnt_ex_minor,
        currency, amnt_tp, void_transaction, training_id, signature, previous_signature,
        signed_message, signing_key_id, chain_segment_id, receipt_digest,
+       receipt_renderer_version, saft_predefined_basic_id,
        corrects_transaction_id, correction_kind, started_at, finalised_at`;
+
+/**
+ * A mandatory SAF-T `Flag` as the caller stated it: `true` or `false`, and nothing else (N-1).
+ *
+ * ⚠️ NOT COERCED AND NOT DEFAULTED. `undefined`, `null`, `'false'`, `0` and `1` all throw. Postgres
+ * would happily cast `'false'` or `'t'` into a `boolean` column, and `?? false` would turn an
+ * omission into "not training" / "not void" — a claim about a five-year statutory record made by
+ * the write path on the caller's behalf. Mirrors `flag()` in `src/receipt/render.ts`.
+ */
+function statutoryFlag(value: unknown, field: string): boolean {
+  if (typeof value !== 'boolean') {
+    throw new Error(
+      `appendTransaction: ${field} must be a boolean, got ${value === null ? 'null' : typeof value}`,
+    );
+  }
+  return value;
+}
 
 /**
  * Append a finalised transaction.
@@ -284,6 +345,9 @@ export async function appendTransaction(
   tx: Db,
   transaction: JournalTransactionInput,
 ): Promise<AppendResult> {
+  // Checked before the database is touched, so a refused append writes nothing (N-1).
+  const voidTransaction = statutoryFlag(transaction.voidTransaction, 'voidTransaction');
+  const trainingId = statutoryFlag(transaction.trainingId, 'trainingId');
   const db = appendOnly(tx);
   const rows = await db.query<{ id: string }>(
     `INSERT INTO journal_transaction
@@ -291,9 +355,10 @@ export async function appendTransaction(
           trans_date, trans_time, emp_id, trans_amnt_in_minor, trans_amnt_ex_minor,
           currency, amnt_tp, void_transaction, training_id, signature, previous_signature,
           signed_message, signing_key_id, chain_segment_id, receipt_digest,
+          receipt_renderer_version, saft_predefined_basic_id,
           corrects_transaction_id, correction_kind, started_at, finalised_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9::time, $10, $11, $12, $13, $14, $15, $16,
-             $17, $18, $19, $20, $21, $22, $23, $24, $25::timestamptz, $26::timestamptz)
+             $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27::timestamptz, $28::timestamptz)
      ON CONFLICT (event_id) DO NOTHING
      RETURNING id`,
     [
@@ -311,14 +376,17 @@ export async function appendTransaction(
       transaction.transAmntExMinor,
       transaction.currency,
       transaction.amntTp,
-      transaction.voidTransaction ?? false,
-      transaction.trainingId ?? null,
+      // Both as the caller stated them, validated above. No `?? false`: see `statutoryFlag`.
+      voidTransaction,
+      trainingId,
       transaction.signature,
       transaction.previousSignature,
       transaction.signedMessage,
       transaction.signingKeyId,
       transaction.chainSegmentId,
       transaction.receiptDigest ?? null,
+      transaction.receiptRendererVersion ?? null,
+      transaction.saftPredefinedBasicId ?? null,
       transaction.correctsTransactionId ?? null,
       transaction.correctionKind ?? null,
       // ISO-8601 UTC with an explicit cast, for the same reason as `occurred_at` above.
@@ -353,13 +421,29 @@ export async function readTransactionByEventId(
 }
 
 /**
- * A company's transactions, ordered by `nr`.
+ * The one ordering for every `nr` column: NUMERIC, and independent of the database collation
+ * (D-91, D-92).
+ *
+ * Shorter first, then byte order. That equals numeric order exactly because migration `0002` §9
+ * CHECKs every `nr` on `journal_transaction`, `transaction_line` and `transaction_payment` against
+ * `^[1-9][0-9]*$`: ASCII digits, no leading zero. `COLLATE "C"` makes the tiebreak between
+ * equal-length values a byte comparison on every database. Under `UNIQUE` no two rows in one scope
+ * share an `nr`, so the order is total and needs no further key.
+ *
+ * NOT `nr::bigint`: a legal 20–36-digit `nr` overflows `bigint` and the read would throw.
+ *
+ * `src/receipt/render.ts` `compareNr` is the same rule in TypeScript, so a receipt rendered from
+ * these rows and one rendered from the value object cannot order differently.
+ */
+const ORDER_BY_NR = 'ORDER BY char_length(nr) ASC, nr COLLATE "C" ASC';
+
+/**
+ * A company's transactions, in numeric `nr` order.
  *
  * `nr` is one of the contract's two legitimate orderings (§3.3) and is gap-free per CVR (AC-5).
- * It is `text` in the schema because SAF-T types it as `IdentificationString36`, so the sort is
- * lexical and NOT numeric — `'10'` sorts before `'9'`. That is stated rather than hidden: a caller
- * that needs numeric order must say so, and the fix belongs wherever `nr`'s rendering is decided
- * (U-3), not in a `::bigint` cast smuggled into a read.
+ * It is `text` because SAF-T types it as `IdentificationString36`. This docstring used to say the
+ * text sort (`'10'` before `'9'`) was deliberate. It was the defect D-91 names, and the ordering is
+ * now numeric: see `ORDER_BY_NR`.
  */
 export async function readTransactionsByNr(
   db: Db,
@@ -368,7 +452,7 @@ export async function readTransactionsByNr(
   return appendOnly(db).query<JournalTransactionRow>(
     `SELECT ${TRANSACTION_COLUMNS} FROM journal_transaction
       WHERE company_id = $1
-      ORDER BY nr ASC`,
+      ${ORDER_BY_NR}`,
     [companyId],
   );
 }
@@ -388,6 +472,19 @@ export interface TransactionLineInput {
   readonly lineAmntExMinor: MinorUnits;
   readonly amntTp: AmountType;
   readonly artId?: string | null;
+  /**
+   * What was sold, in words — "Kaffe, stor", not "ART-100" (D-44/D-53, migration `0002` §3).
+   *
+   * **R-03 requires the nature of the goods**, and **J-02 states the journal is a superset of the
+   * receipt, never a subset.** Without this column a receipt rebuilt from the journal could only
+   * print `art_id`, and the description was recoverable solely from the unpinned
+   * `journal_event.payload` jsonb.
+   *
+   * Nullable, and the fallback is a **documented compliance position**, not a silent default: a
+   * NULL description means `art_id` stands as R-03's *summary* statement of the nature of the
+   * goods (`docs/CONTRACT.md` §3.6). `lineId` is not a third fallback.
+   */
+  readonly description?: string | null;
   /** SAF-T `Amount6decimals`. A STRING, never a number — `numeric` must not become a float. */
   readonly qnt?: string | null;
   /** THE RULE AS APPLIED, ON THE LINE (AC-3, C7, R-10). Serialised to `jsonb`. */
@@ -404,12 +501,14 @@ export interface TransactionLineRow {
   readonly line_amnt_ex_minor: bigint;
   readonly amnt_tp: AmountType;
   readonly art_id: string | null;
+  /** Added by migration `0002` §3. NULL means `art_id` stands as R-03's summary of the goods. */
+  readonly description: string | null;
   readonly qnt: string | null;
   readonly tax_rule: unknown;
 }
 
 const LINE_COLUMNS = `id, transaction_id, nr, line_id, line_type, line_amnt_in_minor,
-       line_amnt_ex_minor, amnt_tp, art_id, qnt, tax_rule`;
+       line_amnt_ex_minor, amnt_tp, art_id, description, qnt, tax_rule`;
 
 /**
  * Append one transaction line.
@@ -425,8 +524,8 @@ export async function appendTransactionLine(
   const rows = await db.query<{ id: string }>(
     `INSERT INTO transaction_line
          (id, transaction_id, nr, line_id, line_type, line_amnt_in_minor,
-          line_amnt_ex_minor, amnt_tp, art_id, qnt, tax_rule)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
+          line_amnt_ex_minor, amnt_tp, art_id, description, qnt, tax_rule)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb)
      ON CONFLICT (transaction_id, nr) DO NOTHING
      RETURNING id`,
     [
@@ -439,6 +538,7 @@ export async function appendTransactionLine(
       line.lineAmntExMinor,
       line.amntTp,
       line.artId ?? null,
+      line.description ?? null,
       line.qnt ?? null,
       JSON.stringify(line.taxRule ?? null),
     ],
@@ -446,12 +546,13 @@ export async function appendTransactionLine(
   return { inserted: rows.length > 0 };
 }
 
+/** One transaction's lines, in numeric `nr` order (D-91) — see `ORDER_BY_NR`. */
 export async function readTransactionLines(
   db: Db,
   transactionId: string,
 ): Promise<TransactionLineRow[]> {
   return appendOnly(db).query<TransactionLineRow>(
-    `SELECT ${LINE_COLUMNS} FROM transaction_line WHERE transaction_id = $1 ORDER BY nr ASC`,
+    `SELECT ${LINE_COLUMNS} FROM transaction_line WHERE transaction_id = $1 ${ORDER_BY_NR}`,
     [transactionId],
   );
 }
@@ -471,12 +572,26 @@ export async function readTransactionLines(
  */
 export interface TransactionPaymentInput {
   /**
-   * ⚠️ MINT THIS DETERMINISTICALLY. `transaction_payment` has no unique key other than its primary
-   * key, so `id` is the ONLY thing a replay can collide on. A random id per run makes payment rows
-   * duplicate on replay and silently doubles `proj_tender_totals`. See this unit's report.
+   * The row's primary key. Caller-minted, because the column has no `DEFAULT`.
+   *
+   * ✅ It no longer has to be deterministic. The conflict target below is the BUSINESS key
+   * `(transaction_id, nr)` — added by migration `0002` §2 (D-21) — so a replay that mints a fresh
+   * uuid still no-ops, exactly as `appendTransactionLine` and `appendRenderedReceipt` do.
+   *
+   * This docstring used to read *"MINT THIS DETERMINISTICALLY … `id` is the ONLY thing a replay can
+   * collide on"*, which was true and was the hazard D-21 exists to remove.
    */
   readonly id: string;
   readonly transactionId: string;
+  /**
+   * The payment's ordinal within the transaction's SAF-T `payment` sequence — `'1'`, `'2'`, … —
+   * and THE REPLAY CONFLICT KEY (D-21). Mirrors `transaction_line.nr`.
+   *
+   * ⚠️ NOT a content key. Two legitimate identical split tenders (25.00 cash twice against one
+   * 50.00 sale) must stay two rows; keying on `(payment_type, amount_minor)` would collapse them
+   * and under-report the takings.
+   */
+  readonly nr: string;
   readonly paymentType: PaymentType;
   readonly saftPredefinedBasicId?: string | null;
   readonly amountMinor: MinorUnits;
@@ -491,6 +606,7 @@ export interface TransactionPaymentInput {
 export interface TransactionPaymentRow {
   readonly id: string;
   readonly transaction_id: string;
+  readonly nr: string;
   readonly payment_type: string;
   readonly saft_predefined_basic_id: string | null;
   readonly amount_minor: bigint;
@@ -500,9 +616,16 @@ export interface TransactionPaymentRow {
   readonly digital_payment_ref: string | null;
 }
 
-const PAYMENT_COLUMNS = `id, transaction_id, payment_type, saft_predefined_basic_id,
+const PAYMENT_COLUMNS = `id, transaction_id, nr, payment_type, saft_predefined_basic_id,
        amount_minor, emp_id, cur_code, exch_rt, digital_payment_ref`;
 
+/**
+ * Append one tender.
+ *
+ * The conflict key is the business key `(transaction_id, nr)` rather than `id`, so a replay that
+ * mints a fresh `id` no-ops instead of duplicating the tender and doubling `proj_tender_totals`
+ * (D-21, migration `0002` §2). This matches `appendTransactionLine` exactly.
+ */
 export async function appendTransactionPayment(
   tx: Db,
   payment: TransactionPaymentInput,
@@ -510,14 +633,15 @@ export async function appendTransactionPayment(
   const db = appendOnly(tx);
   const rows = await db.query<{ id: string }>(
     `INSERT INTO transaction_payment
-         (id, transaction_id, payment_type, saft_predefined_basic_id,
+         (id, transaction_id, nr, payment_type, saft_predefined_basic_id,
           amount_minor, emp_id, cur_code, exch_rt, digital_payment_ref)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-     ON CONFLICT (id) DO NOTHING
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+     ON CONFLICT (transaction_id, nr) DO NOTHING
      RETURNING id`,
     [
       payment.id,
       payment.transactionId,
+      payment.nr,
       payment.paymentType,
       payment.saftPredefinedBasicId ?? null,
       payment.amountMinor,
@@ -530,12 +654,23 @@ export async function appendTransactionPayment(
   return { inserted: rows.length > 0 };
 }
 
+/**
+ * One transaction's tenders, ordered by `nr`.
+ *
+ * `ORDER BY nr`, not `ORDER BY id` (D-21). `id` is a caller-minted uuid: ordering by it returned
+ * the tenders in an order with no business meaning, and a replay that minted different ids returned
+ * them in a *different* order. `nr` is the payment's ordinal in the SAF-T `payment` sequence and is
+ * the order the tenders were taken in.
+ *
+ * The sort is NUMERIC (D-91, D-92): see `ORDER_BY_NR`. This docstring used to say the sort was
+ * lexical, so tender 10 read back before tender 2.
+ */
 export async function readTransactionPayments(
   db: Db,
   transactionId: string,
 ): Promise<TransactionPaymentRow[]> {
   return appendOnly(db).query<TransactionPaymentRow>(
-    `SELECT ${PAYMENT_COLUMNS} FROM transaction_payment WHERE transaction_id = $1 ORDER BY id ASC`,
+    `SELECT ${PAYMENT_COLUMNS} FROM transaction_payment WHERE transaction_id = $1 ${ORDER_BY_NR}`,
     [transactionId],
   );
 }
