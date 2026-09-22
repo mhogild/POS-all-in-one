@@ -9,9 +9,11 @@
 | Step | State |
 |---|---|
 | U-0, U-1, U-2, U-3, U-5, U-6 | ✅ merged on `main` (as of `4291348`) |
-| 1 · U-S1 schema follow-ups | 🟡 **gate strike 2 of 3.** R1 BLOCKED @`935cd72` (R-1…R-8); R2 BLOCKED @`f43beb8` (N-1 HIGH: journal `trainingId` defaulted false; N-2…N-4 LOW). Fixing round 3. Verifier R1: VERIFIED WITH CAVEATS; R2 running. Decisions D-84…D-87, D-91, D-92 |
+| 1 · U-S1 schema follow-ups | ✅ **MERGED `a71b588` 2026-09-22.** Review BLOCKED twice (R-1…R-8, then N-1 HIGH + N-2…N-4), CLEARED round 3. Verifier VERIFIED at `c3f62fa` (CI `35757331542`): 20/20 destructive-reset attacks refused incl. catalog shadowing, non-vacuous control. Contract **1.3.0**, migration `0002`. Decisions D-83, D-84, D-86, D-87, D-91, D-92, D-94 |
+| 2a · U-4a money, tax, **spike S-3** | 🟡 running (restarted after two agent stalls; prior work intact) |
+| 2b–2d · U-4b finalise → U-4c replay/projections → U-4d corrections | ⬜ serial, per D-93. U-4b unblocked by the U-S1 merge, gated on S-3 |
 | — checkpoint carry-over | S-5 check before re-pinning to v2.0 (no effective date published) — raised by R2 review |
-| 2 · U-4 event log / finalise / replay / projections / corrections | ⬜ |
+| — | (superseded by D-93: U-4 splits into U-4a…U-4d, rows above) |
 | 3 · Phase verification V-1…V-8 | ⬜ |
 | 4 · Checkpoint (CLAUDE.md current state, PLAN §7 diagram, worktree cleanup) | ⬜ |
 
