@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.3.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.4.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -40,6 +40,17 @@ change is listed here.
   **required**, and tenders are ordered by `nr`, no longer by content; lines and tenders share the
   SQL reads' numeric rule (`compareNr`), and a non-canonical or duplicated `nr` on a line, a tender or
   the transaction throws (D-92). `RENDERER_VERSION` is `text-40col-da-v2`.
+**Changed in 1.4.0** (build unit **U-4b**, finalisation). **Additive only — no sentence above §7.7
+is changed.** Three new modules and five new sections:
+- **`src/core/finalise.ts`** — `finaliseSale(db, deps, input)`, the entry point that records a
+  complete sale. `FinaliseDeps` is `{ allocator, signerFor, now }`, and **`signerFor` is a factory
+  over the finalisation `tx`**, never a signer built over the driver handle (§7.8, D-95).
+- **`src/core/events.ts`** — the `sale.finalised` / `correction.recorded` **payload v1** (§7.7),
+  pinned by a type and a runtime validator that runs on write **and** on read-back.
+- **`src/core/receipt-source.ts`** — `receiptSourceFromPayload(payload)`, the one payload →
+  `ReceiptSource` mapping, shared by finalisation, replay and AC-3 re-derivation.
+- New sections: **§7.7** payload v1 · **§7.8** the finalisation order with real signatures ·
+  **§7.9** the `transType` vocabulary · **§7.10** NFC at ingress · **§7.11** the VAT cross-check.
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` · `src/db/port.ts`.
@@ -662,6 +673,169 @@ first.**
 proven at 6 (verifier) and 8 (coder) genuinely simultaneous allocations. Above 10, `pool.connect()`
 queues — no deadlock risk, since `allocate` never needs a second connection, but every finalisation
 under one CVR then serialises on the counter row **and** on the pool.
+
+### 7.7 The `sale.finalised` payload — **version 1** (added in 1.4.0, U-4b)
+
+`journal_event.payload` is `jsonb` and its shape was pinned by nothing (D-44). It is pinned here,
+and by `src/core/events.ts`'s type **and runtime validator**, which runs on write and again on
+read-back. `journal_event.schema_version` carries the same number, so a reader holding only the row
+knows which validator to run without parsing the `jsonb` first.
+
+**What it carries, and why each part is load-bearing:**
+
+| Part | Why it is in the payload rather than derived |
+|---|---|
+| the whole transaction trail (`nr`, `transId`, `transType`, `transDate`/`transTime`, `occurredAt`, `empId`, `currency`, `amntTp`, both header amounts, both Flags, the correction fields) | replay reads the payload, and **`nr` is read from here and never re-allocated** |
+| `signature`, `previousSignature`, `signedMessage`, `signingKeyId`, `chainSegmentId` | the signature stays re-verifiable from the event alone |
+| `receiptContext` — `cvr`, `sellerName`, `locationName?`, `registerId` | **a SNAPSHOT.** `company`, `location` and `cash_register` are MUTABLE. A receipt re-derived from a join changes its bytes and its digest the day a café renames its shop, which breaks AC-3 |
+| every line and tender, with the tax rule **as applied** | AC-3: the rate a historical receipt prints comes off the line it was issued from |
+| `receiptDigest`, `receiptRendererVersion` | replay refuses to re-render under a renderer that would produce other bytes |
+
+**Amounts are base-10 integer STRINGS**, never JSON numbers and never `bigint`: `JSON.stringify`
+throws on a `bigint`, and a JSON number is an IEEE-754 double, which §3.2 / C7 forbid at every
+layer. `src/core/money.ts` owns both directions.
+
+**An absent optional is an ABSENT KEY** — never `null`, never `''`. A `null` read back out of
+`jsonb` is indistinguishable from a value, and that is how a training flag once inverted itself on
+a valid sale (V-7 finding F-3); an explicit `undefined` vanishes through `jsonb` and regroups the
+receipt's VAT silently (F-A).
+
+> **Version 1 is CLOSED. An unknown key is REFUSED, not carried.** A richer payload is **version
+> 2**, never an edit to version 1 — the events carrying version 1 are append-only and must keep
+> meaning what they meant in year five. Same rule as `tax_rule` v1, for the same reason.
+
+**U-4b's own narrowing, stated as one.** Line and tender `nr` must be exactly `'1'…'n'` — canonical,
+distinct, **and with no hole**. Uniqueness is the schema's (`UNIQUE (transaction_id, nr)`); the
+contiguity is **our product choice**, inside SAF-T rather than required by it, because `nr` is a free
+`IdentificationString36` and a hole in a `ctLine` sequence is not detectably wrong anywhere
+downstream.
+
+### 7.8 Finalisation, with real signatures (added in 1.4.0, U-4b)
+
+§7.4 fixes the order. This is that order against the merged code, plus the two placements U-4b
+decided inside it.
+
+```ts
+export interface FinaliseDeps {
+  readonly allocator: CounterNumberAllocator;
+  readonly signerFor: (tx: Db) => SigningPort & {
+    currentKeyId(companyId: string, cashRegisterId: string): Promise<string>;
+  };
+  readonly now: () => Date;                    // finalised_at and chain_segment.opened_at only
+}
+export async function finaliseSale(
+  db: Db, deps: FinaliseDeps, input: FinaliseSaleInput,
+): Promise<FinalisationResult>;
+```
+
+> ⚠️ **`signerFor` is a FACTORY over `tx`.** `DbSigningKeyStore` reads through whichever `Db` it was
+> constructed with, so a signer built once over the driver handle **hangs on PGlite** (one
+> connection, already inside the transaction) and, on real Postgres, takes a different pooled
+> connection and **signs silently with the previously COMMITTED key version** — nothing fails.
+> Measured on both legs by spike **S-3** (D-95). If a sub-unit ever needs more than
+> `DevKeySigningDriver`, or a key-loading path inside `src/core`, that is **D-56 and it stops for
+> the human**.
+
+**Ingress, before the transaction opens.** NFC (§7.10), then every refusal that does not need the
+database: amounts, the VAT cross-check (§7.11), the tax rules, the `nr` sequences, Σ tenders =
+header exactly (§7 R-8), the Flags, and the signed-field rules on `transId` and `empId` (§6.4). A
+refusal here costs no connection, no lock and no number.
+
+**Inside the one transaction**, in order: the **idempotency pre-check** on `event_id` (no
+allocation, no signing — a client retry must not burn a number) → the company and register lookup,
+which validates `registerId` and `companyIdent` → **allocate** → the chain segment and its tip →
+**format** → **sign** → **render** → append the event → append the journal row **carrying the
+digest and the renderer version** → append lines and tenders → append `rendered_receipt` →
+project.
+
+**The two placements, and why neither reorders a numbered step:**
+
+1. **The chain segment and its tip are read AFTER `allocate`.** `allocate` takes the per-CVR counter
+   row lock, and under READ COMMITTED that lock is the only thing serialising two concurrent
+   finalisations. Read before it, two sales on one register observe the same predecessor (a stale
+   `previous_signature`, refused by `UNIQUE (chain_segment_id, previous_signature)`), and on a
+   register's first day several concurrent sales each open their own first segment, all but one of
+   which `journal_transaction_chain_fork_idx` then refuses. Everything that can refuse still
+   precedes allocation; the chain-segment refusals cost nothing, because the transaction rolls back
+   with the counter row inside it.
+2. **A register's FIRST chain segment is opened after the signing step**, seeded with the literal
+   `'0'` (AC-6), because opening it needs the `signing_key_id` that step resolves. It lands before
+   the journal row, which is all the foreign key requires.
+
+**`journal_transaction.id` is the event id.** Deterministic, so a replay writes the same key, and no
+server-generated value is load-bearing (AC-2). Line, tender and `rendered_receipt` row ids are fresh
+uuids: their conflict targets are business keys, so a replay minting new ones still no-ops.
+
+**The chain head is enforced by the WRITER.** `walkChain` accepts a non-`'0'` seed — it must, because
+a continuation segment legitimately seeds with its predecessor's last signature — so finalisation is
+the only place AC-6 can be enforced. A register whose **first** segment is seeded non-`'0'`, one with
+**more than one open** segment, and one whose segments are **all closed** are each refused rather
+than reseeded: re-seeding a register that has already chained is **U16**, which item 2b does not
+resolve.
+
+**The recorded key is bound to the key that signed.** `resolve`, `currentKeyId` and `sign` each
+resolve separately, so `resolve` is taken **first** and brackets the other two: if the version it
+saw is not the version that signed, finalisation **aborts**. `verifyAgainstCertificate` then runs
+**before** append, so an unverifiable signature can never be persisted — the row is append-only and
+cannot be re-signed.
+
+### 7.9 The `transType` vocabulary (added in 1.4.0, U-4b)
+
+`transType` ∈ **`SALE`** · **`FULL_CANCELLATION`** · **`PARTIAL_REFUND`**. ASCII, ≤ 36 characters
+(`0002` §1). U-4b writes `SALE`; U-4d owns the other two.
+
+> ⚠️ **These strings are field 4 of the eleven, so they are SIGNED FOREVER.** Changing one changes
+> every signature made after it. Reversal is expensive, and that is why the vocabulary is fixed here
+> rather than left to each sub-unit.
+
+⚠️ `transType` is a **POINTER** to a supplier `basicID` on a `basics` row of `basicType` 11 — the
+rule §4.1 and §4.2 were each bitten by. `journal_transaction.saft_predefined_basic_id` is the column
+that carries the 11xxx domain value, and **U-4b leaves it NULL**: item 16 emits the `basics` rows,
+and no code may be inferred (F-9, D-74).
+
+`journal_event.saft_event_type` **is** populated — with the event type verbatim, which is what a free
+`IdentificationString36` holds — and `journal_event.saft_predefined_basic_id` stays NULL for the same
+reason.
+
+### 7.10 NFC at finalisation ingress (added in 1.4.0, U-4b — D-85)
+
+Every caller-supplied text field is normalised to **NFC** at finalisation ingress, **before the
+consecutive number is drawn and before anything is signed**. After that step the journal row, the
+canonical message, the signature and the rendered receipt all see the same code points.
+
+> ⚠️ **`src/format/canonical.ts` is UNCHANGED and still signs VERBATIM.** That is what keeps §6 and
+> the S-2 validation against Skattestyrelsen's own scripts true. NFC happens *before* the canonical
+> form, **never inside it**. `render`'s own `normalize('NFC')` is now an idempotent backstop, and
+> there is no third place: normalising twice in two places is how the two places drift. The database
+> does not normalise either — a trigger would normalise *after* signing.
+
+Consequence, and it is the point: `å` as U+00E5 and as `a`+U+030A produce **identical journal bytes,
+an identical signed message and an identical receipt digest**.
+
+### 7.11 The VAT cross-check at ingress (added in 1.4.0, U-4b)
+
+Nothing tied a line's `rateBasisPoints` to the amounts recorded beside it, so a rule could be
+**self-consistent-looking and silently wrong**: `{ in: 12500, ex: 12000, rule: 25 % }` derives
+`vatPerc '25.00'` over `vatBasAmnt '120.00'`, which is XSD-valid and wrong by 25,00 kr on a row that
+can never be corrected.
+
+Finalisation refuses it at ingress, with a **tolerance** — an exact invariant would be *incorrect*,
+not merely strict, because per-line rounding is legitimate. With `ex` the exclusive magnitude,
+`vat = in − ex` and `r` the rate in basis points:
+
+```
+lo    = floor(ex × r / 10000)
+hi    = ceil (ex × r / 10000)
+slack = 1 + ceil(r / 10000)               # 2 at every Danish rate
+accept   lo − slack ≤ vat ≤ hi + slack
+```
+
+`[lo, hi]` absorbs a till that derives the VAT from the **exclusive** amount. `slack` absorbs one
+that derives the exclusive amount from the **inclusive** price — the Danish shelf-price case, where
+the miss is exactly `δ·(1 + r/10000)` for `|δ| < 1`. **The slack is derived from the rate, not
+chosen**, so it stays correct above 100 % where a fixed constant would begin refusing lawful lines,
+and it **does not scale with the amount**: ±0,02 kr on a line of any size, because a percentage
+window would hide exactly the defect this exists to catch.
 
 ---
 
