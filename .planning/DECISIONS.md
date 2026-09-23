@@ -2239,3 +2239,46 @@ handle-bound signer succeeds *silently with the wrong key*. Instead the coder ad
 `timed-out`, which is the failure that could let assertion 2 pass for a hang that never happened.
 **Confidence:** high. **Worth carrying to retro:** M9 is the second self-comparing test found in this
 run, and both were found by mutation rather than by review.
+
+## D-98 · U-4b's ten judgement calls, and the one brief item that could not be implemented as written
+**Date:** 2026-09-23 · **Phase:** build (U-4b) · **Gates:** review and verification running at `5a6f83a`
+**Adopted as the coder made them**, each with the alternative not taken. Numbers 2, 3 and 4 are
+structural changes inside the signing path and are the ones the review was told to audit hardest.
+1. **`transType` vocabulary fixed as `SALE` / `FULL_CANCELLATION` / `PARTIAL_REFUND`** (R-10). Signed
+   forever, so expensive to change. U-4b writes only `SALE`; U-4d owns the other two.
+   `saft_predefined_basic_id` stays NULL on both tables — the element points at a `basics` row, and
+   inventing a code is the mistake this plan has made three times. **Medium-high; expensive to reverse.**
+2. **The chain segment and its tip are resolved *after* `allocate`, not before.** Before the per-CVR
+   counter lock it is a race twice over: a stale predecessor, and — on a register's first day —
+   several concurrent sales each opening their own first segment, all but one refused by
+   `journal_transaction_chain_fork_idx`. Everything that can *refuse* still precedes allocation, so
+   O-26 holds and no numbered step was reordered. **High.**
+3. **A register's first chain segment is opened after the signing step**, because opening it needs the
+   `signing_key_id` that step resolves. It still lands before the journal row, which is all the FK needs.
+4. **`resolve` is taken before `currentKeyId`, not after `sign`.** Taken last, it leaves a
+   `currentKeyId → sign` window in which the recorded key id predates a rotation while the signature
+   postdates it — both ends self-consistent, the record wrong. Mutant M21 proves the placement is
+   load-bearing. **High.**
+5. **`journal_transaction.id` = the event id.** Deterministic and replay-safe; no load-bearing
+   server-generated value. Line, tender and receipt ids are fresh uuids, since their conflict targets
+   are business keys.
+6. **Line and tender `nr` must be exactly `'1'…'n'` with no hole.** Uniqueness is the schema's;
+   contiguity is **our** narrowing inside SAF-T, published in CONTRACT §7.7 as a product choice and
+   never as a compliance requirement.
+7. **A sale must carry at least one line.** R-03 requires the nature of the goods on the record; a
+   total with nothing sold cannot state it.
+8. **⚠️ `startedAt` is caller-supplied, and this is the one brief item U-4b could not implement as
+   written.** U4-BRIEF §2.1 step 5b says to take it "from `sale.started` when one exists", but **no
+   column links a `sale.started` event to the sale it began**: `journal_event` carries no `trans_id`,
+   and `sale.started`'s payload is pinned by no frozen document. Finalisation cannot resolve it from
+   the stream, and inventing the link is a schema change U-4b does not own. **The coder flagged it
+   rather than fabricating it, which is the correct call.** Routed: if a sale's start time must be
+   derivable from the journal rather than asserted by the caller, that is a schema addition for a
+   later item, and it is on the 2b checkpoint list as an open gap. **This is a real limitation of what
+   2b delivers and must not be rounded up in any summary.**
+9. **Step 8 (`verifyStoredReceipt` → `'intact'`) is asserted in tests, not run inside `finaliseSale`** —
+   an extra read on every sale for a property the suite proves.
+10. **Step 7 (`project`) is absent and says so in code and in the order test.** `src/core/projections/*`
+    is U-4c's. `finalise-order-is-fixed` asserts the order up to step 6 **and** that `project` is not
+    called, so U-4c must extend both together.
+**Mutation:** 26 mutants, 26 killed, 0 survivors (D-97's format). **Confidence:** high overall.
