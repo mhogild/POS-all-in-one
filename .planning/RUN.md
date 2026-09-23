@@ -10,8 +10,9 @@
 |---|---|
 | U-0, U-1, U-2, U-3, U-5, U-6 | ✅ merged on `main` (as of `4291348`) |
 | 1 · U-S1 schema follow-ups | ✅ **MERGED `a71b588` 2026-09-22.** Review BLOCKED twice (R-1…R-8, then N-1 HIGH + N-2…N-4), CLEARED round 3. Verifier VERIFIED at `c3f62fa` (CI `35757331542`): 20/20 destructive-reset attacks refused incl. catalog shadowing, non-vacuous control. Contract **1.3.0**, migration `0002`. Decisions D-83, D-84, D-86, D-87, D-91, D-92, D-94 |
-| 2a · U-4a money, tax, **spike S-3** | 🟡 running (restarted after two agent stalls; prior work intact) |
-| 2b–2d · U-4b finalise → U-4c replay/projections → U-4d corrections | ⬜ serial, per D-93. U-4b unblocked by the U-S1 merge, gated on S-3 |
+| 2a · U-4a money, tax, **spike S-3** | ✅ **MERGED `95fccda` 2026-09-23.** Review CLEARED (5 findings, 1 fixed pre-merge); verifier VERIFIED (CI `35905489074`). S-3 GREEN — D-95. Mutants 14, M13 survives by design (D-97) |
+| 2b · U-4b finalise | 🟡 running — the unit that records a whole sale in one transaction. Carries D-96 finding 3 (VAT cross-check tolerance) |
+| 2c–2d · U-4c replay/projections → U-4d corrections | ⬜ serial, per D-93 |
 | — checkpoint carry-over | S-5 check before re-pinning to v2.0 (no effective date published) — raised by R2 review |
 | — | (superseded by D-93: U-4 splits into U-4a…U-4d, rows above) |
 | 3 · Phase verification V-1…V-8 | ⬜ |
