@@ -34,14 +34,23 @@
  * Neither reorders a numbered step; both fill a gap the brief leaves open, and both are recorded
  * here rather than left to be discovered.
  *
- *  1. **The chain tip is read AFTER `allocate`, not in I-5.** `allocate` is what takes
- *     `SELECT … FOR UPDATE` on the per-CVR counter row, and under READ COMMITTED that lock is the
- *     only thing serialising two concurrent finalisations. Reading `chainTipSignature` *before* it
- *     lets two finalisations on one register observe the SAME predecessor; they then serialise at
- *     `allocate`, and the second inserts a row whose `previous_signature` is stale — caught by
- *     `UNIQUE (chain_segment_id, previous_signature)`, but as a failed sale at the till rather than
- *     as a correct one. Read after the lock, the tip is stable. `allocate` is still step 1 and
- *     `canonicalMessage` is still step 2.
+ *  1. **The chain segment and its tip are read AFTER `allocate`, not in I-5.** `allocate` is what
+ *     takes `SELECT … FOR UPDATE` on the per-CVR counter row, and under READ COMMITTED that lock is
+ *     the only thing serialising two concurrent finalisations. Reading either before it is a race,
+ *     and both halves bite:
+ *       * **the tip** — two finalisations on one register observe the SAME predecessor, then
+ *         serialise at `allocate`, and the second inserts a row whose `previous_signature` is
+ *         stale. Caught by `UNIQUE (chain_segment_id, previous_signature)`, but as a failed sale at
+ *         the till rather than as a correct one.
+ *       * **the segment** — on a register's very first day, several concurrent sales all see "no
+ *         segments" and each opens its own. `journal_transaction_chain_fork_idx` then refuses all
+ *         but one of them, so a café's opening minutes fail. Under the lock, the second
+ *         finalisation sees the first's committed segment (READ COMMITTED re-reads per statement).
+ *     `allocate` is still step 1 and `canonicalMessage` is still step 2. What stays in I-5, before
+ *     the lock, is everything that can REFUSE — the register lookup and the signed-field checks on
+ *     `registerId` and `companyIdent` — so O-26's "refused before allocation" still holds. The
+ *     chain-segment refusals of O-1/O-25 fire after it, and cost nothing: the whole transaction
+ *     rolls back, counter row included.
  *  2. **A register's FIRST chain segment is opened after step 3, not in I-5.** Opening it needs a
  *     `signing_key_id`, and the id U-4b records is the one `currentKeyId` resolves at step 3. Doing
  *     it in I-5 would mean resolving the key twice, widening exactly the window O-22 exists to
@@ -1021,15 +1030,16 @@ export async function finaliseSale(
       } satisfies FinalisationResult;
     }
 
-    // -- I-5. Company, register, chain segment. All refusals still precede allocation. --------
+    // -- I-5. Company and register. Everything that can REFUSE still precedes allocation. -----
     const context = await readRegisterContext(tx, sale.companyId, sale.cashRegisterId);
-    const segment = await resolveOpenSegment(tx, sale.companyId, sale.cashRegisterId);
 
     // -- 1. Allocate. EXACTLY ONCE (O-4). Takes the per-CVR counter row lock. -----------------
     const nr = await deps.allocator.allocate(tx, sale.companyId);
 
-    // The chain tip, read AFTER the lock — see the module note. For a register's first segment the
-    // predecessor is the literal '0' by definition, so there is nothing to read (O-1).
+    // The chain segment and its tip, read AFTER the lock — see the module note. For a register's
+    // first segment the predecessor is the literal '0' by definition, so there is nothing to read
+    // (O-1): the head is what the WRITER puts there, not what a walk reports.
+    const segment = await resolveOpenSegment(tx, sale.companyId, sale.cashRegisterId);
     const previousSignature =
       segment === undefined ? CHAIN_HEAD_SEED : await chainTipSignature(tx, segment.id);
 
@@ -1050,20 +1060,28 @@ export async function finaliseSale(
 
     // -- 3. Sign, and BIND THE KEY (O-22). ---------------------------------------------------
     const signer = deps.signerFor(tx);
+    // ⚠️ **THE ORDER OF THESE THREE CALLS IS THE WHOLE OF O-22.** `resolve`, `currentKeyId` and
+    // `sign` each call `resolveCurrent` SEPARATELY (`dev-key-driver.ts:249-256`), so a rotation
+    // landing between any two of them records one key against a signature made by another — and the
+    // row is append-only, so that signature is unverifiable forever.
+    //
+    // `resolve` is taken FIRST and BRACKETS the other two: if the key version it saw equals the one
+    // that actually signed, then `currentKeyId` — which ran between them — resolved that same
+    // version too, because `resolveCurrent` is a deterministic function of the snapshot and the
+    // clock and the clock only moves forward. Taking `resolve` last instead would leave the
+    // `currentKeyId` → `sign` window open: both ends would agree while the id recorded came from
+    // before the rotation and the signature from after.
+    const resolved = await signer.resolve(sale.companyId, sale.cashRegisterId);
     const signingKeyId = await signer.currentKeyId(sale.companyId, sale.cashRegisterId);
     const issued = await signer.sign(sale.companyId, sale.cashRegisterId, signedMessage);
-    // `sign`, `currentKeyId` and `resolve` each call `resolveCurrent` separately
-    // (`dev-key-driver.ts:249-256`), so a rotation landing between two of them would record one key
-    // against a signature made by another. `resolve` is taken AFTER `sign` and its key version must
-    // equal the one that signed; with `currentKeyId` taken before, the three bracket each other.
-    const resolved = await signer.resolve(sale.companyId, sale.cashRegisterId);
     if (resolved.keyVersion !== issued.keyVersion) {
       throw new FinaliseError(
         'rotation-during-finalisation',
         'signingKey',
-        `the signature was made with key version ${JSON.stringify(issued.keyVersion)} but the ` +
-          `register now resolves to ${JSON.stringify(resolved.keyVersion)}. Recording the wrong ` +
-          'key id against a signature makes it unverifiable forever, in an append-only journal.',
+        `the register resolved to key version ${JSON.stringify(resolved.keyVersion)} when this ` +
+          `finalisation began and the signature was made with ${JSON.stringify(issued.keyVersion)}. ` +
+          'A rotation landed mid-finalisation; recording the wrong key id against a signature makes ' +
+          'it unverifiable forever, in an append-only journal. Retry the whole transaction.',
       );
     }
     // Runs BEFORE append (§2.1 step 3), so an unverifiable signature can never be persisted (O-22).
