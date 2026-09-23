@@ -2282,3 +2282,38 @@ structural changes inside the signing path and are the ones the review was told 
     is U-4c's. `finalise-order-is-fixed` asserts the order up to step 6 **and** that `project` is not
     called, so U-4c must extend both together.
 **Mutation:** 26 mutants, 26 killed, 0 survivors (D-97's format). **Confidence:** high overall.
+
+## D-99 · U-4b review: tenant scope on idempotency, and Σ lines must reconcile with the signed header
+**Date:** 2026-09-23 · **Phase:** build (driver) · **Source:** U-4b code review, BLOCKED at `5a6f83a`
+**Finding 1 (HIGH), fixed before merge — the most serious defect found in this run.** The idempotency
+pre-check looked a transaction up by `event_id` alone, with **no company predicate**, and returned the
+row wholesale: signed message, signature, `nr`, the full payload including the receipt context
+(`cvr`, seller name, location name) and the stored receipt bytes. A till belonging to company A
+submitting an `eventId` that exists under company B would have received **B's signed statutory record
+and printable receipt**, marked `replayed: true`, with no error. Reachable through a cloned device
+config, a replayed dump, a seeded fixture, or any client that mints ids non-randomly.
+**Decided:** compare `companyId` and `cashRegisterId` against the stored row and **refuse** on
+mismatch — never fall through to a fresh finalisation, because the `eventId` is genuinely taken.
+**Not an §1 stop that was missed:** the diff changes no authentication or permission mechanism, and
+the product has no API surface yet. It is a tenant-isolation boundary on a multi-store product, and it
+must be closed before any API reaches `finaliseSale`. **Recorded here so that requirement is not lost
+when items 4 and 14 build that surface.**
+**Finding 2 (MEDIUM), decided: Σ lines must equal the signed header exactly.** Nothing tied the lines
+to `transAmntInMinor`/`transAmntExMinor`, and the renderer deliberately prints those from the signed
+header rather than re-summing them. A one-line sale of 100,00 under a header of 125,00 would have been
+signed, appended and **printed with a VAT base contradicting the TOTAL two rows below it**, on an
+append-only row. Both sums are now reconciled exactly, refused before allocation.
+**Alternative not taken:** a tolerance. Per-line rounding is legitimate *within* a line's own VAT
+derivation (that is §7.11's job); a header that disagrees with its own lines is not rounding, it is a
+different sale.
+**Finding 3, decided: implement the brief as written** — read the recorded key by id rather than
+arguing that two `resolveAt` calls must agree. `resolveAt` orders by `valid_from DESC` over possibly
+overlapping windows, so selection can move backwards when a newer bounded key expires, leaving the
+recorded `signing_key_id` naming a key that did not sign. A `byId` read closes it without argument.
+**Finding 4, decided: document, do not loosen.** §7.11's ±2 tolerance refuses a till that rounds VAT
+per unit and multiplies. Refusing is right; the caller obligation ("line amounts are derived at line
+level, never per unit × qnt") now belongs in CONTRACT §7.11 with a worked example.
+**Findings 5 and 6:** validate the `eventId` format at ingress; add `ON CONFLICT DO NOTHING` plus an
+assert to the raw `chain_segment` insert, which today is safe only because `allocate`'s per-CVR
+`FOR UPDATE` serialises it.
+**Confidence:** high on all six.
