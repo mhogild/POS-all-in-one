@@ -25,7 +25,6 @@ import {
   asTransId,
   type CurrencyCode,
   type EventId,
-  type TransId,
 } from '../../src/contract/types';
 import type { FinaliseDeps, FinaliseSaleInput } from '../../src/core/finalise';
 import { buildTaxRule } from '../../src/core/tax';
