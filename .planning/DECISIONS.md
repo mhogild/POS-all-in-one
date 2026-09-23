@@ -2211,3 +2211,31 @@ on disk, which under this project's reporting rule makes them **unproven, not pa
 is being recorded before merge.
 **Noted, not acted on (finding 5, LOW):** the spike's outer `db.transaction` is not under `guarded()`;
 vitest's 30 s timeout bounds it, so it fails rather than hangs CI.
+
+## D-97 · U-4a's mutation list, recorded in full — including the one that survives by design
+**Date:** 2026-09-23 · **Phase:** build (U-4a) · **Closes:** D-96's "unproven, not passed" record gap
+The U4-BRIEF §6 merge gate requires a mutation list, and narrating it is not recording it. All 14 are
+re-executable from the runner the coder left (`mutate.mjs`, `mutate2.mjs`).
+| # | Mutation | Killed by |
+|---|---|---|
+| M1 | coerce `number` → `bigint` in `assertMinorUnits` | `money-boundary-refuses-number-at-runtime` |
+| M2 | delete one `@ts-expect-error` in `money.typecheck.ts` | `npm run typecheck` |
+| M3 | drop the `value < 0n` check | `negative-magnitude-refused-at-the-money-boundary` |
+| M4 | allow a one-øre tolerance in `assertTendersBalanceHeader` | `refuses a one-øre difference` |
+| M5 | emit optional keys by spread, remove both `undefined` guards | `tax-rule-builder-never-emits-undefined-keys` |
+| M6 | `vatBasAmnt` reads the inclusive amount | `tax-rule-v1-derives-ctline-vat` |
+| M7 | make `label` optional in `buildTaxRule` | `every-tax-rule-has-a-label` |
+| M8 | build the signer over the driver handle, not `signerFor(tx)` | `sign-inside-finalisation-transaction` (guard timeout, 5027 ms) |
+| M9 | `assertTaxRuleV1` stops emitting `accId` | **SURVIVED first** — test compared the rule to its own builder's output; replaced with a literal expectation, now killed in both tax files |
+| M10 | bind the probe's signer to `tx` | `driver-handle-key-store-does-not-see-the-finalisation-snapshot` |
+| M11 | remove the shared digit bound | `refuses-a-rate-that-cannot-render-as-a-schema-valid-vatPerc` |
+| M12 | read-back door bypasses the gate | same test |
+| M13 | builder door bypasses the gate | **SURVIVES, by design and not claimed as killed** — `buildTaxRule` ends in `return assertTaxRuleV1(...)`, so no test can distinguish the two doors. The direct call is deliberate redundancy; the property is carried by M11 and M12 |
+| M14 | `guarded()` misreports a throw as `timed-out` | the new classification test |
+**Also decided:** spike assertion 3 stays an **inert guard**. Making it execute on Postgres would mean
+asking for a register with no committed key, which destroys S-3's best evidence — that the
+handle-bound signer succeeds *silently with the wrong key*. Instead the coder added a test that the
+`guarded()` machinery classifies a real rejection as `threw` rather than swallowing it into
+`timed-out`, which is the failure that could let assertion 2 pass for a hang that never happened.
+**Confidence:** high. **Worth carrying to retro:** M9 is the second self-comparing test found in this
+run, and both were found by mutation rather than by review.
