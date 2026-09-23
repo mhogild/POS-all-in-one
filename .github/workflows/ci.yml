@@ -100,3 +100,30 @@ jobs:
         run: npm test
         env:
           DATABASE_URL: postgres://pos:pos@localhost:5432/pos_test
+
+      # ---- VERIFIER'S OWN SMOKE (throwaway branch only; not part of the unit) ----------------
+      - name: Verifier smoke — PGlite, TZ=UTC
+        run: npx vitest run tests/zz-verifier-smoke.test.ts --reporter=verbose --silent=false
+        env:
+          TZ: UTC
+          VERIFIER_KEY_FILE: /tmp/vkey.json
+
+      - name: Verifier smoke — PGlite, TZ=Pacific/Kiritimati
+        run: npx vitest run tests/zz-verifier-smoke.test.ts --reporter=verbose --silent=false
+        env:
+          TZ: Pacific/Kiritimati
+          VERIFIER_KEY_FILE: /tmp/vkey.json
+
+      - name: Verifier smoke — Postgres 17, TZ=UTC
+        run: npx vitest run tests/zz-verifier-smoke.test.ts --reporter=verbose --silent=false
+        env:
+          DATABASE_URL: postgres://pos:pos@localhost:5432/pos_test
+          TZ: UTC
+          VERIFIER_KEY_FILE: /tmp/vkey.json
+
+      - name: Verifier smoke — Postgres 17, TZ=Pacific/Kiritimati
+        run: npx vitest run tests/zz-verifier-smoke.test.ts --reporter=verbose --silent=false
+        env:
+          DATABASE_URL: postgres://pos:pos@localhost:5432/pos_test
+          TZ: Pacific/Kiritimati
+          VERIFIER_KEY_FILE: /tmp/vkey.json
