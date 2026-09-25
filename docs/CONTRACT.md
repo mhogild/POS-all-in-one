@@ -50,7 +50,8 @@ is changed.** Three new modules and five new sections:
 - **`src/core/receipt-source.ts`** — `receiptSourceFromPayload(payload)`, the one payload →
   `ReceiptSource` mapping, shared by finalisation, replay and AC-3 re-derivation.
 - New sections: **§7.7** payload v1 · **§7.8** the finalisation order with real signatures ·
-  **§7.9** the `transType` vocabulary · **§7.10** NFC at ingress · **§7.11** the VAT cross-check.
+  **§7.9** the `transType` vocabulary · **§7.10** NFC at ingress · **§7.11** the VAT cross-check and
+  the caller obligation it implies.
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` · `src/db/port.ts`.
@@ -737,9 +738,21 @@ export async function finaliseSale(
 > the human**.
 
 **Ingress, before the transaction opens.** NFC (§7.10), then every refusal that does not need the
-database: amounts, the VAT cross-check (§7.11), the tax rules, the `nr` sequences, Σ tenders =
-header exactly (§7 R-8), the Flags, and the signed-field rules on `transId` and `empId` (§6.4). A
-refusal here costs no connection, no lock and no number.
+database: amounts, the VAT cross-check (§7.11), the tax rules, the `nr` sequences, the Flags, the
+signed-field rules on `transId` and `empId` (§6.4), the `uuid` shape of `eventId`, `companyId`,
+`cashRegisterId` and `employeeId` — and **two exact reconciliations**:
+
+* **Σ tenders = the header's inclusive amount** (§7 R-8). Cash rounding, when it lands, is its own
+  tender, never an adjustment to a line.
+* **Σ line inclusive = `transAmntInMinor` AND Σ line exclusive = `transAmntExMinor`.** `render`
+  prints the totals from the SIGNED HEADER and never re-sums the lines, so without this a one-line
+  sale of 100,00 under a header of 125,00 is signed, appended and printed with a VAT block whose
+  base contradicts the TOTAL two rows below it — permanently, and XSD-valid. Exact on both sides:
+  these are the amounts as RECORDED, and a sum of recorded integers either equals the recorded
+  header or the document does not add up. See §7.11's caller obligation for what that requires of a
+  till.
+
+A refusal here costs no connection, no lock and no number.
 
 **Inside the one transaction**, in order: the **idempotency pre-check** on `event_id` (no
 allocation, no signing — a client retry must not burn a number) → the company and register lookup,
@@ -773,11 +786,28 @@ the only place AC-6 can be enforced. A register whose **first** segment is seede
 than reseeded: re-seeding a register that has already chained is **U16**, which item 2b does not
 resolve.
 
-**The recorded key is bound to the key that signed.** `resolve`, `currentKeyId` and `sign` each
-resolve separately, so `resolve` is taken **first** and brackets the other two: if the version it
-saw is not the version that signed, finalisation **aborts**. `verifyAgainstCertificate` then runs
-**before** append, so an unverifiable signature can never be persisted — the row is append-only and
-cannot be re-signed.
+**The idempotency pre-check is NOT tenant-scoped, so the caller checks ownership.**
+`journal_transaction.event_id` is UNIQUE **globally**, not per company, and the repository lookup
+carries no company predicate — correctly. Finalisation therefore compares the submitted
+`companyId` and `cashRegisterId` against the existing row and **refuses** on either mismatch,
+rather than returning it or falling through to a fresh finalisation. Without it, a till submitting
+an event id that exists under another tenant receives that tenant's signed message, signature, `nr`,
+receipt bytes and `receiptContext` snapshot, with `replayed: true` and no error.
+
+**The recorded key is bound to the key that signed, by reading it back by id.** `currentKeyId` and
+`sign` resolve separately, so finalisation reads `byId(signingKeyId)` — the key the row will
+name — requires its version to be the version that signed, and runs `verifyAgainstCertificate`
+against **that key's** certificate, **before** append. An unverifiable signature can never be
+persisted; the row is append-only and cannot be re-signed.
+
+> ⚠️ **Why by id and not by a second `resolve`.** `resolveAt` orders `valid_from DESC` over windows
+> the schema lets **overlap**, so when a newer bounded key expires the selection moves *back* to an
+> older unbounded one. Key selection is therefore **not monotone in the clock even when the clock
+> is**, and a bracketing pair of resolutions can agree with each other while the call between them
+> saw a different key — recording one key against a signature made by another. One read by id needs
+> no such argument. `FinaliseDeps.signerFor` returns `FinalisationSigner`: `SigningPort` plus
+> `currentKeyId` and `byId`. Both extras read **public** material only; `src/core` constructs none
+> of it and holds no key-loading path.
 
 ### 7.9 The `transType` vocabulary (added in 1.4.0, U-4b)
 
@@ -836,6 +866,31 @@ the miss is exactly `δ·(1 + r/10000)` for `|δ| < 1`. **The slack is derived f
 chosen**, so it stays correct above 100 % where a fixed constant would begin refusing lawful lines,
 and it **does not scale with the amount**: ±0,02 kr on a line of any size, because a percentage
 window would hide exactly the defect this exists to catch.
+
+> ### ⚠️ The caller obligation this implies — read it before wiring a till
+>
+> **A line's amounts are derived AT LINE LEVEL. Never as a per-unit amount rounded and then
+> multiplied by a quantity.**
+>
+> The tolerance is **absolute**, so a till that rounds per unit and multiplies is refused at ingress
+> as soon as the quantity is large enough — and **refusing is correct**, because the line it
+> produced really does not carry the VAT its own rule claims. Worked example, **50 × 9,99 kr incl.
+> at 25 %**:
+>
+> | | rounded per unit, then × 50 | derived at line level |
+> |---|---|---|
+> | inclusive | `999 × 50 = 49 950` | `49 950` |
+> | exclusive | `round(999 × 10000/12500) = 799`, `× 50 = 39 950` | `round(49 950 × 10000/12500) = 39 960` |
+> | VAT recorded (`in − ex`) | `10 000` — **100,00 kr** | `9 990` — **99,90 kr** |
+> | 25 % of the recorded exclusive amount | 99,88 kr → **out by 12 øre, refused** | 99,90 kr → inside the window |
+>
+> The per-unit route overstates the VAT by 12 øre on one line, and the error grows with the
+> quantity — at 500 units it is 1,20 kr. That is a real discrepancy on a statutory document, not a
+> presentation difference. **Multiply first, round once.**
+>
+> This is also why §7.8 requires Σ lines to equal the signed header **exactly** on both sides: a
+> till that derives at line level lands on an exact total by construction, and one that does not
+> finds out at the boundary rather than at a counter on a Saturday.
 
 ---
 
