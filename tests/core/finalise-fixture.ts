@@ -26,7 +26,7 @@ import {
   type CurrencyCode,
   type EventId,
 } from '../../src/contract/types';
-import type { FinaliseDeps, FinaliseSaleInput } from '../../src/core/finalise';
+import type { FinaliseDeps, FinalisationSigner, FinaliseSaleInput } from '../../src/core/finalise';
 import { buildTaxRule } from '../../src/core/tax';
 import { createCounterAllocator } from '../../src/numbering/counter-allocator';
 import { createDb, type Db, type DbDriver } from '../../src/db/port';
@@ -103,9 +103,22 @@ export const privateKeys = new InMemoryPrivateKeyProvider();
  * S-3 (D-95) measured what the alternative does: PGlite HANGS, and real Postgres signs silently
  * with the previously committed key version.
  */
-export function signerFor(clock: () => Date = () => FIXED_NOW) {
-  return (tx: Db): DevKeySigningDriver =>
-    new DevKeySigningDriver(new DbSigningKeyStore(tx, clock), privateKeys);
+export function signerFor(clock: () => Date = () => FIXED_NOW): (tx: Db) => FinalisationSigner {
+  return (tx: Db): FinalisationSigner => {
+    // ONE store, bound to `tx`, behind both the driver and the `byId` lookup — so the key the row
+    // names is read from the same snapshot the signature was made in.
+    const keys = new DbSigningKeyStore(tx, clock);
+    const driver = new DevKeySigningDriver(keys, privateKeys);
+    return {
+      resolve: (companyId, registerId) => driver.resolve(companyId, registerId),
+      sign: (companyId, registerId, message) => driver.sign(companyId, registerId, message),
+      currentKeyId: (companyId, registerId) => driver.currentKeyId(companyId, registerId),
+      // `DevKeySigningDriver` does not expose this, and it is U-2's file — not U-4b's to widen. The
+      // composition happens HERE, at the wiring, which is exactly where `FinalisationSigner` is
+      // meant to be satisfied: `src/core` declares the capability and constructs none of it.
+      byId: (signingKeyId) => keys.byId(signingKeyId),
+    };
+  };
 }
 
 export function deps(overrides: Partial<FinaliseDeps> = {}): FinaliseDeps {

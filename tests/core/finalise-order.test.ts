@@ -116,6 +116,10 @@ function recordingDeps(log: string[], overrides: Partial<import('../../src/core/
           log.push('currentKeyId');
           return signer.currentKeyId(companyId, registerId);
         },
+        byId: async (signingKeyId: string) => {
+          log.push('byId');
+          return signer.byId(signingKeyId);
+        },
       };
     },
   };
@@ -316,6 +320,7 @@ describe(`U-4b · allocation (${LEG})`, () => {
             return {
               resolve: signer.resolve.bind(signer),
               currentKeyId: signer.currentKeyId.bind(signer),
+              byId: signer.byId.bind(signer),
               sign: async () => {
                 throw new Error('the signing service is down');
               },

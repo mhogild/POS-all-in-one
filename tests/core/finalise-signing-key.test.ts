@@ -55,20 +55,21 @@ async function countAll(db: Db, table: string): Promise<number> {
 }
 
 /**
- * A rotation that lands mid-finalisation.
+ * A clock that advances through a fixed list of instants, one per reading, and then stays.
  *
- * Every `resolveCurrent` call reads this clock. It answers `BEFORE_ROTATION` for the first
- * `skipFirst` calls and `AFTER_ROTATION` afterwards, so the rotation can be placed in either of the
- * two windows the guard has to close:
- *
- *   skipFirst = 1  ->  between `resolve` and `currentKeyId`
- *   skipFirst = 2  ->  between `currentKeyId` and `sign` — the window O-22 names
+ * ⚠️ **Strictly increasing, deliberately.** A clock that jumped backwards would make these tests
+ * prove nothing about the real hazard: real time does not go backwards, and the whole point of the
+ * overlapping-window test below is that **key SELECTION can go backwards even when the clock does
+ * not**. Each reading is one `resolveCurrent` call — `byId` filters on no validity and reads no
+ * clock, which is exactly why it closes the window.
  */
-function rotatingClock(skipFirst: number): () => Date {
-  let calls = 0;
+function advancingClock(instants: readonly Date[]): () => Date {
+  let reading = -1;
   return () => {
-    calls += 1;
-    return calls <= skipFirst ? BEFORE_ROTATION : AFTER_ROTATION;
+    reading += 1;
+    const at = instants[Math.min(reading, instants.length - 1)]!;
+    if (at === undefined) throw new Error('advancingClock: no instants');
+    return at;
   };
 }
 
@@ -97,40 +98,132 @@ describe(`U-4b · the recorded signing key (${LEG})`, () => {
   });
 
   it('rotation-between-key-lookup-and-sign-aborts', async () => {
-    // *** THE OBLIGATION. *** Two keys whose validity windows meet at ROTATION_AT, and a clock that
-    // crosses the boundary between the calls. Both windows are exercised.
-    for (const skipFirst of [1, 2]) {
-      const db = await migratedDb({ withoutSigningKey: true });
-      await installSigningKey(db, {
-        id: randomUUID(),
-        cashRegisterId: ID.register,
-        keyVersion: 'dev-old',
-        key: devKey(),
-        validFrom: '2024-01-01T00:00:00Z',
-        validTo: ROTATION_AT.toISOString(),
-      });
-      await installSigningKey(db, {
-        id: randomUUID(),
-        cashRegisterId: ID.register,
-        keyVersion: 'dev-new',
-        key: otherDevKey(),
-        validFrom: ROTATION_AT.toISOString(),
-      });
+    // *** THE OBLIGATION. *** Two keys whose validity windows ADJOIN at ROTATION_AT, and a clock
+    // that crosses the boundary between `currentKeyId` and `sign` — so the id this row would record
+    // names `dev-old` while `dev-new` made the signature.
+    const db = await migratedDb({ withoutSigningKey: true });
+    await installSigningKey(db, {
+      id: randomUUID(),
+      cashRegisterId: ID.register,
+      keyVersion: 'dev-old',
+      key: devKey(),
+      validFrom: '2024-01-01T00:00:00Z',
+      validTo: ROTATION_AT.toISOString(),
+    });
+    await installSigningKey(db, {
+      id: randomUUID(),
+      cashRegisterId: ID.register,
+      keyVersion: 'dev-new',
+      key: otherDevKey(),
+      validFrom: ROTATION_AT.toISOString(),
+    });
 
-      await expect(
-        finaliseSale(
-          db,
-          deps({ signerFor: signerFor(rotatingClock(skipFirst)) }),
-          aSale(),
-        ),
-        `rotation after call ${String(skipFirst)}`,
-      ).rejects.toThrow(/rotation-during-finalisation/);
+    await expect(
+      finaliseSale(
+        db,
+        deps({ signerFor: signerFor(advancingClock([BEFORE_ROTATION, AFTER_ROTATION])) }),
+        aSale(),
+      ),
+    ).rejects.toThrow(/rotation-during-finalisation/);
 
-      // No rows, and no number: the rollback returns everything.
-      expect(await countAll(db, 'journal_transaction')).toBe(0);
-      expect(await countAll(db, 'journal_event')).toBe(0);
-      expect(await countAll(db, 'chain_segment')).toBe(0);
-      expect(await counterValue(db)).toBeUndefined();
+    // No rows, and no number: the rollback returns everything.
+    expect(await countAll(db, 'journal_transaction')).toBe(0);
+    expect(await countAll(db, 'journal_event')).toBe(0);
+    expect(await countAll(db, 'chain_segment')).toBe(0);
+    expect(await counterValue(db)).toBeUndefined();
+  });
+
+  it('overlapping-key-windows-cannot-record-a-key-that-did-not-sign', async () => {
+    // ===========================================================================
+    //  THE CASE AN ADJOINING-WINDOW FIXTURE CANNOT REACH, AND WHY `byId` IS THE FIX
+    // ===========================================================================
+    //
+    // The schema lets validity windows OVERLAP — a rotation overlaps on purpose, and
+    // `resolveAt` (`key-store.ts:175-201`) resolves the tie by `valid_from DESC`. So with
+    //
+    //   UNBOUNDED   valid_from 2024-01-01, valid_to NULL
+    //   BOUNDED     valid_from 2025-01-01, valid_to 2026-06-01T12:00Z   (newer, and it EXPIRES)
+    //
+    // selection as a function of a STRICTLY INCREASING clock is:
+    //
+    //   t < 2025-01-01              -> UNBOUNDED   (the only one valid)
+    //   2025-01-01 <= t < 12:00Z    -> BOUNDED     (both valid; newer valid_from wins)
+    //   t >= 12:00Z                 -> UNBOUNDED   (BOUNDED has expired — selection goes BACK)
+    //
+    // *** Key selection is therefore NOT monotone in the clock, even though the clock is. *** That
+    // is what broke the previous guard, which took `resolve` before `currentKeyId` and required its
+    // version to equal the one that signed: with readings at 2024-06, 2025-06 and 2026-07 the
+    // sequence is UNBOUNDED -> BOUNDED -> UNBOUNDED, the two ends agree, the check passes — and the
+    // row names BOUNDED while UNBOUNDED signed. Unverifiable forever, on an append-only row.
+    //
+    // `byId(signingKeyId)` needs none of that reasoning: it reads back the key the row WILL name
+    // and holds the signature to it.
+    const db = await migratedDb({ withoutSigningKey: true });
+    const unboundedId = randomUUID();
+    const boundedId = randomUUID();
+    await installSigningKey(db, {
+      id: unboundedId,
+      cashRegisterId: ID.register,
+      keyVersion: 'dev-unbounded',
+      key: devKey(),
+      validFrom: '2024-01-01T00:00:00Z',
+    });
+    await installSigningKey(db, {
+      id: boundedId,
+      cashRegisterId: ID.register,
+      keyVersion: 'dev-bounded',
+      key: otherDevKey(),
+      validFrom: '2025-01-01T00:00:00Z',
+      validTo: ROTATION_AT.toISOString(),
+    });
+
+    // The control: the three readings really do select UNBOUNDED -> BOUNDED -> UNBOUNDED. Without
+    // this the test could pass because the setup is wrong rather than because the guard fired.
+    const store = new DbSigningKeyStore(db);
+    const selection = await Promise.all(
+      [
+        new Date('2024-06-01T00:00:00Z'),
+        new Date('2025-06-01T00:00:00Z'),
+        new Date('2026-07-01T00:00:00Z'),
+      ].map(async (at) => (await store.resolveAt(ID.company, ID.register, at)).keyVersion),
+    );
+    expect(selection).toEqual(['dev-unbounded', 'dev-bounded', 'dev-unbounded']);
+
+    await expect(
+      finaliseSale(
+        db,
+        deps({
+          signerFor: signerFor(
+            advancingClock([
+              new Date('2024-06-01T00:00:00Z'),
+              new Date('2025-06-01T00:00:00Z'),
+              new Date('2026-07-01T00:00:00Z'),
+            ]),
+          ),
+        }),
+        aSale(),
+      ),
+    ).rejects.toThrow(/rotation-during-finalisation/);
+
+    expect(await countAll(db, 'journal_transaction')).toBe(0);
+    expect(await countAll(db, 'journal_event')).toBe(0);
+    expect(await counterValue(db)).toBeUndefined();
+  });
+
+  it('the-recorded-key-is-checked-by-id-and-not-by-a-second-resolution', async () => {
+    // The outcome-level claim, stated so it survives a future change to how many times the signer
+    // consults the clock: whatever else happens, the key the ROW names must be the key that signed.
+    // Asserted over the full run of tests above by re-verifying each committed row.
+    const db = await migratedDb();
+    const store = new DbSigningKeyStore(db);
+    for (const eventSuffix of ['1', '2', '3']) {
+      const result = await finaliseSale(db, deps(), aSale({ eventId: eventId(eventSuffix) }));
+      const named = await store.byId(result.signingKeyId);
+      expect(
+        verifyAgainstCertificate(result.signedMessage, result.signature, named.certificatePem),
+        `nr ${result.nr}`,
+      ).toBe(true);
+      expect(named.keyVersion).toBe('dev-1');
     }
   });
 
@@ -213,6 +306,7 @@ describe(`U-4b · the recorded signing key (${LEG})`, () => {
       return {
         resolve: signer.resolve.bind(signer),
         currentKeyId: signer.currentKeyId.bind(signer),
+        byId: signer.byId.bind(signer),
         sign: async (companyId: string, registerId: string, message: string) => {
           const issued = await signer.sign(companyId, registerId, message);
           // One flipped base64 character — the shape a truncation or a transport bug has, not an

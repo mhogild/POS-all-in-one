@@ -516,11 +516,41 @@ export interface FinaliseSaleInput {
   readonly payments: readonly FinalisePaymentInput[];
 }
 
+/**
+ * What finalisation needs from a signer, and nothing more.
+ *
+ * `SigningPort` (frozen, U-2) plus the two lookups `journal_transaction.signing_key_id` requires
+ * and the port deliberately does not carry. **Both are reads of PUBLIC material** — a key id and a
+ * certificate. Nothing here can sign, and `src/core` constructs none of it: the caller supplies the
+ * whole thing, so no key-loading path exists in this module (ESCALATION §1, D-56).
+ */
+export interface FinalisationSigner extends SigningPort {
+  /** The `signing_key.id` a signature should be recorded against (`dev-key-driver.ts:249-256`). */
+  currentKeyId(companyId: string, cashRegisterId: string): Promise<string>;
+  /**
+   * The key a given `signing_key.id` names — **by id, with no validity filter**.
+   *
+   * ⚠️ This is what binds the RECORDED key to the key that SIGNED, and it replaces an argument
+   * that did not hold. The previous version took `resolve` before `currentKeyId` and required its
+   * key version to equal the one that signed, reasoning that a bracketing pair implies the call
+   * between them saw the same key. **That assumes selection is monotone in the clock, and it is
+   * not.** `resolveAt` (`key-store.ts:180`) orders `valid_from DESC` over windows the schema lets
+   * OVERLAP, so when a newer bounded key expires the selection moves BACK to an older unbounded
+   * one — and `resolve → B, currentKeyId → A, sign → B` is reachable under a strictly increasing
+   * clock. Both ends agree, the check passes, and the row names A while B signed.
+   *
+   * One read by id closes it outright: the version is compared to the one that signed, and the
+   * signature is verified against **that key's** certificate rather than a separately resolved one.
+   * No window, and no argument.
+   */
+  byId(signingKeyId: string): Promise<{ readonly keyVersion: string; readonly certificatePem: string }>;
+}
+
 export interface FinaliseDeps {
   readonly allocator: CounterNumberAllocator;
   /**
    * A **FACTORY over `tx`** (§2.0, §7 R-2, spike S-3 / D-95), typically
-   * `(tx) => new DevKeySigningDriver(new DbSigningKeyStore(tx), keys)`.
+   * `(tx) => { const keys = new DbSigningKeyStore(tx); … }`.
    *
    * ⚠️ *** NOT a signer built once over the driver handle. *** `DbSigningKeyStore` reads through
    * whichever `Db` it was constructed with. On PGlite a handle-bound store HANGS inside an open
@@ -528,9 +558,7 @@ export interface FinaliseDeps {
    * reads `signing_key` OUTSIDE the finalisation snapshot — **signing silently with the previously
    * committed key version, with nothing failing.** That was measured, on both legs, in S-3.
    */
-  readonly signerFor: (
-    tx: Db,
-  ) => SigningPort & { currentKeyId(companyId: string, cashRegisterId: string): Promise<string> };
+  readonly signerFor: (tx: Db) => FinalisationSigner;
   /** `finalised_at` and `chain_segment.opened_at` only. It is NOT the transaction's own time. */
   readonly now: () => Date;
 }
@@ -1060,38 +1088,40 @@ export async function finaliseSale(
 
     // -- 3. Sign, and BIND THE KEY (O-22). ---------------------------------------------------
     const signer = deps.signerFor(tx);
-    // ⚠️ **THE ORDER OF THESE THREE CALLS IS THE WHOLE OF O-22.** `resolve`, `currentKeyId` and
-    // `sign` each call `resolveCurrent` SEPARATELY (`dev-key-driver.ts:249-256`), so a rotation
-    // landing between any two of them records one key against a signature made by another — and the
-    // row is append-only, so that signature is unverifiable forever.
+    // ⚠️ **O-22, AND THE WHOLE OF IT IS THE `byId` READ.** `currentKeyId` and `sign` each call
+    // `resolveCurrent` SEPARATELY (`dev-key-driver.ts:249-256`), so a rotation landing between them
+    // records one key against a signature made by another — and the row is append-only, so that
+    // signature is unverifiable forever.
     //
-    // `resolve` is taken FIRST and BRACKETS the other two: if the key version it saw equals the one
-    // that actually signed, then `currentKeyId` — which ran between them — resolved that same
-    // version too, because `resolveCurrent` is a deterministic function of the snapshot and the
-    // clock and the clock only moves forward. Taking `resolve` last instead would leave the
-    // `currentKeyId` → `sign` window open: both ends would agree while the id recorded came from
-    // before the rotation and the signature from after.
-    const resolved = await signer.resolve(sale.companyId, sale.cashRegisterId);
+    // The binding is made by reading back the key the ROW WILL NAME, by id, and holding the
+    // signature to it. There is no window to reason about: the version must be the one that signed,
+    // and the certificate the signature is verified against is that key's own. See the note on
+    // `FinalisationSigner.byId` for the bracketing argument this replaced and why it did not hold.
     const signingKeyId = await signer.currentKeyId(sale.companyId, sale.cashRegisterId);
     const issued = await signer.sign(sale.companyId, sale.cashRegisterId, signedMessage);
-    if (resolved.keyVersion !== issued.keyVersion) {
+    const recorded = await signer.byId(signingKeyId);
+    if (recorded.keyVersion !== issued.keyVersion) {
       throw new FinaliseError(
         'rotation-during-finalisation',
         'signingKey',
-        `the register resolved to key version ${JSON.stringify(resolved.keyVersion)} when this ` +
-          `finalisation began and the signature was made with ${JSON.stringify(issued.keyVersion)}. ` +
-          'A rotation landed mid-finalisation; recording the wrong key id against a signature makes ' +
-          'it unverifiable forever, in an append-only journal. Retry the whole transaction.',
+        `the key this transaction would record (${signingKeyId}) is version ` +
+          `${JSON.stringify(recorded.keyVersion)}, but the signature was made with ` +
+          `${JSON.stringify(issued.keyVersion)}. A rotation landed mid-finalisation; recording the ` +
+          'wrong key id against a signature makes it unverifiable forever, in an append-only ' +
+          'journal. Retry the whole transaction.',
       );
     }
     // Runs BEFORE append (§2.1 step 3), so an unverifiable signature can never be persisted (O-22).
-    // This is the authority's own re-verification path: the certificate, not a key held in-process.
-    if (!verifyAgainstCertificate(signedMessage, issued.signature, resolved.certificatePem)) {
+    // Verified against the certificate of the key the ROW NAMES — the exact re-verification an
+    // auditor performs in year four — rather than against a separately resolved one, which is what
+    // makes "the recorded key is the key that signed" a checked fact instead of an inference.
+    if (!verifyAgainstCertificate(signedMessage, issued.signature, recorded.certificatePem)) {
       throw new FinaliseError(
         'unverifiable-signature',
         'signature',
-        'does not verify against the certificate resolved for this register. It would be ' +
-          'unverifiable forever: the row is append-only and cannot be re-signed.',
+        `does not verify against the certificate of signing key ${signingKeyId}, which is the key ` +
+          'this row would name. It would be unverifiable forever: the row is append-only and ' +
+          'cannot be re-signed.',
       );
     }
 
