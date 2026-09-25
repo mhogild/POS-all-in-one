@@ -2317,3 +2317,37 @@ level, never per unit × qnt") now belongs in CONTRACT §7.11 with a worked exam
 assert to the raw `chain_segment` insert, which today is safe only because `allocate`'s per-CVR
 `FOR UPDATE` serialises it.
 **Confidence:** high on all six.
+
+## D-100 · U-4b fix round: four judgement calls, and two facts for the record
+**Date:** 2026-09-25 · **Phase:** build (U-4b fix round at `c0effbb`) · **Gates:** delta review and delta verification running
+**Adopted:**
+1. **Finding 5 scoped wider than asked.** `companyId`, `cashRegisterId` and `employeeId` carry the
+   identical defect the `eventId` fix closes — a driver error late in finalisation, naming no field —
+   so all four are validated as one class. **`transId` is deliberately NOT uuid-checked:** §4.1 makes
+   it a free `IdentificationString36` over a `text` column. Correct call.
+2. **Finding 3's shape.** Closing it needs the key *version* behind a `signing_key_id`, which
+   `SigningPort` does not carry. Rather than let `src/core` read `signing_key` — which the unit's own
+   `src-core-never-reads-key-material` test forbids — the coder widened the **injected** signer type
+   (`SigningPort` + `currentKeyId` + `byId`, both public-material reads) and composed at the wiring.
+   `DevKeySigningDriver` untouched, no key-loading path in `src/core`, §1 tripwire intact.
+3. **Finding 2 not loosened and not escalated.** The coder searched for a legitimate Danish case that
+   exact Σ-lines-equals-header reconciliation would wrongly refuse and found none: cash rounding is a
+   **tender** (R-8) and never reaches a line, and §7.11's tolerance governs how a line's amounts are
+   *derived*, not whether already-recorded amounts add up. The verifier is testing that reasoning
+   independently, because a false refusal at a counter is worse than the defect.
+4. **Commit hygiene:** six findings first landed as one bundle, then were split into three atomic
+   commits with the final tree verified byte-identical to the bundle.
+**For the record, two things that must not be rounded up:**
+- **A second self-satisfying test, found by mutation, not by review (M27).** Dropping the *inclusive*
+  reconciliation left `lines-must-sum-to-the-signed-header-exactly` green, because both cases were
+  caught by the *exclusive* guard. Fixed with a case built from two lines at the **top** of §7.11's
+  ±2 window — individually lawful — so Σ exclusive matches exactly while the accumulated 4 øre makes
+  Σ inclusive miss. **Third occurrence of this pattern in the run** (M9, M27, and U-4a's original
+  round trip). Every one was found by mutation testing. Carry to `/agent-team:retro`.
+- **A background `npm test` reported 6 failures while files were being rewritten underneath it**
+  (a bogus 170 000 s duration). Discarded and re-run clean at 735 passed. Recorded because it appeared
+  in the coder's output and a later reader could mistake it for a real failure.
+**From the U-4b verification, carried to checkpoint:** during the October DST transition two distinct
+instants render the same `trans_date` + `trans_time`, so that pair alone cannot separate them — only
+`occurred_at` / the payload can. This follows the authority's own field set and is **not a defect**,
+but item 16's export and any reconciliation work must not assume the pair is unique.
