@@ -713,7 +713,24 @@ function uuid(value: unknown, field: string): string {
         'driver at INSERT time — after a consecutive number has been drawn.',
     );
   }
-  return text;
+  // ⚠️ *** LOWERCASED, AND THE REASON IS THE IDEMPOTENT RETRY PATH. ***
+  //
+  // The pattern above accepts `A-F`, because a uuid is case-insensitive and both drivers cast either
+  // spelling happily. But Postgres STORES the canonical lowercase form, while every comparison this
+  // module makes afterwards is a case-sensitive JavaScript `!==`. So a till minting uppercase uuids
+  // finalises perfectly — and then its RETRY reads `existing.company_id` back in lowercase, fails
+  // the ownership comparison at I-4, and gets a hard `event-id-belongs-to-another-transaction`
+  // instead of replaying. **A retry is the one path that must never fail** (C3, O-27), and it would
+  // fail looking like a security refusal rather than a letter-case bug.
+  //
+  // The same mismatch would put an uppercase `transactionId` and `eventId` into the `jsonb` payload
+  // beside lowercase columns, so the payload and the row would disagree about the transaction's own
+  // identity — which U-4c's replay would meet before anything else did.
+  //
+  // Normalising HERE, once, at the single door every uuid comes through, is what makes every
+  // downstream comparison and every payload value canonical. The alternative — a `.toLowerCase()`
+  // at each comparison — is a rule that has to be remembered at every new call site.
+  return text.toLowerCase();
 }
 
 /** `0002` §9's CHECK, applied at ingress so a bad `nr` costs no number (O-12). */

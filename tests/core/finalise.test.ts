@@ -401,6 +401,11 @@ describe(`U-4b · finaliseSale (${LEG})`, () => {
 
     const row = (await readTransactionByEventId(db, result.eventId))!;
     const payload = result.payload;
+    // ⚠️ THE TWO IDS THIS TEST USED TO OMIT. Without them a payload carrying an uppercase
+    // `transactionId`/`eventId` beside lowercase `uuid` columns passed unnoticed, and U-4c's replay
+    // would have met the disagreement first (delta-review Carry A).
+    expect(payload.transactionId).toBe(row.id);
+    expect(payload.eventId).toBe(row.event_id);
     expect(payload.nr).toBe(row.nr);
     expect(payload.transId).toBe(row.trans_id);
     expect(payload.transType).toBe(row.trans_type);
@@ -446,6 +451,27 @@ describe(`U-4b · finaliseSale (${LEG})`, () => {
     );
     expect(assertTransactionPayloadV1(stored[0]?.payload)).toEqual(payload);
     expect(stored[0]?.schema_version).toBe(1);
+
+    // ⚠️ AND AGAIN WITH UPPERCASE IDS, which is what makes the two id assertions above
+    // DISCRIMINATING rather than decorative. The fixture's ids are already lowercase, so on that
+    // input the payload and the columns agree whether or not ingress normalises — mutant M34
+    // survived exactly that way. A uuid is case-insensitive and both drivers cast either spelling,
+    // but Postgres stores the canonical lowercase form, so an un-normalised payload would carry an
+    // uppercase `transactionId` beside a lowercase `id` column and U-4c's replay would meet the
+    // disagreement first.
+    const upper = await finaliseSale(
+      db,
+      deps(),
+      aSale({
+        eventId: String(eventId('a9')).toUpperCase() as unknown as ReturnType<typeof eventId>,
+        companyId: ID.company.toUpperCase(),
+        cashRegisterId: ID.register.toUpperCase(),
+      }),
+    );
+    const upperRow = (await readTransactionByEventId(db, eventId('a9')))!;
+    expect(upper.payload.transactionId).toBe(upperRow.id);
+    expect(upper.payload.eventId).toBe(upperRow.event_id);
+    expect(upper.payload.transactionId).toBe(String(eventId('a9')));
   });
 
   it('a-null-description-leaves-art_id-as-the-statement-of-the-goods', async () => {
@@ -475,6 +501,70 @@ describe(`U-4b · finaliseSale (${LEG})`, () => {
     // An absent optional is an ABSENT KEY in payload v1 — never null, never ''.
     expect('description' in result.payload.lines[0]!).toBe(false);
     expect(receiptText(result.receipt!.bytes)).toContain('COFFEE');
+  });
+
+  it('an-uppercase-uuid-finalises-and-its-retry-still-replays', async () => {
+    // *** DELTA-REVIEW CARRY A. *** A uuid is case-insensitive and both drivers cast either spelling,
+    // but Postgres stores the canonical LOWERCASE form while every comparison in `finalise.ts` is a
+    // case-sensitive JS `!==`. So an uppercase-minting till finalised fine and then its RETRY hit the
+    // new ownership check and got `event-id-belongs-to-another-transaction` — **a hard failure on the
+    // one path that must never fail** (C3, O-27), wearing the costume of a security refusal.
+    const db = await migratedDb();
+    const lower = eventId('a1');
+    const upper = String(lower).toUpperCase();
+    // The control: the two spellings really are different strings, or this test proves nothing.
+    expect(upper).not.toBe(String(lower));
+    expect(upper.toLowerCase()).toBe(String(lower));
+
+    const first = await finaliseSale(
+      db,
+      deps(),
+      aSale({
+        eventId: upper as unknown as typeof lower,
+        companyId: ID.company.toUpperCase(),
+        cashRegisterId: ID.register.toUpperCase(),
+        employeeId: ID.employee.toUpperCase(),
+      }),
+    );
+    expect(first.replayed).toBe(false);
+    expect(first.nr).toBe('1');
+
+    // Canonical everywhere the value is compared or replayed from.
+    expect(first.transactionId).toBe(String(lower));
+    expect(first.payload.transactionId).toBe(String(lower));
+    expect(first.payload.eventId).toBe(String(lower));
+    const row = (await readTransactionByEventId(db, lower))!;
+    expect(row.id).toBe(String(lower));
+    expect(row.company_id).toBe(ID.company);
+
+    // *** THE RETRY. *** Same uppercase input, as the same till would resend it.
+    const retry = await finaliseSale(
+      db,
+      deps(),
+      aSale({
+        eventId: upper as unknown as typeof lower,
+        companyId: ID.company.toUpperCase(),
+        cashRegisterId: ID.register.toUpperCase(),
+        employeeId: ID.employee.toUpperCase(),
+      }),
+    );
+    expect(retry.replayed).toBe(true);
+    expect(retry.nr).toBe(first.nr);
+    expect(retry.signature).toBe(first.signature);
+
+    // No number burnt, nothing duplicated — and a mixed-case retry replays too, since the
+    // normalisation is on the value rather than on the spelling the caller happened to use.
+    const mixed = await finaliseSale(
+      db,
+      deps(),
+      aSale({
+        eventId: (String(lower).slice(0, 20) + String(lower).slice(20).toUpperCase()) as unknown as typeof lower,
+      }),
+    );
+    expect(mixed.replayed).toBe(true);
+    expect(await countAll(db, 'journal_transaction')).toBe(1);
+    const next = await finaliseSale(db, deps(), aSale({ eventId: eventId('a2') }));
+    expect(next.nr).toBe('2');
   });
 
   it('refuses-a-transId-that-would-corrupt-the-signed-message', async () => {
