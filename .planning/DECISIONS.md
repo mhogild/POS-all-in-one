@@ -2367,3 +2367,35 @@ D-98 alone would draw the wrong conclusion about how well the tests discriminate
 attempt. **Confidence:** high. Nothing about the merge decision changes.
 **Carried to checkpoint:** the mutation counts in `PLAN.md` and any summary must match this entry, not
 D-98's line.
+
+## D-102 · U-4b verified: the `byId` binding must be proven, not documented, and two things routed onward
+**Date:** 2026-09-25 · **Phase:** build (driver) · **Source:** U-4b delta verification, VERIFIED WITH CAVEATS at `c0effbb`
+**What the verification established, independently** (CI `36183937606`, both legs): the tenant boundary
+holds — 14 leak probes plus all 60 receipt lines clean, the other tenant's row byte-identical before
+and after, no counter movement, and the legitimate retry still replays. Σ lines is refused on each side
+independently, before allocation. The recorded signing key is the key whose certificate verifies, across
+a swept overlapping-window rotation, including a refusal when the reads straddle the expiry.
+**Also worth recording: the verifier caught itself passing check 3 falsely** — a `TypeError` was being
+swallowed as a refusal — and tightened it to require a real `FinaliseError` before reporting. That is
+the gate auditing itself, and it is the reason the result is worth anything.
+**Decided, on the main caveat: the `byId` binding requirement gets a test, not a comment.**
+`FinaliseDeps.signerFor` now requires `byId`, but nothing in `src/` implements it — only the interface,
+the call site, and a test fixture. So finding 3's fix is exercised solely by wiring that does not ship.
+The hazard is exact: a real adapter that binds `byId` to anything other than the **same
+`DbSigningKeyStore` instance over the same `tx`** as the signer reads outside the finalisation snapshot
+and **silently reintroduces the S-3 bug that fix exists to close** — and nothing in `src/` would catch
+it. U-4b therefore adds a spike-style proof in the S-3 style, not just a doc comment. **If the test
+proves unconstructible, it is recorded as unproven** rather than described as handled.
+**Routed onward, not fixed in 2b:**
+- **`CONTRACT.md` §7.8 is literally misleading about cash rounding.** Rounding *down* works as its own
+  tender; rounding *up* does not — `R-8`'s exact Σ tenders refuses it and a negative tender is refused
+  as a magnitude — while the same sale IS accepted when the rounding is a 0 % line, the encoding §7.8
+  tells tills not to use. No legitimate sale is unexpressible, so this is a documentation fix (one
+  sentence saying which encoding to use for rounding up), and the tender design itself belongs to
+  **item 4**.
+- **A shipped `FinalisationSigner` adapter** belongs to whichever item first wires an application over
+  `finaliseSale` — **item 4** — and it must bind `byId` as above. On the 2b checkpoint list.
+**Not re-measured at this head:** the verifier's independent concurrency measurement (peak 10 of 12)
+was taken at `5a6f83a`, and finding 6 changed the `chain_segment` INSERT on that same concurrent path.
+CI's own concurrency test covers it at `c0effbb` (8 of 8 peak), but the **independent** measurement is
+one head old. Recorded rather than rounded up. **Confidence:** high.
