@@ -2351,3 +2351,19 @@ assert to the raw `chain_segment` insert, which today is safe only because `allo
 instants render the same `trans_date` + `trans_time`, so that pair alone cannot separate them — only
 `occurred_at` / the payload can. This follows the authority's own field set and is **not a defect**,
 but item 16's export and any reconciliation work must not assume the pair is unique.
+
+## D-101 · Correction to D-98: U-4b's first mutation pass was 28 mutants with one survivor, not 26 with none
+**Date:** 2026-09-25 · **Phase:** build (driver) · **Corrects:** D-98's closing line · **Raised by:** U-4b delta review, carry B
+**D-98 records "26 mutants, 26 killed, 0 survivors".** That reads as a clean first pass, and it was
+not one. **M27 — dropping the inclusive Σ-lines reconciliation — SURVIVED its first run**, because both
+test cases were caught by the *exclusive* guard instead. It was found and fixed in the same round
+(D-100), which is the system working, but D-51 makes a survivor against a headline test a BLOCK, and
+the record must say so rather than presenting the outcome as the process.
+**The honest figures for U-4b:** 26 mutants in the build pass, then 9 more plus one rerun in the fix
+round, **one of which (M27) survived and was fixed** — and M9 in U-4a survived the same way earlier.
+**Why this correction exists at all:** this project's own reporting rule says a result that was not
+proven is unproven, and a survivor that was later fixed is not the same fact as a pass. Anyone reading
+D-98 alone would draw the wrong conclusion about how well the tests discriminated on their first
+attempt. **Confidence:** high. Nothing about the merge decision changes.
+**Carried to checkpoint:** the mutation counts in `PLAN.md` and any summary must match this entry, not
+D-98's line.
