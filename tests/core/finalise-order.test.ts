@@ -231,6 +231,50 @@ describe(`U-4b · the frozen order (${LEG})`, () => {
     expect(sql.filter((statement) => statement.step.startsWith('other:'))).toEqual([]);
   });
 
+  it('the-one-raw-insert-in-src-core-carries-ON-CONFLICT-and-is-checked', async () => {
+    // *** REVIEW FINDING 6. *** `chain_segment` is master data, not a protected journal table, so
+    // the repository does not own it and this is the single raw INSERT in `src/core`. It had
+    // neither an `ON CONFLICT` clause nor an `inserted` check, and was safe only because `allocate`
+    // has already taken the per-CVR counter lock — a guarantee held somewhere else, by a line that
+    // exists for a different reason, and one that goes away if the numbering strategy is ever
+    // swapped behind its port (U7, Milestone 3).
+    const sql: Statement[] = [];
+    const db = await migratedDb();
+    await finaliseSale(recordingDb(db, (statement) => sql.push(statement)), deps(), aSale());
+
+    const insert = sql.filter((statement) => statement.step === 'open-first-segment');
+    expect(insert).toHaveLength(1);
+    expect(insert[0]!.sql).toMatch(/ON CONFLICT \(id\) DO NOTHING/);
+    // `RETURNING id` is what makes the result observable at all — without it `DO NOTHING` is
+    // indistinguishable from a successful insert.
+    expect(insert[0]!.sql).toMatch(/RETURNING id/);
+  });
+
+  it('a-chain-segment-insert-that-does-nothing-aborts-the-finalisation', async () => {
+    // The `inserted: false` branch, forced deterministically: the INSERT is answered EMPTY, which is
+    // exactly what `ON CONFLICT DO NOTHING` returns when the row was already there. Without the
+    // check the finalisation would carry on and write a `journal_transaction` whose
+    // `chain_segment_id` points at a segment this transaction believes it created.
+    const db = await migratedDb();
+    const swallowSegment = (inner: Db): Db => ({
+      query: async <T>(sqlText: string, params?: unknown[]): Promise<T[]> => {
+        if (/^\s*INSERT INTO chain_segment/i.test(sqlText)) {
+          await inner.query(sqlText, params);
+          return [] as T[];
+        }
+        return inner.query<T>(sqlText, params);
+      },
+      transaction: <T>(fn: (tx: Db) => Promise<T>): Promise<T> =>
+        inner.transaction<T>((tx) => fn(swallowSegment(tx))),
+    });
+
+    await expect(finaliseSale(swallowSegment(db), deps(), aSale())).rejects.toThrow(
+      /duplicate-append.*chain_segment|chain_segment.*already holds/s,
+    );
+    const rows = await db.query<{ n: bigint }>('SELECT count(*) AS n FROM journal_transaction');
+    expect(Number(rows[0]?.n)).toBe(0);
+  });
+
   it('finalise-does-not-set-isolation-level', async () => {
     // O-23, D-19. READ COMMITTED is a real REQUIREMENT of the allocator, not a default it tolerates:
     // under REPEATABLE READ the contended `SELECT … FOR UPDATE` raises a serialization failure and

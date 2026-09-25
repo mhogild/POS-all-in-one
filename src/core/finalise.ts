@@ -114,6 +114,7 @@ import {
   assertTendersBalanceHeader,
   describeValue,
   minorUnitsToText,
+  sumMinorUnits,
   vatOfAmountPair,
 } from './money';
 import { receiptSourceFromPayload } from './receipt-source';
@@ -679,6 +680,42 @@ function requiredFlag(value: unknown, field: string): boolean {
   return value;
 }
 
+/**
+ * The four inputs whose columns are `uuid`, checked HERE rather than by the column.
+ *
+ * ⚠️ These used to be length-bounded only, so a non-uuid — `'not-a-uuid'` is 10 characters and
+ * passed 1..36 — travelled all the way to the `INSERT` at 5a and failed there as
+ * `invalid input syntax for type uuid`, **after `allocate` had drawn a number**. The number came
+ * back with the rollback, so nothing was corrupted, but the refusal came from the driver rather
+ * than from the boundary, named no field a caller would recognise, and was one gap-shaped bug away
+ * from mattering. Every other ingress rule in this module is stated at I-2; these now are too.
+ *
+ * ⚠️ **SCOPE, stated.** The review named `eventId`. `companyId` and `cashRegisterId` have the same
+ * defect one layer further on (they reach `readRegisterContext`, still before `allocate`) and
+ * `employeeId` has it in exactly the same place as `eventId`, at 5a. They are fixed together
+ * because they are one class, not four bugs, and leaving three of them would leave the same
+ * failure shape behind. Reported as a scope call.
+ *
+ * Canonical 8-4-4-4-12 hex, case-insensitive: what `randomUUID()` emits and what Postgres accepts.
+ * Deliberately NOT a v7-only check — `journal_event.event_id` is a `uuid` column and §2 asks for v7
+ * as a MINTING rule, so refusing a v4 here would refuse a value the schema accepts and the contract
+ * never forbade.
+ */
+const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+function uuid(value: unknown, field: string): string {
+  const text = requiredText(value, field, 36);
+  if (!UUID.test(text)) {
+    throw new FinaliseError(
+      'not-a-uuid',
+      field,
+      `is ${JSON.stringify(text)}; the column is \`uuid\`, so anything else is refused by the ` +
+        'driver at INSERT time — after a consecutive number has been drawn.',
+    );
+  }
+  return text;
+}
+
 /** `0002` §9's CHECK, applied at ingress so a bad `nr` costs no number (O-12). */
 const CANONICAL_NR = /^[1-9][0-9]*$/;
 
@@ -796,6 +833,31 @@ function acceptPayment(input: FinalisePaymentInput, index: number): AcceptedPaym
 }
 
 /**
+ * Σ of one side of the lines against the same side of the header. Exact, both ways.
+ *
+ * `sumMinorUnits` re-validates each element on the way in, so the failure names the offending line
+ * rather than the sum — and `assertMinorUnits` has already refused a negative, so no line can
+ * cancel another out to reach a total it does not belong to.
+ */
+function assertSumMatchesHeader(
+  lineAmounts: readonly MinorUnits[],
+  header: MinorUnits,
+  side: 'inclusive' | 'exclusive',
+): void {
+  const total = sumMinorUnits(lineAmounts, `lines.${side}`);
+  if (total !== header) {
+    throw new FinaliseError(
+      'lines-do-not-sum-to-header',
+      `lines.${side}`,
+      `sum to ${String(total)} minor units but the header's ${side} amount is ${String(header)}. ` +
+        'The receipt prints the SIGNED header and never re-sums the lines, so this would be ' +
+        'signed, appended and printed with a VAT block that contradicts its own total — on a row ' +
+        'that can never be corrected.',
+    );
+  }
+}
+
+/**
  * **I-1 and I-2 together.** Everything that can be refused without touching the database is refused
  * here, so a refusal costs no consecutive number and writes no row.
  */
@@ -805,8 +867,11 @@ function accept(input: FinaliseSaleInput): AcceptedSale {
   }
 
   const empId = assertSignedFieldSafe('empId', requiredText(input.empId, 'empId', 36));
+  // ⚠️ `transId` is deliberately NOT uuid-checked. §4.1: it is CLIENT-minted and *may* equal the
+  // event id, but it is a free SAF-T `IdentificationString36` and `trans_id` is a `text` column.
+  // Requiring a uuid here would refuse a lawful value.
   const transId = assertSignedFieldSafe('transId', requiredText(input.transId, 'transId', 36));
-  const eventId = requiredText(input.eventId, 'eventId', 36);
+  const eventId = uuid(input.eventId, 'eventId');
   const currency = requiredText(input.currency, 'currency', 3);
   if (!/^[A-Z]{3}$/.test(currency)) {
     throw new FinaliseError('currency-shape', 'currency', `is ${JSON.stringify(currency)}; expected ISO 4217.`);
@@ -835,6 +900,33 @@ function accept(input: FinaliseSaleInput): AcceptedSale {
   assertSequence(lines, 'lines');
   assertSequence(payments, 'payments');
 
+  // *** Σ LINES MUST RECONCILE WITH THE SIGNED HEADER, EXACTLY. ***
+  //
+  // `render` takes the totals from the SIGNED HEADER and never re-sums the lines — deliberately,
+  // because the header is what the OCES3 signature covers and a receipt total disagreeing with the
+  // signed total would be the worst defect available (`render.ts:1335-1348`). Nothing tied the two
+  // together, so a one-line sale of 100,00 under a header of 125,00 was signed, appended and
+  // printed with a VAT block whose base contradicts the TOTAL two rows below it — permanently, on
+  // an append-only row, and XSD-valid.
+  //
+  // EXACT on both, not a tolerance. This is not the per-line rounding question §7.11 answers: those
+  // are the amounts as RECORDED, and a sum of recorded integers either equals the recorded header
+  // or the document does not add up. Danish cash rounding does not reach here either — §7 R-8 puts
+  // it on the TENDER, never on a line, precisely so both equalities stay exact.
+  //
+  // ⚠️ The caller obligation this implies is stated in `docs/CONTRACT.md` §7.11: line amounts are
+  // derived AT LINE LEVEL, never as a per-unit amount multiplied by a quantity.
+  assertSumMatchesHeader(
+    lines.map((line) => line.lineAmntInMinor),
+    transAmntInMinor,
+    'inclusive',
+  );
+  assertSumMatchesHeader(
+    lines.map((line) => line.lineAmntExMinor),
+    transAmntExMinor,
+    'exclusive',
+  );
+
   // §7 R-8: EXACTLY, not within a tolerance. Cash rounding arrives as its own tender.
   assertTendersBalanceHeader(
     payments.map((payment) => payment.amountMinor),
@@ -848,9 +940,12 @@ function accept(input: FinaliseSaleInput): AcceptedSale {
   return {
     eventId: eventId as EventId,
     transId: transId as TransId,
-    companyId: requiredText(input.companyId, 'companyId', 36),
-    cashRegisterId: requiredText(input.cashRegisterId, 'cashRegisterId', 36),
-    employeeId: input.employeeId ?? null,
+    companyId: uuid(input.companyId, 'companyId'),
+    cashRegisterId: uuid(input.cashRegisterId, 'cashRegisterId'),
+    employeeId:
+      input.employeeId === null || input.employeeId === undefined
+        ? null
+        : uuid(input.employeeId, 'employeeId'),
     empId,
     occurredAt: input.occurredAt,
     transDate,
@@ -1021,6 +1116,34 @@ export async function finaliseSale(
     // -- I-4. Idempotency. NO ALLOCATION, NO SIGNING. ----------------------------------------
     const existing = await readTransactionByEventId(tx, sale.eventId);
     if (existing !== undefined) {
+      // ⚠️ *** THE LOOKUP IS NOT TENANT-SCOPED, AND THAT IS WHY THIS CHECK EXISTS. ***
+      // `readTransactionByEventId` is `WHERE event_id = $1` with no company predicate
+      // (`repository.ts:412`) — correctly, because `journal_transaction.event_id` is UNIQUE
+      // **globally**, not per company. So a caller asking about an event id that belongs to
+      // somebody else gets somebody else's row, and without this the function would hand back
+      // their `signed_message`, their signature, their `nr`, their printable receipt bytes and the
+      // `receiptContext` snapshot naming their CVR, their company and their location — with
+      // `replayed: true` and no error at all.
+      //
+      // Not hypothetical on a fleet of tills: a cloned device configuration, a restored dump, a
+      // seeded fixture, or any client id generator that is not genuinely random collides across
+      // tenants. One café's statutory record would be readable, and printable, from another's.
+      //
+      // *** REFUSED, NOT FALLEN THROUGH. *** Continuing to a fresh finalisation would be worse:
+      // the event id is genuinely taken, so the append would fail at 5a having already drawn a
+      // number. The refusal names neither the owner nor anything else about the row.
+      if (
+        existing.company_id !== sale.companyId ||
+        existing.cash_register_id !== sale.cashRegisterId
+      ) {
+        throw new FinaliseError(
+          'event-id-belongs-to-another-transaction',
+          'eventId',
+          `${sale.eventId} is already recorded against a different company or cash register. The ` +
+            'event id is a GLOBAL dedup key, so this is not a retry of the submitted sale, and ' +
+            'nothing about the existing record is returned.',
+        );
+      }
       const stored =
         existing.receipt_renderer_version === null
           ? undefined
@@ -1129,10 +1252,28 @@ export async function finaliseSale(
     let chainSegmentId: string;
     if (segment === undefined) {
       chainSegmentId = randomUUID();
-      await tx.query(
+      // ⚠️ `ON CONFLICT DO NOTHING` **and the `inserted` check**, for the same reason every append
+      // in `src/journal/repository.ts` carries both (CONTRACT §3.4, D-20). This is the one raw
+      // `INSERT` in `src/core` — `chain_segment` is master data, not a protected journal table, so
+      // the repository does not own it — and until now it had neither.
+      //
+      // It is safe *today* only because `allocate` has already taken the per-CVR counter row lock,
+      // which serialises every finalisation under one CVR, so two writers cannot reach this line
+      // for the same register at once. That is a real guarantee, but it is a guarantee held
+      // somewhere else, by a line of code that exists for a different reason. If the numbering
+      // strategy is ever swapped behind its port (U7, offline finalisation, Milestone 3), the lock
+      // goes and this becomes a bare racing INSERT with a duplicate-key error at the till.
+      //
+      // The conflict target is the PRIMARY KEY, which is a freshly minted uuid, so `DO NOTHING`
+      // cannot silently swallow a real second segment — a collision here would mean the uuid
+      // repeated, and `inserted: false` turns that into a named refusal rather than a row that
+      // quietly is not there. Costs one clause and one branch.
+      const segmentAppend = await tx.query<{ id: string }>(
         `INSERT INTO chain_segment
              (id, company_id, cash_register_id, signing_key_id, seed_signature, opened_at)
-         VALUES ($1, $2, $3, $4, $5, $6::timestamptz)`,
+         VALUES ($1, $2, $3, $4, $5, $6::timestamptz)
+         ON CONFLICT (id) DO NOTHING
+         RETURNING id`,
         [
           chainSegmentId,
           sale.companyId,
@@ -1142,6 +1283,7 @@ export async function finaliseSale(
           deps.now().toISOString(),
         ],
       );
+      assertInserted({ inserted: segmentAppend.length > 0 }, 'chain_segment', chainSegmentId);
     } else {
       chainSegmentId = segment.id;
       if (segment.signing_key_id !== signingKeyId) {

@@ -287,6 +287,83 @@ describe(`U-4b · ingress (${LEG})`, () => {
     await expectNothingHappened(db);
   });
 
+  it('lines-must-sum-to-the-signed-header-exactly', async () => {
+    // *** REVIEW FINDING 2. *** `render` prints the totals from the SIGNED HEADER and never re-sums
+    // the lines (`render.ts:1335-1348`), deliberately — the header is what the OCES3 signature
+    // covers. Nothing tied the two together, so a one-line sale of 100,00 under a header of 125,00
+    // was signed, appended and PRINTED with a VAT block whose base contradicts the TOTAL two rows
+    // below it. Permanently, on an append-only row, and XSD-valid.
+    const db = await migratedDb();
+    const base = aSale();
+    const line = base.lines[0]!;
+
+    // The inclusive side: lines sum to 100,00, the header says 125,00.
+    await expect(
+      finaliseSale(
+        db,
+        deps(),
+        aSale({
+          lines: [{ ...line, lineAmntInMinor: 10_000n, lineAmntExMinor: 8_000n }],
+        }),
+      ),
+    ).rejects.toThrow(/lines-do-not-sum-to-header/);
+    await expectNothingHappened(db);
+
+    // The exclusive side on its own — the sneakier half, because the TOTAL on the receipt would
+    // look right and only the VAT base would be wrong.
+    await expect(
+      finaliseSale(
+        db,
+        deps(),
+        aSale({
+          transAmntInMinor: 12_500n,
+          transAmntExMinor: 9_000n,
+          lines: [{ ...line, lineAmntInMinor: 12_500n, lineAmntExMinor: 10_000n }],
+        }),
+      ),
+    ).rejects.toThrow(/lines\.exclusive/);
+    await expectNothingHappened(db);
+
+    // A multi-line sale that DOES reconcile is accepted, so the rule is not simply refusing depth.
+    const ok = await finaliseSale(
+      db,
+      deps(),
+      aSale({
+        transAmntInMinor: 25_000n,
+        transAmntExMinor: 20_000n,
+        lines: [
+          { ...line, nr: '1', lineId: 'L1', lineAmntInMinor: 12_500n, lineAmntExMinor: 10_000n },
+          { ...line, nr: '2', lineId: 'L2', lineAmntInMinor: 12_500n, lineAmntExMinor: 10_000n },
+        ],
+        payments: [{ ...base.payments[0]!, amountMinor: 25_000n }],
+      }),
+    );
+    expect(ok.nr).toBe('1');
+    // And the printed TOTAL is the signed header, which is now provably the sum of the lines.
+    expect(receiptText(ok.receipt!.bytes)).toContain('250,00');
+  });
+
+  it('refuses-an-identifier-that-is-not-a-uuid-before-allocation', async () => {
+    // *** REVIEW FINDING 5. *** These columns are `uuid`. A non-uuid used to travel to the INSERT at
+    // step 5a and fail there — AFTER `allocate` had drawn a number — as
+    // `invalid input syntax for type uuid`, from the driver, naming no field a caller would know.
+    const db = await migratedDb();
+
+    for (const field of ['eventId', 'companyId', 'cashRegisterId', 'employeeId'] as const) {
+      await expect(
+        finaliseSale(db, deps(), aSale({ [field]: 'not-a-uuid' } as never)),
+        field,
+      ).rejects.toThrow(new RegExp(`not-a-uuid.*${field}|${field}.*not-a-uuid`, 's'));
+      await expectNothingHappened(db);
+    }
+
+    // ⚠️ `transId` is NOT uuid-checked, deliberately: §4.1 makes it a free SAF-T
+    // IdentificationString36 that MAY equal the event id, and `trans_id` is a `text` column.
+    // Requiring a uuid would refuse a lawful value.
+    const ok = await finaliseSale(db, deps(), aSale({ transId: asTransId('BON-2026-000001') }));
+    expect(ok.transId).toBe('BON-2026-000001');
+  });
+
   it('refuses-a-tax-rule-without-a-label', async () => {
     // O-6, D-35. Without a label the renderer falls back to the canonical JSON of the rule and a
     // customer's kassebon shows `{"rateBasisPoints":…}`.

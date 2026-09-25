@@ -22,7 +22,17 @@ import type { Db } from '../../src/db/port';
 import { readTransactionLines, readTransactionPayments } from '../../src/journal/repository';
 import { verifyStoredReceipt } from '../../src/receipt/store';
 import { walkChain } from '../../src/signing/chain';
-import { aSale, closeAll, deps, eventId, ID, LEG, migratedDb } from './finalise-fixture';
+import {
+  aSale,
+  closeAll,
+  deps,
+  devKey,
+  eventId,
+  ID,
+  LEG,
+  migratedDb,
+  privateKeys,
+} from './finalise-fixture';
 
 afterAll(closeAll);
 
@@ -158,5 +168,109 @@ describe(`U-4b · idempotency (${LEG})`, () => {
       `[O-27 ${LEG}] 2 simultaneous submits of one event_id -> 1 row, next nr = ${next.nr}; ` +
         `outcomes: ${outcomes.map((o) => (o.status === 'fulfilled' ? (o.value.replayed ? 'replayed' : 'wrote') : 'rejected')).join(', ')}`,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Review finding 1 (HIGH) — the pre-check is not tenant-scoped, so the caller must be
+// ---------------------------------------------------------------------------
+
+describe(`U-4b · cross-tenant event ids (${LEG})`, () => {
+  it('refuses-an-event-id-recorded-against-another-company', async () => {
+    // *** `journal_transaction.event_id` is UNIQUE GLOBALLY, not per company. ***
+    // `readTransactionByEventId` is `WHERE event_id = $1` with no company predicate, so without the
+    // ownership check at I-4 a till of company B submitting an id that exists under company A would
+    // receive A's `signed_message`, A's signature, A's `nr`, A's printable receipt bytes and the
+    // `receiptContext` snapshot naming A's CVR, company and location — `replayed: true`, no error.
+    //
+    // Not hypothetical on a fleet: a cloned device config, a restored dump, a seeded fixture, or any
+    // client id generator that is not genuinely random collides across tenants.
+    const db = await migratedDb();
+    const shared = eventId('a1');
+    const owner = await finaliseSale(db, deps(), aSale({ eventId: shared }));
+
+    // A SECOND company, with its own CVR, register, employee and key — a real second tenant, not a
+    // relabelled copy of the first.
+    const other = {
+      company: '018f7b00-0004-7000-8000-0000000000b1',
+      location: '018f7b00-0004-7000-8000-0000000000b2',
+      register: '018f7b00-0004-7000-8000-0000000000b3',
+      employee: '018f7b00-0004-7000-8000-0000000000b4',
+      signingKey: '018f7b00-0004-7000-8000-0000000000b5',
+    };
+    await db.query('INSERT INTO company (id, cvr, name) VALUES ($1, $2, $3)', [
+      other.company,
+      '87651234',
+      'Café Sydpolen',
+    ]);
+    await db.query('INSERT INTO location (id, company_id, name) VALUES ($1, $2, $3)', [
+      other.location,
+      other.company,
+      'Valby',
+    ]);
+    await db.query(
+      `INSERT INTO cash_register (id, company_id, location_id, register_id, system_serial_number)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [other.register, other.company, other.location, '999.11111-Z', 'SN-9999'],
+    );
+    await db.query('INSERT INTO employee (id, company_id, emp_id) VALUES ($1, $2, $3)', [
+      other.employee,
+      other.company,
+      '2001',
+    ]);
+    await db.query(
+      `INSERT INTO signing_key (id, company_id, cash_register_id, key_version, certificate_pem, valid_from)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [other.signingKey, other.company, other.register, 'dev-1', devKey().certificatePem, new Date('2024-01-01T00:00:00Z')],
+    );
+    privateKeys.set(other.company, other.register, 'dev-1', devKey().privateKeyPem);
+
+    // *** THE ATTEMPT, END TO END: company B replays company A's event id. ***
+    const leaked = finaliseSale(
+      db,
+      deps(),
+      aSale({
+        eventId: shared,
+        companyId: other.company,
+        cashRegisterId: other.register,
+        employeeId: other.employee,
+        empId: '2001',
+      }),
+    );
+    await expect(leaked).rejects.toThrow(/event-id-belongs-to-another-transaction/);
+    // The refusal names neither the owner nor anything about the row.
+    await expect(leaked).rejects.not.toThrow(new RegExp(owner.signature.slice(0, 24)));
+    await expect(leaked).rejects.not.toThrow(/12345678|Nordstjernen|Nørrebro/);
+
+    // Nothing was written, and nothing was drawn, under either company.
+    expect(await countAll(db, 'journal_transaction')).toBe(1);
+    const counters = await db.query<{ company_id: string }>(
+      'SELECT company_id FROM consecutive_number_counter',
+    );
+    expect(counters.map((row) => row.company_id)).toEqual([ID.company]);
+
+    // The owner's own retry still works, and still burns nothing.
+    const retry = await finaliseSale(db, deps(), aSale({ eventId: shared }));
+    expect(retry.replayed).toBe(true);
+    expect(retry.signature).toBe(owner.signature);
+  });
+
+  it('refuses-an-event-id-recorded-against-another-register-of-the-same-company', async () => {
+    // The second half of the same check, and the one a company-only predicate would miss. Two
+    // registers under ONE CVR is the normal shape of a multi-till café (AC-5), and their chains are
+    // separate — so returning register A's signed row to register B would hand back a record from a
+    // chain B is not on.
+    const db = await migratedDb({ withSecondRegister: true });
+    const shared = eventId('a1');
+    await finaliseSale(db, deps(), aSale({ eventId: shared }));
+
+    await expect(
+      finaliseSale(
+        db,
+        deps(),
+        aSale({ eventId: shared, cashRegisterId: ID.registerB }),
+      ),
+    ).rejects.toThrow(/event-id-belongs-to-another-transaction/);
+    expect(await countAll(db, 'journal_transaction')).toBe(1);
   });
 });
