@@ -324,6 +324,34 @@ describe(`U-4b · ingress (${LEG})`, () => {
     ).rejects.toThrow(/lines\.exclusive/);
     await expectNothingHappened(db);
 
+    // ⚠️ *** THE CASE ONLY THE INCLUSIVE GUARD CAN CATCH. ***
+    // The two cases above were BOTH-sides-wrong and exclusive-only-wrong, so between them the
+    // exclusive check did all the work and dropping the inclusive one left this test green
+    // (mutant M27, SURVIVED on the first pass — the exact D-51 shape: a test that looks like it
+    // covers two guards and exercises one).
+    //
+    // Constructing an inclusive-only failure takes care, because Σ in = Σ ex + Σ vat and §7.11 pins
+    // each line's VAT to its own exclusive amount within ±2. So both lines below sit at the TOP of
+    // that window — 25,02 kr of VAT on 100,00 kr ex, which §7.11 accepts — and the accumulated
+    // 2 × 2 øre is what makes Σ inclusive miss the honest header total by 4 øre while Σ exclusive
+    // matches it exactly.
+    await expect(
+      finaliseSale(
+        db,
+        deps(),
+        aSale({
+          transAmntInMinor: 25_000n,
+          transAmntExMinor: 20_000n,
+          lines: [
+            { ...line, nr: '1', lineId: 'L1', lineAmntInMinor: 12_502n, lineAmntExMinor: 10_000n },
+            { ...line, nr: '2', lineId: 'L2', lineAmntInMinor: 12_502n, lineAmntExMinor: 10_000n },
+          ],
+          payments: [{ ...base.payments[0]!, amountMinor: 25_000n }],
+        }),
+      ),
+    ).rejects.toThrow(/lines\.inclusive/);
+    await expectNothingHappened(db);
+
     // A multi-line sale that DOES reconcile is accepted, so the rule is not simply refusing depth.
     const ok = await finaliseSale(
       db,
