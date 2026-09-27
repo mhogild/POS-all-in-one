@@ -59,7 +59,11 @@ import { migrate } from '../../db/migrate';
 import { asPaymentType, asTransId, type EventId, type MinorUnits } from '../../src/contract/types';
 import { finaliseSale } from '../../src/core/finalise';
 import { projectionDump, projectionDumpRows, PROJECTION_STATEMENTS, projectTransaction, projectionSubjectFromPayload } from '../../src/core/projections';
-import { assertTransactionPayloadV1, TRANSACTION_PAYLOAD_SCHEMA_VERSION } from '../../src/core/events';
+import {
+  assertTransactionPayloadV1,
+  TRANSACTION_PAYLOAD_SCHEMA_VERSION,
+  type TransactionPayloadCoreV1,
+} from '../../src/core/events';
 import { receiptSourceFromPayload } from '../../src/core/receipt-source';
 import {
   readReplayStream,
@@ -1530,6 +1534,205 @@ describe(`AC-2 · what replay refuses (${LEG})`, () => {
       /duplicate-nr-in-stream/,
     );
     expect((await countRows(db))['journal_event']).toBe('0');
+  });
+
+  // -------------------------------------------------------------------------
+  // F-1 and F-2 — the refusal branches that had no test at all
+  // -------------------------------------------------------------------------
+  //
+  // ⚠️ **"24 mutants, 24 killed" was never branch coverage, and must never be reported as if it
+  // were.** A mutation pass only probes the lines a test already reaches. Four refusals that CONTRACT
+  // §7.13 advertises to callers — `duplicate-event-in-stream`, `duplicate-transaction-id-in-stream`,
+  // `nr-exceeds-counter-range` and `transaction-event-without-register` — had no test at all, so
+  // turning any of their guards into a `continue` would have left the suite green while a stream with
+  // a duplicated `event_id` silently materialised one fewer transaction and `eventsRead` still
+  // reported the full count.
+
+  /**
+   * A crafted payload that is still SELF-CONSISTENT: re-rendered, so its digest and renderer version
+   * are the ones replay will compute.
+   *
+   * Without it, every crafted payload trips `ReplayReceiptMismatchError` at §7 R-5 *first*, and a test
+   * aimed at a later branch would pass for a reason that has nothing to do with the branch — the
+   * green-for-the-wrong-reason shape this run has been bitten by three times. It weakens no check: it
+   * satisfies §7 R-5 honestly so that the branch under test is the one that fires.
+   */
+  function recraft(payload: unknown, overrides: Record<string, unknown>): Record<string, unknown> {
+    const merged = { ...(payload as Record<string, unknown>), ...overrides };
+    const rendered = render(receiptSourceFromPayload(merged as unknown as TransactionPayloadCoreV1));
+    return { ...merged, receiptDigest: rendered.digest, receiptRendererVersion: rendered.rendererVersion };
+  }
+
+  it('replay-refuses-a-stream-containing-the-same-event-twice', async () => {
+    // **F-1.** The event id is THE dedup key (§2), so a stream carrying it twice is not a stream this
+    // store can have produced. Refused rather than skipped: skipping would let `eventsRead` report a
+    // count that does not match what was materialised.
+    const { db, events } = await oneSale({ provision: true });
+    await expect(replayEvents(db, COMPANY, [...events, events[0]!])).rejects.toThrow(
+      /duplicate-event-in-stream/,
+    );
+    expect((await countRows(db))['journal_event']).toBe('0');
+  });
+
+  it('replay-refuses-two-events-claiming-one-transaction-id', async () => {
+    // **F-1.** `payload.transactionId` becomes `journal_transaction.id`, a PRIMARY KEY. The twin carries
+    // a distinct `nr`, so the `nr` guard passes and this is the branch that must fire.
+    const { db, events } = await oneSale({ provision: true });
+    const original = events.find((event) => event.event_type === 'sale.finalised')!;
+    const twin: JournalEventRow = {
+      ...original,
+      event_id: String(eventId('ee')),
+      payload: recraft(original.payload, { eventId: String(eventId('ee')), nr: '2' }),
+    };
+    await expect(replayEvents(db, COMPANY, [...events, twin])).rejects.toThrow(
+      /duplicate-transaction-id-in-stream/,
+    );
+    expect((await countRows(db))['journal_event']).toBe('0');
+  });
+
+  it('replay-refuses-an-nr-past-the-counter-range', async () => {
+    // **F-1.** SAF-T types `nr` as `IdentificationString36`, so a 19-digit value is expressible;
+    // `consecutive_number_counter.next_value` is a `bigint`, so it is not one this product can continue
+    // the series from. Named here rather than surfacing as a numeric overflow from inside the driver.
+    //
+    // ⚠️ The guard lives in `upsertCounter`, which runs at the END of the replay transaction — after
+    // every append. So this also exercises the rollback: the journal rows are written, then unwound.
+    const { db, events } = await oneSale({ provision: true });
+    const huge = events.map((event) =>
+      event.event_type === 'sale.finalised'
+        ? { ...event, payload: recraft(event.payload, { nr: '9223372036854775807' }) }
+        : event,
+    );
+    await expect(replayEvents(db, COMPANY, huge)).rejects.toThrow(/nr-exceeds-counter-range/);
+    const counts = await countRows(db);
+    expect(counts['journal_event']).toBe('0');
+    expect(counts['journal_transaction']).toBe('0');
+  });
+
+  it('replay-refuses-a-transaction-bearing-event-with-no-cash-register', async () => {
+    // **F-1.** `journal_event.cash_register_id` is NULLABLE — a `system.clock_adjusted` legitimately has
+    // none — but `journal_transaction.cash_register_id` is `NOT NULL` and the signature chain is per
+    // register. A transaction-bearing event naming no register names no chain.
+    const { db, events } = await oneSale({ provision: true });
+    const homeless = events.map((event) =>
+      event.event_type === 'sale.finalised' ? { ...event, cash_register_id: null } : event,
+    );
+    await expect(replayEvents(db, COMPANY, homeless)).rejects.toThrow(
+      /transaction-event-without-register/,
+    );
+    expect((await countRows(db))['journal_event']).toBe('0');
+  });
+
+  it('replay-refuses-a-correction-whose-original-is-in-neither-the-stream-nor-the-store', async () => {
+    // **F-2.** `journal_transaction.corrects_transaction_id` is a foreign key, so this already failed —
+    // with a raw `journal_transaction_corrects_transaction_id_fkey` from inside the WASM driver, which
+    // is exactly the outcome `ReplayMasterDataMissingError`'s own docblock says this module exists to
+    // prevent. Six refusals named themselves; this one did not. **Replaying one register of a
+    // multi-register CVR is the likely way to reach it.**
+    const { db, events } = await oneSale({ provision: true });
+    const orphan = events.map((event) =>
+      event.event_type === 'sale.finalised'
+        ? {
+            ...event,
+            payload: recraft(event.payload, {
+              correctionKind: 'partial_refund',
+              correctsTransactionId: '018f7b00-0004-7000-8000-0000000000fe',
+              amntTp: 'D',
+            }),
+          }
+        : event,
+    );
+    await expect(replayEvents(db, COMPANY, orphan)).rejects.toThrow(/corrects-transaction-not-found/);
+    // …and it NAMES what is missing, which is the whole of the finding.
+    await expect(replayEvents(db, COMPANY, orphan)).rejects.toThrow(/0000000000fe/);
+    expect((await countRows(db))['journal_event']).toBe('0');
+  });
+
+  it('replay-refuses-a-correction-numbered-below-its-own-original', async () => {
+    // **F-2's added narrowing, and it is reported as an addition rather than as part of the finding.**
+    // Presence in the stream is not enough: pass 2 sorts on `nr`, so a correction with a LOWER `nr`
+    // than its original would still be materialised first and the foreign key would fire — the same
+    // unnamed driver error, one step along. No real stream can do this (both are serialised on the
+    // per-CVR counter lock at finalisation and the original goes first), so this refuses only a stream
+    // this product cannot have produced.
+    const { db, events } = await oneSale({ provision: true });
+    const original = events.find((event) => event.event_type === 'sale.finalised')!;
+    const originalId = (original.payload as { transactionId: string }).transactionId;
+    const renumbered: JournalEventRow = { ...original, payload: recraft(original.payload, { nr: '2' }) };
+    const correction: JournalEventRow = {
+      ...original,
+      event_id: String(eventId('ed')),
+      event_type: 'correction.recorded',
+      payload: recraft(original.payload, {
+        eventId: String(eventId('ed')),
+        transactionId: String(eventId('ed')),
+        // A distinct `trans_id` too: `UNIQUE (company_id, trans_id)` is a SECOND identity constraint,
+        // and cloning a payload without moving it refuses for the wrong reason.
+        transId: String(eventId('ed')),
+        nr: '1',
+        amntTp: 'D',
+        correctionKind: 'partial_refund',
+        correctsTransactionId: originalId,
+      }),
+    };
+    await expect(replayEvents(db, COMPANY, [renumbered, correction])).rejects.toThrow(
+      /correction-precedes-its-original/,
+    );
+    expect((await countRows(db))['journal_event']).toBe('0');
+  });
+
+  it('replay-refuses-a-correction-that-corrects-itself', async () => {
+    // **F-2.** A `corrects_transaction_id` pointing at its own row is a self-reference the foreign key
+    // would happily accept, and it is not a correction of anything.
+    const { db, events } = await oneSale({ provision: true });
+    const selfish = events.map((event) => {
+      if (event.event_type !== 'sale.finalised') return event;
+      const id = (event.payload as { transactionId: string }).transactionId;
+      return {
+        ...event,
+        payload: recraft(event.payload, {
+          correctionKind: 'partial_refund',
+          correctsTransactionId: id,
+          amntTp: 'D',
+        }),
+      };
+    });
+    await expect(replayEvents(db, COMPANY, selfish)).rejects.toThrow(/correction-corrects-itself/);
+    expect((await countRows(db))['journal_event']).toBe('0');
+  });
+
+  it('replay-accepts-a-correction-whose-original-is-already-in-the-target', async () => {
+    // **F-2's other side, and what makes the refusal above meaningful rather than merely strict.** A
+    // correction replayed into a store that ALREADY holds its original must succeed — that is the
+    // incremental-restore case, and a pre-check that refused it would be worse than the raw
+    // foreign-key error it replaces.
+    const db = await freshStore();
+    await finaliseSale(db, deps(), saleInput(SALES[0]!));
+    const sale = (await readReplayStream(db, COMPANY))[0]!;
+    const original = sale.payload as { transactionId: string; signature: string };
+    const originalId = original.transactionId;
+    const correction: JournalEventRow = {
+      ...sale,
+      event_id: String(eventId('ec')),
+      event_type: 'correction.recorded',
+      payload: recraft(sale.payload, {
+        eventId: String(eventId('ec')),
+        transactionId: String(eventId('ec')),
+        // See the note above: `UNIQUE (company_id, trans_id)` is its own identity constraint.
+        transId: String(eventId('ec')),
+        // …and it CHAINS from the original, as a real correction does:
+        // `UNIQUE (chain_segment_id, previous_signature)` refuses two rows claiming one predecessor.
+        previousSignature: original.signature,
+        nr: '2',
+        amntTp: 'D',
+        correctionKind: 'partial_refund',
+        correctsTransactionId: originalId,
+      }),
+    };
+    // ONLY the correction is replayed. Its original is not in this stream; it is already in the store.
+    const result = await replayEvents(db, COMPANY, [correction]);
+    expect(result.transactions.map((transaction) => transaction.nr)).toEqual(['2']);
+    expect((await countRows(db))['journal_transaction']).toBe('2');
   });
 
   it('replay-refuses-a-payload-carrying-a-key-version-1-does-not-know', async () => {
