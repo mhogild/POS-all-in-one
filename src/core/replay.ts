@@ -331,6 +331,13 @@ function prepare(companyId: string, events: readonly JournalEventRow[]): Prepare
 async function assertRowsExist(tx: Db, table: string, column: string, ids: Set<string>): Promise<void> {
   if (ids.size === 0) return;
   const wanted = [...ids];
+  // ⚠️ `table` and `column` are interpolated, and every value that reaches them is a LITERAL from
+  // `assertMasterData` below — never a value read out of the stream, a row or a payload. The ids,
+  // which DO come from the stream, are parameters. `KNOWN_LIMITS` in
+  // `src/journal/append-only.ts` names "a table name supplied by interpolation" as invisible to the
+  // append-only lint, so it is worth saying plainly that these are reads and that the interpolated
+  // half is closed.
+  //
   // Explicit placeholders rather than `= ANY($1)`: an array parameter is serialised by the driver,
   // and P-D2 forbids a code path whose behaviour depends on which driver is underneath.
   const placeholders = wanted.map((_, index) => `$${String(index + 1)}`).join(', ');

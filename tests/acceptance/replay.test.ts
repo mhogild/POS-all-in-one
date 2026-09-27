@@ -354,7 +354,14 @@ const SALES: readonly SaleSpec[] = [
     inMinor: 1_000n,
     exMinor: 800n,
     lines: [{ inMinor: 1_000n, exMinor: 800n }],
-    tenders: [{ nr: '1', paymentType: CASH, amountMinor: 1_000n }],
+    // ⚠️ **AND the tender is taken by a different server again — this time on a key NOTHING ELSE
+    // TOUCHES.** `b1` has the same shape, and a mutant keying `proj_seller_totals` on the tender's
+    // `empId` SURVIVED against `b1` alone: the recompute is self-healing, so `b2` — a later
+    // transaction on the same register and date naming the right `empId` — rebuilt the key correctly
+    // and the wrong key left no trace. `b4` is the only transaction on 06-03, so there is no second
+    // chance and the mutant dies. (The self-healing is a real property, and it is why the wrong key
+    // had to be cornered rather than merely present.)
+    tenders: [{ nr: '1', paymentType: CASH, amountMinor: 1_000n, empId: '1002' }],
   },
 ];
 
@@ -946,9 +953,18 @@ let firstReplay: ReplayResult;
 let secondReplay: ReplayResult;
 let afterFirst: Snapshot;
 let afterSecond: Snapshot;
-let nrAfterReplay: string;
 
-beforeAll(async () => {
+/**
+ * The one expensive sequence, run by the AC-2 describe's own `beforeAll`.
+ *
+ * ⚠️ **Scoped to that describe deliberately, not to the file.** A file-level `beforeAll` fails every
+ * test in the file when it throws — and it DOES throw under several mutants, because a broken replay
+ * trips a constraint rather than an assertion. That silently took the independently-falsifiable
+ * ordering test in the second describe down with it, so the mutant "pass 2 does not sort" killed the
+ * suite without ever reaching the assertion that is supposed to catch it. Scoping the hook keeps the
+ * two describes' evidence separate.
+ */
+async function setUp(): Promise<void> {
   const db = await migratedDb({ withSecondRegister: true });
   store = db;
   // A second employee, for `proj_seller_totals` to have more than one key. `empId` is the SAF-T
@@ -977,11 +993,10 @@ beforeAll(async () => {
 
   secondReplay = await replayEvents(db, COMPANY, recording.events);
   afterSecond = await snapshot(db);
-
-  // O-29, at the end so it cannot perturb anything above.
-  const next = await finaliseSale(db, deps(), saleInput({ ...SALES[0]!, id: 'a9' }));
-  nrAfterReplay = String(next.nr);
-});
+  // ⚠️ O-29's sale is finalised INSIDE its own test, not here. Dropping the counter upsert makes that
+  // finalisation collide on `UNIQUE (company_id, nr)` — which is exactly the hazard O-29 names — and
+  // in this hook the collision would take the whole describe down before the named assertion ran.
+}
 
 afterAll(closeAll);
 
@@ -990,6 +1005,8 @@ afterAll(closeAll);
 // ---------------------------------------------------------------------------
 
 describe(`AC-2 · replay (${LEG})`, () => {
+  beforeAll(setUp);
+
   it('the-incremental-projections-are-what-this-file-computed-by-hand', () => {
     // ⚠️ **THE ASSERTION THAT MAKES THE BYTE COMPARISON MEAN ANYTHING.** Compared against
     // `EXPECTED_PROJECTION`, computed by hand in this file from the `SALES` table — not against
@@ -1239,13 +1256,16 @@ describe(`AC-2 · replay (${LEG})`, () => {
     expect(code).toMatch(/signature:\s*payload\.signature/);
   });
 
-  it('finalise-after-replay-continues-the-series', () => {
+  it('finalise-after-replay-continues-the-series', async () => {
     // **O-29, §7 R-6.** Replay upserts `next_value = GREATEST(existing, max(nr) + 1)`. Without it the
     // counter would still be at 1 in the replayed store and the next real sale would collide on
-    // `UNIQUE (company_id, nr)` — at a till, on a café's first sale after a restore.
+    // `UNIQUE (company_id, nr)` — at a till, on a café's first sale after a restore. The sale is
+    // finalised HERE rather than in the hook so that collision fails this test by name.
     expect(firstReplay.counterNextValue).toBe('10');
     expect(afterFirst.counter).toBe('10');
-    expect(nrAfterReplay).toBe('10');
+    const next = await finaliseSale(store, deps(), saleInput({ ...SALES[0]!, id: 'a9' }));
+    expect(next.nr).toBe('10');
+    expect(await counterNextValue(store)).toBe('11');
   });
 
   it('business-date-is-the-signed-copenhagen-date-not-the-utc-date', () => {
@@ -1453,6 +1473,56 @@ describe(`AC-2 · what replay refuses (${LEG})`, () => {
       /not part of transaction payload version 1/,
     );
     expect((await countRows(db))['journal_event']).toBe('0');
+  });
+
+  it('replay-orders-by-nr-even-with-no-correction-in-the-stream', async () => {
+    // ⚠️ **THIS TEST EXISTS BECAUSE OF A MUTATION RESULT, and the reason belongs in the file.**
+    // `replay-materialises-in-nr-order-not-in-retrieval-order` cannot actually fail in the main
+    // stream: removing the `nr` sort kills that replay in `beforeAll` with
+    // `journal_transaction_corrects_transaction_id_fkey`, because the correction reaches the INSERT
+    // before the transaction it corrects exists. That is a **second, stronger** line of defence and it
+    // is good news — but it means the ordering ASSERTION is never reached, so on its own it proves
+    // nothing about the sort.
+    //
+    // Here there is no correction, so no foreign key can fire, and the ordering assertion is the only
+    // thing standing: two sales on two registers whose clocks disagree with the order they finalised
+    // in. Retrieval order is `nr` 2 then `nr` 1; materialisation order must be 1 then 2.
+    const db = await migratedDb({ withSecondRegister: true });
+    const base = SALES[0]!;
+    const first = await finaliseSale(
+      db,
+      deps(),
+      saleInput({ ...base, id: 'e5', occurredAt: '2026-06-05T12:00:00.000Z' }),
+    );
+    const second = await finaliseSale(
+      db,
+      deps(),
+      saleInput({
+        ...base,
+        id: 'e6',
+        register: ID.registerB,
+        // EARLIER than the sale that was finalised before it — a till that buffered offline (C3).
+        occurredAt: '2026-06-05T08:00:00.000Z',
+      }),
+    );
+    expect(first.nr).toBe('1');
+    expect(second.nr).toBe('2');
+
+    const events = await readReplayStream(db, COMPANY);
+    // Retrieval order really is the reverse of `nr` order, or this test proves nothing.
+    expect(events.map((event) => event.event_id)).toEqual([String(eventId('e6')), String(eventId('e5'))]);
+
+    const master = await captureMaster(db);
+    await resetPublicSchema(db);
+    await migrate(db);
+    await provisionMaster(db, master);
+    const result = await replayEvents(db, COMPANY, events);
+
+    expect(result.transactions.map((transaction) => transaction.nr)).toEqual(['1', '2']);
+    expect(result.transactions.map((transaction) => transaction.eventId)).toEqual([
+      String(eventId('e5')),
+      String(eventId('e6')),
+    ]);
   });
 
   it('a-tender-in-another-currency-gets-its-own-projection-key', async () => {
