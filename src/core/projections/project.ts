@@ -57,7 +57,8 @@ import type { Db } from '../../db/port';
  *
  * `currency` is the tender's OWN currency: `transaction_payment.cur_code` when it has one, and the
  * transaction's currency when it does not (`cur_code` NULL means "the transaction's own currency",
- * `repository.ts:599`). `amount_minor` is denominated in that currency, so keying on anything else
+ * `TransactionPaymentInput.curCode` in `src/journal/repository.ts`). `amount_minor` is denominated
+ * in that currency, so keying on anything else
  * would add kroner to euros inside one `total_minor`.
  */
 export interface TenderKey {
@@ -103,7 +104,8 @@ export interface ProjectionPayloadView {
  * The projection keys a payload touches.
  *
  * ⚠️ **`empId` is the TRANSACTION's, not the tender's**, and the two are different fields: the XSD
- * requires an `empID` on every `payment` (`repository.ts:571`), and a sale rung up by one server can
+ * requires an `empID` on every `payment` (see `TransactionPaymentInput.empId` in
+ * `src/journal/repository.ts`, and CONTRACT §4.3), and a sale rung up by one server can
  * legitimately be tendered by another. `proj_seller_totals` answers "what did this seller sell",
  * which is the transaction's `emp_id`. A split sale would otherwise be counted once per tendering
  * employee and the day's seller totals would not add up to the day's takings.

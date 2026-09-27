@@ -64,13 +64,14 @@ import { receiptSourceFromPayload } from '../../src/core/receipt-source';
 import {
   readReplayStream,
   replayEvents,
+  TRANSACTION_BEARING_EVENT_TYPES,
   ReplayMasterDataMissingError,
   ReplayReceiptMismatchError,
   type ReplayResult,
 } from '../../src/core/replay';
 import type { Db, DbDriver } from '../../src/db/port';
 import { canonicalMessage } from '../../src/format/canonical';
-import { findJournalMutations } from '../../src/journal/append-only';
+import { findJournalMutations, JOURNAL_TABLES } from '../../src/journal/append-only';
 import {
   append,
   appendTransaction,
@@ -1022,7 +1023,9 @@ describe(`AC-2 · replay (${LEG})`, () => {
     // AC-2's first half, as a STRING comparison of the canonical dump (§4): each `proj_*` table
     // ordered by its primary key, every bigint as base-10 text, fixed key order, compared as bytes.
     expect(afterFirst.dump).toBe(recording.incremental.dump);
-    // …and not vacuously: both sides carry the fourteen rows computed by hand above.
+    // …and not vacuously: both sides carry the rows computed by hand above. (The count is asserted
+    // by `toHaveLength` there and deliberately NOT restated here — a number in prose beside the
+    // assertion that owns it is exactly what went stale twice on this branch.)
     expect(afterFirst.dumpRows).toEqual(EXPECTED_PROJECTION);
     // The record itself replayed too, row for row on all five protected tables.
     expect(afterFirst.counts).toEqual(recording.incremental.counts);
@@ -1225,6 +1228,13 @@ describe(`AC-2 · replay (${LEG})`, () => {
     // SHOW the guard does not false-positive on them. Checked with U-1's own scanner, not a regex
     // written here — and the statements do name `journal_transaction` in their `FROM`, which is
     // exactly the shape a sloppier pattern would have flagged.
+    // The spelled-out counts in this file's own prose, made assert-backed (F-3): "the three
+    // recomputations", "the five protected tables", "the six tables R-6 calls master data". Each is a
+    // number stated in a comment, and each is now checked — including against U-1's own
+    // `JOURNAL_TABLES`, so the five cannot drift apart from the guard they mirror.
+    expect(Object.keys(PROJECTION_STATEMENTS)).toHaveLength(3);
+    expect([...PROTECTED_TABLES]).toEqual([...JOURNAL_TABLES]);
+    expect(MASTER_TABLES).toHaveLength(6);
     for (const [name, sql] of Object.entries(PROJECTION_STATEMENTS)) {
       expect(findJournalMutations(sql), name).toEqual([]);
       expect(sql).toMatch(/DO UPDATE/);
@@ -1319,12 +1329,41 @@ describe(`AC-2 · replay (${LEG})`, () => {
 
     const count = (pattern: RegExp): number =>
       statements.filter((sql) => pattern.test(sql)).length;
-    // Every append was ATTEMPTED — 9 headers, 10 lines, 11 tenders, 9 receipts.
+    // Every append was ATTEMPTED, and the counts are EXACT (F-3): a `toBeGreaterThanOrEqual` let a
+    // stated number go stale unchallenged, which is the one failure mode this branch has already had
+    // twice. 11 events, 9 headers, 10 lines (a4 has two), 12 tenders (b1, a2 and a4 have two each),
+    // 9 receipts — and every literal is cross-checked against the STREAM below (not against the
+    // store's row counts, which by this point also hold O-29's sale), so neither this comment nor
+    // these literals can drift from `SALES` without a test going red.
     expect(count(/^INSERT INTO journal_event/i)).toBe(11);
     expect(count(/^INSERT INTO journal_transaction/i)).toBe(9);
-    expect(count(/^INSERT INTO transaction_line/i)).toBeGreaterThanOrEqual(9);
-    expect(count(/^INSERT INTO transaction_payment/i)).toBeGreaterThanOrEqual(9);
+    expect(count(/^INSERT INTO transaction_line/i)).toBe(10);
+    expect(count(/^INSERT INTO transaction_payment/i)).toBe(12);
     expect(count(/^INSERT INTO rendered_receipt/i)).toBe(9);
+
+    // …and the literals above are tied to the STREAM, not restated beside it. A count derived from
+    // `recording.events` cannot go stale when a sale is added to `SALES`, and the four `toBe`s below
+    // fail if the derivation and the literals ever disagree. (Deliberately NOT the store's own row
+    // counts: by the time this test runs, O-29's sale has landed too, so the store holds one more
+    // transaction than the stream does — which is exactly the kind of off-by-one a stated number
+    // hides.)
+    const bearing = recording.events.filter((event) =>
+      TRANSACTION_BEARING_EVENT_TYPES.includes(event.event_type),
+    );
+    const payloads = bearing.map((event) => assertTransactionPayloadV1(event.payload));
+    expect(recording.events.length).toBe(11);
+    expect(bearing.length).toBe(9);
+    expect(payloads.reduce((n, payload) => n + payload.lines.length, 0)).toBe(10);
+    expect(payloads.reduce((n, payload) => n + payload.payments.length, 0)).toBe(12);
+    expect(count(/^INSERT INTO journal_event/i)).toBe(recording.events.length);
+    expect(count(/^INSERT INTO journal_transaction/i)).toBe(bearing.length);
+    expect(count(/^INSERT INTO transaction_line/i)).toBe(
+      payloads.reduce((n, payload) => n + payload.lines.length, 0),
+    );
+    expect(count(/^INSERT INTO transaction_payment/i)).toBe(
+      payloads.reduce((n, payload) => n + payload.payments.length, 0),
+    );
+    expect(count(/^INSERT INTO rendered_receipt/i)).toBe(bearing.length);
     // …and every one of them no-opped: `ON CONFLICT … DO NOTHING` on the business key (§3.4).
     expect(third.eventsAppended).toBe(0);
     expect(after.counts).toEqual(before.counts);
