@@ -1028,10 +1028,17 @@ counter — checked when the counter is upserted, so the whole replay unwinds).
 is a foreign key, so replaying a truncated stream — or **one register of a multi-register CVR without
 the register carrying the original** — would otherwise surface as a raw constraint violation from
 inside the driver rather than as a refusal naming what is missing. An original that is already in the
-target is **accepted**: that is the incremental-restore case. Also refused: a correction whose
-`correctsTransactionId` is its own `transactionId`, and a correction whose `nr` is not above its
-in-stream original's — pass 2 materialises in `nr` order, so that stream would write the correction
-before the row it references.
+target is **accepted**: that is the incremental-restore case. Also refused: a correction whose `nr` is
+not above its in-stream original's — pass 2 materialises in `nr` order, so that stream would write the
+correction before the row it references.
+
+> ⚠️ **PROVISIONAL, and not yet settled caller-visible behaviour.** Replay also refuses a correction
+> whose `correctsTransactionId` is its own `transactionId`. **That is a U-4c replay-level assertion
+> awaiting U-4d's correction policy, not a rule this contract publishes as decided.** Nothing about
+> replay requires it — the foreign key accepts a self-reference and pass 2's ordering does not care —
+> and the reason for refusing it ("a transaction cannot correct itself") is a claim about what a
+> correction *is*, which is **§7 R-11 and U-4d's to decide**. U-4d may confirm it, widen it, or place it
+> somewhere else; until then a caller should not build on it.
 
 **`inserted: false` is not an error here.** It is in finalisation (§7.8 — a concurrent double submit
 past the idempotency pre-check); a replay's whole purpose is to be runnable twice, and the lines,

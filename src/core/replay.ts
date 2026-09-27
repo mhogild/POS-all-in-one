@@ -450,11 +450,19 @@ async function assertCorrectionsResolve(
   for (const { event, payload } of transactions) {
     const corrects = payload.correctsTransactionId;
     if (corrects === undefined) continue;
+    // ⚠️ **PROVISIONAL — U-4d's boundary, not U-4c's.** Nothing about REPLAY requires this refusal:
+    // the foreign key accepts a self-reference and pass 2's `nr` ordering does not care. "A
+    // transaction cannot correct itself" is a claim about what a correction IS, which is §7 R-11's and
+    // **U-4d's to decide**. Kept because it costs nothing and probably matches what U-4d will decide;
+    // marked provisional in CONTRACT §7.13 so the contract does not publish it as settled
+    // caller-visible behaviour that U-4d would then have to honour or contradict. **U-4d owns this
+    // line:** confirm it, widen it, or move it into `src/core/correction.ts`.
     if (corrects === payload.transactionId) {
       throw new ReplayError(
         'correction-corrects-itself',
         `event ${event.event_id} carries a correction whose correctsTransactionId is its own ` +
-          'transactionId. A transaction cannot correct itself, and the row would reference itself.',
+          'transactionId, so the row would reference itself. Refused at replay level pending U-4d: ' +
+          'what a correction may point at is §7 R-11 and correction policy, not replay.',
       );
     }
     const originalNr = inStream.get(corrects);
