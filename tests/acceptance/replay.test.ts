@@ -27,7 +27,7 @@
  *   3. replay the captured stream into it — twice;
  *   4. then finalise one more sale, to prove the series continues (O-29).
  *
- * That sequence is expensive (eight signed finalisations), so it runs **once**, in `beforeAll`, and
+ * That sequence is expensive (nine signed finalisations), so it runs **once**, in `beforeAll`, and
  * each named test below asserts one property of the captured result. Every test still fails on its
  * own evidence.
  *
@@ -218,6 +218,8 @@ interface Tender {
   readonly paymentType: string;
   readonly amountMinor: bigint;
   readonly curCode?: string;
+  /** Defaults to the sale's `empId`. Set it to prove the projections do not key on the tender. */
+  readonly empId?: string;
 }
 
 interface SaleSpec {
@@ -262,9 +264,13 @@ const SALES: readonly SaleSpec[] = [
     inMinor: 5_000n,
     exMinor: 4_000n,
     lines: [{ inMinor: 5_000n, exMinor: 4_000n }],
+    // ⚠️ The TENDERS are taken by a different server (`1002`) than the one who rang the sale up
+    // (`1003`). `transaction_payment.emp_id` is a per-payment column and not an inference (§4.3), and
+    // this is what makes `proj_seller_totals`'s key a checked choice: keyed on the tender's `empId`
+    // instead of the transaction's, this sale would be credited to the wrong server.
     tenders: [
-      { nr: '1', paymentType: CASH, amountMinor: 2_500n },
-      { nr: '2', paymentType: CARD, amountMinor: 2_500n },
+      { nr: '1', paymentType: CASH, amountMinor: 2_500n, empId: '1002' },
+      { nr: '2', paymentType: CARD, amountMinor: 2_500n, empId: '1002' },
     ],
   },
   // Register A, day 1. Two card tenders on ONE key: one with an EXPLICIT `curCode: 'DKK'` and one
@@ -335,21 +341,40 @@ const SALES: readonly SaleSpec[] = [
     lines: [{ inMinor: 4_000n, exMinor: 3_200n }],
     tenders: [{ nr: '1', paymentType: CARD, amountMinor: 4_000n }],
   },
+  // ⚠️ **A LATE SALE, AND THE ROW THAT MAKES `business_date` CHECKABLE.** 22:30 UTC on 06-02 is
+  // 00:30 Europe/Copenhagen on **06-03**, so the UTC date and the business date genuinely disagree
+  // here and nowhere else in this stream. Without it, `business_date = trans_date` and
+  // `business_date = occurred_at::date` would produce identical projections and §7 R-7's first rule
+  // would have no test — the mutant would survive.
+  {
+    id: 'b4',
+    register: ID.registerB,
+    occurredAt: '2026-06-02T22:30:00.000Z',
+    empId: '1003',
+    inMinor: 1_000n,
+    exMinor: 800n,
+    lines: [{ inMinor: 1_000n, exMinor: 800n }],
+    tenders: [{ nr: '1', paymentType: CASH, amountMinor: 1_000n }],
+  },
 ];
 
 /**
  * **The expected projections, computed by hand from `SALES` plus the correction.** This is the
  * assertion that makes the byte comparison mean something.
  *
- * Included: a1, b1, a2, a4, b3 and the correction. Excluded: a3 (training), b2 (void).
+ * Included: a1, b1, a2, a4, b3, b4 and the correction. Excluded: a3 (training), b2 (void).
  *
  *  * **register A / 2026-06-01**: a1 12 500 + a2 3 000 − correction 3 000 = **12 500** in,
  *    10 000 + 2 400 − 2 400 = **10 000** ex, **3** transactions (the correction is one of them).
  *  * **register A / 2026-06-02**: a4 alone → 25 000 / 20 000, 1.
  *  * **register B / 2026-06-01**: b1 alone → 5 000 / 4 000, 1 (b2 is void).
  *  * **register B / 2026-06-02**: b3 alone → 4 000 / 3 200, 1.
+ *  * **register B / 2026-06-03**: b4 alone → 1 000 / 800, 1. **Its `occurred_at` is on 06-02**
+ *    (22:30 UTC); the business date is the *signed* Copenhagen rendering.
+ *  * **seller B / 06-01 / 1003**: b1 — whose TENDERS were taken by `1002`. Credited to `1003`.
  *  * **tenders A / 06-01 / cash**: a1 12 500 − correction 3 000 = **9 500**, **2** rows.
- *  * **tenders A / 06-01 / card**: a2's two rows → 3 000, 2.
+ *  * **tenders A / 06-01 / card**: a2's two rows, one with an explicit `curCode: 'DKK'` and one
+ *    without → one key, 3 000, 2.
  *  * **tenders A / 06-02 / cash**: a4's two identical rows → 25 000, **2**.
  */
 const EXPECTED_PROJECTION: readonly { table: string; fields: Record<string, string> }[] = [
@@ -398,6 +423,17 @@ const EXPECTED_PROJECTION: readonly { table: string; fields: Record<string, stri
     },
   },
   {
+    table: 'proj_register_day_totals',
+    fields: {
+      cashRegisterId: ID.registerB,
+      businessDate: '2026-06-03',
+      currency: DKK,
+      totalInMinor: '1000',
+      totalExMinor: '800',
+      transactionCount: '1',
+    },
+  },
+  {
     table: 'proj_seller_totals',
     fields: {
       cashRegisterId: ID.register,
@@ -442,6 +478,18 @@ const EXPECTED_PROJECTION: readonly { table: string; fields: Record<string, stri
       currency: DKK,
       totalInMinor: '4000',
       totalExMinor: '3200',
+      transactionCount: '1',
+    },
+  },
+  {
+    table: 'proj_seller_totals',
+    fields: {
+      cashRegisterId: ID.registerB,
+      businessDate: '2026-06-03',
+      empId: '1003',
+      currency: DKK,
+      totalInMinor: '1000',
+      totalExMinor: '800',
       transactionCount: '1',
     },
   },
@@ -511,6 +559,17 @@ const EXPECTED_PROJECTION: readonly { table: string; fields: Record<string, stri
       paymentCount: '1',
     },
   },
+  {
+    table: 'proj_tender_totals',
+    fields: {
+      cashRegisterId: ID.registerB,
+      businessDate: '2026-06-03',
+      paymentType: CASH,
+      currency: DKK,
+      totalMinor: '1000',
+      paymentCount: '1',
+    },
+  },
 ];
 
 function saleInput(spec: SaleSpec): Parameters<typeof finaliseSale>[2] {
@@ -542,7 +601,7 @@ function saleInput(spec: SaleSpec): Parameters<typeof finaliseSale>[2] {
       paymentType: asPaymentType(tender.paymentType),
       saftPredefinedBasicId: tender.paymentType === CASH ? '12001' : null,
       amountMinor: tender.amountMinor,
-      empId: spec.empId,
+      empId: tender.empId ?? spec.empId,
       ...(tender.curCode === undefined ? {} : { curCode: tender.curCode }),
       label: tender.paymentType === CASH ? 'Kontant' : 'Kort',
     })),
@@ -938,7 +997,7 @@ describe(`AC-2 · replay (${LEG})`, () => {
     // or the counts are wrong, this fails and every comparison below is irrelevant.
     expect(recording.incremental.dumpRows).toEqual(EXPECTED_PROJECTION);
     expect(recording.incremental.dump.length).toBeGreaterThan(500);
-    expect(recording.incremental.dumpRows).toHaveLength(14);
+    expect(recording.incremental.dumpRows).toHaveLength(17);
   });
 
   it('two-register-interleaved-stream-replay-is-byte-identical', () => {
@@ -949,8 +1008,8 @@ describe(`AC-2 · replay (${LEG})`, () => {
     expect(afterFirst.dumpRows).toEqual(EXPECTED_PROJECTION);
     // The record itself replayed too, row for row on all five protected tables.
     expect(afterFirst.counts).toEqual(recording.incremental.counts);
-    expect(afterFirst.counts['journal_event']).toBe('10');
-    expect(afterFirst.counts['journal_transaction']).toBe('8');
+    expect(afterFirst.counts['journal_event']).toBe('11');
+    expect(afterFirst.counts['journal_transaction']).toBe('9');
   });
 
   it('replay-twice-no-duplicate-rows-no-changed-projection', () => {
@@ -972,12 +1031,12 @@ describe(`AC-2 · replay (${LEG})`, () => {
     // would renumber the two registers' interleaved transactions the moment retrieval order differed
     // from allocation order — which, in this stream, it does.
     expect(afterFirst.nrByTransId).toEqual(recording.incremental.nrByTransId);
-    expect(Object.keys(afterFirst.nrByTransId)).toHaveLength(8);
-    expect(new Set(Object.values(afterFirst.nrByTransId)).size).toBe(8);
+    expect(Object.keys(afterFirst.nrByTransId)).toHaveLength(9);
+    expect(new Set(Object.values(afterFirst.nrByTransId)).size).toBe(9);
     expect(afterFirst.nrByTransId[String(eventId('a1'))]).toBe('1');
     // The correction carries the HIGHEST nr while carrying the EARLIEST `occurred_at`.
     expect(afterFirst.nrByTransId[String(eventId('c1'))]).toBe(recording.correctionNr);
-    expect(recording.correctionNr).toBe('8');
+    expect(recording.correctionNr).toBe('9');
   });
 
   it('replay-materialises-in-nr-order-not-in-retrieval-order', () => {
@@ -996,6 +1055,7 @@ describe(`AC-2 · replay (${LEG})`, () => {
       '6',
       '7',
       '8',
+      '9',
     ]);
     // The correction is FIRST in retrieval order and LAST in materialisation order.
     expect(retrieval[0]).toBe(String(eventId('c1')));
@@ -1077,7 +1137,7 @@ describe(`AC-2 · replay (${LEG})`, () => {
   it('training-transactions-excluded-from-projections', () => {
     // **O-13's projection half, J-17.** a3 is a 99,00 training ring and b2 is a 77,00 void. Both are
     // signed, chained and numbered — the journal holds them — and neither is takings.
-    expect(afterFirst.counts['journal_transaction']).toBe('8');
+    expect(afterFirst.counts['journal_transaction']).toBe('9');
     expect(recording.incremental.dump).toBe(afterFirst.dump);
     // Their amounts appear NOWHERE in either dump. (Belt for the structural assertion above: no
     // expected total is 9900 or 7700, and none contains either as a substring.)
@@ -1103,7 +1163,7 @@ describe(`AC-2 · replay (${LEG})`, () => {
     // digest AND the version it belongs to, re-hashes the stored bytes and compares. Every replayed
     // transaction — including the correction and the excluded training and void rows, which are
     // still statutory records — reads `'intact'`. Run against the store the replay landed in.
-    expect(firstReplay.transactions).toHaveLength(8);
+    expect(firstReplay.transactions).toHaveLength(9);
     for (const transaction of firstReplay.transactions) {
       const integrity = await verifyStoredReceipt(store, transaction.transactionId);
       expect(integrity.status, `${transaction.nr} / ${transaction.transactionId}`).toBe('intact');
@@ -1183,9 +1243,85 @@ describe(`AC-2 · replay (${LEG})`, () => {
     // **O-29, §7 R-6.** Replay upserts `next_value = GREATEST(existing, max(nr) + 1)`. Without it the
     // counter would still be at 1 in the replayed store and the next real sale would collide on
     // `UNIQUE (company_id, nr)` — at a till, on a café's first sale after a restore.
-    expect(firstReplay.counterNextValue).toBe('9');
-    expect(afterFirst.counter).toBe('9');
-    expect(nrAfterReplay).toBe('9');
+    expect(firstReplay.counterNextValue).toBe('10');
+    expect(afterFirst.counter).toBe('10');
+    expect(nrAfterReplay).toBe('10');
+  });
+
+  it('business-date-is-the-signed-copenhagen-date-not-the-utc-date', () => {
+    // **§7 R-7's first rule**, and the reason `b4` is in the stream. `b4` occurred at 22:30 UTC on
+    // 2026-06-02, which is 00:30 Europe/Copenhagen on 06-03. `business_date` is `trans_date` — the
+    // rendering that was SIGNED — so the sale belongs to the 06-03 trading day, which is also the day
+    // the café's own Z report will claim it on. Re-deriving it from `occurred_at` would put it on
+    // 06-02, and every other instant in this stream renders to the same date either way, so this row
+    // is the only thing standing between that mutation and a green suite.
+    const late = recording.events.find((event) => event.event_id === String(eventId('b4')))!;
+    expect(late.occurred_at.toISOString().slice(0, 10)).toBe('2026-06-02');
+    for (const dump of [recording.incremental.dumpRows, afterFirst.dumpRows]) {
+      const row = dump.find(
+        (candidate) =>
+          candidate.table === 'proj_register_day_totals' &&
+          candidate.fields['cashRegisterId'] === ID.registerB &&
+          candidate.fields['totalInMinor'] === '1000',
+      );
+      expect(row?.fields['businessDate']).toBe('2026-06-03');
+    }
+    // …and there is no 06-02 row on register B carrying b4's money.
+    expect(
+      afterFirst.dumpRows.find(
+        (row) =>
+          row.table === 'proj_register_day_totals' &&
+          row.fields['cashRegisterId'] === ID.registerB &&
+          row.fields['businessDate'] === '2026-06-02',
+      )?.fields['totalInMinor'],
+    ).toBe('4000');
+  });
+
+  it('the-second-replay-really-re-attempts-every-append', async () => {
+    // ⚠️ **Without this, `replay-twice-…` would pass for the wrong reason.** A replay that SKIPPED the
+    // lines, tenders and receipt whenever the header was already present would leave every row count
+    // and every row id unchanged too — and would be asserting that nothing ran, not that the appends
+    // no-op. So a third replay is run through a recording `Db`, and the statements are counted.
+    const statements: string[] = [];
+    const recorder = (inner: Db): Db => ({
+      query: async <T>(sql: string, params?: unknown[]): Promise<T[]> => {
+        statements.push(sql.replace(/\s+/g, ' ').trim());
+        return inner.query<T>(sql, params);
+      },
+      transaction: <T>(fn: (tx: Db) => Promise<T>): Promise<T> =>
+        inner.transaction<T>((tx) => fn(recorder(tx))),
+    });
+
+    const before = await snapshot(store);
+    const third = await replayEvents(recorder(store), COMPANY, recording.events);
+    const after = await snapshot(store);
+
+    const count = (pattern: RegExp): number =>
+      statements.filter((sql) => pattern.test(sql)).length;
+    // Every append was ATTEMPTED — 9 headers, 10 lines, 11 tenders, 9 receipts.
+    expect(count(/^INSERT INTO journal_event/i)).toBe(11);
+    expect(count(/^INSERT INTO journal_transaction/i)).toBe(9);
+    expect(count(/^INSERT INTO transaction_line/i)).toBeGreaterThanOrEqual(9);
+    expect(count(/^INSERT INTO transaction_payment/i)).toBeGreaterThanOrEqual(9);
+    expect(count(/^INSERT INTO rendered_receipt/i)).toBe(9);
+    // …and every one of them no-opped: `ON CONFLICT … DO NOTHING` on the business key (§3.4).
+    expect(third.eventsAppended).toBe(0);
+    expect(after.counts).toEqual(before.counts);
+    expect(after.lineIds).toEqual(before.lineIds);
+    expect(after.tenderIds).toEqual(before.tenderIds);
+    expect(after.dump).toBe(before.dump);
+  });
+
+  it('replay-never-moves-the-counter-backwards', async () => {
+    // **§7 R-6's `GREATEST`**, and the branch the first replay cannot reach: into an empty store the
+    // upsert takes the INSERT path, so `DO UPDATE` never runs and an assignment would look identical.
+    // Here the counter is already at 10 (a real sale landed after the replay), and replaying the OLD
+    // stream — whose highest `nr` is 9 — must not pull it back to 10 from above or hand out a number
+    // that is already taken.
+    expect(await counterNextValue(store)).toBe('11');
+    const again = await replayEvents(store, COMPANY, recording.events);
+    expect(again.counterNextValue).toBe('11');
+    expect(await counterNextValue(store)).toBe('11');
   });
 });
 
@@ -1302,5 +1438,61 @@ describe(`AC-2 · what replay refuses (${LEG})`, () => {
       /duplicate-nr-in-stream/,
     );
     expect((await countRows(db))['journal_event']).toBe('0');
+  });
+
+  it('replay-refuses-a-payload-carrying-a-key-version-1-does-not-know', async () => {
+    // §7.7: **version 1 is CLOSED. An unknown key is REFUSED, not carried.** The payload is validated
+    // on write AND on read-back (§7 R-3), and replay is the read-back path — so a key this validator
+    // cannot account for is a key it cannot promise to reproduce in year five.
+    const { db, events } = await oneSale({ provision: true });
+    const widened = events.map((event) => ({
+      ...event,
+      payload: { ...(event.payload as Record<string, unknown>), roundingTender: 'true' },
+    }));
+    await expect(replayEvents(db, COMPANY, widened)).rejects.toThrow(
+      /not part of transaction payload version 1/,
+    );
+    expect((await countRows(db))['journal_event']).toBe('0');
+  });
+
+  it('a-tender-in-another-currency-gets-its-own-projection-key', async () => {
+    // §7.12's `COALESCE(cur_code, currency)`, on the one shape that distinguishes it from reading the
+    // transaction's currency: a tender whose `cur_code` is NOT the transaction's. `amount_minor` is
+    // denominated in the tender's currency, so merging the two keys would add euros to kroner inside
+    // one `total_minor` — a figure a Z report reads.
+    //
+    // ⚠️ **A NOTE ON THE SHAPE, not a claim that it is the right one.** §4.3 carries `cur_code` and
+    // `exch_rt` as real optional columns, and §7 R-8 requires Σ `amountMinor` to equal the inclusive
+    // header **exactly** — which means 2b today treats every tender magnitude as comparable to the
+    // header regardless of its currency. So this sale is *accepted* by the current boundary. Whether
+    // it *should* be is the **tender item's** (item 4) question, alongside cash rounding; §7.12's
+    // COALESCE is what keeps the two currencies from being silently added together until it answers.
+    const db = await migratedDb();
+    const base = SALES[0]!;
+    await finaliseSale(
+      db,
+      deps(),
+      saleInput({
+        ...base,
+        id: 'd1',
+        inMinor: 2_000n,
+        exMinor: 1_600n,
+        lines: [{ inMinor: 2_000n, exMinor: 1_600n }],
+        tenders: [
+          { nr: '1', paymentType: CASH, amountMinor: 1_500n },
+          { nr: '2', paymentType: CASH, amountMinor: 500n, curCode: 'EUR' },
+        ],
+      }),
+    );
+    const rows = (await projectionDumpRows(db, COMPANY)).filter(
+      (row) => row.table === 'proj_tender_totals',
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => [row.fields['currency'], row.fields['totalMinor']])).toEqual([
+      ['DKK', '1500'],
+      ['EUR', '500'],
+    ]);
+    // Not one row of 2 000 with the currencies collapsed.
+    expect(rows.some((row) => row.fields['totalMinor'] === '2000')).toBe(false);
   });
 });
