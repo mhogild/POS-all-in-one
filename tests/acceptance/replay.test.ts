@@ -91,6 +91,7 @@ import {
   ID,
   LEG,
   migratedDb,
+  seed,
   signerFor,
   STANDARD_RATE,
 } from '../core/finalise-fixture';
@@ -1354,12 +1355,36 @@ describe(`AC-2 · replay (${LEG})`, () => {
  * These describes must stay AFTER the AC-2 block, which reads the store `beforeAll` left behind.
  */
 describe(`AC-2 · what replay refuses (${LEG})`, () => {
+  /**
+   * ⚠️ **ONE driver for this whole describe, reused, and the reason is measured.**
+   *
+   * Each `migratedDb()` boots a *separate* in-process PGlite — a whole WASM Postgres — and
+   * `finalise-fixture.ts` keeps every one of them open until `closeAll()` in `afterAll`. The eight
+   * tests below each wanted their own empty store, so the first version of this file left **nine**
+   * live WASM instances resident at once. Locally that cost 11 seconds; on the CI runner the PGlite
+   * leg went from about 3½ minutes to **still running at 45**, and the run had to be cancelled. One
+   * driver, re-migrated per test, is the same isolation at one ninth of the memory.
+   */
+  let refusalStore: DbDriver;
+
+  beforeAll(async () => {
+    refusalStore = await migratedDb();
+  });
+
+  /** A genuinely empty, freshly seeded store on the one driver: schema dropped, re-migrated, seeded. */
+  async function freshStore(options: Parameters<typeof seed>[1] = {}): Promise<DbDriver> {
+    await resetPublicSchema(refusalStore);
+    await migrate(refusalStore);
+    await seed(refusalStore, options);
+    return refusalStore;
+  }
+
   /** One sale, then a genuinely empty store with the master data provisioned. */
   async function oneSale(options: { readonly provision: boolean }): Promise<{
     readonly db: DbDriver;
     readonly events: JournalEventRow[];
   }> {
-    const db = await migratedDb();
+    const db = await freshStore();
     await finaliseSale(db, deps(), saleInput(SALES[0]!));
     const events = await readReplayStream(db, COMPANY);
     const master = await captureMaster(db);
@@ -1487,7 +1512,7 @@ describe(`AC-2 · what replay refuses (${LEG})`, () => {
     // Here there is no correction, so no foreign key can fire, and the ordering assertion is the only
     // thing standing: two sales on two registers whose clocks disagree with the order they finalised
     // in. Retrieval order is `nr` 2 then `nr` 1; materialisation order must be 1 then 2.
-    const db = await migratedDb({ withSecondRegister: true });
+    const db = await freshStore({ withSecondRegister: true });
     const base = SALES[0]!;
     const first = await finaliseSale(
       db,
@@ -1537,7 +1562,7 @@ describe(`AC-2 · what replay refuses (${LEG})`, () => {
     // header regardless of its currency. So this sale is *accepted* by the current boundary. Whether
     // it *should* be is the **tender item's** (item 4) question, alongside cash rounding; §7.12's
     // COALESCE is what keeps the two currencies from being silently added together until it answers.
-    const db = await migratedDb();
+    const db = await freshStore();
     const base = SALES[0]!;
     await finaliseSale(
       db,
