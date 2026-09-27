@@ -78,7 +78,14 @@
  * **Every statement this module issues is a `SELECT`.** It appends nothing and updates nothing; the
  * appends all happen in `recordTransaction`, through `src/journal/repository.ts` (P-D9, D-20).
  */
-import type { AmountType, CorrectionKind, MinorUnits } from '../contract/types';
+import type {
+  AmountType,
+  CorrectionKind,
+  CurrencyCode,
+  EventId,
+  MinorUnits,
+  TransId,
+} from '../contract/types';
 import type { Db } from '../db/port';
 import { readTransactionById, readTransactionLines } from '../journal/repository';
 import {
@@ -150,8 +157,8 @@ export interface CorrectionLineInput {
 
 export interface RecordCorrectionInput {
   /** Client-minted UUID, THE DEDUP KEY, and `journal_transaction.id` (§7.8). */
-  readonly eventId: import('../contract/types').EventId;
-  readonly transId: import('../contract/types').TransId;
+  readonly eventId: EventId;
+  readonly transId: TransId;
   readonly companyId: string;
   /**
    * The register recording the correction.
@@ -166,7 +173,7 @@ export interface RecordCorrectionInput {
   /** SAF-T `empID` — field 7 of the eleven. The employee recording the correction. */
   readonly empId: string;
   readonly occurredAt: Date;
-  readonly currency: import('../contract/types').CurrencyCode;
+  readonly currency: CurrencyCode;
   /** `journal_transaction.id` of the transaction being corrected. C-05 — a product decision. */
   readonly correctsTransactionId: string;
   readonly correctionKind: CorrectionKind;
@@ -410,7 +417,7 @@ async function readPriorCorrections(tx: Db, originalId: string): Promise<PriorRo
        FROM journal_transaction c
        JOIN transaction_line l ON l.transaction_id = c.id
       WHERE c.corrects_transaction_id = $1
-      ORDER BY c.nr, char_length(l.nr), l.nr COLLATE "C"`,
+      ORDER BY char_length(c.nr), c.nr COLLATE "C", char_length(l.nr), l.nr COLLATE "C"`,
     [originalId],
   );
 }
