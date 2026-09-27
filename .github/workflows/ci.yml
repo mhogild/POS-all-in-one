@@ -100,3 +100,11 @@ jobs:
         run: npm test
         env:
           DATABASE_URL: postgres://pos:pos@localhost:5432/pos_test
+
+      # ---- VERIFIER R3 SMOKE (throwaway branch only; not part of the unit) -------------------
+      - name: Verifier R3 smoke — PGlite
+        run: npx vitest run tests/zz-verifier-r3.test.ts --reporter=verbose --silent=false
+      - name: Verifier R3 smoke — Postgres 17
+        run: npx vitest run tests/zz-verifier-r3.test.ts --reporter=verbose --silent=false
+        env:
+          DATABASE_URL: postgres://pos:pos@localhost:5432/pos_test
