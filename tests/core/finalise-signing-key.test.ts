@@ -16,7 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { CHAIN_HEAD_SEED } from '../../src/contract/types';
-import { finaliseSale } from '../../src/core/finalise';
+import { finaliseSale, type FinalisationSigner } from '../../src/core/finalise';
 import type { Db } from '../../src/db/port';
 import { verifyAgainstCertificate } from '../../src/signing/dev-key-driver';
 import { DbSigningKeyStore } from '../../src/signing/key-store';
@@ -26,6 +26,7 @@ import {
   deps,
   devKey,
   eventId,
+  FIXED_NOW,
   ID,
   installSigningKey,
   LEG,
@@ -36,6 +37,44 @@ import {
 } from './finalise-fixture';
 
 afterAll(closeAll);
+
+/** Long enough that a slow CI runner is not mistaken for a hang; short enough to fail fast. */
+const GUARD_MS = 5_000;
+
+type Guarded<T> =
+  | { readonly kind: 'resolved'; readonly value: T }
+  | { readonly kind: 'threw'; readonly error: string }
+  | { readonly kind: 'timed-out' };
+
+/**
+ * Races `work` against a timer, leaving the losing promise with a rejection handler already
+ * attached — on PGlite the hung query settles once the enclosing transaction ends, and without this
+ * it would surface as an unhandled rejection in an unrelated test file.
+ *
+ * Deliberately a local copy of `tests/core/spike-sign-in-transaction.test.ts`'s helper rather than
+ * an import: that file is S-3's permanent record (O-28) and exports nothing, and twenty lines
+ * duplicated is cheaper than widening a spike's surface to serve a second caller.
+ */
+async function guarded<T>(work: () => Promise<T>, ms = GUARD_MS): Promise<Guarded<T>> {
+  const attempt: Promise<Guarded<T>> = Promise.resolve()
+    .then(work)
+    .then(
+      (value) => ({ kind: 'resolved' as const, value }),
+      (error: unknown) => ({
+        kind: 'threw' as const,
+        error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+      }),
+    );
+
+  let timer: NodeJS.Timeout | undefined;
+  const expiry = new Promise<Guarded<T>>((resolveExpiry) => {
+    timer = setTimeout(() => resolveExpiry({ kind: 'timed-out' }), ms);
+  });
+
+  const outcome = await Promise.race([attempt, expiry]);
+  if (timer !== undefined) clearTimeout(timer);
+  return outcome;
+}
 
 const ROTATION_AT = new Date('2026-06-01T12:00:00.000Z');
 const BEFORE_ROTATION = new Date('2026-06-01T11:59:00.000Z');
@@ -323,6 +362,144 @@ describe(`U-4b · the recorded signing key (${LEG})`, () => {
     expect(await countAll(db, 'journal_transaction')).toBe(0);
     expect(await countAll(db, 'rendered_receipt')).toBe(0);
     expect(await counterValue(db)).toBeUndefined();
+  });
+
+  it('handle-bound-byId-does-not-see-the-finalisation-snapshot', async () => {
+    // ===========================================================================
+    //  SPIKE-STYLE, IN THE S-3 SHAPE. The hazard the `FinalisationSigner` doc comment forbids,
+    //  PROVEN BY EXECUTION rather than asserted in prose.
+    // ===========================================================================
+    //
+    // `byId` is the whole of what binds the recorded key to the key that signed (D-99, finding 3),
+    // and `FinaliseDeps.signerFor` requires it — but `FinalisationSigner` is a STRUCTURAL type, so
+    // an adapter that satisfies it with `byId` bound to the DRIVER HANDLE instead of to `tx`
+    // compiles, typechecks and passes the lint. Nothing in `src/` can catch that. This is what
+    // catches it.
+    //
+    // The gate is S-3's (D-95): a `signing_key` row written INSIDE the transaction is visible to
+    // that transaction and to nothing else, so only a store bound to `tx` can resolve it. The
+    // per-leg SYMPTOM differs and both are recorded rather than assumed:
+    //
+    //   PGlite   — one connection, already inside the transaction, so the handle read queues behind
+    //              it and is expected to TIME OUT under the guard.
+    //   Postgres — `pg.Pool` hands out a different connection, which sees only COMMITTED state and
+    //              therefore cannot find the row at all.
+    //
+    // The leg-independent claim is stated over the OBSERVABLE — did the handle-bound `byId` return
+    // the key this transaction installed? — so a future driver change that removed the PGlite hang
+    // could not turn this green for the wrong reason.
+    const db = await migratedDb({ withoutSigningKey: true });
+
+    // Committed, and deliberately NOT the key that will sign: it is here so the register is not
+    // simply unconfigured, and so "the handle saw committed state" stays distinguishable from
+    // "the handle saw nothing at all".
+    await installSigningKey(db, {
+      id: randomUUID(),
+      cashRegisterId: ID.register,
+      keyVersion: 'dev-committed',
+      key: devKey(),
+      validFrom: '2020-01-01T00:00:00Z',
+      validTo: '2021-01-01T00:00:00Z',
+    });
+
+    const inTxKeyId = randomUUID();
+    const IN_TX_VERSION = 'dev-in-tx';
+
+    // Writes the key INSIDE the finalisation transaction, exactly as S-3 does. `finaliseSale` opens
+    // the transaction itself, so this wrapper is how anything gets in there with it.
+    const installsKeyInsideTheFinalisation = (inner: Db): Db => ({
+      query: (sqlText: string, params?: unknown[]) => inner.query(sqlText, params),
+      transaction: <T,>(fn: (tx: Db) => Promise<T>): Promise<T> =>
+        inner.transaction<T>(async (tx) => {
+          await installSigningKey(tx, {
+            id: inTxKeyId,
+            cashRegisterId: ID.register,
+            keyVersion: IN_TX_VERSION,
+            key: otherDevKey(),
+            validFrom: '2024-01-01T00:00:00Z',
+          });
+          return fn(tx);
+        }),
+    });
+
+    let observed: Guarded<{ keyVersion: string }> | undefined;
+
+    // The adapter the doc comment forbids: `resolve`, `sign` and `currentKeyId` bound to `tx`, and
+    // `byId` bound to the DRIVER HANDLE. One method wrong, everything else right.
+    const handleBoundById = (tx: Db): FinalisationSigner => {
+      const correct = signerFor(() => FIXED_NOW)(tx);
+      const handleStore = new DbSigningKeyStore(db, () => FIXED_NOW);
+      return {
+        resolve: correct.resolve.bind(correct),
+        sign: correct.sign.bind(correct),
+        currentKeyId: correct.currentKeyId.bind(correct),
+        byId: async (signingKeyId: string) => {
+          const outcome = await guarded(() => handleStore.byId(signingKeyId));
+          observed = outcome;
+          if (outcome.kind === 'resolved') return outcome.value;
+          throw new Error(`handle-bound byId did not answer: ${JSON.stringify(outcome)}`);
+        },
+      };
+    };
+
+    await expect(
+      finaliseSale(installsKeyInsideTheFinalisation(db), deps({ signerFor: handleBoundById }), aSale()),
+    ).rejects.toThrow();
+
+    // 1. The probe actually ran. Without this the assertions below could hold because `byId` was
+    //    never reached.
+    expect(observed, 'the handle-bound byId was never called').toBeDefined();
+    if (observed === undefined) return;
+
+    // 2. *** THE LEG-INDEPENDENT CLAIM. *** Whatever the handle-bound `byId` did — hang, throw, or
+    //    succeed against committed state — it never returned the key this transaction installed.
+    //    Stated over WHICH KEY came back, not over the symptom.
+    const sawFinalisationSnapshot =
+      observed.kind === 'resolved' && observed.value.keyVersion === IN_TX_VERSION;
+    expect(sawFinalisationSnapshot, `handle-bound byId on ${LEG}: ${JSON.stringify(observed)}`).toBe(
+      false,
+    );
+
+    // 3. Nothing was written, and no number was drawn.
+    expect(await countAll(db, 'journal_transaction')).toBe(0);
+    expect(await counterValue(db)).toBeUndefined();
+    const survivors = await db.query<{ id: string }>('SELECT id FROM signing_key WHERE id = $1', [
+      inTxKeyId,
+    ]);
+    expect(survivors).toHaveLength(0);
+
+    // 4. *** THE CONTROL, and it is what makes 2 mean something. *** The SAME setup with `byId`
+    //    bound to `tx` — one method different — finalises, and records the key the transaction
+    //    installed. So the refusal above is about the BINDING and not about the fixture.
+    const db2 = await migratedDb({ withoutSigningKey: true });
+    const correctKeyId = randomUUID();
+    const installsCorrectly = (inner: Db): Db => ({
+      query: (sqlText: string, params?: unknown[]) => inner.query(sqlText, params),
+      transaction: <T,>(fn: (tx: Db) => Promise<T>): Promise<T> =>
+        inner.transaction<T>(async (tx) => {
+          await installSigningKey(tx, {
+            id: correctKeyId,
+            cashRegisterId: ID.register,
+            keyVersion: IN_TX_VERSION,
+            key: otherDevKey(),
+            validFrom: '2024-01-01T00:00:00Z',
+          });
+          return fn(tx);
+        }),
+    });
+    const ok = await finaliseSale(installsCorrectly(db2), deps(), aSale());
+    expect(ok.signingKeyId).toBe(correctKeyId);
+    expect((await new DbSigningKeyStore(db2).byId(ok.signingKeyId)).keyVersion).toBe(IN_TX_VERSION);
+
+    // D-10: the measured per-leg symptom belongs in the CI log, not only in a green tick.
+    console.log(
+      `[D-99 ${LEG}] byId bound to the driver handle instead of tx: ` +
+        (observed.kind === 'resolved'
+          ? `RESOLVED key version ${observed.value.keyVersion} — COMMITTED state, not the key this transaction installed`
+          : observed.kind === 'threw'
+            ? `threw ${observed.error}`
+            : `HUNG (no answer within ${String(GUARD_MS)} ms) — the single connection is inside the transaction`),
+    );
   });
 
   it('src-core-never-reads-key-material', async () => {

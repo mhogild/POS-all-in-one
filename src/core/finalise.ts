@@ -524,6 +524,38 @@ export interface FinaliseSaleInput {
  * and the port deliberately does not carry. **Both are reads of PUBLIC material** — a key id and a
  * certificate. Nothing here can sign, and `src/core` constructs none of it: the caller supplies the
  * whole thing, so no key-loading path exists in this module (ESCALATION §1, D-56).
+ *
+ * ===========================================================================
+ *  ⚠️ IF YOU ARE WRITING AN ADAPTER FOR THIS INTERFACE, READ THIS FIRST
+ * ===========================================================================
+ *
+ * *** BIND ALL FOUR METHODS TO ONE KEY STORE, CONSTRUCTED OVER THE `tx` THE FACTORY WAS HANDED.
+ *     Build a single `DbSigningKeyStore(tx)` and put `resolve`, `sign`, `currentKeyId` AND `byId`
+ *     behind it. ***
+ *
+ * An imperative, not a preference, and it is written here because **`src/` cannot check it**. This
+ * is a structural type: an adapter satisfying it with `byId` bound to the driver handle — or to a
+ * second store, or to a cache — compiles, typechecks, passes the lint, and is wrong.
+ *
+ * **What goes wrong, precisely.** `byId` is the whole of what binds the RECORDED key to the key
+ * that SIGNED (D-99, review finding 3). A `byId` reading outside the finalisation snapshot answers
+ * about a DIFFERENT state from the one that produced the signature, so the binding silently stops
+ * binding anything. That is **the defect spike S-3 measured (D-95), one method over**:
+ *
+ *   * **PGlite** — one connection, already inside the transaction, so a handle-bound read **HANGS**.
+ *     Loud, local, unmissable.
+ *   * **Real Postgres** — `pg.Pool` hands out a DIFFERENT connection, so it **succeeds against
+ *     committed state and nothing fails**. A key row this transaction wrote is invisible to it, and
+ *     the version check passes on stale data.
+ *
+ * The Postgres case is the dangerous one, exactly as it was for S-3: green CI, wrong signatures.
+ * `handle-bound-byId-does-not-see-the-finalisation-snapshot` in
+ * `tests/core/finalise-signing-key.test.ts` **proves it by execution on both legs**, in the S-3
+ * style and under the same guarded timeout, rather than leaving it asserted here.
+ *
+ * ⚠️ **There is no shipped adapter yet.** `DevKeySigningDriver` is U-2's file and exposes no
+ * `byId`, so the only composition satisfying this interface today lives in
+ * `tests/core/finalise-fixture.ts`. The first real adapter is where this comment has to be read.
  */
 export interface FinalisationSigner extends SigningPort {
   /** The `signing_key.id` a signature should be recorded against (`dev-key-driver.ts:249-256`). */
@@ -928,8 +960,13 @@ function accept(input: FinaliseSaleInput): AcceptedSale {
   //
   // EXACT on both, not a tolerance. This is not the per-line rounding question §7.11 answers: those
   // are the amounts as RECORDED, and a sum of recorded integers either equals the recorded header
-  // or the document does not add up. Danish cash rounding does not reach here either — §7 R-8 puts
-  // it on the TENDER, never on a line, precisely so both equalities stay exact.
+  // or the document does not add up.
+  //
+  // ⚠️ Danish cash rounding DOES reach here, in one direction, and `docs/CONTRACT.md` §7.8 now says
+  // which: rounding DOWN is a rounding TENDER, rounding UP is a rounding LINE. A tender is an
+  // unsigned magnitude (P-D7), so rounding up would need a negative tender and cannot be one — it
+  // raises the header, and both equalities then hold exactly. Cash rounding itself belongs to the
+  // tender item (§1.4); what is settled here is only which encoding these two rules admit.
   //
   // ⚠️ The caller obligation this implies is stated in `docs/CONTRACT.md` §7.11: line amounts are
   // derived AT LINE LEVEL, never as a per-unit amount multiplied by a quantity.
@@ -944,7 +981,8 @@ function accept(input: FinaliseSaleInput): AcceptedSale {
     'exclusive',
   );
 
-  // §7 R-8: EXACTLY, not within a tolerance. Cash rounding arrives as its own tender.
+  // §7 R-8: EXACTLY, not within a tolerance. Rounding DOWN arrives as its own tender; rounding UP
+  // cannot (a tender is an unsigned magnitude) and arrives as a line — `docs/CONTRACT.md` §7.8.
   assertTendersBalanceHeader(
     payments.map((payment) => payment.amountMinor),
     transAmntInMinor,

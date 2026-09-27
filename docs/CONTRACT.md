@@ -742,8 +742,8 @@ database: amounts, the VAT cross-check (§7.11), the tax rules, the `nr` sequenc
 signed-field rules on `transId` and `empId` (§6.4), the `uuid` shape of `eventId`, `companyId`,
 `cashRegisterId` and `employeeId` — and **two exact reconciliations**:
 
-* **Σ tenders = the header's inclusive amount** (§7 R-8). Cash rounding, when it lands, is its own
-  tender, never an adjustment to a line.
+* **Σ tenders = the header's inclusive amount** (§7 R-8), exactly. Cash rounding needs care here;
+  see the note below.
 * **Σ line inclusive = `transAmntInMinor` AND Σ line exclusive = `transAmntExMinor`.** `render`
   prints the totals from the SIGNED HEADER and never re-sums the lines, so without this a one-line
   sale of 100,00 under a header of 125,00 is signed, appended and printed with a VAT block whose
@@ -753,6 +753,35 @@ signed-field rules on `transId` and `empId` (§6.4), the `uuid` shape of `eventI
   till.
 
 A refusal here costs no connection, no lock and no number.
+
+> ### ⚠️ Cash rounding: rounding DOWN is a tender, rounding UP is a line
+>
+> This document used to say cash rounding is *"its own tender, never an adjustment to a line"*. **That
+> is true one way round and false the other**, and a till author following it literally hits a
+> refusal on an ordinary rounded-up cash sale. Both rules it collides with predate this unit and
+> neither is being changed — **no lawful sale is inexpressible** — but which encoding to use has to
+> be written down rather than discovered at a counter.
+>
+> The asymmetry has one cause: **a tender is an unsigned MAGNITUDE** (P-D7, §7.1), so a tender can
+> only ever add to what was paid.
+>
+> | | header | tenders | encoding |
+> |---|---|---|---|
+> | **round DOWN** — owed 100,01, customer pays 100,00 | `100,01` | cash `100,00` + rounding `0,01` | **a tender.** The rounding tender records the øre forgiven and closes the gap on the tender side. Σ = 100,01 ✓ |
+> | **round UP** — owed 99,99, customer pays 100,00 | `100,00` | cash `100,00` | **a line.** A `+0,01` rounding LINE raises the header to 100,00, so Σ lines and Σ tenders are both exact |
+>
+> Rounding up **cannot** be a tender: it would need a `−0,01` tender to balance, and a negative
+> magnitude is refused at the money boundary (and would be silently swallowed downstream by the
+> authority's own `abs()`, which is why it is refused). Leaving it off instead fails Σ tenders.
+>
+> ⚠️ **What this note does NOT decide: which VAT rate the rounding line carries.** A rounding
+> difference is not consideration for goods, so a non-VAT-bearing line is the obvious reading — but
+> that is an accounting and statutory question, **this document cites no authority for it**, and
+> cash rounding is routed out of item 2b to the tender item — roadmap **item 4** (U-4 brief §1.4,
+> D-102). **The tender
+> item owns that choice and should record it with a source.** Until it does, a rounding line's rate
+> is the café's own configuration like any other line's, and §7.11's cross-check holds it to
+> whatever rule it carries.
 
 **Inside the one transaction**, in order: the **idempotency pre-check** on `event_id` (no
 allocation, no signing — a client retry must not burn a number) → the company and register lookup,

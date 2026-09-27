@@ -12,7 +12,7 @@
  */
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { asConsecutiveNumber, asTransId } from '../../src/contract/types';
+import { asConsecutiveNumber, asPaymentType, asTransId } from '../../src/contract/types';
 import { finaliseSale, assertVatMatchesRate } from '../../src/core/finalise';
 import { buildTaxRule } from '../../src/core/tax';
 import { canonicalMessage } from '../../src/format/canonical';
@@ -390,6 +390,115 @@ describe(`U-4b · ingress (${LEG})`, () => {
     // Requiring a uuid would refuse a lawful value.
     const ok = await finaliseSale(db, deps(), aSale({ transId: asTransId('BON-2026-000001') }));
     expect(ok.transId).toBe('BON-2026-000001');
+  });
+
+  it('both-documented-cash-rounding-encodings-are-accepted', async () => {
+    // `docs/CONTRACT.md` §7.8's cash-rounding note, made EXECUTABLE rather than asserted. The
+    // document used to say rounding is "its own tender, never an adjustment to a line" — true one
+    // way round and false the other, and a till author following it literally hits a refusal on an
+    // ordinary rounded-up cash sale.
+    //
+    // The cause is one rule: a tender is an unsigned MAGNITUDE (P-D7), so it can only ever ADD to
+    // what was paid.
+    const db = await migratedDb();
+    const base = aSale();
+    const line = base.lines[0]!;
+    const cash = base.payments[0]!.paymentType;
+
+    // *** ROUNDING DOWN — a rounding TENDER. *** Owed 100,01, customer pays 100,00 cash; the
+    // rounding tender records the 1 øre forgiven and closes the gap on the tender side.
+    const down = await finaliseSale(
+      db,
+      deps(),
+      aSale({
+        eventId: eventId('c1'),
+        transAmntInMinor: 10_001n,
+        transAmntExMinor: 8_001n,
+        lines: [{ ...line, lineAmntInMinor: 10_001n, lineAmntExMinor: 8_001n }],
+        payments: [
+          { nr: '1', paymentType: cash, amountMinor: 10_000n, empId: '1002', label: 'Kontant' },
+          // A DISTINCT tender type, as §4.2 allows — `paymentType` is the supplier's own free-text
+          // `basicID`, so a café that reports rounding separately can, and this is what the §7.8
+          // table shows. The rate/type choice itself is item 4's; what is proved here is only that
+          // the second tender closes the gap and R-8 accepts it.
+          {
+            nr: '2',
+            paymentType: asPaymentType('rounding'),
+            amountMinor: 1n,
+            empId: '1002',
+            label: 'Øreafrunding',
+          },
+        ],
+      }),
+    );
+    expect(down.nr).toBe('1');
+    expect(receiptText(down.receipt!.bytes)).toContain('Øreafrunding');
+
+    // *** ROUNDING UP — a rounding LINE. *** Owed 99,99, customer pays 100,00 cash. A +1 øre line
+    // raises the header to 100,00, so Σ lines and Σ tenders are BOTH exact.
+    const up = await finaliseSale(
+      db,
+      deps(),
+      aSale({
+        eventId: eventId('c2'),
+        transAmntInMinor: 10_000n,
+        transAmntExMinor: 8_000n,
+        lines: [
+          { ...line, nr: '1', lineId: 'L1', lineAmntInMinor: 9_999n, lineAmntExMinor: 7_999n },
+          {
+            nr: '2',
+            lineId: 'ROUND',
+            lineType: 'rounding',
+            description: 'Øreafrunding',
+            lineAmntInMinor: 1n,
+            lineAmntExMinor: 1n,
+            // ⚠️ The RATE on a rounding line is NOT decided by this unit — §7.8's note is explicit
+            // that the tender item owns it and must record it with a source. Zero-rated here
+            // because that is what makes `in === ex` on a 1 øre line consistent under §7.11, which
+            // is a mechanical constraint rather than a statutory claim.
+            taxRule: buildTaxRule({ label: 'Øreafrunding', rateBasisPoints: 0n }),
+          },
+        ],
+        payments: [{ nr: '1', paymentType: cash, amountMinor: 10_000n, empId: '1002' }],
+      }),
+    );
+    expect(up.nr).toBe('2');
+    expect(receiptText(up.receipt!.bytes)).toContain('Øreafrunding');
+
+    // *** AND THE ENCODING §7.8 TELLS TILLS NOT TO REACH FOR IS GENUINELY REFUSED. *** Rounding up
+    // as a bare over-payment breaks Σ tenders…
+    await expect(
+      finaliseSale(
+        db,
+        deps(),
+        aSale({
+          eventId: eventId('c3'),
+          transAmntInMinor: 9_999n,
+          transAmntExMinor: 7_999n,
+          lines: [{ ...line, lineAmntInMinor: 9_999n, lineAmntExMinor: 7_999n }],
+          payments: [{ nr: '1', paymentType: cash, amountMinor: 10_000n, empId: '1002' }],
+        }),
+      ),
+    ).rejects.toThrow(/sum to 10000/);
+
+    // …and the negative tender that would balance it is refused as a magnitude, which is the whole
+    // reason rounding up has to be a line.
+    await expect(
+      finaliseSale(
+        db,
+        deps(),
+        aSale({
+          eventId: eventId('c4'),
+          transAmntInMinor: 9_999n,
+          transAmntExMinor: 7_999n,
+          lines: [{ ...line, lineAmntInMinor: 9_999n, lineAmntExMinor: 7_999n }],
+          payments: [
+            { nr: '1', paymentType: cash, amountMinor: 10_000n, empId: '1002' },
+            { nr: '2', paymentType: cash, amountMinor: -1n, empId: '1002' },
+          ],
+        }),
+      ),
+    ).rejects.toThrow(/is negative/);
   });
 
   it('refuses-a-tax-rule-without-a-label', async () => {
