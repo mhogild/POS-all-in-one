@@ -1356,14 +1356,22 @@ describe(`AC-2 · replay (${LEG})`, () => {
  */
 describe(`AC-2 · what replay refuses (${LEG})`, () => {
   /**
-   * ⚠️ **ONE driver for this whole describe, reused, and the reason is measured.**
+   * ⚠️ **ONE driver for this whole describe, reused. Here is what that is and is not measured on.**
    *
    * Each `migratedDb()` boots a *separate* in-process PGlite — a whole WASM Postgres — and
-   * `finalise-fixture.ts` keeps every one of them open until `closeAll()` in `afterAll`. The eight
-   * tests below each wanted their own empty store, so the first version of this file left **nine**
-   * live WASM instances resident at once. Locally that cost 11 seconds; on the CI runner the PGlite
-   * leg went from about 3½ minutes to **still running at 45**, and the run had to be cancelled. One
-   * driver, re-migrated per test, is the same isolation at one ninth of the memory.
+   * `finalise-fixture.ts` keeps every one of them open until `closeAll()` in `afterAll`, by design.
+   * The eight tests below each wanted their own empty store, so the first version of this file left
+   * **nine live WASM instances resident at once**. Reusing one driver and re-migrating per test is the
+   * same isolation those tests already relied on, at one ninth of the memory, and it took this file
+   * from **11.0 s to 5.6 s** locally.
+   *
+   * ⚠️ **CORRECTION, AND IT MATTERS MORE THAN THE CHANGE.** The commit that made this change claimed
+   * CI evidence for it — that the PGlite leg had gone from about 3½ minutes to still running at 45,
+   * and that a run had to be cancelled. **That measurement is false and no such slowdown was ever
+   * observed.** Run `36316972348` ran 11:49:29Z → 11:51:59Z, **two and a half minutes**, and was
+   * cancelled by hand on a misread of repeated "in_progress" polls whose waits had not actually
+   * elapsed. The healthy run before it took 8m03s end to end. So: the memory reduction is real and
+   * the local timing is real; **the CI slowdown was invented by inference and never happened.**
    */
   let refusalStore: DbDriver;
 
