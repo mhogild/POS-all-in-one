@@ -1,0 +1,1306 @@
+/**
+ * **AC-2 — the headline promise of item 2b.** Sub-unit **U-4c**.
+ *
+ * > *Replaying a recorded stream into an empty store produces byte-identical projections, and
+ * > replaying the same stream twice produces no duplicate rows and no changed projection.*
+ *
+ * Obligations proved here: **O-5** (incremental-vs-replay, clock skew) · **O-7** (fresh tender ids do
+ * not double `proj_tender_totals`) · **O-13** projection half (training and void excluded) · **O-18**
+ * (`replay-does-not-reallocate-nr`) · **O-24** replay half (`replayed-receipt-verifies-intact`) ·
+ * **O-29** (the counter continues the series) · **O-31** (replay twice changes nothing).
+ *
+ * ===========================================================================
+ *  HOW "AN EMPTY STORE" IS BUILT, AND WHY IT IS BUILT THIS WAY
+ * ===========================================================================
+ *
+ * On the **Postgres leg the database is shared for the whole run**, so two live stores cannot exist
+ * side by side — `migratedDb()` resets the public schema. The PGlite leg would allow two, and using
+ * two there and one here would mean the two legs ran different tests, which is precisely the
+ * divergence P-D2 exists to catch. So one sequence runs on both legs:
+ *
+ *   1. record the stream incrementally through the **real `finaliseSale`**, then capture, as plain
+ *      JavaScript values: the master data, the event stream, the projection dump, the row counts and
+ *      every row id;
+ *   2. **`DROP SCHEMA public CASCADE`**, re-migrate, and re-insert the master data verbatim — §7 R-6's
+ *      *"provisioned identically"*, done literally. The journal is genuinely empty: not truncated,
+ *      not filtered, **gone**;
+ *   3. replay the captured stream into it — twice;
+ *   4. then finalise one more sale, to prove the series continues (O-29).
+ *
+ * That sequence is expensive (eight signed finalisations), so it runs **once**, in `beforeAll`, and
+ * each named test below asserts one property of the captured result. Every test still fails on its
+ * own evidence.
+ *
+ * ===========================================================================
+ *  ⚠️ WHY THIS TEST CAN FAIL — READ BEFORE TRUSTING IT
+ * ===========================================================================
+ *
+ * Three tests in this run compared a value to its own producer and could not fail (D-97 M9, D-100
+ * M27, D-101). A byte comparison of two dumps has exactly that shape available to it: a serialiser
+ * that returned `''` for every store would make AC-2 green. So the comparison is **not** the only
+ * assertion:
+ *
+ *  * `EXPECTED_PROJECTION` below is computed **by hand, in this file**, from the sale table in
+ *    `recordStream`. The incremental dump is asserted against it BEFORE the replay is compared to
+ *    anything. If the projection arithmetic, the netting, the exclusions or the tender currency key
+ *    are wrong, that assertion fails whatever replay does.
+ *  * the dump is asserted to be non-empty and to have the expected number of rows;
+ *  * the stream deliberately contains the cases that discriminate: two registers under one CVR,
+ *    two business dates, a **training** sale, a **voided** sale, a **split tender of two identical
+ *    cash rows**, one tender with an **explicit** `curCode` and one without on the same key, two
+ *    different `empId`s, two events that bear **no** transaction, and a **`D`** transaction whose
+ *    clock ran backwards.
+ */
+import { randomUUID } from 'node:crypto';
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { migrate } from '../../db/migrate';
+import { asPaymentType, asTransId, type EventId, type MinorUnits } from '../../src/contract/types';
+import { finaliseSale } from '../../src/core/finalise';
+import { projectionDump, projectionDumpRows, PROJECTION_STATEMENTS, projectTransaction, projectionSubjectFromPayload } from '../../src/core/projections';
+import { assertTransactionPayloadV1, TRANSACTION_PAYLOAD_SCHEMA_VERSION } from '../../src/core/events';
+import { receiptSourceFromPayload } from '../../src/core/receipt-source';
+import {
+  readReplayStream,
+  replayEvents,
+  ReplayMasterDataMissingError,
+  ReplayReceiptMismatchError,
+  type ReplayResult,
+} from '../../src/core/replay';
+import type { Db, DbDriver } from '../../src/db/port';
+import { canonicalMessage } from '../../src/format/canonical';
+import { findJournalMutations } from '../../src/journal/append-only';
+import {
+  append,
+  appendTransaction,
+  appendTransactionLine,
+  appendTransactionPayment,
+  readTransactionsByNr,
+  type JournalEventRow,
+} from '../../src/journal/repository';
+import { createCounterAllocator } from '../../src/numbering/counter-allocator';
+import { RENDERER_VERSION, render } from '../../src/receipt/render';
+import { appendRenderedReceipt, verifyStoredReceipt } from '../../src/receipt/store';
+import { chainTipSignature } from '../../src/signing/chain';
+import {
+  aSale,
+  closeAll,
+  deps,
+  eventId,
+  ID,
+  LEG,
+  migratedDb,
+  signerFor,
+  STANDARD_RATE,
+} from '../core/finalise-fixture';
+import { resetPublicSchema } from '../support/reset-schema';
+
+const COMPANY = ID.company;
+const DKK = 'DKK';
+const CASH = '101';
+const CARD = '102';
+
+/** The five tables no application code path may `UPDATE` or `DELETE` (§7.5, `JOURNAL_TABLES`). */
+const PROTECTED_TABLES = [
+  'journal_event',
+  'journal_transaction',
+  'transaction_line',
+  'transaction_payment',
+  'rendered_receipt',
+] as const;
+
+/** The six tables §7 R-6 calls master data: **not events**, and replay requires them provisioned. */
+const MASTER_TABLES = [
+  'company',
+  'location',
+  'cash_register',
+  'employee',
+  'signing_key',
+  'chain_segment',
+] as const;
+
+// ---------------------------------------------------------------------------
+// Capture, reset, provision
+// ---------------------------------------------------------------------------
+
+type Rows = readonly Record<string, unknown>[];
+
+async function captureMaster(db: Db): Promise<Map<string, Rows>> {
+  const out = new Map<string, Rows>();
+  for (const table of MASTER_TABLES) {
+    out.set(table, await db.query<Record<string, unknown>>(`SELECT * FROM ${table}`));
+  }
+  return out;
+}
+
+/**
+ * §7 R-6, done literally: the same master rows, column for column and value for value.
+ *
+ * Inserted in `MASTER_TABLES` order, which is foreign-key order (`chain_segment` references
+ * `signing_key`, which references `cash_register`, …). The column list comes off the captured row, so
+ * a column added by a later migration travels without this helper being edited.
+ */
+async function provisionMaster(db: Db, master: Map<string, Rows>): Promise<void> {
+  for (const table of MASTER_TABLES) {
+    for (const row of master.get(table) ?? []) {
+      const keys = Object.keys(row);
+      const columns = keys.join(', ');
+      const placeholders = keys.map((_, index) => `$${String(index + 1)}`).join(', ');
+      await db.query(
+        `INSERT INTO ${table} (${columns}) VALUES (${placeholders})`,
+        keys.map((key) => row[key]),
+      );
+    }
+  }
+}
+
+async function countRows(db: Db): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const table of PROTECTED_TABLES) {
+    const rows = await db.query<{ n: bigint }>(`SELECT count(*) AS n FROM ${table}`);
+    out[table] = String(rows[0]?.n ?? 0n);
+  }
+  return out;
+}
+
+async function rowIds(db: Db, table: string): Promise<string[]> {
+  const rows = await db.query<{ id: string }>(`SELECT id FROM ${table} ORDER BY id`);
+  return rows.map((row) => row.id);
+}
+
+/** `nr` per `trans_id`, which is what O-18 compares across the two stores. */
+async function nrByTransId(db: Db): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const row of await readTransactionsByNr(db, COMPANY)) out[row.trans_id] = row.nr;
+  return out;
+}
+
+async function counterNextValue(db: Db): Promise<string | undefined> {
+  const rows = await db.query<{ next_value: bigint }>(
+    'SELECT next_value FROM consecutive_number_counter WHERE company_id = $1',
+    [COMPANY],
+  );
+  const value = rows[0]?.next_value;
+  return value === undefined ? undefined : String(value);
+}
+
+interface Snapshot {
+  readonly dump: string;
+  readonly dumpRows: readonly { table: string; fields: Readonly<Record<string, string>> }[];
+  readonly counts: Record<string, string>;
+  readonly lineIds: string[];
+  readonly tenderIds: string[];
+  readonly receiptIds: string[];
+  readonly nrByTransId: Record<string, string>;
+  readonly counter: string | undefined;
+}
+
+async function snapshot(db: Db): Promise<Snapshot> {
+  return {
+    dump: await projectionDump(db, COMPANY),
+    dumpRows: await projectionDumpRows(db, COMPANY),
+    counts: await countRows(db),
+    lineIds: await rowIds(db, 'transaction_line'),
+    tenderIds: await rowIds(db, 'transaction_payment'),
+    receiptIds: await rowIds(db, 'rendered_receipt'),
+    nrByTransId: await nrByTransId(db),
+    counter: await counterNextValue(db),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The stream
+// ---------------------------------------------------------------------------
+
+interface Tender {
+  readonly nr: string;
+  readonly paymentType: string;
+  readonly amountMinor: bigint;
+  readonly curCode?: string;
+}
+
+interface SaleSpec {
+  readonly id: string;
+  readonly register: string;
+  readonly occurredAt: string;
+  readonly empId: string;
+  readonly inMinor: bigint;
+  readonly exMinor: bigint;
+  readonly lines: readonly { readonly inMinor: bigint; readonly exMinor: bigint }[];
+  readonly tenders: readonly Tender[];
+  readonly trainingId?: boolean;
+  readonly voidTransaction?: boolean;
+}
+
+/**
+ * The stream, as a table. Every amount is exact at 25 % VAT (`ex = in × 0,8`), which is what the
+ * ingress VAT cross-check (§7.11) requires, and Σ tenders equals the inclusive header exactly (R-8).
+ *
+ * `occurredAt` is UTC; `trans_date` is the Europe/Copenhagen rendering of it (+02:00 in June), so
+ * everything on 2026-06-01 lands on business date `2026-06-01` and everything on 06-02 on
+ * `2026-06-02`.
+ */
+const SALES: readonly SaleSpec[] = [
+  // Register A, day 1.
+  {
+    id: 'a1',
+    register: ID.register,
+    occurredAt: '2026-06-01T10:15:30.000Z',
+    empId: '1002',
+    inMinor: 12_500n,
+    exMinor: 10_000n,
+    lines: [{ inMinor: 12_500n, exMinor: 10_000n }],
+    tenders: [{ nr: '1', paymentType: CASH, amountMinor: 12_500n }],
+  },
+  // Register B, day 1, a DIFFERENT seller and a split across two tender types.
+  {
+    id: 'b1',
+    register: ID.registerB,
+    occurredAt: '2026-06-01T11:00:00.000Z',
+    empId: '1003',
+    inMinor: 5_000n,
+    exMinor: 4_000n,
+    lines: [{ inMinor: 5_000n, exMinor: 4_000n }],
+    tenders: [
+      { nr: '1', paymentType: CASH, amountMinor: 2_500n },
+      { nr: '2', paymentType: CARD, amountMinor: 2_500n },
+    ],
+  },
+  // Register A, day 1. Two card tenders on ONE key: one with an EXPLICIT `curCode: 'DKK'` and one
+  // without. `COALESCE(cur_code, currency)` must put both on ('102','DKK') — total 3000, count 2.
+  {
+    id: 'a2',
+    register: ID.register,
+    occurredAt: '2026-06-01T12:00:00.000Z',
+    empId: '1002',
+    inMinor: 3_000n,
+    exMinor: 2_400n,
+    lines: [{ inMinor: 3_000n, exMinor: 2_400n }],
+    tenders: [
+      { nr: '1', paymentType: CARD, amountMinor: 1_500n, curCode: DKK },
+      { nr: '2', paymentType: CARD, amountMinor: 1_500n },
+    ],
+  },
+  // TRAINING. J-17: a training registration is not a sale. Excluded from all three projections.
+  {
+    id: 'a3',
+    register: ID.register,
+    occurredAt: '2026-06-01T13:00:00.000Z',
+    empId: '1002',
+    inMinor: 9_900n,
+    exMinor: 7_920n,
+    lines: [{ inMinor: 9_900n, exMinor: 7_920n }],
+    tenders: [{ nr: '1', paymentType: CASH, amountMinor: 9_900n }],
+    trainingId: true,
+  },
+  // VOID. Signed, chained, numbered — and not takings. Excluded from all three.
+  {
+    id: 'b2',
+    register: ID.registerB,
+    occurredAt: '2026-06-01T14:00:00.000Z',
+    empId: '1003',
+    inMinor: 7_700n,
+    exMinor: 6_160n,
+    lines: [{ inMinor: 7_700n, exMinor: 6_160n }],
+    tenders: [{ nr: '1', paymentType: CASH, amountMinor: 7_700n }],
+    voidTransaction: true,
+  },
+  // Register A, day 2, two lines and a split of TWO IDENTICAL cash tenders. D-21's row: before
+  // `0002` §2 a replay minting fresh ids turned these into four rows.
+  {
+    id: 'a4',
+    register: ID.register,
+    occurredAt: '2026-06-02T09:00:00.000Z',
+    empId: '1002',
+    inMinor: 25_000n,
+    exMinor: 20_000n,
+    lines: [
+      { inMinor: 12_500n, exMinor: 10_000n },
+      { inMinor: 12_500n, exMinor: 10_000n },
+    ],
+    tenders: [
+      { nr: '1', paymentType: CASH, amountMinor: 12_500n },
+      { nr: '2', paymentType: CASH, amountMinor: 12_500n },
+    ],
+  },
+  // Register B, day 2 — seller 1002 on register B, so a seller key spans registers.
+  {
+    id: 'b3',
+    register: ID.registerB,
+    occurredAt: '2026-06-02T10:00:00.000Z',
+    empId: '1002',
+    inMinor: 4_000n,
+    exMinor: 3_200n,
+    lines: [{ inMinor: 4_000n, exMinor: 3_200n }],
+    tenders: [{ nr: '1', paymentType: CARD, amountMinor: 4_000n }],
+  },
+];
+
+/**
+ * **The expected projections, computed by hand from `SALES` plus the correction.** This is the
+ * assertion that makes the byte comparison mean something.
+ *
+ * Included: a1, b1, a2, a4, b3 and the correction. Excluded: a3 (training), b2 (void).
+ *
+ *  * **register A / 2026-06-01**: a1 12 500 + a2 3 000 − correction 3 000 = **12 500** in,
+ *    10 000 + 2 400 − 2 400 = **10 000** ex, **3** transactions (the correction is one of them).
+ *  * **register A / 2026-06-02**: a4 alone → 25 000 / 20 000, 1.
+ *  * **register B / 2026-06-01**: b1 alone → 5 000 / 4 000, 1 (b2 is void).
+ *  * **register B / 2026-06-02**: b3 alone → 4 000 / 3 200, 1.
+ *  * **tenders A / 06-01 / cash**: a1 12 500 − correction 3 000 = **9 500**, **2** rows.
+ *  * **tenders A / 06-01 / card**: a2's two rows → 3 000, 2.
+ *  * **tenders A / 06-02 / cash**: a4's two identical rows → 25 000, **2**.
+ */
+const EXPECTED_PROJECTION: readonly { table: string; fields: Record<string, string> }[] = [
+  {
+    table: 'proj_register_day_totals',
+    fields: {
+      cashRegisterId: ID.register,
+      businessDate: '2026-06-01',
+      currency: DKK,
+      totalInMinor: '12500',
+      totalExMinor: '10000',
+      transactionCount: '3',
+    },
+  },
+  {
+    table: 'proj_register_day_totals',
+    fields: {
+      cashRegisterId: ID.register,
+      businessDate: '2026-06-02',
+      currency: DKK,
+      totalInMinor: '25000',
+      totalExMinor: '20000',
+      transactionCount: '1',
+    },
+  },
+  {
+    table: 'proj_register_day_totals',
+    fields: {
+      cashRegisterId: ID.registerB,
+      businessDate: '2026-06-01',
+      currency: DKK,
+      totalInMinor: '5000',
+      totalExMinor: '4000',
+      transactionCount: '1',
+    },
+  },
+  {
+    table: 'proj_register_day_totals',
+    fields: {
+      cashRegisterId: ID.registerB,
+      businessDate: '2026-06-02',
+      currency: DKK,
+      totalInMinor: '4000',
+      totalExMinor: '3200',
+      transactionCount: '1',
+    },
+  },
+  {
+    table: 'proj_seller_totals',
+    fields: {
+      cashRegisterId: ID.register,
+      businessDate: '2026-06-01',
+      empId: '1002',
+      currency: DKK,
+      totalInMinor: '12500',
+      totalExMinor: '10000',
+      transactionCount: '3',
+    },
+  },
+  {
+    table: 'proj_seller_totals',
+    fields: {
+      cashRegisterId: ID.register,
+      businessDate: '2026-06-02',
+      empId: '1002',
+      currency: DKK,
+      totalInMinor: '25000',
+      totalExMinor: '20000',
+      transactionCount: '1',
+    },
+  },
+  {
+    table: 'proj_seller_totals',
+    fields: {
+      cashRegisterId: ID.registerB,
+      businessDate: '2026-06-01',
+      empId: '1003',
+      currency: DKK,
+      totalInMinor: '5000',
+      totalExMinor: '4000',
+      transactionCount: '1',
+    },
+  },
+  {
+    table: 'proj_seller_totals',
+    fields: {
+      cashRegisterId: ID.registerB,
+      businessDate: '2026-06-02',
+      empId: '1002',
+      currency: DKK,
+      totalInMinor: '4000',
+      totalExMinor: '3200',
+      transactionCount: '1',
+    },
+  },
+  {
+    table: 'proj_tender_totals',
+    fields: {
+      cashRegisterId: ID.register,
+      businessDate: '2026-06-01',
+      paymentType: CASH,
+      currency: DKK,
+      totalMinor: '9500',
+      paymentCount: '2',
+    },
+  },
+  {
+    table: 'proj_tender_totals',
+    fields: {
+      cashRegisterId: ID.register,
+      businessDate: '2026-06-01',
+      paymentType: CARD,
+      currency: DKK,
+      totalMinor: '3000',
+      paymentCount: '2',
+    },
+  },
+  {
+    table: 'proj_tender_totals',
+    fields: {
+      cashRegisterId: ID.register,
+      businessDate: '2026-06-02',
+      paymentType: CASH,
+      currency: DKK,
+      totalMinor: '25000',
+      paymentCount: '2',
+    },
+  },
+  {
+    table: 'proj_tender_totals',
+    fields: {
+      cashRegisterId: ID.registerB,
+      businessDate: '2026-06-01',
+      paymentType: CASH,
+      currency: DKK,
+      totalMinor: '2500',
+      paymentCount: '1',
+    },
+  },
+  {
+    table: 'proj_tender_totals',
+    fields: {
+      cashRegisterId: ID.registerB,
+      businessDate: '2026-06-01',
+      paymentType: CARD,
+      currency: DKK,
+      totalMinor: '2500',
+      paymentCount: '1',
+    },
+  },
+  {
+    table: 'proj_tender_totals',
+    fields: {
+      cashRegisterId: ID.registerB,
+      businessDate: '2026-06-02',
+      paymentType: CARD,
+      currency: DKK,
+      totalMinor: '4000',
+      paymentCount: '1',
+    },
+  },
+];
+
+function saleInput(spec: SaleSpec): Parameters<typeof finaliseSale>[2] {
+  const id = eventId(spec.id);
+  return {
+    ...aSale(),
+    eventId: id,
+    transId: asTransId(String(id)),
+    cashRegisterId: spec.register,
+    empId: spec.empId,
+    occurredAt: new Date(spec.occurredAt),
+    transAmntInMinor: spec.inMinor,
+    transAmntExMinor: spec.exMinor,
+    trainingId: spec.trainingId ?? false,
+    voidTransaction: spec.voidTransaction ?? false,
+    lines: spec.lines.map((line, index) => ({
+      nr: String(index + 1),
+      lineId: `L${String(index + 1)}`,
+      lineType: 'article',
+      description: 'Kaffe, stor',
+      lineAmntInMinor: line.inMinor,
+      lineAmntExMinor: line.exMinor,
+      qnt: '1.000000',
+      artId: 'COFFEE',
+      taxRule: STANDARD_RATE,
+    })),
+    payments: spec.tenders.map((tender) => ({
+      nr: tender.nr,
+      paymentType: asPaymentType(tender.paymentType),
+      saftPredefinedBasicId: tender.paymentType === CASH ? '12001' : null,
+      amountMinor: tender.amountMinor,
+      empId: spec.empId,
+      ...(tender.curCode === undefined ? {} : { curCode: tender.curCode }),
+      label: tender.paymentType === CASH ? 'Kontant' : 'Kort',
+    })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// ⚠️ A REPLAY FIXTURE FOR A CORRECTION — **NOT U-4d's CORRECTION WRITER**
+// ---------------------------------------------------------------------------
+
+/**
+ * Records one `correction.recorded` transaction directly, so this file can replay a stream that
+ * contains one.
+ *
+ * *** THIS IS NOT U-4d. *** It enforces **no correction policy** — not R-11's "no corrections of
+ * corrections", not the cumulative-refund ceiling, not the full-versus-partial rule. Those are
+ * U-4d's and belong in `src/core/correction.ts`. This helper exists because two of U-4c's own
+ * obligations cannot be exercised without a `D` transaction in the stream, and `finaliseSale` writes
+ * only `SALE`:
+ *
+ *  * **§7 R-7's netting rule** — `C` adds and `D` subtracts. With sales alone, every amount is `C`
+ *    and dropping the sign entirely would leave the projections identical. There would be no test.
+ *  * **O-5's second half** — an original must precede its correction under replay even when the
+ *    correction's clock ran backwards. That needs a correction whose `occurred_at` is earlier than
+ *    its original's, which is exactly what this records.
+ *
+ * It uses the **real** allocator, the **real** signer bound to `tx`, the **real** canonical formatter
+ * and the **real** renderer, so what lands in the journal is a genuinely signed, chained, numbered
+ * transaction that the replay path must accept on its own terms — the digest check at §7 R-5 would
+ * refuse anything else.
+ */
+async function recordCorrection(
+  db: Db,
+  options: {
+    readonly id: string;
+    readonly register: string;
+    readonly occurredAt: string;
+    readonly empId: string;
+    readonly correctsTransactionId: string;
+    readonly correctsTransactionNr: string;
+    readonly inMinor: bigint;
+    readonly exMinor: bigint;
+  },
+): Promise<{ readonly nr: string; readonly transactionId: string }> {
+  const id = eventId(options.id);
+  const occurredAt = new Date(options.occurredAt);
+  const allocator = createCounterAllocator();
+
+  return db.transaction(async (tx) => {
+    const context = (
+      await tx.query<{
+        cvr: string;
+        seller_name: string;
+        register_id: string;
+        location_id: string;
+        location_name: string | null;
+      }>(
+        `SELECT c.cvr, c.name AS seller_name, r.register_id, r.location_id, l.name AS location_name
+           FROM cash_register r
+           JOIN company c ON c.id = r.company_id
+           LEFT JOIN location l ON l.id = r.location_id
+          WHERE r.id = $1 AND r.company_id = $2`,
+        [options.register, COMPANY],
+      )
+    )[0]!;
+    const segment = (
+      await tx.query<{ id: string }>(
+        `SELECT id FROM chain_segment
+          WHERE company_id = $1 AND cash_register_id = $2 AND closed_at IS NULL`,
+        [COMPANY, options.register],
+      )
+    )[0]!;
+
+    const nr = await allocator.allocate(tx, COMPANY);
+    const previousSignature = await chainTipSignature(tx, segment.id);
+
+    // The Europe/Copenhagen rendering, produced once — the same rule §7 R-4 puts on finalisation.
+    const parts = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Europe/Copenhagen',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).format(occurredAt);
+    const transDate = parts.slice(0, 10);
+    const transTime = parts.slice(11, 19);
+
+    const signedMessage = canonicalMessage({
+      previousSignature,
+      nr,
+      transId: asTransId(String(id)),
+      transType: 'PARTIAL_REFUND',
+      transDate,
+      transTime,
+      empId: options.empId,
+      transAmntIn: options.inMinor as MinorUnits,
+      transAmntEx: options.exMinor as MinorUnits,
+      registerId: context.register_id,
+      companyIdent: context.cvr,
+    });
+
+    const signer = signerFor()(tx);
+    const signingKeyId = await signer.currentKeyId(COMPANY, options.register);
+    const issued = await signer.sign(COMPANY, options.register, signedMessage);
+
+    const payload = assertTransactionPayloadV1({
+      schemaVersion: TRANSACTION_PAYLOAD_SCHEMA_VERSION,
+      transactionId: String(id),
+      eventId: String(id),
+      transId: String(id),
+      nr,
+      transType: 'PARTIAL_REFUND',
+      transDate,
+      transTime,
+      occurredAt: occurredAt.toISOString(),
+      empId: options.empId,
+      currency: DKK,
+      amntTp: 'D',
+      transAmntInMinor: String(options.inMinor),
+      transAmntExMinor: String(options.exMinor),
+      voidTransaction: false,
+      trainingId: false,
+      correctionKind: 'partial_refund',
+      correctsTransactionId: options.correctsTransactionId,
+      correctsTransactionNr: options.correctsTransactionNr,
+      signature: issued.signature,
+      previousSignature,
+      signedMessage,
+      signingKeyId,
+      chainSegmentId: segment.id,
+      receiptContext: {
+        cvr: context.cvr,
+        sellerName: context.seller_name,
+        ...(context.location_name === null ? {} : { locationName: context.location_name }),
+        registerId: context.register_id,
+      },
+      lines: [
+        {
+          nr: '1',
+          lineId: 'R1',
+          lineType: 'article',
+          description: 'Kaffe, stor',
+          amntTp: 'D',
+          lineAmntInMinor: String(options.inMinor),
+          lineAmntExMinor: String(options.exMinor),
+          qnt: '1.000000',
+          artId: 'COFFEE',
+          // AC-3 / O-30: the ORIGINAL line's rule, verbatim. Never today's rate.
+          taxRule: STANDARD_RATE,
+        },
+      ],
+      payments: [
+        {
+          nr: '1',
+          paymentType: CASH,
+          saftPredefinedBasicId: '12001',
+          amountMinor: String(options.inMinor),
+          empId: options.empId,
+          label: 'Kontant',
+        },
+      ],
+      // Filled in below, once the render exists. `assertTransactionPayloadV1` needs both, so the
+      // render happens first against the core shape and these two are the render's own answer.
+      receiptDigest: 'f'.repeat(64),
+      receiptRendererVersion: RENDERER_VERSION,
+    });
+
+    const rendered = render(receiptSourceFromPayload(payload));
+    const full = assertTransactionPayloadV1({
+      ...payload,
+      receiptDigest: rendered.digest,
+      receiptRendererVersion: rendered.rendererVersion,
+    });
+
+    await append(tx, {
+      eventId: id,
+      companyId: COMPANY,
+      locationId: context.location_id,
+      cashRegisterId: options.register,
+      employeeId: ID.employee,
+      eventType: 'correction.recorded',
+      occurredAt,
+      payload: full,
+      schemaVersion: TRANSACTION_PAYLOAD_SCHEMA_VERSION,
+      saftEventType: 'correction.recorded',
+      saftPredefinedBasicId: null,
+    });
+    await appendTransaction(tx, {
+      id: full.transactionId,
+      eventId: id,
+      companyId: COMPANY,
+      cashRegisterId: options.register,
+      nr,
+      transId: asTransId(String(id)),
+      transType: 'PARTIAL_REFUND',
+      transDate,
+      transTime,
+      empId: options.empId,
+      transAmntInMinor: options.inMinor as MinorUnits,
+      transAmntExMinor: options.exMinor as MinorUnits,
+      currency: DKK as unknown as Parameters<typeof appendTransaction>[1]['currency'],
+      amntTp: 'D',
+      signature: issued.signature,
+      previousSignature,
+      signedMessage,
+      signingKeyId,
+      chainSegmentId: segment.id,
+      finalisedAt: occurredAt,
+      voidTransaction: false,
+      trainingId: false,
+      saftPredefinedBasicId: null,
+      receiptDigest: rendered.digest,
+      receiptRendererVersion: rendered.rendererVersion,
+      correctsTransactionId: options.correctsTransactionId,
+      correctionKind: 'partial_refund',
+    });
+    for (const line of full.lines) {
+      await appendTransactionLine(tx, {
+        id: randomUUID(),
+        transactionId: full.transactionId,
+        nr: line.nr,
+        lineId: line.lineId,
+        lineType: line.lineType,
+        lineAmntInMinor: BigInt(line.lineAmntInMinor),
+        lineAmntExMinor: BigInt(line.lineAmntExMinor),
+        amntTp: line.amntTp,
+        artId: line.artId ?? null,
+        description: line.description ?? null,
+        qnt: line.qnt ?? null,
+        taxRule: line.taxRule,
+      });
+    }
+    for (const tender of full.payments) {
+      await appendTransactionPayment(tx, {
+        id: randomUUID(),
+        transactionId: full.transactionId,
+        nr: tender.nr,
+        paymentType: asPaymentType(tender.paymentType),
+        saftPredefinedBasicId: tender.saftPredefinedBasicId ?? null,
+        amountMinor: BigInt(tender.amountMinor),
+        empId: tender.empId,
+        curCode: null,
+        exchRt: null,
+        digitalPaymentRef: null,
+      });
+    }
+    await appendRenderedReceipt(tx, {
+      id: randomUUID(),
+      transactionId: full.transactionId,
+      rendered,
+    });
+    await projectTransaction(
+      tx,
+      projectionSubjectFromPayload(full, { companyId: COMPANY, cashRegisterId: options.register }),
+    );
+
+    return { nr: String(nr), transactionId: full.transactionId };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// The one expensive run
+// ---------------------------------------------------------------------------
+
+interface Recording {
+  readonly events: readonly JournalEventRow[];
+  readonly master: Map<string, Rows>;
+  readonly incremental: Snapshot;
+  readonly correctionNr: string;
+}
+
+async function recordStream(db: DbDriver): Promise<Recording> {
+  for (const spec of SALES) {
+    await finaliseSale(db, deps(), saleInput(spec));
+  }
+
+  // Two events that bear NO transaction. Pass 1 must replay them; pass 2 must ignore them. Without
+  // one of these in the stream, "pass 1 appends every event" would be untested — and the natural
+  // wrong implementation (append lazily, per transaction) would silently drop them.
+  await append(db, {
+    eventId: eventId('e1') as EventId,
+    companyId: COMPANY,
+    locationId: ID.location,
+    cashRegisterId: ID.register,
+    employeeId: ID.employee,
+    eventType: 'sale.started',
+    occurredAt: new Date('2026-06-01T10:15:00.000Z'),
+    payload: { note: 'a sale was begun; payload v1 does not govern this event type' },
+    schemaVersion: 1,
+    saftEventType: 'sale.started',
+    saftPredefinedBasicId: null,
+  });
+  await append(db, {
+    eventId: eventId('e2') as EventId,
+    companyId: COMPANY,
+    locationId: ID.location,
+    cashRegisterId: ID.registerB,
+    employeeId: null,
+    eventType: 'system.clock_adjusted',
+    occurredAt: new Date('2026-06-02T08:00:00.000Z'),
+    payload: { skewMs: -3_600_000 },
+    schemaVersion: 1,
+    saftEventType: 'system.clock_adjusted',
+    saftPredefinedBasicId: null,
+  });
+
+  // The correction. ⚠️ Its `occurred_at` (2026-06-01T08:00Z) is EARLIER than its original's
+  // (10:15:30Z) — the D-22 clock-skew shape — while its `nr` is the highest in the stream. Retrieval
+  // order therefore puts it FIRST and pass 2 puts it LAST, which is the whole of §7 R-1.
+  const correction = await recordCorrection(db, {
+    id: 'c1',
+    register: ID.register,
+    occurredAt: '2026-06-01T08:00:00.000Z',
+    empId: '1002',
+    correctsTransactionId: String(eventId('a1')),
+    correctsTransactionNr: '1',
+    inMinor: 3_000n,
+    exMinor: 2_400n,
+  });
+
+  return {
+    events: await readReplayStream(db, COMPANY),
+    master: await captureMaster(db),
+    incremental: await snapshot(db),
+    correctionNr: correction.nr,
+  };
+}
+
+/**
+ * The driver `beforeAll` leaves behind, holding the **replayed** store.
+ *
+ * ⚠️ Every test in the first describe reads it, so no test before them may call `migratedDb()` — on
+ * the Postgres leg that drops the schema underneath it. The refusal tests further down do exactly
+ * that, deliberately, and are therefore declared last.
+ */
+let store: DbDriver;
+let recording: Recording;
+let firstReplay: ReplayResult;
+let secondReplay: ReplayResult;
+let afterFirst: Snapshot;
+let afterSecond: Snapshot;
+let nrAfterReplay: string;
+
+beforeAll(async () => {
+  const db = await migratedDb({ withSecondRegister: true });
+  store = db;
+  // A second employee, for `proj_seller_totals` to have more than one key. `empId` is the SAF-T
+  // signed field and free text; the `employee` row is what `journal_event.employee_id` points at.
+  await db.query('INSERT INTO employee (id, company_id, emp_id) VALUES ($1, $2, $3)', [
+    '018f7b00-0004-7000-8000-000000000014',
+    COMPANY,
+    '1003',
+  ]);
+
+  recording = await recordStream(db);
+
+  // -- THE EMPTY STORE. Not truncated, not filtered — the schema is dropped. -----------------
+  await resetPublicSchema(db);
+  await migrate(db);
+  await provisionMaster(db, recording.master);
+  const emptyCounts = await countRows(db);
+  for (const table of PROTECTED_TABLES) {
+    if (emptyCounts[table] !== '0') {
+      throw new Error(`the replay target is not empty: ${table} holds ${String(emptyCounts[table])} rows`);
+    }
+  }
+
+  firstReplay = await replayEvents(db, COMPANY, recording.events);
+  afterFirst = await snapshot(db);
+
+  secondReplay = await replayEvents(db, COMPANY, recording.events);
+  afterSecond = await snapshot(db);
+
+  // O-29, at the end so it cannot perturb anything above.
+  const next = await finaliseSale(db, deps(), saleInput({ ...SALES[0]!, id: 'a9' }));
+  nrAfterReplay = String(next.nr);
+});
+
+afterAll(closeAll);
+
+// ---------------------------------------------------------------------------
+// AC-2
+// ---------------------------------------------------------------------------
+
+describe(`AC-2 · replay (${LEG})`, () => {
+  it('the-incremental-projections-are-what-this-file-computed-by-hand', () => {
+    // ⚠️ **THE ASSERTION THAT MAKES THE BYTE COMPARISON MEAN ANYTHING.** Compared against
+    // `EXPECTED_PROJECTION`, computed by hand in this file from the `SALES` table — not against
+    // anything the code under test produced. If the netting, the exclusions, the tender currency key
+    // or the counts are wrong, this fails and every comparison below is irrelevant.
+    expect(recording.incremental.dumpRows).toEqual(EXPECTED_PROJECTION);
+    expect(recording.incremental.dump.length).toBeGreaterThan(500);
+    expect(recording.incremental.dumpRows).toHaveLength(14);
+  });
+
+  it('two-register-interleaved-stream-replay-is-byte-identical', () => {
+    // AC-2's first half, as a STRING comparison of the canonical dump (§4): each `proj_*` table
+    // ordered by its primary key, every bigint as base-10 text, fixed key order, compared as bytes.
+    expect(afterFirst.dump).toBe(recording.incremental.dump);
+    // …and not vacuously: both sides carry the fourteen rows computed by hand above.
+    expect(afterFirst.dumpRows).toEqual(EXPECTED_PROJECTION);
+    // The record itself replayed too, row for row on all five protected tables.
+    expect(afterFirst.counts).toEqual(recording.incremental.counts);
+    expect(afterFirst.counts['journal_event']).toBe('10');
+    expect(afterFirst.counts['journal_transaction']).toBe('8');
+  });
+
+  it('replay-twice-no-duplicate-rows-no-changed-projection', () => {
+    // **O-31.** Idempotent by construction: every append carries `ON CONFLICT … DO NOTHING` (§3.4)
+    // and the projections are RECOMPUTED per key rather than accumulated (§7 R-7).
+    expect(secondReplay.eventsAppended).toBe(0);
+    expect(secondReplay.eventsAlreadyPresent).toBe(recording.events.length);
+    expect(secondReplay.transactions.every((transaction) => !transaction.inserted)).toBe(true);
+    expect(afterSecond.counts).toEqual(afterFirst.counts);
+    expect(afterSecond.dump).toBe(afterFirst.dump);
+    // The second replay minted FRESH row ids for every line, tender and receipt. Not one landed.
+    expect(afterSecond.lineIds).toEqual(afterFirst.lineIds);
+    expect(afterSecond.tenderIds).toEqual(afterFirst.tenderIds);
+    expect(afterSecond.receiptIds).toEqual(afterFirst.receiptIds);
+  });
+
+  it('replay-does-not-reallocate-nr', () => {
+    // **O-18**, by that exact name. `nr` is read from the payload (§2): a replay that re-derived it
+    // would renumber the two registers' interleaved transactions the moment retrieval order differed
+    // from allocation order — which, in this stream, it does.
+    expect(afterFirst.nrByTransId).toEqual(recording.incremental.nrByTransId);
+    expect(Object.keys(afterFirst.nrByTransId)).toHaveLength(8);
+    expect(new Set(Object.values(afterFirst.nrByTransId)).size).toBe(8);
+    expect(afterFirst.nrByTransId[String(eventId('a1'))]).toBe('1');
+    // The correction carries the HIGHEST nr while carrying the EARLIEST `occurred_at`.
+    expect(afterFirst.nrByTransId[String(eventId('c1'))]).toBe(recording.correctionNr);
+    expect(recording.correctionNr).toBe('8');
+  });
+
+  it('replay-materialises-in-nr-order-not-in-retrieval-order', () => {
+    // **§7 R-1, and the mechanism O-5's correction half rests on.** Pass 1 appends in retrieval
+    // order (`occurred_at`, `event_id`); pass 2 materialises in numeric `nr` order. The correction's
+    // clock ran backwards, so the two orders genuinely disagree in this stream — which is what makes
+    // this assertion capable of failing.
+    const retrieval = recording.events.map((event) => event.event_id);
+    const materialised = firstReplay.transactions.map((transaction) => transaction.eventId);
+    expect(firstReplay.transactions.map((transaction) => transaction.nr)).toEqual([
+      '1',
+      '2',
+      '3',
+      '4',
+      '5',
+      '6',
+      '7',
+      '8',
+    ]);
+    // The correction is FIRST in retrieval order and LAST in materialisation order.
+    expect(retrieval[0]).toBe(String(eventId('c1')));
+    expect(materialised.at(-1)).toBe(String(eventId('c1')));
+    expect(materialised).not.toEqual(retrieval.filter((id) => materialised.includes(id)));
+  });
+
+  it('correction-with-skewed-clock-replays-after-its-original', () => {
+    // **O-5, second half.** The correction's `occurred_at` is 2026-06-01T08:00Z and its original's is
+    // 10:15:30Z, so a replay ordering on the clock would materialise the refund BEFORE the sale it
+    // refunds. Ordering on `nr` cannot: every finalisation under one CVR serialises on the counter
+    // row lock (§7.6), so an original always draws a lower number than its correction.
+    const order = firstReplay.transactions.map((transaction) => transaction.eventId);
+    const original = order.indexOf(String(eventId('a1')));
+    const correction = order.indexOf(String(eventId('c1')));
+    expect(original).toBeGreaterThanOrEqual(0);
+    expect(correction).toBeGreaterThan(original);
+    const correctionEvent = recording.events.find((event) => event.event_id === String(eventId('c1')))!;
+    const originalEvent = recording.events.find((event) => event.event_id === String(eventId('a1')))!;
+    expect(correctionEvent.occurred_at.getTime()).toBeLessThan(originalEvent.occurred_at.getTime());
+    // And the refund is NET against the original's day, not added to it: 12 500 + 3 000 − 3 000.
+    expect(
+      afterFirst.dumpRows.find(
+        (row) =>
+          row.table === 'proj_register_day_totals' &&
+          row.fields['cashRegisterId'] === ID.register &&
+          row.fields['businessDate'] === '2026-06-01',
+      )?.fields['totalInMinor'],
+    ).toBe('12500');
+  });
+
+  it('offline-skew-incremental-equals-replay', () => {
+    // **O-5, first half — D-22's scenario.** Two registers whose clocks disagree with the order they
+    // finalised in: `sale.started` at 10:15:00 and the correction at 08:00 are both stamped before
+    // transactions that were recorded earlier. Retrieval order is therefore NOT recording order, and
+    // the projections are byte-identical anyway — because they are commutative aggregates recomputed
+    // per key (§7 R-7), not a fold over an ordered stream.
+    const occurredOrder = recording.events.map((event) => event.occurred_at.getTime());
+    expect([...occurredOrder].sort((a, b) => a - b)).toEqual(occurredOrder);
+    // The stream is genuinely skewed: the FIRST event by clock is not the first transaction by nr.
+    expect(recording.events[0]?.event_id).not.toBe(String(eventId('a1')));
+    expect(afterFirst.dump).toBe(recording.incremental.dump);
+  });
+
+  it('replay-with-fresh-payment-ids-does-not-double-tender-totals', () => {
+    // **O-7.** `transaction_payment`'s conflict target is the business key `(transaction_id, nr)`
+    // since `0002` §2 (D-21), not `id` — replay mints a fresh uuid for every tender row. Before that
+    // change this stream's cash totals would have read double.
+    expect(new Set(afterFirst.tenderIds).size).toBe(afterFirst.tenderIds.length);
+    expect(afterFirst.counts['transaction_payment']).toBe(
+      recording.incremental.counts['transaction_payment'],
+    );
+    const cashDayTwo = afterFirst.dumpRows.find(
+      (row) =>
+        row.table === 'proj_tender_totals' &&
+        row.fields['cashRegisterId'] === ID.register &&
+        row.fields['businessDate'] === '2026-06-02' &&
+        row.fields['paymentType'] === CASH,
+    );
+    // a4's two IDENTICAL 125,00 cash tenders: two rows, 250,00 — not one row, and not 500,00.
+    expect(cashDayTwo?.fields['totalMinor']).toBe('25000');
+    expect(cashDayTwo?.fields['paymentCount']).toBe('2');
+  });
+
+  it('no-server-generated-id-is-load-bearing', () => {
+    // AC-2's third clause. Every primary key U-4 writes is caller-minted; the ones that are NOT
+    // deterministic (line, tender and receipt row ids) are freshly minted on replay, and the
+    // projections come out byte-identical anyway.
+    expect(afterFirst.lineIds).not.toEqual(recording.incremental.lineIds);
+    expect(afterFirst.tenderIds).not.toEqual(recording.incremental.tenderIds);
+    expect(afterFirst.receiptIds).not.toEqual(recording.incremental.receiptIds);
+    expect(afterFirst.lineIds).toHaveLength(recording.incremental.lineIds.length);
+    expect(afterFirst.dump).toBe(recording.incremental.dump);
+    // …while the two keys that ARE load-bearing are reproduced exactly: `journal_transaction.id`
+    // (the event id) and `nr`.
+    expect(afterFirst.nrByTransId).toEqual(recording.incremental.nrByTransId);
+  });
+
+  it('training-transactions-excluded-from-projections', () => {
+    // **O-13's projection half, J-17.** a3 is a 99,00 training ring and b2 is a 77,00 void. Both are
+    // signed, chained and numbered — the journal holds them — and neither is takings.
+    expect(afterFirst.counts['journal_transaction']).toBe('8');
+    expect(recording.incremental.dump).toBe(afterFirst.dump);
+    // Their amounts appear NOWHERE in either dump. (Belt for the structural assertion above: no
+    // expected total is 9900 or 7700, and none contains either as a substring.)
+    for (const dump of [recording.incremental.dump, afterFirst.dump]) {
+      expect(dump).not.toContain('9900');
+      expect(dump).not.toContain('7920');
+      expect(dump).not.toContain('7700');
+      expect(dump).not.toContain('6160');
+    }
+    // Register B day 1 counts ONE transaction, not two: b1 is a sale, b2 is void.
+    expect(
+      afterFirst.dumpRows.find(
+        (row) =>
+          row.table === 'proj_register_day_totals' &&
+          row.fields['cashRegisterId'] === ID.registerB &&
+          row.fields['businessDate'] === '2026-06-01',
+      )?.fields['transactionCount'],
+    ).toBe('1');
+  });
+
+  it('replayed-receipt-verifies-intact', async () => {
+    // **O-24's replay half, D-86.** `verifyStoredReceipt` is strict by default: it reads the journal's
+    // digest AND the version it belongs to, re-hashes the stored bytes and compares. Every replayed
+    // transaction — including the correction and the excluded training and void rows, which are
+    // still statutory records — reads `'intact'`. Run against the store the replay landed in.
+    expect(firstReplay.transactions).toHaveLength(8);
+    for (const transaction of firstReplay.transactions) {
+      const integrity = await verifyStoredReceipt(store, transaction.transactionId);
+      expect(integrity.status, `${transaction.nr} / ${transaction.transactionId}`).toBe('intact');
+      expect(integrity.intact).toBe(true);
+      expect(integrity.issuedRendererVersion).toBe(RENDERER_VERSION);
+    }
+  });
+
+  it('replay-does-not-reproduce-the-server-stamps', async () => {
+    // ⚠️ **A STATED LIMITATION, PROVEN BY EXECUTION so it cannot be rounded up.** Payload v1 carries
+    // no `finalised_at`, no `started_at` and no `recorded_at`. They are server/caller stamps, and
+    // replay therefore does NOT reproduce them: `finalised_at` becomes the event's `occurred_at`,
+    // `started_at` becomes NULL, and `recorded_at` is the target's own `now()`.
+    //
+    // Payload v1 is CLOSED (§7.7), so widening it is a **payload v2** question and not an edit. None
+    // of the three is in a projection, in the signed message or on the receipt — which is what keeps
+    // AC-2's claim true while this stands. Reported as a finding, not as a defect fixed in passing.
+    const rows = await store.query<{
+      trans_date: string;
+      finalised_at: Date;
+      started_at: Date | null;
+      occurred_at: Date;
+    }>(
+      `SELECT t.trans_date, t.finalised_at, t.started_at, e.occurred_at
+         FROM journal_transaction t
+         JOIN journal_event e ON e.event_id = t.event_id
+        WHERE t.company_id = $1 AND t.nr = '1'`,
+      [COMPANY],
+    );
+    const row = rows[0]!;
+    expect(row.started_at).toBeNull();
+    expect(row.finalised_at.toISOString()).toBe(row.occurred_at.toISOString());
+    // …and `finalised_at` is NOT what the incremental run recorded, which was the fixed test clock.
+    expect(row.finalised_at.toISOString()).not.toBe('2026-06-01T12:00:00.000Z');
+    // The signed values, by contrast, ARE reproduced exactly — that is the line between the two.
+    expect(row.trans_date).toBe('2026-06-01');
+  });
+
+  it('projection-upserts-do-not-trip-the-append-only-guard', () => {
+    // U4-BRIEF §2's closing requirement: projection upserts on `proj_*` are legal (§7.5) and U-4c must
+    // SHOW the guard does not false-positive on them. Checked with U-1's own scanner, not a regex
+    // written here — and the statements do name `journal_transaction` in their `FROM`, which is
+    // exactly the shape a sloppier pattern would have flagged.
+    for (const [name, sql] of Object.entries(PROJECTION_STATEMENTS)) {
+      expect(findJournalMutations(sql), name).toEqual([]);
+      expect(sql).toMatch(/DO UPDATE/);
+      expect(sql).toMatch(/FROM (journal_transaction|transaction_payment)/);
+    }
+  });
+
+  it('replay-imports-no-allocator-and-no-key-material', async () => {
+    // **O-18's structural half**, and the ESCALATION §1 tripwire for this file. "Replay does not
+    // allocate" and "replay loads no key" are claims a comment cannot keep, so they are asserted over
+    // the import graph. `nr` travels in the payload and the signature is written verbatim.
+    const { readFile } = await import('node:fs/promises');
+    const { resolve } = await import('node:path');
+    const source = await readFile(resolve(import.meta.dirname, '../../src/core/replay.ts'), 'utf8');
+    // Comments stripped: this file's own prose names all of these, on purpose.
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    for (const forbidden of [
+      /from '\.\.\/numbering\//,
+      /from '\.\.\/signing\/dev-key-driver'/,
+      /from '\.\.\/signing\/key-store'/,
+      /from '\.\.\/format\/canonical'/,
+      /\ballocate\s*\(/,
+      /\bprivateKey/i,
+      /FROM\s+signing_key\b/i,
+    ]) {
+      expect(code, String(forbidden)).not.toMatch(forbidden);
+    }
+    // And the two things it MUST read from the payload are actually read from it.
+    expect(code).toMatch(/nr:\s*payload\.nr as ConsecutiveNumber/);
+    expect(code).toMatch(/signature:\s*payload\.signature/);
+  });
+
+  it('finalise-after-replay-continues-the-series', () => {
+    // **O-29, §7 R-6.** Replay upserts `next_value = GREATEST(existing, max(nr) + 1)`. Without it the
+    // counter would still be at 1 in the replayed store and the next real sale would collide on
+    // `UNIQUE (company_id, nr)` — at a till, on a café's first sale after a restore.
+    expect(firstReplay.counterNextValue).toBe('9');
+    expect(afterFirst.counter).toBe('9');
+    expect(nrAfterReplay).toBe('9');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// What replay REFUSES
+// ---------------------------------------------------------------------------
+
+/**
+ * ⚠️ Everything below calls `migratedDb()`, which **drops the public schema** on the Postgres leg.
+ * These describes must stay AFTER the AC-2 block, which reads the store `beforeAll` left behind.
+ */
+describe(`AC-2 · what replay refuses (${LEG})`, () => {
+  /** One sale, then a genuinely empty store with the master data provisioned. */
+  async function oneSale(options: { readonly provision: boolean }): Promise<{
+    readonly db: DbDriver;
+    readonly events: JournalEventRow[];
+  }> {
+    const db = await migratedDb();
+    await finaliseSale(db, deps(), saleInput(SALES[0]!));
+    const events = await readReplayStream(db, COMPANY);
+    const master = await captureMaster(db);
+    await resetPublicSchema(db);
+    await migrate(db);
+    if (options.provision) await provisionMaster(db, master);
+    return { db, events };
+  }
+
+  it('replay-refuses-a-payload-whose-renderer-version-is-not-the-issued-one', async () => {
+    // **§7 R-5.** Replay re-renders from the payload and refuses to store bytes that are not the
+    // document that was issued. The alternative — writing today's bytes under yesterday's version —
+    // would put a different document in `rendered_receipt` while `verifyStoredReceipt` reported
+    // `'intact'`, which is the worst available outcome for AC-15.
+    const { db, events } = await oneSale({ provision: true });
+    const tampered = events.map((event) => ({
+      ...event,
+      payload: {
+        ...(event.payload as Record<string, unknown>),
+        receiptRendererVersion: 'text-40col-da-v1',
+      },
+    }));
+    await expect(replayEvents(db, COMPANY, tampered)).rejects.toThrow(ReplayReceiptMismatchError);
+    // Nothing was written: the whole replay is one transaction.
+    expect((await countRows(db))['journal_event']).toBe('0');
+  });
+
+  it('replay-refuses-a-payload-whose-digest-is-not-what-re-rendering-produces', async () => {
+    // The same guard on the other half of §7 R-5's pair. A digest that disagrees at the SAME renderer
+    // version is more serious than a version bump: it would mean the renderer is no longer
+    // deterministic (P-D5), or the payload has been edited.
+    const { db, events } = await oneSale({ provision: true });
+    const tampered = events.map((event) => ({
+      ...event,
+      payload: { ...(event.payload as Record<string, unknown>), receiptDigest: '0'.repeat(64) },
+    }));
+    await expect(replayEvents(db, COMPANY, tampered)).rejects.toThrow(ReplayReceiptMismatchError);
+    expect((await countRows(db))['journal_event']).toBe('0');
+  });
+
+  it('replay-refuses-a-store-whose-master-data-is-not-provisioned', async () => {
+    // **§7 R-6, and the sentence no summary may soften: 2b does NOT claim restore-from-events.**
+    // `company`, `location`, `cash_register`, `employee`, `signing_key` and `chain_segment` are master
+    // data. Replay names the missing table rather than surfacing a foreign-key error from inside a
+    // wasm driver — and it refuses BEFORE writing anything.
+    const { db, events } = await oneSale({ provision: false });
+    await expect(replayEvents(db, COMPANY, events)).rejects.toThrow(ReplayMasterDataMissingError);
+    await expect(replayEvents(db, COMPANY, events)).rejects.toThrow(/company/);
+    expect((await countRows(db))['journal_event']).toBe('0');
+  });
+
+  it('replay-refuses-an-event-belonging-to-another-company', async () => {
+    // The tenant boundary, one layer out from D-99's finding. A stream is replayed per CVR, and an
+    // event from somebody else in the middle of it would put another café's signed record — and its
+    // printable receipt — into this store, counted into this store's projections.
+    const { db, events } = await oneSale({ provision: true });
+    const foreign = events.map((event) => ({
+      ...event,
+      company_id: '018f7b00-0004-7000-8000-0000000000ff',
+    }));
+    await expect(replayEvents(db, COMPANY, foreign)).rejects.toThrow(
+      /event-belongs-to-another-company/,
+    );
+    expect((await countRows(db))['journal_event']).toBe('0');
+  });
+
+  it('replay-refuses-a-payload-under-the-wrong-event', async () => {
+    // The payload IS the replay source (§7 R-3), so a payload sitting under another event's id would
+    // replay one transaction under another's identity — with that transaction's `nr`, signature and
+    // receipt. Refused by name.
+    const { db, events } = await oneSale({ provision: true });
+    const swapped = events.map((event) => ({
+      ...event,
+      payload: { ...(event.payload as Record<string, unknown>), eventId: String(eventId('ff')) },
+    }));
+    await expect(replayEvents(db, COMPANY, swapped)).rejects.toThrow(/payload-names-another-event/);
+    expect((await countRows(db))['journal_event']).toBe('0');
+  });
+
+  it('replay-refuses-a-stream-with-two-events-claiming-one-nr', async () => {
+    // `UNIQUE (company_id, nr)` would catch it as a constraint violation. Refused here instead,
+    // before anything is written, because pass 2 SORTS on `nr` (§7 R-1) and a tie has no order — so
+    // the materialisation order would be whatever the sort happened to do.
+    const { db, events } = await oneSale({ provision: true });
+    const original = events.find((event) => event.event_type === 'sale.finalised')!;
+    const twin: JournalEventRow = {
+      ...original,
+      event_id: String(eventId('ee')),
+      payload: {
+        ...(original.payload as Record<string, unknown>),
+        eventId: String(eventId('ee')),
+        transactionId: String(eventId('ee')),
+      },
+    };
+    await expect(replayEvents(db, COMPANY, [...events, twin])).rejects.toThrow(
+      /duplicate-nr-in-stream/,
+    );
+    expect((await countRows(db))['journal_event']).toBe('0');
+  });
+});
