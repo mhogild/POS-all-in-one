@@ -76,6 +76,11 @@ function classify(sql: string): string {
   if (/^INSERT INTO transaction_line/i.test(text)) return 'appendTransactionLine';
   if (/^INSERT INTO transaction_payment/i.test(text)) return 'appendTransactionPayment';
   if (/^INSERT INTO rendered_receipt/i.test(text)) return 'appendRenderedReceipt';
+  // Step 7, landed by U-4c. Three statements, one per projection table, all recomputed from the
+  // journal rows — which is why they can only run after the appends above.
+  if (/^INSERT INTO proj_register_day_totals/i.test(text)) return 'project(register-day)';
+  if (/^INSERT INTO proj_seller_totals/i.test(text)) return 'project(seller)';
+  if (/^INSERT INTO proj_tender_totals/i.test(text)) return 'project(tender)';
   return `other: ${text.slice(0, 60)}`;
 }
 
@@ -137,6 +142,11 @@ const HEADLINE = new Set([
   'appendTransactionLine',
   'appendTransactionPayment',
   'appendRenderedReceipt',
+  // Step 7 (U-4c). All three are in the headline set: the order test's job is to prove the WHOLE
+  // frozen order, and "project" is now a real step rather than a documented absence.
+  'project(register-day)',
+  'project(seller)',
+  'project(tender)',
 ]);
 
 describe(`U-4b · the frozen order (${LEG})`, () => {
@@ -161,12 +171,18 @@ describe(`U-4b · the frozen order (${LEG})`, () => {
       'appendTransactionLine',
       'appendTransactionPayment',
       'appendRenderedReceipt',
+      'project(register-day)',
+      'project(seller)',
+      'project(tender)',
     ]);
 
-    // ⚠️ **Step 7 — `project` — is NOT in that list, and its absence is stated rather than left to
-    // be noticed.** `src/core/projections/*.ts` is U-4c's and does not exist on this branch.
-    // U-4c extends the `-- 7. Project` seam in `src/core/finalise.ts` AND this assertion together.
-    expect(spy.calls).not.toContain('project');
+    // ⚠️ **Step 7 landed with U-4c, and this assertion was inverted with it** (D-98 (10) asked for
+    // exactly that: the seam in `src/core/finalise.ts` and this test move together). It used to read
+    // `expect(spy.calls).not.toContain('project')` because `src/core/projections/*.ts` did not
+    // exist. It does now, so the claim is the positive one — and it is stated over POSITION, not
+    // presence: a projection that ran before the appends would recompute from rows that are not
+    // there yet and write a total missing this very sale, silently and permanently.
+    expect(spy.calls).toContain('project(register-day)');
 
     // The two orderings the brief is most emphatic about, asserted directly so a future edit that
     // kept the list green by renaming a step could not also move these:
@@ -178,6 +194,10 @@ describe(`U-4b · the frozen order (${LEG})`, () => {
     expect(at('sign')).toBeLessThan(at('render'));
     expect(at('append(event)')).toBeLessThan(at('appendTransaction'));
     expect(at('appendTransaction')).toBeLessThan(at('appendRenderedReceipt'));
+    // Step 7 is LAST, and after every append it recomputes from (§7 R-7).
+    expect(at('appendRenderedReceipt')).toBeLessThan(at('project(register-day)'));
+    expect(at('appendTransactionLine')).toBeLessThan(at('project(register-day)'));
+    expect(at('appendTransactionPayment')).toBeLessThan(at('project(tender)'));
     // The idempotency pre-check runs BEFORE any number is drawn (O-27).
     expect(at('idempotency-precheck')).toBeLessThan(at('allocate'));
     // A register's FIRST segment reads no tip at all — `CHAIN_HEAD_SEED` is the predecessor by

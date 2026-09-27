@@ -21,7 +21,7 @@
  *   5b  append the journal row — **carrying the digest and the renderer version** (D-14, D-76)
  *   5c  append the lines and the tenders
  *    6  append `rendered_receipt`     ← after 5b, because of the foreign key
- *    7  project                       ← U-4c
+ *    7  project                       ← U-4c; recomputed from the journal rows, so it runs last
  *
  * ⚠️ **The digest is an APPEND-TIME INPUT.** Writing it afterwards would be an `UPDATE` of a journal
  * row, which AC-1 forbids and U-1's runtime guard refuses. That is why `render` sits between `sign`
@@ -117,6 +117,7 @@ import {
   sumMinorUnits,
   vatOfAmountPair,
 } from './money';
+import { projectionSubjectFromPayload, projectTransaction } from './projections';
 import { receiptSourceFromPayload } from './receipt-source';
 import { assertTaxRuleV1, type TaxRuleV1 } from './tax';
 
@@ -1528,9 +1529,25 @@ export async function finaliseSale(
     assertInserted(receiptAppend, 'rendered_receipt', payload.transactionId);
 
     // -- 7. Project. **U-4c**, and it belongs HERE, inside this transaction (§7 R-7, P-D4). ---
-    // Nothing is called today because `src/core/projections/*.ts` does not exist on this branch.
-    // Stated rather than silently absent: `finalise-order-is-fixed` asserts the order UP TO step 6
-    // and says so, so U-4c extends both this line and that assertion together.
+    //
+    // ⚠️ THE SAME FUNCTION `src/core/replay.ts` CALLS, with the same argument derived from the same
+    // payload. That is what makes AC-2's "byte-identical" a property of the code rather than of two
+    // code paths staying in step — and it is why `projectionSubjectFromPayload` takes the payload
+    // and not the `AcceptedSale` this function happens to have in scope.
+    //
+    // It runs LAST because it recomputes each affected key from the journal rows (§7 R-7), which
+    // means the rows must already be there. Inside this transaction, so a rolled-back finalisation
+    // leaves no projection movement behind either.
+    //
+    // ⚠️ Called for a TRAINING or VOIDED sale too. Those rows are excluded by the recomputation, not
+    // by skipping the call — see the note on `projectTransaction`.
+    await projectTransaction(
+      tx,
+      projectionSubjectFromPayload(payload, {
+        companyId: sale.companyId,
+        cashRegisterId: sale.cashRegisterId,
+      }),
+    );
 
     return {
       transactionId: payload.transactionId,
