@@ -2399,3 +2399,34 @@ proves unconstructible, it is recorded as unproven** rather than described as ha
 was taken at `5a6f83a`, and finding 6 changed the `chain_segment` INSERT on that same concurrent path.
 CI's own concurrency test covers it at `c0effbb` (8 of 8 peak), but the **independent** measurement is
 one head old. Recorded rather than rounded up. **Confidence:** high.
+
+## D-103 · The `byId` hazard is PROVEN, not documented; and §7.8 keeps a block that refuses to decide
+**Date:** 2026-09-27 · **Phase:** build (U-4b, final round at `8a28d99`) · **Closes:** D-102's main caveat
+**The hazard test was constructible, with nothing weakened.** `tests/core/finalise-signing-key.test.ts`
+builds the forbidden adapter — `resolve`/`sign`/`currentKeyId` over `tx` but **`byId` over the driver
+handle** — with the key installed inside the finalisation transaction. Measured in CI on both legs:
+**PGlite HUNG** (no answer in 5000 ms, connection serialisation) and **Postgres threw
+`SigningKeyNotFoundError`**, because the pool's second connection cannot see the uncommitted row. The
+load-bearing assertion is stated over **which key came back**, not hang-versus-success, so a future
+driver change cannot turn it green for the wrong reason — the D-95/D-96 lesson applied.
+**Mutants M35/M36/M37 each die by a different assertion**, and M37 is the interesting one: with the key
+committed *before* the transaction, assertion 2 still passes on PGlite, because there the failure is
+connection serialisation rather than row visibility. That is exactly why the claim is stated over the
+key and not over the symptom. M33/M34 were re-executed at this head rather than carried on the previous
+session's word.
+**`src-core-never-reads-key-material` stays meaningful:** the new doc comment names `DbSigningKeyStore`
+only inside a block comment the scan strips.
+**Judgement calls adopted:**
+1. **§7.8 keeps a block rather than the single sentence I asked for.** The text explicitly **refuses to
+   decide the rounding line's VAT rate**, states that no authority is cited for it, and routes the
+   question to **item 4** and D-102. Trimming it would have made a statutory-looking claim the document
+   cannot support. **The coder was right and I was wrong to ask for one sentence** — on a compliance
+   document, "we have not decided this and here is why" is content, not padding.
+2. The rounding-down tender uses a distinct `paymentType` via `asPaymentType('rounding')` to match
+   §7.8's table. §4.2 makes `paymentType` free text, so this invents no authority code.
+3. `CONTRACT.md` stays **1.4.0** and additive, entirely inside the §7.8 that 1.4.0 itself added.
+**Not fixed, deliberately (U-2's file, §1.3 forbids fixing in passing):** `SigningKeyNotFoundError` on
+the `byId` path renders "company ? / cash register ?" — correct, since `byId` has no row yet, but it
+reads badly in a log. On the checkpoint list.
+**Local tooling note:** this machine's `vitest` swallows `console.log`, so the PGlite symptom was
+measured with a temporary assertion. CI surfaces those lines normally. **Confidence:** high.
