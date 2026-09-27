@@ -2496,3 +2496,35 @@ SQL. Nothing exploitable — all six call sites pass literals, ids are parameter
 on a comment, so the parameters are now typed as a union the compiler enforces.
 **Confidence:** high. **To retro, with D-104:** two of these four findings are about *claims in the record*
 rather than defects in behaviour, and both were caught by the review gate, not by tests.
+
+## D-106 · AC-2 is independently VERIFIED; but "`D` subtracts" is NOT yet independently proven, and that is U-4d's gate
+**Date:** 2026-09-27 · **Phase:** build (driver) · **Source:** U-4c V-1 verification, VERIFIED WITH CAVEATS at `698abeb`
+**What is now independently established** (CI `36319868439`, PGlite 777 passed / Postgres 17.11 781
+passed, 32/32 files both legs). The verifier wrote its own 451-line acceptance file, its own 7-sale
+stream and its own master data, and **typed out an 11-line expected projection dump by hand from the
+receipts and CONTRACT §7.12 before running any code.** It matched the incremental store byte for byte on
+the first attempt, matched the replayed store three ways (length, sha256, identity), and a second replay
+appended 0 events and changed nothing across all 8 tables. Training and void rings are absent from all
+three projections, a training-only register-day produces **no row**, the counter ends at 8 with the next
+real sale taking `'8'`, a counter forced to 500 is left at 500, replayed receipts verify `intact`, and a
+stale renderer version or a bad digest is refused with nothing written. It proved its own checks could
+fail by mutating the source seven ways.
+**The caveat that matters, and it is a genuine gap in what 2b has proven so far.** `amntTp='D'` is
+**unreachable from the public API at U-4c** — correction lines belong to U-4d. The verifier's mutant M3
+(make `signed()` always add) left **all twelve of its checks green**. So the "`D` subtracts" half of
+§7.12, and pass 2's guarantee that an original precedes its correction in `nr` order, rest **entirely on
+the coder's own hand-built fixtures** — which is exactly what this gate exists not to rely on.
+**Decided: this becomes a named merge gate on U-4d.** U-4d's verification must independently produce a
+correction through the public API and prove: `D` subtracts in all three projections, a training sale that
+is later corrected stays excluded, a correction of an already-projected sale nets correctly, and replay
+orders an original before its correction. **U-4c merges without it**, because the code is right and the
+gap is reachability, not behaviour — but the claim "AC-2 is proven" is incomplete until U-4d's gate runs,
+and no summary may say otherwise before then.
+**A product fact worth carrying to item 7 (day-end reporting):** a completed sale's takings can only be
+reversed by a **correction**, never by a void. The verifier proved that a separate `voidTransaction: true`
+transaction is itself excluded from projections while **the original is not reduced**. That is correct per
+contract and is not obvious; a Z-report that assumes a void cancels a sale would be wrong.
+**Also noted:** a non-decimal `nr` from a foreign stream is already refused by name before the transaction
+opens (D-92's validator) — a hypothesis the verifier tested and refuted rather than reporting as a risk.
+**Not proven by anyone:** two simultaneous replays under contention. CI's Postgres leg runs vitest
+single-threaded. Recorded rather than rounded up.
