@@ -163,10 +163,38 @@ export async function readEventById(db: Db, eventId: EventId): Promise<JournalEv
  * unit prove replay-twice determinism only. They do **not** prove the incremental-versus-replay
  * half of AC-2, and nothing in U-1 does.
  *
- * **This is a stated assumption, not a settled answer, and the decision is U-4's** — it owns
- * replay and the projections. A defensible alternative is a server-assigned recording sequence
- * rather than a client clock. If U-4 needs a different order it should change this function, not
- * reorder in memory and leave two orderings that happen to agree today.
+ * ---------------------------------------------------------------------------
+ *  ✅ DECIDED BY U-4c (`U4-BRIEF.md` §7 R-1, adopted as D-93). THE QUERY DOES NOT CHANGE.
+ * ---------------------------------------------------------------------------
+ *
+ * The paragraph above asked U-4 to settle this and said that if U-4 needed a different order it
+ * should **change this function rather than reorder in memory**. U-4c settled it, and the answer is
+ * that this function is right as written — because **replay needs two orders, not one**, and only
+ * one of them is a retrieval order:
+ *
+ *  * **Pass 1 — the STREAM.** `src/core/replay.ts` appends every event in exactly the order this
+ *    function returns. That is sufficient here and needs nothing stronger: `journal_event` has no
+ *    foreign key to another event, so an event is self-contained and a total, stable retrieval order
+ *    is the whole requirement. This is also the only pass that sees the events bearing no
+ *    transaction (`sale.started`, `system.clock_adjusted`, `report.*`).
+ *  * **Pass 2 — the RECORD.** The transaction-bearing events are then materialised in **numeric `nr`
+ *    order, read from the payload** — not from this query, and not from any timestamp.
+ *
+ * So the incremental-versus-replay half of AC-2 is not answered by making this order mean more than
+ * it does. It is answered by the projections being **commutative aggregates recomputed per key**
+ * (§7 R-7): their content does not depend on the order the rows arrived in, which is why a clock-skew
+ * stream (D-22's scenario: T1 buffers events stamped earlier than T2's and finalises later) gives
+ * byte-identical projections either way. `offline-skew-incremental-equals-replay` in
+ * `tests/acceptance/replay.test.ts` proves that by execution rather than by this argument.
+ *
+ * ⚠️ **`nr` is not a second time ordering**, which is why choosing it does not contradict §3.3's
+ * "nothing orders by timestamp". It is the statutory series (AC-5), gap-free per CVR, and because
+ * every finalisation under one CVR serialises on the counter row lock (§7.6) it guarantees an
+ * **original precedes its correction** even when the correction's clock ran backwards.
+ *
+ * ⚠️ **A server-assigned recording sequence is still the defensible alternative**, and it is not
+ * needed for 2b. If a later item adds one, it belongs here — as an added column and an added
+ * ordering key — and pass 2 still sorts on `nr`.
  */
 export async function readEventsForReplay(db: Db, companyId: string): Promise<JournalEventRow[]> {
   return appendOnly(db).query<JournalEventRow>(
