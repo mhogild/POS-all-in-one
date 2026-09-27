@@ -12,8 +12,8 @@
 | 1 · U-S1 schema follow-ups | ✅ **MERGED `a71b588` 2026-09-22.** Review BLOCKED twice (R-1…R-8, then N-1 HIGH + N-2…N-4), CLEARED round 3. Verifier VERIFIED at `c3f62fa` (CI `35757331542`): 20/20 destructive-reset attacks refused incl. catalog shadowing, non-vacuous control. Contract **1.3.0**, migration `0002`. Decisions D-83, D-84, D-86, D-87, D-91, D-92, D-94 |
 | 2a · U-4a money, tax, **spike S-3** | ✅ **MERGED `95fccda` 2026-09-23.** Review CLEARED (5 findings, 1 fixed pre-merge); verifier VERIFIED (CI `35905489074`). S-3 GREEN — D-95. Mutants 14, M13 survives by design (D-97) |
 | 2b · U-4b finalise | ✅ **MERGED `67e3c1a` 2026-09-27.** Review BLOCKED once (6 findings; HIGH = cross-tenant idempotency leak, D-99), then CLEARED twice. Verifier VERIFIED (CI `36299892459`): tenant boundary, 11 signed fields re-derived, 12 concurrent finalisations peak 10 on PG17, TZ/DST byte-identical. Contract **1.4.0**. D-98…D-103 |
-| 2c · U-4c replay & projections | 🟡 running — **proves AC-2**, the headline promise of item 2b |
-| 2d · U-4d corrections | ⬜ |
+| 2c · U-4c replay & projections | ✅ **MERGED `58f87ca` 2026-09-27.** Review CLEARED (4 findings, all fixed); verifier **VERIFIED** (CI `36322453026`) with its own hand-typed expected dump. Contract **1.5.0**. AC-2 proven except `D`-subtracts → D-106 |
+| 2d · U-4d corrections | 🟡 running — **last build unit.** Carries the D-106 gate: make corrections reachable through the public API and prove `D` subtracts independently |
 | — checkpoint carry-over | S-5 check before re-pinning to v2.0 (no effective date published) — raised by R2 review |
 | — | (superseded by D-93: U-4 splits into U-4a…U-4d, rows above) |
 | 3 · Phase verification V-1…V-8 | ⬜ |
