@@ -78,8 +78,10 @@ import {
   CHAIN_HEAD_SEED,
   type AmountType,
   type ConsecutiveNumber,
+  type CorrectionKind,
   type CurrencyCode,
   type EventId,
+  type EventType,
   type MinorUnits,
   type PaymentType,
   type TransId,
@@ -162,7 +164,105 @@ export const TRANS_TYPE = {
 } as const;
 
 /** SAF-T `eventType` — a free `IdentificationString36`, and NOT a 13xxx code (§4.1, F-9, O-20). */
-const SALE_FINALISED = 'sale.finalised';
+const SALE_FINALISED = 'sale.finalised' satisfies EventType;
+
+// ---------------------------------------------------------------------------
+// U-4d — ONE finalisation path, parameterised by the kind of transaction
+// ---------------------------------------------------------------------------
+
+/**
+ * **Added by U-4d.** What distinguishes a `SALE` from a correction, and nothing else.
+ *
+ * ===========================================================================
+ *  WHY THIS SEAM EXISTS, AND WHY IT IS NOT A SECOND FINALISATION PATH
+ * ===========================================================================
+ *
+ * AC-13: *a correction is a further recorded transaction — signed, chained, numbered*. So it needs
+ * every one of the steps above: the same allocation, the same canonical form, the same key binding,
+ * the same append order, the same digest, the same projection call. A second copy of that order
+ * would be two things to keep in step across five years of statutory records, and the two placements
+ * this module decided (the chain segment after `allocate`, the first segment after `sign`) would have
+ * to be rediscovered in the copy.
+ *
+ * So the ORDER lives here, once, and a kind contributes only:
+ *
+ *  * the three signed/recorded discriminators — `transType` (field 4 of the eleven, §7.9),
+ *    `eventType` (SAF-T `eventType`, verbatim) and the transaction's `amntTp`;
+ *  * `lineAmntTp`, the single direction every one of its lines must carry (§7 R-9: a sale is all
+ *    `'C'`, a correction is all `'D'`, and a mixed net is refused in 2b);
+ *  * the C-05 correction reference, when it has one;
+ *  * `resolveBody`, for a kind whose lines or header come from the JOURNAL rather than from the
+ *    caller — which is the whole of what a correction adds.
+ *
+ * Everything else — `finaliseSale`'s validation, ordering, signing and appends — is shared code with
+ * no branch on the kind beyond those fields.
+ */
+export interface TransactionKind {
+  /** Field 4 of the eleven. **Signed forever** (§7.9). One of {@link TRANS_TYPE}'s three. */
+  readonly transType: string;
+  /** `journal_event.event_type`, and `saft_event_type` verbatim (O-20). One of the ten (§4). */
+  readonly eventType: EventType;
+  /** The transaction's direction: `'C'` increases revenue, `'D'` decreases it (§7.1). */
+  readonly amntTp: AmountType;
+  /** The direction EVERY line must carry. §7 R-9 refuses a mixed net in 2b. */
+  readonly lineAmntTp: AmountType;
+  /** `true` when the caller states `transAmntInMinor`/`transAmntExMinor`; `false` when derived. */
+  readonly headerFromCaller: boolean;
+  /** `true` when the caller states `lines`; `false` when they are resolved from the journal. */
+  readonly linesFromCaller: boolean;
+  /** C-05 — a PRODUCT decision (§7.3), never a compliance requirement. */
+  readonly correction?: {
+    readonly correctsTransactionId: string;
+    readonly correctionKind: CorrectionKind;
+  };
+  /**
+   * Resolves whatever the caller did not state, **inside `tx` and after `allocate`**.
+   *
+   * ⚠️ **After `allocate` deliberately, and it is the same argument the chain segment's placement
+   * rests on** (see the module note, D-98 #2). `allocate` takes the per-CVR counter row lock, and
+   * under READ COMMITTED that lock is the only thing serialising two finalisations under one CVR. A
+   * cumulative refund cap read BEFORE it would let two concurrent partial refunds of one sale each
+   * observe "nothing refunded yet" and both pass — over-refunding the original, permanently, on
+   * append-only rows. Read after it, the second waits for the first to commit and then re-reads it.
+   *
+   * A refusal from here costs nothing: the whole transaction rolls back with the counter row inside
+   * it, so the number is returned and the series stays gap-free (P-D6), exactly as O-1/O-25's
+   * chain-segment refusals do.
+   */
+  readonly resolveBody?: (tx: Db, ctx: ResolveBodyContext) => Promise<ResolvedBody>;
+}
+
+/** What {@link TransactionKind.resolveBody} is given. Everything already accepted at ingress. */
+export interface ResolveBodyContext {
+  readonly companyId: string;
+  readonly cashRegisterId: string;
+  readonly currency: CurrencyCode;
+  readonly trainingId: boolean;
+  readonly voidTransaction: boolean;
+  readonly payments: readonly AcceptedPayment[];
+  /** Present iff {@link TransactionKind.headerFromCaller}. */
+  readonly transAmntInMinor: MinorUnits | undefined;
+  readonly transAmntExMinor: MinorUnits | undefined;
+}
+
+/** The body a kind resolves: the lines, the header they must sum to, and the display reference. */
+export interface ResolvedBody {
+  readonly lines: readonly AcceptedLine[];
+  readonly transAmntInMinor: MinorUnits;
+  readonly transAmntExMinor: MinorUnits;
+  /** The corrected transaction's `nr`, for the receipt banner. A DISPLAY value (§7.7). */
+  readonly correctsTransactionNr?: string;
+}
+
+/** U-4b's kind, unchanged in every observable way. */
+const SALE: TransactionKind = {
+  transType: TRANS_TYPE.sale,
+  eventType: SALE_FINALISED,
+  amntTp: 'C',
+  lineAmntTp: 'C',
+  headerFromCaller: true,
+  linesFromCaller: true,
+};
 
 // ---------------------------------------------------------------------------
 // I-1 — NFC (D-85)
@@ -519,6 +619,21 @@ export interface FinaliseSaleInput {
 }
 
 /**
+ * {@link FinaliseSaleInput} with the two parts a kind may derive instead of receiving.
+ *
+ * ⚠️ **`finaliseSale` still takes `FinaliseSaleInput`, where both are required.** This wider type is
+ * what {@link recordTransaction} accepts, and `accept` refuses a value that the kind says is not the
+ * caller's — so "optional" here never means "defaultable": for every kind, each field is either
+ * required or forbidden, and stating one where it is forbidden is a named refusal.
+ */
+export interface RecordTransactionInput
+  extends Omit<FinaliseSaleInput, 'lines' | 'transAmntInMinor' | 'transAmntExMinor'> {
+  readonly lines?: readonly FinaliseLineInput[];
+  readonly transAmntInMinor?: MinorUnits;
+  readonly transAmntExMinor?: MinorUnits;
+}
+
+/**
  * What finalisation needs from a signer, and nothing more.
  *
  * `SigningPort` (frozen, U-2) plus the two lookups `journal_transaction.signing_key_id` requires
@@ -630,7 +745,12 @@ export interface FinalisationResult {
 // I-2 — the validated, normalised shape everything below works on
 // ---------------------------------------------------------------------------
 
-interface AcceptedLine {
+/**
+ * A line that has passed I-2 — exported since U-4d, because `src/core/correction.ts` builds
+ * correction lines by INHERITING the original's `lineType`, `description`, `artId` and **`taxRule`
+ * verbatim** (O-30) and then validating them through the same {@link acceptRecordedLine}.
+ */
+export interface AcceptedLine {
   readonly nr: string;
   readonly lineId: string;
   readonly lineType: string;
@@ -643,7 +763,8 @@ interface AcceptedLine {
   readonly taxRule: TaxRuleV1;
 }
 
-interface AcceptedPayment {
+/** A tender that has passed I-2. Exported since U-4d for {@link ResolveBodyContext}. */
+export interface AcceptedPayment {
   readonly nr: string;
   readonly paymentType: string;
   readonly saftPredefinedBasicId: string | undefined;
@@ -655,7 +776,7 @@ interface AcceptedPayment {
   readonly label: string | undefined;
 }
 
-interface AcceptedSale {
+interface AcceptedTransaction {
   readonly eventId: EventId;
   readonly transId: TransId;
   readonly companyId: string;
@@ -666,12 +787,14 @@ interface AcceptedSale {
   readonly transDate: string;
   readonly transTime: string;
   readonly currency: CurrencyCode;
-  readonly transAmntInMinor: MinorUnits;
-  readonly transAmntExMinor: MinorUnits;
+  /** `undefined` only when the kind derives the header from the journal (a full cancellation). */
+  readonly transAmntInMinor: MinorUnits | undefined;
+  readonly transAmntExMinor: MinorUnits | undefined;
   readonly trainingId: boolean;
   readonly voidTransaction: boolean;
   readonly startedAt: Date | null;
-  readonly lines: readonly AcceptedLine[];
+  /** `undefined` only when the kind resolves the lines from the journal (either correction). */
+  readonly lines: readonly AcceptedLine[] | undefined;
   readonly payments: readonly AcceptedPayment[];
 }
 
@@ -736,7 +859,13 @@ function requiredFlag(value: unknown, field: string): boolean {
  */
 const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
-function uuid(value: unknown, field: string): string {
+/**
+ * Exported since U-4d, so `src/core/correction.ts` applies the SAME rule to
+ * `correctsTransactionId` rather than a second copy of it — and, critically, the same LOWERCASING:
+ * that value is compared against `journal_transaction.id` as Postgres stores it, which is the
+ * canonical lowercase form. D-100 #1's lesson, one field further on.
+ */
+export function assertUuid(value: unknown, field: string): string {
   const text = requiredText(value, field, 36);
   if (!UUID.test(text)) {
     throw new FinaliseError(
@@ -815,16 +944,32 @@ function assertSequence(items: readonly { readonly nr: string }[], field: string
 /** SAF-T `Amount6decimals` as `numeric(24,6)` renders it — text, never a number (C7). */
 const QUANTITY_TEXT = /^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,6})?$/;
 
-function acceptLine(input: FinaliseLineInput, index: number): AcceptedLine {
-  const at = `lines[${String(index)}]`;
-  const amntTp = input.amntTp ?? 'C';
-  if (amntTp !== 'C') {
+/**
+ * **I-2 for one line, in one direction.** Exported since U-4d.
+ *
+ * ⚠️ `expected` is the kind's `lineAmntTp` and there is exactly one per transaction: §7 R-9 refuses a
+ * mixed net in 2b, because at mixed rates a mixed sale can make the header's exclusive amount exceed
+ * its inclusive one and `render` throws on that. A sale is all `'C'`; a correction is all `'D'`.
+ *
+ * `at` names the line in every refusal — `lines[0]` at ingress, and the original line's `nr` when
+ * `src/core/correction.ts` builds a refund line, so a refusal says which line of which sale.
+ */
+export function acceptRecordedLine(
+  input: FinaliseLineInput,
+  at: string,
+  expected: AmountType,
+): AcceptedLine {
+  const amntTp = input.amntTp ?? expected;
+  if (amntTp !== expected) {
+    // ⚠️ TWO codes, not one renamed. `FinaliseError.code` is documented as STABLE, and
+    // `mixed-direction-sale` is the code U-4b published for a sale line that is not `'C'`. U-4d adds
+    // the mirror rather than widening the wording of a code a caller may already branch on.
     throw new FinaliseError(
-      'mixed-direction-sale',
+      expected === 'C' ? 'mixed-direction-sale' : 'mixed-direction-correction',
       `${at}.amntTp`,
-      `is ${JSON.stringify(amntTp)}; every line of a SALE is 'C' (§7 R-9). A mixed sale can make ` +
-        'the header exclusive amount exceed its inclusive one at mixed rates, and exchanges are a ' +
-        'later item.',
+      `is ${JSON.stringify(amntTp)}; every line of this transaction is ` +
+        `${JSON.stringify(expected)} (§7 R-9). A mixed net can make the header exclusive amount ` +
+        'exceed its inclusive one at mixed rates, and exchanges are a later item.',
     );
   }
   // Both amounts, then the VAT they imply, then the rule — in that order, so the failure names the
@@ -908,10 +1053,50 @@ function assertSumMatchesHeader(
 }
 
 /**
+ * The three exact reconciliations, in one place so both callers run the same rule.
+ *
+ * Σ line inclusive = the header's inclusive amount · Σ line exclusive = the header's exclusive
+ * amount · Σ tenders = the header's inclusive amount. All exact (§7.8, §7 R-8): the receipt prints
+ * the SIGNED header and never re-sums the lines, so a header that disagrees with its own lines is
+ * not rounding — it is a different transaction.
+ *
+ * `lines` is `undefined` only at ingress for a kind whose lines come from the journal; the
+ * inside-the-transaction call always has them.
+ */
+function assertBodyReconciles(
+  lines: readonly AcceptedLine[] | undefined,
+  payments: readonly AcceptedPayment[],
+  transAmntInMinor: MinorUnits,
+  transAmntExMinor: MinorUnits,
+): void {
+  if (lines !== undefined) {
+    assertSumMatchesHeader(
+      lines.map((line) => line.lineAmntInMinor),
+      transAmntInMinor,
+      'inclusive',
+    );
+    assertSumMatchesHeader(
+      lines.map((line) => line.lineAmntExMinor),
+      transAmntExMinor,
+      'exclusive',
+    );
+  }
+  // §7 R-8: EXACTLY, not within a tolerance. Rounding DOWN arrives as its own tender; rounding UP
+  // cannot (a tender is an unsigned magnitude) and arrives as a line — `docs/CONTRACT.md` §7.8.
+  //
+  // ⚠️ For a correction this is what makes the refund tenders FREE but not arbitrary (§7 R-11): the
+  // customer may be refunded to any tender, and the total refunded must still be the total reversed.
+  assertTendersBalanceHeader(
+    payments.map((payment) => payment.amountMinor),
+    transAmntInMinor,
+  );
+}
+
+/**
  * **I-1 and I-2 together.** Everything that can be refused without touching the database is refused
  * here, so a refusal costs no consecutive number and writes no row.
  */
-function accept(input: FinaliseSaleInput): AcceptedSale {
+function accept(input: RecordTransactionInput, kind: TransactionKind): AcceptedTransaction {
   if (typeof input !== 'object' || input === null) {
     throw new FinaliseError('not-an-object', 'input', `is ${describeValue(input)}.`);
   }
@@ -921,7 +1106,7 @@ function accept(input: FinaliseSaleInput): AcceptedSale {
   // event id, but it is a free SAF-T `IdentificationString36` and `trans_id` is a `text` column.
   // Requiring a uuid here would refuse a lawful value.
   const transId = assertSignedFieldSafe('transId', requiredText(input.transId, 'transId', 36));
-  const eventId = uuid(input.eventId, 'eventId');
+  const eventId = assertUuid(input.eventId, 'eventId');
   const currency = requiredText(input.currency, 'currency', 3);
   if (!/^[A-Z]{3}$/.test(currency)) {
     throw new FinaliseError('currency-shape', 'currency', `is ${JSON.stringify(currency)}; expected ISO 4217.`);
@@ -929,25 +1114,52 @@ function accept(input: FinaliseSaleInput): AcceptedSale {
 
   const { transDate, transTime } = copenhagenRendering(input.occurredAt);
 
-  const transAmntInMinor = assertMinorUnits(input.transAmntInMinor, 'transAmntInMinor');
-  const transAmntExMinor = assertMinorUnits(input.transAmntExMinor, 'transAmntExMinor');
-  vatOfAmountPair(transAmntInMinor, transAmntExMinor, 'header');
-
-  if (!Array.isArray(input.lines) || input.lines.length === 0) {
+  // The header is the caller's for a SALE and for a PARTIAL_REFUND — it is what gets SIGNED, and
+  // U-4b's rule that the caller owns the signed values is not weakened by U-4d. A FULL_CANCELLATION
+  // derives it from the original, because any value a caller could state there could only agree with
+  // the original or be wrong. See `src/core/correction.ts`.
+  let transAmntInMinor: MinorUnits | undefined;
+  let transAmntExMinor: MinorUnits | undefined;
+  if (kind.headerFromCaller) {
+    transAmntInMinor = assertMinorUnits(input.transAmntInMinor, 'transAmntInMinor');
+    transAmntExMinor = assertMinorUnits(input.transAmntExMinor, 'transAmntExMinor');
+    vatOfAmountPair(transAmntInMinor, transAmntExMinor, 'header');
+  } else if (input.transAmntInMinor !== undefined || input.transAmntExMinor !== undefined) {
     throw new FinaliseError(
-      'no-lines',
-      'lines',
-      'is empty. R-03 requires the nature of the goods on the record, and a sale with a total and ' +
-        'nothing sold cannot state it.',
+      'header-is-not-the-callers',
+      'transAmntInMinor',
+      `must be absent for a ${kind.transType}: the header is derived from the transaction being ` +
+        'corrected, so a stated value could only agree with it or be wrong.',
     );
   }
+
+  let lines: readonly AcceptedLine[] | undefined;
+  if (kind.linesFromCaller) {
+    if (!Array.isArray(input.lines) || input.lines.length === 0) {
+      throw new FinaliseError(
+        'no-lines',
+        'lines',
+        'is empty. R-03 requires the nature of the goods on the record, and a sale with a total ' +
+          'and nothing sold cannot state it.',
+      );
+    }
+    lines = input.lines.map((line, index) =>
+      acceptRecordedLine(line, `lines[${String(index)}]`, kind.lineAmntTp),
+    );
+    assertSequence(lines, 'lines');
+  } else if (input.lines !== undefined) {
+    throw new FinaliseError(
+      'lines-are-not-the-callers',
+      'lines',
+      `must be absent for a ${kind.transType}: each line is built from the original line it ` +
+        'reverses, so that its tax rule is the rule AS APPLIED and not one restated later (O-30).',
+    );
+  }
+
   if (!Array.isArray(input.payments)) {
     throw new FinaliseError('not-an-array', 'payments', `is ${describeValue(input.payments)}.`);
   }
-
-  const lines = input.lines.map(acceptLine);
   const payments = input.payments.map(acceptPayment);
-  assertSequence(lines, 'lines');
   assertSequence(payments, 'payments');
 
   // *** Σ LINES MUST RECONCILE WITH THE SIGNED HEADER, EXACTLY. ***
@@ -971,23 +1183,14 @@ function accept(input: FinaliseSaleInput): AcceptedSale {
   //
   // ⚠️ The caller obligation this implies is stated in `docs/CONTRACT.md` §7.11: line amounts are
   // derived AT LINE LEVEL, never as a per-unit amount multiplied by a quantity.
-  assertSumMatchesHeader(
-    lines.map((line) => line.lineAmntInMinor),
-    transAmntInMinor,
-    'inclusive',
-  );
-  assertSumMatchesHeader(
-    lines.map((line) => line.lineAmntExMinor),
-    transAmntExMinor,
-    'exclusive',
-  );
-
-  // §7 R-8: EXACTLY, not within a tolerance. Rounding DOWN arrives as its own tender; rounding UP
-  // cannot (a tender is an unsigned magnitude) and arrives as a line — `docs/CONTRACT.md` §7.8.
-  assertTendersBalanceHeader(
-    payments.map((payment) => payment.amountMinor),
-    transAmntInMinor,
-  );
+  //
+  // ⚠️ **Run HERE whenever the values exist, and AGAIN inside the transaction once a derived body
+  // has been resolved.** Here is where a refusal costs no number; inside the transaction is the run
+  // that cannot be skipped, because a correction's lines are not known until the journal is read.
+  // `assertBodyReconciles` is the one implementation, called from both.
+  if (transAmntInMinor !== undefined && transAmntExMinor !== undefined) {
+    assertBodyReconciles(lines, payments, transAmntInMinor, transAmntExMinor);
+  }
 
   if (input.startedAt !== null && input.startedAt !== undefined && Number.isNaN(input.startedAt.getTime())) {
     throw new FinaliseError('invalid-instant', 'startedAt', 'is an invalid Date.');
@@ -996,12 +1199,12 @@ function accept(input: FinaliseSaleInput): AcceptedSale {
   return {
     eventId: eventId as EventId,
     transId: transId as TransId,
-    companyId: uuid(input.companyId, 'companyId'),
-    cashRegisterId: uuid(input.cashRegisterId, 'cashRegisterId'),
+    companyId: assertUuid(input.companyId, 'companyId'),
+    cashRegisterId: assertUuid(input.cashRegisterId, 'cashRegisterId'),
     employeeId:
       input.employeeId === null || input.employeeId === undefined
         ? null
-        : uuid(input.employeeId, 'employeeId'),
+        : assertUuid(input.employeeId, 'employeeId'),
     empId,
     occurredAt: input.occurredAt,
     transDate,
@@ -1157,10 +1360,28 @@ export async function finaliseSale(
   deps: FinaliseDeps,
   input: FinaliseSaleInput,
 ): Promise<FinalisationResult> {
+  return recordTransaction(db, deps, input, SALE);
+}
+
+/**
+ * **The frozen order, once, for every kind of transaction** — U-4b's `SALE` and U-4d's two
+ * corrections. `finaliseSale` is this function with {@link TransactionKind} `SALE`.
+ *
+ * ⚠️ **Not a public entry point.** Callers use `finaliseSale` or
+ * `src/core/correction.ts`'s `recordCorrection`; this is exported because those two live in
+ * different modules and the order must not be copied into the second one. A new kind is a
+ * {@link TransactionKind}, never a second implementation of the steps below.
+ */
+export async function recordTransaction(
+  db: Db,
+  deps: FinaliseDeps,
+  input: RecordTransactionInput,
+  kind: TransactionKind,
+): Promise<FinalisationResult> {
   // I-1 + I-2. Outside the transaction on purpose: a refusal here costs no connection, no lock and
   // no number.
-  const sale = accept(input);
-  const transType = assertTransType(TRANS_TYPE.sale);
+  const sale = accept(input, kind);
+  const transType = assertTransType(kind.transType);
 
   return db.transaction(async (raw) => {
     // Every statement this function issues itself is checked by the same runtime guard that
@@ -1243,6 +1464,41 @@ export async function finaliseSale(
     // -- 1. Allocate. EXACTLY ONCE (O-4). Takes the per-CVR counter row lock. -----------------
     const nr = await deps.allocator.allocate(tx, sale.companyId);
 
+    // -- 1.5 (U-4d). Resolve whatever the kind derives from the journal, UNDER THE LOCK. ------
+    //
+    // For a `SALE` this is a no-op and issues no statement, so `finalise-order-is-fixed`'s recorded
+    // SQL is unchanged. For a correction it is where the whole of §7 R-11 is enforced and where the
+    // original's lines — and their tax rules, verbatim (O-30) — are read.
+    //
+    // ⚠️ **Under the lock, and that is load-bearing rather than convenient.** See the note on
+    // `TransactionKind.resolveBody`: a cumulative refund cap read before `allocate` lets two
+    // concurrent partial refunds of one sale each see an empty history and both pass.
+    const body: ResolvedBody =
+      kind.resolveBody === undefined
+        ? {
+            // `linesFromCaller`/`headerFromCaller` are both true whenever `resolveBody` is absent —
+            // asserted rather than assumed, because a kind that got this wrong would otherwise
+            // finalise a transaction with no lines and a zero header.
+            lines: required(sale.lines, 'lines', kind),
+            transAmntInMinor: required(sale.transAmntInMinor, 'transAmntInMinor', kind),
+            transAmntExMinor: required(sale.transAmntExMinor, 'transAmntExMinor', kind),
+          }
+        : await kind.resolveBody(tx, {
+            companyId: sale.companyId,
+            cashRegisterId: sale.cashRegisterId,
+            currency: sale.currency,
+            trainingId: sale.trainingId,
+            voidTransaction: sale.voidTransaction,
+            payments: sale.payments,
+            transAmntInMinor: sale.transAmntInMinor,
+            transAmntExMinor: sale.transAmntExMinor,
+          });
+
+    // The run that cannot be skipped. At ingress the same three equalities were checked for every
+    // value the caller supplied; this is the one that sees a derived body.
+    assertBodyReconciles(body.lines, sale.payments, body.transAmntInMinor, body.transAmntExMinor);
+    vatOfAmountPair(body.transAmntInMinor, body.transAmntExMinor, 'header');
+
     // The chain segment and its tip, read AFTER the lock — see the module note. For a register's
     // first segment the predecessor is the literal '0' by definition, so there is nothing to read
     // (O-1): the head is what the WRITER puts there, not what a walk reports.
@@ -1259,8 +1515,8 @@ export async function finaliseSale(
       transDate: sale.transDate,
       transTime: sale.transTime,
       empId: sale.empId,
-      transAmntIn: sale.transAmntInMinor,
-      transAmntEx: sale.transAmntExMinor,
+      transAmntIn: body.transAmntInMinor,
+      transAmntEx: body.transAmntExMinor,
       registerId: context.registerId,
       companyIdent: context.cvr,
     });
@@ -1372,11 +1628,22 @@ export async function finaliseSale(
       occurredAt: sale.occurredAt.toISOString(),
       empId: sale.empId,
       currency: sale.currency,
-      amntTp: 'C' satisfies AmountType,
-      transAmntInMinor: minorUnitsToText(sale.transAmntInMinor, 'transAmntInMinor'),
-      transAmntExMinor: minorUnitsToText(sale.transAmntExMinor, 'transAmntExMinor'),
+      amntTp: kind.amntTp,
+      transAmntInMinor: minorUnitsToText(body.transAmntInMinor, 'transAmntInMinor'),
+      transAmntExMinor: minorUnitsToText(body.transAmntExMinor, 'transAmntExMinor'),
       voidTransaction: sale.voidTransaction,
       trainingId: sale.trainingId,
+      // C-05 — a PRODUCT decision (§7.3), and the three keys are absent on a sale rather than null:
+      // payload v1 admits exactly one spelling of absence (§7.7).
+      ...(kind.correction === undefined
+        ? {}
+        : {
+            correctionKind: kind.correction.correctionKind,
+            correctsTransactionId: kind.correction.correctsTransactionId,
+            ...(body.correctsTransactionNr === undefined
+              ? {}
+              : { correctsTransactionNr: body.correctsTransactionNr }),
+          }),
       signature: issued.signature,
       previousSignature,
       signedMessage,
@@ -1389,7 +1656,7 @@ export async function finaliseSale(
         ...(context.locationName === undefined ? {} : { locationName: context.locationName }),
         registerId: context.registerId,
       },
-      lines: sale.lines.map(
+      lines: body.lines.map(
         (line): FinalisedLineV1 => ({
           nr: line.nr,
           lineId: line.lineId,
@@ -1437,7 +1704,7 @@ export async function finaliseSale(
       locationId: context.locationId,
       cashRegisterId: sale.cashRegisterId,
       employeeId: sale.employeeId,
-      eventType: SALE_FINALISED,
+      eventType: kind.eventType,
       occurredAt: sale.occurredAt,
       payload,
       schemaVersion: TRANSACTION_PAYLOAD_SCHEMA_VERSION,
@@ -1445,7 +1712,7 @@ export async function finaliseSale(
       // so U-4 populates it — with the event type verbatim, which is what a free
       // `IdentificationString36` holds. `saft_predefined_basic_id` stays NULL: the 13xxx domain is
       // U-6's and D-74's `13xxx` proposal is NOT landed. No code may be inferred.
-      saftEventType: SALE_FINALISED,
+      saftEventType: kind.eventType,
       saftPredefinedBasicId: null,
     });
     assertInserted(eventAppend, 'journal_event', sale.eventId);
@@ -1462,10 +1729,10 @@ export async function finaliseSale(
       transDate: sale.transDate,
       transTime: sale.transTime,
       empId: sale.empId,
-      transAmntInMinor: sale.transAmntInMinor,
-      transAmntExMinor: sale.transAmntExMinor,
+      transAmntInMinor: body.transAmntInMinor,
+      transAmntExMinor: body.transAmntExMinor,
       currency: sale.currency,
-      amntTp: 'C',
+      amntTp: kind.amntTp,
       signature: issued.signature,
       previousSignature,
       signedMessage,
@@ -1479,6 +1746,10 @@ export async function finaliseSale(
       receiptDigest: rendered.digest,
       receiptRendererVersion: rendered.rendererVersion,
       startedAt: sale.startedAt,
+      // C-05, a PRODUCT decision (§7.3). `0001`'s CHECK pairs the two columns, so they go in
+      // together or not at all — which is exactly what `TransactionKind.correction` carries.
+      correctsTransactionId: kind.correction?.correctsTransactionId ?? null,
+      correctionKind: kind.correction?.correctionKind ?? null,
     });
     assertInserted(transactionAppend, 'journal_transaction', payload.transactionId);
 
@@ -1577,6 +1848,24 @@ export async function finaliseSale(
  * the whole transaction back, **which returns the consecutive number** (P-D6): the loser of the race
  * burns nothing, and the series stays gap-free.
  */
+/**
+ * A kind with no `resolveBody` must take both its lines and its header from the caller, so `accept`
+ * has already produced them. Checked rather than asserted with `!`: a kind declaring
+ * `linesFromCaller: false` and supplying no `resolveBody` would otherwise finalise a transaction with
+ * no lines and a zero header, signed, on an append-only row.
+ */
+function required<T>(value: T | undefined, field: string, kind: TransactionKind): T {
+  if (value === undefined) {
+    throw new FinaliseError(
+      'kind-resolves-nothing',
+      field,
+      `is not supplied by the caller for ${kind.transType} and the kind has no resolveBody. That ` +
+        'is a wiring defect in the kind, not a caller error.',
+    );
+  }
+  return value;
+}
+
 function assertInserted(result: { readonly inserted: boolean }, table: string, key: string): void {
   if (!result.inserted) {
     throw new FinaliseError(
