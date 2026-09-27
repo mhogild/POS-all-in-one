@@ -2468,3 +2468,31 @@ without reaching their assertion; the coder scoped the hook and added tests so e
 right correction, since a mutant that dies for the wrong reason proves nothing. One timed out on a
 loaded machine and was re-executed rather than reported on the first result.
 **Confidence:** high on the calls; the AC-2 claim itself is what the two gates are testing now.
+
+## D-105 · "N mutants, N killed" is not branch coverage, and four unguarded refusals prove it
+**Date:** 2026-09-27 · **Phase:** build (driver) · **Source:** U-4c code review, CLEARED with four findings
+**The finding worth generalising (F-1).** Four refusal branches in `src/core/replay.ts` —
+`duplicate-event-in-stream`, `duplicate-transaction-id-in-stream`, `nr-exceeds-counter-range`,
+`transaction-event-without-register` — have **no test at all**, while CONTRACT §7.13 advertises all four
+to callers. U-4c reported "24 mutants, 24 killed, 0 survivors", and that is true and also not the claim
+a reader takes from it: **the mutant set never included deleting these guards.** A later edit turning
+`if (seenEvents.has(...))` into a `continue` would leave the whole suite green while a stream carrying a
+duplicated `event_id` silently materialises one fewer transaction than it read, with `eventsRead` still
+reporting the full count.
+**Decided, and it applies to every unit from here on:** a mutation score is evidence about the mutants
+that were run, never about branches nobody mutated. **Every refusal a contract advertises needs a test
+that reaches it**, and a unit report must say which refusals are covered rather than leaving a mutation
+count to imply it. Fixed in U-4c before merge.
+**Also fixed (F-2):** a correction whose `correctsTransactionId` does not resolve was left to fail as a
+raw foreign-key error from inside the WASM driver — precisely the outcome `ReplayMasterDataMissingError`
+exists to prevent. Six refusals name themselves; this one now does too.
+**Also fixed (F-3), and it belongs beside D-104:** two stated counts in the test file were not the
+measured ones — "fourteen rows" three lines below an assertion of 17, and "11 tenders" where the stream
+has 12, under an assertion so loose (`toBeGreaterThanOrEqual(9)`) that nothing caught it. **In the very
+branch whose worst self-reported defect was writing an unmeasured number into a commit.** The counts are
+corrected and the assertion tightened to exact, so a stale number cannot survive again.
+**F-4, fixed and explicitly NOT an §1 case:** `assertRowsExist` interpolated a table and column name into
+SQL. Nothing exploitable — all six call sites pass literals, ids are parameterised — but the safety rested
+on a comment, so the parameters are now typed as a union the compiler enforces.
+**Confidence:** high. **To retro, with D-104:** two of these four findings are about *claims in the record*
+rather than defects in behaviour, and both were caught by the review gate, not by tests.
