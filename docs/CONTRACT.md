@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.4.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.5.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -52,6 +52,21 @@ is changed.** Three new modules and five new sections:
 - New sections: **§7.7** payload v1 · **§7.8** the finalisation order with real signatures ·
   **§7.9** the `transType` vocabulary · **§7.10** NFC at ingress · **§7.11** the VAT cross-check and
   the caller obligation it implies.
+**Changed in 1.5.0** (build unit **U-4c**, replay and projections). **Additive only — no sentence
+above §7.12 is changed.** Two new modules and two new sections:
+- **`src/core/projections`** — `projectTransaction(tx, subject)`, the **one** function that writes the
+  three `proj_*` tables, called by finalisation **step 7** and by replay with the same argument
+  derived from the same payload; plus `projectionDump(db, companyId)`, the canonical serialisation
+  AC-2's byte-for-byte comparison is made on (§7.12).
+- **`src/core/replay.ts`** — `replayEvents(target, companyId, events)` /
+  `replayCompany(source, target, companyId)`, two-pass, idempotent, and `ReplayError` /
+  `ReplayReceiptMismatchError` / `ReplayMasterDataMissingError` (§7.13).
+- **`src/core/finalise.ts`** — **step 7 is no longer absent.** `finaliseSale` now projects inside the
+  finalisation transaction, after step 6. Nothing else about it changed, and no signature moved.
+- **`src/journal/repository.ts`** — the `readEventsForReplay` **doc comment** records the ordering
+  decision it asked U-4 for. **The SQL is unchanged**, and the change is a comment only.
+- New sections: **§7.12** projection semantics · **§7.13** replay, and the two things it does not
+  claim.
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` · `src/db/port.ts`.
@@ -920,6 +935,96 @@ window would hide exactly the defect this exists to catch.
 > This is also why §7.8 requires Σ lines to equal the signed header **exactly** on both sides: a
 > till that derives at line level lands on an exact total by construction, and one that does not
 > finds out at the boundary rather than at a counter on a Saturday.
+
+### 7.12 Projection semantics (added in 1.5.0, U-4c)
+
+`proj_register_day_totals`, `proj_seller_totals` and `proj_tender_totals` are **derived only** and
+mutable (§7.5). `src/core/projections` is the one module that writes them, through **one** function
+that finalisation step 7 and replay both call with the same argument derived from the same payload.
+
+**Recomputed, never accumulated.** Each affected key is rebuilt from the journal rows —
+`INSERT … SELECT … GROUP BY … ON CONFLICT (pk) DO UPDATE SET` the recomputed values — inside the same
+transaction that appended them. So **idempotency is structural**: there is no `+= delta` and
+therefore no `inserted` gate to forget, which is what makes AC-2's "replaying twice changes no
+projection" a property of the code rather than of a guard.
+
+| Rule | Value |
+|---|---|
+| `business_date` | **`journal_transaction.trans_date`**, verbatim. The Europe/Copenhagen rendering that was *signed* (§7 R-4) — not a re-derivation from `occurred_at`, which §3.3 forbids grouping by |
+| sign | **net: `C` adds, `D` subtracts.** The stored amounts are unsigned magnitudes (§7.1); the direction is on `amnt_tp` and is applied once, in SQL |
+| excluded rows | **`training_id = true` and `void_transaction = true`, from all three.** J-17: a training registration is not a sale, and a voided transaction is not takings. They stay in the journal — signed, chained, numbered — and out of the totals |
+| `proj_seller_totals.emp_id` | the **transaction's** `emp_id`, the signed `empID`. **Not** a tender's: the XSD requires an `empID` on every `payment`, and a sale rung up by one server may be tendered by another, so keying on the tender would count a split sale once per tendering employee |
+| `proj_tender_totals.currency` | **`COALESCE(transaction_payment.cur_code, journal_transaction.currency)`**. `amount_minor` is denominated in the tender's own currency, and a NULL `cur_code` means the transaction's |
+| `proj_tender_totals.payment_count` | **tender ROWS, not transactions.** Two identical split tenders (25,00 cash twice against one 50,00 sale) are two rows and count as two — the distinction `UNIQUE (transaction_id, nr)` exists to keep (§3.4, D-21) |
+| a key with no included rows | **no row at all**, rather than a row of zeros. A day of nothing but training rings has no takings, and saying so is the honest answer |
+
+The projections are **not** authority-facing output. X and Z reports are **item 7**, and whether a
+void belongs in a Z report is that item's question — if it changes, all three tables change together,
+which is why the exclusion is written once.
+
+### 7.13 Replay (added in 1.5.0, U-4c) — and the two things it does not claim
+
+`src/core/replay.ts`: `replayEvents(target, companyId, events)` and
+`replayCompany(source, target, companyId)`, in **one** transaction.
+
+**Replay is two-pass.** D-22 left the ordering open; this settles it:
+
+1. **the STREAM** — append **every** event in `readEventsForReplay` retrieval order (`occurred_at`,
+   then `event_id`). Sufficient because `journal_event` has no foreign key to another event. This is
+   the only pass that sees the events bearing no transaction (`sale.started`,
+   `system.clock_adjusted`, `report.*`);
+2. **the RECORD** — materialise the transaction-bearing events (`sale.finalised`,
+   `correction.recorded`) in **numeric `nr` order, read from the payload**.
+
+> ⚠️ **`nr` is not a second time ordering**, so this does not contradict §3.3. It is the statutory
+> series, gap-free per CVR, and because every finalisation under one CVR serialises on the counter row
+> lock (§7.6) it guarantees an **original precedes its correction** even when the correction's clock
+> ran backwards. `readEventsForReplay`'s SQL is unchanged.
+
+**`nr` is read from the payload and never re-allocated** (§2). `src/core/replay.ts` imports nothing
+from `src/numbering/**`, nothing from the signing drivers or the key store, and nothing from
+`src/format/canonical.ts`: the signature and the signed message travel in the payload and are written
+verbatim. That is asserted over the import graph, not described.
+
+**Replay re-renders and holds the result to the document that was issued.** It requires
+`RENDERER_VERSION === payload.receiptRendererVersion` **and** `digest === payload.receiptDigest`, and
+otherwise throws `ReplayReceiptMismatchError`. A registry of historical renderers is deferred until a
+second renderer version ships. Writing today's bytes under yesterday's version would put a document
+in `rendered_receipt` that is not the one that was issued, while `verifyStoredReceipt` reported
+`'intact'`.
+
+**Replay upserts the counter to `GREATEST(existing, max(nr) + 1)` per company**, so the next real sale
+continues the series instead of colliding on `UNIQUE (company_id, nr)`. `GREATEST`, never an
+assignment: replaying an old stream into a live store must not hand out a number already taken.
+
+> #### ⚠️ Two things replay does NOT claim. Neither may be rounded up in any summary.
+>
+> **1. It is not restore-from-events.** `company`, `location`, `cash_register`, `employee`,
+> `signing_key` and `chain_segment` are **master data, not events**. Replay requires them provisioned
+> identically and refuses by name (`ReplayMasterDataMissingError`) when they are not, before writing
+> anything. **2b does not claim a store can be rebuilt from the journal alone.**
+>
+> **2. It does not reproduce the server's own stamps**, because payload v1 does not carry them and
+> version 1 is closed (§7.7) — so widening it is a **payload v2** question, never an edit:
+>
+> | Column | What replay writes |
+> |---|---|
+> | `journal_event.recorded_at` | the target's `now()`. The server's receipt stamp; `repository.ts` refuses to let any caller supply it, so a replay cannot rewrite when something was received |
+> | `journal_transaction.finalised_at` | the event's `occurred_at` — the closest honest value, and **not** the original stamp |
+> | `journal_transaction.started_at` | `NULL`. Not in payload v1, and **no column links a `sale.started` event to the sale it began** (a 2b gap already on the record), so it is not recoverable from the stream either |
+>
+> None of the three is in a projection, in the signed message, or on the receipt. That is what keeps
+> AC-2's claim — which is about **projections** — true while this stands.
+
+Replay also refuses, before writing anything: an event belonging to another company, a payload whose
+`eventId` is not the event's, two events claiming one `nr`, two claiming one `transactionId`, a
+duplicate `event_id` in the stream, and an `nr` past `bigint` (expressible in SAF-T's
+`IdentificationString36`, not continuable by this product's counter).
+
+**`inserted: false` is not an error here.** It is in finalisation (§7.8 — a concurrent double submit
+past the idempotency pre-check); a replay's whole purpose is to be runnable twice, and the lines,
+tenders and receipt are appended **even when the header was already present**, so that the no-op is
+observed rather than skipped.
 
 ---
 
