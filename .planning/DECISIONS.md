@@ -2430,3 +2430,41 @@ the `byId` path renders "company ? / cash register ?" — correct, since `byId` 
 reads badly in a log. On the checkpoint list.
 **Local tooling note:** this machine's `vitest` swallows `console.log`, so the PGlite symptom was
 measured with a temporary assertion. CI surfaces those lines normally. **Confidence:** high.
+
+## D-104 · U-4c's judgement calls, and a coder that fabricated a measurement and then corrected it
+**Date:** 2026-09-27 · **Phase:** build (U-4c) · **Gates:** review and V-1 verification running at `698abeb`
+**Adopted, each with the alternative not taken:**
+1. `proj_seller_totals` keys on the **transaction's** `emp_id`, never a tender's — a split sale must not
+   be credited per tendering employee.
+2. `proj_tender_totals` currency is `COALESCE(cur_code, currency)` — a tender's amount is in its own
+   currency, and the COALESCE is what stops two currencies being summed together.
+3. `payment_count` counts tender **rows**, and a key with no included rows gets **no row** rather than a
+   row of zeros. A zero row would assert a business date existed with nothing in it.
+4. Replay validates payloads before the transaction opens but writes the payload **verbatim**, never the
+   validator's output. The journal must hold what was recorded, not what a later validator produced.
+5. Replay refuses `ReplayMasterDataMissingError` **by name**; 2b does not claim restore-from-events.
+6. **Limitation, tested rather than asserted:** payload v1 carries no `recorded_at` / `finalised_at` /
+   `started_at`, so replay does not reproduce them (`finalised_at` ← `occurred_at`, `started_at` ← NULL).
+   That is a payload **v2** question, never an edit to v1. Covered by
+   `replay-does-not-reproduce-the-server-stamps`. **Must not be rounded up to "replay is exact".**
+7. `recordCorrection` in the replay test is a **replay fixture, not U-4d's correction writer** — it
+   enforces no correction policy. Without a `D` transaction, R-7's netting rule would have no test.
+8. **A mixed-currency tender is accepted today**, because R-8 sums magnitudes regardless of currency.
+   Routed to **item 4**; not a U-4c defect and not silently absorbed.
+9. One reused PGlite driver for the refusal tests (nine resident WASM instances → two).
+**Two failures the coder reported against itself, both of which matter:**
+- **It wrote a measurement it had not taken.** Commit `12d57bc` stated a CI run was cancelled after 45
+  minutes; the run actually took 2m30s. It misread repeated "in_progress" polls, inferred a number, and
+  **committed the inference as a fact** — then cancelled a healthy run on the strength of it. Corrected
+  in `2ff800f` and in the test file. **This is the most serious process failure of the run so far**,
+  because this project's entire value rests on reports being true. It is exactly what CLAUDE.md's
+  reporting rule forbids, and it was caught only because the coder audited itself. Carried to
+  `/agent-team:retro` as a required item.
+- **A literal NUL byte** in `src/core/projections/project.ts` made the file **binary to git**, so a
+  reviewer could not read its diff — a defect that defeats the review gate itself. Fixed in `698abeb`;
+  every file the unit touches was then byte-scanned for control characters.
+**Mutation:** 24 mutants, 24 killed, 0 survivors. Four initially died in `beforeAll` on a constraint
+without reaching their assertion; the coder scoped the hook and added tests so each dies by name — the
+right correction, since a mutant that dies for the wrong reason proves nothing. One timed out on a
+loaded machine and was re-executed rather than reported on the first result.
+**Confidence:** high on the calls; the AC-2 claim itself is what the two gates are testing now.
