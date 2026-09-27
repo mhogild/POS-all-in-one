@@ -328,25 +328,62 @@ function prepare(companyId: string, events: readonly JournalEventRow[]): Prepare
 // §7 R-6 — master data, checked by name
 // ---------------------------------------------------------------------------
 
-async function assertRowsExist(tx: Db, table: string, column: string, ids: Set<string>): Promise<void> {
-  if (ids.size === 0) return;
+/**
+ * The only tables {@link readIdsPresent} may be pointed at — **F-4, enforced by the compiler.**
+ *
+ * The table name is interpolated into the SQL below, because a table cannot be a bind parameter. It
+ * was previously typed `string`, so the safety of that interpolation rested on a comment plus the
+ * discipline of six call sites — and `KNOWN_LIMITS` in `src/journal/append-only.ts` already records
+ * that an interpolated table name is invisible to the append-only lint, so nothing downstream would
+ * have caught a seventh call site passing a value that came off the wire.
+ *
+ * A closed union makes it a type error instead of a convention. Nothing exploitable was reachable
+ * before this — every caller passed a literal — and this is **deliberately not an ESCALATION §1
+ * case**: no authentication, authorisation, secret or outward-facing surface is involved, and these
+ * are `SELECT`s.
+ *
+ * ⚠️ **The column is gone rather than typed.** It was `string` too and every caller passed `'id'`, so
+ * the honest fix is to remove the second interpolation entirely rather than narrow it to a union of
+ * one. One interpolated identifier, from a six-value union, is the whole surface that remains.
+ */
+type IdBearingTable =
+  | 'company'
+  | 'location'
+  | 'cash_register'
+  | 'employee'
+  | 'signing_key'
+  | 'chain_segment'
+  | 'journal_transaction';
+
+/**
+ * Which of `ids` exist in `table`, by primary key. A read, and nothing else.
+ *
+ * Explicit placeholders rather than `= ANY($1)`: an array parameter is serialised by the driver, and
+ * P-D2 forbids a code path whose behaviour depends on which driver is underneath.
+ */
+async function readIdsPresent(
+  tx: Db,
+  table: IdBearingTable,
+  ids: ReadonlySet<string>,
+): Promise<Set<string>> {
+  if (ids.size === 0) return new Set();
   const wanted = [...ids];
-  // ⚠️ `table` and `column` are interpolated, and every value that reaches them is a LITERAL from
-  // `assertMasterData` below — never a value read out of the stream, a row or a payload. The ids,
-  // which DO come from the stream, are parameters. `KNOWN_LIMITS` in
-  // `src/journal/append-only.ts` names "a table name supplied by interpolation" as invisible to the
-  // append-only lint, so it is worth saying plainly that these are reads and that the interpolated
-  // half is closed.
-  //
-  // Explicit placeholders rather than `= ANY($1)`: an array parameter is serialised by the driver,
-  // and P-D2 forbids a code path whose behaviour depends on which driver is underneath.
   const placeholders = wanted.map((_, index) => `$${String(index + 1)}`).join(', ');
-  const rows = await tx.query<Record<string, string>>(
-    `SELECT ${column} FROM ${table} WHERE ${column} IN (${placeholders})`,
+  const rows = await tx.query<{ id: string }>(
+    `SELECT id FROM ${table} WHERE id IN (${placeholders})`,
     wanted,
   );
-  const found = new Set(rows.map((row) => row[column]));
-  const missing = wanted.filter((id) => !found.has(id));
+  return new Set(rows.map((row) => row.id));
+}
+
+async function assertRowsExist(
+  tx: Db,
+  table: IdBearingTable,
+  ids: ReadonlySet<string>,
+): Promise<void> {
+  if (ids.size === 0) return;
+  const found = await readIdsPresent(tx, table, ids);
+  const missing = [...ids].filter((id) => !found.has(id));
   if (missing.length > 0) throw new ReplayMasterDataMissingError(table, missing);
 }
 
@@ -378,12 +415,12 @@ async function assertMasterData(
     segments.add(payload.chainSegmentId);
   }
 
-  await assertRowsExist(tx, 'company', 'id', new Set([companyId]));
-  await assertRowsExist(tx, 'location', 'id', locations);
-  await assertRowsExist(tx, 'cash_register', 'id', registers);
-  await assertRowsExist(tx, 'employee', 'id', employees);
-  await assertRowsExist(tx, 'signing_key', 'id', signingKeys);
-  await assertRowsExist(tx, 'chain_segment', 'id', segments);
+  await assertRowsExist(tx, 'company', new Set([companyId]));
+  await assertRowsExist(tx, 'location', locations);
+  await assertRowsExist(tx, 'cash_register', registers);
+  await assertRowsExist(tx, 'employee', employees);
+  await assertRowsExist(tx, 'signing_key', signingKeys);
+  await assertRowsExist(tx, 'chain_segment', segments);
 }
 
 // ---------------------------------------------------------------------------
