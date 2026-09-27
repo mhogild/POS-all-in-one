@@ -84,7 +84,7 @@
  *
  *  | Column | What replay writes | Why |
  *  |---|---|---|
- *  | `journal_event.recorded_at` | the target's `now()` (the column's `DEFAULT`) | the SERVER's receipt stamp. `repository.ts:60` refuses to let a caller supply it, deliberately: a replay must not be able to rewrite when something was received. |
+ *  | `journal_event.recorded_at` | the target's `now()` (the column's `DEFAULT`) | the SERVER's receipt stamp. `JournalEventInput` in `src/journal/repository.ts` refuses to let a caller supply it, deliberately: a replay must not be able to rewrite when something was received. |
  *  | `journal_transaction.finalised_at` | the event's `occurred_at` | not in payload v1. `occurred_at` is the truth (§3.3) and the closest honest value; it is **not** the original stamp. |
  *  | `journal_transaction.started_at` | `NULL` | not in payload v1, and D-98 (8) already records that **no column links a `sale.started` event to the sale it began** — so it is not recoverable from the stream either. |
  *
@@ -423,6 +423,77 @@ async function assertMasterData(
   await assertRowsExist(tx, 'chain_segment', segments);
 }
 
+/**
+ * **F-2.** A correction's `correctsTransactionId` must resolve — in this stream, or already in the
+ * target.
+ *
+ * ⚠️ **Why this is a refusal and not a foreign key.** `journal_transaction.corrects_transaction_id`
+ * references `journal_transaction (id)`, so a truncated stream, or one register's stream replayed
+ * without the register carrying the original, already failed — with a raw
+ * `journal_transaction_corrects_transaction_id_fkey` thrown from inside the WASM driver. Nothing could
+ * corrupt (the whole replay is one transaction and it rolled back), but that is **precisely the
+ * outcome {@link ReplayMasterDataMissingError}'s own docblock says this module exists to prevent**:
+ * six refusals name themselves and this one did not.
+ *
+ * An original in the stream satisfies a correction, because pass 2 materialises in numeric `nr` order
+ * and an original always draws a lower number than its correction (§7 R-1). **That ordering is checked
+ * here rather than assumed** — see below.
+ */
+async function assertCorrectionsResolve(
+  tx: Db,
+  transactions: readonly PreparedTransaction[],
+): Promise<void> {
+  const inStream = new Map<string, string>();
+  for (const { payload } of transactions) inStream.set(payload.transactionId, payload.nr);
+
+  const wanted = new Map<string, { readonly by: string; readonly correctionNr: string }>();
+  for (const { event, payload } of transactions) {
+    const corrects = payload.correctsTransactionId;
+    if (corrects === undefined) continue;
+    if (corrects === payload.transactionId) {
+      throw new ReplayError(
+        'correction-corrects-itself',
+        `event ${event.event_id} carries a correction whose correctsTransactionId is its own ` +
+          'transactionId. A transaction cannot correct itself, and the row would reference itself.',
+      );
+    }
+    const originalNr = inStream.get(corrects);
+    if (originalNr !== undefined) {
+      // ⚠️ **An ADDED narrowing, and it is reported as one.** Presence alone is not enough: pass 2
+      // sorts on `nr`, so if a crafted stream gave the correction a LOWER `nr` than its original, the
+      // correction would still be materialised first and the foreign key would fire — the same
+      // unnamed driver error, one step further along. Every real stream satisfies this, because both
+      // are serialised on the per-CVR counter lock at finalisation (§7.6) and the original is
+      // finalised first, so this refuses only a stream this product cannot have produced.
+      if (compareNr(payload.nr, originalNr) <= 0) {
+        throw new ReplayError(
+          'correction-precedes-its-original',
+          `event ${event.event_id} corrects transaction ${corrects}, but its nr ` +
+            `${JSON.stringify(payload.nr)} is not above the original's ${JSON.stringify(originalNr)}. ` +
+            'Pass 2 materialises in numeric nr order (§7 R-1), so the correction would be written ' +
+            'before the transaction it references.',
+        );
+      }
+      continue;
+    }
+    wanted.set(corrects, { by: event.event_id, correctionNr: payload.nr });
+  }
+
+  if (wanted.size === 0) return;
+  const found = await readIdsPresent(tx, 'journal_transaction', new Set(wanted.keys()));
+  for (const [corrects, { by }] of wanted) {
+    if (found.has(corrects)) continue;
+    throw new ReplayError(
+      'corrects-transaction-not-found',
+      `event ${by} corrects transaction ${corrects}, which is neither in this stream nor already in ` +
+        'the target store. `journal_transaction.corrects_transaction_id` is a foreign key, so this ' +
+        'would otherwise surface as a raw constraint violation from inside the driver rather than as ' +
+        'a refusal naming what is missing. A correction cannot be replayed without its original — ' +
+        'replaying one register of a multi-register CVR is the likely way to reach this.',
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
 // §7 R-6 — the counter
 // ---------------------------------------------------------------------------
@@ -514,6 +585,9 @@ export async function replayEvents(
     const tx = appendOnly(raw);
 
     await assertMasterData(tx, companyId, events, prepared);
+    // F-2. Needs `tx`, so it cannot live in `prepare` with the other refusals: the in-stream half is
+    // pure, but "already in the target" is a read. Still before pass 1 writes anything.
+    await assertCorrectionsResolve(tx, prepared);
 
     // -- PASS 1. Every event, in retrieval order (§7 R-1). -----------------------------------
     let eventsAppended = 0;

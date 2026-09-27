@@ -1018,8 +1018,20 @@ assignment: replaying an old stream into a live store must not hand out a number
 
 Replay also refuses, before writing anything: an event belonging to another company, a payload whose
 `eventId` is not the event's, two events claiming one `nr`, two claiming one `transactionId`, a
-duplicate `event_id` in the stream, and an `nr` past `bigint` (expressible in SAF-T's
-`IdentificationString36`, not continuable by this product's counter).
+duplicate `event_id` in the stream, a transaction-bearing event naming **no cash register**
+(`journal_event.cash_register_id` is nullable, `journal_transaction.cash_register_id` is not), and an
+`nr` past `bigint` (expressible in SAF-T's `IdentificationString36`, not continuable by this product's
+counter — checked when the counter is upserted, so the whole replay unwinds).
+
+**A correction's original must resolve** — in the same stream, or already in the target store (added in
+1.5.0 with the rest of §7.13; the refusal itself is new). `journal_transaction.corrects_transaction_id`
+is a foreign key, so replaying a truncated stream — or **one register of a multi-register CVR without
+the register carrying the original** — would otherwise surface as a raw constraint violation from
+inside the driver rather than as a refusal naming what is missing. An original that is already in the
+target is **accepted**: that is the incremental-restore case. Also refused: a correction whose
+`correctsTransactionId` is its own `transactionId`, and a correction whose `nr` is not above its
+in-stream original's — pass 2 materialises in `nr` order, so that stream would write the correction
+before the row it references.
 
 **`inserted: false` is not an error here.** It is in finalisation (§7.8 — a concurrent double submit
 past the idempotency pre-check); a replay's whole purpose is to be runnable twice, and the lines,
