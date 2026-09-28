@@ -112,8 +112,10 @@ describe(`U-4d · the cap under concurrency (${LEG})`, () => {
     expect(stored.map((row) => row.amnt_tp)).toEqual(['C', 'D']);
 
     // The line was refunded 75,00 of 125,00 — not 150,00.
+    // `::bigint` because SUM(bigint) is NUMERIC in Postgres, which both drivers return as a string
+    // (PG_TYPE, `src/db/port.ts`). Caught by CI run 36462881304 on the Postgres leg.
     const refunded = await db.query<{ total: bigint | null }>(
-      `SELECT SUM(l.line_amnt_in_minor) AS total
+      `SELECT SUM(l.line_amnt_in_minor)::bigint AS total
          FROM journal_transaction c
          JOIN transaction_line l ON l.transaction_id = c.id
         WHERE c.corrects_transaction_id = $1`,
