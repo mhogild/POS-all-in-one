@@ -77,11 +77,21 @@ asked for in writing.
 - **`src/core/finalise.ts`** — `finaliseSale`'s **signature, input type, result type and observable
   behaviour are unchanged**. Its body is now `recordTransaction(db, deps, input, SALE)`, where
   `TransactionKind` is what a correction varies and the frozen order stays in one place. Newly
-  exported for that seam: `recordTransaction`, `TransactionKind`, `ResolvedBody`,
+  exported for that seam, **as types and helpers only**: `TransactionKind`, `ResolvedBody`,
   `ResolveBodyContext`, `RecordTransactionInput`, `acceptRecordedLine`, `assertUuid`, `AcceptedLine`,
   `AcceptedPayment`. One new refusal code on a line whose direction is wrong for its kind:
   `mixed-direction-correction` — `mixed-direction-sale` is **unchanged**, because a published `code`
   is stable.
+- **`recordTransaction` and `claimCorrectionKindIssuer` are INTERNAL, not part of this contract.**
+  They are exported from `src/core/finalise.ts` only because `src/core/correction.ts` reuses the frozen
+  order rather than copying it. No caller may depend on either. `recordTransaction` refuses any kind
+  other than `SALE` that `src/core/correction.ts` did not issue (`transaction-kind-not-issued`,
+  before a connection is taken), so a hand-built kind cannot bypass §7 R-11 or the tenant check
+  (U-4d review F-2). The public entry points are `finaliseSale` and `recordCorrection`.
+- **Idempotency is now checked for SAMENESS, not only for tenancy** (U-4d review F-4), for every kind
+  including `SALE`: an `eventId` already recorded as a different `trans_type`, or as a correction of a
+  different original, is refused `event-id-reused-for-a-different-transaction` instead of being
+  answered `replayed: true` (§7.14). A genuine retry replays exactly as before.
 - **No schema change, no migration, and no payload change.** `corrects_transaction_id`,
   `correction_kind` and the payload's `correctionKind` / `correctsTransactionId` /
   `correctsTransactionNr` were all already there; U-4d is the first writer of them. Payload v1 stays

@@ -30,6 +30,7 @@
  */
 import { afterAll, describe, expect, it } from 'vitest';
 
+import type { Db } from '../../src/db/port';
 import { readTransactionsByNr } from '../../src/journal/repository';
 import { walkChain } from '../../src/signing/chain';
 
@@ -186,6 +187,78 @@ describe(`U-4d · the cap under concurrency (${LEG})`, () => {
         `Measured peak concurrency ${String(peakOverlap(spans))} of 2 launched.`,
     );
     expect(peakOverlap(spans)).toBeGreaterThan(1);
+  });
+
+  it.runIf(isPostgres)('concurrent-double-submit-of-one-correction-replays-not-refuses', async () => {
+    // U-4d review F-4, for real. The SAME correction (same event id) pressed twice at once. Both pass
+    // I-4 before the lock; the loser must re-read under the lock, find the winner, and be answered
+    // `replayed: true` — not refused as though the winner were somebody else's prior correction.
+    const db = await migratedDb();
+    const sale = await sell(db, aTwoLineSale({ eventId: eventId('d1') }));
+    const input = aFullCancellation(sale, eventId('d2'));
+
+    const spans: Array<{ start: number; end: number }> = [];
+    const outcomes = await Promise.all(
+      [0, 1].map(() => {
+        const start = performance.now();
+        return correct(db, input)
+          .then((result) => ({ ok: true as const, result }))
+          .catch((error: unknown) => ({ ok: false as const, error }))
+          .then((outcome) => {
+            spans.push({ start, end: performance.now() });
+            return outcome;
+          });
+      }),
+    );
+
+    const errors = outcomes.flatMap((outcome) => (outcome.ok ? [] : [String(outcome.error)]));
+    expect(errors).toEqual([]);
+    const results = outcomes.flatMap((outcome) => (outcome.ok ? [outcome.result] : []));
+    expect(results.map((result) => result.nr)).toEqual(['2', '2']);
+    expect(results.map((result) => result.replayed).sort()).toEqual([false, true]);
+    // The loser's counter bump rolled back: no gap, and the next sale takes '3'.
+    const stored = await readTransactionsByNr(db, ID.company);
+    expect(stored.map((row) => row.nr)).toEqual(['1', '2']);
+    expect((await sell(db, aTwoLineSale({ eventId: eventId('d3') }))).nr).toBe('3');
+    console.log(
+      `[U-4d cap ${LEG}] 2 concurrent submissions of ONE correction event: 1 recorded, 1 replayed, ` +
+        `0 refused, series 1..2 gap-free. Measured peak concurrency ${String(peakOverlap(spans))} of 2.`,
+    );
+    expect(peakOverlap(spans)).toBeGreaterThan(1);
+  });
+
+  it('a-same-event-correction-that-lost-the-lock-replays-deterministic-both-legs', async () => {
+    // F-4's under-the-lock re-read, made DETERMINISTIC so it runs on PGlite too: the pre-check before
+    // `allocate` is made to miss (as it does for the loser of a real race, which reads before the
+    // winner commits), so only the re-read under the lock can find the recorded correction.
+    const db = await migratedDb();
+    const sale = await sell(db, aTwoLineSale({ eventId: eventId('e1') }));
+    const input = aFullCancellation(sale, eventId('e2'));
+    const first = await correct(db, input);
+
+    let hidden = 0;
+    const PRECHECK = /FROM journal_transaction WHERE event_id = /i;
+    const missFirstPrecheck = (inner: Db): Db => ({
+      query: async <T>(sql: string, params?: unknown[]): Promise<T[]> => {
+        if (hidden === 0 && PRECHECK.test(sql.replace(/\s+/g, ' '))) {
+          hidden += 1;
+          return [];
+        }
+        return inner.query<T>(sql, params);
+      },
+      transaction: <T>(fn: (tx: Db) => Promise<T>): Promise<T> =>
+        inner.transaction<T>((tx) => fn(missFirstPrecheck(tx))),
+    });
+
+    const retry = await correct(missFirstPrecheck(db), input);
+    expect(hidden).toBe(1);
+    expect(retry.replayed).toBe(true);
+    expect(retry.nr).toBe(first.nr);
+    expect(retry.signature).toBe(first.signature);
+    const stored = await readTransactionsByNr(db, ID.company);
+    expect(stored.map((row) => row.nr)).toEqual(['1', '2']);
+    // The bump taken under the lock was rolled back with the transaction.
+    expect((await sell(db, aTwoLineSale({ eventId: eventId('e3') }))).nr).toBe('3');
   });
 
   it('the-postgres-only-assertions-are-skipped-not-faked-on-pglite', () => {

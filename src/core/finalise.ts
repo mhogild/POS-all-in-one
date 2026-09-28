@@ -95,6 +95,7 @@ import {
   appendTransactionLine,
   appendTransactionPayment,
   readTransactionByEventId,
+  type JournalTransactionRow,
 } from '../journal/repository';
 import type { CounterNumberAllocator } from '../numbering/counter-allocator';
 import { RENDERER_VERSION, render, type RenderedReceipt } from '../receipt/render';
@@ -263,6 +264,48 @@ const SALE: TransactionKind = {
   headerFromCaller: true,
   linesFromCaller: true,
 };
+
+/**
+ * **U-4d review F-2.** The kinds `recordTransaction` will accept besides {@link SALE}.
+ *
+ * `recordTransaction` has to be exported so `src/core/correction.ts` can reuse the frozen order
+ * rather than copy it — but a `TransactionKind` is a plain object, and a hand-built one carrying
+ * `correction` and no `resolveBody` (or a `resolveBody` that checks nothing) would skip every §7 R-11
+ * refusal and the tenant check, and record a signed, chained, permanent reversal of anything.
+ *
+ * So a non-`SALE` kind must be ISSUED: added to this module-private set by the issuer function that
+ * {@link claimCorrectionKindIssuer} hands out, which `src/core/correction.ts` claims once, at module
+ * load. The set is not exported and cannot be enumerated; a kind that is not in it is refused by
+ * name (`transaction-kind-not-issued`) before a connection is taken.
+ */
+const issuedKinds = new WeakSet<TransactionKind>();
+let issuerClaimed = false;
+
+/**
+ * Hands out the ONE function that may issue non-`SALE` kinds, **exactly once per process**.
+ *
+ * `src/core/correction.ts` calls this at module load, so by the time any caller can reach
+ * `recordCorrection` the issuer is claimed and a second claim — from anywhere — throws. A source scan
+ * in `tests/core/correction-kind-brand.test.ts` also holds that `correction.ts` is its only caller in
+ * `src/`. Not a security boundary against code running in this process (nothing in TypeScript is);
+ * a boundary against a well-meaning second caller wiring its own kind past §7 R-11.
+ */
+export function claimCorrectionKindIssuer(): (kind: TransactionKind) => TransactionKind {
+  if (issuerClaimed) {
+    throw new FinaliseError(
+      'kind-issuer-already-claimed',
+      'kind',
+      'the correction-kind issuer has already been claimed by src/core/correction.ts. A new kind ' +
+        'of transaction is added there, never by issuing a second one.',
+    );
+  }
+  issuerClaimed = true;
+  return (kind) => {
+    const frozen = Object.freeze(kind);
+    issuedKinds.add(frozen);
+    return frozen;
+  };
+}
 
 // ---------------------------------------------------------------------------
 // I-1 — NFC (D-85)
@@ -1367,10 +1410,12 @@ export async function finaliseSale(
  * **The frozen order, once, for every kind of transaction** — U-4b's `SALE` and U-4d's two
  * corrections. `finaliseSale` is this function with {@link TransactionKind} `SALE`.
  *
- * ⚠️ **Not a public entry point.** Callers use `finaliseSale` or
+ * ⚠️ **Not a public entry point, and not in CONTRACT's export list.** Callers use `finaliseSale` or
  * `src/core/correction.ts`'s `recordCorrection`; this is exported because those two live in
  * different modules and the order must not be copied into the second one. A new kind is a
- * {@link TransactionKind}, never a second implementation of the steps below.
+ * {@link TransactionKind}, never a second implementation of the steps below — and any kind other
+ * than `SALE` must have been issued by `src/core/correction.ts` (F-2), or it is refused here before
+ * a connection is taken.
  */
 export async function recordTransaction(
   db: Db,
@@ -1378,11 +1423,150 @@ export async function recordTransaction(
   input: RecordTransactionInput,
   kind: TransactionKind,
 ): Promise<FinalisationResult> {
+  if (kind !== SALE && !issuedKinds.has(kind)) {
+    throw new FinaliseError(
+      'transaction-kind-not-issued',
+      'kind',
+      `${describeValue((kind as { transType?: unknown } | null)?.transType)} is not a kind this ` +
+        'module recognises. A correction is recorded through recordCorrection, which enforces §7 ' +
+        'R-11 and tenant isolation; a hand-built kind would skip both.',
+    );
+  }
   // I-1 + I-2. Outside the transaction on purpose: a refusal here costs no connection, no lock and
   // no number.
   const sale = accept(input, kind);
   const transType = assertTransType(kind.transType);
 
+  try {
+    return await finaliseInTransaction(db, deps, sale, kind, transType);
+  } catch (error) {
+    // F-4: a concurrent submission of the SAME event won the counter lock first. The work done
+    // under the lock is rolled back — so no number is burnt — and the recorded transaction is
+    // returned exactly as a sequential retry would have received it.
+    if (error instanceof RecordedByConcurrentSubmission) return error.result;
+    throw error;
+  }
+}
+
+/**
+ * **F-4.** Thrown from inside the finalisation transaction when the post-`allocate` re-read finds
+ * that a concurrent submission of the same `eventId` committed first. Throwing (rather than
+ * returning) is what rolls back the counter bump, so the series stays gap-free (P-D6).
+ */
+class RecordedByConcurrentSubmission extends Error {
+  constructor(readonly result: FinalisationResult) {
+    super('recorded by a concurrent submission of the same event');
+  }
+}
+
+/**
+ * **I-4's answer when the event is already recorded** — shared by the pre-check (before `allocate`)
+ * and, for a kind with `resolveBody`, the re-read under the lock (F-4).
+ *
+ * Refuses, rather than replays, when the stored row is not the transaction this call describes:
+ * another tenant's (below), or — F-4 — a different KIND or a different CORRECTED TRANSACTION under the
+ * same event id. Without that second refusal a till retrying "refund sale 7" with an event id already
+ * spent on "cancel sale 5" would be told `replayed: true` for a refund that never happened.
+ */
+async function replayRecorded(
+  tx: Db,
+  existing: JournalTransactionRow,
+  sale: AcceptedTransaction,
+  kind: TransactionKind,
+): Promise<FinalisationResult> {
+  // ⚠️ *** THE LOOKUP IS NOT TENANT-SCOPED, AND THAT IS WHY THIS CHECK EXISTS. ***
+  // `readTransactionByEventId` is `WHERE event_id = $1` with no company predicate
+  // (`repository.ts:412`) — correctly, because `journal_transaction.event_id` is UNIQUE
+  // **globally**, not per company. So a caller asking about an event id that belongs to
+  // somebody else gets somebody else's row, and without this the function would hand back
+  // their `signed_message`, their signature, their `nr`, their printable receipt bytes and the
+  // `receiptContext` snapshot naming their CVR, their company and their location — with
+  // `replayed: true` and no error at all.
+  //
+  // Not hypothetical on a fleet of tills: a cloned device configuration, a restored dump, a
+  // seeded fixture, or any client id generator that is not genuinely random collides across
+  // tenants. One café's statutory record would be readable, and printable, from another's.
+  //
+  // *** REFUSED, NOT FALLEN THROUGH. *** Continuing to a fresh finalisation would be worse:
+  // the event id is genuinely taken, so the append would fail at 5a having already drawn a
+  // number. The refusal names neither the owner nor anything else about the row.
+  if (
+    existing.company_id !== sale.companyId ||
+    existing.cash_register_id !== sale.cashRegisterId
+  ) {
+    throw new FinaliseError(
+      'event-id-belongs-to-another-transaction',
+      'eventId',
+      `${sale.eventId} is already recorded against a different company or cash register. The ` +
+        'event id is a GLOBAL dedup key, so this is not a retry of the submitted sale, and ' +
+        'nothing about the existing record is returned.',
+    );
+  }
+  // F-4. Same tenant, but not the same transaction: a different kind, or a correction of a
+  // different original. The event id is spent; replaying would report success for something that
+  // was never recorded.
+  if (
+    existing.trans_type !== kind.transType ||
+    existing.corrects_transaction_id !== (kind.correction?.correctsTransactionId ?? null)
+  ) {
+    throw new FinaliseError(
+      'event-id-reused-for-a-different-transaction',
+      'eventId',
+      `${sale.eventId} is already recorded as a ${existing.trans_type}` +
+        (existing.corrects_transaction_id === null
+          ? ''
+          : ` correcting ${existing.corrects_transaction_id}`) +
+        `, but this call describes a ${kind.transType}` +
+        (kind.correction === undefined
+          ? ''
+          : ` correcting ${kind.correction.correctsTransactionId}`) +
+        '. It is not a retry of the recorded transaction, so it is refused rather than replayed.',
+    );
+  }
+  const stored =
+    existing.receipt_renderer_version === null
+      ? undefined
+      : await readRenderedReceipt(tx, existing.id, existing.receipt_renderer_version);
+  return {
+    transactionId: existing.id,
+    eventId: sale.eventId,
+    transId: existing.trans_id as TransId,
+    nr: asConsecutiveNumber(existing.nr),
+    transType: existing.trans_type,
+    transDate: existing.trans_date,
+    transTime: existing.trans_time,
+    signature: existing.signature,
+    previousSignature: existing.previous_signature,
+    signedMessage: existing.signed_message,
+    signingKeyId: existing.signing_key_id,
+    chainSegmentId: existing.chain_segment_id,
+    payload: assertTransactionPayloadV1(
+      (await tx.query<{ payload: unknown }>(
+        'SELECT payload FROM journal_event WHERE event_id = $1',
+        [sale.eventId],
+      ))[0]?.payload,
+      'payload',
+    ),
+    receipt:
+      stored === undefined || existing.receipt_digest === null
+        ? undefined
+        : {
+            bytes: stored.bytes,
+            contentType: stored.contentType,
+            rendererVersion: stored.rendererVersion,
+            digest: existing.receipt_digest,
+          },
+    replayed: true,
+  } satisfies FinalisationResult;
+}
+
+async function finaliseInTransaction(
+  db: Db,
+  deps: FinaliseDeps,
+  sale: AcceptedTransaction,
+  kind: TransactionKind,
+  transType: string,
+): Promise<FinalisationResult> {
   return db.transaction(async (raw) => {
     // Every statement this function issues itself is checked by the same runtime guard that
     // protects the repository (U-1). The repository re-wraps what it is handed, so this is belt and
@@ -1392,77 +1576,32 @@ export async function recordTransaction(
 
     // -- I-4. Idempotency. NO ALLOCATION, NO SIGNING. ----------------------------------------
     const existing = await readTransactionByEventId(tx, sale.eventId);
-    if (existing !== undefined) {
-      // ⚠️ *** THE LOOKUP IS NOT TENANT-SCOPED, AND THAT IS WHY THIS CHECK EXISTS. ***
-      // `readTransactionByEventId` is `WHERE event_id = $1` with no company predicate
-      // (`repository.ts:412`) — correctly, because `journal_transaction.event_id` is UNIQUE
-      // **globally**, not per company. So a caller asking about an event id that belongs to
-      // somebody else gets somebody else's row, and without this the function would hand back
-      // their `signed_message`, their signature, their `nr`, their printable receipt bytes and the
-      // `receiptContext` snapshot naming their CVR, their company and their location — with
-      // `replayed: true` and no error at all.
-      //
-      // Not hypothetical on a fleet of tills: a cloned device configuration, a restored dump, a
-      // seeded fixture, or any client id generator that is not genuinely random collides across
-      // tenants. One café's statutory record would be readable, and printable, from another's.
-      //
-      // *** REFUSED, NOT FALLEN THROUGH. *** Continuing to a fresh finalisation would be worse:
-      // the event id is genuinely taken, so the append would fail at 5a having already drawn a
-      // number. The refusal names neither the owner nor anything else about the row.
-      if (
-        existing.company_id !== sale.companyId ||
-        existing.cash_register_id !== sale.cashRegisterId
-      ) {
-        throw new FinaliseError(
-          'event-id-belongs-to-another-transaction',
-          'eventId',
-          `${sale.eventId} is already recorded against a different company or cash register. The ` +
-            'event id is a GLOBAL dedup key, so this is not a retry of the submitted sale, and ' +
-            'nothing about the existing record is returned.',
-        );
-      }
-      const stored =
-        existing.receipt_renderer_version === null
-          ? undefined
-          : await readRenderedReceipt(tx, existing.id, existing.receipt_renderer_version);
-      return {
-        transactionId: existing.id,
-        eventId: sale.eventId,
-        transId: existing.trans_id as TransId,
-        nr: asConsecutiveNumber(existing.nr),
-        transType: existing.trans_type,
-        transDate: existing.trans_date,
-        transTime: existing.trans_time,
-        signature: existing.signature,
-        previousSignature: existing.previous_signature,
-        signedMessage: existing.signed_message,
-        signingKeyId: existing.signing_key_id,
-        chainSegmentId: existing.chain_segment_id,
-        payload: assertTransactionPayloadV1(
-          (await tx.query<{ payload: unknown }>(
-            'SELECT payload FROM journal_event WHERE event_id = $1',
-            [sale.eventId],
-          ))[0]?.payload,
-          'payload',
-        ),
-        receipt:
-          stored === undefined || existing.receipt_digest === null
-            ? undefined
-            : {
-                bytes: stored.bytes,
-                contentType: stored.contentType,
-                rendererVersion: stored.rendererVersion,
-                digest: existing.receipt_digest,
-              },
-        replayed: true,
-      } satisfies FinalisationResult;
-    }
+    if (existing !== undefined) return replayRecorded(tx, existing, sale, kind);
 
     // -- I-5. Company and register. Everything that can REFUSE still precedes allocation. -----
     const context = await readRegisterContext(tx, sale.companyId, sale.cashRegisterId);
 
     // -- 1. Allocate. EXACTLY ONCE (O-4). Takes the per-CVR counter row lock. -----------------
     const nr = await deps.allocator.allocate(tx, sale.companyId);
+
+    // -- 1.4 (U-4d review F-4). Re-read the event UNDER THE LOCK, for a kind that reads history. --
+    //
+    // I-4 ran before the lock, so two concurrent submissions of the SAME correction both pass it;
+    // the loser then waits here for the winner to commit. Without this re-read it would go on to
+    // `resolveBody`, see the winner as a prior correction, and be REFUSED
+    // (`original-already-fully-cancelled`, or the cumulative cap) — a till told its refund failed
+    // when it succeeded. Under READ COMMITTED this statement sees the winner's committed row. The
+    // throw rolls the counter bump back, so no number is burnt, and `recordTransaction` returns the
+    // recorded correction with `replayed: true`.
+    //
+    // A `SALE` has no `resolveBody` and keeps U-4b's behaviour exactly: the loser of a same-event
+    // race fails at 5a with `duplicate-append`, and `finalise-order-is-fixed`'s SQL is unchanged.
+    if (kind.resolveBody !== undefined) {
+      const raced = await readTransactionByEventId(tx, sale.eventId);
+      if (raced !== undefined) {
+        throw new RecordedByConcurrentSubmission(await replayRecorded(tx, raced, sale, kind));
+      }
+    }
 
     // -- 1.5 (U-4d). Resolve whatever the kind derives from the journal, UNDER THE LOCK. ------
     //

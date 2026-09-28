@@ -91,6 +91,7 @@ import { readTransactionById, readTransactionLines } from '../journal/repository
 import {
   acceptRecordedLine,
   assertUuid,
+  claimCorrectionKindIssuer,
   recordTransaction,
   TRANS_TYPE,
   type AcceptedLine,
@@ -125,6 +126,14 @@ export class CorrectionError extends Error {
     this.name = 'CorrectionError';
   }
 }
+
+/**
+ * **U-4d review F-2.** The one issuer of non-`SALE` kinds, claimed at module load so no other module
+ * can claim it afterwards. `recordTransaction` refuses any kind it did not issue
+ * (`transaction-kind-not-issued`), so every correction is forced through {@link recordCorrection} —
+ * and therefore through §7 R-11 and the tenant check in {@link resolveCorrectionBody}.
+ */
+const issueKind = claimCorrectionKindIssuer();
 
 /** SAF-T `eventType`, verbatim, and NOT a `13xxx` code (§4.1, O-20). */
 const CORRECTION_RECORDED = 'correction.recorded';
@@ -740,7 +749,7 @@ export async function recordCorrection(
   input: RecordCorrectionInput,
 ): Promise<FinalisationResult> {
   const plan = acceptCorrection(input);
-  const kind: TransactionKind = {
+  const kind: TransactionKind = issueKind({
     transType:
       plan.kind === 'full_cancellation' ? TRANS_TYPE.fullCancellation : TRANS_TYPE.partialRefund,
     eventType: CORRECTION_RECORDED,
@@ -753,7 +762,7 @@ export async function recordCorrection(
       correctionKind: plan.kind,
     },
     resolveBody: (tx, ctx) => resolveCorrectionBody(tx, plan, ctx),
-  };
+  });
 
   return recordTransaction(
     db,
