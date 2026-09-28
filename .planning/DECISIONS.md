@@ -2528,3 +2528,73 @@ contract and is not obvious; a Z-report that assumes a void cancels a sale would
 opens (D-92's validator) — a hypothesis the verifier tested and refuted rather than reporting as a risk.
 **Not proven by anyone:** two simultaneous replays under contention. CI's Postgres leg runs vitest
 single-threaded. Recorded rather than rounded up.
+
+## D-107 · U-4d's correction-policy judgement calls, adopted as the coder made them
+**Date:** 2026-09-28 · **Phase:** build (U-4d) · **Source:** U-4d code review, CLEARED with findings F-1…F-5; this entry is F-1, the merge condition
+**Adopted, each with why, the alternative not taken, and what reversing it costs:**
+1. **The cap's join key is the ORIGINAL line's `lineId`**, and a sale whose lines share a `lineId`
+   cannot be refunded by line (`original-line-ids-not-distinct`; a full cancellation is still available).
+   *Why:* payload v1 forces a correction's line `nr` to be `'1'…'n'`, the schema is frozen, and payload v1
+   is closed, so `line_id` is the only per-line identity there is. *Not taken:* joining on `nr` (breaks
+   on the first refund of line 3), or a new column/payload key (a migration and a payload v2).
+   *Consequence:* **a till obligation to mint distinct `lineId`s** per sale, stated in CONTRACT §7.14.
+   *Reversal:* cheap before GA (no real sales exist). **Confidence: medium.**
+2. **Corrections are allowed across registers and locations within one company**; the original must be
+   the same company (`corrects-transaction-of-another-company`). *Why:* the series is per CVR across
+   registers (§7.6), the correction chains on its own register, and refunding at a different till is
+   ordinary in a multi-store café. *Not taken:* same-register or same-location only. *Reversal:*
+   moderate — tightening later refuses things tills will already be doing. **Confidence: medium.**
+3. **A voided prior correction still consumes cap.** *Why:* counting it can only under-refund
+   (recoverable by a further correction); not counting it can over-refund permanently on append-only
+   rows. What a void means operationally is item 7's. *Not taken:* ignoring voided priors. *Reversal:*
+   cheap (relaxing is additive). **Confidence: high — the conservative reading.**
+4. **Correcting a voided original is refused** (`corrects-a-void-transaction`). *Why:* a void is
+   excluded from all three projections, so reversing it subtracts takings that were never added.
+   *Not taken:* netting it anyway. *Reversal:* cheap (relaxing is additive), once item 7 says what a void
+   is. **Confidence: high.**
+5. **The training flag and the currency must match the original** (`correction-training-flag-differs`,
+   `correction-currency-differs`). *Why:* a real refund of a training sale pays real money against
+   takings never recorded (J-17); projections key on currency and 2b has no conversion rate. *Not
+   taken:* allowing either mismatch. *Reversal:* cheap. **Confidence: high.**
+6. **A partial refund's signed header is stated by the caller** and held exactly to Σ lines and Σ
+   tenders (§7.8), where a full cancellation's header is the original's to the øre. *Why:* the header is
+   what is signed and what `render` prints, so it must be stated and checked, not derived silently.
+   *Not taken:* deriving the header from the lines. *Reversal:* cheap (input shape only).
+   **Confidence: high.**
+7. **§7.13's self-reference rule is settled:** a transaction cannot correct itself
+   (`correction-corrects-itself`), refused at ingress by `recordCorrection` and still at replay level for
+   streams from elsewhere. *Not taken:* dropping the replay-level assertion. **Confidence: high.**
+**And the driver's three review decisions, applied in this unit:**
+8. **F-2 — only issued kinds reach `recordTransaction`.** A kind other than `SALE` must be issued by
+   `src/core/correction.ts` through a one-shot issuer (`claimCorrectionKindIssuer`) into a module-private
+   `WeakSet`, or it is refused `transaction-kind-not-issued` before a connection is taken. `recordTransaction`
+   is removed from CONTRACT 1.6.0's public export list and documented as internal. *Why:* a hand-built kind
+   with `correction` and no `resolveBody` skipped every §7 R-11 check and the tenant check. *Not taken:*
+   un-exporting `recordTransaction` (it would force the frozen order to be copied into correction.ts).
+   *Limit, stated:* this guards against a second well-meaning caller, not against hostile code in the same
+   process — nothing in TypeScript does. *Reversal:* cheap. **Confidence: high.**
+9. **F-4 — idempotency checks sameness, and a correction re-reads its event under the lock.** An `eventId`
+   already recorded as a different `trans_type`, or as a correction of a different original, is refused
+   `event-id-reused-for-a-different-transaction` (every kind, including `SALE`). For a kind with
+   `resolveBody`, the event is re-read after `allocate`; a concurrent double-submit's loser rolls its
+   counter bump back and returns the recorded correction with `replayed: true`. *Why:* a retried refund
+   must never be told it succeeded when it did not, nor be refused when it did. *Not taken:* extending the
+   re-read to `SALE` — it would change `finaliseSale`'s observable race behaviour (`duplicate-append`) and
+   its fixed statement order, which 1.6.0 promised not to change. *Reversal:* cheap. **Confidence: high.**
+10. **F-5 — `qnt` is capped cumulatively per original line**, like the amounts
+    (`cumulative-qnt-exceeds-original`). An original line with no `qnt` refuses a stated refund `qnt`; a
+    refund line with no `qnt` is bounded by the money cap alone and consumes no quantity. *Why:* the money
+    cap cannot stop "10 returned" against one coffee sold, and the journal and SAF-T export would carry it.
+    *Not taken:* ignoring `qnt`, or requiring it on every refund line. *Reversal:* cheap (relaxing is
+    additive). **Confidence: medium** on the no-original-`qnt` rule; high on the cap itself.
+**F-3, recorded:** `corrects-transaction-has-no-lines` is now REACHED by a test that appends a line-less
+original through the repository's append path under the append-only guard, and the D-105 scan now
+requires each advertised code inside a `toThrow(/…/)` or `toMatch(/…/)` assertion — a test name alone no
+longer satisfies it.
+**Contract version:** stays **1.6.0**. It has not merged, so no caller has seen a 1.6.0 that listed
+`recordTransaction`; the changes are recorded in 1.6.0's own changelog.
+> ⚠️ **TRIPWIRE — no authority check on who may issue a refund.** `recordCorrection` records any
+> correction §7 R-11 allows, for any caller holding a `Db` and `FinaliseDeps`. **ROADMAP item 5 (manager
+> PIN) owns who may refund.** Exposing `recordCorrection` through any route — HTTP, IPC, a till UI, a
+> CLI — **before item 5 lands is an ESCALATION S-1 stop.**
+**Confidence:** as stated per call above.
