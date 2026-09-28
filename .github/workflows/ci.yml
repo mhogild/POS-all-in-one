@@ -100,3 +100,11 @@ jobs:
         run: npm test
         env:
           DATABASE_URL: postgres://pos:pos@localhost:5432/pos_test
+
+      # ---- VERIFIER U-4d SMOKE (throwaway verify/ branch only; not part of the unit) ----------
+      - name: Verifier U-4d — PGlite
+        run: npx vitest run tests/verify/u4d-verifier.test.ts --reporter=verbose --silent=false
+      - name: Verifier U-4d — Postgres 17
+        run: npx vitest run tests/verify/u4d-verifier.test.ts --reporter=verbose --silent=false
+        env:
+          DATABASE_URL: postgres://pos:pos@localhost:5432/pos_test
