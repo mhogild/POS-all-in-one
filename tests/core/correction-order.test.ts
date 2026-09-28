@@ -59,6 +59,14 @@ function recording(inner: Db, log: string[]): Db {
   };
 }
 
+/**
+ * The same recorder, on a ROOT driver: `recordCorrection` takes a `DbDriver` (U-4d round-2 F-6), so
+ * the wrapper passes `close` through. Its `transaction()` still opens a real transaction on `inner`.
+ */
+function recordingDriver(inner: DbDriver, log: string[]): DbDriver {
+  return { ...recording(inner, log), close: () => inner.close() };
+}
+
 const indexOfMatch = (log: readonly string[], pattern: RegExp): number =>
   log.findIndex((sql) => pattern.test(sql));
 
@@ -78,7 +86,7 @@ describe('U-4d · the correction path keeps the frozen order', () => {
 
     const log: string[] = [];
     await correct(
-      recording(db, log),
+      recordingDriver(db, log),
       aPartialRefund(sale, eventId('b1'), [
         { lineId: 'L-BUN', inMinor: 7_500n, exMinor: 6_000n },
       ]),
@@ -127,7 +135,7 @@ describe('U-4d · the correction path keeps the frozen order', () => {
 
     // A full cancellation after a prior correction — refused inside the transaction, after allocate.
     const log: string[] = [];
-    await expect(correct(recording(db, log), aFullCancellation(sale, eventId('b3')))).rejects.toThrow(
+    await expect(correct(recordingDriver(db, log), aFullCancellation(sale, eventId('b3')))).rejects.toThrow(
       /full-cancellation-after-prior-correction/,
     );
 
@@ -141,7 +149,7 @@ describe('U-4d · the correction path keeps the frozen order', () => {
     const sale = await sell(db, aTwoLineSale({ eventId: eventId('a3') }));
 
     const log: string[] = [];
-    await correct(recording(db, log), aFullCancellation(sale, eventId('b4')));
+    await correct(recordingDriver(db, log), aFullCancellation(sale, eventId('b4')));
 
     const last = (pattern: RegExp): number =>
       log.reduce((found, sql, index) => (pattern.test(sql) ? index : found), -1);

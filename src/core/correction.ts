@@ -824,7 +824,11 @@ function required<T>(value: T | undefined, field: string): T {
  * and the word `RETUR` (J-24, `src/receipt/render.ts`).
  */
 export async function recordCorrection(
-  db: Db,
+  /**
+   * A ROOT driver, never a transaction handle (F-6): a correction must own its transaction so that
+   * a replay after a lost race rolls its consecutive number back. See `recordTransaction`.
+   */
+  db: DbDriver,
   deps: FinaliseDeps,
   input: RecordCorrectionInput,
 ): Promise<FinalisationResult> {

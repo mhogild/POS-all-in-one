@@ -30,7 +30,7 @@
  */
 import { afterAll, describe, expect, it } from 'vitest';
 
-import type { Db } from '../../src/db/port';
+import type { Db, DbDriver } from '../../src/db/port';
 import { readTransactionsByNr } from '../../src/journal/repository';
 import { walkChain } from '../../src/signing/chain';
 
@@ -250,7 +250,10 @@ describe(`U-4d · the cap under concurrency (${LEG})`, () => {
         inner.transaction<T>((tx) => fn(missFirstPrecheck(tx))),
     });
 
-    const retry = await correct(missFirstPrecheck(db), input);
+    // `recordCorrection` takes a ROOT driver (F-6); `close` passes through, and the wrapper's
+    // `transaction()` opens a real transaction on `db`, so the rollback being tested is real.
+    const root: DbDriver = { ...missFirstPrecheck(db), close: () => db.close() };
+    const retry = await correct(root, input);
     expect(hidden).toBe(1);
     expect(retry.replayed).toBe(true);
     expect(retry.nr).toBe(first.nr);
