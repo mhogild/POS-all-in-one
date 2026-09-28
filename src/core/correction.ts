@@ -406,6 +406,8 @@ interface PriorRow {
   readonly line_id: string;
   readonly line_amnt_in_minor: bigint;
   readonly line_amnt_ex_minor: bigint;
+  /** `numeric(24,6)` as TEXT, or NULL when the prior refund stated no quantity. */
+  readonly qnt: string | null;
 }
 
 /**
@@ -422,7 +424,7 @@ interface PriorRow {
 async function readPriorCorrections(tx: Db, originalId: string): Promise<PriorRow[]> {
   return tx.query<PriorRow>(
     `SELECT c.id AS correction_id, c.correction_kind, l.line_id,
-            l.line_amnt_in_minor, l.line_amnt_ex_minor
+            l.line_amnt_in_minor, l.line_amnt_ex_minor, l.qnt
        FROM journal_transaction c
        JOIN transaction_line l ON l.transaction_id = c.id
       WHERE c.corrects_transaction_id = $1
@@ -591,9 +593,14 @@ async function resolveCorrectionBody(
 
   const refundedIn = new Map<string, bigint>();
   const refundedEx = new Map<string, bigint>();
+  const refundedQnt = new Map<string, bigint>();
   for (const row of priors) {
     refundedIn.set(row.line_id, (refundedIn.get(row.line_id) ?? 0n) + row.line_amnt_in_minor);
     refundedEx.set(row.line_id, (refundedEx.get(row.line_id) ?? 0n) + row.line_amnt_ex_minor);
+    // A prior refund that stated no quantity consumed none — the money cap still governs it.
+    if (row.qnt !== null) {
+      refundedQnt.set(row.line_id, (refundedQnt.get(row.line_id) ?? 0n) + quantityMicros(row.qnt));
+    }
   }
 
   const lines = plan.lines.map((requested) => {
@@ -638,7 +645,17 @@ async function resolveCorrectionBody(
       'exclusive',
       requested.correctsLineId,
     );
-    return inheritLine(originalLine, requested);
+    // After `inheritLine`, so the requested `qnt` has passed I-2's Amount6decimals shape check
+    // before it is parsed.
+    const line = inheritLine(originalLine, requested);
+    assertQuantityWithinCap(
+      refundedQnt.get(requested.correctsLineId) ?? 0n,
+      line.qnt,
+      originalLine.qnt,
+      `${at}.qnt`,
+      requested.correctsLineId,
+    );
+    return line;
   });
 
   return {
@@ -667,6 +684,67 @@ function assertWithinCap(
       `corrections — ${String(already + requested)} against an original of ${String(cap)}. ` +
       'A refund never exceeds what remains of the line it reverses (O-30, §7 R-11).',
   );
+}
+
+/**
+ * **U-4d review F-5.** `qnt` is capped the way the amounts are: CUMULATIVELY, per original line.
+ *
+ * Without it a refund of 1,00 kr. could state "10 returned" against a sale of one coffee, and the
+ * journal — and later the SAF-T export — would carry a return of ten items that were never sold.
+ * The money cap cannot catch it, because a quantity is not an amount.
+ *
+ * An original line that stated no quantity gives nothing to cap against, so a refund of it may not
+ * state one either: it would be the only record of a quantity the sale never claimed.
+ */
+function assertQuantityWithinCap(
+  already: bigint,
+  requested: string | undefined,
+  original: string | null,
+  field: string,
+  lineId: string,
+): void {
+  if (requested === undefined) return;
+  if (original === null) {
+    throw new CorrectionError(
+      'cumulative-qnt-exceeds-original',
+      field,
+      `is ${JSON.stringify(requested)}, but line ${JSON.stringify(lineId)} of the original states no ` +
+        'quantity, so there is nothing to cap a returned quantity against. Omit qnt on this line.',
+    );
+  }
+  const wanted = quantityMicros(requested);
+  const cap = quantityMicros(original);
+  if (already + wanted <= cap) return;
+  throw new CorrectionError(
+    'cumulative-qnt-exceeds-original',
+    field,
+    `would return ${requested} of line ${JSON.stringify(lineId)}, on top of ` +
+      `${formatMicros(already)} already returned by earlier corrections — ` +
+      `${formatMicros(already + wanted)} against ${formatMicros(cap)} sold. A refund never returns ` +
+      'more than was sold on the line it reverses (§7 R-11).',
+  );
+}
+
+/**
+ * `Amount6decimals` TEXT (I-2's shape, or `numeric(24,6)` read back) → an exact integer count of
+ * millionths. Never a float (C7).
+ */
+function quantityMicros(text: string): bigint {
+  const match = /^(0|[1-9][0-9]*)(?:.([0-9]{1,6}))?$/.exec(text);
+  if (match === null) {
+    throw new CorrectionError(
+      'quantity-shape',
+      'qnt',
+      `is ${JSON.stringify(text)}; expected Amount6decimals.`,
+    );
+  }
+  return BigInt(match[1]!) * 1_000_000n + BigInt((match[2] ?? '').padEnd(6, '0'));
+}
+
+function formatMicros(micros: bigint): string {
+  const whole = micros / 1_000_000n;
+  const fraction = (micros % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '');
+  return fraction === '' ? String(whole) : `${String(whole)}.${fraction}`;
 }
 
 /**

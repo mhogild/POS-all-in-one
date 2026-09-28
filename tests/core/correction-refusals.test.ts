@@ -26,9 +26,16 @@ import { readFile } from 'node:fs/promises';
 
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { asPaymentType, asTransId, type MinorUnits } from '../../src/contract/types';
+import {
+  asConsecutiveNumber,
+  asPaymentType,
+  asTransId,
+  type MinorUnits,
+} from '../../src/contract/types';
 import type { DbDriver } from '../../src/db/port';
 import { recordCorrection } from '../../src/core/correction';
+import { appendOnly } from '../../src/journal/append-only';
+import { append, appendTransaction, readTransactionById } from '../../src/journal/repository';
 
 import {
   aFullCancellation,
@@ -38,6 +45,7 @@ import {
   closeAll,
   correct,
   deps,
+  DKK,
   eventId,
   ID,
   migratedDb,
@@ -468,14 +476,160 @@ describe('refused inside the transaction, and no number is burnt', () => {
   });
 
   it('corrects-transaction-has-no-lines', async () => {
-    // `finaliseSale` refuses a sale with no lines (R-03, `no-lines`), so this state cannot be
-    // reached through the public API — the guard exists for a row from somewhere else, and the test
-    // says so rather than pretending otherwise. Asserted at the boundary the guard protects: a sale
-    // with no lines is refused before it can become an original.
+    // U-4d review F-3. `finaliseSale` refuses a sale with no lines (R-03), so this state cannot be
+    // produced through the public API — but the journal is five years long and replay accepts rows
+    // from elsewhere, and a guard nobody reaches is a guard a later edit can delete with the suite
+    // green (D-105). So the state is PRODUCED, through the repository's own append path under the
+    // append-only guard (INSERTs only — no UPDATE, no DELETE), and the refusal is reached.
+    const sale = await sell(db, aTwoLineSale({ eventId: eventId('f7') }));
+    const row = await readTransactionById(db, sale.transactionId);
+    if (row === undefined) throw new Error('fixture: the sale was not recorded');
+    const lineless = eventId('f70');
+    await db.transaction(async (raw) => {
+      const tx = appendOnly(raw);
+      await append(tx, {
+        eventId: lineless,
+        companyId: ID.company,
+        locationId: ID.location,
+        cashRegisterId: ID.register,
+        employeeId: ID.employee,
+        eventType: 'sale.finalised',
+        occurredAt: new Date('2026-06-01T10:30:00.000Z'),
+        payload: { fixture: 'a line-less original, as a stream from elsewhere could carry' },
+        schemaVersion: 1,
+      });
+      await appendTransaction(tx, {
+        id: lineless,
+        eventId: lineless,
+        companyId: ID.company,
+        cashRegisterId: ID.register,
+        nr: asConsecutiveNumber('99'),
+        transId: asTransId(String(lineless)),
+        transType: 'SALE',
+        transDate: row.trans_date,
+        transTime: row.trans_time,
+        empId: '1002',
+        transAmntInMinor: 0n as MinorUnits,
+        transAmntExMinor: 0n as MinorUnits,
+        currency: DKK,
+        amntTp: 'C',
+        voidTransaction: false,
+        trainingId: false,
+        signature: 'fixture-lineless-signature',
+        previousSignature: 'fixture-lineless-previous',
+        signedMessage: 'fixture-lineless-message',
+        signingKeyId: row.signing_key_id,
+        chainSegmentId: row.chain_segment_id,
+        finalisedAt: new Date('2026-06-01T10:30:01.000Z'),
+      });
+    });
+
     await expect(
-      sell(db, aTwoLineSale({ eventId: eventId('f7'), lines: [] })),
-    ).rejects.toThrow(/no-lines/);
-    expect(await series()).toEqual([]);
+      correct(
+        db,
+        aPartialRefund({ ...sale, transactionId: lineless }, eventId('f71'), [
+          { lineId: 'L-BUN', inMinor: 7_500n, exMinor: 6_000n },
+        ]),
+      ),
+    ).rejects.toThrow(/corrects-transaction-has-no-lines/);
+    // Reached AFTER allocate, so the number it drew was returned with the rollback.
+    expect(await series()).toEqual(['1', '99']);
+    expect(await nextValue()).toBe(2n);
+  });
+
+  it('cumulative-qnt-exceeds-original', async () => {
+    // U-4d review F-5. Each line of `aTwoLineSale` sold qnt 1. The money cap alone would let a
+    // refund of 10,00 state "10 returned"; the quantity is capped like the amounts — cumulatively.
+    const sale = await sell(db, aTwoLineSale({ eventId: eventId('f40') }));
+    await expect(
+      correct(
+        db,
+        aPartialRefund(sale, eventId('f41'), [
+          { lineId: 'L-COFFEE', inMinor: 1_000n, exMinor: 800n, qnt: '10' },
+        ]),
+      ),
+    ).rejects.toThrow(/cumulative-qnt-exceeds-original/);
+
+    // Cumulative: half, then half (in a different spelling), then any more is refused.
+    const first = await correct(
+      db,
+      aPartialRefund(sale, eventId('f42'), [
+        { lineId: 'L-COFFEE', inMinor: 5_000n, exMinor: 4_000n, qnt: '0.5' },
+      ]),
+    );
+    const second = await correct(
+      db,
+      aPartialRefund(sale, eventId('f43'), [
+        { lineId: 'L-COFFEE', inMinor: 5_000n, exMinor: 4_000n, qnt: '0.500000' },
+      ]),
+    );
+    expect([first.nr, second.nr]).toEqual(['2', '3']);
+    await expect(
+      correct(
+        db,
+        aPartialRefund(sale, eventId('f44'), [
+          { lineId: 'L-COFFEE', inMinor: 1_000n, exMinor: 800n, qnt: '0.000001' },
+        ]),
+      ),
+    ).rejects.toThrow(/cumulative-qnt-exceeds-original/);
+    // A refund stating NO quantity is still bounded by the money cap alone (25,00 remain).
+    const third = await correct(
+      db,
+      aPartialRefund(sale, eventId('f45'), [
+        { lineId: 'L-COFFEE', inMinor: 2_500n, exMinor: 2_000n },
+      ]),
+    );
+    expect(third.nr).toBe('4');
+    expect(await series()).toEqual(['1', '2', '3', '4']);
+    expect(await nextValue()).toBe(5n);
+  });
+
+  it('an-original-line-with-no-quantity-refuses-a-stated-refund-quantity', async () => {
+    const lines = (aTwoLineSale().lines ?? []).map((line) => ({ ...line, qnt: null }));
+    const sale = await sell(db, aTwoLineSale({ eventId: eventId('f46'), lines }));
+    await expect(
+      correct(
+        db,
+        aPartialRefund(sale, eventId('f47'), [
+          { lineId: 'L-BUN', inMinor: 7_500n, exMinor: 6_000n, qnt: '1' },
+        ]),
+      ),
+    ).rejects.toThrow(/cumulative-qnt-exceeds-original/);
+    const unstated = await correct(
+      db,
+      aPartialRefund(sale, eventId('f48'), [{ lineId: 'L-BUN', inMinor: 7_500n, exMinor: 6_000n }]),
+    );
+    expect(unstated.nr).toBe('2');
+  });
+
+  it('event-id-reused-for-a-different-transaction', async () => {
+    // U-4d review F-4. A retry is a retry of THE SAME transaction. An event id already spent on a
+    // partial refund of sale A must not answer `replayed: true` to a full cancellation, to a refund
+    // of sale B, or to a sale — each would tell the till that something happened which never did.
+    const saleA = await sell(db, aTwoLineSale({ eventId: eventId('f50') }));
+    const saleB = await sell(db, aTwoLineSale({ eventId: eventId('f51') }));
+    const spent = eventId('f52');
+    const refundOf = (original: typeof saleA) =>
+      aPartialRefund(original, spent, [{ lineId: 'L-BUN', inMinor: 7_500n, exMinor: 6_000n }]);
+    await correct(db, refundOf(saleA));
+
+    // A different KIND under the same event id.
+    await expect(correct(db, aFullCancellation(saleA, spent))).rejects.toThrow(
+      /event-id-reused-for-a-different-transaction/,
+    );
+    // The same kind, but a different ORIGINAL.
+    await expect(correct(db, refundOf(saleB))).rejects.toThrow(
+      /event-id-reused-for-a-different-transaction/,
+    );
+    // A SALE under a correction's event id.
+    await expect(sell(db, aTwoLineSale({ eventId: spent }))).rejects.toThrow(
+      /event-id-reused-for-a-different-transaction/,
+    );
+    // And the genuine retry is still a replay.
+    const retry = await correct(db, refundOf(saleA));
+    expect(retry.replayed).toBe(true);
+    expect(await series()).toEqual(['1', '2', '3']);
+    expect(await nextValue()).toBe(4n);
   });
 });
 
@@ -499,14 +653,23 @@ describe('D-105 — the advertised refusals and the tests agree', () => {
     expect(advertised.size).toBeGreaterThanOrEqual(19);
 
     const source = await readFile(new URL('./correction-refusals.test.ts', import.meta.url), 'utf8');
-    const untested = [...advertised].filter((code) => !source.includes(code)).sort();
+    // U-4d review F-3: a test NAME is not a test. Each code must appear inside an assertion regex —
+    // `toThrow(/…code…/)` or `toMatch(/…code…/)` — so a test titled after a refusal that asserts
+    // something else cannot satisfy this check.
+    const asserted = (code: string): boolean =>
+      new RegExp(String.raw`\.(?:toThrow|toMatch)\(\s*/[^/\n]*\b${code}\b[^/\n]*/`).test(source);
+    const untested = [...advertised].filter((code) => !asserted(code)).sort();
     expect(untested, 'refusals advertised in CONTRACT §7.14 with no test in this file').toEqual([]);
 
     // And the other direction: every code this file names must exist in `src/core/correction.ts`, so
     // a renamed refusal cannot leave a test asserting a string nothing throws.
-    const module = await readFile(new URL('../../src/core/correction.ts', import.meta.url), 'utf8');
+    // `correction.ts` throws the policy refusals; `finalise.ts` throws the one §7.14 row that belongs
+    // to the shared idempotency step (F-4's `event-id-reused-for-a-different-transaction`).
+    const module =
+      (await readFile(new URL('../../src/core/correction.ts', import.meta.url), 'utf8')) +
+      (await readFile(new URL('../../src/core/finalise.ts', import.meta.url), 'utf8'));
     const missing = [...advertised].filter((code) => !module.includes(`'${code}'`)).sort();
-    expect(missing, 'advertised in CONTRACT §7.14 but not thrown by src/core/correction.ts').toEqual(
+    expect(missing, 'advertised in CONTRACT §7.14 but thrown by neither module').toEqual(
       [],
     );
   });

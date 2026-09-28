@@ -1145,6 +1145,27 @@ counter row with it, and no number is burnt (P-D6):
 | `original-line-ids-not-distinct` | see the join-key note below |
 | `corrects-line-not-found` | no line of the original carries that `lineId` |
 | `cumulative-refund-exceeds-original` | **the cap, and it is CUMULATIVE — per line and per side.** Three refunds of 10,00 against a line of 25,00 are lawful; the fourth is refused |
+| `cumulative-qnt-exceeds-original` | a refund line's `qnt`, added to the `qnt` already returned against that original line, exceeds the `qnt` it sold — capped cumulatively, exactly like the amounts. An original line that stated **no** `qnt` gives nothing to cap against, so a refund of it may not state one. A refund line that states no `qnt` is bounded by the money cap alone |
+
+Refused **at the idempotency step** — the pre-check before `allocate`, or its re-read under the lock
+(below) — so no number is drawn or kept:
+
+| Code | When |
+|---|---|
+| `event-id-reused-for-a-different-transaction` | the `eventId` is already recorded by the same company and register, but as a different `trans_type`, or as a correction of a different original. A retry is a retry of THE SAME transaction; answering `replayed: true` here would report a refund, cancellation or sale that never happened. Thrown as a `FinaliseError` by the shared finalisation step, for every kind |
+
+> **A concurrent double-submit of the same correction returns the recorded one** (U-4d review F-4).
+> The idempotency pre-check runs before the lock, so two simultaneous submissions of one `eventId`
+> both pass it. For a correction, the event is re-read **after `allocate`**, under the lock: the
+> loser finds the winner's committed row, rolls its own counter bump back (no number burnt), and
+> returns it with `replayed: true` — rather than reading the winner as a prior correction and being
+> refused `original-already-fully-cancelled` or the cap. A `SALE` keeps U-4b's behaviour: the loser
+> of a same-event race is refused `duplicate-append`.
+
+`corrects-transaction-has-no-lines` cannot be produced through the public API — `finaliseSale`
+refuses a sale with no lines (R-03) — but it is reached by a test that appends a line-less original
+through the repository's own append path, because the journal is long-lived and replay accepts rows
+from elsewhere.
 
 > ⚠️ **Why the refusals that need the database run AFTER `allocate` and not before it.** `allocate`
 > takes the per-CVR counter row lock, and under READ COMMITTED (§7.6) that lock is the only thing
@@ -1161,7 +1182,7 @@ café that changes its VAT configuration and then refunds last month's coffee re
 VAT — the rate that was charged is on the line it was charged on (AC-3). So the caller does not state
 it: `lineType`, `description`, `artId` and **`taxRule`** all come off the original row, and the caller
 supplies only the correction's own `nr`, the magnitudes being reversed, and `qnt` (one of three may
-come back).
+come back — capped cumulatively at what the line sold, `cumulative-qnt-exceeds-original`).
 
 The inherited rule is then re-validated and re-checked against the *refund's* amounts by §7.11's
 cross-check. Not ceremony: the rule is being applied to a smaller pair of amounts than the one it was
@@ -1215,6 +1236,11 @@ later item), a correction of a correction, and the operational meaning of a void
 prior correction marked void **still consumes cap** — the deliberately conservative reading, recorded
 as open rather than decided, because counting it can only under-refund (recoverable by a further
 correction) while not counting it could over-refund an original permanently.
+
+> ⚠️ **No authority check on who may issue a refund.** `recordCorrection` records whatever a caller
+> with a `Db` and `FinaliseDeps` asks it to, within §7 R-11. Who may refund is **ROADMAP item 5**
+> (manager PIN). Until item 5 lands, `recordCorrection` must not be exposed through any route —
+> doing so is an ESCALATION S-1 stop (D-107).
 
 
 ---
