@@ -12,7 +12,7 @@
  * the `signerFor(tx)` factory. Both legs, same file; **the Postgres leg is the proof** (D-91).
  */
 import { asPaymentType, asTransId, type EventId, type MinorUnits } from '../../src/contract/types';
-import type { Db } from '../../src/db/port';
+import type { Db, DbDriver } from '../../src/db/port';
 import type { RecordCorrectionInput } from '../../src/core/correction';
 import { recordCorrection } from '../../src/core/correction';
 import { finaliseSale, type FinalisationResult, type FinaliseSaleInput } from '../../src/core/finalise';
@@ -151,7 +151,7 @@ export function sell(db: Db, input: FinaliseSaleInput): Promise<FinalisationResu
 }
 
 /** Correct through the public API. */
-export function correct(db: Db, input: RecordCorrectionInput): Promise<FinalisationResult> {
+export function correct(db: DbDriver, input: RecordCorrectionInput): Promise<FinalisationResult> {
   return recordCorrection(db, deps(), input);
 }
 

@@ -15,13 +15,23 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { MinorUnits } from '../../src/contract/types';
 import type { DbDriver } from '../../src/db/port';
+import { recordCorrection } from '../../src/core/correction';
 import {
   claimCorrectionKindIssuer,
   recordTransaction,
   type TransactionKind,
 } from '../../src/core/finalise';
 
-import { aTwoLineSale, closeAll, deps, eventId, ID, migratedDb, sell } from './correction-fixture';
+import {
+  aFullCancellation,
+  aTwoLineSale,
+  closeAll,
+  deps,
+  eventId,
+  ID,
+  migratedDb,
+  sell,
+} from './correction-fixture';
 
 let db: DbDriver;
 
@@ -105,6 +115,24 @@ describe('U-4d review F-2 · only issued kinds reach the frozen order', () => {
     await expect(recordTransaction(db, deps(), headerOnly, forged)).rejects.toThrow(
       /transaction-kind-not-issued/,
     );
+    expect(await journalCounts()).toEqual(before);
+  });
+
+  it('a-correction-on-a-joined-transaction-handle-does-not-compile-and-is-refused-at-runtime', async () => {
+    // U-4d round-2 review F-6. Both drivers' `transaction()` on a transaction handle JOINS the
+    // enclosing transaction, so F-4's rollback-by-throw would roll nothing back there, and the
+    // caller's COMMIT would keep a consecutive number with no row: a gap in the series. So a
+    // correction takes a ROOT `DbDriver`. A transaction handle has no `close` and must not type-check
+    // — the `@ts-expect-error` below fails `npm run typecheck` if that ever stops being true — and a
+    // caller that casts past the compiler is refused at runtime, before anything is written.
+    const sale = await sell(db, aTwoLineSale({ eventId: eventId('a3') }));
+    const before = await journalCounts();
+    await expect(
+      db.transaction((tx) =>
+        // @ts-expect-error — F-6: a joined transaction handle is not a DbDriver.
+        recordCorrection(tx, deps(), aFullCancellation(sale, eventId('b3'))),
+      ),
+    ).rejects.toThrow(/record-needs-a-root-driver/);
     expect(await journalCounts()).toEqual(before);
   });
 

@@ -86,7 +86,7 @@ import {
   type PaymentType,
   type TransId,
 } from '../contract/types';
-import type { Db } from '../db/port';
+import type { Db, DbDriver } from '../db/port';
 import { canonicalMessage } from '../format/canonical';
 import { appendOnly } from '../journal/append-only';
 import {
@@ -985,7 +985,7 @@ function assertSequence(items: readonly { readonly nr: string }[], field: string
 }
 
 /** SAF-T `Amount6decimals` as `numeric(24,6)` renders it — text, never a number (C7). */
-const QUANTITY_TEXT = /^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,6})?$/;
+export const QUANTITY_TEXT = /^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,6})?$/;
 
 /**
  * **I-2 for one line, in one direction.** Exported since U-4d.
@@ -1403,7 +1403,9 @@ export async function finaliseSale(
   deps: FinaliseDeps,
   input: FinaliseSaleInput,
 ): Promise<FinalisationResult> {
-  return recordTransaction(db, deps, input, SALE);
+  // `db: Db`, unchanged since U-4b: a SALE never takes F-4's rollback-and-replay path (it has no
+  // `resolveBody`), so it does not need to own its transaction and may join a caller's.
+  return recordOn(db, deps, input, SALE);
 }
 
 /**
@@ -1416,9 +1418,18 @@ export async function finaliseSale(
  * {@link TransactionKind}, never a second implementation of the steps below — and any kind other
  * than `SALE` must have been issued by `src/core/correction.ts` (F-2), or it is refused here before
  * a connection is taken.
+ *
+ * ⚠️ **`db` is a `DbDriver` — a ROOT driver, never a transaction handle** (U-4d round-2 review F-6).
+ * F-4's under-the-lock replay rolls the counter bump back by THROWING out of `db.transaction`. That
+ * only rolls anything back if this call OWNS the transaction. Both drivers' `transaction()` on a
+ * transaction handle JOINS the enclosing one (`src/db/postgres.ts`, `src/db/pglite.ts`, P-D6), so via
+ * a joined handle the throw would be caught here, `replayed: true` returned, and the caller's outer
+ * COMMIT would keep `allocate`'s bump with no row behind it — a gap in the consecutive series
+ * (momsbekendtgørelsen § 64). A transaction handle has no `close`, so it does not type-check here;
+ * the runtime check below is the belt for a caller that casts past the compiler.
  */
 export async function recordTransaction(
-  db: Db,
+  db: DbDriver,
   deps: FinaliseDeps,
   input: RecordTransactionInput,
   kind: TransactionKind,
@@ -1432,6 +1443,25 @@ export async function recordTransaction(
         'R-11 and tenant isolation; a hand-built kind would skip both.',
     );
   }
+  if (typeof (db as Partial<DbDriver> | null)?.close !== 'function') {
+    throw new FinaliseError(
+      'record-needs-a-root-driver',
+      'db',
+      'is not a root DbDriver. A correction must own its transaction: on a joined transaction ' +
+        'handle a replay after a lost race could not roll back its consecutive number, and the ' +
+        "caller's commit would leave a gap in the series (F-6).",
+    );
+  }
+  return recordOn(db, deps, input, kind);
+}
+
+/** The body shared by `finaliseSale` (any `Db`) and `recordTransaction` (a root `DbDriver`). */
+async function recordOn(
+  db: Db,
+  deps: FinaliseDeps,
+  input: RecordTransactionInput,
+  kind: TransactionKind,
+): Promise<FinalisationResult> {
   // I-1 + I-2. Outside the transaction on purpose: a refusal here costs no connection, no lock and
   // no number.
   const sale = accept(input, kind);
@@ -1442,7 +1472,9 @@ export async function recordTransaction(
   } catch (error) {
     // F-4: a concurrent submission of the SAME event won the counter lock first. The work done
     // under the lock is rolled back — so no number is burnt — and the recorded transaction is
-    // returned exactly as a sequential retry would have received it.
+    // returned exactly as a sequential retry would have received it. **Only because `db` is a root
+    // driver here** (F-6): the sentinel is thrown only for a kind with `resolveBody`, and those
+    // arrive only through `recordTransaction`, which refuses anything but a `DbDriver`.
     if (error instanceof RecordedByConcurrentSubmission) return error.result;
     throw error;
   }

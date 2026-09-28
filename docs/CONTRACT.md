@@ -1081,7 +1081,8 @@ observed rather than skipped.
 ### 7.14 Corrections (added in 1.6.0, U-4d) — AC-13
 
 `src/core/correction.ts`: `recordCorrection(db, deps, input)`, with the same `FinaliseDeps` and the
-same `FinalisationResult` as a sale.
+same `FinalisationResult` as a sale — but **`db` is a root `DbDriver`, never a transaction handle**
+(see the double-submit note below). `finaliseSale` still takes any `Db`.
 
 **A correction is a FURTHER RECORDED TRANSACTION — signed, chained, consecutively numbered — and the
 original stays in the journal and in the chain.** Nothing is updated, nothing is deleted, nothing is
@@ -1161,6 +1162,14 @@ Refused **at the idempotency step** — the pre-check before `allocate`, or its 
 > returns it with `replayed: true` — rather than reading the winner as a prior correction and being
 > refused `original-already-fully-cancelled` or the cap. A `SALE` keeps U-4b's behaviour: the loser
 > of a same-event race is refused `duplicate-append`.
+>
+> ⚠️ **Precondition: the correction OWNS its transaction.** The rollback is a throw out of
+> `db.transaction`, and both drivers' `transaction()` on a transaction handle JOINS the enclosing
+> transaction (P-D6). On a joined handle nothing would roll back, and the caller's COMMIT would keep
+> the counter bump with no row — a gap in the consecutive series. So `recordCorrection` takes a root
+> `DbDriver` (a transaction handle has no `close` and does not type-check), and a caller that casts
+> past the compiler is refused `record-needs-a-root-driver` before anything is written (U-4d round-2
+> review F-6).
 
 `corrects-transaction-has-no-lines` cannot be produced through the public API — `finaliseSale`
 refuses a sale with no lines (R-03) — but it is reached by a test that appends a line-less original
