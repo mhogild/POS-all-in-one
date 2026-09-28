@@ -985,7 +985,7 @@ function assertSequence(items: readonly { readonly nr: string }[], field: string
 }
 
 /** SAF-T `Amount6decimals` as `numeric(24,6)` renders it — text, never a number (C7). */
-const QUANTITY_TEXT = /^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,6})?$/;
+export const QUANTITY_TEXT = /^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,6})?$/;
 
 /**
  * **I-2 for one line, in one direction.** Exported since U-4d.

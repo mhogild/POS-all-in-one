@@ -86,12 +86,13 @@ import type {
   MinorUnits,
   TransId,
 } from '../contract/types';
-import type { Db } from '../db/port';
+import type { Db, DbDriver } from '../db/port';
 import { readTransactionById, readTransactionLines } from '../journal/repository';
 import {
   acceptRecordedLine,
   assertUuid,
   claimCorrectionKindIssuer,
+  QUANTITY_TEXT,
   recordTransaction,
   TRANS_TYPE,
   type AcceptedLine,
@@ -730,15 +731,16 @@ function assertQuantityWithinCap(
  * millionths. Never a float (C7).
  */
 function quantityMicros(text: string): bigint {
-  const match = /^(0|[1-9][0-9]*)(?:.([0-9]{1,6}))?$/.exec(text);
-  if (match === null) {
+  // I-2's own shape (U-4d round-2 F-7: this used to carry its own copy, with an unescaped `.`).
+  if (!QUANTITY_TEXT.test(text)) {
     throw new CorrectionError(
       'quantity-shape',
       'qnt',
       `is ${JSON.stringify(text)}; expected Amount6decimals.`,
     );
   }
-  return BigInt(match[1]!) * 1_000_000n + BigInt((match[2] ?? '').padEnd(6, '0'));
+  const [whole, fraction = ''] = text.split('.');
+  return BigInt(whole!) * 1_000_000n + BigInt(fraction.padEnd(6, '0'));
 }
 
 function formatMicros(micros: bigint): string {
