@@ -284,6 +284,21 @@ describe('U-4d verifier — D-106, V-1, V-3, refusals, signed fields', () => {
     }
   });
 
+  it('rendered artifact — the correction receipts as a customer would get them', async () => {
+    const text = (x: FinalisationResult): string => new TextDecoder().decode(x.receipt!.bytes);
+    for (const k of ['C1', 'C2'] as const) say(`receipt ${k}:\n` + text(r[k]!));
+    const stored = await db.query<{ nr: string; bytes: Uint8Array; receipt_digest: string }>(
+      `SELECT t.nr, rr.bytes, t.receipt_digest FROM rendered_receipt rr JOIN journal_transaction t ON t.id = rr.transaction_id
+        WHERE t.amnt_tp = 'D' ORDER BY t.nr::bigint`);
+    const matches = stored.map((s) => `${s.nr}:${String(createHash('sha256').update(Buffer.from(s.bytes)).digest('hex') === s.receipt_digest)}`);
+    say('stored D receipts, sha256(bytes) == journal receipt_digest:', matches.join(' '));
+    expect(matches).toEqual(['4:true', '5:true', '6:true', '7:true']);
+    const c1 = text(r.C1!); const c2 = text(r.C2!);
+    expect(c1).toContain('** RETUR **'); expect(c1).toContain('** FULD ANNULLERING **'); expect(c1).toContain('Retter bon-nr. 2');
+    expect(c2).toContain('** RETUR **'); expect(c2).toContain('** DELVIS RETURNERING **'); expect(c2).toContain('Retter bon-nr. 1');
+    expect(c2).toMatch(/-75,00.*RETUR/);
+  });
+
   it('V-3 on the source store — both chains walk end to end from seed "0"', async () => {
     for (const reg of [ID.register, ID.registerB]) {
       const w = await walkChain(db, ID.company, reg);
