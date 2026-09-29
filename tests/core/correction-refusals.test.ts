@@ -99,6 +99,18 @@ describe('refused at ingress', () => {
     expect(await nextValue()).toBe(2n);
   });
 
+  it('record-needs-a-root-driver', async () => {
+    // Round-3 review: the §7.14 row for F-6's refusal. A handle BUILT past the compiler — no
+    // `close`, cast to `DbDriver` — is refused before any connection, lock or number.
+    const sale = await sell(db, aTwoLineSale({ eventId: eventId('a9') }));
+    const noClose = { query: db.query.bind(db), transaction: db.transaction.bind(db) };
+    await expect(
+      correct(noClose as unknown as DbDriver, aFullCancellation(sale, eventId('b9'))),
+    ).rejects.toThrow(/record-needs-a-root-driver/);
+    expect(await series()).toEqual(['1']);
+    expect(await nextValue()).toBe(2n);
+  });
+
   it('correction-corrects-itself', async () => {
     // §7.13's provisional rule, CONFIRMED by U-4d and settled in 1.6.0. `journal_transaction.id` IS
     // the event id (§7.8), so a correction naming its own event id would reference itself.

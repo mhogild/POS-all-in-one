@@ -1132,6 +1132,7 @@ Refused **at ingress**, before a connection is taken and before a number is draw
 | `non-canonical-nr` · `duplicate-nr` · `nr-sequence-hole` | the correction's own line `nr` values are not `'1'…'n'` (§7.7, D-92) |
 | `duplicate-corrects-line-id` | two lines of ONE correction reverse the same original line — how to divide that line's remaining cap between them is not a question this module may answer |
 | `correction-reverses-nothing` | the reversed inclusive amounts total 0 |
+| `record-needs-a-root-driver` | `db` is not a root `DbDriver` — a transaction handle that was built or cast past the compiler. A correction must own its transaction (see the double-submit note below). Thrown as a `FinaliseError` before any connection, lock or number |
 
 Refused **inside the transaction, after `allocate`** — so the whole transaction rolls back, the
 counter row with it, and no number is burnt (P-D6):
