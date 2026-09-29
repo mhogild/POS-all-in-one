@@ -2582,7 +2582,7 @@ single-threaded. Recorded rather than rounded up.
    enclosing transaction, so on a joined handle the rollback-by-throw would roll nothing back and the
    caller's commit would keep a counter bump with no row: a series gap (momsbekendtgørelsen § 64). Hence
    `recordCorrection` and `recordTransaction` take `DbDriver` (compile-time; a tx handle has no `close`),
-   with a runtime refusal `record-needs-a-root-driver` for a caller that casts past it; `finaliseSale`
+   with a runtime refusal `record-needs-a-root-driver` for a caller that builds or casts past it; `finaliseSale`
    keeps `db: Db`, since a SALE never takes that path. *Round 2 of the review caught this (F-6); round 1's
    version of this entry stated the rollback without its precondition.* *Why:* a retried refund
    must never be told it succeeded when it did not, nor be refused when it did. *Not taken:* extending the

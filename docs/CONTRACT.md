@@ -73,13 +73,17 @@ block is replaced by a settled statement, which is the decision U-4c explicitly 
 asked for in writing.
 - **`src/core/correction.ts`** (new) — `recordCorrection(db, deps, input)` and `CorrectionError`.
   A correction is a further recorded transaction: signed, chained, consecutively numbered, with the
-  original left in the journal and in the chain (AC-13, §7.14).
+  original left in the journal and in the chain (AC-13, §7.14). **`db` is a root `DbDriver`, never a
+  transaction handle** — a correction must own its transaction (U-4d round-2 review F-6, §7.14).
 - **`src/core/finalise.ts`** — `finaliseSale`'s **signature, input type, result type and observable
-  behaviour are unchanged**. Its body is now `recordTransaction(db, deps, input, SALE)`, where
-  `TransactionKind` is what a correction varies and the frozen order stays in one place. Newly
-  exported for that seam, **as types and helpers only**: `TransactionKind`, `ResolvedBody`,
-  `ResolveBodyContext`, `RecordTransactionInput`, `acceptRecordedLine`, `assertUuid`, `AcceptedLine`,
-  `AcceptedPayment`. One new refusal code on a line whose direction is wrong for its kind:
+  behaviour are unchanged**, and it still takes any `Db`. Its body now calls the shared, module-private
+  finalisation body (`recordOn`) with the `SALE` kind — the same body a correction reaches through
+  `recordTransaction` — so `TransactionKind` is what a correction varies and the frozen order stays in
+  one place. `finaliseSale` skips `recordTransaction`'s two guards (the issued-kind and root-driver
+  checks), neither of which applies to a `SALE`. Newly exported for that seam, **as types and helpers
+  only**: `TransactionKind`, `ResolvedBody`, `ResolveBodyContext`, `RecordTransactionInput`,
+  `acceptRecordedLine`, `assertUuid`, `AcceptedLine`, `AcceptedPayment`, `QUANTITY_TEXT` (I-2's
+  `Amount6decimals` shape, reused by `correction.ts` rather than copied). One new refusal code on a line whose direction is wrong for its kind:
   `mixed-direction-correction` — `mixed-direction-sale` is **unchanged**, because a published `code`
   is stable.
 - **`recordTransaction` and `claimCorrectionKindIssuer` are INTERNAL, not part of this contract.**
@@ -1088,7 +1092,7 @@ same `FinalisationResult` as a sale — but **`db` is a root `DbDriver`, never a
 original stays in the journal and in the chain.** Nothing is updated, nothing is deleted, nothing is
 hidden or superseded. That is AC-13, and it is why `recordCorrection` has no writer of its own: it
 computes *what* is being reversed and hands the result to the one implementation of the frozen order
-(§7.4, §7.8). `finaliseSale` is now that same function with a `SALE` kind, and its signature, its
+(§7.4, §7.8). `finaliseSale` runs that same shared body with a `SALE` kind, and its signature, its
 input, its result and its behaviour are unchanged.
 
 | What a kind varies | `SALE` | `FULL_CANCELLATION` | `PARTIAL_REFUND` |
@@ -1167,7 +1171,7 @@ Refused **at the idempotency step** — the pre-check before `allocate`, or its 
 > `db.transaction`, and both drivers' `transaction()` on a transaction handle JOINS the enclosing
 > transaction (P-D6). On a joined handle nothing would roll back, and the caller's COMMIT would keep
 > the counter bump with no row — a gap in the consecutive series. So `recordCorrection` takes a root
-> `DbDriver` (a transaction handle has no `close` and does not type-check), and a caller that casts
+> `DbDriver` (a transaction handle has no `close` and does not type-check), and a caller that builds or casts
 > past the compiler is refused `record-needs-a-root-driver` before anything is written (U-4d round-2
 > review F-6).
 

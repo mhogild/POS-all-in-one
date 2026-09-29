@@ -1409,8 +1409,10 @@ export async function finaliseSale(
 }
 
 /**
- * **The frozen order, once, for every kind of transaction** — U-4b's `SALE` and U-4d's two
- * corrections. `finaliseSale` is this function with {@link TransactionKind} `SALE`.
+ * **The guarded entry to the frozen order** for U-4d's two corrections. It checks that the kind was
+ * issued (F-2) and that `db` is a root driver (F-6), then runs the shared body `recordOn` — the one
+ * implementation of the order. `finaliseSale` calls `recordOn` directly with {@link TransactionKind}
+ * `SALE` and skips both checks, neither of which applies to a `SALE`.
  *
  * ⚠️ **Not a public entry point, and not in CONTRACT's export list.** Callers use `finaliseSale` or
  * `src/core/correction.ts`'s `recordCorrection`; this is exported because those two live in
@@ -1426,7 +1428,7 @@ export async function finaliseSale(
  * a joined handle the throw would be caught here, `replayed: true` returned, and the caller's outer
  * COMMIT would keep `allocate`'s bump with no row behind it — a gap in the consecutive series
  * (momsbekendtgørelsen § 64). A transaction handle has no `close`, so it does not type-check here;
- * the runtime check below is the belt for a caller that casts past the compiler.
+ * the runtime check below is the belt for a caller that builds or casts past the compiler.
  */
 export async function recordTransaction(
   db: DbDriver,
