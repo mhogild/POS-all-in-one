@@ -100,3 +100,15 @@ jobs:
         run: npm test
         env:
           DATABASE_URL: postgres://pos:pos@localhost:5432/pos_test
+
+      # ---- VERIFIER 2b PHASE (throwaway verify/ branch only; not part of any unit) ------------
+      # v1.0.9's whole pipeline (tests/verify/v109_pipeline.py) imports its main.py, which needs
+      # requests/tqdm/openpyxl on top of the pinned AC-7 import-path set.
+      - name: Verifier 2b phase — extra authority deps
+        run: python -m pip install --disable-pip-version-check requests tqdm openpyxl
+      - name: Verifier 2b phase — PGlite
+        run: npx vitest run tests/verify/phase-2b-verifier.test.ts --reporter=verbose --silent=false
+      - name: Verifier 2b phase — Postgres 17
+        run: npx vitest run tests/verify/phase-2b-verifier.test.ts --reporter=verbose --silent=false
+        env:
+          DATABASE_URL: postgres://pos:pos@localhost:5432/pos_test
