@@ -6,8 +6,9 @@
  * ===========================================================================
  *
  * `tests/core/finalise-order.test.ts` (U-4b, extended by U-4c) asserts the full order for a SALE and
- * is **unchanged by U-4d's refactor** — `finaliseSale` now routes through `recordTransaction`, and that
- * test proves the order still holds through it, including `project` in the right position.
+ * is **unchanged by U-4d's refactor** — `finaliseSale` now runs the shared body (`recordOn`, which a
+ * correction reaches through `recordTransaction`), and that test proves the order still holds through
+ * it, including `project` in the right position.
  *
  * What it cannot cover is the **new step the refactor introduces**: `resolveBody`, which for a
  * correction issues the policy SELECTs. Those land between `allocate` (step 1) and `canonicalMessage`

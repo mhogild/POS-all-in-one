@@ -124,15 +124,26 @@ describe('U-4d review F-2 · only issued kinds reach the frozen order', () => {
     // caller's COMMIT would keep a consecutive number with no row: a gap in the series. So a
     // correction takes a ROOT `DbDriver`. A transaction handle has no `close` and must not type-check
     // — the `@ts-expect-error` below fails `npm run typecheck` if that ever stops being true — and a
-    // caller that casts past the compiler is refused at runtime, before anything is written.
+    // caller that builds or casts past the compiler is refused at runtime, before anything is written.
+    //
+    // The refusal is CAUGHT inside the outer callback so the outer transaction COMMITS (round-3
+    // review): a refusal thrown out of it would roll everything back and "nothing changed" would
+    // prove nothing. With the commit, unchanged journal counts and an unchanged counter `next_value`
+    // show the refusal came before any write and before `allocate`.
     const sale = await sell(db, aTwoLineSale({ eventId: eventId('a3') }));
     const before = await journalCounts();
-    await expect(
-      db.transaction((tx) =>
+    let refusal: unknown;
+    const committed = await db.transaction(async (tx) => {
+      try {
         // @ts-expect-error — F-6: a joined transaction handle is not a DbDriver.
-        recordCorrection(tx, deps(), aFullCancellation(sale, eventId('b3'))),
-      ),
-    ).rejects.toThrow(/record-needs-a-root-driver/);
+        await recordCorrection(tx, deps(), aFullCancellation(sale, eventId('b3')));
+      } catch (error) {
+        refusal = error;
+      }
+      return 'committed';
+    });
+    expect(committed).toBe('committed');
+    expect(String(refusal)).toMatch(/record-needs-a-root-driver/);
     expect(await journalCounts()).toEqual(before);
   });
 
