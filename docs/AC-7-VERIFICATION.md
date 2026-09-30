@@ -100,6 +100,15 @@ rather than from a comment that quietly went stale.
    self-signed dev certificate (SPEC §4 defers a real OCES3 certificate deliberately) and are not
    signature findings. They will remain until a real certificate arrives as the second driver.
 
+> **Update 2026-09-30 — phase verification V-2 ran items 1 and 3 outside CI, once.** On
+> `verify/2b-phase-202609301200` (CI `36750485869`), Skattestyrelsen's **v1.0.9 whole pipeline** ran
+> over a SAF-T file carrying our signatures: **Signature check OK**, and a tampered-signature negative
+> control fails as it should. The **value check** reports `NO_RELATION_TO_BASICS_FOUND` /
+> `WRONG_PREDEFINED_BASIC_USED` on `transType` for every transaction (no `basics` rows until item 16,
+> O-20), and the **Certificate check** fails on the dev certificate, as item 3 above predicts. Both
+> are routed, not fixed: **item 16 gates any real SAF-T export**, and a real OCES3 VOCES path is still
+> unproven (D-109). This harness is verify-only and is **not** part of the CI leg on `main`.
+
 ---
 
 ## 3. Dependencies this adds to CI

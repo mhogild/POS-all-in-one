@@ -213,8 +213,9 @@ export async function readEventsForReplay(db: Db, companyId: string): Promise<Jo
  * A finalised transaction and its whole signature trail.
  *
  * `id` is supplied by the caller and not generated here: a server-minted random id would differ
- * between a first run and a replay, and AC-2 forbids that. U-4 decides what it is (the event id is
- * the obvious choice).
+ * between a first run and a replay, and AC-2 forbids that. Settled by `docs/CONTRACT.md` §7.8
+ * (U-4b, contract 1.4.0): **`journal_transaction.id` is the event id** — deterministic, so a replay
+ * writes the same key.
  *
  * Amounts are `MinorUnits` — `bigint`, unsigned MAGNITUDES. The sign lives on `amntTp` (P-D7), and
  * the authority applies `abs()` to the published amount before applying that sign, so a leading

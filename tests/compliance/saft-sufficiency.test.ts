@@ -903,10 +903,13 @@ describe('a route points at a roadmap item that exists', () => {
 /**
  * R1, mechanically: **every unmapped element gets a pending test naming it.**
  *
- * These are `todo`, not failures, because each one is an *optional* SAF-T element we have chosen not
- * to carry — none can invalidate an export. Mandatory gaps do not appear here; they are hard
- * failures above unless §5 declares them. Read the todo list as the honest inventory of what item 2b
- * did not build.
+ * These are `todo`, not failures. The loop below lists **every row whose carrier is `GAP`**, whatever
+ * its `Req` — so it holds the optional elements we chose not to carry **and** the mandatory ones §5
+ * declares as findings (a mandatory `GAP` is a hard failure above *unless* §5 declares it, and once
+ * declared it is listed here too). What the loop cannot see is a mandatory element mapped to a
+ * **nullable column** rather than to `GAP`: those live in §5.2's nullable-mandatory register and get
+ * their own named todos after the loop. Read the whole todo list as the honest inventory of what
+ * item 2b did not build.
  */
 for (const parent of PARENTS) {
   const gaps = docTable(parent).filter((row) => isGap(row.carriedBy));
@@ -918,3 +921,12 @@ for (const parent of PARENTS) {
     }
   });
 }
+
+/**
+ * §5.2's nullable-mandatory register, named as pending work. These map to a real column, so the GAP
+ * loop above never lists them — but the column is nullable, so an export cannot rely on it.
+ */
+describe('event — mandatory, but carried by a nullable column (§5.2)', () => {
+  it.todo('event/empID [M] — F-7: journal_event.employee_id is nullable; an operator-less event (system.clock_adjusted) cannot export');
+  it.todo('event/eventType [M] — F-9: journal_event.saft_event_type is populated by every 2b writer, but still nullable; NOT NULL owed to item 16 / item 7');
+});

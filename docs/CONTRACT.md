@@ -101,6 +101,14 @@ asked for in writing.
   `correctsTransactionNr` were all already there; U-4d is the first writer of them. Payload v1 stays
   CLOSED.
 - New section: **§7.14** corrections. **§7.13's provisional block is now settled** — see §7.14.
+**Clarified at the item-2b checkpoint, 2026-09-30 — no version change, still 1.6.0.** Five exports that
+already existed in 1.6.0 were not classified; they now are, and no code, shape or behaviour moved.
+**Public:** `RecordCorrectionInput` and `CorrectionLineInput` (the parameter types of `recordCorrection`,
+§7.14) and `TRANS_TYPE` (the §7.9 vocabulary as a constant). **Internal:** `copenhagenRendering` and
+`assertVatMatchesRate` — exported from `src/core/finalise.ts` for their unit tests only; what they
+enforce is contracted through `finaliseSale` (§3.3, §7.11), not as callable API. Naming an existing
+export is not a contract change, which is why this is not 1.6.1. The public/internal boundary is still
+**documentation only** — there is no barrel module and no `package.json` `exports` map (BACKLOG B-3).
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` · `src/db/port.ts`.
@@ -692,6 +700,14 @@ Database-level GRANTs, backup posture and access management under bogføringslov
 **SPEC O-4's named residue** — deferred with eyes open, not dropped, and sequenced before Milestone 1
 exits.
 
+> ⚠️ **Stated at the item-2b checkpoint (2026-09-30, D-108): this protection is APPLICATION-LAYER
+> ONLY.** It is the runtime guard (`appendOnly()`), the `lint:append-only` text scan over `src/` and
+> `db/` `.ts` files (migrations deliberately excluded), and the tests. There are no triggers, no
+> `REVOKE` and no role separation, so a raw driver connection can `UPDATE` or `DELETE` a journal row.
+> Phase verification V-6 proved the application layer (250 mutation attempts, 0 executed) and
+> nothing below it. **Never describe the journal as "DB-protected"** until O-4 closes — and O-4 must
+> close before Milestone 1 exits.
+
 ### 7.6 The consecutive number (AC-5, P-D6)
 
 Scope is **per CVR, spanning registers** — not per register. That is the correction item 2a exists
@@ -890,7 +906,9 @@ persisted; the row is append-only and cannot be re-signed.
 ### 7.9 The `transType` vocabulary (added in 1.4.0, U-4b)
 
 `transType` ∈ **`SALE`** · **`FULL_CANCELLATION`** · **`PARTIAL_REFUND`**. ASCII, ≤ 36 characters
-(`0002` §1). U-4b writes `SALE`; U-4d owns the other two.
+(`0002` §1). U-4b writes `SALE`; U-4d owns the other two. In code the vocabulary is the **public**
+constant `TRANS_TYPE` in `src/core/finalise.ts` (`sale`, `fullCancellation`, `partialRefund`) —
+import it rather than retyping a string that is signed forever.
 
 > ⚠️ **These strings are field 4 of the eleven, so they are SIGNED FOREVER.** Changing one changes
 > every signature made after it. Reversal is expensive, and that is why the vocabulary is fixed here
@@ -921,6 +939,11 @@ Consequence, and it is the point: `å` as U+00E5 and as `a`+U+030A produce **ide
 an identical signed message and an identical receipt digest**.
 
 ### 7.11 The VAT cross-check at ingress (added in 1.4.0, U-4b)
+
+*Implementation note (2026-09-30):* the check is `assertVatMatchesRate` in `src/core/finalise.ts`, and
+§3.3's Europe/Copenhagen rendering is `copenhagenRendering` in the same file. Both are **internal** —
+exported for their unit tests only. The contract is the behaviour `finaliseSale` exhibits, not these
+helpers' signatures.
 
 Nothing tied a line's `rateBasisPoints` to the amounts recorded beside it, so a rule could be
 **self-consistent-looking and silently wrong**: `{ in: 12500, ex: 12000, rule: 25 % }` derives
@@ -1084,8 +1107,11 @@ observed rather than skipped.
 
 ### 7.14 Corrections (added in 1.6.0, U-4d) — AC-13
 
-`src/core/correction.ts`: `recordCorrection(db, deps, input)`, with the same `FinaliseDeps` and the
-same `FinalisationResult` as a sale — but **`db` is a root `DbDriver`, never a transaction handle**
+`src/core/correction.ts`: `recordCorrection(db, deps, input: RecordCorrectionInput)`, with the same
+`FinaliseDeps` and the same `FinalisationResult` as a sale. **`RecordCorrectionInput`** and its line type
+**`CorrectionLineInput`** (a partial refund's line: `nr`, `correctsLineId`, the two magnitudes, optional
+`qnt` — and deliberately no `taxRule`, `lineType`, `description` or `artId`, which are read off the
+original) are **public**, exported from `src/core/correction.ts` — but **`db` is a root `DbDriver`, never a transaction handle**
 (see the double-submit note below). `finaliseSale` still takes any `Db`.
 
 **A correction is a FURTHER RECORDED TRANSACTION — signed, chained, consecutively numbered — and the

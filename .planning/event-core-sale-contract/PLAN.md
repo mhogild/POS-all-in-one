@@ -386,32 +386,39 @@ ownership column is exhaustive and non-overlapping by construction.
 
 ## 7. Sequence and dependencies
 
+> **As built — redrawn at the item-2b checkpoint, 2026-09-30.** The original 2026-09-02 diagram
+> showed waves A–D with U-4 as one unit and CI on Postgres as unproven. Reality diverged three times,
+> each recorded: **U-5 moved ahead of U-4** (D-14), **U-6 ran in parallel with wave C** (D-47), and
+> **U-4 split into U-4a…U-4d** with **U-S1** inserted before them (D-93). CI on Postgres 17 was proven
+> on U-0's merge (run `33795038506`). Merge commits and dates are on each node.
+
 ```mermaid
 flowchart LR
-    P1["✅ P-1 · authority assets vendored<br/>agent, local session · 1583358"]:::done --> S2["✅ S-2 · signature spike GREEN<br/>U20 + ctLine closed · U10 closed at review"]:::done
-    P2["✅ P-2 · Node 24 LTS installed<br/>v24.19.0 — amended from 22"]:::done --> U0
-    GATE["✅ P-4 · SPEC + RESEARCH + PLAN approved<br/>455d5fc · 6e3ac80 · 8c02a96"]:::done --> U0["✅ U-0 · toolchain + schema<br/>+ frozen contract v1.2.0<br/>reviewed · blocked · fixed · cleared"]:::done
-    U0 --> U1["U-1 · append-only"]:::wave
-    U0 --> U2["U-2 · formatter + signer"]:::wave
-    U0 --> U3["U-3 · number allocator"]:::wave
-    U0 -.-> CI{{"⚠️ UNPROVEN<br/>CI on real Postgres 17<br/>no Postgres on this machine"}}:::unproven
+    P1["✅ P-1 · authority assets<br/>vendored · 1583358"]:::done --> S2["✅ S-2 · signature spike<br/>GREEN · 7777042"]:::done
+    GATE["✅ SPEC · RESEARCH · PLAN<br/>approved 2026-09-02"]:::done --> U0
+    U0["✅ U-0 · toolchain · schema 0001<br/>Db port · CI both legs<br/>ca90fe7 · 09-03 · contract 1.2.0"]:::done
+    U0 --> U3["✅ U-3 · number allocator<br/>2adc53c · 09-05"]:::done
+    U0 --> U2["✅ U-2 · formatter · signer · chain<br/>bfe840f · 09-06"]:::done
+    U0 --> U1["✅ U-1 · append-only guard<br/>journal repository<br/>2154cb9 · 09-07"]:::done
     S2 --> U2
-    U1 & U2 & U3 --> U4["U-4 · event log · replay<br/>projections · corrections"]:::wave
-    U0 --> U5["U-5 · receipt<br/>MOVED to wave C, ahead of U-4"]:::wave
-    U5 --> U4
-    U0 --> U6["U-6 · 27 rows · SAF-T · ERD<br/>pulled forward, parallel with wave C"]:::wave
+    U0 --> U6["✅ U-6 · 27 rows · SAF-T · ERD<br/>91f43a4 · 09-07 (D-47)"]:::done
     S2 --> U6
-    U5 & U6 --> V["Phase verification<br/>AC-2 + AC-7 headline"]:::gate
+    U0 --> U5["✅ U-5 · receipt render + digest<br/>3ef59b9 · 09-08 (D-14)"]:::done
+    U1 & U2 & U3 & U5 & U6 --> US1["✅ U-S1 · migration 0002<br/>a71b588 · 09-22 · contract 1.3.0"]:::done
+    US1 --> U4A["✅ U-4a · money · tax · S-3<br/>95fccda · 09-23"]:::done
+    U4A --> U4B["✅ U-4b · finaliseSale<br/>67e3c1a · 09-27 · 1.4.0"]:::done
+    U4B --> U4C["✅ U-4c · replay · projections<br/>58f87ca · 09-27 · 1.5.0"]:::done
+    U4C --> U4D["✅ U-4d · corrections<br/>2cd1222 · 09-30 · 1.6.0"]:::done
+    U4D --> V["✅ Phase verification V-1…V-8<br/>CI 36750485869 · both legs"]:::done
+    V --> CP["✅ Checkpoint · 09-30<br/>build/2b-checkpoint"]:::gate
 
     classDef done fill:#14532d,stroke:#4ade80,stroke-width:2px,color:#dcfce7
-    classDef unproven fill:#5c1a1a,stroke:#f87171,stroke-width:2px,color:#fee2e2
-    classDef human fill:#5c2c06,stroke:#e9a23b,color:#ffe8c2
-    classDef spike fill:#3d2c5c,stroke:#b08fe0,color:#efe4ff
-    classDef wave fill:#1b4332,stroke:#52b788,color:#d8f3dc
     classDef gate fill:#2d6a4f,stroke:#95d5b2,stroke-width:3px,color:#ffffff
 ```
 
-**Critical path:** ~~P-1 → S-2~~ → **U-2 → U-4 → U-6.** P-1 and S-2 are **closed**, so the critical path now starts at **U-2**, and wave B (U-1, U-2, U-3) is unblocked and runs in parallel.
+**Critical path, as it actually ran:** U-0 → wave B (U-1, U-2, U-3 in parallel, with U-5 and U-6
+alongside) → U-S1 → U-4a → U-4b → U-4c → U-4d → phase verification. The U-4 sub-units were strictly
+serial (D-93): each one's contract was the next one's input.
 
 ---
 
@@ -430,6 +437,15 @@ a real smoke test of the built artifact, not a re-read of green unit tests.
 | **V-6** | Attempt `UPDATE` and `DELETE` on journal rows through every application path; all fail. Reviewer confirms no mutating SQL in the data layer. | AC-1 | code-reviewer + verifier |
 | **V-7** | Re-render a historical receipt after a VAT-rate change; identical to as-issued. Digest matches. | AC-3, AC-15 | verifier |
 | **V-8** | `docs/COMPLIANCE-MAP.md` accounts for all **27** rows; `docs/SAFT-SUFFICIENCY.md` covers all **16** mandatory elements + `ctLine`; every unmapped element has a failing or pending test. `docs/ERD.md` exists. | AC-12, AC-14, AC-16 | code-reviewer |
+
+> ✅ **Result, 2026-09-30: all eight pass.** Phase harness on `verify/2b-phase-202609301200`, CI run
+> `36750485869` green on both legs. V-1 dump sha `fecca3c981f43cc3` (two tenants, three registers,
+> corrections, a VAT change, rollbacks, a concurrent burst; re-replay unchanged) · V-2 authority cores
+> 16/16, v1.0.9 whole pipeline *Signature check OK*, negative control fails (value-check `transType`
+> and dev-cert findings expected — D-109) · V-3 chains intact from `"0"` · V-4 gap-free 1..14 ·
+> V-5 cross-verify false, subject ≠ `companyIdent` · V-6 **application layer only**, 250 attempts, 0
+> executed (D-108) · V-7 byte-identical after 25 → 20 % · V-8 27/27, 16 + `ctLine`, ERD both ways.
+> Detail: `SUMMARY.md` in this folder.
 
 **Definition of Done for 2b:** independent code review → V-1…V-8 pass on the built artifact → **the
 verifier confirms the rendered artifact.** (Written as "human confirms" under agent-team 1.x;
@@ -459,6 +475,9 @@ pending,"** never silently "done."
 | **⚠️ Upstream: `SPEC.md` approved** | **human** | ✅ `455d5fc` |
 | **⚠️ Upstream: `RESEARCH.md` reviewed** | **human** | ✅ `6e3ac80` |
 | **Plan approved** | **human** | ✅ **approved 2026-09-02** |
+| **All build units merged** | tech-lead | ✅ U-0…U-6, U-S1, U-4a…U-4d — last merge `2cd1222`, 2026-09-30, contract **1.6.0** |
+| **Phase verification V-1…V-8** | verifier + code-reviewer | ✅ **all pass 2026-09-30** — CI `36750485869` both legs (§8) |
+| **Checkpoint** | solution-lead | ✅ 2026-09-30 — `SUMMARY.md`, `OUTCOME.md`, D-108…D-112 |
 
 > **An unapproved plan does not proceed to `/agent-team:build`.** Record approval as its own commit,
 > per this project's convention.
@@ -471,6 +490,10 @@ P-3's email; 2b builds to AC-5 as written either way) · **SPEC O-4** (infrastru
 management, backup, § 15 nr. 1–2 — a live obligation, deferred with eyes open, and it must be
 sequenced before Milestone 1 exits).
 
+> ✅ **Superseded 2026-09-15:** `.planning/STRATEGY.md` now exists (D-88). 2b still closed with no
+> prediction to check, because it was specced before the strategy — see `OUTCOME.md`. The note below
+> is kept as written.
+>
 > **⚠️ Still no `.planning/STRATEGY.md`.** 2b is the **fourth** consecutive item closing without a
 > business objective or key result, so no truthful `OUTCOME.md` can be written for it either.
 > `/agent-team:product-strategy` must run **before item 3 is specced** — the SPEC's waiver expires

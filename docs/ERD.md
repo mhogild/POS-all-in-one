@@ -4,7 +4,9 @@
 (SPEC **AC-16**, PLAN §6 U-6). `docs/ARCHITECTURE.md` said *"no ERD yet, and that is correct —
 the first one is item 2b's deliverable, drawn from the frozen event contract."* This is it.
 
-**Drawn from:** `docs/CONTRACT.md` **v1.3.0** (the frozen contract, §3; drawn at v1.2.0 and brought up to v1.3.0 with `0002`) ·
+**Drawn from:** `docs/CONTRACT.md` **v1.3.0** (the frozen contract, §3; drawn at v1.2.0 and brought up to v1.3.0 with `0002`),
+**re-checked against v1.6.0** at the item-2b checkpoint (2026-09-30) — contract 1.4.0…1.6.0 (U-4b, U-4c, U-4d) added
+behaviour and no migration, so no table or column changed ·
 **checked against:** the schema `db/migrations/0001_event_core.sql` and
 `db/migrations/0002_saft_and_replay_corrections.sql` build together, as they actually stand.
 
@@ -320,8 +322,12 @@ erDiagram
 ```
 
 **No foreign keys, on purpose.** A projection is a pure function of the event stream and is rebuilt,
-not edited; a foreign key would make a rebuild depend on delete order. They are the three tables
-outside the protected set that a later unit *is* expected to mutate.
+not edited; a foreign key would make a rebuild depend on delete order. They are mutable — but they
+are **not** the only mutable tables. The rule (D-15, `docs/CONTRACT.md` §7.5) is an allowlist of
+**five protected journal tables** — `journal_event`, `journal_transaction`, `transaction_line`,
+`transaction_payment`, `rendered_receipt` — that no application path may `UPDATE` or `DELETE`.
+Everything else stays mutable: these three projections, `consecutive_number_counter` (§7.6 requires
+`UPDATE … RETURNING`), `chain_segment` (AC-11 sets `closed_at`), and the dimension tables.
 
 ---
 
@@ -371,6 +377,9 @@ Named so the gap is visible rather than discovered:
   is item 3; the rest are recorded in the sufficiency proof with their dispositions.
 * **No database-level GRANTs and no backup posture** — SPEC **O-4**'s named residue
   (bogføringsloven § 15 nr. 1–2), deferred with eyes open and sequenced before Milestone 1 exits.
+  The same residue covers the protected set above: there are **no triggers, no `REVOKE` and no role
+  separation**, so the five protected tables are protected at the **application layer only** — a raw
+  driver connection can `UPDATE` or `DELETE` them (D-108). Never read this diagram as "DB-protected".
 * **No constraint names or `CHECK` bodies.** The comments above summarise the bounds. The migrations
   are the authority for the exact expressions, and `tests/db/migration-0002.test.ts` executes them.
 
@@ -380,6 +389,9 @@ Named so the gap is visible rather than discovered:
 
 Drawn 2026-09-05/06 from `docs/CONTRACT.md` v1.2.0 and `db/migrations/0001_event_core.sql` at
 `build/2b-u6-compliance`. Brought up to `db/migrations/0002_saft_and_replay_corrections.sql` on
-2026-09-15 at `build/2b-us1-schema`, with the test changed in the same commit. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
+2026-09-15 at `build/2b-us1-schema`, with the test changed in the same commit. Re-checked 2026-09-30 at the
+item-2b checkpoint (`build/2b-checkpoint`, after U-4d's merge `2cd1222`, contract v1.6.0): `db/migrations/`
+still holds exactly `0001` and `0002`, so every entity and column stands; §4's mutability sentence was
+corrected to D-15's five-table rule, and §6 now states that the protection is application-layer only. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
 (`tools/authority/saf-t.zip`, read 2026-09-05) and **technical description v1.5.3** (March 2025,
 `tools/authority/technical-description-v153.pdf`, read 2026-09-05 with `pdftotext -raw`).

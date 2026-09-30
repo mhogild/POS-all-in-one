@@ -9,6 +9,17 @@ originally scoped unit.
 
 ## B-1 · Re-pin to technical description **v2.0** (18/08/2026)?
 
+> **Status 2026-09-30 (item-2b checkpoint): closed for 2b's impact, OPEN for the re-pin.**
+> v2.0 was read in full on 2026-09-15 (`.planning/event-core-sale-contract/B1-V20-DELTA.md`): **no
+> field-level change for anything 2b froze** — the eleven signed fields, the construction, chaining,
+> per-CVR numbering, `ctLine`, the 16 mandatory elements, code list v1.3.0 and XSD v1.0.4 are all
+> unchanged (**D-90**). The text below ("not read") is historical.
+> **The re-pin itself is deferred (D-112):** v2.0 states no effective date, and deciding which version
+> is *in force* is an ESCALATION **S-5** question. It waits for a date from Skattestyrelsen (an email
+> only the human may send) or for the Danish advisor already needed for U15. v2.0's real deltas are
+> carried on the ROADMAP rows they land on: **item 16** (no date fallback; empty elements excluded; a
+> single export file; training sales keep `ctLine`) and **item 10** (`paymentRefID` uniqueness).
+
 **Raised:** 2026-09-02, during item 2b's P-1 vendoring. **Not in 2b's scope.**
 
 `PLAN.md` §4 and `docs/CONTRACT.md` pin **v1.5.3 / v1.5.2 / v1.3.0**. While reading the supplier
@@ -56,3 +67,25 @@ if S-2 comes back empty.
 > S-2 did leave a consequence for U-4 that is *not* backlog and *is* in scope: the authority
 > applies `abs()` before the `amntTp` sign, so a leading `-` is silently swallowed and the XSD
 > won't catch it. Recorded at `PLAN.md` §2 P-D7.
+
+---
+
+## B-3 · The public/internal module boundary is documentation-only
+
+**Raised:** 2026-09-30, item 2b's V-8 phase review (finding h). **Not in 2b's scope. Logged: D-111.**
+
+`docs/CONTRACT.md` declares which exports are public (`finaliseSale`, `recordCorrection`,
+`RecordCorrectionInput`, `CorrectionLineInput`, `TRANS_TYPE`, …) and which are internal
+(`recordTransaction`, `claimCorrectionKindIssuer`, `copenhagenRendering`, `assertVatMatchesRate`, …).
+**Nothing enforces it**: there is no barrel module (`src/index.ts`) and no `package.json` `exports`
+map, so any file can import an internal symbol. `recordTransaction`'s issued-kind guard (D-107 #8)
+limits the damage for the one symbol where it matters most, but only at runtime.
+
+**Open questions, for whoever picks it up:**
+- A barrel plus an ESLint `no-restricted-imports` rule, or a `package.json` `exports` map (only bites
+  once the core is consumed as a package — likely when item 4's client/API split lands)?
+- Do tests keep deep-import access to internals (they test `copenhagenRendering` directly today)?
+
+**Sequencing note:** worth doing **before item 4** exposes the core to a second codebase layer; it is
+also the natural place to make item 5's S-1 tripwire structural (no route may import
+`recordCorrection` until manager-PIN auth lands — D-107).
