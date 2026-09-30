@@ -2605,3 +2605,90 @@ longer satisfies it.
 > PIN) owns who may refund.** Exposing `recordCorrection` through any route — HTTP, IPC, a till UI, a
 > CLI — **before item 5 lands is an ESCALATION S-1 stop.**
 **Confidence:** as stated per call above.
+
+## D-108 · Item 2b closes with SPEC O-4 OPEN: journal immutability is application-layer only
+**Date:** 2026-09-30 · **Phase:** checkpoint (solution-lead) · **Source:** phase verification V-6, and the V-6/V-8 phase review
+**Decided:** Close item 2b with **O-4 open**, and write the limit into every document that describes
+the append-only guarantee (`docs/CONTRACT.md` §7.5, `docs/ERD.md` §6, `docs/COMPLIANCE-MAP.md` J-14,
+`CLAUDE.md`, `ROADMAP.md`). The protection that exists is the runtime guard (`appendOnly()`), the
+`lint:append-only` text scan over `.ts` under `src/` and `db/` (migrations deliberately excluded), and
+the tests. V-6 proved exactly that layer: **250 mutation attempts through application paths, 0
+executed.** There are **no triggers, no `REVOKE` and no role separation**, so a raw driver connection
+can `UPDATE` or `DELETE` a journal row. **O-4 must close before Milestone 1 exits**, and until it does
+the journal is never described as "DB-protected".
+**Because:** SPEC §2's J-14 ratification made infrastructure-level controls a named residue, and 2b
+built what it scoped. What was missing was the *wording*: several documents said "protected" without
+saying at which layer, which is how an application-only guarantee gets quoted as a database one.
+**Alternative not taken:** Adding triggers or a `REVOKE`/role split now, inside the checkpoint. That is
+a migration, a new security surface (deployment roles and credentials — ESCALATION S-1/S-2 territory)
+and a change CI must prove on Postgres 17; it is a build unit, not a record fix.
+**Reversal cost:** n/a for the wording. Closing O-4 later is a migration plus a deployment-role design:
+**cheap before GA** (no real journal data, D-87), expensive after.
+**Confidence:** high that it is open and must be said; the *design* of the close is not decided here.
+
+## D-109 · V-2 counts as PASSED on the signature; item 16 gates any real SAF-T export
+**Date:** 2026-09-30 · **Phase:** checkpoint (solution-lead) · **Source:** phase verification V-2
+**Found:** Skattestyrelsen's validation script **v1.0.9, whole pipeline**, on a SAF-T file carrying our
+signatures: **Signature check OK**, and the negative control (a tampered signature) fails as it should.
+The authority's cores accepted **16/16**. The same run's **value check** reports
+`NO_RELATION_TO_BASICS_FOUND` / `WRONG_PREDEFINED_BASIC_USED` on `transType` for **every**
+transaction, and the **Certificate check** fails on the dev certificate.
+**Decided:** V-2 (AC-7) is **passed** — AC-7 is about the signature, and the value and certificate
+findings are the limits `docs/AC-7-VERIFICATION.md` §2 names in advance (no XML writer and no `basics`
+rows — O-20; a self-signed dev certificate — `CERTIFICATE_NOT_TRUSTED_ISSUER` et al.). Both are
+routed: **ROADMAP item 16 gates any real SAF-T export** — it must emit the `basicType` 11 `basics` rows
+that `transType` points at (O-20) before a value check can pass — and **a real OCES3 VOCES certificate
+path is unproven** (no real certificate has signed anything; the live-OCSP path has never run). Both
+are written into item 16's row and `CLAUDE.md`.
+**Alternative not taken:** Calling V-2 "review pending" because the pipeline is not fully green. That
+would make AC-7 unpassable until item 16 exists, which is not what AC-7 says.
+**Reversal cost:** none — this is a classification of evidence. **Confidence:** high on the signature;
+the item-16 and OCES3 claims are "unproven", not "known broken".
+
+## D-110 · A correction counts +1 in the projections' `transaction_count`; left as built, decided at item 7
+**Date:** 2026-09-30 · **Phase:** checkpoint (solution-lead) · **Source:** U-4d verifier observation, carried in RUN.md's log
+**Found:** `proj_register_day_totals` and `proj_seller_totals` count a correction as **one more
+transaction** (its amounts subtract via `D`; the count still increments). `docs/CONTRACT.md` §7.12 is
+**silent** on whether a count means "finalised journal rows" or "sales".
+**Decided:** Leave the behaviour exactly as built and **decide at item 7** (day-end reporting &
+Z-report), the first consumer that prints a count. Recorded as an entry question on item 7's ROADMAP row.
+**Because:** Both readings are defensible — the journal genuinely holds one more numbered, signed
+transaction; a Z-report's "number of sales" may want it excluded or shown separately — and the answer
+depends on what the Z-report must show, which 2b did not specify. Changing it now would move V-1's
+byte-identical dump for no consumer.
+**Alternative not taken:** Excluding corrections from the count now, or adding a separate correction
+count column (a migration).
+**Reversal cost:** cheap before GA — projections are rebuildable from the journal by design (AC-2).
+**Confidence:** medium — the deferral is right; the eventual answer is open.
+
+## D-111 · Classify five unnamed exports without a version bump; the public/internal boundary stays documentation-only (BACKLOG B-3)
+**Date:** 2026-09-30 · **Phase:** checkpoint (solution-lead) · **Source:** V-8 phase review, finding h
+**Decided:** In `docs/CONTRACT.md`: `RecordCorrectionInput` and `CorrectionLineInput` are **public**
+(they are `recordCorrection`'s parameter types — a caller cannot use the public entry point without
+them), and `TRANS_TYPE` is **public** (§7.9's signed-forever vocabulary as a constant; importing it is
+safer than retyping it). `copenhagenRendering` and `assertVatMatchesRate` are **internal** — exported
+for their unit tests only; their behaviour is contracted through `finaliseSale` (§3.3, §7.11).
+**Contract stays 1.6.0**: naming an existing export moves no code, shape or behaviour.
+The wider gap — **the boundary is documentation-only**: no barrel module and no `package.json`
+`exports` map, so nothing stops an import of an internal symbol — goes to `BACKLOG.md` **B-3**.
+**Alternative not taken:** A 1.6.1 bump (a version for no change dilutes what a version means);
+marking everything internal (leaves `recordCorrection` without a typed input); building the barrel now
+(a structural change to every import, outside a checkpoint's remit).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-112 · Do NOT re-pin the technical description to v2.0 at this checkpoint — reverses D-90's instruction
+**Date:** 2026-09-30 · **Phase:** checkpoint (solution-lead) · **Source:** U-4d round-2 review carry-over (RUN.md)
+**Decided:** `docs/CONTRACT.md` §1 **stays pinned at v1.5.3**. D-90 said the checkpoint would re-pin
+to v2.0. U-4d's round-2 review raised that v2.0 publishes **no effective date**, and which version is
+*in force* is a statutory-applicability question with compliance liability — **ESCALATION S-5
+shaped**. The re-pin waits for either a stated effective date from Skattestyrelsen (the optional
+`digital.salg@sktst.dk` question at the end of `B1-V20-DELTA.md` — outward-facing, so the human's to
+send) or the Danish advisor already needed for U15. `BACKLOG.md` B-1 is updated: **closed for 2b impact
+(D-90), open for the re-pin.** D-90's other instruction is carried out now: v2.0's item-16 deltas (no
+date fallback, empty elements excluded, a single export file, training sales keep `ctLine`) and item
+10's (`paymentRefID` uniqueness) are written into those ROADMAP rows.
+**Because:** D-90 found **no field-level change for 2b**, so staying on v1.5.3 costs 2b nothing, while
+re-pinning asserts v2.0 is the applicable text — which nobody on the team can establish.
+**Alternative not taken:** Re-pinning as D-90 said.
+**Reversal cost:** cheap — a one-row pin change and a provenance line, whenever the date is known.
+**Confidence:** high that deferring is right.

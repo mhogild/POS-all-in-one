@@ -14,17 +14,17 @@
 | 2b · U-4b finalise | ✅ **MERGED `67e3c1a` 2026-09-27.** Review BLOCKED once (6 findings; HIGH = cross-tenant idempotency leak, D-99), then CLEARED twice. Verifier VERIFIED (CI `36299892459`): tenant boundary, 11 signed fields re-derived, 12 concurrent finalisations peak 10 on PG17, TZ/DST byte-identical. Contract **1.4.0**. D-98…D-103 |
 | 2c · U-4c replay & projections | ✅ **MERGED `58f87ca` 2026-09-27.** Review CLEARED (4 findings, all fixed); verifier **VERIFIED** (CI `36322453026`) with its own hand-typed expected dump. Contract **1.5.0**. AC-2 proven except `D`-subtracts → D-106 |
 | 2d · U-4d corrections | ✅ **MERGED `2cd1222` 2026-09-30.** Review: R1 CLEARED (F-1…F-5 fixed), R2 BLOCKED on F-6 (series gap via joined tx handle → root `DbDriver` required), R3 CLEARED. Verifier VERIFIED 5/5 on final head (CI `36745714290`): D subtracts (hand-typed, dump `513e4591d5c9a1a6`), V-1/V-3 over corrections, PG17 lock wait observed + sequential control, refusals write nothing, authority 14/14. D-106 gate retired. Contract **1.6.0**. D-107 |
-| — checkpoint carry-over | S-5 check before re-pinning to v2.0 (no effective date published) — raised by R2 review |
+| — checkpoint carry-over | ✅ **Handled at checkpoint: re-pin to v2.0 NOT done** — no effective date published, S-5-shaped (D-112); BACKLOG B-1 stays open for the re-pin |
 | — | (superseded by D-93: U-4 splits into U-4a…U-4d, rows above) |
-| 3 · Phase verification V-1…V-8 | ⬜ |
-| 4 · Checkpoint (CLAUDE.md current state, PLAN §7 diagram, worktree cleanup) | ⬜ |
+| 3 · Phase verification V-1…V-8 | ✅ **ALL PASS 2026-09-30.** Harness on `verify/2b-phase-202609301200` (verify-only, not merged), CI `36750485869` green both legs; `main` CI `36746896117` green both legs. V-1 byte-identical replay, two tenants / three registers, corrections, VAT change, rollbacks, concurrent burst — sha `fecca3c981f43cc3`, re-replay unchanged · V-2 authority cores 16/16; **v1.0.9 whole pipeline** *Signature check OK* on a SAF-T file with our signatures, negative control fails (value-check `transType` + dev-cert findings expected → item 16, D-109) · V-3 chains intact from `"0"` · V-4 gap-free 1..14 with interleaved PG burst + rollbacks · V-5 two tenants, cross-verify false, subject ≠ `companyIdent` · V-6 **application layer only**, 250 mutation attempts, 0 executed (D-108) · V-7 byte-identical re-render after 25→20 % · V-8 COMPLIANCE-MAP 27/27, SAFT-SUFFICIENCY 16 + `ctLine`, ERD column test both ways |
+| 4 · Checkpoint (CLAUDE.md current state, PLAN §7 diagram, worktree cleanup) | ✅ **2026-09-30**, branch `build/2b-checkpoint` (awaiting independent review + driver merge). 2b `SUMMARY.md` + `OUTCOME.md`; ROADMAP ▶ moved; README, ARCHITECTURE (*As built*), PLAN §7–§9, CLAUDE.md rewritten; V-8/V-6 review doc fixes a–i; D-108…D-112; BACKLOG B-1 updated, B-3 added. Worktree removal is the driver's, after merge |
 
 ## Running in parallel with 2b (no dependency on 2b code)
 | Track | State |
 |---|---|
 | B-1 · read SAF-T technical description v2.0 → `B1-V20-DELTA.md` | ✅ NO IMPACT ON 2b (D-90); vendoring reviewed clean in U-S1 R2 |
 | `/product-strategy` → `.planning/STRATEGY.md` | ✅ adopted (D-88); retail made first-class on founder's intent (D-89) |
-| U-4 readiness brief → `U4-BRIEF.md` | 🟡 running (tech-lead) |
+| U-4 readiness brief → `U4-BRIEF.md` | ✅ adopted (D-93) — U-4 split into U-4a…U-4d |
 
 ## Queued after 2b (human direction, 2026-09-15)
 - **Checkout UI prototype**, pulled forward from item 4's discovery. Runs straight after 2b's
@@ -35,5 +35,6 @@
 - No `git push -q`. Read push output.
 
 ## Log
+- 2026-09-30 — **Item 2b CLOSED.** Phase verification V-1…V-8 all pass; checkpoint written on `build/2b-checkpoint`. Carry-forwards logged D-108 (O-4 open, application-layer only), D-109 (item 16 gates real export; OCES3 unproven), D-110 (correction +1 in `transaction_count` → item 7), D-111 (export classification, boundary → B-3), D-112 (v2.0 re-pin deferred). **Budget reached — the run's stop condition (2b closed and checkpointed) is met.** Next per human direction: checkout UI prototype, then item 3.
 - 2026-09-30 — U-4d merged; all 2b build units on `main`. Phase verification V-1…V-8 next. Carry to item 7: a correction counts +1 in `transactionCount` (§7.12 silent) — verifier observation.
 - 2026-09-15 — run resumed after a week idle (last commit 2026-09-08). State reconstructed from git.

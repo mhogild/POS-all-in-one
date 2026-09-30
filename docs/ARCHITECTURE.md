@@ -1,9 +1,10 @@
 # Architecture — POS-all-in-one
 
-> **Status: seed, not a design.** Written at `/new-project` (Level 1) only to inform roadmap
-> ordering. Component boundaries here are deliberate and load-bearing; the internals are not
-> decided. solution-lead fleshes this out at the first `/checkpoint`, from what was actually built.
-> **A stale diagram is a bug** — see the `agent-team:diagrams` skill.
+> **Status: part built, part target.** The **event core is built** (item 2b, 2026-09-30) and is
+> drawn from the code in **"As built"** below. The *Component view* and *Critical path* further down
+> are still the Level-1 target for the product around it — client, API, staff identity, payments,
+> devices, exports — none of which exists yet. **A stale diagram is a bug** — see the
+> `agent-team:diagrams` skill.
 >
 > Derived from `PROJECT.md` §5 (constraints) and §6 (risks).
 >
@@ -31,6 +32,14 @@
 > **certificate** is *us*, `companyIdent` is the **café's CVR**. Open question 9 is added for chain
 > continuity across certificate rotation. Source:
 > `.planning/vendor-registration-regime/FINDINGS.md` (§3.2, §4.1).
+>
+> **Checkpoint 2026-09-30 (item 2b).** The first checkpoint with code behind it. Added **"As built"**:
+> the module map of `src/` and the finalisation sequence exactly as `src/core/finalise.ts` runs it
+> (allocate → format → sign → render → append → project, one transaction). Re-scored the open
+> questions (2 and 8 answered by the build, 9 half-answered), and replaced "candidate stack" with
+> the stack the core actually runs on. Stated the one limit that must not be lost: **journal
+> immutability is application-layer only** until SPEC O-4 closes (D-108). Source:
+> `.planning/event-core-sale-contract/SUMMARY.md`.
 
 ## The one idea
 
@@ -82,7 +91,111 @@ If any part of the system mutates a sale in place, that is an architecture viola
 > digest to a signer that hashes again. A textbook-correct single-hash signature **cannot be
 > verified by the authority**. `CONFIRMATIONS.md` §6 has the exact canonical form and both traps.
 
-## Component view
+## As built — the event core (item 2b, 2026-09-30)
+
+Everything in this section exists on `main` (last merge `2cd1222`, contract **v1.6.0**) and was
+proven by phase verification V-1…V-8 (`.planning/event-core-sale-contract/SUMMARY.md`). It is a
+**library**, not a service: there is no API, no client and no route yet — the first caller is the
+checkout work (prototype, then item 4). Everything in the *Component view* further down that is not
+in this diagram is **still target architecture, unbuilt**.
+
+```mermaid
+flowchart TB
+    subgraph entry["Public entry points — src/core"]
+        FIN["finaliseSale(db, deps, sale)<br/>finalise.ts"]
+        COR["recordCorrection(db: DbDriver, deps, input)<br/>correction.ts · root driver only"]
+        REP["replayEvents / replayCompany<br/>replay.ts"]
+    end
+
+    subgraph core["Domain — src/core"]
+        BODY["shared finalisation body<br/>ONE frozen order (CONTRACT §7.4)"]
+        MONEY["money.ts · bigint minor units"]
+        TAX["tax.ts · TaxRuleV1 on the line<br/>deriveCtLineVat"]
+        PROJ["projections/ · pure over the journal<br/>register-day · tender · seller"]
+    end
+
+    subgraph infra["Mechanisms"]
+        NUM["numbering/ · counter allocator<br/>per CVR · SELECT … FOR UPDATE"]
+        FMT["format/canonical.ts<br/>11 signed fields, verbatim"]
+        SIG["signing/ · dev-key driver<br/>SHA-512(SHA-512(msg)) · RSA-3072<br/>key per (company, register)"]
+        CHAIN["signing/chain.ts · walkChain<br/>per (company, register), seed '0'"]
+        RND["receipt/render.ts · deterministic<br/>digest is an append-time input"]
+        JR["journal/repository.ts<br/>append + read only"]
+        AO["journal/append-only.ts<br/>appendOnly() runtime guard"]
+    end
+
+    subgraph db["Postgres 17 (CI) · PGlite (local) — one Db port"]
+        JT[("5 protected tables<br/>journal_event · journal_transaction<br/>transaction_line · transaction_payment<br/>rendered_receipt")]
+        MUT[("mutable: counter · chain_segment<br/>signing_key (public half) · dimensions")]
+        PT[("proj_* · rebuildable")]
+    end
+
+    FIN --> BODY
+    COR -->|"resolves lines from the original"| BODY
+    BODY --> MONEY & TAX
+    BODY --> NUM --> MUT
+    BODY --> FMT --> SIG
+    BODY --> RND
+    BODY --> JR --> AO --> JT
+    BODY --> PROJ --> PT
+    REP -->|"reads recorded rows; never re-allocates nr"| JR
+    REP --> PROJ
+    CHAIN -.->|"verifies"| JT
+```
+
+**What the picture must not be read as:**
+
+- **The journal is protected at the application layer only** (D-108, SPEC O-4). `appendOnly()` and
+  the `lint:append-only` scan stop application code; **no trigger, `REVOKE` or role separation**
+  exists, so a raw driver connection can mutate a protected table. Closing that is O-4, and it must
+  close before Milestone 1 exits.
+- **The private key never touches the database.** `signing_key` holds the public half; the private
+  half arrives through a `PrivateKeyProvider` (in-memory or environment). Only a **self-signed dev
+  certificate** has ever signed anything — a real OCES3 VOCES path is unproven (D-109).
+- **No SAF-T writer exists.** `docs/SAFT-SUFFICIENCY.md` proves the data suffices; the writer is
+  ROADMAP item 16.
+- **No caller authorisation.** `recordCorrection` records any refund the policy allows; exposing it
+  through any route before item 5's manager PIN is an ESCALATION **S-1** stop (D-107).
+
+### Finalisation, as built — one transaction, fixed order
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Caller (till, later)
+    participant F as finaliseSale / recordCorrection
+    participant N as Counter allocator
+    participant S as Signer (key per company+register)
+    participant R as Receipt renderer
+    participant J as Journal (append-only)
+    participant P as Projections
+
+    C->>F: sale (client eventId, lines, tenders, taxRule per line)
+    F->>F: I-1 NFC · I-2 validate (every refusal here, before any number)
+    Note over F,P: BEGIN — everything below is one transaction
+    F->>J: I-4 idempotency pre-check on eventId (a retry must not burn a number)
+    F->>N: 1 · allocate nr (per CVR, row lock)
+    F->>J: read chain segment + tip AFTER the lock
+    F->>F: 2 · canonical message (11 fields, previous signature first)
+    F->>S: 3 · sign, bind key id
+    F->>R: 4 · render → bytes, digest, renderer version
+    F->>J: 5a event · 5b transaction (carries the digest) · 5c lines, tenders
+    F->>J: 6 · rendered_receipt (after 5b, FK)
+    F->>P: 7 · project (recomputed from journal rows)
+    Note over F,P: COMMIT — a rollback anywhere consumes no number (V-4)
+    F-->>C: FinalisationResult (nr, signature, chain segment, receipt …)
+```
+
+A **correction** runs the same body: the kind supplies `transType` (`FULL_CANCELLATION` /
+`PARTIAL_REFUND`), `amntTp = D`, the C-05 reference to the original, and a `resolveBody` that reads
+the original's lines from the journal under the lock. The original stays in the journal and in the
+chain — nothing is updated.
+
+## Component view — the target product (mostly unbuilt)
+
+The *As built* section above is the part of this picture that exists. Everything else here is still
+the Level-1 target that later items build toward.
+
 
 ```mermaid
 flowchart TB
@@ -186,10 +299,13 @@ produce byte-identical projections.
 one, **finalisation within a single register is inherently serialised**. That is a real constraint
 on concurrency (open question 2 below) and the largest known threat to offline-first (question 5).
 
-## Candidate stack — proposed, not decided
+## Stack — decided for the core (item 2b), still candidate around it
 
-Stack is tech-lead's call at the first `/plan`; recorded here only so the roadmap's estimates and
-ordering mean something.
+**Decided and built (PLAN P-D1…P-D10, CONTRACT §9):** TypeScript on **Node 24 LTS**, npm, Vitest;
+**Postgres 17** as the store, with **PGlite** for local and in-process tests behind one `Db` port;
+plain numbered SQL migrations (`0001`, `0002`) with a checksumming runner, no ORM; CI runs the whole
+suite on both drivers on every push. The rows below for client, API and desktop shell are still
+**candidates**, as first proposed.
 
 | Layer | Candidate | Why it fits the constraints |
 |-------|-----------|------------------------------|
@@ -210,9 +326,10 @@ Re-scored at checkpoint 2026-08-22 against item 2a's confirmations, and again at
    contain (R1). The four confirmations that gated the schema freeze (**U0, U1, U3, U4**) are
    **all closed** by item 2a; `CONFIRMATIONS.md` §11 records the verdict *"the event contract may
    freeze"*, subject to human approval. Authority: `FIELD-CONTRACT.md` §A as revised (27 rows).
-2. ⬜ Whether projections rebuild synchronously in-transaction or asynchronously — affects tab
-   latency under concurrent staff. **Now interacts with signing:** finalisation is serialised per
-   register regardless of how projections rebuild.
+2. ✅ **Answered by the build (U-4c, 2026-09-27): synchronously, in the finalisation
+   transaction** — step 7 of the frozen order, recomputed from the journal rows just written, so a
+   committed sale and its projections can never disagree. Replay rebuilds the same tables from the
+   journal. Tab latency under real load is untested (no tabs exist yet — item 6).
 3. ✅ **Answered — and corrected 2026-08-22 to two distinct scopes.** Neither guarantee is global:
    - the **consecutive transaction number** is unique per **CVR** (§ 64 nr. 2 litra b);
    - the **signature chain** links *"the last receipt for the same company in the same cash
@@ -258,7 +375,10 @@ Re-scored at checkpoint 2026-08-22 against item 2a's confirmations, and again at
    operator's terminal setup?** Constrains the payment port's contract (R3) and sits in tension with
    C2's "payments start unintegrated" (`RESEARCH.md` §8.2, U8). **Not re-read by item 2a** — out of
    its scope, still open.
-8. 🆕 **Does our signer reproduce Skattestyrelsen's double-hash construction byte-for-byte?**
+8. ✅ **Answered 2026-09-02 (S-2) and at phase verification 2026-09-30 (V-2):** the authority's
+   own v1.0.9 pipeline reports *Signature check OK* on our signatures, and byte-equality against
+   the S-2 reference vectors pins the exact construction. *(Original question kept below.)*
+   **Does our signer reproduce Skattestyrelsen's double-hash construction byte-for-byte?**
    Not a design question — an **acceptance test**. The authority publishes a signature validation
    script and a sample `saf-t.zip`, and names "not using it" as a classic pitfall. **D1's dev-key
    signer is not done until it validates against that script** (`CONFIRMATIONS.md` U11). Belongs to
@@ -271,6 +391,9 @@ Re-scored at checkpoint 2026-08-22 against item 2a's confirmations, and again at
    (`FINDINGS.md` §4.1, U16 — the reading there is inference from field semantics, not a stated
    rule). 2b's job is **not** to resolve it, but the schema must not foreclose it: `keyVersion` is
    load-bearing, and **chain segment boundaries must be representable**.
+   🟡 **Half-answered by 2b:** segments *are* representable — `chain_segment` rows carry the key
+   and `closed_at`, and `walkChain` walks across them. **Whether** the chain continues or re-seeds
+   at rotation is still U16, unanswered by any source.
 
 > **The ERD is `docs/ERD.md`.** It was item 2b's deliverable (U-6), drawn from the frozen event
 > contract, and is machine-checked against every migration in `db/migrations/` (currently `0001`

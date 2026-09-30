@@ -1,74 +1,74 @@
 # POS-all-in-one
 
-An all-in-one point-of-sale product (working title) for Danish cafés and small restaurants, in
-early construction.
+An all-in-one point-of-sale product (working title) for Danish cafés and small restaurants — and,
+by the founder's intent, small local retail (D-89) — in early construction.
 
-At this stage the repository holds the **agent team** used to build the product — a set of
-specialised Claude Code agents and a phased, context-engineered workflow — plus the planning
-record. **No application code exists yet.**
+**Current state (2026-09-30): the event core is built.** Roadmap item **2b** closed with every
+phase-verification check passing. The repository now holds a **TypeScript library** — no API, no
+client and no UI yet — that records a sale the way Danish rules require:
 
-**Current state (2026-09-01):** three research passes are complete and **item 2b — the event core
-& sale contract — is next up.**
+- an **append-only journal** with client-generated IDs;
+- a **consecutive number per CVR**, gap-free across registers;
+- a **digital signature chained per (company, cash register)**, which Skattestyrelsen's own
+  validation script (v1.0.9) reports as *Signature check OK*;
+- **money as integer minor units** and the **tax rule recorded on each line**, so a historical
+  receipt re-renders byte-identically after a VAT-rate change;
+- **corrections** as further signed, numbered transactions — the original is never touched;
+- **idempotent replay** to byte-identical projections (per-register-day, per-tender, per-seller
+  totals).
 
-- **Item 1** (Danish compliance research spike) — done 2026-08-16, **R1 retired**.
-- **Item 2a** (compliance confirmation pass) — **approved 2026-08-27**. The Danish authority sources
-  were opened directly for the first time in this project, which corrected five schema-affecting
-  points and grew the field contract from 17 obligations to **27**. Verdict: *the event contract may
-  freeze*, on four conditions.
-- **Item 9** (vendor & registration regime) — research landed 2026-08-27, ⏳ **at its human review
-  gate**. It answers the product-existence question: **yes, we may lawfully sell this to a Danish
-  café** — no authority licenses or registers POS suppliers under the VAT rules, and Skattestyrelsen
-  says so affirmatively. It also closes the certificate-custody question to a decision (**supplier-
-  held OCES3 VOCES, modelled per-tenant**) and clears 2b on five further conditions.
+What it is **not** yet, stated plainly: the journal is protected at the **application layer only**
+(no database triggers or role separation — SPEC O-4, must close before Milestone 1 exits); **no
+SAF-T export file** can be produced (roadmap item 16); only a **development certificate** has ever
+signed anything; and nothing may expose refunds to a caller until staff authority (item 5) exists.
 
-⚠️ **One thing is open and travels to launch, not to the next item.** Searching the supplier-facing
-surface finds no vendor regime; searching Danish law finds **bogføringsloven § 19**, a real
-pre-market notification duty for suppliers of digital *bookkeeping* systems. Whether a POS is caught
-is genuinely ambiguous. It is **priced, not resolved** (tracked as U15), it does **not** block item
-2b, and it is the highest-value question for a Danish advisor before GA.
+**Next:** a checkout UI prototype (human direction, 2026-09-15), then item 3 (menu & catalogue
+admin). See `ROADMAP.md` → "▶ You are here" and `.planning/event-core-sale-contract/SUMMARY.md`.
 
-⚠️ **There is still no `.planning/STRATEGY.md`**, so no roadmap item traces to a measurable key
-result — three items have now closed without one. That is named deliberately rather than worked
-around; it needs closing before item 3 is specced.
-
-See `ROADMAP.md` → "▶ You are here" and
-`.planning/vendor-registration-regime/SUMMARY.md`.
+⚠️ **One question travels to launch and is the human's:** whether **bogføringsloven § 19**'s
+pre-market notification duty for suppliers of digital bookkeeping systems reaches a POS (U15). It is
+priced, not resolved, and is the top question for a Danish advisor before GA.
 
 ## Start here
 
 - **`PROJECT.md`** — what the product is: users, scope, non-goals, the binding constraints.
 - **`ROADMAP.md`** — the ordered feature queue and the **"▶ you are here"** marker.
+- **`.planning/STRATEGY.md`** — Milestone 1's objectives and key results; every item from 3 on must
+  trace to one.
+- **`.planning/DECISIONS.md`** — every judgement call the autonomous team made, append-only, with
+  reversal cost and confidence.
 - **`.planning/<feature>/`** — the per-feature planning trail (`SPEC` → `RESEARCH` → `PLAN` →
-  `SUMMARY`). Today that is `danish-compliance-research/` (item 1), whose `FIELD-CONTRACT.md` is
-  the checklist the event schema will be held against; `compliance-confirmation-pass/` (item 2a),
-  whose `CONFIRMATIONS.md` is the evidence that contract now rests on; and
-  `vendor-registration-regime/` (item 9), whose `FINDINGS.md` says whether the product may be sold
-  at all and whose key signs its journal. **Start at `vendor-registration-regime/SUMMARY.md`** —
-  it is the most recent, and item 1's is superseded in part by item 2a's.
-- **`docs/ARCHITECTURE.md`** — component and critical-path diagrams (still a **seed**: no code
-  exists yet, so it records constraints the compliance passes established, not a built system).
+  `SUMMARY`). **Start at `event-core-sale-contract/SUMMARY.md`** (item 2b, the most recent); the
+  earlier research passes are `danish-compliance-research/` (item 1), `compliance-confirmation-pass/`
+  (item 2a) and `vendor-registration-regime/` (item 9).
+- **`docs/CONTRACT.md`** — the frozen sale contract (v1.6.0). Read it before changing anything under
+  `db/` or `src/`.
+- **`docs/ARCHITECTURE.md`** — *As built* (the event core, from the code) plus the target product
+  around it. **`docs/ERD.md`** — the schema, machine-checked against the migrations.
+  **`docs/COMPLIANCE-MAP.md`** and **`docs/SAFT-SUFFICIENCY.md`** — where each Danish obligation lands.
 - **The agent team** — **not stored in this repo.** It ships from
   <https://github.com/mhogild/claude-agent-team> as the `agent-team` plugin, pinned in
   `.claude/settings.json`. Run `/agent-team:team-map` for the one-page map: the pipeline
   (`product-strategy → discovery → spec → research → plan → build → review → checkpoint`, plus
-  `retro`/`catchup`), the roster (product-manager, product-designer, tech-lead, coder,
-  frontend-engineer, code-reviewer, verifier, solution-lead, retro), and when to open a fresh
-  context window. Update with `claude plugin update agent-team`.
+  `retro`/`catchup`), the roster, and how phases run as subagents. Update with
+  `claude plugin update agent-team`.
 - **`docs/team-changelog.md`** — why the team is shaped the way it is.
 - **`README-PROVENANCE.md`** — historical: how the team was reconstructed in Aug 2026 before it
-  moved to the plugin. The vendored `.claude/agents/` + `.claude/skills/` copies it describes were
-  deleted 2026-08-27; the plugin is the source of truth now.
+  moved to the plugin.
 
 ## Approach
 
 The workflow is built around context engineering: each phase compacts noisy work into a small
-durable artifact on disk, then the next phase starts in a fresh window seeded by that artifact.
-Human review is concentrated at the highest-leverage points — spec, research, and plan.
+durable artifact on disk, and the next phase starts in a fresh context seeded by that artifact.
+Since agent-team 2.0.0 the team runs **autonomously**: it stops for the human only on the six
+`ESCALATION.md` reasons (security, secrets, production/money/real people, irreversible or
+outward-facing actions, legal interpretation with liability, deception), and logs every other
+judgement call in `.planning/DECISIONS.md` for review after the fact.
 
 ## Development setup
 
-The first application code landed with roadmap item **2b** (build unit U-0): the toolchain, the
-event-core migration, the database port and CI. The frozen contract everything else builds against
+Application code arrived with roadmap item **2b** (2026-09-03 → 2026-09-30): the toolchain, two
+migrations, the database port, CI, and the event core itself. The frozen contract everything else builds against
 is **`docs/CONTRACT.md`** — read it before changing anything under `db/` or `src/`.
 
 ### What you need
@@ -80,8 +80,9 @@ is **`docs/CONTRACT.md`** — read it before changing anything under `db/` or `s
 | *(nothing else)* | | **No Docker, no local Postgres, no `psql`.** Tests run on PGlite — Postgres compiled to WASM, in-process — so a clean checkout can run the whole suite immediately. |
 
 **Python 3.12 + `cryptography` is a declared build-time dependency** (`PLAN.md` P-D3) for the
-authority's own validation scripts, which are the acceptance test for the signature (AC-7). It is
-**not** needed for the current suite; build unit U-2 owns how that leg runs.
+authority's own validation scripts, which are the acceptance test for the signature (AC-7).
+`tests/acceptance/authority-script.test.ts` runs them in CI; locally it needs Python on the path
+(`docs/AC-7-VERIFICATION.md`).
 
 ### Commands
 
@@ -109,17 +110,23 @@ not add a test that only makes sense on one of them.
 ### Layout
 
 ```
-db/migrations/   plain numbered .sql — no ORM, no migration library (P-D9)
-db/migrate.ts    the ~50-line runner: applies once, checksums, refuses an edited migration
-src/contract/    the frozen contract in TypeScript — types and interop constants, no behaviour
-src/db/          the Db port and its two drivers
-src/format/      the canonical signed-string formatter (a U-0 stub; U-2 implements it)
-tests/           Vitest, mirroring src/
-tools/authority/ vendored Skattestyrelsen assets — the four PINNED documents plus the two
-                 validation scripts, the sample export and a superseded XSD kept for provenance;
-                 URLs, read dates and checksums in its README and SHA256SUMS. Which four are
-                 pinned, and what changing each costs, is docs/CONTRACT.md §1.
-docs/CONTRACT.md the frozen contract in prose — what may not change without a replan
+db/migrations/     plain numbered .sql — 0001_event_core, 0002_saft_and_replay_corrections (P-D9)
+db/migrate.ts      the runner: applies once, checksums, refuses an edited migration
+src/contract/      the frozen contract in TypeScript — types and interop constants (CONTRACT_VERSION)
+src/db/            the Db port and its two drivers (PGlite, Postgres)
+src/core/          finalise.ts (finaliseSale) · correction.ts (recordCorrection) · replay.ts ·
+                   money.ts · tax.ts · events.ts · projections/
+src/numbering/     the per-CVR consecutive-number allocator
+src/format/        the canonical 11-field signed string
+src/signing/       signing port, dev-key driver, key store (public half only), chain walker
+src/journal/       append-only runtime guard and the journal repository (append + read)
+src/receipt/       deterministic receipt renderer and the rendered-receipt store
+tools/lint/        no-journal-mutation — `npm run lint:append-only`, also in CI
+tools/authority/   vendored Skattestyrelsen assets — pinned documents, validation scripts, sample
+                   export; URLs, read dates and checksums in its README and SHA256SUMS
+tests/             Vitest, mirroring src/, plus acceptance/ (authority script, replay) and
+                   compliance/ (the 27 obligations, SAF-T sufficiency, the ERD column check)
+docs/CONTRACT.md   the frozen contract in prose — what may not change without a replan
 ```
 
 Migrations are **append-only**: the runner records a SHA-256 of each applied file and refuses to

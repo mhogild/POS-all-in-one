@@ -127,47 +127,44 @@ inferred a blanket block and it was wrong. Verified 2026-09-02 on this machine: 
 route item 2a used for all sixteen of its sources. **Probe before assuming you cannot fetch
 something**; that pessimistic default cost real time twice.
 
-## Current state (2026-09-03)
+## Current state (2026-09-30)
 
-**Milestone 1, item 2b (event core & sale contract) — U-0 is on `main` and green on real
-Postgres 17. Wave B is running.**
+**Milestone 1, item 2b (event core & sale contract) — CLOSED 2026-09-30.** Items 1, 2a, 9 and 2b are
+done. Start at `.planning/event-core-sale-contract/SUMMARY.md`; `ROADMAP.md` → "▶ You are here".
 
-Items 1, 2a and 9 are closed. Item 2b has run spec → research → plan → build/U-0:
-
-- SPEC, RESEARCH and PLAN approved 2026-09-02 (`455d5fc`, `6e3ac80`, `8c02a96`) — the last human
-  approval gates this project will have; 2.0.0 removed them.
-- **P-1 done** — 8 authority assets vendored in `tools/authority/` with provenance + checksums.
-- **S-2 GREEN** (`7777042`) — Skattestyrelsen's own scripts accept our signature. §4.4 is frozen.
-- **U-0 done and merged** — `build/2b-u0-toolchain-schema-contract`, 13 commits, contract
-  v1.2.0. Landed on `main` as merge `ca90fe7` and pushed 2026-09-03. Review **BLOCKED** it once on
-  a real schema defect; fixed and cleared.
+- 11 build units merged (last: U-4d, `2cd1222`), contract **v1.6.0**. Phase verification V-1…V-8
+  **all pass** — CI `36750485869`, both legs (PGlite + Postgres 17). Decisions through **D-112**.
+- **Next:** the **checkout UI prototype** (human direction 2026-09-15 — not a driver call), then
+  **item 3** from `/agent-team:discovery`. `.planning/STRATEGY.md` exists (D-88); items from 3 on
+  must trace to a KR in it — 2b's waiver has expired.
 
 **Open, and load-bearing:**
 
-- ✅ **RETIRED 2026-09-03 — CI on real Postgres 17 is PROVEN BY EXECUTION.** Run
-  [`33795038506`](https://github.com/mhogild/POS-all-in-one/actions/runs/33795038506) went green on
-  the first attempt: PostgreSQL **17.11** service container, `DATABASE_URL` set, `apply
-  0001_event_core` against the wire driver, **28/28 in 2.16 s** (PGlite takes ~38 s, so the legs are
-  genuinely different drivers, not a silent fallback). `DROP SCHEMA public CASCADE` needed no
-  change — `pos` owns `pos_test`, which makes it a member of `pg_database_owner`. **This is the one
-  standing risk that is now closed; do not re-open it in a later summary.**
-- Still true, and the reason the above matters: **no Postgres, Docker or `psql` exists on this
-  machine.** Local green is always PGlite-only. CI is the only place a PGlite-vs-Postgres
-  divergence can surface, so a unit is not proven until its push is green.
-- **Node is 24 LTS, not the 22 the plan originally pinned.** Amended 2026-09-02 against the Node
-  project's `schedule.json` (22 is in maintenance, EOL 2027-04-30). Do not "correct" it back.
-- **PLAN §4.2 and §4.3 were both wrong the same way** — naming a `1xxxx` code where the SAF-T
-  element only *points* at a `basics` row. Caught twice, in two phases. Wherever a plan names such a
-  code, check whether the element holds it or points at it. Almost always it points.
+- **O-4 — journal immutability is APPLICATION-LAYER ONLY** (D-108). Runtime guard + lint + tests;
+  no triggers, no `REVOKE`, no role separation — a raw driver can `UPDATE`/`DELETE` journal rows.
+  **Never describe the journal as "DB-protected".** Must close before Milestone 1 exits.
+- **S-1 tripwire (D-107):** `recordCorrection` has no caller authorisation. Exposing it through
+  **any** route — HTTP, IPC, a till UI, a CLI — before item 5's manager PIN lands is an
+  `ESCALATION.md` **S-1 stop**. The checkout prototype must not wire refunds.
+- **Item 16 gates any real SAF-T export** (D-109): v1.0.9's value check fails on `transType` until
+  `basics` rows are emitted (O-20). A real OCES3 VOCES certificate path is unproven — only a dev
+  certificate has ever signed.
 - **U15** — whether bogføringsloven § 19's supplier notification duty reaches a POS. Priced, not
-  resolved. Doesn't block 2b; **may block GA**. This is an `ESCALATION.md` **S-5** question — a
-  statutory interpretation with compliance liability — so it stops for the human, and is the top
-  question for a Danish advisor.
-- **Still no `.planning/STRATEGY.md`.** Four items have now closed without one, so no `OUTCOME.md`
-  can be written truthfully. Run `/agent-team:product-strategy` before item 3 is specced.
-- `BACKLOG.md` **B-1** — a v2.0 technical description (18/08/2026) exists, newer than the v1.5.3
-  pin. If it moves AC-8's eleven signed fields it moves the signature. Not yet read.
+  resolved; **may block GA**. An `ESCALATION.md` **S-5** question: it stops for the human, and is the
+  top question for a Danish advisor. The v2.0 re-pin waits on the same kind of answer (D-112).
 
-**A hook in this environment auto-commits work as `wip: auto-save` mid-unit.** It interrupted a
-build unit once; the coder recovered by resetting and re-committing atomically. Worth disabling
-before three parallel coders run at once.
+**Standing facts — still true:**
+
+- **No Postgres, Docker or `psql` on this machine.** Local green is PGlite-only; CI is the only place
+  a PGlite-vs-Postgres divergence surfaces, so a unit is not proven until its push is green. (CI on
+  real Postgres 17 has been proven since 2026-09-03, run `33795038506` — a closed risk, not an open
+  one.)
+- **Node is 24 LTS**, not the 22 the plan first pinned (amended 2026-09-02; 22 is in maintenance).
+  Do not "correct" it back.
+- **Wherever a plan names a SAF-T `1xxxx` code, check whether the element holds it or points at a
+  `basics` row.** It almost always points; plans got this wrong three times.
+- **The auto-commit hook was removed 2026-09-03 (D-1)** — a `Stop` hook that ran `git add -A`,
+  committed `wip: auto-save` and **pushed**. No such commit has appeared since. If one does, the hook
+  is back (check `~/.claude/settings.json`): remove it before running parallel worktrees.
+- Every subagent works in its **own worktree** outside the repo directory; never check out a branch in
+  the main worktree. Read `git push` output; never `-q`.
