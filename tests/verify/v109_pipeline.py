@@ -95,7 +95,26 @@ def main() -> int:
         work = pathlib.Path(ws)
         root = _extract(repo_root / "tools" / "authority" / "ufst-xml-validation-v109.zip", work / "v109")
         (root / "config.ini").write_text("[Settings]\nlanguage = en\n", encoding="utf-8")
+        # SAF-T.xsd imports the xmldsig schema from http://www.w3.org/TR/xmldsig-core/... . The zip
+        # ships that very file in templates/; an XML catalog maps the URL to it so the run is offline
+        # and does not depend on w3.org answering a CI runner. The authority's files are untouched.
+        # Set BEFORE lxml is first imported (libxml2 reads it when catalogs initialise).
+        catalog = work / "catalog.xml"
+        local_dsig = (root / "templates" / "xmldsig-core-schema.xsd").resolve().as_uri()
+        remote = "http://www.w3.org/TR/xmldsig-core/xmldsig-core-schema.xsd"
+        catalog.write_text(
+            '<?xml version="1.0"?>\n'
+            '<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">\n'
+            f'  <uri name="{remote}" uri="{local_dsig}"/>\n'
+            f'  <system systemId="{remote}" uri="{local_dsig}"/>\n'
+            '</catalog>\n',
+            encoding="utf-8",
+        )
+        os.environ["XML_CATALOG_FILES"] = catalog.resolve().as_uri()
         xml_path = build_xml(repo_root, job, work)
+        import lxml.etree as _le
+
+        report["lxml"] = f"{_le.LXML_VERSION} libxml2 {_le.LIBXML_VERSION}"
         report["xmlBytes"] = xml_path.stat().st_size
         report["registers"] = {k: len(v) for k, v in job["registers"].items()}
         os.chdir(root)

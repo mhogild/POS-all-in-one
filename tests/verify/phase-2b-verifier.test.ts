@@ -48,6 +48,7 @@ const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const DRIVER = fileURLToPath(new URL('../signing/authority/verify.py', import.meta.url));
 const PIPELINE = fileURLToPath(new URL('./v109_pipeline.py', import.meta.url));
 const PY = process.env['PYTHON'] ?? (process.platform === 'win32' ? 'py' : 'python3');
+const PY_V109 = process.env['PYTHON_V109'] ?? PY;
 
 afterAll(async () => {
   await closeAll();
@@ -178,7 +179,7 @@ function runAuthorityImport(certificatePem: string, cases: unknown[]): DriverRep
   if (res.status !== 0) say('authority import driver exit', res.status, (res.stderr ?? '').slice(-600));
   return JSON.parse(res.stdout) as DriverReport;
 }
-type PipelineReport = { harnessError?: string; tb?: string; xmlBytes?: number; registers?: Record<string, number>; signatureCheckName?: string; statusError?: string; signature_error_flag?: boolean | null; validations?: Array<{ check: string; status: string; type: string; element: string; row: string }> };
+type PipelineReport = { lxml?: string; harnessError?: string; tb?: string; xmlBytes?: number; registers?: Record<string, number>; signatureCheckName?: string; statusError?: string; signature_error_flag?: boolean | null; validations?: Array<{ check: string; status: string; type: string; element: string; row: string }> };
 function runPipeline(companyIdent: string, links: Map<string, ChainLink[]>, tamper?: { registerId: string; index: number }): PipelineReport {
   const registers: Record<string, unknown[]> = {};
   for (const [reg, ls] of links) {
@@ -193,7 +194,7 @@ function runPipeline(companyIdent: string, links: Map<string, ChainLink[]>, tamp
       };
     });
   }
-  const res = spawnSync(PY, [PIPELINE], { input: JSON.stringify({ repoRoot: REPO_ROOT, companyIdent, registers }), encoding: 'utf8', maxBuffer: 64 << 20, timeout: 300_000 });
+  const res = spawnSync(PY_V109, [PIPELINE], { input: JSON.stringify({ repoRoot: REPO_ROOT, companyIdent, registers }), encoding: 'utf8', maxBuffer: 64 << 20, timeout: 300_000 });
   if (res.status !== 0) say('v109 pipeline exit', res.status, (res.stderr ?? '').slice(-1500));
   return JSON.parse(res.stdout) as PipelineReport;
 }
@@ -394,7 +395,7 @@ describe('2b phase verification — integrated stream (V-4, V-3, V-5, V-2, V-7, 
       const sigName = rep.signatureCheckName!;
       const all = rep.validations ?? [];
       const sigRows = all.filter((x) => x.check === sigName);
-      say(`V-2 tenant ${t.name} v1.0.9 pipeline: xml=${String(rep.xmlBytes)}B registers=${JSON.stringify(rep.registers)} signature_error=${String(rep.signature_error_flag)}`);
+      say(`V-2 tenant ${t.name} v1.0.9 pipeline (lxml ${String(rep.lxml)}): xml=${String(rep.xmlBytes)}B registers=${JSON.stringify(rep.registers)} signature_error=${String(rep.signature_error_flag)}`);
       for (const x of all) say(`   v1.0.9 [${x.check}] status=${x.status} type=${x.type} element=${x.element} row=${x.row}`);
       expect(rep.signature_error_flag).not.toBe(true);
       expect(sigRows.filter((x) => x.status === rep.statusError)).toHaveLength(0);

@@ -78,8 +78,14 @@ jobs:
 
       # VERIFY BRANCH ONLY: v1.0.9's whole pipeline (tests/verify/v109_pipeline.py) imports its
       # main.py, which needs requests/tqdm/openpyxl on top of the pinned AC-7 import-path set.
-      - name: Verifier 2b phase — extra authority deps
-        run: python -m pip install --disable-pip-version-check requests tqdm openpyxl
+      - name: Verifier 2b phase — v1.0.9 in its OWN pinned environment (its requirements.txt)
+        run: |
+          python -m venv /tmp/v109venv
+          mkdir -p /tmp/v109req && unzip -q -o tools/authority/ufst-xml-validation-v109.zip '*/requirements.txt' -d /tmp/v109req
+          iconv -f UTF-16 -t UTF-8 /tmp/v109req/*/requirements.txt | tr -d '' | grep -v '^win32' > /tmp/v109req/req.txt
+          cat /tmp/v109req/req.txt
+          /tmp/v109venv/bin/python -m pip install --disable-pip-version-check -r /tmp/v109req/req.txt
+          echo "PYTHON_V109=/tmp/v109venv/bin/python" >> "$GITHUB_ENV"
 
       - name: Install
         run: npm ci
