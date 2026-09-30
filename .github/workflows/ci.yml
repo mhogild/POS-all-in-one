@@ -82,7 +82,7 @@ jobs:
         run: |
           python -m venv /tmp/v109venv
           mkdir -p /tmp/v109req && unzip -q -o tools/authority/ufst-xml-validation-v109.zip '*/requirements.txt' -d /tmp/v109req
-          iconv -f UTF-16 -t UTF-8 /tmp/v109req/*/requirements.txt | tr -d '' | grep -v '^win32' > /tmp/v109req/req.txt
+          iconv -f UTF-16 -t UTF-8 /tmp/v109req/*/requirements.txt | tr -d '\r' | grep -v '^win32' > /tmp/v109req/req.txt
           cat /tmp/v109req/req.txt
           /tmp/v109venv/bin/python -m pip install --disable-pip-version-check -r /tmp/v109req/req.txt
           echo "PYTHON_V109=/tmp/v109venv/bin/python" >> "$GITHUB_ENV"
