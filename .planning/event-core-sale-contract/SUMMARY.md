@@ -47,7 +47,7 @@ only after the fix.
 
 Phase harness on `verify/2b-phase-202609301200` (verify-only code, deliberately not merged; kept on
 the remote branch). CI run **`36750485869`** green on **both legs** (PGlite and Postgres 17). `main`
-CI **`36746896117`** green on both legs at U-4d's merge.
+CI **`36746896117`** green on both legs at `d6ca4fa` (U-4d merge `2cd1222` + RUN.md; the merge's own run `36746855078` was superseded by the workflow's concurrency rule).
 
 | # | Criterion | Result |
 |---|---|---|
