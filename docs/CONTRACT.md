@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.5.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.6.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -67,6 +67,40 @@ above §7.12 is changed.** Two new modules and two new sections:
   decision it asked U-4 for. **The SQL is unchanged**, and the change is a comment only.
 - New sections: **§7.12** projection semantics · **§7.13** replay, and the two things it does not
   claim.
+**Changed in 1.6.0** (build unit **U-4d**, corrections — the last build unit of item 2b).
+**Additive, with ONE exception that is named here rather than made quietly:** §7.13's PROVISIONAL
+block is replaced by a settled statement, which is the decision U-4c explicitly deferred to U-4d and
+asked for in writing.
+- **`src/core/correction.ts`** (new) — `recordCorrection(db, deps, input)` and `CorrectionError`.
+  A correction is a further recorded transaction: signed, chained, consecutively numbered, with the
+  original left in the journal and in the chain (AC-13, §7.14). **`db` is a root `DbDriver`, never a
+  transaction handle** — a correction must own its transaction (U-4d round-2 review F-6, §7.14).
+- **`src/core/finalise.ts`** — `finaliseSale`'s **signature, input type, result type and observable
+  behaviour are unchanged**, and it still takes any `Db`. Its body now calls the shared, module-private
+  finalisation body (`recordOn`) with the `SALE` kind — the same body a correction reaches through
+  `recordTransaction` — so `TransactionKind` is what a correction varies and the frozen order stays in
+  one place. `finaliseSale` skips `recordTransaction`'s two guards (the issued-kind and root-driver
+  checks), neither of which applies to a `SALE`. Newly exported for that seam, **as types and helpers
+  only**: `TransactionKind`, `ResolvedBody`, `ResolveBodyContext`, `RecordTransactionInput`,
+  `acceptRecordedLine`, `assertUuid`, `AcceptedLine`, `AcceptedPayment`, `QUANTITY_TEXT` (I-2's
+  `Amount6decimals` shape, reused by `correction.ts` rather than copied). One new refusal code on a line whose direction is wrong for its kind:
+  `mixed-direction-correction` — `mixed-direction-sale` is **unchanged**, because a published `code`
+  is stable.
+- **`recordTransaction` and `claimCorrectionKindIssuer` are INTERNAL, not part of this contract.**
+  They are exported from `src/core/finalise.ts` only because `src/core/correction.ts` reuses the frozen
+  order rather than copying it. No caller may depend on either. `recordTransaction` refuses any kind
+  other than `SALE` that `src/core/correction.ts` did not issue (`transaction-kind-not-issued`,
+  before a connection is taken), so a hand-built kind cannot bypass §7 R-11 or the tenant check
+  (U-4d review F-2). The public entry points are `finaliseSale` and `recordCorrection`.
+- **Idempotency is now checked for SAMENESS, not only for tenancy** (U-4d review F-4), for every kind
+  including `SALE`: an `eventId` already recorded as a different `trans_type`, or as a correction of a
+  different original, is refused `event-id-reused-for-a-different-transaction` instead of being
+  answered `replayed: true` (§7.14). A genuine retry replays exactly as before.
+- **No schema change, no migration, and no payload change.** `corrects_transaction_id`,
+  `correction_kind` and the payload's `correctionKind` / `correctsTransactionId` /
+  `correctsTransactionNr` were all already there; U-4d is the first writer of them. Payload v1 stays
+  CLOSED.
+- New section: **§7.14** corrections. **§7.13's provisional block is now settled** — see §7.14.
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` · `src/db/port.ts`.
@@ -1032,18 +1066,196 @@ target is **accepted**: that is the incremental-restore case. Also refused: a co
 not above its in-stream original's — pass 2 materialises in `nr` order, so that stream would write the
 correction before the row it references.
 
-> ⚠️ **PROVISIONAL, and not yet settled caller-visible behaviour.** Replay also refuses a correction
-> whose `correctsTransactionId` is its own `transactionId`. **That is a U-4c replay-level assertion
-> awaiting U-4d's correction policy, not a rule this contract publishes as decided.** Nothing about
-> replay requires it — the foreign key accepts a self-reference and pass 2's ordering does not care —
-> and the reason for refusing it ("a transaction cannot correct itself") is a claim about what a
-> correction *is*, which is **§7 R-11 and U-4d's to decide**. U-4d may confirm it, widen it, or place it
-> somewhere else; until then a caller should not build on it.
+> ✅ **SETTLED in 1.6.0 by U-4d, which CONFIRMED it.** Replay also refuses a correction whose
+> `correctsTransactionId` is its own `transactionId`, and that is now published caller-visible
+> behaviour rather than a provisional assertion. **A transaction cannot correct itself**: a correction
+> reverses a transaction that already exists, and its own row does not exist while it is being
+> recorded. §7.14 states the rule as correction policy and `src/core/correction.ts` refuses it at
+> ingress under the same name, `correction-corrects-itself` — before a connection is taken and before
+> a consecutive number is drawn. **The replay-level refusal STAYS**, and is not redundant: a stream
+> arriving from somewhere else never passed through `recordCorrection`.
+>
+> `correction-precedes-its-original` is U-4c's own narrowing about pass 2's ordering and is unchanged.
 
 **`inserted: false` is not an error here.** It is in finalisation (§7.8 — a concurrent double submit
 past the idempotency pre-check); a replay's whole purpose is to be runnable twice, and the lines,
 tenders and receipt are appended **even when the header was already present**, so that the no-op is
 observed rather than skipped.
+
+### 7.14 Corrections (added in 1.6.0, U-4d) — AC-13
+
+`src/core/correction.ts`: `recordCorrection(db, deps, input)`, with the same `FinaliseDeps` and the
+same `FinalisationResult` as a sale — but **`db` is a root `DbDriver`, never a transaction handle**
+(see the double-submit note below). `finaliseSale` still takes any `Db`.
+
+**A correction is a FURTHER RECORDED TRANSACTION — signed, chained, consecutively numbered — and the
+original stays in the journal and in the chain.** Nothing is updated, nothing is deleted, nothing is
+hidden or superseded. That is AC-13, and it is why `recordCorrection` has no writer of its own: it
+computes *what* is being reversed and hands the result to the one implementation of the frozen order
+(§7.4, §7.8). `finaliseSale` runs that same shared body with a `SALE` kind, and its signature, its
+input, its result and its behaviour are unchanged.
+
+| What a kind varies | `SALE` | `FULL_CANCELLATION` | `PARTIAL_REFUND` |
+|---|---|---|---|
+| `trans_type` (field 4 of the eleven, **signed forever**, §7.9) | `SALE` | `FULL_CANCELLATION` | `PARTIAL_REFUND` |
+| `journal_event.event_type` / `saft_event_type` | `sale.finalised` | `correction.recorded` | `correction.recorded` |
+| `journal_transaction.amnt_tp` | `C` | `D` | `D` |
+| every line's `amnt_tp` (§7 R-9) | `C` | `D` | `D` |
+| `corrects_transaction_id` + `correction_kind` | NULL together | set together | set together |
+| who states the lines | the caller | **the original** | the caller names WHICH and HOW MUCH; the rest is the original's |
+| who states the signed header | the caller | **the original**, to the øre | the caller |
+
+`saft_predefined_basic_id` stays **NULL** on both tables for every kind: `trans_type` and
+`event_type` are POINTERS to `basics` rows, item 16 emits those, and no code may be inferred (O-20,
+F-9, D-74).
+
+#### The reference is a product decision (C-05)
+
+`journal_transaction.corrects_transaction_id` and `correction_kind` exist because C-04's
+full-versus-partial distinction and J-24's positive/negative rule must both be derivable from the
+record, and because adding the columns after the freeze would be a migration. **In the words of SPEC
+§2: this is a product decision and it must be documented as one.** `refID` is not a correction
+pointer at any published version through v1.5.3. §7.3 carries the full statement of what this
+reference may and may not be called, and this section claims no authority for the two columns beyond
+our own choice to have them.
+
+#### The policy (§7 R-11), and every refusal it publishes
+
+Refused **at ingress**, before a connection is taken and before a number is drawn:
+
+| Code | When |
+|---|---|
+| `correction-kind-unknown` | `correctionKind` is neither of the two |
+| `correction-corrects-itself` | `correctsTransactionId` is this correction's own event id — and `journal_transaction.id` IS the event id (§7.8). **This is §7.13's provisional rule, now settled** |
+| `full-cancellation-states-no-lines` / `full-cancellation-states-no-header` | a full cancellation stated a body it does not own |
+| `partial-refund-needs-lines` | a partial refund named no lines |
+| `non-canonical-nr` · `duplicate-nr` · `nr-sequence-hole` | the correction's own line `nr` values are not `'1'…'n'` (§7.7, D-92) |
+| `duplicate-corrects-line-id` | two lines of ONE correction reverse the same original line — how to divide that line's remaining cap between them is not a question this module may answer |
+| `correction-reverses-nothing` | the reversed inclusive amounts total 0 |
+| `record-needs-a-root-driver` | `db` is not a root `DbDriver` — a transaction handle that was built or cast past the compiler. A correction must own its transaction (see the double-submit note below). Thrown as a `FinaliseError` before any connection, lock or number |
+
+Refused **inside the transaction, after `allocate`** — so the whole transaction rolls back, the
+counter row with it, and no number is burnt (P-D6):
+
+| Code | When |
+|---|---|
+| `corrects-transaction-not-found` | the original is not in the journal. `corrects_transaction_id` is a foreign key, so without this the refusal would arrive as a raw constraint violation naming no field |
+| `corrects-transaction-of-another-company` | **tenant isolation.** `journal_transaction.id` is a global primary key and the lookup carries no company predicate, so this is stated rather than assumed — D-99 finding 1, one layer on |
+| `correction-corrects-a-correction` | the original itself carries a reference, or is `amnt_tp = 'D'`. A reversal of a reversal has no net this product computes |
+| `original-already-fully-cancelled` | there is nothing left of the original to reverse |
+| `full-cancellation-after-prior-correction` | part of it has already been refunded, so "cancel the whole thing" no longer names an amount. Refund the remainder as a partial refund |
+| `corrects-a-void-transaction` | the original carries `void_transaction = true` and is therefore excluded from every projection (§7.12), so reversing it would subtract takings that were never added |
+| `correction-training-flag-differs` | a real refund of a training sale (real money out against takings never recorded), or a training refund of a real sale (takings left standing while the operator believes otherwise). J-17 |
+| `correction-currency-differs` | all three projections key on currency, and 2b has no rate at which to convert one |
+| `corrects-transaction-has-no-lines` | nothing to reverse |
+| `original-line-ids-not-distinct` | see the join-key note below |
+| `corrects-line-not-found` | no line of the original carries that `lineId` |
+| `cumulative-refund-exceeds-original` | **the cap, and it is CUMULATIVE — per line and per side.** Three refunds of 10,00 against a line of 25,00 are lawful; the fourth is refused |
+| `cumulative-qnt-exceeds-original` | a refund line's `qnt`, added to the `qnt` already returned against that original line, exceeds the `qnt` it sold — capped cumulatively, exactly like the amounts. An original line that stated **no** `qnt` gives nothing to cap against, so a refund of it may not state one. A refund line that states no `qnt` is bounded by the money cap alone |
+
+Refused **at the idempotency step** — the pre-check before `allocate`, or its re-read under the lock
+(below) — so no number is drawn or kept:
+
+| Code | When |
+|---|---|
+| `event-id-reused-for-a-different-transaction` | the `eventId` is already recorded by the same company and register, but as a different `trans_type`, or as a correction of a different original. A retry is a retry of THE SAME transaction; answering `replayed: true` here would report a refund, cancellation or sale that never happened. Thrown as a `FinaliseError` by the shared finalisation step, for every kind |
+
+> **A concurrent double-submit of the same correction returns the recorded one** (U-4d review F-4).
+> The idempotency pre-check runs before the lock, so two simultaneous submissions of one `eventId`
+> both pass it. For a correction, the event is re-read **after `allocate`**, under the lock: the
+> loser finds the winner's committed row, rolls its own counter bump back (no number burnt), and
+> returns it with `replayed: true` — rather than reading the winner as a prior correction and being
+> refused `original-already-fully-cancelled` or the cap. A `SALE` keeps U-4b's behaviour: the loser
+> of a same-event race is refused `duplicate-append`.
+>
+> ⚠️ **Precondition: the correction OWNS its transaction.** The rollback is a throw out of
+> `db.transaction`, and both drivers' `transaction()` on a transaction handle JOINS the enclosing
+> transaction (P-D6). On a joined handle nothing would roll back, and the caller's COMMIT would keep
+> the counter bump with no row — a gap in the consecutive series. So `recordCorrection` takes a root
+> `DbDriver` (a transaction handle has no `close` and does not type-check), and a caller that builds or casts
+> past the compiler is refused `record-needs-a-root-driver` before anything is written (U-4d round-2
+> review F-6).
+
+`corrects-transaction-has-no-lines` cannot be produced through the public API — `finaliseSale`
+refuses a sale with no lines (R-03) — but it is reached by a test that appends a line-less original
+through the repository's own append path, because the journal is long-lived and replay accepts rows
+from elsewhere.
+
+> ⚠️ **Why the refusals that need the database run AFTER `allocate` and not before it.** `allocate`
+> takes the per-CVR counter row lock, and under READ COMMITTED (§7.6) that lock is the only thing
+> serialising two finalisations under one CVR. A cumulative cap read *before* it lets two concurrent
+> partial refunds of one sale each observe an empty correction history and both pass — over-refunding
+> the original permanently, on append-only rows. Read after it, the second waits for the first to
+> commit and then re-reads it. This is exactly the argument §7.8's placement 1 makes for the chain
+> segment, and it costs nothing: a refusal rolls the transaction back with the counter row inside it.
+
+#### What a correction line inherits, and the join key
+
+**A correction line inherits the original line's `tax_rule` VERBATIM, never today's rate (O-30).** A
+café that changes its VAT configuration and then refunds last month's coffee refunds last month's
+VAT — the rate that was charged is on the line it was charged on (AC-3). So the caller does not state
+it: `lineType`, `description`, `artId` and **`taxRule`** all come off the original row, and the caller
+supplies only the correction's own `nr`, the magnitudes being reversed, and `qnt` (one of three may
+come back — capped cumulatively at what the line sold, `cumulative-qnt-exceeds-original`).
+
+The inherited rule is then re-validated and re-checked against the *refund's* amounts by §7.11's
+cross-check. Not ceremony: the rule is being applied to a smaller pair of amounts than the one it was
+written for, so "25 % of this refund" has to hold for the refund and not merely for the sale.
+
+> ⚠️ **The join key is the ORIGINAL LINE's `lineId`**, carried onto the correction line.
+> It cannot be the original's `nr`: payload v1 requires a transaction's line `nr` values to be
+> `'1'…'n'` with no hole (§7.7), so a refund of only line 3 has to carry `nr = '1'`. It cannot be a
+> new column (`0002` is merged and the schema is frozen) and it cannot be a new payload key
+> (**version 1 is CLOSED**). `transaction_line.line_id` is the one existing per-line identity.
+>
+> It has **no `UNIQUE`**, so a sale whose lines do not carry distinct `lineId` values **cannot be
+> refunded by line**, and says so by name (`original-line-ids-not-distinct`). A **full cancellation of
+> it is still available**, because that needs no join key. A till that wants per-line refunds must mint
+> distinct `lineId` values — a caller obligation stated here rather than discovered at a counter.
+
+#### Refund tenders are free; the total is not
+
+A card sale may be refunded in cash, or across tenders with nothing to do with the original's
+(§7 R-11). What is *not* free is the total: **Σ tenders must equal the header's inclusive amount
+exactly**, and **Σ line inclusive and Σ line exclusive must equal the header** — the same three
+equalities §7.8 applies to a sale, applied to a correction. A full cancellation that does not hand
+back the whole amount is refused by that rule rather than by a special one.
+
+A tender has **no direction**: it is an unsigned magnitude (§7.1), and what makes a refund's tender a
+decrease is the `D` on the transaction it belongs to (§7.12). So there is no negative tender, and no
+`amnt_tp` on a `payment` row.
+
+#### In the projections, and on the receipt
+
+`D` **subtracts** in all three projections (§7.12) — and until 1.6.0 no caller could reach that
+branch, which is why proving it is a named merge gate on this unit (**D-106**). A correction of a
+transaction that was already projected nets against it in place, because each affected key is
+**recomputed** from the journal rows rather than accumulated. A **training** sale and its **training**
+correction are both excluded from all three. A correction marked `void_transaction = true` is itself
+excluded while the original it names stays counted — the same fact D-106 records about voids, and
+item 7's question rather than 2b's.
+
+`render` distinguishes the two kinds without a reader knowing the schema: `** RETUR **` from
+`amnt_tp = 'D'`, then `** FULD ANNULLERING **` or `** DELVIS RETURNERING **`, then
+`Retter bon-nr. <n>` from the payload's `correctsTransactionNr` — a **display** value, resolved once
+at finalisation because `corrects_transaction_id` is a uuid. Each reversed line prints with a leading
+`-` and the word `RETUR` (J-24).
+
+#### Out of scope, named rather than discovered
+
+A correction may be recorded on a **different register** of the same company: the series is per CVR
+spanning registers (§7.6), and the correction chains on its own register. The original must be the
+**same company**. Not in 2b: mixed `C`/`D` lines inside one transaction (§7 R-9 — exchanges are a
+later item), a correction of a correction, and the operational meaning of a void (**item 7**). A
+prior correction marked void **still consumes cap** — the deliberately conservative reading, recorded
+as open rather than decided, because counting it can only under-refund (recoverable by a further
+correction) while not counting it could over-refund an original permanently.
+
+> ⚠️ **No authority check on who may issue a refund.** `recordCorrection` records whatever a caller
+> with a `Db` and `FinaliseDeps` asks it to, within §7 R-11. Who may refund is **ROADMAP item 5**
+> (manager PIN). Until item 5 lands, `recordCorrection` must not be exposed through any route —
+> doing so is an ESCALATION S-1 stop (D-107).
+
 
 ---
 

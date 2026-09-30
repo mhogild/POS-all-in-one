@@ -450,19 +450,19 @@ async function assertCorrectionsResolve(
   for (const { event, payload } of transactions) {
     const corrects = payload.correctsTransactionId;
     if (corrects === undefined) continue;
-    // ⚠️ **PROVISIONAL — U-4d's boundary, not U-4c's.** Nothing about REPLAY requires this refusal:
-    // the foreign key accepts a self-reference and pass 2's `nr` ordering does not care. "A
-    // transaction cannot correct itself" is a claim about what a correction IS, which is §7 R-11's and
-    // **U-4d's to decide**. Kept because it costs nothing and probably matches what U-4d will decide;
-    // marked provisional in CONTRACT §7.13 so the contract does not publish it as settled
-    // caller-visible behaviour that U-4d would then have to honour or contradict. **U-4d owns this
-    // line:** confirm it, widen it, or move it into `src/core/correction.ts`.
+    // ✅ **SETTLED in CONTRACT 1.6.0 — U-4d CONFIRMED it.** U-4c added this refusal as PROVISIONAL,
+    // because "a transaction cannot correct itself" is a claim about what a correction IS (§7 R-11),
+    // not about replay: the foreign key accepts a self-reference and pass 2's `nr` ordering does not
+    // care. U-4d decided it: a correction reverses a transaction that already exists, so it is
+    // refused. `src/core/correction.ts` now refuses it at ingress under the same code, and **this
+    // replay-level refusal stays** — a stream arriving from elsewhere never passed through
+    // `recordCorrection`. CONTRACT §7.13 and §7.14 publish it as settled behaviour.
     if (corrects === payload.transactionId) {
       throw new ReplayError(
         'correction-corrects-itself',
         `event ${event.event_id} carries a correction whose correctsTransactionId is its own ` +
-          'transactionId, so the row would reference itself. Refused at replay level pending U-4d: ' +
-          'what a correction may point at is §7 R-11 and correction policy, not replay.',
+          'transactionId, so the row would reference itself. A correction reverses a transaction ' +
+          'that already exists (§7 R-11, CONTRACT §7.14).',
       );
     }
     const originalNr = inStream.get(corrects);
