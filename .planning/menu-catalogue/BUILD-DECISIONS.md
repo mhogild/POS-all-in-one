@@ -33,3 +33,29 @@ number; this file is then kept as the provenance trail, not edited.
   hand-back).
 - **Why:** concurrent archives must not both pass the min check; consistent order avoids deadlock.
 - **Reversal cost:** low. **Confidence:** medium-high — concurrency is real only on the Postgres CI leg.
+
+## DC-4 · U-C2 archive/restore semantics: product archive cascades; no archive-reason provenance
+- **Decision:** `archiveProduct` archives the product and its active variants; `restoreProduct`
+  restores every *eligible* variant (AC-3). Consequence accepted: a variant the owner archived on its
+  own comes back when its product (or axis value) is restored — the schema keeps no archive reason.
+  Restore under an archived product → `PARENT_ARCHIVED`. Archive/restore idempotent; restored rows go
+  last; archiving re-packs active `sort_order` to 0..n-1; variant order recomputed after structural
+  changes (active first, axis-value order). Unknown company → `NOT_FOUND`.
+- **Why:** an exact "undo" needs a cascade-provenance column (schema change in a frozen unit) for a
+  rare path; the owner can re-archive the variant in one action.
+- **Alternative:** `archived_by_cascade` flag — revisit if the KR1.3 usability session shows owners
+  hitting it. **Reversal cost:** low-medium (one column + service change, additive).
+- **Confidence:** medium.
+
+## DC-5 · Price ceiling aligned and duplicate axis-value names refused
+- **Decision:** variant prices and option deltas share `parseDanishPrice`'s ceiling (≤ 999 999 999
+  øre, else `INVALID_PRICE`); duplicate value names within an axis (normalised, case-insensitive,
+  incl. archived) are refused with an existing error code.
+- **Why:** one rule everywhere; two "M" values on one axis would be indistinguishable at the till.
+- **Reversal cost:** low. **Confidence:** high.
+
+## DC-6 · `normaliseName` rejects control characters (U-C1 file, fixed on U-C1)
+- **Decision:** reject C0/C1 control characters (incl. NUL, CR, LF, TAB) with `INVALID_NAME`.
+- **Why:** NUL produced a raw database error (SQL error text could reach the owner); newlines/tabs
+  would flow into till descriptions and receipts. Spec (trim, NFC, length) was silent.
+- **Alternative:** silently strip — hides input errors. **Reversal cost:** low. **Confidence:** high.
