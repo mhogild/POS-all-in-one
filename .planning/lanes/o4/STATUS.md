@@ -1,13 +1,14 @@
 # STATUS — lane `o4`
 
 ## Now
-- **U-O4-1:** being integrated by the driver (`integrate/o4-1`).
-- **U-O4-2:** **unblocked** — Q-O4-1 was answered YES (D-185). It waits for `main` to contain U-O4-1 (R-7: its
-  tests and the tamper helper build on 0003). Then it goes on `lane/o4-u2-roles` off that `main`, through build →
-  review → verify → CI on both legs.
-- **Constraint:** throwaway CI-only passwords; never a real credential.
+- **U-O4-2** (role separation) is in **build** on `lane/o4-u2-roles` in `pos-worktrees/o4-u2`, off `main`
+  `5b6f44b`.
+- PLAN-U2 was approved (D-187…D-189). Step 1 is a CI spike of the PG17 login default; it gates steps 2 and 3.
+- Throwaway CI-only passwords only (D-185).
+- o4's decision range D-170…D-189 is **exhausted**. Any further o4 judgement call needs a driver-assigned ID.
 
 ## Done
+- **U-O4-1 MERGED** to `main` by the driver (`integrate/o4-1` → `5b6f44b`, D-211). `main` was merged into `lane/o4`.
 - Research: `.planning/journal-immutability/RESEARCH.md` (`fd7b421`). Triggers were spiked on PGlite through a raw
   driver. Every UPDATE/DELETE/TRUNCATE/upsert/MERGE form was refused, but only with `ENABLE ALWAYS`; plain `ENABLE`
   was bypassed by `session_replication_role = replica`. The table owner can still disable the triggers.
@@ -28,12 +29,7 @@
     handle" → "whatever unprivileged handle" in CONTRACT once unit 2 lands.
 
 ## READY TO MERGE
-- **U-O4-1 (DB triggers refuse journal DML)**
-  - branch `lane/o4-u1-triggers`, head **`9e0c3d4`**, off `main` `0a0da3f`
-  - CI run **`36909591243`**: green on both legs (PGlite + Postgres 17)
-  - review: APPROVE WITH NITS (conditions met: D-183, D-184)
-  - verify: PASS
-  - Renumber at merge (R-2): migration `0003_journal_immutability` and contract `1.7.0`. See *For the driver*.
+(none open. U-O4-1 is merged.)
 
 ## For the driver
 - **R-1 naming is impossible as written (D-182).** Git cannot create `lane/o4/u1-triggers` while `lane/o4` exists,
