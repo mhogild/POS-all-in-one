@@ -2868,3 +2868,8 @@ work in one push per phase boundary) to keep the prompts few.
 **Date:** 2026-10-01 · **Phase:** plan → build (lane o4) · **Source:** lane lead review of PLAN.md
 **Decided:** PLAN.md approved as written. U-O4-1 is Ready; its frozen SQL matches the RESEARCH §6 spike. PG17 parity remains unproven until the unit's own CI run (PLAN §2.5).
 **Alternative not taken:** a second plan-review subagent. Rejected because the plan is narrow and its SQL was already executed in the spike. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-182 · Unit branches are `lane/<lane>-<unit>`, not `lane/<lane>/<unit>`
+**Date:** 2026-10-01 · **Phase:** build (lane o4) · **Source:** git refused the R-1 name
+**Decided:** U-O4-1 builds on `lane/o4-u1-triggers`. Git cannot hold both `refs/heads/lane/o4` and `refs/heads/lane/o4/u1-triggers`, so R-1's `lane/<name>/<unit>` form is unusable while `lane/<name>` exists.
+**Alternative not taken:** deleting or renaming `lane/o4`, which is pushed and holds STATUS.md. **Reversal cost:** cheap. **Confidence:** high. Proposed to the driver: amend R-1 for all lanes.
