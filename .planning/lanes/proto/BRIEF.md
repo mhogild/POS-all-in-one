@@ -28,6 +28,10 @@ model the `catalogue` lane needs (sizes/variants/modifier groups as a barista ac
   import `src/core/correction*` at all. A "void" in the prototype is a UI-only mock, labelled so.
 - No root `package.json`/lockfile change; no `src/`, `db/`, `tests/` change. Root `tsconfig.json`
   doesn't include `apps/` — keep it that way.
+- **No deploy, no public URL, no tunnel** (S-4). The dev server binds to localhost; serving it to a
+  tablet on a LAN is something the human starts in their own session, documented in the kit.
+- **No participant identifiers** in session logs — a participant code only (S-3). The consent wording
+  is a **draft** for the human; recruiting or contacting participants is the human's.
 - Gates still apply: code review + verifier (the verifier must open the prototype in a real browser —
   Claude-in-Chrome or Playwright — and complete one scripted order, with a screenshot).
 

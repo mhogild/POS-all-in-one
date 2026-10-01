@@ -27,9 +27,14 @@ item, unaided.* Traces to **KR1.3** (owner self-service guardrail) in `.planning
   first schema unit small and get it READY early.
 
 ## Boundaries
-- Admin UI, if you build one, lives under `apps/` (not inside `apps/checkout-proto/`). No auth yet —
-  item 5. An admin route that **writes** catalogue data is not S-1 (it's not authority over money
-  already taken), but **nothing may expose `recordCorrection`** (D-107).
+- Admin UI, if you build one, lives under `apps/` (not inside `apps/checkout-proto/`), binds to
+  **localhost only**, and is never deployed or tunnelled. No auth exists until item 5, so any design
+  that makes catalogue writes reachable over a network is **S-1** — stop and ask. **Nothing may expose
+  `recordCorrection`** (D-107).
+- **VAT classes:** an owner choosing a class for a product is data entry. The *set* of classes and
+  their rates must come from interpretations already recorded (2b's contract, `docs/COMPLIANCE-MAP.md`,
+  items 1/2a research). A new reading of which goods take which Danish VAT treatment is **S-5** — write
+  the question, keep building with the recorded classes.
 
 ## Exit
 Item 3's acceptance criteria met, merged via the driver, `.planning/menu-catalogue/SUMMARY.md`

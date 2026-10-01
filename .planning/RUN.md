@@ -8,10 +8,10 @@
 
 | Lane | Scope | Branch / worktree | Brief | State |
 |---|---|---|---|---|
-| `proto` | checkout UI prototype (human direction 2026-09-15) | `lane/proto` · `../pos-worktrees/lane-proto` | `.planning/lanes/proto/BRIEF.md` | started 2026-10-01 |
-| `catalogue` | item 3 — menu & catalogue | `lane/catalogue` · `../pos-worktrees/lane-catalogue` | `.planning/lanes/catalogue/BRIEF.md` | started 2026-10-01 |
-| `o4` | O-4 — DB-level journal immutability | `lane/o4` · `../pos-worktrees/lane-o4` | `.planning/lanes/o4/BRIEF.md` | started 2026-10-01 |
-| `saft` | item 16 — SAF-T writer | `lane/saft` · `../pos-worktrees/lane-saft` | `.planning/lanes/saft/BRIEF.md` | started 2026-10-01 |
+| `proto` | checkout UI prototype (human direction 2026-09-15) | `lane/proto` · `../pos-worktrees/lane-proto` | `.planning/lanes/proto/BRIEF.md` | starting 2026-10-01 |
+| `catalogue` | item 3 — menu & catalogue | `lane/catalogue` · `../pos-worktrees/lane-catalogue` | `.planning/lanes/catalogue/BRIEF.md` | starting 2026-10-01 |
+| `o4` | O-4 — DB-level journal immutability | `lane/o4` · `../pos-worktrees/lane-o4` | `.planning/lanes/o4/BRIEF.md` | starting 2026-10-01 |
+| `saft` | item 16 — SAF-T writer | `lane/saft` · `../pos-worktrees/lane-saft` | `.planning/lanes/saft/BRIEF.md` | starting 2026-10-01 |
 
 ## Merge queue
 (empty)

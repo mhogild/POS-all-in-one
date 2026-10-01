@@ -2756,3 +2756,23 @@ candidate; it is auth (S-1) and needs item 4.
 **Reversal cost:** cheap.
 **Confidence:** medium — strategy ranks O1/O3 (usability/value) above GA readiness; if lanes are
 token-bound, `saft` is the first to pause.
+
+## D-118 · Lane setup review BLOCKED (9 findings): no history rewriting, deny rules on lane sessions, reviewed integration
+**Date:** 2026-10-01 · **Phase:** catchup (lane setup) · **Source:** independent code review of `a2fdfa7`
+**Decided:** All nine findings fixed before any lane starts. (1) **D-116 amended:** the `lane/*` push
+allow-pattern also matched `lane/x:main` and `--force`; lane sessions now launch with
+`--disallowedTools` for any push naming `main` or carrying a refspec `:`, `+`, `--force` or `-f` — deny
+outranks allow. (2) No rebasing of pushed branches anywhere: lanes merge `origin/main` in; the driver
+integrates on `integrate/*` and fast-forwards `main`, so no force-push is ever needed. (3) R-5 gains an
+independent code review of the driver's integration edits. (4) R-2 lists every pinned file a renumber
+drags along. (5) `BACKLOG.md` loses union merge and becomes driver-only; DECISIONS.md keeps union with
+a pre-merge removed-lines + unique-ID check. (6) catalogue: admin localhost-only; network-reachable
+writes are S-1; new VAT-treatment readings are S-5. (7) proto: no deploy/tunnel, no participant
+identifiers, consent wording is a draft. (8) o4: superuser-requiring triggers move under the S-1/S-2
+stop. (9) saft names `articles`; RUN.md says "starting". GitHub branch protection on `main` is
+**recommended to the human, not done** — changing repository settings is outward-facing (S-4).
+**Because:** Finding 1 was a real S-4 hole in D-116's stated guarantee, and finding 2 would have pushed
+lanes toward it.
+**Alternative not taken:** No push pre-allow at all — every lane push parks at a prompt.
+**Reversal cost:** cheap.
+**Confidence:** high.

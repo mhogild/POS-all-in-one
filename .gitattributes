@@ -28,8 +28,8 @@
 # `eol=lf`, which would still route them through the text filter.
 tests/receipt/golden/*.txt -text
 
-# Parallel lanes (`.planning/LANES.md`, R-3): append-only logs merge by union, so two lanes appending
-# entries at the end never conflict. Each lane uses only its reserved decision-ID range, so a union
-# merge cannot produce two entries with the same ID.
+# Parallel lanes (`.planning/LANES.md`, R-3): the append-only decision log merges by union, so two
+# lanes appending entries at the end never conflict; each lane uses only its reserved decision-ID range.
+# Union would HIDE an in-place edit rather than conflict, so in-place edits are forbidden and the driver
+# checks every merge for removed lines and duplicate IDs (R-5). BACKLOG.md is edited in place: no union.
 .planning/DECISIONS.md merge=union
-BACKLOG.md merge=union

@@ -23,6 +23,8 @@ journal row. O-4 must close before Milestone 1 exits (§ 64 stk. 3, bogføringsl
   STATUS.md → *BLOCKED — needs human*, and do not build it until answered.
 
 ## Boundaries
+- Anything that needs a **superuser** or a different migration role (event triggers need superuser on
+  Postgres) is a role/credential change — it goes under unit 2's S-1/S-2 stop, not unit 1.
 - Until unit 1 is merged **and** verified on Postgres 17, nobody calls the journal "DB-protected"
   (D-108). After: say precisely what is protected and what a DB owner can still bypass.
 - Update `docs/CONTRACT.md` §7.5, `docs/ERD.md` §6, `docs/COMPLIANCE-MAP.md` J-14 to match reality.

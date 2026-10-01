@@ -60,8 +60,11 @@ live state is `.planning/lanes/<name>/STATUS.md` (the lane owns that file; nobod
 
 ## 3. Rules every lane follows
 
-**R-1 · Branches.** Work on `lane/<name>` or `lane/<name>/<unit>`. Push only to `lane/*`. **Never push
-`main`, never merge into `main`, never force-push.** Read `git push` output; never `-q`.
+**R-1 · Branches — no history rewriting, anywhere.** Work on `lane/<name>` or `lane/<name>/<unit>`.
+Push only to `lane/*`, always as `git push origin <your-branch>` (no refspecs, no `+`, no `--force*`).
+**Never push `main`, never merge into `main`, never rebase a pushed branch.** To pick up a newer
+`main`, **merge** it in: `git fetch origin && git merge origin/main`. Read `git push` output; never `-q`.
+Lane sessions are launched with deny rules that enforce this (D-116 as amended by D-118).
 
 **R-2 · Shared files are serialized, not forbidden.** A lane *may* change a shared file (migrations,
 `types.ts`, `CONTRACT.md`, `ERD.md`, `COMPLIANCE-MAP.md`, root `package.json`) when its work truly
@@ -70,22 +73,41 @@ needs it, but:
   you branched from; when the merge queue rebases you, renumber to the next free number then and update
   `tests/db/migrate.test.ts`. Never edit an applied migration.
 - **Contract bumps are numbered at merge time** the same way (minor bump on the then-current `main`).
-- **One open schema-touching branch per lane.** Keep schema changes in small units so a rebase is cheap.
+- **One open schema-touching branch per lane.** Keep schema changes in small units so integration is cheap.
+- **What a migration or contract renumber drags along** (all pinned by tests): `tests/db/migrate.test.ts`
+  (applied list ~:207-220 and its `count`, `EXPECTED_TABLES` ~:46, the version assertion ~:641);
+  `docs/ERD.md` (every migration file must be named there — `tests/compliance/field-contract.test.ts`
+  ~:580 — plus every table/column); `docs/CONTRACT.md` header, changelog and **§ numbers** (two lanes
+  both adding §7.15 collide — number new sections at merge time too); `src/contract/types.ts`
+  `CONTRACT_VERSION`; `tests/compliance/saft-sufficiency.test.ts` + `docs/SAFT-SUFFICIENCY.md` probes
+  (e.g. `f6-employee-missing-children`) flip when columns appear — update them in the same unit;
+  `.github/workflows/*` is shared — a lane that adds a CI step says so in STATUS.md.
 
 **R-3 · Driver-only files.** `ROADMAP.md`, `.planning/RUN.md`, `CLAUDE.md`, `README.md`, this file.
-Lanes propose changes in their `STATUS.md` under *For the driver*. `BACKLOG.md` and
-`.planning/DECISIONS.md` are append-only and merged with git's `union` driver (`.gitattributes`):
-append at the end, use **only your reserved decision IDs**, never rewrite an existing entry.
+Lanes propose changes in their `STATUS.md` under *For the driver*. **`BACKLOG.md` is driver-only
+too** (it is edited in place, so a union merge would hide conflicts) — propose backlog entries in
+STATUS.md. `.planning/DECISIONS.md` is append-only and merged with git's `union` driver
+(`.gitattributes`): append at the end, use **only your reserved decision IDs**, **never edit an existing
+entry** (supersede it with a new one). Union hides in-place edits instead of conflicting, so the driver
+checks every merge (R-5).
 
 **R-4 · Gates are unchanged and lane-run.** Definition of Ready before a unit builds; independent
 `agent-team:code-reviewer` on every diff; `agent-team:verifier` smoke test of the real artifact;
 CI green on **both legs** for the exact head. A lane is **"READY TO MERGE"** only when all four hold
 — write that line in `STATUS.md` with the branch, head sha, CI run id and review/verify verdicts.
 
-**R-5 · Merge queue (driver).** The driver merges one READY branch at a time: rebase onto `main`,
-renumber migrations/contract per R-2, re-run CI on the rebased head, `--no-ff` merge, push `main`,
-announce to the other lanes so they rebase. A rebase that changes behaviour sends the branch back to
-its lane for re-review.
+**R-5 · Merge queue (driver).** The driver integrates one READY branch at a time, never rewriting history:
+1. Branch `integrate/<lane>-<n>` off `origin/main`; `git merge --no-ff` the READY head into it.
+2. Renumber migrations / contract version / CONTRACT § numbers per R-2; resolve conflicts.
+3. Check the union merge: `git diff origin/main...<READY head> -- .planning/DECISIONS.md` has **no
+   removed lines**, and every `## D-<n>` heading in the result is unique.
+4. **Independent `agent-team:code-reviewer` on the driver's own integration edits** (renumbering,
+   conflict resolution) — reviewed like anyone's diff.
+5. Push `integrate/*`; CI green on both legs for that exact head.
+6. Fast-forward `main` to it (`git push origin integrate/<lane>-<n>:main` is a fast-forward, never
+   forced); tell the other lanes `main` moved so they merge it in.
+If integration changed behaviour (not just numbering), the branch goes back to its lane for re-review
+and re-verify.
 
 **R-6 · Escalation stays ESCALATION.md.** Stop for S-1…S-6 only — halt the affected unit, write the
 §4-format question to `STATUS.md` under **BLOCKED — needs human**, keep everything else in the lane
@@ -105,12 +127,16 @@ to continue — it continues).
 
 - Topology: workspace `POS-all-in-one` (driver) + one Herdr worktree workspace per lane.
 - Start: `herdr agent start <lane> --kind claude --pane <root pane> -- --permission-mode auto
-  --allowedTools "Bash(git commit:*)" "Bash(git push -u origin lane/*)" "Bash(git push origin lane/*)" ...`,
+  --allowedTools <commit, lane push, npm ci/install> --disallowedTools <any push naming main, a refspec
+  `:`, `+`, `--force*` or `-f`>` (exact launcher: D-118),
   then `herdr agent prompt <lane> "Read .planning/lanes/<lane>/BRIEF.md and execute it."`
 - Watch: `herdr agent list`, `herdr agent read <lane>`, the lanes' `STATUS.md` on their branches.
 - A lane that shows `blocked` is at a permission or question dialog: the driver reads it and
   surfaces it to the human — it does not answer approval dialogs on the human's behalf.
 - Close a lane: driver merges its last READY branch, then `herdr worktree remove`.
+- **Recommended to the human (not done by the team — repository settings are outward-facing, S-4):**
+  GitHub branch protection on `main` (no force-push, no deletion). The lane deny rules are the
+  in-session guard; branch protection would be the server-side one.
 
 ## 5. Sequencing that still holds across lanes
 

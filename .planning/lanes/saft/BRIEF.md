@@ -14,7 +14,7 @@ on `transType` (`NO_RELATION_TO_BASICS_FOUND`) until `basicType` 11 `basics` row
   pipeline, as 2b's V-2 did) in tests/CI.
 - A writer module under `src/export/` that emits everything derivable from **today's** schema, with the
   missing elements (F-4/F-5/F-6: company/location address, `taxRegistrationCountry`, `basics`,
-  `periods`, `vatCodeDetails`, employee children) as explicit, tested gaps — never fabricated values.
+  `periods`, `vatCodeDetails`, employee children, and `articles` — which lane `catalogue` will own) as explicit, tested gaps — never fabricated values.
 - Fold in the v2.0 deltas already written into the ROADMAP row (D-90) **as plan notes only** — the
   v2.0 re-pin itself is S-5 and the human's (D-112).
 
