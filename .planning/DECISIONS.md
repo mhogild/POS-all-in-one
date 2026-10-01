@@ -3047,3 +3047,16 @@ corrupts KR1.1/KR1.2 in ways the scorer cannot detect. One READY branch is cheap
 human could start sessions on the flawed build.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-131 · Display-only short tile labels for four long product names
+**Date:** 2026-10-01 · **Phase:** proto lane — build U-P1 · **Source:** U-P1 polish round; review r3 L-2
+**Decided:** Four items get a display-only `tileLabel` (Kyllingesandwich, Serranosandwich, Avocadosandwich,
+"Smoothie jordbær-banan") because they needed three lines at 1024 px even at 15 px. Ids, canonical labels, prices,
+sheet/rail titles, basket lines and scoring keep the canonical label. Order cards keep the customer's wording; the
+kit tells the facilitator not to point out the difference.
+**Because:** Mid-word breaks or clipped ingredient names were the one defect that made the till read as a demo;
+a short tile name is what real tills show. It applies equally to A and B, so it does not bias the comparison.
+**Alternative not taken:** Changing order cards to the tile names — that would make the card a lookup key rather
+than a customer's order, flattering search time.
+**Reversal cost:** cheap. **Effect on evidence:** may add search time on O5 (both variants); noted for FINDINGS.
+**Confidence:** medium-high. It also feeds the catalogue lane's `shortLabel` (FINDINGS "For catalogue").

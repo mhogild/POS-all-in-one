@@ -209,7 +209,8 @@ not with the scoring sheets.)*
 - **Customer / reader (R):** reads each order aloud and lays the order card down. Says only customer
   lines.
 - **Observer / facilitator (F):** watches the hands, writes on the scoring sheet, and works the
-  facilitator strip (◀ ▶ at the top of the screen).
+  facilitator controls: the grey read-only "Ordre O4" label at the top right, and **◀ ▶ inside the
+  ⋯ menu** (row "Ordre O4 ◀ ▶"). They sit in the menu so a participant cannot relabel by accident.
 - If you are alone, you are both. Write single-letter marks during the blocks (§6.1 legend) and fill
   in the rest straight after each block.
 
@@ -323,8 +324,11 @@ sheet. It will show as `missing` in the score, and **counts as discrepant** for 
 
 #### Facilitator strip: fixing labels
 
-The strip (top bar, grey "Ordre O4" with ◀ ▶) re-labels **the current order interval**. The
-participant never needs it. Its taps are excluded from timing.
+"The strip" in this kit means the facilitator controls: the read-only grey "Ordre O4" label in the
+top bar shows the current label, and **◀ ▶ live in the ⋯ menu** (open ⋯, then use the row
+"Ordre O4 ◀ ▶"). Wherever this kit says "tap ◀" or "tap ▶", do it through ⋯, and **close the menu straight
+afterwards** (tap ⋯ again or press Escape) so it is never left open within the participant's reach. ◀ ▶ re-label **the
+current order interval**. The participant never needs them. Their taps are excluded from timing.
 
 | Situation | What to do |
 |---|---|
@@ -420,6 +424,12 @@ accepted. If the baseline has to happen on another day, that is fine.
 the app is built from the same table, so any edit here would silently break KR1.2.
 
 ### 5.1 Order cards (cut along the dashed lines)
+
+> **Card text vs tile text.** Cards use the full product name, as a customer would say it. A few
+> tiles show a shorter display name so it fits (D-131): "Sandwich kylling & pesto" is the tile
+> **Kyllingesandwich** (also Serranosandwich, Avocadosandwich, "Smoothie jordbær-banan"). The basket
+> line and the sheet still show the full name. This is deliberate and the same in both variants. Do
+> not point it out to the participant.
 
 The small label at the bottom tells you which card is which. Place cards with the label facing you
 when you can.
