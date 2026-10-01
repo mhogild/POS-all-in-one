@@ -1,7 +1,7 @@
 # STATUS — lane `o4`
 
 ## Now
-Phase: **research** (2026-10-01) — DB-enforceable immutability on PGlite + Postgres 17, spiked with raw-driver mutation attempts. Output: `.planning/journal-immutability/RESEARCH.md`.
+Phase: **plan** (2026-10-01) — RESEARCH.md done; tech-lead writing `.planning/journal-immutability/PLAN.md` (unit 1 triggers, unit 2 role separation plan-only).
 
 ## Done
 
