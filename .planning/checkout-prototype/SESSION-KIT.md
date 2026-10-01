@@ -331,6 +331,8 @@ participant never needs it. Its taps are excluded from timing.
 | Participant taps Næste ordre by mistake, before you read anything (an empty order) | Tap **◀** so the strip shows the label of the card you are about to read. |
 | Participant rings an extra sale for the same customer (E2 re-ring, or "oops, one more") | Tap **◀** to put the strip back on that order's label before they finalise. |
 | You skipped an order (stuck rule) | Tap **▶** to the next label. |
+| The label was wrong for the sale just finalised (e.g. the strip said O5, they rang the O6 card) | While "Salg nr. …" is still on screen, tap ◀ ▶ until the strip shows the card's label. It moves that sale to the right label. |
+| You want to skip ahead while "Salg nr. …" is on screen | **Don't tap ◀ ▶ on a finalised screen to skip.** That re-labels the sale just rung. Let them tap **Næste ordre** first, *then* tap ▶. |
 | You notice a wrong label only after the block | Write it on the sheet ("sale nr. 1007 should be O6"). The team can fix labels in the JSON afterwards. Scoring groups by **label**, not position. |
 
 ### 4.6 UQ-2 question (straight after block 1)
