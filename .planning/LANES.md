@@ -70,7 +70,7 @@ Lane sessions are launched with deny rules that enforce this (D-116 as amended b
 `types.ts`, `CONTRACT.md`, `ERD.md`, `COMPLIANCE-MAP.md`, root `package.json`) when its work truly
 needs it, but:
 - **Migrations are numbered at merge time.** Name a new one with the next free number on the `main`
-  you branched from; when the driver integrates you (R-5), it renumbers to the next free number then and update
+  you branched from; when the driver integrates you (R-5), it renumbers to the next free number and updates
   `tests/db/migrate.test.ts`. Never edit an applied migration.
 - **Contract bumps are numbered at merge time** the same way (minor bump on the then-current `main`).
 - **One open schema-touching branch per lane.** Keep schema changes in small units so integration is cheap.
