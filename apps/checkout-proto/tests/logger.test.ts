@@ -41,6 +41,25 @@ describe('AC-P10 the logger', () => {
   });
 });
 
+describe('§6.3 re-label rewrites the current interval and is persisted', () => {
+  it('rewrites from the interval’s order.started onwards, not earlier intervals, and persists the result', () => {
+    const snapshots: string[] = [];
+    const logger = new SessionLogger(init('A'), { now: fakeClock().now, persist: (l) => snapshots.push(JSON.stringify(l)) });
+    logger.orderLabel = 'O1';
+    logger.emit({ type: 'session.started' });
+    logger.emit({ type: 'order.started', trigger: 'session-start' });
+    logger.emit({ type: 'tile.tapped', itemId: 'cola', target: 'tile' });
+    logger.orderLabel = 'O2';
+    logger.emit({ type: 'order.started', trigger: 'next-button' });
+    logger.emit({ type: 'tile.tapped', itemId: 'vand', target: 'tile' });
+    logger.relabelCurrentInterval('O3');
+    logger.emit({ type: 'facilitator.label_set', from: 'O2', to: 'O3' });
+    expect(logger.log.events.map((e) => e.orderLabel)).toEqual(['O1', 'O1', 'O1', 'O3', 'O3', 'O3']);
+    const persisted = JSON.parse(snapshots.at(-1)!) as typeof logger.log;
+    expect(persisted.events.map((e) => e.orderLabel)).toEqual(['O1', 'O1', 'O1', 'O3', 'O3', 'O3']);
+  });
+});
+
 describe('AC-P11 firstTapT and durationMs (§6.3)', () => {
   it('excludes facilitator, next and modal taps; durationMs = sale.t - firstTapT', () => {
     const { engine, log, clock } = makeEngine('B');

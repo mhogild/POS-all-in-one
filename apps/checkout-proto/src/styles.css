@@ -1131,3 +1131,14 @@ button.tile:active,
     transition: none !important;
   }
 }
+
+/* Variant A "Tilføj · 45,00 kr" stays on one line in the 252 px column at 1024 × 768. */
+.foot-row.two .btn.secondary {
+  padding: 0 10px;
+}
+
+.btn.add {
+  white-space: nowrap;
+  font-size: 16px;
+  padding: 0 8px;
+}

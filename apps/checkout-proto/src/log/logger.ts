@@ -31,6 +31,8 @@ export class SessionLogger {
   orderLabel: string | null = null;
   /** `t` of the first qualifying tap since the interval opened or the last sale was finalised. */
   private firstTapT: number | null = null;
+  /** Index in events of the current interval's order.started (-1 before the first one). */
+  private intervalStart = -1;
 
   constructor(
     init: LoggerInit,
@@ -67,6 +69,7 @@ export class SessionLogger {
 
     if (payload.type === 'order.started') {
       this.firstTapT = null;
+      this.intervalStart = this.log.events.length;
     } else if (payload.type === 'tap') {
       if (this.firstTapT === null && FIRST_TAP_ZONES.has(payload.zone)) this.firstTapT = t;
     } else if (payload.type === 'sale.finalised') {
@@ -82,6 +85,18 @@ export class SessionLogger {
     this.log.events.push(event);
     this.deps.persist?.(this.log);
     return event;
+  }
+
+/**
+   * §6.3: the facilitator re-labels the CURRENT interval (order.started → now). Every event already
+   * logged in it takes the new label, so a sale finalised under the wrong label is fixed live. The
+   * facilitator.label_set event that follows records from/to as the audit trail. The scorer applies
+   * the same rule to logs (see effectiveLabels in score.ts), so engine and scorer always agree.
+   */
+  relabelCurrentInterval(label: string): void {
+    this.orderLabel = label;
+    if (this.intervalStart < 0) return;
+    for (let i = this.intervalStart; i < this.log.events.length; i++) (this.log.events[i] as LogEvent).orderLabel = label;
   }
 
   get pendingFirstTapT(): number | null {

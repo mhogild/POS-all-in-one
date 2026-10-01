@@ -40,6 +40,29 @@ async function selectCategory(page: Page, id: string) {
   await page.locator(`[data-log-id="tab:${id}"]`).click();
 }
 
+/** Variant A's "Tilføj · 45,00 kr" stays on one line, inside the button, and at least 64 px tall. */
+async function addButtonOneLine(page: Page) {
+  const r = await page.locator('[data-log-id="sheet:add"]').evaluate((b) => {
+    const span = b.firstElementChild as HTMLElement;
+    const bb = b.getBoundingClientRect();
+    const sb = span.getBoundingClientRect();
+    return { lines: span.getClientRects().length, h: bb.height, inside: sb.left >= bb.left && sb.right <= bb.right, text: b.textContent };
+  });
+  expect(r.lines, `${r.text} wraps`).toBe(1);
+  expect(r.inside, `${r.text} overflows`).toBe(true);
+  expect(r.h).toBeGreaterThanOrEqual(64);
+}
+
+test('A @ 1024x768: Tilføj stays on one line up to a 4-digit total (qty 20)', async ({ page }) => {
+  await page.setViewportSize(VIEWPORTS[1]);
+  await startSession(page, { v: 'A', b: 0 });
+  await selectCategory(page, 'frokost');
+  await page.locator('[data-log-id="tile:sw_serrano"]').click();
+  for (let i = 1; i < 20; i++) await page.locator('[data-log-id="sheet:qty:inc"]').click();
+  await expect(page.locator('[data-log-id="sheet:add"]')).toHaveText('Tilføj · 1.580,00 kr');
+  await addButtonOneLine(page);
+});
+
 for (const vp of VIEWPORTS) {
   for (const variant of ['A', 'B'] as const) {
     test(`${variant} @ ${vp.width}x${vp.height}: every category, every option panel, finalised state`, async ({ page }) => {
@@ -60,8 +83,10 @@ for (const vp of VIEWPORTS) {
         await noPageScroll(page);
         await columnFits(page);
         await assertTargets(page);
-        if (variant === 'A') await page.locator('[data-log-id="sheet:cancel"]').click();
-        else await page.locator('[data-log-id="rail:remove"]').click();
+        if (variant === 'A') {
+          await addButtonOneLine(page);
+          await page.locator('[data-log-id="sheet:cancel"]').click();
+        } else await page.locator('[data-log-id="rail:remove"]').click();
       }
 
       // A long basket: the line list scrolls internally, the page does not.

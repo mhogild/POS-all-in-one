@@ -65,6 +65,12 @@ describe('AC-P3 / AC-P8 Danish microcopy and the finalisation moment, rendered (
     expect(
       screen.getByText('Salget er nummereret og gemt i kassens log. En fejl kan kun rettes ved at annullere salget, og det kræver en leder.'),
     ).toBeTruthy();
+    // The locked message is a plain region: only the toast is a live region, so a screen reader
+    // announces once, not twice.
+    const lockedMsg = screen.getByTestId('locked-msg');
+    expect(lockedMsg.getAttribute('role')).toBeNull();
+    expect(lockedMsg.getAttribute('aria-live')).toBeNull();
+    expect(lockedMsg.closest('[role="status"], [aria-live]')).toBeNull();
     expect(button('Næste ordre')).toBeTruthy();
     expect(button('Annullér salg (kræver leder)')).toBeTruthy();
     expect(container.querySelector('.grid')?.classList.contains('locked')).toBe(true);

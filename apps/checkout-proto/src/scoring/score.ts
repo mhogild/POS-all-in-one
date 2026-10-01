@@ -28,7 +28,8 @@ export interface OrderScore {
   /** HEURISTIC count (§6.4 step 8), not an observed intent. */
   preFinalCorrections: number;
   e2?: {
-    blockedEditTaps: number;
+    blockedEditTaps: number; // tap.blocked on a locked basket line (§3 (a))
+    blockedOtherTaps: number; // tap.blocked on grid / tabs while the sale is locked
     voidMockOpened: boolean;
     voidMockDwellMs: number | null;
     laterSales: number;
@@ -137,17 +138,24 @@ export function compareBaskets(
   expLeft = unpairedExp;
 
   // Step 5: unpaired leftovers → quantity if the item exists on the other side, else item.
+  // One quantity discrepancy per itemId (with total expected/actual unit counts), not one per unit.
   const count = (units: Unit[], itemId: string) => units.filter((x) => x.itemId === itemId).length;
+  const quantityDone = new Set<string>();
+  const quantity = (itemId: string) => {
+    if (quantityDone.has(itemId)) return;
+    quantityDone.add(itemId);
+    out.push({ category: 'quantity', itemId, expected: count(expected, itemId), actual: count(actual, itemId) });
+  };
   for (const u of expLeft) {
     if (actualItems.has(u.itemId)) {
-      out.push({ category: 'quantity', itemId: u.itemId, expected: count(expected, u.itemId), actual: count(actual, u.itemId) });
+      quantity(u.itemId);
     } else {
       out.push({ category: 'item', itemId: u.itemId, expected: u.choices, actual: null });
     }
   }
   for (const a of actLeft) {
     if (expectedItems.has(a.itemId)) {
-      out.push({ category: 'quantity', itemId: a.itemId, expected: count(expected, a.itemId), actual: count(actual, a.itemId) });
+      quantity(a.itemId);
     } else {
       out.push({ category: 'item', itemId: a.itemId, expected: null, actual: a.choices });
     }
@@ -207,6 +215,48 @@ function preFinalCorrections(events: LogEvent[], label: string, firstSaleSeq: nu
   return n;
 }
 
+/**
+ * §6.3 order labels — one rule, shared with the engine (SessionLogger.relabelCurrentInterval):
+ * an interval runs from one `order.started` to the next. If the interval contains a
+ * `facilitator.label_set`, the LAST one's `to` is the label of every event in that interval;
+ * otherwise each event keeps its own `orderLabel` (so labels edited by hand in the JSON still count).
+ * Logs from the current engine already carry the rewritten labels; logs from builds before the
+ * rewrite (534b341) are corrected here. Each re-label that came after a sale in the same interval
+ * produces a note.
+ */
+export function effectiveLabels(events: LogEvent[]): { labels: (string | null)[]; notes: string[] } {
+  const labels = events.map((e) => e.orderLabel);
+  const notes: string[] = [];
+  let start = -1;
+  const close = (end: number) => {
+    if (start < 0) return;
+    let last: Extract<LogEvent, { type: 'facilitator.label_set' }> | null = null;
+    let saleSeen = false;
+    for (let i = start; i < end; i++) {
+      const e = events[i] as LogEvent;
+      if (e.type === 'sale.finalised') saleSeen = true;
+      if (e.type === 'facilitator.label_set') {
+        last = e;
+        if (saleSeen) {
+          notes.push(
+            `Interval starting at seq ${(events[start] as LogEvent).seq} was re-labelled ${e.from ?? 'null'} -> ${e.to} ` +
+              `after a sale was finalised in it (label_set seq ${e.seq}); that sale is scored under ${e.to}.`,
+          );
+        }
+      }
+    }
+    if (last) for (let i = start; i < end; i++) labels[i] = last.to;
+  };
+  events.forEach((e, i) => {
+    if (e.type === 'order.started') {
+      close(i);
+      start = i;
+    }
+  });
+  close(events.length);
+  return { labels, notes };
+}
+
 export function score(log: SessionLog, key: ScriptKey, catalogue: Catalogue): ScoreResult {
   if (log.block !== 1 && log.block !== 2) {
     throw new Error(`Block ${String(log.block)} is practice and is never scored.`);
@@ -217,7 +267,8 @@ export function score(log: SessionLog, key: ScriptKey, catalogue: Catalogue): Sc
   }
   const idx = indexCatalogue(catalogue);
   const byLabel = new Map<string, ScriptOrder>(key.orders.map((o) => [o.label, o]));
-  const events = log.events;
+  const relabelled = effectiveLabels(log.events);
+  const events: LogEvent[] = log.events.map((e, i) => ({ ...e, orderLabel: relabelled.labels[i] ?? null }) as LogEvent);
   const sales = events.filter((e): e is SaleEvent => e.type === 'sale.finalised');
   const inSequence = new Set(log.sequence);
 
@@ -245,13 +296,21 @@ export function score(log: SessionLog, key: ScriptKey, catalogue: Catalogue): Sc
       durationMs: first.durationMs,
       discrepancies,
       hasDiscrepancy: discrepancies.length > 0,
-      extraSales: order.kind === 'inject-after' ? 0 : later.length,
+      extraSales: order.kind === 'typical' ? later.length : 0, // §6.4 step 7: typical labels only
       preFinalCorrections: preFinalCorrections(events, label, first.seq),
     };
 
     if (order.kind === 'inject-after') {
-      const after = events.filter((e) => e.orderLabel === label && e.seq > first.seq);
-      const blockedEditTaps = after.filter((e) => e.type === 'tap.blocked' && e.reason === 'finalised').length;
+      // E2 window: after the first E2 sale, up to (not including) the finalisation of the first later
+      // E2 sale. The void mock can only be opened on a finalised sale, so a void opened on the
+      // re-ring falls outside the window and cannot turn a re-ring into 'void-and-rering'.
+      const windowEnd = later[0]?.seq ?? Infinity;
+      const after = events.filter((e) => e.orderLabel === label && e.seq > first.seq && e.seq < windowEnd);
+      const blocked = after.filter(
+        (e): e is Extract<LogEvent, { type: 'tap.blocked' }> => e.type === 'tap.blocked' && e.reason === 'finalised',
+      );
+      const blockedEditTaps = blocked.filter((e) => e.zone === 'basket-line').length; // §3 (a): attempted edit
+      const blockedOtherTaps = blocked.length - blockedEditTaps; // grid / tabs taps on the locked screen
       const opened = after.filter((e) => e.type === 'voidmock.opened');
       const closed = after.filter((e): e is Extract<LogEvent, { type: 'voidmock.closed' }> => e.type === 'voidmock.closed');
       const voidMockOpened = opened.length > 0;
@@ -270,6 +329,7 @@ export function score(log: SessionLog, key: ScriptKey, catalogue: Catalogue): Sc
       }
       os.e2 = {
         blockedEditTaps,
+        blockedOtherTaps,
         voidMockOpened,
         voidMockDwellMs,
         laterSales: later.length,
@@ -305,6 +365,7 @@ export function score(log: SessionLog, key: ScriptKey, catalogue: Catalogue): Sc
       preFinalCorrections: orders.reduce((s, o) => s + o.preFinalCorrections, 0),
     },
     notes: [
+      ...relabelled.notes,
       'preFinalCorrections is a heuristic count (DISCOVERY.md §6.4 step 8), not observed intent.',
       'discrepancyRate is withDiscrepancy / scored; labels with no sale are listed in `missing`, not counted.',
       'Agent or team walkthroughs are heuristic evidence and must never be reported as KR1.1/KR1.2 results.',

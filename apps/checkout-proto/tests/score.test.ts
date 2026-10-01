@@ -5,7 +5,7 @@ import type { TenderId } from '../src/catalogue/types';
 import type { EventPayload, LineSnapshot, LogEvent, SessionLog } from '../src/log/types';
 import { median, score } from '../src/scoring/score';
 import { SCRIPT_KEY, sequenceForBlock, type Block, type ExpectedLine } from '../src/script/key';
-import { makeEngine } from './fixtures';
+import { makeEngine, ofType } from './fixtures';
 
 const idx = indexCatalogue(MENU);
 const expected = (label: string) => SCRIPT_KEY.orders.find((o) => o.label === label)!;
@@ -126,6 +126,27 @@ describe('AC-P15 score() — §6.4', () => {
     expect(order(run(b.build()), 'O3').discrepancies).toEqual([{ category: 'quantity', itemId: 'croissant', expected: 2, actual: 1 }]);
   });
 
+  it('one quantity discrepancy per item, with total counts: 4 vs 2 croissants', () => {
+    const b = new LogBuilder().sale('O3', [
+      { itemId: 'croissant', qty: 4, choices: {} },
+      { itemId: 'filter', qty: 1, choices: { size_black: ['stor'] } },
+    ], 'cash');
+    expect(order(run(b.build()), 'O3').discrepancies).toEqual([{ category: 'quantity', itemId: 'croissant', expected: 2, actual: 4 }]);
+    const fewer = new LogBuilder().sale('O8', [
+      { itemId: 'kakao', qty: 1, choices: { size_milk: ['lille'], topping: ['flodeskum'] } },
+      { itemId: 'americano', qty: 1, choices: { size_black: ['lille'], splash: ['kold'] } },
+      { itemId: 'rugbolle', qty: 1, choices: { bread_add: ['smor', 'ost'] } },
+    ], 'cash');
+    expect(order(run(fewer.build()), 'O8').discrepancies).toEqual([{ category: 'quantity', itemId: 'kakao', expected: 3, actual: 1 }]);
+  });
+
+  it('extraSales counts only typical labels (§6.4 step 7)', () => {
+    const b = new LogBuilder().correct('E1').correct('E1').correct('O1').correct('O1');
+    const r = run(b.build());
+    expect(order(r, 'E1').extraSales).toBe(0);
+    expect(order(r, 'O1').extraSales).toBe(1);
+  });
+
   it('wrong tender -> tender, counted as wrongTender', () => {
     const b = new LogBuilder().sale('O1', expected('O1').expected.lines, 'cash');
     const r = run(b.build());
@@ -244,6 +265,7 @@ describe('AC-P15 — the five E2 behaviours', () => {
     expect(o.extraSales).toBe(0);
     expect(o.e2).toEqual({
       blockedEditTaps: 0,
+      blockedOtherTaps: 0,
       voidMockOpened: true,
       voidMockDwellMs: 3200,
       laterSales: 1,
@@ -263,7 +285,7 @@ describe('AC-P15 — the five E2 behaviours', () => {
     expect(o.e2).toMatchObject({ laterSales: 1, laterSaleMatchesChanged: false, laterSaleIsDifferenceOnly: true, behaviour: 'difference-sale' });
   });
 
-  it('void-only, with blocked edit taps counted', () => {
+  it('void-only, with blocked edit taps (basket-line) and other blocked taps counted apart', () => {
     const o = e2((b) =>
       b
         .ev('E2', { type: 'tap.blocked', zone: 'basket-line', reason: 'finalised' })
@@ -271,13 +293,36 @@ describe('AC-P15 — the five E2 behaviours', () => {
         .ev('E2', { type: 'voidmock.opened', saleNo: 1001 })
         .ev('E2', { type: 'voidmock.closed', saleNo: 1001, dwellMs: 1500 }, 1500),
     );
-    expect(o.e2).toMatchObject({ blockedEditTaps: 2, voidMockOpened: true, laterSales: 0, behaviour: 'void-only' });
+    // Only the basket-line tap is an attempted edit (§3 (a)); the grid tap is reported separately.
+    expect(o.e2).toMatchObject({ blockedEditTaps: 1, blockedOtherTaps: 1, voidMockOpened: true, laterSales: 0, behaviour: 'void-only' });
+  });
+
+  it('the E2 window ends at the re-ring: a void opened on the re-ring does not make it void-and-rering', () => {
+    const o = e2((b) =>
+      b
+        .ev('E2', { type: 'tap.blocked', zone: 'basket-line', reason: 'finalised' })
+        .ev('E2', { type: 'order.started', trigger: 'next-button' })
+        .sale('E2', changed, 'card')
+        // After the re-ring finalises: these belong to the re-ring, not to the reaction to E2.
+        .ev('E2', { type: 'tap.blocked', zone: 'basket-line', reason: 'finalised' })
+        .ev('E2', { type: 'voidmock.opened', saleNo: 1002 })
+        .ev('E2', { type: 'voidmock.closed', saleNo: 1002, dwellMs: 900 }, 900),
+    );
+    expect(o.e2).toMatchObject({
+      blockedEditTaps: 1,
+      voidMockOpened: false,
+      voidMockDwellMs: null,
+      laterSales: 1,
+      laterSaleMatchesChanged: true,
+      behaviour: 'rering-only',
+    });
   });
 
   it('no-till-action', () => {
     const o = e2(() => undefined);
     expect(o.e2).toEqual({
       blockedEditTaps: 0,
+      blockedOtherTaps: 0,
       voidMockOpened: false,
       voidMockDwellMs: null,
       laterSales: 0,
@@ -285,6 +330,73 @@ describe('AC-P15 — the five E2 behaviours', () => {
       laterSaleIsDifferenceOnly: false,
       behaviour: 'no-till-action',
     });
+  });
+});
+
+describe('§6.3 re-labelling after finalisation (review fix 1)', () => {
+  /** Label shows O5, the facilitator reads O6, the participant rings O6; it finalises as O5. */
+  function o5o6() {
+    const { engine, log } = makeEngine('B');
+    for (let i = 0; i < 5; i++) engine.relabel(1); // O1 → O5
+    expect(engine.state.orderLabel).toBe('O5');
+    engine.tap('grid', 'tile:latte:seg:lille', 0, 0);
+    engine.tapTile('latte', 'segment', 'lille');
+    engine.tapTile('latte', 'segment', 'lille');
+    engine.railToggle('milk', 'soja');
+    engine.selectCategory('kage');
+    engine.tapTile('brownie');
+    engine.railQty(1);
+    engine.selectTender('mobilepay');
+    engine.finalise();
+    expect(ofType(log, 'sale.finalised')[0]!.orderLabel).toBe('O5');
+    engine.relabel(1); // facilitator fixes it live, in the locked state
+    return { engine, log };
+  }
+
+  it('the engine rewrites the current interval, so the sale is now O6; Næste ordre advances to O7', () => {
+    const { engine, log } = o5o6();
+    expect(ofType(log, 'sale.finalised')[0]!.orderLabel).toBe('O6');
+    const start = log.events.findIndex((e) => e.type === 'order.started');
+    expect(log.events.slice(start).every((e) => e.orderLabel === 'O6')).toBe(true);
+    expect(ofType(log, 'facilitator.label_set').at(-1)).toMatchObject({ from: 'O5', to: 'O6' }); // audit trail
+    engine.nextOrder();
+    expect(engine.state.orderLabel).toBe('O7');
+    expect(log.events.at(-1)).toMatchObject({ type: 'order.started', orderLabel: 'O7' });
+  });
+
+  it('scores O6 with 0 discrepancies, O5 missing, and notes the late re-label', () => {
+    const { log } = o5o6();
+    const r = run(log);
+    expect(order(r, 'O6')).toMatchObject({ saleNo: 1001, hasDiscrepancy: false, discrepancies: [], extraSales: 0 });
+    expect(order(r, 'O5')).toBeUndefined();
+    expect(r.missing).toContain('O5');
+    expect(r.summary.withDiscrepancy).toBe(0);
+    expect(r.notes.some((n) => /re-labelled O5 -> O6 after a sale/.test(n))).toBe(true);
+  });
+
+  it('a log from before the rewrite (labels not rewritten) scores the same', () => {
+    const { log } = o5o6();
+    const old: SessionLog = structuredClone(log);
+    const set = ofType(old, 'facilitator.label_set').at(-1)!;
+    const start = old.events.findIndex((e) => e.type === 'order.started');
+    for (const e of old.events.slice(start)) if (e.seq < set.seq) e.orderLabel = 'O5'; // 534b341 behaviour
+    expect(ofType(old, 'sale.finalised')[0]!.orderLabel).toBe('O5');
+    expect(run(old).orders).toEqual(run(log).orders);
+    expect(run(old).missing).toEqual(run(log).missing);
+  });
+
+  it('without a label_set in the interval, a hand-edited label in the JSON is respected', () => {
+    const log = new LogBuilder()
+      .ev('O1', { type: 'order.started', trigger: 'session-start' })
+      .correct('O1')
+      .ev('O2', { type: 'order.started', trigger: 'next-button' })
+      .correct('O2')
+      .build();
+    const sale = log.events.filter((e) => e.type === 'sale.finalised')[1]!;
+    sale.orderLabel = 'O3'; // edited afterwards by hand
+    const r = run(log);
+    expect(r.missing).toContain('O2');
+    expect(order(r, 'O3').discrepancies.length).toBeGreaterThan(0);
   });
 });
 

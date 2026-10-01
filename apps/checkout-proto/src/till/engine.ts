@@ -449,7 +449,7 @@ export class TillEngine {
     const to = seq[j];
     if (to === undefined) return;
     const from = this.s.orderLabel;
-    this.logger.orderLabel = to;
+    this.logger.relabelCurrentInterval(to);
     this.logger.emit({ type: 'facilitator.label_set', from, to });
     this.set({ orderLabel: to });
   }

@@ -261,7 +261,7 @@ function Sheet({ engine }: { engine: TillEngine }) {
             <button type="button" className="btn secondary" data-log-id="sheet:cancel" onClick={() => engine.sheetCancel()}>
               {COPY.cancel}
             </button>
-            <button type="button" className="btn primary tall" data-log-id="sheet:add" onClick={() => engine.sheetCommit()}>
+            <button type="button" className="btn primary tall add" data-log-id="sheet:add" onClick={() => engine.sheetCommit()}>
               <span>
                 {COPY.addPrefix} <span className="money num">{formatKr(total)}</span>
               </span>
@@ -417,7 +417,7 @@ function Basket({ engine }: { engine: TillEngine }) {
       {fin ? (
         <div className="final-block">
           <p className="paid">{COPY.paidWith(fin.tender)}</p>
-          <div className="locked-msg" role="status">
+          <div className="locked-msg" data-testid="locked-msg">
             <strong>{COPY.lockedTitle}</strong>
             <p>{COPY.lockedBody}</p>
           </div>

@@ -104,9 +104,21 @@ screenshots of the key states to `e2e-screens/` (git-ignored) for a visual check
 - **`ScoreResult.notes`** is an added field carrying the heuristic / evidence caveats.
 - **Facilitator ◀ ▶ clamp** to the sequence; at the end of the sequence `Næste ordre` gives label
   `null` (scored as unlabelled).
-- **Events keep the label they were logged under.** ◀ ▶ re-label the interval from that moment on; the
-  scorer groups by each event's own `orderLabel`, so re-label right after Næste ordre (as §5.5 does) or
-  edit labels in the JSON afterwards.
+- **Re-labelling rewrites the current interval.** ◀ ▶ give every event since the interval's
+  `order.started` the new label, including a sale already finalised in it (so an O6 rung under O5 is
+  fixed live, even in the locked state). The `facilitator.label_set` event keeps from/to as the audit
+  trail, and the rewritten log is what is autosaved. The scorer applies the same rule when reading a
+  log: an interval with a `label_set` takes the last one's `to`; an interval without one keeps each
+  event's own label, so labels edited by hand still count. Logs from 534b341 (before the rewrite) are
+  corrected this way. A re-label after a sale in the same interval adds a line to `notes`.
+- **E2 coding window.** `blockedEditTaps` counts only taps on a locked basket line (§3 (a));
+  grid/tab taps on the locked screen are `blockedOtherTaps`. Both, and the void-mock opens, count only
+  between the first E2 sale and the finalisation of the next E2 sale, so a void opened on the re-ring
+  cannot make it `void-and-rering`.
+- **`quantity` discrepancies** are one per item, with total expected/actual counts. `extraSales` is
+  counted for typical labels only (§6.4 step 7); further E2 sales are `e2.laterSales`.
+- **`PROTO_E2E_PORT`** overrides the e2e preview port (default 4174) so the suite can run while
+  another worktree holds 4174; it is still 127.0.0.1 with `strictPort`.
 
 ## Copy not given by DISCOVERY.md (marked `(proto)` in `src/copy.ts`)
 
