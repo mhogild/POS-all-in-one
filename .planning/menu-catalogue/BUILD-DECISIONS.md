@@ -80,3 +80,20 @@ number; this file is then kept as the provenance trail, not edited.
   is refused at the till (`finaliseSale` renders before append), and item 16's XML export breaks.
 - **Not done (recorded for tech-lead):** no index on `catalogue_variant.axis_value_N_id` — catalogues
   are small; DDL frozen. **Reversal cost:** low. **Confidence:** high.
+
+## DC-9 · U-C2 review: lock order, restore precision, surface notes (amends DC-4)
+- **Decision:**
+  - **Lock order (catalogue-wide):** company's active categories (by id) → category → product →
+    variants (by id) → value; U-C3's product → group → option (DC-3/DC-7) nests under product. Never
+    lock the `company` row `FOR UPDATE` (conflicts with FK `KEY SHARE`). `addAxis` locks the variants
+    it extends and copies price/VAT from the locked rows (closes the lost-price-edit race).
+  - **Restore precision (refines DC-4, no schema):** `restoreProduct`/`restoreAxisValue` restore only
+    eligible variants with `archived_at >= parent.archived_at` — cascade archives share the parent's
+    transaction `now()`; a variant the owner archived on its own beforehand stays archived.
+  - **Surface notes:** `categories.ts` `@internal` helpers must NOT be re-exported by the U-C4 barrel;
+    archived/superseded variants may still be repriced; `restoreProduct` into an archived category is
+    allowed (create/move refused — AC-1); the `DYNAMIC_SET` scan rule is added; unknown company in
+    `reorderCategories` → `NOT_FOUND`.
+- **Why:** review REQUEST-CHANGES F1/F2/F4/F7. **Alternative to the timestamp rule:** a provenance
+  column — schema change, not needed. **Reversal cost:** low. **Confidence:** medium-high (concurrency
+  proven only on the Postgres CI leg).
