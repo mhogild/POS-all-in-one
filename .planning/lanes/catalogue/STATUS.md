@@ -38,10 +38,11 @@ move, or 3 failed gate rounds on one unit (R-8).
   current main. Do not re-attempt the rename.
 - U-C2 (`lane/catalogue-u-c2`) and U-C3 (`lane/catalogue-u-c3`) started off U-C1's head.
 
-- **U-C3 review APPROVE** (re-review of nit fixes) — `lane/catalogue-u-c3` head `64eabb0`; 79 targeted
-  tests pass on PGlite. CI pending. Verify pending.
-- U-C1: review REQUEST-CHANGES → fixed `d2e5667` (names follow receipt rules, DC-8); re-review running.
-- U-C2: review REQUEST-CHANGES (lost-price-edit race, deadlock) → fixes in progress (DC-9).
+- **U-C3** — head `64eabb0`: review **APPROVE** (after nit fixes); CI run `36920582675` **green both legs**
+  (PGlite + Postgres 17; catalogue modifiers/option-history/tenant-c3 ran on PG). Verify running.
+- **U-C1** — head `d2e5667`: review **APPROVE-WITH-NITS** (after REQUEST-CHANGES → names follow receipt
+  rules, DC-8/DC-10); CI run `36920574895` **green both legs** (schema 49 + names 22 on PG). Verify running.
+- U-C2: review REQUEST-CHANGES (lost-price-edit race, deadlock) → fixed `3b2c190` (DC-9, DC-11); re-review running.
 
 ## READY TO MERGE
 
