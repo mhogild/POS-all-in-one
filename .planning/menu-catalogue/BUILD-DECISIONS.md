@@ -59,3 +59,11 @@ number; this file is then kept as the provenance trail, not edited.
 - **Why:** NUL produced a raw database error (SQL error text could reach the owner); newlines/tabs
   would flow into till descriptions and receipts. Spec (trim, NFC, length) was silent.
 - **Alternative:** silently strip — hides input errors. **Reversal cost:** low. **Confidence:** high.
+
+## DC-7 · U-C3 review follow-ups (amends DC-1, DC-3)
+- **Decision:** `restoreModifierOption` in an archived group → `PARENT_ARCHIVED` (aligned with add);
+  `detachModifierGroup` stays allowed on an archived product/group (cleanup must not trap the owner);
+  attach locks the group `FOR SHARE` (blocks a concurrent archive, lets parallel attaches run); ids are
+  lowercased after the uuid check. **For U-C4:** groups with no active options are dropped from the
+  till view (`TillModifierGroup.options` is documented `>= 1`).
+- **Why:** review APPROVE-WITH-NITS findings 4, 6, 7. **Reversal cost:** low. **Confidence:** high.
