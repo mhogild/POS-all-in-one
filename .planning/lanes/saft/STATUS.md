@@ -1,23 +1,37 @@
 # STATUS — lane `saft`
 
 ## Now
-Phase 4 — `build`. **U-1 validation harness** assigned to a coder on `lane/saft-u1` (worktree
-`../saft-u1`). Next: U-2a contract stub (after U-1 is green), then U-2b ∥ U-2c ∥ U-2e, then U-2d.
+Phase 4 — `build`. **U-1 READY TO MERGE** (below). **U-2a** (export contract stub) building on
+`lane/saft-u2a` (D-205: parallel, forbidden to touch `package.json`/CI). Then U-2b ∥ U-2c ∥ U-2e
+after U-2a's seam sign-off, then U-2d.
 
 ## Done
 - D-190 — item 16 enters at research; the ROADMAP's "Done when" + BRIEF are the spec (`f26f432`).
 - Research — `.planning/saft-export/RESEARCH.md` (`a47be23`).
 - Plan — `.planning/saft-export/PLAN.md` + D-191…D-199 (`0bcb77e`); DoR review PASS-WITH-FIXES →
   fixes + D-200…D-202 (`e7b73e8`) → re-check NEW-1/NEW-2 fixed (`6b4d262`) → **PASS**. RESEARCH reviewed in the same pass.
+- Merged `main` 5b6f44b (O-4 U-1, migration 0003, contract 1.7.0) into `lane/saft` (`689ac19`) and
+  `lane/saft-u1` (`001e955`); union checked, nothing removed, no duplicate D-headings.
+- **U-1 validation harness** — `lane/saft-u1` `ecd7462`; CI `36916964347` green (both legs; gate B
+  EXECUTED, `networkAttempts=[]` each leg). Earlier heads: `a84180e` CI `36912079877`, `001e955` CI
+  `36914812212`. Review APPROVE-WITH-NITS → nits fixed → APPROVE. Verify PASS. Decisions D-204, D-206, D-207.
+- D-205 — U-2a in parallel with U-1's review. Gate findings carried into PLAN U-2c/U-2d (`ee2373b`).
 - D-203 — unit branches are `lane/saft-<unit>` (git can't hold `lane/saft` and `lane/saft/u1`) (`b177289`).
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
-Nothing yet.
+- **U-1 · SAF-T validation harness (gate A XSD + gate B Skattestyrelsen v1.0.9)**
+  - Unit branch **`lane/saft-u1`**, head **`ecd7462`** (contains `main` 5b6f44b).
+  - Planning head: **`lane/saft`** at the commit that carries this line (PLAN, D-190…D-207).
+  - CI **`36916964347`** on `ecd7462`: success, both legs (PGlite + Postgres 17); gate B executed
+    on both, `networkAttempts=[]`.
+  - Review: **APPROVE** (round 2, `001e955..ecd7462`).
+  - Verify: **PASS** on `001e955` (CI `36914812212`, local gate B real run, independent tripwire catch
+    of `ca1.cti-gov.dk`). Delta `001e955..ecd7462` is test/harness-hardening only; review-approved and CI-green on the exact head; not re-smoke-tested by the verifier.
+  - Shared files (R-2): `package.json` + `package-lock.json` (`xmllint-wasm` 5.3.0 exact, devDependency); `.github/workflows/ci.yml` (one step: v1.0.9 Python venv, exports `PYTHON_V109`, so every lane's CI now runs gate B — adds a pip install to CI time).
+  - No migration, no contract bump.
 
 ## For the driver
-- **LANES R-1 naming is impossible as written** (D-203): `lane/<name>/<unit>` can't coexist with
-  `lane/<name>` in git. Proposed R-1 wording: unit branches are `lane/<name>-<unit>`.
 - **O-20 is broader than recorded.** v1.0.9's value check matches `lineType`, `paymentType`,
   `eventType` and `raiseType` against `basics` too, not just `transType`, and looks a row up by
   `basicID` alone. Proposed ROADMAP item-16 / RUN wording: "every code reference (trans/line/payment/

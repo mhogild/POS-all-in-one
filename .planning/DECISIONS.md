@@ -3166,3 +3166,11 @@ error, unrecorded in `networkAttempts`.
 **Alternative not taken:** Reverting to the bare PLAN contract — loses swallowed-crash detection.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-207 · U-1 adds `V109Report.exitStatus`; a non-zero child exit fails gate B (extends D-206)
+**Date:** 2026-10-01 · **Phase:** build U-1 review round 2 (lane `saft`) · **Would once have been:** a contract-change question
+**Decided:** `V109Report` also carries `exitStatus`; any value other than `0` (including `null`) is a
+gate-B violation even when the child printed a clean JSON report (`v109-gate.ts:115`).
+**Because:** Review finding 7 — a crashed child must never read as a pass. Additive; frozen signatures unchanged.
+**Alternative not taken:** Trusting stdout JSON alone.
+**Reversal cost:** cheap. **Confidence:** high.
