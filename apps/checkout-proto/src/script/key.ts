@@ -1,6 +1,6 @@
 // DISCOVERY.md §3: the script key and the block → sequence rule (AC-P7, AC-P14).
 import type { LineChoice, TenderId } from '../catalogue/types';
-import raw from './key.json';
+import raw from './key.json' with { type: 'json' };
 
 export type OrderKind = 'typical' | 'inject-before' | 'inject-after';
 

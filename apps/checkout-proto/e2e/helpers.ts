@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import type { SessionLog } from '../src/log/types';
 
 export const VIEWPORTS = [
   { width: 1180, height: 820 },
@@ -45,4 +46,28 @@ export async function tile(page: Page, itemLabel: string) {
 
 export async function chip(page: Page, text: string) {
   await page.locator('.chip', { hasText: text }).first().click();
+}
+
+/** AC-P12: the exported file matches the SessionLog shape of §6.1. */
+export function assertSessionLogShape(log: SessionLog) {
+  expect(log.schema).toBe('checkout-proto.session-log/1');
+  expect(log.appVersion).toMatch(/^\d+\.\d+\.\d+(\+[0-9a-f]+)?$/);
+  expect(log.scriptId).toBe('counter-12/v1');
+  expect(log.catalogueVersion).toBe('menu/v1');
+  expect(log.participantCode).toMatch(/^P\d{2}$/);
+  expect(['A', 'B']).toContain(log.variant);
+  expect([0, 1, 2]).toContain(log.block);
+  expect(Array.isArray(log.sequence)).toBe(true);
+  expect(Object.keys(log.device).sort()).toEqual(['dpr', 'platform', 'touch', 'viewport']);
+  expect(typeof log.device.viewport.w).toBe('number');
+  expect(Number.isNaN(Date.parse(log.startedAtIso))).toBe(false);
+  expect(JSON.stringify(log)).not.toMatch(/userAgent|Mozilla\//);
+  let prev = { seq: -1, t: -Infinity };
+  for (const e of log.events) {
+    expect(e.seq).toBe(prev.seq + 1);
+    expect(e.t).toBeGreaterThan(prev.t);
+    expect(typeof e.type).toBe('string');
+    expect(e.orderLabel === null || typeof e.orderLabel === 'string').toBe(true);
+    prev = e;
+  }
 }

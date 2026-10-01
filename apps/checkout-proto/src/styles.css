@@ -178,7 +178,7 @@ button {
   height: 44px;
   border-radius: 8px;
   color: var(--ink-3);
-  font-size: 14px;
+  font-size: 16px;
   display: grid;
   place-items: center;
 }
@@ -813,12 +813,13 @@ button.tile:active,
   gap: 2px;
 }
 
+/* Label and detail wrap rather than truncate: every modifier on a line must stay readable so the
+   barista can check the order before finalising (KR1.2). Lines grow past 64 px when needed. */
 .line-label {
   font-size: 17px;
   font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .line-qty {
@@ -827,10 +828,8 @@ button.tile:active,
 
 .line-detail {
   font-size: 15px;
+  line-height: 1.25;
   color: var(--ink-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .line-total {

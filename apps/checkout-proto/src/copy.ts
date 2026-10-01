@@ -15,8 +15,8 @@ export const COPY = {
   tillName: 'Kasse 1',
   prototypeBadge: 'PROTOTYPE',
   facilitatorOrder: (label: string | null) => (label ? `Ordre ${label}` : 'Ordre –'),
-  facilitatorPrev: 'Forrige ordrelabel', // (proto) aria-label
-  facilitatorNext: 'Næste ordrelabel', // (proto) aria-label
+  facilitatorPrev: 'Ordrelabel tilbage', // (proto) aria-label
+  facilitatorNext: 'Ordrelabel frem', // (proto) aria-label
   menu: 'Mere', // (proto) aria-label for "⋯"
   exportLog: 'Eksportér log (JSON)', // §6.3
   endSession: 'Afslut session', // §6.2
