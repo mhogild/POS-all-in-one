@@ -14,9 +14,12 @@
 | `saft` | item 16 — SAF-T writer | `lane/saft` · `../pos-worktrees/lane-saft` | `.planning/lanes/saft/BRIEF.md` | starting 2026-10-01 |
 
 ## Merge queue
-(empty)
+| # | Lane · unit | Lane head | Integrated as | CI | State |
+|---|---|---|---|---|---|
+| 1 | o4 · U-O4-1 DB triggers | `9e0c3d4` (CI `36909591243`) | `integrate/o4-1` | pending | integrating |
 
 ## Log
+- 2026-10-01 — Integrating o4 U-O4-1 (migration `0003`, contract `1.7.0` — free on `main`, no renumber). Human answered catalogue S-1-A: **yes**, localhost + AC-20 checks. D-210 (commit no longer asks).
 - 2026-10-01 — Lanes set up (D-113…D-117). Item 2b's run (below) is closed.
 
 ---

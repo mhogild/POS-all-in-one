@@ -332,6 +332,8 @@ function splitStatements(sql: string): string[] {
  * §5.1 probe (`f6`) is about column EXISTENCE, and the nullable-mandatory register is about
  * NULLability, both of which are modelled exactly. The place `CHECK` semantics are actually proved
  * is `tests/db/migration-0002.test.ts`, which inserts real rows and lets the database answer.
+ *
+ * Trigger enable/disable does not change the column model.
  */
 function applyAlters(clean: string, tables: Map<string, Map<string, Column>>): void {
   const statements = splitStatements(clean)
@@ -401,6 +403,7 @@ function applyAlters(clean: string, tables: Map<string, Map<string, Column>>): v
 
     if (/^ADD\s+CONSTRAINT\s+[a-z_][a-z0-9_]*\s+UNIQUE\s*\(.*\)$/i.test(rest)) continue;
     if (/^DROP\s+CONSTRAINT\s+(?:IF\s+EXISTS\s+)?[a-z_][a-z0-9_]*$/i.test(rest)) continue;
+    if (/^(?:ENABLE(?:\s+ALWAYS|\s+REPLICA)?|DISABLE)\s+TRIGGER\s+[a-z_][a-z0-9_]*$/i.test(rest)) continue;
 
     throw new Error(`unmodelled ALTER TABLE clause on ${table}: ${rest}`);
   }

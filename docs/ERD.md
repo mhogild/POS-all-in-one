@@ -377,9 +377,11 @@ Named so the gap is visible rather than discovered:
   is item 3; the rest are recorded in the sufficiency proof with their dispositions.
 * **No database-level GRANTs and no backup posture** — SPEC **O-4**'s named residue
   (bogføringsloven § 15 nr. 1–2), deferred with eyes open and sequenced before Milestone 1 exits.
-  The same residue covers the protected set above: there are **no triggers, no `REVOKE` and no role
-  separation**, so the five protected tables are protected at the **application layer only** — a raw
-  driver connection can `UPDATE` or `DELETE` them (D-108). Never read this diagram as "DB-protected".
+  For the protected set above: DML on the journal tables is refused by database triggers (`ENABLE ALWAYS`, migration `0003`). The table owner or a superuser can still bypass them: disable or drop the triggers, replace the function, or drop the tables. Today every connection (PGlite at the till, CI's `pos` user) is both. Closing that is O-4 unit 2. The function and the ten
+  triggers (`<table>_append_only_row` / `<table>_append_only_stmt`) are created by
+  `db/migrations/0003_journal_immutability.sql`; they add no table or column, so no entity above
+  changes. Triggers do not stop DDL, and there are still **no GRANTs and no role separation**. Never read
+  this diagram as "DB-protected" without those qualifiers.
 * **No constraint names or `CHECK` bodies.** The comments above summarise the bounds. The migrations
   are the authority for the exact expressions, and `tests/db/migration-0002.test.ts` executes them.
 
@@ -392,6 +394,9 @@ Drawn 2026-09-05/06 from `docs/CONTRACT.md` v1.2.0 and `db/migrations/0001_event
 2026-09-15 at `build/2b-us1-schema`, with the test changed in the same commit. Re-checked 2026-09-30 at the
 item-2b checkpoint (`build/2b-checkpoint`, after U-4d's merge `2cd1222`, contract v1.6.0): `db/migrations/`
 still holds exactly `0001` and `0002`, so every entity and column stands; §4's mutability sentence was
-corrected to D-15's five-table rule, and §6 now states that the protection is application-layer only. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
+corrected to D-15's five-table rule, and §6 now states that the protection is application-layer only.
+Brought up to `db/migrations/0003_journal_immutability.sql` on 2026-10-01 (O-4 unit 1, contract v1.7.0):
+`db/migrations/` holds `0001`–`0003`; `0003` adds no table or column, only one function and 10 triggers,
+so every entity and column stands and only §6's residue sentence moved. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
 (`tools/authority/saf-t.zip`, read 2026-09-05) and **technical description v1.5.3** (March 2025,
 `tools/authority/technical-description-v153.pdf`, read 2026-09-05 with `pdftotext -raw`).
