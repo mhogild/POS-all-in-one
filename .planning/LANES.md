@@ -60,7 +60,8 @@ live state is `.planning/lanes/<name>/STATUS.md` (the lane owns that file; nobod
 
 ## 3. Rules every lane follows
 
-**R-1 · Branches — no history rewriting, anywhere.** Work on `lane/<name>` or `lane/<name>/<unit>`.
+**R-1 · Branches — no history rewriting, anywhere.** Work on `lane/<name>` or `lane/<name>-<unit>` (not `lane/<name>/<unit>` — git cannot hold both
+`refs/heads/lane/<name>` and a `lane/<name>/…` directory; lane o4 found this, D-182).
 Push only to `lane/*`, always as `git push origin <your-branch>` (no refspecs, no `+`, no `--force*`).
 **Never push `main`, never merge into `main`, never rebase a pushed branch.** To pick up a newer
 `main`, **merge** it in: `git fetch origin && git merge origin/main`. Read `git push` output; never `-q`.

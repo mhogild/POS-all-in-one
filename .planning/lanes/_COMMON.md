@@ -12,7 +12,7 @@ You are a **lane lead**: a Claude session running in your own Herdr worktree wor
   **its own git worktree under `C:/Users/magnu/Documents/GitHub/pos-worktrees/`** named
   `<lane>-<unit>`. Never check out a branch in another lane's worktree or in the main repo.
 - **Never** push or merge `main`. Never force-push, never rebase a pushed branch, no refspecs in a push.
-  Push only `lane/<lane>` / `lane/<lane>/*`, as `git push origin <branch>`.
+  Push only `lane/<lane>` / `lane/<lane>-<unit>`, as `git push origin <branch>`.
 - Don't edit `BACKLOG.md`, `ROADMAP.md`, `.planning/RUN.md`, `CLAUDE.md`, `README.md` — propose under
   *For the driver*. In `DECISIONS.md`, append only; never edit an existing entry.
 - Keep `.planning/lanes/<lane>/STATUS.md` current — commit + push it at every phase boundary.

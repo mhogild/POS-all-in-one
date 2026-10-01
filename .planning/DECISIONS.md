@@ -2808,3 +2808,18 @@ while `ask` holds; its *deny* rules still apply and still matter. Lanes should b
 work in one push per phase boundary) to keep the prompts few.
 **Reversal cost:** cheap — one line.
 **Confidence:** high (the human's call).
+
+## D-211 · U-O4-1 integrated: journal DML refused by DB triggers; O-4 stays open; R-1 branch naming fixed
+**Date:** 2026-10-01 · **Phase:** integration (R-5) · **Source:** lane o4 READY entry; D-182, D-183, D-184
+**Decided:** Merge `lane/o4-u1-triggers` @ `9e0c3d4` (CI `36909591243` green both legs, review APPROVE
+WITH NITS, verify PASS) as migration `0003` and contract `1.7.0` — both still free on `main` `0a0da3f`, so
+no renumber. In the same integration the driver files adopt PLAN §2.6's wording: triggers refuse DML, the
+owner/superuser can bypass, every connection today is both. **O-4 is not closed** — unit 2 (roles,
+`REVOKE`, split credentials) waits for the human. LANES.md R-1 changes to `lane/<lane>-<unit>`, because a
+`lane/<lane>/<unit>` ref cannot coexist with `lane/<lane>` (lane o4's D-182).
+**Because:** All four R-4 conditions are evidenced; R-5 union check found no removed DECISIONS lines and
+no duplicate IDs.
+**Alternative not taken:** Holding the wording change for a separate checkpoint — `main` would claim "no
+triggers" while carrying them.
+**Reversal cost:** one migration (drop the triggers) plus a contract bump.
+**Confidence:** high on the merge; the bypass qualifier is load-bearing — never drop it.
