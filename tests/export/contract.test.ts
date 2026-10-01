@@ -21,7 +21,6 @@ import {
   TRANS_ID_REQUIRED_EVENT_CODES,
 } from '../../src/export/mapping-defaults';
 import { productionMasterData } from '../../src/export/production-master-data';
-import { readSaftSnapshot } from '../../src/export/read';
 import {
   SaftExportError,
   type SaftExportRequest,
@@ -168,7 +167,6 @@ describe('U-2a stubs — signatures only, no behaviour', () => {
   const master: SaftMasterData = TEST_ONLY_MASTER_DATA;
 
   const stubs: Array<[string, () => unknown]> = [
-    ['readSaftSnapshot', () => readSaftSnapshot(db, req)],
     ['assembleSaft', () => assembleSaft(snap, master, PENDING_ADVISOR_MAPPING, req)],
     ['serializeSaft', () => serializeSaft(doc, { write: () => undefined })],
     ['saftFileName', () => saftFileName('12345678', req.createdAt)],
