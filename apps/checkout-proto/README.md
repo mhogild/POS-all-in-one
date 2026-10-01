@@ -135,8 +135,11 @@ screenshots of the key states to `e2e-screens/` (git-ignored) for a visual check
   `tileLabel` because even 15 px needs 3 lines at 1024 × 768: Kyllingesandwich, Serranosandwich,
   Avocadosandwich, Smoothie jordbær-banan. Ids, canonical labels, prices, basket lines and scoring
   are unchanged.
-- **Variant B segments are 56 px** (§4.3) and the default segment is drawn like the others, with a
-  small dot as its "standard" marker, so it does not read as already selected.
+- **Variant B segments are exactly 56 px** (§4.3) and never grow out of their tile. The default
+  segment is drawn like the others, with a small dot before its price ("• 55") as its "standard"
+  marker, so it does not read as already selected. Variant groups whose option labels are longer than
+  Lille / Stor (Toast: "Skinke & ost" / "Ost & tomat") use a compact 13 px segment layout that wraps
+  between words; option ids and labels in logs and on the basket line are unchanged.
 - **Variant A edit footer:** Fjern linje has its own full-width row above Annullér / Gem. To keep every
   option visible at 1024 × 768 without widening the column, edit mode uses a more compact footer
   (44 px stepper and Fjern linje, 56 px Annullér / Gem) and tighter group headers. Add mode is unchanged.

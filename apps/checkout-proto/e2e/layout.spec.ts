@@ -80,6 +80,39 @@ async function tileLabelsClean(page: Page) {
   expect(problems).toEqual([]);
 }
 
+/**
+ * Verifier r3: every Variant B segment lies fully inside its tile, is >= 56 x 44 px, and its text
+ * does not overflow the segment (the Toast tile at 1024 x 768 used to push its segments out).
+ */
+async function segmentsInside(page: Page) {
+  const problems = await page.$$eval('.tile-seg', (tiles) =>
+    (tiles as HTMLElement[]).flatMap((tile) => {
+      const out: string[] = [];
+      const t = tile.getBoundingClientRect();
+      const name = tile.getAttribute('aria-label') ?? '?';
+      for (const seg of Array.from(tile.querySelectorAll<HTMLElement>('.seg'))) {
+        const s = seg.getBoundingClientRect();
+        const label = (seg.textContent ?? '').trim();
+        if (s.left < t.left - 0.5 || s.right > t.right + 0.5 || s.top < t.top - 0.5 || s.bottom > t.bottom + 0.5) {
+          out.push(`${name} / ${label}: segment outside its tile (${s.bottom.toFixed(1)} > ${t.bottom.toFixed(1)})`);
+        }
+        if (s.height < 56 || s.width < 44) out.push(`${name} / ${label}: ${s.width.toFixed(0)} x ${s.height.toFixed(0)} px`);
+        if (seg.scrollHeight > seg.clientHeight + 1 || seg.scrollWidth > seg.clientWidth + 1) {
+          out.push(`${name} / ${label}: text overflows the segment`);
+        }
+        for (const part of Array.from(seg.querySelectorAll<HTMLElement>('.seg-label, .seg-price'))) {
+          const p = part.getBoundingClientRect();
+          if (p.top < s.top - 0.5 || p.bottom > s.bottom + 0.5 || p.left < s.left - 0.5 || p.right > s.right + 0.5) {
+            out.push(`${name} / ${label}: "${part.textContent}" clipped`);
+          }
+        }
+      }
+      return out;
+    }),
+  );
+  expect(problems).toEqual([]);
+}
+
 async function selectCategory(page: Page, id: string) {
   await page.locator(`[data-log-id="tab:${id}"]`).click();
 }
@@ -144,6 +177,7 @@ for (const vp of VIEWPORTS) {
         await assertTargets(page);
         await page.screenshot({ path: `e2e-screens/grid-${variant}-${vp.width}-${c.id}.png` });
         await tileLabelsClean(page);
+        await segmentsInside(page);
       }
 
       // Open every item that has option groups: A's sheet, B's rail.

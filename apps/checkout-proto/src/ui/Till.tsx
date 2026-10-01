@@ -221,6 +221,9 @@ function Tile({ engine, item, locked }: { engine: TillEngine; item: Item; locked
   // Variant B: the bottom 56 px is a segmented control, one segment per variant option (§4.3).
   // The upper area adds the default; there is no dead zone.
   const def = variantGroup.defaultOptionIds[0];
+  // Option labels longer than "Lille"/"Stor" (e.g. Toast: "Skinke & ost") get the compact segment
+  // layout so a segment never outgrows its 56 px slot (verifier r3, 1024 x 768). Display-only.
+  const longOptions = variantGroup.options.some((o) => o.label.length > 5);
   return (
     <div className="tile tile-seg" style={categoryStyle(item.categoryId)} role="group" aria-label={item.label}>
       <button
@@ -232,7 +235,7 @@ function Tile({ engine, item, locked }: { engine: TillEngine; item: Item; locked
       >
         <TileLabel text={item.tileLabel ?? item.label} />
       </button>
-      <div className="segs">
+      <div className={`segs${longOptions ? ' long' : ''}`}>
         {variantGroup.options.map((o) => (
           <button
             key={o.id}
@@ -243,11 +246,11 @@ function Tile({ engine, item, locked }: { engine: TillEngine; item: Item; locked
             data-log-id={`tile:${item.id}:seg:${o.id}`}
             onClick={() => engine.tapTile(item.id, 'segment', o.id)}
           >
-            <span className="seg-label">
+            <span className="seg-label">{o.label}</span>{' '}
+            <span className="seg-price num">
               {o.id === def ? <span className="seg-std" aria-hidden="true" /> : null}
-              {o.label}
-            </span>{' '}
-            <span className="seg-price num">{wholeKr(item.basePriceOre + o.priceDeltaOre)}</span>
+              {wholeKr(item.basePriceOre + o.priceDeltaOre)}
+            </span>
           </button>
         ))}
       </div>

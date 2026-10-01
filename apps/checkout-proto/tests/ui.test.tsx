@@ -139,7 +139,7 @@ describe('heuristic-pass r1 polish, rendered', () => {
     click(screen.getByRole('button', { name: 'Annullér' }));
     expect(container.querySelector('.sheet')).toBeNull();
 
-    click(screen.getByText('Cappuccino')); // a fresh add sheet: no pulse on mount
+    click(screen.getByText('Flat white')); // a fresh add sheet: no pulse on mount
     expect(container.querySelector('.sheet')).toBeTruthy();
     expect(nudged()).toBeNull();
     click(screen.getByRole('button', { name: /Tilføj/ }));

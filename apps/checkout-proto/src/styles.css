@@ -365,7 +365,12 @@ button.tile:active,
   padding: 0 6px 6px 12px;
 }
 
+/* A segment is exactly 56 px tall and never grows: content that does not fit must use the compact
+   .segs.long layout below, never push the segment out of its tile (verifier r3). */
 .seg {
+  position: relative;
+  height: 56px;
+  min-height: 0;
   border-radius: 8px;
   background: var(--surface-2);
   border: 1px solid var(--line);
@@ -375,16 +380,33 @@ button.tile:active,
   justify-content: center;
   line-height: 1.1;
   min-width: 0;
+  overflow: hidden;
+  text-align: center;
+  padding: 2px 3px;
+}
+
+/* Variant groups whose option labels are longer than Lille / Stor (Toast fillings): 13 px, wrapping
+   only between words, so "Skinke & ost" / 55 fits a ~56 px wide segment at 1024 x 768. */
+.segs.long .seg-label,
+.segs.long .seg-price {
+  font-size: 13px;
+  line-height: 1.1;
+}
+
+.segs.long .seg-label {
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 /* The default segment is NOT shown as selected: same look as the others, plus a small dot. */
 .seg-std {
+  /* inline before the price ("• 55"), where every segment has room; never touches the label */
   display: inline-block;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--ink-3);
-  margin-right: 5px;
+  margin-right: 4px;
   vertical-align: 2px;
 }
 

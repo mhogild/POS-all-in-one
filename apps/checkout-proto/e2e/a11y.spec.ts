@@ -76,8 +76,9 @@ test('readable text sizes and touch-action', async ({ page }) => {
       if (!own) continue;
       const size = parseFloat(getComputedStyle(el).fontSize);
       // Body copy >= 15 px. Allowed smaller: the 13 px facilitator strip (§6.3), group headers,
-      // chip price deltas, the max-hint, and the badges/chips that are uppercase labels.
-      const allowed = el.closest('.fac-label, .group-head, .chip-delta, .chip-tick, .badge-proto, .chip-registered, .void-badge, .seg-std');
+      // chip price deltas, the max-hint, the badges/chips that are uppercase labels, and the 13 px
+      // compact segments of long variant labels (Toast; accepted by the lane lead, verifier r3).
+      const allowed = el.closest('.fac-label, .group-head, .chip-delta, .chip-tick, .badge-proto, .chip-registered, .void-badge, .seg-std, .segs.long');
       if (size < 15 && !allowed) tooSmall.push(`${el.className || el.tagName}: ${size}px "${(el.textContent ?? '').trim().slice(0, 20)}"`);
     }
     return { tooSmall, touch: getComputedStyle(document.body).touchAction };
