@@ -24,8 +24,8 @@ export function Till({ engine, onExport, onEnd }: { engine: TillEngine; onExport
 
   return (
     <div className={`till variant-${s.variant}`} data-variant={s.variant}>
-      <TopBar engine={engine} onExport={onExport} onEnd={onEnd} />
-      <main className="till-main">
+      <TopBar engine={engine} onExport={onExport} onEnd={onEnd} inert={s.voidOpen} />
+      <main className="till-main" inert={s.voidOpen}>
         <nav className={`tabs${menuLocked ? ' locked' : ''}`} data-log-zone="tabs" aria-label="Kategorier">
           {engine.idx.catalogue.categories.map((c) => {
             const on = c.id === s.category;
@@ -69,12 +69,30 @@ export function Till({ engine, onExport, onEnd }: { engine: TillEngine; onExport
   );
 }
 
-function TopBar({ engine, onExport, onEnd }: { engine: TillEngine; onExport(): void; onEnd(): void }) {
+function TopBar({ engine, onExport, onEnd, inert }: { engine: TillEngine; onExport(): void; onEnd(): void; inert: boolean }) {
   const s = useSyncExternalStore(engine.subscribe, engine.getSnapshot);
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  // Close the ⋯ menu on any tap outside it, or on Escape.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target instanceof Node) || !menuRef.current?.contains(e.target)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
   const hasSeq = s.sequence.length > 0;
   return (
-    <header className="topbar" data-log-zone="facilitator">
+    <header className="topbar" data-log-zone="facilitator" inert={inert}>
       <div className="brand">
         <span className="brand-name">{COPY.tillName}</span>
         <span className="badge-proto">{COPY.prototypeBadge}</span>
@@ -103,7 +121,7 @@ function TopBar({ engine, onExport, onEnd }: { engine: TillEngine; onExport(): v
         >
           ▶
         </button>
-        <div className="menu-wrap">
+        <div className="menu-wrap" ref={menuRef}>
           <button
             type="button"
             className="fac-btn"
@@ -458,6 +476,10 @@ function VoidMock({ engine, saleNo }: { engine: TillEngine; saleNo: number }) {
     closeRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') engine.closeVoid();
+      if (e.key === 'Tab') {
+        e.preventDefault(); // Luk is the only control in the dialog
+        closeRef.current?.focus();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
