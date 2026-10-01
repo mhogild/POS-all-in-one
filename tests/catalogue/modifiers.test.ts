@@ -23,7 +23,7 @@ import {
   type GroupDetail,
 } from '../../src/catalogue/modifiers';
 import type { ModifierRule } from '../../src/catalogue/types';
-import type { DbDriver } from '../../src/db/port';
+import type { Db, DbDriver } from '../../src/db/port';
 import { catalogueDb, closeAll, COMPANY_A } from './support/db';
 import { archiveProductRow, attachedGroupIds, insertProduct, linkRows } from './support/c3-products';
 
@@ -346,6 +346,37 @@ describe('AC-4 · attachment', () => {
     await refusedWith(attachModifierGroup(db, A, ghost, group.id), 'NOT_FOUND');
     await refusedWith(attachModifierGroup(db, A, product, ghost), 'NOT_FOUND');
     await refusedWith(attachModifierGroup(db, A, 'not-a-uuid', group.id), 'NOT_FOUND');
+  });
+});
+
+describe('AC-4 · attach checks the group inside the transaction, under a lock', () => {
+  /** A Db that records every statement, including those issued inside transactions. */
+  function recording(inner: Db, log: string[]): Db {
+    return {
+      query: <T>(sql: string, params?: unknown[]) => { log.push(sql.replace(/\s+/g, ' ').trim()); return inner.query<T>(sql, params); },
+      transaction: <T>(fn: (tx: Db) => Promise<T>) => inner.transaction((tx) => fn(recording(tx, log))),
+    };
+  }
+
+  it('locks product, then group FOR UPDATE, before the link is written', async () => {
+    const group = await milk();
+    const product = await insertProduct(db, A, 'Latte');
+    const log: string[] = [];
+    await attachModifierGroup(recording(db, log), A, product, group.id);
+    const productLock = log.findIndex((s) => /FROM catalogue_product WHERE .* FOR UPDATE$/.test(s));
+    const groupLock = log.findIndex((s) => /FROM catalogue_modifier_group WHERE .* FOR UPDATE$/.test(s));
+    const write = log.findIndex((s) => /^INSERT INTO catalogue_product_modifier_group/.test(s));
+    expect(productLock).toBeGreaterThanOrEqual(0);
+    expect(groupLock).toBeGreaterThan(productLock);
+    expect(write).toBeGreaterThan(groupLock);
+  });
+
+  it('a group archived before attach commits is refused (the check reads committed state in the transaction)', async () => {
+    const group = await milk();
+    const product = await insertProduct(db, A, 'Latte');
+    await archiveModifierGroup(db, A, group.id);
+    await refusedWith(attachModifierGroup(db, A, product, group.id), 'PARENT_ARCHIVED');
+    expect(await linkRows(db, A, product)).toEqual([]);
   });
 });
 

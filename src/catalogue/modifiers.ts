@@ -549,8 +549,12 @@ async function nextLinkSortOrder(db: Db, companyId: string, productId: string): 
  */
 export async function attachModifierGroup(db: Db, companyId: string, productId: string, groupId: string): Promise<void> {
   await db.transaction(async (tx) => {
+    // Lock order for product links: PRODUCT, then GROUP (elsewhere: group before option). The group
+    // row is locked FOR UPDATE so its archived state cannot change between this check and the link
+    // write: a concurrent archiveModifierGroup either waits for this transaction, or finishes first
+    // and this one then reads `archived_at` set and refuses.
     const product = await loadProduct(tx, companyId, productId, true);
-    const group = await loadGroup(tx, companyId, groupId, false);
+    const group = await loadGroup(tx, companyId, groupId, true);
     if (product.archived_at !== null) {
       throw new CatalogueError('PARENT_ARCHIVED', DA.productArchived, `product ${productId} is archived`);
     }
@@ -586,6 +590,7 @@ export async function attachModifierGroup(db: Db, companyId: string, productId: 
 /** Detaches by archiving the link row (D-165, AC-6). A link that is not active is `NOT_FOUND`. */
 export async function detachModifierGroup(db: Db, companyId: string, productId: string, groupId: string): Promise<void> {
   await db.transaction(async (tx) => {
+    // Existence/tenancy check only: detach never reads the group's archived state, so no group lock.
     await loadProduct(tx, companyId, productId, true);
     await loadGroup(tx, companyId, groupId, false);
     const rows = await tx.query<{ group_id: string }>(
@@ -601,7 +606,8 @@ export async function detachModifierGroup(db: Db, companyId: string, productId: 
 /**
  * Writes the product's group order dense `0..n-1`. The list must be exactly the product's ACTIVE
  * attachments — link not detached and group not archived (an archived group is not shown on the
- * product, so the owner cannot place it).
+ * product, so the owner cannot place it). Same lock order as attach: product, then the groups
+ * (`FOR SHARE`, in id order) whose archived state decides the active set.
  */
 export async function reorderProductModifierGroups(
   db: Db,
@@ -616,7 +622,9 @@ export async function reorderProductModifierGroups(
          FROM catalogue_product_modifier_group l
          JOIN catalogue_modifier_group g ON g.company_id = l.company_id AND g.id = l.group_id
         WHERE l.company_id = $1 AND l.product_id = $2
-          AND l.archived_at IS NULL AND g.archived_at IS NULL`,
+          AND l.archived_at IS NULL AND g.archived_at IS NULL
+        ORDER BY g.id
+        FOR SHARE OF g`,
       [companyId, productId],
     );
     assertExactlyActiveSet(orderedGroupIds, active.map((r) => r.group_id), 'reorderProductModifierGroups');
