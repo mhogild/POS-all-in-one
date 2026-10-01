@@ -3012,3 +3012,14 @@ nobody chose, and a flaky one. Patching in-process is possible because the harne
 (GitHub-hosted runners have no simple per-step egress block, and it would not run locally).
 **Reversal cost:** trivial.
 **Confidence:** high.
+
+## D-203 · Lane unit branches are `lane/<lane>-<unit>`, not `lane/<lane>/<unit>`
+**Date:** 2026-10-01 · **Phase:** build (lane `saft`) · **Would once have been:** a driver question
+**Decided:** Lane `saft`'s unit branches are named `lane/saft-<unit>` (first: `lane/saft-u1`, worktree
+`../saft-u1`). They are still under `lane/*`, contain no `main`, and are pushed as `git push origin <branch>`.
+**Because:** git refs are files: while `refs/heads/lane/saft` exists, `refs/heads/lane/saft/u1` cannot
+be created (directory/file conflict), so LANES R-1's `lane/<name>/<unit>` form is unusable for any lane
+that also has `lane/<name>`.
+**Alternative not taken:** Deleting `lane/saft` — it carries the lane's STATUS and is the driver's watch point.
+**Reversal cost:** cheap.
+**Confidence:** high.
