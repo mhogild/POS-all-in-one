@@ -3016,3 +3016,16 @@ rebinding, CSRF). D-142's "localhost ⇒ not S-1" reasoning holds only with thes
 **Alternative not taken:** Treating the bind as sufficient (silently leaves a browser-borne write path); a local token (auth design is item 5).
 **Reversal cost:** cheap.
 **Confidence:** high that the checks are needed; the sufficiency call is security in substance — not mine to close.
+## D-210 · `git commit` leaves the project `ask` list; `git push` keeps asking — the human's decision
+**Date:** 2026-10-01 · **Phase:** catchup (lane setup) · **Source:** human answer, 2026-10-01
+**Decided:** `Bash(git commit:*)` is removed from `.claude/settings.json` → `permissions.ask`.
+`Bash(git push:*)` stays in `ask`. Chosen by the human from three options (also: allow commit and lane
+push; change nothing).
+**Because:** All four lanes stopped on their first commit: a project `ask` rule outranks both auto mode
+and the launch-time `--allowedTools` (D-116/D-119), so every commit in every lane waited for a click.
+Commits are local and reversible; pushes leave the machine, and the human chose to keep seeing each one.
+**Consequence for lanes:** expect one push prompt per lane push. D-119's push *allow* rules are inert
+while `ask` holds; its *deny* rules still apply and still matter. Lanes should batch pushes (status +
+work in one push per phase boundary) to keep the prompts few.
+**Reversal cost:** cheap — one line.
+**Confidence:** high (the human's call).
