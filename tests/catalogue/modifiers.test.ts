@@ -155,6 +155,30 @@ describe('AC-4 · archiving an option may not break min', () => {
     expect((await groupById(group.id)).options.every((o) => o.archivedAt !== null)).toBe(true);
   });
 
+  it('concurrent archives cannot both pass the min check (group row lock)', async () => {
+    // Bites on the Postgres leg (real concurrent transactions); PGlite serialises and must pass too.
+    for (let round = 0; round < 3; round += 1) {
+      const group = await createModifierGroup(db, A, { name: `Mælk ${round}`, rule: { min: 1, max: 1 }, options: opts('Sødmælk', 'Havre') });
+      const results = await Promise.allSettled(group.options.map((o) => archiveModifierOption(db, A, o.id)));
+      const refused = results.filter((r) => r.status === 'rejected');
+      expect(refused).toHaveLength(1);
+      expect(((refused[0] as PromiseRejectedResult).reason as CatalogueError).code).toBe('ARCHIVE_BREAKS_MIN');
+      expect((await groupById(group.id)).options.filter((o) => o.archivedAt === null)).toHaveLength(1);
+    }
+  });
+
+  it('restoring an option in an archived group is PARENT_ARCHIVED (restore the group first)', async () => {
+    const group = await milk({ min: 0, max: null });
+    const sod = group.options[0]!;
+    await archiveModifierOption(db, A, sod.id);
+    await archiveModifierGroup(db, A, group.id);
+    await refusedWith(restoreModifierOption(db, A, sod.id), 'PARENT_ARCHIVED');
+    expect((await groupById(group.id)).options.find((o) => o.id === sod.id)!.archivedAt).toBeInstanceOf(Date);
+    await restoreModifierGroup(db, A, group.id);
+    await restoreModifierOption(db, A, sod.id);
+    expect((await groupById(group.id)).options.find((o) => o.id === sod.id)!.archivedAt).toBeNull();
+  });
+
   it('restore brings an option back at the end of the active order, same artID', async () => {
     const group = await milk({ min: 0, max: null });
     const [sod, havre, soja] = group.options;
@@ -328,6 +352,21 @@ describe('AC-4 · attachment', () => {
     await refusedWith(detachModifierGroup(db, A, product, group.id), 'NOT_FOUND');
   });
 
+  it('detach is allowed on an archived group and on an archived product (cleanup must not trap the owner)', async () => {
+    const group = await milk();
+    const p1 = await insertProduct(db, A, 'Latte');
+    const p2 = await insertProduct(db, A, 'Cappuccino');
+    await attachModifierGroup(db, A, p1, group.id);
+    await attachModifierGroup(db, A, p2, group.id);
+    await archiveModifierGroup(db, A, group.id);
+    await detachModifierGroup(db, A, p1, group.id);
+    expect(await attachedGroupIds(db, A, p1)).toEqual([]);
+    await restoreModifierGroup(db, A, group.id);
+    await archiveProductRow(db, A, p2);
+    await detachModifierGroup(db, A, p2, group.id);
+    expect(await attachedGroupIds(db, A, p2)).toEqual([]);
+  });
+
   it('refuses attaching an archived group or to an archived product with PARENT_ARCHIVED', async () => {
     const group = await milk();
     const product = await insertProduct(db, A, 'Latte');
@@ -358,25 +397,61 @@ describe('AC-4 · attach checks the group inside the transaction, under a lock',
     };
   }
 
-  it('locks product, then group FOR UPDATE, before the link is written', async () => {
+  it('locks product FOR UPDATE, then group FOR SHARE, before the link is written', async () => {
     const group = await milk();
     const product = await insertProduct(db, A, 'Latte');
     const log: string[] = [];
     await attachModifierGroup(recording(db, log), A, product, group.id);
     const productLock = log.findIndex((s) => /FROM catalogue_product WHERE .* FOR UPDATE$/.test(s));
-    const groupLock = log.findIndex((s) => /FROM catalogue_modifier_group WHERE .* FOR UPDATE$/.test(s));
+    const groupLock = log.findIndex((s) => /FROM catalogue_modifier_group WHERE .* FOR SHARE$/.test(s));
     const write = log.findIndex((s) => /^INSERT INTO catalogue_product_modifier_group/.test(s));
     expect(productLock).toBeGreaterThanOrEqual(0);
     expect(groupLock).toBeGreaterThan(productLock);
     expect(write).toBeGreaterThan(groupLock);
   });
 
-  it('a group archived before attach commits is refused (the check reads committed state in the transaction)', async () => {
-    const group = await milk();
+  it('archive-vs-attach race: attach either commits before the archive or is refused, never in between', async () => {
+    // Bites on the Postgres leg (real concurrent transactions); PGlite serialises and must pass too.
+    // An attach that commits FIRST legitimately leaves an active link to a group archived after it
+    // (archiving a group leaves its links; the till view hides archived groups). What the lock rules
+    // out is an attach that saw the group active and wrote its link after the archive committed:
+    // with FOR SHARE the archive cannot commit until the attach has, so the only outcomes are below.
+    for (let round = 0; round < 5; round += 1) {
+      const group = await milk();
+      const product = await insertProduct(db, A, `Latte ${round}`);
+      const [archive, attach] = await Promise.allSettled([
+        archiveModifierGroup(db, A, group.id),
+        attachModifierGroup(db, A, product, group.id),
+      ]);
+      expect(archive.status).toBe('fulfilled');
+      expect((await groupById(group.id)).archivedAt).toBeInstanceOf(Date);
+      if (attach.status === 'rejected') {
+        expect((attach.reason as CatalogueError).code).toBe('PARENT_ARCHIVED');
+        expect(await linkRows(db, A, product)).toEqual([]);
+      } else {
+        expect(await attachedGroupIds(db, A, product)).toEqual([group.id]);
+      }
+    }
+  });
+});
+
+describe('ids are canonicalised to lowercase', () => {
+  it('accepts upper-case target ids and reorder ids', async () => {
+    const group = await milk({ min: 0, max: null });
     const product = await insertProduct(db, A, 'Latte');
-    await archiveModifierGroup(db, A, group.id);
-    await refusedWith(attachModifierGroup(db, A, product, group.id), 'PARENT_ARCHIVED');
-    expect(await linkRows(db, A, product)).toEqual([]);
+    const up = (id: string) => id.toUpperCase();
+    await attachModifierGroup(db, A, up(product), up(group.id));
+    expect(await attachedGroupIds(db, A, product)).toEqual([group.id]);
+    await refusedWith(attachModifierGroup(db, A, product, up(group.id)), 'ALREADY_ATTACHED');
+    await reorderProductModifierGroups(db, A, up(product), [up(group.id)]);
+    const [a, b, c] = group.options.map((o) => o.id);
+    await reorderModifierOptions(db, A, up(group.id), [up(c!), a!, up(b!)]);
+    expect((await groupById(group.id)).options.map((o) => o.id)).toEqual([c, a, b]);
+    await refusedWith(reorderModifierOptions(db, A, group.id, [c!, up(c!), a!]), 'REORDER_MISMATCH'); // same id twice
+    await archiveModifierOption(db, A, up(a!));
+    await restoreModifierOption(db, A, up(a!));
+    await detachModifierGroup(db, A, up(product), up(group.id));
+    expect(await attachedGroupIds(db, A, product)).toEqual([]);
   });
 });
 

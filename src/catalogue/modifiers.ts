@@ -136,35 +136,52 @@ function validateDelta(delta: unknown): MinorUnits {
 // ── Row access ────────────────────────────────────────────────────────────────────────────────────
 
 interface GroupDbRow { id: string; name: string; min_select: number; max_select: number | null; archived_at: Date | null; }
-interface OptionDbRow { id: string; group_id: string; art_id: string; name: string; delta: bigint; archived_at: Date | null; }
+interface OptionDbRow { id: string; group_id: string; art_id: string; name: string; archived_at: Date | null; }
+interface OptionListDbRow extends OptionDbRow { delta: bigint; }
 interface ProductDbRow { id: string; archived_at: Date | null; }
 
-/** The group, locked when `lock` is set. Missing or foreign → `NOT_FOUND`. */
-async function loadGroup(db: Db, companyId: string, groupId: string, lock: boolean): Promise<GroupDbRow> {
-  if (!isUuid(groupId)) throw notFound(DA.groupNotFound, 'group', groupId);
+/**
+ * Row lock taken by a loader. `share` blocks writers of the row (e.g. an archive) but not other
+ * sharers; `update` is exclusive. Lock order everywhere: product → group → option.
+ */
+type LockMode = 'none' | 'share' | 'update';
+const LOCK_SQL: Readonly<Record<LockMode, string>> = { none: '', share: '\n        FOR SHARE', update: '\n        FOR UPDATE' };
+
+/**
+ * A target id in canonical form: uuid-shaped, lowercased (the DB compares uuids case-insensitively,
+ * but this module compares ids as strings, e.g. in reorder lists). Anything else is `NOT_FOUND`.
+ */
+function canonicalTargetId(id: unknown, messageDa: string, what: string): string {
+  if (!isUuid(id)) throw notFound(messageDa, what, id);
+  return id.toLowerCase();
+}
+
+/** The group, with the requested row lock. Missing or foreign → `NOT_FOUND`. */
+async function loadGroup(db: Db, companyId: string, groupId: string, lock: LockMode): Promise<GroupDbRow> {
+  const id = canonicalTargetId(groupId, DA.groupNotFound, 'group');
   const rows = await db.query<GroupDbRow>(
     `SELECT id, name, min_select, max_select, archived_at
        FROM catalogue_modifier_group
-      WHERE company_id = $1 AND id = $2${lock ? '\n        FOR UPDATE' : ''}`,
-    [companyId, groupId],
+      WHERE company_id = $1 AND id = $2${LOCK_SQL[lock]}`,
+    [companyId, id],
   );
   const row = rows[0];
   if (row === undefined) throw notFound(DA.groupNotFound, 'group', groupId);
   return row;
 }
 
-/** The option and its current delta, the option row locked when `lock` is set. */
-async function loadOption(db: Db, companyId: string, optionId: string, lock: boolean): Promise<OptionDbRow> {
-  if (!isUuid(optionId)) throw notFound(DA.optionNotFound, 'option', optionId);
-  const rows = await db.query<{ id: string; group_id: string; art_id: string; name: string; archived_at: Date | null }>(
+/** The option row (no delta), with the requested row lock. Missing or foreign → `NOT_FOUND`. */
+async function loadOption(db: Db, companyId: string, optionId: string, lock: LockMode): Promise<OptionDbRow> {
+  const id = canonicalTargetId(optionId, DA.optionNotFound, 'option');
+  const rows = await db.query<OptionDbRow>(
     `SELECT id, group_id, art_id, name, archived_at
        FROM catalogue_modifier_option
-      WHERE company_id = $1 AND id = $2${lock ? '\n        FOR UPDATE' : ''}`,
-    [companyId, optionId],
+      WHERE company_id = $1 AND id = $2${LOCK_SQL[lock]}`,
+    [companyId, id],
   );
   const row = rows[0];
   if (row === undefined) throw notFound(DA.optionNotFound, 'option', optionId);
-  return { ...row, delta: await currentDelta(db, companyId, optionId) };
+  return row;
 }
 
 async function currentDelta(db: Db, companyId: string, optionId: string): Promise<bigint> {
@@ -184,13 +201,13 @@ async function currentDelta(db: Db, companyId: string, optionId: string): Promis
   return row.amount_incl_minor;
 }
 
-async function loadProduct(db: Db, companyId: string, productId: string, lock: boolean): Promise<ProductDbRow> {
-  if (!isUuid(productId)) throw notFound(DA.productNotFound, 'product', productId);
+async function loadProduct(db: Db, companyId: string, productId: string, lock: LockMode): Promise<ProductDbRow> {
+  const id = canonicalTargetId(productId, DA.productNotFound, 'product');
   const rows = await db.query<ProductDbRow>(
     `SELECT id, archived_at
        FROM catalogue_product
-      WHERE company_id = $1 AND id = $2${lock ? '\n        FOR UPDATE' : ''}`,
-    [companyId, productId],
+      WHERE company_id = $1 AND id = $2${LOCK_SQL[lock]}`,
+    [companyId, id],
   );
   const row = rows[0];
   if (row === undefined) throw notFound(DA.productNotFound, 'product', productId);
@@ -256,7 +273,7 @@ async function readGroups(db: Db, companyId: string, includeArchived: boolean): 
     [companyId, includeArchived],
   );
   if (groups.length === 0) return [];
-  const options = await db.query<OptionDbRow>(
+  const options = await db.query<OptionListDbRow>(
     `SELECT o.id, o.group_id, o.art_id, o.name, o.archived_at,
             (SELECT p.amount_incl_minor
                FROM catalogue_option_price p
@@ -284,21 +301,24 @@ async function readGroups(db: Db, companyId: string, includeArchived: boolean): 
 }
 
 /**
- * Checks a reorder list against the ACTIVE set and returns it. Anything else — a missing id, an
- * extra, a duplicate, an unknown, archived or foreign id, a non-uuid — is `REORDER_MISMATCH`, one
- * code and one message for all, so the caller learns nothing about ids outside its own active set.
+ * Checks a reorder list against the ACTIVE set and returns it canonicalised (lowercased). Anything
+ * else — a missing id, an extra, a duplicate, an unknown, archived or foreign id, a non-uuid — is
+ * `REORDER_MISMATCH`, one code and one message for all, so the caller learns nothing about ids
+ * outside its own active set.
  */
-function assertExactlyActiveSet(orderedIds: readonly string[], activeIds: readonly string[], what: string): void {
+function exactlyActiveSet(orderedIds: readonly string[], activeIds: readonly string[], what: string): string[] {
   if (!Array.isArray(orderedIds)) throw reorderMismatch(`${what}: orderedIds is not an array`);
-  const active = new Set(activeIds);
+  const active = new Set(activeIds.map((id) => id.toLowerCase()));
   const seen = new Set<string>();
-  for (const id of orderedIds) {
-    if (typeof id !== 'string' || !active.has(id) || seen.has(id)) {
+  for (const raw of orderedIds) {
+    const id = isUuid(raw) ? raw.toLowerCase() : null;
+    if (id === null || !active.has(id) || seen.has(id)) {
       throw reorderMismatch(`${what}: list is not exactly the active set`);
     }
     seen.add(id);
   }
   if (seen.size !== active.size) throw reorderMismatch(`${what}: list is not exactly the active set`);
+  return [...seen];
 }
 
 // ── Groups ────────────────────────────────────────────────────────────────────────────────────────
@@ -341,20 +361,20 @@ export async function updateModifierGroup(
   const rule = patch.rule === undefined ? undefined : validateRule(patch.rule);
 
   await db.transaction(async (tx) => {
-    await loadGroup(tx, companyId, groupId, true);
+    const group = await loadGroup(tx, companyId, groupId, 'update');
     if (rule !== undefined) {
-      assertMinWithinOptions(rule.min, await activeOptionCount(tx, companyId, groupId));
+      assertMinWithinOptions(rule.min, await activeOptionCount(tx, companyId, group.id));
       await tx.query(
         `UPDATE catalogue_modifier_group SET min_select = $3, max_select = $4
           WHERE company_id = $1 AND id = $2`,
-        [companyId, groupId, rule.min, rule.max],
+        [companyId, group.id, rule.min, rule.max],
       );
     }
     if (name !== undefined) {
       await tx.query(
         `UPDATE catalogue_modifier_group SET name = $3
           WHERE company_id = $1 AND id = $2`,
-        [companyId, groupId, name],
+        [companyId, group.id, name],
       );
     }
   });
@@ -363,11 +383,11 @@ export async function updateModifierGroup(
 /** Archives the group (idempotent). Its links and options are left as they are. */
 export async function archiveModifierGroup(db: Db, companyId: string, groupId: string): Promise<void> {
   await db.transaction(async (tx) => {
-    await loadGroup(tx, companyId, groupId, true);
+    const group = await loadGroup(tx, companyId, groupId, 'update');
     await tx.query(
       `UPDATE catalogue_modifier_group SET archived_at = now()
         WHERE company_id = $1 AND id = $2 AND archived_at IS NULL`,
-      [companyId, groupId],
+      [companyId, group.id],
     );
   });
 }
@@ -375,11 +395,11 @@ export async function archiveModifierGroup(db: Db, companyId: string, groupId: s
 /** Restores the group (idempotent). Its rule still holds: no option archive can have broken `min`. */
 export async function restoreModifierGroup(db: Db, companyId: string, groupId: string): Promise<void> {
   await db.transaction(async (tx) => {
-    await loadGroup(tx, companyId, groupId, true);
+    const group = await loadGroup(tx, companyId, groupId, 'update');
     await tx.query(
       `UPDATE catalogue_modifier_group SET archived_at = NULL
         WHERE company_id = $1 AND id = $2`,
-      [companyId, groupId],
+      [companyId, group.id],
     );
   });
 }
@@ -408,22 +428,22 @@ export async function addModifierOption(
   const name = normaliseName(input.name, OPTION_NAME_MAX);
   const delta = validateDelta(input.deltaInclMinor);
   return db.transaction(async (tx) => {
-    const group = await loadGroup(tx, companyId, groupId, true);
+    const group = await loadGroup(tx, companyId, groupId, 'update');
     if (group.archived_at !== null) {
-      throw new CatalogueError('PARENT_ARCHIVED', DA.groupArchived, `group ${groupId} is archived`);
+      throw new CatalogueError('PARENT_ARCHIVED', DA.groupArchived, `group ${group.id} is archived`);
     }
-    return insertOption(tx, companyId, groupId, name, delta, await nextOptionSortOrder(tx, companyId, groupId));
+    return insertOption(tx, companyId, group.id, name, delta, await nextOptionSortOrder(tx, companyId, group.id));
   });
 }
 
 export async function renameModifierOption(db: Db, companyId: string, optionId: string, name: string): Promise<void> {
   const normalised = normaliseName(name, OPTION_NAME_MAX);
   await db.transaction(async (tx) => {
-    await loadOption(tx, companyId, optionId, true);
+    const option = await loadOption(tx, companyId, optionId, 'update');
     await tx.query(
       `UPDATE catalogue_modifier_option SET name = $3
         WHERE company_id = $1 AND id = $2`,
-      [companyId, optionId, normalised],
+      [companyId, option.id, normalised],
     );
   });
 }
@@ -441,9 +461,9 @@ export async function setOptionDelta(
 ): Promise<{ changed: boolean }> {
   const delta = validateDelta(deltaInclMinor);
   return db.transaction(async (tx) => {
-    const option = await loadOption(tx, companyId, optionId, true);
-    if (option.delta === delta) return { changed: false };
-    await appendDelta(tx, companyId, optionId, delta);
+    const option = await loadOption(tx, companyId, optionId, 'update');
+    if ((await currentDelta(tx, companyId, option.id)) === delta) return { changed: false };
+    await appendDelta(tx, companyId, option.id, delta);
     return { changed: true };
   });
 }
@@ -456,14 +476,14 @@ export async function reorderModifierOptions(
   orderedIds: readonly string[],
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    await loadGroup(tx, companyId, groupId, true);
+    const group = await loadGroup(tx, companyId, groupId, 'update');
     const active = await tx.query<{ id: string }>(
       `SELECT id FROM catalogue_modifier_option
         WHERE company_id = $1 AND group_id = $2 AND archived_at IS NULL`,
-      [companyId, groupId],
+      [companyId, group.id],
     );
-    assertExactlyActiveSet(orderedIds, active.map((r) => r.id), 'reorderModifierOptions');
-    for (const [index, id] of orderedIds.entries()) {
+    const ordered = exactlyActiveSet(orderedIds, active.map((r) => r.id), 'reorderModifierOptions');
+    for (const [index, id] of ordered.entries()) {
       await tx.query(
         `UPDATE catalogue_modifier_option SET sort_order = $3
           WHERE company_id = $1 AND id = $2`,
@@ -480,51 +500,57 @@ export async function reorderModifierOptions(
  */
 export async function archiveModifierOption(db: Db, companyId: string, optionId: string): Promise<void> {
   await db.transaction(async (tx) => {
-    const unlocked = await loadOption(tx, companyId, optionId, false);
-    const group = await loadGroup(tx, companyId, unlocked.group_id, true);
-    const option = await loadOption(tx, companyId, optionId, true);
+    const unlocked = await loadOption(tx, companyId, optionId, 'none');
+    const group = await loadGroup(tx, companyId, unlocked.group_id, 'update');
+    const option = await loadOption(tx, companyId, unlocked.id, 'update');
     if (option.archived_at !== null) return;
     const remaining = (await activeOptionCount(tx, companyId, group.id)) - 1;
     if (remaining < group.min_select) {
       throw new CatalogueError(
         'ARCHIVE_BREAKS_MIN',
         archiveBreaksMinDa(group.min_select),
-        `archiving option ${optionId} leaves ${remaining} active option(s), group min is ${group.min_select}`,
+        `archiving option ${option.id} leaves ${remaining} active option(s), group min is ${group.min_select}`,
       );
     }
     await tx.query(
       `UPDATE catalogue_modifier_option SET archived_at = now()
         WHERE company_id = $1 AND id = $2`,
-      [companyId, optionId],
+      [companyId, option.id],
     );
   });
 }
 
-/** Restores the option (idempotent) at the end of the group's active order. Keeps its `artID`. */
+/**
+ * Restores the option (idempotent) at the end of the group's active order. Keeps its `artID`. An
+ * option in an archived group is `PARENT_ARCHIVED`, as `addModifierOption` is: restore the group first.
+ */
 export async function restoreModifierOption(db: Db, companyId: string, optionId: string): Promise<void> {
   await db.transaction(async (tx) => {
-    const unlocked = await loadOption(tx, companyId, optionId, false);
-    await loadGroup(tx, companyId, unlocked.group_id, true);
-    const option = await loadOption(tx, companyId, optionId, true);
+    const unlocked = await loadOption(tx, companyId, optionId, 'none');
+    const group = await loadGroup(tx, companyId, unlocked.group_id, 'update');
+    const option = await loadOption(tx, companyId, unlocked.id, 'update');
     if (option.archived_at === null) return;
-    const sortOrder = await nextOptionSortOrder(tx, companyId, option.group_id);
+    if (group.archived_at !== null) {
+      throw new CatalogueError('PARENT_ARCHIVED', DA.groupArchived, `group ${group.id} is archived`);
+    }
+    const sortOrder = await nextOptionSortOrder(tx, companyId, group.id);
     await tx.query(
       `UPDATE catalogue_modifier_option SET archived_at = NULL, sort_order = $3
         WHERE company_id = $1 AND id = $2`,
-      [companyId, optionId, sortOrder],
+      [companyId, option.id, sortOrder],
     );
   });
 }
 
 /** AC-8: the option's delta history, `seq` ascending; row 1 is the creation delta. */
 export async function getOptionPriceHistory(db: Db, companyId: string, optionId: string): Promise<PriceHistoryRow[]> {
-  await loadOption(db, companyId, optionId, false);
+  const option = await loadOption(db, companyId, optionId, 'none');
   const rows = await db.query<{ seq: bigint; amount_incl_minor: bigint; recorded_at: Date }>(
     `SELECT seq, amount_incl_minor, recorded_at
        FROM catalogue_option_price
       WHERE company_id = $1 AND option_id = $2
       ORDER BY seq`,
-    [companyId, optionId],
+    [companyId, option.id],
   );
   return rows.map((r) => ({ seq: r.seq, amountInclMinor: r.amount_incl_minor, recordedAt: r.recorded_at }));
 }
@@ -549,39 +575,40 @@ async function nextLinkSortOrder(db: Db, companyId: string, productId: string): 
  */
 export async function attachModifierGroup(db: Db, companyId: string, productId: string, groupId: string): Promise<void> {
   await db.transaction(async (tx) => {
-    // Lock order for product links: PRODUCT, then GROUP (elsewhere: group before option). The group
-    // row is locked FOR UPDATE so its archived state cannot change between this check and the link
-    // write: a concurrent archiveModifierGroup either waits for this transaction, or finishes first
-    // and this one then reads `archived_at` set and refuses.
-    const product = await loadProduct(tx, companyId, productId, true);
-    const group = await loadGroup(tx, companyId, groupId, true);
+    // Lock order: PRODUCT (FOR UPDATE, serialises this product's link order), then GROUP (FOR SHARE).
+    // The share lock blocks archiveModifierGroup's FOR UPDATE until this transaction ends, so the
+    // group's archived state cannot change between this check and the link write; an archive that
+    // committed first is seen here and refused. Parallel attaches of one group to other products
+    // share the lock and do not wait on each other.
+    const product = await loadProduct(tx, companyId, productId, 'update');
+    const group = await loadGroup(tx, companyId, groupId, 'share');
     if (product.archived_at !== null) {
-      throw new CatalogueError('PARENT_ARCHIVED', DA.productArchived, `product ${productId} is archived`);
+      throw new CatalogueError('PARENT_ARCHIVED', DA.productArchived, `product ${product.id} is archived`);
     }
     if (group.archived_at !== null) {
-      throw new CatalogueError('PARENT_ARCHIVED', DA.groupArchived, `group ${groupId} is archived`);
+      throw new CatalogueError('PARENT_ARCHIVED', DA.groupArchived, `group ${group.id} is archived`);
     }
     const links = await tx.query<{ archived_at: Date | null }>(
       `SELECT archived_at FROM catalogue_product_modifier_group
         WHERE company_id = $1 AND product_id = $2 AND group_id = $3`,
-      [companyId, productId, groupId],
+      [companyId, product.id, group.id],
     );
     const link = links[0];
     if (link !== undefined && link.archived_at === null) {
-      throw new CatalogueError('ALREADY_ATTACHED', DA.alreadyAttached, `group ${groupId} is already attached to product ${productId}`);
+      throw new CatalogueError('ALREADY_ATTACHED', DA.alreadyAttached, `group ${group.id} is already attached to product ${product.id}`);
     }
-    const sortOrder = await nextLinkSortOrder(tx, companyId, productId);
+    const sortOrder = await nextLinkSortOrder(tx, companyId, product.id);
     if (link === undefined) {
       await tx.query(
         `INSERT INTO catalogue_product_modifier_group (company_id, product_id, group_id, sort_order)
          VALUES ($1, $2, $3, $4)`,
-        [companyId, productId, groupId, sortOrder],
+        [companyId, product.id, group.id, sortOrder],
       );
     } else {
       await tx.query(
         `UPDATE catalogue_product_modifier_group SET archived_at = NULL, sort_order = $4
           WHERE company_id = $1 AND product_id = $2 AND group_id = $3`,
-        [companyId, productId, groupId, sortOrder],
+        [companyId, product.id, group.id, sortOrder],
       );
     }
   });
@@ -590,14 +617,15 @@ export async function attachModifierGroup(db: Db, companyId: string, productId: 
 /** Detaches by archiving the link row (D-165, AC-6). A link that is not active is `NOT_FOUND`. */
 export async function detachModifierGroup(db: Db, companyId: string, productId: string, groupId: string): Promise<void> {
   await db.transaction(async (tx) => {
-    // Existence/tenancy check only: detach never reads the group's archived state, so no group lock.
-    await loadProduct(tx, companyId, productId, true);
-    await loadGroup(tx, companyId, groupId, false);
+    // Allowed on an archived product or group: detaching is cleanup, and refusing it would trap the
+    // owner. Existence/tenancy check only; no archived state is read, so no group lock.
+    const product = await loadProduct(tx, companyId, productId, 'update');
+    const group = await loadGroup(tx, companyId, groupId, 'none');
     const rows = await tx.query<{ group_id: string }>(
       `UPDATE catalogue_product_modifier_group SET archived_at = now()
         WHERE company_id = $1 AND product_id = $2 AND group_id = $3 AND archived_at IS NULL
         RETURNING group_id`,
-      [companyId, productId, groupId],
+      [companyId, product.id, group.id],
     );
     if (rows.length === 0) throw notFound(DA.linkNotFound, 'link to group', groupId);
   });
@@ -616,7 +644,7 @@ export async function reorderProductModifierGroups(
   orderedGroupIds: readonly string[],
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    await loadProduct(tx, companyId, productId, true);
+    const product = await loadProduct(tx, companyId, productId, 'update');
     const active = await tx.query<{ group_id: string }>(
       `SELECT l.group_id
          FROM catalogue_product_modifier_group l
@@ -625,14 +653,14 @@ export async function reorderProductModifierGroups(
           AND l.archived_at IS NULL AND g.archived_at IS NULL
         ORDER BY g.id
         FOR SHARE OF g`,
-      [companyId, productId],
+      [companyId, product.id],
     );
-    assertExactlyActiveSet(orderedGroupIds, active.map((r) => r.group_id), 'reorderProductModifierGroups');
-    for (const [index, groupId] of orderedGroupIds.entries()) {
+    const ordered = exactlyActiveSet(orderedGroupIds, active.map((r) => r.group_id), 'reorderProductModifierGroups');
+    for (const [index, groupId] of ordered.entries()) {
       await tx.query(
         `UPDATE catalogue_product_modifier_group SET sort_order = $4
           WHERE company_id = $1 AND product_id = $2 AND group_id = $3`,
-        [companyId, productId, groupId, index],
+        [companyId, product.id, groupId, index],
       );
     }
   });

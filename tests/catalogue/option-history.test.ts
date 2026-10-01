@@ -99,21 +99,36 @@ describe('AC-8 · option delta history', () => {
     expect((await getOptionPriceHistory(db, A, id)).map((r) => r.amountInclMinor)).toEqual([300n, 400n, 450n]);
   });
 
-  it('concurrent changes serialise: every one lands, seq order matches the final current delta', async () => {
+  it('concurrent identical changes serialise under the option lock: one appends, the rest see it', async () => {
+    // Bites on the Postgres leg (real concurrent transactions); PGlite serialises and must pass too.
     const id = await havre();
-    const amounts = [600n, 700n, 800n, 900n];
-    await Promise.all(amounts.map((a) => setOptionDelta(db, A, id, a)));
+    const results = await Promise.all([1, 2, 3].map(() => setOptionDelta(db, A, id, 600n)));
+    expect(results.filter((r) => r.changed)).toHaveLength(1);
     const history = await getOptionPriceHistory(db, A, id);
-    expect(history).toHaveLength(1 + amounts.length);
-    expect(new Set(history.slice(1).map((r) => r.amountInclMinor))).toEqual(new Set(amounts));
-    expect(await currentListed(id)).toBe(history[history.length - 1]!.amountInclMinor);
+    expect(history.map((r) => r.amountInclMinor)).toEqual([500n, 600n]);
+    expect(await currentListed(id)).toBe(600n);
   });
 
   it('service code never rewrites history rows (only INSERT touches catalogue_option_price)', async () => {
     const { readFile } = await import('node:fs/promises');
     const source = await readFile(new URL('../../src/catalogue/modifiers.ts', import.meta.url), 'utf8');
-    const statements = source.match(/\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+catalogue_option_price\b/gi) ?? [];
-    expect(statements.length).toBeGreaterThan(0);
-    for (const s of statements) expect(s).toMatch(/^INSERT\s+INTO/i);
+    expect(historyStatements(source).length).toBeGreaterThan(0);
+    expect(historyRewrites(source)).toEqual([]);
+  });
+
+  it('the scan flags a planted UPDATE and a planted DELETE on the history table', () => {
+    expect(historyRewrites('await db.query(`UPDATE catalogue_option_price SET amount_incl_minor = 0`);')).toHaveLength(1);
+    expect(historyRewrites('await db.query(`DELETE FROM catalogue_option_price WHERE seq = 1`);')).toHaveLength(1);
+    expect(historyRewrites('await db.query(`INSERT INTO catalogue_option_price (x) VALUES (1)`);')).toEqual([]);
   });
 });
+
+/** Every statement in `source` that writes `catalogue_option_price` (INSERT, UPDATE or DELETE). */
+function historyStatements(source: string): string[] {
+  return source.match(/\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+catalogue_option_price\b/gi) ?? [];
+}
+
+/** The ones that rewrite history: anything but INSERT. */
+function historyRewrites(source: string): string[] {
+  return historyStatements(source).filter((s) => !/^INSERT\s+INTO/i.test(s));
+}
