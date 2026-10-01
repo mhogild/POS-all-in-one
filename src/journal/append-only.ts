@@ -24,7 +24,7 @@
  * blanker that the first fix introduced. `KNOWN_LIMITS` below is the honest list; it is expected to
  * grow, and growing it is not a defect report against this file.
  *
- * THE THREE LAYERS, restated with the right weights:
+ * THE FOUR LAYERS, restated with the right weights (layer 4 added by SPEC O-4 unit 1):
  *
  *   1. API SHAPE (carries the guarantee) — the repository exposes no mutating function.
  *   2. RUNTIME (defence in depth)        — `appendOnly(db)` refuses recognised mutating statements
@@ -35,13 +35,20 @@
  *   3. STATIC (defence in depth)         — `tools/lint/no-journal-mutation.ts` scans `src/` and
  *                                          `db/` with the SAME patterns and fails CI on a hit.
  *                                          Shares layers 2's limits by construction.
+ *   4. DATABASE (defence in depth)       — migration `0003_journal_immutability.sql`: row and
+ *                                          statement triggers, `ENABLE ALWAYS`, refuse UPDATE,
+ *                                          DELETE and TRUNCATE on the five journal tables with
+ *                                          SQLSTATE `P0001`, whatever handle sent them. BYPASSABLE
+ *                                          BY THE OWNER: the table owner or a superuser can disable
+ *                                          or drop the triggers, replace the function, or drop the
+ *                                          tables — and today every connection is both (O-4 unit 2).
  *
  * Layers 2 and 3 share ONE definition of "a mutating statement against a journal table" — the
  * patterns below. There is deliberately not a second list that agrees with this one today.
  *
  * *** THE STANDING BAR FOR CHANGING THIS FILE. ***
  *
- * A spelling goes into the matrix in `tests/journal/append-only.test.ts` BEFORE a pattern is
+ * A spelling goes into the matrix (`tests/journal/mutation-spellings.ts`) BEFORE a pattern is
  * tightened, never after. And any change to the patterns or to `blankSqlNonCode` must be checked
  * by MUTATION: narrow the thing you changed, confirm the matrix goes red, restore. Reading the
  * regex and concluding it looks right is exactly the step that failed twice here. Execute it.
@@ -49,8 +56,14 @@
  * WHAT THIS UNIT IS NOT. Database-level `GRANT`s, role separation and backup posture are SPEC
  * O-4's *named residue* (`docs/CONTRACT.md` §7.5) — deferred with eyes open and sequenced before
  * Milestone 1 exits. This module is application-code enforcement and says so, rather than implying
- * it is the whole of § 64 stk. 3. The database will happily execute every statement this module
- * refuses, whenever the handle is not a guarded one; a test asserts exactly that.
+ * it is the whole of § 64 stk. 3.
+ *
+ * Below it, since SPEC O-4 unit 1, sits a fourth layer: DML on the journal tables is refused by
+ * database triggers (`ENABLE ALWAYS`, migration `0003`). The table owner or a superuser can still
+ * bypass them: disable or drop the triggers, replace the function, or drop the tables. Today every
+ * connection (PGlite at the till, CI's `pos` user) is both. Closing that is O-4 unit 2. So DML through
+ * an UNGUARDED handle is now refused by the database (`tests/journal/db-immutability.test.ts`), while
+ * DDL and an owner or superuser bypass remain O-4 unit 2.
  */
 import type { Db } from '../db/port';
 
@@ -66,6 +79,8 @@ import type { Db } from '../db/port';
  *     dangerous once a variable is substituted.
  *  2. AN INTERPOLATED TABLE NAME. `UPDATE ${table} SET …` — same reason.
  *  3. SQL FROM OUTSIDE `src/` AND `db/`. Migrations, psql sessions, a DBA at a console.
+ *     DML from these sources is now refused by the database triggers (O-4 unit 1); DDL and an
+ *     owner or superuser are not.
  *  4. LEXICAL CONSTRUCTS NOT MODELLED. `blankSqlNonCode` covers the constructs enumerated from
  *     PostgreSQL 17 §4.1 that can carry a semicolon. Anything Postgres adds later, or that the
  *     enumeration missed, can in principle split a statement and hide the second half of an
@@ -74,6 +89,7 @@ import type { Db } from '../db/port';
  *     DBA statement that no application code path issues, and catching it in a text guard would
  *     add false-positive surface for no real coverage. It belongs to **SPEC O-4** — database-level
  *     roles and permissions — and is named here so the gap is visible rather than discovered.
+ *     Still O-4 residue: DDL, not stopped by triggers; unit 2 (roles).
  *  6. A CALLER THAT NEVER WRAPS ITS `Db`. Layer 3 is the backstop for that, and layer 3 only sees
  *     the two trees it scans.
  *
@@ -184,7 +200,7 @@ const MUTATING_VERBS: ReadonlyArray<{
  * ⚠️ A narrower version of `IDENTIFIER` matched the schema qualifier bare only, and `pg_dump`'s own
  * spelling — `UPDATE "public"."journal_event"` — walked straight past every rule. It was found by
  * executing it against a real database through the guard, not by reading the regex. Any change
- * here needs the same treatment: the spelling matrix in `tests/journal/append-only.test.ts` is
+ * here needs the same treatment: the spelling matrix (`tests/journal/mutation-spellings.ts`) is
  * where a narrowing gets caught, and it must grow before this shrinks.
  *
  * `QUOTE` allows a leading backslash because SQL embedded in a double-quoted JavaScript string

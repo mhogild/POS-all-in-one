@@ -38,7 +38,8 @@
 > (allocate → format → sign → render → append → project, one transaction). Re-scored the open
 > questions (2 and 8 answered by the build, 9 half-answered), and replaced "candidate stack" with
 > the stack the core actually runs on. Stated the one limit that must not be lost: **journal
-> immutability is application-layer only** until SPEC O-4 closes (D-108). Source:
+> immutability was application-layer only** at that checkpoint (D-108). *Updated 2026-10-01 (O-4
+> unit 1):* DML on the journal tables is refused by database triggers (`ENABLE ALWAYS`, migration `0003`). The table owner or a superuser can still bypass them: disable or drop the triggers, replace the function, or drop the tables. Today every connection (PGlite at the till, CI's `pos` user) is both. Closing that is O-4 unit 2. Source:
 > `.planning/event-core-sale-contract/SUMMARY.md`.
 
 ## The one idea
@@ -145,10 +146,9 @@ flowchart TB
 
 **What the picture must not be read as:**
 
-- **The journal is protected at the application layer only** (D-108, SPEC O-4). `appendOnly()` and
-  the `lint:append-only` scan stop application code; **no trigger, `REVOKE` or role separation**
-  exists, so a raw driver connection can mutate a protected table. Closing that is O-4, and it must
-  close before Milestone 1 exits.
+- **The journal is not owner-proof** (SPEC O-4). `appendOnly()` and the `lint:append-only` scan stop
+  application code. DML on the journal tables is refused by database triggers (`ENABLE ALWAYS`, migration `0003`). The table owner or a superuser can still bypass them: disable or drop the triggers, replace the function, or drop the tables. Today every connection (PGlite at the till, CI's `pos` user) is both. Closing that is O-4 unit 2. Triggers do not stop DDL, and there is no `REVOKE` or role
+  separation yet. O-4 must close before Milestone 1 exits.
 - **The private key never touches the database.** `signing_key` holds the public half; the private
   half arrives through a `PrivateKeyProvider` (in-memory or environment). Only a **self-signed dev
   certificate** has ever signed anything — a real OCES3 VOCES path is unproven (D-109).
