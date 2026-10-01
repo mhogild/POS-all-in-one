@@ -3032,3 +3032,18 @@ promised "fixable live".
 **Alternative not taken:** Keep labels immutable and warn facilitators in the kit — relies on hand-editing JSON.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-130 · Pre-round-1 polish folded into U-P1 before READY (one more gate round)
+**Date:** 2026-10-01 · **Phase:** proto lane — build U-P1 · **Source:** heuristic pass (FINDINGS.md must-fix list)
+**Decided:** U-P1 passed review + verify at `d85073d`, but the heuristic pass found four things that would damage
+round-1 evidence: tile labels breaking mid-word at 1024 px; variant A silently ignoring taps while its sheet is open
+(reads as a frozen till); facilitator ◀ ▶ within participant reach (a mis-tap silently relabels — D-129 makes that
+retroactive); variant B's default size segment looking pre-selected. They are fixed in U-P1 (◀ ▶ move into the ⋯
+menu; A gets a toast + pulse; B segments neutral and ≥ 56 px), and U-P1 then gets a third review + verify pass
+before READY TO MERGE.
+**Because:** The prototype's only job is clean session evidence; a frozen-looking till or a relabel mis-tap
+corrupts KR1.1/KR1.2 in ways the scorer cannot detect. One READY branch is cheaper for the driver than two.
+**Alternative not taken:** Mark U-P1 READY at `d85073d` and stack U-P2 on it — a stacked unmerged branch, and the
+human could start sessions on the flawed build.
+**Reversal cost:** cheap.
+**Confidence:** high.
