@@ -2794,3 +2794,16 @@ deny-list of flags.
 **Reversal cost:** cheap.
 **Confidence:** high for the shapes named; the server-side backstop (branch protection) remains the
 human's call (D-118).
+
+## D-190 · Item 16 skips discovery and SPEC; the ROADMAP "Done when" + BRIEF are its spec
+**Date:** 2026-10-01 · **Phase:** research (lane `saft`) · **Would once have been:** a human gate
+**Decided:** Lane `saft` enters item 16 at `research`, not `discovery`/`spec`. The acceptance criteria
+are the ROADMAP row's "Done when" (XSD v1.0.4 validation; every mandatory element in
+`docs/SAFT-SUFFICIENCY.md` emitted from real data) plus the BRIEF's schema-free scope; `PLAN.md`
+restates them as testable per-unit criteria.
+**Because:** The export is statutory (E-10, D-64) — value and viability risk are retired by the law,
+not by discovery; usability risk is nil (no human user, the consumer is Skattestyrelsen's validator);
+feasibility is exactly what research answers. A discovery phase here could not return *killed*.
+**Alternative not taken:** Full discovery → spec — produces paperwork restating the ROADMAP row.
+**Reversal cost:** cheap — a SPEC can be written retroactively from PLAN.md.
+**Confidence:** high.
