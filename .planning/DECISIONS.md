@@ -2879,6 +2879,29 @@ settled in item 4's SPEC. Carried to the driver via STATUS.md.
 **Alternative not taken:** Simulating discontinuation in the prototype — it would change what UQ-2 measures.
 **Reversal cost:** n/a (a flag).
 **Confidence:** high that it is open; no position taken.
+
+## D-126 · SESSION-KIT.md adopted; its scoring/protocol assumptions 1–8 logged as written
+**Date:** 2026-10-01 · **Phase:** proto lane — session kit · **Source:** `.planning/checkout-prototype/SESSION-KIT.md` (end section)
+**Decided:** The kit is the human's runbook for round 1. Its assumptions are adopted: UQ-2 question asked straight
+after block 1; own-till endpoint = the till's own tender-confirm tap (terminal processing excluded); skipped/missing
+orders count as discrepant for KR1.2; a "correct" UQ-2 answer must state both "already registered" and "cannot be
+edited, only visibly cancelled" (manager approval noted, not required); KR1.1/UQ-2 targets judged on the 5 baristas
+with owner-operators reported beside them; proxy codes start at P51 (KR1.1 then **unproven**); the E1 cue may follow
+a tender tap but not finalisation; the app README is authoritative for commands/ports.
+**Because:** Each makes the scoring stricter or the evidence cleaner, none changes what UQ-1/UQ-2 ask.
+**Alternative not taken:** Leaving them implicit in the kit — they shape the KR numbers and must be reviewable.
+**Reversal cost:** cheap (protocol text) before round 1; after round 1, results would need re-coding.
+**Confidence:** medium (judgement thresholds, as STRATEGY D-88 #5).
+
+## D-127 · The own-till baseline never finalises a scripted order on a real till
+**Date:** 2026-10-01 · **Phase:** proto lane — session kit · **Source:** SESSION-KIT.md assumption 2
+**Decided:** Baseline timing uses, in order of preference: the participant's till in training mode; ringing up
+without taking payment, only after the owner confirms that leaves no record; or stopwatch-observing 20 real orders
+with the owner's permission. Never a scripted sale finalised, sent to a card terminal, MobilePay or a cash drawer.
+**Because:** A finalised scripted sale on a real Danish till creates a real bookkeeping record and may move money —
+ESCALATION S-3 territory, and someone else's books. Method two is slightly conservative against us (excludes their
+tender step), which is the safe direction for KR1.1.
+**Alternative not taken:** Ring-and-void on the real till — it leaves visible voids in the café's records.
 ## D-211 · U-O4-1 integrated: journal DML refused by DB triggers; O-4 stays open; R-1 branch naming fixed
 **Date:** 2026-10-01 · **Phase:** integration (R-5) · **Source:** lane o4 READY entry; D-182, D-183, D-184
 **Decided:** Merge `lane/o4-u1-triggers` @ `9e0c3d4` (CI `36909591243` green both legs, review APPROVE
@@ -2976,5 +2999,36 @@ head alongside the unit head.
 **Because:** The unit branch `9e0c3d4` carried the trigger code without D-170…D-184, which justify it;
 D-211's union check passed only because it ran against a ref that lacked them.
 **Alternative not taken:** Repointing citations at `lane/o4` — leaves `main` with code and no decisions.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-128 · U-P1 build deviations from DISCOVERY.md, adopted
+**Date:** 2026-10-01 · **Phase:** proto lane — build U-P1 · **Source:** U-P1 builder report; code review round 1 (MEDIUM 2)
+**Decided:** The deviations recorded in `apps/checkout-proto/README.md` are adopted:
+(1) in variant A an open sheet also blocks the basket (tender, Ryd ordre, Afslut, line taps → `tap.blocked`), so a
+sale cannot finalise while an item is half-configured — the reviewer judged this the guard against a partial basket;
+(2) an extra tap zone `other` for taps between panels, which never starts the KR1.1 interval;
+(3) option column 276/252 px (spec 264/240) so Danish chip labels do not break mid-word, tiles still ≥ 137×152;
+(4) basket lines wrap instead of truncating ("Ekstra varm" was cut off), chips get display-only soft hyphens;
+(5) `ScoreResult.notes` carries heuristic-evidence caveats;
+(6) AC-P9/AC-P18 enforced by a Vitest boundary scanner over source **and** the built bundle instead of an ESLint
+`no-restricted-imports` rule — a probe import of `src/core/correction` was caught;
+(7) relabelling — superseded by D-129.
+**Because:** Each either closes a correctness hole or fixes legibility at the target viewports; none changes what
+UQ-1/UQ-2 measure.
+**Alternative not taken:** Holding the spec's exact geometry and ESLint — worse legibility; ESLint is an extra
+dependency for an equivalent (stronger, bundle-level) check.
+**Reversal cost:** cheap.
+**Confidence:** high, except (1) medium — it adds a blocked state a participant may hit; watch for it in round 1.
+
+## D-129 · Facilitator relabel rewrites the whole current interval (fixes review MEDIUM 1)
+**Date:** 2026-10-01 · **Phase:** proto lane — build U-P1 · **Source:** code review round 1, MEDIUM 1
+**Decided:** ◀ ▶ re-label the **current interval** retroactively — every event since its `order.started` takes the new
+label; the `facilitator.label_set {from,to}` event is the audit trail. The scorer agrees with the engine and notes any
+relabel that follows a sale in the same interval.
+**Because:** As built at 534b341, a relabel after finalisation left the sale under the wrong label, so one mis-read
+order card produced a false discrepancy plus a "missing" order — silently wrong KR1.2 evidence. DISCOVERY §6.3
+promised "fixable live".
+**Alternative not taken:** Keep labels immutable and warn facilitators in the kit — relies on hand-editing JSON.
 **Reversal cost:** cheap.
 **Confidence:** high.
