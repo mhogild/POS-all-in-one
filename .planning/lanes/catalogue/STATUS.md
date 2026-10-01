@@ -1,7 +1,7 @@
 # STATUS — lane `catalogue`
 
 ## Now
-2026-10-01 — Phase 5 **build** — U-C1 (schema + contract stub) on `lane/catalogue/u-c1`, worktree `pos-worktrees/catalogue-u-c1`.
+2026-10-01 — Phase 5 **build** — U-C1 (schema + contract stub) on `lane/catalogue-u-c1`, worktree `pos-worktrees/catalogue-u-c1`. Migration renumbered provisional `0004_catalogue.sql` after o4 merged `0003` (main 5b6f44b, merged into lane `a25687d`).
 Stop condition: BRIEF exit (item 3 ACs met + merged + SUMMARY.md), an S-trigger with nothing else to
 move, or 3 failed gate rounds on one unit (R-8).
 
@@ -26,8 +26,7 @@ move, or 3 failed gate rounds on one unit (R-8).
 - **S-1-A resolved — human YES (2026-10-01), logged D-168:** admin may ship unauthenticated on
   127.0.0.1 only, never deployed/tunnelled, with AC-20 checks, until item 5 adds auth. U-C5/U-C6
   merge gate lifted.
-- Branch naming: git can't hold `lane/catalogue` and `lane/catalogue/<unit>` together, so unit
-  branches are `lane/catalogue-<unit>` (still under `lane/*`).
+- Branch naming: unit branches are `lane/catalogue-<unit>` (R-1 as amended, D-212).
 
 ## READY TO MERGE
 
