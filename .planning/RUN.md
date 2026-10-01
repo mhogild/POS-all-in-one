@@ -1,4 +1,28 @@
-# RUN — autonomous run state
+# RUN — driver index
+
+**Since 2026-10-01 this file is the driver's index of parallel lanes** (D-113). The rules are
+`.planning/LANES.md`; each lane's live state is `.planning/lanes/<lane>/STATUS.md` on its branch.
+**Driver-only file** (LANES.md R-3).
+
+## Lanes
+
+| Lane | Scope | Branch / worktree | Brief | State |
+|---|---|---|---|---|
+| `proto` | checkout UI prototype (human direction 2026-09-15) | `lane/proto` · `../pos-worktrees/lane-proto` | `.planning/lanes/proto/BRIEF.md` | started 2026-10-01 |
+| `catalogue` | item 3 — menu & catalogue | `lane/catalogue` · `../pos-worktrees/lane-catalogue` | `.planning/lanes/catalogue/BRIEF.md` | started 2026-10-01 |
+| `o4` | O-4 — DB-level journal immutability | `lane/o4` · `../pos-worktrees/lane-o4` | `.planning/lanes/o4/BRIEF.md` | started 2026-10-01 |
+| `saft` | item 16 — SAF-T writer | `lane/saft` · `../pos-worktrees/lane-saft` | `.planning/lanes/saft/BRIEF.md` | started 2026-10-01 |
+
+## Merge queue
+(empty)
+
+## Log
+- 2026-10-01 — Lanes set up (D-113…D-117). Item 2b's run (below) is closed.
+
+---
+
+# Archive — item 2b run (closed 2026-09-30)
+
 
 **Started:** 2026-09-15 · **Driver:** main session · **Lane:** build
 **Budget / stop condition:** item 2b (event core & sale contract) closed and checkpointed — or an

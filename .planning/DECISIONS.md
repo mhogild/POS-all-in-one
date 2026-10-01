@@ -2692,3 +2692,67 @@ re-pinning asserts v2.0 is the applicable text — which nobody on the team can 
 **Alternative not taken:** Re-pinning as D-90 said.
 **Reversal cost:** cheap — a one-row pin change and a provenance line, whenever the date is known.
 **Confidence:** high that deferring is right.
+
+## D-113 · Delivery moves to four parallel Herdr lanes with a driver-run merge queue
+**Date:** 2026-10-01 · **Phase:** catchup (lane setup) · **Would once have been:** a human gate
+**Decided:** Work runs in four lanes — `proto`, `catalogue`, `o4`, `saft` — each a Herdr worktree
+workspace with its own Claude lane lead, under `.planning/LANES.md` rules R-1…R-8. Only the driver
+merges to `main`, one READY branch at a time, renumbering migrations and contract versions at merge
+time. Decision IDs are range-reserved per lane; `DECISIONS.md` and `BACKLOG.md` merge by `union`.
+**Because:** Human direction 2026-10-01 ("lanes … so that we can iterate much faster"). The conflict
+map found four guaranteed collision points (migration list pinned in `tests/db/migrate.test.ts`,
+contract version pinned in three places, D-number race, shared status files); each has a rule.
+**Alternative not taken:** Lanes merging to `main` themselves — races on the migration list and
+contract version, and nobody owns the order. Or: parallel *chain* items (3, 4, 5 at once) — building on
+unmerged contracts, the integration risk 2b's gates exist to stop.
+**Reversal cost:** cheap — close the lanes, go back to one run.
+**Confidence:** medium — four lanes is a guess at the right width; `/agent-team:retro` after the first
+merges should check whether the merge queue or token cost is the bottleneck.
+
+## D-114 · Item 3's discovery/research runs alongside the checkout prototype, not after it
+**Date:** 2026-10-01 · **Phase:** catchup (lane setup) · **Would once have been:** a human gate
+**Decided:** `catalogue` starts discovery now. The prototype's *"For catalogue"* findings feed item 3's
+SPEC if merged by then; otherwise the lane decides the modifier/variant shape itself, logs the
+assumption, and revisits at PLAN.
+**Because:** The 2026-09-15 direction ("prototype runs before item 3") was a sequencing call in a
+single-run world; the 2026-10-01 direction to parallelise is the newer instruction. The prototype's
+dependency into item 3 is the modifier shape — a SPEC input, not a discovery input.
+**Alternative not taken:** Hold `catalogue` until the prototype reports — idles the chain's head.
+**Reversal cost:** cheap — a SPEC revision if the prototype contradicts the assumed shape.
+**Confidence:** medium.
+
+## D-115 · O-4 starts now, split: DB triggers decided by the team; roles/REVOKE/credentials stop for the human
+**Date:** 2026-10-01 · **Phase:** catchup (lane setup) · **Would once have been:** a human gate
+**Decided:** Lane `o4` builds trigger-level refusal of UPDATE/DELETE/TRUNCATE on journal tables
+(hardening; narrows attack surface). Role separation, `REVOKE` and connection-credential changes are
+planned, then held at an ESCALATION S-1/S-2 question.
+**Because:** O-4 blocks Milestone 1 exit and depends on no feature; triggers change no permission or
+credential. Role separation changes both.
+**Alternative not taken:** Treat all of O-4 as S-1 and wait — idles the cheap, decidable half.
+**Reversal cost:** one migration.
+**Confidence:** high on the split; medium that triggers alone survive superuser/owner bypass — the
+lane must state the residual precisely.
+
+## D-116 · Lane leads run in auto permission mode with commit and lane-branch push pre-allowed
+**Date:** 2026-10-01 · **Phase:** catchup (lane setup) · **Would once have been:** a human gate
+**Decided:** Lane Claude sessions start with `--permission-mode auto` and `--allowedTools` for
+`git commit` and `git push … lane/*`. Project `deny` rules (force-push, `reset --hard`, secrets reads)
+still apply; pushing `main` is not pre-allowed.
+**Because:** Under the project's `ask` rules every commit would park a lane at a prompt, which defeats
+parallelism. The repo is private (`gh repo view`: PRIVATE), so a lane-branch push publishes nothing; CI
+on every push is how units get proven.
+**Alternative not taken:** Default permissions — lanes block on every commit.
+**Reversal cost:** cheap — restart a lane without the flags.
+**Confidence:** high.
+
+## D-117 · Item 16 (an M2 item) starts now, schema-free, behind `catalogue` for schema
+**Date:** 2026-10-01 · **Phase:** catchup (lane setup) · **Would once have been:** a human gate
+**Decided:** Lane `saft` does item 16 research/plan and schema-free units (validation harness, writer
+over today's schema with explicit gaps) now; schema units wait for `catalogue`'s first migration.
+**Because:** Item 16 depends on 2b only for what exists today, gates GA, and its research is
+independent of the feature chain — the highest-value parallel work outside it. Item 5 was the other
+candidate; it is auth (S-1) and needs item 4.
+**Alternative not taken:** A lane on item 5 or 7 — both depend on item 4.
+**Reversal cost:** cheap.
+**Confidence:** medium — strategy ranks O1/O3 (usability/value) above GA readiness; if lanes are
+token-bound, `saft` is the first to pause.

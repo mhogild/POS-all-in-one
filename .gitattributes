@@ -27,3 +27,9 @@
 # disk ARE the assertion. Marked `-text` so git never converts them in either direction, rather than
 # `eol=lf`, which would still route them through the text filter.
 tests/receipt/golden/*.txt -text
+
+# Parallel lanes (`.planning/LANES.md`, R-3): append-only logs merge by union, so two lanes appending
+# entries at the end never conflict. Each lane uses only its reserved decision-ID range, so a union
+# merge cannot produce two entries with the same ID.
+.planning/DECISIONS.md merge=union
+BACKLOG.md merge=union
