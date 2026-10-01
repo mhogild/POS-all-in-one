@@ -499,8 +499,13 @@ values"* without leaving the XSD gate unrunnable until item 5.
 2. **Gate B (CI step, lifted from the V-2 verify branch): v1.0.9 whole pipeline.**
    - Run it in its own venv over the generated file, named `SAF-T Cash Register_<cvr>_<ts>_1_1.xml`,
      with ≥ 2 transactions per register.
-   - Assert: naming, structure and signature OK; value check has **no** `NO_RELATION_*` and no
-     `WRONG_PREDEFINED_*`; the certificate check fails only with the known dev-certificate findings.
+   - Assert: **zero findings** in the naming, structure, signature and value checks. The value
+     check emits more than `NO_RELATION_*` / `WRONG_PREDEFINED_*`; it also emits
+     `ELEMENT_NOT_FOUND_WHEN_EXPECTED`, `DUPLICATE_BASIC_IDS`, `DUPLICATE_PAYMENT_REF_IDS`,
+     `NO_RELATION_TO_ARTICLES_FOUND`, `EVENT_REPORT_*` and `NOT_CONTINOUS_NUMBERING`
+     (`validate_value_test.py:84-527`), and every one of them counts. Certificate findings are
+     allowed only from the D-199 allow-list. *(Corrected 2026-10-01 after the DoR review: the earlier
+     wording named only two finding classes.)*
    - Skip locally loudly; fail in CI (the `docs/AC-7-VERIFICATION.md` pattern).
 3. **Writer-side guards the XSD cannot provide:**
    - no negative amounts;

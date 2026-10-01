@@ -2959,3 +2959,56 @@ a gate silently stops gating.
 check name (would also hide non-certificate failures).
 **Reversal cost:** cheap.
 **Confidence:** medium-high.
+## D-200 · `void.recorded` maps to 13999, not 13028, until item 7 defines a void — supersedes D-194's `void.recorded` row
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`), DoR review fix 1 · **Source:** lane-lead call on the review's open choice
+**Decided:** In `PENDING_ADVISOR_MAPPING` (status still `pendingAdvisor`), `void.recorded` →
+`predefinedBasicID` **13999** (Other). D-194 is otherwise unchanged and is not edited; this entry
+replaces only its `void.recorded` → 13028 row. The S5-2 question for the advisor now also asks whether
+a void is a 13028 *Void receipt*, and if so which transaction its `event/transID` must point at.
+**Because:** v1.0.9 makes `event/transID` mandatory-if-available for 13010–13016, 13019 and 13028
+(`variables_value_test.py:172-173`; TD v1.5.3 l.1186-1188), but `void.recorded` is deliberately not
+transaction-bearing (`src/core/replay.ts:207-217`). With 13028, every exported void would fail gate B or
+turn into a gap. 13999 is a published code with no transID obligation, and it is what the other
+non-sale events already use.
+**Alternative not taken:** Keep 13028 and report each void as gap `TRANS_ID_REQUIRED` (blocks every
+file with a void, for a reading that is the advisor's anyway); invent a transaction to point at (fabrication).
+**Reversal cost:** cheap — one table row; no file has been submitted (D-109).
+**Confidence:** medium (the reading is the advisor's), high that 13028 cannot be met by today's data.
+## D-201 · DoR-review contract fixes: register-less events are a gap, mixed currency is a refusal, `employee.name` is fenced, U-2c is split
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`), DoR review fixes 3, 4, 7, 8, 9 · **Source:** lane-lead calls, recorded by tech-lead
+**Decided:** (1) An event with NULL `journal_event.cash_register_id` is gap **`NO_REGISTER`**. It is
+never attached to an arbitrary register. (2) A window holding more than one currency is refusal
+**`MIXED_CURRENCY`**. (3) An event whose mapped code needs `transID` (13010–13016, 13019, 13028) and has
+no joinable transaction is gap **`TRANS_ID_REQUIRED`**, a safety net behind D-200. (4) The export never
+SELECTs `employee.name`, and nothing splits it into `firstName`/`surName`; `productionMasterData` leaves
+employees absent, so F-6 stays reported. (5) `SaftEmployeeDetail.employeeRoles` is
+`{ roleType, roleTypeDesc? }[]`, per XSD:257-266. (6) The serializer and file name move out of U-2c into
+a new unit **U-2e**, which runs in parallel with U-2b and U-2c after U-2a. None of the three is
+assigned until U-2a's reviewer records sign-off on `SaftSourceSnapshot` and `SaftDocument`.
+**Because:** (1) XSD:343 places `event` only under `cashregister`. The event is real data we cannot
+place yet, so a gap is honest where a refusal or a guessed register is not. (2) A single
+`header/curCode` cannot represent two currencies, so the data is wrong for this file rather than
+merely incomplete. (4) The column is PII (`0001_event_core.sql:71`), and splitting one name field would
+fabricate two values ahead of D-196's S-3 check. (6) U-2c held 12+ gap codes, 12 refusals, basics/VAT
+and the serializer; the seam types are what make three parallel units safe.
+**Alternative not taken:** Refuse register-less events (blocks the whole file over one unplaceable
+row); attach them to the CVR's first register (fabricates a placement); gap for mixed currency (the
+data is not missing, it does not fit the file).
+**Reversal cost:** cheap — contract not yet frozen (U-2a unbuilt).
+**Confidence:** high.
+## D-202 · Gate B runs offline, enforced by a network tripwire in the harness
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`), DoR review fix 10 · **Source:** lane-lead call, mechanism by tech-lead
+**Decided:** U-1's `v109_pipeline.py` patches `urllib.request.urlopen`, `socket.socket.connect` and
+`socket.create_connection` in-process, **before** importing v1.0.9's `main.py`. Every attempt is
+recorded in the report's `networkAttempts` and then raises. Gate B fails if `networkAttempts` is
+non-empty. A harness self-test proves the tripwire fires, and a test asserts that the export tests'
+dev certificate carries no AIA extension. xmldsig resolution stays offline via `XML_CATALOG_FILES`.
+**Because:** `validate_certificate.py:62` can call `urlopen(ocsp_server, timeout=3)`. The OCSP address
+comes from the certificate's AIA, which 2b's in-memory dev certificate lacks, so no call is expected.
+"Expected" is not a gate, though. A silent outbound call from CI would be an outward-facing action
+nobody chose, and a flaky one. Patching in-process is possible because the harness already imports
+`main.py` unmodified rather than shelling out to it.
+**Alternative not taken:** Rely on the certificate having no AIA (unchecked); network-isolate the CI step
+(GitHub-hosted runners have no simple per-step egress block, and it would not run locally).
+**Reversal cost:** trivial.
+**Confidence:** high.
