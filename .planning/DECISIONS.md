@@ -3115,3 +3115,55 @@ sufficient.
 **Reversal cost:** Cheap: all additive.
 **Confidence:** High on (1) and (3). Medium on in-memory being acceptable beyond the KR1.3 session. Whether
 AC-20 plus (3) suffices remains **S-1-A**, the human's (D-159); only U-C5's merge waits on it.
+
+## D-164 · Item 3 build topology: six units, C1 alone carries schema, admin units stay off `lane/catalogue` until S-1-A
+**Date:** 2026-10-01 · **Phase:** plan (item 3, lane `catalogue`) · **Source:** `.planning/menu-catalogue/PLAN.md` §0, §3, §5
+**Decided:** Keep RESEARCH's U-C1…U-C6 cut, with one change: the three tiny pure helpers (`price.ts`,
+`artid.ts`, `names.ts`) move into U-C1 so the parallel U-C2/U-C3 share no unmerged code. Unit branches
+`lane/catalogue/u-c<n>` are cut from `lane/catalogue`; a gated unit is merged `--no-ff` into
+`lane/catalogue`, which is then marked READY. U-C5/U-C6 are built and reviewed but never merged into
+`lane/catalogue` before S-1-A is answered *yes*; U-C6 branches from U-C5. The ERD gets a fifth `erDiagram`
+(catalogue, every column drawn, because `field-contract.test.ts` requires an attribute block per schema
+table), and the fence pin moves 4 → 5 in U-C1. Catalogue tests find the migration by suffix, not number.
+**Because:** One schema branch per lane (R-2) and `saft` waiting on our first migration both want C1 small,
+alone and first. Keeping the S-1-A-gated units off the lane branch means a *no* or a slow answer never
+blocks C1–C4 reaching `main` and item 4. Suffix lookup makes the driver's certain `0003` renumber touch one
+test file.
+**Alternative not taken:** Each unit merges to `main` separately via its own READY line (more driver
+merges, same safety). Drawing catalogue tables inside an existing diagram (avoids the pin edit but
+overloads the dimensions diagram). Keeping helpers in C2 (C3 then waits or duplicates).
+**Reversal cost:** Cheap — topology only; no code depends on it.
+**Confidence:** High.
+
+## D-165 · DDL refinements over RESEARCH R-8 frozen in PLAN §2.1
+**Date:** 2026-10-01 · **Phase:** plan (item 3) · **Source:** PLAN §1 (AC-1/3/4), §2.1
+**Decided:** (1) `catalogue_product_modifier_group` gets `archived_at`: detaching a group archives the link,
+because AC-6 forbids `DELETE`. (2) Name bounds: category/product/group/option ≤ 80, axis and axis value ≤ 40,
+so "product, v1, v2, v3" ≤ 206 fits `transaction_line.description`'s 255 (0002 §3). (3) `sort_order` is not
+unique; reorders write dense `0..n-1`, ties break on `id`. (4) `axis_position` (not `position`, a SQL
+keyword). (5) Axes are permanent in M1; adding an axis archives the active variants and creates the cross
+product at the extended variant's price. (6) Archiving a category hides its products from the till view
+without touching their state. (7) `currency CHECK (= 'DKK')` on both price tables; price appends lock the
+owning row `FOR UPDATE` so `seq` order equals commit order. (8) A pre-authorised fallback if a CI leg
+refuses `UNIQUE NULLS NOT DISTINCT`. A plan-time throwaway probe applied the DDL twice on PGlite and
+exercised the key CHECK/FK/UNIQUE refusals.
+**Because:** Each closes a hole RESEARCH left open (a link with no archive path would force a `DELETE`; an
+unbounded name could make a sale line unwritable; a unique sort order needs deferred constraints for a swap).
+**Alternative not taken:** Hard-delete link rows (breaks AC-6); refuse archiving a non-empty category
+(owner friction, no safety gain); per-company counters for order.
+**Reversal cost:** Cheap before U-C1 merges; afterwards each is an additive migration or a relaxed CHECK.
+**Confidence:** High; Postgres leg unproven until U-C1's CI.
+
+## D-166 · Till view emits a built `TaxRuleV1` once per variant; option lines use the variant's rule
+**Date:** 2026-10-01 · **Phase:** plan (item 3) · **Source:** PLAN §1 AC-13/AC-15, §2.2
+**Decided:** Amends SPEC AC-13. `TillVariant.taxRule` is the output of `buildTaxRule` (a `TaxRuleV1`, the
+type `finaliseSale` checks with `assertTaxRuleV1`, `finalise.ts:1022`), with `vatCode` set, not a
+`TaxRuleInput`. Modifier groups sit on `TillProduct`, and `TillOption` carries no `taxRule`: an option
+line's rule is its variant's (D-157), stated once. `validateModifierSelection` takes any
+`{min, max, options[].optionId}`, so a till-view group is passed as is.
+**Because:** Item 4 can put the rule on the line without a conversion step. Per-option rules would force the
+groups to be repeated per variant (the rule differs only when a variant overrides its class) and add a second
+place for the same fact to disagree.
+**Alternative not taken:** `TaxRuleInput` per SPEC wording; groups nested under each variant with per-option rules.
+**Reversal cost:** Cheap until item 4 consumes it; afterwards a contract change in `src/catalogue/types.ts`.
+**Confidence:** High.
