@@ -1,9 +1,9 @@
 # STATUS — lane `o4`
 
 ## Now
-Phase: **build U-O4-1** (2026-10-01). PLAN was approved (D-181). The coder is working on `lane/o4-u1-triggers` in
-`pos-worktrees/o4-u1`, off `main` `0a0da3f`. Next comes code review, then verifier smoke, then CI on both legs,
-then READY TO MERGE.
+**U-O4-1 is READY TO MERGE** (2026-10-01) and waits for the driver. U-O4-2 is planned and waits on the human
+(Q-O4-1 below). Once U-O4-1 is merged, the lane's brief exit is reached: o4 stops, apart from merging `main` in
+when told.
 
 ## Done
 - Research: `.planning/journal-immutability/RESEARCH.md` (`fd7b421`). Triggers were spiked on PGlite through a raw
@@ -12,9 +12,26 @@ then READY TO MERGE.
 - Plan: `.planning/journal-immutability/PLAN.md` (`a338880`), with decisions D-170…D-181. Unit 2 (role separation)
   is planned in PLAN §3 and is **not built**.
 - D-182: unit branches are named `lane/o4-<unit>`.
+- **U-O4-1 built** on `lane/o4-u1-triggers`: `7ed3094` (migration 0003 and tests) and `9e0c3d4` (docs and contract
+  1.7.0).
+  - Review: **APPROVE WITH NITS**. Its two conditions were met by logging D-183 and D-184; no code change was
+    needed.
+  - Verifier: **PASS**. A standalone raw-driver script made 85 mutation attempts and none executed: 83 were refused
+    with `P0001` and the frozen message, and 2 with `0A000` (D-183). Contents were unchanged, the replica session was
+    still refused, 9 of 9 controls executed, and the owner-disable bypass was confirmed.
+  - CI `36909591243`, both legs green on `9e0c3d4`: PGlite 1038 passed / 32 skipped; Postgres 17 1045 passed / 25
+    skipped, `0003` applied.
+  - Review nits deferred (non-blocking): an executed `DROP TABLE` residue test in place of 25 `it.skip`s; the
+    `finally` in `journal-tamper.ts` can leave `_stmt` disabled if the first re-enable throws (test-only); "whatever
+    handle" → "whatever unprivileged handle" in CONTRACT once unit 2 lands.
 
 ## READY TO MERGE
-(none yet)
+- **U-O4-1 (DB triggers refuse journal DML)**
+  - branch `lane/o4-u1-triggers`, head **`9e0c3d4`**, off `main` `0a0da3f`
+  - CI run **`36909591243`**: green on both legs (PGlite + Postgres 17)
+  - review: APPROVE WITH NITS (conditions met: D-183, D-184)
+  - verify: PASS
+  - Renumber at merge (R-2): migration `0003_journal_immutability` and contract `1.7.0`. See *For the driver*.
 
 ## For the driver
 - **R-1 naming is impossible as written (D-182).** Git cannot create `lane/o4/u1-triggers` while `lane/o4` exists,
@@ -35,6 +52,9 @@ then READY TO MERGE.
   refused. It needs a reviewed `ALTER TABLE <t> DISABLE TRIGGER <t>_append_only_row/_stmt` …
   `ENABLE ALWAYS TRIGGER` pair, by name; the inventory test fails if the re-enable is forgotten. A new migration
   that uses `ALTER TABLE … ENABLE/DISABLE TRIGGER` must keep both `applyAlters` parsers happy (U-O4-1 extends them).
+- **Stale wording to update at the checkpoint after the merge.** `CLAUDE.md:143-145`, `ROADMAP.md:128` and
+  `.planning/event-core-sale-contract/SUMMARY.md:69` still say "application-layer only … no triggers". The unit
+  correctly does not touch them, because they are driver files.
 - **Proposed after U-O4-1 merges and is green on PG17:** change CLAUDE.md's "O-4" bullet and ROADMAP from
   "application-layer only" to PLAN §2.6's wording. The new wording: DML is refused by DB triggers; an owner or
   superuser can still bypass them; today every connection is both. **O-4 stays open** until unit 2 is answered.
