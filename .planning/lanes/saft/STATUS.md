@@ -1,9 +1,9 @@
 # STATUS — lane `saft`
 
 ## Now
-Phase 4 — `build`. **U-1 READY TO MERGE** (below). **U-2a** (export contract stub) building on
-`lane/saft-u2a` (D-205: parallel, forbidden to touch `package.json`/CI). Then U-2b ∥ U-2c ∥ U-2e
-after U-2a's seam sign-off, then U-2d.
+Phase 4 — `build`. U-1 and U-2a READY TO MERGE. **Seam sign-off recorded** (U-2a review, 2026-10-01):
+`SaftSourceSnapshot` SIGNED-OFF, `SaftDocument` SIGNED-OFF (D-208). Assigning **U-2b** (snapshot reader),
+**U-2c** (assembler), **U-2e** (serializer + file name) in parallel off `lane/saft-u2a` `c9ac595`; then U-2d.
 
 ## Done
 - D-190 — item 16 enters at research; the ROADMAP's "Done when" + BRIEF are the spec (`f26f432`).
@@ -15,6 +15,8 @@ after U-2a's seam sign-off, then U-2d.
 - **U-1 validation harness** — `lane/saft-u1` `ecd7462`; CI `36916964347` green (both legs; gate B
   EXECUTED, `networkAttempts=[]` each leg). Earlier heads: `a84180e` CI `36912079877`, `001e955` CI
   `36914812212`. Review APPROVE-WITH-NITS → nits fixed → APPROVE. Verify PASS. Decisions D-204, D-206, D-207.
+- **U-2a export contract stub** — `lane/saft-u2a` `c9ac595`; CI `36919411871` green. Review
+  REQUEST-CHANGES (doc comments F-1/F-2) → APPROVE; verify PASS on `f150ada` (CI `36917200201`). D-208.
 - D-205 — U-2a in parallel with U-1's review. Gate findings carried into PLAN U-2c/U-2d (`ee2373b`).
 - D-203 — unit branches are `lane/saft-<unit>` (git can't hold `lane/saft` and `lane/saft/u1`) (`b177289`).
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
@@ -30,6 +32,15 @@ after U-2a's seam sign-off, then U-2d.
     of `ca1.cti-gov.dk`). Delta `001e955..ecd7462` is test/harness-hardening only; review-approved and CI-green on the exact head; not re-smoke-tested by the verifier.
   - Shared files (R-2): `package.json` + `package-lock.json` (`xmllint-wasm` 5.3.0 exact, devDependency); `.github/workflows/ci.yml` (one step: v1.0.9 Python venv, exports `PYTHON_V109`, so every lane's CI now runs gate B — adds a pip install to CI time).
   - No migration, no contract bump.
+
+- **U-2a · SAF-T export contract stub** (types, S-5 mapping defaults `pendingAdvisor`, signature-only stubs, TEST-ONLY fixture, D2 guard narrowed to `src/export/`)
+  - Unit branch **`lane/saft-u2a`**, head **`c9ac595`** (based on `lane/saft` `840731b`, contains `main` 5b6f44b; independent of U-1 — merge in either order).
+  - Planning head: **`lane/saft`** at the commit carrying this line (D-208 = the seam design).
+  - CI **`36919411871`** on `c9ac595`: success, both legs (PGlite + Postgres 17), typecheck + append-only lint.
+  - Review: **APPROVE** (round 2; seam SIGNED-OFF both types).
+  - Verify: **PASS** on `f150ada` (CI `36917200201`; guard caught hand-planted emitters in `src/core` + `src/receipt`, allowed `src/export`; AC-16.7 plant caught; stubs throw; mapping deep-frozen). Delta `f150ada..c9ac595` = doc comments in `types.ts` only, review-approved, CI-green; not re-smoke-tested.
+  - Shared file (R-2): `tests/compliance/saft-sufficiency.test.ts` (D2 block + `node:fs` import only).
+  - No migration, no contract bump, no `package.json` change.
 
 ## For the driver
 - **O-20 is broader than recorded.** v1.0.9's value check matches `lineType`, `paymentType`,
