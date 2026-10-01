@@ -3060,3 +3060,18 @@ a short tile name is what real tills show. It applies equally to A and B, so it 
 than a customer's order, flattering search time.
 **Reversal cost:** cheap. **Effect on evidence:** may add search time on O5 (both variants); noted for FINDINGS.
 **Confidence:** medium-high. It also feeds the catalogue lane's `shortLabel` (FINDINGS "For catalogue").
+
+## D-132 · Variant B Toast segments use a compact 13 px label (a known A/B stimulus asymmetry)
+**Date:** 2026-10-01 · **Phase:** proto lane — build U-P1 · **Source:** verify r3 FAIL fix; review r4 LOW
+**Decided:** In variant B, a variant group whose option labels are longer than "Lille"/"Stor" (today only Toast's
+filling, e.g. "Skinke & ost") renders its tile segments in a compact 13 px wrapping layout inside fixed 56 px
+segments; variant A shows the same options at full size in the sheet. Accepted below AC-P19's 15 px body floor for
+this one control. The `label.length > 5` trigger is a heuristic that a future 6-character option (e.g. "Mellem")
+would also hit — revisit if sizes ever become three.
+**Because:** At 1024×768 the alternative was clipped segments (verify r3 FAIL) or a taller tile that breaks the
+no-scroll 3×4 grid. Only one scripted order (O10) contains Toast, in both blocks.
+**Alternative not taken:** Short display labels ("Skinke/ost") — less natural Danish; widening tiles — layout change
+deferred until round-1 evidence (D-130).
+**Effect on evidence:** O10's Toast step may be slightly slower or more error-prone in B for a legibility reason,
+not a pattern reason. Analysts should read O10 B-vs-A with that in mind (also noted in FINDINGS §5).
+**Reversal cost:** cheap. **Confidence:** medium.
