@@ -41,6 +41,17 @@ move, or 3 failed gate rounds on one unit (R-8).
 ## READY TO MERGE
 
 ## For the driver
+- **U-C1 integration notes (from its review; `git merge-tree` read-only trial):** expected conflicts in
+  `docs/ERD.md`, `tests/db/migrate.test.ts`, `tests/db/migration-0002.test.ts`.
+  - `migration-0002.test.ts`: main kept exact lists + appended `0003_journal_immutability`; U-C1 made
+    them prefix checks (D-167). Recommend keeping U-C1's prefix checks and dropping main's appended
+    lines/comment — one convention, no hybrid.
+  - `migrate.test.ts`: both applied lists → `…0003_journal_immutability, 0004_catalogue`, count `4n`;
+    raw-SQL test comment → "0002 and 0003 add no table". o4's 10-trigger test unaffected.
+  - `docs/ERD.md`: keep main's §6 trigger paragraph; change **all three** `0003_catalogue.sql`
+    mentions (header, §7, provenance) — `field-contract.test.ts` only checks one — plus the migration
+    file's own header.
+  - Safe: o4's triggers are per-table on the 5 journal tables only; no dependency between the two.
 - **Decision-ID range nearly exhausted:** D-140…D-167 used; only D-168/D-169 left for the whole build.
   Requesting an extension block (e.g. D-230…D-249) for `catalogue`.
 - **Migration number clash:** `o4` is also building a `0003`. Our `0003_catalogue.sql` is provisional;

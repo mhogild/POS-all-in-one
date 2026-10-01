@@ -67,3 +67,16 @@ number; this file is then kept as the provenance trail, not edited.
   lowercased after the uuid check. **For U-C4:** groups with no active options are dropped from the
   till view (`TillModifierGroup.options` is documented `>= 1`).
 - **Why:** review APPROVE-WITH-NITS findings 4, 6, 7. **Reversal cost:** low. **Confidence:** high.
+
+## DC-8 · U-C1 review: names follow the receipt's character rules; D-169 confirmed (amends DC-6)
+- **Decision:** `normaliseName` rejects exactly the receipt renderer's `FORBIDDEN_CHARACTER` class
+  (`\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}` + invisibles; copied, parity-tested — AC-17 forbids the
+  import) with `INVALID_NAME`, and collapses internal whitespace runs to one space (render collapses
+  them too, so admin text = bon text). **Tech-lead confirmation of D-169 (lane lead acting as
+  tech-lead):** confirmed — P-D6 protects gapless statutory `nr`; the guard still fails on any identity
+  column other than the two named `seq` columns and on any `CREATE SEQUENCE`/serial; `seq` is
+  ordering-only.
+- **Why:** without it, a name with a tab/ZWJ/bidi override is stored, then every sale of that variant
+  is refused at the till (`finaliseSale` renders before append), and item 16's XML export breaks.
+- **Not done (recorded for tech-lead):** no index on `catalogue_variant.axis_value_N_id` — catalogues
+  are small; DDL frozen. **Reversal cost:** low. **Confidence:** high.
