@@ -12,9 +12,18 @@ CI run 36750485869). Changed per PLAN.md "U-1":
     then refused (raises). The caller fails the gate on any attempt. (`getaddrinfo` is patched too so
     that a refused attempt does not even leak a DNS query; `connect` covers `requests`/`urllib3`,
     which v1.0.9's `session.get` uses for CA-issuer fetches.)
-  * `main.unexpected_error` is wrapped so that a check that CRASHES inside v1.0.9 is reported in
-    `unexpectedErrors`. v1.0.9's `__run_function` swallows the exception and `__check_if_no_errors`
-    then records that check as OK -- a crash would otherwise read as a pass.
+  * `main.unexpected_error` is wrapped so that a check that CRASHES at the top level is reported in
+    `unexpectedErrors`. v1.0.9's `__run_function` (main.py:549-556) swallows the exception and
+    `__check_if_no_errors` then records that check as OK -- such a crash would otherwise read as a pass.
+
+KNOWN RESIDUALS -- what this harness does NOT catch (stated, not hidden):
+  * Swallowed errors BELOW `__run_function` are invisible to it. Known instances:
+    - `validate_value_test.py:34`: `filter_transactions_on_date` catches everything and returns
+      `None`; the event-report totals are then silently skipped (:101, :127).
+    - `variables_value_test.py:73`: a bare `except: pass` around the basic-description lookup.
+  * The tripwire is Python-level only. libxml2's C-level I/O (the xmldsig `xsd:import` resolved when
+    the XSD is parsed) bypasses it; that import stays offline ONLY because `XML_CATALOG_FILES` maps
+    the w3.org URL to the zip's local copy. A broken catalog would not show up in `networkAttempts`.
 
 Nothing in the authority's code is modified: the zip is extracted to a temp dir, `config.ini` is
 pre-written (language=en) so its import-time prompt does not fire, and an XML catalog maps the
@@ -91,16 +100,22 @@ def _self_test_tripwire() -> None:
     """Acceptance (6): call the network the way v1.0.9 would, through the names v1.0.9 uses."""
     from modules import validate_certificate  # type: ignore  # the authority's module, unmodified
 
+    import requests  # v1.0.9's own dependency; main.py builds its session the same way
+
+    session = requests.Session()
     probes = (
         # validate_certificate.py:62 -- `request.urlopen(ocsp_request, timeout=3)`
         lambda: validate_certificate.request.urlopen("http://tripwire.invalid/ocsp", timeout=3),
+        # validate_certificate.py:120 -- `self.validator.session.get(ca_issuer)` (requests/urllib3)
+        lambda: session.get("http://tripwire-requests.invalid/cacert.cer", timeout=3),
+        lambda: socket.socket(socket.AF_INET, socket.SOCK_STREAM).connect(("192.0.2.1", 80)),
         lambda: socket.create_connection(("tripwire.invalid", 80), timeout=3),
         lambda: socket.getaddrinfo("tripwire.invalid", 80),
     )
     for probe in probes:
         try:
             probe()
-        except OSError:
+        except (OSError, requests.exceptions.RequestException):
             pass  # refused, as required; the attempt is in NETWORK_ATTEMPTS
 
 

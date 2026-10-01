@@ -21,7 +21,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import { sharedDevKeys } from '../signing/helpers/dev-certificates';
 import { readAuthoritySample, readV109File, SAMPLE_FILE_NAME } from './support/authority-zip';
-import { gateBMode, gateBViolations, runV109, runV109Job, type V109Report } from './support/v109-gate';
+import { gateBMode, gateBViolations, reportFromChild, runV109, runV109Job, type V109Report } from './support/v109-gate';
 import { V109_ALLOW_LIST, V109_ALLOW_LIST_SOURCE_RUN } from './support/v109-allow-list';
 import { runXsdGate, validateSaftXsd } from './support/xsd-gate';
 
@@ -72,7 +72,15 @@ describe('gate A — xmllint-wasm against XSD v1.0.4 + preloaded xmldsig', () =>
   }
 
   it('(3) fails closed: without the xmldsig preload the gate throws', async () => {
-    await expect(runXsdGate(SAMPLE, { preloadXmldsig: false })).rejects.toThrow();
+    // Not just any rejection: the schema must fail to COMPILE because the xmldsig import was not found.
+    const error = await runXsdGate(SAMPLE, { preloadXmldsig: false }).then(
+      () => undefined,
+      (e: unknown) => e as Error,
+    );
+    expect(error, 'gate A must throw without the preload').toBeInstanceOf(Error);
+    expect(error!.message).toContain("Failed to locate a schema at location 'http://www.w3.org/TR/xmldsig-core/xmldsig-core-schema.xsd'");
+    expect(error!.message).toContain('xmldsig#}Signature');
+    expect(error!.message).toContain('WXS schema SAF-T.xsd failed to compile');
     sayA('(3) no xmldsig preload: threw, as required (fails closed)');
   });
 });
@@ -122,6 +130,7 @@ describe('gate B verdict — gateBViolations', () => {
     ],
     networkAttempts: [],
     unexpectedErrors: [],
+    exitStatus: 0,
   };
 
   it('passes when the only errors are allow-listed certificate findings', () => {
@@ -130,33 +139,48 @@ describe('gate B verdict — gateBViolations', () => {
 
   it('fails on any value finding (value findings never go on the allow-list)', () => {
     const report = { ...base, findings: [...base.findings, { check: 'Value check', status: 'Error', type: 'NO_RELATION_TO_BASICS_FOUND', element: 'transType', row: '3' }] };
-    expect(gateBViolations(report)).toHaveLength(1);
+    expect(gateBViolations(report)).toEqual(['[Value check] NO_RELATION_TO_BASICS_FOUND element=transType row=3']);
   });
 
   it('fails on a certificate finding that is not allow-listed', () => {
     const report = { ...base, findings: [...base.findings, { check: 'Certificate check', status: 'Error', type: 'CERTIFICATE_EXPIRED', element: 'certificateData', row: '3' }] };
-    expect(gateBViolations(report)).toHaveLength(1);
+    expect(gateBViolations(report)).toEqual(['[Certificate check] CERTIFICATE_EXPIRED element=certificateData row=3']);
   });
 
   it('fails on an allow-listed type reported under a different check', () => {
     const report = { ...base, findings: [...base.findings, { check: 'Signature check', status: 'Error', type: 'CERTIFICATE_NOT_TRUSTED_ISSUER', element: 'certificateData', row: '3' }] };
-    expect(gateBViolations(report)).toHaveLength(1);
+    expect(gateBViolations(report)).toEqual(['[Signature check] CERTIFICATE_NOT_TRUSTED_ISSUER element=certificateData row=3']);
   });
 
   it('fails on any network attempt (D-202)', () => {
-    expect(gateBViolations({ ...base, networkAttempts: ['urlopen http://x.invalid/'] })).toHaveLength(1);
+    expect(gateBViolations({ ...base, networkAttempts: ['urlopen http://x.invalid/'] })).toEqual(['network attempt (D-202): urlopen http://x.invalid/']);
   });
 
   it('fails on a check that crashed inside v1.0.9 (its swallowed error would otherwise read as OK)', () => {
-    expect(gateBViolations({ ...base, unexpectedErrors: ['KeyError: x'] })).toHaveLength(1);
+    expect(gateBViolations({ ...base, unexpectedErrors: ['KeyError: x'] })).toEqual(['v1.0.9 check crashed (swallowed): KeyError: x']);
   });
 
   it('fails on a harness error', () => {
-    expect(gateBViolations({ ...base, harnessError: 'boom' })).toHaveLength(1);
+    expect(gateBViolations({ ...base, harnessError: 'boom' })).toEqual(['harness error: boom']);
+  });
+
+  it('fails on a non-zero child exit status even when a clean JSON report was printed', () => {
+    const printed = JSON.stringify({ findings: base.findings, networkAttempts: [], unexpectedErrors: [], statusError: 'Error' });
+    expect(gateBViolations(reportFromChild(0, printed))).toEqual([]);
+    const crashedAfterPrinting = reportFromChild(1, printed);
+    expect(crashedAfterPrinting.harnessError).toBeUndefined();
+    expect(gateBViolations(crashedAfterPrinting)).toEqual(['harness exit status 1 (must be 0)']);
+    expect(gateBViolations(reportFromChild(null, printed))).toEqual(['harness exit status null (must be 0)']);
   });
 
   it('fails when a check produced no row at all', () => {
-    expect(gateBViolations({ ...base, findings: [] }).length).toBeGreaterThan(0);
+    expect(gateBViolations({ ...base, findings: [] })).toEqual([
+      'no row at all for Naming check',
+      'no row at all for Structure check',
+      'no row at all for Certificate check',
+      'no row at all for Signature check',
+      'no row at all for Value check',
+    ]);
   });
 });
 
@@ -177,8 +201,14 @@ describe('dev certificate used by the export tests', () => {
 
 const mode = gateBMode();
 if (mode.kind === 'skip') {
+  // LOUD on purpose, and through two channels: a raw stderr write at module load (not captured by
+  // the default reporter the way console output inside a test is), and the skipped test's own NAME,
+  // which every reporter that lists skips will show.
   const banner = `*** GATE B (v1.0.9 pipeline) SKIPPED: ${mode.reason}. This leg is UNPROVEN here — it runs on CI. ***`;
-  console.warn(`[GATE B ${LEG}] ${banner}`);
+  process.stderr.write(`
+[GATE B ${LEG}] ${banner}
+
+`);
 }
 
 describe('gate B — availability', () => {
@@ -187,6 +217,10 @@ describe('gate B — availability', () => {
     else expect(['run', 'skip']).toContain(mode.kind);
   });
 });
+
+if (mode.kind === 'skip') {
+  it.skip(`gate B SKIPPED — ${mode.reason} (UNPROVEN locally; runs on CI)`, () => undefined);
+}
 
 describe.runIf(mode.kind === 'run')('gate B — Skattestyrelsen v1.0.9 whole pipeline, offline', () => {
   const work = mkdtempSync(join(tmpdir(), 'saft-u1-gate-b-'));
@@ -218,6 +252,7 @@ describe.runIf(mode.kind === 'run')('gate B — Skattestyrelsen v1.0.9 whole pip
     const report = await runV109(sampleWithDevCertificate());
     log('(4) authority sample (dev certificate)', report);
     expect(report.harnessError).toBeUndefined();
+    expect(report.exitStatus).toBe(0);
     const checks = new Set(report.findings.map((f) => f.check));
     for (const check of ['Naming check', 'Structure check', 'Certificate check', 'Signature check', 'Value check']) {
       expect(checks.has(check), check).toBe(true);
@@ -232,9 +267,15 @@ describe.runIf(mode.kind === 'run')('gate B — Skattestyrelsen v1.0.9 whole pip
     const report = await runV109Job({ xmlPath: sampleWithDevCertificate(), selfTest: 'tripwire' });
     log('(6) tripwire self-test', report);
     expect(report.harnessError).toBeUndefined();
-    expect(report.networkAttempts.some((a) => a.startsWith('urlopen '))).toBe(true);
-    expect(report.networkAttempts.some((a) => a.startsWith('socket.create_connection '))).toBe(true);
-    expect(report.networkAttempts.some((a) => a.startsWith('socket.getaddrinfo '))).toBe(true);
+    expect(report.exitStatus).toBe(0);
+    // One recorded, refused attempt per probe — each through the path v1.0.9 would use.
+    expect(report.networkAttempts).toEqual([
+      'urlopen http://tripwire.invalid/ocsp', // validate_certificate.py:62
+      "socket.getaddrinfo 'tripwire-requests.invalid':80", // requests session .get, validate_certificate.py:120
+      "socket.connect ('192.0.2.1', 80)",
+      "socket.create_connection ('tripwire.invalid', 80)",
+      "socket.getaddrinfo 'tripwire.invalid':80",
+    ]);
     const violations = gateBViolations(report);
     expect(violations.some((v) => v.startsWith('network attempt'))).toBe(true);
     sayB(`(6) tripwire fired: ${String(report.networkAttempts.length)} attempt(s) recorded and refused; gate B verdict = FAIL, as required`);

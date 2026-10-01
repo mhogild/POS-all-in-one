@@ -39,6 +39,8 @@ export interface V109Report {
   readonly unexpectedErrors: readonly string[];
   /** v1.0.9's own "error" status text (`Status.error`), against which `findings[].status` compares. */
   readonly statusError: string;
+  /** The Python child's exit status (`null` if killed by a signal). Anything but 0 fails the gate. */
+  readonly exitStatus: number | null;
   readonly lxml?: string;
   /** Set when the harness itself failed; the report is then not a v1.0.9 verdict at all. */
   readonly harnessError?: string;
@@ -73,12 +75,22 @@ export async function runV109Job(job: V109Job): Promise<V109Report> {
   if (result.error !== undefined || result.stdout === undefined || result.stdout.length === 0) {
     throw new Error(`v1.0.9 harness produced no report (status ${String(result.status)}): ${String(result.error ?? result.stderr)}`);
   }
-  const raw = JSON.parse(result.stdout) as Partial<V109Report>;
+  return reportFromChild(result.status, result.stdout);
+}
+
+/**
+ * Parses the harness's stdout into a report, carrying the child's exit status. Pure, so the
+ * exit-status rule is testable without Python. A non-zero (or signal-killed, `null`) status is a
+ * violation even when a JSON report was printed and `harnessError` is absent.
+ */
+export function reportFromChild(exitStatus: number | null, stdout: string): V109Report {
+  const raw = JSON.parse(stdout) as Partial<V109Report>;
   return {
     findings: raw.findings ?? [],
     networkAttempts: raw.networkAttempts ?? [],
     unexpectedErrors: raw.unexpectedErrors ?? [],
     statusError: raw.statusError ?? '',
+    exitStatus,
     ...(raw.lxml === undefined ? {} : { lxml: raw.lxml }),
     ...(raw.harnessError === undefined ? {} : { harnessError: raw.harnessError }),
     ...(raw.tb === undefined ? {} : { tb: raw.tb }),
@@ -95,11 +107,12 @@ const allowed = (f: V109Finding): boolean =>
 
 /**
  * Gate B's verdict: every reason the report fails, as readable lines. Empty means PASS.
- * Fails on: a harness error; any network attempt; any swallowed crash; a check with no row at all;
+ * Fails on: a non-zero harness exit status; a harness error; any network attempt; any swallowed crash; a check with no row at all;
  * and any error-status finding outside the D-199 allow-list (matched on check + type + element).
  */
 export function gateBViolations(report: V109Report): string[] {
   const out: string[] = [];
+  if (report.exitStatus !== 0) out.push(`harness exit status ${String(report.exitStatus)} (must be 0)`);
   if (report.harnessError !== undefined) out.push(`harness error: ${report.harnessError}`);
   for (const a of report.networkAttempts) out.push(`network attempt (D-202): ${a}`);
   for (const e of report.unexpectedErrors) out.push(`v1.0.9 check crashed (swallowed): ${e}`);
