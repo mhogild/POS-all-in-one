@@ -208,6 +208,7 @@ describe('0001_event_core', () => {
       { version: '0001_event_core', skipped: false },
       { version: '0002_saft_and_replay_corrections', skipped: false },
       { version: '0003_journal_immutability', skipped: false },
+      { version: '0004_role_grants', skipped: false },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
   });
@@ -220,10 +221,11 @@ describe('0001_event_core', () => {
       { version: '0001_event_core', skipped: true },
       { version: '0002_saft_and_replay_corrections', skipped: true },
       { version: '0003_journal_immutability', skipped: true },
+      { version: '0004_role_grants', skipped: true },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
     const recorded = await db.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations');
-    expect(recorded[0]?.n).toBe(3n);
+    expect(recorded[0]?.n).toBe(4n);
   });
 
   it('is idempotent as raw SQL too — applying the file twice by hand is safe', async () => {

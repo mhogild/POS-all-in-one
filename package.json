@@ -12,6 +12,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "migrate": "tsx db/migrate.ts",
+    "provision": "tsx db/provision.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint:append-only": "tsx tools/lint/no-journal-mutation.ts",

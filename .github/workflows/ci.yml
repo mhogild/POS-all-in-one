@@ -16,6 +16,9 @@
 # `modules/conventions/variables.py` imports them at module level. v1.0.9's OCSP module — which
 # does live network I/O on every run — is never imported, so this step adds no network dependency
 # to the test itself.
+#
+# O-4 unit 2 (`.planning/journal-immutability/PLAN-U2.md` §5): Leg 2 provisions three roles, migrates as
+# `pos_migrator` (sessions start as the owner `pos_owner`) and runs the suite as `pos_app`.
 
 name: CI
 
@@ -90,11 +93,20 @@ jobs:
       - name: Migrate and test on PGlite
         run: npm test
 
-      # Leg 2 — real Postgres 17. Same migration files, same suite, same assertions.
-      - name: Migrate on Postgres 17
+      # Leg 2 — real Postgres 17 with O-4 unit 2's role split (PLAN-U2 §3-§5). Every password below is a
+      # CI-ONLY THROWAWAY for this disposable service container, exactly like `pos:pos` (D-185). None of
+      # them is, or may ever become, a real credential. The bootstrap superuser `pos` provisions only.
+      - name: Provision roles on Postgres 17
+        run: npm run provision
+        env:
+          PROVISION_DATABASE_URL: postgres://pos:pos@localhost:5432/pos_test
+          POS_MIGRATOR_PASSWORD: ci-throwaway-migrator
+          POS_APP_PASSWORD: ci-throwaway-app
+
+      - name: Migrate on Postgres 17 (as pos_migrator -> pos_owner)
         run: npm run migrate
         env:
-          DATABASE_URL: postgres://pos:pos@localhost:5432/pos_test
+          MIGRATION_DATABASE_URL: postgres://pos_migrator:ci-throwaway-migrator@localhost:5432/pos_test
 
       - name: Test on Postgres 17
         run: npm test

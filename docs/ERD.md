@@ -397,6 +397,8 @@ still holds exactly `0001` and `0002`, so every entity and column stands; §4's 
 corrected to D-15's five-table rule, and §6 now states that the protection is application-layer only.
 Brought up to `db/migrations/0003_journal_immutability.sql` on 2026-10-01 (O-4 unit 1, contract v1.7.0):
 `db/migrations/` holds `0001`–`0003`; `0003` adds no table or column, only one function and 10 triggers,
-so every entity and column stands and only §6's residue sentence moved. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
+so every entity and column stands and only §6's residue sentence moved. Brought up to
+`db/migrations/0004_role_grants.sql` on 2026-10-01 (O-4 unit 2): `db/migrations/` holds `0001`–`0004`; `0004`
+adds no table or column, only grants. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
 (`tools/authority/saf-t.zip`, read 2026-09-05) and **technical description v1.5.3** (March 2025,
 `tools/authority/technical-description-v153.pdf`, read 2026-09-05 with `pdftotext -raw`).
