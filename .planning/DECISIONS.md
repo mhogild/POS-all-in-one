@@ -2808,3 +2808,63 @@ while `ask` holds; its *deny* rules still apply and still matter. Lanes should b
 work in one push per phase boundary) to keep the prompts few.
 **Reversal cost:** cheap — one line.
 **Confidence:** high (the human's call).
+
+## D-170 · O-4 acceptance criteria live in PLAN §0, not a separate SPEC.md
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §6 J-1, approved by lane lead
+**Decided:** AC-O4-1…7 are defined in `.planning/journal-immutability/PLAN.md` §0, derived from SPEC §5 O-4 + D-108 + the lane BRIEF.
+**Because:** O-4's intent is already ratified; a spec phase would restate it.
+**Alternative not taken:** a dedicated `/agent-team:spec` pass. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-171 · Journal trigger refusals raise SQLSTATE `P0001` with a frozen message
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §2.1, §6 J-2
+**Decided:** `journal_refuse_mutation()` raises `P0001`, message `journal table <t> is append-only: <OP> refused (O-4)`.
+**Because:** `42501` would make a trigger refusal indistinguishable from unit 2's real privilege refusals.
+**Alternative not taken:** `42501`; a custom code. **Reversal cost:** cheap now, moderate once callers match on it. **Confidence:** high.
+
+## D-172 · Trigger function pins `search_path = pg_catalog`
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §6 J-3
+**Decided:** standard trigger-function hardening; the body references no objects. **Alternative not taken:** default search_path. **Reversal cost:** trivial. **Confidence:** high.
+
+## D-173 · Lint still does not scan `db/migrations/*.sql`; an inventory test guards the resulting DB
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §6 J-4
+**Decided:** keep the lint's scope; `tests/journal/db-immutability.test.ts` asserts exactly two `ENABLE ALWAYS` triggers per `JOURNAL_TABLES` entry and none elsewhere.
+**Because:** a text rule would flag 0002's legitimate `ALTER TABLE`s and 0003 itself; the end-state check catches drop/disable/forgotten re-enable regardless of spelling.
+**Alternative not taken:** a narrow text check for `DISABLE TRIGGER`/`session_replication_role` in migrations. **Reversal cost:** cheap. **Confidence:** medium-high.
+
+## D-174 · Row AND statement triggers, all `ENABLE ALWAYS`; no rules
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** RESEARCH §6 spike, PLAN.md §6 J-5
+**Decided:** per table, `BEFORE UPDATE OR DELETE FOR EACH ROW` + `BEFORE UPDATE OR DELETE OR TRUNCATE FOR EACH STATEMENT`, both `ENABLE ALWAYS`.
+**Because:** row triggers miss TRUNCATE / 0-row statements; plain `ENABLE` is skipped under `session_replication_role = replica` (spiked); `DO INSTEAD NOTHING` rules turn DML into a silent success.
+**Alternative not taken:** row-only triggers; rules. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-175 · Owner-tamper tests disable/re-enable the O-4 triggers by name
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §6 J-6
+**Decided:** `tests/support/journal-tamper.ts` wraps the chain/receipt tamper tests; the old "the database does not stop it" test flips to "the database refuses it too", and a new test pins the owner bypass as a stated limit.
+**Alternative not taken:** delete those tests; `DISABLE TRIGGER USER`. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-176 · `KNOWN_LIMITS` strings unchanged; only comments reworded
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §6 J-7
+**Decided:** the strings describe the app/lint layers, which did not change. **Reversal cost:** trivial. **Confidence:** high.
+
+## D-177 · O-4 unit 1 bumps the contract minor version (provisionally 1.7.0)
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §6 J-8
+**Decided:** raw journal DML now errors (caller-visible) and §7.5's "no triggers/functions" becomes false. The driver renumbers at merge (R-2).
+**Alternative not taken:** a doc-only change with no bump. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-178 · U-O4-1 is one unit, with no unit 0 and no split
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §6 J-9
+**Decided:** splitting would put two branches on R-2's pinned files for a small change. **Reversal cost:** n/a. **Confidence:** high.
+
+## D-179 · Unit 2 plan recommends against event triggers
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §3.5, §6 J-10
+**Decided:** non-ownership already blocks DDL for the app role; event triggers guard only against principals who can switch them off, and they break `resetPublicSchema`. Planning-only; the human's unit-2 answer can override.
+**Reversal cost:** cheap. **Confidence:** medium.
+
+## D-180 · Unit 2 plan grants no DELETE on dimension/master tables
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §3.2, §6 J-11
+**Decided:** least privilege; journal FKs make those deletes fail anyway. Per-table audit at unit-2 build. **Reversal cost:** cheap. **Confidence:** medium.
+
+## D-181 · Lane lead approves O-4 PLAN; U-O4-1 meets Definition of Ready
+**Date:** 2026-10-01 · **Phase:** plan → build (lane o4) · **Source:** lane lead review of PLAN.md
+**Decided:** PLAN.md approved as written. U-O4-1 is Ready; its frozen SQL matches the RESEARCH §6 spike. PG17 parity remains unproven until the unit's own CI run (PLAN §2.5).
+**Alternative not taken:** a second plan-review subagent. Rejected because the plan is narrow and its SQL was already executed in the spike. **Reversal cost:** cheap. **Confidence:** high.

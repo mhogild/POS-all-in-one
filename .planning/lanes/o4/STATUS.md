@@ -1,7 +1,7 @@
 # STATUS — lane `o4`
 
 ## Now
-Phase: **plan** (2026-10-01) — RESEARCH.md done; tech-lead writing `.planning/journal-immutability/PLAN.md` (unit 1 triggers, unit 2 role separation plan-only).
+Phase: **build U-O4-1** (2026-10-01) — PLAN approved (D-181); coder on `lane/o4/u1-triggers` in `pos-worktrees/o4-u1`.
 
 ## Done
 
