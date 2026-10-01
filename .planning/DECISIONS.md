@@ -3167,3 +3167,27 @@ place for the same fact to disagree.
 **Alternative not taken:** `TaxRuleInput` per SPEC wording; groups nested under each variant with per-option rules.
 **Reversal cost:** Cheap until item 4 consumes it; afterwards a contract change in `src/catalogue/types.ts`.
 **Confidence:** High.
+
+## D-167 · Item 3 PLAN amended for the plan review's nine findings (PASS-WITH-FIXES)
+**Date:** 2026-10-01 · **Phase:** plan (item 3) · **Source:** plan review of `352e476`; `.planning/menu-catalogue/PLAN.md` (every change is marked "D-167")
+**Decided:** (1) U-C1's drag-along now also covers four more places:
+- `migrate.test.ts`'s 0001-only raw-SQL test now filters out `catalogue_*`.
+- `migration-0002.test.ts`'s applied list becomes a starts-with check.
+- `field-contract.test.ts:633` gets the new assertion message.
+- `SAFT-SUFFICIENCY.md`'s F-4 row is reconciled with §6.1 row 12, so the `articles` source is item 3 and emission is item 16. Row 12 keeps its leading `GAP — **F-4**;`.
+
+It also **corrects D-164**: the driver's renumber touches more than `migrate.test.ts`. It also touches `docs/ERD.md`, `migration-0002.test.ts` (until the starts-with change lands) and the migration's header.
+(2) AC-3 restore hole: `addAxis`/`addAxisValue` cross **all** values. A combination that involves an archived value, or that extends an archived variant, is created archived at the extended variant's latest price. Every restore refuses a variant whose filled-axis count is below the product's axis count (new code `VARIANT_SUPERSEDED`), or one with an archived value (`PARENT_ARCHIVED`). U-C2 tests both scenarios.
+(3) The route-table test asserts that every GET route is `kind: 'read'` and every write route is POST. It covers U-C6's additions, and the rule is on the U-C5 security checklist.
+(4) `escapeHtml` escapes `& < > " '`, with a test in attribute context. Static files come from a fixed allow-list, never from a filesystem path join.
+(5) A planted-failure scan shows that no `UPDATE` sets `art_id`/`art_group_id`.
+(6) A missing or foreign target id gets `NOT_FOUND`. Any bad id in a reorder list gets `REORDER_MISMATCH`, one code for all cases, so nothing leaks.
+(7) AC-17 checks `src/catalogue` imports against an allow-list.
+(8) AC-14 sells Cappuccino + Sødmælk, which satisfies its 1/1 rule and supplies the 0,00 line. `updateProduct` into an archived category gets `PARENT_ARCHIVED`.
+(9) Names are edited in place with no history. Q-S5-2 is widened to "price or description changes to articles".
+
+RESEARCH.md is unchanged: its drag-along list was incomplete, not wrong, and PLAN §3 now supersedes it.
+**Because:** Without (1), U-C1 fails CI on its first push. Without (2), a restore could resurrect a variant whose combination the product no longer has. (3)–(7) close the review's S-1-A and AC-9/11/17 enforcement gaps. Without (8), the AC-14 sale would fail its own selection rule.
+**Alternative not taken:** Forbidding restores after an axis change (simpler, but owners would lose archived sizes for good). Distinct codes for foreign versus unknown reorder ids (that would leak existence).
+**Reversal cost:** Cheap. Nothing is built yet.
+**Confidence:** High.
