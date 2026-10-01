@@ -97,3 +97,11 @@ number; this file is then kept as the provenance trail, not edited.
 - **Why:** review REQUEST-CHANGES F1/F2/F4/F7. **Alternative to the timestamp rule:** a provenance
   column — schema change, not needed. **Reversal cost:** low. **Confidence:** medium-high (concurrency
   proven only on the Postgres CI leg).
+
+## DC-10 · Names: forbidden characters are refused before trimming (U-C1 re-review nit)
+- **Decision:** keep the renderer's order — forbidden-character check after NFC and before
+  collapse/trim — so a pasted `"Latte\n"` is refused (`INVALID_NAME`), not silently trimmed.
+- **Why:** exact parity with `render.ts text()` is simpler to prove; HTML text inputs strip newlines
+  anyway. **Revisit** if U-C6's owner UI shows real pastes hitting it. **Watch:** the BMP parity test's
+  CI duration (~65k `render()` calls); sample instead if it nears its 120 s timeout.
+- **Reversal cost:** low. **Confidence:** medium-high.
