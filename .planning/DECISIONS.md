@@ -3146,3 +3146,23 @@ entries, not into `lane/saft`, so "U-1 merges into lane/saft" no longer describe
 **Alternative not taken:** Waiting for U-1's review + verify — idle time with no risk reduction.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-206 · U-1 harness additions beyond PLAN §U-1, and gate B's known residuals
+**Date:** 2026-10-01 · **Phase:** build U-1 review (lane `saft`) · **Would once have been:** a contract-change question
+**Decided:** Accept U-1's additive contract widening: `V109Report` also carries `unexpectedErrors`
+(crashes v1.0.9 swallows via `main.__run_function`), `statusError`, `harnessError`, `lxml`; extra
+exports `runXsdGate`, `runV109Job`, `gateBViolations`; the network tripwire additionally patches
+`socket.getaddrinfo` and `socket.socket.connect_ex`; the `readFromZip` copy treats a zero-size entry
+as empty and throws only on the data-descriptor flag (the original in `saft-sufficiency.test.ts` is
+unchanged). The two frozen signatures are untouched.
+**Known residuals (recorded, not fixed):** (a) v1.0.9 swallows some crashes outside `__run_function`
+— `validate_value_test.py:34` (`filter_transactions_on_date` → `None`, event-report totals silently
+skipped at :101/:127) and `variables_value_test.py:73` (bare `except: pass`); a crash there still
+reads OK. **U-2d must carry a positive control: a `Z` event report with wrong totals must fail gate B.**
+(b) libxml2's C-level I/O (the xmldsig import in `etree.XMLSchema`, `main.py:86`) bypasses the Python
+tripwire; it is kept offline only by `XML_CATALOG_FILES` (D-202) and would fail closed as a harness
+error, unrecorded in `networkAttempts`.
+**Because:** Every addition makes the gate fail closed in more cases; none weakens a frozen signature.
+**Alternative not taken:** Reverting to the bare PLAN contract — loses swallowed-crash detection.
+**Reversal cost:** cheap.
+**Confidence:** high.
