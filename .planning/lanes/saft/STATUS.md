@@ -1,7 +1,7 @@
 # STATUS — lane `saft`
 
 ## Now
-Not started.
+Phase 2 — `research` for item 16 (SAF-T writer), running in a subagent → `.planning/saft-export/RESEARCH.md`.
 
 ## Done
 
