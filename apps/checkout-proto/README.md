@@ -42,7 +42,9 @@ Design target: tablet landscape **1180 × 820** and **1024 × 768**, no page scr
    A then B; even: B then A). Tap **Start session**.
 3. The top-right strip is the facilitator's: `Ordre O4` shows the current order label, ◀ ▶ re-label
    the current interval (e.g. back to E2 for a re-ring, §5.5), and **⋯** holds **Eksportér log (JSON)**
-   and **Afslut session**.
+   and **Afslut session**. Because ◀ ▶ re-label the *whole* current interval, a ◀ ▶ tap while a
+   finalised sale is on screen moves **that sale** to the new label: use it only to correct that sale's
+   label. To skip an order, tap **Næste ordre** first, *then* ▶.
 4. The participant works the till; **Næste ordre** (after each finalised sale) starts the next interval.
 
 ## Export a log
