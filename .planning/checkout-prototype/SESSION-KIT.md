@@ -326,7 +326,8 @@ sheet. It will show as `missing` in the score, and **counts as discrepant** for 
 
 "The strip" in this kit means the facilitator controls: the read-only grey "Ordre O4" label in the
 top bar shows the current label, and **◀ ▶ live in the ⋯ menu** (open ⋯, then use the row
-"Ordre O4 ◀ ▶"). Wherever this kit says "tap ◀" or "tap ▶", do it through ⋯. ◀ ▶ re-label **the
+"Ordre O4 ◀ ▶"). Wherever this kit says "tap ◀" or "tap ▶", do it through ⋯, and **close the menu straight
+afterwards** (tap ⋯ again or press Escape) so it is never left open within the participant's reach. ◀ ▶ re-label **the
 current order interval**. The participant never needs them. Their taps are excluded from timing.
 
 | Situation | What to do |
@@ -423,6 +424,12 @@ accepted. If the baseline has to happen on another day, that is fine.
 the app is built from the same table, so any edit here would silently break KR1.2.
 
 ### 5.1 Order cards (cut along the dashed lines)
+
+> **Card text vs tile text.** Cards use the full product name, as a customer would say it. A few
+> tiles show a shorter display name so it fits (D-131): "Sandwich kylling & pesto" is the tile
+> **Kyllingesandwich** (also Serranosandwich, Avocadosandwich, "Smoothie jordbær-banan"). The basket
+> line and the sheet still show the full name. This is deliberate and the same in both variants. Do
+> not point it out to the participant.
 
 The small label at the bottom tells you which card is which. Place cards with the label facing you
 when you can.
