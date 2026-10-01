@@ -15,7 +15,7 @@
  *    the current delta is the highest-`seq` row; an unchanged delta appends nothing. The option row is
  *    locked `FOR UPDATE` first, so `seq` order equals commit order (PLAN §2.4). This is enforced by this
  *    module's code shape only — APPLICATION-LAYER ONLY. Nothing in the database stops a raw driver from
- *    rewriting history rows; never describe it as DB-protected.
+ *    rewriting history rows; never describe it as protected by the database.
  *  * TENANCY (AC-11). Every query is scoped by `company_id`. A missing or foreign TARGET id is
  *    `NOT_FOUND`; any bad id inside a reorder list is `REORDER_MISMATCH`, one code for missing,
  *    unknown, archived and foreign alike (D-167), so a foreign id cannot be told from an unknown one.
