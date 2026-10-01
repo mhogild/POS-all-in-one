@@ -3199,3 +3199,17 @@ removes the one ambiguity that parallel U-2b/U-2c would otherwise resolve differ
 **Alternative not taken:** Registers/locations filtered to in-window activity — loses event-only registers.
 **Reversal cost:** cheap now; moderate once U-2b/U-2c/U-2e build on it.
 **Confidence:** high.
+
+## D-209 · U-2b/U-2c/U-2e are gated individually but reach the driver through U-2d's branch
+**Date:** 2026-10-01 · **Phase:** build (lane `saft`) · **Would once have been:** a merge-queue question
+**Decided:** U-2b, U-2c and U-2e each build on their own branch (`lane/saft-u2b|u2c|u2e`, off U-2a
+`c9ac595`) and each passes review + verify + CI. They are **not** listed READY individually: U-2d's branch
+merges all three (the lane lead resolves lane-internal conflicts — e.g. each unit deletes its own row from
+the stub-throws list in `tests/export/contract.test.ts`), and U-2d is the one READY entry for the writer.
+**Because:** The three units touch shared test scaffolding and are useless to `main` separately (stubs
+throw until all land); one integration point in-lane keeps lane-internal conflict resolution off the
+driver's queue (R-5 step 2 is for cross-lane renumbering).
+**Alternative not taken:** Three separate READY entries — three driver integrations and three conflict
+resolutions on adjacent lines.
+**Reversal cost:** cheap.
+**Confidence:** high. **Note:** this is the last ID in lane `saft`'s D-190…D-209 range — extension requested in STATUS.

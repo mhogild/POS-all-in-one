@@ -43,6 +43,8 @@ Phase 4 — `build`. U-1 and U-2a READY TO MERGE. **Seam sign-off recorded** (U-
   - No migration, no contract bump, no `package.json` change.
 
 ## For the driver
+- **Decision-ID range exhausted** (D-209 used). Please reserve lane `saft` a further block (e.g. D-230…D-249) — until then this lane logs nothing new and notes judgement calls here.
+- **D-209:** U-2b/U-2c/U-2e will not appear as separate READY entries; they reach you via U-2d's branch.
 - **O-20 is broader than recorded.** v1.0.9's value check matches `lineType`, `paymentType`,
   `eventType` and `raiseType` against `basics` too, not just `transType`, and looks a row up by
   `basicID` alone. Proposed ROADMAP item-16 / RUN wording: "every code reference (trans/line/payment/
