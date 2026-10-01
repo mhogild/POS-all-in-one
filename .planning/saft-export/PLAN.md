@@ -4,7 +4,7 @@
 **Written:** 2026-10-01 · **Status:** DoR review 2026-10-01 **PASS-WITH-FIXES** (head `0bcb77e`); all ten fixes applied in place 2026-10-01 (D-200…D-202).
 **Inputs:** `.planning/saft-export/RESEARCH.md` (the facts) · `.planning/lanes/saft/BRIEF.md` ·
 ROADMAP row 16 *Done when* · D-190 (no SPEC; this plan restates the acceptance criteria) ·
-`.planning/LANES.md` R-1…R-8. **Decisions written by this plan:** D-191…D-199.
+`.planning/LANES.md` R-1…R-8. **Decisions written by this plan:** D-191…D-202.
 **Output consumed by:** `/agent-team:build` — one coder per unit, each in its own worktree.
 
 > **What this plan can and cannot deliver.** ROADMAP *Done when* — "validates against XSD v1.0.4 …
@@ -95,8 +95,8 @@ export type SaftGapCode =
   | 'BASIC_DESC'             // basicDesc for basicType 05 (lineType) / 12 (paymentType)
   | 'PAYMENT_PREDEFINED'     // transaction_payment.saft_predefined_basic_id NULL
   | 'S5_MAPPING'             // mapping table has no row for a transType / eventType / VAT rate
-  | 'NO_REGISTER'            // journal_event.cash_register_id NULL: XSD:343 places event only under cashregister (D-201)
-  | 'TRANS_ID_REQUIRED'      // event's predefined code needs transID (13010–13016, 13019, 13028) and none joins (D-201)
+  | 'NO_REGISTER'            // journal_event.cash_register_id NULL: XSD:343 places event only under cashregister (D-201); owner 'advisor' (where such events belong is S5-5)
+  | 'TRANS_ID_REQUIRED'      // event's predefined code is in TRANS_ID_REQUIRED_EVENT_CODES (§4.3) and no transaction joins (D-201); owner 'advisor' (S5-2)
   | 'ITEM-7';                // report.x/z event: eventReport is item 7's
 
 export type SaftGapOwner = 'saft-schema' | 'item-5' | 'catalogue' | 'item-7' | 'item-10' | 'human' | 'advisor';
@@ -183,6 +183,10 @@ export interface SaftCodeMapping {
   readonly scope: { readonly includeTraining: boolean; readonly includeVoided: boolean };   // S5-5
 }
 export const PENDING_ADVISOR_MAPPING: SaftCodeMapping;
+// Authority rule, not an advisor reading (v1.0.9 variables_value_test.py:172-173; TD v1.5.3 l.1186-1188):
+// event codes whose `event/transID` is mandatory. Lives here because AC-16.7 fences every 1xxxx literal
+// into this file; `assemble.ts` imports it for gap TRANS_ID_REQUIRED (re-check NEW-1).
+export const TRANS_ID_REQUIRED_EVENT_CODES: ReadonlySet<string>;   // 13010–13016, 13019, 13028
 ```
 
 Defaults (each `pendingAdvisor`, D-194):
