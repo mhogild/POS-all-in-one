@@ -15,7 +15,6 @@ import { EVENT_TYPES } from '../../src/contract/types';
 import { TRANS_TYPE } from '../../src/core/finalise';
 import type { Db } from '../../src/db/port';
 import { assembleSaft } from '../../src/export/assemble';
-import { saftFileName } from '../../src/export/file-name';
 import {
   PENDING_ADVISOR_MAPPING,
   TRANS_ID_REQUIRED_EVENT_CODES,
@@ -171,7 +170,6 @@ describe('U-2a stubs — signatures only, no behaviour', () => {
     ['readSaftSnapshot', () => readSaftSnapshot(db, req)],
     ['assembleSaft', () => assembleSaft(snap, master, PENDING_ADVISOR_MAPPING, req)],
     ['serializeSaft', () => serializeSaft(doc, { write: () => undefined })],
-    ['saftFileName', () => saftFileName('12345678', req.createdAt)],
     ['exportSaft', () => exportSaft(db, req, master, PENDING_ADVISOR_MAPPING)],
     ['productionMasterData', () => productionMasterData(db, req.companyId, master.software)],
   ];
