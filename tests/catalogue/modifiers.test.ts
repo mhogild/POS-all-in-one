@@ -411,11 +411,12 @@ describe('AC-4 · attach checks the group inside the transaction, under a lock',
   });
 
   it('archive-vs-attach race: attach either commits before the archive or is refused, never in between', async () => {
-    // Bites on the Postgres leg (real concurrent transactions); PGlite serialises and must pass too.
-    // An attach that commits FIRST legitimately leaves an active link to a group archived after it
-    // (archiving a group leaves its links; the till view hides archived groups). What the lock rules
-    // out is an attach that saw the group active and wrote its link after the archive committed:
-    // with FOR SHARE the archive cannot commit until the attach has, so the only outcomes are below.
+    // Checks only that each outcome is an allowed one: the archive succeeds, and attach either
+    // succeeds with an active link or is refused PARENT_ARCHIVED with no link row. An attach that
+    // commits first legitimately leaves an active link to a group archived after it (archiving a
+    // group leaves its links; the till view hides archived groups). This test cannot tell a locked
+    // implementation from an unlocked one, on either leg; the lock itself is proven by the
+    // statement-order test above (product FOR UPDATE -> group FOR SHARE -> link INSERT).
     for (let round = 0; round < 5; round += 1) {
       const group = await milk();
       const product = await insertProduct(db, A, `Latte ${round}`);
