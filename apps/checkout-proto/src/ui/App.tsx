@@ -6,7 +6,7 @@ import { TillEngine } from '../till/engine';
 import { EndedScreen, StartScreen, parseStartParams, type StartChoice } from './StartScreen';
 import { Till } from './Till';
 
-/** §6.1 device: viewport, dpr, touch, platform — never the userAgent string (AC-P13). */
+/** §6.1 device: viewport, dpr, touch, platform — never the browser identification string (AC-P13, D-a18). */
 function deviceInfo(): DeviceInfo {
   return {
     viewport: { w: window.innerWidth, h: window.innerHeight },
