@@ -13,6 +13,7 @@ import { createCategory } from '../../src/catalogue/categories';
 import { CatalogueError } from '../../src/catalogue/errors';
 import {
   addAxis,
+  addAxisValue,
   archiveProduct,
   archiveVariant,
   createProduct,
@@ -84,6 +85,22 @@ describe('setVariantPrice / getVariantPriceHistory', () => {
       expect((error as CatalogueError).code).toBe('INVALID_PRICE');
     }
     expect(await rowCount(variantId)).toBe(2n);
+  });
+
+  it('the ceiling matches parseDanishPrice: 999 999 999 øre is accepted, one øre more is INVALID_PRICE', async () => {
+    const { variantId } = await latte();
+    await expect(setVariantPrice(db, A, variantId, 999_999_999n)).resolves.toEqual({ changed: true });
+    await expect(setVariantPrice(db, A, variantId, 1_000_000_000n)).rejects.toMatchObject({ code: 'INVALID_PRICE' });
+    const categoryId = (await createCategory(db, A, { name: 'Dyrt' })).id;
+    await expect(
+      createProduct(db, A, { categoryId, name: 'Guld', priceInclMinor: 1_000_000_000n }),
+    ).rejects.toMatchObject({ code: 'INVALID_PRICE' });
+    const { productId } = await createProduct(db, A, { categoryId, name: 'Sølv', priceInclMinor: 999_999_999n });
+    const axis = await addAxis(db, A, productId, { name: 'Størrelse', values: ['S'] });
+    await expect(
+      addAxisValue(db, A, axis.id, { name: 'M', priceInclMinor: 1_000_000_000n }),
+    ).rejects.toMatchObject({ code: 'INVALID_PRICE' });
+    expect((await getVariantPriceHistory(db, A, variantId)).map((h) => h.amountInclMinor)).toEqual([4200n, 999_999_999n]);
   });
 
   it('history survives archiving the variant and the product, and an archived variant can still be repriced', async () => {

@@ -75,16 +75,16 @@ export interface ProductDetail {
 const PRODUCT_NAME_MAX = 80;
 const AXIS_NAME_MAX = 40;
 const MAX_AXES = 3;
-/** Postgres `bigint` upper bound; a larger value would be a raw DB error rather than INVALID_PRICE. */
-const BIGINT_MAX = 9_223_372_036_854_775_807n;
+/** The same ceiling as `parseDanishPrice` (9.999.999,99 kr) and U-C3's option deltas. */
+const MAX_PRICE = 999_999_999n;
 
 // ── Validation ───────────────────────────────────────────────────────────────────────────────────────
 
 function assertPrice(value: unknown): MinorUnits {
-  if (typeof value !== 'bigint' || value < 0n || value > BIGINT_MAX) {
+  if (typeof value !== 'bigint' || value < 0n || value > MAX_PRICE) {
     throw new CatalogueError(
       'INVALID_PRICE',
-      'Prisen skal være et beløb på 0 kr eller mere.',
+      'Prisen skal være et beløb mellem 0 kr og 9.999.999,99 kr.',
       `price must be a non-negative bigint of øre, got ${typeof value === 'bigint' ? String(value) : typeof value}`,
     );
   }
@@ -100,6 +100,28 @@ function assertVatCode(value: unknown): VatClassCode {
     );
   }
   return value;
+}
+
+/** Case-insensitive key for comparing already-normalised value names within one axis. */
+function nameKey(name: string): string {
+  return name.toLocaleLowerCase('da');
+}
+
+function duplicateValueName(name: string): CatalogueError {
+  return new CatalogueError(
+    'INVALID_NAME',
+    `Værdien "${name}" findes allerede på denne egenskab (også hvis den er arkiveret).`,
+    `duplicate axis value name ${JSON.stringify(name)}`,
+  );
+}
+
+/** Refuses `name` if another value of the axis (active or archived) has the same name, ignoring case. */
+async function assertUniqueValueName(tx: Db, companyId: string, axisId: string, name: string, exceptId?: string): Promise<void> {
+  const rows = await tx.query<{ id: string; name: string }>(
+    'SELECT id, name FROM catalogue_axis_value WHERE company_id = $1 AND axis_id = $2',
+    [companyId, axisId],
+  );
+  if (rows.some((r) => r.id !== exceptId && nameKey(r.name) === nameKey(name))) throw duplicateValueName(name);
 }
 
 function parentArchived(what: 'category' | 'product' | 'value'): CatalogueError {
@@ -609,6 +631,11 @@ export async function addAxis(
     throw new CatalogueError('AXIS_VALUES_REQUIRED', 'Angiv mindst én værdi, fx Lille, Mellem, Stor.', 'addAxis: no values');
   }
   const valueNames = input.values.map((v) => normaliseName(v, AXIS_NAME_MAX));
+  const seenNames = new Set<string>();
+  for (const valueName of valueNames) {
+    if (seenNames.has(nameKey(valueName))) throw duplicateValueName(valueName);
+    seenNames.add(nameKey(valueName));
+  }
   return db.transaction(async (tx) => {
     const product = await lockProduct(tx, companyId, productId);
     const s = await loadStructure(tx, companyId, productId);
@@ -675,6 +702,7 @@ export async function addAxisValue(
   const price = assertPrice(input.priceInclMinor);
   return db.transaction(async (tx) => {
     const { product, axis } = await lockAxis(tx, companyId, axisId);
+    await assertUniqueValueName(tx, companyId, axis.id, name);
     const s = await loadStructure(tx, companyId, product.id);
     const valueId = randomUUID();
     await tx.query(
@@ -701,7 +729,8 @@ export async function addAxisValue(
 export async function renameAxisValue(db: Db, companyId: string, valueId: string, name: string): Promise<void> {
   const clean = normaliseName(name, AXIS_NAME_MAX);
   await db.transaction(async (tx) => {
-    await lockValue(tx, companyId, valueId);
+    const { axis } = await lockValue(tx, companyId, valueId);
+    await assertUniqueValueName(tx, companyId, axis.id, clean, valueId);
     await tx.query('UPDATE catalogue_axis_value SET name = $3 WHERE company_id = $1 AND id = $2', [companyId, valueId, clean]);
   });
 }

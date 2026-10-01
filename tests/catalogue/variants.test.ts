@@ -285,6 +285,34 @@ describe('archiving and restoring values and variants', () => {
   });
 });
 
+describe('duplicate value names within one axis (INVALID_NAME)', () => {
+  it('are refused case-insensitively after normalisation, against active AND archived values, writing nothing', async () => {
+    const { productId } = await newProduct('T-shirt', 1n);
+    await expectCode('INVALID_NAME', () => addAxis(db, A, productId, { name: 'Størrelse', values: ['S', ' s '] }));
+    // NFD "Små" vs NFC "små": equal after normaliseName + case fold.
+    await expectCode('INVALID_NAME', () => addAxis(db, A, productId, { name: 'Størrelse', values: ['Små', 'SMÅ'] }));
+    expect((await getProduct(db, A, productId)).axes).toEqual([]);
+
+    const size = await addAxis(db, A, productId, { name: 'Størrelse', values: ['S', 'M', 'L'] });
+    const [s, m, l] = size.values.map((v) => v.id) as [string, string, string];
+    const before = await getProduct(db, A, productId);
+    await expectCode('INVALID_NAME', () => addAxisValue(db, A, size.id, { name: ' m ', priceInclMinor: 1n }));
+    await archiveAxisValue(db, A, l);
+    await expectCode('INVALID_NAME', () => addAxisValue(db, A, size.id, { name: 'l', priceInclMinor: 1n })); // archived L
+    await expectCode('INVALID_NAME', () => renameAxisValue(db, A, s, 'M'));
+    await expectCode('INVALID_NAME', () => renameAxisValue(db, A, s, 'l'));
+    const after = await getProduct(db, A, productId);
+    expect(after.axes[0]?.values.map((v) => v.name)).toEqual(['S', 'M', 'L']);
+    expect(after.variants.length).toBe(before.variants.length);
+
+    // Renaming a value to a different case of its own name is allowed.
+    await renameAxisValue(db, A, m, 'm');
+    // The same name on ANOTHER axis, or another product, is fine.
+    const colour = await addAxis(db, A, productId, { name: 'Farve', values: ['S'] });
+    expect(colour.values.map((v) => v.name)).toEqual(['S']);
+  });
+});
+
 describe('renames, reorder, VAT override', () => {
   it('renames axes and values in place', async () => {
     const { productId } = await newProduct('Latte', 4000n);
