@@ -3191,3 +3191,20 @@ RESEARCH.md is unchanged: its drag-along list was incomplete, not wrong, and PLA
 **Alternative not taken:** Forbidding restores after an axis change (simpler, but owners would lose archived sizes for good). Distinct codes for foreign versus unknown reorder ids (that would leak existence).
 **Reversal cost:** Cheap. Nothing is built yet.
 **Confidence:** High.
+
+## D-168 · S-1-A answered by the human: the catalogue admin may ship unauthenticated on 127.0.0.1 until item 5
+- **Decision:** `apps/catalogue-admin/` (U-C5/U-C6) may merge as an unauthenticated write surface,
+  bound to `127.0.0.1` only (hard-coded), never deployed or tunnelled, with the AC-20 checks — loopback
+  `Host`, `Origin` required and same-origin on writes, no CORS headers — until item 5 adds auth.
+  **Source: the human's answer to S-1-A, relayed by the driver on 2026-10-01.** This is the human's
+  decision, not a lane call.
+- **Why logged here:** S-1-A (D-159) was an S-1 stop; this records its resolution and lifts the merge
+  gate on U-C5/U-C6. The lane keeps the extra hardening already planned (D-163, D-167: CSP +
+  anti-framing, `nosniff`, `no-referrer`, attribute-safe escaping, GET-never-writes route test,
+  static allow-list, in-memory PGlite only, no route to finalise/correction/journal per D-107). These
+  narrow the surface further and need no new approval.
+- **Alternative not taken:** no web admin before item 5 (seed/tests only) — the human chose the admin.
+- **Reversal cost:** low — the admin is a self-contained app with no deployment; removing or gating
+  it touches only `apps/catalogue-admin/**` and two root-config lines.
+- **Confidence:** high (human answer). **Expires:** when item 5 lands auth — the admin must then be
+  put behind it; any change to the bind, deployment or tunnelling reopens S-1.
