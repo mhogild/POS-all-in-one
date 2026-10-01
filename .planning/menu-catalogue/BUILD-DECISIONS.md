@@ -105,3 +105,17 @@ number; this file is then kept as the provenance trail, not edited.
   anyway. **Revisit** if U-C6's owner UI shows real pastes hitting it. **Watch:** the BMP parity test's
   CI duration (~65k `render()` calls); sample instead if it nears its 120 s timeout.
 - **Reversal cost:** low. **Confidence:** medium-high.
+
+## DC-11 · Restore precision across multiple archived parents; concurrent move retried (amends DC-9)
+- **Decision:** on a parent restore, a variant that passes the `archived_at >= parent.archived_at`
+  check but is still blocked by another archived parent is **re-stamped** with the current transaction
+  time, so that other parent's later restore brings it back. A variant the owner archived on its own
+  fails the `>=` check, is never re-stamped, and stays archived. A variant created by `addAxis` that
+  extends an archived variant inherits that variant's `archived_at`. Timestamps compared in SQL
+  (JS `Date` drops microseconds). On a concurrent product move (F2 re-check mismatch) the transaction
+  is retried once; a second mismatch throws a plain developer error (no frozen code fits).
+- **Why:** DC-9's rule alone stranded `a×d×f` forever when `d` and `f` were archived in sequence
+  (caught by the F3(b) test). **Alternative:** provenance column (schema change) — still not needed.
+- **Lock order as built:** company's active categories (+archived target) by id → categories by id →
+  product → its variants/values by id → a lone variant (price/VAT setters); company row never locked.
+- **Reversal cost:** low. **Confidence:** medium-high.
