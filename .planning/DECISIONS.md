@@ -2879,3 +2879,28 @@ settled in item 4's SPEC. Carried to the driver via STATUS.md.
 **Alternative not taken:** Simulating discontinuation in the prototype — it would change what UQ-2 measures.
 **Reversal cost:** n/a (a flag).
 **Confidence:** high that it is open; no position taken.
+
+## D-126 · SESSION-KIT.md adopted; its scoring/protocol assumptions 1–8 logged as written
+**Date:** 2026-10-01 · **Phase:** proto lane — session kit · **Source:** `.planning/checkout-prototype/SESSION-KIT.md` (end section)
+**Decided:** The kit is the human's runbook for round 1. Its assumptions are adopted: UQ-2 question asked straight
+after block 1; own-till endpoint = the till's own tender-confirm tap (terminal processing excluded); skipped/missing
+orders count as discrepant for KR1.2; a "correct" UQ-2 answer must state both "already registered" and "cannot be
+edited, only visibly cancelled" (manager approval noted, not required); KR1.1/UQ-2 targets judged on the 5 baristas
+with owner-operators reported beside them; proxy codes start at P51 (KR1.1 then **unproven**); the E1 cue may follow
+a tender tap but not finalisation; the app README is authoritative for commands/ports.
+**Because:** Each makes the scoring stricter or the evidence cleaner, none changes what UQ-1/UQ-2 ask.
+**Alternative not taken:** Leaving them implicit in the kit — they shape the KR numbers and must be reviewable.
+**Reversal cost:** cheap (protocol text) before round 1; after round 1, results would need re-coding.
+**Confidence:** medium (judgement thresholds, as STRATEGY D-88 #5).
+
+## D-127 · The own-till baseline never finalises a scripted order on a real till
+**Date:** 2026-10-01 · **Phase:** proto lane — session kit · **Source:** SESSION-KIT.md assumption 2
+**Decided:** Baseline timing uses, in order of preference: the participant's till in training mode; ringing up
+without taking payment, only after the owner confirms that leaves no record; or stopwatch-observing 20 real orders
+with the owner's permission. Never a scripted sale finalised, sent to a card terminal, MobilePay or a cash drawer.
+**Because:** A finalised scripted sale on a real Danish till creates a real bookkeeping record and may move money —
+ESCALATION S-3 territory, and someone else's books. Method two is slightly conservative against us (excludes their
+tender step), which is the safe direction for KR1.1.
+**Alternative not taken:** Ring-and-void on the real till — it leaves visible voids in the café's records.
+**Reversal cost:** cheap.
+**Confidence:** high.
