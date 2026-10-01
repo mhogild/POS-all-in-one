@@ -128,7 +128,9 @@ to continue — it continues).
 - Topology: workspace `POS-all-in-one` (driver) + one Herdr worktree workspace per lane.
 - Start: `herdr agent start <lane> --kind claude --pane <root pane> -- --permission-mode auto
   --allowedTools <commit, lane push, npm ci/install> --disallowedTools <any push naming main, a refspec
-  `:`, `+`, `--force*` or `-f`>` (exact launcher: D-118),
+  `:`, `+`, `--force*` or `-f`>` (exact launcher: D-119). Push exactly `git push origin <branch>` or
+  `git push -u origin <branch>` — nothing after the branch name is allowed, and branch names must not
+  contain `main`,
   then `herdr agent prompt <lane> "Read .planning/lanes/<lane>/BRIEF.md and execute it."`
 - Watch: `herdr agent list`, `herdr agent read <lane>`, the lanes' `STATUS.md` on their branches.
 - A lane that shows `blocked` is at a permission or question dialog: the driver reads it and

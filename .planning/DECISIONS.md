@@ -2776,3 +2776,21 @@ lanes toward it.
 **Alternative not taken:** No push pre-allow at all — every lane push parks at a prompt.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-119 · The exact lane launcher (supersedes D-118's prose description of the deny set)
+**Date:** 2026-10-01 · **Phase:** catchup (lane setup) · **Source:** setup review round 2 (HIGH: flags after the branch name)
+**Decided:** Every lane lead is started with exactly:
+`herdr agent start <lane> --kind claude --pane <pane> -- --permission-mode auto -n lane-<lane>
+--allowedTools "Bash(git commit:*)" "Bash(git push -u origin lane/*)" "Bash(git push origin lane/*)"
+"Bash(npm ci:*)" "Bash(npm install:*)"
+--disallowedTools "Bash(git push origin lane/* *)" "Bash(git push -u origin lane/* *)"
+"Bash(git push *main*)" "Bash(git push *:*)" "Bash(git push *+*)" "Bash(git push *--force*)"
+"Bash(git push * -f*)" "Bash(git rebase:*)"`
+The first two denies refuse **any** argument after the branch name (`--delete`, `--mirror`, `--all`,
+`--prune`, a second refspec). ` -f` carries a leading space so branch names like `xsd-fixture` still push.
+**Because:** Round 2 showed the allow pattern's trailing `*` admitted destructive flags after the branch.
+**Alternative not taken:** Enumerating each destructive flag — an allow-list of shape is tighter than a
+deny-list of flags.
+**Reversal cost:** cheap.
+**Confidence:** high for the shapes named; the server-side backstop (branch protection) remains the
+human's call (D-118).
