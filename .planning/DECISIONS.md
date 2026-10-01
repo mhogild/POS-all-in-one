@@ -2794,3 +2794,158 @@ deny-list of flags.
 **Reversal cost:** cheap.
 **Confidence:** high for the shapes named; the server-side backstop (branch protection) remains the
 human's call (D-118).
+
+## D-140 · Item 3 discovery verdict: RESHAPED — proceed to SPEC
+**Date:** 2026-10-01 · **Phase:** discovery (item 3, lane `catalogue`) · **Source:** `.planning/menu-catalogue/DISCOVERY.md` §9
+**Decided:** Item 3 proceeds, reshaped: (1) domain model + small first schema unit first; (2) the admin is
+a localhost-only instrument and M1 surface, not the shipping owner admin; (3) scope cut to KR1.3's task
+plus what item 4 needs; (4) three S-5 questions listed, not decided.
+**Because:** The problem blocks item 4 and owns F-4 `articles`/`artGroupID`/`ppu`; but usability is
+unretired (no user contact — S-3) and value is accepted as table stakes, not evidenced, and "owner,
+unaided" presumes an owner-reachable admin that cannot exist without item 5's auth (S-1).
+**Alternative not taken:** "Validated" as written — would overclaim two risks. "Killed" — nothing to sell without it.
+**Reversal cost:** cheap — a SPEC re-scope.
+**Confidence:** high.
+
+## D-141 · Catalogue model: product + 0..3 variant axes + reusable modifier groups with min/max
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** Category → product; product has 0..3 option axes; each variant = one combination with its own
+absolute price, own `artID`, VAT class defaulting to the product's. Modifier groups are reusable across
+products, carry (min, max), and hold options priced as deltas.
+**Because:** Convergent incumbent shape (Square variations + modifier sets with required/min/max;
+Lightspeed K min/max 1–99; Zettle ≤3 options/≤100 variants; Shopify 3 options), and it represents both
+café modifiers and D-89's retail size × colour grid with SKU per variant. Shopify POS's lack of native
+modifiers is a documented café pain.
+**Alternative not taken:** Flat products only (fails KR1.3's task, explodes the grid); modifiers-only
+(no article identity per size/colour — fails D-89); generic attributes/EAV (rules engine for a threshold persona).
+**Reversal cost:** medium — a catalogue migration and admin rework, no journal impact (catalogue is not on the journal path).
+**Confidence:** medium — no user evidence; the `proto` findings may change *presentation*, less likely the data shape.
+
+## D-142 · Admin surface: localhost-only Danish web admin under `apps/catalogue-admin/`
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** The owner surface for M1 is a web admin bound to `127.0.0.1`, never deployed or tunnelled,
+over a `src/catalogue/` service. It is the KR1.3 instrument and the M1 surface — **not** the shipping
+owner admin. A network-reachable admin waits for item 5 and is an S-1 stop when proposed.
+**Because:** Only option that can measure KR1.3; no auth exists, so network-reachable writes are S-1 (BRIEF, D-118 #6).
+**Alternative not taken:** Seed file (kept as fixture path only), CLI (fails the persona), admin inside the till (catalogue writes on a shared, unauthenticated, networked device).
+**Reversal cost:** cheap — the domain service is surface-independent.
+**Confidence:** high.
+
+## D-143 · Snapshot boundary: catalogue is never read on the journal path; artIDs immutable once used
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** The catalogue is a pure upstream source: item 4 copies description, `artId`, VAT-inclusive
+amounts and a full `TaxRuleV1` into the line before `finaliseSale`. Item 3 adds a test that nothing under
+`src/core/`, `src/journal/`, `src/receipt/` imports `src/catalogue/`. An `artID` is ≤36 chars, immutable once
+used on a finalised line, never reused; products/variants/modifiers are archived, not deleted.
+**Because:** 2b's `finaliseSale` already takes lines as caller-supplied snapshots and nothing looks a rate up
+at read time (V-7); that guarantee is true by absence and needs a guard. SAF-T `articles` is keyed by `artID`.
+**Alternative not taken:** Lines referencing catalogue ids with a lookup at render/export — breaks AC-3/C7.
+**Reversal cost:** low to keep; very high to violate (signed lines are permanent).
+**Confidence:** high.
+
+## D-144 · VAT classes: only the two recorded SAF-T codes, 25 % default, modifiers inherit
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** The catalogue offers exactly SAF-T standard VAT codes `1` = 25 % (default) and `0` = 0 %
+(2a CONFIRMATIONS §4, I5). Owners pick per product/variant (data entry); no rate editing, no VAT-config
+UI. Modifier options inherit the product's class, no override. No guidance on which goods are 0 %.
+**Because:** BRIEF: the set must come from recorded interpretations. Which goods take 0 %, its receipt
+label, and whether a modifier may differ from its parent are legal readings → S-5 (DISCOVERY Q-S5-1, Q-S5-3).
+**Alternative not taken:** 25 % only (under-models C1); per-modifier VAT class (presumes an unrecorded reading).
+**Reversal cost:** cheap — class rows are data; a per-modifier override is additive.
+**Confidence:** medium-high.
+
+## D-145 · Prices: VAT-inclusive bigint minor units; variant prices absolute; modifier deltas ≥ 0
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** Catalogue stores the inclusive (shelf) price only, as `bigint` øre with currency. Variants
+carry absolute prices; modifier options carry a delta ≥ 0. No ex-VAT price is stored; item 4 derives
+`lineAmntEx` at line level (CONTRACT §7.11).
+**Because:** Danish shelf prices are what owners know; storing one representation avoids drift; §7.11
+refuses per-unit-rounded lines. Negative deltas would create negative-amount lines whose journal shape is undecided.
+**Alternative not taken:** Ex-VAT storage; negative modifier deltas (Square allows them).
+**Reversal cost:** cheap for deltas < 0 (additive); medium for the price representation.
+**Confidence:** medium-high.
+
+## D-146 · Price changes keep an append-only catalogue history; journalling them is an S-5 question
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** Catalogue price changes are recorded in an append-only catalogue price history (not the
+signed journal, not a protected table). Whether a price change **must** be journalled as a SAF-T
+*price change* event is **not decided** — DISCOVERY Q-S5-2, per STRATEGY §7.3.
+**Because:** Either answer then stays cheap (an eleventh event type emitted from history = one migration
++ contract bump). Deciding it would require reading the statute for a product obligation — S-5.
+**Alternative not taken:** Journal every price change now (adds an event type on an unestablished reading);
+mutable price with no history (makes a "yes" answer unrecoverable for past changes).
+**Reversal cost:** cheap.
+**Confidence:** high that it must not be decided by inference; medium on history shape (RESEARCH sizes it).
+
+## D-147 · Priced-modifier journal representation goes to RESEARCH; leaning own ctLine
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** STRATEGY §7.2's question (own `ctLine` with `artID` vs folded into the parent line) is
+decided in item 3 RESEARCH before SPEC freezes line-facing ACs. Leaning: own line, since refunds join on
+the original `lineId` (D-107 #1) and a refundable extra wants its own line. The catalogue model is neutral.
+**Because:** Discovery is not the place to read the XSD/receipt consequences in depth; the catalogue does
+not depend on the answer.
+**Alternative not taken:** Deciding it now on the leaning alone.
+**Reversal cost:** cheap now; expensive after item 4 signs lines.
+**Confidence:** medium on the leaning.
+
+## D-148 · `proto` FINDINGS.md not checked at discovery; shape per D-141 is the logged assumption
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** The discovery subagent had no shell, so `git fetch origin` / `git show
+origin/main:.planning/checkout-prototype/FINDINGS.md` did not run; the file is absent in this worktree.
+Per D-114, D-141's shape stands as an assumption; **SPEC must run the check** and reconcile.
+**Because:** Stating the gap is more honest than assuming the file is absent on `main`.
+**Alternative not taken:** Blocking discovery on the check.
+**Reversal cost:** cheap — a SPEC revision.
+**Confidence:** high that the check is owed.
+
+## D-149 · Tenant key and per-store room: `company_id` on every catalogue row; location overrides additive
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** Every catalogue table carries `company_id NOT NULL` (the 2b tenant, C5). Prices are keyed so a
+location-scoped override can be added for item 14 without migrating existing rows; nothing location-scoped
+is exposed in M1. Exact shape at RESEARCH.
+**Because:** C5 and the BRIEF; item 14 must not be precluded.
+**Alternative not taken:** Location key on every price row now (exposes multi-store semantics M1 doesn't test).
+**Reversal cost:** cheap if kept additive.
+**Confidence:** high.
+
+## D-150 · Item 3 scope cut
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** Out: images, scheduled/happy-hour pricing, multiple menus, stock/86'ing, bulk import/export,
+per-store prices, negative modifiers, nested modifier groups, combos, discounts, VAT configuration, any
+network-reachable surface, any sale/refund/correction function. Retail multi-axis grid: representable and
+creatable; polish optional.
+**Because:** STRATEGY §4/§7.7 set the owner at a threshold; KR1.3's task and item 4's needs define the cut.
+**Alternative not taken:** Competitor-parity admin (STRATEGY §2 rules competitor parity out).
+**Reversal cost:** cheap — each is additive later.
+**Confidence:** high.
+
+## D-151 · KR1.3 instrument: protocol designed, human-run, with a read-only till preview
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** DISCOVERY §8 is the KR1.3 protocol (5 café owner-operators + ≥1 shop owner reported
+separately; tasks T1–T3, T4 for shops; hint ladder; pass ≥4/5 unaided, median ≤5 min). "Sees it at the
+till" is measured on a read-only till preview in the admin at item-3 exit and re-checked once item 4's
+till exists. Running it is S-3 (human). It is not a build precondition. Recorded prediction: 3–4/5, 6–8 min.
+**Because:** Without a preview the KR is unmeasurable until item 4; the preview is read-only and cheap.
+**Alternative not taken:** Waiting for item 4 to measure; having `proto`'s throwaway app read the catalogue (cross-lane, R-7).
+**Reversal cost:** cheap.
+**Confidence:** medium — the preview may diverge from item 4's real layout; hence the re-check.
+
+## D-152 · `artGroupID` / `ppu` / `articles`: item 3 owns source data; who lands line columns is a PLAN call
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** Item 3 provides category id (→ `artGroupID`), unit price (→ `ppu`) and article master data
+(→ F-4 `articles`). Adding `artGroupID`/`ppu` to `transaction_line` needs payload v2 + columns + contract
+bump; whether item 3 or item 4 lands it is decided at RESEARCH/PLAN, leaning item 4 (it writes lines).
+**Because:** SAFT-SUFFICIENCY routes these to item 3, but payload v1 is closed and the line is item 4's write.
+**Alternative not taken:** Item 3 bumping the sale payload with no caller yet.
+**Reversal cost:** cheap before item 4 ships.
+**Confidence:** medium.
+
+## D-153 · Value risk accepted: catalogue admin is table stakes, built to KR1.3's threshold
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** Value is accepted, not evidenced: item 4 cannot sell without a catalogue, and every opened
+incumbent ships owner self-service (its absence is a documented churn reason). Not claimed: that it is a
+reason to switch tills (I1). Build to threshold, not delight.
+**Because:** STRATEGY §4 serves the owner-as-admin at a threshold; no user evidence exists (S-3).
+**Alternative not taken:** Treating admin as a differentiator and investing beyond KR1.3.
+**Reversal cost:** cheap.
+**Confidence:** medium-high.
