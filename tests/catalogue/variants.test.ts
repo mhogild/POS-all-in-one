@@ -1,0 +1,334 @@
+/**
+ * U-C2 — axes and variants (AC-3, D-167's restore-hole scenarios, AC-9 distinct artIDs, AC-10 override).
+ *
+ * Runs on whichever driver `DATABASE_URL` selects: PGlite locally, real Postgres 17 in CI.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { createCategory } from '../../src/catalogue/categories';
+import { CatalogueError, type CatalogueErrorCode } from '../../src/catalogue/errors';
+import {
+  addAxis,
+  addAxisValue,
+  archiveAxisValue,
+  archiveProduct,
+  archiveVariant,
+  createProduct,
+  getProduct,
+  renameAxis,
+  renameAxisValue,
+  reorderAxisValues,
+  restoreAxisValue,
+  restoreProduct,
+  restoreVariant,
+  setVariantPrice,
+  setVariantVatOverride,
+  type ProductDetail,
+} from '../../src/catalogue/products';
+import type { VatClassCode } from '../../src/catalogue/types';
+import type { Db } from '../../src/db/port';
+import { catalogueDb, closeAll, COMPANY_A } from './support/db';
+
+afterEach(closeAll);
+
+let db: Db;
+beforeEach(async () => {
+  db = await catalogueDb();
+});
+
+const A = COMPANY_A.id;
+
+async function expectCode(code: CatalogueErrorCode, fn: () => Promise<unknown>): Promise<CatalogueError> {
+  let thrown: unknown;
+  try {
+    await fn();
+  } catch (error) {
+    thrown = error;
+  }
+  expect(thrown).toBeInstanceOf(CatalogueError);
+  const error = thrown as CatalogueError;
+  expect(error.code).toBe(code);
+  expect(error.messageDa.length).toBeGreaterThan(0);
+  return error;
+}
+
+async function newProduct(name: string, price: bigint): Promise<{ productId: string; variantId: string }> {
+  const categoryId = (await createCategory(db, A, { name: 'Diverse' })).id;
+  return createProduct(db, A, { categoryId, name, priceInclMinor: price });
+}
+
+interface V {
+  label: string; // axis value names joined by "×", "" for the base variant
+  id: string;
+  artId: string;
+  price: bigint;
+  active: boolean;
+  vat: VatClassCode | null;
+}
+
+function view(p: ProductDetail): V[] {
+  const names = new Map(p.axes.flatMap((a) => a.values.map((v) => [v.id, v.name] as const)));
+  return p.variants.map((v) => ({
+    label: v.axisValueIds.map((id) => names.get(id)).join('×'),
+    id: v.id,
+    artId: v.artId,
+    price: v.priceInclMinor,
+    active: v.archivedAt === null,
+    vat: v.vatCodeOverride,
+  }));
+}
+
+async function variants(productId: string): Promise<V[]> {
+  return view(await getProduct(db, A, productId));
+}
+
+const labels = (vs: readonly V[], active: boolean): string[] => vs.filter((v) => v.active === active).map((v) => v.label);
+const byLabel = (vs: readonly V[], label: string): V => {
+  const found = vs.filter((v) => v.label === label);
+  if (found.length !== 1) throw new Error(`expected one variant ${label}, found ${found.length}`);
+  return found[0] as V;
+};
+const valueId = (p: ProductDetail, name: string): string => {
+  const v = p.axes.flatMap((a) => a.values).find((x) => x.name === name);
+  if (v === undefined) throw new Error(`no value ${name}`);
+  return v.id;
+};
+
+describe('addAxis', () => {
+  it('T4: S/M/L × sort/hvid yields 6 active variants with 6 distinct artIDs; superseded ones are archived', async () => {
+    const { productId } = await newProduct('T-shirt', 15000n);
+    const size = await addAxis(db, A, productId, { name: 'Størrelse', values: ['S', 'M', 'L'] });
+    expect(size).toMatchObject({ name: 'Størrelse', position: 1 });
+    expect(size.values.map((v) => v.name)).toEqual(['S', 'M', 'L']);
+    const colour = await addAxis(db, A, productId, { name: 'Farve', values: ['sort', 'hvid'] });
+    expect(colour.position).toBe(2);
+
+    const vs = await variants(productId);
+    expect(labels(vs, true)).toEqual(['S×sort', 'S×hvid', 'M×sort', 'M×hvid', 'L×sort', 'L×hvid']);
+    expect(labels(vs, false).sort()).toEqual(['', 'L', 'M', 'S']);
+    const active = vs.filter((v) => v.active);
+    expect(new Set(active.map((v) => v.artId)).size).toBe(6);
+    expect(new Set(vs.map((v) => v.artId)).size).toBe(vs.length);
+    for (const v of active) {
+      expect(v.artId).toMatch(/^V[0-9a-f]{32}$/);
+      expect(v.price).toBe(15000n);
+    }
+  });
+
+  it('adding the first axis archives the base variant and prices the new ones at its LATEST price', async () => {
+    const { productId, variantId } = await newProduct('Latte', 4000n);
+    await setVariantPrice(db, A, variantId, 4500n);
+    await addAxis(db, A, productId, { name: 'Størrelse', values: ['Lille', 'Stor'] });
+    const vs = await variants(productId);
+    expect(vs.find((v) => v.id === variantId)?.active).toBe(false);
+    expect(byLabel(vs, 'Lille').price).toBe(4500n);
+    expect(byLabel(vs, 'Stor').price).toBe(4500n);
+  });
+
+  it('carries each extended variant\'s own price and VAT override', async () => {
+    const { productId } = await newProduct('Latte', 4000n);
+    await addAxis(db, A, productId, { name: 'Størrelse', values: ['Lille', 'Stor'] });
+    let vs = await variants(productId);
+    await setVariantPrice(db, A, byLabel(vs, 'Stor').id, 5000n);
+    await setVariantVatOverride(db, A, byLabel(vs, 'Stor').id, '0');
+    await addAxis(db, A, productId, { name: 'Mælk', values: ['Sød', 'Havre'] });
+    vs = await variants(productId);
+    expect(byLabel(vs, 'Stor×Havre')).toMatchObject({ price: 5000n, vat: '0', active: true });
+    expect(byLabel(vs, 'Lille×Havre')).toMatchObject({ price: 4000n, vat: null, active: true });
+  });
+
+  it('refuses a 4th axis with AXIS_LIMIT and an empty value list with AXIS_VALUES_REQUIRED, writing nothing', async () => {
+    const { productId } = await newProduct('X', 100n);
+    await expectCode('AXIS_VALUES_REQUIRED', () => addAxis(db, A, productId, { name: 'Størrelse', values: [] }));
+    await addAxis(db, A, productId, { name: 'A1', values: ['a'] });
+    await addAxis(db, A, productId, { name: 'A2', values: ['b'] });
+    await addAxis(db, A, productId, { name: 'A3', values: ['c'] });
+    const before = await getProduct(db, A, productId);
+    await expectCode('AXIS_LIMIT', () => addAxis(db, A, productId, { name: 'A4', values: ['d'] }));
+    await expectCode('INVALID_NAME', () => addAxis(db, A, productId, { name: 'A4', values: [''] }));
+    expect(await getProduct(db, A, productId)).toEqual(before);
+    await expectCode('NOT_FOUND', () => addAxis(db, A, randomUUID(), { name: 'A', values: ['a'] }));
+  });
+});
+
+describe('addAxisValue', () => {
+  it('creates the new variants at the given price, crossed with every value of the other axes', async () => {
+    const { productId } = await newProduct('T-shirt', 15000n);
+    const size = await addAxis(db, A, productId, { name: 'Størrelse', values: ['S', 'M'] });
+    await addAxis(db, A, productId, { name: 'Farve', values: ['sort', 'hvid'] });
+    const result = await addAxisValue(db, A, size.id, { name: 'XL', priceInclMinor: 17500n });
+    expect(result.variantIds.length).toBe(2);
+    const vs = await variants(productId);
+    expect(labels(vs, true)).toEqual(['S×sort', 'S×hvid', 'M×sort', 'M×hvid', 'XL×sort', 'XL×hvid']);
+    expect(byLabel(vs, 'XL×sort').price).toBe(17500n);
+    expect(byLabel(vs, 'XL×hvid').price).toBe(17500n);
+    expect(result.variantIds.sort()).toEqual([byLabel(vs, 'XL×sort').id, byLabel(vs, 'XL×hvid').id].sort());
+  });
+
+  it('(c) crosses ARCHIVED values of the other axis and creates those combinations archived (D-167)', async () => {
+    const { productId } = await newProduct('T-shirt', 15000n);
+    const size = await addAxis(db, A, productId, { name: 'Størrelse', values: ['S', 'M'] });
+    await addAxis(db, A, productId, { name: 'Farve', values: ['sort', 'hvid'] });
+    const hvid = valueId(await getProduct(db, A, productId), 'hvid');
+    await archiveAxisValue(db, A, hvid);
+
+    await addAxisValue(db, A, size.id, { name: 'L', priceInclMinor: 16000n });
+    let vs = await variants(productId);
+    expect(byLabel(vs, 'L×sort').active).toBe(true);
+    expect(byLabel(vs, 'L×hvid')).toMatchObject({ active: false, price: 16000n });
+
+    await restoreAxisValue(db, A, hvid);
+    vs = await variants(productId);
+    expect(labels(vs, true)).toEqual(['S×sort', 'S×hvid', 'M×sort', 'M×hvid', 'L×sort', 'L×hvid']);
+  });
+
+  it('on a single-axis product creates one variant', async () => {
+    const { productId } = await newProduct('Latte', 4000n);
+    const size = await addAxis(db, A, productId, { name: 'Størrelse', values: ['Lille'] });
+    const result = await addAxisValue(db, A, size.id, { name: 'Stor', priceInclMinor: 0n });
+    expect(result.variantIds.length).toBe(1);
+    expect(byLabel(await variants(productId), 'Stor')).toMatchObject({ price: 0n, active: true });
+  });
+
+  it('refuses an unknown axis, a bad name and a bad price', async () => {
+    const { productId } = await newProduct('Latte', 4000n);
+    const size = await addAxis(db, A, productId, { name: 'Størrelse', values: ['Lille'] });
+    await expectCode('NOT_FOUND', () => addAxisValue(db, A, randomUUID(), { name: 'X', priceInclMinor: 1n }));
+    await expectCode('INVALID_NAME', () => addAxisValue(db, A, size.id, { name: 'x'.repeat(41), priceInclMinor: 1n }));
+    await expectCode('INVALID_PRICE', () => addAxisValue(db, A, size.id, { name: 'X', priceInclMinor: -5n }));
+  });
+});
+
+describe('archiving and restoring values and variants', () => {
+  it('archiving a value archives its variants; restoring brings them back', async () => {
+    const { productId } = await newProduct('Latte', 4000n);
+    await addAxis(db, A, productId, { name: 'Størrelse', values: ['Lille', 'Stor'] });
+    const stor = valueId(await getProduct(db, A, productId), 'Stor');
+    await archiveAxisValue(db, A, stor);
+    expect(labels(await variants(productId), true)).toEqual(['Lille']);
+    await restoreAxisValue(db, A, stor);
+    expect(labels(await variants(productId), true)).toEqual(['Lille', 'Stor']);
+  });
+
+  it('(a) archive M → addAxis → M×sort and M×hvid exist ARCHIVED at M\'s latest price → restoreAxisValue(M) brings only them back', async () => {
+    const { productId } = await newProduct('T-shirt', 15000n);
+    await addAxis(db, A, productId, { name: 'Størrelse', values: ['S', 'M', 'L'] });
+    let p = await getProduct(db, A, productId);
+    const m = valueId(p, 'M');
+    await setVariantPrice(db, A, byLabel(view(p), 'M').id, 15500n);
+    await archiveAxisValue(db, A, m);
+    await addAxis(db, A, productId, { name: 'Farve', values: ['sort', 'hvid'] });
+
+    p = await getProduct(db, A, productId);
+    let vs = view(p);
+    expect(byLabel(vs, 'M×sort')).toMatchObject({ active: false, price: 15500n });
+    expect(byLabel(vs, 'M×hvid')).toMatchObject({ active: false, price: 15500n });
+    const before = vs.filter((v) => !v.label.startsWith('M'));
+
+    await restoreAxisValue(db, A, m);
+    vs = await variants(productId);
+    expect(byLabel(vs, 'M×sort').active).toBe(true);
+    expect(byLabel(vs, 'M×hvid').active).toBe(true);
+    expect(byLabel(vs, 'M').active).toBe(false); // superseded, never restored
+    const after = vs.filter((v) => !v.label.startsWith('M'));
+    expect(new Map(after.map((v) => [v.id, v]))).toEqual(new Map(before.map((v) => [v.id, v])));
+  });
+
+  it('(b) a variant archived before an axis was added cannot be restored (VARIANT_SUPERSEDED); restoreProduct leaves superseded variants archived', async () => {
+    const { productId, variantId: base } = await newProduct('T-shirt', 15000n);
+    await addAxis(db, A, productId, { name: 'Størrelse', values: ['S', 'L'] });
+    const l = byLabel(await variants(productId), 'L').id;
+    await archiveVariant(db, A, l);
+    await addAxis(db, A, productId, { name: 'Farve', values: ['sort'] });
+    let vs = await variants(productId);
+    expect(byLabel(vs, 'L×sort').active).toBe(false); // extends an archived variant
+    expect(byLabel(vs, 'S×sort').active).toBe(true);
+
+    await expectCode('VARIANT_SUPERSEDED', () => restoreVariant(db, A, l));
+    await expectCode('VARIANT_SUPERSEDED', () => restoreVariant(db, A, base));
+
+    await archiveProduct(db, A, productId);
+    expect(labels(await variants(productId), true)).toEqual([]);
+    await restoreProduct(db, A, productId);
+    vs = await variants(productId);
+    for (const superseded of ['', 'S', 'L']) expect(byLabel(vs, superseded).active).toBe(false);
+    expect(byLabel(vs, 'S×sort').active).toBe(true);
+
+    await restoreVariant(db, A, byLabel(vs, 'L×sort').id);
+    expect(byLabel(await variants(productId), 'L×sort').active).toBe(true);
+  });
+
+  it('restoring a variant whose value is archived is PARENT_ARCHIVED; under an archived product too', async () => {
+    const { productId } = await newProduct('Latte', 4000n);
+    await addAxis(db, A, productId, { name: 'Størrelse', values: ['Lille', 'Stor'] });
+    const p = await getProduct(db, A, productId);
+    const stor = valueId(p, 'Stor');
+    const storVariant = byLabel(view(p), 'Stor').id;
+    const lilleVariant = byLabel(view(p), 'Lille').id;
+    await archiveAxisValue(db, A, stor);
+    await expectCode('PARENT_ARCHIVED', () => restoreVariant(db, A, storVariant));
+
+    await archiveProduct(db, A, productId);
+    await expectCode('PARENT_ARCHIVED', () => restoreVariant(db, A, lilleVariant));
+    await expectCode('PARENT_ARCHIVED', () => restoreAxisValue(db, A, stor));
+  });
+
+  it('archiveVariant / restoreVariant round-trip on a current variant', async () => {
+    const { productId, variantId } = await newProduct('Latte', 4000n);
+    await archiveVariant(db, A, variantId);
+    expect(labels(await variants(productId), true)).toEqual([]);
+    await restoreVariant(db, A, variantId);
+    expect(labels(await variants(productId), true)).toEqual(['']);
+    await expectCode('NOT_FOUND', () => archiveVariant(db, A, randomUUID()));
+    await expectCode('NOT_FOUND', () => restoreVariant(db, A, randomUUID()));
+  });
+});
+
+describe('renames, reorder, VAT override', () => {
+  it('renames axes and values in place', async () => {
+    const { productId } = await newProduct('Latte', 4000n);
+    const size = await addAxis(db, A, productId, { name: 'Str', values: ['L'] });
+    await renameAxis(db, A, size.id, ' Størrelse ');
+    await renameAxisValue(db, A, size.values[0]?.id ?? '', 'Lille');
+    const p = await getProduct(db, A, productId);
+    expect(p.axes[0]?.name).toBe('Størrelse');
+    expect(p.axes[0]?.values[0]?.name).toBe('Lille');
+    await expectCode('INVALID_NAME', () => renameAxis(db, A, size.id, ''));
+    await expectCode('NOT_FOUND', () => renameAxis(db, A, randomUUID(), 'X'));
+    await expectCode('NOT_FOUND', () => renameAxisValue(db, A, randomUUID(), 'X'));
+  });
+
+  it('reordering values reorders the variants; a mismatched list is REORDER_MISMATCH', async () => {
+    const { productId } = await newProduct('T-shirt', 1n);
+    const size = await addAxis(db, A, productId, { name: 'Størrelse', values: ['S', 'M', 'L'] });
+    await addAxis(db, A, productId, { name: 'Farve', values: ['sort', 'hvid'] });
+    const [s, m, l] = size.values.map((v) => v.id) as [string, string, string];
+    await reorderAxisValues(db, A, size.id, [l, m, s]);
+    const p = await getProduct(db, A, productId);
+    expect(p.axes[0]?.values.map((v) => v.name)).toEqual(['L', 'M', 'S']);
+    expect(labels(view(p), true)).toEqual(['L×sort', 'L×hvid', 'M×sort', 'M×hvid', 'S×sort', 'S×hvid']);
+
+    await archiveAxisValue(db, A, m);
+    const messages = new Set<string>();
+    for (const list of [[l, m, s], [l], [l, s, s], [l, s, randomUUID()], [l, 'x']]) {
+      messages.add((await expectCode('REORDER_MISMATCH', () => reorderAxisValues(db, A, size.id, list))).messageDa);
+    }
+    expect(messages.size).toBe(1);
+    await reorderAxisValues(db, A, size.id, [s, l]);
+    expect(labels(await variants(productId), true)).toEqual(['S×sort', 'S×hvid', 'L×sort', 'L×hvid']);
+  });
+
+  it('a variant VAT override defaults to null (product class) and can be set and cleared', async () => {
+    const { productId, variantId } = await newProduct('Latte', 4000n);
+    await setVariantVatOverride(db, A, variantId, '0');
+    let p = await getProduct(db, A, productId);
+    expect(p.vatCode).toBe('1');
+    expect(p.variants[0]?.vatCodeOverride).toBe('0');
+    await setVariantVatOverride(db, A, variantId, null);
+    p = await getProduct(db, A, productId);
+    expect(p.variants[0]?.vatCodeOverride).toBeNull();
+    await expectCode('INVALID_VAT_CLASS', () => setVariantVatOverride(db, A, variantId, '25' as VatClassCode));
+    await expectCode('NOT_FOUND', () => setVariantVatOverride(db, A, randomUUID(), '1'));
+  });
+});
