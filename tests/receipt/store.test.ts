@@ -20,6 +20,7 @@ import {
 } from '../../src/receipt/store';
 import * as store from '../../src/receipt/store';
 import { appendTransaction, closeDbs, migratedDb, seed, source } from './fixture';
+import { asOwnerWithJournalTriggersDisabled } from '../support/journal-tamper';
 
 afterEach(closeDbs);
 
@@ -611,15 +612,18 @@ describe('verifyStoredReceipt is strict by default (D-86)', () => {
 
   it('mismatch: ONE tampered byte at the issued version, found by the default call', async () => {
     const { db, transactionId, rendered } = await issued('d2', true);
-    // Tamper the way someone with database access would: bypass the application and rewrite the
-    // stored document in place. This raw handle is not wrapped in U-1's guard, which is exactly the
-    // threat the digest exists for. One bit of one byte, flipped.
+    // Tamper the way someone with database access would — as the table owner, past the O-4
+    // triggers: bypass the application and rewrite the stored document in place. This raw handle
+    // is not wrapped in U-1's guard, and the helper disables the two O-4 triggers by name first,
+    // which is exactly the threat the digest exists for. One bit of one byte, flipped.
     const tampered = Uint8Array.from(rendered.bytes);
     tampered[10] = (tampered[10] ?? 0) ^ 0x01;
-    await db.query('UPDATE rendered_receipt SET bytes = $1 WHERE id = $2', [
-      Buffer.from(tampered),
-      RECEIPT_ID,
-    ]);
+    await asOwnerWithJournalTriggersDisabled(db, 'rendered_receipt', () =>
+      db.query('UPDATE rendered_receipt SET bytes = $1 WHERE id = $2', [
+        Buffer.from(tampered),
+        RECEIPT_ID,
+      ]),
+    );
 
     const integrity = await verifyStoredReceipt(db, transactionId);
     expect(integrity.status).toBe('mismatch');

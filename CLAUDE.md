@@ -140,9 +140,12 @@ done. Start at `.planning/event-core-sale-contract/SUMMARY.md`; `ROADMAP.md` →
 
 **Open, and load-bearing:**
 
-- **O-4 — journal immutability is APPLICATION-LAYER ONLY** (D-108). Runtime guard + lint + tests;
-  no triggers, no `REVOKE`, no role separation — a raw driver can `UPDATE`/`DELETE` journal rows.
-  **Never describe the journal as "DB-protected".** Must close before Milestone 1 exits.
+- **O-4 — still OPEN; unit 1 landed (D-211).** DML on the journal tables is refused by database
+  triggers (`ENABLE ALWAYS`, migration `0003`). The table owner or a superuser can still bypass them
+  (disable/drop the triggers, replace the function, drop the tables) — and **today every connection
+  (PGlite at the till, CI's `pos` user) is both**. Never say "DB-protected" without that qualifier.
+  Unit 2 (role separation, `REVOKE`, split credentials) waits at an S-1/S-2 question in
+  `.planning/lanes/o4/STATUS.md`. Must close before Milestone 1 exits.
 - **S-1 tripwire (D-107):** `recordCorrection` has no caller authorisation. Exposing it through
   **any** route — HTTP, IPC, a till UI, a CLI — before item 5's manager PIN lands is an
   `ESCALATION.md` **S-1 stop**. The checkout prototype must not wire refunds.
