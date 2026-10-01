@@ -2883,3 +2883,22 @@ work in one push per phase boundary) to keep the prompts few.
 **Date:** 2026-10-01 · **Phase:** review (lane o4, U-O4-1) · **Source:** coder deviation 2, confirmed by code-reviewer
 **Decided:** the statement-level trigger fires before the row-level one (PG semantics). The PLAN was wrong, the frozen message is unchanged, and a row-trigger-alone test was added. PLAN sentence corrected in place.
 **Reversal cost:** n/a. **Confidence:** high.
+
+## D-185 · Q-O4-1 answered YES: build U-O4-2 role separation as planned
+**Date:** 2026-10-01 · **Phase:** build (lane o4) · **Source:** the human, relayed by the driver 2026-10-01 (ESCALATION S-1 + S-2 answer)
+**Decided:** build PLAN §3 on `lane/o4-u2-roles` off the latest `origin/main`. Scope:
+- `pos_owner` NOLOGIN plus a migration login; `pos_app` with SELECT/INSERT only on journal tables;
+- a `DATABASE_URL` / `MIGRATION_DATABASE_URL` split;
+- CI provisioning with throwaway CI-only passwords only;
+- a startup check that refuses to run the app as owner or superuser.
+Then review → verify → CI on both legs → READY TO MERGE.
+**Hard constraint (the human's):** never put a non-throwaway credential anywhere. Production credentials stay out of scope until a deployment exists.
+**Sequencing (lane lead):** U-O4-2 branches only after U-O4-1 is on `main` (R-7). Its tests and the tamper helper build on 0003.
+**Reversal cost:** moderate (permissions migration plus CI provisioning). **Confidence:** high (the human's call).
+
+## D-186 · PGlite-till limit accepted for now as a stated temporary control
+**Date:** 2026-10-01 · **Phase:** build (lane o4) · **Source:** the human, relayed by the driver 2026-10-01
+**Decided:** on a PGlite offline till, the database cannot stop its owner. Until revisited, the control there is the O-4 triggers plus signature-chain / receipt-digest **detection**, not prevention. Recorded as a temporary control, not a closure. Two follow-ups:
+- **Item 13** (offline architecture) must revisit whether tills need a real Postgres with role separation.
+- **The Danish-advisor question**, alongside U15: does detection suffice under bekendtgørelse § 64 stk. 3 / bogføringsloven § 15 nr. 1–2? Until answered, O-4 on the till is "partially closed by a temporary control", never "closed".
+**Reversal cost:** high if the advisor says detection does not suffice (till storage architecture). **Confidence:** n/a (the human's call; legal sufficiency is S-5 and open).

@@ -1,9 +1,11 @@
 # STATUS — lane `o4`
 
 ## Now
-**U-O4-1 is READY TO MERGE** (2026-10-01) and waits for the driver. U-O4-2 is planned and waits on the human
-(Q-O4-1 below). Once U-O4-1 is merged, the lane's brief exit is reached: o4 stops, apart from merging `main` in
-when told.
+- **U-O4-1:** being integrated by the driver (`integrate/o4-1`).
+- **U-O4-2:** **unblocked** — Q-O4-1 was answered YES (D-185). It waits for `main` to contain U-O4-1 (R-7: its
+  tests and the tamper helper build on 0003). Then it goes on `lane/o4-u2-roles` off that `main`, through build →
+  review → verify → CI on both legs.
+- **Constraint:** throwaway CI-only passwords; never a real credential.
 
 ## Done
 - Research: `.planning/journal-immutability/RESEARCH.md` (`fd7b421`). Triggers were spiked on PGlite through a raw
@@ -52,6 +54,9 @@ when told.
   refused. It needs a reviewed `ALTER TABLE <t> DISABLE TRIGGER <t>_append_only_row/_stmt` …
   `ENABLE ALWAYS TRIGGER` pair, by name; the inventory test fails if the re-enable is forgotten. A new migration
   that uses `ALTER TABLE … ENABLE/DISABLE TRIGGER` must keep both `applyAlters` parsers happy (U-O4-1 extends them).
+- **From D-186, for ROADMAP:** item 13 must revisit whether tills need a real Postgres with role separation. Add to
+  the Danish-advisor question list, next to U15: does detection (signature chain + receipt digest) suffice under
+  § 64 stk. 3 on a PGlite till?
 - **Stale wording to update at the checkpoint after the merge.** `CLAUDE.md:143-145`, `ROADMAP.md:128` and
   `.planning/event-core-sale-contract/SUMMARY.md:69` still say "application-layer only … no triggers". The unit
   correctly does not touch them, because they are driver files.
@@ -60,6 +65,17 @@ when told.
   superuser can still bypass them; today every connection is both. **O-4 stays open** until unit 2 is answered.
 
 ## BLOCKED — needs human
+(none. Q-O4-1 was answered 2026-10-01: YES, D-185. The PGlite-till limit was accepted as a temporary control,
+D-186.)
+
+## Answered
+### Q-O4-1 · role separation + credential split: **YES** (the human, 2026-10-01)
+- Recorded as D-185 (build U-O4-2) and D-186 (PGlite-till limit = temporary control).
+- Follow-ups for the driver to carry:
+  - **Item 13** must revisit real Postgres on tills.
+  - **Danish-advisor question, next to U15:** does detection suffice under § 64 stk. 3?
+
+The original question, kept for the record:
 
 ### Q-O4-1 · May the team separate database roles and split the app's database credential? (ESCALATION S-1 permissions + S-2 credentials)
 
