@@ -2832,3 +2832,50 @@ while `ask` holds; its *deny* rules still apply and still matter. Lanes should b
 work in one push per phase boundary) to keep the prompts few.
 **Reversal cost:** cheap — one line.
 **Confidence:** high (the human's call).
+
+## D-122 · Checkout prototype DISCOVERY.md approved as the build spec (adopts its §8 D-a1…D-a21)
+**Date:** 2026-10-01 · **Phase:** proto lane — discovery exit · **Source:** `.planning/checkout-prototype/DISCOVERY.md`
+**Decided:** DISCOVERY.md is approved by the lane lead as the U-P1 build spec: 46-item / 6-category Danish café
+menu with a single option-group model (`kind: variant | modifier`), 10 scripted orders + E1/E2 injections with a
+script key whose totals the build must recompute (AC-P14), two variants (A modifier sheet, B inline segments +
+rail), the finalisation design, the session-log schema and `score()`, and AC-P1…AC-P22. Its §8 judgement calls
+D-a1…D-a21 are adopted as written, with the confidences stated there; D-123…D-125 single out the ones that matter.
+**Because:** Every AC is testable; script arithmetic is written out; the D-107 tripwire is honoured (void mock
+offers only "Luk", no import from `src/`); S-3 is honoured (participant code `^P\d{2}$` only, no userAgent).
+**Alternative not taken:** A second designer round to reach the 5–10 menu-source target — only 4 sources gave
+usable prices (many Wolt/PDF fetches failed). Prices are plausible and exact values do not bear on UQ-1.
+**Reversal cost:** cheap before build; moderate after (menu and key are data).
+**Confidence:** medium-high.
+
+## D-123 · Finalisation = tender + "Afslut salg", no confirmation dialog (the UQ-2 bet)
+**Date:** 2026-10-01 · **Phase:** proto lane — discovery · **Source:** DISCOVERY.md §5, D-a10/D-a12
+**Decided:** No modal confirm. Two deliberate acts (choose tender — none preselected — then a separately worded
+commit button), a fixed hint "Når salget er afsluttet, kan det ikke ændres.", and a locked state that persists
+until "Næste ordre".
+**Because:** A confirm is paid on every sale and is dismissed by habit within a shift; permanence is better
+signalled by an unmistakable, persistent locked state.
+**Alternative not taken:** Confirm dialog, or hold-to-finalise. Revisit trigger: ≥ 2 of 5 participants cannot
+describe the consequence of finalising, or > 1 post-finalisation error per participant.
+**Reversal cost:** cheap in the prototype; this shapes item 4, so it is **the** finding to carry forward.
+**Confidence:** **low-medium** — it is the hypothesis UQ-2 tests.
+
+## D-124 · Retail flow (STRATEGY D-89 amendment) deferred out of prototype round 1
+**Date:** 2026-10-01 · **Phase:** proto lane — discovery · **Source:** DISCOVERY.md D-a14
+**Decided:** The retail-participant flow added by STRATEGY's D-89 amendment is not built in U-P1. It is deferred,
+not dropped: if a shop participant is recruited for round 1, they run the café script for gross usability only and
+their results are reported separately from the barista KR1.1/KR1.2 numbers.
+**Because:** The brief scopes the prototype to UQ-1/UQ-2 for counter baristas; a second catalogue doubles build and
+scoring work for a secondary participant.
+**Alternative not taken:** A retail catalogue + script in U-P1.
+**Reversal cost:** cheap (a data swap + second script key).
+**Confidence:** medium.
+
+## D-125 · Flag for item 4: pre-finalisation edits are free in the prototype, but `sale.discontinued` exists
+**Date:** 2026-10-01 · **Phase:** proto lane — discovery · **Source:** DISCOVERY.md D-a20, CONTRACT §4
+**Decided:** The prototype treats line removals and "Ryd ordre" as free and unrecorded. This is **not** a decision
+for item 4: the contract journals `sale.discontinued`, so whether pre-finalisation removals are journalled must be
+settled in item 4's SPEC. Carried to the driver via STATUS.md.
+**Because:** I4 describes pre-finalisation edits as free; the contract is stricter for abandoned sales.
+**Alternative not taken:** Simulating discontinuation in the prototype — it would change what UQ-2 measures.
+**Reversal cost:** n/a (a flag).
+**Confidence:** high that it is open; no position taken.
