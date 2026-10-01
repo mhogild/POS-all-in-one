@@ -3001,3 +3001,34 @@ D-211's union check passed only because it ran against a ref that lacked them.
 **Alternative not taken:** Repointing citations at `lane/o4` — leaves `main` with code and no decisions.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-128 · U-P1 build deviations from DISCOVERY.md, adopted
+**Date:** 2026-10-01 · **Phase:** proto lane — build U-P1 · **Source:** U-P1 builder report; code review round 1 (MEDIUM 2)
+**Decided:** The deviations recorded in `apps/checkout-proto/README.md` are adopted:
+(1) in variant A an open sheet also blocks the basket (tender, Ryd ordre, Afslut, line taps → `tap.blocked`), so a
+sale cannot finalise while an item is half-configured — the reviewer judged this the guard against a partial basket;
+(2) an extra tap zone `other` for taps between panels, which never starts the KR1.1 interval;
+(3) option column 276/252 px (spec 264/240) so Danish chip labels do not break mid-word, tiles still ≥ 137×152;
+(4) basket lines wrap instead of truncating ("Ekstra varm" was cut off), chips get display-only soft hyphens;
+(5) `ScoreResult.notes` carries heuristic-evidence caveats;
+(6) AC-P9/AC-P18 enforced by a Vitest boundary scanner over source **and** the built bundle instead of an ESLint
+`no-restricted-imports` rule — a probe import of `src/core/correction` was caught;
+(7) relabelling — superseded by D-129.
+**Because:** Each either closes a correctness hole or fixes legibility at the target viewports; none changes what
+UQ-1/UQ-2 measure.
+**Alternative not taken:** Holding the spec's exact geometry and ESLint — worse legibility; ESLint is an extra
+dependency for an equivalent (stronger, bundle-level) check.
+**Reversal cost:** cheap.
+**Confidence:** high, except (1) medium — it adds a blocked state a participant may hit; watch for it in round 1.
+
+## D-129 · Facilitator relabel rewrites the whole current interval (fixes review MEDIUM 1)
+**Date:** 2026-10-01 · **Phase:** proto lane — build U-P1 · **Source:** code review round 1, MEDIUM 1
+**Decided:** ◀ ▶ re-label the **current interval** retroactively — every event since its `order.started` takes the new
+label; the `facilitator.label_set {from,to}` event is the audit trail. The scorer agrees with the engine and notes any
+relabel that follows a sale in the same interval.
+**Because:** As built at 534b341, a relabel after finalisation left the sale under the wrong label, so one mis-read
+order card produced a false discrepancy plus a "missing" order — silently wrong KR1.2 evidence. DISCOVERY §6.3
+promised "fixable live".
+**Alternative not taken:** Keep labels immutable and warn facilitators in the kit — relies on hand-editing JSON.
+**Reversal cost:** cheap.
+**Confidence:** high.
