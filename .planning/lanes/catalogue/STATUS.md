@@ -38,6 +38,11 @@ move, or 3 failed gate rounds on one unit (R-8).
   current main. Do not re-attempt the rename.
 - U-C2 (`lane/catalogue-u-c2`) and U-C3 (`lane/catalogue-u-c3`) started off U-C1's head.
 
+- **U-C3 review APPROVE** (re-review of nit fixes) — `lane/catalogue-u-c3` head `64eabb0`; 79 targeted
+  tests pass on PGlite. CI pending. Verify pending.
+- U-C1: review REQUEST-CHANGES → fixed `d2e5667` (names follow receipt rules, DC-8); re-review running.
+- U-C2: review REQUEST-CHANGES (lost-price-edit race, deadlock) → fixes in progress (DC-9).
+
 ## READY TO MERGE
 
 ## For the driver
