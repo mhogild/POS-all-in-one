@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.6.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.7.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -109,9 +109,27 @@ already existed in 1.6.0 were not classified; they now are, and no code, shape o
 enforce is contracted through `finaliseSale` (§3.3, §7.11), not as callable API. Naming an existing
 export is not a contract change, which is why this is not 1.6.1. The public/internal boundary is still
 **documentation only** — there is no barrel module and no `package.json` `exports` map (BACKLOG B-3).
+**Changed in 1.7.0** (O-4 unit 1, migration `0003`; plan `.planning/journal-immutability/PLAN.md` §2).
+**Caller-visible:** a raw `UPDATE`, `DELETE` or `TRUNCATE` on any of the five journal tables —
+`journal_event`, `journal_transaction`, `transaction_line`, `transaction_payment`, `rendered_receipt` —
+now **errors** with SQLSTATE `P0001` and the message
+`journal table <table> is append-only: <UPDATE|DELETE|TRUNCATE> refused (O-4)`, whatever handle sends it
+(§7.5). Before 1.7.0 the database executed it whenever the handle was not wrapped in `appendOnly()`.
+- **Schema (`0003`).** No table, column or constraint changes. One function,
+  `journal_refuse_mutation()`, and **10 triggers**, two per journal table, all `ENABLE ALWAYS`:
+  `<table>_append_only_row` (`BEFORE UPDATE OR DELETE … FOR EACH ROW`) and
+  `<table>_append_only_stmt` (`BEFORE UPDATE OR DELETE OR TRUNCATE … FOR EACH STATEMENT`).
+- **Backfill rule (for every later migration).** A migration that must `UPDATE` or `DELETE` a journal
+  row wraps it in a reviewed `ALTER TABLE <t> DISABLE TRIGGER <t>_append_only_row` / `_stmt` …
+  `ENABLE ALWAYS TRIGGER` pair, by name. `ADD COLUMN … DEFAULT`, `ALTER COLUMN … TYPE` and
+  `ADD CONSTRAINT` are unaffected (§7.5).
+- **Residue, stated.** DML on the journal tables is refused by database triggers (`ENABLE ALWAYS`, migration `0003`). The table owner or a superuser can still bypass them: disable or drop the triggers, replace the function, or drop the tables. Today every connection (PGlite at the till, CI's `pos` user) is both. Closing that is O-4 unit 2. Triggers do not stop DDL.
+- **Unchanged:** `src/journal/repository.ts`, `appendOnly()`, the `lint:append-only` scan and its
+  `KNOWN_LIMITS`, and every `INSERT … ON CONFLICT DO NOTHING` path.
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
-`db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` · `src/db/port.ts`.
+`db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·
+`db/migrations/0003_journal_immutability.sql` · `src/db/port.ts`.
 
 > **What this document is.** The frozen agreement that units U-1 through U-6 build against, in
 > prose, so it can be read cold by someone who was not in the room. **No unit may change anything
@@ -682,8 +700,31 @@ event stream** (P-D4) and are rebuilt synchronously inside that transaction.
 
 ### 7.5 Append-only (AC-1, J-14 stk. 2)
 
-No application code path may `UPDATE` or `DELETE` a journal row. The migration contains no
-triggers, no rules and no functions, so the required review pass over the data layer is a read.
+No application code path may `UPDATE` or `DELETE` a journal row. `0001` contains no triggers, no
+rules and no functions. **Since 1.7.0, migration `0003_journal_immutability.sql` adds exactly one
+function and ten triggers**, and nothing else: `journal_refuse_mutation()` and, on each of the five
+journal tables, `<t>_append_only_row` (`BEFORE UPDATE OR DELETE`, `FOR EACH ROW`) and
+`<t>_append_only_stmt` (`BEFORE UPDATE OR DELETE OR TRUNCATE`, `FOR EACH STATEMENT`), all
+`ENABLE ALWAYS`, so they fire under `session_replication_role = replica` too. The statement trigger
+covers what a row trigger cannot see: `TRUNCATE`, a statement that touches 0 rows, and an
+`INSERT … ON CONFLICT DO UPDATE` whose row does not conflict.
+
+**Error contract (frozen in 1.7.0).** SQLSTATE `P0001`; message
+`journal table <t> is append-only: <op> refused (O-4)`, where `<t>` is one of the five tables and
+`<op>` is `UPDATE`, `DELETE` or `TRUNCATE`. A caller can therefore tell the layers apart: the
+application guard throws `JournalMutationError` before a driver is reached; the database answers
+`P0001`. (A plain `TRUNCATE` of `journal_event` or `journal_transaction`, which other tables
+reference, is refused earlier still by PostgreSQL's own foreign-key check, `0A000`; with `CASCADE`
+it reaches the triggers.)
+
+**Backfill rule (other lanes — catalogue, SAF-T, any later migration).** A migration that must
+`UPDATE` or `DELETE` a journal row is refused like any other statement. It must wrap the statement in
+a reviewed pair, by trigger **name**, never `DISABLE TRIGGER USER`/`ALL`:
+`ALTER TABLE <t> DISABLE TRIGGER <t>_append_only_row;` and `… <t>_append_only_stmt;` → the backfill →
+`ALTER TABLE <t> ENABLE ALWAYS TRIGGER …` for both. The trigger-inventory test
+(`tests/journal/db-immutability.test.ts`) fails the build if the pair is not re-enabled as `ALWAYS`.
+`ADD COLUMN … DEFAULT`, `ALTER COLUMN … TYPE` and `ADD CONSTRAINT` are unaffected.
+
 `proj_register_day_totals`, `proj_tender_totals` and `proj_seller_totals` are the projections, and
 they are mutable.
 
@@ -700,13 +741,14 @@ Database-level GRANTs, backup posture and access management under bogføringslov
 **SPEC O-4's named residue** — deferred with eyes open, not dropped, and sequenced before Milestone 1
 exits.
 
-> ⚠️ **Stated at the item-2b checkpoint (2026-09-30, D-108): this protection is APPLICATION-LAYER
-> ONLY.** It is the runtime guard (`appendOnly()`), the `lint:append-only` text scan over `src/` and
-> `db/` `.ts` files (migrations deliberately excluded), and the tests. There are no triggers, no
-> `REVOKE` and no role separation, so a raw driver connection can `UPDATE` or `DELETE` a journal row.
-> Phase verification V-6 proved the application layer (250 mutation attempts, 0 executed) and
-> nothing below it. **Never describe the journal as "DB-protected"** until O-4 closes — and O-4 must
-> close before Milestone 1 exits.
+> ⚠️ **Superseded 2026-10-01 by O-4 unit 1 (contract 1.7.0, migration `0003`).** DML on the journal tables is refused by database triggers (`ENABLE ALWAYS`, migration `0003`). The table owner or a superuser can still bypass them: disable or drop the triggers, replace the function, or drop the tables. Today every connection (PGlite at the till, CI's `pos` user) is both. Closing that is O-4 unit 2.
+> Triggers do not stop DDL either. There is still no `REVOKE` and no role separation. Never describe
+> the journal as "DB-protected" without these qualifiers, and O-4 stays open until unit 2 is decided.
+>
+> *History — stated at the item-2b checkpoint (2026-09-30, D-108):* the protection was then
+> application-layer only — the runtime guard (`appendOnly()`), the `lint:append-only` text scan over
+> `src/` and `db/` `.ts` files (migrations deliberately excluded), and the tests. Phase verification
+> V-6 proved the application layer (250 mutation attempts, 0 executed) and nothing below it.
 
 ### 7.6 The consecutive number (AC-5, P-D6)
 
