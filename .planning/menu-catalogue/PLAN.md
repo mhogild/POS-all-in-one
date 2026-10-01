@@ -565,7 +565,7 @@ answered *yes*, and are then marked READY themselves.
 | Check | C1 | C2 | C3 | C4 | C5 | C6 |
 |---|---|---|---|---|---|---|
 | SPEC ACs testable; amended wording in §1 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| RESEARCH + PLAN passed reviewer check | **PASS-WITH-FIXES, fixes applied in `__SHA__`** (D-167) | ← | ← | ← | ← | ← |
+| RESEARCH + PLAN passed reviewer check | **PASS-WITH-FIXES, fixes applied in `1744632`** (D-167) | ← | ← | ← | ← | ← |
 | Contract frozen and landed | §2 *is* C1 | C1 in `lane/catalogue` | C1 in `lane/catalogue` | C2+C3 merged | C4 merged | C5 gated head |
 | Spike / engine risk retired | n/a (C1 retires `NULLS NOT DISTINCT`) | C1 green on **both** legs | C1 green on both legs | C2+C3 green both legs | C4 green both legs (R-1/R-6 on Postgres) | C5 gated |
 | Owned paths disjoint from open units | ✓ | disjoint from C3 | disjoint from C2 | ✓ | ✓ | ✓ |
