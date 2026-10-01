@@ -2873,3 +2873,13 @@ work in one push per phase boundary) to keep the prompts few.
 **Date:** 2026-10-01 · **Phase:** build (lane o4) · **Source:** git refused the R-1 name
 **Decided:** U-O4-1 builds on `lane/o4-u1-triggers`. Git cannot hold both `refs/heads/lane/o4` and `refs/heads/lane/o4/u1-triggers`, so R-1's `lane/<name>/<unit>` form is unusable while `lane/<name>` exists.
 **Alternative not taken:** deleting or renaming `lane/o4`, which is pushed and holds STATUS.md. **Reversal cost:** cheap. **Confidence:** high. Proposed to the driver: amend R-1 for all lanes.
+
+## D-183 · AC-O4-1 amended: plain TRUNCATE of FK-referenced journal tables is refused with `0A000`
+**Date:** 2026-10-01 · **Phase:** review (lane o4, U-O4-1) · **Source:** coder deviation 1, accepted by code-reviewer
+**Decided:** for `journal_event` and `journal_transaction`, `TRUNCATE` without CASCADE fails with Postgres's FK check (`0A000`) before any BEFORE TRUNCATE trigger fires. The test asserts `0A000` plus unchanged state for those two cells. `TRUNCATE … CASCADE` reaches the triggers and gets `P0001` on all five tables. This is not a contract change: the statement is still refused by the database and nothing mutates.
+**Alternative not taken:** forcing a P0001 for that form, which is impossible without changing FKs. **Reversal cost:** n/a. **Confidence:** high, proven on PGlite and on PG17 in CI `36909591243`.
+
+## D-184 · PLAN §2.1 trigger-order sentence corrected
+**Date:** 2026-10-01 · **Phase:** review (lane o4, U-O4-1) · **Source:** coder deviation 2, confirmed by code-reviewer
+**Decided:** the statement-level trigger fires before the row-level one (PG semantics). The PLAN was wrong, the frozen message is unchanged, and a row-trigger-alone test was added. PLAN sentence corrected in place.
+**Reversal cost:** n/a. **Confidence:** high.

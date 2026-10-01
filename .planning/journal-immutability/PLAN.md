@@ -12,7 +12,7 @@ every one of them can be falsified by a test that runs on **both** CI legs.
 
 | AC | Statement | Unit |
 |---|---|---|
-| **AC-O4-1** | Through a **raw, unguarded** driver handle, every UPDATE/DELETE/TRUNCATE form in §2.3 against each of the five `JOURNAL_TABLES` is refused. The error has SQLSTATE `P0001` and a message that names the table and the operation. Afterwards the row count and the row content of every journal table are unchanged. | 1 |
+| **AC-O4-1** | Through a **raw, unguarded** driver handle, every UPDATE/DELETE/TRUNCATE form in §2.3 against each of the five `JOURNAL_TABLES` is refused. The error has SQLSTATE `P0001` and a message that names the table and the operation. Afterwards the row count and the row content of every journal table are unchanged. **Amended (D-183):** a plain `TRUNCATE` (form 5, no CASCADE) of `journal_event` / `journal_transaction` is refused earlier by Postgres's own FK check with `0A000`; still refused, still unchanged. | 1 |
 | **AC-O4-2** | The refusal holds under `SET session_replication_role = replica`, because every trigger is `ENABLE ALWAYS`. | 1 |
 | **AC-O4-3** | Legitimate writes still work: INSERT, `ON CONFLICT DO NOTHING`, `SELECT … FOR UPDATE` on journal tables, plus UPDATE/DELETE on the projections, `consecutive_number_counter` and `chain_segment`. The full existing suite stays green on both legs. | 1 |
 | **AC-O4-4** | The trigger inventory is derived from `JOURNAL_TABLES`: exactly two triggers per journal table (`<t>_append_only_row`, `<t>_append_only_stmt`), all with `tgenabled = 'A'`, and none on any other table. Adding a sixth journal table without triggers turns this test red. | 1 |
@@ -78,8 +78,9 @@ Rules for the coder:
   resets `tgenabled`. The runner wraps the file in one transaction, so there is no unprotected window.
 - **Error contract (frozen):** SQLSTATE `P0001`. The message matches
   `/^journal table (journal_event|journal_transaction|transaction_line|transaction_payment|rendered_receipt) is append-only: (UPDATE|DELETE|TRUNCATE) refused \(O-4\)$/`.
-  The row trigger fires first when rows are affected and the statement trigger fires otherwise; both use the same
-  message shape.
+  The statement trigger fires first (BEFORE STATEMENT precedes BEFORE ROW in Postgres), so it is the one that
+  usually raises; the row trigger refuses on its own when the statement trigger is absent (tested). Both use the
+  same message shape. *(Corrected per D-184; the first draft had the order backwards.)*
 
 ### 2.2 Files that change, and how
 
