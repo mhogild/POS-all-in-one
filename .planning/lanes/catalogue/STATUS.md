@@ -1,7 +1,7 @@
 # STATUS — lane `catalogue`
 
 ## Now
-2026-10-01 — Phase 3 **research** (tech-lead subagent) → `.planning/menu-catalogue/RESEARCH.md`.
+2026-10-01 — Phase 4 **plan** (tech-lead subagent) → `.planning/menu-catalogue/PLAN.md`, then reviewer check of RESEARCH+PLAN.
 Stop condition: BRIEF exit (item 3 ACs met + merged + SUMMARY.md), an S-trigger with nothing else to
 move, or 3 failed gate rounds on one unit (R-8).
 
@@ -15,10 +15,23 @@ move, or 3 failed gate rounds on one unit (R-8).
   `proto` FINDINGS.md not on `main` yet → shape is a logged assumption (D-148), revisited at PLAN.
 - Spec — `.planning/menu-catalogue/SPEC.md`, 26 testable ACs (D-154…D-159). Till-view contract:
   variant = sellable unit; item 4 owns line numbering/qty/ex-VAT (D-155).
+- Research — `.planning/menu-catalogue/RESEARCH.md` (`4343a3c`, D-160…D-163). Priced/free modifier =
+  own sale line; item 3 changes no journal table and does not bump the contract; first schema unit =
+  one migration (provisional `0003_catalogue.sql`, 10 new tables, no existing table touched).
 
 ## READY TO MERGE
 
 ## For the driver
+- **Migration number clash:** `o4` is also building a `0003`. Our `0003_catalogue.sql` is provisional;
+  renumber whichever merges second (R-2).
+- **saft lane / item 16 — SAF-T mapping finding (research, D-161 context):** technical description
+  v1.5.3 §6.2 and the authority sample put the *transaction* number in `ctLine/nr` and the line number
+  in `lineID`; `docs/SAFT-SUFFICIENCY.md` §3 maps `nr` ← `transaction_line.nr` and `lineID` ← `line_id`.
+  Writer should emit `journal_transaction.nr` → `ctLine/nr`, `transaction_line.nr` → `lineID`.
+  Also: the authority's 2023 sample uses `standardVatCode 25`; pinned code list says `1` — use pinned.
+- **Item 4 inherits:** add `artGroupID` (→ `basics` type 04) and `ppu` to `transaction_line`
+  (mandatory for Z-report `reportArtGroup`, before items 6/7); settle whether `ppu` is VAT-inclusive;
+  mint distinct `lineId`s per sale; journal has no link from a modifier line to its drink line.
 - KR1.3 usability protocol is in DISCOVERY.md §8 — running it (contacting real owners) is the
   human's (S-3). Not a build precondition.
 
