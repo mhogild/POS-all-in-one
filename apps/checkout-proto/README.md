@@ -125,7 +125,9 @@ screenshots of the key states to `e2e-screens/` (git-ignored) for a visual check
 - **`PROTO_E2E_PORT`** overrides the e2e preview port (default 4174) so the suite can run while
   another worktree holds 4174; it is still 127.0.0.1 with `strictPort`.
 - **Variant A never blocks silently.** A tap the open sheet blocks shows the toast "Tryk Tilføj eller
-  Annullér først." (logged `toast.shown {id:'sheet-open'}`) and pulses Tilføj / Annullér for 150 ms.
+  Annullér først." (logged `toast.shown {id:'sheet-open'}`) and pulses Tilføj / Annullér for 150 ms —
+  only for taps blocked by the sheet that is open now; the counter resets on every sheet open, so a
+  later sheet never replays the pulse (identical stimulus for every participant).
   Toasts sit over the item grid so they never cover the option column or the basket.
 - **Tile labels never break mid-word.** `hyphens: manual` with display-only soft hyphens for Danish
   compounds (`src/ui/parts.tsx`); Chrome's automatic hyphenation was tried and broke words wrongly

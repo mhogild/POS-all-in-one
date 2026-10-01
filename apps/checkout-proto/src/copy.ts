@@ -19,6 +19,7 @@ export const COPY = {
   facilitatorNext: 'Ordrelabel frem', // (proto) aria-label
   menu: 'Mere', // (proto) aria-label for "⋯"
   facilitatorRelabel: 'Ret ordrelabel', // (proto) aria group label inside the ⋯ menu
+  menuTitle: 'Facilitatormenu', // (proto) aria-label of the ⋯ popover
   exportLog: 'Eksportér log (JSON)', // §6.3
   endSession: 'Afslut session', // §6.2
 

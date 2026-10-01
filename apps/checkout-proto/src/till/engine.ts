@@ -61,7 +61,10 @@ export interface TillState {
   voidOpen: boolean;
   toast: ToastState | null;
   shake: { groupId: string; optionId: string; nonce: number } | null;
-  /** Variant A: bumped when a tap is blocked by the open sheet; the sheet's buttons pulse (≤150 ms). */
+  /**
+   * Variant A: blocked taps since THIS sheet opened (reset to 0 on every open). The sheet buttons pulse
+   * only when it rises above 0, so a sheet never replays an earlier sheet's pulse on mount (review r3 M-1).
+   */
   nudge: number;
 }
 
@@ -216,7 +219,7 @@ export class TillEngine {
         return;
       }
       this.logger.emit({ type: 'sheet.opened', itemId, mode: 'add' });
-      this.set({ sheet: { mode: 'add', itemId, choices, qty: 1 } });
+      this.set({ sheet: { mode: 'add', itemId, choices, qty: 1 }, nudge: 0 }); // a new sheet starts un-nudged
       return;
     }
 
@@ -256,7 +259,7 @@ export class TillEngine {
 
     if (this.s.variant === 'A') {
       this.logger.emit({ type: 'sheet.opened', itemId: line.itemId, mode: 'edit', lineId });
-      this.set({ sheet: { mode: 'edit', itemId: line.itemId, lineId, choices: structuredClone(line.choices), qty: line.qty } });
+      this.set({ sheet: { mode: 'edit', itemId: line.itemId, lineId, choices: structuredClone(line.choices), qty: line.qty }, nudge: 0 });
       return;
     }
     if (this.s.selectedLineId === lineId) {

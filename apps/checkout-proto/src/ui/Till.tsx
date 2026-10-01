@@ -106,7 +106,8 @@ function TopBar({ engine, onExport, onEnd, inert }: { engine: TillEngine; onExpo
             type="button"
             className="fac-btn"
             aria-label={COPY.menu}
-            aria-haspopup="menu"
+            aria-haspopup="dialog"
+            aria-controls="fac-menu"
             aria-expanded={menuOpen}
             data-log-id="fac:menu"
             onClick={() => setMenuOpen((v) => !v)}
@@ -114,7 +115,8 @@ function TopBar({ engine, onExport, onEnd, inert }: { engine: TillEngine; onExpo
             ⋯
           </button>
           {menuOpen ? (
-            <div className="menu" role="menu">
+            <div className="menu" id="fac-menu" role="dialog" aria-label={COPY.menuTitle}>
+              {/* A plain labelled popover with ordinary buttons: no menu/menuitem semantics (review r3 NIT). */}
               {/* Facilitator only (§6.3): re-label the current interval. Off the always-visible bar so a
                   participant cannot mis-tap it; still zone "facilitator". */}
               <div className="menu-relabel" role="group" aria-label={COPY.facilitatorRelabel}>
@@ -144,7 +146,6 @@ function TopBar({ engine, onExport, onEnd, inert }: { engine: TillEngine; onExpo
               </div>
               <button
                 type="button"
-                role="menuitem"
                 data-log-id="fac:export"
                 onClick={() => {
                   setMenuOpen(false);
@@ -155,7 +156,6 @@ function TopBar({ engine, onExport, onEnd, inert }: { engine: TillEngine; onExpo
               </button>
               <button
                 type="button"
-                role="menuitem"
                 data-log-id="fac:end"
                 onClick={() => {
                   setMenuOpen(false);

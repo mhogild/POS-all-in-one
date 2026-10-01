@@ -15,6 +15,16 @@ test('axe: start, A building + sheet, B rail, finalised, void mock', async ({ pa
   await axe(page, 'start');
   await page.getByTestId('start').click();
   await axe(page, 'A empty');
+  // The ⋯ facilitator popover: a labelled dialog with ordinary buttons (review r3 NIT).
+  await page.locator('[data-log-id="fac:menu"]').click();
+  await expect(page.getByRole('dialog', { name: 'Facilitatormenu' })).toBeVisible();
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(page.getByRole('menuitem')).toHaveCount(0);
+  await axe(page, 'facilitator menu open');
+  const best = await new AxeBuilder({ page }).withRules(['aria-required-children', 'aria-required-parent', 'aria-allowed-role', 'aria-dialog-name']).analyze();
+  expect(best.violations.map((v) => v.id), 'facilitator menu ARIA').toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#fac-menu')).toHaveCount(0);
   await tile(page, 'Cappuccino');
   await chip(page, 'Havre');
   await axe(page, 'A sheet open');

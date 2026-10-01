@@ -26,7 +26,7 @@ test('a reload mid-session leaves an unexported log the start screen offers to e
 test('Afslut session ends the session and the end screen exports the log', async ({ page }) => {
   await startSession(page, { p: 'P06', v: 'A', b: 0 });
   await page.locator('[data-log-id="fac:menu"]').click();
-  await page.getByRole('menuitem', { name: 'Afslut session' }).click();
+  await page.locator('#fac-menu').getByRole('button', { name: 'Afslut session' }).click();
   await expect(page.getByText('Session afsluttet')).toBeVisible();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Eksportér log (JSON)' }).click()]);
   const log = JSON.parse(readFileSync(await download.path(), 'utf8')) as SessionLog;

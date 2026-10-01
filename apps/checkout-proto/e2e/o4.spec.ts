@@ -19,7 +19,7 @@ for (const variant of ['A', 'B'] as const) {
     for (let i = 0; i < 3; i++) await page.locator('[data-log-id="fac:next"]').click();
     await expect(page.getByTestId('menu-order-label')).toHaveText('Ordre O4');
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('menu')).toHaveCount(0);
+    await expect(page.locator('#fac-menu')).toHaveCount(0);
     await expect(page.getByTestId('order-label')).toHaveText('Ordre O4');
 
     // "Jeg vil gerne have en flat white med havre og en ekstra shot, og gerne ekstra varm. Kort."
@@ -43,7 +43,7 @@ for (const variant of ['A', 'B'] as const) {
 
     // Export via ⋯ → Eksportér log (JSON).
     await page.locator('[data-log-id="fac:menu"]').click();
-    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Eksportér log (JSON)' }).click()]);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#fac-menu').getByRole('button', { name: 'Eksportér log (JSON)' }).click()]);
     expect(download.suggestedFilename()).toMatch(new RegExp(`^session-P0${variant === 'A' ? 1 : 2}-${variant}-b1-\\d{8}T\\d{4}\\.json$`));
     const path = await download.path();
     const log = JSON.parse(readFileSync(path, 'utf8')) as SessionLog;

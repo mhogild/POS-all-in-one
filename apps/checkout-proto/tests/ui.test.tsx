@@ -127,6 +127,38 @@ describe('heuristic-pass r1 polish, rendered', () => {
     expect(within(row).getByRole('button', { name: 'Annullér' })).toBeTruthy();
   });
 
+  it('A: the pulse belongs to the sheet it happened in — a later sheet never replays it (review r3 M-1)', () => {
+    const { container } = renderTill('A');
+    const nudged = () => container.querySelector('.foot-row.nudge');
+    const addRow = () => container.querySelector('[data-log-id="sheet:add"]')!.closest('.foot-row')!;
+
+    click(screen.getByText('Caffe latte'));
+    click(screen.getByText('Espresso')); // blocked → pulse
+    expect(nudged()).toBeTruthy();
+    const firstPulse = addRow();
+    click(screen.getByRole('button', { name: 'Annullér' }));
+    expect(container.querySelector('.sheet')).toBeNull();
+
+    click(screen.getByText('Cappuccino')); // a fresh add sheet: no pulse on mount
+    expect(container.querySelector('.sheet')).toBeTruthy();
+    expect(nudged()).toBeNull();
+    click(screen.getByRole('button', { name: /Tilføj/ }));
+    click(screen.getAllByTestId('basket-line')[0]!); // a fresh edit sheet: no pulse either
+    expect(container.querySelector('[data-log-id="sheet:save"]')).toBeTruthy();
+    expect(nudged()).toBeNull();
+    click(button('Gem'));
+
+    click(screen.getByText('Mocha'));
+    expect(nudged()).toBeNull();
+    click(screen.getByText('Espresso')); // blocked again → pulse again
+    expect(nudged()).toBeTruthy();
+    const second = addRow();
+    click(screen.getByText('Espresso')); // and each further block re-triggers it (row remounts)
+    expect(nudged()).toBeTruthy();
+    expect(addRow()).not.toBe(second);
+    expect(second).not.toBe(firstPulse);
+  });
+
   it('A: the edit footer puts Fjern linje on its own row above Annullér / Gem', () => {
     const { container } = renderTill('A');
     click(screen.getByText('Caffe latte'));
@@ -155,7 +187,7 @@ describe('heuristic-pass r1 polish, rendered', () => {
     expect(bar.querySelector('[data-log-id="fac:next"]')).toBeNull();
     expect(screen.getByTestId('order-label').textContent).toBe('Ordre O1');
     click(screen.getByRole('button', { name: 'Mere' }));
-    const menu = screen.getByRole('menu');
+    const menu = screen.getByRole('dialog', { name: 'Facilitatormenu' });
     click(within(menu).getByRole('button', { name: 'Ordrelabel frem' }));
     expect(engine.state.orderLabel).toBe('O2');
     expect(screen.getByTestId('order-label').textContent).toBe('Ordre O2');

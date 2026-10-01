@@ -24,7 +24,7 @@ test('only same-origin assets on load; zero requests during a full session', asy
   await page.getByRole('button', { name: 'Luk' }).click();
   await page.getByRole('button', { name: 'Næste ordre', exact: true }).click();
   await page.locator('[data-log-id="fac:menu"]').click();
-  await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Eksportér log (JSON)' }).click()]);
+  await Promise.all([page.waitForEvent('download'), page.locator('#fac-menu').getByRole('button', { name: 'Eksportér log (JSON)' }).click()]);
   await page.waitForTimeout(300);
 
   const after = requests.slice(atBoot).filter((u) => !u.startsWith('blob:'));

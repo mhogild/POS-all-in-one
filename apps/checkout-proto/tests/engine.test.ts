@@ -304,6 +304,23 @@ describe('AC-P8 finalisation (§5)', () => {
     expect(engine.state.sheet?.itemId).toBe('latte');
     expect(engine.state.lines.map((l) => l.itemId)).toEqual(['cola']);
   });
+
+  it('A: the nudge counter resets whenever a sheet opens (add or edit), so pulses never carry over', () => {
+    const { engine } = makeEngine('A');
+    engine.tapTile('latte');
+    engine.tapTile('cola');
+    expect(engine.state.nudge).toBe(1);
+    engine.sheetCancel();
+    expect(engine.state.nudge).toBe(1); // irrelevant while no sheet is shown
+    engine.tapTile('mocha');
+    expect(engine.state.nudge).toBe(0);
+    engine.sheetCommit();
+    engine.tapLine(engine.state.lines[0]!.lineId);
+    expect(engine.state.sheet?.mode).toBe('edit');
+    expect(engine.state.nudge).toBe(0);
+    engine.selectTender('card');
+    expect(engine.state.nudge).toBe(1);
+  });
 });
 
 describe('AC-P9 void mock (§5.4): UI only', () => {
