@@ -226,21 +226,32 @@ export interface SaftSourceVatFirstUse {
   readonly firstUseDate: string;                // MIN(trans_date), 'YYYY-MM-DD'
 }
 
+/**
+ * Which rows the snapshot holds (lane-lead decision, U-2a review F-1):
+ * - `locations`: every `location` of the requested company.
+ * - `registers`: every `cash_register` of the company, INCLUDING registers with zero transactions
+ *   in the window (e.g. a register whose only in-window activity is events).
+ * - `employees`: every `employee.emp_id` of the company, emp_id only.
+ * - `events`: all in-window events of the company, each with its nullable `cashRegisterId`.
+ * A location without a register is the assembler's (U-2c) to drop or gap: XSD `cashregister` is 1..U.
+ */
 export interface SaftSourceSnapshot {
   readonly company: SaftSourceCompany;
-  readonly locations: readonly SaftSourceLocation[];
-  readonly registers: readonly SaftSourceRegister[];
-  readonly employees: readonly SaftSourceEmployee[];
-  readonly events: readonly SaftSourceEvent[];
+  readonly locations: readonly SaftSourceLocation[];      // every location of the company
+  readonly registers: readonly SaftSourceRegister[];      // every cash_register of the company, even with no in-window transactions
+  readonly employees: readonly SaftSourceEmployee[];      // every employee.emp_id of the company
+  readonly events: readonly SaftSourceEvent[];            // all in-window events, nullable cashRegisterId
   readonly vatFirstUse: readonly SaftSourceVatFirstUse[];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 // SaftDocument — defined by U-2a (PLAN §4.4), produced by U-2c, serialized by U-2e.
 //
-// A typed tree mirroring XSD v1.0.4. Property order below is XSD sequence order, but the
-// SERIALIZER, not object key order, is what guarantees order in the file. `SaftNonEmpty` encodes
-// an XSD `1..U`. Every value is a string in its XSD lexical form.
+// A typed tree mirroring XSD v1.0.4. ⚠️ TS PROPERTY ORDER IS NOT XSD ORDER. The reused §4.2 types
+// in particular differ (`SaftAddress`, `SaftPeriod`, `SaftEmployeeDetail`, `SaftArticle`), and
+// object key order guarantees nothing. U-2e MUST serialize from an explicit element-order table
+// read from the XSD, never from property order. `SaftNonEmpty` encodes an XSD `1..U`. Every value
+// is a string in its XSD lexical form.
 //
 // XSD optional elements DELIBERATELY NOT MODELLED (no source today; adding one is a contract
 // change through tech-lead): header headerComment, userID, auditfileSender (O-8); company
