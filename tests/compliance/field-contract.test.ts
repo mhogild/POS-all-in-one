@@ -209,6 +209,7 @@ function splitStatements(sql: string): string[] {
  * does not understand fails the suite loudly. Ignoring it would put the model back to describing a
  * schema that no longer exists, which is the failure this function was added to fix.
  * `CHECK`, `UNIQUE` and `DROP CONSTRAINT` are recognised and do not change the column model.
+ * Trigger enable/disable does not change the column model.
  */
 function applyAlters(clean: string, tables: Map<string, Map<string, ParsedColumn>>): void {
   const statements = splitStatements(clean)
@@ -241,6 +242,7 @@ function applyAlters(clean: string, tables: Map<string, Map<string, ParsedColumn
     }
     if (/^ADD\s+CONSTRAINT\s+[a-z_][a-z0-9_]*\s+(?:CHECK|UNIQUE)\s*\(.*\)$/i.test(rest)) continue;
     if (/^DROP\s+CONSTRAINT\s+(?:IF\s+EXISTS\s+)?[a-z_][a-z0-9_]*$/i.test(rest)) continue;
+    if (/^(?:ENABLE(?:\s+ALWAYS|\s+REPLICA)?|DISABLE)\s+TRIGGER\s+[a-z_][a-z0-9_]*$/i.test(rest)) continue;
 
     throw new Error(`unmodelled ALTER TABLE clause on ${table}: ${rest}`);
   }
@@ -372,7 +374,9 @@ describe('the parse itself (guards against a silently empty test)', () => {
           `ALTER TABLE t ALTER COLUMN a TYPE boolean USING (a::boolean);` +
           `ALTER TABLE t DROP CONSTRAINT IF EXISTS k;` +
           `ALTER TABLE t ADD CONSTRAINT k CHECK (char_length(c) >= 1);` +
-          `ALTER TABLE t ADD CONSTRAINT u UNIQUE (a, c);`,
+          `ALTER TABLE t ADD CONSTRAINT u UNIQUE (a, c);` +
+          `ALTER TABLE t ENABLE ALWAYS TRIGGER t_row;` +
+          `ALTER TABLE t DISABLE TRIGGER t_row;`,
       ),
     ).not.toThrow();
   });

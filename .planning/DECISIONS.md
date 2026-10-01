@@ -2809,6 +2809,20 @@ work in one push per phase boundary) to keep the prompts few.
 **Reversal cost:** cheap — one line.
 **Confidence:** high (the human's call).
 
+## D-211 · U-O4-1 integrated: journal DML refused by DB triggers; O-4 stays open; R-1 branch naming fixed
+**Date:** 2026-10-01 · **Phase:** integration (R-5) · **Source:** lane o4 READY entry; D-182, D-183, D-184
+**Decided:** Merge `lane/o4-u1-triggers` @ `9e0c3d4` (CI `36909591243` green both legs, review APPROVE
+WITH NITS, verify PASS) as migration `0003` and contract `1.7.0` — both still free on `main` `0a0da3f`, so
+no renumber. In the same integration the driver files adopt PLAN §2.6's wording: triggers refuse DML, the
+owner/superuser can bypass, every connection today is both. **O-4 is not closed** — unit 2 (roles,
+`REVOKE`, split credentials) waits for the human. LANES.md R-1 changes to `lane/<lane>-<unit>`, because a
+`lane/<lane>/<unit>` ref cannot coexist with `lane/<lane>` (lane o4's D-182).
+**Because:** All four R-4 conditions are evidenced; R-5 union check found no removed DECISIONS lines and
+no duplicate IDs.
+**Alternative not taken:** Holding the wording change for a separate checkpoint — `main` would claim "no
+triggers" while carrying them.
+**Reversal cost:** one migration (drop the triggers) plus a contract bump.
+**Confidence:** high on the merge; the bypass qualifier is load-bearing — never drop it.
 ## D-170 · O-4 acceptance criteria live in PLAN §0, not a separate SPEC.md
 **Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §6 J-1, approved by lane lead
 **Decided:** AC-O4-1…7 are defined in `.planning/journal-immutability/PLAN.md` §0, derived from SPEC §5 O-4 + D-108 + the lane BRIEF.
@@ -2902,3 +2916,13 @@ Then review → verify → CI on both legs → READY TO MERGE.
 - **Item 13** (offline architecture) must revisit whether tills need a real Postgres with role separation.
 - **The Danish-advisor question**, alongside U15: does detection suffice under bekendtgørelse § 64 stk. 3 / bogføringsloven § 15 nr. 1–2? Until answered, O-4 on the till is "partially closed by a temporary control", never "closed".
 **Reversal cost:** high if the advisor says detection does not suffice (till storage architecture). **Confidence:** n/a (the human's call; legal sufficiency is S-5 and open).
+## D-212 · Integration merges the lane's planning branch with its unit branch
+**Date:** 2026-10-01 · **Phase:** integration (R-5) · **Source:** review of `integrate/o4-1` (MEDIUM)
+**Decided:** `integrate/o4-1` also merges `origin/lane/o4` @ `9433694` (RESEARCH, PLAN, D-170…D-184,
+STATUS — planning only, no code). R-5 step 1 and the READY entry format now require the lane's planning
+head alongside the unit head.
+**Because:** The unit branch `9e0c3d4` carried the trigger code without D-170…D-184, which justify it;
+D-211's union check passed only because it ran against a ref that lacked them.
+**Alternative not taken:** Repointing citations at `lane/o4` — leaves `main` with code and no decisions.
+**Reversal cost:** cheap.
+**Confidence:** high.

@@ -207,6 +207,7 @@ describe('0001_event_core', () => {
     expect(applied).toEqual([
       { version: '0001_event_core', skipped: false },
       { version: '0002_saft_and_replay_corrections', skipped: false },
+      { version: '0003_journal_immutability', skipped: false },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
   });
@@ -218,10 +219,11 @@ describe('0001_event_core', () => {
     expect(second).toEqual([
       { version: '0001_event_core', skipped: true },
       { version: '0002_saft_and_replay_corrections', skipped: true },
+      { version: '0003_journal_immutability', skipped: true },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
     const recorded = await db.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations');
-    expect(recorded[0]?.n).toBe(2n);
+    expect(recorded[0]?.n).toBe(3n);
   });
 
   it('is idempotent as raw SQL too — applying the file twice by hand is safe', async () => {
@@ -232,6 +234,30 @@ describe('0001_event_core', () => {
     await db.query(sql);
 
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES.filter((t) => t !== 'schema_migrations'));
+  });
+
+  it('0003 is idempotent as raw SQL too — re-applying the trigger file by hand keeps all ten triggers ALWAYS-enabled', async () => {
+    const db = await freshDb();
+    await migrate(db);
+    const sql = await readFile(
+      new URL('../../db/migrations/0003_journal_immutability.sql', import.meta.url),
+      'utf8',
+    );
+
+    // `CREATE OR REPLACE TRIGGER` resets `tgenabled` to 'O'; the file's trailing `ENABLE ALWAYS`
+    // lines must put it back every time, or a re-apply would silently weaken the guard.
+    await db.query(sql);
+    await db.query(sql);
+
+    const triggers = await db.query<{ tgname: string; tgenabled: string }>(
+      `SELECT t.tgname, t.tgenabled::text AS tgenabled
+         FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE NOT t.tgisinternal AND n.nspname = 'public'
+        ORDER BY t.tgname`,
+    );
+    expect(triggers).toHaveLength(10);
+    expect(triggers.every((row) => row.tgenabled === 'A')).toBe(true);
   });
 
   it('refuses to run when an already-applied migration has been edited', async () => {
