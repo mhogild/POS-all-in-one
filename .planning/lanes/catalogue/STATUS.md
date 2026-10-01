@@ -1,7 +1,7 @@
 # STATUS — lane `catalogue`
 
 ## Now
-2026-10-01 — Phase 4 **plan** (tech-lead subagent) → `.planning/menu-catalogue/PLAN.md`, then reviewer check of RESEARCH+PLAN.
+2026-10-01 — Phase 5 **build** — U-C1 (schema + contract stub) on `lane/catalogue/u-c1`, worktree `pos-worktrees/catalogue-u-c1`.
 Stop condition: BRIEF exit (item 3 ACs met + merged + SUMMARY.md), an S-trigger with nothing else to
 move, or 3 failed gate rounds on one unit (R-8).
 
@@ -19,9 +19,15 @@ move, or 3 failed gate rounds on one unit (R-8).
   own sale line; item 3 changes no journal table and does not bump the contract; first schema unit =
   one migration (provisional `0003_catalogue.sql`, 10 new tables, no existing table touched).
 
+- Plan — `.planning/menu-catalogue/PLAN.md` (`352e476`, D-164…D-166); units U-C1…U-C6. Reviewer
+  check of RESEARCH+PLAN: **PASS-WITH-FIXES**, 9 fixes applied `1744632`/`409e6d4` (D-167). DoR met
+  for U-C1.
+
 ## READY TO MERGE
 
 ## For the driver
+- **Decision-ID range nearly exhausted:** D-140…D-167 used; only D-168/D-169 left for the whole build.
+  Requesting an extension block (e.g. D-230…D-249) for `catalogue`.
 - **Migration number clash:** `o4` is also building a `0003`. Our `0003_catalogue.sql` is provisional;
   renumber whichever merges second (R-2).
 - **saft lane / item 16 — SAF-T mapping finding (research, D-161 context):** technical description
@@ -74,12 +80,15 @@ Until answered the lane builds with the already-recorded VAT classes and the ass
 - *Yes →* add the answered guidance to the admin as help text. *No / restrict →* filter the class
   list (small change).
 
-**Q-S5-2 · Must a catalogue price change be journalled as a SAF-T "price change" event?**
+**Q-S5-2 · Must a catalogue price change — or a product/option description change — be journalled as a SAF-T event / kept as master-data history?**
 - *What we're doing:* price changes go to an append-only price-history table, not to the fiscal
   journal.
 - *If wrong:* the SAF-T export would lack required price-change events.
 - *Alternative:* add an 11th `journal_event` type now. That costs a migration, a contract bump and
   wider integration.
+- *Also:* names are edited in place with no history (renames are allowed: the sold line keeps its own
+  description, D-162). If Danish rules require a master-data change log, renames are unrecoverable.
+  Cheap to reverse now: nothing real is stored (in-memory admin, no production sales).
 - *Recommendation:* defer. The history table holds all the data, so a journal event can be emitted
   later without loss.
 - *Yes →* a follow-up unit adds the event type. *No →* nothing.
