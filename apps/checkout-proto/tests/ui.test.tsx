@@ -114,6 +114,65 @@ describe('AC-P9 the void mock, rendered', () => {
   });
 });
 
+describe('heuristic-pass r1 polish, rendered', () => {
+  it('A: a blocked tap shows the toast and pulses Tilføj / Annullér', () => {
+    const { container } = renderTill('A');
+    click(screen.getByText('Caffe latte'));
+    expect(container.querySelector('.foot-row.nudge')).toBeNull();
+    click(screen.getByText('Espresso'));
+    expect(screen.getByText('Tryk Tilføj eller Annullér først.')).toBeTruthy();
+    const row = container.querySelector('.foot-row.nudge') as HTMLElement;
+    expect(row).toBeTruthy();
+    expect(within(row).getByRole('button', { name: /Tilføj/ })).toBeTruthy();
+    expect(within(row).getByRole('button', { name: 'Annullér' })).toBeTruthy();
+  });
+
+  it('A: the edit footer puts Fjern linje on its own row above Annullér / Gem', () => {
+    const { container } = renderTill('A');
+    click(screen.getByText('Caffe latte'));
+    click(screen.getByRole('button', { name: /Tilføj/ }));
+    click(screen.getAllByTestId('basket-line')[0]!);
+    const rows = Array.from(container.querySelectorAll('.panel-foot .foot-row')).map((r) =>
+      Array.from(r.querySelectorAll('button')).map((b) => b.textContent),
+    );
+    expect(rows).toEqual([['Fjern linje'], ['Annullér', 'Gem']]);
+  });
+
+  it('B: the rail names the line being edited, so two identical lattes are distinguishable (O6)', () => {
+    renderTill('B');
+    click(screen.getByRole('button', { name: 'Caffe latte, Lille, 47,00 kr' }));
+    expect(screen.getByTestId('rail-title').textContent).toBe('Linje 1 · Caffe latte');
+    click(screen.getByRole('button', { name: 'Caffe latte, Lille, 47,00 kr' }));
+    expect(screen.getByTestId('rail-title').textContent).toBe('Linje 2 · Caffe latte');
+    click(screen.getAllByTestId('basket-line')[0]!);
+    expect(screen.getByTestId('rail-title').textContent).toBe('Linje 1 · Caffe latte');
+    expect(screen.getByRole('region', { name: 'Linje 1 · Caffe latte' })).toBeTruthy();
+  });
+
+  it('the facilitator ◀ ▶ live only inside the ⋯ menu; the bar shows the label read-only', () => {
+    const { engine, container } = renderTill('A');
+    const bar = container.querySelector('.topbar') as HTMLElement;
+    expect(bar.querySelector('[data-log-id="fac:next"]')).toBeNull();
+    expect(screen.getByTestId('order-label').textContent).toBe('Ordre O1');
+    click(screen.getByRole('button', { name: 'Mere' }));
+    const menu = screen.getByRole('menu');
+    click(within(menu).getByRole('button', { name: 'Ordrelabel frem' }));
+    expect(engine.state.orderLabel).toBe('O2');
+    expect(screen.getByTestId('order-label').textContent).toBe('Ordre O2');
+    expect(within(menu).getByTestId('menu-order-label').textContent).toBe('Ordre O2');
+    expect(menu.closest('[data-log-zone]')?.getAttribute('data-log-zone')).toBe('facilitator');
+  });
+
+  it('B: the default size segment is not drawn as selected; it carries only a small standard dot', () => {
+    const { container } = renderTill('B');
+    const segs = Array.from(container.querySelectorAll('[data-log-id^="tile:latte:seg:"]'));
+    expect(segs.map((s) => s.className)).toEqual(['seg', 'seg']);
+    expect(segs[0]!.querySelector('.seg-std')).toBeTruthy();
+    expect(segs[1]!.querySelector('.seg-std')).toBeNull();
+    expect(segs.every((s) => s.getAttribute('aria-pressed') === null)).toBe(true);
+  });
+});
+
 describe('AC-P6 variant B, rendered', () => {
   it('segments add instantly, the new line is selected, the rail applies chips at once', () => {
     const { container } = renderTill('B');

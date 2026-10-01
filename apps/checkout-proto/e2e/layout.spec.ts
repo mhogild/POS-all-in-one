@@ -32,8 +32,52 @@ async function assertTargets(page: Page) {
   }
   for (const b of await boxes(page, '.chip')) expect(b.h, `chip ${b.label}`).toBeGreaterThanOrEqual(48);
   for (const b of await boxes(page, '.tender')) expect(b.h, `tender ${b.label}`).toBeGreaterThanOrEqual(64);
-  for (const b of await boxes(page, '.seg')) expect(b.h, `segment ${b.label}`).toBeGreaterThanOrEqual(44);
+  for (const b of await boxes(page, '.seg')) expect(b.h, `segment ${b.label}`).toBeGreaterThanOrEqual(56); // §4.3
   for (const b of await boxes(page, '.btn.xl')) expect(b.h, `primary ${b.label}`).toBeGreaterThanOrEqual(72);
+}
+
+/**
+ * Heuristic pass r1: every tile label fits its box in at most 2 lines, and no word is split across
+ * lines except at a hyphen (soft or hard) or a space. Best effort: walks the characters of each
+ * label's text with a Range and looks at where the line top changes.
+ */
+async function tileLabelsClean(page: Page) {
+  const problems = await page.$$eval('.tile-label', (els) =>
+    (els as HTMLElement[]).flatMap((el) => {
+      const out: string[] = [];
+      const cs = getComputedStyle(el);
+      const lines = Math.round(el.scrollHeight / parseFloat(cs.lineHeight));
+      const text = el.textContent ?? '';
+      if (lines > 2) out.push(`${text}: ${lines} lines`);
+      if (el.scrollWidth > el.clientWidth + 1) out.push(`${text}: overflows horizontally`);
+      const box = el.getBoundingClientRect();
+      const tile = el.closest('.tile') as HTMLElement;
+      if (box.bottom > tile.getBoundingClientRect().bottom) out.push(`${text}: below the tile`);
+      const node = el.firstChild;
+      if (node && node.nodeType === 3) {
+        const range = document.createRange();
+        let prevTop: number | null = null;
+        for (let i = 0; i < text.length; i++) {
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          // A character next to a rendered soft hyphen can report two rects; the last is where it sits.
+          const rects = range.getClientRects();
+          const r = rects[rects.length - 1];
+          if (!r || r.width === 0) continue; // soft hyphens and collapsed spaces have no box
+          if (prevTop !== null && r.top > prevTop + 2) {
+            const before = text.slice(0, i).replace(/\u00ad$/, '-');
+            const prevChar = before[before.length - 1] ?? '';
+            if (![' ', '-', '\u00ad'].includes(prevChar) && text[i] !== ' ') {
+              out.push(`${text.replace(/\u00ad/g, '')}: split without a hyphen before "${text.slice(i)}"`);
+            }
+          }
+          prevTop = r.top;
+        }
+      }
+      return out;
+    }),
+  );
+  expect(problems).toEqual([]);
 }
 
 async function selectCategory(page: Page, id: string) {
@@ -64,6 +108,31 @@ test('A @ 1024x768: Tilføj stays on one line up to a 4-digit total (qty 20)', a
 });
 
 for (const vp of VIEWPORTS) {
+  test(`toasts stay over the grid, clear of the option column and basket @ ${vp.width}x${vp.height}`, async ({ page }) => {
+    await page.setViewportSize(vp);
+    await startSession(page, { v: 'A', b: 0 });
+    const clear = async () => {
+      const r = await page.evaluate(() => {
+        const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+        const t = box('.toast');
+        const overlaps = (o: DOMRect) => !(t.right <= o.left || t.left >= o.right || t.bottom <= o.top || t.top >= o.bottom);
+        return { column: overlaps(box('.column')), basket: overlaps(box('.basket')), left: t.left };
+      });
+      expect(r).toMatchObject({ column: false, basket: false });
+      expect(r.left).toBeGreaterThanOrEqual(0);
+    };
+    await page.locator('[data-log-id="tile:latte"]').click();
+    await page.locator('[data-log-id="tile:mocha"]').click({ force: true }); // blocked by the open sheet
+    await expect(page.locator('.toast')).toHaveText('Tryk Tilføj eller Annullér først.');
+    await clear();
+    await page.locator('[data-log-id="sheet:add"]').click();
+    await page.locator('[data-log-id="tender:card"]').click();
+    await page.getByTestId('commit').click();
+    await page.locator('[data-log-id="tile:mocha"]').click({ force: true }); // blocked: finalised
+    await expect(page.locator('.toast')).toContainText('Salget er afsluttet.');
+    await clear();
+  });
+
   for (const variant of ['A', 'B'] as const) {
     test(`${variant} @ ${vp.width}x${vp.height}: every category, every option panel, finalised state`, async ({ page }) => {
       await page.setViewportSize(vp);
@@ -73,6 +142,8 @@ for (const vp of VIEWPORTS) {
         await selectCategory(page, c.id);
         await noPageScroll(page);
         await assertTargets(page);
+        await page.screenshot({ path: `e2e-screens/grid-${variant}-${vp.width}-${c.id}.png` });
+        await tileLabelsClean(page);
       }
 
       // Open every item that has option groups: A's sheet, B's rail.
@@ -85,7 +156,14 @@ for (const vp of VIEWPORTS) {
         await assertTargets(page);
         if (variant === 'A') {
           await addButtonOneLine(page);
-          await page.locator('[data-log-id="sheet:cancel"]').click();
+          // Edit mode has a taller footer (Fjern linje on its own row): it must still fit.
+          await page.locator('[data-log-id="sheet:add"]').click();
+          await page.getByTestId('basket-line').last().click();
+          await expect(page.locator('[data-log-id="sheet:remove"]')).toBeVisible();
+          await noPageScroll(page);
+          await columnFits(page);
+          await assertTargets(page);
+          await page.locator('[data-log-id="sheet:remove"]').click();
         } else await page.locator('[data-log-id="rail:remove"]').click();
       }
 

@@ -281,6 +281,29 @@ describe('AC-P8 finalisation (§5)', () => {
     expect(engine.state.tender).toBe('card');
     expect(ofType(log, 'tap.blocked').map((e) => e.zone)).toEqual(['finalise', 'basket', 'tender']);
   });
+
+  it('A: a tap blocked by the open sheet is never silent — toast + pulse on every blocked zone', () => {
+    const { engine, log } = makeEngine('A');
+    engine.tapTile('cola');
+    const line = engine.state.lines[0]!.lineId;
+    engine.tapTile('latte'); // sheet open
+    expect(engine.state.nudge).toBe(0);
+    engine.tapTile('espresso');
+    expect(engine.state.toast).toMatchObject({ id: 'sheet-open', text: 'Tryk Tilføj eller Annullér først.' });
+    expect(engine.state.nudge).toBe(1);
+    engine.selectCategory('kage');
+    engine.tapLine(line);
+    engine.selectTender('card');
+    engine.finalise();
+    engine.clearBasket();
+    expect(engine.state.nudge).toBe(6);
+    expect(ofType(log, 'toast.shown').map((e) => e.id)).toEqual(Array(6).fill('sheet-open'));
+    expect(ofType(log, 'tap.blocked').map((e) => e.zone)).toEqual(['grid', 'tabs', 'basket-line', 'tender', 'finalise', 'basket']);
+    expect(COPY.toastSheetOpen).toBe('Tryk Tilføj eller Annullér først.');
+    // Nothing else changed: the sheet is still open on the latte, the basket still holds the cola.
+    expect(engine.state.sheet?.itemId).toBe('latte');
+    expect(engine.state.lines.map((l) => l.itemId)).toEqual(['cola']);
+  });
 });
 
 describe('AC-P9 void mock (§5.4): UI only', () => {

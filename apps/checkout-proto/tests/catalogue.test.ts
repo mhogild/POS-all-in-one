@@ -78,6 +78,18 @@ describe('AC-P4 menu = DISCOVERY.md §2', () => {
   });
 });
 
+describe('display-only tile labels (heuristic pass r1)', () => {
+  it('exactly four items carry a tileLabel; their ids, canonical labels and prices are unchanged', () => {
+    const withTile = ITEMS.filter((i) => i.tileLabel !== undefined).map((i) => [i.id, i.label, i.tileLabel, i.basePriceOre]);
+    expect(withTile).toEqual([
+      ['smoothie', 'Smoothie jordbær & banan', 'Smoothie jordbær-banan', 5500],
+      ['sw_kylling', 'Sandwich kylling & pesto', 'Kyllingesandwich', 7500],
+      ['sw_serrano', 'Sandwich serrano & mozzarella', 'Serranosandwich', 7900],
+      ['sw_avocado', 'Sandwich avocado & hummus', 'Avocadosandwich', 7200],
+    ]);
+  });
+});
+
 describe('§2.2 selection rules', () => {
   it('required single: tapping the selected option does nothing', () => {
     const c = defaultChoices(idx, 'latte');

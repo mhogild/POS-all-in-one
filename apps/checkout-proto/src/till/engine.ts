@@ -40,7 +40,7 @@ export interface FinalisedSale {
 }
 
 export interface ToastState {
-  id: 'finalised-grid' | 'finalised-line';
+  id: 'finalised-grid' | 'finalised-line' | 'sheet-open';
   text: string;
   nonce: number;
 }
@@ -61,6 +61,8 @@ export interface TillState {
   voidOpen: boolean;
   toast: ToastState | null;
   shake: { groupId: string; optionId: string; nonce: number } | null;
+  /** Variant A: bumped when a tap is blocked by the open sheet; the sheet's buttons pulse (≤150 ms). */
+  nudge: number;
 }
 
 export type CommitState =
@@ -97,6 +99,7 @@ export class TillEngine {
       voidOpen: false,
       toast: null,
       shake: null,
+      nudge: 0,
     };
     this.logger.orderLabel = this.s.orderLabel;
     this.logger.emit({ type: 'session.started' });
@@ -159,6 +162,16 @@ export class TillEngine {
     this.logger.emit({ type: 'tap.blocked', zone, reason });
   }
 
+  /**
+   * Variant A's open sheet blocks the rest of the till (D-128 (1)). The block is never silent: the
+   * sheet's Tilføj / Annullér pulse and a toast says what to do.
+   */
+  private sheetBlocked(zone: BlockedZone): void {
+    this.blocked(zone, 'sheet-open');
+    this.toast('sheet-open', COPY.toastSheetOpen);
+    this.set({ nudge: this.s.nudge + 1 });
+  }
+
   private toast(id: ToastState['id'], text: string): void {
     this.logger.emit({ type: 'toast.shown', id });
     this.set({ toast: { id, text, nonce: ++this.nonce } });
@@ -176,7 +189,7 @@ export class TillEngine {
       return false;
     }
     if (this.s.sheet) {
-      this.blocked(zone, 'sheet-open');
+      this.sheetBlocked(zone);
       return false;
     }
     return true;
@@ -235,7 +248,7 @@ export class TillEngine {
       return;
     }
     if (this.s.sheet) {
-      this.blocked('basket-line', 'sheet-open');
+      this.sheetBlocked('basket-line');
       return;
     }
     const line = this.s.lines.find((l) => l.lineId === lineId);
@@ -258,7 +271,7 @@ export class TillEngine {
   clearBasket(): void {
     if (this.s.finalised) return; // not rendered in the finalised state
     if (this.s.sheet) {
-      this.blocked('basket', 'sheet-open');
+      this.sheetBlocked('basket');
       return;
     }
     if (this.s.lines.length === 0) return;
@@ -364,7 +377,7 @@ export class TillEngine {
   selectTender(tender: TenderId): void {
     if (this.s.finalised) return;
     if (this.s.sheet) {
-      this.blocked('tender', 'sheet-open');
+      this.sheetBlocked('tender');
       return;
     }
     const previous = this.s.tender;
@@ -376,7 +389,7 @@ export class TillEngine {
   finalise(): void {
     if (this.s.finalised) return;
     if (this.s.sheet) {
-      this.blocked('finalise', 'sheet-open');
+      this.sheetBlocked('finalise');
       return;
     }
     const c = this.commit;

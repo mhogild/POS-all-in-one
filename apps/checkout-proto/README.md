@@ -40,11 +40,14 @@ Design target: tablet landscape **1180 × 820** and **1024 × 768**, no page scr
 2. Enter the **Deltagerkode** (`P01`–`P99`), pick **Blok** (0 = practice, unscored; 1; 2) and
    **Variant**. For blocks 1 and 2 the variant is preselected from the counterbalancing rule (odd code:
    A then B; even: B then A). Tap **Start session**.
-3. The top-right strip is the facilitator's: `Ordre O4` shows the current order label, ◀ ▶ re-label
-   the current interval (e.g. back to E2 for a re-ring, §5.5), and **⋯** holds **Eksportér log (JSON)**
-   and **Afslut session**. Because ◀ ▶ re-label the *whole* current interval, a ◀ ▶ tap while a
-   finalised sale is on screen moves **that sale** to the new label: use it only to correct that sale's
-   label. To skip an order, tap **Næste ordre** first, *then* ▶.
+3. The top-right corner is the facilitator's. `Ordre O4` (small, grey, read-only) shows the current
+   order label. **⋯** opens the facilitator menu: a row **Ordre O4 ◀ ▶** that re-labels the current
+   interval (e.g. back to E2 for a re-ring, §5.5), then **Eksportér log (JSON)** and **Afslut session**.
+   ◀ ▶ sit inside the menu, not on the bar, so a participant cannot mis-tap them; the menu stays open
+   while you press ◀ ▶ and closes on Escape or a tap outside it. All of it logs as zone `facilitator`.
+   Because ◀ ▶ re-label the *whole* current interval, a ◀ ▶ tap while a finalised sale is on screen
+   moves **that sale** to the new label: use it only to correct that sale's label. To skip an order,
+   tap **Næste ordre** first, *then* open **⋯** and tap ▶.
 4. The participant works the till; **Næste ordre** (after each finalised sale) starts the next interval.
 
 ## Export a log
@@ -121,9 +124,26 @@ screenshots of the key states to `e2e-screens/` (git-ignored) for a visual check
   counted for typical labels only (§6.4 step 7); further E2 sales are `e2.laterSales`.
 - **`PROTO_E2E_PORT`** overrides the e2e preview port (default 4174) so the suite can run while
   another worktree holds 4174; it is still 127.0.0.1 with `strictPort`.
+- **Variant A never blocks silently.** A tap the open sheet blocks shows the toast "Tryk Tilføj eller
+  Annullér først." (logged `toast.shown {id:'sheet-open'}`) and pulses Tilføj / Annullér for 150 ms.
+  Toasts sit over the item grid so they never cover the option column or the basket.
+- **Tile labels never break mid-word.** `hyphens: manual` with display-only soft hyphens for Danish
+  compounds (`src/ui/parts.tsx`); Chrome's automatic hyphenation was tried and broke words wrongly
+  (`jordb-ær`). A label that needs a 3rd line drops from 17 to 15 px. Four items have a display-only
+  `tileLabel` because even 15 px needs 3 lines at 1024 × 768: Kyllingesandwich, Serranosandwich,
+  Avocadosandwich, Smoothie jordbær-banan. Ids, canonical labels, prices, basket lines and scoring
+  are unchanged.
+- **Variant B segments are 56 px** (§4.3) and the default segment is drawn like the others, with a
+  small dot as its "standard" marker, so it does not read as already selected.
+- **Variant A edit footer:** Fjern linje has its own full-width row above Annullér / Gem. To keep every
+  option visible at 1024 × 768 without widening the column, edit mode uses a more compact footer
+  (44 px stepper and Fjern linje, 56 px Annullér / Gem) and tighter group headers. Add mode is unchanged.
+- **Variant B rail header** names the line: "Linje 2 · Caffe latte" (position in the basket).
 
 ## Copy not given by DISCOVERY.md (marked `(proto)` in `src/copy.ts`)
 
 Empty basket "Tryk på en vare for at starte.", the multi-group cap " · maks. N", start-screen title,
-code help text, block caption "0 · Øvelse", the schedule line, the recovery note, the end screen, and
-aria-labels (Færre / Flere, Ordrelabel tilbage / frem, Mere). Review them with the session kit.
+code help text, block caption "0 · Øvelse", the schedule line, the recovery note, the end screen, the
+sheet-open toast "Tryk Tilføj eller Annullér først.", the rail title "Linje N · …", the four tile
+labels above, and aria-labels (Færre / Flere, Ordrelabel tilbage / frem, Ret ordrelabel, Mere).
+Review them with the session kit.

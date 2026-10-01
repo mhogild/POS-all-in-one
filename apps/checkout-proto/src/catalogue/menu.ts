@@ -116,7 +116,7 @@ export const ITEMS: Item[] = [
   item('icedchai', 'Iced chai', 'kolde', 52, ['milk', 'syrup']),
   item('lemonade', 'Hjemmelavet lemonade', 'kolde', 42),
   item('appelsin', 'Appelsinjuice', 'kolde', 35, ['size_juice']),
-  item('smoothie', 'Smoothie jordbær & banan', 'kolde', 55),
+  { ...item('smoothie', 'Smoothie jordbær & banan', 'kolde', 55), tileLabel: 'Smoothie jordbær-banan' },
   item('kombucha', 'Kombucha', 'kolde', 42),
   item('cola', 'Coca-Cola', 'kolde', 28),
   item('colazero', 'Coca-Cola Zero', 'kolde', 28),
@@ -138,9 +138,11 @@ export const ITEMS: Item[] = [
   item('havregryn', 'Havregrynskugle', 'kage', 15),
   item('chips', 'Chips, havsalt', 'kage', 25),
   // 40–46 Frokost
-  item('sw_kylling', 'Sandwich kylling & pesto', 'frokost', 75, ['no_kylling', 'sw_add']),
-  item('sw_serrano', 'Sandwich serrano & mozzarella', 'frokost', 79, ['no_serrano']),
-  item('sw_avocado', 'Sandwich avocado & hummus', 'frokost', 72, ['no_avocado']),
+  // tileLabel: display-only, so the tile fits 2 lines at 1024 × 768 (heuristic pass r1). Basket line,
+  // sheet and scoring keep the full label.
+  { ...item('sw_kylling', 'Sandwich kylling & pesto', 'frokost', 75, ['no_kylling', 'sw_add']), tileLabel: 'Kyllingesandwich' },
+  { ...item('sw_serrano', 'Sandwich serrano & mozzarella', 'frokost', 79, ['no_serrano']), tileLabel: 'Serranosandwich' },
+  { ...item('sw_avocado', 'Sandwich avocado & hummus', 'frokost', 72, ['no_avocado']), tileLabel: 'Avocadosandwich' },
   item('sw_tun', 'Tunsandwich', 'frokost', 75, ['no_tun', 'sw_add']),
   item('toast', 'Toast', 'frokost', 55, ['toast_fill']),
   item('rugbrod_avo', 'Avocado på rugbrød', 'frokost', 65, ['no_rugbrod', 'egg_add']),

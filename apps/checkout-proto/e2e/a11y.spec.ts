@@ -33,6 +33,29 @@ test('axe: start, A building + sheet, B rail, finalised, void mock', async ({ pa
   await axe(page, 'B rail');
 });
 
+test('axe best practice: one main landmark and an h1 on the start screen and the till', async ({ page }) => {
+  for (const state of ['start', 'till'] as const) {
+    if (state === 'start') await page.goto('/?p=P01&v=B&b=1');
+    else await page.getByTestId('start').click();
+    const r = await new AxeBuilder({ page }).withRules(['landmark-one-main', 'page-has-heading-one', 'aria-prohibited-attr', 'landmark-unique']).analyze();
+    expect(r.violations.map((v) => v.id), state).toEqual([]);
+  }
+  await page.locator('[data-log-id="tile:latte:seg:lille"]').click();
+  const r = await new AxeBuilder({ page }).withRules(['aria-prohibited-attr']).analyze();
+  expect(r.violations.map((v) => v.id), 'rail open').toEqual([]);
+});
+
+test('B: the default segment is drawn exactly like the other segment', async ({ page }) => {
+  await startSession(page, { v: 'B', b: 1 });
+  const styles = await page.$$eval('[data-log-id^="tile:latte:seg:"]', (els) =>
+    els.map((e) => {
+      const s = getComputedStyle(e);
+      return [s.borderTopWidth, s.borderTopColor, s.backgroundColor, s.outlineStyle].join(' ');
+    }),
+  );
+  expect(styles[0]).toBe(styles[1]);
+});
+
 test('readable text sizes and touch-action', async ({ page }) => {
   await startSession(page, { v: 'B', b: 1 });
   await page.locator('[data-log-id="tile:latte:seg:stor"]').click();
@@ -44,7 +67,7 @@ test('readable text sizes and touch-action', async ({ page }) => {
       const size = parseFloat(getComputedStyle(el).fontSize);
       // Body copy >= 15 px. Allowed smaller: the 13 px facilitator strip (§6.3), group headers,
       // chip price deltas, the max-hint, and the badges/chips that are uppercase labels.
-      const allowed = el.closest('.fac-label, .group-head, .chip-delta, .chip-tick, .badge-proto, .chip-registered, .void-badge');
+      const allowed = el.closest('.fac-label, .group-head, .chip-delta, .chip-tick, .badge-proto, .chip-registered, .void-badge, .seg-std');
       if (size < 15 && !allowed) tooSmall.push(`${el.className || el.tagName}: ${size}px "${(el.textContent ?? '').trim().slice(0, 20)}"`);
     }
     return { tooSmall, touch: getComputedStyle(document.body).touchAction };

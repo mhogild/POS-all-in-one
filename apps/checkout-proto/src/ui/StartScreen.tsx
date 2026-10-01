@@ -44,7 +44,7 @@ export function StartScreen({
   const v2 = counterbalancedVariant(code, 2);
 
   return (
-    <div className="start">
+    <main className="start">
       <form
         className="start-card"
         onSubmit={(e) => {
@@ -137,13 +137,13 @@ export function StartScreen({
           {COPY.start}
         </button>
       </form>
-    </div>
+    </main>
   );
 }
 
 export function EndedScreen({ onExport, onNew }: { onExport(): void; onNew(): void }) {
   return (
-    <div className="start">
+    <main className="start">
       <div className="start-card">
         <h1>{COPY.endedTitle}</h1>
         <p className="field-help">{COPY.endedBody}</p>
@@ -154,6 +154,6 @@ export function EndedScreen({ onExport, onNew }: { onExport(): void; onNew(): vo
           {COPY.newSession}
         </button>
       </div>
-    </div>
+    </main>
   );
 }

@@ -143,6 +143,7 @@ button {
 }
 
 .brand-name {
+  margin: 0;
   font-size: 18px;
   font-weight: 700;
   letter-spacing: 0.01em;
@@ -318,15 +319,23 @@ button.tile:active,
   background: var(--surface-2);
 }
 
+/* Never break a word without a hyphen: soft hyphens from the display dictionary (parts.tsx) and
+   nothing else: hyphens is manual because Chrome's automatic hyphenation broke Danish words wrongly
+   (jordb-ær, Appelsinj-uice). A label needing a 3rd line drops to 15 px (TileLabel). */
 .tile-label {
+  display: block;
+  max-width: 100%;
   font-size: 17px;
   font-weight: 650;
   line-height: 1.2;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: manual;
+  -webkit-hyphens: manual;
+}
+
+.tile-label.small {
+  font-size: 15px;
 }
 
 .tile-price {
@@ -352,7 +361,7 @@ button.tile:active,
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   gap: 6px;
-  height: 56px;
+  height: 62px; /* 56 px segments + 6 px bottom inset (§4.3) */
   padding: 0 6px 6px 12px;
 }
 
@@ -368,8 +377,15 @@ button.tile:active,
   min-width: 0;
 }
 
-.seg.default {
-  border: 2px solid var(--ink);
+/* The default segment is NOT shown as selected: same look as the others, plus a small dot. */
+.seg-std {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-3);
+  margin-right: 5px;
+  vertical-align: 2px;
 }
 
 .seg:active {
@@ -396,7 +412,8 @@ button.tile:active,
 
 .column-empty {
   flex: 1;
-  border: 1.5px dashed var(--line);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   display: grid;
   place-items: center;
@@ -610,8 +627,8 @@ button.tile:active,
   grid-template-columns: auto minmax(0, 1fr);
 }
 
-.foot-row.three {
-  grid-template-columns: 1fr 1fr 1fr;
+.foot-row.halves {
+  grid-template-columns: 1fr 1fr;
 }
 
 /* ── buttons ────────────────────────────────────────────────────────────────────────────────── */
@@ -946,13 +963,17 @@ button.tile:active,
 }
 
 /* ── toast ──────────────────────────────────────────────────────────────────────────────────── */
+/* Centred over the item grid only, so it never covers the option column (Tilføj / Annullér) or
+   the basket it is talking about. */
 .toast {
+  --grid-w: calc(100vw - var(--basket) - var(--col) - 4 * var(--gap));
   position: fixed;
-  left: calc((100vw - var(--basket) - var(--gap)) / 2);
+  left: calc(var(--gap) + var(--grid-w) / 2);
   bottom: 28px;
   transform: translateX(-50%);
   z-index: 40;
-  max-width: min(560px, 60vw);
+  width: max-content;
+  max-width: calc(var(--grid-w) - 16px);
   background: var(--ink);
   color: #fff;
   font-size: 17px;
@@ -1141,4 +1162,72 @@ button.tile:active,
   white-space: nowrap;
   font-size: 16px;
   padding: 0 8px;
+}
+
+/* Facilitator re-label row inside the ⋯ menu (§6.3). */
+.menu-relabel {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 6px 14px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.menu-relabel-label {
+  flex: 1;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.menu-relabel .fac-btn {
+  border: 1px solid var(--line);
+}
+
+/* Variant A: a tap blocked by the open sheet pulses its buttons once (≤150 ms, AC-P20). */
+.foot-row.nudge .btn {
+  animation: nudge 150ms ease-out;
+}
+
+@keyframes nudge {
+  0% {
+    box-shadow: 0 0 0 0 rgba(29, 95, 209, 0.9);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(29, 95, 209, 0.9);
+    transform: scale(1.03);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(29, 95, 209, 0);
+    transform: scale(1);
+  }
+}
+
+/* Variant A edit mode: Fjern linje gets its own full-width row (lane review r3 #8). To keep every
+   option visible at 1024 × 768 without widening the column, the edit footer is more compact:
+   44 px stepper and Fjern linje (the AC-P16 floor), 56 px Annullér / Gem. Add mode is unchanged. */
+.sheet.edit .panel-foot {
+  gap: 4px;
+  padding: 4px 8px 6px;
+}
+
+.sheet.edit .step,
+.sheet.edit .btn.destructive {
+  min-height: 44px;
+  height: 44px;
+}
+
+.sheet.edit .foot-row.halves .btn {
+  min-height: 56px;
+}
+
+.sheet.edit .groups {
+  gap: 2px;
+}
+
+.sheet.edit .group-head {
+  margin: 1px 0 2px;
+  line-height: 15px;
 }

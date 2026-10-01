@@ -18,6 +18,7 @@ export const COPY = {
   facilitatorPrev: 'Ordrelabel tilbage', // (proto) aria-label
   facilitatorNext: 'Ordrelabel frem', // (proto) aria-label
   menu: 'Mere', // (proto) aria-label for "⋯"
+  facilitatorRelabel: 'Ret ordrelabel', // (proto) aria group label inside the ⋯ menu
   exportLog: 'Eksportér log (JSON)', // §6.3
   endSession: 'Afslut session', // §6.2
 
@@ -62,8 +63,11 @@ export const COPY = {
   save: 'Gem',
   removeLine: 'Fjern linje',
 
+  toastSheetOpen: 'Tryk Tilføj eller Annullér først.', // (proto) Variant A: tap blocked by the open sheet
+
   // Variant B rail (§4.3)
   railHint: 'Tryk på en linje for at ændre den',
+  railTitle: (lineNo: number, label: string) => `Linje ${lineNo} · ${label}`, // (proto) names the line being edited
   maxHint: (n: number) => ` · maks. ${n}`, // (proto) multi groups with a cap below the option count
 
   // Start screen (§4.4) — facilitator-facing

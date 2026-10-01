@@ -1,11 +1,11 @@
 // The till screen (§4.1 shared layout). Variant A and B differ only in the tile and the option
 // column; everything else is identical so the only thing measured is the modifier pattern.
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { formatAmount, formatKr, lineDetail } from '../catalogue/pricing';
 import type { Item, TenderId } from '../catalogue/types';
 import { COPY, TENDER_LABEL } from '../copy';
 import { QTY_MAX, QTY_MIN, type TillEngine } from '../till/engine';
-import { Check, GroupChips, LockIcon, Stepper, categoryStyle } from './parts';
+import { Check, GroupChips, LockIcon, Stepper, breakable, categoryStyle } from './parts';
 
 const TENDERS: TenderId[] = ['card', 'mobilepay', 'cash'];
 const TOAST_MS = 2500;
@@ -94,33 +94,13 @@ function TopBar({ engine, onExport, onEnd, inert }: { engine: TillEngine; onExpo
   return (
     <header className="topbar" data-log-zone="facilitator" inert={inert}>
       <div className="brand">
-        <span className="brand-name">{COPY.tillName}</span>
+        <h1 className="brand-name">{COPY.tillName}</h1>
         <span className="badge-proto">{COPY.prototypeBadge}</span>
       </div>
       <div className="fac">
         <span className="fac-label num" data-testid="order-label">
           {COPY.facilitatorOrder(s.orderLabel)}
         </span>
-        <button
-          type="button"
-          className="fac-btn"
-          aria-label={COPY.facilitatorPrev}
-          aria-disabled={!hasSeq}
-          data-log-id="fac:prev"
-          onClick={() => engine.relabel(-1)}
-        >
-          ◀
-        </button>
-        <button
-          type="button"
-          className="fac-btn"
-          aria-label={COPY.facilitatorNext}
-          aria-disabled={!hasSeq}
-          data-log-id="fac:next"
-          onClick={() => engine.relabel(1)}
-        >
-          ▶
-        </button>
         <div className="menu-wrap" ref={menuRef}>
           <button
             type="button"
@@ -135,6 +115,33 @@ function TopBar({ engine, onExport, onEnd, inert }: { engine: TillEngine; onExpo
           </button>
           {menuOpen ? (
             <div className="menu" role="menu">
+              {/* Facilitator only (§6.3): re-label the current interval. Off the always-visible bar so a
+                  participant cannot mis-tap it; still zone "facilitator". */}
+              <div className="menu-relabel" role="group" aria-label={COPY.facilitatorRelabel}>
+                <span className="menu-relabel-label num" data-testid="menu-order-label">
+                  {COPY.facilitatorOrder(s.orderLabel)}
+                </span>
+                <button
+                  type="button"
+                  className="fac-btn"
+                  aria-label={COPY.facilitatorPrev}
+                  aria-disabled={!hasSeq}
+                  data-log-id="fac:prev"
+                  onClick={() => engine.relabel(-1)}
+                >
+                  ◀
+                </button>
+                <button
+                  type="button"
+                  className="fac-btn"
+                  aria-label={COPY.facilitatorNext}
+                  aria-disabled={!hasSeq}
+                  data-log-id="fac:next"
+                  onClick={() => engine.relabel(1)}
+                >
+                  ▶
+                </button>
+              </div>
               <button
                 type="button"
                 role="menuitem"
@@ -165,6 +172,32 @@ function TopBar({ engine, onExport, onEnd, inert }: { engine: TillEngine; onExpo
   );
 }
 
+/**
+ * A tile label: Danish compounds get display-only soft hyphens (breakable), hyphens are manual so
+ * the browser never breaks a word anywhere else, and a label that would need a third
+ * line, or overflow, drops one font step (17 → 15 px). Re-measured on resize.
+ */
+function TileLabel({ text }: { text: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      el.classList.remove('small');
+      const lines = () => Math.round(el.scrollHeight / parseFloat(getComputedStyle(el).lineHeight));
+      if (lines() > 2 || el.scrollWidth > el.clientWidth) el.classList.add('small');
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [text]);
+  return (
+    <span className="tile-label" ref={ref}>
+      {breakable(text)}
+    </span>
+  );
+}
+
 function Tile({ engine, item, locked }: { engine: TillEngine; item: Item; locked: boolean }) {
   const variantGroup = item.groupIds.map((g) => engine.idx.group(g)).find((g) => g.kind === 'variant');
   const segmented = engine.state.variant === 'B' && variantGroup !== undefined;
@@ -179,7 +212,7 @@ function Tile({ engine, item, locked }: { engine: TillEngine; item: Item; locked
         data-log-id={`tile:${item.id}`}
         onClick={() => engine.tapTile(item.id, 'tile')}
       >
-        <span className="tile-label">{item.label}</span>
+        <TileLabel text={item.tileLabel ?? item.label} />
         <span className="tile-price num">{formatKr(item.basePriceOre)}</span>
       </button>
     );
@@ -197,20 +230,23 @@ function Tile({ engine, item, locked }: { engine: TillEngine; item: Item; locked
         data-log-id={`tile:${item.id}`}
         onClick={() => engine.tapTile(item.id, 'tile')}
       >
-        <span className="tile-label">{item.label}</span>
+        <TileLabel text={item.tileLabel ?? item.label} />
       </button>
       <div className="segs">
         {variantGroup.options.map((o) => (
           <button
             key={o.id}
             type="button"
-            className={`seg${o.id === def ? ' default' : ''}`}
+            className="seg"
             aria-disabled={locked}
             aria-label={`${item.label}, ${o.label}, ${formatKr(item.basePriceOre + o.priceDeltaOre)}`}
             data-log-id={`tile:${item.id}:seg:${o.id}`}
             onClick={() => engine.tapTile(item.id, 'segment', o.id)}
           >
-            <span className="seg-label">{o.label}</span>{' '}
+            <span className="seg-label">
+              {o.id === def ? <span className="seg-std" aria-hidden="true" /> : null}
+              {o.label}
+            </span>{' '}
             <span className="seg-price num">{wholeKr(item.basePriceOre + o.priceDeltaOre)}</span>
           </button>
         ))}
@@ -232,7 +268,7 @@ function Sheet({ engine }: { engine: TillEngine }) {
   const unit = engine.sheetUnitOre ?? 0;
   const total = engine.sheetTotalOre ?? 0;
   return (
-    <div className="panel sheet" aria-label={item.label}>
+    <div className={`panel sheet${sh.mode === 'edit' ? ' edit' : ''}`} role="region" aria-label={item.label}>
       <h2 className="panel-head">
         <span className="panel-title">{item.label}</span>
         <span className="panel-price num">{formatKr(unit)}</span>
@@ -257,7 +293,7 @@ function Sheet({ engine }: { engine: TillEngine }) {
           onInc={() => engine.sheetQty(1)}
         />
         {sh.mode === 'add' ? (
-          <div className="foot-row two">
+          <div className={`foot-row two${s.nudge > 0 ? ' nudge' : ''}`} key={`add-${s.nudge}`}>
             <button type="button" className="btn secondary" data-log-id="sheet:cancel" onClick={() => engine.sheetCancel()}>
               {COPY.cancel}
             </button>
@@ -268,17 +304,21 @@ function Sheet({ engine }: { engine: TillEngine }) {
             </button>
           </div>
         ) : (
-          <div className="foot-row three">
-            <button type="button" className="btn destructive" data-log-id="sheet:remove" onClick={() => engine.sheetRemove()}>
-              {COPY.removeLine}
-            </button>
-            <button type="button" className="btn secondary" data-log-id="sheet:cancel" onClick={() => engine.sheetCancel()}>
-              {COPY.cancel}
-            </button>
-            <button type="button" className="btn primary tall" data-log-id="sheet:save" onClick={() => engine.sheetCommit()}>
-              {COPY.save}
-            </button>
-          </div>
+          <>
+            <div className="foot-row one">
+              <button type="button" className="btn destructive" data-log-id="sheet:remove" onClick={() => engine.sheetRemove()}>
+                {COPY.removeLine}
+              </button>
+            </div>
+            <div className={`foot-row halves${s.nudge > 0 ? ' nudge' : ''}`} key={`edit-${s.nudge}`}>
+              <button type="button" className="btn secondary" data-log-id="sheet:cancel" onClick={() => engine.sheetCancel()}>
+                {COPY.cancel}
+              </button>
+              <button type="button" className="btn primary tall" data-log-id="sheet:save" onClick={() => engine.sheetCommit()}>
+                {COPY.save}
+              </button>
+            </div>
+          </>
         )}
       </div>
     </div>
@@ -298,10 +338,14 @@ function Rail({ engine }: { engine: TillEngine }) {
   }
   const item = engine.idx.item(line.itemId);
   const snap = engine.snapshot(line);
+  const lineNo = s.lines.findIndex((l) => l.lineId === line.lineId) + 1; // position in the basket
+  const title = COPY.railTitle(lineNo, item.label);
   return (
-    <div className="panel rail" aria-label={item.label}>
+    <div className="panel rail" role="region" aria-label={title}>
       <h2 className="panel-head">
-        <span className="panel-title">{item.label}</span>
+        <span className="panel-title" data-testid="rail-title">
+          {title}
+        </span>
         <span className="panel-price num">{formatKr(snap.unitPriceOre)}</span>
       </h2>
       <div className="panel-body">

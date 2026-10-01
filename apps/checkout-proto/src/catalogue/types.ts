@@ -28,6 +28,8 @@ export interface OptionGroup {
 export interface Item {
   id: string; // ASCII, stable
   label: string; // Danish tile/line label
+  /** Display-only shorter tile text when `label` cannot fit a tile in 2 lines at 1024 × 768. Never scored. */
+  tileLabel?: string;
   categoryId: string;
   basePriceOre: Ore; // price with all defaults selected, incl. 25 % moms
   vatRatePct: 25; // I5: data, not configuration

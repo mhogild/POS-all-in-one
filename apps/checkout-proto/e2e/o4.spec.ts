@@ -14,8 +14,12 @@ for (const variant of ['A', 'B'] as const) {
     await page.setViewportSize(VIEWPORTS[1]);
     await startSession(page, { p: variant === 'A' ? 'P01' : 'P02', v: variant, b: 1 });
 
-    // Facilitator moves the label to O4 (◀ ▶ strip).
+    // Facilitator moves the label to O4 (◀ ▶ live inside the ⋯ menu).
+    await page.locator('[data-log-id="fac:menu"]').click();
     for (let i = 0; i < 3; i++) await page.locator('[data-log-id="fac:next"]').click();
+    await expect(page.getByTestId('menu-order-label')).toHaveText('Ordre O4');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
     await expect(page.getByTestId('order-label')).toHaveText('Ordre O4');
 
     // "Jeg vil gerne have en flat white med havre og en ekstra shot, og gerne ekstra varm. Kort."
