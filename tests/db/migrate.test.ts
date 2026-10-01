@@ -45,6 +45,16 @@ afterEach(async () => {
 
 const EXPECTED_TABLES = [
   'cash_register',
+  'catalogue_axis_value',
+  'catalogue_category',
+  'catalogue_modifier_group',
+  'catalogue_modifier_option',
+  'catalogue_option_axis',
+  'catalogue_option_price',
+  'catalogue_product',
+  'catalogue_product_modifier_group',
+  'catalogue_variant',
+  'catalogue_variant_price',
   'chain_segment',
   'company',
   'consecutive_number_counter',
@@ -207,6 +217,7 @@ describe('0001_event_core', () => {
     expect(applied).toEqual([
       { version: '0001_event_core', skipped: false },
       { version: '0002_saft_and_replay_corrections', skipped: false },
+      { version: '0003_catalogue', skipped: false },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
   });
@@ -218,10 +229,11 @@ describe('0001_event_core', () => {
     expect(second).toEqual([
       { version: '0001_event_core', skipped: true },
       { version: '0002_saft_and_replay_corrections', skipped: true },
+      { version: '0003_catalogue', skipped: true },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
     const recorded = await db.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations');
-    expect(recorded[0]?.n).toBe(2n);
+    expect(recorded[0]?.n).toBe(3n);
   });
 
   it('is idempotent as raw SQL too — applying the file twice by hand is safe', async () => {
@@ -231,7 +243,11 @@ describe('0001_event_core', () => {
     await db.query(sql);
     await db.query(sql);
 
-    expect(await tableNames(db)).toEqual(EXPECTED_TABLES.filter((t) => t !== 'schema_migrations'));
+    // Only 0001 is applied here, so the catalogue tables (a later migration, item 3) are not
+    // expected; 0002 adds no table, so this is exactly the 0001 + 0002 set (D-167).
+    expect(await tableNames(db)).toEqual(
+      EXPECTED_TABLES.filter((t) => t !== 'schema_migrations' && !t.startsWith('catalogue_')),
+    );
   });
 
   it('refuses to run when an already-applied migration has been edited', async () => {

@@ -178,13 +178,13 @@ mandatory when the transaction relates to articles, optional only when `predefin
 | 1 | `nr` | `IdentificationString36` | M | `1..1` | `transaction_line.nr` |
 | 2 | `lineID` | `IdentificationString36` | M | `1..1` | `transaction_line.line_id` |
 | 3 | `lineType` | `IdentificationString36` | M | `1..1` | `transaction_line.line_type` — pointer into `basicType` 05, which has **no** predefined domain |
-| 4 | `artGroupID` | `IdentificationString36` | O | `0..1` | GAP — no catalogue; deferred → item 3 |
+| 4 | `artGroupID` | `IdentificationString36` | O | `0..1` | GAP — not on the line yet. Source: `catalogue_category.art_group_id` (item 3, catalogue U-C1), a pointer to a `basics` type 04 row (D-161); lands on `transaction_line` → **item 4** |
 | 5 | `artID` | `IdentificationString36` | **(M)** | `0..1` | `transaction_line.art_id` |
 | 6 | `qnt` | `Amount6decimals` | **(M)** | `0..1` | `transaction_line.qnt` |
 | 7 | `lineAmntIn` | `Amount2decimals` | M | `1..1` | `transaction_line.line_amnt_in_minor` |
 | 8 | `lineAmntEx` | `Amount2decimals` | M | `1..1` | `transaction_line.line_amnt_ex_minor` |
 | 9 | `amntTp` | `Debitcredittype` | M | `1..1` | `transaction_line.amnt_tp` |
-| 10 | `ppu` | `Amount6decimals` | O | `0..1` | GAP — price per unit is catalogue data; deferred → item 3 |
+| 10 | `ppu` | `Amount6decimals` | O | `0..1` | GAP — not on the line yet. Source: the till view's variant unit price, from `catalogue_variant_price` (item 3, catalogue U-C1); lands on `transaction_line` → **item 4** (D-161) |
 | 11 | `costPrice` | `Amount2decimals` | O | `0..1` | GAP — cost price; deferred → item 15 |
 | 12 | `costID` | `IdentificationString36` | O | `0..1` | GAP — cost accounting; deferred → unscheduled |
 | 13 | `costObjID` | `IdentificationString36` | O | `0..1` | GAP — cost accounting; deferred → unscheduled |
@@ -264,7 +264,7 @@ deleted. The five below are still open.
 
 | ID | Sev. | Finding | Evidence | Blocks | Route |
 |---|---|---|---|---|---|
-| **F-4** | MEDIUM | **Five mandatory `company` children have nowhere to live.** `taxRegistrationCountry` (M), `streetAddress` (M `1..U`), `vatCodeDetails` (M `1..1`), `periods` (M `1..U`), `basics` (M `1..1`) — and `articles` (M `1..1`), which is item 3's. `company` holds only `id`, `cvr`, `name`, `created_at`. | XSD v1.0.4 lines 90–318; tech. desc. v1.5.3 §3.1 (read 2026-09-05). | **item 16** (E-10) | **item 16** (E-10) for `taxRegistrationCountry` + address (D-84: new master data, not a U-S1 correction); `basics` and `vatCodeDetails` are **item 16** (E-10) design questions (synthesised at export vs stored); `periods` is **item 16**'s; `articles` is **item 3** |
+| **F-4** | MEDIUM | **Five mandatory `company` children have nowhere to live.** `taxRegistrationCountry` (M), `streetAddress` (M `1..U`), `vatCodeDetails` (M `1..1`), `periods` (M `1..U`), `basics` (M `1..1`) — and `articles` (M `1..1`), whose source data is item 3's (catalogue, U-C1) and whose emission is **item 16**'s. `company` holds only `id`, `cvr`, `name`, `created_at`. | XSD v1.0.4 lines 90–318; tech. desc. v1.5.3 §3.1 (read 2026-09-05). | **item 16** (E-10) | **item 16** (E-10) for `taxRegistrationCountry` + address (D-84: new master data, not a U-S1 correction); `basics` and `vatCodeDetails` are **item 16** (E-10) design questions (synthesised at export vs stored); `periods` is **item 16**'s; `articles` source data: item 3 (catalogue, U-C1); emission: **item 16** |
 | **F-5** | MEDIUM | **`location` has no address, and `location/streetAddress` is mandatory `1..U`** with mandatory children `streetname`, `number`, `city`, `postalCode`, `country`. `location` holds only `id`, `company_id`, `name`, `created_at`. | XSD v1.0.4 lines 319–337; tech. desc. v1.5.3 §4.1. | **item 16** (E-10) | **item 16** (E-10), per D-84 |
 | **F-6** | MEDIUM | **`employee` cannot produce four mandatory `employee` children** — `dateOfEntry` (M), `timeOfEntry` (M), `firstName` (M), `surName` (M). We hold `emp_id` and one nullable `name`. | XSD v1.0.4 lines 247–273; tech. desc. v1.5.3 §3.15. | **item 16** (E-10) | **item 5** (staff PIN & authority), where employee records get real, per D-84. Item 16 reads them |
 | **F-7** | LOW | **`journal_event.employee_id` is nullable, but SAF-T `event/empID` is `M 1..1`.** An event recorded without an operator — `system.clock_adjusted` is the obvious one — cannot be exported. | XSD v1.0.4 line 353; tech. desc. v1.5.3 §5.1. | **item 16** (E-10) for `event` | **item 16** (E-10) / **item 7** to decide: require an operator, or define a system pseudo-employee |
@@ -375,7 +375,7 @@ Covered because E-04 makes it the **mandated** export shape and AC-14 names it a
 | 9 | `vatCodeDetails` | `<structure>` | M | `1..1` | GAP — **F-4**; deferred → **item 16** (E-10) |
 | 10 | `periods` | `<structure>` | M | `1..U` | GAP — **F-4**; deferred → **item 16** (E-10) |
 | 11 | `employees` | `<structure>` | M | `1..U` | `employee` — partial; four mandatory children missing, **F-6** |
-| 12 | `articles` | `<structure>` | M | `1..1` | GAP — **F-4**; deferred → item 3 |
+| 12 | `articles` | `<structure>` | M | `1..1` | GAP — **F-4**; source data: `catalogue_variant.art_id` + `catalogue_modifier_option.art_id` via `listArticles` (item 3, catalogue U-C1); emission → **item 16** |
 | 13 | `basics` | `<structure>` | M | `1..1` | GAP — **F-4**; the `basicType` 11 pointer half was closed by migration `0002` §4 (§5.4), but the `basics` structure itself is deferred → **item 16** (E-10) |
 | 14 | `location` | `<structure>` | M | `1..U` | `location` — §6.2 |
 

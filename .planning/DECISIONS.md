@@ -3208,3 +3208,11 @@ RESEARCH.md is unchanged: its drag-along list was incomplete, not wrong, and PLA
   it touches only `apps/catalogue-admin/**` and two root-config lines.
 - **Confidence:** high (human answer). **Expires:** when item 5 lands auth — the admin must then be
   put behind it; any change to the bind, deployment or tunnelling reopens S-1.
+
+## D-169 · The P-D6 "no identity column" guard gets one exact, named exception for the catalogue's price-history `seq`
+**Date:** 2026-10-01 · **Phase:** build (item 3, lane `catalogue`, unit U-C1) · **Source:** `tests/numbering/counter-allocator.test.ts` ("has no sequence and no identity column anywhere in the schema"); `.planning/menu-catalogue/PLAN.md` §2.1
+**Decided:** The frozen DDL gives `catalogue_variant_price` and `catalogue_option_price` a `seq bigint GENERATED ALWAYS AS IDENTITY` (AC-8, D-163). Item 2b's U-3 guard asserted that **no** column in `public` is an identity column, so U-C1 turned it red. PLAN §3's drag-along list did not name it. The guard now expects **exactly** those two `(table, column)` pairs, listed by name. Its `information_schema.sequences` half is unchanged and still expects `[]`: Postgres does not list an identity column's internal sequence there. The DDL is not changed.
+**Because:** The guard exists for P-D6. `nr` must come from a counter row because a sequence rolls forward on rollback and leaves gaps in a statutory number. The catalogue's `seq` only orders history rows, so a gap loses nothing and nothing statutory reads it. An exact named list keeps the guard at full strength for every other table, above all the journal and numbering tables.
+**Alternative not taken:** Changing the frozen DDL to a counter row or to `recorded_at` ordering. That is a contract change for tech-lead, and it costs a lock or loses commit-order ordering for no gain. Filtering `catalogue_%` by pattern. That would let any future catalogue identity in silently.
+**Reversal cost:** Cheap. It is a test edit.
+**Confidence:** High on the reasoning. **Tech-lead to confirm at U-C1 review**, since this edits a prior phase's guard.

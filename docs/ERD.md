@@ -7,8 +7,9 @@ the first one is item 2b's deliverable, drawn from the frozen event contract."* 
 **Drawn from:** `docs/CONTRACT.md` **v1.3.0** (the frozen contract, §3; drawn at v1.2.0 and brought up to v1.3.0 with `0002`),
 **re-checked against v1.6.0** at the item-2b checkpoint (2026-09-30) — contract 1.4.0…1.6.0 (U-4b, U-4c, U-4d) added
 behaviour and no migration, so no table or column changed ·
-**checked against:** the schema `db/migrations/0001_event_core.sql` and
-`db/migrations/0002_saft_and_replay_corrections.sql` build together, as they actually stand.
+**checked against:** the schema `db/migrations/0001_event_core.sql`,
+`db/migrations/0002_saft_and_replay_corrections.sql` and `db/migrations/0003_catalogue.sql` (item 3,
+build unit U-C1; drawn in §7) build together, as they actually stand.
 
 > **This file is machine-checked.** `tests/compliance/field-contract.test.ts` parses **every**
 > migration, applies each later `ALTER TABLE` to the tables `0001` creates, and asserts:
@@ -26,8 +27,9 @@ behaviour and no migration, so no table or column changed ·
 
 ## 1. The whole schema, relationships only
 
-**16 tables.** Twelve are joined by foreign keys. The three `proj_*` projections have **no foreign
-keys at all**, deliberately — they are derived, rebuilt rather than edited, and nothing may be read
+**26 tables.** Twenty-two are joined by foreign keys: the twelve of the event core drawn here, and the
+ten `catalogue_*` tables of item 3, which this diagram leaves out and §7 draws on their own. The three
+`proj_*` projections have **no foreign keys at all**, deliberately — they are derived, rebuilt rather than edited, and nothing may be read
 from them that cannot be recomputed from the journal (P-D4). `schema_migrations` is runner
 bookkeeping and stands alone. *(The count is asserted by the test against the parsed migration, so
 it cannot drift.)*
@@ -333,8 +335,8 @@ Everything else stays mutable: these three projections, `consecutive_number_coun
 
 ## 5. Every table, what it discharges, and where it lands in SAF-T
 
-**This list is what the test checks.** It must name every table in `0001_event_core.sql` and no
-others.
+**This list is what the test checks.** It must name every table the migrations in `db/migrations/`
+create, and no others.
 
 <!-- erd-tables -->
 
@@ -355,6 +357,16 @@ others.
 | `proj_register_day_totals` | — (derived) | AC-2 |
 | `proj_tender_totals` | — (derived) | AC-2, **J-21** |
 | `proj_seller_totals` | — (derived) | AC-2, **J-25** |
+| `catalogue_category` | `basics` type 04 row, pointed at by `ctLine/artGroupID` (`art_group_id`; on the line from item 4, D-161) | item 3 AC-1, AC-9, AC-11 |
+| `catalogue_product` | — (owner-facing grouping; its name is the first part of `artDesc`) | item 3 AC-2, AC-10, AC-11 |
+| `catalogue_option_axis` | — (catalogue data) | item 3 AC-3 |
+| `catalogue_axis_value` | — (catalogue data; the rest of a variant's `artDesc`) | item 3 AC-3 |
+| `catalogue_variant` | `company/articles/article` (`artID`) and `ctLine/artID`; `articles` is emitted by item 16 | item 3 AC-3, AC-9, AC-10 |
+| `catalogue_variant_price` | source of `ctLine/ppu` (on the line from item 4, D-161) | item 3 AC-7, AC-8 |
+| `catalogue_modifier_group` | — (catalogue data) | item 3 AC-4 |
+| `catalogue_modifier_option` | `company/articles/article` (`artID`) and the option line's `ctLine/artID` (D-160) | item 3 AC-5, AC-9 |
+| `catalogue_option_price` | — (source of the option line's `lineAmntIn`) | item 3 AC-5, AC-8 |
+| `catalogue_product_modifier_group` | — (catalogue data) | item 3 AC-4, AC-6 |
 | `schema_migrations` | — (runner bookkeeping) | — |
 
 > `schema_migrations` is created by `db/migrate.ts`, not by `0001_event_core.sql`, so the test's
@@ -373,8 +385,10 @@ Named so the gap is visible rather than discovered:
   not an omission of this diagram.
 * **No addresses.** `company/streetAddress` and `location/streetAddress` are both **mandatory 1..U**
   in SAF-T and neither table has an address column. Also §5 of the sufficiency proof.
-* **No `articles`, `periods`, `vatCodeDetails`, `generalLedger`, `customersSuppliers`.** The first
-  is item 3; the rest are recorded in the sufficiency proof with their dispositions.
+* **No `articles`, `periods`, `vatCodeDetails`, `generalLedger`, `customersSuppliers`.** The source
+  data for `articles` now exists (§7: `catalogue_variant.art_id` and `catalogue_modifier_option.art_id`,
+  item 3); emitting the `articles` structure is **item 16**'s. The rest are recorded in the
+  sufficiency proof with their dispositions.
 * **No database-level GRANTs and no backup posture** — SPEC **O-4**'s named residue
   (bogføringsloven § 15 nr. 1–2), deferred with eyes open and sequenced before Milestone 1 exits.
   The same residue covers the protected set above: there are **no triggers, no `REVOKE` and no role
@@ -385,6 +399,155 @@ Named so the gap is visible rather than discovered:
 
 ---
 
+## 7. The catalogue (item 3), with attributes
+
+`db/migrations/0003_catalogue.sql` (build unit U-C1; the number is provisional and is renumbered at
+merge time, LANES R-2) adds ten tables and alters none. The rules it is written under, from its header
+and `.planning/menu-catalogue/PLAN.md` §2.1:
+
+* **Tenant key everywhere** (item 3 AC-11). Every table has `company_id NOT NULL` → `company`, and every
+  child reaches its parent through a **composite** `(company_id, parent_id)` foreign key onto the
+  parent's `UNIQUE (company_id, id)`, so the database itself refuses a cross-tenant attach. The
+  `company` edges are drawn below only for the two roots; every table carries one.
+* **Archive, never delete** (AC-6). Rows end with `archived_at`. Axes have none: they are permanent in
+  M1 (D-165).
+* **Prices are VAT-inclusive `bigint` øre** (AC-7), in two history tables ordered by an identity `seq`.
+  The current price is the highest-`seq` row; there is no current-price column to drift (AC-8). **The
+  history is append-only at the application layer only**: nothing in the schema stops an `UPDATE` or
+  `DELETE` on the `*_price` tables, and they are not to be described as protected by the database.
+* **No location column** (AC-12). Per-store prices are a new table in item 14.
+* `art_id` is `'V'` (variant) or `'M'` (option) + 32 lowercase hex and `art_group_id` is `'G'` + 32
+  hex, each pinned by a `CHECK` and by `UNIQUE (company_id, …)` per table (AC-9, D-162). `vat_code` is
+  `CHECK (vat_code IN ('1', '0'))`; the classes themselves are a code constant, not a table (AC-10).
+
+```mermaid
+erDiagram
+    CATALOGUE_CATEGORY {
+        uuid        id            PK "UNIQUE(company_id, id) is the composite FK target, as on every parent"
+        uuid        company_id    FK ""
+        text        art_group_id     "G + 32 hex. CHECK. UNIQUE(company_id, art_group_id). basics type 04 (D-161)"
+        text        name             "1..80 characters"
+        integer     sort_order       ">= 0. Dense 0..n-1, ties broken by id, deliberately not UNIQUE"
+        timestamptz archived_at      "nullable"
+        timestamptz created_at       ""
+    }
+
+    CATALOGUE_PRODUCT {
+        uuid        id            PK ""
+        uuid        company_id    FK ""
+        uuid        category_id   FK "composite (company_id, category_id)"
+        text        name             "1..80 characters"
+        text        vat_code         "1 or 0, default 1. CHECK"
+        integer     sort_order       ">= 0"
+        timestamptz archived_at      "nullable"
+        timestamptz created_at       ""
+    }
+
+    CATALOGUE_OPTION_AXIS {
+        uuid        id            PK ""
+        uuid        company_id    FK ""
+        uuid        product_id    FK "composite (company_id, product_id)"
+        text        name             "1..40 characters"
+        smallint    axis_position    "1..3. CHECK. UNIQUE(product_id, axis_position). Permanent in M1"
+        timestamptz created_at       ""
+    }
+
+    CATALOGUE_AXIS_VALUE {
+        uuid        id            PK ""
+        uuid        company_id    FK ""
+        uuid        axis_id       FK "composite (company_id, axis_id)"
+        text        name             "1..40 characters"
+        integer     sort_order       ">= 0"
+        timestamptz archived_at      "nullable"
+        timestamptz created_at       ""
+    }
+
+    CATALOGUE_VARIANT {
+        uuid        id               PK "the sellable unit"
+        uuid        company_id       FK ""
+        uuid        product_id       FK "composite (company_id, product_id)"
+        text        art_id              "V + 32 hex. CHECK. UNIQUE(company_id, art_id). SAF-T artID"
+        uuid        axis_value_1_id  FK "nullable. UNIQUE NULLS NOT DISTINCT(product_id, values 1..3)"
+        uuid        axis_value_2_id  FK "nullable; only when value 1 is set (CHECK)"
+        uuid        axis_value_3_id  FK "nullable; only when value 2 is set (CHECK)"
+        text        vat_code            "nullable override of the product class. CHECK 1 or 0"
+        integer     sort_order          ">= 0"
+        timestamptz archived_at         "nullable"
+        timestamptz created_at          ""
+    }
+
+    CATALOGUE_VARIANT_PRICE {
+        bigint      seq                PK "GENERATED ALWAYS AS IDENTITY. Highest seq is the current price"
+        uuid        company_id         FK ""
+        uuid        variant_id         FK "composite (company_id, variant_id)"
+        bigint      amount_incl_minor     "VAT-inclusive oere, >= 0. Zero accepted (D-160)"
+        text        currency              "DKK only. CHECK"
+        timestamptz recorded_at           "append-only at the APPLICATION layer only"
+    }
+
+    CATALOGUE_MODIFIER_GROUP {
+        uuid        id            PK "reusable across products"
+        uuid        company_id    FK ""
+        text        name             "1..80 characters"
+        integer     min_select       ">= 0, default 0"
+        integer     max_select       "nullable means unbounded; else >= GREATEST(min_select, 1)"
+        timestamptz archived_at      "nullable"
+        timestamptz created_at       ""
+    }
+
+    CATALOGUE_MODIFIER_OPTION {
+        uuid        id            PK ""
+        uuid        company_id    FK ""
+        uuid        group_id      FK "composite (company_id, group_id)"
+        text        art_id           "M + 32 hex. CHECK. UNIQUE(company_id, art_id). No VAT field (D-157)"
+        text        name             "1..80 characters"
+        integer     sort_order       ">= 0"
+        timestamptz archived_at      "nullable"
+        timestamptz created_at       ""
+    }
+
+    CATALOGUE_OPTION_PRICE {
+        bigint      seq                PK "GENERATED ALWAYS AS IDENTITY. Highest seq is the current delta"
+        uuid        company_id         FK ""
+        uuid        option_id          FK "composite (company_id, option_id)"
+        bigint      amount_incl_minor     "VAT-inclusive oere delta, >= 0"
+        text        currency              "DKK only. CHECK"
+        timestamptz recorded_at           "append-only at the APPLICATION layer only"
+    }
+
+    CATALOGUE_PRODUCT_MODIFIER_GROUP {
+        uuid        company_id    FK ""
+        uuid        product_id    PK "PK(product_id, group_id). Composite FK (company_id, product_id)"
+        uuid        group_id      PK "composite FK (company_id, group_id)"
+        integer     sort_order       ">= 0. The product's group order"
+        timestamptz archived_at      "detach archives the link; re-attach restores it (D-165)"
+        timestamptz created_at       ""
+    }
+
+    COMPANY                   ||--o{ CATALOGUE_CATEGORY               : "company_id"
+    COMPANY                   ||--o{ CATALOGUE_MODIFIER_GROUP         : "company_id"
+    CATALOGUE_CATEGORY        ||--o{ CATALOGUE_PRODUCT                : "category_id"
+    CATALOGUE_PRODUCT         ||--o{ CATALOGUE_OPTION_AXIS            : "product_id, at most 3"
+    CATALOGUE_OPTION_AXIS     ||--o{ CATALOGUE_AXIS_VALUE             : "axis_id"
+    CATALOGUE_PRODUCT         ||--o{ CATALOGUE_VARIANT                : "product_id"
+    CATALOGUE_AXIS_VALUE      |o--o{ CATALOGUE_VARIANT                : "axis_value_1/2/3_id"
+    CATALOGUE_VARIANT         ||--o{ CATALOGUE_VARIANT_PRICE          : "variant_id"
+    CATALOGUE_MODIFIER_GROUP  ||--o{ CATALOGUE_MODIFIER_OPTION        : "group_id"
+    CATALOGUE_MODIFIER_OPTION ||--o{ CATALOGUE_OPTION_PRICE           : "option_id"
+    CATALOGUE_PRODUCT         ||--o{ CATALOGUE_PRODUCT_MODIFIER_GROUP : "product_id"
+    CATALOGUE_MODIFIER_GROUP  ||--o{ CATALOGUE_PRODUCT_MODIFIER_GROUP : "group_id"
+```
+
+**What the database cannot hold, and the service does** (U-C2, U-C3): `min_select` no greater than the
+group's active option count; refusing to archive an option that would break `min`; a variant's axis
+values belonging to its own product's axes at the matching position; a product having at least one
+variant, and every variant at least one price row; names trimmed and NFC-normalised before insert;
+dense `sort_order`. No catalogue table is in the journal's protected set, and none is read by
+`src/core`, `src/journal` or `src/receipt`: a sale line carries its own snapshot of description, price
+and tax rule.
+
+---
+
 ### Provenance
 
 Drawn 2026-09-05/06 from `docs/CONTRACT.md` v1.2.0 and `db/migrations/0001_event_core.sql` at
@@ -392,6 +555,9 @@ Drawn 2026-09-05/06 from `docs/CONTRACT.md` v1.2.0 and `db/migrations/0001_event
 2026-09-15 at `build/2b-us1-schema`, with the test changed in the same commit. Re-checked 2026-09-30 at the
 item-2b checkpoint (`build/2b-checkpoint`, after U-4d's merge `2cd1222`, contract v1.6.0): `db/migrations/`
 still holds exactly `0001` and `0002`, so every entity and column stands; §4's mutability sentence was
-corrected to D-15's five-table rule, and §6 now states that the protection is application-layer only. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
+corrected to D-15's five-table rule, and §6 now states that the protection is application-layer only.
+Brought up to `db/migrations/0003_catalogue.sql` on 2026-10-01 (item 3, build unit U-C1, lane
+`catalogue`): §7 added, the table list and the count moved from 16 to 26, and the test's diagram pin
+moved from four to five in the same commit. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
 (`tools/authority/saf-t.zip`, read 2026-09-05) and **technical description v1.5.3** (March 2025,
 `tools/authority/technical-description-v153.pdf`, read 2026-09-05 with `pdftotext -raw`).
