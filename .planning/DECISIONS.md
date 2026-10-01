@@ -3174,3 +3174,28 @@ gate-B violation even when the child printed a clean JSON report (`v109-gate.ts:
 **Because:** Review finding 7 — a crashed child must never read as a pass. Additive; frozen signatures unchanged.
 **Alternative not taken:** Trusting stdout JSON alone.
 **Reversal cost:** cheap. **Confidence:** high.
+
+## D-208 · U-2a seam design accepted: snapshot population, emp_id-only employees, document optionals
+**Date:** 2026-10-01 · **Phase:** build U-2a review (lane `saft`) · **Would once have been:** a contract question
+**Decided:** The U-2a coder's design of the two seam types (not given verbatim in PLAN §4) is the
+frozen seam for U-2b/U-2c/U-2e:
+- `SaftSourceSnapshot` = raw rows: **every** `location` and **every** `cash_register` of the company
+  (registers with zero in-window transactions included), **every** `employee.emp_id` (emp_id only —
+  `employee.name` never read, D-201), all in-window events with nullable `cashRegisterId`, transactions
+  in chain order with the 11 signed fields, `transDate`/`transTime` read as stored text, amounts
+  `bigint`, and `vatFirstUse` as raw `{rateBasisPoints, vatCode|null, firstUseDate}` (the assembler mints
+  `VAT<bp>`, D-199). A location without a register is the assembler's to drop/gap (XSD `cashregister` 1..U).
+- `SaftDocument` models every XSD v1.0.4 mandatory element with `SaftNonEmpty` for each `1..U`;
+  `ctLine/vat/vatCode` is required (stricter than XSD; AC-16.6). The listed not-modelled elements are all
+  `minOccurs=0` (reviewer-checked). TS property order is **not** XSD order — U-2e serialises from an
+  explicit order table.
+- Accepted deviations from §4 verbatim: `SaftExportError` constructor body; deep-frozen
+  `PENDING_ADVISOR_MAPPING`; `systemEmpId` absent (≡ undefined); coder-worded `basicDesc` (describes our
+  pointer values, claims no Code-list name); stubs throw synchronously.
+- Seam note: snapshot rows do not carry `saft_predefined_basic_id` (always NULL today, O-20); a unit that
+  populates it reopens the seam.
+**Because:** The reviewer verified each against 0001–0003 and the extracted XSD; the population rule
+removes the one ambiguity that parallel U-2b/U-2c would otherwise resolve differently.
+**Alternative not taken:** Registers/locations filtered to in-window activity — loses event-only registers.
+**Reversal cost:** cheap now; moderate once U-2b/U-2c/U-2e build on it.
+**Confidence:** high.
