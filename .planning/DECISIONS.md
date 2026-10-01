@@ -2897,3 +2897,14 @@ triggers" while carrying them.
 **Date:** 2026-10-01 · **Phase:** review (lane o4, U-O4-1) · **Source:** coder deviation 2, confirmed by code-reviewer
 **Decided:** the statement-level trigger fires before the row-level one (PG semantics). The PLAN was wrong, the frozen message is unchanged, and a row-trigger-alone test was added. PLAN sentence corrected in place.
 **Reversal cost:** n/a. **Confidence:** high.
+
+## D-212 · Integration merges the lane's planning branch with its unit branch
+**Date:** 2026-10-01 · **Phase:** integration (R-5) · **Source:** review of `integrate/o4-1` (MEDIUM)
+**Decided:** `integrate/o4-1` also merges `origin/lane/o4` @ `9433694` (RESEARCH, PLAN, D-170…D-184,
+STATUS — planning only, no code). R-5 step 1 and the READY entry format now require the lane's planning
+head alongside the unit head.
+**Because:** The unit branch `9e0c3d4` carried the trigger code without D-170…D-184, which justify it;
+D-211's union check passed only because it ran against a ref that lacked them.
+**Alternative not taken:** Repointing citations at `lane/o4` — leaves `main` with code and no decisions.
+**Reversal cost:** cheap.
+**Confidence:** high.

@@ -98,7 +98,9 @@ CI green on **both legs** for the exact head. A lane is **"READY TO MERGE"** onl
 — write that line in `STATUS.md` with the branch, head sha, CI run id and review/verify verdicts.
 
 **R-5 · Merge queue (driver).** The driver integrates one READY branch at a time, never rewriting history:
-1. Branch `integrate/<lane>-<n>` off `origin/main`; `git merge --no-ff` the READY head into it.
+1. Branch `integrate/<lane>-<n>` off `origin/main`; `git merge --no-ff` the READY head into it, **and the
+   lane's planning branch `lane/<lane>`** — a unit branch usually lacks the lane's DECISIONS/PLAN entries
+   that justify it, and `main` must never carry code without its decisions (D-212).
 2. Renumber migrations / contract version / CONTRACT § numbers per R-2; resolve conflicts.
 3. Check the union merge: `git diff origin/main...<READY head> -- .planning/DECISIONS.md` has **no
    removed lines**, and every `## D-<n>` heading in the result is unique.

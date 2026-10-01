@@ -16,8 +16,8 @@ You are a **lane lead**: a Claude session running in your own Herdr worktree wor
 - Don't edit `BACKLOG.md`, `ROADMAP.md`, `.planning/RUN.md`, `CLAUDE.md`, `README.md` — propose under
   *For the driver*. In `DECISIONS.md`, append only; never edit an existing entry.
 - Keep `.planning/lanes/<lane>/STATUS.md` current — commit + push it at every phase boundary.
-  Sections: **Now** · **Done** (with shas / CI run ids) · **READY TO MERGE** (branch, head sha, CI run id
-  both legs, review verdict, verify verdict) · **For the driver** (proposed ROADMAP/RUN/CLAUDE.md edits,
+  Sections: **Now** · **Done** (with shas / CI run ids) · **READY TO MERGE** (unit branch + head sha, the
+  `lane/<lane>` head carrying its decisions/PLAN, CI run id both legs, review verdict, verify verdict) · **For the driver** (proposed ROADMAP/RUN/CLAUDE.md edits,
   cross-lane needs) · **BLOCKED — needs human** (ESCALATION §4 format, one question each).
 - When you mark something READY TO MERGE, keep going on the next unit from a fresh branch off the
   latest `origin/main` — do not wait for the merge. When the driver tells you `main` moved, merge
