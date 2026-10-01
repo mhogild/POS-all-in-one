@@ -2794,3 +2794,28 @@ deny-list of flags.
 **Reversal cost:** cheap.
 **Confidence:** high for the shapes named; the server-side backstop (branch protection) remains the
 human's call (D-118).
+
+## D-120 · Checkout prototype stack: Vite + React + TypeScript, isolated in `apps/checkout-proto/`
+**Date:** 2026-10-01 · **Phase:** proto lane — discovery · **Source:** lane `proto` BRIEF
+**Decided:** The prototype is a standalone Vite + React + TypeScript app with its own `package.json` and
+lockfile under `apps/checkout-proto/`, tested with its own Vitest (scoring + reducer logic) and type-checked
+by its own `tsconfig`. Root `package.json`, lockfile, `tsconfig.json`, `vitest.config.ts` and CI are untouched;
+root CI therefore neither builds nor tests the prototype — its tests run locally and in the verifier gate.
+**Because:** The brief's default; zero conflict surface with the other three lanes; the prototype is a
+throwaway discovery instrument, not product code, and must not import `src/` (D-107 tripwire).
+**Alternative not taken:** A separate CI workflow for `apps/checkout-proto` — a shared `.github/workflows/`
+edit for a throwaway app; proposed to the driver instead if the prototype outlives round 1.
+**Reversal cost:** cheap (the app is self-contained).
+**Confidence:** high.
+
+## D-121 · Proto lane collapses spec/research/plan into DISCOVERY.md
+**Date:** 2026-10-01 · **Phase:** proto lane — discovery · **Source:** lane `proto` BRIEF
+**Decided:** For the prototype, the product-designer's `.planning/checkout-prototype/DISCOVERY.md` carries the
+opportunity frame, menu, script + key, both modifier variants, the finalisation design, the log schema and
+numbered acceptance criteria (AC-P*). It is the build spec. One build unit (U-P1) builds against it; the
+standard gates (code review, real-browser verifier, CI both legs) still apply in full.
+**Because:** A discovery prototype's job is to retire usability risk cheaply; a separate SPEC/RESEARCH/PLAN
+cycle would triple the paperwork for a single-unit, no-schema, no-contract app.
+**Alternative not taken:** The full pipeline per phase — no frozen contract or migration exists to protect.
+**Reversal cost:** cheap.
+**Confidence:** high.
