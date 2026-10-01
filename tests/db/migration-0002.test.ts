@@ -22,13 +22,12 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { migrate } from '../../db/migrate';
-import { createDb, type Db, type DbDriver } from '../../src/db/port';
+import type { Db, DbDriver } from '../../src/db/port';
+import { closeTestHandles, freshTestDb, openTestHandles } from '../support/db-handles';
 import { resetPublicSchema } from '../support/reset-schema';
 
-const drivers: DbDriver[] = [];
-
 afterEach(async () => {
-  while (drivers.length > 0) await drivers.pop()?.close();
+  await closeTestHandles();
 });
 
 const ID = {
@@ -42,12 +41,13 @@ const ID = {
   transaction: '018f7a00-0002-7000-8000-000000000007',
 } as const;
 
+/**
+ * Everything in this file runs on the OWNER handle (O-4 unit 2, PLAN-U2 §6.3): it migrates in
+ * pieces, so it seeds and inspects before 0004's grants exist. On PGlite the owner is the one handle.
+ */
 async function migratedDb(): Promise<DbDriver> {
-  const db = await createDb();
-  drivers.push(db);
-  await resetPublicSchema(db);
-  await migrate(db);
-  return db;
+  const { owner } = await freshTestDb();
+  return owner;
 }
 
 /** The minimum row graph a transaction needs. `registerId`/`empId` are parameters so §7 can vary them. */
@@ -674,7 +674,7 @@ describe('§8 · D-76/D-79 — the receipt digest is paired with the version it 
     await expect(
       insertTransaction(db, { receiptDigest: DIGEST, receiptRendererVersion: '' }),
     ).rejects.toThrow(/receipt_renderer_version/);
-    await drivers.pop()?.close();
+    await closeTestHandles();
 
     // No upper bound, deliberately: `rendered_receipt.renderer_version` is unbounded `text`, and a
     // cap here and not there would make a version storable in one table of the pair and not the
@@ -791,8 +791,7 @@ describe('R-2 / D-87 — 0002 refuses a database that already holds sales, and r
       fileURLToPath(new URL('../../db/migrations/0001_event_core.sql', import.meta.url)),
       join(dir, '0001_event_core.sql'),
     );
-    const db = await createDb();
-    drivers.push(db);
+    const { owner: db } = await openTestHandles();
     await resetPublicSchema(db);
     await migrate(db, dir);
     return db;
@@ -928,8 +927,7 @@ describe('§6 · the training_id retype accepts EXACTLY true and false (R-2)', (
   it("does not read '1', 't', 'yes' or 'on' as TRUE, as text::boolean would", async () => {
     // The retype's USING expression, executed against every spelling Postgres's own cast accepts.
     // §0 means no stored row reaches it today; this pins it so it could never make a training claim.
-    const db = await createDb();
-    drivers.push(db);
+    const { owner: db } = await openTestHandles();
     const spellings = ['true', 'false', '1', '0', 't', 'f', 'yes', 'no', 'y', 'n', 'on', 'off', 'TRUE', ' true'];
     const rows = await db.query<{ v: string; b: boolean | null }>(
       `SELECT v, CASE v WHEN 'true' THEN true WHEN 'false' THEN false END AS b

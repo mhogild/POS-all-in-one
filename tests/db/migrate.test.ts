@@ -13,15 +13,18 @@
 import { readFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import { migrate } from '../../db/migrate';
-import { createDb, type Db, type DbDriver } from '../../src/db/port';
+import type { Db, DbDriver } from '../../src/db/port';
+import { closeTestHandles, openTestHandles } from '../support/db-handles';
 import { resetPublicSchema } from '../support/reset-schema';
 import { CHAIN_HEAD_SEED, CONTRACT_VERSION, EVENT_TYPES } from '../../src/contract/types';
 
-const drivers: DbDriver[] = [];
-
+/**
+ * Every query, reset and migrate in this file runs on the OWNER handle (O-4 unit 2, PLAN-U2 §6.3):
+ * `pos_owner` on the Postgres leg, the single superuser on PGlite. This file is the runner's gate,
+ * and only the owner may migrate.
+ */
 async function freshDb(): Promise<DbDriver> {
-  const db = await createDb();
-  drivers.push(db);
+  const { owner: db } = await openTestHandles();
   // On the Postgres leg the database is shared across the run, so each test starts from a known
   // empty schema. On PGlite this is a no-op against a brand-new in-process database.
   // GUARDED (D-13, R-3): asks this connection what it is, and refuses unless it is PGlite,
@@ -38,9 +41,7 @@ async function migratedDb(): Promise<DbDriver> {
 }
 
 afterEach(async () => {
-  while (drivers.length > 0) {
-    await drivers.pop()?.close();
-  }
+  await closeTestHandles();
 });
 
 const EXPECTED_TABLES = [

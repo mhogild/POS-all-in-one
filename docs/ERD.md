@@ -375,13 +375,12 @@ Named so the gap is visible rather than discovered:
   in SAF-T and neither table has an address column. Also §5 of the sufficiency proof.
 * **No `articles`, `periods`, `vatCodeDetails`, `generalLedger`, `customersSuppliers`.** The first
   is item 3; the rest are recorded in the sufficiency proof with their dispositions.
-* **No database-level GRANTs and no backup posture** — SPEC **O-4**'s named residue
-  (bogføringsloven § 15 nr. 1–2), deferred with eyes open and sequenced before Milestone 1 exits.
-  For the protected set above: DML on the journal tables is refused by database triggers (`ENABLE ALWAYS`, migration `0003`). The table owner or a superuser can still bypass them: disable or drop the triggers, replace the function, or drop the tables. Today every connection (PGlite at the till, CI's `pos` user) is both. Closing that is O-4 unit 2. The function and the ten
-  triggers (`<table>_append_only_row` / `<table>_append_only_stmt`) are created by
-  `db/migrations/0003_journal_immutability.sql`; they add no table or column, so no entity above
-  changes. Triggers do not stop DDL, and there are still **no GRANTs and no role separation**. Never read
-  this diagram as "DB-protected" without those qualifiers.
+* **No backup posture, and no GRANTs or role separation on PGlite tills** — SPEC **O-4**'s remaining
+  residue (bogføringsloven § 15 nr. 1–2), sequenced before Milestone 1 exits. For the protected set
+  above: **Postgres (CI today; any future server deployment):** the application connects as `pos_app`, which holds only `SELECT, INSERT` on the five journal tables, so UPDATE/DELETE/TRUNCATE are refused by privilege (`42501`) before the `ENABLE ALWAYS` triggers (migration `0003`, `P0001`) are reached. Those triggers refuse every principal that does hold the privilege. `pos_app` is neither owner nor superuser, so it cannot disable or drop the triggers, replace the function, drop the tables or set `session_replication_role`, and the app refuses to start as the owner or a superuser. **Still able to bypass:** the owner role `pos_owner` (through the migration login) and any superuser. That is credential custody and operations (bogføringsloven § 15 nr. 1–2), not a database setting. **PGlite offline tills:** the database is single-user and that user is a superuser, so role separation cannot apply. The control there is the O-4 triggers plus **detection** by the signature chain and receipt digest. That is a stated temporary control (D-186), not prevention. O-4 on the till is "partially closed by a temporary control", never "closed", until item 13 and the Danish-advisor question (with U15) answer it. The function and the ten triggers (`<table>_append_only_row` /
+  `<table>_append_only_stmt`) are created by `db/migrations/0003_journal_immutability.sql`, and the
+  grants by `db/migrations/0004_role_grants.sql` (a no-op on PGlite); neither adds a table or column, so
+  no entity above changes. Never read this diagram as "DB-protected" without those qualifiers.
 * **No constraint names or `CHECK` bodies.** The comments above summarise the bounds. The migrations
   are the authority for the exact expressions, and `tests/db/migration-0002.test.ts` executes them.
 

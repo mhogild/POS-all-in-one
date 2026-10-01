@@ -18,7 +18,6 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { migrate } from '../../db/migrate';
 import {
   asEventId,
   asPaymentType,
@@ -29,11 +28,11 @@ import {
 import type { FinaliseDeps, FinalisationSigner, FinaliseSaleInput } from '../../src/core/finalise';
 import { buildTaxRule } from '../../src/core/tax';
 import { createCounterAllocator } from '../../src/numbering/counter-allocator';
-import { createDb, type Db, type DbDriver } from '../../src/db/port';
+import type { Db, DbDriver } from '../../src/db/port';
 import { DevKeySigningDriver } from '../../src/signing/dev-key-driver';
 import { DbSigningKeyStore, InMemoryPrivateKeyProvider } from '../../src/signing/key-store';
 import { generateDevKeyPair, DN, sharedDevKeys, type DevKeyPair } from '../signing/helpers/dev-certificates';
-import { resetPublicSchema } from '../support/reset-schema';
+import { closeTestHandles, freshTestDb } from '../support/db-handles';
 
 /** Which leg this run is on. Printed by the tests whose claims are leg-specific (D-10, D-91). */
 export const LEG = process.env['DATABASE_URL'] === undefined ? 'PGlite' : 'Postgres';
@@ -215,29 +214,24 @@ export async function installSigningKey(
   privateKeys.set(ID.company, options.cashRegisterId, options.keyVersion, options.key.privateKeyPem);
 }
 
-const openDrivers: DbDriver[] = [];
-
 /**
  * A migrated, seeded database.
  *
  * On the Postgres leg the database is shared across the whole run, so every call starts from a
- * known-empty schema; on PGlite `createDb()` is already a brand-new in-process database. The reset
+ * known-empty schema; on PGlite every fresh handle is already a brand-new in-process database. The reset
  * is GUARDED (D-13, R-3): it asks the connection what it is and refuses anything that is not PGlite,
  * a test database, or an explicit opt-in.
  */
 export async function migratedDb(options: SeedOptions = {}): Promise<DbDriver> {
-  const db = await createDb();
-  openDrivers.push(db);
-  await resetPublicSchema(db);
-  await migrate(db);
+  // Reset + migrate on the OWNER handle; the test runs as the APP (pos_app on Postgres).
+  // The reset is GUARDED (D-13, R-3). See `tests/support/db-handles.ts`.
+  const { app: db } = await freshTestDb();
   await seed(db, options);
   return db;
 }
 
 export async function closeAll(): Promise<void> {
-  while (openDrivers.length > 0) {
-    await openDrivers.pop()?.close();
-  }
+  await closeTestHandles();
 }
 
 /**

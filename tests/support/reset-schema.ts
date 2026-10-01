@@ -22,7 +22,7 @@
  * ===========================================================================
  *
  * The first version of this guard decided from `process.env.DATABASE_URL`. That was the wrong
- * question: `createDb(url)` accepts an explicit URL, so the environment can say "PGlite" while the
+ * question: `createDb` accepts an explicit URL, so the environment can say "PGlite" while the
  * handle is a real Postgres connection. The independent verifier proved it by execution:
  * `resetPublicSchema(prodDb, {})` read the empty environment as PGlite and dropped the schema of a
  * real Postgres database called `pos_prodlike`.
@@ -36,7 +36,7 @@
  * and allows the DROP only when:
  *
  *   1. `version()` identifies the connection as **PGlite** (`… (PGlite 0.5.8) on wasm32 …`).
- *      `src/db/pglite.ts` creates an in-memory database per `createDb()` call, so there is nothing
+ *      `src/db/pglite.ts` creates an in-memory database per `createDb` call, so there is nothing
  *      to destroy. Or
  *   2. it is any other server and `current_database()` carries `test` or `tests` as a whole
  *      segment (`TEST_DATABASE_NAME_PATTERN`). CI's database is `pos_test`. Or
@@ -56,7 +56,18 @@
  * called `pos_test`, or an operator who sets the opt-in to `1`, gets through, by design: the guard
  * is a rail against an accident, not a permission system. The PGlite branch trusts `version()`;
  * a PGlite opened on a persistent data directory would also be allowed, and no such driver exists
- * in this repository. Database-level GRANTs and backup posture are SPEC O-4's residue.
+ * in this repository.
+ *
+ * WHICH HANDLE (O-4 unit 2). The reset runs on the OWNER handle (`tests/support/db-handles.ts`):
+ * on Postgres `pos_owner` owns schema `public` and holds CREATE on the database, and the app role
+ * `pos_app` cannot drop anything. Postgres (CI today; any future server deployment): the app holds
+ * only SELECT, INSERT on the five journal tables, so UPDATE/DELETE/TRUNCATE are refused by privilege
+ * (`42501`) before the `ENABLE ALWAYS` triggers (`0003`, `P0001`) are reached; still able to bypass:
+ * the owner role `pos_owner` (through the migration login) and any superuser, which is credential
+ * custody and operations (bogføringsloven § 15 nr. 1–2). PGlite offline tills: single-user
+ * superuser, so role separation cannot apply; the control there is the triggers plus detection by
+ * the signature chain and receipt digest, a stated temporary control (D-186). Backup posture remains
+ * SPEC O-4's residue.
  */
 import type { Db } from '../../src/db/port';
 

@@ -34,8 +34,15 @@ export interface AppliedMigration {
   skipped: boolean;
 }
 
-/** Applies every not-yet-applied migration, in filename order, each in its own transaction. */
+/**
+ * Applies every not-yet-applied migration, in filename order, each in its own transaction.
+ * Throws `MigrationConnectionRefusedError` first unless the connection is PGlite or
+ * `current_user = pos_owner` (PLAN-U2 §4.3).
+ */
 export async function migrate(db: Db, dir: string = MIGRATIONS_DIR): Promise<AppliedMigration[]> {
+  // O-4 unit 2: on Postgres, only pos_owner (logged in as pos_migrator) may migrate, so everything
+  // created is owned by the owner role and never by the app or a superuser. PGlite is allowed (D-186).
+  await assertMigrationConnection(db);
   await db.query(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
         version    text        PRIMARY KEY,
@@ -93,7 +100,7 @@ if (invokedDirectly) {
   }
   try {
     // An empty string selects PGlite. Never pass `undefined`: createDb would fall back to DATABASE_URL.
-    const db = await createDb(url ?? '');
+    const db = await createDb(url ?? '', { purpose: 'admin' });
     try {
       const who = await assertMigrationConnection(db);
       console.log(

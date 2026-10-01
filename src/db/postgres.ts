@@ -5,6 +5,10 @@
  * at a Postgres 17 service container and runs the same migrations and the same suite that ran
  * against PGlite locally. That second run is the only thing that catches a PGlite divergence, so
  * this file contains no Postgres-specific SQL of its own either.
+ *
+ * Which ROLE a connection is (O-4 unit 2) is not decided here: this driver cannot tell the app from
+ * tooling. `createDb()` in `./port` runs `assertAppConnection` (`./role-check`) on the handle this
+ * returns, unless the caller is tooling (`purpose: 'admin'`).
  */
 import pg from 'pg';
 import { PG_TYPE, type Db, type DbDriver } from './port';

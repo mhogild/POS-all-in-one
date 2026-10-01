@@ -5,9 +5,8 @@
  * CI. Same file, both legs. The dimension rows below are the minimum graph a `journal_event` and a
  * `journal_transaction` need to exist at all, so every assertion is made against real rows.
  */
-import { migrate } from '../../db/migrate';
-import { createDb, type Db, type DbDriver } from '../../src/db/port';
-import { resetPublicSchema } from '../support/reset-schema';
+import type { Db, DbDriver } from '../../src/db/port';
+import { closeTestHandles, freshTestDb } from '../support/db-handles';
 import {
   asConsecutiveNumber,
   asEventId,
@@ -40,26 +39,20 @@ export function eventId(suffix: string): EventId {
   return asEventId(`018f6a00-0000-7000-8000-0000000${suffix.padStart(5, '0')}`);
 }
 
-const openDrivers: DbDriver[] = [];
-
+/**
+ * A reset, migrated, seeded database, returned as the APP handle (`pos_app` on the Postgres leg).
+ * The reset and migration run on the owner handle (`tests/support/db-handles.ts`); the guarded reset
+ * (D-13, R-3) still asks the connection what it is before dropping anything. Seeding runs as the
+ * app: the privilege matrix (AC-O4-7) grants it INSERT on every table seeded here.
+ */
 export async function migratedDb(): Promise<DbDriver> {
-  const db = await createDb();
-  openDrivers.push(db);
-  // On the Postgres leg the database is shared across the run, so every test starts from a known
-  // empty schema. On PGlite this is a no-op against a brand-new in-process database.
-  // GUARDED (D-13, R-3): asks this connection what it is, and refuses unless it is PGlite,
-  // its current_database() is a test database, or the opt-in is exactly 1. See
-  // `tests/support/reset-schema.ts`.
-  await resetPublicSchema(db);
-  await migrate(db);
-  await seed(db);
-  return db;
+  const { app } = await freshTestDb();
+  await seed(app);
+  return app;
 }
 
 export async function closeAll(): Promise<void> {
-  while (openDrivers.length > 0) {
-    await openDrivers.pop()?.close();
-  }
+  await closeTestHandles();
 }
 
 export async function seed(db: Db): Promise<void> {

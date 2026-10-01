@@ -108,7 +108,9 @@ jobs:
         env:
           MIGRATION_DATABASE_URL: postgres://pos_migrator:ci-throwaway-migrator@localhost:5432/pos_test
 
-      - name: Test on Postgres 17
+      - name: Test on Postgres 17 (as pos_app)
         run: npm test
         env:
-          DATABASE_URL: postgres://pos:pos@localhost:5432/pos_test
+          DATABASE_URL: postgres://pos_app:ci-throwaway-app@localhost:5432/pos_test
+          OWNER_DATABASE_URL: postgres://pos_migrator:ci-throwaway-migrator@localhost:5432/pos_test
+          ADMIN_DATABASE_URL: postgres://pos:pos@localhost:5432/pos_test
