@@ -28,6 +28,15 @@ move, or 3 failed gate rounds on one unit (R-8).
   merge gate lifted.
 - Branch naming: unit branches are `lane/catalogue-<unit>` (R-1 as amended, D-212).
 
+- **U-C1 built** — `lane/catalogue-u-c1` head `06b0f75` (schema `0003_catalogue.sql`, 10 tables;
+  contract stub; pure helpers). Local PGlite: typecheck + lint clean, 955 pass / 7 skip. Review in
+  progress. Postgres 17 **unproven** until CI.
+- **Human decision 2026-10-01 (renumber):** the coder's rename `0003_catalogue.sql → 0004` was denied
+  by the permission classifier; the human chose **"leave it for the driver"**. U-C1 is NOT merged with
+  main 5b6f44b; it goes READY on its pre-merge head and the driver renumbers at integration (R-5).
+  Its CI proves it against main as of `adabe9d`, not against o4's `0003_journal_immutability`.
+- U-C2 (`lane/catalogue-u-c2`) and U-C3 (`lane/catalogue-u-c3`) started off U-C1's head.
+
 ## READY TO MERGE
 
 ## For the driver
