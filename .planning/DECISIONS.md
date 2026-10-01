@@ -3121,3 +3121,16 @@ D-211's union check passed only because it ran against a ref that lacked them.
 **Alternative not taken:** Repointing citations at `lane/o4` — leaves `main` with code and no decisions.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-204 · Gate B's positive run swaps the authority sample's certificate for the dev certificate
+**Date:** 2026-10-01 · **Phase:** build U-1 (lane `saft`) · **Would once have been:** a spec-defect escalation
+**Decided:** U-1 acceptance (4) runs v1.0.9 over the authority sample with every `certificateData`
+replaced by the in-memory dev certificate (no AIA extension); its findings are logged, not asserted.
+The unmodified sample is never fed to gate B.
+**Because:** The sample's own certificate is a real OCES test-CA certificate whose AIA points at
+`ca1.cti-gov.dk`; v1.0.9 would make two network calls, which D-202's tripwire forbids (offline gate,
+outward-facing call). The sample's findings were never asserted, so nothing is lost.
+**Alternative not taken:** Allowing the OCSP call for the sample run only — punches a hole in D-202
+and makes CI depend on an external host.
+**Reversal cost:** cheap.
+**Confidence:** high.
