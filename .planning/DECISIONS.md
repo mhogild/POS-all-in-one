@@ -2949,3 +2949,70 @@ reason to switch tills (I1). Build to threshold, not delight.
 **Alternative not taken:** Treating admin as a differentiator and investing beyond KR1.3.
 **Reversal cost:** cheap.
 **Confidence:** medium-high.
+
+## D-154 · `proto` FINDINGS.md absent on `main` at SPEC; D-141 stands, PLAN re-checks
+**Date:** 2026-10-01 · **Phase:** spec (item 3, lane `catalogue`) · **Source:** `.planning/menu-catalogue/SPEC.md` §2
+**Decided:** The lane lead checked `main` on 2026-10-01: `.planning/checkout-prototype/FINDINGS.md` is not
+there. D-148's owed check is discharged; D-141's model stays a logged assumption (D-114 rule). PLAN
+re-checks `main` and reconciles if FINDINGS has landed.
+**Because:** Waiting on another lane stalls item 4 and `saft`; the expected impact of FINDINGS is presentation, not data shape.
+**Alternative not taken:** Holding SPEC for the `proto` lane.
+**Reversal cost:** cheap before the admin UI unit; medium after.
+**Confidence:** medium.
+
+## D-155 · Till-view contract: the sellable unit is the variant; item 4 owns line mechanics
+**Date:** 2026-10-01 · **Phase:** spec (item 3)
+**Decided:** Every product has ≥ 1 variant (no axes ⇒ exactly one), and the variant is what the till
+sells. `getTillView` supplies per variant `artId`, `description`, `unitPriceInclMinor`, a `TaxRuleInput`-valid
+`taxRule`, category id (→ `artGroupID`) and unit price (→ `ppu`); per group `min`/`max` and options with
+`artId`, delta and effective `taxRule`. It does **not** supply `nr`, `lineId`, `lineType`, `qnt` or
+`lineAmntExMinor` — item 4 derives ex-VAT at line level (CONTRACT §7.11).
+**Because:** One uniform shape for the café and retail cases; keeps rounding and line numbering where the line is written.
+**Alternative not taken:** Products without variants carrying price/artID directly (two code paths in every consumer); catalogue pre-computing ex-VAT (per-unit rounding §7.11 refuses).
+**Reversal cost:** cheap before item 4 consumes it; medium after.
+**Confidence:** medium-high.
+
+## D-156 · `artID`s are system-assigned and immutable from creation; modifier options get their own
+**Date:** 2026-10-01 · **Phase:** spec (item 3)
+**Decided:** Refines D-143. The system assigns an `artID` (≤ 36 chars) to every variant **and every modifier
+option** at creation; it is never editable and never reassigned — unique per company including archived
+rows (DB constraint). Immutability starts at creation, not "once used".
+**Because:** "Once used" would make the catalogue read the journal to know; immutable-from-birth is simpler
+and strictly safer. Option `artID`s keep the catalogue neutral to D-147 (own `ctLine` needs one; folded
+lines ignore it harmlessly). Owners don't think in article ids (threshold persona).
+**Alternative not taken:** Owner-entered SKUs (out of scope; additive later as a separate field); editable until first sale.
+**Reversal cost:** cheap — a separate owner SKU field is additive.
+**Confidence:** high.
+
+## D-157 · A modifier option's effective VAT class is the sold variant's effective class
+**Date:** 2026-10-01 · **Phase:** spec (item 3)
+**Decided:** Refines D-144 ("modifiers inherit the product's class") for variants that override the
+product's class: the option takes the class of the variant it is sold with. No per-option override (Q-S5-3 open).
+**Because:** D-144 is ambiguous once a variant overrides; the sold item is the more defensible anchor and still presumes no new legal reading.
+**Alternative not taken:** Always the product's class (can diverge from the line it rides on).
+**Reversal cost:** cheap — derived at read time in the till view; nothing stored.
+**Confidence:** medium — Q-S5-3's answer may change it.
+
+## D-158 · Class labels: `Moms 25%` recorded; `Moms 0%` provisional data pending Q-S5-1
+**Date:** 2026-10-01 · **Phase:** spec (item 3)
+**Decided:** Class `1` carries label `Moms 25%` (2b's own example label, `src/core/tax.ts`). Class `0` carries
+`Moms 0%` as **provisional** class data; its correct wording ("Moms 0 %" vs "momsfri") is Q-S5-1. Labels
+are fixed data, not owner-editable.
+**Because:** O-6 makes a label mandatory on every rule, so the 0 % class cannot be offered without one;
+holding it as data makes the S-5 answer a data change. No real sale occurs before GA, so no signed receipt
+carries the provisional label in the meantime.
+**Alternative not taken:** Withholding the 0 % class until Q-S5-1 (contradicts D-144, under-models C1).
+**Reversal cost:** cheap before production sales; permanent for any receipt signed with it after.
+**Confidence:** medium.
+
+## D-159 · Localhost binding is not enough alone: Host/Origin checks are ACs; candidate S-1 for the lead
+**Date:** 2026-10-01 · **Phase:** spec (item 3)
+**Decided:** SPEC AC-20 requires a `Host` allow-list (`127.0.0.1:<port>`, `localhost:<port>`), rejection of
+state-changing requests with missing/foreign `Origin`, and no CORS headers. Whether that suffices for an
+unauthenticated write surface on the facilitator's laptop is flagged to the lane lead as a **candidate
+S-1** question, to be raised or closed before the admin HTTP unit merges.
+**Because:** A `127.0.0.1` bind stops other machines, not other web pages in the same browser (DNS
+rebinding, CSRF). D-142's "localhost ⇒ not S-1" reasoning holds only with these checks.
+**Alternative not taken:** Treating the bind as sufficient (silently leaves a browser-borne write path); a local token (auth design is item 5).
+**Reversal cost:** cheap.
+**Confidence:** high that the checks are needed; the sufficiency call is security in substance — not mine to close.
