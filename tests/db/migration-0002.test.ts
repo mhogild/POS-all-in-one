@@ -202,6 +202,8 @@ describe('the migration itself', () => {
     expect(rows.map((r) => r.version)).toEqual([
       '0001_event_core',
       '0002_saft_and_replay_corrections',
+      // Every later migration applies after 0002 too; listed so the order assertion stays exact.
+      '0003_journal_immutability',
     ]);
   });
 
@@ -898,9 +900,14 @@ describe('R-2 / D-87 — 0002 refuses a database that already holds sales, and r
     expect((await migrate(db)).map((m) => [m.version, m.skipped])).toEqual([
       ['0001_event_core', true],
       ['0002_saft_and_replay_corrections', false],
+      ['0003_journal_immutability', false],
     ]);
     const { versions, columns } = await snapshot(db);
-    expect(versions).toEqual(['0001_event_core', '0002_saft_and_replay_corrections']);
+    expect(versions).toEqual([
+      '0001_event_core',
+      '0002_saft_and_replay_corrections',
+      '0003_journal_immutability',
+    ]);
     expect(columns.find((c) => c.column_name === 'training_id')?.data_type).toBe('boolean');
   });
 

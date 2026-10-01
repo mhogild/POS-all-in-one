@@ -60,7 +60,8 @@ live state is `.planning/lanes/<name>/STATUS.md` (the lane owns that file; nobod
 
 ## 3. Rules every lane follows
 
-**R-1 · Branches — no history rewriting, anywhere.** Work on `lane/<name>` or `lane/<name>/<unit>`.
+**R-1 · Branches — no history rewriting, anywhere.** Work on `lane/<name>` or `lane/<name>-<unit>` (not `lane/<name>/<unit>` — git cannot hold both
+`refs/heads/lane/<name>` and a `lane/<name>/…` directory; lane o4 found this, D-182).
 Push only to `lane/*`, always as `git push origin <your-branch>` (no refspecs, no `+`, no `--force*`).
 **Never push `main`, never merge into `main`, never rebase a pushed branch.** To pick up a newer
 `main`, **merge** it in: `git fetch origin && git merge origin/main`. Read `git push` output; never `-q`.
@@ -97,7 +98,9 @@ CI green on **both legs** for the exact head. A lane is **"READY TO MERGE"** onl
 — write that line in `STATUS.md` with the branch, head sha, CI run id and review/verify verdicts.
 
 **R-5 · Merge queue (driver).** The driver integrates one READY branch at a time, never rewriting history:
-1. Branch `integrate/<lane>-<n>` off `origin/main`; `git merge --no-ff` the READY head into it.
+1. Branch `integrate/<lane>-<n>` off `origin/main`; `git merge --no-ff` the READY head into it, **and the
+   lane's planning branch `lane/<lane>`** — a unit branch usually lacks the lane's DECISIONS/PLAN entries
+   that justify it, and `main` must never carry code without its decisions (D-212).
 2. Renumber migrations / contract version / CONTRACT § numbers per R-2; resolve conflicts.
 3. Check the union merge: `git diff origin/main...<READY head> -- .planning/DECISIONS.md` has **no
    removed lines**, and every `## D-<n>` heading in the result is unique.
