@@ -74,6 +74,11 @@ describe('createCategory', () => {
     await expectCode('NOT_FOUND', () => createCategory(db, 'not-a-uuid', { name: 'Kage' }));
   });
 
+  it('F7: reorderCategories for a valid but unknown company is NOT_FOUND, even with an empty list', async () => {
+    await expectCode('NOT_FOUND', () => reorderCategories(db, randomUUID(), []));
+    await expectCode('NOT_FOUND', () => reorderCategories(db, randomUUID(), [randomUUID()]));
+  });
+
   it('archive-then-recreate with the same name yields a NEW art_group_id', async () => {
     const old = await createCategory(db, A, { name: 'Kage' });
     await archiveCategory(db, A, old.id);

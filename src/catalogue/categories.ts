@@ -52,6 +52,7 @@ export async function createCategory(db: Db, companyId: string, input: { name: s
   const name = normaliseName(input.name, CATEGORY_NAME_MAX);
   return db.transaction(async (tx) => {
     await requireCompany(tx, companyId);
+    await lockCategorySet(tx, companyId);
     const [next] = await tx.query<{ n: number }>(
       `SELECT COALESCE(MAX(sort_order) + 1, 0)::integer AS n
          FROM catalogue_category WHERE company_id = $1 AND archived_at IS NULL`,
@@ -77,13 +78,8 @@ export async function renameCategory(db: Db, companyId: string, categoryId: stri
 
 export async function reorderCategories(db: Db, companyId: string, orderedIds: readonly string[]): Promise<void> {
   await db.transaction(async (tx) => {
-    if (!isUuid(companyId)) throw reorderMismatch();
-    const active = await tx.query<{ id: string }>(
-      `SELECT id FROM catalogue_category
-        WHERE company_id = $1 AND archived_at IS NULL
-        ORDER BY id FOR UPDATE`,
-      [companyId],
-    );
+    await requireCompany(tx, companyId);
+    const active = await lockCategorySet(tx, companyId);
     assertSameSet(active.map((r) => r.id), orderedIds);
     await tx.query(
       `UPDATE catalogue_category AS c SET sort_order = (o.ord - 1)::integer
@@ -96,7 +92,7 @@ export async function reorderCategories(db: Db, companyId: string, orderedIds: r
 
 export async function archiveCategory(db: Db, companyId: string, categoryId: string): Promise<void> {
   await db.transaction(async (tx) => {
-    const row = await lockCategory(tx, companyId, categoryId);
+    const row = await lockCategorySetWith(tx, companyId, categoryId);
     if (row.archived_at !== null) return;
     await tx.query('UPDATE catalogue_category SET archived_at = now() WHERE company_id = $1 AND id = $2', [companyId, categoryId]);
     // Keep the active set dense 0..n-1 (archived rows keep their last position; it is never read).
@@ -112,7 +108,7 @@ export async function archiveCategory(db: Db, companyId: string, categoryId: str
 
 export async function restoreCategory(db: Db, companyId: string, categoryId: string): Promise<void> {
   await db.transaction(async (tx) => {
-    const row = await lockCategory(tx, companyId, categoryId);
+    const row = await lockCategorySetWith(tx, companyId, categoryId);
     if (row.archived_at === null) return;
     await tx.query(
       `UPDATE catalogue_category
@@ -195,6 +191,38 @@ export async function requireCompany(tx: Db, companyId: string): Promise<void> {
   if (!isUuid(companyId)) throw notFound('company', companyId);
   const rows = await tx.query<{ id: string }>('SELECT id FROM company WHERE id = $1', [companyId]);
   if (rows.length !== 1) throw notFound('company', companyId);
+}
+
+/**
+ * Locks the company's ACTIVE categories `ORDER BY id FOR UPDATE` — the serialisation point for every
+ * change to the active set's order (create, reorder, archive, restore). The company row itself is
+ * never locked. See the lock order at the top of `products.ts`.
+ */
+async function lockCategorySet(tx: Db, companyId: string): Promise<{ id: string }[]> {
+  return tx.query<{ id: string }>(
+    `SELECT id FROM catalogue_category
+      WHERE company_id = $1 AND archived_at IS NULL
+      ORDER BY id FOR UPDATE`,
+    [companyId],
+  );
+}
+
+/**
+ * The active set PLUS the target (which may be archived), in ONE id-ordered `FOR UPDATE`, so the
+ * target is never locked out of id order. NOT_FOUND if the target is not this company's.
+ */
+async function lockCategorySetWith(tx: Db, companyId: string, categoryId: string): Promise<CategoryDbRow> {
+  if (!isUuid(companyId) || !isUuid(categoryId)) throw notFound('category', categoryId);
+  const rows = await tx.query<CategoryDbRow>(
+    `SELECT id, art_group_id, name, sort_order, archived_at
+       FROM catalogue_category
+      WHERE company_id = $1 AND (archived_at IS NULL OR id = $2)
+      ORDER BY id FOR UPDATE`,
+    [companyId, categoryId],
+  );
+  const target = rows.find((r) => r.id === categoryId.toLowerCase());
+  if (target === undefined) throw notFound('category', categoryId);
+  return target;
 }
 
 /** @internal Locks this company's category row `FOR UPDATE`, else NOT_FOUND. */

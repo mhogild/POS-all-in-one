@@ -16,6 +16,7 @@ import {
   archiveVariant,
   createProduct,
   getProduct,
+  getVariantPriceHistory,
   renameAxis,
   renameAxisValue,
   reorderAxisValues,
@@ -254,6 +255,8 @@ describe('archiving and restoring values and variants', () => {
     vs = await variants(productId);
     for (const superseded of ['', 'S', 'L']) expect(byLabel(vs, superseded).active).toBe(false);
     expect(byLabel(vs, 'S×sort').active).toBe(true);
+    // DC-4: L×sort inherited L's own (earlier) archive, so the product restore leaves it archived.
+    expect(byLabel(vs, 'L×sort').active).toBe(false);
 
     await restoreVariant(db, A, byLabel(vs, 'L×sort').id);
     expect(byLabel(await variants(productId), 'L×sort').active).toBe(true);
@@ -310,6 +313,116 @@ describe('duplicate value names within one axis (INVALID_NAME)', () => {
     // The same name on ANOTHER axis, or another product, is fine.
     const colour = await addAxis(db, A, productId, { name: 'Farve', values: ['S'] });
     expect(colour.values.map((v) => v.name)).toEqual(['S']);
+  });
+});
+
+describe('concurrency and archived parents (review F1, F3, DC-4)', () => {
+  it('F1: setVariantPrice racing addAxis: every child copies V\'s final price, or the edit landed after the axis', async () => {
+    const { productId, variantId: v } = await newProduct('Latte', 4200n);
+    await Promise.all([
+      setVariantPrice(db, A, v, 4500n),
+      addAxis(db, A, productId, { name: 'Størrelse', values: ['Lille', 'Stor'] }),
+    ]);
+    const vHistory = await getVariantPriceHistory(db, A, v);
+    const finalV = vHistory.at(-1)?.amountInclMinor;
+    expect(finalV).toBe(4500n);
+    const children = (await variants(productId)).filter((x) => x.label !== '');
+    expect(children.length).toBe(2);
+    const copiedFinal = children.every((c) => c.price === finalV);
+    let serialisedAfter = false;
+    if (!copiedFinal) {
+      const childFirstSeqs = await Promise.all(children.map(async (c) => (await getVariantPriceHistory(db, A, c.id))[0]?.seq ?? 0n));
+      const maxChildSeq = childFirstSeqs.reduce((a, b) => (a > b ? a : b), 0n);
+      serialisedAfter = children.every((c) => c.price === 4200n) && (vHistory.at(-1)?.seq ?? 0n) > maxChildSeq;
+    }
+    expect(copiedFinal || serialisedAfter).toBe(true);
+  });
+
+  it('F3(a): addAxis on an archived product creates its variants archived; restoreProduct brings them back', async () => {
+    const { productId } = await newProduct('Latte', 4200n);
+    await archiveProduct(db, A, productId);
+    await addAxis(db, A, productId, { name: 'Størrelse', values: ['Lille', 'Stor'] });
+    let vs = await variants(productId);
+    expect(labels(vs, true)).toEqual([]);
+    expect(byLabel(vs, 'Stor')).toMatchObject({ active: false, price: 4200n });
+    await restoreProduct(db, A, productId);
+    vs = await variants(productId);
+    expect(labels(vs, true)).toEqual(['Lille', 'Stor']);
+    expect(byLabel(vs, '').active).toBe(false); // superseded base
+  });
+
+  it('F3(a): addAxisValue on an archived product creates its variants archived; restoreProduct brings them back', async () => {
+    const { productId } = await newProduct('Latte', 4200n);
+    const size = await addAxis(db, A, productId, { name: 'Størrelse', values: ['Lille'] });
+    await archiveProduct(db, A, productId);
+    const { variantIds } = await addAxisValue(db, A, size.id, { name: 'Stor', priceInclMinor: 5000n });
+    expect(variantIds.length).toBe(1);
+    expect(byLabel(await variants(productId), 'Stor')).toMatchObject({ active: false, price: 5000n });
+    await restoreProduct(db, A, productId);
+    expect(labels(await variants(productId), true)).toEqual(['Lille', 'Stor']);
+  });
+
+  it('F3(b): a 3-axis addAxisValue where two other axes each have an archived value', async () => {
+    const { productId } = await newProduct('Te', 3000n);
+    const a1 = await addAxis(db, A, productId, { name: 'A1', values: ['a'] });
+    await addAxis(db, A, productId, { name: 'A2', values: ['c', 'd'] });
+    await addAxis(db, A, productId, { name: 'A3', values: ['e', 'f'] });
+    const p = await getProduct(db, A, productId);
+    const d = valueId(p, 'd');
+    const f = valueId(p, 'f');
+    await archiveAxisValue(db, A, d);
+    await archiveAxisValue(db, A, f);
+
+    const { variantIds } = await addAxisValue(db, A, a1.id, { name: 'g', priceInclMinor: 3300n });
+    expect(variantIds.length).toBe(4);
+    let vs = await variants(productId);
+    expect(byLabel(vs, 'g×c×e')).toMatchObject({ active: true, price: 3300n });
+    for (const label of ['g×d×e', 'g×c×f', 'g×d×f']) expect(byLabel(vs, label)).toMatchObject({ active: false, price: 3300n });
+
+    await restoreAxisValue(db, A, d);
+    vs = await variants(productId);
+    expect(byLabel(vs, 'g×d×e').active).toBe(true);
+    expect(byLabel(vs, 'g×d×f').active).toBe(false); // f is still archived
+    await restoreAxisValue(db, A, f);
+    vs = await variants(productId);
+    expect(labels(vs, true).sort()).toEqual(['a×c×e', 'a×c×f', 'a×d×e', 'a×d×f', 'g×c×e', 'g×c×f', 'g×d×e', 'g×d×f']);
+  });
+
+  it('DC-4 re-stamp: archive product, then a value; restore product, then the value → the variant comes back', async () => {
+    const { productId } = await newProduct('T-shirt', 1n);
+    await addAxis(db, A, productId, { name: 'Størrelse', values: ['S', 'M'] });
+    const m = valueId(await getProduct(db, A, productId), 'M');
+    await archiveProduct(db, A, productId);
+    await archiveAxisValue(db, A, m); // M's variant was already archived by the product, with the earlier stamp
+    await restoreProduct(db, A, productId);
+    expect(labels(await variants(productId), true)).toEqual(['S']);
+    await restoreAxisValue(db, A, m);
+    expect(labels(await variants(productId), true)).toEqual(['S', 'M']);
+  });
+
+  it('DC-4: a variant archived on its own BEFORE its product stays archived after restoreProduct', async () => {
+    const { productId } = await newProduct('T-shirt', 1n);
+    await addAxis(db, A, productId, { name: 'Størrelse', values: ['S', 'M'] });
+    await archiveVariant(db, A, byLabel(await variants(productId), 'M').id);
+    await archiveProduct(db, A, productId);
+    await restoreProduct(db, A, productId);
+    const vs = await variants(productId);
+    expect(byLabel(vs, 'S').active).toBe(true);
+    expect(byLabel(vs, 'M').active).toBe(false);
+  });
+
+  it('DC-4: a variant archived on its own BEFORE its value stays archived after restoreAxisValue', async () => {
+    const { productId } = await newProduct('T-shirt', 1n);
+    await addAxis(db, A, productId, { name: 'Størrelse', values: ['S', 'M'] });
+    await addAxis(db, A, productId, { name: 'Farve', values: ['sort', 'hvid'] });
+    const p = await getProduct(db, A, productId);
+    await archiveVariant(db, A, byLabel(view(p), 'S×sort').id);
+    const s = valueId(p, 'S');
+    await archiveAxisValue(db, A, s);
+    await restoreAxisValue(db, A, s);
+    const vs = await variants(productId);
+    expect(byLabel(vs, 'S×hvid').active).toBe(true);
+    expect(byLabel(vs, 'S×sort').active).toBe(false);
   });
 });
 

@@ -23,13 +23,35 @@
  *    extends an archived variant, involves an archived value, or belongs to an archived product (D-167).
  *  * ARCHIVING cascades downwards: an axis value archives its variants (AC-3), a product archives its
  *    variants. EVERY RESTORE (variant, axis value, product) brings back only variants that are
- *    current and whose axis values are all active (D-167). Note: a parent restore also brings back a
- *    variant that was archived on its own before the parent was — the schema keeps no record of why a
- *    variant was archived.
+ *    current and whose axis values are all active (D-167). A PARENT restore (product, axis value)
+ *    additionally brings back only variants with `archived_at >= parent.archived_at` (DC-4): a cascade
+ *    archive shares the transaction's `now()`, and a variant created archived later is later still,
+ *    so a variant the owner archived ON ITS OWN before the parent stays archived. To keep that true
+ *    across `addAxis`, a new variant that extends an archived variant INHERITS its `archived_at`.
+ *    A variant that passes that check but is still blocked by ANOTHER archived parent is re-stamped
+ *    `archived_at = now()`, so that parent's later restore brings it back (see restoreVariantsSince*).
+ *    Timestamps are compared in SQL, never through a JS `Date` (which drops the microseconds).
  *  * Axes are permanent in M1 (D-165): there is no archive or delete for an axis.
  *  * Names are edited in place with no history (D-167); only prices have history.
- *  * Every structural change to a product (axes, values, variants' archived state) runs under
- *    `FOR UPDATE` on the product row, so two concurrent axis edits on one product serialise.
+ *
+ * LOCK ORDER - parent before child, siblings by id. Every function takes a prefix of this list:
+ *
+ *    1. the company's active category set  `catalogue_category ... ORDER BY id FOR UPDATE`, with an
+ *       archived target in the same statement (categories.ts: create, reorder, archive, restore)
+ *    2. individual categories, by id        (createProduct, reorderProducts, updateProduct's move,
+ *                                            archiveProduct, restoreProduct)
+ *    3. the product row                     (every structural change to a product, its axes, values
+ *                                            and its variants' archived state; reorderProducts locks
+ *                                            the category's active products here, by id)
+ *    4. the product's children, by id       (addAxis locks all its variants before it reads prices
+ *                                            or VAT; reorderAxisValues locks the axis's values)
+ *    5. one variant row alone               (setVariantPrice, setVariantVatOverride: no other lock)
+ *
+ * The company row is never locked. A function that only knows a child id reads the parent id
+ * unlocked, locks parent then child, and re-checks the parent: on a mismatch (a concurrent move) the
+ * whole transaction is retried ONCE, and a second mismatch is refused as a developer error.
+ * Price-history rows are only ever INSERTed: under the owning variant's lock (4 or 5), or for a
+ * variant created in the same transaction.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -293,11 +315,111 @@ function valueIdsOf(v: VariantDbRow): string[] {
   return [v.axis_value_1_id, v.axis_value_2_id, v.axis_value_3_id].filter((id): id is string => id !== null);
 }
 
-/** Current = filled-axis count equals the product's axis count; all values active. */
-function isRestorable(s: Structure, v: VariantDbRow): boolean {
+/** Current = filled-axis count equals the product's axis count; all values active (`treatActive` counts as active). */
+function isRestorable(s: Structure, v: VariantDbRow, treatActive?: string): boolean {
   const ids = valueIdsOf(v);
-  return ids.length === s.axes.length && ids.every((id) => s.values.get(id)?.archived_at === null);
+  return ids.length === s.axes.length && ids.every((id) => id === treatActive || s.values.get(id)?.archived_at === null);
 }
+
+/**
+ * DC-4, for a parent restore. `candidates` are the parent's archived CURRENT variants; `eligible` is
+ * the subset whose other parents are all active. Only candidates with `archived_at >=` the parent's
+ * (still set) `archived_at` are touched — i.e. those archived with or after the parent, never one the
+ * owner archived on its own before it:
+ *   * eligible   → un-archived;
+ *   * blocked by another still-archived parent → RE-STAMPED `archived_at = now()`. Without this, a
+ *     variant archived by parent X before parent Y was archived would keep X's earlier stamp, and
+ *     Y's later restore (`>= Y.archived_at`) would never bring it back.
+ * Run BEFORE the parent itself is restored; compared in SQL so microseconds survive.
+ */
+async function restoreVariantsSinceProduct(
+  tx: Db,
+  companyId: string,
+  productId: string,
+  candidates: readonly string[],
+  eligible: readonly string[],
+): Promise<void> {
+  if (candidates.length === 0) return;
+  await tx.query(
+    `UPDATE catalogue_variant SET archived_at = CASE WHEN id = ANY($3::uuid[]) THEN NULL ELSE now() END
+      WHERE company_id = $1 AND id = ANY($2::uuid[]) AND archived_at IS NOT NULL
+        AND archived_at >= (SELECT p.archived_at FROM catalogue_product p WHERE p.company_id = $1 AND p.id = $4)`,
+    [companyId, [...candidates], [...eligible], productId],
+  );
+}
+
+async function restoreVariantsSinceValue(
+  tx: Db,
+  companyId: string,
+  valueId: string,
+  candidates: readonly string[],
+  eligible: readonly string[],
+): Promise<void> {
+  if (candidates.length === 0) return;
+  await tx.query(
+    `UPDATE catalogue_variant SET archived_at = CASE WHEN id = ANY($3::uuid[]) THEN NULL ELSE now() END
+      WHERE company_id = $1 AND id = ANY($2::uuid[]) AND archived_at IS NOT NULL
+        AND archived_at >= (SELECT a.archived_at FROM catalogue_axis_value a WHERE a.company_id = $1 AND a.id = $4)`,
+    [companyId, [...candidates], [...eligible], valueId],
+  );
+}
+
+/** Locks every variant of the product `ORDER BY id FOR UPDATE` (lock order step 4). */
+async function lockVariantsOf(tx: Db, companyId: string, productId: string): Promise<VariantDbRow[]> {
+  return tx.query<VariantDbRow>(
+    `SELECT ${VARIANT_COLUMNS} FROM catalogue_variant
+      WHERE company_id = $1 AND product_id = $2 ORDER BY id FOR UPDATE`,
+    [companyId, productId],
+  );
+}
+
+/** Thrown inside a transaction when the product moved category between the unlocked read and the lock. */
+class ProductMoved extends Error {}
+
+/**
+ * Lock order steps 2 then 3 for a product: read its category unlocked, lock that category (plus
+ * `alsoCategoryId`, if given) in id order, lock the product, and re-check the category. Retried once
+ * as a whole transaction on a concurrent move; a second move is a developer error.
+ */
+async function inCategoryThenProduct<T>(
+  db: Db,
+  companyId: string,
+  productId: string,
+  alsoCategoryId: string | undefined,
+  fn: (tx: Db, product: ProductDbRow) => Promise<T>,
+): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await db.transaction(async (tx) => {
+        if (!isUuid(companyId) || !isUuid(productId)) throw notFound('product', productId);
+        const peek = await tx.query<{ category_id: string }>(
+          'SELECT category_id FROM catalogue_product WHERE company_id = $1 AND id = $2',
+          [companyId, productId],
+        );
+        if (peek.length !== 1) throw notFound('product', productId);
+        const current = single(peek).category_id;
+        const toLock = new Set([current]);
+        if (alsoCategoryId !== undefined) {
+          if (!isUuid(alsoCategoryId)) throw notFound('category', alsoCategoryId);
+          toLock.add(alsoCategoryId.toLowerCase());
+        }
+        for (const categoryId of [...toLock].sort()) await lockCategory(tx, companyId, categoryId);
+        const product = await lockProduct(tx, companyId, productId);
+        if (product.category_id !== current) throw new ProductMoved();
+        return fn(tx, product);
+      });
+    } catch (error) {
+      if (!(error instanceof ProductMoved)) throw error;
+      if (attempt >= 2) throw new Error(`product ${productId} moved category concurrently twice; retry the call`);
+    }
+  }
+}
+
+/** How a new variant starts: active, archived now, or archived with another variant's `archived_at`. */
+type NewVariantState =
+  | { readonly mode: 'active' }
+  | { readonly mode: 'now' }
+  | { readonly mode: 'inherit'; readonly from: string };
 
 async function insertVariant(
   tx: Db,
@@ -306,15 +428,22 @@ async function insertVariant(
   valueIds: readonly string[],
   vatCode: VatClassCode | null,
   price: MinorUnits,
-  archived: boolean,
+  state: NewVariantState,
 ): Promise<{ id: string; artId: string }> {
   const id = randomUUID();
   const artId = newArtId('V');
   await tx.query(
     `INSERT INTO catalogue_variant
        (id, company_id, product_id, art_id, axis_value_1_id, axis_value_2_id, axis_value_3_id, vat_code, sort_order, archived_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, CASE WHEN $9::boolean THEN now() END)`,
-    [id, companyId, productId, artId, valueIds[0] ?? null, valueIds[1] ?? null, valueIds[2] ?? null, vatCode, archived],
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0,
+             CASE $9::text
+               WHEN 'now' THEN now()
+               WHEN 'inherit' THEN (SELECT s.archived_at FROM catalogue_variant s WHERE s.company_id = $2 AND s.id = $10::uuid)
+             END)`,
+    [
+      id, companyId, productId, artId, valueIds[0] ?? null, valueIds[1] ?? null, valueIds[2] ?? null, vatCode,
+      state.mode, state.mode === 'inherit' ? state.from : null,
+    ],
   );
   await appendPrice(tx, companyId, id, price);
   return { id, artId };
@@ -440,7 +569,7 @@ export async function createProduct(
        VALUES ($1, $2, $3, $4, $5, $6)`,
       [productId, companyId, category.id, name, vatCode, await nextProductSort(tx, companyId, category.id)],
     );
-    const variant = await insertVariant(tx, companyId, productId, [], null, price, false);
+    const variant = await insertVariant(tx, companyId, productId, [], null, price, { mode: 'active' });
     return { productId, variantId: variant.id, artId: variant.artId };
   });
 }
@@ -453,14 +582,15 @@ export async function updateProduct(
 ): Promise<void> {
   const name = patch.name === undefined ? undefined : normaliseName(patch.name, PRODUCT_NAME_MAX);
   const vatCode = patch.vatCode === undefined ? undefined : assertVatCode(patch.vatCode);
-  await db.transaction(async (tx) => {
-    const product = await lockProduct(tx, companyId, productId);
-    if (patch.categoryId !== undefined && patch.categoryId !== product.category_id) {
-      const target = await lockCategory(tx, companyId, patch.categoryId);
-      if (target.archived_at !== null) throw parentArchived('category');
+  const apply = async (tx: Db, product: ProductDbRow): Promise<void> => {
+    const target = patch.categoryId?.toLowerCase();
+    if (target !== undefined && target !== product.category_id) {
+      // Both categories are already locked, in id order, by inCategoryThenProduct; this re-reads it.
+      const row = await lockCategory(tx, companyId, target);
+      if (row.archived_at !== null) throw parentArchived('category');
       await tx.query(
         `UPDATE catalogue_product SET category_id = $3, sort_order = $4 WHERE company_id = $1 AND id = $2`,
-        [companyId, productId, target.id, await nextProductSort(tx, companyId, target.id)],
+        [companyId, productId, row.id, await nextProductSort(tx, companyId, row.id)],
       );
       await resequenceProducts(tx, companyId, product.category_id);
     }
@@ -470,7 +600,13 @@ export async function updateProduct(
     if (vatCode !== undefined) {
       await tx.query('UPDATE catalogue_product SET vat_code = $3 WHERE company_id = $1 AND id = $2', [companyId, productId, vatCode]);
     }
-  });
+  };
+  if (patch.categoryId === undefined) {
+    // No category involved: lock step 3 only.
+    await db.transaction(async (tx) => apply(tx, await lockProduct(tx, companyId, productId)));
+  } else {
+    await inCategoryThenProduct(db, companyId, productId, patch.categoryId, apply);
+  }
 }
 
 export async function reorderProducts(
@@ -498,8 +634,7 @@ export async function reorderProducts(
 }
 
 export async function archiveProduct(db: Db, companyId: string, productId: string): Promise<void> {
-  await db.transaction(async (tx) => {
-    const product = await lockProduct(tx, companyId, productId);
+  await inCategoryThenProduct(db, companyId, productId, undefined, async (tx, product) => {
     if (product.archived_at !== null) return;
     await tx.query('UPDATE catalogue_product SET archived_at = now() WHERE company_id = $1 AND id = $2', [companyId, productId]);
     await resequenceProducts(tx, companyId, product.category_id);
@@ -509,15 +644,20 @@ export async function archiveProduct(db: Db, companyId: string, productId: strin
 }
 
 export async function restoreProduct(db: Db, companyId: string, productId: string): Promise<void> {
-  await db.transaction(async (tx) => {
-    const product = await lockProduct(tx, companyId, productId);
+  await inCategoryThenProduct(db, companyId, productId, undefined, async (tx, product) => {
     if (product.archived_at === null) return;
+    // Variants first, while the product's archived_at is still set (DC-4).
+    const s = await loadStructure(tx, companyId, productId);
+    const candidates = s.variants.filter((v) => v.archived_at !== null && valueIdsOf(v).length === s.axes.length);
+    await restoreVariantsSinceProduct(
+      tx, companyId, productId,
+      candidates.map((v) => v.id),
+      candidates.filter((v) => isRestorable(s, v)).map((v) => v.id),
+    );
     await tx.query(
       'UPDATE catalogue_product SET archived_at = NULL, sort_order = $3 WHERE company_id = $1 AND id = $2',
       [companyId, productId, await nextProductSort(tx, companyId, product.category_id)],
     );
-    const s = await loadStructure(tx, companyId, productId);
-    await setVariantsArchived(tx, companyId, s.variants.filter((v) => v.archived_at !== null && isRestorable(s, v)).map((v) => v.id), false);
     await resequenceVariants(tx, companyId, productId);
   });
 }
@@ -638,6 +778,9 @@ export async function addAxis(
   }
   return db.transaction(async (tx) => {
     const product = await lockProduct(tx, companyId, productId);
+    // F1: lock the variants BEFORE reading their prices and VAT, so a concurrent setVariantPrice /
+    // setVariantVatOverride either commits first (and is copied) or waits and lands after the axis.
+    const locked = await lockVariantsOf(tx, companyId, productId);
     const s = await loadStructure(tx, companyId, productId);
     const n = s.axes.length;
     if (n >= MAX_AXES) {
@@ -659,16 +802,21 @@ export async function addAxis(
     }
 
     // Every current combination (active AND archived) × every new value, at its latest price.
-    const extended = s.variants.filter((v) => valueIdsOf(v).length === n);
+    // Source of price AND vat_code: the locked rows, with prices read after the lock.
+    const extended = locked.filter((v) => valueIdsOf(v).length === n);
     const prices = await latestPrices(tx, companyId, extended.map((v) => v.id));
     for (const v of extended) {
       const base = valueIdsOf(v);
-      const archived =
-        v.archived_at !== null ||
-        product.archived_at !== null ||
-        base.some((id) => s.values.get(id)?.archived_at !== null);
+      // Extending an archived variant inherits its archived_at (keeps DC-4's provenance); otherwise an
+      // archived product or value archives the new variant now.
+      const state: NewVariantState =
+        v.archived_at !== null
+          ? { mode: 'inherit', from: v.id }
+          : product.archived_at !== null || base.some((id) => s.values.get(id)?.archived_at !== null)
+            ? { mode: 'now' }
+            : { mode: 'active' };
       for (const valueId of newValueIds) {
-        await insertVariant(tx, companyId, productId, [...base, valueId], v.vat_code, prices.get(v.id) ?? missingPrice(v.id), archived);
+        await insertVariant(tx, companyId, productId, [...base, valueId], v.vat_code, prices.get(v.id) ?? missingPrice(v.id), state);
       }
     }
     // The extended variants are now superseded.
@@ -719,7 +867,7 @@ export async function addAxisValue(
     const variantIds: string[] = [];
     for (const combo of combos) {
       const archived = product.archived_at !== null || combo.some((id) => id !== valueId && s.values.get(id)?.archived_at !== null);
-      variantIds.push((await insertVariant(tx, companyId, product.id, combo, null, price, archived)).id);
+      variantIds.push((await insertVariant(tx, companyId, product.id, combo, null, price, archived ? { mode: 'now' } : { mode: 'active' })).id);
     }
     await resequenceVariants(tx, companyId, product.id);
     return { valueId, variantIds };
@@ -778,15 +926,20 @@ export async function restoreAxisValue(db: Db, companyId: string, valueId: strin
     const { product, axis, value } = await lockValue(tx, companyId, valueId);
     if (value.archived_at === null) return;
     if (product.archived_at !== null) throw parentArchived('product');
+    // Variants first, while the value's archived_at is still set (DC-4).
+    const s = await loadStructure(tx, companyId, product.id);
+    const candidates = s.variants.filter(
+      (v) => v.archived_at !== null && valueIdsOf(v).includes(valueId) && valueIdsOf(v).length === s.axes.length,
+    );
+    await restoreVariantsSinceValue(
+      tx, companyId, valueId,
+      candidates.map((v) => v.id),
+      candidates.filter((v) => isRestorable(s, v, valueId)).map((v) => v.id),
+    );
     await tx.query(
       'UPDATE catalogue_axis_value SET archived_at = NULL, sort_order = $3 WHERE company_id = $1 AND id = $2',
       [companyId, valueId, await nextValueSort(tx, companyId, axis.id)],
     );
-    const s = await loadStructure(tx, companyId, product.id);
-    const restorable = s.variants.filter(
-      (v) => v.archived_at !== null && valueIdsOf(v).includes(valueId) && isRestorable(s, v),
-    );
-    await setVariantsArchived(tx, companyId, restorable.map((v) => v.id), false);
     await resequenceVariants(tx, companyId, product.id);
   });
 }

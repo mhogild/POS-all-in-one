@@ -6,7 +6,8 @@
  * candidate is. Rules:
  *
  *   DELETE          no `DELETE` or `TRUNCATE` anywhere (AC-6: archive, never delete).
- *   HISTORY_UPDATE  no `UPDATE catalogue_variant_price` / `catalogue_option_price`, and no
+ *   HISTORY_UPDATE  no `UPDATE catalogue_variant_price` / `catalogue_option_price` (also `ONLY`,
+ *                   `public.`-qualified and double-quoted spellings), and no
  *                   `ON CONFLICT … DO UPDATE` on either (AC-8: history is append-only).
  *   ARTID_REWRITE   no `SET` clause that names `art_id` or `art_group_id` (AC-9: ids never change).
  *   DYNAMIC_SET     no `UPDATE … SET ${…}` (a candidate that is `UPDATE … SET` or a bare `SET`,
@@ -40,7 +41,7 @@ function rulesFor(text: string): ScanRule[] {
   const hits: ScanRule[] = [];
   if (/\b(?:DELETE|TRUNCATE)\b/i.test(text)) hits.push('DELETE');
   if (
-    /\bUPDATE\s+(?:ONLY\s+)?catalogue_(?:variant|option)_price\b/i.test(text) ||
+    /\bUPDATE\s+(?:ONLY\s+)?(?:"?public"?\s*\.\s*)?"?catalogue_(?:variant|option)_price\b/i.test(text) ||
     (HISTORY_TABLE.test(text) && /\bDO\s+UPDATE\b/i.test(text))
   ) {
     hits.push('HISTORY_UPDATE');

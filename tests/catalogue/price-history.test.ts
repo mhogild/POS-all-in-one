@@ -123,12 +123,24 @@ describe('setVariantPrice / getVariantPriceHistory', () => {
     expect((await getVariantPriceHistory(db, A, lille?.id ?? '')).map((h) => h.amountInclMinor)).toEqual([4300n]);
   });
 
-  it('concurrent edits each append one row and the current price is the last committed', async () => {
+  it('concurrent different edits each append exactly one row; the current price is the last committed', async () => {
     const { productId, variantId } = await latte(4200n);
-    await Promise.all([setVariantPrice(db, A, variantId, 4500n), setVariantPrice(db, A, variantId, 4600n)]);
+    const results = await Promise.all([setVariantPrice(db, A, variantId, 4500n), setVariantPrice(db, A, variantId, 4600n)]);
+    expect(results).toEqual([{ changed: true }, { changed: true }]);
     const history = await getVariantPriceHistory(db, A, variantId);
-    expect(history.length).toBe(3);
+    const amounts = history.map((h) => h.amountInclMinor);
+    expect(amounts[0]).toBe(4200n);
+    expect(amounts.slice(1).sort()).toEqual([4500n, 4600n]);
     expect((await getProduct(db, A, productId)).variants[0]?.priceInclMinor).toBe(history.at(-1)?.amountInclMinor);
+  });
+
+  it('concurrent IDENTICAL edits append ONE row: the second sees the first under the variant lock', async () => {
+    // Without FOR UPDATE before the read, both transactions read 4200 and both append 4500 (3 rows):
+    // observable on the Postgres leg, where the two transactions really overlap.
+    const { variantId } = await latte(4200n);
+    const results = await Promise.all([setVariantPrice(db, A, variantId, 4500n), setVariantPrice(db, A, variantId, 4500n)]);
+    expect(results.map((r) => r.changed).sort()).toEqual([false, true]);
+    expect((await getVariantPriceHistory(db, A, variantId)).map((h) => h.amountInclMinor)).toEqual([4200n, 4500n]);
   });
 
   it('unknown variant ids are NOT_FOUND', async () => {

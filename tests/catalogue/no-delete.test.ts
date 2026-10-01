@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
+import { extractSqlCandidates } from '../../src/journal/append-only';
 import { scanSource, scanTree, type ScanRule } from './support/sql-scan';
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -27,6 +28,7 @@ describe('the real tree', () => {
 
   it('the scan actually sees the service SQL (a scan that reads nothing would be green too)', () => {
     const sample = "await tx.query('UPDATE catalogue_variant SET archived_at = now() WHERE id = $1', [id]);";
+    expect(extractSqlCandidates(sample).length).toBeGreaterThan(0);
     expect(scanSource(sample, 'sample.ts')).toEqual([]);
   });
 });
@@ -38,6 +40,10 @@ describe('planted violations turn it red', () => {
     ['DELETE', "await db.query('TRUNCATE catalogue_product');"],
     ['HISTORY_UPDATE', "await db.query('UPDATE catalogue_variant_price SET amount_incl_minor = $1 WHERE seq = $2', [p, s]);"],
     ['HISTORY_UPDATE', 'await db.query(`UPDATE catalogue_option_price SET amount_incl_minor = 0`);'],
+    ['HISTORY_UPDATE', "await db.query('UPDATE public.catalogue_variant_price SET amount_incl_minor = 0');"],
+    ['HISTORY_UPDATE', "await db.query('UPDATE ONLY public . catalogue_option_price SET amount_incl_minor = 0');"],
+    ['HISTORY_UPDATE', 'await db.query(`UPDATE "catalogue_variant_price" SET amount_incl_minor = 0`);'],
+    ['HISTORY_UPDATE', 'await db.query(`UPDATE "public"."catalogue_option_price" SET amount_incl_minor = 0`);'],
     [
       'HISTORY_UPDATE',
       "await db.query('INSERT INTO catalogue_variant_price (company_id, variant_id, amount_incl_minor) VALUES ($1, $2, $3) ON CONFLICT (seq) DO UPDATE SET amount_incl_minor = 0');",
