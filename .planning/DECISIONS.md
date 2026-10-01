@@ -3134,3 +3134,15 @@ outward-facing call). The sample's findings were never asserted, so nothing is l
 and makes CI depend on an external host.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-205 · U-2a starts in parallel with U-1's review, off `lane/saft`, forbidden to touch `package.json`
+**Date:** 2026-10-01 · **Phase:** build (lane `saft`) · **Would once have been:** a plan-deviation question
+**Decided:** U-2a branches `lane/saft-u2a` off `lane/saft` (which carries `main` 5b6f44b and the PLAN)
+now, while U-1 is in review/verify; U-2a must not touch `package.json`/lockfile/`ci.yml`. PLAN §U-2a's
+DoR line ("after U-1 merges into `lane/saft`") is satisfied in substance by that restriction.
+**Because:** PLAN itself says U-2a needs nothing from U-1 technically; the only reason to serialise
+was single-writer `package.json`. Under D-212 units merge to `main` via the driver as separate READY
+entries, not into `lane/saft`, so "U-1 merges into lane/saft" no longer describes the flow.
+**Alternative not taken:** Waiting for U-1's review + verify — idle time with no risk reduction.
+**Reversal cost:** cheap.
+**Confidence:** high.
