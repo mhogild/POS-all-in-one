@@ -269,6 +269,23 @@ describe(`AC-O4-7 — role separation (${LEG_TITLE})`, () => {
       );
       expect(membership).toEqual({ app_owner: false, migrator_owner: true });
     });
+
+    it('pos_app has zero role memberships (a stray grant would be hidden by NOINHERIT)', async () => {
+      // NOINHERIT means a granted role's privileges do not show in has_table_privilege('pos_app', …)
+      // or in the startup check — yet pos_app could still SET ROLE to it. So: no membership at all.
+      const [row] = await leg.app.query<{ n: bigint }>(
+        `SELECT count(*) AS n FROM pg_catalog.pg_auth_members WHERE member = 'pos_app'::regrole`,
+      );
+      expect(row?.n).toBe(0n);
+    });
+
+    it('pos_app has no CREATE on the database (no schema shadowing) and none on schema public', async () => {
+      const [row] = await leg.app.query<{ db_create: boolean; schema_create: boolean }>(
+        `SELECT pg_catalog.has_database_privilege('pos_app', pg_catalog.current_database(), 'CREATE') AS db_create,
+                pg_catalog.has_schema_privilege('pos_app', 'public', 'CREATE') AS schema_create`,
+      );
+      expect(row).toEqual({ db_create: false, schema_create: false });
+    });
   });
 
   // -------------------------------------------------------------------------
@@ -513,6 +530,28 @@ describe('the test-only connection variables never appear in src/ or db/', () =>
     walk(join(root, 'src'));
     walk(join(root, 'db'));
     expect(offenders).toEqual([]);
+  });
+
+  it("no file under src/ passes purpose: 'admin' (only db/migrate.ts and tests may skip the role check)", () => {
+    const root = fileURLToPath(new URL('../../', import.meta.url));
+    // Call sites only: comments are stripped first, so the doc comments in src/db/port.ts and
+    // src/db/postgres.ts that name the option do not count, and the type `purpose?: 'app' | 'admin'`
+    // does not match the pattern.
+    const stripComments = (source: string): string =>
+      source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+    const adminPurpose = /\bpurpose\s*:\s*(['"`])admin\1/;
+    const offenders: string[] = [];
+    const walk = (dir: string): void => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) walk(path);
+        else if (adminPurpose.test(stripComments(readFileSync(path, 'utf8')))) offenders.push(path);
+      }
+    };
+    walk(join(root, 'src'));
+    expect(offenders).toEqual([]);
+    // The pattern is live: it does find the one permitted call site.
+    expect(adminPurpose.test(stripComments(readFileSync(join(root, 'db', 'migrate.ts'), 'utf8')))).toBe(true);
   });
 });
 

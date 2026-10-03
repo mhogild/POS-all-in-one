@@ -771,8 +771,9 @@ they are mutable.
 > application code path may `UPDATE` or `DELETE`. Everything else, including the counter, the chain
 > segments and the dimension tables, stays mutable. U-1 caught this while building the guard.
 
-Database-level GRANTs, backup posture and access management under bogføringsloven § 15 nr. 1–2 are
-**SPEC O-4's named residue** — deferred with eyes open, not dropped, and sequenced before Milestone 1
+Database-level GRANTs were **SPEC O-4's named residue** until contract 1.8.0 (O-4 unit 2), which
+landed them — see the box below. Backup posture and access management under bogføringsloven § 15
+nr. 1–2 remain that residue — deferred with eyes open, not dropped, and sequenced before Milestone 1
 exits.
 
 > ⚠️ **As of 2026-10-01, O-4 unit 2 (contract 1.8.0, migration `0004`).**
