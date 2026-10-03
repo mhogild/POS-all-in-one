@@ -29,7 +29,6 @@ import {
   type SaftDocument,
 } from '../../src/export/types';
 import { exportSaft } from '../../src/export/write';
-import { serializeSaft } from '../../src/export/xml';
 import { TEST_ONLY_MASTER_DATA } from './fixtures/TEST-ONLY-master-data';
 
 const url = (relative: string): URL => new URL(relative, import.meta.url);
@@ -169,7 +168,6 @@ describe('U-2a stubs — signatures only, no behaviour', () => {
   const stubs: Array<[string, () => unknown]> = [
     ['readSaftSnapshot', () => readSaftSnapshot(db, req)],
     ['assembleSaft', () => assembleSaft(snap, master, PENDING_ADVISOR_MAPPING, req)],
-    ['serializeSaft', () => serializeSaft(doc, { write: () => undefined })],
     ['exportSaft', () => exportSaft(db, req, master, PENDING_ADVISOR_MAPPING)],
     ['productionMasterData', () => productionMasterData(db, req.companyId, master.software)],
   ];
