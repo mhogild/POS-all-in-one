@@ -169,7 +169,6 @@ describe('U-2a stubs — signatures only, no behaviour', () => {
 
   const stubs: Array<[string, () => unknown]> = [
     ['readSaftSnapshot', () => readSaftSnapshot(db, req)],
-    ['assembleSaft', () => assembleSaft(snap, master, PENDING_ADVISOR_MAPPING, req)],
     ['serializeSaft', () => serializeSaft(doc, { write: () => undefined })],
     ['saftFileName', () => saftFileName('12345678', req.createdAt)],
     ['exportSaft', () => exportSaft(db, req, master, PENDING_ADVISOR_MAPPING)],

@@ -1,19 +1,753 @@
 /**
- * `assembleSaft` — PLAN §4.4. **U-2a stub: signature only.** Implemented by U-2c.
+ * `assembleSaft` — PLAN §4.4, build unit U-2c. Pure: no I/O, no clock, no DB.
  *
- * Contract: pure, no I/O. Collects ALL gaps before returning; data present but wrong throws
- * `SaftExportError` (D-192, AC-16.5).
+ * Turns a `SaftSourceSnapshot` (rows as read, U-2b) plus master data and the S-5 mapping into a
+ * typed `SaftDocument` for the serializer (U-2e), or into the full list of named gaps.
+ *
+ * The three outcomes (D-192):
+ *   - **gap**: data the schema does not have yet (an address, a name, a description, a mapping
+ *     row). ALL of them are collected before returning. None is filled with a default.
+ *   - **refusal**: data that is present but wrong (a negative amount, a currency the XSD cannot
+ *     carry, a `basicID` collision, a signed field that no longer reproduces `signed_message`, …).
+ *     Thrown as `SaftExportError` as soon as it is seen, whether or not gaps exist: corrupt data is
+ *     never hidden behind incomplete data.
+ *   - **document**: only when there is no gap.
+ *
+ * ⚠️ AC-16.7: this file names no Code-list value of the `1xxxx` shape. Every predefined code comes
+ * from the injected `SaftCodeMapping` or from a stored row; the transID rule comes from
+ * `TRANS_ID_REQUIRED_EVENT_CODES` in `mapping-defaults.ts`.
+ *
+ * Judgement calls made here (each in the U-2c report):
+ *   - A location with no register is DROPPED (XSD `cashregister` is 1..U, D-208). No gap code
+ *     describes it, and nothing about it is missing.
+ *   - A line with no `artID` is gap CAT whatever its transType. v1.0.9 makes `artID` mandatory only
+ *     for some predefined codes, but that list is a Code-list fact that would have to live in
+ *     `mapping-defaults.ts` (a contract change). Both default sale codes require it, so today the
+ *     conservative reading and the precise one agree.
+ *   - A report event is recognised by its pointer value (`report.x_generated`/`report.z_generated`),
+ *     not by its predefined code, for the same AC-16.7 reason.
+ *   - A 1..U list that nothing in the window populates (e.g. a window with no transactions, so no
+ *     `header/curCode`) is refusal `EMPTY_ELEMENT`: no gap code describes it and no default may fill it.
+ *   - `company/taxRegIdent` is omitted. It is optional, and a Danish VAT registration number is not
+ *     always the CVR, so emitting the CVR there would claim something the data does not hold.
+ *   - Two stored predefined codes for one `paymentType` is `BASIC_ID_COLLISION`: one `basic` row
+ *     cannot carry both.
  */
+import { AUTHORITY_PINS } from '../contract/types';
+import type { CanonicalTransactionFields, ConsecutiveNumber, TransId } from '../contract/types';
+import { copenhagenRendering } from '../core/finalise';
+import { deriveCtLineVat } from '../core/tax';
+import { canonicalMessage, CanonicalFormatError, formatAmount } from '../format/canonical';
+import { TRANS_ID_REQUIRED_EVENT_CODES } from './mapping-defaults';
 import type { SaftCodeMapping } from './mapping-defaults';
-import type { SaftDocument, SaftExportRequest, SaftGap, SaftMasterData, SaftSourceSnapshot } from './types';
+import { SaftExportError } from './types';
+import type {
+  SaftAddress,
+  SaftArticle,
+  SaftBasicType,
+  SaftCurrencyCode,
+  SaftDocBasic,
+  SaftDocCashRegister,
+  SaftDocCashTransaction,
+  SaftDocCtLine,
+  SaftDocEvent,
+  SaftDocHeader,
+  SaftDocLocation,
+  SaftDocPayment,
+  SaftDocument,
+  SaftDocVatCodeDetail,
+  SaftEmployeeDetail,
+  SaftExportRequest,
+  SaftGap,
+  SaftGapCode,
+  SaftGapOwner,
+  SaftMasterData,
+  SaftNonEmpty,
+  SaftPeriod,
+  SaftRefusalRule,
+  SaftSourceEvent,
+  SaftSourceLine,
+  SaftSourcePayment,
+  SaftSourceSnapshot,
+  SaftSourceTransaction,
+} from './types';
+
+type AssembleResult =
+  | { readonly kind: 'document'; readonly doc: SaftDocument }
+  | { readonly kind: 'gaps'; readonly gaps: readonly SaftGap[] };
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+// Constants: Code-list `basicType` values (§4.3) and element paths. No `1xxxx` value here.
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The only `basicType` values the writer emits, typed by the closed union (U-1 verify F2). */
+const BASIC_TYPE = {
+  lineType: '05',
+  transType: '11',
+  paymentType: '12',
+  eventType: '13',
+} as const satisfies Record<string, SaftBasicType>;
+
+const CURRENCIES: ReadonlySet<string> = new Set<SaftCurrencyCode>(['DKK', 'EUR']);
+
+/** Pointer values whose event needs `eventReport`, which is item 7's (gap ITEM-7). */
+const REPORT_EVENT_TYPES: ReadonlySet<string> = new Set(['report.x_generated', 'report.z_generated']);
+
+/** `header/auditfileVersion`: the XSD annotation version, `v1.0.4` → `1.0.4` (RESEARCH §1). */
+const AUDITFILE_VERSION = AUTHORITY_PINS.xsd.replace(/^v/, '');
+
+const EL = {
+  fiscalYear: 'auditfile/header/fiscalYear',
+  softwareCompanyName: 'auditfile/header/softwareCompanyName',
+  curCode: 'auditfile/header/curCode',
+  companyStreetAddress: 'auditfile/company/streetAddress',
+  taxRegistrationCountry: 'auditfile/company/taxRegistrationCountry',
+  vatCodeDetail: 'auditfile/company/vatCodeDetails/vatCodeDetail',
+  period: 'auditfile/company/periods/period',
+  employee: 'auditfile/company/employees/employee',
+  article: 'auditfile/company/articles/article',
+  basic: 'auditfile/company/basics/basic',
+  basicDesc: 'auditfile/company/basics/basic/basicDesc',
+  predefinedBasicID: 'auditfile/company/basics/basic/predefinedBasicID',
+  location: 'auditfile/company/location',
+  locationStreetAddress: 'auditfile/company/location/streetAddress',
+  cashregister: 'auditfile/company/location/cashregister',
+  event: 'auditfile/company/location/cashregister/event',
+  eventType: 'auditfile/company/location/cashregister/event/eventType',
+  eventEmpID: 'auditfile/company/location/cashregister/event/empID',
+  eventTransID: 'auditfile/company/location/cashregister/event/transID',
+  eventReport: 'auditfile/company/location/cashregister/event/eventReport',
+  ctLineArtID: 'auditfile/company/location/cashregister/cashtransaction/ctLine/artID',
+} as const;
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+// Small helpers
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+function refuse(rule: SaftRefusalRule, subject: string, message: string): never {
+  throw new SaftExportError(rule, subject, `${rule}: ${subject}: ${message}`);
+}
+
+/** Own-property lookup, so a pointer value such as `constructor` never hits the prototype. */
+function own<T>(record: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+function compare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** XSD `1..U`: refuses an empty list rather than emitting an invalid wrapper. */
+function nonEmpty<T>(items: readonly T[], element: string): SaftNonEmpty<T> {
+  const [first, ...rest] = items;
+  if (first === undefined) {
+    refuse('EMPTY_ELEMENT', element, 'is 1..U in XSD v1.0.4 and nothing in the window populates it');
+  }
+  return [first, ...rest];
+}
+
+/** D-199: the rule's own vatCode, or `VAT<rateBasisPoints>` when it has none. */
+function resolveVatCode(explicit: string | null, rateBasisPoints: string): string {
+  return explicit ?? `VAT${rateBasisPoints}`;
+}
+
+class GapCollector {
+  private readonly byKey = new Map<string, SaftGap>();
+
+  add(code: SaftGapCode, element: string, subject: string, owner: SaftGapOwner): void {
+    const key = `${code}\u0000${element}\u0000${subject}`;
+    if (!this.byKey.has(key)) this.byKey.set(key, { code, element, subject, owner });
+  }
+
+  get size(): number {
+    return this.byKey.size;
+  }
+
+  /** ALL gaps, sorted (code, element, subject), PLAN §4.1. */
+  sorted(): readonly SaftGap[] {
+    return [...this.byKey.values()].sort(
+      (a, b) => compare(a.code, b.code) || compare(a.element, b.element) || compare(a.subject, b.subject),
+    );
+  }
+}
+
+interface BasicDraft {
+  readonly basicType: SaftBasicType;
+  readonly basicID: string;
+  readonly predefinedBasicID: string | undefined;
+  readonly basicDesc: string | undefined;
+}
+
+/**
+ * The `basics` block: one row per distinct pointer value per type, and `basicID` unique across
+ * ALL types. v1.0.9 resolves a pointer by `basicID` alone and ignores `basicType` (RESEARCH §0.3).
+ */
+class BasicsRegistry {
+  private readonly rows = new Map<string, BasicDraft>();
+
+  register(draft: BasicDraft): void {
+    const existing = this.rows.get(draft.basicID);
+    if (existing === undefined) {
+      this.rows.set(draft.basicID, draft);
+      return;
+    }
+    if (existing.basicType !== draft.basicType) {
+      refuse(
+        'BASIC_ID_COLLISION',
+        `basicID ${draft.basicID}`,
+        `is used as basicType ${existing.basicType} and as basicType ${draft.basicType}; ` +
+          'v1.0.9 resolves pointers by basicID alone, so one of them would resolve to the wrong row',
+      );
+    }
+    if (
+      existing.predefinedBasicID !== undefined &&
+      draft.predefinedBasicID !== undefined &&
+      existing.predefinedBasicID !== draft.predefinedBasicID
+    ) {
+      refuse(
+        'BASIC_ID_COLLISION',
+        `basicID ${draft.basicID}`,
+        `basicType ${draft.basicType} carries two predefined codes (${existing.predefinedBasicID}, ` +
+          `${draft.predefinedBasicID}); one basic row can carry only one`,
+      );
+    }
+    if (existing.predefinedBasicID === undefined && draft.predefinedBasicID !== undefined) {
+      this.rows.set(draft.basicID, { ...existing, predefinedBasicID: draft.predefinedBasicID });
+    }
+  }
+
+  /** Called only when there are no gaps, so every draft has its description. */
+  build(): readonly SaftDocBasic[] {
+    const out: SaftDocBasic[] = [];
+    for (const d of this.rows.values()) {
+      if (d.basicDesc === undefined) continue; // unreachable without a recorded gap
+      out.push(
+        d.predefinedBasicID === undefined
+          ? { basicType: d.basicType, basicID: d.basicID, basicDesc: d.basicDesc }
+          : { basicType: d.basicType, basicID: d.basicID, predefinedBasicID: d.predefinedBasicID, basicDesc: d.basicDesc },
+      );
+    }
+    return out.sort((a, b) => compare(a.basicType, b.basicType) || compare(a.basicID, b.basicID));
+  }
+}
+
+interface VatUse {
+  readonly rateBasisPoints: string;
+  readonly standardVatCode: string;
+}
+
+/** An exported instant, for the PERIODS coverage check. */
+interface DatedRow {
+  readonly subject: string;
+  readonly date: string;
+  readonly time: string;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+// The assembler
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 // src/export/assemble.ts — pure; no I/O
 export function assembleSaft(
   snap: SaftSourceSnapshot, master: SaftMasterData, mapping: SaftCodeMapping, req: SaftExportRequest,
 ): { readonly kind: 'document'; readonly doc: SaftDocument } | { readonly kind: 'gaps'; readonly gaps: readonly SaftGap[] } {
-  void snap;
-  void master;
-  void mapping;
-  void req;
-  throw new Error('assembleSaft: not implemented (U-2c)');
+  return new Assembly(snap, master, mapping, req).run();
+}
+
+class Assembly {
+  private readonly gaps = new GapCollector();
+  private readonly basics = new BasicsRegistry();
+  private readonly vatCodes = new Map<string, VatUse>();
+  private readonly currencies = new Set<string>();
+  private readonly empIds = new Set<string>();
+  private readonly artIds = new Set<string>();
+  private readonly dated: DatedRow[] = [];
+  private readonly knownEmpIds: ReadonlySet<string>;
+  private readonly companySubject: string;
+
+  constructor(
+    private readonly snap: SaftSourceSnapshot,
+    private readonly master: SaftMasterData,
+    private readonly mapping: SaftCodeMapping,
+    private readonly req: SaftExportRequest,
+  ) {
+    this.knownEmpIds = new Set(snap.employees.map((e) => e.empId));
+    this.companySubject = `company ${snap.company.cvr}`;
+  }
+
+  run(): AssembleResult {
+    const { snap } = this;
+
+    // Registers → locations. A register on a location the snapshot does not hold is dangling.
+    const locationIds = new Set(snap.locations.map((l) => l.id));
+    const registerIds = new Set(snap.registers.map((r) => r.id));
+    for (const r of snap.registers) {
+      if (!locationIds.has(r.locationId)) {
+        refuse('DANGLING_POINTER', `register ${r.registerId} → location ${r.locationId}`, 'location is not in the snapshot');
+      }
+    }
+
+    // Transactions, per register, in the chain order the snapshot carries.
+    const transactionsByRegister = new Map<string, SaftDocCashTransaction[]>();
+    for (const r of snap.registers) {
+      const out: SaftDocCashTransaction[] = [];
+      for (const t of r.transactions) {
+        if (t.trainingId && !this.mapping.scope.includeTraining) continue;
+        if (t.voidTransaction && !this.mapping.scope.includeVoided) continue;
+        out.push(this.transaction(t, r.registerId));
+      }
+      transactionsByRegister.set(r.id, out);
+    }
+
+    // Events, placed only under their own register (D-201). Stable sort keeps the reader's order on ties.
+    const eventsByRegister = new Map<string, SaftDocEvent[]>();
+    const events = [...snap.events].sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
+    for (const e of events) {
+      const placed = this.event(e);
+      if (e.cashRegisterId === null) {
+        this.gaps.add('NO_REGISTER', EL.event, `event ${e.eventId}`, 'advisor');
+        continue;
+      }
+      if (!registerIds.has(e.cashRegisterId)) {
+        refuse('DANGLING_POINTER', `event ${e.eventId} → register ${e.cashRegisterId}`, 'register is not in the snapshot');
+      }
+      if (placed === undefined) continue;
+      const list = eventsByRegister.get(e.cashRegisterId) ?? [];
+      list.push(placed);
+      eventsByRegister.set(e.cashRegisterId, list);
+    }
+
+    if (this.currencies.size > 1) {
+      refuse(
+        'MIXED_CURRENCY',
+        this.companySubject,
+        `the window holds ${[...this.currencies].sort(compare).join(' and ')}; one header/curCode cannot represent both`,
+      );
+    }
+
+    // Master data: each absence is a named gap.
+    const header = this.header();
+    const company = this.companyMaster();
+    const periods = this.periods();
+    const employees = this.employees();
+    const articles = this.articles();
+    const vatCodeDetails = this.vatCodeDetails();
+
+    const draftLocations: Array<{ readonly name: string; readonly addresses: readonly SaftAddress[]; readonly registers: SaftDocCashRegister[] }> = [];
+    for (const loc of snap.locations) {
+      const registers = snap.registers.filter((r) => r.locationId === loc.id);
+      if (registers.length === 0) continue; // dropped: XSD cashregister is 1..U (D-208)
+      const addresses = this.master.locationAddresses?.get(loc.id) ?? [];
+      if (addresses.length === 0) {
+        this.gaps.add('F-5', EL.locationStreetAddress, `location ${loc.id}`, 'saft-schema');
+      }
+      draftLocations.push({
+        name: loc.name,
+        addresses,
+        registers: registers.map((r) => ({
+          registerID: r.registerId,
+          events: eventsByRegister.get(r.id) ?? [],
+          cashtransactions: transactionsByRegister.get(r.id) ?? [],
+        })),
+      });
+    }
+
+    if (this.gaps.size > 0) return { kind: 'gaps', gaps: this.gaps.sorted() };
+
+    // No gaps from here on: header and company are complete by construction.
+    const [curCode] = [...this.currencies];
+    if (curCode === undefined) {
+      refuse('EMPTY_ELEMENT', EL.curCode, 'no transaction in the window carries a currency');
+    }
+    if (header === undefined || company === undefined) {
+      throw new Error('assembleSaft: header/company incomplete without a recorded gap (internal invariant)');
+    }
+
+    const locations: SaftDocLocation[] = draftLocations.map((d) => ({
+      ...(d.name.length > 0 ? { name: d.name } : {}),
+      streetAddresses: nonEmpty(d.addresses, EL.locationStreetAddress),
+      cashregisters: nonEmpty(d.registers, EL.cashregister),
+    }));
+
+    const doc: SaftDocument = {
+      header: { ...header, curCode: curCode as SaftCurrencyCode },
+      company: {
+        companyIdent: snap.company.cvr,
+        companyName: snap.company.name,
+        taxRegistrationCountry: company.taxRegistrationCountry,
+        streetAddresses: company.streetAddresses,
+        vatCodeDetails: nonEmpty(vatCodeDetails, EL.vatCodeDetail),
+        periods: nonEmpty(periods, EL.period),
+        employees: nonEmpty(employees, EL.employee),
+        articles: nonEmpty(articles, EL.article),
+        basics: nonEmpty(this.basics.build(), EL.basic),
+        locations: nonEmpty(locations, EL.location),
+      },
+    };
+    assertPointersResolve(doc);
+    return { kind: 'document', doc };
+  }
+
+  // ── header & company master data ──────────────────────────────────────────────────────────────
+
+  private header(): Omit<SaftDocHeader, 'curCode'> | undefined {
+    const { software, fiscalYear } = this.master;
+    if (fiscalYear === undefined) this.gaps.add('FISCAL_YEAR', EL.fiscalYear, this.companySubject, 'saft-schema');
+    if (software.softwareCompanyName === undefined) {
+      this.gaps.add('SOFTWARE_COMPANY_NAME', EL.softwareCompanyName, this.companySubject, 'human');
+    }
+    if (fiscalYear === undefined || software.softwareCompanyName === undefined) return undefined;
+    const created = copenhagenRendering(this.req.createdAt);
+    return {
+      fiscalYear: fiscalYear.fiscalYear,
+      startDate: fiscalYear.startDate,
+      endDate: fiscalYear.endDate,
+      dateCreated: created.transDate,
+      timeCreated: created.transTime,
+      softwareDesc: software.softwareDesc,
+      softwareVersion: software.softwareVersion,
+      softwareCompanyName: software.softwareCompanyName,
+      auditfileVersion: AUDITFILE_VERSION,
+    };
+  }
+
+  private companyMaster():
+    | { readonly taxRegistrationCountry: string; readonly streetAddresses: SaftNonEmpty<SaftAddress> }
+    | undefined {
+    const c = this.master.company;
+    if (c === undefined) {
+      this.gaps.add('F-4', EL.companyStreetAddress, this.companySubject, 'saft-schema');
+      this.gaps.add('F-4', EL.taxRegistrationCountry, this.companySubject, 'saft-schema');
+      return undefined;
+    }
+    const [first, ...rest] = c.streetAddresses;
+    if (first === undefined) {
+      this.gaps.add('F-4', EL.companyStreetAddress, this.companySubject, 'saft-schema');
+      return undefined;
+    }
+    return { taxRegistrationCountry: c.taxRegistrationCountry, streetAddresses: [first, ...rest] };
+  }
+
+  /** Periods are company master data, never the request window (D-197); every exported instant must fall in one. */
+  private periods(): readonly SaftPeriod[] {
+    const periods = this.master.periods ?? [];
+    if (periods.length === 0) {
+      this.gaps.add('PERIODS', EL.period, this.companySubject, 'saft-schema');
+      return [];
+    }
+    for (const row of this.dated) {
+      const at = `${row.date}T${row.time}`;
+      const covered = periods.some(
+        (p) => `${p.startDatePeriod}T${p.startTimePeriod}` <= at && at <= `${p.endDatePeriod}T${p.endTimePeriod}`,
+      );
+      if (!covered) this.gaps.add('PERIODS', EL.period, row.subject, 'saft-schema');
+    }
+    return periods;
+  }
+
+  /** Only employees the file references (D-196). Names are never derived (D-201). */
+  private employees(): readonly SaftEmployeeDetail[] {
+    const out: SaftEmployeeDetail[] = [];
+    for (const empId of [...this.empIds].sort(compare)) {
+      const detail = this.master.employees?.get(empId);
+      if (detail === undefined) {
+        this.gaps.add('F-6', EL.employee, `empID ${empId}`, 'item-5');
+        continue;
+      }
+      out.push(detail);
+    }
+    return out;
+  }
+
+  private articles(): readonly SaftArticle[] {
+    const out: SaftArticle[] = [];
+    for (const artId of [...this.artIds].sort(compare)) {
+      const article = this.master.articles?.get(artId);
+      if (article === undefined) {
+        this.gaps.add('CAT', EL.article, `artID ${artId}`, 'catalogue');
+        continue;
+      }
+      out.push(article);
+    }
+    return out;
+  }
+
+  /** One row per vatCode used in the window; `dateOfEntry` is first use over ALL history (D-199). */
+  private vatCodeDetails(): readonly SaftDocVatCodeDetail[] {
+    const out: SaftDocVatCodeDetail[] = [];
+    for (const [vatCode, use] of [...this.vatCodes].sort(([a], [b]) => compare(a, b))) {
+      const [dateOfEntry] = this.snap.vatFirstUse
+        .filter((f) => f.rateBasisPoints === use.rateBasisPoints && resolveVatCode(f.vatCode, f.rateBasisPoints) === vatCode)
+        .map((f) => f.firstUseDate)
+        .sort(compare);
+      if (dateOfEntry === undefined) {
+        refuse('DANGLING_POINTER', `vatCode ${vatCode}`, 'is used in the window but has no first-use row in the snapshot');
+      }
+      const vatDesc = this.master.vatDesc?.get(vatCode);
+      out.push({
+        vatCode,
+        dateOfEntry,
+        ...(vatDesc !== undefined ? { vatDesc } : {}),
+        standardVatCode: use.standardVatCode,
+      });
+    }
+    return out;
+  }
+
+  // ── transactions ───────────────────────────────────────────────────────────────────────────────
+
+  private transaction(t: SaftSourceTransaction, registerId: string): SaftDocCashTransaction {
+    const subject = `transaction nr ${t.nr}`;
+
+    if (!CURRENCIES.has(t.currency)) {
+      refuse('CURRENCY_NOT_DKK_EUR', subject, `currency ${JSON.stringify(t.currency)} is not an XSD v1.0.4 Currencycode`);
+    }
+    this.currencies.add(t.currency);
+    if (t.transAmntInMinor < 0n || t.transAmntExMinor < 0n) {
+      refuse('NEGATIVE_AMOUNT', subject, 'amounts are magnitudes; the sign is carried by amntTp (P-D7)');
+    }
+
+    this.signedSelfCheck(t, registerId, subject);
+
+    const mapped = own(this.mapping.transType, t.transType);
+    if (mapped === undefined) {
+      this.gaps.add('S5_MAPPING', EL.predefinedBasicID, `transType ${t.transType}`, 'advisor');
+    }
+    this.basics.register({
+      basicType: BASIC_TYPE.transType,
+      basicID: t.transType,
+      predefinedBasicID: mapped?.predefinedBasicID,
+      basicDesc: mapped?.basicDesc,
+    });
+
+    this.referenceEmployee(t.empId, subject);
+    this.dated.push({ subject, date: t.transDate, time: t.transTime });
+
+    return {
+      nr: t.nr,
+      transID: t.transId,
+      transType: t.transType,
+      transAmntIn: formatAmount(t.transAmntInMinor),
+      transAmntEx: formatAmount(t.transAmntExMinor),
+      amntTp: t.amntTp,
+      empID: t.empId,
+      transDate: t.transDate,
+      transTime: t.transTime,
+      ctLines: t.lines.map((l) => this.line(l, subject)),
+      payments: t.payments.map((p) => this.payment(p, subject)),
+      signature: t.signature,
+      keyVersion: t.keyVersion,
+      certificateData: t.certificatePem,
+      voidTransaction: t.voidTransaction ? 'true' : 'false',
+      trainingID: t.trainingId ? 'true' : 'false',
+    };
+  }
+
+  /** The 11 emitted signed fields must reproduce the stored `signed_message` byte for byte. */
+  private signedSelfCheck(t: SaftSourceTransaction, registerId: string, subject: string): void {
+    const fields: CanonicalTransactionFields = {
+      previousSignature: t.previousSignature,
+      nr: t.nr as ConsecutiveNumber,
+      transId: t.transId as TransId,
+      transType: t.transType,
+      transDate: t.transDate,
+      transTime: t.transTime,
+      empId: t.empId,
+      transAmntIn: t.transAmntInMinor,
+      transAmntEx: t.transAmntExMinor,
+      registerId,
+      companyIdent: this.snap.company.cvr,
+    };
+    let message: string;
+    try {
+      message = canonicalMessage(fields);
+    } catch (e) {
+      if (e instanceof CanonicalFormatError) {
+        refuse('SIGNED_MESSAGE_MISMATCH', subject, `the emitted signed fields cannot be canonicalised: ${e.message}`);
+      }
+      throw e;
+    }
+    if (message !== t.signedMessage) {
+      refuse('SIGNED_MESSAGE_MISMATCH', subject, 'canonicalMessage over the emitted fields differs from the stored signed_message');
+    }
+  }
+
+  private line(l: SaftSourceLine, txSubject: string): SaftDocCtLine {
+    const subject = `${txSubject} line nr ${l.nr}`;
+    if (l.lineAmntInMinor < 0n || l.lineAmntExMinor < 0n) {
+      refuse('NEGATIVE_AMOUNT', subject, 'amounts are magnitudes; the sign is carried by amntTp (P-D7)');
+    }
+    if (l.lineAmntExMinor > l.lineAmntInMinor) {
+      refuse('NEGATIVE_AMOUNT', subject, 'lineAmntEx exceeds lineAmntIn, so vatAmnt would be negative');
+    }
+    const bp = l.taxRule.rateBasisPoints;
+    if (bp.trim().startsWith('-')) refuse('NEGATIVE_VAT_PERC', subject, `rateBasisPoints is ${bp}`);
+    if (l.qnt !== null && l.qnt.trim().startsWith('-')) refuse('NEGATIVE_QNT', subject, `qnt is ${l.qnt}`);
+
+    if (l.artId === null) {
+      this.gaps.add('CAT', EL.ctLineArtID, subject, 'catalogue');
+    } else {
+      this.artIds.add(l.artId);
+    }
+
+    const desc = this.master.basicDesc?.lineType.get(l.lineType);
+    if (desc === undefined) this.gaps.add('BASIC_DESC', EL.basicDesc, `lineType ${l.lineType}`, 'saft-schema');
+    this.basics.register({ basicType: BASIC_TYPE.lineType, basicID: l.lineType, predefinedBasicID: undefined, basicDesc: desc });
+
+    const vatCode = this.useVatCode(l.taxRule.vatCode ?? null, bp);
+    const derived = deriveCtLineVat(l, subject); // O-21: bigint arithmetic, the one formatter
+
+    return {
+      nr: l.nr,
+      lineID: l.lineId,
+      lineType: l.lineType,
+      ...(l.artId !== null ? { artID: l.artId } : {}),
+      ...(l.qnt !== null ? { qnt: l.qnt } : {}),
+      lineAmntIn: formatAmount(l.lineAmntInMinor),
+      lineAmntEx: formatAmount(l.lineAmntExMinor),
+      amntTp: l.amntTp,
+      vat: {
+        vatCode,
+        vatPerc: derived.vatPerc,
+        vatAmnt: derived.vatAmnt,
+        vatAmntTp: derived.vatAmntTp,
+        vatBasAmnt: derived.vatBasAmnt,
+        ...(derived.accID !== undefined ? { accID: derived.accID } : {}),
+      },
+    };
+  }
+
+  /** Resolves or mints (D-199) the vatCode, maps its standard code, and refuses ambiguity. */
+  private useVatCode(explicit: string | null, rateBasisPoints: string): string {
+    const vatCode = resolveVatCode(explicit, rateBasisPoints);
+    const seen = this.vatCodes.get(vatCode);
+    if (seen !== undefined) {
+      if (seen.rateBasisPoints !== rateBasisPoints) {
+        refuse('VAT_CODE_AMBIGUOUS', `vatCode ${vatCode}`, `is used for ${seen.rateBasisPoints} bp and ${rateBasisPoints} bp`);
+      }
+      return vatCode;
+    }
+    const standardVatCode = own(this.mapping.standardVatCode, rateBasisPoints);
+    if (standardVatCode === undefined) {
+      refuse(
+        'UNKNOWN_STANDARD_VAT_RATE',
+        `rate ${rateBasisPoints} bp`,
+        'has no Code list v1.3.0 §3 standardVatCode in the mapping (S5-6); a rate is never emitted in its place',
+      );
+    }
+    this.vatCodes.set(vatCode, { rateBasisPoints, standardVatCode });
+    return vatCode;
+  }
+
+  private payment(p: SaftSourcePayment, txSubject: string): SaftDocPayment {
+    const subject = `${txSubject} payment nr ${p.nr}`;
+    if (p.amountMinor < 0n) refuse('NEGATIVE_AMOUNT', subject, 'amounts are magnitudes; the sign is carried by amntTp (P-D7)');
+    if (p.curCode !== null && !CURRENCIES.has(p.curCode)) {
+      refuse('CURRENCY_NOT_DKK_EUR', subject, `curCode ${JSON.stringify(p.curCode)} is not an XSD v1.0.4 Currencycode`);
+    }
+
+    const predefined = p.saftPredefinedBasicId ?? undefined;
+    if (predefined === undefined) {
+      this.gaps.add('PAYMENT_PREDEFINED', EL.predefinedBasicID, `paymentType ${p.paymentType}`, 'saft-schema');
+    }
+    const desc = this.master.basicDesc?.paymentType.get(p.paymentType);
+    if (desc === undefined) this.gaps.add('BASIC_DESC', EL.basicDesc, `paymentType ${p.paymentType}`, 'saft-schema');
+    this.basics.register({ basicType: BASIC_TYPE.paymentType, basicID: p.paymentType, predefinedBasicID: predefined, basicDesc: desc });
+
+    this.referenceEmployee(p.empId, subject);
+
+    return {
+      paymentType: p.paymentType,
+      paidAmnt: formatAmount(p.amountMinor),
+      empID: p.empId,
+      ...(p.curCode !== null ? { curCode: p.curCode as SaftCurrencyCode } : {}),
+      ...(p.exchRt !== null ? { exchRt: p.exchRt } : {}),
+      ...(p.digitalPaymentRef !== null ? { paymentRefID: p.digitalPaymentRef } : {}),
+    };
+  }
+
+  // ── events ────────────────────────────────────────────────────────────────────────────────────
+
+  /** Records the event's gaps; returns the element only when it is complete. */
+  private event(e: SaftSourceEvent): SaftDocEvent | undefined {
+    const subject = `event ${e.eventId}`;
+    let complete = true;
+
+    const pointer = e.saftEventType;
+    if (pointer === null) {
+      this.gaps.add('S5_MAPPING', EL.eventType, subject, 'saft-schema'); // F-9: nothing to map
+      complete = false;
+    } else {
+      const mapped = own(this.mapping.eventType, pointer);
+      if (mapped === undefined) {
+        this.gaps.add('S5_MAPPING', EL.predefinedBasicID, `eventType ${pointer}`, 'advisor');
+        complete = false;
+      } else {
+        if (REPORT_EVENT_TYPES.has(pointer)) {
+          this.gaps.add('ITEM-7', EL.eventReport, subject, 'item-7');
+          complete = false;
+        }
+        if (TRANS_ID_REQUIRED_EVENT_CODES.has(mapped.predefinedBasicID) && e.transId === null) {
+          this.gaps.add('TRANS_ID_REQUIRED', EL.eventTransID, subject, 'advisor');
+          complete = false;
+        }
+      }
+      this.basics.register({
+        basicType: BASIC_TYPE.eventType,
+        basicID: pointer,
+        predefinedBasicID: mapped?.predefinedBasicID,
+        basicDesc: mapped?.basicDesc,
+      });
+    }
+
+    const empId = e.empId ?? this.mapping.systemEmpId;
+    if (empId === undefined) {
+      this.gaps.add('F-7', EL.eventEmpID, subject, 'advisor');
+      complete = false;
+    } else {
+      this.referenceEmployee(empId, subject);
+    }
+
+    const at = copenhagenRendering(e.occurredAt);
+    this.dated.push({ subject, date: at.transDate, time: at.transTime });
+
+    if (!complete || pointer === null || empId === undefined) return undefined;
+    return {
+      eventID: e.eventId,
+      eventType: pointer,
+      ...(e.transId !== null ? { transID: e.transId } : {}),
+      empID: empId,
+      eventDate: at.transDate,
+      eventTime: at.transTime,
+    };
+  }
+
+  private referenceEmployee(empId: string, subject: string): void {
+    if (!this.knownEmpIds.has(empId)) {
+      refuse('DANGLING_POINTER', `${subject} → empID ${empId}`, 'no employee row of the company carries this emp_id');
+    }
+    this.empIds.add(empId);
+  }
+}
+
+/** AC-16.6 as an invariant: every pointer element resolves in the same document. */
+function assertPointersResolve(doc: SaftDocument): void {
+  const basicIds = new Set(doc.company.basics.map((b) => b.basicID));
+  const vatCodes = new Set(doc.company.vatCodeDetails.map((v) => v.vatCode));
+  const check = (ok: boolean, what: string): void => {
+    if (!ok) refuse('DANGLING_POINTER', what, 'does not resolve in the document');
+  };
+  for (const loc of doc.company.locations) {
+    for (const reg of loc.cashregisters) {
+      for (const e of reg.events) check(basicIds.has(e.eventType), `eventType ${e.eventType}`);
+      for (const t of reg.cashtransactions) {
+        check(basicIds.has(t.transType), `transType ${t.transType}`);
+        for (const p of t.payments) check(basicIds.has(p.paymentType), `paymentType ${p.paymentType}`);
+        for (const l of t.ctLines) {
+          check(basicIds.has(l.lineType), `lineType ${l.lineType}`);
+          if (l.vat !== undefined) check(vatCodes.has(l.vat.vatCode), `vatCode ${l.vat.vatCode}`);
+        }
+      }
+    }
+  }
 }

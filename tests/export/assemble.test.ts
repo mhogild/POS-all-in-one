@@ -295,8 +295,8 @@ describe('assembleSaft — a complete snapshot with TEST-ONLY master data', () =
   it('keeps transactions in chain order per register and the signed fields byte-identical', () => {
     const regs = doc().company.locations[0].cashregisters;
     expect(regs[0].cashtransactions.map((t) => t.nr)).toEqual(['1', '3']);
-    expect(regs[1].cashtransactions.map((t) => t.nr)).toEqual(['2', '4']);
-    const t = regs[0].cashtransactions[0];
+    expect(regs[1]!.cashtransactions.map((t) => t.nr)).toEqual(['2', '4']);
+    const t = regs[0].cashtransactions[0]!;
     expect(t).toMatchObject({
       transID: 'T-1',
       transType: 'SALE',
@@ -315,7 +315,7 @@ describe('assembleSaft — a complete snapshot with TEST-ONLY master data', () =
   });
 
   it('ctLine: amounts formatted, VAT derived, vatCode minted VAT<bp> and pointing at vatCodeDetail (D-199)', () => {
-    const t = doc().company.locations[0].cashregisters[0].cashtransactions[0];
+    const t = doc().company.locations[0].cashregisters[0].cashtransactions[0]!;
     expect(t.ctLines).toEqual([
       {
         nr: '1',
@@ -360,7 +360,7 @@ describe('assembleSaft — a complete snapshot with TEST-ONLY master data', () =
     });
     const d = doc(snap);
     expect(d.company.vatCodeDetails.map((v) => [v.vatCode, v.dateOfEntry])).toEqual([['S25', '2026-04-04']]);
-    expect(d.company.locations[0].cashregisters[0].cashtransactions[0].ctLines[0]?.vat?.vatCode).toBe('S25');
+    expect(d.company.locations[0].cashregisters[0].cashtransactions[0]?.ctLines[0]?.vat?.vatCode).toBe('S25');
   });
 
   it('basics: one row per distinct pointer value per type, predefined only on 11/12/13, from the mapping or the row', () => {
@@ -407,7 +407,7 @@ describe('assembleSaft — a complete snapshot with TEST-ONLY master data', () =
       { eventID: 'ev-fin-1', eventType: 'sale.finalised', transID: 'T-1', empID: '1002', eventDate: '2026-06-15', eventTime: '10:00:00' },
       { eventID: 'ev-start-1', eventType: 'sale.started', empID: '1002', eventDate: '2026-06-15', eventTime: '10:00:00' },
     ]);
-    expect(regs[1].events.map((e) => e.eventID)).toEqual(['ev-fin-2']);
+    expect(regs[1]!.events.map((e) => e.eventID)).toEqual(['ev-fin-2']);
   });
 
   it('employees: only those referenced by the file (D-196); articles: only referenced', () => {
@@ -423,7 +423,7 @@ describe('assembleSaft — a complete snapshot with TEST-ONLY master data', () =
       registers: [registerA([tx('1', REGISTER_A, '0', { trainingId: true, voidTransaction: true, payments: [p] })])],
       events: [event()],
     });
-    const t = doc(snap).company.locations[0].cashregisters[0].cashtransactions[0];
+    const t = doc(snap).company.locations[0].cashregisters[0].cashtransactions[0]!;
     expect(t.trainingID).toBe('true');
     expect(t.voidTransaction).toBe('true');
     expect(t.payments[0]).toEqual({ paymentType: '101', paidAmnt: '50.00', empID: '1002', curCode: 'EUR', exchRt: '7.460000', paymentRefID: 'REF-1' });
