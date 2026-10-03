@@ -3105,6 +3105,15 @@ with the owner's permission. Never a scripted sale finalised, sent to a card ter
 ESCALATION S-3 territory, and someone else's books. Method two is slightly conservative against us (excludes their
 tender step), which is the safe direction for KR1.1.
 **Alternative not taken:** Ring-and-void on the real till — it leaves visible voids in the café's records.
+## D-203 · Lane unit branches are `lane/<lane>-<unit>`, not `lane/<lane>/<unit>`
+**Date:** 2026-10-01 · **Phase:** build (lane `saft`) · **Would once have been:** a driver question
+**Decided:** Lane `saft`'s unit branches are named `lane/saft-<unit>` (first: `lane/saft-u1`, worktree
+`../saft-u1`). They are still under `lane/*`, contain no `main`, and are pushed as `git push origin <branch>`.
+**Because:** git refs are files: while `refs/heads/lane/saft` exists, `refs/heads/lane/saft/u1` cannot
+be created (directory/file conflict), so LANES R-1's `lane/<name>/<unit>` form is unusable for any lane
+that also has `lane/<name>`.
+**Alternative not taken:** Deleting `lane/saft` — it carries the lane's STATUS and is the driver's watch point.
+
 ## D-211 · U-O4-1 integrated: journal DML refused by DB triggers; O-4 stays open; R-1 branch naming fixed
 **Date:** 2026-10-01 · **Phase:** integration (R-5) · **Source:** lane o4 READY entry; D-182, D-183, D-184
 **Decided:** Merge `lane/o4-u1-triggers` @ `9e0c3d4` (CI `36909591243` green both legs, review APPROVE
@@ -3278,3 +3287,27 @@ deferred until round-1 evidence (D-130).
 **Effect on evidence:** O10's Toast step may be slightly slower or more error-prone in B for a legibility reason,
 not a pattern reason. Analysts should read O10 B-vs-A with that in mind (also noted in FINDINGS §5).
 **Reversal cost:** cheap. **Confidence:** medium.
+## D-204 · Gate B's positive run swaps the authority sample's certificate for the dev certificate
+**Date:** 2026-10-01 · **Phase:** build U-1 (lane `saft`) · **Would once have been:** a spec-defect escalation
+**Decided:** U-1 acceptance (4) runs v1.0.9 over the authority sample with every `certificateData`
+replaced by the in-memory dev certificate (no AIA extension); its findings are logged, not asserted.
+The unmodified sample is never fed to gate B.
+**Because:** The sample's own certificate is a real OCES test-CA certificate whose AIA points at
+`ca1.cti-gov.dk`; v1.0.9 would make two network calls, which D-202's tripwire forbids (offline gate,
+outward-facing call). The sample's findings were never asserted, so nothing is lost.
+**Alternative not taken:** Allowing the OCSP call for the sample run only — punches a hole in D-202
+and makes CI depend on an external host.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-205 · U-2a starts in parallel with U-1's review, off `lane/saft`, forbidden to touch `package.json`
+**Date:** 2026-10-01 · **Phase:** build (lane `saft`) · **Would once have been:** a plan-deviation question
+**Decided:** U-2a branches `lane/saft-u2a` off `lane/saft` (which carries `main` 5b6f44b and the PLAN)
+now, while U-1 is in review/verify; U-2a must not touch `package.json`/lockfile/`ci.yml`. PLAN §U-2a's
+DoR line ("after U-1 merges into `lane/saft`") is satisfied in substance by that restriction.
+**Because:** PLAN itself says U-2a needs nothing from U-1 technically; the only reason to serialise
+was single-writer `package.json`. Under D-212 units merge to `main` via the driver as separate READY
+entries, not into `lane/saft`, so "U-1 merges into lane/saft" no longer describes the flow.
+**Alternative not taken:** Waiting for U-1's review + verify — idle time with no risk reduction.
+**Reversal cost:** cheap.
+**Confidence:** high.

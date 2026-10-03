@@ -1,19 +1,23 @@
 # STATUS — lane `saft`
 
 ## Now
-Phase 3 — `plan` written (`.planning/saft-export/PLAN.md`, D-191…D-199). Independent reviewer check
-of RESEARCH + PLAN (the Definition-of-Ready gate) is running. No unit is assigned until it passes.
+Phase 4 — `build`. **U-1 validation harness** assigned to a coder on `lane/saft-u1` (worktree
+`../saft-u1`). Next: U-2a contract stub (after U-1 is green), then U-2b ∥ U-2c ∥ U-2e, then U-2d.
 
 ## Done
 - D-190 — item 16 enters at research; the ROADMAP's "Done when" + BRIEF are the spec (`f26f432`).
 - Research — `.planning/saft-export/RESEARCH.md` (`a47be23`).
-- Plan — `.planning/saft-export/PLAN.md` + D-191…D-199 (`0bcb77e`). **Review pending.**
+- Plan — `.planning/saft-export/PLAN.md` + D-191…D-199 (`0bcb77e`); DoR review PASS-WITH-FIXES →
+  fixes + D-200…D-202 (`e7b73e8`) → re-check NEW-1/NEW-2 fixed (`6b4d262`) → **PASS**. RESEARCH reviewed in the same pass.
+- D-203 — unit branches are `lane/saft-<unit>` (git can't hold `lane/saft` and `lane/saft/u1`) (`b177289`).
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
 Nothing yet.
 
 ## For the driver
+- **LANES R-1 naming is impossible as written** (D-203): `lane/<name>/<unit>` can't coexist with
+  `lane/<name>` in git. Proposed R-1 wording: unit branches are `lane/<name>-<unit>`.
 - **O-20 is broader than recorded.** v1.0.9's value check matches `lineType`, `paymentType`,
   `eventType` and `raiseType` against `basics` too, not just `transType`, and looks a row up by
   `basicID` alone. Proposed ROADMAP item-16 / RUN wording: "every code reference (trans/line/payment/
