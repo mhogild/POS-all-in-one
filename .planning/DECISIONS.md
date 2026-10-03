@@ -2818,6 +2818,17 @@ standard gates (code review, real-browser verifier, CI both legs) still apply in
 cycle would triple the paperwork for a single-unit, no-schema, no-contract app.
 **Alternative not taken:** The full pipeline per phase — no frozen contract or migration exists to protect.
 **Reversal cost:** cheap.
+## D-190 · Item 16 skips discovery and SPEC; the ROADMAP "Done when" + BRIEF are its spec
+**Date:** 2026-10-01 · **Phase:** research (lane `saft`) · **Would once have been:** a human gate
+**Decided:** Lane `saft` enters item 16 at `research`, not `discovery`/`spec`. The acceptance criteria
+are the ROADMAP row's "Done when" (XSD v1.0.4 validation; every mandatory element in
+`docs/SAFT-SUFFICIENCY.md` emitted from real data) plus the BRIEF's schema-free scope; `PLAN.md`
+restates them as testable per-unit criteria.
+**Because:** The export is statutory (E-10, D-64) — value and viability risk are retired by the law,
+not by discovery; usability risk is nil (no human user, the consumer is Skattestyrelsen's validator);
+feasibility is exactly what research answers. A discovery phase here could not return *killed*.
+**Alternative not taken:** Full discovery → spec — produces paperwork restating the ROADMAP row.
+**Reversal cost:** cheap — a SPEC can be written retroactively from PLAN.md.
 **Confidence:** high.
 ## D-210 · `git commit` leaves the project `ask` list; `git push` keeps asking — the human's decision
 **Date:** 2026-10-01 · **Phase:** catchup (lane setup) · **Source:** human answer, 2026-10-01
@@ -2832,6 +2843,198 @@ while `ask` holds; its *deny* rules still apply and still matter. Lanes should b
 work in one push per phase boundary) to keep the prompts few.
 **Reversal cost:** cheap — one line.
 **Confidence:** high (the human's call).
+## D-191 · Item 16 builds schema-free only now: harness first, then the writer split contract-first
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`) · **Source:** lane-lead direction, reasoning by tech-lead
+**Decided:** Build order U-1 validation harness → U-2a contract stub → U-2b snapshot reader ∥ U-2c
+assembler/serializer → U-2d integration (`.planning/saft-export/PLAN.md` §5). Gate A = `xmllint-wasm`
+5.3.0 (root devDependency, R-2 permits it) validating against XSD v1.0.4 read from
+`tools/authority/saf-t.zip` with `xmldsig-core-schema.xsd` preloaded under its w3.org URL, on every push,
+both legs. Gate B = Skattestyrelsen v1.0.9 whole pipeline as a CI step lifted from run `36750485869`
+(`origin/verify/2b-phase-202609301200`), skip-loud locally, fail in CI. U-1's own push is the Ubuntu
+spike; U-2d is not assigned until it is green. `package.json` and `.github/workflows/ci.yml` are
+shared files — flagged in STATUS.
+**Because:** No schema change is allowed before `catalogue`'s first migration (LANES §5), and a writer
+without an executable judge cannot be called valid. xmllint-wasm was spiked (RESEARCH §3): zero deps,
+libxml2 like v1.0.9's lxml, fails closed without the dsig preload. Splitting U-2 lets the contract freeze
+before two coders work in parallel on disjoint files.
+**Alternative not taken:** Python lxml as gate A (adds a Python hop to every Node test; already the
+skip-locally cost of AC-7); one monolithic writer unit (a large unreviewable diff).
+**Reversal cost:** cheap — test-only dependency and one CI step.
+**Confidence:** high on gate A; medium on gate B until a file we built (not the sample's basics) runs through it.
+## D-192 · The SAF-T writer returns XML or named gaps — missing data is a gap, wrong data is a refusal, nothing is defaulted
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`) · **Source:** lane-lead direction, reasoning by tech-lead
+**Decided:** `exportSaft` returns `{kind:'xml'}` or `{kind:'gaps', gaps}` (all gaps collected, sorted),
+never both. Gap codes: F-4, F-5, F-6, F-7, CAT, FISCAL_YEAR, PERIODS, SOFTWARE_COMPANY_NAME, BASIC_DESC,
+PAYMENT_PREDEFINED, S5_MAPPING, ITEM-7. Data present but wrong throws `SaftExportError` with a named rule:
+negative amount, negative `vatPerc`, negative `qnt`, currency not DKK/EUR, `basicID` collision across
+basic types, `vatCode` used for two rates, dangling pointer, empty element, length over facet,
+unknown standard-VAT rate, emitted signed fields not reproducing `signed_message`. Master data the
+schema lacks comes in as a typed `SaftMasterData` input; in tests a fixture named `TEST-ONLY`
+(`tests/export/fixtures/TEST-ONLY-master-data.ts`) supplies it, and a provenance test proves it
+supplies nothing else. Production code has no defaults for any of it.
+**Because:** BRIEF: "explicit, tested gaps — never fabricated values." The XSD accepts negative amounts
+and negative `vatPerc` while the authority applies `abs()` (S-2, P-D7), and v1.0.9 resolves `basicID`
+ignoring `basicType` (RESEARCH §0.3) — the XSD cannot catch either, so the writer must. Separating gap
+from refusal keeps "not yet modelled" (expected in production today) from hiding "corrupt".
+Negative `qnt` is refused as the conservative reading; 2b's corrections store positive `qnt` with the
+sign on `amntTp`, so nothing today is blocked by it.
+**Alternative not taken:** Placeholder values with a warning (fabrication); first-fail errors (hides
+the size of the gap); deriving missing data heuristically.
+**Reversal cost:** cheap — the result type is internal to the lane until U-2d's CONTRACT mention.
+**Confidence:** high.
+## D-193 · The D2 "no SAF-T XML under src/" guard is narrowed to exempt exactly `src/export/**`
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`) · **Source:** lane-lead direction
+**Decided:** U-2a changes `tests/compliance/saft-sufficiency.test.ts:736-755` so the walker skips
+paths under `src/export/` only, and adds a self-test that an offender elsewhere under `src/` is still
+caught. Not deleted, not widened. The file is outside lane ownership — flagged in STATUS.
+**Because:** Item 16 is the item that retires D2 (RESEARCH R5); the guard still has value as a fence
+keeping XML emission in one module. Deleting it silently is what R5 warns against.
+**Alternative not taken:** Delete the test (loses the fence); exempt by filename pattern (easy to evade).
+**Reversal cost:** trivial.
+**Confidence:** high.
+## D-194 · S-5 code mappings are one injected table with `pendingAdvisor` defaults; the legal reading stays the human's
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`) · **Source:** lane-lead direction, defaults chosen by tech-lead
+**Decided:** `SaftCodeMapping` in `src/export/mapping-defaults.ts` (the only file allowed to contain a
+`1xxxx` literal, enforced by a grep test) carries `status:'pendingAdvisor'`, `source:'D-194'`, and
+these defaults: S5-1 `SALE`→11001, `FULL_CANCELLATION`/`PARTIAL_REFUND`→11009; S5-2 `sale.finalised`→13012,
+`void.recorded`→13028, `training.registration`→13017, `sale.started`/`sale.line_added`/
+`sale.discontinued`/`correction.recorded`/`system.clock_adjusted`→13999, report events → gap ITEM-7;
+S5-3 no system pseudo-employee (operator-less events are gap F-7); S5-5 whole CVR, contiguous date
+window, all registers, training and voided included; S5-6 `standardVatCode` 2500 bp→`1`, 0→`0`, any
+other rate refused. Each value is a `predefinedBasicID` on a `basic` row; the elements hold pointers.
+The questions go to `.planning/lanes/saft/STATUS.md` under BLOCKED, bundled with U15 for the advisor.
+**Because:** Each mapping is a legal reading with liability (ESCALATION S-5), but the writer's shape
+does not depend on the answer — only one table does. 11001 is the Code list's plain "cash sale";
+11009 is SAFT-SUFFICIENCY §7's existing proposal; 13999 is the only published code for the rest.
+Refusing operator-less events beats inventing a pseudo-person the authority may reject. Exporting the
+whole CVR is forced anyway: v1.0.9 checks `nr` continuity across all registers in a file.
+**Alternative not taken:** Stop the build until an advisor answers (blocks independent work, against
+ESCALATION §6); hard-code the codes in the writer (an answer would mean a code hunt).
+**Reversal cost:** cheap for the writer (one table); **not cheap** for any file already submitted —
+which is why no real export runs before item 16 is done (D-109).
+**Confidence:** medium on the readings (they are the advisor's), high on the mechanism.
+## D-195 · `softwareCompanyName` and the OCES3 certificate are never invented; dev certificate only
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`) · **Source:** lane-lead direction
+**Decided:** `softwareCompanyName` is an optional field of `SaftSoftwareIdentity`; absent → gap
+`SOFTWARE_COMPANY_NAME` (owner: human). Tests use a TEST-ONLY name in the fixture. `softwareDesc` is a
+product constant and `softwareVersion` the `package.json` version, both injected by the caller. Export
+tests sign only with 2b's in-memory dev certificate (`tests/signing/helpers/dev-certificates.ts`);
+`envPrivateKeyProvider` is never used. The writer reads stored signatures/certificates and needs no key.
+**Because:** The supplier's legal name is a real-world fact (CLAUDE.md: never fabricate a label). A real
+OCES3 VOCES path is S-2 and unproven (D-109).
+**Alternative not taken:** Use the repo/product name as company name (fabrication).
+**Reversal cost:** trivial.
+**Confidence:** high.
+## D-196 · Employee names/entry timestamps wait for item 5; the export carries only referenced employees; S-3 before real data
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`) · **Source:** lane-lead direction (answers RESEARCH §12 Q1)
+**Decided:** No `employee` columns from this lane before `catalogue`'s first migration merges, and none
+without item 5 deciding the staff model. Planned as queued unit S-U-5, which may shrink to an adapter if
+item 5 owns the table. The writer emits only employees referenced by the file's transactions, payments
+and events. Staff first/last names in an export file are personal data: an S-3 check is owed before
+S-U-5 carries real staff data.
+**Because:** BRIEF forbids a staff table here and two lanes adding columns to `employee` would collide.
+Exporting unreferenced staff adds personal data with no statutory need.
+**Alternative not taken:** Add the four columns now (collides with item 5); export all employees.
+**Reversal cost:** cheap.
+**Confidence:** high.
+## D-197 · Schema units queue behind `catalogue`; `saft_basic` is this lane's; periods are master data; articles are an adapter
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`) · **Source:** lane-lead direction (answers RESEARCH §12 Q2, Q3)
+**Decided:** Queued, one open schema branch at a time, each carrying the R-2 drag-along list: S-U-1
+company/location addresses + `tax_registration_country` + fiscal-year start; S-U-2 `accounting_period`;
+S-U-3 `saft_basic` (basicID UNIQUE per company **across** types; types 05/12 descriptions); S-U-4
+`vat_code` only if `catalogue`'s tax model lacks it; S-U-5 employee children (D-196); S-U-6
+`journal_event.saft_event_type` NOT NULL (F-9) unless item 7 lands it first, sequenced after `o4`.
+Articles are `catalogue`'s; this lane builds only A-U-1, an adapter to `SaftArticle`. Fiscal year and
+periods are company master data; the writer never derives them from the export request window.
+**Because:** `header/startDate`/`endDate` are the **financial year** (v1.5.3 §2.2), not the export
+window — deriving them from the request would be a fabricated claim. A cross-type unique key puts
+RESEARCH §0.3's collision rule in the database. Line types and tenders may become catalogue data, so
+S-U-3 re-checks catalogue's SPEC before it starts.
+**Alternative not taken:** One period = request window (wrong meaning); basics descriptions in catalogue
+by default (catalogue may not model them at all).
+**Reversal cost:** moderate once migrated; nothing is migrated by this decision.
+**Confidence:** medium-high.
+## D-198 · v2.0 deltas stay plan notes; the writer already honours the ones compatible with v1.5.3
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`) · **Source:** lane-lead direction; D-90, D-112
+**Decided:** No re-pin (S-5, the human's; D-112). The writer honours now: O-1 (no `0001-01-01`
+sentinel — a missing date is a gap), O-2 (omit empty optionals), O-3 (dot decimals), O-4 (one file,
+`_1_1`), O-6 (training transactions keep `ctLine`s), O-7 (`paymentRefID` unique per file, asserted
+once item 10 populates it). O-8 `auditfileSender` is not emitted (the owner exports its own data).
+**Because:** Each is valid under both pins, so honouring it costs nothing and avoids a rework if the
+re-pin happens; a sentinel would be valid under one pin and invalid under the other.
+**Alternative not taken:** Use the v1.5.3 sentinel to close F-6 cheaply (invalid under v2.0, and a fabricated date).
+**Reversal cost:** trivial.
+**Confidence:** high.
+## D-199 · `vatCode` is minted when a tax rule has none; gate B's dev-certificate allow-list is frozen
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`) · **Source:** tech-lead (answers RESEARCH §12 Q4)
+**Decided:** (1) When `TaxRuleV1.vatCode` is absent the writer mints `VAT<rateBasisPoints>` and uses
+that value in both `vatCodeDetail/vatCode` and `ctLine/vat/vatCode`; one `vatCode` mapping to two rates
+is refused. `vatCodeDetail/dateOfEntry` is the first use over **all** of the company's history, not
+the export window. `TaxRuleV1` stays as it is (signed history is not touched). (2) U-1 enumerates gate
+B's tolerated certificate findings from the run-`36750485869` log into
+`tests/export/support/v109-allow-list.ts`, each with its v1.0.9 source line; any other finding fails
+the gate, and adding an entry needs its own logged decision.
+**Because:** `vatCode` is a supplier-side identifier like `basicID`, not a real-world fact, so a
+deterministic minted value is not fabrication; making it mandatory on the rule would rewrite 2b's
+contract. v1.5.3 §3.11 defines `dateOfEntry` as first use by the system. An open-ended allow-list is how
+a gate silently stops gating.
+**Alternative not taken:** Gap when `vatCode` absent (every existing sale would gap); allow-list by
+check name (would also hide non-certificate failures).
+**Reversal cost:** cheap.
+**Confidence:** medium-high.
+## D-200 · `void.recorded` maps to 13999, not 13028, until item 7 defines a void — supersedes D-194's `void.recorded` row
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`), DoR review fix 1 · **Source:** lane-lead call on the review's open choice
+**Decided:** In `PENDING_ADVISOR_MAPPING` (status still `pendingAdvisor`), `void.recorded` →
+`predefinedBasicID` **13999** (Other). D-194 is otherwise unchanged and is not edited; this entry
+replaces only its `void.recorded` → 13028 row. The S5-2 question for the advisor now also asks whether
+a void is a 13028 *Void receipt*, and if so which transaction its `event/transID` must point at.
+**Because:** v1.0.9 makes `event/transID` mandatory-if-available for 13010–13016, 13019 and 13028
+(`variables_value_test.py:172-173`; TD v1.5.3 l.1186-1188), but `void.recorded` is deliberately not
+transaction-bearing (`src/core/replay.ts:207-217`). With 13028, every exported void would fail gate B or
+turn into a gap. 13999 is a published code with no transID obligation, and it is what the other
+non-sale events already use.
+**Alternative not taken:** Keep 13028 and report each void as gap `TRANS_ID_REQUIRED` (blocks every
+file with a void, for a reading that is the advisor's anyway); invent a transaction to point at (fabrication).
+**Reversal cost:** cheap — one table row; no file has been submitted (D-109).
+**Confidence:** medium (the reading is the advisor's), high that 13028 cannot be met by today's data.
+## D-201 · DoR-review contract fixes: register-less events are a gap, mixed currency is a refusal, `employee.name` is fenced, U-2c is split
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`), DoR review fixes 3, 4, 7, 8, 9 · **Source:** lane-lead calls, recorded by tech-lead
+**Decided:** (1) An event with NULL `journal_event.cash_register_id` is gap **`NO_REGISTER`**. It is
+never attached to an arbitrary register. (2) A window holding more than one currency is refusal
+**`MIXED_CURRENCY`**. (3) An event whose mapped code needs `transID` (13010–13016, 13019, 13028) and has
+no joinable transaction is gap **`TRANS_ID_REQUIRED`**, a safety net behind D-200. (4) The export never
+SELECTs `employee.name`, and nothing splits it into `firstName`/`surName`; `productionMasterData` leaves
+employees absent, so F-6 stays reported. (5) `SaftEmployeeDetail.employeeRoles` is
+`{ roleType, roleTypeDesc? }[]`, per XSD:257-266. (6) The serializer and file name move out of U-2c into
+a new unit **U-2e**, which runs in parallel with U-2b and U-2c after U-2a. None of the three is
+assigned until U-2a's reviewer records sign-off on `SaftSourceSnapshot` and `SaftDocument`.
+**Because:** (1) XSD:343 places `event` only under `cashregister`. The event is real data we cannot
+place yet, so a gap is honest where a refusal or a guessed register is not. (2) A single
+`header/curCode` cannot represent two currencies, so the data is wrong for this file rather than
+merely incomplete. (4) The column is PII (`0001_event_core.sql:71`), and splitting one name field would
+fabricate two values ahead of D-196's S-3 check. (6) U-2c held 12+ gap codes, 12 refusals, basics/VAT
+and the serializer; the seam types are what make three parallel units safe.
+**Alternative not taken:** Refuse register-less events (blocks the whole file over one unplaceable
+row); attach them to the CVR's first register (fabricates a placement); gap for mixed currency (the
+data is not missing, it does not fit the file).
+**Reversal cost:** cheap — contract not yet frozen (U-2a unbuilt).
+**Confidence:** high.
+## D-202 · Gate B runs offline, enforced by a network tripwire in the harness
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`), DoR review fix 10 · **Source:** lane-lead call, mechanism by tech-lead
+**Decided:** U-1's `v109_pipeline.py` patches `urllib.request.urlopen`, `socket.socket.connect` and
+`socket.create_connection` in-process, **before** importing v1.0.9's `main.py`. Every attempt is
+recorded in the report's `networkAttempts` and then raises. Gate B fails if `networkAttempts` is
+non-empty. A harness self-test proves the tripwire fires, and a test asserts that the export tests'
+dev certificate carries no AIA extension. xmldsig resolution stays offline via `XML_CATALOG_FILES`.
+**Because:** `validate_certificate.py:62` can call `urlopen(ocsp_server, timeout=3)`. The OCSP address
+comes from the certificate's AIA, which 2b's in-memory dev certificate lacks, so no call is expected.
+"Expected" is not a gate, though. A silent outbound call from CI would be an outward-facing action
+nobody chose, and a flaky one. Patching in-process is possible because the harness already imports
+`main.py` unmodified rather than shelling out to it.
+**Alternative not taken:** Rely on the certificate having no AIA (unchecked); network-isolate the CI step
+(GitHub-hosted runners have no simple per-step egress block, and it would not run locally).
+**Reversal cost:** trivial.
+**Confidence:** high.
 
 ## D-122 · Checkout prototype DISCOVERY.md approved as the build spec (adopts its §8 D-a1…D-a21)
 **Date:** 2026-10-01 · **Phase:** proto lane — discovery exit · **Source:** `.planning/checkout-prototype/DISCOVERY.md`
