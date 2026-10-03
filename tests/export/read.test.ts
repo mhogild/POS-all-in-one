@@ -16,12 +16,13 @@
  *   - one `system.clock_adjusted` event with NULL register and NULL employee;
  *   - events either side of both window edges, placed on the Copenhagen calendar (UTC 22:30 on the
  *     day before is already the next Copenhagen day);
- *   - a second location with no register, a second employee WITH a name, and a second company whose
- *     rows must not leak in.
+ *   - a second location with no register, a second employee WITH a name, and a second company with
+ *     its own real sales, correction and event in the same window, none of which may leak in;
+ *   - read with their own windows: the DST-change day 2026-10-25 and a winter (CET) day.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { asEventId, asPaymentType, type EventType } from '../../src/contract/types';
+import { asEventId, asPaymentType, type EventType, type MinorUnits } from '../../src/contract/types';
 import type { FinalisationResult } from '../../src/core/finalise';
 import type { Db, DbDriver } from '../../src/db/port';
 import { readSaftSnapshot } from '../../src/export/read';
@@ -41,7 +42,16 @@ import {
   REDUCED_RATE,
   sell,
 } from '../core/correction-fixture';
-import { CVR, devKey, KEY_VERSION, REGISTER_ID, REGISTER_ID_B, SELLER_NAME } from '../core/finalise-fixture';
+import {
+  CVR,
+  devKey,
+  KEY_VERSION,
+  otherDevKey,
+  privateKeys,
+  REGISTER_ID,
+  REGISTER_ID_B,
+  SELLER_NAME,
+} from '../core/finalise-fixture';
 
 const X = {
   registerC: '018f7b00-0004-7000-8000-000000000023',
@@ -51,6 +61,7 @@ const X = {
   otherLocation: '018f7b00-0004-7000-8000-000000000102',
   otherRegister: '018f7b00-0004-7000-8000-000000000103',
   otherEmployee: '018f7b00-0004-7000-8000-000000000104',
+  otherSigningKey: '018f7b00-0004-7000-8000-000000000105',
 } as const;
 const REGISTER_ID_C = '123.45678-C';
 const EMPLOYEE_NAME = 'Jens Hansen-Testperson';
@@ -83,12 +94,13 @@ async function appendEvent(
   occurredAt: string,
   cashRegisterId: string | null,
   employeeId: string | null,
+  companyId: string = ID.company,
 ): Promise<string> {
   const id = eventId(suffix);
   await db.transaction(async (raw) => {
     await append(appendOnly(raw), {
       eventId: asEventId(String(id)),
-      companyId: ID.company,
+      companyId,
       locationId: null,
       cashRegisterId,
       employeeId,
@@ -108,6 +120,25 @@ const sql: string[] = [];
 const sales: Record<string, FinalisationResult> = {};
 let correction: FinalisationResult;
 const events: Record<string, string> = {};
+const other: Record<string, FinalisationResult> = {};
+
+/** A sale for the SECOND company, through the same finaliser, on its own register and key. */
+function otherSale(suffix: string, at: string, reduced: boolean) {
+  const inMinor = (reduced ? 11_250n : 12_500n) as MinorUnits;
+  const base = aSale();
+  return aSale({
+    eventId: eventId(suffix),
+    companyId: X.otherCompany,
+    cashRegisterId: X.otherRegister,
+    employeeId: X.otherEmployee,
+    empId: 'OTHER-EMP',
+    occurredAt: new Date(at),
+    transAmntInMinor: inMinor,
+    transAmntExMinor: 10_000n as MinorUnits,
+    lines: [{ ...base.lines[0]!, lineAmntInMinor: inMinor, taxRule: reduced ? REDUCED_RATE : base.lines[0]!.taxRule }],
+    payments: [{ ...base.payments[0]!, amountMinor: inMinor, empId: 'OTHER-EMP' }],
+  });
+}
 
 beforeAll(async () => {
   db = await migratedDb({ withSecondRegister: true });
@@ -145,6 +176,55 @@ beforeAll(async () => {
     X.otherCompany,
     'OTHER-EMP',
   ]);
+
+  // The second company gets real journal data in and around the same window. Its 25 % sale is
+  // EARLIER than ours and its 12,5 % sale is earlier than our first 12,5 % use, so a leak into
+  // `vatFirstUse` would move both dates.
+  const otherKey = otherDevKey();
+  await db.query(
+    `INSERT INTO signing_key
+         (id, company_id, cash_register_id, key_version, certificate_pem, valid_from, valid_to)
+     VALUES ($1, $2, $3, $4, $5, $6, NULL)`,
+    [
+      X.otherSigningKey,
+      X.otherCompany,
+      X.otherRegister,
+      KEY_VERSION,
+      otherKey.certificatePem,
+      new Date('2024-01-01T00:00:00Z'),
+    ],
+  );
+  privateKeys.set(X.otherCompany, X.otherRegister, KEY_VERSION, otherKey.privateKeyPem);
+  other['pre'] = await sell(db, otherSale('ab1', '2026-05-01T09:00:00.000Z', false));
+  other['in'] = await sell(db, otherSale('ab2', '2026-05-28T09:00:00.000Z', true));
+  other['corr'] = await correct(
+    db,
+    aFullCancellation(other['in']!, eventId('ab3'), {
+      companyId: X.otherCompany,
+      cashRegisterId: X.otherRegister,
+      employeeId: X.otherEmployee,
+      empId: 'OTHER-EMP',
+      occurredAt: new Date('2026-05-28T10:00:00.000Z'),
+      payments: [
+        {
+          nr: '1',
+          paymentType: asPaymentType('101'),
+          amountMinor: 11_250n as MinorUnits,
+          empId: 'OTHER-EMP',
+          label: 'Kontant retur',
+        },
+      ],
+    }),
+  );
+  events['otherCompany'] = await appendEvent(
+    db,
+    'ab4',
+    'report.x_generated',
+    '2026-05-28T11:00:00.000Z',
+    X.otherRegister,
+    X.otherEmployee,
+    X.otherCompany,
+  );
 
   // Before the window: nr 1, the first-ever use of 25 %.
   sales['pre'] = await sell(db, aSale({ eventId: eventId('b0'), occurredAt: new Date('2026-05-20T09:00:00.000Z') }));
@@ -210,6 +290,24 @@ beforeAll(async () => {
   events['dayAfterEarly'] = await appendEvent(db, 'e6', 'report.z_generated', '2026-06-01T22:30:00.000Z', ID.register, ID.employee);
 
   snap = await readSaftSnapshot(spy(db, sql), REQ);
+
+  // Outside REQ's window — read by the calendar-edge tests with their own windows.
+  // DST change day, 2026-10-25: CEST (UTC+2) until 01:00Z, CET (UTC+1) after.
+  const at = (iso: string) => new Date(iso);
+  sales['dd1'] = await sell(db, aSale({ eventId: eventId('dd1'), occurredAt: at('2026-10-24T22:30:00.000Z') }));
+  sales['dd2'] = await sell(db, aSale({ eventId: eventId('dd2'), occurredAt: at('2026-10-25T22:30:00.000Z') }));
+  sales['dd3'] = await sell(db, aSale({ eventId: eventId('dd3'), occurredAt: at('2026-10-25T23:30:00.000Z') }));
+  const ev = (suffix: string, type: EventType, iso: string) =>
+    appendEvent(db, suffix, type, iso, ID.register, ID.employee);
+  events['dstBefore'] = await ev('dd4', 'report.x_generated', '2026-10-24T21:30:00.000Z');
+  events['dstCest0230'] = await ev('dd5', 'report.x_generated', '2026-10-25T00:30:00.000Z');
+  events['dstCet0230'] = await ev('dd6', 'report.x_generated', '2026-10-25T01:30:00.000Z');
+  // Winter (CET, UTC+1).
+  sales['ee5'] = await sell(db, aSale({ eventId: eventId('ee5'), occurredAt: at('2026-11-30T23:30:00.000Z') }));
+  events['winterDayBeforeLate'] = await ev('ee1', 'report.x_generated', '2026-11-30T22:30:00.000Z');
+  events['winterFirstEarly'] = await ev('ee2', 'report.x_generated', '2026-11-30T23:30:00.000Z');
+  events['winterLastLate'] = await ev('ee3', 'report.z_generated', '2026-12-01T22:59:59.000Z');
+  events['winterDayAfterEarly'] = await ev('ee4', 'report.z_generated', '2026-12-01T23:30:00.000Z');
 }, 120_000);
 
 afterAll(async () => {
@@ -278,7 +376,8 @@ describe(`readSaftSnapshot — transactions [${LEG}]`, () => {
   });
 
   it('passes the signed fields through unchanged: stored dates, signed message, signature, key', () => {
-    const results = [...Object.entries(sales).filter(([k]) => k !== 'pre').map(([, v]) => v), correction];
+    const inWindow = ['a1', 'a2', 'a3', 'b1', 'b2', 'b3'];
+    const results = [...inWindow.map((k) => sales[k]!), correction];
     for (const r of results) {
       const t = allTransactions().find((x) => x.id === r.transactionId)!;
       expect(t.transDate).toBe(r.transDate);
@@ -435,6 +534,76 @@ describe(`readSaftSnapshot — refusals [${LEG}]`, () => {
     await expect(readSaftSnapshot(db, { ...REQ, fromDate: '2026-06-02', toDate: '2026-06-01' })).rejects.toThrow(
       /after/,
     );
+  });
+});
+
+describe(`readSaftSnapshot — the second company leaks nowhere [${LEG}]`, () => {
+  it('none of its transactions, events, employees or VAT uses appear', () => {
+    const ids = new Set(allTransactions().map((t) => t.id));
+    const eventIds = new Set(snap.events.map((e) => e.eventId));
+    for (const r of Object.values(other)) {
+      expect(ids.has(r.transactionId)).toBe(false);
+      expect(eventIds.has(String(r.eventId))).toBe(false);
+    }
+    expect(eventIds.has(events['otherCompany']!)).toBe(false);
+    expect(snap.employees.map((e) => e.empId)).not.toContain('OTHER-EMP');
+    // Its 25 % sale (2026-05-01) and 12,5 % sale (2026-05-28) are earlier than ours: a leak moves these.
+    const byRate = new Map(snap.vatFirstUse.map((v) => [v.rateBasisPoints, v.firstUseDate]));
+    expect(byRate.get('2500')).toBe('2026-05-20');
+    expect(byRate.get('1250')).toBe('2026-06-01');
+    expect(json(snap)).not.toContain('OTHER-');
+  });
+
+  it('the second company reads its own rows when asked (the fixture is real, not empty)', async () => {
+    const theirs = await readSaftSnapshot(db, { ...REQ, companyId: X.otherCompany });
+    const txIds = theirs.registers.flatMap((r) => r.transactions.map((t) => t.id));
+    expect(txIds).toEqual([other['in']!.transactionId, other['corr']!.transactionId]);
+    expect(theirs.events.map((e) => e.eventId)).toContain(events['otherCompany']);
+    expect(theirs.vatFirstUse.map((v) => [v.rateBasisPoints, v.firstUseDate])).toEqual([
+      ['1250', '2026-05-28'],
+      ['2500', '2026-05-01'],
+    ]);
+  });
+});
+
+describe(`readSaftSnapshot — Copenhagen calendar edges in winter and on the DST change [${LEG}]`, () => {
+  const window = (day: string) => readSaftSnapshot(db, { ...REQ, fromDate: day, toDate: day });
+  const regA = (s: SaftSourceSnapshot) => s.registers.find((r) => r.id === ID.register)!;
+
+  it('2026-10-25 (CEST→CET): both edge transactions inside the day, not the one after', async () => {
+    const s = await window('2026-10-25');
+    expect(regA(s).transactions.map((t) => [t.id, t.transDate, t.transTime])).toEqual([
+      [sales['dd1']!.transactionId, '2026-10-25', '00:30:00'],
+      [sales['dd2']!.transactionId, '2026-10-25', '23:30:00'],
+    ]);
+    const ids = new Set(s.events.map((e) => e.eventId));
+    expect(ids.has(String(sales['dd1']!.eventId))).toBe(true);
+    expect(ids.has(String(sales['dd2']!.eventId))).toBe(true);
+    expect(ids.has(String(sales['dd3']!.eventId))).toBe(false);
+    expect(ids.has(events['dstBefore']!)).toBe(false);
+    expect(ids.has(events['dstCest0230']!)).toBe(true);
+    expect(ids.has(events['dstCet0230']!)).toBe(true);
+  });
+
+  it('winter (CET, UTC+1): 23:30Z belongs to the next Copenhagen day', async () => {
+    const s = await window('2026-12-01');
+    expect(regA(s).transactions.map((t) => [t.id, t.transDate, t.transTime])).toEqual([
+      [sales['ee5']!.transactionId, '2026-12-01', '00:30:00'],
+    ]);
+    const ids = new Set(s.events.map((e) => e.eventId));
+    expect(ids.has(events['winterDayBeforeLate']!)).toBe(false);
+    expect(ids.has(events['winterFirstEarly']!)).toBe(true);
+    expect(ids.has(events['winterLastLate']!)).toBe(true);
+    expect(ids.has(events['winterDayAfterEarly']!)).toBe(false);
+  });
+});
+
+// From here on the tests tamper with the shared fixture database: keep them LAST, in this order.
+describe(`readSaftSnapshot — an event naming another company's employee is refused [${LEG}]`, () => {
+  it('throws rather than reading the foreign employee as "no operator" (gap F-7)', async () => {
+    // `journal_event.employee_id` is a single-column FK (0001:145): the schema accepts this row.
+    await appendEvent(db, 'ab5', 'report.x_generated', '2026-06-01T09:45:00.000Z', ID.register, X.otherEmployee);
+    await expect(readSaftSnapshot(db, REQ)).rejects.toThrow(/names an employee of company/);
   });
 });
 

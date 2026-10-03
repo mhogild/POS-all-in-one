@@ -53,6 +53,8 @@ interface TransactionExtraRow {
   readonly void_transaction: boolean;
   readonly training_id: boolean;
   readonly key_version: string;
+  readonly company_id: string;
+  readonly key_company_id: string;
 }
 
 interface EventRow {
@@ -63,6 +65,9 @@ interface EventRow {
   readonly emp_id: string | null;
   readonly occurred_at: Date;
   readonly trans_id: string | null;
+  readonly company_id: string;
+  readonly emp_company_id: string | null;
+  readonly trans_company_id: string | null;
 }
 
 interface VatFirstUseRow {
@@ -160,7 +165,9 @@ async function readRegisterTransactions(
             t.amnt_tp,
             t.void_transaction,
             t.training_id,
-            k.key_version
+            k.key_version,
+            t.company_id,
+            k.company_id AS key_company_id
        FROM journal_transaction t
        JOIN signing_key k ON k.id = t.signing_key_id
       WHERE t.company_id = $1
@@ -169,6 +176,16 @@ async function readRegisterTransactions(
     [req.companyId, cashRegisterId, req.fromDate, req.toDate],
   );
   if (extras.length === 0) return [];
+  // `journal_transaction.signing_key_id` is a single-column FK: nothing in the schema stops it
+  // naming another tenant's key. Refused by name rather than filtered out of the join.
+  for (const row of extras) {
+    if (row.key_company_id !== row.company_id) {
+      throw new Error(
+        `readSaftSnapshot: transaction ${row.id} of company ${row.company_id} is signed with a key ` +
+          `of company ${row.key_company_id}`,
+      );
+    }
+  }
   const extraById = new Map(extras.map((row) => [row.id, row]));
 
   const walk = await walkChain(q, req.companyId, cashRegisterId);
@@ -268,7 +285,10 @@ async function readEvents(q: Db, req: SaftExportRequest): Promise<SaftSourceEven
             e.cash_register_id,
             emp.emp_id,
             e.occurred_at,
-            t.trans_id
+            t.trans_id,
+            e.company_id,
+            emp.company_id AS emp_company_id,
+            t.company_id   AS trans_company_id
        FROM journal_event e
        LEFT JOIN employee emp          ON emp.id = e.employee_id
        LEFT JOIN journal_transaction t ON t.event_id = e.event_id
@@ -277,6 +297,23 @@ async function readEvents(q: Db, req: SaftExportRequest): Promise<SaftSourceEven
       ORDER BY e.event_id`,
     [req.companyId, req.fromDate, req.toDate],
   );
+  // `journal_event.employee_id` is a single-column FK (0001:145), so an event can name another
+  // tenant's employee. Filtering that in the join would turn the foreign employee into a NULL,
+  // which the assembler reads as gap F-7 (no operator) — a silent misreport. Refused instead.
+  for (const row of rows) {
+    if (row.emp_company_id !== null && row.emp_company_id !== row.company_id) {
+      throw new Error(
+        `readSaftSnapshot: event ${row.event_id} of company ${row.company_id} names an employee ` +
+          `of company ${row.emp_company_id}`,
+      );
+    }
+    if (row.trans_company_id !== null && row.trans_company_id !== row.company_id) {
+      throw new Error(
+        `readSaftSnapshot: event ${row.event_id} of company ${row.company_id} joins a transaction ` +
+          `of company ${row.trans_company_id}`,
+      );
+    }
+  }
   return rows.map((row) => ({
     eventId: row.event_id,
     eventType: row.event_type,
@@ -291,14 +328,17 @@ async function readEvents(q: Db, req: SaftExportRequest): Promise<SaftSourceEven
 /** First use of each VAT key over the company's WHOLE history (D-199), the key as stored. */
 async function readVatFirstUse(q: Db, companyId: string): Promise<SaftSourceVatFirstUse[]> {
   const rows = await q.query<VatFirstUseRow>(
-    `SELECT l.tax_rule->>'rateBasisPoints' AS rate_basis_points,
-            l.tax_rule->>'vatCode'         AS vat_code,
-            MIN(t.trans_date)::text        AS first_use_date
-       FROM transaction_line l
-       JOIN journal_transaction t ON t.id = l.transaction_id
-      WHERE t.company_id = $1
-      GROUP BY 1, 2
-      ORDER BY 1, 2`,
+    `SELECT u.rate_basis_points,
+            u.vat_code,
+            MIN(u.trans_date)::text AS first_use_date
+       FROM (SELECT l.tax_rule->>'rateBasisPoints' AS rate_basis_points,
+                    l.tax_rule->>'vatCode'         AS vat_code,
+                    t.trans_date
+               FROM transaction_line l
+               JOIN journal_transaction t ON t.id = l.transaction_id
+              WHERE t.company_id = $1) u
+      GROUP BY u.rate_basis_points, u.vat_code
+      ORDER BY u.rate_basis_points COLLATE "C", u.vat_code COLLATE "C"`,
     [companyId],
   );
   return rows.map((row) => {
