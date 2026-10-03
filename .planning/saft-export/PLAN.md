@@ -321,6 +321,7 @@ back through tech-lead and re-opens all three units.
 
 ---
 - **Carried from U-1's gates (D-206, verify F3):** (a) positive control — a hand-built file (our own `eventReport`s are gap ITEM-7) whose `Z` event report has wrong totals must FAIL gate B (v1.0.9 swallows some crashes; prove the event-report path really checks). (b) The dev certificate's validity window must cover every exported `transDate`, or v1.0.9 adds `CERTIFICATE_NOT_VALID_YET` — that is a value-of-fixture problem, never an allow-list addition. (c) `SIGNATURE_NOT_VERIFIED` must not appear on our own output (it appeared only on the cert-swapped sample).
+- **Carried from U-2b:** (a) `readSaftSnapshot` issues separate SELECTs; U-2d calls it inside **one `REPEATABLE READ` read-only transaction** so a sale landing mid-export can't make the snapshot inconsistent (test: a concurrent append between reads is not visible). (b) A non-intact chain (`walkChain`) makes the reader throw a plain `Error` — U-2d surfaces it as an export failure, never a partial file; a named refusal (`CHAIN_NOT_INTACT`) is a contract change, deferred to a logged decision once IDs are available. (c) Reader re-verifies every signature over all history per export — unmeasured at scale.
 
 ## 6. Queued units — after `catalogue`'s first migration merges to `main` (LANES §5)
 
