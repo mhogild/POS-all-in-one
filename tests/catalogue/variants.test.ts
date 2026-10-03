@@ -25,11 +25,25 @@ import {
   restoreVariant,
   setVariantPrice,
   setVariantVatOverride,
+  type AxisRow,
   type ProductDetail,
 } from '../../src/catalogue/products';
 import type { VatClassCode } from '../../src/catalogue/types';
 import type { Db } from '../../src/db/port';
-import { catalogueDb, closeAll, COMPANY_A } from './support/db';
+import { catalogueDb, closeAll, COMPANY_A, LEG } from './support/db';
+
+/**
+ * Postgres leg only: waits (up to 5 s) until some backend is blocked on a row lock, so a competing
+ * call started without `await` is provably waiting before the lock holder commits. If it never
+ * blocks (the lock under test is missing), the wait just times out and the assertion catches it.
+ */
+async function waitForLockWaiter(db: Db): Promise<void> {
+  for (let i = 0; i < 100; i += 1) {
+    const [row] = await db.query<{ n: number }>('SELECT count(*)::integer AS n FROM pg_locks WHERE NOT granted');
+    if ((row?.n ?? 0) > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
 
 afterEach(closeAll);
 
@@ -317,25 +331,79 @@ describe('duplicate value names within one axis (INVALID_NAME)', () => {
 });
 
 describe('concurrency and archived parents (review F1, F3, DC-4)', () => {
-  it('F1: setVariantPrice racing addAxis: every child copies V\'s final price, or the edit landed after the axis', async () => {
+  // R2: deterministic. A transaction holds V's row lock and appends 4500 WITHOUT committing; addAxis is
+  // started and left blocked; then the holder commits. With F1's variant lock, addAxis must wait and
+  // copy 4500. Without it, addAxis reads the committed 4200 while the holder is still open.
+  // PGlite is single-connection (a second call cannot run while a transaction is open), so this can
+  // only be shown on the Postgres leg; PGlite reports the skip below.
+  it.runIf(LEG === 'Postgres')('F1 (Postgres leg only): addAxis waits for a held price edit and copies its price', async () => {
     const { productId, variantId: v } = await newProduct('Latte', 4200n);
-    await Promise.all([
-      setVariantPrice(db, A, v, 4500n),
-      addAxis(db, A, productId, { name: 'Størrelse', values: ['Lille', 'Stor'] }),
-    ]);
-    const vHistory = await getVariantPriceHistory(db, A, v);
-    const finalV = vHistory.at(-1)?.amountInclMinor;
-    expect(finalV).toBe(4500n);
+    let competitor: Promise<AxisRow> | undefined;
+    await db.transaction(async (tx) => {
+      await tx.query('SELECT id FROM catalogue_variant WHERE company_id = $1 AND id = $2 FOR UPDATE', [A, v]);
+      await tx.query('INSERT INTO catalogue_variant_price (company_id, variant_id, amount_incl_minor) VALUES ($1, $2, $3)', [A, v, 4500n]);
+      competitor = addAxis(db, A, productId, { name: 'Størrelse', values: ['Lille', 'Stor'] });
+      await waitForLockWaiter(db);
+    });
+    await competitor;
     const children = (await variants(productId)).filter((x) => x.label !== '');
-    expect(children.length).toBe(2);
-    const copiedFinal = children.every((c) => c.price === finalV);
-    let serialisedAfter = false;
-    if (!copiedFinal) {
-      const childFirstSeqs = await Promise.all(children.map(async (c) => (await getVariantPriceHistory(db, A, c.id))[0]?.seq ?? 0n));
-      const maxChildSeq = childFirstSeqs.reduce((a, b) => (a > b ? a : b), 0n);
-      serialisedAfter = children.every((c) => c.price === 4200n) && (vHistory.at(-1)?.seq ?? 0n) > maxChildSeq;
+    expect(children.map((c) => c.price)).toEqual([4500n, 4500n]);
+    expect((await getVariantPriceHistory(db, A, v)).at(-1)?.amountInclMinor).toBe(4500n);
+  });
+
+  it('F1: reports when the lock-holding race assertions did not run', () => {
+    if (LEG !== 'Postgres') {
+      console.log(`[U-C2 F1 ${LEG}] lock-holding race SKIPPED: PGlite is single-connection; the Postgres leg in CI is the proof.`);
     }
-    expect(copiedFinal || serialisedAfter).toBe(true);
+    expect(LEG === 'Postgres' || LEG === 'PGlite').toBe(true);
+  });
+
+  it('R1: archiveVariant then archiveProduct in ONE transaction; restoreProduct leaves the owner-archived variant archived', async () => {
+    const { productId } = await newProduct('T-shirt', 1n);
+    await addAxis(db, A, productId, { name: 'Størrelse', values: ['S', 'M'] });
+    const m = byLabel(await variants(productId), 'M').id;
+    await db.transaction(async (tx) => {
+      await archiveVariant(tx, A, m);
+      await archiveProduct(tx, A, productId);
+    });
+    await restoreProduct(db, A, productId);
+    const vs = await variants(productId);
+    expect(byLabel(vs, 'S').active).toBe(true);
+    expect(byLabel(vs, 'M').active).toBe(false);
+  });
+
+  it('R1: archiveVariant then archiveAxisValue in ONE transaction; restoreAxisValue leaves the owner-archived variant archived', async () => {
+    const { productId } = await newProduct('T-shirt', 1n);
+    await addAxis(db, A, productId, { name: 'Størrelse', values: ['S', 'M'] });
+    await addAxis(db, A, productId, { name: 'Farve', values: ['sort', 'hvid'] });
+    const p = await getProduct(db, A, productId);
+    const s = valueId(p, 'S');
+    await db.transaction(async (tx) => {
+      await archiveVariant(tx, A, byLabel(view(p), 'S×sort').id);
+      await archiveAxisValue(tx, A, s);
+    });
+    await restoreAxisValue(db, A, s);
+    const vs = await variants(productId);
+    expect(byLabel(vs, 'S×hvid').active).toBe(true);
+    expect(byLabel(vs, 'S×sort').active).toBe(false);
+  });
+
+  it('R1: a cascade gives parent and children the SAME stamp, strictly above an owner archive', async () => {
+    const { productId } = await newProduct('T-shirt', 1n);
+    await addAxis(db, A, productId, { name: 'Størrelse', values: ['S', 'M'] });
+    const m = byLabel(await variants(productId), 'M').id;
+    await db.transaction(async (tx) => {
+      await archiveVariant(tx, A, m);
+      await archiveProduct(tx, A, productId);
+    });
+    const [row] = await db.query<{ same: boolean; above: boolean }>(
+      `SELECT bool_and(v.archived_at = p.archived_at) FILTER (WHERE v.id <> $3 AND v.axis_value_1_id IS NOT NULL) AS same,
+              bool_and(v.archived_at < p.archived_at) FILTER (WHERE v.id = $3) AS above
+         FROM catalogue_variant v JOIN catalogue_product p ON p.id = v.product_id
+        WHERE v.company_id = $1 AND v.product_id = $2`,
+      [A, productId, m],
+    );
+    expect(row).toEqual({ same: true, above: true });
   });
 
   it('F3(a): addAxis on an archived product creates its variants archived; restoreProduct brings them back', async () => {

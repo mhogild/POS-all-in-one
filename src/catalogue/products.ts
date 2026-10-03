@@ -31,6 +31,8 @@
  *    A variant that passes that check but is still blocked by ANOTHER archived parent is re-stamped
  *    `archived_at = now()`, so that parent's later restore brings it back (see restoreVariantsSince*).
  *    Timestamps are compared in SQL, never through a JS `Date` (which drops the microseconds).
+ *    Parent stamps come from `clock_timestamp()` and sit strictly above every child's own stamp
+ *    (+1 ms), and children are cascaded with the parent's exact value (R1, `stampParent`).
  *  * Axes are permanent in M1 (D-165): there is no archive or delete for an axis.
  *  * Names are edited in place with no history (D-167); only prices have history.
  *
@@ -327,9 +329,10 @@ function isRestorable(s: Structure, v: VariantDbRow, treatActive?: string): bool
  * (still set) `archived_at` are touched — i.e. those archived with or after the parent, never one the
  * owner archived on its own before it:
  *   * eligible   → un-archived;
- *   * blocked by another still-archived parent → RE-STAMPED `archived_at = now()`. Without this, a
- *     variant archived by parent X before parent Y was archived would keep X's earlier stamp, and
- *     Y's later restore (`>= Y.archived_at`) would never bring it back.
+ *   * blocked by another still-archived parent → RE-STAMPED `GREATEST(clock_timestamp(), the
+ *     blocking values' latest archived_at)`. Without this, a variant archived by parent X before
+ *     parent Y was archived would keep X's earlier stamp, and Y's later restore
+ *     (`>= Y.archived_at`) would never bring it back.
  * Run BEFORE the parent itself is restored; compared in SQL so microseconds survive.
  */
 async function restoreVariantsSinceProduct(
@@ -341,9 +344,14 @@ async function restoreVariantsSinceProduct(
 ): Promise<void> {
   if (candidates.length === 0) return;
   await tx.query(
-    `UPDATE catalogue_variant SET archived_at = CASE WHEN id = ANY($3::uuid[]) THEN NULL ELSE now() END
-      WHERE company_id = $1 AND id = ANY($2::uuid[]) AND archived_at IS NOT NULL
-        AND archived_at >= (SELECT p.archived_at FROM catalogue_product p WHERE p.company_id = $1 AND p.id = $4)`,
+    `UPDATE catalogue_variant AS v
+        SET archived_at = CASE WHEN v.id = ANY($3::uuid[]) THEN NULL
+                               ELSE GREATEST(clock_timestamp(),
+                    (SELECT max(b.archived_at) FROM catalogue_axis_value b
+                      WHERE b.company_id = $1 AND b.archived_at IS NOT NULL
+                        AND b.id IN (v.axis_value_1_id, v.axis_value_2_id, v.axis_value_3_id))) END
+      WHERE v.company_id = $1 AND v.id = ANY($2::uuid[]) AND v.archived_at IS NOT NULL
+        AND v.archived_at >= (SELECT p.archived_at FROM catalogue_product p WHERE p.company_id = $1 AND p.id = $4)`,
     [companyId, [...candidates], [...eligible], productId],
   );
 }
@@ -357,9 +365,14 @@ async function restoreVariantsSinceValue(
 ): Promise<void> {
   if (candidates.length === 0) return;
   await tx.query(
-    `UPDATE catalogue_variant SET archived_at = CASE WHEN id = ANY($3::uuid[]) THEN NULL ELSE now() END
-      WHERE company_id = $1 AND id = ANY($2::uuid[]) AND archived_at IS NOT NULL
-        AND archived_at >= (SELECT a.archived_at FROM catalogue_axis_value a WHERE a.company_id = $1 AND a.id = $4)`,
+    `UPDATE catalogue_variant AS v
+        SET archived_at = CASE WHEN v.id = ANY($3::uuid[]) THEN NULL
+                               ELSE GREATEST(clock_timestamp(),
+                    (SELECT max(b.archived_at) FROM catalogue_axis_value b
+                      WHERE b.company_id = $1 AND b.archived_at IS NOT NULL AND b.id <> $4
+                        AND b.id IN (v.axis_value_1_id, v.axis_value_2_id, v.axis_value_3_id))) END
+      WHERE v.company_id = $1 AND v.id = ANY($2::uuid[]) AND v.archived_at IS NOT NULL
+        AND v.archived_at >= (SELECT a.archived_at FROM catalogue_axis_value a WHERE a.company_id = $1 AND a.id = $4)`,
     [companyId, [...candidates], [...eligible], valueId],
   );
 }
@@ -415,6 +428,18 @@ async function inCategoryThenProduct<T>(
   }
 }
 
+/**
+ * R1: stamps a parent's `archived_at` from the CLOCK (`clock_timestamp()`, not the transaction-start
+ * `now()`) and strictly above every child's existing stamp, so an owner's own variant archive is
+ * always BELOW the parent's stamp — even when both run in one transaction, when the parent's
+ * transaction started before the owner's committed, or on PGlite's millisecond clock. The children
+ * are then cascaded with this exact value from SQL. `RETURNING` proves the row was stamped.
+ */
+async function stampParent(tx: Db, sql: string, params: unknown[]): Promise<void> {
+  const rows = await tx.query<{ archived_at: Date | null }>(sql, params);
+  if (rows.length !== 1 || rows[0]?.archived_at === null) throw new Error('stampParent: expected one stamped row');
+}
+
 /** How a new variant starts: active, archived now, or archived with another variant's `archived_at`. */
 type NewVariantState =
   | { readonly mode: 'active' }
@@ -437,7 +462,11 @@ async function insertVariant(
        (id, company_id, product_id, art_id, axis_value_1_id, axis_value_2_id, axis_value_3_id, vat_code, sort_order, archived_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0,
              CASE $9::text
-               WHEN 'now' THEN now()
+               WHEN 'now' THEN GREATEST(
+                 clock_timestamp(),
+                 (SELECT p.archived_at FROM catalogue_product p WHERE p.company_id = $2 AND p.id = $3),
+                 (SELECT max(a.archived_at) FROM catalogue_axis_value a
+                   WHERE a.company_id = $2 AND a.id IN ($5::uuid, $6::uuid, $7::uuid)))
                WHEN 'inherit' THEN (SELECT s.archived_at FROM catalogue_variant s WHERE s.company_id = $2 AND s.id = $10::uuid)
              END)`,
     [
@@ -636,10 +665,24 @@ export async function reorderProducts(
 export async function archiveProduct(db: Db, companyId: string, productId: string): Promise<void> {
   await inCategoryThenProduct(db, companyId, productId, undefined, async (tx, product) => {
     if (product.archived_at !== null) return;
-    await tx.query('UPDATE catalogue_product SET archived_at = now() WHERE company_id = $1 AND id = $2', [companyId, productId]);
+    await stampParent(
+      tx,
+      `UPDATE catalogue_product
+          SET archived_at = GREATEST(clock_timestamp(),
+                (SELECT max(v.archived_at) FROM catalogue_variant v WHERE v.company_id = $1 AND v.product_id = $2)
+                  + interval '1 millisecond')
+        WHERE company_id = $1 AND id = $2
+        RETURNING archived_at`,
+      [companyId, productId],
+    );
     await resequenceProducts(tx, companyId, product.category_id);
-    const s = await loadStructure(tx, companyId, productId);
-    await setVariantsArchived(tx, companyId, s.variants.filter((v) => v.archived_at === null).map((v) => v.id), true);
+    // Cascade the parent's exact stamp, read in SQL (never through a JS Date).
+    await tx.query(
+      `UPDATE catalogue_variant
+          SET archived_at = (SELECT p.archived_at FROM catalogue_product p WHERE p.company_id = $1 AND p.id = $2)
+        WHERE company_id = $1 AND product_id = $2 AND archived_at IS NULL`,
+      [companyId, productId],
+    );
   });
 }
 
@@ -911,12 +954,27 @@ export async function archiveAxisValue(db: Db, companyId: string, valueId: strin
   await db.transaction(async (tx) => {
     const { product, axis, value } = await lockValue(tx, companyId, valueId);
     if (value.archived_at === null) {
-      await tx.query('UPDATE catalogue_axis_value SET archived_at = now() WHERE company_id = $1 AND id = $2', [companyId, valueId]);
+      await stampParent(
+        tx,
+        `UPDATE catalogue_axis_value
+            SET archived_at = GREATEST(clock_timestamp(),
+                  (SELECT max(v.archived_at) FROM catalogue_variant v
+                    WHERE v.company_id = $1 AND $2 IN (v.axis_value_1_id, v.axis_value_2_id, v.axis_value_3_id))
+                    + interval '1 millisecond')
+          WHERE company_id = $1 AND id = $2
+          RETURNING archived_at`,
+        [companyId, valueId],
+      );
       await resequenceValues(tx, companyId, axis.id);
     }
-    const s = await loadStructure(tx, companyId, product.id);
-    const involving = s.variants.filter((v) => v.archived_at === null && valueIdsOf(v).includes(valueId));
-    await setVariantsArchived(tx, companyId, involving.map((v) => v.id), true);
+    // Cascade the value's exact stamp, read in SQL (never through a JS Date).
+    await tx.query(
+      `UPDATE catalogue_variant
+          SET archived_at = (SELECT a.archived_at FROM catalogue_axis_value a WHERE a.company_id = $1 AND a.id = $2)
+        WHERE company_id = $1 AND archived_at IS NULL
+          AND $2 IN (axis_value_1_id, axis_value_2_id, axis_value_3_id)`,
+      [companyId, valueId],
+    );
     await resequenceVariants(tx, companyId, product.id);
   });
 }

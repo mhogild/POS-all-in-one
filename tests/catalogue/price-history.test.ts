@@ -22,7 +22,20 @@ import {
   setVariantPrice,
 } from '../../src/catalogue/products';
 import type { Db } from '../../src/db/port';
-import { catalogueDb, closeAll, COMPANY_A } from './support/db';
+import { catalogueDb, closeAll, COMPANY_A, LEG } from './support/db';
+
+/**
+ * Postgres leg only: waits (up to 5 s) until some backend is blocked on a row lock, so a competing
+ * call started without `await` is provably waiting before the lock holder commits. If it never
+ * blocks (the lock under test is missing), the wait just times out and the assertion catches it.
+ */
+async function waitForLockWaiter(db: Db): Promise<void> {
+  for (let i = 0; i < 100; i += 1) {
+    const [row] = await db.query<{ n: number }>('SELECT count(*)::integer AS n FROM pg_locks WHERE NOT granted');
+    if ((row?.n ?? 0) > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
 
 afterEach(closeAll);
 
@@ -134,12 +147,35 @@ describe('setVariantPrice / getVariantPriceHistory', () => {
     expect((await getProduct(db, A, productId)).variants[0]?.priceInclMinor).toBe(history.at(-1)?.amountInclMinor);
   });
 
-  it('concurrent IDENTICAL edits append ONE row: the second sees the first under the variant lock', async () => {
-    // Without FOR UPDATE before the read, both transactions read 4200 and both append 4500 (3 rows):
-    // observable on the Postgres leg, where the two transactions really overlap.
+  // R2: deterministic. A transaction holds the variant's row lock and appends 4500 WITHOUT committing;
+  // setVariantPrice(4500) is started and left blocked; then the holder commits. With the FOR UPDATE
+  // before the read, the competitor sees 4500 and appends nothing. Without it, it reads the committed
+  // 4200 while the holder is still open and appends a second 4500 (3 rows).
+  // PGlite is single-connection, so this can only be shown on the Postgres leg.
+  it.runIf(LEG === 'Postgres')('identical edit behind a held lock appends nothing (Postgres leg only)', async () => {
     const { variantId } = await latte(4200n);
-    const results = await Promise.all([setVariantPrice(db, A, variantId, 4500n), setVariantPrice(db, A, variantId, 4500n)]);
-    expect(results.map((r) => r.changed).sort()).toEqual([false, true]);
+    let competitor: Promise<{ changed: boolean }> | undefined;
+    await db.transaction(async (tx) => {
+      await tx.query('SELECT id FROM catalogue_variant WHERE company_id = $1 AND id = $2 FOR UPDATE', [A, variantId]);
+      await tx.query('INSERT INTO catalogue_variant_price (company_id, variant_id, amount_incl_minor) VALUES ($1, $2, $3)', [A, variantId, 4500n]);
+      competitor = setVariantPrice(db, A, variantId, 4500n);
+      await waitForLockWaiter(db);
+    });
+    expect(await competitor).toEqual({ changed: false });
+    expect((await getVariantPriceHistory(db, A, variantId)).map((h) => h.amountInclMinor)).toEqual([4200n, 4500n]);
+  });
+
+  it('reports when the lock-holding assertions did not run', () => {
+    if (LEG !== 'Postgres') {
+      console.log(`[U-C2 F3(c) ${LEG}] lock-holding test SKIPPED: PGlite is single-connection; the Postgres leg in CI is the proof.`);
+    }
+    expect(LEG === 'Postgres' || LEG === 'PGlite').toBe(true);
+  });
+
+  it('sequential identical edit appends nothing (both legs)', async () => {
+    const { variantId } = await latte(4200n);
+    expect(await setVariantPrice(db, A, variantId, 4500n)).toEqual({ changed: true });
+    expect(await setVariantPrice(db, A, variantId, 4500n)).toEqual({ changed: false });
     expect((await getVariantPriceHistory(db, A, variantId)).map((h) => h.amountInclMinor)).toEqual([4200n, 4500n]);
   });
 
