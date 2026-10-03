@@ -14,8 +14,6 @@ import { describe, expect, it } from 'vitest';
 import { EVENT_TYPES } from '../../src/contract/types';
 import { TRANS_TYPE } from '../../src/core/finalise';
 import type { Db } from '../../src/db/port';
-import { assembleSaft } from '../../src/export/assemble';
-import { saftFileName } from '../../src/export/file-name';
 import {
   PENDING_ADVISOR_MAPPING,
   TRANS_ID_REQUIRED_EVENT_CODES,
@@ -26,11 +24,8 @@ import {
   SaftExportError,
   type SaftExportRequest,
   type SaftMasterData,
-  type SaftSourceSnapshot,
-  type SaftDocument,
 } from '../../src/export/types';
 import { exportSaft } from '../../src/export/write';
-import { serializeSaft } from '../../src/export/xml';
 import { TEST_ONLY_MASTER_DATA } from './fixtures/TEST-ONLY-master-data';
 
 const url = (relative: string): URL => new URL(relative, import.meta.url);
@@ -163,14 +158,10 @@ describe('U-2a stubs — signatures only, no behaviour', () => {
     toDate: '2026-06-30',
     createdAt: new Date('2026-07-01T10:00:00.000Z'),
   };
-  const snap = {} as SaftSourceSnapshot;
-  const doc = {} as SaftDocument;
   const master: SaftMasterData = TEST_ONLY_MASTER_DATA;
 
   const stubs: Array<[string, () => unknown]> = [
     ['readSaftSnapshot', () => readSaftSnapshot(db, req)],
-    ['serializeSaft', () => serializeSaft(doc, { write: () => undefined })],
-    ['saftFileName', () => saftFileName('12345678', req.createdAt)],
     ['exportSaft', () => exportSaft(db, req, master, PENDING_ADVISOR_MAPPING)],
     ['productionMasterData', () => productionMasterData(db, req.companyId, master.software)],
   ];
