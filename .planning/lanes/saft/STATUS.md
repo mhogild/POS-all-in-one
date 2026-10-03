@@ -44,7 +44,7 @@ Phase 4 — `build`. U-1 and U-2a READY TO MERGE. **Seam sign-off recorded** (U-
 
 ## For the driver
 - **Decision-ID range exhausted** (D-209 used). Please reserve lane `saft` a further block (e.g. D-230…D-249) — until then this lane logs nothing new and notes judgement calls here.
-- **Judgement calls pending a D-id** (logged here until the range is extended): (J-1) U-2b's reader throws on a non-intact chain rather than exporting — fail-closed; named refusal deferred. (J-2) U-2d wraps the reader in one REPEATABLE READ read-only transaction. (J-3) Stale test lock (held ~10 h by a stalled U-2e coder) cleared by the lane lead; lock now taken/released per command with a 300 s vitest cap.
+- **Judgement calls pending a D-id** (logged here until the range is extended): (J-1) U-2b's reader throws on a non-intact chain rather than exporting — fail-closed; named refusal deferred. (J-2) U-2d wraps the reader in one REPEATABLE READ read-only transaction. (J-4) `PAYMENT_PREDEFINED` is a standing production gap until a schema/mapping unit supplies payment codes; U-2d's e2e fixture sets them on test rows only. (J-3) Stale test lock (held ~10 h by a stalled U-2e coder) cleared by the lane lead; lock now taken/released per command with a 300 s vitest cap.
 - **D-209:** U-2b/U-2c/U-2e will not appear as separate READY entries; they reach you via U-2d's branch.
 - **O-20 is broader than recorded.** v1.0.9's value check matches `lineType`, `paymentType`,
   `eventType` and `raiseType` against `basics` too, not just `transType`, and looks a row up by
