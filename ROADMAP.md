@@ -105,7 +105,7 @@ flowchart LR
 ### ▶ You are here
 
 **Milestone 1 — work runs in four parallel lanes since 2026-10-01 (`.planning/LANES.md`, D-113).**
-Checkout UI prototype ✅ built and merged (participant sessions are the human's) · item 3 building ·
+Checkout UI prototype built and merged — **UQ-1/UQ-2 still open** (heuristic findings only; participant sessions are the human's) · item 3 building ·
 O-4 unit 1 merged, unit 2 building · item 16 harness + contract stub merged. Live state:
 `.planning/RUN.md`. *The 2b-era text below is kept as the record of how we got here.*
 

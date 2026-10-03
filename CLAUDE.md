@@ -137,9 +137,9 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 
 | Lane | Scope | State |
 |---|---|---|
-| `proto` | checkout UI prototype | ✅ brief done — prototype merged (`apps/checkout-proto/`); real participant sessions are the human's (`.planning/checkout-prototype/SESSION-KIT.md`) |
-| `catalogue` | item 3 — menu & catalogue | building U-C1…U-C3; admin page approved localhost-only (S-1-A, human 2026-10-01) |
-| `o4` | O-4 journal immutability | unit 1 merged (triggers); unit 2 (role split) approved by the human 2026-10-01, building |
+| `proto` | checkout UI prototype | brief done — prototype merged; **UQ-1/UQ-2 still open** (heuristic findings only) (`apps/checkout-proto/`); real participant sessions are the human's (`.planning/checkout-prototype/SESSION-KIT.md`) |
+| `catalogue` | item 3 — menu & catalogue | building, from U-C1 (schema); admin page approved localhost-only (S-1-A, human 2026-10-01) |
+| `o4` | O-4 journal immutability | unit 1 merged (triggers); unit 2 (role split) approved by the human 2026-10-01, READY — integrates next, alone |
 | `saft` | item 16 — SAF-T writer | U-1 harness + U-2a contract stub merged; schema units wait behind `catalogue` |
 
 - Contract **v1.7.0**, migrations through `0003`. Lanes' merges each go through review + CI on an
@@ -153,8 +153,8 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
   (disable/drop the triggers, replace the function, drop the tables) — and **today every connection
   (PGlite at the till, CI's `pos` user) is both**. Never say "DB-protected" without that qualifier.
   Unit 2 (role separation, `REVOKE`, split credentials) was **approved by the human 2026-10-01** and
-  is being built in lane `o4` (its D-185). On a PGlite till, triggers + signature-chain *detection*
-  are the ceiling — accepted by the human as a **temporary** control (its D-186); item 13 must revisit
+  is built and READY in lane `o4` (D-185 on `lane/o4`, not yet on `main`). On a PGlite till, triggers + signature-chain *detection*
+  are the ceiling — accepted by the human as a **temporary** control (D-186 on `lane/o4`, not yet on `main`); item 13 must revisit
   it, and whether detection suffices under § 64 stk. 3 goes to the Danish advisor with U15. Must
   close before Milestone 1 exits.
 - **S-1 tripwire (D-107):** `recordCorrection` has no caller authorisation. Exposing it through
