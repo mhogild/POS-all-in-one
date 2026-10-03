@@ -3311,3 +3311,70 @@ entries, not into `lane/saft`, so "U-1 merges into lane/saft" no longer describe
 **Alternative not taken:** Waiting for U-1's review + verify — idle time with no risk reduction.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-206 · U-1 harness additions beyond PLAN §U-1, and gate B's known residuals
+**Date:** 2026-10-01 · **Phase:** build U-1 review (lane `saft`) · **Would once have been:** a contract-change question
+**Decided:** Accept U-1's additive contract widening: `V109Report` also carries `unexpectedErrors`
+(crashes v1.0.9 swallows via `main.__run_function`), `statusError`, `harnessError`, `lxml`; extra
+exports `runXsdGate`, `runV109Job`, `gateBViolations`; the network tripwire additionally patches
+`socket.getaddrinfo` and `socket.socket.connect_ex`; the `readFromZip` copy treats a zero-size entry
+as empty and throws only on the data-descriptor flag (the original in `saft-sufficiency.test.ts` is
+unchanged). The two frozen signatures are untouched.
+**Known residuals (recorded, not fixed):** (a) v1.0.9 swallows some crashes outside `__run_function`
+— `validate_value_test.py:34` (`filter_transactions_on_date` → `None`, event-report totals silently
+skipped at :101/:127) and `variables_value_test.py:73` (bare `except: pass`); a crash there still
+reads OK. **U-2d must carry a positive control: a `Z` event report with wrong totals must fail gate B.**
+(b) libxml2's C-level I/O (the xmldsig import in `etree.XMLSchema`, `main.py:86`) bypasses the Python
+tripwire; it is kept offline only by `XML_CATALOG_FILES` (D-202) and would fail closed as a harness
+error, unrecorded in `networkAttempts`.
+**Because:** Every addition makes the gate fail closed in more cases; none weakens a frozen signature.
+**Alternative not taken:** Reverting to the bare PLAN contract — loses swallowed-crash detection.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-207 · U-1 adds `V109Report.exitStatus`; a non-zero child exit fails gate B (extends D-206)
+**Date:** 2026-10-01 · **Phase:** build U-1 review round 2 (lane `saft`) · **Would once have been:** a contract-change question
+**Decided:** `V109Report` also carries `exitStatus`; any value other than `0` (including `null`) is a
+gate-B violation even when the child printed a clean JSON report (`v109-gate.ts:115`).
+**Because:** Review finding 7 — a crashed child must never read as a pass. Additive; frozen signatures unchanged.
+**Alternative not taken:** Trusting stdout JSON alone.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-208 · U-2a seam design accepted: snapshot population, emp_id-only employees, document optionals
+**Date:** 2026-10-01 · **Phase:** build U-2a review (lane `saft`) · **Would once have been:** a contract question
+**Decided:** The U-2a coder's design of the two seam types (not given verbatim in PLAN §4) is the
+frozen seam for U-2b/U-2c/U-2e:
+- `SaftSourceSnapshot` = raw rows: **every** `location` and **every** `cash_register` of the company
+  (registers with zero in-window transactions included), **every** `employee.emp_id` (emp_id only —
+  `employee.name` never read, D-201), all in-window events with nullable `cashRegisterId`, transactions
+  in chain order with the 11 signed fields, `transDate`/`transTime` read as stored text, amounts
+  `bigint`, and `vatFirstUse` as raw `{rateBasisPoints, vatCode|null, firstUseDate}` (the assembler mints
+  `VAT<bp>`, D-199). A location without a register is the assembler's to drop/gap (XSD `cashregister` 1..U).
+- `SaftDocument` models every XSD v1.0.4 mandatory element with `SaftNonEmpty` for each `1..U`;
+  `ctLine/vat/vatCode` is required (stricter than XSD; AC-16.6). The listed not-modelled elements are all
+  `minOccurs=0` (reviewer-checked). TS property order is **not** XSD order — U-2e serialises from an
+  explicit order table.
+- Accepted deviations from §4 verbatim: `SaftExportError` constructor body; deep-frozen
+  `PENDING_ADVISOR_MAPPING`; `systemEmpId` absent (≡ undefined); coder-worded `basicDesc` (describes our
+  pointer values, claims no Code-list name); stubs throw synchronously.
+- Seam note: snapshot rows do not carry `saft_predefined_basic_id` (always NULL today, O-20); a unit that
+  populates it reopens the seam.
+**Because:** The reviewer verified each against 0001–0003 and the extracted XSD; the population rule
+removes the one ambiguity that parallel U-2b/U-2c would otherwise resolve differently.
+**Alternative not taken:** Registers/locations filtered to in-window activity — loses event-only registers.
+**Reversal cost:** cheap now; moderate once U-2b/U-2c/U-2e build on it.
+**Confidence:** high.
+
+## D-209 · U-2b/U-2c/U-2e are gated individually but reach the driver through U-2d's branch
+**Date:** 2026-10-01 · **Phase:** build (lane `saft`) · **Would once have been:** a merge-queue question
+**Decided:** U-2b, U-2c and U-2e each build on their own branch (`lane/saft-u2b|u2c|u2e`, off U-2a
+`c9ac595`) and each passes review + verify + CI. They are **not** listed READY individually: U-2d's branch
+merges all three (the lane lead resolves lane-internal conflicts — e.g. each unit deletes its own row from
+the stub-throws list in `tests/export/contract.test.ts`), and U-2d is the one READY entry for the writer.
+**Because:** The three units touch shared test scaffolding and are useless to `main` separately (stubs
+throw until all land); one integration point in-lane keeps lane-internal conflict resolution off the
+driver's queue (R-5 step 2 is for cross-lane renumbering).
+**Alternative not taken:** Three separate READY entries — three driver integrations and three conflict
+resolutions on adjacent lines.
+**Reversal cost:** cheap.
+**Confidence:** high. **Note:** this is the last ID in lane `saft`'s D-190…D-209 range — extension requested in STATUS.
