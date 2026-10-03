@@ -39,12 +39,27 @@ move, or 3 failed gate rounds on one unit (R-8).
 - U-C2 (`lane/catalogue-u-c2`) and U-C3 (`lane/catalogue-u-c3`) started off U-C1's head.
 
 - **U-C3** — head `64eabb0`: review **APPROVE** (after nit fixes); CI run `36920582675` **green both legs**
-  (PGlite + Postgres 17; catalogue modifiers/option-history/tenant-c3 ran on PG). Verify running.
-- **U-C1** — head `d2e5667`: review **APPROVE-WITH-NITS** (after REQUEST-CHANGES → names follow receipt
-  rules, DC-8/DC-10); CI run `36920574895` **green both legs** (schema 49 + names 22 on PG). Verify running.
+  (PGlite + Postgres 17; catalogue modifiers/option-history/tenant-c3 ran on PG). Verify
+  **PASS-WITH-NOTES** — but at `64eabb0` option names still accepted tab/ZWJ (built on U-C1's older
+  head). U-C1 merged into U-C3 → `cad41fe`; CI on `cad41fe` pending, then READY.
+- **U-C1** — head `d2e5667`: review APPROVE-WITH-NITS, CI `36920574895` green both legs, verify
+  PASS-WITH-NOTES → **READY TO MERGE** (below).
 - U-C2: review REQUEST-CHANGES (lost-price-edit race, deadlock) → fixed `3b2c190` (DC-9, DC-11); re-review running.
 
 ## READY TO MERGE
+### U-C1 · catalogue schema + contract stub
+- **Unit branch:** `lane/catalogue-u-c1` · **head `d2e5667`**
+- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (carries PLAN.md,
+  BUILD-DECISIONS DC-1…DC-12, D-140…D-168; D-169 is on the unit branch itself).
+- **CI:** run `36920574895` on `d2e5667` — success, **both legs** (PGlite 968 pass; Postgres 17 migrate
+  + 975 pass, `tests/catalogue/schema.test.ts` 49 ran on PG).
+- **Review:** APPROVE-WITH-NITS (re-review after REQUEST-CHANGES; DC-8, DC-10).
+- **Verify:** PASS-WITH-NOTES — real migrator on fresh PGlite → 26 tables; 24 refusals checked with the
+  actual constraint names; price history by `seq`; hostile names refused; Danish price parser incl.
+  ceiling. Notes: the 5th ERD Mermaid diagram was checked structurally only — **open it in GitHub
+  preview at integration**; 80-emoji names pass (code-point limit).
+- **Integration:** migration is provisionally `0003_catalogue.sql` → renumber to `0004` (driver, R-2/R-5;
+  human 2026-10-01). Conflict notes under *For the driver*. No contract bump. No journal row touched.
 
 ## For the driver
 - **U-C1 integration notes (from its review; `git merge-tree` read-only trial):** expected conflicts in
