@@ -4,9 +4,16 @@
 -- Frozen contract: `.planning/menu-catalogue/PLAN.md` §2.1, transcribed here.
 --
 -- THE NUMBER `0003` IS PROVISIONAL (LANES R-2, D-164, D-167). Lane `o4` also claims `0003`; the
--- driver renumbers whichever migration merges second, at merge time. The renumber touches this
--- header, `tests/db/migrate.test.ts` (both applied lists) and `docs/ERD.md` (which must name this
--- file). The catalogue tests find this file by its `_catalogue.sql` suffix, never by number.
+-- driver renumbers whichever migration merges second, at merge time. A renumber touches EVERY one
+-- of these sites, and nothing else:
+--   1. this file's name and line 2 of this header;
+--   2. `tests/db/migrate.test.ts`: the version in BOTH applied lists (`skipped: false` and
+--      `skipped: true`) and the `schema_migrations` count (`toBe(<n>n)`);
+--   3. `tests/db/migration-0002.test.ts`: its applied-list checks are prefix checks, so only a
+--      migration numbered BEFORE `0002` would move them — re-check, do not assume;
+--   4. `docs/ERD.md`, all three places that name this file: the header's "checked against" line,
+--      §7's opening sentence, and the Provenance paragraph.
+-- The catalogue tests find this file by its `_catalogue.sql` suffix, never by number.
 --
 --  * PLAIN SQL ONLY, IDEMPOTENT (`IF NOT EXISTS` throughout), DDL ONLY. No existing table is
 --    altered. The same file applies byte-for-byte to PGlite and Postgres 17.
