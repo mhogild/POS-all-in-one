@@ -28,6 +28,7 @@ import { readSaftSnapshot } from '../../src/export/read';
 import type { SaftExportRequest, SaftSourceSnapshot, SaftSourceTransaction } from '../../src/export/types';
 import { appendOnly } from '../../src/journal/append-only';
 import { append } from '../../src/journal/repository';
+import { asOwnerWithJournalTriggersDisabled } from '../support/journal-tamper';
 import {
   aFullCancellation,
   aSale,
@@ -434,5 +435,17 @@ describe(`readSaftSnapshot — refusals [${LEG}]`, () => {
     await expect(readSaftSnapshot(db, { ...REQ, fromDate: '2026-06-02', toDate: '2026-06-01' })).rejects.toThrow(
       /after/,
     );
+  });
+});
+
+// LAST in this file: it tampers with the shared fixture database.
+describe(`readSaftSnapshot — a chain that does not walk intact is refused, not exported partially [${LEG}]`, () => {
+  it('refuses when an owner edited a signed amount (message no longer re-derives)', async () => {
+    await asOwnerWithJournalTriggersDisabled(db, 'journal_transaction', () =>
+      db.query(`UPDATE journal_transaction SET trans_amnt_in_minor = 999900 WHERE id = $1`, [
+        sales['b1']!.transactionId,
+      ]),
+    );
+    await expect(readSaftSnapshot(db, REQ)).rejects.toThrow(/does not walk intact/);
   });
 });
