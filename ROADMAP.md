@@ -104,7 +104,10 @@ flowchart LR
 
 ### ▶ You are here
 
-**Milestone 1 — item 2b is CLOSED (2026-09-30). Next: the checkout UI prototype, then item 3.**
+**Milestone 1 — work runs in four parallel lanes since 2026-10-01 (`.planning/LANES.md`, D-113).**
+Checkout UI prototype ✅ built and merged (participant sessions are the human's) · item 3 building ·
+O-4 unit 1 merged, unit 2 building · item 16 harness + contract stub merged. Live state:
+`.planning/RUN.md`. *The 2b-era text below is kept as the record of how we got here.*
 
 Item 2b built the event core — the project's first application code — and phase verification
 V-1…V-8 all pass (CI `36750485869`, both legs). **R2 is retired.** Read

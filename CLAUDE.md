@@ -127,16 +127,24 @@ inferred a blanket block and it was wrong. Verified 2026-09-02 on this machine: 
 route item 2a used for all sixteen of its sources. **Probe before assuming you cannot fetch
 something**; that pessimistic default cost real time twice.
 
-## Current state (2026-09-30)
+## Current state (2026-10-03)
 
-**Milestone 1, item 2b (event core & sale contract) — CLOSED 2026-09-30.** Items 1, 2a, 9 and 2b are
-done. Start at `.planning/event-core-sale-contract/SUMMARY.md`; `ROADMAP.md` → "▶ You are here".
+**Delivery runs in parallel Herdr lanes since 2026-10-01 (D-113).** Rules: `.planning/LANES.md`;
+driver index and merge queue: `.planning/RUN.md`; each lane's live state:
+`.planning/lanes/<lane>/STATUS.md` on its `lane/<lane>` branch. The main session is the **driver**:
+it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are closed (2b:
+`.planning/event-core-sale-contract/SUMMARY.md`).
 
-- 11 build units merged (last: U-4d, `2cd1222`), contract **v1.6.0**. Phase verification V-1…V-8
-  **all pass** — CI `36750485869`, both legs (PGlite + Postgres 17). Decisions through **D-112**.
-- **Next:** the **checkout UI prototype** (human direction 2026-09-15 — not a driver call), then
-  **item 3** from `/agent-team:discovery`. `.planning/STRATEGY.md` exists (D-88); items from 3 on
-  must trace to a KR in it — 2b's waiver has expired.
+| Lane | Scope | State |
+|---|---|---|
+| `proto` | checkout UI prototype | ✅ brief done — prototype merged (`apps/checkout-proto/`); real participant sessions are the human's (`.planning/checkout-prototype/SESSION-KIT.md`) |
+| `catalogue` | item 3 — menu & catalogue | building U-C1…U-C3; admin page approved localhost-only (S-1-A, human 2026-10-01) |
+| `o4` | O-4 journal immutability | unit 1 merged (triggers); unit 2 (role split) approved by the human 2026-10-01, building |
+| `saft` | item 16 — SAF-T writer | U-1 harness + U-2a contract stub merged; schema units wait behind `catalogue` |
+
+- Contract **v1.7.0**, migrations through `0003`. Lanes' merges each go through review + CI on an
+  `integrate/*` branch; `main` only fast-forwards.
+- **Lane sessions need human clicks for every `git push`** (D-210) — that is deliberate.
 
 **Open, and load-bearing:**
 
@@ -144,8 +152,11 @@ done. Start at `.planning/event-core-sale-contract/SUMMARY.md`; `ROADMAP.md` →
   triggers (`ENABLE ALWAYS`, migration `0003`). The table owner or a superuser can still bypass them
   (disable/drop the triggers, replace the function, drop the tables) — and **today every connection
   (PGlite at the till, CI's `pos` user) is both**. Never say "DB-protected" without that qualifier.
-  Unit 2 (role separation, `REVOKE`, split credentials) waits at an S-1/S-2 question in
-  `.planning/lanes/o4/STATUS.md`. Must close before Milestone 1 exits.
+  Unit 2 (role separation, `REVOKE`, split credentials) was **approved by the human 2026-10-01** and
+  is being built in lane `o4` (its D-185). On a PGlite till, triggers + signature-chain *detection*
+  are the ceiling — accepted by the human as a **temporary** control (its D-186); item 13 must revisit
+  it, and whether detection suffices under § 64 stk. 3 goes to the Danish advisor with U15. Must
+  close before Milestone 1 exits.
 - **S-1 tripwire (D-107):** `recordCorrection` has no caller authorisation. Exposing it through
   **any** route — HTTP, IPC, a till UI, a CLI — before item 5's manager PIN lands is an
   `ESCALATION.md` **S-1 stop**. The checkout prototype must not wire refunds.

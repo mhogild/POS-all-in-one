@@ -102,8 +102,9 @@ CI green on **both legs** for the exact head. A lane is **"READY TO MERGE"** onl
    lane's planning branch `lane/<lane>`** — a unit branch usually lacks the lane's DECISIONS/PLAN entries
    that justify it, and `main` must never carry code without its decisions (D-212).
 2. Renumber migrations / contract version / CONTRACT § numbers per R-2; resolve conflicts.
-3. Check the union merge: `git diff origin/main...<READY head> -- .planning/DECISIONS.md` has **no
-   removed lines**, and every `## D-<n>` heading in the result is unique.
+3. Check the union merge **on the integration branch itself**: `git diff origin/main -- .planning/DECISIONS.md`
+   (run on `integrate/*`, after every merge) has **no removed lines**, and every `## D-<n>` heading is
+   unique. (Diffing a lane head instead passed vacuously once — D-212.)
 4. **Independent `agent-team:code-reviewer` on the driver's own integration edits** (renumbering,
    conflict resolution) — reviewed like anyone's diff.
 5. Push `integrate/*`; CI green on both legs for that exact head.
@@ -111,6 +112,9 @@ CI green on **both legs** for the exact head. A lane is **"READY TO MERGE"** onl
    forced); tell the other lanes `main` moved so they merge it in.
 If integration changed behaviour (not just numbering), the branch goes back to its lane for re-review
 and re-verify.
+**Batching (D-213):** several READY units may share one `integrate/batch-<n>` branch **only if their
+non-`.planning/` file sets are disjoint** (`git diff --name-only origin/main...<head>`), so a CI failure
+still points at exactly one unit. Anything touching migrations or the contract version integrates alone.
 
 **R-6 · Escalation stays ESCALATION.md.** Stop for S-1…S-6 only — halt the affected unit, write the
 §4-format question to `STATUS.md` under **BLOCKED — needs human**, keep everything else in the lane

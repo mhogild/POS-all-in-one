@@ -3378,3 +3378,15 @@ driver's queue (R-5 step 2 is for cross-lane renumbering).
 resolutions on adjacent lines.
 **Reversal cost:** cheap.
 **Confidence:** high. **Note:** this is the last ID in lane `saft`'s D-190…D-209 range — extension requested in STATUS.
+
+## D-213 · READY units with disjoint files may integrate as one batch
+**Date:** 2026-10-03 · **Phase:** integration (R-5) · **Source:** driver
+**Decided:** `integrate/batch-2` carries proto U-P1 (`ad01fb4`), saft U-1 (`ecd7462`) and saft U-2a
+(`c9ac595`) plus both lanes' planning heads. Their non-`.planning/` file sets were checked disjoint
+(43 / 9 / 11 files, no overlap), and none touches a migration or the contract version. R-5 gains the
+batching rule and its step 3 now checks the integration branch itself (closes the LOW from D-212's review).
+**Because:** One review + one CI run (~15 min) instead of three in sequence; disjoint files keep a CI
+failure attributable to one unit.
+**Alternative not taken:** Strict one-at-a-time — triples the queue time for no added isolation here.
+**Reversal cost:** cheap — un-batch if a batch ever fails ambiguously.
+**Confidence:** high.
