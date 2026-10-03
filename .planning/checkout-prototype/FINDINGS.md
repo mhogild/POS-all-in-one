@@ -357,6 +357,10 @@ measured as the pattern.
 segments **measure 50 px tall against the spec's 56 px** band (DISCOVERY §4.3). That still clears
 the 48 px floor, but it is a spec deviation that U-P1 must either fix or log.
 
+**Post-pass note (D-132):** after this pass, variant B's Toast segments were given a compact 13 px label
+so they fit at 1024 × 768. Variant A shows the same options at full size, so read **O10** A-vs-B with that
+asymmetry in mind.
+
 **Must-fix**
 
 1. **Stop mid-word breaks in tile labels.** Pick one:
