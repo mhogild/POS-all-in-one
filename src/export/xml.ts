@@ -250,6 +250,30 @@ export const SAFT_ELEMENT_ORDER: SaftGroupSpec = group('auditfile', '', '1', [
 // Lexical checks
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * XSD v1.0.4 `Countrycode` enumeration, transcribed (252 values). A value outside it is
+ * schema-invalid, so it is refused here rather than written (review F2).
+ * `tests/export/xml.test.ts` asserts this list equals the XSD enumeration exactly.
+ */
+export const SAFT_COUNTRY_CODES: ReadonlySet<string> = new Set([
+  'AD', 'AE', 'AF', 'AG', 'AI', 'AL', 'AM', 'AN', 'AO', 'AQ', 'AR', 'AS', 'AT', 'AU', 'AW', 'AX',
+  'AZ', 'BA', 'BB', 'BD', 'BE', 'BF', 'BG', 'BH', 'BI', 'BJ', 'BL', 'BM', 'BN', 'BO', 'BQ', 'BR',
+  'BS', 'BT', 'BV', 'BW', 'BY', 'BZ', 'CA', 'CC', 'CD', 'CF', 'CG', 'CH', 'CI', 'CK', 'CL', 'CM',
+  'CN', 'CO', 'CR', 'CS', 'CU', 'CV', 'CW', 'CX', 'CY', 'CZ', 'DE', 'DJ', 'DK', 'DM', 'DO', 'DZ',
+  'EC', 'EE', 'EG', 'EH', 'ER', 'ES', 'ET', 'FI', 'FJ', 'FK', 'FM', 'FO', 'FR', 'GA', 'GB', 'GD',
+  'GE', 'GF', 'GG', 'GH', 'GI', 'GL', 'GM', 'GN', 'GP', 'GQ', 'GR', 'GS', 'GT', 'GU', 'GW', 'GY',
+  'HK', 'HM', 'HN', 'HR', 'HT', 'HU', 'ID', 'IE', 'IL', 'IM', 'IN', 'IO', 'IQ', 'IR', 'IS', 'IT',
+  'JE', 'JM', 'JO', 'JP', 'KE', 'KG', 'KH', 'KI', 'KM', 'KN', 'KP', 'KR', 'KW', 'KY', 'KZ', 'LA',
+  'LB', 'LC', 'LI', 'LK', 'LR', 'LS', 'LT', 'LU', 'LV', 'LY', 'MA', 'MC', 'MD', 'ME', 'MF', 'MG',
+  'MH', 'MK', 'ML', 'MM', 'MN', 'MO', 'MP', 'MQ', 'MR', 'MS', 'MT', 'MU', 'MV', 'MW', 'MX', 'MY',
+  'MZ', 'NA', 'NC', 'NE', 'NF', 'NG', 'NI', 'NL', 'NO', 'NP', 'NR', 'NU', 'NZ', 'OM', 'PA', 'PE',
+  'PF', 'PG', 'PH', 'PK', 'PL', 'PM', 'PN', 'PR', 'PS', 'PT', 'PW', 'PY', 'QA', 'RE', 'RO', 'RS',
+  'RU', 'RW', 'SA', 'SB', 'SC', 'SD', 'SE', 'SG', 'SH', 'SI', 'SJ', 'SK', 'SL', 'SM', 'SN', 'SO',
+  'SR', 'SS', 'ST', 'SV', 'SX', 'SY', 'SZ', 'TC', 'TD', 'TF', 'TG', 'TH', 'TJ', 'TK', 'TL', 'TM',
+  'TN', 'TO', 'TR', 'TT', 'TV', 'TW', 'TZ', 'UA', 'UG', 'UK', 'UM', 'US', 'UY', 'UZ', 'VA', 'VC',
+  'VE', 'VG', 'VI', 'VN', 'VU', 'WF', 'WS', 'YE', 'YT', 'ZA', 'ZM', 'ZW',
+]);
+
 /** XSD `maxLength` per string type (all have `minLength 1`). */
 const MAX_LENGTH: Partial<Record<SaftLeafType, number>> = {
   IdentificationString36: 36,
@@ -366,7 +390,7 @@ function checkLeaf(spec: SaftLeafSpec, value: unknown, path: string): string {
       if (codePointLength(value) > 2) {
         throw new SaftExportError('LENGTH_EXCEEDED', path, `${path} is longer than Countrycode's length 2.`);
       }
-      if (!/^[A-Z]{2}$/.test(value)) throw malformed(path, type, value);
+      if (!SAFT_COUNTRY_CODES.has(value)) throw malformed(path, type, value);
       return value;
     case 'Debitcredittype':
       if (value !== 'C' && value !== 'D') throw malformed(path, type, value);
@@ -454,6 +478,7 @@ function walkNode(spec: SaftSpecNode, value: unknown, parent: string, depth: num
         walkElement(spec, value, path, depth, emit);
         return;
       }
+      if (value === null) throw new TypeError(`serializeSaft: ${path} is null; a list is an array or absent.`);
       const list = value ?? [];
       if (!Array.isArray(list)) throw new TypeError(`serializeSaft: ${path} must be an array.`);
       if (list.length === 0 && spec.occurs === '1..U') throw emptyList(path);

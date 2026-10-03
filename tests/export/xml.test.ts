@@ -26,7 +26,7 @@ import {
   type SaftDocument,
   type SaftRefusalRule,
 } from '../../src/export/types';
-import { SAFT_ELEMENT_ORDER, type SaftSpecNode, serializeSaft } from '../../src/export/xml';
+import { SAFT_COUNTRY_CODES, SAFT_ELEMENT_ORDER, type SaftSpecNode, serializeSaft } from '../../src/export/xml';
 
 const url = (relative: string): URL => new URL(relative, import.meta.url);
 
@@ -748,6 +748,25 @@ describe('serializeSaft — refusals (AC-16.5)', () => {
     expectRefusal(() => serialize(variant((d) => { ct(d).payments[0].paidAmnt = '-1.00'; })), 'NEGATIVE_AMOUNT');
     expectRefusal(() => serialize(variant((d) => { ct(d).ctLines[0].qnt = '-1'; })), 'NEGATIVE_QNT');
     expectRefusal(() => serialize(variant((d) => { ct(d).ctLines[0].vat.vatPerc = '-25'; })), 'NEGATIVE_VAT_PERC');
+  });
+
+  it('SAFT_COUNTRY_CODES equals the XSD v1.0.4 Countrycode enumeration exactly', () => {
+    const xsd = facetsOf('Countrycode').enumeration;
+    expect(xsd.length).toBe(252);
+    expect([...SAFT_COUNTRY_CODES].sort()).toEqual([...xsd].sort());
+  });
+
+  it('a Countrycode outside the XSD enumeration is refused, not written (review F2)', () => {
+    expect(() => serialize(variant((d) => { d.company.taxRegistrationCountry = 'ZZ'; }))).toThrow(TypeError);
+    expect(() => serialize(variant((d) => { d.company.locations[0].streetAddresses[0].country = 'ZZ'; }))).toThrow(/Countrycode/);
+    expect(() => serialize(variant((d) => { d.company.taxRegistrationCountry = 'SE'; }))).not.toThrow();
+  });
+
+  it('a null list is refused like a null leaf, never read as empty (review F4)', () => {
+    const reg = (d: any) => d.company.locations[0].cashregisters[0];
+    expect(() => serialize(variant((d) => { reg(d).events = null; }))).toThrow(TypeError);
+    expect(() => serialize(variant((d) => { reg(d).cashtransactions[0].payments = null; }))).toThrow(/payment/);
+    expect(() => serialize(variant((d) => { d.company.basics = null; }))).toThrow();
   });
 
   it('CURRENCY_NOT_DKK_EUR at the boundary', () => {
