@@ -132,3 +132,18 @@ number; this file is then kept as the provenance trail, not edited.
 - **Why:** U-C2 re-review R1 (measured on a PGlite probe). **Alternative:** document the clock
   assumption only — rejected, the fix is local and deterministic-testable.
 - **Reversal cost:** low. **Confidence:** high.
+
+## DC-13 · Catalogue privileges for `pos_app` (fail-closed grants, driver rule after U-O4-2)
+- **Decision:** `0003_catalogue.sql` (→ `0005` at integration) ends with a `DO $grants$` block in the
+  shape of o4's `0004_role_grants` (no-op when `pos_owner` is absent — PGlite/D-186). `pos_app` gets
+  `SELECT, INSERT, UPDATE` on the 8 catalogue entity/link tables and **`SELECT, INSERT` only** on
+  `catalogue_variant_price` / `catalogue_option_price`. No `DELETE` anywhere (archive-never-delete).
+  `PRIVILEGE_MATRIX` entries follow once U-O4-2 is on `main` and merged in.
+- **Why:** driver rule (fail-closed new tables). Insert-only history makes AC-8's append-only rule
+  **DB-enforced for `pos_app`** (not for the owner/superuser — same qualifier as O-4/D-108; never call
+  it "DB-protected" unqualified). Driver baseline was S/I/U on all; this is a tightening.
+- **Not done:** column-level UPDATE excluding `art_id`/`art_group_id`/`company_id` (would DB-enforce
+  AC-9 too) — considered; deferred to keep the matrix simple. Candidate follow-up.
+- **§1 note:** this grants privileges, so it goes through the code-reviewer tripwire; it implements
+  o4's human-gated role design (S-1/S-2 decided there), it doesn't create a new one.
+- **Reversal cost:** low (a later migration can GRANT more). **Confidence:** high.

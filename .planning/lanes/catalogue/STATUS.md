@@ -43,23 +43,14 @@ move, or 3 failed gate rounds on one unit (R-8).
   **PASS-WITH-NOTES** — but at `64eabb0` option names still accepted tab/ZWJ (built on U-C1's older
   head). U-C1 merged into U-C3 → `cad41fe`; CI on `cad41fe` pending, then READY.
 - **U-C1** — head `d2e5667`: review APPROVE-WITH-NITS, CI `36920574895` green both legs, verify
-  PASS-WITH-NOTES → **READY TO MERGE** (below).
+  PASS-WITH-NOTES. Was READY; **withdrawn** on the driver's heads-up: after U-O4-2 (migration 0004,
+  contract 1.8.0) table privileges are fail-closed, so U-C1 needs a `DO $grants$` block (DC-13) —
+  in progress — and, once main has U-O4-2, `PRIVILEGE_MATRIX` entries. Our migration → `0005` at
+  integration (driver renumbers). Re-review + CI, then READY again.
 - U-C2: review REQUEST-CHANGES (lost-price-edit race, deadlock) → fixed `3b2c190` (DC-9, DC-11); re-review running.
 
 ## READY TO MERGE
-### U-C1 · catalogue schema + contract stub
-- **Unit branch:** `lane/catalogue-u-c1` · **head `d2e5667`**
-- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (carries PLAN.md,
-  BUILD-DECISIONS DC-1…DC-12, D-140…D-168; D-169 is on the unit branch itself).
-- **CI:** run `36920574895` on `d2e5667` — success, **both legs** (PGlite 968 pass; Postgres 17 migrate
-  + 975 pass, `tests/catalogue/schema.test.ts` 49 ran on PG).
-- **Review:** APPROVE-WITH-NITS (re-review after REQUEST-CHANGES; DC-8, DC-10).
-- **Verify:** PASS-WITH-NOTES — real migrator on fresh PGlite → 26 tables; 24 refusals checked with the
-  actual constraint names; price history by `seq`; hostile names refused; Danish price parser incl.
-  ceiling. Notes: the 5th ERD Mermaid diagram was checked structurally only — **open it in GitHub
-  preview at integration**; 80-emoji names pass (code-point limit).
-- **Integration:** migration is provisionally `0003_catalogue.sql` → renumber to `0004` (driver, R-2/R-5;
-  human 2026-10-01). Conflict notes under *For the driver*. No contract bump. No journal row touched.
+(none — U-C1 withdrawn 2026-10-04 pending the fail-closed GRANT block, see Now.)
 
 ## For the driver
 - **U-C1 integration notes (from its review; `git merge-tree` read-only trial):** expected conflicts in
