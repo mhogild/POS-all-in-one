@@ -410,6 +410,21 @@ describe('assembleSaft — a complete snapshot with TEST-ONLY master data', () =
     expect(regs[1]!.events.map((e) => e.eventID)).toEqual(['ev-fin-2']);
   });
 
+  it("events keep the reader's order, never re-sorted by occurredAt (J-5; review F2)", () => {
+    const snap = snapshot({
+      events: [
+        event({ eventId: 'ev-fin-1', occurredAt: new Date('2026-06-15T09:00:00.000Z') }),
+        // Earlier timestamp, later in the reader's order (e.g. after a clock adjustment).
+        event({ eventId: 'ev-start-1', eventType: 'sale.started', saftEventType: 'sale.started', transId: null, occurredAt: new Date('2026-06-15T07:00:00.000Z') }),
+      ],
+    });
+    const regs = doc(snap).company.locations[0].cashregisters;
+    expect(regs[0].events.map((e) => [e.eventID, e.eventTime])).toEqual([
+      ['ev-fin-1', '11:00:00'],
+      ['ev-start-1', '09:00:00'],
+    ]);
+  });
+
   it('employees: only those referenced by the file (D-196); articles: only referenced', () => {
     const c = doc().company;
     expect(c.employees.map((e) => e.empID)).toEqual(['1002']);
@@ -721,6 +736,36 @@ describe('assembleSaft — refusals (AC-16.5)', () => {
   it('EMPTY_ELEMENT: a window with no transactions cannot fill header/curCode or the 1..U lists', () => {
     const snap = snapshot({ registers: [{ ...registerA(), transactions: [] }], events: [] });
     expectRefusal('EMPTY_ELEMENT', () => assemble(snap));
+  });
+
+  it('DANGLING_POINTER: event/transID naming a training sale filtered out by scope.includeTraining=false (review F1)', () => {
+    const snap = snapshot({
+      registers: [registerA([tx('1', REGISTER_A, '0'), tx('3', REGISTER_A, 'SIG-1', { trainingId: true })]), registerB()],
+      events: [event(), event({ eventId: 'ev-fin-3', transId: 'T-3' })],
+    });
+    const mapping: SaftCodeMapping = { ...PENDING_ADVISOR_MAPPING, scope: { includeTraining: false, includeVoided: true } };
+    expectRefusal('DANGLING_POINTER', () => assemble(snap, MASTER, mapping), /event ev-fin-3 → transID T-3/);
+    // With training included the same snapshot assembles: the refusal is about the filter, not the data.
+    expect(assemble(snap).kind).toBe('document');
+  });
+
+  it('DANGLING_POINTER: event/transID naming a voided sale filtered out by scope.includeVoided=false', () => {
+    const snap = snapshot({
+      registers: [registerA([tx('1', REGISTER_A, '0'), tx('3', REGISTER_A, 'SIG-1', { voidTransaction: true })]), registerB()],
+      events: [event(), event({ eventId: 'ev-fin-3', transId: 'T-3' })],
+    });
+    const mapping: SaftCodeMapping = { ...PENDING_ADVISOR_MAPPING, scope: { includeTraining: true, includeVoided: false } };
+    expectRefusal('DANGLING_POINTER', () => assemble(snap, MASTER, mapping), /transID T-3/);
+  });
+
+  it('structural refusals run before the gap return: an empty window is refused even with every master gap open (review F6)', () => {
+    const snap = snapshot({ registers: [{ ...registerA(), transactions: [] }], events: [] });
+    expectRefusal('EMPTY_ELEMENT', () => assemble(snap, PRODUCTION_LIKE));
+  });
+
+  it('a dangling event/transID is refused even when gaps exist', () => {
+    const snap = snapshot({ events: [event({ transId: 'T-NOWHERE' })] });
+    expectRefusal('DANGLING_POINTER', () => assemble(snap, PRODUCTION_LIKE), /T-NOWHERE/);
   });
 
   it('a refusal is raised even when gaps exist (corrupt is never hidden behind incomplete)', () => {

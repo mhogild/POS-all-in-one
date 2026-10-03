@@ -9,8 +9,9 @@
  *     row). ALL of them are collected before returning. None is filled with a default.
  *   - **refusal**: data that is present but wrong (a negative amount, a currency the XSD cannot
  *     carry, a `basicID` collision, a signed field that no longer reproduces `signed_message`, …).
- *     Thrown as `SaftExportError` as soon as it is seen, whether or not gaps exist: corrupt data is
- *     never hidden behind incomplete data.
+ *     Thrown as `SaftExportError` whether or not gaps exist: every refusal check (including the
+ *     structural `EMPTY_ELEMENT` and pointer-resolution checks) runs BEFORE the gap return, so corrupt
+ *     data is never hidden behind incomplete data.
  *   - **document**: only when there is no gap.
  *
  * ⚠️ AC-16.7: this file names no Code-list value of the `1xxxx` shape. Every predefined code comes
@@ -28,6 +29,12 @@
  *     not by its predefined code, for the same AC-16.7 reason.
  *   - A 1..U list that nothing in the window populates (e.g. a window with no transactions, so no
  *     `header/curCode`) is refusal `EMPTY_ELEMENT`: no gap code describes it and no default may fill it.
+ *     A list left empty only because its members are gapped (e.g. every line lacks `artID`) is the gap's.
+ *   - `event/transID` must name a transaction emitted in the same file. One that does not (e.g. its
+ *     sale was filtered out by `scope.includeTraining`/`includeVoided`) is refusal `DANGLING_POINTER`,
+ *     as a dangling empID is. The event is never silently dropped.
+ *   - Events keep the reader's order (event_id, lane decision J-5); they are never re-sorted by
+ *     `occurredAt`, which a clock adjustment makes unreliable.
  *   - `company/taxRegIdent` is omitted. It is optional, and a Danish VAT registration number is not
  *     always the CVR, so emitting the CVR there would claim something the data does not hold.
  *   - Two stored predefined codes for one `paymentType` is `BASIC_ID_COLLISION`: one `basic` row
@@ -216,6 +223,14 @@ class BasicsRegistry {
     }
   }
 
+  has(basicID: string): boolean {
+    return this.rows.has(basicID);
+  }
+
+  get size(): number {
+    return this.rows.size;
+  }
+
   /** Called only when there are no gaps, so every draft has its description. */
   build(): readonly SaftDocBasic[] {
     const out: SaftDocBasic[] = [];
@@ -261,6 +276,8 @@ class Assembly {
   private readonly currencies = new Set<string>();
   private readonly empIds = new Set<string>();
   private readonly artIds = new Set<string>();
+  private readonly emittedTransIds = new Set<string>();
+  private lineWithoutArtId = false;
   private readonly dated: DatedRow[] = [];
   private readonly knownEmpIds: ReadonlySet<string>;
   private readonly companySubject: string;
@@ -295,14 +312,15 @@ class Assembly {
         if (t.trainingId && !this.mapping.scope.includeTraining) continue;
         if (t.voidTransaction && !this.mapping.scope.includeVoided) continue;
         out.push(this.transaction(t, r.registerId));
+        this.emittedTransIds.add(t.transId);
       }
       transactionsByRegister.set(r.id, out);
     }
 
-    // Events, placed only under their own register (D-201). Stable sort keeps the reader's order on ties.
+    // Events, placed only under their own register (D-201), in the reader's order (J-5: by event_id,
+    // never by occurredAt).
     const eventsByRegister = new Map<string, SaftDocEvent[]>();
-    const events = [...snap.events].sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
-    for (const e of events) {
+    for (const e of snap.events) {
       const placed = this.event(e);
       if (e.cashRegisterId === null) {
         this.gaps.add('NO_REGISTER', EL.event, `event ${e.eventId}`, 'advisor');
@@ -352,15 +370,15 @@ class Assembly {
       });
     }
 
+    // Every refusal runs before the gap return: corrupt is never hidden behind incomplete.
+    this.refuseStructuralDefects(draftLocations.flatMap((d) => d.registers), draftLocations.length);
+
     if (this.gaps.size > 0) return { kind: 'gaps', gaps: this.gaps.sorted() };
 
     // No gaps from here on: header and company are complete by construction.
     const [curCode] = [...this.currencies];
-    if (curCode === undefined) {
-      refuse('EMPTY_ELEMENT', EL.curCode, 'no transaction in the window carries a currency');
-    }
-    if (header === undefined || company === undefined) {
-      throw new Error('assembleSaft: header/company incomplete without a recorded gap (internal invariant)');
+    if (curCode === undefined || header === undefined || company === undefined) {
+      throw new Error('assembleSaft: header/company/curCode incomplete without a gap or refusal (internal invariant)');
     }
 
     const locations: SaftDocLocation[] = draftLocations.map((d) => ({
@@ -384,8 +402,39 @@ class Assembly {
         locations: nonEmpty(locations, EL.location),
       },
     };
-    assertPointersResolve(doc);
     return { kind: 'document', doc };
+  }
+
+  /**
+   * Refusals that do not depend on master data, run before the gap return:
+   * a 1..U list the window cannot populate (`EMPTY_ELEMENT`), and AC-16.6 pointer resolution
+   * (`DANGLING_POINTER`) over the emitted registers.
+   */
+  private refuseStructuralDefects(registers: readonly SaftDocCashRegister[], locationCount: number): void {
+    const empty = (isEmpty: boolean, element: string, why: string): void => {
+      if (isEmpty) refuse('EMPTY_ELEMENT', element, `is 1..U in XSD v1.0.4 and ${why}`);
+    };
+    empty(this.currencies.size === 0, EL.curCode, 'no transaction in the window carries a currency');
+    empty(this.vatCodes.size === 0, EL.vatCodeDetail, 'no line in the window uses a VAT rule');
+    empty(this.empIds.size === 0, EL.employee, 'nothing in the window references an employee');
+    empty(this.artIds.size === 0 && !this.lineWithoutArtId, EL.article, 'no line in the window references an article');
+    empty(this.basics.size === 0, EL.basic, 'nothing in the window points into basics');
+    empty(locationCount === 0, EL.location, 'no location of the company has a register');
+
+    const check = (ok: boolean, what: string): void => {
+      if (!ok) refuse('DANGLING_POINTER', what, 'does not resolve in the document');
+    };
+    for (const reg of registers) {
+      for (const e of reg.events) check(this.basics.has(e.eventType), `eventType ${e.eventType}`);
+      for (const t of reg.cashtransactions) {
+        check(this.basics.has(t.transType), `transType ${t.transType}`);
+        for (const p of t.payments) check(this.basics.has(p.paymentType), `paymentType ${p.paymentType}`);
+        for (const l of t.ctLines) {
+          check(this.basics.has(l.lineType), `lineType ${l.lineType}`);
+          if (l.vat !== undefined) check(this.vatCodes.has(l.vat.vatCode), `vatCode ${l.vat.vatCode}`);
+        }
+      }
+    }
   }
 
   // ── header & company master data ──────────────────────────────────────────────────────────────
@@ -586,6 +635,7 @@ class Assembly {
 
     if (l.artId === null) {
       this.gaps.add('CAT', EL.ctLineArtID, subject, 'catalogue');
+      this.lineWithoutArtId = true;
     } else {
       this.artIds.add(l.artId);
     }
@@ -708,6 +758,14 @@ class Assembly {
       this.referenceEmployee(empId, subject);
     }
 
+    if (e.transId !== null && !this.emittedTransIds.has(e.transId)) {
+      refuse(
+        'DANGLING_POINTER',
+        `${subject} → transID ${e.transId}`,
+        'no transaction in this file carries it (filtered by scope, or outside the window)',
+      );
+    }
+
     const at = copenhagenRendering(e.occurredAt);
     this.dated.push({ subject, date: at.transDate, time: at.transTime });
 
@@ -730,24 +788,3 @@ class Assembly {
   }
 }
 
-/** AC-16.6 as an invariant: every pointer element resolves in the same document. */
-function assertPointersResolve(doc: SaftDocument): void {
-  const basicIds = new Set(doc.company.basics.map((b) => b.basicID));
-  const vatCodes = new Set(doc.company.vatCodeDetails.map((v) => v.vatCode));
-  const check = (ok: boolean, what: string): void => {
-    if (!ok) refuse('DANGLING_POINTER', what, 'does not resolve in the document');
-  };
-  for (const loc of doc.company.locations) {
-    for (const reg of loc.cashregisters) {
-      for (const e of reg.events) check(basicIds.has(e.eventType), `eventType ${e.eventType}`);
-      for (const t of reg.cashtransactions) {
-        check(basicIds.has(t.transType), `transType ${t.transType}`);
-        for (const p of t.payments) check(basicIds.has(p.paymentType), `paymentType ${p.paymentType}`);
-        for (const l of t.ctLines) {
-          check(basicIds.has(l.lineType), `lineType ${l.lineType}`);
-          if (l.vat !== undefined) check(vatCodes.has(l.vat.vatCode), `vatCode ${l.vat.vatCode}`);
-        }
-      }
-    }
-  }
-}
