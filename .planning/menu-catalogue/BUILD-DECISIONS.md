@@ -119,3 +119,16 @@ number; this file is then kept as the provenance trail, not edited.
 - **Lock order as built:** company's active categories (+archived target) by id → categories by id →
   product → its variants/values by id → a lone variant (price/VAT setters); company row never locked.
 - **Reversal cost:** low. **Confidence:** medium-high.
+
+## DC-12 · Archive stamps made order-safe; rare-race leftovers accepted (amends DC-9, DC-11)
+- **Decision:** `archiveProduct` / `archiveAxisValue` stamp the parent with
+  `GREATEST(clock_timestamp(), max(child archived_at) + 1 ms)` and cascade children with that same
+  value (set in SQL); re-stamps use the same rule. Correction to DC-9/DC-11's rationale: PGlite's clock
+  has **millisecond** resolution and Postgres `now()` is transaction-*start* time, so the earlier
+  `>=` rule could tie or invert (lock waits, one outer transaction) and resurrect an owner-archived
+  variant. **Accepted, not fixed:** (R3) a second concurrent product move throws a plain developer
+  error (no frozen code fits; needs two concurrent moves of the same product); (R4) two concurrent
+  `createCategory` in an empty company can share `sort_order` 0 (ties allowed by PLAN §2.1).
+- **Why:** U-C2 re-review R1 (measured on a PGlite probe). **Alternative:** document the clock
+  assumption only — rejected, the fix is local and deterministic-testable.
+- **Reversal cost:** low. **Confidence:** high.
