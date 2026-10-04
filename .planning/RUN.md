@@ -8,9 +8,9 @@
 
 | Lane | Scope | Branch / worktree | Brief | State |
 |---|---|---|---|---|
-| `proto` | checkout UI prototype (human direction 2026-09-15) | `lane/proto` · `../pos-worktrees/lane-proto` | `.planning/lanes/proto/BRIEF.md` | ✅ closed 2026-10-04 (workspace removed; U-P1 on `main`) |
+| `proto` | checkout UI prototype (human direction 2026-09-15) | `lane/proto` · `../pos-worktrees/lane-proto` | `.planning/lanes/proto/BRIEF.md` | lane closed 2026-10-04 (workspace removed; U-P1 on `main`; UQ-1/UQ-2 still open) |
 | `catalogue` | item 3 — menu & catalogue | `lane/catalogue` · `../pos-worktrees/lane-catalogue` | `.planning/lanes/catalogue/BRIEF.md` | running |
-| `o4` | O-4 — DB-level journal immutability | `lane/o4` · `../pos-worktrees/lane-o4` | `.planning/lanes/o4/BRIEF.md` | ✅ closed 2026-10-04 (workspace removed; units 1–2 on `main`) |
+| `o4` | O-4 — DB-level journal immutability | `lane/o4` · `../pos-worktrees/lane-o4` | `.planning/lanes/o4/BRIEF.md` | lane closed 2026-10-04 (workspace removed; units 1–2 on `main`) — **O-4 itself still OPEN** |
 | `saft` | item 16 — SAF-T writer | `lane/saft` · `../pos-worktrees/lane-saft` | `.planning/lanes/saft/BRIEF.md` | running |
 
 ## Merge queue
