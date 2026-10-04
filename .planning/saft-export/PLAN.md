@@ -326,6 +326,9 @@ back through tech-lead and re-opens all three units.
 
 ## 6. Queued units — after `catalogue`'s first migration merges to `main` (LANES §5)
 
+> **Fail-closed grants rule (driver, `main` e60a3da, o4 U-O4-2):** every new table in an S-U unit needs, **in its own migration**, a grants block in `0004_role_grants` shape plus a `PRIVILEGE_MATRIX` entry in `tests/db/role-separation.test.ts`, or the Postgres leg (now run as `pos_app`) goes red. Next free migration 0005, contract 1.9.0 — final numbers at integration (R-2). New journal-side columns are subject to 0003's append-only triggers (backfills need the reviewed DISABLE/ENABLE ALWAYS pair).
+
+
 One open schema-touching branch at a time (R-2). Each migration is named with the next free number on
 the `main` it branches from; the driver renumbers at merge. **Drag-along on every S-U:**
 `tests/db/migrate.test.ts` (applied list + `count`, `EXPECTED_TABLES`, version assertion) ·
