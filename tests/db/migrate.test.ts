@@ -156,9 +156,12 @@ async function seed(db: Db): Promise<void> {
 
 async function insertEvent(db: Db, eventId: string, eventType: string): Promise<void> {
   await db.query(
-    `INSERT INTO journal_event (event_id, company_id, cash_register_id, event_type, occurred_at, payload, schema_version)
-     VALUES ($1, $2, $3, $4, now(), '{}'::jsonb, 1)`,
-    [eventId, ID.company, ID.register, eventType],
+    // `saft_event_type` is NOT NULL since item 16 S-U-6 (F-9), and NOT NULL is checked before the
+    // CHECKs these callers probe — so it is supplied (verbatim, as `finalise.ts` writes it).
+    `INSERT INTO journal_event (event_id, company_id, cash_register_id, event_type, occurred_at, payload, schema_version,
+                                saft_event_type)
+     VALUES ($1, $2, $3, $4, now(), '{}'::jsonb, 1, $5)`,
+    [eventId, ID.company, ID.register, eventType, eventType],
   );
 }
 
@@ -248,6 +251,7 @@ describe('0001_event_core', () => {
       { version: '0004_role_grants', skipped: false },
       { version: '0005_catalogue', skipped: false },
       { version: '0006_saft_master_data', skipped: false },
+      { version: '0007_journal_event_saft_event_type_not_null', skipped: false },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
   });
@@ -263,10 +267,11 @@ describe('0001_event_core', () => {
       { version: '0004_role_grants', skipped: true },
       { version: '0005_catalogue', skipped: true },
       { version: '0006_saft_master_data', skipped: true },
+      { version: '0007_journal_event_saft_event_type_not_null', skipped: true },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
     const recorded = await db.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations');
-    expect(recorded[0]?.n).toBe(6n);
+    expect(recorded[0]?.n).toBe(7n);
   });
 
   it('is idempotent as raw SQL too — applying the file twice by hand is safe', async () => {

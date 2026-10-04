@@ -43,9 +43,27 @@ describe('append(tx, event) — the write function of the U-1 contract', () => {
     expect(row?.schema_version).toBe(1);
     // `occurred_at` is a UTC instant and stays one across the driver boundary.
     expect(row?.occurred_at.toISOString()).toBe('2026-10-25T01:30:00.000Z');
-    // Unpopulated at U-0/U-1; U-6 owns the SAF-T mapping.
+    // `saft_predefined_basic_id` stays unpopulated (it POINTS at a `basics` row, O-20).
+    // `saft_event_type` is NOT NULL since item 16 S-U-6 (F-9); `anEvent()` stores the event type
+    // verbatim, as `finalise.ts` does.
     expect(row?.saft_predefined_basic_id).toBeNull();
-    expect(row?.saft_event_type).toBeNull();
+    expect(row?.saft_event_type).toBe('sale.finalised');
+  });
+
+  it('refuses an event without saftEventType — a type error, and 23502 at the database (S-U-6, F-9)', async () => {
+    const db = await migratedDb();
+    const { saftEventType: _omitted, ...withoutIt } = anEvent({ eventId: eventId('a4') });
+    const code = await append(
+      db,
+      // @ts-expect-error — S-U-6 / contract 1.11.0: `saftEventType` is required. If it ever becomes
+      // optional again this directive is unused and `npm run typecheck` fails.
+      withoutIt,
+    ).then(
+      () => undefined,
+      (e: unknown) => String((e as { code?: unknown }).code),
+    );
+    expect(code).toBe('23502');
+    expect(await readEventById(db, eventId('a4'))).toBeUndefined();
   });
 
   it('accepts a minimal event — the dimension columns beyond company are nullable', async () => {
@@ -57,6 +75,7 @@ describe('append(tx, event) — the write function of the U-1 contract', () => {
       occurredAt: new Date('2026-10-25T00:00:00.000Z'),
       payload: { offsetSeconds: -3600 },
       schemaVersion: 1,
+      saftEventType: 'system.clock_adjusted',
     });
 
     const row = await readEventById(db, eventId('a2'));
@@ -65,7 +84,7 @@ describe('append(tx, event) — the write function of the U-1 contract', () => {
     expect(row?.employee_id).toBeNull();
   });
 
-  it('carries the SAF-T columns when they are supplied (U-6 will populate them)', async () => {
+  it('carries the SAF-T columns as supplied', async () => {
     const db = await migratedDb();
     await append(
       db,
