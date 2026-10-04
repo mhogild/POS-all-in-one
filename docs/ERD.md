@@ -13,7 +13,7 @@ NOT NULL; no table or column added ·
 **checked against:** the schema `db/migrations/0001_event_core.sql`,
 `db/migrations/0002_saft_and_replay_corrections.sql`, `db/migrations/0003_journal_immutability.sql`,
 `db/migrations/0004_role_grants.sql` (neither adds a table or column),
-`db/migrations/0005_catalogue.sql` (item 3, build unit U-C1; drawn in §7) and
+`db/migrations/0005_catalogue.sql` (item 3, build unit U-C1; drawn in §7),
 `db/migrations/0006_saft_master_data.sql` (item 16, build unit S-U-A; drawn in §3) and
 `db/migrations/0007_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6; one `SET NOT
 NULL`, noted on `journal_event` below) build together, as they actually stand.

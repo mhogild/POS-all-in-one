@@ -215,21 +215,96 @@ describe(`AC-16.21 — immutability untouched [${LEG}]`, () => {
 });
 
 /**
- * Static: the migration text, comments stripped. Its header comments may name what it does NOT do;
- * its statements may not. The refusal message is a string literal and is checked with the body —
- * it contains none of these words.
+ * Static: the migration text, lexed in ONE left-to-right pass so that a `--` or `/*` inside a string
+ * literal or a dollar-quoted body cannot hide the rest of a line (and a quote inside a comment cannot
+ * open a literal). Comments are dropped; `'…'` literals and `$tag$…$tag$` bodies are blanked in the
+ * code and collected separately. Its header comments may name what it does NOT do; its statements
+ * may not. The literals (today only the refusal message) get their own assertion.
  */
+function lexSql(sql: string): { code: string; literals: string[] } {
+  let code = '';
+  const literals: string[] = [];
+  let i = 0;
+  while (i < sql.length) {
+    const rest = sql.slice(i);
+    if (rest.startsWith('--')) {
+      const nl = sql.indexOf('\n', i);
+      i = nl === -1 ? sql.length : nl;
+      code += ' ';
+    } else if (rest.startsWith('/*')) {
+      const end = sql.indexOf('*/', i + 2);
+      if (end === -1) throw new Error('unterminated /* comment');
+      i = end + 2;
+      code += ' ';
+    } else if (rest.startsWith("'")) {
+      let j = i + 1;
+      let text = '';
+      for (;;) {
+        if (j >= sql.length) throw new Error('unterminated string literal');
+        if (sql[j] === "'") {
+          if (sql[j + 1] === "'") {
+            text += "'";
+            j += 2;
+            continue;
+          }
+          break;
+        }
+        text += sql[j];
+        j += 1;
+      }
+      literals.push(text);
+      code += "''";
+      i = j + 1;
+    } else {
+      const tag = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(rest)?.[0];
+      if (tag !== undefined) {
+        const end = sql.indexOf(tag, i + tag.length);
+        if (end === -1) throw new Error(`unterminated ${tag} body`);
+        literals.push(sql.slice(i + tag.length, end));
+        code += "''";
+        i = end + tag.length;
+      } else {
+        code += sql[i];
+        i += 1;
+      }
+    }
+  }
+  return { code, literals };
+}
+
 describe('AC-16.21 — the migration file holds no mutating or privilege token (static)', () => {
   const FORBIDDEN = /\b(?:UPDATE|DELETE|TRUNCATE|DISABLE|ENABLE|DROP|GRANT|REVOKE|DO)\b/i;
 
-  async function body(): Promise<string> {
-    const sql = await readFile(join(MIGRATIONS_DIR, await migrationFile()), 'utf8');
-    return sql.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ');
+  async function lexed(): Promise<{ code: string; literals: string[] }> {
+    return lexSql(await readFile(join(MIGRATIONS_DIR, await migrationFile()), 'utf8'));
   }
+  const body = async (): Promise<string> => (await lexed()).code;
 
-  it('the comment-stripped body matches none of the forbidden words (whole word, any case)', async () => {
+  it('the comment-stripped code matches none of the forbidden words (whole word, any case)', async () => {
     const text = await body();
     expect(text.match(FORBIDDEN)?.[0]).toBeUndefined();
+  });
+
+  it('the only literals are the refusal message: it names the rule, is number-free, holds no forbidden word', async () => {
+    const { literals } = await lexed();
+    expect(literals).toHaveLength(2); // the message is two literals joined around `count(*)`
+    const message = literals.join('<n>');
+    expect(message).toBe(
+      'saft_event_type NOT NULL (item 16 S-U-6, F-9) refused: journal_event holds <n> row(s) with NULL saft_event_type; no backfill: see PLAN §6.3',
+    );
+    expect(message).not.toMatch(/\b0\d{3}\b/); // no migration number, so a renumber does not touch it
+    expect(message.match(FORBIDDEN)?.[0]).toBeUndefined();
+  });
+
+  it('the lexer does not let a -- inside a literal or a dollar body hide code', () => {
+    const { code, literals } = lexSql(
+      "SELECT '-- x'; DELETE FROM t; SELECT $q$ -- y $q$; DROP TABLE t; -- c 'z\nSELECT 1",
+    );
+    expect(literals).toEqual(['-- x', ' -- y ']);
+    expect(code.match(FORBIDDEN)?.[0]).toBe('DELETE');
+    expect(code).toContain('DROP TABLE t');
+    expect(code).toContain('SELECT 1');
+    expect(code).not.toContain("'z");
   });
 
   it('the matcher itself is live: whole words of any case hit, substrings do not', () => {
@@ -242,9 +317,8 @@ describe('AC-16.21 — the migration file holds no mutating or privilege token (
   });
 
   it('the body is exactly two statements: the preflight SELECT and the ALTER … SET NOT NULL', async () => {
-    // String literals are blanked first: the refusal message itself contains a `;`.
+    // String literals are already blanked by the lexer: the refusal message itself contains a `;`.
     const statements = (await body())
-      .replace(/'(?:[^']|'')*'/g, "''")
       .split(';')
       .map((s) => s.replace(/\s+/g, ' ').trim())
       .filter((s) => s !== '');
