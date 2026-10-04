@@ -68,15 +68,22 @@ const PRIVILEGE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   proj_seller_totals: PROJECTION,
   schema_migrations: { table: ['SELECT'] },
   // Item 3, `0005_catalogue.sql`'s grants block (U-C1). No DELETE anywhere (archive, never delete);
-  // price history is insert-only (DC-13).
-  catalogue_category: MASTER,
-  catalogue_product: MASTER,
-  catalogue_option_axis: MASTER,
-  catalogue_axis_value: MASTER,
-  catalogue_variant: MASTER,
-  catalogue_modifier_group: MASTER,
-  catalogue_modifier_option: MASTER,
-  catalogue_product_modifier_group: MASTER,
+  // price history is insert-only (DC-13); UPDATE is column-level, never an id, tenant key, art id,
+  // created_at or parent foreign key (DC-16).
+  catalogue_category: { table: ['SELECT', 'INSERT'], updateColumns: ['name', 'sort_order', 'archived_at'] },
+  catalogue_product: {
+    table: ['SELECT', 'INSERT'],
+    updateColumns: ['category_id', 'name', 'vat_code', 'sort_order', 'archived_at'],
+  },
+  catalogue_option_axis: { table: ['SELECT', 'INSERT'], updateColumns: ['name'] },
+  catalogue_axis_value: { table: ['SELECT', 'INSERT'], updateColumns: ['name', 'sort_order', 'archived_at'] },
+  catalogue_variant: { table: ['SELECT', 'INSERT'], updateColumns: ['vat_code', 'sort_order', 'archived_at'] },
+  catalogue_modifier_group: {
+    table: ['SELECT', 'INSERT'],
+    updateColumns: ['name', 'min_select', 'max_select', 'archived_at'],
+  },
+  catalogue_modifier_option: { table: ['SELECT', 'INSERT'], updateColumns: ['name', 'sort_order', 'archived_at'] },
+  catalogue_product_modifier_group: { table: ['SELECT', 'INSERT'], updateColumns: ['sort_order', 'archived_at'] },
   catalogue_variant_price: { table: ['SELECT', 'INSERT'] },
   catalogue_option_price: { table: ['SELECT', 'INSERT'] },
   // The two price tables' identity `seq` sequences. pos_app holds nothing on them: an identity
@@ -383,6 +390,29 @@ describe(`AC-O4-7 — role separation (${LEG_TITLE})`, () => {
       ]).sort();
       expect(actual).toEqual(expected);
     });
+  });
+
+  // -------------------------------------------------------------------------
+  // Item 3 (U-C1, DC-13, DC-16): the catalogue's price history is insert-only for pos_app, and its
+  // identity columns are outside the column-level UPDATE grant. Refused by PRIVILEGE (42501) at the
+  // permission check, before any row is read, so the statements need no seeded catalogue rows.
+  describe('7c (catalogue) — price-history edits and identity-column UPDATEs are refused by privilege', () => {
+    const attempts = [
+      "UPDATE catalogue_variant_price SET amount_incl_minor = 0",
+      'DELETE FROM catalogue_variant_price',
+      "UPDATE catalogue_option_price SET amount_incl_minor = 0",
+      'DELETE FROM catalogue_option_price',
+      "UPDATE catalogue_variant SET art_id = 'V00000000000000000000000000000000'",
+      "UPDATE catalogue_variant SET company_id = '018f7b00-00c1-7000-8000-00000000000b'",
+      "UPDATE catalogue_category SET art_group_id = 'G00000000000000000000000000000000'",
+      "UPDATE catalogue_category SET company_id = '018f7b00-00c1-7000-8000-00000000000b'",
+    ];
+    for (const sql of attempts) {
+      it(sql, async () => {
+        await expectPrivilegeRefusal(sql, () => leg.app.query(sql));
+        expect(await journalState(leg.app)).toEqual(baseline);
+      });
+    }
   });
 
   // -------------------------------------------------------------------------

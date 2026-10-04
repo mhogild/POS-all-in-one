@@ -13,7 +13,10 @@
 --   3. `tests/db/migration-0002.test.ts`: its applied-list checks are prefix checks, so only a
 --      migration numbered BEFORE `0002` would move them — re-check, do not assume;
 --   4. `docs/ERD.md`, all three places that name this file: the header's "checked against" line,
---      §7's opening sentence, and the Provenance paragraph.
+--      §7's opening sentence, and the Provenance paragraph;
+--   5. `tests/db/role-separation.test.ts`: the comment above the catalogue PRIVILEGE_MATRIX entries
+--      (names this file) and 7d's `schema_migrations` count (`toBe(<n>n)`).
+--   Re-grep for every pin of the old number and of the migration count; do not trust this list alone.
 --   (The GRANT block at the end of this file is deliberately number-free: its NOTICE/EXCEPTION
 --   texts say "catalogue grants", so a renumber does not touch it.)
 -- The catalogue tests find this file by its `_catalogue.sql` suffix, never by number.
@@ -186,6 +189,10 @@ CREATE INDEX IF NOT EXISTS catalogue_product_modifier_group_group_idx ON catalog
 -- Privileges for `pos_app`, in the shape of o4's `0004_role_grants.sql`. Conditional on the roles
 -- existing (roles are created by `npm run provision`, never by a migration). No DELETE anywhere:
 -- the catalogue archives, it never deletes (AC-6). Price history gets no UPDATE (DC-13).
+-- UPDATE is COLUMN-LEVEL (DC-16): only the columns the catalogue services change (names,
+-- sort_order, archived_at, vat_code, min/max_select, a product's category_id). Never an id,
+-- company_id, art_id, art_group_id, created_at or a parent foreign key. Every table the services
+-- lock `FOR UPDATE` / `FOR SHARE` keeps at least one UPDATE column, which those locks require.
 -- The identity `seq` columns need no sequence USAGE: an identity default is evaluated through
 -- `nextval_internal(seqid, false)`, which skips the sequence privilege check (PG 17 source,
 -- execExprInterp.c ExecEvalNextValueExpr; sequence.c nextval_internal). INSERT on the table suffices.
@@ -201,9 +208,17 @@ BEGIN
             USING ERRCODE = 'P0001';
     END IF;
 
-    GRANT SELECT, INSERT, UPDATE ON catalogue_category, catalogue_product, catalogue_option_axis,
-                                    catalogue_axis_value, catalogue_variant, catalogue_modifier_group,
-                                    catalogue_modifier_option, catalogue_product_modifier_group TO pos_app;
+    GRANT SELECT, INSERT ON catalogue_category, catalogue_product, catalogue_option_axis,
+                            catalogue_axis_value, catalogue_variant, catalogue_modifier_group,
+                            catalogue_modifier_option, catalogue_product_modifier_group TO pos_app;
+    GRANT UPDATE (name, sort_order, archived_at) ON catalogue_category TO pos_app;
+    GRANT UPDATE (category_id, name, vat_code, sort_order, archived_at) ON catalogue_product TO pos_app;
+    GRANT UPDATE (name) ON catalogue_option_axis TO pos_app;
+    GRANT UPDATE (name, sort_order, archived_at) ON catalogue_axis_value TO pos_app;
+    GRANT UPDATE (vat_code, sort_order, archived_at) ON catalogue_variant TO pos_app;
+    GRANT UPDATE (name, min_select, max_select, archived_at) ON catalogue_modifier_group TO pos_app;
+    GRANT UPDATE (name, sort_order, archived_at) ON catalogue_modifier_option TO pos_app;
+    GRANT UPDATE (sort_order, archived_at) ON catalogue_product_modifier_group TO pos_app;
     GRANT SELECT, INSERT ON catalogue_variant_price, catalogue_option_price TO pos_app;
 END
 $grants$;

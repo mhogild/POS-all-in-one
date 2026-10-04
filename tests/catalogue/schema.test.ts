@@ -183,23 +183,52 @@ describe('the catalogue migration', () => {
     expect(ddl).not.toMatch(/\$[A-Za-z_]*\$|CREATE\s+(OR\s+REPLACE\s+)?(FUNCTION|TRIGGER|PROCEDURE)/i);
   });
 
-  it("the grants block gives pos_app no DELETE, no UPDATE on price history, and repeats none of o4's schema-wide statements", () => {
+  it("the grants block gives pos_app no DELETE, no UPDATE on price history, column-level UPDATE only, and repeats none of o4's schema-wide statements", () => {
     const block = /DO \$grants\$([\s\S]*?)\$grants\$;/.exec(migrationCode())?.[1] ?? '';
     expect(block).toMatch(/pos_owner/);
     expect(block).toMatch(/RAISE EXCEPTION[\s\S]*ERRCODE = 'P0001'/);
     expect(block).not.toMatch(/\bDELETE\b|\bREVOKE\b|DEFAULT\s+PRIVILEGES|\bALTER\b|ALL\s+TABLES/i);
 
-    // Statement-level: which tables get which privileges.
-    const grants = [...block.matchAll(/GRANT\s+([A-Z, ]+?)\s+ON\s+([\s\S]+?)\s+TO\s+pos_app;/g)].map((m) => ({
-      privileges: (m[1] ?? '').split(',').map((p) => p.trim()).sort(),
-      tables: (m[2] ?? '').split(',').map((t) => t.trim()).sort(),
-    }));
+    // Statement-level: which tables get which table-level privileges. Every GRANT statement in the
+    // block must parse as either a table-level or a column-level grant, so none can slip past.
+    const statements = [...block.matchAll(/GRANT[\s\S]+?;/g)].map((m) => m[0]);
+    const tableLevel = [...block.matchAll(/GRANT\s+([A-Z, ]+?)\s+ON\s+([\s\S]+?)\s+TO\s+pos_app;/g)];
+    const columnLevel = [...block.matchAll(/GRANT\s+UPDATE\s*\(([^)]*)\)\s+ON\s+(\w+)\s+TO\s+pos_app;/g)];
+    expect(tableLevel.length + columnLevel.length).toBe(statements.length);
+
     const byTable = new Map<string, string[]>();
-    for (const g of grants) for (const t of g.tables) byTable.set(t, [...(byTable.get(t) ?? []), ...g.privileges].sort());
-    const history = ['catalogue_option_price', 'catalogue_variant_price'];
+    for (const m of tableLevel) {
+      const privileges = (m[1] ?? '').split(',').map((p) => p.trim());
+      for (const t of (m[2] ?? '').split(',').map((x) => x.trim())) {
+        byTable.set(t, [...(byTable.get(t) ?? []), ...privileges].sort());
+      }
+    }
     expect([...byTable.keys()].sort()).toEqual([...CATALOGUE_TABLES]);
-    for (const table of CATALOGUE_TABLES) {
-      expect(byTable.get(table), table).toEqual(history.includes(table) ? ['INSERT', 'SELECT'] : ['INSERT', 'SELECT', 'UPDATE']);
+    // No table-level UPDATE anywhere (DC-16), no UPDATE at all on price history (DC-13).
+    for (const table of CATALOGUE_TABLES) expect(byTable.get(table), table).toEqual(['INSERT', 'SELECT']);
+
+    // Column-level UPDATE (DC-16): exactly these columns, and never an id, tenant key, art id,
+    // created_at or parent foreign key.
+    const updateColumns = new Map<string, string[]>();
+    for (const m of columnLevel) {
+      const table = m[2] ?? '';
+      expect(updateColumns.has(table), `one column grant per table: ${table}`).toBe(false);
+      updateColumns.set(table, (m[1] ?? '').split(',').map((c) => c.trim()).sort());
+    }
+    expect(Object.fromEntries(updateColumns)).toEqual({
+      catalogue_axis_value: ['archived_at', 'name', 'sort_order'],
+      catalogue_category: ['archived_at', 'name', 'sort_order'],
+      catalogue_modifier_group: ['archived_at', 'max_select', 'min_select', 'name'],
+      catalogue_modifier_option: ['archived_at', 'name', 'sort_order'],
+      catalogue_option_axis: ['name'],
+      catalogue_product: ['archived_at', 'category_id', 'name', 'sort_order', 'vat_code'],
+      catalogue_product_modifier_group: ['archived_at', 'sort_order'],
+      catalogue_variant: ['archived_at', 'sort_order', 'vat_code'],
+    });
+    const forbidden =
+      /^(id|company_id|art_id|art_group_id|created_at|product_id|group_id|axis_id|axis_position|variant_id|option_id|axis_value_[123]_id)$/;
+    for (const [table, columns] of updateColumns) {
+      for (const column of columns) expect(column, `${table}.${column}`).not.toMatch(forbidden);
     }
   });
 

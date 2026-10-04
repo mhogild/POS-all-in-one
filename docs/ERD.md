@@ -416,10 +416,15 @@ and `.planning/menu-catalogue/PLAN.md` §2.1:
   M1 (D-165).
 * **Prices are VAT-inclusive `bigint` øre** (AC-7), in two history tables ordered by an identity `seq`.
   The current price is the highest-`seq` row; there is no current-price column to drift (AC-8). **The
-  history is append-only at the application layer, plus one privilege**: on Postgres `pos_app` is
-  granted only `SELECT, INSERT` on the `*_price` tables (DC-13), so its `UPDATE`/`DELETE` is refused
-  (`42501`). There is no trigger: the owner `pos_owner`, any superuser and the single PGlite user can
-  still edit them, so they are not to be described as protected by the database without that qualifier.
+  history is append-only at the application layer, plus one privilege**: where roles are provisioned
+  (Postgres), `pos_app` is granted only `SELECT, INSERT` on the `*_price` tables (DC-13), so its
+  `UPDATE`/`DELETE` is refused (`42501`). There is no trigger: the owner `pos_owner`, any superuser and
+  the single PGlite user can still edit them, so they are not to be described as protected by the
+  database without that qualifier. On the other eight tables `pos_app` holds `SELECT, INSERT` and a
+  **column-level** `UPDATE` on only the columns the services change (names, `sort_order`,
+  `archived_at`, `vat_code`, `min_select`/`max_select`, a product's `category_id`; DC-16), so an id,
+  `company_id`, `art_id`, `art_group_id`, `created_at` or parent foreign key is refused by privilege
+  too, and no catalogue table grants `DELETE`. The same three bypasses apply.
 * **No location column** (AC-12). Per-store prices are a new table in item 14.
 * `art_id` is `'V'` (variant) or `'M'` (option) + 32 lowercase hex and `art_group_id` is `'G'` + 32
   hex, each pinned by a `CHECK` and by `UNIQUE (company_id, …)` per table (AC-9, D-162). `vat_code` is
@@ -487,7 +492,7 @@ erDiagram
         uuid        variant_id         FK "composite (company_id, variant_id)"
         bigint      amount_incl_minor     "VAT-inclusive oere, >= 0. Zero accepted (D-160)"
         text        currency              "DKK only. CHECK"
-        timestamptz recorded_at           "append-only at the APPLICATION layer only"
+        timestamptz recorded_at           "append-only: app layer + no UPDATE/DELETE grant for pos_app (see bullet)"
     }
 
     CATALOGUE_MODIFIER_GROUP {
@@ -517,7 +522,7 @@ erDiagram
         uuid        option_id          FK "composite (company_id, option_id)"
         bigint      amount_incl_minor     "VAT-inclusive oere delta, >= 0"
         text        currency              "DKK only. CHECK"
-        timestamptz recorded_at           "append-only at the APPLICATION layer only"
+        timestamptz recorded_at           "append-only: app layer + no UPDATE/DELETE grant for pos_app (see bullet)"
     }
 
     CATALOGUE_PRODUCT_MODIFIER_GROUP {
