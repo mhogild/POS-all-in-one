@@ -19,6 +19,7 @@ import type { Db } from '../db/port';
 import { newArtGroupId } from './artid';
 import { CatalogueError } from './errors';
 import { normaliseName } from './names';
+import { SHORT_LABEL_MAX } from './presentation';
 
 export interface CategoryRow {
   id: string;
@@ -26,6 +27,7 @@ export interface CategoryRow {
   name: string;
   sortOrder: number;
   archivedAt: Date | null;
+  shortLabel: string | null;
 }
 
 const CATEGORY_NAME_MAX = 80;
@@ -36,6 +38,7 @@ interface CategoryDbRow {
   name: string;
   sort_order: number;
   archived_at: Date | null;
+  short_label: string | null;
 }
 
 function toCategoryRow(row: CategoryDbRow): CategoryRow {
@@ -45,6 +48,7 @@ function toCategoryRow(row: CategoryDbRow): CategoryRow {
     name: row.name,
     sortOrder: row.sort_order,
     archivedAt: row.archived_at,
+    shortLabel: row.short_label,
   };
 }
 
@@ -61,7 +65,7 @@ export async function createCategory(db: Db, companyId: string, input: { name: s
     const rows = await tx.query<CategoryDbRow>(
       `INSERT INTO catalogue_category (id, company_id, art_group_id, name, sort_order)
        VALUES ($1, $2, $3, $4, $5)
-       RETURNING id, art_group_id, name, sort_order, archived_at`,
+       RETURNING id, art_group_id, name, sort_order, archived_at, short_label`,
       [randomUUID(), companyId, newArtGroupId(), name, next?.n ?? 0],
     );
     return toCategoryRow(single(rows));
@@ -73,6 +77,24 @@ export async function renameCategory(db: Db, companyId: string, categoryId: stri
   await db.transaction(async (tx) => {
     await lockCategory(tx, companyId, categoryId);
     await tx.query('UPDATE catalogue_category SET name = $3 WHERE company_id = $1 AND id = $2', [companyId, categoryId, clean]);
+  });
+}
+
+/**
+ * Sets (or, with `null`, clears) the category's till tab label (AC-27, U-C7). Same character rule as
+ * names, at most 12 characters. Tile text only: it never reaches a description. Unchanged is a no-op.
+ */
+export async function setCategoryShortLabel(
+  db: Db,
+  companyId: string,
+  categoryId: string,
+  shortLabel: string | null,
+): Promise<void> {
+  const clean = shortLabel === null ? null : normaliseName(shortLabel, SHORT_LABEL_MAX.category);
+  await db.transaction(async (tx) => {
+    const row = await lockCategory(tx, companyId, categoryId);
+    if (row.short_label === clean) return;
+    await tx.query('UPDATE catalogue_category SET short_label = $3 WHERE company_id = $1 AND id = $2', [companyId, row.id, clean]);
   });
 }
 
@@ -129,7 +151,7 @@ export async function listCategories(
 ): Promise<CategoryRow[]> {
   if (!isUuid(companyId)) return [];
   const rows = await db.query<CategoryDbRow>(
-    `SELECT id, art_group_id, name, sort_order, archived_at
+    `SELECT id, art_group_id, name, sort_order, archived_at, short_label
        FROM catalogue_category
       WHERE company_id = $1 AND ($2::boolean OR archived_at IS NULL)
       ORDER BY (archived_at IS NOT NULL), sort_order, id`,
@@ -214,7 +236,7 @@ async function lockCategorySet(tx: Db, companyId: string): Promise<{ id: string 
 async function lockCategorySetWith(tx: Db, companyId: string, categoryId: string): Promise<CategoryDbRow> {
   if (!isUuid(companyId) || !isUuid(categoryId)) throw notFound('category', categoryId);
   const rows = await tx.query<CategoryDbRow>(
-    `SELECT id, art_group_id, name, sort_order, archived_at
+    `SELECT id, art_group_id, name, sort_order, archived_at, short_label
        FROM catalogue_category
       WHERE company_id = $1 AND (archived_at IS NULL OR id = $2)
       ORDER BY id FOR UPDATE`,
@@ -229,7 +251,7 @@ async function lockCategorySetWith(tx: Db, companyId: string, categoryId: string
 export async function lockCategory(tx: Db, companyId: string, categoryId: string): Promise<CategoryDbRow> {
   if (!isUuid(companyId) || !isUuid(categoryId)) throw notFound('category', categoryId);
   const rows = await tx.query<CategoryDbRow>(
-    `SELECT id, art_group_id, name, sort_order, archived_at
+    `SELECT id, art_group_id, name, sort_order, archived_at, short_label
        FROM catalogue_category WHERE company_id = $1 AND id = $2 FOR UPDATE`,
     [companyId, categoryId],
   );

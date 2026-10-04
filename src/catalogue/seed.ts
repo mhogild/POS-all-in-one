@@ -12,6 +12,10 @@
  *  * The reusable Mælk group: Sødmælk 0,00 · Havre 5,00 · Soja 5,00, rule 1/1 (T1's group).
  *  * Cappuccino 38,00 kr with one size and Mælk attached (T2's precondition).
  *  * NO Chai latte (T1 adds it) and NO T-shirt (T4 adds it). Only VAT class '1'.
+ *  * Presentation (U-C7, AC-24 amended, RECONCILE-PROTO §5): Mælk defaults to Sødmælk; every product
+ *    whose name is longer than 14 code points has a short label; every sized product's *Lille* is its
+ *    axis default; and one removal group *Uden* (Løg, Tomat, 0,00 each, rule 0/∞) is attached to
+ *    *Sandwich med kylling*. The variant count and T1/T4's preconditions are unchanged.
  *
  * Idempotent by its precondition: a company that already has ANY category (archived included) gets
  * `{ loaded: false }` and nothing is written. Otherwise everything is written in ONE transaction, so a
@@ -23,8 +27,8 @@
 import type { MinorUnits } from '../contract/types';
 import type { Db } from '../db/port';
 import { createCategory, requireCompany } from './categories';
-import { attachModifierGroup, createModifierGroup } from './modifiers';
-import { addAxis, createProduct, getProduct, setVariantPrice } from './products';
+import { attachModifierGroup, createModifierGroup, setDefaultModifierOption } from './modifiers';
+import { addAxis, createProduct, getProduct, setDefaultAxisValue, setProductShortLabel, setVariantPrice } from './products';
 
 export const SEED_COMPANY = { cvr: '12345678', name: 'Café Prøve' } as const;
 
@@ -32,7 +36,9 @@ export const SEED_COMPANY = { cvr: '12345678', name: 'Café Prøve' } as const;
 interface SeedProduct {
   readonly name: string;
   readonly price: MinorUnits | { readonly lille: MinorUnits; readonly stor: MinorUnits };
-  readonly groups?: readonly ('Mælk' | 'Ekstra')[];
+  readonly groups?: readonly ('Mælk' | 'Ekstra' | 'Uden')[];
+  /** Till tile label; set on every seeded name longer than 14 code points (AC-24 amended). */
+  readonly shortLabel?: string;
 }
 
 const kr = (kroner: number): MinorUnits => BigInt(kroner) * 100n;
@@ -42,7 +48,7 @@ const MENU: readonly { readonly category: string; readonly products: readonly Se
     category: 'Varme drikke',
     products: [
       { name: 'Espresso', price: kr(28) },
-      { name: 'Dobbelt espresso', price: kr(34) },
+      { name: 'Dobbelt espresso', price: kr(34), shortLabel: 'Dbl. espresso' },
       { name: 'Cappuccino', price: kr(38), groups: ['Mælk'] },
       { name: 'Caffè latte', price: { lille: kr(40), stor: kr(48) }, groups: ['Mælk', 'Ekstra'] },
       { name: 'Flat white', price: kr(42), groups: ['Mælk'] },
@@ -55,7 +61,7 @@ const MENU: readonly { readonly category: string; readonly products: readonly Se
     category: 'Kolde drikke',
     products: [
       { name: 'Iskaffe', price: kr(42), groups: ['Mælk', 'Ekstra'] },
-      { name: 'Hjemmelavet limonade', price: kr(35) },
+      { name: 'Hjemmelavet limonade', price: kr(35), shortLabel: 'Limonade' },
       { name: 'Appelsinjuice', price: { lille: kr(30), stor: kr(38) } },
       { name: 'Danskvand', price: kr(25) },
       { name: 'Cola', price: kr(28) },
@@ -79,12 +85,12 @@ const MENU: readonly { readonly category: string; readonly products: readonly Se
   {
     category: 'Frokost',
     products: [
-      { name: 'Sandwich med kylling', price: kr(85) },
-      { name: 'Sandwich med laks', price: kr(95) },
-      { name: 'Vegetarsandwich', price: kr(79) },
+      { name: 'Sandwich med kylling', price: kr(85), groups: ['Uden'], shortLabel: 'Kylling' },
+      { name: 'Sandwich med laks', price: kr(95), shortLabel: 'Laks' },
+      { name: 'Vegetarsandwich', price: kr(79), shortLabel: 'Vegetar' },
       { name: 'Dagens suppe', price: kr(75) },
       { name: 'Salat', price: { lille: kr(65), stor: kr(89) } },
-      { name: 'Tærte med salat', price: kr(79) },
+      { name: 'Tærte med salat', price: kr(79), shortLabel: 'Tærte' },
       { name: 'Avocadomad', price: kr(89) },
     ],
   },
@@ -117,7 +123,19 @@ export async function seedCafeProve(db: Db, companyId: string): Promise<{ loaded
         { name: 'Karamelsirup', deltaInclMinor: kr(5) },
       ],
     });
-    const groupIds = { Mælk: maelk.id, Ekstra: ekstra.id } as const;
+    const sodmaelk = maelk.options.find((o) => o.name === 'Sødmælk');
+    if (sodmaelk === undefined) throw new Error('seed: no Sødmælk option');
+    await setDefaultModifierOption(tx, companyId, maelk.id, sodmaelk.id);
+    const uden = await createModifierGroup(tx, companyId, {
+      name: 'Uden',
+      rule: { min: 0, max: null },
+      presentation: 'removal',
+      options: [
+        { name: 'Løg', deltaInclMinor: 0n },
+        { name: 'Tomat', deltaInclMinor: 0n },
+      ],
+    });
+    const groupIds = { Mælk: maelk.id, Ekstra: ekstra.id, Uden: uden.id } as const;
 
     for (const section of MENU) {
       const category = await createCategory(tx, companyId, { name: section.category });
@@ -130,6 +148,9 @@ export async function seedCafeProve(db: Db, companyId: string): Promise<{ loaded
         });
         if (typeof item.price !== 'bigint') {
           const axis = await addAxis(tx, companyId, productId, { name: 'Størrelse', values: ['Lille', 'Stor'] });
+          const lilleValueId = axis.values.find((v) => v.name === 'Lille')?.id;
+          if (lilleValueId === undefined) throw new Error(`seed: no "Lille" value for ${item.name}`);
+          await setDefaultAxisValue(tx, companyId, lilleValueId);
           const storValueId = axis.values.find((v) => v.name === 'Stor')?.id;
           const stor = (await getProduct(tx, companyId, productId)).variants.find(
             (v) => v.archivedAt === null && v.axisValueIds[0] === storValueId,
@@ -137,6 +158,7 @@ export async function seedCafeProve(db: Db, companyId: string): Promise<{ loaded
           if (stor === undefined) throw new Error(`seed: no active "Stor" variant for ${item.name}`);
           await setVariantPrice(tx, companyId, stor.id, item.price.stor);
         }
+        if (item.shortLabel !== undefined) await setProductShortLabel(tx, companyId, productId, item.shortLabel);
         for (const group of item.groups ?? []) {
           await attachModifierGroup(tx, companyId, productId, groupIds[group]);
         }
