@@ -99,9 +99,11 @@ move, or 3 failed gate rounds on one unit (R-8).
   Note for item 4: link `sort_order` is not dense after detach/re-attach — sort, don't index.
 
 ### U-C2 · categories, products, axes, variants, prices + price history
-- **Unit branch:** `lane/catalogue-u-c2` · **head `e11a13a`** (contains U-C1 `d2e15af` + main `6aeb772`).
+- **Unit branch:** `lane/catalogue-u-c2` · **head `9999676`** (= `e11a13a` + main `e089b40`, which already
+  contains U-C1/U-C3 as integrated; no catalogue code changed by that merge).
 - **Lane planning head:** `lane/catalogue` @ the commit adding this entry (DC-4, DC-5, DC-9, DC-11, DC-12, DC-14).
-- **CI:** run `37198027426` on `e11a13a` — success both legs (PGlite 60 files; Postgres 17 as pos_app
+- **CI:** run `37209640734` on `9999676` — success both legs (64 files each; Postgres 17 as pos_app).
+  Earlier: run `37198027426` on `e11a13a` — success both legs (PGlite 60 files; Postgres 17 as pos_app
   60 files, `variants.test.ts` 28/28 incl. the deterministic lock-holding race tests).
 - **Review:** **APPROVE** (after two REQUEST-CHANGES rounds: lost-price-edit race, deadlock order,
   restore-stamp ordering).
@@ -111,10 +113,11 @@ move, or 3 failed gate rounds on one unit (R-8).
   refused.
 
 ### U-C4 · till view, listArticles, Café Prøve seed, barrel, AC-14 real sale
-- **Unit branch:** `lane/catalogue-u-c4` · **head `27651d7`** — contains U-C1, U-C2 (`4fb2da2`; identical
-  catalogue code to `e11a13a`), U-C3 and main `6aeb772`. **Merging this one head integrates U-C1…U-C4.**
+- **Unit branch:** `lane/catalogue-u-c4` · **head `a067293`** (= `27651d7` + main `e089b40`) — contains U-C2's
+  code (identical to `9999676`). **Merging this one head integrates U-C2 + U-C4** (U-C1/U-C3 are on main).
 - **Lane planning head:** `lane/catalogue` @ the commit adding this entry (DC-17…DC-20).
-- **CI:** run `37206008400` on `27651d7` — success both legs; on Postgres 17 as pos_app every U-C4 file ran
+- **CI:** run `37209712462` on `a067293` — success both legs (70 files each; `real-sale.test.ts` passed on
+  PGlite and on Postgres 17 as pos_app). Earlier: run `37206008400` on `27651d7` — success both legs; on Postgres 17 as pos_app every U-C4 file ran
   unskipped, incl. `real-sale.test.ts` (prints "AC-14 receipt (Postgres)") — the PG proof of RESEARCH
   R-1 (option = own line) and R-6 (0,00 line).
 - **Review:** **APPROVE** at round 3 of 3 (R-8); rounds 1–2 CHANGES REQUESTED on the AC-17 boundary.
@@ -128,9 +131,8 @@ move, or 3 failed gate rounds on one unit (R-8).
   src/receipt` is empty — no contract bump, no core change.
 
 ## For the driver
-- **Integration order (suggested):** U-C1 `d2e15af` first if you want `saft` unblocked on schema early
-  (it is the only migration, `0005`); then **U-C4 `27651d7`**, which already contains U-C2 and U-C3 — so
-  U-C2/U-C3 READY entries need no separate merge if U-C4 goes in. U-C5 (admin shell) is next and is
+- **Integration order (suggested):** U-C1 and U-C3 are on main (e089b40). Next: **U-C4 `a067293`**, which
+  contains U-C2 — U-C2's own READY entry needs no separate merge if U-C4 goes in. U-C5 (admin shell) is next and is
   built on U-C4. **Item 4 can open once U-C4 merges** (LANES §5: "when catalogue's first build unit
   merges" — the till view is the contract item 4 consumes).
 - **main 6aeb772 merged** into `lane/catalogue` (`d32cbdc`, clean) and `lane/catalogue-u-c2` (`e11a13a`,
