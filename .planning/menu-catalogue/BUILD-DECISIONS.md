@@ -204,3 +204,15 @@ number; this file is then kept as the provenance trail, not edited.
   `createModifierGroup` gets the missing company-existence check (`NOT_FOUND`).
 - **Why:** U-C4 coder escalation; D-107's purpose is "no route to sale/refund/correction", not "never
   load the guard". **Reversal cost:** low. **Confidence:** high.
+
+## DC-18 · AC-17 write paths derived mechanically (supersedes DC-17's hand list)
+- **Decision:** a forbidden "write path" for the admin app / the catalogue's runtime reach is (a) any
+  reached file whose stripped source has `INSERT INTO|UPDATE|DELETE FROM` a `JOURNAL_TABLES` member
+  (constant imported from `src/journal/append-only.ts`), plus (b) `src/numbering/counter-allocator.ts`
+  (could burn a consecutive number → a gap), (c) `src/signing/**` key material / signing (S-2 surface),
+  (d) the DC-17 entries (finalise*, correction*, `repository.ts`, any `recordCorrection` exporter).
+  Imports parsed with the TypeScript compiler API (type-only per declaration and per specifier).
+- **Why:** U-C4 review F-1 — DC-17's hand list let an admin import `appendRenderedReceipt`
+  (`rendered_receipt` is a journal table), the counter allocator, or `DbSigningKeyStore`. My error at
+  DC-17. F-2: the regex scanner could mark a value import type-only in semicolon-less code.
+- **Reversal cost:** low. **Confidence:** high.
