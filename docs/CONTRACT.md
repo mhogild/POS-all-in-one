@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.7.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.8.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -126,10 +126,36 @@ now **errors** with SQLSTATE `P0001` and the message
 - **Residue, stated.** DML on the journal tables is refused by database triggers (`ENABLE ALWAYS`, migration `0003`). The table owner or a superuser can still bypass them: disable or drop the triggers, replace the function, or drop the tables. Today every connection (PGlite at the till, CI's `pos` user) is both. Closing that is O-4 unit 2. Triggers do not stop DDL.
 - **Unchanged:** `src/journal/repository.ts`, `appendOnly()`, the `lint:append-only` scan and its
   `KNOWN_LIMITS`, and every `INSERT … ON CONFLICT DO NOTHING` path.
+**Changed in 1.8.0** (O-4 unit 2, migration `0004`; plan `.planning/journal-immutability/PLAN-U2.md`).
+Three things are **caller-visible**:
+- **`createDb(url)` now throws `AppConnectionRefusedError`** (`src/db/role-check.ts`) on the Postgres
+  driver when the connection is a superuser, is (or is a member of) the owner of schema `public`, or
+  can UPDATE/DELETE/TRUNCATE/TRIGGER a journal table. The pool is closed before the error is rethrown.
+  `createDb(url, { purpose: 'admin' })` skips the check and is for tooling only (`db/migrate.ts`, the
+  test harness); nothing in `src/` passes it. The PGlite driver has **no** check, by construction
+  (single-user superuser; D-186). `Db`/`DbDriver` are unchanged.
+- **`migrate()` throws `MigrationConnectionRefusedError`** unless the connection is PGlite or
+  `current_user = pos_owner`.
+- **The environment contract splits** (§8.1): `DATABASE_URL` is the app's login (`pos_app`),
+  `MIGRATION_DATABASE_URL` is the migration login (`pos_migrator`), and `npm run provision` reads
+  `PROVISION_DATABASE_URL`, `POS_MIGRATOR_PASSWORD` and `POS_APP_PASSWORD`, with **no defaults**.
+- **Roles** (cluster-level, created by `db/provision.ts`, never by a migration): `pos_owner` (NOLOGIN,
+  owns schema `public` and every object in it), `pos_migrator` (LOGIN, member of `pos_owner`, sessions
+  start as `pos_owner`), `pos_app` (LOGIN, no memberships).
+- **Schema (`0004`).** No table, column or constraint changes; grants only, and a no-op on PGlite. The
+  privilege matrix is PLAN-U2 §2.2: `pos_app` holds SELECT, INSERT on the five journal tables;
+  SELECT, INSERT, UPDATE on `company`, `location`, `cash_register`, `employee`; SELECT, INSERT plus
+  UPDATE of one column on `signing_key (valid_to)`, `chain_segment (closed_at)` and
+  `consecutive_number_counter (next_value)`; SELECT, INSERT, UPDATE, DELETE on the three projections;
+  SELECT on `schema_migrations`; USAGE (not CREATE) on the schema; EXECUTE on no function.
+- **Residue, stated.** The owner role `pos_owner` (through the migration login) and any superuser can
+  still bypass everything: credential custody and operations. PGlite tills have no role separation;
+  the control there is the triggers plus detection, a stated temporary control (D-186). See §7.5.
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·
-`db/migrations/0003_journal_immutability.sql` · `src/db/port.ts`.
+`db/migrations/0003_journal_immutability.sql` · `db/migrations/0004_role_grants.sql` ·
+`db/provision.ts` · `src/db/port.ts` · `src/db/role-check.ts`.
 
 > **What this document is.** The frozen agreement that units U-1 through U-6 build against, in
 > prose, so it can be read cold by someone who was not in the room. **No unit may change anything
@@ -723,7 +749,15 @@ a reviewed pair, by trigger **name**, never `DISABLE TRIGGER USER`/`ALL`:
 `ALTER TABLE <t> DISABLE TRIGGER <t>_append_only_row;` and `… <t>_append_only_stmt;` → the backfill →
 `ALTER TABLE <t> ENABLE ALWAYS TRIGGER …` for both. The trigger-inventory test
 (`tests/journal/db-immutability.test.ts`) fails the build if the pair is not re-enabled as `ALWAYS`.
-`ADD COLUMN … DEFAULT`, `ALTER COLUMN … TYPE` and `ADD CONSTRAINT` are unaffected.
+`ADD COLUMN … DEFAULT`, `ALTER COLUMN … TYPE` and `ADD CONSTRAINT` are unaffected. Since O-4 unit 2,
+a backfill migration still runs as `pos_owner` (the migration login), which owns the tables, so the
+by-name trigger pair is unchanged.
+
+**New-table rule (since 1.8.0, O-4 unit 2 — fail-closed).** No default table privileges exist. A
+migration that adds a table must, in the same migration, add a `DO $grants$ … IF NOT EXISTS (… rolname
+= 'pos_owner') THEN RETURN …` block in `0004_role_grants.sql`'s shape granting `pos_app` exactly what
+its code paths need, **and** an entry in `PRIVILEGE_MATRIX` (`tests/db/role-separation.test.ts`).
+Without both, the Postgres leg goes red.
 
 `proj_register_day_totals`, `proj_tender_totals` and `proj_seller_totals` are the projections, and
 they are mutable.
@@ -737,13 +771,31 @@ they are mutable.
 > application code path may `UPDATE` or `DELETE`. Everything else, including the counter, the chain
 > segments and the dimension tables, stays mutable. U-1 caught this while building the guard.
 
-Database-level GRANTs, backup posture and access management under bogføringsloven § 15 nr. 1–2 are
-**SPEC O-4's named residue** — deferred with eyes open, not dropped, and sequenced before Milestone 1
+Database-level GRANTs were **SPEC O-4's named residue** until contract 1.8.0 (O-4 unit 2), which
+landed them — see the box below. Backup posture and access management under bogføringsloven § 15
+nr. 1–2 remain that residue — deferred with eyes open, not dropped, and sequenced before Milestone 1
 exits.
 
-> ⚠️ **Superseded 2026-10-01 by O-4 unit 1 (contract 1.7.0, migration `0003`).** DML on the journal tables is refused by database triggers (`ENABLE ALWAYS`, migration `0003`). The table owner or a superuser can still bypass them: disable or drop the triggers, replace the function, or drop the tables. Today every connection (PGlite at the till, CI's `pos` user) is both. Closing that is O-4 unit 2.
-> Triggers do not stop DDL either. There is still no `REVOKE` and no role separation. Never describe
-> the journal as "DB-protected" without these qualifiers, and O-4 stays open until unit 2 is decided.
+> ⚠️ **As of 2026-10-01, O-4 unit 2 (contract 1.8.0, migration `0004`).**
+> **Postgres (CI today; any future server deployment):** the application connects as `pos_app`, which
+> holds only `SELECT, INSERT` on the five journal tables, so UPDATE/DELETE/TRUNCATE are refused by
+> privilege (`42501`) before the `ENABLE ALWAYS` triggers (migration `0003`, `P0001`) are reached.
+> Those triggers refuse every principal that does hold the privilege. `pos_app` is neither owner nor
+> superuser, so it cannot disable or drop the triggers, replace the function, drop the tables or set
+> `session_replication_role`, and the app refuses to start as the owner or a superuser. **Still able
+> to bypass:** the owner role `pos_owner` (through the migration login) and any superuser. That is
+> credential custody and operations (bogføringsloven § 15 nr. 1–2), not a database setting.
+> **PGlite offline tills:** the database is single-user and that user is a superuser, so role
+> separation cannot apply. The control there is the O-4 triggers plus **detection** by the signature
+> chain and receipt digest. That is a stated temporary control (D-186), not prevention. O-4 on the
+> till is "partially closed by a temporary control", never "closed", until item 13 and the
+> Danish-advisor question (with U15) answer it. Never describe the journal as "DB-protected" without
+> these qualifiers.
+>
+> *History — stated at O-4 unit 1 (2026-10-01, contract 1.7.0):* DML on the journal tables was
+> refused by database triggers (`ENABLE ALWAYS`, migration `0003`), and the table owner or a superuser
+> could still bypass them; every connection then (PGlite at the till, CI's `pos` user) was both. There
+> was no `REVOKE` and no role separation.
 >
 > *History — stated at the item-2b checkpoint (2026-09-30, D-108):* the protection was then
 > application-layer only — the runtime guard (`appendOnly()`), the `lint:append-only` text scan over
@@ -1365,6 +1417,22 @@ overridden identically in each (`PG_TYPE` in `src/db/port.ts`):
 Deliberately **not** overridden: `timestamptz` stays a `Date` (a UTC instant is what it is), `time`
 stays a string, and `bytea` is a `Buffer` on `pg` and a `Uint8Array` on PGlite — `Buffer` *is* a
 `Uint8Array`, so typing the column as `Uint8Array` is correct against both.
+
+**Connection environment (since 1.8.0, O-4 unit 2).** On Postgres, three logins, never one:
+
+| Variable | Read by | Login |
+|---|---|---|
+| `DATABASE_URL` | `createDb()` default: **the app** | `pos_app` |
+| `MIGRATION_DATABASE_URL` | `db/migrate.ts` CLI only | `pos_migrator` (sessions start as `pos_owner`) |
+| `PROVISION_DATABASE_URL`, `POS_MIGRATOR_PASSWORD`, `POS_APP_PASSWORD` | `db/provision.ts` only, **no defaults** | a superuser; sets the two passwords |
+| `OWNER_DATABASE_URL` | **tests only** (`tests/support/db-handles.ts`) | `pos_migrator` |
+| `ADMIN_DATABASE_URL` | **tests only** (R-3, AC-O4-2, the AC-O4-7e refusal) | a superuser |
+
+Shape of each URL: `postgres://user:pass@host:5432/db` (placeholders). CI's values live only in
+`.github/workflows/ci.yml` and are CI-only throwaways for its disposable service container; none is,
+or may become, a real credential, and production credentials are out of this contract's scope. Order
+on a fresh server: `npm run provision` → `npm run migrate` → the app. With `DATABASE_URL` unset, PGlite is
+selected and none of this applies (single-user; D-186).
 
 ---
 

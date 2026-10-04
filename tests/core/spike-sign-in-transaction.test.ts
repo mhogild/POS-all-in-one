@@ -34,15 +34,14 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { migrate } from '../../db/migrate';
 import { asConsecutiveNumber, asTransId } from '../../src/contract/types';
-import { createDb, type Db, type DbDriver } from '../../src/db/port';
+import type { Db, DbDriver } from '../../src/db/port';
 import { canonicalMessage } from '../../src/format/canonical';
 import { DevKeySigningDriver, verifyAgainstCertificate } from '../../src/signing/dev-key-driver';
 import { DbSigningKeyStore, InMemoryPrivateKeyProvider } from '../../src/signing/key-store';
 import type { IssuedSignature } from '../../src/signing/port';
 import { sharedDevKeys } from '../signing/helpers/dev-certificates';
-import { resetPublicSchema } from '../support/reset-schema';
+import { closeTestHandles, freshTestDb } from '../support/db-handles';
 
 const LEG = process.env['DATABASE_URL'] === undefined ? 'PGlite' : 'Postgres';
 
@@ -162,15 +161,10 @@ describe(`SPIKE S-3 · signing inside Db.transaction (${LEG})`, () => {
   const certificate = sharedDevKeys().tenantA;
 
   beforeAll(async () => {
-    db = await createDb();
-    // GUARDED (D-13, R-3), through the helper U-S1 landed. This file was written against `main`
-    // before `a71b588`, where the repo-wide pattern was still an unguarded
-    // `DROP SCHEMA public CASCADE` — after the rebase it was the last raw caller left, and an
-    // unguarded drop is aimed at whatever `DATABASE_URL` happens to point at. `resetPublicSchema`
-    // asks the connection what it is and refuses unless it is PGlite, its `current_database()` is
-    // a test database, or the opt-in is exactly `1`.
-    await resetPublicSchema(db);
-    await migrate(db);
+    // Reset + migrate on the OWNER handle; the test runs as the APP (pos_app on Postgres). The
+    // reset is GUARDED (D-13, R-3): `resetPublicSchema` asks the connection what it is and refuses
+    // unless it is PGlite, its `current_database()` is a test database, or the opt-in is exactly `1`.
+    ({ app: db } = await freshTestDb());
 
     // The dimension graph is COMMITTED. Only the `signing_key` row is written inside the
     // transaction under test, so that "did the signer read the transaction's snapshot?" has
@@ -201,7 +195,7 @@ describe(`SPIKE S-3 · signing inside Db.transaction (${LEG})`, () => {
   });
 
   afterAll(async () => {
-    await db.close();
+    await closeTestHandles();
   });
 
   it('sign-inside-finalisation-transaction', async () => {

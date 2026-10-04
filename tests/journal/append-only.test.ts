@@ -33,6 +33,7 @@ import * as repository from '../../src/journal/repository';
 import { aTransaction, anEvent, closeAll, ID, migratedDb } from './helpers';
 import { ATTEMPTS } from './mutation-spellings';
 import type { Db } from '../../src/db/port';
+import { IS_POSTGRES_LEG, ownerFor } from '../support/db-handles';
 
 afterEach(closeAll);
 
@@ -222,12 +223,15 @@ describe('AC-1 — a real guarded Db handle refuses UPDATE and DELETE on the jou
    * driver is reached, with a `JournalMutationError`. The two layers are told apart by what they
    * throw.
    *
-   * DML on the journal tables is refused by database triggers (`ENABLE ALWAYS`, migration `0003`).
-   * The table owner or a superuser can still bypass them: disable or drop the triggers, replace the
-   * function, or drop the tables. Today every connection (PGlite at the till, CI's `pos` user) is
-   * both. Closing that is O-4 unit 2 — pinned as an executed fact in `db-immutability.test.ts`.
+   * Two database layers, told apart by SQLSTATE (O-4 unit 2, migration `0004`): on Postgres the app
+   * role `pos_app` holds only SELECT, INSERT on the journal, so the raw app handle is refused by
+   * PRIVILEGE (`42501`) before the triggers are reached; the owner `pos_owner` holds the privilege
+   * and is refused by the `ENABLE ALWAYS` TRIGGERS (`P0001`, migration `0003`). On PGlite the single
+   * connection is a superuser (D-186), so both handles are refused by the triggers. The owner and
+   * any superuser can still disable the triggers — pinned as an executed fact in
+   * `db-immutability.test.ts`.
    */
-  it('…and the database refuses it too (O-4 unit 1) — the error type says which layer stopped it', async () => {
+  it('…and the database refuses it too — privilege (42501) for the app role, trigger (P0001) for the owner', async () => {
     const raw = await withARecordedTransaction();
 
     const before = await raw.query<{ n: bigint; nr: string }>(
@@ -242,7 +246,16 @@ describe('AC-1 — a real guarded Db handle refuses UPDATE and DELETE on the jou
       );
       expect(error, sql).toBeDefined();
       expect(error, sql).not.toBeInstanceOf(JournalMutationError);
-      expect((error as { code?: unknown }).code, sql).toBe('P0001');
+      expect((error as { code?: unknown }).code, sql).toBe(IS_POSTGRES_LEG ? '42501' : 'P0001');
+
+      // The same statement as the OWNER, who holds the privilege: the triggers answer, on both legs.
+      const ownerError: unknown = await ownerFor(raw).query(sql).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(ownerError, `owner: ${sql}`).toBeDefined();
+      expect(ownerError, `owner: ${sql}`).not.toBeInstanceOf(JournalMutationError);
+      expect((ownerError as { code?: unknown }).code, `owner: ${sql}`).toBe('P0001');
     }
 
     const after = await raw.query<{ n: bigint; nr: string }>(
@@ -261,14 +274,20 @@ describe('AC-1 — a real guarded Db handle refuses UPDATE and DELETE on the jou
 
 describe('the guard does not refuse what the contract requires to be writable', () => {
   it('allows appends, reads, and a SELECT … FOR UPDATE row lock on a journal table', async () => {
-    const db = appendOnly(await migratedDb());
+    const raw = await migratedDb();
+    const db = appendOnly(raw);
 
     await expect(repository.append(db, anEvent())).resolves.toEqual({ inserted: true });
+    // The subject is the GUARD, which must let a row lock through. The row lock itself needs the
+    // UPDATE privilege, which the app role `pos_app` does not hold on a journal table on Postgres
+    // (O-4 unit 2, D-188; its 42501 is pinned in AC-O4-7b), so the lock runs through the guard
+    // wrapped around the OWNER handle. On PGlite that is the same single handle.
+    const locker = appendOnly(ownerFor(raw));
     await expect(
-      db.query('SELECT event_id FROM journal_event FOR UPDATE'),
+      locker.query('SELECT event_id FROM journal_event FOR UPDATE'),
     ).resolves.toHaveLength(1);
     await expect(
-      db.query('SELECT * FROM journal_event JOIN company ON true FOR UPDATE OF journal_event'),
+      locker.query('SELECT * FROM journal_event JOIN company ON true FOR UPDATE OF journal_event'),
     ).resolves.toHaveLength(1);
   });
 

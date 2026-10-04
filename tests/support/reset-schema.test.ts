@@ -22,6 +22,7 @@ import {
   resetPublicSchema,
   TEST_DATABASE_NAME_PATTERN,
 } from './reset-schema';
+import { closeTestHandles, openTestHandles } from './db-handles';
 
 const DROP = 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;';
 const POSTGRES_VERSION =
@@ -173,6 +174,7 @@ describe('connectionIdentity — against the real driver this leg selects', () =
   const drivers: DbDriver[] = [];
   afterEach(async () => {
     while (drivers.length > 0) await drivers.pop()?.close();
+    await closeTestHandles();
   });
 
   it('identifies the leg the suite is running on, and allows it', async () => {
@@ -215,8 +217,9 @@ describe('connectionIdentity — against the real driver this leg selects', () =
    * of the suite.
    */
   it('reads pg_catalog, so a shadowing public.version() cannot fool it (N-3)', async () => {
-    const db = await createDb();
-    drivers.push(db);
+    // On the OWNER handle (O-4 unit 2): `CREATE FUNCTION public.version()` needs CREATE on the
+    // schema, which the app role `pos_app` does not hold on the Postgres leg.
+    const { owner: db } = await openTestHandles();
     const truth = await connectionIdentity(db);
     const ROLLBACK = 'N-3: rolled back on purpose';
 
@@ -270,10 +273,16 @@ describe('connectionIdentity — against the real driver this leg selects', () =
  */
 describe.skipIf(!process.env['DATABASE_URL'])('R-3 against a REAL non-test Postgres database', () => {
   const PRODLIKE = 'pos_prodlike_r3';
+  /** The superuser URL. Test-only; never the app's DATABASE_URL, whose login cannot CREATE DATABASE. */
+  function adminUrl(): string {
+    const value = process.env['ADMIN_DATABASE_URL'] ?? '';
+    if (value === '') throw new Error('ADMIN_DATABASE_URL must be set on the Postgres leg');
+    return value;
+  }
   const drivers: DbDriver[] = [];
   afterEach(async () => {
     while (drivers.length > 0) await drivers.pop()?.close();
-    const admin = await createDb();
+    const admin = await createDb(adminUrl(), { purpose: 'admin' });
     try {
       await admin.query(`DROP DATABASE IF EXISTS ${PRODLIKE}`);
     } finally {
@@ -282,14 +291,15 @@ describe.skipIf(!process.env['DATABASE_URL'])('R-3 against a REAL non-test Postg
   });
 
   it('resetPublicSchema(prodDb, {}) refuses, and the table in that database survives', async () => {
-    const admin = await createDb();
+    // CREATE DATABASE needs a superuser: ADMIN_DATABASE_URL (O-4 unit 2), never the app's login.
+    const admin = await createDb(adminUrl(), { purpose: 'admin' });
     drivers.push(admin);
     await admin.query(`DROP DATABASE IF EXISTS ${PRODLIKE}`);
     await admin.query(`CREATE DATABASE ${PRODLIKE}`);
 
-    const url = new URL(process.env['DATABASE_URL'] as string);
+    const url = new URL(adminUrl());
     url.pathname = `/${PRODLIKE}`;
-    const prodDb = await createDb(url.toString());
+    const prodDb = await createDb(url.toString(), { purpose: 'admin' });
     drivers.push(prodDb);
     await prodDb.query('CREATE TABLE journal_event (event_id uuid PRIMARY KEY)');
     await prodDb.query("INSERT INTO journal_event VALUES ('018f5f6e-0000-7000-8000-000000000001')");
