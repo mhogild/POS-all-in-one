@@ -8,9 +8,8 @@
  */
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { migrate } from '../../db/migrate';
-import { createDb, type DbDriver } from '../../src/db/port';
-import { resetPublicSchema } from '../support/reset-schema';
+import type { DbDriver } from '../../src/db/port';
+import { closeTestHandles, freshTestDb } from '../support/db-handles';
 import { asOwnerWithJournalTriggersDisabled } from '../support/journal-tamper';
 import { CHAIN_HEAD_SEED } from '../../src/contract/types';
 import { chainTipSignature, walkChain, walkSegment, type ChainLink } from '../../src/signing/chain';
@@ -18,21 +17,16 @@ import { InMemoryPrivateKeyProvider } from '../../src/signing/key-store';
 import { sharedDevKeys } from './helpers/dev-certificates';
 import { createRegister, createTenant, makeSigner, recordTransaction } from './helpers/journal-fixture';
 
-const drivers: DbDriver[] = [];
 
 async function migratedDb(): Promise<DbDriver> {
-  const db = await createDb();
-  drivers.push(db);
-  // GUARDED (D-13, R-3): asks this connection what it is, and refuses unless it is PGlite,
-  // its current_database() is a test database, or the opt-in is exactly 1. See
-  // `tests/support/reset-schema.ts`.
-  await resetPublicSchema(db);
-  await migrate(db);
+  // Reset + migrate on the OWNER handle; the test runs as the APP (pos_app on Postgres).
+  // The reset is GUARDED (D-13, R-3). See `tests/support/db-handles.ts`.
+  const { app: db } = await freshTestDb();
   return db;
 }
 
 afterEach(async () => {
-  while (drivers.length > 0) await drivers.pop()?.close();
+  await closeTestHandles();
 });
 
 let keys: ReturnType<typeof sharedDevKeys>;
@@ -246,8 +240,8 @@ describe('the walk detects a broken chain rather than reporting it sound', () =>
     // This is the table OWNER tampering: since O-4 unit 1 the database refuses this UPDATE, so the
     // test disables the two O-4 triggers by name first — what an owner or superuser can still do
     // today. The chain is what DETECTS an edit that got past the database.
-    await asOwnerWithJournalTriggersDisabled(db, 'journal_transaction', () =>
-      db.query(`UPDATE journal_transaction SET trans_amnt_in_minor = 999900 WHERE id = $1`, [
+    await asOwnerWithJournalTriggersDisabled(db, 'journal_transaction', (owner) =>
+      owner.query(`UPDATE journal_transaction SET trans_amnt_in_minor = 999900 WHERE id = $1`, [
         recorded.transactionId,
       ]),
     );
@@ -272,8 +266,8 @@ describe('the walk detects a broken chain rather than reporting it sound', () =>
     // Written as the table OWNER, past the O-4 triggers (see the drift test above); the chain
     // detects it.
     const forged = Buffer.alloc(384, 7).toString('base64');
-    await asOwnerWithJournalTriggersDisabled(db, 'journal_transaction', () =>
-      db.query(`UPDATE journal_transaction SET signature = $1 WHERE id = $2`, [
+    await asOwnerWithJournalTriggersDisabled(db, 'journal_transaction', (owner) =>
+      owner.query(`UPDATE journal_transaction SET signature = $1 WHERE id = $2`, [
         forged,
         recorded.transactionId,
       ]),
