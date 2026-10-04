@@ -55,14 +55,14 @@ move, or 3 failed gate rounds on one unit (R-8).
   RESEARCH R-1/R-6). **Verify pending — blocked by the stale lane test lock.** Residual N-1 (journal
   write built from the imported `JOURNAL_TABLES` constant evades the coarse belt) carried into U-C5.
 - **U-C5** → READY (below).
-- **U-C6** (Danish owner UI + preview) — held for a **proto FINDINGS reconciliation** first: `proto`'s
-  "For catalogue" section landed on main and differs materially (option groups with defaults, base +
-  delta prices, per-item overrides, short labels, removal presentation, `available`, ≤ 12 items per
-  category). Reconciliation phase running → `.planning/menu-catalogue/RECONCILE-PROTO.md`.
-
-- **MERGED to main e089b40 (driver, 2026-10-04):** U-C1 (`0005_catalogue` + pos_app grants) and U-C3
-  (modifiers) — review CLEARED, driver verifier PASS-WITH-NOTES on the integrated head, CI `37208194597`
-  green both legs.
+- **Proto reconciliation** — `.planning/menu-catalogue/RECONCILE-PROTO.md` (`cc36bb2`, fixes `b89fa75`;
+  D-373…D-381). Verdict: our variant model works for the till (axes project as required single
+  "variant" groups; base price derived) — no restructure, no contract bump. Adopt now: short labels,
+  default value/option (+ fallback), removal presentation (set-at-create, min 0, deltas 0), `available`
+  (*Kan sælges*), ≤ 12-per-category warning. Defer: per-item overrides, colourToken, size-dependent
+  modifier price, `inlineVariantGroupId` (UQ-1). Plan check **PASS-WITH-FIXES**, all 10 fixes applied.
+- **U-C7** (additive migration `0006_catalogue_presentation` + 8 setters + till-view fields) — building
+  off U-C4 `a067293`. Then **U-C6** (owner UI on U-C5 + U-C7, KR1.3 T1–T4 verifier run).
 
 ## READY TO MERGE
 ### U-C2 · categories, products, axes, variants, prices + price history
