@@ -24,9 +24,11 @@
 | 6 | catalogue · U-C1 schema `0005` + U-C3 modifiers (U-C3 contains U-C1) | `d2e15af` · `6a88cce` | `integrate/catalogue-1` | `37208194597` ✅ | merged → `main` `e089b40` (driver verifier PASS-WITH-NOTES 61/61) |
 | 7 | catalogue · U-C2 products/variants/prices + U-C4 till view, listArticles, seed (U-C4 contains U-C2) | `a067293` | `integrate/catalogue-2` | `37213907088` ✅ | merged → `main` `e8ab8ab` |
 | 8 | catalogue · U-C5 admin HTTP shell (alone: root package.json + tsconfig.json) | `601f9cb` | `integrate/catalogue-3` | `37219862980` ✅ | merged → `main` `c3b3a2c` |
-| 9 | saft · S-U-A master-data schema (alone: migration `0006` + contract 1.10.0) | `7e4ed6f` (CI `37219321096`) | `integrate/saft-sua` | pending | integrating |
+| 9 | saft · S-U-A master-data schema (alone: migration `0006` + contract 1.10.0) | `7e4ed6f` (CI `37219321096`) | `integrate/saft-sua` | `37221356821` ✅ | merged → `main` `29caa5b` |
+| 10 | saft · A-U-1 articles adapter (before S-U-6; no migration/contract) | `04d3ad1` (CI `37227260769`) | `integrate/saft-au1` | pending | integrating |
 
 ## Log
+- 2026-10-04 — saft S-U-A merged (`29caa5b`, contract 1.10.0). Integrating A-U-1; no union duplicates this time (R-9 holding).
 - 2026-10-04 — catalogue U-C5 (admin, localhost-only) merged (`c3b3a2c`): all item-3 build units on `main`. Integrating saft S-U-A; union merge duplicated D-300…D-307 (identical, later copies removed) → R-9. R-10 added for the node_modules-junction hazard.
 - 2026-10-04 — catalogue U-C2+U-C4 merged (`e8ab8ab`). Integrating U-C5 (admin). saft S-U-A (`0006`) in its own CI.
 - 2026-10-04 — catalogue U-C1+U-C3 merged (`e089b40`). saft relaunched for schema units. Lane decision ranges re-issued (D-218). Integrating catalogue U-C2+U-C4.
