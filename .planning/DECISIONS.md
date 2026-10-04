@@ -4226,3 +4226,17 @@ artifact that reaches `main`.
   in-flight `ServerResponse` (mirrors Node's default), else destroys the socket; the chunked-overflow
   test is made deterministic over a raw socket.
 - **Reversal cost:** low. **Confidence:** high.
+
+## D-218 · Second decision-ID ranges for lanes; catalogue U-C2 + U-C4 integrate on the lane verifier's evidence
+**Date:** 2026-10-04 · **Phase:** integration (R-5) · **Source:** saft STATUS (range D-190…D-209 exhausted); catalogue READY entries
+**Decided:** (1) New reserved ranges: `saft` D-300…D-349, `catalogue` D-350…D-399; the driver keeps D-210…D-299.
+(2) `integrate/catalogue-2` merges U-C4 `a067293` (contains U-C2) plus `lane/catalogue`. No migration, no contract
+change (`git diff origin/main...a067293` touches neither). `git diff a067293 HEAD -- . ':!.planning'` is **empty**, so
+the integrated code is byte-identical to the head the lane's verifier passed (U-C4 PASS-WITH-NOTES incl. a real
+`finaliseSale` and byte-identical receipts after catalogue edits; U-C2 PASS) — unlike D-217, no driver re-verify is
+owed. The docs NIT from the catalogue-1 review (SAFT-SUFFICIENCY naming `listArticles` before it existed) is resolved
+by this merge; ROADMAP's stale item-16 line is corrected.
+**Because:** Ranges ran out mid-run; a verified artifact identical to the integrated one is the gate's evidence.
+**Alternative not taken:** Re-verifying identical code — cost without new information.
+**Reversal cost:** cheap.
+**Confidence:** high.

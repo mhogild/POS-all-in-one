@@ -54,7 +54,9 @@ live state is `.planning/lanes/<name>/STATUS.md` (the lane owns that file; nobod
 | **`catalogue`** | Item 3, from `/discovery` through `/build` | `DISCOVERY.md` verdict | `.planning/menu-catalogue/**`, new `src/catalogue/**`, `tests/catalogue/**` | D-140…D-169 |
 | **`o4`** | SPEC O-4 — DB-level journal immutability | `RESEARCH.md` + `PLAN.md`, then trigger unit | `.planning/journal-immutability/**`, `src/journal/**`, `tools/lint/**`, `tests/journal/**` | D-170…D-189 |
 | **`saft`** | Item 16 — SAF-T writer: research, plan, schema-free units | `RESEARCH.md` + `PLAN.md`, then XSD-validation harness | `.planning/saft-export/**`, new `src/export/**`, `tests/export/**` | D-190…D-209 |
-| **driver** | integration, merge queue, ROADMAP/RUN/CLAUDE.md | this file | everything not owned above | D-113…D-119, D-210+ |
+| **driver** | integration, merge queue, ROADMAP/RUN/CLAUDE.md | this file | everything not owned above | D-113…D-119, D-210…D-299 |
+
+**Second ranges (D-218, 2026-10-04 — first ranges exhausted):** `saft` **D-300…D-349** · `catalogue` **D-350…D-399**.
 
 ---
 
