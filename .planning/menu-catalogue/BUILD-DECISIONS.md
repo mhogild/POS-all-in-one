@@ -265,3 +265,13 @@ number; this file is then kept as the provenance trail, not edited.
   errors so every response carries the security headers.
 - **Why:** dedicated security review of U-C5 (no S-1 finding; REQUEST-CHANGES on a red test + 4
   hardening items). **Reversal cost:** low. **Confidence:** high.
+
+## DC-23 · Correction to DC-22's wording; U-C5 nits
+- **Correction:** DC-22 said the `clientError` handler makes "every response carry the security
+  headers". It does not: Node's own `requireHostHeader` 400 (HTTP/1.1 without `Host`) is written by
+  Node before any handler and carries none — read DC-22 as "every response **except Node's own no-Host
+  400**" (empty body, fails closed). PLAN AC-20 annotated with the amended CSP.
+- **Decision (re-review nits):** `onClientError` writes its raw 400 only when the socket has no
+  in-flight `ServerResponse` (mirrors Node's default), else destroys the socket; the chunked-overflow
+  test is made deterministic over a raw socket.
+- **Reversal cost:** low. **Confidence:** high.
