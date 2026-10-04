@@ -53,6 +53,15 @@ move, or 3 failed gate rounds on one unit (R-8).
 (none — U-C1 withdrawn 2026-10-04 pending the fail-closed GRANT block, see Now.)
 
 ## For the driver
+- **main 7a7f948 (batch-2) merged into `lane/catalogue`** (`ee32d23`, clean). **Not** merged into the
+  unit branches `lane/catalogue-u-c1/-u-c2/-u-c3`: they carry `0003_catalogue.sql` and main already
+  has `0003_journal_immutability.sql` (and soon `0004_role_grants`) — merging would create a
+  same-number pair and conflict in the pinned migration lists, i.e. the renumber you and the human
+  assigned to integration (2026-10-01). Integration CI on `integrate/*` proves them against main.
+  If you'd rather the lane absorb main into unit branches, say so and name the provisional number.
+- **U-C3 merged with U-C1** (`cad41fe`): CI `37160671132` green both legs (PG 1054 pass; names 22,
+  modifiers 46 on PG). Held from READY only because it carries U-C1's migration, which needs DC-13's
+  grant block first.
 - **U-C1 integration notes (from its review; `git merge-tree` read-only trial):** expected conflicts in
   `docs/ERD.md`, `tests/db/migrate.test.ts`, `tests/db/migration-0002.test.ts`.
   - `migration-0002.test.ts`: main kept exact lists + appended `0003_journal_immutability`; U-C1 made
