@@ -4447,6 +4447,23 @@ by this merge; ROADMAP's stale item-16 line is corrected.
 **Reversal cost:** cheap.
 **Confidence:** high.
 
+## D-382 · U-C7 build judgement calls (presentation fields)
+- **Decision:** (1) `setDefaultModifierOption(…, null)` clears on any group of the company without the
+  eligibility check (a clear is harmless; ineligible groups carry no flag); foreign/unknown group →
+  `NOT_FOUND`. (2) Its check order: option membership first (unlocked) → `NOT_FOUND` for another group's
+  option; archived option of this group → `DEFAULT_NOT_ALLOWED` (as AC-28's axis rule); then group
+  eligibility (archived / removal / not 1/1) → `DEFAULT_NOT_ALLOWED`. (3) Unknown `presentation` at
+  create → `INVALID_RULE` with a Danish message (frozen code list; no new code). (4) Non-boolean to
+  `setProductAvailable`/`setOptionAvailable` → plain `TypeError` (developer error). (5) `setOptionDelta`
+  reads the group's `presentation` without a lock (immutable after create, D-381). (6) Short-label
+  setters take the same locks as the matching rename; `setDefaultAxisValue` locks product → axis
+  `FOR UPDATE` (swap step 1). (7) Short labels on archived rows accepted (as rename). (8) Till view: a
+  flagged value not listed (no emitted variant / archived) counts as "no flag" → first listed value.
+  (9) Till view drops a variant whose value ids don't line up with the product's axes/active values read
+  in the same call (tolerates a concurrent edit). (10) Existing tests `modifiers.test.ts` (OptionRow key
+  list) and `selection.test.ts` (TillOption fixture) edited, forced by the additive types.
+- **Why:** U-C7 build where RECONCILE-PROTO §6 was silent. **Alternative:** new error codes for (3)/(4)
+  — rejected, the code list is frozen. **Reversal cost:** low. **Confidence:** high.
 ## D-309 · A-U-1 articles adapter: through catalogue's `listArticles`, current names, no `artGroupID`, no contract bump
 **Date:** 2026-10-04 · **Phase:** plan (lane `saft`, A-U-1) · **Source:** PLAN §6.2 J-28…J-33; DoR check (38f30c4) PASS-WITH-FIXES
 **Decided:** `productionMasterData` fills `SaftMasterData.articles` by calling catalogue's public `listArticles(appendOnly(db), companyId)` — no `catalogue_` SQL in `src/export`. The map holds every company article (archived included); the file still emits only articles the journal references; an `art_id` with no catalogue article stays gap `CAT`. `artID` verbatim; `dateOfEntry` = Copenhagen date of `created_at` (always DB `now()` at insert; art ids are generated, so no article can post-date a sale referencing it); `artDesc` = the **current** name, untruncated (advisor question S5-10: must it be the name at sale time?); `artGroupID` **omitted** (it must point at a basicType 04 row the writer does not emit; `minOccurs 0`). The production SQL spy allows `name` only in catalogue statements; `employee` stays banned everywhere. No contract bump; CONTRACT.md gains one current-state sentence.
@@ -4475,6 +4492,20 @@ arrives with item 5 — are the conditions of this merge; widening any of them i
 **Reversal cost:** cheap — delete `apps/catalogue-admin` and the script.
 **Confidence:** high.
 
+## D-383 · U-C7 review notes accepted (amends D-382)
+- **Decision:** accept, not fix, in item 3: (N-1) `archiveModifierGroup` does not clear option default
+  flags — restoring the group restores its default; the till view hides archived groups. (N-2, adds to
+  D-382(9)) the till view's silent drop of a variant misaligned by a concurrent edit can briefly hide a
+  whole product during a read-time race — acceptable for a read. (N-5, for item 4) AC-32's fallback is
+  per default **tuple**: with one axis flagged and a sparse partner axis, `defaultVariantId` may fall back
+  to the first variant although a variant carrying the flagged value exists — spec-conformant (D-381);
+  item 4 must not assume each axis's own flag survives. Nits N-3 (duplicated boolean guard) and N-4
+  (tenant-c2 malformed-company sweep omits the five new setters; they refuse via `isUuid` in the lock
+  helpers) are left for U-C6 or later. **§1 judgement recorded:** U-C7's column-level UPDATE grants for
+  `pos_app` on catalogue presentation columns follow D-365's pattern, narrow rather than widen (no grant
+  on `presentation`, with a 42501 refusal test), touch no auth/journal/role/secret — **no stop owed**.
+- **Why:** U-C7 review PASS-WITH-NOTES, CI `37221271201` green both legs (verified by the lead from the
+  run log). **Reversal cost:** low. **Confidence:** high.
 ## D-220 · saft S-U-A integrates as `0006` / contract 1.10.0; decisions on planning branches only (R-9); no node_modules junctions (R-10)
 **Date:** 2026-10-04 · **Phase:** integration (R-5) · **Source:** saft READY entry and driver notes; union-merge duplicate (second time)
 **Decided:** Integrate `lane/saft-sua` @ `7e4ed6f` alone — migration `0006_saft_master_data` and contract
@@ -4492,6 +4523,61 @@ through the link (lane saft's J-10, repaired there). CLAUDE.md gains saft's four
 **Reversal cost:** cheap.
 **Confidence:** high.
 
+## D-384 · U-C7 absorbs main and renames its migration to `0007_catalogue_presentation.sql`
+- **Decision:** after `saft` S-U-A merged `0006_saft_master_data` (main 29caa5b, contract 1.10.0), U-C7
+  merges main and `git mv`s its migration `0006_catalogue_presentation.sql` → `0007_…`, updating every
+  pin (migrate.test lists + `7n`, role-separation matrix/7d, ERD, migration header); PRIVILEGE_MATRIX
+  keeps both saft's and the catalogue's entries. No contract bump from U-C7.
+- **Why:** same reasoning as D-364 (DC-15) — a same-number pair conflicts in the pinned migration lists,
+  and only a merged branch can prove the grants against main's PRIVILEGE_MATRIX; the driver's message
+  gives "next free migration 0007". **If the classifier refuses the rename:** stop; it goes to the human.
+- **Reversal cost:** low (the driver can still renumber at integration). **Confidence:** high.
+
+## D-385 · U-C6 owner-UI build calls (amends D-370's "a write must redirect")
+- **Decision:** (1) A refused write answers **400 with the form re-rendered** (posted values, Danish
+  `messageDa` beside the field, `aria-invalid`, `autofocus`); success stays 303 (PRG). `server.ts`
+  enforces write → 303 or 400 page, read → 200 page only. (2) No live character counter on short labels
+  (CSP `script-src 'none'`): `maxlength`, a "Højst N tegn" hint and server refusal instead — AC-35's
+  counter is met by static means. (3) CSS stays inlined (D-370). (4) `:has()`/`:target` replace JS for
+  show/hide and preview panels. (5) A product's attached groups are read via `getTillView` (no service
+  read of links); a product not in the till shows a note instead. (6) Price input tolerates a trailing
+  "kr"/"kr." and ",-" before `parseDanishPrice` ("42.50" still refused); an empty option price = 0,00.
+  (7) UA-1 preset radios are `required` with none preselected. (8) "Standard" in the admin marks the
+  owner's flag; the preview marks the till's effective default; when they differ both pages show a
+  Danish hint (D-383 N-5). (9) Tile-limit warning on overview/category/product/preview, never refuses.
+  (10) Multi-field forms call several services: prices are parsed first, but a later refusal can leave
+  earlier fields saved, and the re-rendered page shows that saved state; the price table is
+  all-or-nothing. (11) An inline-created group is attached in a second call; if the attach fails the
+  group still exists. (12) The owner sees VAT as "Moms 25 %"; the class label ("Moms 25%") stays for the
+  receipt. (13) Not built in item 3: admin re-ordering of axis values, options and a product's groups;
+  archiving a single variant (archiving a value covers it).
+- **Why:** U-C6 build within D-168/D-370…372 and no-JS CSP. **Alternative to (10):** one transactional
+  multi-field service per form — larger service surface; revisit if KR1.3 sessions show confusion.
+- **Reversal cost:** low. **Confidence:** medium-high (10, 13 are usability bets, measured by KR1.3).
+
+## D-386 · U-C6: forms validate first and tell the truth about partial saves (amends D-385(10)/(11))
+- **Decision:** every multi-field admin write validates all inputs (names via `normaliseName`, prices,
+  short labels) before any service call, so an input refusal saves nothing; if a service still refuses
+  after earlier steps committed, the summary says exactly that ("Det markerede felt blev ikke gemt.
+  Resten er gemt."). An inline group whose attach fails redirects to the new group's page with a
+  "created, not attached" flash instead of re-showing the create form.
+- **Why:** U-C6 security review F1 — a whitespace name plus a price change answered "nothing saved" while
+  the new price was already live from the next sale: a misleading statement about money to the owner.
+  **Alternative:** one transactional multi-field service per form — not in U-C6's scope (`src/`).
+- **Reversal cost:** low. **Confidence:** high.
+
+## D-387 · U-C6 multi-field saves are one transaction; admin may import the pure `names` module (amends D-386)
+- **Decision:** option / axis-value / category saves run all their service steps inside one
+  `db.transaction` (`FieldErrors.allOrNothing`; the Db port joins an enclosing transaction, as
+  `seedCafeProve` already relies on) — the first refused step rolls everything back, so D-386's
+  "partial save" summary is never needed; every refused form says "Intet er gemt. Ret det markerede
+  felt, og prøv igen." Prices are parsed before the transaction. The admin imports `normaliseName`
+  directly from `src/catalogue/names` (pure; imports only `errors.ts`) to put name refusals on the
+  right field, and copies the axis/group name bounds (40/80, D-165) with a comment — DC-17/D-366 kept
+  `normaliseName` out of the barrel. The unused `kategori` flash key is removed (U-C5 pins `/`).
+- **Why:** stronger than validate-first: it also covers refusals only the service detects (duplicate
+  value names). **Alternative:** export `normaliseName` from the barrel — a `src/` change outside U-C6.
+- **Reversal cost:** low. **Confidence:** high, pending the Postgres CI leg (pool join semantics).
 ## D-311 · S-U-6: SAFT-SUFFICIENCY §6.4 `eventType` cell no longer names `journal_event.saft_predefined_basic_id` as a carrier
 **Date:** 2026-10-04 · **Phase:** build (lane `saft`, S-U-6, `lane/saft-su6` `e2bbfd9`) · **Source:** coder deviation; code review finding 1
 **Decided:** The §6.4 row for `event/eventType` is reworded so its "Carried by" cell names only `journal_event.saft_event_type` (the pointer, NOT NULL from S-U-6) — not the nullable `journal_event.saft_predefined_basic_id`. This is visible here because the change also takes that column out of the sufficiency test's "a mandatory element never rests on a nullable column" check (`saft-sufficiency.test.ts:708-727`).
