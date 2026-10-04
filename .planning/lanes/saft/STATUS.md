@@ -1,24 +1,14 @@
 # STATUS — lane `saft`
 
 ## Now
-**Phase 2 (relaunched 2026-10-04): schema units.** Gate met — `0005_catalogue` on `main` `e089b40`; `lane/saft` = `main` + planning.
-- **Building:** **S-U-A** = PLAN §6 S-U-1 + S-U-2 + S-U-3 in one migration `0006_saft_master_data` (number final at integration):
-  `company.tax_registration_country`, `fiscal_year`, `accounting_period`, `company_address`, `location_address`, `saft_basic`;
-  `pos_app` SELECT-only + PRIVILEGE_MATRIX; `productionMasterData` reads them. Closes gaps F-4, F-5, FISCAL_YEAR, PERIODS, BASIC_DESC.
-  Spec: PLAN §6.1 (`7de6f80` + DoR fixes `e8e9116`). DoR review **PASS-WITH-FIXES → fixes applied → READY**. Decisions D-301…D-307. **Phase: S-U-A READY TO MERGE (below).** Next: A-U-1 (articles adapter, via `listArticles` now on `main` `e8ab8ab`) once S-U-A is in — both change `productionMasterData`; then S-U-6.
-  - Unit branch `lane/saft-sua`, head **`7e4ed6f`** (on `lane/saft` `a53a0d8`). Commits `dfb8048` migration · `3fde747` productionMasterData · `0b54aa3` AC tests · `1201bf3` ERD/SAFT-SUFFICIENCY · `dec7d99` CONTRACT 1.10.0 · `7e4ed6f` review nits.
-  - Local (PGlite): tests/export + tests/db + tests/compliance 732 passed / 14 skipped (gate B skipped, `PYTHON_V109` unset); other dirs 1048 passed; tsc + lint:append-only clean.
-  - Review: **APPROVE-WITH-NITS** on `dec7d99` → nits 1/4/5 fixed, nit 2 → D-308, nit 3 → driver → round 2 **APPROVE** on `7e4ed6f`.
-  - Verify: **PASS** on `7e4ed6f` (PGlite) — fresh + idempotent migrate; unseeded 15 gaps = AC-16.11; seeded 6 gaps = AC-16.12 (CAT ×2, F-6, PAYMENT_PREDEFINED ×2 owner advisor, SOFTWARE_COMPANY_NAME); with TEST-ONLY software/employees/articles + predefined journal → XML whose master data all came from the verifier's own DB seed; **gate A valid** on the kept file; every negative probe refused (infinity/BC/24:00/label regex 23514, `1xxxx` basic_id 23514, cross-type duplicate 23505, cross-tenant 23503, 'XX' → TypeError no file); two-fiscal-year window → FISCAL_YEAR gap, no XML.
-  - CI `37219321096` on `7e4ed6f`: success, both legs (see READY).
-- **Not built, and why:**
-  - S-U-4 `vat_code` — **dropped** (J-17): catalogue's `vat_code` '1'/'0' + our minted `VAT<bp>` cover it; `vatDesc` is optional, closes no gap.
-  - S-U-6 `saft_event_type` NOT NULL — **queued behind S-U-A's merge** (J-18): one open schema branch per lane (R-2), and it alters a journal table under 0003's triggers — kept isolated.
-  - S-U-5 employee names — **queued on item 5** (staff; S-3 check before real names flow).
-  - A-U-1 articles adapter — **queued on catalogue U-C4 `listArticles`** (the adapter reads through catalogue's reader, not its tables).
-- Decision range: **D-300…D-349** (driver, 2026-10-04). D-300 adopts phase-1 J-1…J-15; PLAN §6.1 J-ids stay as plan notes.
+**Phase 2: A-U-1 and S-U-6 building in parallel** (S-U-A merged — `main` `29caa5b`, `0006`, contract 1.10.0, CI `37221356821`).
+- **A-U-1** articles adapter — **READY** (below) — `lane/saft-au1` off `origin/main` `29caa5b`; PLAN §6.2, D-309. No schema, no contract bump. Integrates first.
+- **S-U-6** `saft_event_type` NOT NULL — `lane/saft-su6` off `origin/main` `29caa5b`; PLAN §6.3, D-310. Migration `0007`, contract 1.11.0. Integrates alone, after A-U-1.
+- Unit branches carry no `.planning/` edits (R-9); own `npm ci` per worktree (R-10); one local test process at a time via a shared `mkdir` lock.
+- Left queued: **S-U-5** employee names (item 5). Dropped: S-U-4 (D-301).
 
 ## Done
+- **S-U-A** (phase 2) — `lane/saft-sua` `7e4ed6f` (CI `37219321096`); merged to `main` `29caa5b` (integration CI `37221356821`). D-301…D-308.
 - **Landed on `main` `7a7f948` (batch-2):** U-1 harness (`ecd7462`) + U-2a export stub (`c9ac595`). Merged `main` into `lane/saft` and `lane/saft-u2d` (`1bee1ab`: tsc clean, `tests/export/` 283 passed / 3 skipped locally, PGlite).
 - D-190 — item 16 enters at research; the ROADMAP's "Done when" + BRIEF are the spec (`f26f432`).
 - Research — `.planning/saft-export/RESEARCH.md` (`a47be23`).
@@ -38,15 +28,14 @@
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
-- **S-U-A · SAF-T master data schema (migration `0006_saft_master_data`, contract 1.10.0)** — **integrates alone** (migration + contract bump, R-5/D-213).
-  - Unit branch **`lane/saft-sua`**, head **`7e4ed6f`** (based on `main` `e089b40` via `lane/saft` `a53a0d8`). Trial merge with `main` `e8ab8ab` is clean; `main`'s code delta is catalogue-only (no shared non-`.planning` file). Head left at the CI-proven sha on purpose — your integrate branch merges `main`.
-  - Planning head: **`lane/saft`** at the commit carrying this line (PLAN §6.1, D-300…D-308; `main` `e8ab8ab` merged in, DECISIONS union checked: no removed lines, no duplicate headings).
-  - CI **`37219321096`** on `7e4ed6f`: success. PGlite leg 61/61 files; **Postgres 17 leg (as `pos_app`) 61/61 files**, `role-separation` 107 tests / 1 skipped (PG-only privilege checks ran, fail-closed matrix incl. the 5 new tables); AC-16.12 and AC-16.13 ran on both legs; **gate B EXECUTED** on both legs (`[E2E …]` and AC-16.13 DB-master file), `networkAttempts=[]`, zero findings outside the frozen certificate allow-list.
-  - Review: **APPROVE** (round 2 on `7e4ed6f`; round 1 APPROVE-WITH-NITS on `dec7d99` → nits 1/4/5 fixed, 2 → D-308, 3 → you, below). DoR plan review PASS-WITH-FIXES → fixed (`e8e9116`).
-  - Verify: **PASS** on `7e4ed6f` (PGlite) — the verifier's own `VERIFIER-DB` seed; gate A valid on a kept file; every negative probe refused; production gaps 15 unseeded → 6 seeded (AC-16.11/16.12).
-  - Shared files (R-2): `db/migrations/0006_saft_master_data.sql` (renumber if needed — sites in PLAN §6.1.5), `tests/db/{migrate,role-separation}.test.ts`, `docs/{ERD,CONTRACT,SAFT-SUFFICIENCY}.md`, `src/contract/types.ts` (`CONTRACT_VERSION` 1.10.0), `tests/compliance/saft-sufficiency.test.ts`. No `package.json`/CI change.
-  - **Contract 1.10.0 (D-303, D-306):** `SaftMasterData.company.taxRegistrationCountry` optional; `productionMasterData(db, {companyId, fromDate, toDate}, software)` — **breaks callers** (tests only today); `company` gains `tax_registration_country`.
-  - **What it is not:** still no real SAF-T file in production — remaining gaps CAT (A-U-1), F-6 (S-U-5/item 5), PAYMENT_PREDEFINED (advisor, D-304), SOFTWARE_COMPANY_NAME (the human). Unproven: verifier ran PGlite only (Postgres proven by CI tests, not by a smoke run).
+- **A-U-1 · SAF-T articles adapter (via catalogue `listArticles`)** — no migration, **no contract bump** (one current-state sentence in CONTRACT.md). **Integrate before S-U-6** (D-310/J-38); may batch with nothing that touches `src/export/**`, `tests/export/**` or `docs/{CONTRACT,SAFT-SUFFICIENCY}.md`.
+  - Unit branch **`lane/saft-au1`**, head **`04d3ad1`** (off `main` `29caa5b`; no `.planning/` files — R-9).
+  - Planning head: **`lane/saft`** at the commit carrying this line (PLAN §6.2, D-309).
+  - CI **`37227260769`** on `04d3ad1`: success — PGlite 81/81 files; **Postgres 17 as `pos_app` 81/81**; gate B EXECUTED on both legs on three files (E2E, DB-master-data, **catalogue-articles**), `violations=0`, `networkAttempts=[]`. (Run `37226515144` on `36f8fbc` was cancelled by the next push — proves nothing.)
+  - Review: APPROVE-WITH-NITS on `36f8fbc` (tautological dateOfEntry check, docstring, wording) → fixed → round 2 **APPROVE** on `04d3ad1`.
+  - Verify: **PASS** on `36f8fbc` (PGlite; catalogue built through its public services; GHOST is the only CAT gap; 4 referenced articles emitted incl. archived-but-sold and superseded; unsold/other-company absent; no `artGroupID`; dateOfEntry checked independently; gate A valid; rename-after-sale shows the current name, D-309/S5-10). Delta `36f8fbc..04d3ad1` is tests + a docstring only: review-approved and CI-green, not re-smoke-tested.
+  - Unproven: verifier ran PGlite only (Postgres proven by CI's tests).
+- **S-U-6** — review APPROVE (r2, `35a6fb4`), verify PASS (`e2bbfd9`; delta = test lexer + ERD comma); **CI `37227581513` on `35a6fb4` running** — READY entry follows when green.
 
 ## For the driver
 - **At S-U-A's integration:** `CLAUDE.md` *Current state* still says "Contract **v1.9.0**, migrations through `0005`" — becomes 1.10.0 / `0006` (or the renumbered file). Review nit 3.
@@ -99,7 +88,7 @@ S5-1 (sale→11001; corrections→11009 vs 11013/11006), S5-2 (event mapping; a 
 code), S5-3 (may events with no operator use a "system" employee? default: no — they are reported as
 gaps), S5-4 (is v1.5.3 or v2.0 of the technical description in force — D-112), S5-5 (one export =
 whole CVR incl. training and voided sales?), S5-6 (`standardVatCode` `0` covers both exempt and
-zero-rated — acceptable?), S5-7 (does a zero-total sale need a `payment` element? today gap `NO_PAYMENT`, J-14), S5-8 (with training/voided excluded, a filtered sale's finalised event blocks the export — J-11). S5-9 (phase 2, J-21: re-exporting an old window shows the company/location address that is current *today*, not the one valid then — acceptable, or must address history be kept?).
+zero-rated — acceptable?), S5-7 (does a zero-total sale need a `payment` element? today gap `NO_PAYMENT`, J-14), S5-8 (with training/voided excluded, a filtered sale's finalised event blocks the export — J-11). S5-9 (phase 2, J-21: re-exporting an old window shows the company/location address that is current *today*, not the one valid then — acceptable, or must address history be kept?). S5-10 (phase 2, D-309: an article's `artDesc` is its *current* catalogue name, not the name at sale time — acceptable?).
 **On yes:** nothing changes until the advisor answers; then we edit the table. **On no:** tell us
 which reading to use instead.
 **Kept moving meanwhile:** harness and writer build against the injected table.
