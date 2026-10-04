@@ -1,7 +1,7 @@
 # STATUS — lane `proto`
 
 ## Now
-**Lane exit reached — stopped.** BRIEF exit met: prototype READY TO MERGE, `SESSION-KIT.md` + `FINDINGS.md`
+**Lane exit reached — stopped; U-P1 merged (`7a7f948`).** BRIEF exit met: prototype READY TO MERGE, `SESSION-KIT.md` + `FINDINGS.md`
 written, "For catalogue" section in `FINDINGS.md`. Nothing in flight. The lane resumes only if the driver reports
 an integration problem, or after the human's round-1 sessions (round-2 changes would be a new unit).
 
@@ -21,22 +21,8 @@ an integration problem, or after the human's round-1 sessions (round-2 changes w
   `git worktree remove --force` after the merge. `pos-worktrees/proto-u1` is the unit's build worktree.
 
 ## READY TO MERGE
-- **U-P1 — checkout prototype** · unit branch **`lane/proto-u1`** · head **`ad01fb4`**
-  (`ad01fb4cbde8da13fc14d9c8f4f31b00ec9a0102`) · planning head: the **`lane/proto`** head carrying this STATUS
-  (adds D-132 + a FINDINGS note + this STATUS on top of what `ad01fb4` already carries; planning-only).
-  - **CI `36920429615`** green on **both legs** at `ad01fb4` (PGlite 39/39 files, Postgres 17 39/39 files).
-    Root CI does not run the app's own tests (D-120); those ran in the verifier gate: vitest 120/120 at `ad01fb4`.
-  - **Review: APPROVE WITH NITS** (round 4; the LOW is logged as D-132, the NIT is in D-132's revisit note).
-  - **Verify: PASS** (round 4, headless Chromium at 1180×820 and 1024×768: O4 in A and B scored 0 discrepancies;
-    relabel after sale; blocked-tap feedback without replay; ⋯ dialog; void mock only "Luk"; no page scroll;
-    requests only to 127.0.0.1).
-  - R-8: 1 failed gate round (r3) of 3.
-  - Scope: adds `apps/checkout-proto/**` and `.planning/checkout-prototype/**`, plus lane STATUS and DECISIONS
-    D-120…D-132. **No migration, no contract bump, no root package/lockfile/tsconfig/CI change.**
-    `git diff origin/main ad01fb4 -- . ':!apps' ':!.planning'` is empty.
-  - Tripwires: D-107 honoured (no import outside the app, nothing `correction`; the void is a labelled UI-only
-    mock with only "Luk"). S-4 honoured (Vite binds 127.0.0.1 with strictPort; no deploy or tunnel). S-3 honoured
-    (participant code `^P\d{2}$` only, no userAgent, no free text).
+(none open.) **U-P1 MERGED** to `main` in batch-2 (`7a7f948`, 2026-10-04): unit head `ad01fb4` and planning head
+`fcc482d` are both ancestors of `main`. `lane/proto` merged `origin/main` afterwards and has no diff against it.
 
 ## For the driver
 - **Next for the human (S-3, not the team's):** recruit 5 baristas + 2 owner-operators, approve or adapt the consent
