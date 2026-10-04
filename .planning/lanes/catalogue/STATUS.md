@@ -61,8 +61,8 @@ move, or 3 failed gate rounds on one unit (R-8).
   default value/option (+ fallback), removal presentation (set-at-create, min 0, deltas 0), `available`
   (*Kan sælges*), ≤ 12-per-category warning. Defer: per-item overrides, colourToken, size-dependent
   modifier price, `inlineVariantGroupId` (UQ-1). Plan check **PASS-WITH-FIXES**, all 10 fixes applied.
-- **U-C7** (additive migration `0006_catalogue_presentation` + 8 setters + till-view fields) — building
-  off U-C4 `a067293`. Then **U-C6** (owner UI on U-C5 + U-C7, KR1.3 T1–T4 verifier run).
+- **U-C7** (additive migration `0006_catalogue_presentation` + 8 setters + till-view fields) — built
+  `a9e30e2` on main e8ab8ab (D-382); local PGlite green; review (incl. grants tripwire) + CI running. Then **U-C6** (owner UI on U-C5 + U-C7, KR1.3 T1–T4 verifier run).
 
 ## READY TO MERGE
 ### U-C5 · catalogue admin HTTP shell (unauthenticated, loopback-only — D-168)
@@ -87,6 +87,7 @@ move, or 3 failed gate rounds on one unit (R-8).
   `DATABASE_URL` set, no files written. Not covered: the generic 500 page (not triggerable from outside).
 
 ## For the driver
+- **CLAUDE.md** says "migrations through `0005`" — bump when U-C7's `0006_catalogue_presentation` merges.
 - **Item 3 is NOT down to U-C5.** Remaining after U-C5: **U-C7** (additive migration
   `0006_catalogue_presentation` + setters + till-view fields — proto FINDINGS reconciliation,
   RECONCILE-PROTO.md, D-373…D-381) and **U-C6** (Danish owner UI + preview, KR1.3 T1–T4 verifier run =

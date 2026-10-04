@@ -4379,3 +4379,21 @@ by this merge; ROADMAP's stale item-16 line is corrected.
 **Alternative not taken:** Re-verifying identical code — cost without new information.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-382 · U-C7 build judgement calls (presentation fields)
+- **Decision:** (1) `setDefaultModifierOption(…, null)` clears on any group of the company without the
+  eligibility check (a clear is harmless; ineligible groups carry no flag); foreign/unknown group →
+  `NOT_FOUND`. (2) Its check order: option membership first (unlocked) → `NOT_FOUND` for another group's
+  option; archived option of this group → `DEFAULT_NOT_ALLOWED` (as AC-28's axis rule); then group
+  eligibility (archived / removal / not 1/1) → `DEFAULT_NOT_ALLOWED`. (3) Unknown `presentation` at
+  create → `INVALID_RULE` with a Danish message (frozen code list; no new code). (4) Non-boolean to
+  `setProductAvailable`/`setOptionAvailable` → plain `TypeError` (developer error). (5) `setOptionDelta`
+  reads the group's `presentation` without a lock (immutable after create, D-381). (6) Short-label
+  setters take the same locks as the matching rename; `setDefaultAxisValue` locks product → axis
+  `FOR UPDATE` (swap step 1). (7) Short labels on archived rows accepted (as rename). (8) Till view: a
+  flagged value not listed (no emitted variant / archived) counts as "no flag" → first listed value.
+  (9) Till view drops a variant whose value ids don't line up with the product's axes/active values read
+  in the same call (tolerates a concurrent edit). (10) Existing tests `modifiers.test.ts` (OptionRow key
+  list) and `selection.test.ts` (TillOption fixture) edited, forced by the additive types.
+- **Why:** U-C7 build where RECONCILE-PROTO §6 was silent. **Alternative:** new error codes for (3)/(4)
+  — rejected, the code list is frozen. **Reversal cost:** low. **Confidence:** high.
