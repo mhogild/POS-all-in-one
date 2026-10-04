@@ -251,6 +251,9 @@ green on PG17. Before then, docs on the branch describe the branch.
 
 ## 3. U-O4-2 — role separation (PLAN ONLY; stops at S-1 + S-2)
 
+> **2026-10-01: answered YES (D-185) and superseded by the frozen build contract `PLAN-U2.md`.** Where
+> the two differ (grant matrix, default privileges, ownership mechanism), `PLAN-U2.md` wins (D-187…D-189).
+
 **spec-ref:** AC-O4-7. **Not built.** It changes database permissions (S-1) and how the application authenticates
 (S-2). This section holds no secret values and designs nothing that handles real credentials.
 

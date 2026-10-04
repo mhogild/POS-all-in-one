@@ -618,8 +618,8 @@ describe('verifyStoredReceipt is strict by default (D-86)', () => {
     // which is exactly the threat the digest exists for. One bit of one byte, flipped.
     const tampered = Uint8Array.from(rendered.bytes);
     tampered[10] = (tampered[10] ?? 0) ^ 0x01;
-    await asOwnerWithJournalTriggersDisabled(db, 'rendered_receipt', () =>
-      db.query('UPDATE rendered_receipt SET bytes = $1 WHERE id = $2', [
+    await asOwnerWithJournalTriggersDisabled(db, 'rendered_receipt', (owner) =>
+      owner.query('UPDATE rendered_receipt SET bytes = $1 WHERE id = $2', [
         Buffer.from(tampered),
         RECEIPT_ID,
       ]),

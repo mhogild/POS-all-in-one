@@ -27,11 +27,10 @@
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { migrate } from '../../db/migrate';
 import { projectionDump } from '../../src/core/projections';
 import { readReplayStream, replayEvents } from '../../src/core/replay';
-import { createDb, type Db, type DbDriver } from '../../src/db/port';
-import { resetPublicSchema } from '../support/reset-schema';
+import type { Db, DbDriver } from '../../src/db/port';
+import { closeTestHandles, freshTestDb } from '../support/db-handles';
 
 import {
   aFullCancellation,
@@ -97,23 +96,21 @@ async function countRows(db: Db): Promise<Record<string, string>> {
 }
 
 let db: DbDriver;
-const drivers: DbDriver[] = [];
 
 beforeEach(async () => {
   db = await migratedDb();
 });
 
 afterAll(async () => {
-  while (drivers.length > 0) await drivers.pop()?.close();
+  await closeTestHandles();
   await closeAll();
 });
 
 /** A genuinely empty store with this company's master data provisioned. Not truncated — dropped. */
 async function emptyStoreWith(master: Map<string, Rows>): Promise<DbDriver> {
-  const target = await createDb();
-  drivers.push(target);
-  await resetPublicSchema(target);
-  await migrate(target);
+  // Reset + migrate on the OWNER handle; the test runs as the APP (pos_app on Postgres).
+  // The reset is GUARDED (D-13, R-3). See `tests/support/db-handles.ts`.
+  const { app: target } = await freshTestDb();
   await provisionMaster(target, master);
   return target;
 }

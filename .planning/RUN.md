@@ -10,16 +10,18 @@
 |---|---|---|---|---|
 | `proto` | checkout UI prototype (human direction 2026-09-15) | `lane/proto` · `../pos-worktrees/lane-proto` | `.planning/lanes/proto/BRIEF.md` | ✅ brief done 2026-10-03 (U-P1 merged in batch-2) |
 | `catalogue` | item 3 — menu & catalogue | `lane/catalogue` · `../pos-worktrees/lane-catalogue` | `.planning/lanes/catalogue/BRIEF.md` | running |
-| `o4` | O-4 — DB-level journal immutability | `lane/o4` · `../pos-worktrees/lane-o4` | `.planning/lanes/o4/BRIEF.md` | running |
+| `o4` | O-4 — DB-level journal immutability | `lane/o4` · `../pos-worktrees/lane-o4` | `.planning/lanes/o4/BRIEF.md` | ✅ brief done (U-O4-2 in integrate/o4-2) |
 | `saft` | item 16 — SAF-T writer | `lane/saft` · `../pos-worktrees/lane-saft` | `.planning/lanes/saft/BRIEF.md` | running |
 
 ## Merge queue
 | # | Lane · unit | Lane head | Integrated as | CI | State |
 |---|---|---|---|---|---|
 | 1 | o4 · U-O4-1 DB triggers | `9e0c3d4` (CI `36909591243`) | `integrate/o4-1` | `36911571405` ✅ | merged → `main` `5b6f44b` |
-| 2 | proto · U-P1 prototype; saft · U-1 harness; saft · U-2a contract stub (D-213 batch) | `ad01fb4` · `ecd7462` · `c9ac595` | `integrate/batch-2` | pending | integrating |
+| 2 | proto · U-P1 prototype; saft · U-1 harness; saft · U-2a contract stub (D-213 batch) | `ad01fb4` · `ecd7462` · `c9ac595` | `integrate/batch-2` | `37160928795` ✅ | merged → `main` `7a7f948` |
+| 3 | o4 · U-O4-2 role separation (alone: migration + contract) | `49e573e` (CI `37144134955`) | `integrate/o4-2` | pending | integrating |
 
 ## Log
+- 2026-10-04 — Batch-2 merged (`7a7f948`). Integrating o4 U-O4-2 as `0004` / `1.8.0`; catalogue told its U-C1 becomes `0005` and must carry a grants block + PRIVILEGE_MATRIX entry.
 - 2026-10-03 — Batch-2 integrating (proto U-P1, saft U-1, U-2a; disjoint files, D-213). Driver cleared two hung vitest processes + a stale lock that had stalled lane catalogue ~1.5 days (resource rule sent 2026-10-01 after a low-memory event). Human approved o4 unit 2 (Q-O4-1) and accepted the PGlite-till limit as temporary, 2026-10-01.
 - 2026-10-01 — U-O4-1 merged (`5b6f44b`).
 - 2026-10-01 — Integrating o4 U-O4-1 (migration `0003`, contract `1.7.0` — free on `main`, no renumber). Human answered catalogue S-1-A: **yes**, localhost + AC-20 checks. D-210 (commit no longer asks).
