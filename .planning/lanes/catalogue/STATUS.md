@@ -32,7 +32,7 @@ move, or 3 failed gate rounds on one unit (R-8).
   contract stub; pure helpers). Local PGlite: typecheck + lint clean, 955 pass / 7 skip. Review in
   progress. Postgres 17 **unproven** until CI.
 - **Human decision 2026-10-01 (renumber):** the coder's rename `0003_catalogue.sql → 0004` was denied
-  by the permission classifier; the human chose **"leave it for the driver"**. U-C1 is NOT merged with
+  by the permission classifier; the **driver** chose "leave it for the driver" (2026-10-01; earlier mis-attributed here to the human). U-C1 is NOT merged with
   main 5b6f44b; it goes READY on its pre-merge head and the driver renumbers at integration (R-5).
   Driver confirmed (deliberate, R-2/R-5): CI on the driver's `integrate/` branch proves it against
   current main. Do not re-attempt the rename.
@@ -56,7 +56,7 @@ move, or 3 failed gate rounds on one unit (R-8).
 - **main 7a7f948 (batch-2) merged into `lane/catalogue`** (`ee32d23`, clean). **Not** merged into the
   unit branches `lane/catalogue-u-c1/-u-c2/-u-c3`: they carry `0003_catalogue.sql` and main already
   has `0003_journal_immutability.sql` (and soon `0004_role_grants`) — merging would create a
-  same-number pair and conflict in the pinned migration lists, i.e. the renumber you and the human
+  same-number pair and conflict in the pinned migration lists, i.e. the renumber the driver
   assigned to integration (2026-10-01). Integration CI on `integrate/*` proves them against main.
   If you'd rather the lane absorb main into unit branches, say so and name the provisional number.
 - **U-C3 merged with U-C1** (`cad41fe`): CI `37160671132` green both legs (PG 1054 pass; names 22,

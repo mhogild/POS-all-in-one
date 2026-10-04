@@ -158,3 +158,17 @@ number; this file is then kept as the provenance trail, not edited.
   otherwise sort below the parent and be skipped by its restore. Re-review (APPROVE) proved no path
   lifts an owner-archived variant to or above a parent's stamp.
 - **Reversal cost:** low. **Confidence:** high.
+
+## DC-15 · U-C1 absorbs main and renames its migration to `0005_catalogue.sql` (driver call, 2026-10-04)
+- **Decision:** merge `origin/main` (e60a3da: o4 `0003_journal_immutability`, `0004_role_grants`,
+  contract 1.8.0) into `lane/catalogue-u-c1`, `git mv` → `0005_catalogue.sql`, update every pin, add
+  the 10 catalogue tables to `PRIVILEGE_MATRIX`; then propagate U-C1 into U-C2/U-C3.
+  **Source: the driver's instruction 2026-10-04** (supersedes the 2026-10-01 "leave the renumber to the
+  driver" — which was the **driver's** call, earlier mis-attributed in STATUS.md to the human).
+- **Why:** facts changed — kept at `0003`, our grants would run *before* `0004_role_grants`' `REVOKE ALL
+  ON ALL TABLES FROM pos_app` and be wiped; and the fail-closed `PRIVILEGE_MATRIX` test exists only on
+  main, so only a merged branch can prove the grants on the Postgres leg.
+- **If the classifier refuses the rename:** stop; it goes to the human. No workaround.
+- **Reversal cost:** low (driver can still renumber at integration). **Confidence:** high.
+- **ID note:** the lane's D-range is exhausted; driver asked for this "in your D-range" — recorded here
+  as DC-15 pending an extension block (see STATUS *For the driver*).
