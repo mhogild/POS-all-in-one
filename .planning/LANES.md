@@ -104,7 +104,10 @@ CI green on **both legs** for the exact head. A lane is **"READY TO MERGE"** onl
 2. Renumber migrations / contract version / CONTRACT § numbers per R-2; resolve conflicts.
 3. Check the union merge **on the integration branch itself**: `git diff origin/main -- .planning/DECISIONS.md`
    (run on `integrate/*`, after every merge) has **no removed lines**, and every `## D-<n>` heading is
-   unique. (Diffing a lane head instead passed vacuously once — D-212.)
+   unique. (Diffing a lane head instead passed vacuously once — D-212.) A duplicate heading usually means
+   union kept the **same** entry twice (a lane's unit and planning branches appended it at different
+   points): confirm the copies are identical, delete the later copy, and record it (D-217). Two
+   *different* entries sharing an ID go back to the lane.
 4. **Independent `agent-team:code-reviewer` on the driver's own integration edits** (renumbering,
    conflict resolution) — reviewed like anyone's diff.
 5. Push `integrate/*`; CI green on both legs for that exact head.
