@@ -3893,3 +3893,19 @@ different surfaces.
 **Alternative not taken:** No bump (the event core is untouched) — but CONTRACT.md versions the whole document.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-217 · catalogue U-C1 + U-C3 integrate together; driver re-verifies the integrated head; union duplicate removed
+**Date:** 2026-10-04 · **Phase:** integration (R-5) · **Source:** catalogue READY entries
+**Decided:** `integrate/catalogue-1` merges U-C1 `d2e15af` (migration `0005_catalogue`, 10 tables, column-level
+`pos_app` grants) and U-C3 `6a88cce` (which contains U-C1) plus `lane/catalogue`. No renumber — `0005` is
+next free on `main` `6aeb772`; no contract bump (lane: "item 3 bumps no contract", D-161). U-C1 has no
+verifier run on `d2e15af` (stale lock); rather than accept review + CI in its place, the **driver runs an
+independent `agent-team:verifier` on the integrated head** before `main` moves. The union merge kept D-160…D-168
+twice (unit and planning branches appended them at different points); the two blocks were byte-identical
+apart from one trailing blank line, so the later copy was deleted — no entry from any source is missing and
+no line of `main`'s log was removed. R-5 step 3 now says how to handle this.
+**Because:** The Definition of Done requires a smoke test of the real artifact; the integrated head is the
+artifact that reaches `main`.
+**Alternative not taken:** Accepting review + CI for U-C1's last delta — the gate exists to not do that.
+**Reversal cost:** cheap.
+**Confidence:** high.
