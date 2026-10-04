@@ -293,6 +293,7 @@ back through tech-lead and re-opens all three units.
 - **Acceptance:** unit tests over hand-built snapshots, with one test per gap code and one per refusal rule, including `NO_REGISTER`, `TRANS_ID_REQUIRED` (a mapping that sends a transaction-less event to 13028) and `MIXED_CURRENCY` (one DKK sale plus one EUR sale). Also: a `lineType` equal to a `paymentType` value raises `BASIC_ID_COLLISION`; a rate of `1250` bp raises `UNKNOWN_STANDARD_VAT_RATE`; `standardVatCode` is `1` for 2500 bp (never `25`, RESEARCH R6).
 - **Verify:** verifier runs the assembler over the hand-built full snapshot + TEST-ONLY fixture, serialises the result with U-2e once both have merged, and runs gate A on it.
 - **DoR:** ✅ after U-2a + seam sign-off.
+- **Carried from U-1's gates (verify F2):** neither gate rejects an unknown `basicType` (XSD types it `String9`, no enumeration; v1.0.9 doesn't flag it). The assembler emits `basicType` only from a closed TS union of Code-list values, with a test that a value outside it cannot type-check.
 
 ### U-2e · Serializer + file name  *(parallel with U-2b and U-2c; pure, no DB — split out of U-2c, D-201)*
 - **spec-ref:** AC-16.1 (well-formed, XSD-ordered output), AC-16.5 (`EMPTY_ELEMENT`, `LENGTH_EXCEEDED` at the serialisation boundary).
@@ -319,6 +320,7 @@ back through tech-lead and re-opens all three units.
 - **DoR:** ⏳ waits on U-1 CI-green + U-2b + U-2c + U-2e merged into `lane/saft`.
 
 ---
+- **Carried from U-1's gates (D-206, verify F3):** (a) positive control — a hand-built file (our own `eventReport`s are gap ITEM-7) whose `Z` event report has wrong totals must FAIL gate B (v1.0.9 swallows some crashes; prove the event-report path really checks). (b) The dev certificate's validity window must cover every exported `transDate`, or v1.0.9 adds `CERTIFICATE_NOT_VALID_YET` — that is a value-of-fixture problem, never an allow-list addition. (c) `SIGNATURE_NOT_VERIFIED` must not appear on our own output (it appeared only on the cert-swapped sample).
 
 ## 6. Queued units — after `catalogue`'s first migration merges to `main` (LANES §5)
 
