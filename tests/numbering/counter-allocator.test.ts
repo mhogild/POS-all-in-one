@@ -20,33 +20,23 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
-import { migrate } from '../../db/migrate';
-import { createDb, type Db, type DbDriver } from '../../src/db/port';
-import { resetPublicSchema } from '../support/reset-schema';
+import type { Db, DbDriver } from '../../src/db/port';
+import { closeTestHandles, freshTestDb } from '../support/db-handles';
 import { CHAIN_HEAD_SEED } from '../../src/contract/types';
 import { createCounterAllocator } from '../../src/numbering/counter-allocator';
 
 const ON_REAL_POSTGRES = Boolean(process.env['DATABASE_URL']);
 
-const drivers: DbDriver[] = [];
 
 async function migratedDb(): Promise<DbDriver> {
-  const db = await createDb();
-  drivers.push(db);
-  // On the Postgres leg the database is shared across the run, so each test starts from a known
-  // empty schema. On PGlite this is a no-op against a brand-new in-process database.
-  // GUARDED (D-13, R-3): asks this connection what it is, and refuses unless it is PGlite,
-  // its current_database() is a test database, or the opt-in is exactly 1. See
-  // `tests/support/reset-schema.ts`.
-  await resetPublicSchema(db);
-  await migrate(db);
+  // Reset + migrate on the OWNER handle; the test runs as the APP (pos_app on Postgres).
+  // The reset is GUARDED (D-13, R-3). See `tests/support/db-handles.ts`.
+  const { app: db } = await freshTestDb();
   return db;
 }
 
 afterEach(async () => {
-  while (drivers.length > 0) {
-    await drivers.pop()?.close();
-  }
+  await closeTestHandles();
 });
 
 // ---------------------------------------------------------------------------

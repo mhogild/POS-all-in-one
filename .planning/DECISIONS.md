@@ -3232,42 +3232,6 @@ D-211's union check passed only because it ran against a ref that lacked them.
 **Reversal cost:** cheap.
 **Confidence:** high.
 
-## D-187 · U-O4-2 provisioning, ownership and migration identity
-**Date:** 2026-10-01 · **Phase:** plan (lane o4, U-O4-2) · **Source:** PLAN-U2.md §13, approved by lane lead
-**Decided:**
-- Roles (`pos_owner` NOLOGIN, `pos_migrator` login, `pos_app`) are created by a PG-only, idempotent `db/provision.ts` run by a superuser. Passwords come from env, with no defaults and never logged.
-- Grants live in numbered migration `0004_role_grants.sql` (provisional), conditional on `pos_owner` existing: a no-op on PGlite, and it raises if `pos_owner` exists without `pos_app`.
-- Ownership comes from `pos_migrator` sessions starting as `pos_owner` (`ALTER ROLE … SET role`). `pos_owner` gets `CREATE` on the database for the test reset.
-- Gated by a step-1 CI spike that must print `current_user=pos_owner session_user=pos_migrator`. Fallback B is `options=-c role=pos_owner`; if that also fails, stop.
-**Because:** a migration must never need a superuser, grants must survive schema resets, and the login default keeps the shared runner role-agnostic.
-**Alternative not taken:** roles in a migration; grants in a PG-only script; `ALTER … OWNER TO`; `SET LOCAL ROLE` in the runner.
-**Reversal cost:** moderate. **Confidence:** high on semantics (spiked on PGlite); medium-high on the PG17 login default until step 1 is green.
-
-## D-188 · U-O4-2 privilege matrix: code-audited, column-scoped, fail-closed (amends PLAN §3.2 / D-180)
-**Date:** 2026-10-01 · **Phase:** plan (lane o4, U-O4-2) · **Source:** PLAN-U2.md §2, §13
-**Decided:**
-- `pos_app` gets SELECT and INSERT on the journal tables.
-- SELECT, INSERT and UPDATE on dimension tables, with no DELETE.
-- UPDATE only on `signing_key(valid_to)`, `chain_segment(closed_at)` and `consecutive_number_counter(next_value)`, with no DELETE on the counter or `chain_segment`.
-- Full DML on projections, but no TRUNCATE. SELECT on `schema_migrations`.
-- No EXECUTE on the trigger function (not needed at fire time, spiked).
-- `ALTER DEFAULT PRIVILEGES` grants **no** table defaults, so a new table without its own grant block turns the PG leg red.
-- Consequence: the app cannot `SELECT … FOR UPDATE` journal rows. No `src` path does.
-**Also accepted as a stated residual (lane lead):** `pos_app` keeps PUBLIC's default `TEMPORARY`, so a temp table can shadow a journal table **in that session only**. It cannot touch the record. Revoking it is deployment hardening and would risk the suite for no tamper protection.
-**Alternative not taken:** PLAN §3.2 as first written (mirrored defaults, table-wide UPDATE); revoking TEMP now.
-**Reversal cost:** cheap. **Confidence:** high.
-
-## D-189 · U-O4-2 connection checks, test identities, contract 1.8.0 (last o4 decision ID)
-**Date:** 2026-10-01 · **Phase:** plan (lane o4, U-O4-2) · **Source:** PLAN-U2.md §4, §6, §13
-**Decided:**
-- `createDb(url, { purpose })`: on the Postgres driver only, `'app'` (the default) refuses a superuser, membership in the `public` owner, or any journal-writable privilege. PGlite is exempt by driver branch, as the stated D-186 control.
-- `migrate()` refuses unless `current_user = pos_owner` (PGlite allowed).
-- Env: `DATABASE_URL` (app) and `MIGRATION_DATABASE_URL`, plus test-only `OWNER_DATABASE_URL` and `ADMIN_DATABASE_URL`. Nothing in `src/` may read the test-only variables.
-- The PG leg runs the whole suite as `pos_app`.
-- Contract minor bump to 1.8.0 (provisional).
-**Alternative not taken:** a check inside `postgres.ts`; a version-string PGlite exemption; a single owner/superuser test URL; no bump.
-**Reversal cost:** cheap. **Confidence:** high.
-**Note:** o4's reserved range D-170…D-189 is now exhausted. Further o4 judgement calls go to the driver for an ID, or are recorded in the unit's PLAN files and named in STATUS.md.
 ## D-128 · U-P1 build deviations from DISCOVERY.md, adopted
 **Date:** 2026-10-01 · **Phase:** proto lane — build U-P1 · **Source:** U-P1 builder report; code review round 1 (MEDIUM 2)
 **Decided:** The deviations recorded in `apps/checkout-proto/README.md` are adopted:
@@ -3443,4 +3407,69 @@ batching rule and its step 3 now checks the integration branch itself (closes th
 failure attributable to one unit.
 **Alternative not taken:** Strict one-at-a-time — triples the queue time for no added isolation here.
 **Reversal cost:** cheap — un-batch if a batch ever fails ambiguously.
+**Confidence:** high.
+## D-187 · U-O4-2 provisioning, ownership and migration identity
+**Date:** 2026-10-01 · **Phase:** plan (lane o4, U-O4-2) · **Source:** PLAN-U2.md §13, approved by lane lead
+**Decided:**
+- Roles (`pos_owner` NOLOGIN, `pos_migrator` login, `pos_app`) are created by a PG-only, idempotent `db/provision.ts` run by a superuser. Passwords come from env, with no defaults and never logged.
+- Grants live in numbered migration `0004_role_grants.sql` (provisional), conditional on `pos_owner` existing: a no-op on PGlite, and it raises if `pos_owner` exists without `pos_app`.
+- Ownership comes from `pos_migrator` sessions starting as `pos_owner` (`ALTER ROLE … SET role`). `pos_owner` gets `CREATE` on the database for the test reset.
+- Gated by a step-1 CI spike that must print `current_user=pos_owner session_user=pos_migrator`. Fallback B is `options=-c role=pos_owner`; if that also fails, stop.
+**Because:** a migration must never need a superuser, grants must survive schema resets, and the login default keeps the shared runner role-agnostic.
+**Alternative not taken:** roles in a migration; grants in a PG-only script; `ALTER … OWNER TO`; `SET LOCAL ROLE` in the runner.
+**Reversal cost:** moderate. **Confidence:** high on semantics (spiked on PGlite); medium-high on the PG17 login default until step 1 is green.
+
+## D-188 · U-O4-2 privilege matrix: code-audited, column-scoped, fail-closed (amends PLAN §3.2 / D-180)
+**Date:** 2026-10-01 · **Phase:** plan (lane o4, U-O4-2) · **Source:** PLAN-U2.md §2, §13
+**Decided:**
+- `pos_app` gets SELECT and INSERT on the journal tables.
+- SELECT, INSERT and UPDATE on dimension tables, with no DELETE.
+- UPDATE only on `signing_key(valid_to)`, `chain_segment(closed_at)` and `consecutive_number_counter(next_value)`, with no DELETE on the counter or `chain_segment`.
+- Full DML on projections, but no TRUNCATE. SELECT on `schema_migrations`.
+- No EXECUTE on the trigger function (not needed at fire time, spiked).
+- `ALTER DEFAULT PRIVILEGES` grants **no** table defaults, so a new table without its own grant block turns the PG leg red.
+- Consequence: the app cannot `SELECT … FOR UPDATE` journal rows. No `src` path does.
+**Also accepted as a stated residual (lane lead):** `pos_app` keeps PUBLIC's default `TEMPORARY`, so a temp table can shadow a journal table **in that session only**. It cannot touch the record. Revoking it is deployment hardening and would risk the suite for no tamper protection.
+**Alternative not taken:** PLAN §3.2 as first written (mirrored defaults, table-wide UPDATE); revoking TEMP now.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-189 · U-O4-2 connection checks, test identities, contract 1.8.0 (last o4 decision ID)
+**Date:** 2026-10-01 · **Phase:** plan (lane o4, U-O4-2) · **Source:** PLAN-U2.md §4, §6, §13
+**Decided:**
+- `createDb(url, { purpose })`: on the Postgres driver only, `'app'` (the default) refuses a superuser, membership in the `public` owner, or any journal-writable privilege. PGlite is exempt by driver branch, as the stated D-186 control.
+- `migrate()` refuses unless `current_user = pos_owner` (PGlite allowed).
+- Env: `DATABASE_URL` (app) and `MIGRATION_DATABASE_URL`, plus test-only `OWNER_DATABASE_URL` and `ADMIN_DATABASE_URL`. Nothing in `src/` may read the test-only variables.
+- The PG leg runs the whole suite as `pos_app`.
+- Contract minor bump to 1.8.0 (provisional).
+**Alternative not taken:** a check inside `postgres.ts`; a version-string PGlite exemption; a single owner/superuser test URL; no bump.
+**Reversal cost:** cheap. **Confidence:** high.
+**Note:** o4's reserved range D-170…D-189 is now exhausted. Further o4 judgement calls go to the driver for an ID, or are recorded in the unit's PLAN files and named in STATUS.md.
+
+## D-214 · U-O4-2 integrated: O-4 closed for Postgres, partially closed (temporary control) on PGlite tills
+**Date:** 2026-10-04 · **Phase:** integration (R-5) · **Source:** lane o4 READY entry; human answers 2026-10-01 (D-185, D-186)
+**Decided:** Merge `lane/o4-u2-roles` @ `49e573e` (CI `37144134955` green both legs, PG17 leg as
+`pos_app`; review APPROVE WITH NITS + fix re-review; verify PASS) alone, as migration `0004` and contract
+`1.8.0` — both free on `main` `7a7f948`, no renumber. `ci.yml` and `package.json` auto-merged with batch-2's
+U-1 changes; the combined file was read by the driver (gate B step intact, PGlite leg unchanged, Leg 2
+provisions → migrates as `pos_migrator` → tests as `pos_app`, CI-only throwaway passwords). Driver docs adopt
+PLAN-U2 §8's wording. **O-4 is not "closed"**: closed for Postgres app connections; owner/superuser bypass is
+credential custody; PGlite tills rely on a temporary detection control the human accepted, pending item 13
+and the Danish advisor. Whether that satisfies the Milestone 1 exit gate is a question for M1 exit, not this merge.
+**Because:** All R-4 evidence present; the human approved the S-1/S-2 change (Q-O4-1).
+**Alternative not taken:** Waiting for catalogue's U-C1 to batch with it — both touch migrations; R-5/D-213 forbid it.
+**Reversal cost:** one migration (revoke grants / drop roles) plus a contract bump and the CI leg.
+**Confidence:** high on the merge; the batch-2 × U-O4-2 combination (saft export tests as `pos_app`) is proven
+only by this integration's CI run.
+
+## D-215 · Correction to D-214's title: O-4 is still open, not "closed for Postgres"
+**Date:** 2026-10-04 · **Phase:** integration (R-5) · **Source:** review of `integrate/o4-2` (HIGH ×2)
+**Decided:** D-214's title phrase "closed for Postgres" is withdrawn. The status everywhere is PLAN-U2 §8's:
+the Postgres app role is refused journal DML/DDL by privilege; the owner/superuser can still bypass
+(credential custody, operational); PGlite tills rely on a temporary detection control (D-186). J-14 stays
+**partial** (`docs/COMPLIANCE-MAP.md`) and **O-4 still gates Milestone 1 exit**. CLAUDE.md and ROADMAP
+corrected in the same integration.
+**Because:** "closed for Postgres" was the driver's own phrase, contradicted COMPLIANCE-MAP, and with the
+M1-exit sentence dropped read as resolved — an overclaim on a leadership-facing status.
+**Alternative not taken:** Editing D-214 in place — DECISIONS is append-only.
+**Reversal cost:** cheap.
 **Confidence:** high.
