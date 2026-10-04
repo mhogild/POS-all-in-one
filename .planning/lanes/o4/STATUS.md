@@ -1,16 +1,20 @@
 # STATUS — lane `o4`
 
 ## Now
-**U-O4-2 is READY TO MERGE** (2026-10-03).
+**Lane o4 is complete. Its BRIEF exit is met** (2026-10-04):
+- U-O4-1 is merged (`5b6f44b`).
+- U-O4-2 is merged (`e60a3da`, from READY head `49e573e`).
 
-The o4 BRIEF's exit is reached:
-- unit 1 is merged;
-- unit 2's question was answered (D-185), and unit 2 is built and gated.
+**O-4 stays OPEN; J-14 is partial** (driver wording; never "closed"):
+- **Postgres:** the app role (`pos_app`) is refused journal DML and DDL by privileges, and by `ENABLE ALWAYS`
+  triggers beneath them. The owner or superuser credential holder can still bypass both.
+- **PGlite tills:** triggers plus signature detection are a temporary control (D-186).
+- **Open follow-ups:** item 13, and the Danish-advisor question (with U15).
 
-**The lane stops here.** o4 resumes only to merge `main` into `lane/o4-u2-roles` / `lane/o4` when the driver says
-`main` moved, or to take an integration bounce-back (R-5).
+No unit is open. o4 does nothing further unless the driver re-opens it.
 
 ## Done
+- **U-O4-2 MERGED** to `main` by the driver (`e60a3da`, READY head `49e573e`). `main` was merged into `lane/o4`. A later main-merge on the unit branch (`9f3665b`, CI `37191646644`) is superseded and was not integrated.
 - **U-O4-2 built and gated** on `lane/o4-u2-roles`:
   - Commits: `d3ad0bc` (step 1: PG17 login spike, CI `36917058803`, `migrate: current_user=pos_owner session_user=pos_migrator`); `a2dde5b` (code, tests, docs, contract 1.8.0, CI `36920420257`); `49e573e` (review fix round 1, PLAN-U2 A-7).
   - Review: APPROVE WITH NITS. Re-review of the fix: APPROVE WITH NITS. No §1 finding: credentials are CI throwaways in `ci.yml` only.
@@ -43,21 +47,10 @@ The o4 BRIEF's exit is reached:
     handle" → "whatever unprivileged handle" in CONTRACT once unit 2 lands.
 
 ## READY TO MERGE
-- **U-O4-2 (role separation: app role cannot UPDATE/DELETE/TRUNCATE/DDL the journal on Postgres)**
-  - unit branch `lane/o4-u2-roles`, head **`49e573e`**, off `main` `5b6f44b` (current `main`)
-  - planning head: `lane/o4` at the commit carrying this STATUS (PLAN-U2 incl. §14, D-185…D-189), per D-212
-  - CI run **`37144134955`**: green on both legs. PGlite 1111 passed / 38 skipped; PG17 as `pos_app` 1123 passed / 26 skipped.
-  - review: APPROVE WITH NITS (plus the fix re-review, APPROVE WITH NITS)
-  - verify: PASS
-  - **Renumber at merge (R-2):** migration `0004_role_grants` and contract `1.8.0`. Both appear in the migration
-    filename, `migrate.test.ts` and `migration-0002.test.ts` version lists, `ERD.md`, the CONTRACT header and
-    changelog, and `types.ts`.
-  - **CI change (R-2: shared file):** `.github/workflows/ci.yml` Leg 2 now runs provision → migrate as
-    `pos_migrator` → tests as `pos_app`, with throwaway passwords (D-185).
-  - **New root script:** `package.json` `"provision"`. No dependency change.
+(none open. U-O4-1 and U-O4-2 are merged.)
 
 ## For the driver
-- **After U-O4-2 merges, tell catalogue and saft (fail-closed by design).** Every **new table** needs, in its own
+- *(Done by the driver 2026-10-04.)* **After U-O4-2 merges, tell catalogue and saft (fail-closed by design).** Every **new table** needs, in its own
   migration:
   - a `DO $grants$ … IF NOT EXISTS (… pos_owner) THEN RETURN …` block granting `pos_app` its privileges, in
     0004's shape;
@@ -65,8 +58,9 @@ The o4 BRIEF's exit is reached:
 
   Without both, the PG leg goes red. Their migrations run as `pos_owner`, so the 0003 backfill rule is unchanged.
   If app code ever needs `SELECT … FOR UPDATE` on a journal table, that needs a grant decision (A-3).
-- **CLAUDE.md O-4 bullet and ROADMAP after U-O4-2 merges** (PLAN-U2 §8 wording). O-4 is **closed for Postgres
-  deployments**: the app role is refused journal DML and DDL; the owner/superuser credential holder can still
+- **CLAUDE.md O-4 bullet and ROADMAP after U-O4-2 merges.** *Superseded by the driver's 2026-10-04 ruling: O-4
+  stays **OPEN**, J-14 partial, never "closed". The text below is kept as the lane's original proposal.* O-4 is
+  **closed for Postgres deployments**: the app role is refused journal DML and DDL; the owner/superuser credential holder can still
   bypass. It is **partially closed by a temporary control (D-186) on PGlite tills**: triggers plus signature
   detection. Never simply "closed". Item 13 and the Danish-advisor question (with U15) remain the follow-ups.
 - **R-1 naming is impossible as written (D-182).** Git cannot create `lane/o4/u1-triggers` while `lane/o4` exists,

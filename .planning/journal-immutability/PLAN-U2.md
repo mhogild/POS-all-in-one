@@ -565,7 +565,7 @@ precedent).
 
   **Pass:** 0 forbidden statements executed, every legitimate one executed, and both CI lines present.
 - **Merge:** STATUS.md shows READY TO MERGE with the head sha, both run ids, and the review and verify verdicts.
-- **Then (driver):** the CLAUDE.md O-4 bullet and ROADMAP take the §8 wording. O-4 is **closed for Postgres
+- *(Superseded 2026-10-04 by the driver: O-4 stays OPEN, J-14 partial, never "closed".)* **Then (driver):** the CLAUDE.md O-4 bullet and ROADMAP take the §8 wording. O-4 is **closed for Postgres
   deployments and partially closed by a temporary control on PGlite tills**, never simply "closed".
 
 ## 12. Files
