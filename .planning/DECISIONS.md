@@ -2795,6 +2795,227 @@ deny-list of flags.
 **Confidence:** high for the shapes named; the server-side backstop (branch protection) remains the
 human's call (D-118).
 
+## D-140 · Item 3 discovery verdict: RESHAPED — proceed to SPEC
+**Date:** 2026-10-01 · **Phase:** discovery (item 3, lane `catalogue`) · **Source:** `.planning/menu-catalogue/DISCOVERY.md` §9
+**Decided:** Item 3 proceeds, reshaped: (1) domain model + small first schema unit first; (2) the admin is
+a localhost-only instrument and M1 surface, not the shipping owner admin; (3) scope cut to KR1.3's task
+plus what item 4 needs; (4) three S-5 questions listed, not decided.
+**Because:** The problem blocks item 4 and owns F-4 `articles`/`artGroupID`/`ppu`; but usability is
+unretired (no user contact — S-3) and value is accepted as table stakes, not evidenced, and "owner,
+unaided" presumes an owner-reachable admin that cannot exist without item 5's auth (S-1).
+**Alternative not taken:** "Validated" as written — would overclaim two risks. "Killed" — nothing to sell without it.
+**Reversal cost:** cheap — a SPEC re-scope.
+**Confidence:** high.
+
+## D-141 · Catalogue model: product + 0..3 variant axes + reusable modifier groups with min/max
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** Category → product; product has 0..3 option axes; each variant = one combination with its own
+absolute price, own `artID`, VAT class defaulting to the product's. Modifier groups are reusable across
+products, carry (min, max), and hold options priced as deltas.
+**Because:** Convergent incumbent shape (Square variations + modifier sets with required/min/max;
+Lightspeed K min/max 1–99; Zettle ≤3 options/≤100 variants; Shopify 3 options), and it represents both
+café modifiers and D-89's retail size × colour grid with SKU per variant. Shopify POS's lack of native
+modifiers is a documented café pain.
+**Alternative not taken:** Flat products only (fails KR1.3's task, explodes the grid); modifiers-only
+(no article identity per size/colour — fails D-89); generic attributes/EAV (rules engine for a threshold persona).
+**Reversal cost:** medium — a catalogue migration and admin rework, no journal impact (catalogue is not on the journal path).
+**Confidence:** medium — no user evidence; the `proto` findings may change *presentation*, less likely the data shape.
+
+## D-142 · Admin surface: localhost-only Danish web admin under `apps/catalogue-admin/`
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** The owner surface for M1 is a web admin bound to `127.0.0.1`, never deployed or tunnelled,
+over a `src/catalogue/` service. It is the KR1.3 instrument and the M1 surface — **not** the shipping
+owner admin. A network-reachable admin waits for item 5 and is an S-1 stop when proposed.
+**Because:** Only option that can measure KR1.3; no auth exists, so network-reachable writes are S-1 (BRIEF, D-118 #6).
+**Alternative not taken:** Seed file (kept as fixture path only), CLI (fails the persona), admin inside the till (catalogue writes on a shared, unauthenticated, networked device).
+**Reversal cost:** cheap — the domain service is surface-independent.
+**Confidence:** high.
+
+## D-143 · Snapshot boundary: catalogue is never read on the journal path; artIDs immutable once used
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** The catalogue is a pure upstream source: item 4 copies description, `artId`, VAT-inclusive
+amounts and a full `TaxRuleV1` into the line before `finaliseSale`. Item 3 adds a test that nothing under
+`src/core/`, `src/journal/`, `src/receipt/` imports `src/catalogue/`. An `artID` is ≤36 chars, immutable once
+used on a finalised line, never reused; products/variants/modifiers are archived, not deleted.
+**Because:** 2b's `finaliseSale` already takes lines as caller-supplied snapshots and nothing looks a rate up
+at read time (V-7); that guarantee is true by absence and needs a guard. SAF-T `articles` is keyed by `artID`.
+**Alternative not taken:** Lines referencing catalogue ids with a lookup at render/export — breaks AC-3/C7.
+**Reversal cost:** low to keep; very high to violate (signed lines are permanent).
+**Confidence:** high.
+
+## D-144 · VAT classes: only the two recorded SAF-T codes, 25 % default, modifiers inherit
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** The catalogue offers exactly SAF-T standard VAT codes `1` = 25 % (default) and `0` = 0 %
+(2a CONFIRMATIONS §4, I5). Owners pick per product/variant (data entry); no rate editing, no VAT-config
+UI. Modifier options inherit the product's class, no override. No guidance on which goods are 0 %.
+**Because:** BRIEF: the set must come from recorded interpretations. Which goods take 0 %, its receipt
+label, and whether a modifier may differ from its parent are legal readings → S-5 (DISCOVERY Q-S5-1, Q-S5-3).
+**Alternative not taken:** 25 % only (under-models C1); per-modifier VAT class (presumes an unrecorded reading).
+**Reversal cost:** cheap — class rows are data; a per-modifier override is additive.
+**Confidence:** medium-high.
+
+## D-145 · Prices: VAT-inclusive bigint minor units; variant prices absolute; modifier deltas ≥ 0
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** Catalogue stores the inclusive (shelf) price only, as `bigint` øre with currency. Variants
+carry absolute prices; modifier options carry a delta ≥ 0. No ex-VAT price is stored; item 4 derives
+`lineAmntEx` at line level (CONTRACT §7.11).
+**Because:** Danish shelf prices are what owners know; storing one representation avoids drift; §7.11
+refuses per-unit-rounded lines. Negative deltas would create negative-amount lines whose journal shape is undecided.
+**Alternative not taken:** Ex-VAT storage; negative modifier deltas (Square allows them).
+**Reversal cost:** cheap for deltas < 0 (additive); medium for the price representation.
+**Confidence:** medium-high.
+
+## D-146 · Price changes keep an append-only catalogue history; journalling them is an S-5 question
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** Catalogue price changes are recorded in an append-only catalogue price history (not the
+signed journal, not a protected table). Whether a price change **must** be journalled as a SAF-T
+*price change* event is **not decided** — DISCOVERY Q-S5-2, per STRATEGY §7.3.
+**Because:** Either answer then stays cheap (an eleventh event type emitted from history = one migration
++ contract bump). Deciding it would require reading the statute for a product obligation — S-5.
+**Alternative not taken:** Journal every price change now (adds an event type on an unestablished reading);
+mutable price with no history (makes a "yes" answer unrecoverable for past changes).
+**Reversal cost:** cheap.
+**Confidence:** high that it must not be decided by inference; medium on history shape (RESEARCH sizes it).
+
+## D-147 · Priced-modifier journal representation goes to RESEARCH; leaning own ctLine
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** STRATEGY §7.2's question (own `ctLine` with `artID` vs folded into the parent line) is
+decided in item 3 RESEARCH before SPEC freezes line-facing ACs. Leaning: own line, since refunds join on
+the original `lineId` (D-107 #1) and a refundable extra wants its own line. The catalogue model is neutral.
+**Because:** Discovery is not the place to read the XSD/receipt consequences in depth; the catalogue does
+not depend on the answer.
+**Alternative not taken:** Deciding it now on the leaning alone.
+**Reversal cost:** cheap now; expensive after item 4 signs lines.
+**Confidence:** medium on the leaning.
+
+## D-148 · `proto` FINDINGS.md not checked at discovery; shape per D-141 is the logged assumption
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** The discovery subagent had no shell, so `git fetch origin` / `git show
+origin/main:.planning/checkout-prototype/FINDINGS.md` did not run; the file is absent in this worktree.
+Per D-114, D-141's shape stands as an assumption; **SPEC must run the check** and reconcile.
+**Because:** Stating the gap is more honest than assuming the file is absent on `main`.
+**Alternative not taken:** Blocking discovery on the check.
+**Reversal cost:** cheap — a SPEC revision.
+**Confidence:** high that the check is owed.
+
+## D-149 · Tenant key and per-store room: `company_id` on every catalogue row; location overrides additive
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** Every catalogue table carries `company_id NOT NULL` (the 2b tenant, C5). Prices are keyed so a
+location-scoped override can be added for item 14 without migrating existing rows; nothing location-scoped
+is exposed in M1. Exact shape at RESEARCH.
+**Because:** C5 and the BRIEF; item 14 must not be precluded.
+**Alternative not taken:** Location key on every price row now (exposes multi-store semantics M1 doesn't test).
+**Reversal cost:** cheap if kept additive.
+**Confidence:** high.
+
+## D-150 · Item 3 scope cut
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** Out: images, scheduled/happy-hour pricing, multiple menus, stock/86'ing, bulk import/export,
+per-store prices, negative modifiers, nested modifier groups, combos, discounts, VAT configuration, any
+network-reachable surface, any sale/refund/correction function. Retail multi-axis grid: representable and
+creatable; polish optional.
+**Because:** STRATEGY §4/§7.7 set the owner at a threshold; KR1.3's task and item 4's needs define the cut.
+**Alternative not taken:** Competitor-parity admin (STRATEGY §2 rules competitor parity out).
+**Reversal cost:** cheap — each is additive later.
+**Confidence:** high.
+
+## D-151 · KR1.3 instrument: protocol designed, human-run, with a read-only till preview
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** DISCOVERY §8 is the KR1.3 protocol (5 café owner-operators + ≥1 shop owner reported
+separately; tasks T1–T3, T4 for shops; hint ladder; pass ≥4/5 unaided, median ≤5 min). "Sees it at the
+till" is measured on a read-only till preview in the admin at item-3 exit and re-checked once item 4's
+till exists. Running it is S-3 (human). It is not a build precondition. Recorded prediction: 3–4/5, 6–8 min.
+**Because:** Without a preview the KR is unmeasurable until item 4; the preview is read-only and cheap.
+**Alternative not taken:** Waiting for item 4 to measure; having `proto`'s throwaway app read the catalogue (cross-lane, R-7).
+**Reversal cost:** cheap.
+**Confidence:** medium — the preview may diverge from item 4's real layout; hence the re-check.
+
+## D-152 · `artGroupID` / `ppu` / `articles`: item 3 owns source data; who lands line columns is a PLAN call
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** Item 3 provides category id (→ `artGroupID`), unit price (→ `ppu`) and article master data
+(→ F-4 `articles`). Adding `artGroupID`/`ppu` to `transaction_line` needs payload v2 + columns + contract
+bump; whether item 3 or item 4 lands it is decided at RESEARCH/PLAN, leaning item 4 (it writes lines).
+**Because:** SAFT-SUFFICIENCY routes these to item 3, but payload v1 is closed and the line is item 4's write.
+**Alternative not taken:** Item 3 bumping the sale payload with no caller yet.
+**Reversal cost:** cheap before item 4 ships.
+**Confidence:** medium.
+
+## D-153 · Value risk accepted: catalogue admin is table stakes, built to KR1.3's threshold
+**Date:** 2026-10-01 · **Phase:** discovery (item 3)
+**Decided:** Value is accepted, not evidenced: item 4 cannot sell without a catalogue, and every opened
+incumbent ships owner self-service (its absence is a documented churn reason). Not claimed: that it is a
+reason to switch tills (I1). Build to threshold, not delight.
+**Because:** STRATEGY §4 serves the owner-as-admin at a threshold; no user evidence exists (S-3).
+**Alternative not taken:** Treating admin as a differentiator and investing beyond KR1.3.
+**Reversal cost:** cheap.
+**Confidence:** medium-high.
+
+## D-154 · `proto` FINDINGS.md absent on `main` at SPEC; D-141 stands, PLAN re-checks
+**Date:** 2026-10-01 · **Phase:** spec (item 3, lane `catalogue`) · **Source:** `.planning/menu-catalogue/SPEC.md` §2
+**Decided:** The lane lead checked `main` on 2026-10-01: `.planning/checkout-prototype/FINDINGS.md` is not
+there. D-148's owed check is discharged; D-141's model stays a logged assumption (D-114 rule). PLAN
+re-checks `main` and reconciles if FINDINGS has landed.
+**Because:** Waiting on another lane stalls item 4 and `saft`; the expected impact of FINDINGS is presentation, not data shape.
+**Alternative not taken:** Holding SPEC for the `proto` lane.
+**Reversal cost:** cheap before the admin UI unit; medium after.
+**Confidence:** medium.
+
+## D-155 · Till-view contract: the sellable unit is the variant; item 4 owns line mechanics
+**Date:** 2026-10-01 · **Phase:** spec (item 3)
+**Decided:** Every product has ≥ 1 variant (no axes ⇒ exactly one), and the variant is what the till
+sells. `getTillView` supplies per variant `artId`, `description`, `unitPriceInclMinor`, a `TaxRuleInput`-valid
+`taxRule`, category id (→ `artGroupID`) and unit price (→ `ppu`); per group `min`/`max` and options with
+`artId`, delta and effective `taxRule`. It does **not** supply `nr`, `lineId`, `lineType`, `qnt` or
+`lineAmntExMinor` — item 4 derives ex-VAT at line level (CONTRACT §7.11).
+**Because:** One uniform shape for the café and retail cases; keeps rounding and line numbering where the line is written.
+**Alternative not taken:** Products without variants carrying price/artID directly (two code paths in every consumer); catalogue pre-computing ex-VAT (per-unit rounding §7.11 refuses).
+**Reversal cost:** cheap before item 4 consumes it; medium after.
+**Confidence:** medium-high.
+
+## D-156 · `artID`s are system-assigned and immutable from creation; modifier options get their own
+**Date:** 2026-10-01 · **Phase:** spec (item 3)
+**Decided:** Refines D-143. The system assigns an `artID` (≤ 36 chars) to every variant **and every modifier
+option** at creation; it is never editable and never reassigned — unique per company including archived
+rows (DB constraint). Immutability starts at creation, not "once used".
+**Because:** "Once used" would make the catalogue read the journal to know; immutable-from-birth is simpler
+and strictly safer. Option `artID`s keep the catalogue neutral to D-147 (own `ctLine` needs one; folded
+lines ignore it harmlessly). Owners don't think in article ids (threshold persona).
+**Alternative not taken:** Owner-entered SKUs (out of scope; additive later as a separate field); editable until first sale.
+**Reversal cost:** cheap — a separate owner SKU field is additive.
+**Confidence:** high.
+
+## D-157 · A modifier option's effective VAT class is the sold variant's effective class
+**Date:** 2026-10-01 · **Phase:** spec (item 3)
+**Decided:** Refines D-144 ("modifiers inherit the product's class") for variants that override the
+product's class: the option takes the class of the variant it is sold with. No per-option override (Q-S5-3 open).
+**Because:** D-144 is ambiguous once a variant overrides; the sold item is the more defensible anchor and still presumes no new legal reading.
+**Alternative not taken:** Always the product's class (can diverge from the line it rides on).
+**Reversal cost:** cheap — derived at read time in the till view; nothing stored.
+**Confidence:** medium — Q-S5-3's answer may change it.
+
+## D-158 · Class labels: `Moms 25%` recorded; `Moms 0%` provisional data pending Q-S5-1
+**Date:** 2026-10-01 · **Phase:** spec (item 3)
+**Decided:** Class `1` carries label `Moms 25%` (2b's own example label, `src/core/tax.ts`). Class `0` carries
+`Moms 0%` as **provisional** class data; its correct wording ("Moms 0 %" vs "momsfri") is Q-S5-1. Labels
+are fixed data, not owner-editable.
+**Because:** O-6 makes a label mandatory on every rule, so the 0 % class cannot be offered without one;
+holding it as data makes the S-5 answer a data change. No real sale occurs before GA, so no signed receipt
+carries the provisional label in the meantime.
+**Alternative not taken:** Withholding the 0 % class until Q-S5-1 (contradicts D-144, under-models C1).
+**Reversal cost:** cheap before production sales; permanent for any receipt signed with it after.
+**Confidence:** medium.
+
+## D-159 · Localhost binding is not enough alone: Host/Origin checks are ACs; candidate S-1 for the lead
+**Date:** 2026-10-01 · **Phase:** spec (item 3)
+**Decided:** SPEC AC-20 requires a `Host` allow-list (`127.0.0.1:<port>`, `localhost:<port>`), rejection of
+state-changing requests with missing/foreign `Origin`, and no CORS headers. Whether that suffices for an
+unauthenticated write surface on the facilitator's laptop is flagged to the lane lead as a **candidate
+S-1** question, to be raised or closed before the admin HTTP unit merges.
+**Because:** A `127.0.0.1` bind stops other machines, not other web pages in the same browser (DNS
+rebinding, CSRF). D-142's "localhost ⇒ not S-1" reasoning holds only with these checks.
+**Alternative not taken:** Treating the bind as sufficient (silently leaves a browser-borne write path); a local token (auth design is item 5).
+**Reversal cost:** cheap.
+**Confidence:** high that the checks are needed; the sufficiency call is security in substance — not mine to close.
 ## D-120 · Checkout prototype stack: Vite + React + TypeScript, isolated in `apps/checkout-proto/`
 **Date:** 2026-10-01 · **Phase:** proto lane — discovery · **Source:** lane `proto` BRIEF
 **Decided:** The prototype is a standalone Vite + React + TypeScript app with its own `package.json` and
@@ -2843,6 +3064,193 @@ while `ask` holds; its *deny* rules still apply and still matter. Lanes should b
 work in one push per phase boundary) to keep the prompts few.
 **Reversal cost:** cheap — one line.
 **Confidence:** high (the human's call).
+
+## D-160 · Priced modifier = its own `ctLine` with its own `artID`, zero-delta options included
+**Date:** 2026-10-01 · **Phase:** research (item 3, lane `catalogue`) · **Source:** `.planning/menu-catalogue/RESEARCH.md` §R-1, §R-6
+**Decided:** Resolves D-147. Each selected modifier option is a separate sale line, placed right after its parent:
+`artId` = option `artID`, `qnt` = parent `qnt`, `lineAmntIn` = delta × qnt, ex-VAT derived at line level (§7.11),
+`taxRule` = the sold variant's effective rule (D-157). Options with delta 0 get a 0,00 line too. Price 0 is accepted
+for variants and option deltas (AC-7), because `finaliseSale` accepts a zero-amount line.
+**Because:** Partial refunds join on the original `lineId` (`src/core/correction.ts:59-65`), so only an own line
+lets someone refund an extra. `artID` stays per article for SAF-T and counts. The VAT cross-check stays per line,
+whatever Q-S5-3 answers. A throwaway probe on PGlite finalised and rendered both a 42,00 + 0,00 + 5,00 sale and an
+all-zero sale; `money.ts:115` and `0001:344-345` refuse only negatives. Folding is permitted (technical description
+v1.5.3 §3.18) but loses all three properties.
+**Alternative not taken:** Fold options into the parent line (one amount, parent `artID`, names in the description).
+Drop 0,00 options from the journal.
+**Reversal cost:** Cheap until item 4 signs real lines; permanent for lines signed after. The journal has no
+parent link between lines. That is flagged to item 4/5, not added here.
+**Confidence:** High on the mechanism (probe). Medium on 0,00 lines being wanted on the receipt, which is
+presentation and item 4/`proto`'s call. Postgres leg unproven until AC-14 runs in CI.
+
+## D-161 · `artGroupID` points at `basics` type 04; item 4 lands `artGroupID`/`ppu` on the line; item 3 bumps no contract
+**Date:** 2026-10-01 · **Phase:** research (item 3) · **Source:** RESEARCH §R-2, §R-8
+**Decided:** Resolves D-152. `artGroupID` is a pointer to a `basics` row of `basicType` 04. Code list v1.3.0 §2
+gives that type no predefined domain, so it needs one column and no `predefinedBasicID` companion. Its value is a
+system-assigned `art_group_id` on the category, not the category uuid. **Item 4** adds `artGroupID`/`ppu` to
+`transaction_line` (payload v2 plus a contract bump). **Item 3 makes no journal-table change and no
+`docs/CONTRACT.md` bump.** The till-view contract is frozen as TypeScript types in `src/catalogue/`.
+`SAFT-SUFFICIENCY` rows 4 and 10 are rerouted from item 3 to item 4.
+**Because:** Payload v1 is closed (CONTRACT §7.7), and item 3 has no line writer. An `ALTER` on `transaction_line`
+from this lane would collide with `o4`'s trigger migration on the same tables. Item 4 writes the line (D-155).
+Technical description v1.5.3 §3.18, §5.5 and §6.2 each say the group code "must be stated in basics".
+**Alternative not taken:** Item 3 lands the columns now (a payload with no caller, plus a cross-lane conflict).
+Using the category uuid as `artGroupID` (couples the exported id to the internal key).
+**Reversal cost:** Cheap before item 4 ships.
+**Confidence:** High on the pointer reading. Medium-high on routing. Note for item 4: Z-report `reportArtGroup`
+makes `artGroupID` **mandatory** (technical description §5.5), so it must be on the line before items 6/7.
+
+## D-162 · `artID` = kind prefix + 32 hex; VAT classes are a code constant carrying `vatCode` and `standardVatCode`; rename allowed
+**Date:** 2026-10-01 · **Phase:** research (item 3) · **Source:** RESEARCH §R-4, §R-7
+**Decided:** (1) `artID` is generated by the service: `'V'` (variant) or `'M'` (modifier option) + 32 lowercase
+hex from `crypto.randomUUID()`. The category's `art_group_id` is `'G'` + 32 hex. Each format is pinned by a DB
+CHECK, and `UNIQUE (company_id, art_id)` holds per table. The prefixes make the namespaces disjoint, so
+uniqueness holds company-wide. (2) VAT classes are a frozen constant in `src/catalogue/vat.ts`: internal
+`vatCode` `'1'`/`'0'`, `standardVatCode` `'1'`/`'0'`, `rateBasisPoints` 2500/0, labels `Moms 25%`/`Moms 0%`
+(the 0 % label is provisional, D-158). A DB `CHECK (vat_code IN ('1','0'))` enforces them, and no class table
+exists. Every emitted `taxRule` sets `vatCode`. (3) Renaming a product after its `artID` was sold is allowed.
+`articles.artDesc` is the current name; the line keeps its own snapshot description. The UI steers "sell
+something different" to archive-and-create.
+**Because:** Random ids need no counter, take no lock, and do not collide when catalogues are later edited
+offline on several devices (C4/C5). Owners never see them, and the receipt does not print them. `ctLine/vat/vatCode`
+is the **internal** code that points into `vatCodeDetails` (XSD lines 205-226; technical description §3.11),
+which is why two values are carried (the CLAUDE.md pointer lesson). The recorded set matches exactly
+`CONFIRMATIONS.md` §4.3 and code list §3. A class table would break AC-11 (if global) or drift between tenants
+(if per company). The XSD gives `articles` one `artDesc` per `artID` with no history, and this is a schema reading,
+not a statutory one.
+**Alternative not taken:** A per-company sequential counter (readable, but needs a lock and collides offline).
+`artID` = the row uuid. A global or per-company VAT-class table. Forbidding rename after the first sale.
+**Reversal cost:** Cheap for the class representation and the rename rule. Medium for the `artID` format once
+lines are signed (old ids stay valid; a new format is additive by relaxing the CHECK).
+**Confidence:** Medium-high. The authority's 2023 sample export maps `vatCode 1` → `standardVatCode 25`,
+contrary to both pinned documents. It is non-normative and older, so the pin wins. Routed to `saft`; it
+does not touch item 3.
+
+## D-163 · First schema unit = one DDL-only migration of 10 catalogue tables; admin = `node:http` + in-memory PGlite; AC-20 widened
+**Date:** 2026-10-01 · **Phase:** research (item 3) · **Source:** RESEARCH §R-3, §R-5, §R-8, §4, §6
+**Decided:**
+(1) **U-C1** is `db/migrations/0003_catalogue.sql` (number provisional; `o4` also claims `0003`, and the driver
+renumbers). It holds 10 new tables and no `ALTER` of any existing table. Every table carries `company_id`, and
+composite `(company_id, parent_id)` FKs refuse cross-tenant attach in the DB. Price history is two append-only
+tables ordered by an identity `seq`; "old" is the previous row. The unit carries the drag-along: `migrate.test.ts`,
+ERD (26 tables), and the SAFT-SUFFICIENCY reroutes. It also lands the contract-stub types. No service logic.
+(2) The admin is `node:http` with server-rendered HTML and no new dependency. The host is hard-coded
+`127.0.0.1`. The admin constructs `createPGliteDriver()` directly (in-memory, migrated and seeded with Café Prøve
+on boot) and **never** calls `createDb()`/`DATABASE_URL`.
+(3) AC-20 is widened (a SPEC change for PLAN): CSP `default-src 'self'; frame-ancestors 'none'; form-action 'self'`,
+`X-Frame-Options: DENY`, `nosniff`, `no-referrer`, and HTML-escaping of every owner string.
+**Because:** One small, purely additive DDL unit lets `saft` follow soonest and costs the driver one renumber.
+Splitting the tables across migrations multiplies the renumber and ERD churn under R-2's one-schema-branch-per-lane
+rule. An admin with no auth must not be pointable at a real DB by an env var. The in-memory reset also suits the
+KR1.3 protocol (same menu for every participant). Clickjacking and stored XSS both pass an `Origin` check, so
+AC-20 as written leaves them open.
+**Alternative not taken:** A minimal first migration (categories/products only) plus a second. Express/Fastify
+or a SPA. A persistent PGlite `dataDir` (needs a change to a shared `src/db` file; deferred). Treating AC-20 as
+sufficient.
+**Reversal cost:** Cheap: all additive.
+**Confidence:** High on (1) and (3). Medium on in-memory being acceptable beyond the KR1.3 session. Whether
+AC-20 plus (3) suffices remains **S-1-A**, the human's (D-159); only U-C5's merge waits on it.
+
+## D-164 · Item 3 build topology: six units, C1 alone carries schema, admin units stay off `lane/catalogue` until S-1-A
+**Date:** 2026-10-01 · **Phase:** plan (item 3, lane `catalogue`) · **Source:** `.planning/menu-catalogue/PLAN.md` §0, §3, §5
+**Decided:** Keep RESEARCH's U-C1…U-C6 cut, with one change: the three tiny pure helpers (`price.ts`,
+`artid.ts`, `names.ts`) move into U-C1 so the parallel U-C2/U-C3 share no unmerged code. Unit branches
+`lane/catalogue/u-c<n>` are cut from `lane/catalogue`; a gated unit is merged `--no-ff` into
+`lane/catalogue`, which is then marked READY. U-C5/U-C6 are built and reviewed but never merged into
+`lane/catalogue` before S-1-A is answered *yes*; U-C6 branches from U-C5. The ERD gets a fifth `erDiagram`
+(catalogue, every column drawn, because `field-contract.test.ts` requires an attribute block per schema
+table), and the fence pin moves 4 → 5 in U-C1. Catalogue tests find the migration by suffix, not number.
+**Because:** One schema branch per lane (R-2) and `saft` waiting on our first migration both want C1 small,
+alone and first. Keeping the S-1-A-gated units off the lane branch means a *no* or a slow answer never
+blocks C1–C4 reaching `main` and item 4. Suffix lookup makes the driver's certain `0003` renumber touch one
+test file.
+**Alternative not taken:** Each unit merges to `main` separately via its own READY line (more driver
+merges, same safety). Drawing catalogue tables inside an existing diagram (avoids the pin edit but
+overloads the dimensions diagram). Keeping helpers in C2 (C3 then waits or duplicates).
+**Reversal cost:** Cheap — topology only; no code depends on it.
+**Confidence:** High.
+
+## D-165 · DDL refinements over RESEARCH R-8 frozen in PLAN §2.1
+**Date:** 2026-10-01 · **Phase:** plan (item 3) · **Source:** PLAN §1 (AC-1/3/4), §2.1
+**Decided:** (1) `catalogue_product_modifier_group` gets `archived_at`: detaching a group archives the link,
+because AC-6 forbids `DELETE`. (2) Name bounds: category/product/group/option ≤ 80, axis and axis value ≤ 40,
+so "product, v1, v2, v3" ≤ 206 fits `transaction_line.description`'s 255 (0002 §3). (3) `sort_order` is not
+unique; reorders write dense `0..n-1`, ties break on `id`. (4) `axis_position` (not `position`, a SQL
+keyword). (5) Axes are permanent in M1; adding an axis archives the active variants and creates the cross
+product at the extended variant's price. (6) Archiving a category hides its products from the till view
+without touching their state. (7) `currency CHECK (= 'DKK')` on both price tables; price appends lock the
+owning row `FOR UPDATE` so `seq` order equals commit order. (8) A pre-authorised fallback if a CI leg
+refuses `UNIQUE NULLS NOT DISTINCT`. A plan-time throwaway probe applied the DDL twice on PGlite and
+exercised the key CHECK/FK/UNIQUE refusals.
+**Because:** Each closes a hole RESEARCH left open (a link with no archive path would force a `DELETE`; an
+unbounded name could make a sale line unwritable; a unique sort order needs deferred constraints for a swap).
+**Alternative not taken:** Hard-delete link rows (breaks AC-6); refuse archiving a non-empty category
+(owner friction, no safety gain); per-company counters for order.
+**Reversal cost:** Cheap before U-C1 merges; afterwards each is an additive migration or a relaxed CHECK.
+**Confidence:** High; Postgres leg unproven until U-C1's CI.
+
+## D-166 · Till view emits a built `TaxRuleV1` once per variant; option lines use the variant's rule
+**Date:** 2026-10-01 · **Phase:** plan (item 3) · **Source:** PLAN §1 AC-13/AC-15, §2.2
+**Decided:** Amends SPEC AC-13. `TillVariant.taxRule` is the output of `buildTaxRule` (a `TaxRuleV1`, the
+type `finaliseSale` checks with `assertTaxRuleV1`, `finalise.ts:1022`), with `vatCode` set, not a
+`TaxRuleInput`. Modifier groups sit on `TillProduct`, and `TillOption` carries no `taxRule`: an option
+line's rule is its variant's (D-157), stated once. `validateModifierSelection` takes any
+`{min, max, options[].optionId}`, so a till-view group is passed as is.
+**Because:** Item 4 can put the rule on the line without a conversion step. Per-option rules would force the
+groups to be repeated per variant (the rule differs only when a variant overrides its class) and add a second
+place for the same fact to disagree.
+**Alternative not taken:** `TaxRuleInput` per SPEC wording; groups nested under each variant with per-option rules.
+**Reversal cost:** Cheap until item 4 consumes it; afterwards a contract change in `src/catalogue/types.ts`.
+**Confidence:** High.
+
+## D-167 · Item 3 PLAN amended for the plan review's nine findings (PASS-WITH-FIXES)
+**Date:** 2026-10-01 · **Phase:** plan (item 3) · **Source:** plan review of `352e476`; `.planning/menu-catalogue/PLAN.md` (every change is marked "D-167")
+**Decided:** (1) U-C1's drag-along now also covers four more places:
+- `migrate.test.ts`'s 0001-only raw-SQL test now filters out `catalogue_*`.
+- `migration-0002.test.ts`'s applied list becomes a starts-with check.
+- `field-contract.test.ts:633` gets the new assertion message.
+- `SAFT-SUFFICIENCY.md`'s F-4 row is reconciled with §6.1 row 12, so the `articles` source is item 3 and emission is item 16. Row 12 keeps its leading `GAP — **F-4**;`.
+
+It also **corrects D-164**: the driver's renumber touches more than `migrate.test.ts`. It also touches `docs/ERD.md`, `migration-0002.test.ts` (until the starts-with change lands) and the migration's header.
+(2) AC-3 restore hole: `addAxis`/`addAxisValue` cross **all** values. A combination that involves an archived value, or that extends an archived variant, is created archived at the extended variant's latest price. Every restore refuses a variant whose filled-axis count is below the product's axis count (new code `VARIANT_SUPERSEDED`), or one with an archived value (`PARENT_ARCHIVED`). U-C2 tests both scenarios.
+(3) The route-table test asserts that every GET route is `kind: 'read'` and every write route is POST. It covers U-C6's additions, and the rule is on the U-C5 security checklist.
+(4) `escapeHtml` escapes `& < > " '`, with a test in attribute context. Static files come from a fixed allow-list, never from a filesystem path join.
+(5) A planted-failure scan shows that no `UPDATE` sets `art_id`/`art_group_id`.
+(6) A missing or foreign target id gets `NOT_FOUND`. Any bad id in a reorder list gets `REORDER_MISMATCH`, one code for all cases, so nothing leaks.
+(7) AC-17 checks `src/catalogue` imports against an allow-list.
+(8) AC-14 sells Cappuccino + Sødmælk, which satisfies its 1/1 rule and supplies the 0,00 line. `updateProduct` into an archived category gets `PARENT_ARCHIVED`.
+(9) Names are edited in place with no history. Q-S5-2 is widened to "price or description changes to articles".
+
+RESEARCH.md is unchanged: its drag-along list was incomplete, not wrong, and PLAN §3 now supersedes it.
+**Because:** Without (1), U-C1 fails CI on its first push. Without (2), a restore could resurrect a variant whose combination the product no longer has. (3)–(7) close the review's S-1-A and AC-9/11/17 enforcement gaps. Without (8), the AC-14 sale would fail its own selection rule.
+**Alternative not taken:** Forbidding restores after an axis change (simpler, but owners would lose archived sizes for good). Distinct codes for foreign versus unknown reorder ids (that would leak existence).
+**Reversal cost:** Cheap. Nothing is built yet.
+**Confidence:** High.
+
+## D-168 · S-1-A answered by the human: the catalogue admin may ship unauthenticated on 127.0.0.1 until item 5
+- **Decision:** `apps/catalogue-admin/` (U-C5/U-C6) may merge as an unauthenticated write surface,
+  bound to `127.0.0.1` only (hard-coded), never deployed or tunnelled, with the AC-20 checks — loopback
+  `Host`, `Origin` required and same-origin on writes, no CORS headers — until item 5 adds auth.
+  **Source: the human's answer to S-1-A, relayed by the driver on 2026-10-01.** This is the human's
+  decision, not a lane call.
+- **Why logged here:** S-1-A (D-159) was an S-1 stop; this records its resolution and lifts the merge
+  gate on U-C5/U-C6. The lane keeps the extra hardening already planned (D-163, D-167: CSP +
+  anti-framing, `nosniff`, `no-referrer`, attribute-safe escaping, GET-never-writes route test,
+  static allow-list, in-memory PGlite only, no route to finalise/correction/journal per D-107). These
+  narrow the surface further and need no new approval.
+- **Alternative not taken:** no web admin before item 5 (seed/tests only) — the human chose the admin.
+- **Reversal cost:** low — the admin is a self-contained app with no deployment; removing or gating
+  it touches only `apps/catalogue-admin/**` and two root-config lines.
+- **Confidence:** high (human answer). **Expires:** when item 5 lands auth — the admin must then be
+  put behind it; any change to the bind, deployment or tunnelling reopens S-1.
+
+## D-169 · The P-D6 "no identity column" guard gets one exact, named exception for the catalogue's price-history `seq`
+**Date:** 2026-10-01 · **Phase:** build (item 3, lane `catalogue`, unit U-C1) · **Source:** `tests/numbering/counter-allocator.test.ts` ("has no sequence and no identity column anywhere in the schema"); `.planning/menu-catalogue/PLAN.md` §2.1
+**Decided:** The frozen DDL gives `catalogue_variant_price` and `catalogue_option_price` a `seq bigint GENERATED ALWAYS AS IDENTITY` (AC-8, D-163). Item 2b's U-3 guard asserted that **no** column in `public` is an identity column, so U-C1 turned it red. PLAN §3's drag-along list did not name it. The guard now expects **exactly** those two `(table, column)` pairs, listed by name. Its `information_schema.sequences` half is unchanged and still expects `[]`: Postgres does not list an identity column's internal sequence there. The DDL is not changed.
+**Because:** The guard exists for P-D6. `nr` must come from a counter row because a sequence rolls forward on rollback and leaves gaps in a statutory number. The catalogue's `seq` only orders history rows, so a gap loses nothing and nothing statutory reads it. An exact named list keeps the guard at full strength for every other table, above all the journal and numbering tables.
+**Alternative not taken:** Changing the frozen DDL to a counter row or to `recorded_at` ordering. That is a contract change for tech-lead, and it costs a lock or loses commit-order ordering for no gain. Filtering `catalogue_%` by pattern. That would let any future catalogue identity in silently.
+**Reversal cost:** Cheap. It is a test edit.
+**Confidence:** High on the reasoning. **Tech-lead to confirm at U-C1 review**, since this edits a prior phase's guard.
 ## D-191 · Item 16 builds schema-free only now: harness first, then the writer split contract-first
 **Date:** 2026-10-01 · **Phase:** plan (lane `saft`) · **Source:** lane-lead direction, reasoning by tech-lead
 **Decided:** Build order U-1 validation harness → U-2a contract stub → U-2b snapshot reader ∥ U-2c
