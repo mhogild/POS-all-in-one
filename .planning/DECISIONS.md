@@ -4491,3 +4491,10 @@ through the link (lane saft's J-10, repaired there). CLAUDE.md gains saft's four
 **Alternative not taken:** Keep deduplicating at integration — it works, but it is a recurring manual step.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-311 · S-U-6: SAFT-SUFFICIENCY §6.4 `eventType` cell no longer names `journal_event.saft_predefined_basic_id` as a carrier
+**Date:** 2026-10-04 · **Phase:** build (lane `saft`, S-U-6, `lane/saft-su6` `e2bbfd9`) · **Source:** coder deviation; code review finding 1
+**Decided:** The §6.4 row for `event/eventType` is reworded so its "Carried by" cell names only `journal_event.saft_event_type` (the pointer, NOT NULL from S-U-6) — not the nullable `journal_event.saft_predefined_basic_id`. This is visible here because the change also takes that column out of the sufficiency test's "a mandatory element never rests on a nullable column" check (`saft-sufficiency.test.ts:708-727`).
+**Because:** The old cell was wrong under the pointer-vs-code rule: `eventType` holds the pointer; the 13xxx `predefinedBasicID` sits on the `basic` row and comes from the injected mapping (`mapping-defaults.ts`, D-194/D-200), never from `journal_event.saft_predefined_basic_id`, which nothing reads for export. The check now tests the column that actually carries the element.
+**Alternative not taken:** Keeping the column named and exempting it in the test — preserves a false statement in the document.
+**Reversal cost:** trivial (doc + test). **Confidence:** high.
