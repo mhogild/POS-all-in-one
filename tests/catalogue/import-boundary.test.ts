@@ -183,6 +183,9 @@ function stringLiterals(source: string, file: string): string[] {
  *    (INSERT/UPDATE/DELETE/MERGE/COPY/TRUNCATE, any case). Catches SQL assembled from pieces —
  *    `'INSERT INTO ' + 'journal_event'`, or a template `${t}` fed by a separate `'journal_event'`.
  *    Deliberately over-broad: a file that is not a writer but trips it must be exempted BY NAME below.
+ *  * N-1 BELT (U-C4 review carry-over, landed in U-C5): the file takes `JOURNAL_TABLES` as a VALUE
+ *    (see `takesJournalTablesAsValue`) AND any of its literals holds a mutation verb. Catches journal SQL
+ *    built from the constant itself, where no literal names a table.
  *
  * EXEMPT, by name: `src/journal/append-only.ts` (the guard: it spells mutations against journal tables
  * in order to REFUSE them, and holds `JOURNAL_TABLES` itself) and `src/db/role-check.ts` (it inspects
@@ -199,12 +202,47 @@ const NAMES_JOURNAL_TABLE = new RegExp(String.raw`\b(?:${TABLES})\b`, 'i');
 const MUTATION_VERB = /\b(?:INSERT|UPDATE|DELETE|MERGE|COPY|TRUNCATE)\b/i;
 const EXEMPT_FROM_WRITER_DERIVATION = ['src/journal/append-only.ts', 'src/db/role-check.ts'] as const;
 
+/**
+ * N-1 (U-C4 review carry-over, U-C5): the file takes `JOURNAL_TABLES` as a VALUE, so it can build
+ * journal SQL without any journal table name in a literal (`'INSERT INTO ' + JOURNAL_TABLES[0]`).
+ * Seen as: a non-type named import or re-export of `JOURNAL_TABLES` (renamed or not), a destructuring
+ * binding of it (`const { JOURNAL_TABLES } = await import(…)`), or a property access `x.JOURNAL_TABLES`
+ * (a namespace import). Stated limit: a computed access such as `ns['JOURNAL_' + 'TABLES']` is unseen.
+ */
+function takesJournalTablesAsValue(source: string, file: string): boolean {
+  const NAME = 'JOURNAL_TABLES';
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    if (found) return;
+    if (ts.isImportDeclaration(node) && node.importClause !== undefined && !node.importClause.isTypeOnly) {
+      const bindings = node.importClause.namedBindings;
+      if (bindings !== undefined && ts.isNamedImports(bindings)) {
+        if (bindings.elements.some((e) => !e.isTypeOnly && (e.propertyName ?? e.name).text === NAME)) found = true;
+      }
+    } else if (ts.isExportDeclaration(node) && !node.isTypeOnly && node.exportClause !== undefined && ts.isNamedExports(node.exportClause)) {
+      if (node.exportClause.elements.some((e) => !e.isTypeOnly && (e.propertyName ?? e.name).text === NAME)) found = true;
+    } else if (ts.isBindingElement(node)) {
+      const key = node.propertyName ?? node.name;
+      if ((ts.isIdentifier(key) || ts.isStringLiteral(key)) && key.text === NAME) found = true;
+    } else if (ts.isPropertyAccessExpression(node) && node.name.text === NAME) {
+      found = true;
+    } else if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression) && node.argumentExpression.text === NAME) {
+      found = true;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(parse(file, source));
+  return found;
+}
+
 function writesJournal(source: string, file: string): boolean {
   if ((EXEMPT_FROM_WRITER_DERIVATION as readonly string[]).includes(file)) return false;
   const literals = stringLiterals(source, file);
   const texts = [...literals, ...extractSqlCandidates(source).map((c) => c.text)];
   if (texts.some((t) => JOURNAL_MUTATION.some((re) => re.test(t)))) return true;
-  return literals.some((t) => NAMES_JOURNAL_TABLE.test(t)) && literals.some((t) => MUTATION_VERB.test(t));
+  const hasVerb = literals.some((t) => MUTATION_VERB.test(t));
+  if (hasVerb && takesJournalTablesAsValue(source, file)) return true; // N-1
+  return literals.some((t) => NAMES_JOURNAL_TABLE.test(t)) && hasVerb;
 }
 
 type Target =
@@ -884,6 +922,47 @@ describe('R-1..R-3 · a file is tested itself, JS is parsed, undeclared leaves f
     for (const p of ['src/journal/append-only.ts', 'src/db/role-check.ts']) expect(graph.journalWriters.has(p), p).toBe(false);
     const guardText = await readFile(join(REPO_ROOT, 'src/journal/append-only.ts'), 'utf8');
     expect(writesJournal(guardText, 'src/format/copied-guard.ts')).toBe(true);
+  });
+
+  it('N-1: a file importing JOURNAL_TABLES as a value AND holding a mutation verb is a writer (RED), in every import form', async () => {
+    const plants: Readonly<Record<string, string>> = {
+      'apps/catalogue-admin/named.ts':
+        "import { JOURNAL_TABLES } from '../../src/journal/append-only';\nexport const q = 'INSERT INTO ' + JOURNAL_TABLES[0] + ' (event_id) VALUES ($1)';\n",
+      'apps/catalogue-admin/renamed.ts':
+        "import { JOURNAL_TABLES as T } from '../../src/journal/append-only';\nexport const q = `update ${T[1]} set x = 1`;\n",
+      'apps/catalogue-admin/namespace.ts':
+        "import * as guard from '../../src/journal/append-only';\nexport const q = (i: number) => 'DELETE FROM ' + guard.JOURNAL_TABLES[i];\n",
+      'apps/catalogue-admin/dynamic.ts':
+        "export async function q(): Promise<string> {\n  const { JOURNAL_TABLES } = await import('../../src/journal/append-only');\n  return 'TRUNCATE ' + JOURNAL_TABLES.join(', ');\n}\n",
+      'src/format/planted-reexport.ts': "export { JOURNAL_TABLES } from '../journal/append-only';\nexport const verb = 'MERGE INTO ';\n",
+      'apps/catalogue-admin/hop.ts': "import { verb } from '../../src/format/planted-reexport';\nexport const h = verb;\n",
+    };
+    const found = await plant(plants);
+    for (const file of ['named', 'renamed', 'namespace', 'dynamic']) {
+      expect(found, file).toContainEqual({ rule: 'ADMIN_REACHES_SALE_PATH', detail: `apps/catalogue-admin/${file}.ts (itself)` });
+    }
+    expect(found).toContainEqual({ rule: 'ADMIN_REACHES_SALE_PATH', detail: 'apps/catalogue-admin/hop.ts -> src/format/planted-reexport.ts' });
+    // Before N-1 none of these named a journal table in a literal, so the coarse belt missed them all.
+    for (const [path, text] of Object.entries(plants)) {
+      expect(stringLiterals(text, path).some((t) => NAMES_JOURNAL_TABLE.test(t)), path).toBe(false);
+    }
+  });
+
+  it('N-1 controls: JOURNAL_TABLES without a mutation verb, a type-only import, and the exempt guard files stay green', async () => {
+    const found = await plant({
+      'apps/catalogue-admin/reader.ts':
+        "import { JOURNAL_TABLES } from '../../src/journal/append-only';\nexport const label = 'tables: ' + JOURNAL_TABLES.join(', ');\n",
+      'apps/catalogue-admin/typed.ts':
+        "import type { JournalTable } from '../../src/journal/append-only';\nexport const q = 'INSERT INTO catalogue_category (id) VALUES ($1)';\nexport type J = JournalTable;\n",
+    });
+    expect(found).toEqual([]);
+    expect(writesJournal("import type { JOURNAL_TABLES } from './x';\nexport const v = 'INSERT';\n", 'apps/catalogue-admin/t.ts')).toBe(false);
+    // role-check.ts really does take JOURNAL_TABLES as a value, so its by-name exemption is load-bearing.
+    const roleCheck = await readFile(join(REPO_ROOT, 'src/db/role-check.ts'), 'utf8');
+    expect(takesJournalTablesAsValue(roleCheck, 'src/db/role-check.ts')).toBe(true);
+    for (const p of EXEMPT_FROM_WRITER_DERIVATION) {
+      expect(writesJournal(await readFile(join(REPO_ROOT, p), 'utf8'), p), p).toBe(false);
+    }
   });
 
   it('real tree: 0 violations with R-1..R-3 in force, and the boot chain still passes', async () => {
