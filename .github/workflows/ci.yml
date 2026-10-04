@@ -82,13 +82,32 @@ jobs:
       # `tests/export/harness.test.ts` EXECUTE gate B in both test steps below; on CI an unset
       # `PYTHON_V109` fails the suite rather than skipping. The run is offline by check: the harness
       # patches urlopen/socket before importing v1.0.9 and fails on any attempt (D-202).
+      #
+      # Supply chain (U-1b): the zip is checked against its one line in `tools/authority/SHA256SUMS`
+      # BEFORE it is unzipped, and the install is hash-locked by
+      # `tests/export/support/v109-requirements.lock`, whose name==version set must EQUAL the zip's
+      # plus V109_LOCK_EXTRAS (transitives the authority's freeze lacks on 3.12). `pip check` then
+      # proves no dependency is missing, since `--no-deps` would not notice.
       - name: Gate B — v1.0.9 in its OWN pinned environment (its requirements.txt)
+        env:
+          V109_LOCK: tests/export/support/v109-requirements.lock
+          V109_LOCK_EXTRAS: typing-extensions==4.16.0
         run: |
+          set -euo pipefail
+          n=$(grep -c ' \*ufst-xml-validation-v109.zip$' tools/authority/SHA256SUMS || true)
+          if [ "$n" != 1 ]; then echo "::error::SHA256SUMS has ${n} lines for ufst-xml-validation-v109.zip, expected exactly 1"; exit 1; fi
+          (cd tools/authority && grep ' \*ufst-xml-validation-v109.zip$' SHA256SUMS | sha256sum -c --strict -)
           python -m venv /tmp/v109venv
           mkdir -p /tmp/v109req && unzip -q -o tools/authority/ufst-xml-validation-v109.zip '*/requirements.txt' -d /tmp/v109req
           iconv -f UTF-16 -t UTF-8 /tmp/v109req/*/requirements.txt | tr -d '\r' | grep -v '^win32' > /tmp/v109req/req.txt
           cat /tmp/v109req/req.txt
-          /tmp/v109venv/bin/python -m pip install --disable-pip-version-check -r /tmp/v109req/req.txt
+          pins() { awk -F'==' '/^[A-Za-z0-9][^ ]*==/ { split($2, v, /[ \t]/); n = tolower($1); gsub(/[-_.]+/, "-", n); print n "==" v[1] }' | sort; }
+          { cat /tmp/v109req/req.txt; printf '%s\n' $V109_LOCK_EXTRAS; } | pins > /tmp/v109req/want.set
+          pins < "$V109_LOCK" > /tmp/v109req/lock.set
+          test "$(wc -l < /tmp/v109req/want.set)" -gt 1
+          diff -u /tmp/v109req/want.set /tmp/v109req/lock.set || { echo "::error::$V109_LOCK pins differ from the zip's requirements.txt + V109_LOCK_EXTRAS"; exit 1; }
+          /tmp/v109venv/bin/python -m pip install --disable-pip-version-check --require-hashes --no-deps --only-binary=:all: -r "$V109_LOCK"
+          /tmp/v109venv/bin/python -m pip check
           echo "PYTHON_V109=/tmp/v109venv/bin/python" >> "$GITHUB_ENV"
 
       - name: Install
