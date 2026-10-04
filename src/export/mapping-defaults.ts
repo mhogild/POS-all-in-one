@@ -69,3 +69,34 @@ export const PENDING_ADVISOR_MAPPING: SaftCodeMapping = Object.freeze({
 export const TRANS_ID_REQUIRED_EVENT_CODES: ReadonlySet<string> = new Set([
   '13010', '13011', '13012', '13013', '13014', '13015', '13016', '13019', '13028',
 ]);   // 13010–13016, 13019, 13028
+
+// Authority rule, not an advisor reading (v1.0.9 variables_value_test.py:252, `Payment.predefined_basic_payment_ref`;
+// checked by `mandatory_if_available_payment_ref_id`, :256-257): payment codes whose `payment/paymentRefID` is
+// mandatory-if-available. A payment so coded with no reference is gap PAYMENT_REF (J-13). The same set scopes
+// v1.0.9's DUPLICATE_PAYMENT_REF_IDS check (validate_value_test.py:485-507).
+export const PAYMENT_REF_REQUIRED_CODES: ReadonlySet<string> = new Set(['12002', '12003', '12011']);
+
+// Authority rule (v1.0.9 variables_value_test.py:174, `Event.__predefined_basic_event_report_list`; checked at
+// :221-222): event codes whose `event/eventReport` is mandatory-if-available. eventReport is item 7's, so an
+// event mapped to one of these is gap ITEM-7 — by CODE, whatever its pointer is called (U-2d sweep).
+export const EVENT_REPORT_REQUIRED_EVENT_CODES: ReadonlySet<string> = new Set(['13008', '13009']);
+
+// Authority rule (v1.0.9 variables_value_test.py:266-267 `CTLine.__predefined_basic_qnt`, = :337-338
+// `CashTrans.__predefined_basic_ctline`; checked at :447-456): transType codes under which every ctLine must
+// carry `qnt` (and `artID`, :458-466 — gap CAT covers that), unless the transaction is void (:449-450). A line
+// with NULL qnt under one of these is gap QNT_MISSING (J-13). The same set makes ctLine itself mandatory
+// (:441-445); our finaliser refuses a sale or partial refund with no lines, and a full cancellation inherits
+// the original's, so that rule needs no gap.
+export const QNT_REQUIRED_TRANS_CODES: ReadonlySet<string> = new Set([
+  '11001', '11002', '11003', '11004', '11006', '11008', '11009', '11012', '11013',
+  '11014', '11015', '11016', '11017', '11999',
+]);
+
+// Authority rule (v1.0.9 variables_value_test.py:339-340 `CashTrans.__predefined_basic_payment`; checked at
+// :467-471): transType codes under which a transaction must carry at least one `payment`, unless void
+// (:469-470). A transaction with none is gap NO_PAYMENT (J-13) — a zero-total sale is real data, and a 0.00
+// tender would be invented.
+export const PAYMENT_REQUIRED_TRANS_CODES: ReadonlySet<string> = new Set([
+  '11001', '11002', '11003', '11004', '11005', '11006', '11008', '11009', '11012',
+  '11015', '11016', '11017', '11999',
+]);

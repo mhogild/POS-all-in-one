@@ -25,8 +25,15 @@
  *     for some predefined codes, but that list is a Code-list fact that would have to live in
  *     `mapping-defaults.ts` (a contract change). Both default sale codes require it, so today the
  *     conservative reading and the precise one agree.
- *   - A report event is recognised by its pointer value (`report.x_generated`/`report.z_generated`),
- *     not by its predefined code, for the same AC-16.7 reason.
+ *   - A report event (gap ITEM-7) is recognised by its pointer value (`report.x_generated`/
+ *     `report.z_generated`) AND by its mapped code (`EVENT_REPORT_REQUIRED_EVENT_CODES`, U-2d sweep), so a
+ *     mapping that sends another pointer to a report code cannot emit an event without its eventReport.
+ *   - A payment whose stored predefined code requires `paymentRefID` (`PAYMENT_REF_REQUIRED_CODES`) and
+ *     has no `digital_payment_ref` is gap PAYMENT_REF (J-13).
+ *   - v1.0.9's other mandatory-if-available rules (U-2d sweep, J-13): a NULL `qnt` under a code in
+ *     `QNT_REQUIRED_TRANS_CODES` is gap QNT_MISSING; no payment under a code in `PAYMENT_REQUIRED_TRANS_CODES`
+ *     is gap NO_PAYMENT; both waived for a void transaction, as v1.0.9 waives them. One `paymentRefID` on two
+ *     PAYMENT_REF_REQUIRED_CODES payments is refusal DUPLICATE_PAYMENT_REF.
  *   - A 1..U list that nothing in the window populates (e.g. a window with no transactions, so no
  *     `header/curCode`) is refusal `EMPTY_ELEMENT`: no gap code describes it and no default may fill it.
  *     A list left empty only because its members are gapped (e.g. every line lacks `artID`) is the gap's.
@@ -45,7 +52,13 @@ import type { CanonicalTransactionFields, ConsecutiveNumber, TransId } from '../
 import { copenhagenRendering } from '../core/finalise';
 import { deriveCtLineVat } from '../core/tax';
 import { canonicalMessage, CanonicalFormatError, formatAmount } from '../format/canonical';
-import { TRANS_ID_REQUIRED_EVENT_CODES } from './mapping-defaults';
+import {
+  EVENT_REPORT_REQUIRED_EVENT_CODES,
+  PAYMENT_REF_REQUIRED_CODES,
+  PAYMENT_REQUIRED_TRANS_CODES,
+  QNT_REQUIRED_TRANS_CODES,
+  TRANS_ID_REQUIRED_EVENT_CODES,
+} from './mapping-defaults';
 import type { SaftCodeMapping } from './mapping-defaults';
 import { SaftExportError } from './types';
 import type {
@@ -124,6 +137,9 @@ const EL = {
   eventEmpID: 'auditfile/company/location/cashregister/event/empID',
   eventTransID: 'auditfile/company/location/cashregister/event/transID',
   eventReport: 'auditfile/company/location/cashregister/event/eventReport',
+  paymentRefID: 'auditfile/company/location/cashregister/cashtransaction/payment/paymentRefID',
+  payment: 'auditfile/company/location/cashregister/cashtransaction/payment',
+  ctLineQnt: 'auditfile/company/location/cashregister/cashtransaction/ctLine/qnt',
   ctLineArtID: 'auditfile/company/location/cashregister/cashtransaction/ctLine/artID',
 } as const;
 
@@ -277,6 +293,8 @@ class Assembly {
   private readonly empIds = new Set<string>();
   private readonly artIds = new Set<string>();
   private readonly emittedTransIds = new Set<string>();
+  /** paymentRefID → the payment that first carried it, among PAYMENT_REF_REQUIRED_CODES payments (O-7). */
+  private readonly paymentRefs = new Map<string, string>();
   private lineWithoutArtId = false;
   private readonly dated: DatedRow[] = [];
   private readonly knownEmpIds: ReadonlySet<string>;
@@ -572,6 +590,20 @@ class Assembly {
     this.referenceEmployee(t.empId, subject);
     this.dated.push({ subject, date: t.transDate, time: t.transTime });
 
+    // v1.0.9 mandatory-if-available rules keyed on the transType code, waived for a void transaction
+    // (variables_value_test.py:447-456, :467-471). Missing data, so gaps (J-13), never a default.
+    const code = mapped?.predefinedBasicID;
+    if (code !== undefined && !t.voidTransaction) {
+      if (QNT_REQUIRED_TRANS_CODES.has(code)) {
+        for (const l of t.lines) {
+          if (l.qnt === null) this.gaps.add('QNT_MISSING', EL.ctLineQnt, `${subject} line nr ${l.nr}`, 'catalogue');
+        }
+      }
+      if (PAYMENT_REQUIRED_TRANS_CODES.has(code) && t.payments.length === 0) {
+        this.gaps.add('NO_PAYMENT', EL.payment, subject, 'advisor');
+      }
+    }
+
     return {
       nr: t.nr,
       transID: t.transId,
@@ -700,6 +732,19 @@ class Assembly {
     if (predefined === undefined) {
       this.gaps.add('PAYMENT_PREDEFINED', EL.predefinedBasicID, `paymentType ${p.paymentType}`, 'saft-schema');
     }
+    // v1.0.9 variables_value_test.py:252-257: paymentRefID is mandatory-if-available for these codes (J-13).
+    if (predefined !== undefined && PAYMENT_REF_REQUIRED_CODES.has(predefined) && p.digitalPaymentRef === null) {
+      this.gaps.add('PAYMENT_REF', EL.paymentRefID, subject, 'item-10');
+    }
+    // v1.0.9 validate_value_test.py:485-507: a paymentRefID may appear once among these payments (O-7). Wrong
+    // data, so a refusal — thrown while mapping, i.e. before the gap return (F6 ordering).
+    if (predefined !== undefined && PAYMENT_REF_REQUIRED_CODES.has(predefined) && p.digitalPaymentRef !== null) {
+      const first = this.paymentRefs.get(p.digitalPaymentRef);
+      if (first !== undefined) {
+        refuse('DUPLICATE_PAYMENT_REF', subject, `paymentRefID ${JSON.stringify(p.digitalPaymentRef)} is already carried by ${first}`);
+      }
+      this.paymentRefs.set(p.digitalPaymentRef, subject);
+    }
     const desc = this.master.basicDesc?.paymentType.get(p.paymentType);
     if (desc === undefined) this.gaps.add('BASIC_DESC', EL.basicDesc, `paymentType ${p.paymentType}`, 'saft-schema');
     this.basics.register({ basicType: BASIC_TYPE.paymentType, basicID: p.paymentType, predefinedBasicID: predefined, basicDesc: desc });
@@ -733,7 +778,8 @@ class Assembly {
         this.gaps.add('S5_MAPPING', EL.predefinedBasicID, `eventType ${pointer}`, 'advisor');
         complete = false;
       } else {
-        if (REPORT_EVENT_TYPES.has(pointer)) {
+        // By pointer name, and by code (v1.0.9 variables_value_test.py:174, :221-222): either way eventReport is item 7's.
+        if (REPORT_EVENT_TYPES.has(pointer) || EVENT_REPORT_REQUIRED_EVENT_CODES.has(mapped.predefinedBasicID)) {
           this.gaps.add('ITEM-7', EL.eventReport, subject, 'item-7');
           complete = false;
         }

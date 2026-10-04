@@ -32,7 +32,7 @@ import type { SaftAddress, SaftMasterData } from '../../src/export/types';
 import { exportSaft } from '../../src/export/write';
 import { sharedDevKeys } from '../signing/helpers/dev-certificates';
 import { closeAll, CVR, LEG, LOCATION_NAME, SELLER_NAME } from '../core/finalise-fixture';
-import { buildSignedJournal, LOCATION_B, MASTER_KEYS, REQUEST } from './fixtures/TEST-ONLY-signed-journal';
+import { buildHazardJournal, buildSignedJournal, type Hazard, LOCATION_B, MASTER_KEYS, REQUEST } from './fixtures/TEST-ONLY-signed-journal';
 import { buildTestOnlyMasterData } from './fixtures/TEST-ONLY-master-data';
 import { readAuthoritySample, SAMPLE_FILE_NAME } from './support/authority-zip';
 import { gateBMode, gateBViolations, runV109, type V109Report } from './support/v109-gate';
@@ -135,10 +135,21 @@ afterAll(async () => {
 });
 
 describe(`the generated file [${LEG}]`, () => {
-  it('is named per v1.0.9 and covers 2 registers, 5 transactions and their events', () => {
+  it('is named per v1.0.9 and covers 2 registers, 6 transactions and their events', () => {
     expect(fileName).toBe(saftFileName(CVR, REQUEST.createdAt));
     expect(fileName).toMatch(/^SAF-T Cash Register_12345678_\d{14}_1_1\.xml$/);
-    expect(counts).toEqual({ transactions: 5, events: 5, registers: 2 });
+    expect(counts).toEqual({ transactions: 6, events: 6, registers: 2 });
+  });
+
+  it('carries what gate B must see: a referenced card tender, a two-tender sale, a partial refund and a full cancellation', () => {
+    const r = parseXml(xml);
+    const txs = select(r, 'company/location/cashregister/cashtransaction');
+    expect(txs.map((t) => child(t, 'transType')).sort()).toEqual(['FULL_CANCELLATION', 'PARTIAL_REFUND', 'SALE', 'SALE', 'SALE', 'SALE']);
+    expect(txs.some((t) => t.children.filter((c) => c.name === 'payment').length === 2)).toBe(true);
+    const cards = select(r, 'company/location/cashregister/cashtransaction/payment').filter((p) => child(p, 'paymentType') === '201');
+    expect(cards.map((p) => child(p, 'paymentRefID')).sort()).toEqual(['TEST-ONLY-REF-a2', 'TEST-ONLY-REF-b1']);
+    const cancellation = txs.find((t) => child(t, 'transType') === 'FULL_CANCELLATION')!;
+    expect(cancellation.children.filter((c) => c.name === 'ctLine').every((l) => child(l, 'qnt') !== undefined && child(l, 'artID') !== undefined)).toBe(true);
   });
 
   it('is UTF-8 without a BOM on disk, and æ ø å (and é) survive byte for byte', () => {
@@ -287,6 +298,59 @@ describe(`AC-16.3 — the fixture reaches only §4.2 elements [${LEG}]`, () => {
     for (const reached of ['header/softwareCompanyName', 'company/streetAddress/streetname', 'company/location/streetAddress/city', 'company/employees/employee/surName', 'company/articles/article/artDesc', 'company/basics/basic/basicDesc', 'company/vatCodeDetails/vatCodeDetail/vatDesc', 'company/periods/period/endDatePeriod']) {
       expect(fixtureSourced.has(reached), reached).toBe(true);
     }
+  });
+});
+
+// ── J-13 — v1.0.9 value-check sweep: every conditional rule, and how the writer meets it ─────────
+//
+// v1.0.9 `validate()` (validate_value_test.py:510-527) runs these checks. For each: the source line
+// (vvt = modules/conventions/variables_value_test.py), and why our file cannot fail it (EMITS: present
+// by construction; GAP / REFUSAL: the writer returns that instead of a failing file; N/A: we emit
+// nothing the rule inspects).
+//
+// | rule (v1.0.9 finding)                                  | source                         | our handling |
+// |--------------------------------------------------------|--------------------------------|--------------|
+// | event/eventReport if 13008/13009 (ELEMENT_NOT_FOUND…)  | vvt:174, :221-222              | GAP ITEM-7, by pointer AND by code (EVENT_REPORT_REQUIRED_EVENT_CODES) |
+// | event/transID if 13010-16/13019/13028                  | vvt:172-173, :225-226          | GAP TRANS_ID_REQUIRED; a dangling transID is REFUSAL DANGLING_POINTER |
+// | payment/paymentRefID if 12002/12003/12011              | vvt:252, :256-257              | GAP PAYMENT_REF (J-13) — the verifier's round-1 finding |
+// | ctLine/qnt on every line if trans code in the set      | vvt:266-267, :447-456          | GAP QNT_MISSING (J-13); waived for void, as v1.0.9 waives it |
+// | ctLine/artID on every line if trans code in the set    | vvt:268, :458-466              | GAP CAT for any line without artID (stricter than v1.0.9) |
+// | ctLine present if trans code in the set                | vvt:337-338, :441-445          | EMITS: finaliser refuses `no-lines` / `partial-refund-needs-lines`; a full cancellation inherits the original's lines |
+// | payment present if trans code in the set               | vvt:339-340, :467-471          | GAP NO_PAYMENT (J-13): the finaliser accepts a zero-total sale with `payments: []` (tested below) |
+// | basic/predefinedBasicID for basicType 10/11/12/13      | variables.py:436, :470-476     | GAP S5_MAPPING (11/13) / PAYMENT_PREDEFINED (12); we emit no type 10 |
+// | predefined code prefix matches the basic type          | vvt:80, :171, :237, :336       | EMITS: 11/13 from the mapping (contract.test prefix checks); 12 from a CHECK-constrained column (12001..12999) |
+// | pointer resolves to a basic (NO_RELATION_TO_BASICS)    | validate_value_test.py:293-329 | REFUSAL DANGLING_POINTER before any XML (AC-16.6) |
+// | artID resolves to an article (NO_RELATION_TO_ARTICLES) | validate_value_test.py:331-353 | GAP CAT for any referenced artID without master data |
+// | duplicate basicID across types (DUPLICATE_BASIC_IDS)   | validate_value_test.py:472-483 | REFUSAL BASIC_ID_COLLISION |
+// | duplicate paymentRefID (DUPLICATE_PAYMENT_REF_IDS)     | validate_value_test.py:485-507 | REFUSAL DUPLICATE_PAYMENT_REF (J-13), same 12002/12003/12011 scope |
+// | nr continuous across the CVR (NOT_CONTINOUS_NUMBERING) | validate_value_test.py:233-291 | EMITS for the default scope (one CVR-wide counter, whole CVR exported). RESIDUE, not gapped: a date window cutting a non-monotonic nr/date order (offline tills), or scope filters includeTraining/includeVoided=false, can leave a hole |
+// | event-report totals vs transactions (EVENT_REPORT_*)   | validate_value_test.py:84-195  | N/A: no eventReport is emitted (gap ITEM-7); the check itself is proven live by the D-206(a) control below |
+//
+// The gap/refusal rows are unit-tested in `assemble.test.ts` ("U-2d sweep"); the reachable ones are
+// proven end to end below, through the real finaliser.
+
+describe(`J-13 — hazards the finaliser accepts end in a gap or refusal, never a failing file [${LEG}]`, () => {
+  const exportOf = async (hazard: Hazard) => exportSaft(await buildHazardJournal(hazard), REQUEST, MASTER, PENDING_ADVISOR_MAPPING);
+  const codesOf = (r: Awaited<ReturnType<typeof exportSaft>>): string[] => {
+    if (r.kind !== 'gaps') throw new Error(`expected gaps, got XML ${r.fileName}`);
+    expect(r).not.toHaveProperty('xml');
+    return r.gaps.map((g) => `${g.code} ${g.subject}`);
+  };
+
+  it('a card tender (12002) with no terminal reference → gap PAYMENT_REF, no XML (verifier round-1 finding)', async () => {
+    expect(codesOf(await exportOf('card-without-ref'))).toEqual(['PAYMENT_REF transaction nr 1 payment nr 1']);
+  });
+
+  it('a sale line with no qnt → gap QNT_MISSING, no XML', async () => {
+    expect(codesOf(await exportOf('line-without-qnt'))).toEqual(['QNT_MISSING transaction nr 1 line nr 1']);
+  });
+
+  it('a zero-total sale with no tender (the finaliser accepts it) → gap NO_PAYMENT, no XML', async () => {
+    expect(codesOf(await exportOf('zero-total-no-tender'))).toEqual(['NO_PAYMENT transaction nr 1']);
+  });
+
+  it('one terminal reference on two card sales → refusal DUPLICATE_PAYMENT_REF', async () => {
+    await expect(exportOf('duplicate-card-ref')).rejects.toMatchObject({ name: 'SaftExportError', rule: 'DUPLICATE_PAYMENT_REF' });
   });
 });
 

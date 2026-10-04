@@ -10,6 +10,12 @@
  * SOFTWARE_COMPANY_NAME, BASIC_DESC) **plus `PAYMENT_PREDEFINED`** (PLAN §U-2d "Carried from U-2c",
  * J-4): a real standing gap until a schema/mapping unit supplies payment codes, not a bug. When a
  * schema unit lands one of these fields, its gap leaves this list — on purpose, in the same diff.
+ *
+ * J-13 reconciliation: the journal now holds card tenders (`201`, with terminal references), a
+ * two-tender sale and a full cancellation, which adds `paymentType 201` subjects to BASIC_DESC and
+ * PAYMENT_PREDEFINED and no new code. PAYMENT_REF cannot fire in production today: it keys on the
+ * tender's predefined code, which production leaves NULL (that is PAYMENT_PREDEFINED). QNT_MISSING and
+ * NO_PAYMENT do not fire here because every line carries qnt and every transaction a tender.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -41,6 +47,7 @@ const company = `company ${CVR}`;
 const EXPECTED_GAPS: readonly SaftGap[] = [
   { code: 'BASIC_DESC', element: 'auditfile/company/basics/basic/basicDesc', subject: 'lineType article', owner: 'saft-schema' },
   { code: 'BASIC_DESC', element: 'auditfile/company/basics/basic/basicDesc', subject: 'paymentType 101', owner: 'saft-schema' },
+  { code: 'BASIC_DESC', element: 'auditfile/company/basics/basic/basicDesc', subject: 'paymentType 201', owner: 'saft-schema' },
   { code: 'CAT', element: 'auditfile/company/articles/article', subject: 'artID BUN', owner: 'catalogue' },
   { code: 'CAT', element: 'auditfile/company/articles/article', subject: 'artID COFFEE', owner: 'catalogue' },
   { code: 'F-4', element: 'auditfile/company/streetAddress', subject: company, owner: 'saft-schema' },
@@ -50,6 +57,7 @@ const EXPECTED_GAPS: readonly SaftGap[] = [
   { code: 'F-6', element: 'auditfile/company/employees/employee', subject: 'empID 1002', owner: 'item-5' },
   { code: 'FISCAL_YEAR', element: 'auditfile/header/fiscalYear', subject: company, owner: 'saft-schema' },
   { code: 'PAYMENT_PREDEFINED', element: 'auditfile/company/basics/basic/predefinedBasicID', subject: 'paymentType 101', owner: 'saft-schema' },
+  { code: 'PAYMENT_PREDEFINED', element: 'auditfile/company/basics/basic/predefinedBasicID', subject: 'paymentType 201', owner: 'saft-schema' },
   { code: 'PERIODS', element: 'auditfile/company/periods/period', subject: company, owner: 'saft-schema' },
   { code: 'SOFTWARE_COMPANY_NAME', element: 'auditfile/header/softwareCompanyName', subject: company, owner: 'human' },
 ];

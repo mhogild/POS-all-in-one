@@ -16,7 +16,11 @@ import { describe, expect, it } from 'vitest';
 import { EVENT_TYPES } from '../../src/contract/types';
 import { TRANS_TYPE } from '../../src/core/finalise';
 import {
+  EVENT_REPORT_REQUIRED_EVENT_CODES,
+  PAYMENT_REF_REQUIRED_CODES,
+  PAYMENT_REQUIRED_TRANS_CODES,
   PENDING_ADVISOR_MAPPING,
+  QNT_REQUIRED_TRANS_CODES,
   TRANS_ID_REQUIRED_EVENT_CODES,
 } from '../../src/export/mapping-defaults';
 import { SaftExportError } from '../../src/export/types';
@@ -88,6 +92,34 @@ describe('S-5 mapping — PENDING_ADVISOR_MAPPING (D-194, D-200)', () => {
     expect([...TRANS_ID_REQUIRED_EVENT_CODES].sort()).toEqual(
       ['13010', '13011', '13012', '13013', '13014', '13015', '13016', '13019', '13028'].sort(),
     );
+  });
+
+  // U-2d sweep (J-13): v1.0.9's other mandatory-if-available sets, transcribed exactly.
+  it('PAYMENT_REF_REQUIRED_CODES is exactly 12002, 12003, 12011 (v1.0.9 variables_value_test.py:252)', () => {
+    expect([...PAYMENT_REF_REQUIRED_CODES].sort()).toEqual(['12002', '12003', '12011']);
+  });
+
+  it('EVENT_REPORT_REQUIRED_EVENT_CODES is exactly 13008, 13009 (v1.0.9 variables_value_test.py:174)', () => {
+    expect([...EVENT_REPORT_REQUIRED_EVENT_CODES].sort()).toEqual(['13008', '13009']);
+  });
+
+  it('QNT_REQUIRED_TRANS_CODES is exactly v1.0.9 variables_value_test.py:266-267 / :337-338', () => {
+    expect([...QNT_REQUIRED_TRANS_CODES].sort()).toEqual(
+      ['11001', '11002', '11003', '11004', '11006', '11008', '11009', '11012', '11013', '11014', '11015', '11016', '11017', '11999'],
+    );
+  });
+
+  it('PAYMENT_REQUIRED_TRANS_CODES is exactly v1.0.9 variables_value_test.py:339-340', () => {
+    expect([...PAYMENT_REQUIRED_TRANS_CODES].sort()).toEqual(
+      ['11001', '11002', '11003', '11004', '11005', '11006', '11008', '11009', '11012', '11015', '11016', '11017', '11999'],
+    );
+  });
+
+  it('every default transType code requires qnt and a payment, so both gaps can fire on real data', () => {
+    for (const [pointer, row] of Object.entries(PENDING_ADVISOR_MAPPING.transType)) {
+      expect(QNT_REQUIRED_TRANS_CODES.has(row.predefinedBasicID), pointer).toBe(true);
+      expect(PAYMENT_REQUIRED_TRANS_CODES.has(row.predefinedBasicID), pointer).toBe(true);
+    }
   });
 
   it('of the default event codes only 13012 needs transID (the D-200 re-check)', () => {

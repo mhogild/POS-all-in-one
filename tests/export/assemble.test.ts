@@ -773,3 +773,101 @@ describe('assembleSaft — refusals (AC-16.5)', () => {
     expectRefusal('SIGNED_MESSAGE_MISMATCH', () => assemble(one(t), PRODUCTION_LIKE));
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+// U-2d sweep (J-13): v1.0.9's mandatory-if-available rules that a gate-B run found or that the sweep
+// found reachable. Each would have produced an XSD-valid file that fails v1.0.9's value check.
+// Codes below are test DATA (what a stored row or an injected mapping carries), not code constants.
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+describe('assembleSaft — U-2d sweep: v1.0.9 mandatory-if-available rules (J-13)', () => {
+  const one = (t: SaftSourceTransaction): SaftSourceSnapshot => snapshot({ registers: [registerA([t])], events: [event()] });
+  const card = (code: string, ref: string | null, nr = '1'): SaftSourcePayment =>
+    payment({ nr, saftPredefinedBasicId: code, digitalPaymentRef: ref });
+
+  it.each(['12002', '12003', '12011'])('PAYMENT_REF: a %s payment with no paymentRefID is a gap (variables_value_test.py:252)', (code) => {
+    const snap = one(tx('1', REGISTER_A, '0', { payments: [card(code, null)] }));
+    expect(gapsOf('PAYMENT_REF', gaps(snap))).toEqual([
+      {
+        code: 'PAYMENT_REF',
+        element: 'auditfile/company/location/cashregister/cashtransaction/payment/paymentRefID',
+        subject: 'transaction nr 1 payment nr 1',
+        owner: 'item-10',
+      },
+    ]);
+  });
+
+  it('PAYMENT_REF: closed by a stored reference, which is emitted as paymentRefID; a 12001 tender needs none', () => {
+    const withRef = doc(one(tx('1', REGISTER_A, '0', { payments: [card('12002', 'TERM-0001')] })));
+    expect(withRef.company.locations[0]!.cashregisters[0]!.cashtransactions[0]!.payments[0]!.paymentRefID).toBe('TERM-0001');
+    expect(doc(one(tx('1', REGISTER_A, '0', { payments: [card('12001', null)] }))).company.basics.length).toBeGreaterThan(0);
+  });
+
+  it('QNT_MISSING: a line with NULL qnt under a qnt-requiring transType code (variables_value_test.py:447-456)', () => {
+    const t = tx('1', REGISTER_A, '0', { lines: [line({ qnt: null })] });
+    expect(gapsOf('QNT_MISSING', gaps(one(t)))).toEqual([
+      {
+        code: 'QNT_MISSING',
+        element: 'auditfile/company/location/cashregister/cashtransaction/ctLine/qnt',
+        subject: 'transaction nr 1 line nr 1',
+        owner: 'catalogue',
+      },
+    ]);
+  });
+
+  it('NO_PAYMENT: a transaction with no payment under a payment-requiring code (variables_value_test.py:467-471)', () => {
+    const t = tx('1', REGISTER_A, '0', { payments: [] });
+    expect(gapsOf('NO_PAYMENT', gaps(one(t)))).toEqual([
+      {
+        code: 'NO_PAYMENT',
+        element: 'auditfile/company/location/cashregister/cashtransaction/payment',
+        subject: 'transaction nr 1',
+        owner: 'advisor',
+      },
+    ]);
+  });
+
+  it('QNT_MISSING and NO_PAYMENT are waived for a void transaction, as v1.0.9 waives them (:449-450, :469-470)', () => {
+    const t = tx('1', REGISTER_A, '0', { voidTransaction: true, lines: [line({ qnt: null })], payments: [] });
+    const d = doc(one(t));
+    const emitted = d.company.locations[0]!.cashregisters[0]!.cashtransactions[0]!;
+    expect(emitted.voidTransaction).toBe('true');
+    expect(emitted.ctLines[0]!.qnt).toBeUndefined();
+    expect(emitted.payments).toEqual([]);
+  });
+
+  it('ITEM-7 by code: a mapping that sends a non-report pointer to an eventReport-requiring code still gaps', () => {
+    const z = PENDING_ADVISOR_MAPPING.eventType['report.z_generated']!; // its code is in EVENT_REPORT_REQUIRED_EVENT_CODES
+    const mapping: SaftCodeMapping = {
+      ...PENDING_ADVISOR_MAPPING,
+      eventType: { ...PENDING_ADVISOR_MAPPING.eventType, 'sale.started': { ...z, basicDesc: 'Sale started' } },
+    };
+    expect(gapsOf('ITEM-7', gaps(snapshot(), undefined, mapping))).toEqual([
+      { code: 'ITEM-7', element: 'auditfile/company/location/cashregister/event/eventReport', subject: 'event ev-start-1', owner: 'item-7' },
+    ]);
+  });
+
+  it('DUPLICATE_PAYMENT_REF: one paymentRefID on two ref-requiring payments is refused (validate_value_test.py:485-507, O-7)', () => {
+    const snap = snapshot({
+      registers: [registerA([
+        tx('1', REGISTER_A, '0', { payments: [card('12002', 'TERM-0001')] }),
+        tx('3', REGISTER_A, 'SIG-1', { payments: [card('12002', 'TERM-0001')] }),
+      ])],
+      events: [event()],
+    });
+    expectRefusal('DUPLICATE_PAYMENT_REF', () => assemble(snap), /transaction nr 3 payment nr 1/);
+    // Refused even when master-data gaps exist (F6 ordering).
+    expectRefusal('DUPLICATE_PAYMENT_REF', () => assemble(snap, PRODUCTION_LIKE));
+  });
+
+  it('DUPLICATE_PAYMENT_REF: scoped as v1.0.9 scopes it — a repeated reference on 12001 tenders is not refused', () => {
+    const snap = snapshot({
+      registers: [registerA([
+        tx('1', REGISTER_A, '0', { payments: [card('12001', 'SAME')] }),
+        tx('3', REGISTER_A, 'SIG-1', { payments: [card('12001', 'SAME')] }),
+      ])],
+      events: [event()],
+    });
+    expect(assemble(snap).kind).toBe('document');
+  });
+});

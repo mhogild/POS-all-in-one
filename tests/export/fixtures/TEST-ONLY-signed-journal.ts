@@ -2,19 +2,25 @@
  * TEST-ONLY — a REAL signed journal for the SAF-T export tests (U-2d, PLAN §U-2d acceptance). Not a test file.
  *
  * Every transaction goes through the public API — `finaliseSale` for a sale, `recordCorrection` for
- * the correction — with 2b's in-memory dev-certificate keys (`tests/core/finalise-fixture.ts`). No
- * row is assembled, signed or numbered by hand here; the only direct INSERTs are the dimension rows
- * 2b's `seed` does not cover (a second location and register, with its signing key).
+ * a correction — with 2b's in-memory dev-certificate keys (`tests/core/finalise-fixture.ts`). No row
+ * is assembled, signed or numbered by hand here; the only direct INSERTs are the dimension rows 2b's
+ * `seed` does not cover (a second location and register, with its signing key).
  *
- * Shape (PLAN §U-2d): 2 registers on 2 locations, ≥ 2 transactions each, one currency (DKK), every
- * line with `artId` and `qnt`, every event on a register (`finaliseSale` / `recordCorrection` always
- * set `cash_register_id`), plus one partial refund. The second location's name carries æ, ø and å so
- * the UTF-8 assertion has all three to check; the first is 2b's `Nørrebro` / `Café Nordstjernen`.
+ * Shape (PLAN §U-2d, verify round 1): 2 registers on 2 locations, ≥ 2 transactions each, one currency
+ * (DKK), every line with `artId` and `qnt`, every event on a register. Tenders: cash (`101`), a card
+ * (`201`) WITH a terminal reference, and one sale paid with both. Corrections: a partial refund on
+ * register A and a full cancellation of the card sale on register B. The second location's name
+ * carries æ ø å Æ Ø Å for the UTF-8 assertion; the first is 2b's `Nørrebro` / `Café Nordstjernen`.
  *
- * `saft_predefined_basic_id` on the payment rows (J-4): with `paymentPredefined: true` every tender
- * carries `12001` — TEST DATA, written through the finaliser's own input field, never a production
- * default. With `false` it is NULL on every row, which is what production writes today (O-20); the
- * production-gaps test uses that.
+ * Payment `saft_predefined_basic_id` (J-4): with `paymentPredefined: true` cash carries `12001` and the
+ * card `12002` — TEST DATA, written through the finaliser's own input field, never a production
+ * default. With `false` it is NULL on every row, which is what production writes today (O-20).
+ * `digital_payment_ref` on the card tenders is TEST DATA too (`TEST-ONLY-REF-…`).
+ *
+ * `buildHazardJournal` builds one-register journals that exercise v1.0.9's mandatory-if-available rules
+ * the writer now reports as gaps or refusals (J-13): a card without a reference, a line without `qnt`,
+ * a zero-total sale with no tender, and one terminal reference on two card sales. The finaliser
+ * accepts every one of them today.
  *
  * The dev certificate (`devKey()`) is valid 2024-01-01 … 2034-01-01, which covers every `transDate`
  * here (2026-06-01) — D-206(b): otherwise v1.0.9 adds `CERTIFICATE_NOT_VALID_YET`.
@@ -23,7 +29,7 @@ import { asPaymentType, type MinorUnits } from '../../../src/contract/types';
 import type { FinalisationResult, FinaliseSaleInput } from '../../../src/core/finalise';
 import type { DbDriver } from '../../../src/db/port';
 import type { SaftExportRequest } from '../../../src/export/types';
-import { aPartialRefund, correct, sell } from '../../core/correction-fixture';
+import { aFullCancellation, aPartialRefund, correct, sell } from '../../core/correction-fixture';
 import { aSale, devKey, eventId, ID, installSigningKey, KEY_VERSION, migratedDb, STANDARD_RATE } from '../../core/finalise-fixture';
 
 export const LOCATION_B = {
@@ -44,20 +50,24 @@ export const REQUEST: SaftExportRequest = {
   createdAt: new Date('2026-07-01T10:00:00.000Z'),
 };
 
-/** The keys the TEST-ONLY master data must cover for this journal. */
+/** The keys the TEST-ONLY master data must cover for these journals. */
 export const MASTER_KEYS = {
   locationIds: [ID.location, LOCATION_B.id],
   empIds: ['1002'],
-  artIds: ['BUN', 'COFFEE'],
+  artIds: ['BUN', 'COFFEE', 'FREE'],
   lineTypes: ['article'],
-  paymentTypes: ['101'],
+  paymentTypes: ['101', '201'],
   vatCodes: ['VAT2500'],
 } as const;
 
 export interface SignedJournal {
   readonly db: DbDriver;
+  /** a1, b1, a2, b2 — in that order. */
   readonly sales: readonly FinalisationResult[];
+  /** Partial refund of a2's bun (register A). */
   readonly correction: FinalisationResult;
+  /** Full cancellation of b1, the card sale (register B). */
+  readonly cancellation: FinalisationResult;
 }
 
 const coffee = {
@@ -79,20 +89,32 @@ const bun = {
   taxRule: STANDARD_RATE,
 };
 
-function cash(amount: bigint, paymentPredefined: boolean): FinaliseSaleInput['payments'] {
-  return [
-    {
-      nr: '1',
-      paymentType: asPaymentType('101'),
-      saftPredefinedBasicId: paymentPredefined ? '12001' : null,
-      amountMinor: amount as MinorUnits,
-      empId: '1002',
-      label: 'Kontant',
-    },
-  ];
+type Tender = FinaliseSaleInput['payments'][number];
+
+function cash(nr: string, amount: bigint, predefined: boolean): Tender {
+  return {
+    nr,
+    paymentType: asPaymentType('101'),
+    saftPredefinedBasicId: predefined ? '12001' : null,
+    amountMinor: amount as MinorUnits,
+    empId: '1002',
+    label: 'Kontant',
+  };
 }
 
-function oneCoffee(suffix: string, cashRegisterId: string, at: string, paymentPredefined: boolean): FinaliseSaleInput {
+function cardTender(nr: string, amount: bigint, predefined: boolean, ref: string | null): Tender {
+  return {
+    nr,
+    paymentType: asPaymentType('201'),
+    saftPredefinedBasicId: predefined ? '12002' : null,
+    amountMinor: amount as MinorUnits,
+    empId: '1002',
+    digitalPaymentRef: ref,
+    label: 'Dankort',
+  };
+}
+
+function oneCoffee(suffix: string, cashRegisterId: string, at: string, payments: readonly Tender[]): FinaliseSaleInput {
   return aSale({
     eventId: eventId(suffix),
     cashRegisterId,
@@ -100,11 +122,11 @@ function oneCoffee(suffix: string, cashRegisterId: string, at: string, paymentPr
     lines: [{ nr: '1', lineId: 'L1', ...coffee }],
     transAmntInMinor: 12_500n as MinorUnits,
     transAmntExMinor: 10_000n as MinorUnits,
-    payments: cash(12_500n, paymentPredefined),
+    payments,
   });
 }
 
-function coffeeAndBun(suffix: string, cashRegisterId: string, at: string, paymentPredefined: boolean): FinaliseSaleInput {
+function coffeeAndBun(suffix: string, cashRegisterId: string, at: string, payments: readonly Tender[]): FinaliseSaleInput {
   return aSale({
     eventId: eventId(suffix),
     cashRegisterId,
@@ -115,7 +137,7 @@ function coffeeAndBun(suffix: string, cashRegisterId: string, at: string, paymen
     ],
     transAmntInMinor: 20_000n as MinorUnits,
     transAmntExMinor: 16_000n as MinorUnits,
-    payments: cash(20_000n, paymentPredefined),
+    payments,
   });
 }
 
@@ -137,24 +159,84 @@ async function seedLocationB(db: DbDriver): Promise<void> {
 }
 
 /**
- * Register A: two sales and a partial refund of the second sale's bun.
- * Register B: two sales. All on 2026-06-01, in DKK, through the public API.
+ * Register A: a1 (cash), a2 (cash + card, two tenders), then a partial refund of a2's bun (cash).
+ * Register B: b1 (card with reference), b2 (cash), then a full cancellation of b1 (cash refund).
+ * All on 2026-06-01, in DKK, through the public API.
  */
 export async function buildSignedJournal(options: { readonly paymentPredefined: boolean }): Promise<SignedJournal> {
   const p = options.paymentPredefined;
   const db = await migratedDb();
   await seedLocationB(db);
 
-  const a1 = await sell(db, oneCoffee('a1', ID.register, '2026-06-01T08:00:00.000Z', p));
-  const b1 = await sell(db, oneCoffee('b1', REGISTER_B.id, '2026-06-01T08:30:00.000Z', p));
-  const a2 = await sell(db, coffeeAndBun('a2', ID.register, '2026-06-01T09:00:00.000Z', p));
-  const b2 = await sell(db, coffeeAndBun('b2', REGISTER_B.id, '2026-06-01T09:30:00.000Z', p));
+  const a1 = await sell(db, oneCoffee('a1', ID.register, '2026-06-01T08:00:00.000Z', [cash('1', 12_500n, p)]));
+  const b1 = await sell(db, oneCoffee('b1', REGISTER_B.id, '2026-06-01T08:30:00.000Z', [cardTender('1', 12_500n, p, 'TEST-ONLY-REF-b1')]));
+  const a2 = await sell(
+    db,
+    coffeeAndBun('a2', ID.register, '2026-06-01T09:00:00.000Z', [cash('1', 10_000n, p), cardTender('2', 10_000n, p, 'TEST-ONLY-REF-a2')]),
+  );
+  const b2 = await sell(db, coffeeAndBun('b2', REGISTER_B.id, '2026-06-01T09:30:00.000Z', [cash('1', 20_000n, p)]));
 
   const refund = aPartialRefund(a2, eventId('c1'), [{ lineId: 'L-BUN', inMinor: 7_500n, exMinor: 6_000n, qnt: '1.000000' }]);
-  const correction = await correct(db, {
-    ...refund,
-    payments: [{ ...cash(7_500n, p)[0]!, label: 'Kontant retur' }],
-  });
+  const correction = await correct(db, { ...refund, payments: [{ ...cash('1', 7_500n, p), label: 'Kontant retur' }] });
 
-  return { db, sales: [a1, b1, a2, b2], correction };
+  const cancel = aFullCancellation(b1, eventId('c2'), {
+    cashRegisterId: REGISTER_B.id,
+    occurredAt: new Date('2026-06-01T11:15:00.000Z'),
+    payments: [{ ...cash('1', 12_500n, p), label: 'Kontant retur' }],
+  });
+  const cancellation = await correct(db, cancel);
+
+  return { db, sales: [a1, b1, a2, b2], correction, cancellation };
+}
+
+export type Hazard = 'card-without-ref' | 'line-without-qnt' | 'zero-total-no-tender' | 'duplicate-card-ref';
+
+/** A one-register journal holding one v1.0.9 value-check hazard, through the public API (J-13). */
+export async function buildHazardJournal(hazard: Hazard): Promise<DbDriver> {
+  const db = await migratedDb();
+  const at = '2026-06-01T08:00:00.000Z';
+  switch (hazard) {
+    case 'card-without-ref':
+      await sell(db, oneCoffee('e1', ID.register, at, [cardTender('1', 12_500n, true, null)]));
+      break;
+    case 'line-without-qnt':
+      await sell(
+        db,
+        aSale({
+          eventId: eventId('e2'),
+          occurredAt: new Date(at),
+          lines: [{ nr: '1', lineId: 'L1', ...coffee, qnt: null }],
+          payments: [cash('1', 12_500n, true)],
+        }),
+      );
+      break;
+    case 'zero-total-no-tender':
+      await sell(
+        db,
+        aSale({
+          eventId: eventId('e3'),
+          occurredAt: new Date(at),
+          lines: [
+            {
+              nr: '1',
+              lineId: 'L1',
+              ...coffee,
+              description: 'Gratis smagsprøve',
+              artId: 'FREE',
+              lineAmntInMinor: 0n as MinorUnits,
+              lineAmntExMinor: 0n as MinorUnits,
+            },
+          ],
+          transAmntInMinor: 0n as MinorUnits,
+          transAmntExMinor: 0n as MinorUnits,
+          payments: [],
+        }),
+      );
+      break;
+    case 'duplicate-card-ref':
+      await sell(db, oneCoffee('e4', ID.register, at, [cardTender('1', 12_500n, true, 'TEST-ONLY-REF-SAME')]));
+      await sell(db, oneCoffee('e5', ID.register, '2026-06-01T08:10:00.000Z', [cardTender('1', 12_500n, true, 'TEST-ONLY-REF-SAME')]));
+      break;
+  }
+  return db;
 }
