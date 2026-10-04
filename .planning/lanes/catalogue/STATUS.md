@@ -54,8 +54,11 @@ move, or 3 failed gate rounds on one unit (R-8).
   green both legs, every U-C4 file ran unskipped on Postgres 17 as pos_app (real-sale = the PG proof of
   RESEARCH R-1/R-6). **Verify pending — blocked by the stale lane test lock.** Residual N-1 (journal
   write built from the imported `JOURNAL_TABLES` constant evades the coarse belt) carried into U-C5.
-- **U-C5** (admin HTTP shell) — head `3f904eb`: security review round 1 REQUEST-CHANGES (no S-1 finding;
-  red test + hardening, DC-22) → fixes applied; security re-review + CI running.
+- **U-C5** → READY (below).
+- **U-C6** (Danish owner UI + preview) — held for a **proto FINDINGS reconciliation** first: `proto`'s
+  "For catalogue" section landed on main and differs materially (option groups with defaults, base +
+  delta prices, per-item overrides, short labels, removal presentation, `available`, ≤ 12 items per
+  category). Reconciliation phase running → `.planning/menu-catalogue/RECONCILE-PROTO.md`.
 
 - **MERGED to main e089b40 (driver, 2026-10-04):** U-C1 (`0005_catalogue` + pos_app grants) and U-C3
   (modifiers) — review CLEARED, driver verifier PASS-WITH-NOTES on the integrated head, CI `37208194597`
@@ -93,6 +96,25 @@ move, or 3 failed gate rounds on one unit (R-8).
   AC-13/D-157 (one taxRule per variant), not D-155's older wording; a restored category goes last.
 - **V-6:** `git diff origin/main...HEAD -- docs/CONTRACT.md src/contract/types.ts src/core src/journal
   src/receipt` is empty — no contract bump, no core change.
+
+### U-C5 · catalogue admin HTTP shell (unauthenticated, loopback-only — D-168)
+- **Unit branch:** `lane/catalogue-u-c5` · **head `9cc8018`** — built on U-C4 (`27651d7`) + main `e089b40`;
+  contains U-C2/U-C4 code. Merge after U-C4 (or instead of it: it carries U-C4 in full).
+- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (D-370…D-372 = DC-21…DC-23).
+- **Shared files:** root `package.json` gains `"admin": "tsx apps/catalogue-admin/main.ts"` (no deps);
+  `tsconfig.json` include gains `apps/catalogue-admin/**/*.ts` (not `apps/**` — would pull
+  `apps/checkout-proto`); expect a one-line conflict with `proto` there.
+- **CI:** run `37210597553` on `9cc8018` — success both legs (75 files each; Postgres 17 as pos_app;
+  all `tests/catalogue/admin/*` + `import-boundary` ran unskipped on both).
+- **Review:** dedicated **security** review (§1 tripwire) — round 1 REQUEST-CHANGES (red no-Host test +
+  hardening; **no S-1 finding**), round 2 APPROVE-WITH-NITS, round 3 **APPROVE**. D-168's conditions hold:
+  hard-coded `127.0.0.1` bind, loopback-Host guard, strict same-origin `Origin` on writes, no CORS.
+- **Verify:** **PASS-WITH-NOTES**, live: listening only on `127.0.0.1` (LAN IP `192.168.0.128` and `[::1]`
+  refused); forged Host / every cross-origin POST → 403 with nothing written; same-origin POST → 303 +
+  change visible; four security headers + tightened CSP on every response; hostile names inert in element
+  and attribute context as served; traversal variants 404; 1 GB declared body → `Connection: close` in
+  ≤ 3 ms; no sale/refund/correction/finalise/journal path on any method; boots on in-memory PGlite with
+  `DATABASE_URL` set, no files written. Not covered: the generic 500 page (not triggerable from outside).
 
 ## For the driver
 - **Integration order (suggested):** U-C1 and U-C3 are on main (e089b40). Next: **U-C4 `a067293`**, which
