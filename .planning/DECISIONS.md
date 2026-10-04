@@ -4598,3 +4598,19 @@ trailing blank line — the content was identical, and the dedupe script compare
 **Alternative not taken:** Re-verifying — no new behaviour to observe.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-222 · catalogue U-C7 takes migration `0007`; saft S-U-6 moves to `0008`; a correction to D-221
+**Date:** 2026-10-04 · **Phase:** integration (R-5) · **Source:** catalogue and saft READY/STATUS entries
+**Decided:** Integrate `lane/catalogue-u-c7` @ `d46982e` alone as `0007_catalogue_presentation` (9 additive columns
+on 5 catalogue tables, column-level grants, no grant on `modifier_group.presentation`; no contract bump). It
+branched from `29caa5b`, before A-U-1 (`e08a66d`): the two touch disjoint files, and this integration's CI is
+the first run of the pair. U-C7's verifier passed `a9e30e2`; the delta since is merges of `main`, the renumber
+and comments, with DDL/grants byte-identical and reviewed — accepted on review + CI. saft's S-U-6, which also
+claimed `0007`, becomes `0008` (contract still 1.11.0) — first READY takes the number (R-2).
+**Correction to D-221:** its phrase "the same evidence standard as U-1b (D-216's predecessor)" cites no traceable
+decision — U-1b's acceptance of a verifier-passed head plus a review-approved, CI-green nit delta is recorded only
+in RUN.md row 4. The standard itself stands; the citation was wrong.
+**Because:** First-READY-takes-the-number keeps the queue moving without renumbering a branch that is already proven.
+**Alternative not taken:** Holding U-C7 until S-U-6 is ready.
+**Reversal cost:** cheap.
+**Confidence:** high.
