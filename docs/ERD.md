@@ -6,12 +6,14 @@ the first one is item 2b's deliverable, drawn from the frozen event contract."* 
 
 **Drawn from:** `docs/CONTRACT.md` **v1.3.0** (the frozen contract, §3; drawn at v1.2.0 and brought up to v1.3.0 with `0002`),
 **re-checked against v1.6.0** at the item-2b checkpoint (2026-09-30) — contract 1.4.0…1.6.0 (U-4b, U-4c, U-4d) added
-behaviour and no migration, so no table or column changed ·
+behaviour and no migration, so no table or column changed · **re-checked against v1.10.0 (S-U-A)**
+(2026-10-04) — migration `0006` adds `company.tax_registration_country` and five tables, drawn in §3 ·
 **checked against:** the schema `db/migrations/0001_event_core.sql`,
 `db/migrations/0002_saft_and_replay_corrections.sql`, `db/migrations/0003_journal_immutability.sql`,
-`db/migrations/0004_role_grants.sql` (neither adds a table or column) and
-`db/migrations/0005_catalogue.sql` (item 3, build unit U-C1; drawn in §7) build together, as they
-actually stand.
+`db/migrations/0004_role_grants.sql` (neither adds a table or column),
+`db/migrations/0005_catalogue.sql` (item 3, build unit U-C1; drawn in §7) and
+`db/migrations/0006_saft_master_data.sql` (item 16, build unit S-U-A; drawn in §3) build together, as
+they actually stand.
 
 > **This file is machine-checked.** `tests/compliance/field-contract.test.ts` parses **every**
 > migration, applies each later `ALTER TABLE` to the tables `0001` creates, and asserts:
@@ -29,8 +31,9 @@ actually stand.
 
 ## 1. The whole schema, relationships only
 
-**26 tables.** Twenty-two are joined by foreign keys: the twelve of the event core drawn here, and the
-ten `catalogue_*` tables of item 3, which this diagram leaves out and §7 draws on their own. The three
+**31 tables.** Twenty-seven are joined by foreign keys: the twelve of the event core and the five SAF-T
+master-data tables of item 16 (`0006`, attributes in §3) drawn here, and the ten `catalogue_*` tables of
+item 3, which this diagram leaves out and §7 draws on their own. The three
 `proj_*` projections have **no foreign keys at all**, deliberately — they are derived, rebuilt rather than edited, and nothing may be read
 from them that cannot be recomputed from the journal (P-D4). `schema_migrations` is runner
 bookkeeping and stands alone. *(The count is asserted by the test against the parsed migration, so
@@ -43,6 +46,12 @@ erDiagram
     LOCATION                    ||--o{ CASH_REGISTER              : "houses"
     COMPANY                     ||--o{ EMPLOYEE                   : "employs"
     COMPANY                     ||--|| CONSECUTIVE_NUMBER_COUNTER : "one counter per CVR"
+
+    COMPANY                     ||--o{ COMPANY_ADDRESS            : "is addressed at"
+    LOCATION                    ||--o{ LOCATION_ADDRESS           : "is addressed at"
+    COMPANY                     ||--o{ FISCAL_YEAR                : "declares"
+    COMPANY                     ||--o{ ACCOUNTING_PERIOD          : "declares"
+    COMPANY                     ||--o{ SAFT_BASIC                 : "describes pointers"
 
     COMPANY                     ||--o{ SIGNING_KEY                : "holds"
     CASH_REGISTER               ||--o{ SIGNING_KEY                : "resolved per register"
@@ -218,10 +227,11 @@ columns and changes constraints on existing ones. Each change is proved by a rea
 ```mermaid
 erDiagram
     COMPANY {
-        uuid        id         PK ""
-        text        cvr           "8 digits. CHECK. This is what reaches companyIdent in the signed string"
-        text        name          ""
-        timestamptz created_at    ""
+        uuid        id                       PK ""
+        text        cvr                         "8 digits. CHECK. This is what reaches companyIdent in the signed string"
+        text        name                        ""
+        timestamptz created_at                  ""
+        text        tax_registration_country    "0006 §1. SAF-T taxRegistrationCountry. Nullable, NO default. CHECK two capitals"
     }
 
     LOCATION {
@@ -282,10 +292,89 @@ erDiagram
     CASH_REGISTER ||--o{ SIGNING_KEY                : "cash_register_id"
     SIGNING_KEY   ||--o{ CHAIN_SEGMENT              : "signing_key_id"
     COMPANY       ||--|| CONSECUTIVE_NUMBER_COUNTER : "company_id"
+
+    COMPANY_ADDRESS {
+        uuid        id                          PK ""
+        uuid        company_id                  FK "UNIQUE(company_id, id)"
+        text        streetname                     "String100. CHECK 1..100"
+        text        number                         "String20"
+        text        building                       "nullable. NULL or 1..20, never empty"
+        text        additional_address_details     "nullable. NULL or 1..100"
+        text        city                           "String50"
+        text        postal_code                    "String20"
+        text        region                         "nullable. NULL or 1..50"
+        text        country                        "CHECK two capitals. The Countrycode list is enforced at serialisation"
+        integer     sort_order                     "CHECK >= 0. Emission order"
+        timestamptz archived_at                    "nullable. Archive, never delete. The export emits unarchived rows"
+        timestamptz created_at                     ""
+    }
+
+    LOCATION_ADDRESS {
+        uuid        id                          PK ""
+        uuid        company_id                  FK "composite FK (company_id, location_id) to location. No cross-tenant attach"
+        uuid        location_id                 FK "backed by the unique index location (company_id, id)"
+        text        streetname                     "String100"
+        text        number                         "String20"
+        text        building                       "nullable. NULL or 1..20"
+        text        additional_address_details     "nullable. NULL or 1..100"
+        text        city                           "String50"
+        text        postal_code                    "String20"
+        text        region                         "nullable. NULL or 1..50"
+        text        country                        "CHECK two capitals"
+        integer     sort_order                     "CHECK >= 0"
+        timestamptz archived_at                    "nullable. Unarchived rows only reach the file"
+        timestamptz created_at                     ""
+    }
+
+    FISCAL_YEAR {
+        uuid        id           PK ""
+        uuid        company_id   FK "UNIQUE(company_id, fiscal_year), UNIQUE(company_id, start_date)"
+        text        fiscal_year     "declared label YYYY or YYYY-YYYY, never computed (D-302)"
+        date        start_date      "finite, >= 0001-01-01"
+        date        end_date        "finite, >= start_date. The export uses the ONE row containing its window"
+        timestamptz created_at      ""
+    }
+
+    ACCOUNTING_PERIOD {
+        uuid        id             PK ""
+        uuid        company_id     FK "no FK to fiscal_year, on purpose (D-302)"
+        smallint    period_number     "nullable. 0..999"
+        text        period_desc       "nullable. NULL or 1..50"
+        date        start_date        "finite, >= 0001-01-01"
+        time        start_time        "whole seconds, < 24:00:00"
+        date        end_date          "finite"
+        time        end_time          "whole seconds, < 24:00:00. End not before start"
+        timestamptz created_at        "UNIQUE(company_id, start_date, start_time)"
+    }
+
+    SAFT_BASIC {
+        uuid        id          PK ""
+        uuid        company_id  FK ""
+        text        basic_type     "05 (lineType) or 12 (paymentType) only"
+        text        basic_id       "the POINTER value. UNIQUE(company_id, basic_id) ACROSS types. Never a Code-list code"
+        text        basic_desc     "operator-entered basicDesc, 1..999"
+        timestamptz created_at     ""
+    }
+
+    COMPANY       ||--o{ COMPANY_ADDRESS            : "company_id"
+    LOCATION      ||--o{ LOCATION_ADDRESS           : "(company_id, location_id)"
+    COMPANY       ||--o{ FISCAL_YEAR                : "company_id"
+    COMPANY       ||--o{ ACCOUNTING_PERIOD          : "company_id"
+    COMPANY       ||--o{ SAFT_BASIC                 : "company_id"
 ```
 
 **`cash_register` carries two identifiers and they are never collapsed** (J-06 (a) and (b)).
 `register_id` is signed; `system_serial_number` is not. Two values, two obligations, two lifetimes.
+
+**The SAF-T master data (item 16, build unit S-U-A).** `db/migrations/0006_saft_master_data.sql` adds
+one nullable column, `company.tax_registration_country`, and five tables: `company_address`,
+`location_address`, `fiscal_year`, `accounting_period` and `saft_basic` (decisions D-302…D-305). They hold
+facts the operator declares and the export only reads: none has a default, and an absent value is a named
+export gap, never a guess. `pos_app` holds **SELECT only** on the five tables; rows are entered through the
+owner login until an admin unit widens the grants. `saft_basic` holds descriptions for the journal's
+`lineType` (05) and `paymentType` (12) pointers. It never holds a predefined `12xxx` code, which stays per
+payment on `transaction_payment.saft_predefined_basic_id`. A company's or location's address is its
+**current** (unarchived) row, so a re-export of an old window shows today's address (advisor question S5-9).
 
 ---
 
@@ -369,6 +458,11 @@ create, and no others.
 | `catalogue_modifier_option` | `company/articles/article` (`artID`) and the option line's `ctLine/artID` (D-160) | item 3 AC-5, AC-9 |
 | `catalogue_option_price` | — (source of the option line's `lineAmntIn`) | item 3 AC-5, AC-8 |
 | `catalogue_product_modifier_group` | — (catalogue data) | item 3 AC-4, AC-6 |
+| `company_address` | `company/streetAddress` (1..U) | item 16 S-U-A, F-4 (address), D-303 |
+| `location_address` | `company/location/streetAddress` (1..U) | item 16 S-U-A, F-5, D-303 |
+| `fiscal_year` | `header/fiscalYear`, `header/startDate`, `header/endDate` | item 16 S-U-A, FISCAL_YEAR, D-302 |
+| `accounting_period` | `company/periods/period` | item 16 S-U-A, PERIODS, D-302 |
+| `saft_basic` | `company/basics/basic/basicDesc` for basic types 05 and 12 | item 16 S-U-A, BASIC_DESC, D-304 |
 | `schema_migrations` | — (runner bookkeeping) | — |
 
 > `schema_migrations` is created by `db/migrate.ts`, not by `0001_event_core.sql`, so the test's
@@ -381,16 +475,19 @@ create, and no others.
 
 Named so the gap is visible rather than discovered:
 
-* **No `basics` table.** SAF-T `company/basics` is **mandatory**. Since `0002` §4 the `basicType` 11
-  rows for `transType` have a source column (`journal_transaction.saft_predefined_basic_id`), but no
-  table holds the `basics` rows themselves. See `docs/SAFT-SUFFICIENCY.md` §5. This is a finding,
-  not an omission of this diagram.
-* **No addresses.** `company/streetAddress` and `location/streetAddress` are both **mandatory 1..U**
-  in SAF-T and neither table has an address column. Also §5 of the sufficiency proof.
-* **No `articles`, `periods`, `vatCodeDetails`, `generalLedger`, `customersSuppliers`.** The source
-  data for `articles` now exists (§7: `catalogue_variant.art_id` and `catalogue_modifier_option.art_id`,
-  item 3); emitting the `articles` structure is **item 16**'s. The rest are recorded in the
-  sufficiency proof with their dispositions.
+* **No table of `basics` rows.** SAF-T `company/basics` is **mandatory**, and the writer synthesises it
+  at export: types 11 and 13 from the journal's pointers and the S-5 mapping, types 05 and 12 from the
+  journal's pointers with their `basicDesc` from `saft_basic` (`0006` §5), and the type-12
+  `predefinedBasicID` from `transaction_payment.saft_predefined_basic_id`. A `saft_basic` row never
+  creates a `basic` row on its own. See `docs/SAFT-SUFFICIENCY.md` §5–§6.
+* **No address history.** Since `0006` §2 `company_address` and `location_address` hold the
+  mandatory 1..U addresses, but only as current rows with `archived_at`, not with validity dates
+  (D-303; advisor question S5-9).
+* **No `articles`, `vatCodeDetails`, `generalLedger`, `customersSuppliers` tables.** The source data for
+  `articles` exists (§7: `catalogue_variant.art_id` and `catalogue_modifier_option.art_id`, item 3);
+  reading it into the export is item 16's adapter A-U-1. `vatCodeDetails` is writer-synthesised from
+  the lines' tax rules (D-199). The rest are recorded in the sufficiency proof with their dispositions.
+* **No employee first name, surname or entry timestamp** (F-6) — item 5's, with an S-3 check first.
 * **No backup posture, and no GRANTs or role separation on PGlite tills** — SPEC **O-4**'s remaining
   residue (bogføringsloven § 15 nr. 1–2), sequenced before Milestone 1 exits. For the protected set
   above: **Postgres (CI today; any future server deployment):** the application connects as `pos_app`, which holds only `SELECT, INSERT` on the five journal tables, so UPDATE/DELETE/TRUNCATE are refused by privilege (`42501`) before the `ENABLE ALWAYS` triggers (migration `0003`, `P0001`) are reached. Those triggers refuse every principal that does hold the privilege. `pos_app` is neither owner nor superuser, so it cannot disable or drop the triggers, replace the function, drop the tables or set `session_replication_role`, and the app refuses to start as the owner or a superuser. **Still able to bypass:** the owner role `pos_owner` (through the migration login) and any superuser. That is credential custody and operations (bogføringsloven § 15 nr. 1–2), not a database setting. **PGlite offline tills:** the database is single-user and that user is a superuser, so role separation cannot apply. The control there is the O-4 triggers plus **detection** by the signature chain and receipt digest. That is a stated temporary control (D-186), not prevention. O-4 on the till is "partially closed by a temporary control", never "closed", until item 13 and the Danish-advisor question (with U15) answer it. The function and the ten triggers (`<table>_append_only_row` /
@@ -573,6 +670,9 @@ so every entity and column stands and only §6's residue sentence moved. Brought
 adds no table or column, only grants. Brought up to `db/migrations/0005_catalogue.sql` (item 3, build unit U-C1, lane `catalogue`; drafted
 2026-10-01 numbered `0003` and renumbered to `0005` when it merged after O-4's `0003` and `0004`,
 2026-10-04): §7 added, the table list and the count moved from 16 to 26, and the test's diagram pin
-moved from four to five in the same commit. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
+moved from four to five in the same commit. Brought up to `db/migrations/0006_saft_master_data.sql` (item 16,
+build unit S-U-A, lane `saft`, 2026-10-04): `company.tax_registration_country` and five tables drawn in §3
+and listed in §5, §1's count moved from 26 to 31 with five relationship lines, §6 rewritten to what
+remains; the diagram pin stays at five. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
 (`tools/authority/saf-t.zip`, read 2026-09-05) and **technical description v1.5.3** (March 2025,
 `tools/authority/technical-description-v153.pdf`, read 2026-09-05 with `pdftotext -raw`).
