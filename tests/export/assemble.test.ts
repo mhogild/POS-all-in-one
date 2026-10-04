@@ -1,0 +1,873 @@
+/**
+ * U-2c — the assembler (`.planning/saft-export/PLAN.md` §U-2c, §4.4; AC-16.4…AC-16.6).
+ *
+ * Pure: hand-built `SaftSourceSnapshot` objects plus the TEST-ONLY master-data fixture. No DB.
+ * One test per gap code and one per refusal rule the assembler owns. `EMPTY_ELEMENT` for a string
+ * value and `LENGTH_EXCEEDED` are the serializer's (U-2e) and are not tested here.
+ */
+import { describe, expect, it } from 'vitest';
+import type { AmountType, CanonicalTransactionFields, ConsecutiveNumber, TransId } from '../../src/contract/types';
+import { assembleSaft } from '../../src/export/assemble';
+import { PENDING_ADVISOR_MAPPING, type SaftCodeMapping } from '../../src/export/mapping-defaults';
+import {
+  SaftExportError,
+  type SaftBasicType,
+  type SaftDocument,
+  type SaftExportRequest,
+  type SaftGap,
+  type SaftGapCode,
+  type SaftMasterData,
+  type SaftRefusalRule,
+  type SaftSourceEvent,
+  type SaftSourceLine,
+  type SaftSourcePayment,
+  type SaftSourceRegister,
+  type SaftSourceSnapshot,
+  type SaftSourceTransaction,
+} from '../../src/export/types';
+import { canonicalMessage } from '../../src/format/canonical';
+import { buildTestOnlyMasterData, TEST_ONLY_MASTER_DATA } from './fixtures/TEST-ONLY-master-data';
+import { ID } from '../core/finalise-fixture';
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+// Hand-built snapshot. Keys follow the TEST-ONLY fixture: location ID.location, empID 1002,
+// artID COFFEE, lineType 'article', paymentType '101', minted vatCode VAT2500.
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+const CVR = '12345678';
+const REGISTER_A = '123.45678-A';
+const REGISTER_B = '123.45678-B';
+const REG_UUID_A = ID.register;
+const REG_UUID_B = ID.registerB;
+const LOCATION_EMPTY = '018f7b00-0004-7000-8000-0000000000ff';
+/** A tender's stored predefined code. Data, not a code constant: it is what the row carries. */
+const PAYMENT_PREDEFINED_FROM_ROW = '12001';
+
+const REQ: SaftExportRequest = {
+  companyId: ID.company,
+  fromDate: '2026-06-01',
+  toDate: '2026-06-30',
+  createdAt: new Date('2026-07-01T10:00:00.000Z'), // 12:00:00 CEST
+};
+
+function line(over: Partial<SaftSourceLine> = {}): SaftSourceLine {
+  return {
+    nr: '1',
+    lineId: 'L1',
+    lineType: 'article',
+    artId: 'COFFEE',
+    qnt: '1.000000',
+    lineAmntInMinor: 5000n,
+    lineAmntExMinor: 4000n,
+    amntTp: 'C',
+    taxRule: { schemaVersion: 1, label: 'Moms 25%', rateBasisPoints: '2500' },
+    ...over,
+  };
+}
+
+function payment(over: Partial<SaftSourcePayment> = {}): SaftSourcePayment {
+  return {
+    nr: '1',
+    paymentType: '101',
+    saftPredefinedBasicId: PAYMENT_PREDEFINED_FROM_ROW,
+    amountMinor: 5000n,
+    empId: '1002',
+    curCode: null,
+    exchRt: null,
+    digitalPaymentRef: null,
+    ...over,
+  };
+}
+
+function signedFields(
+  t: Omit<SaftSourceTransaction, 'signedMessage'>, registerId: string, companyIdent: string,
+): CanonicalTransactionFields {
+  return {
+    previousSignature: t.previousSignature,
+    nr: t.nr as ConsecutiveNumber,
+    transId: t.transId as TransId,
+    transType: t.transType,
+    transDate: t.transDate,
+    transTime: t.transTime,
+    empId: t.empId,
+    transAmntIn: t.transAmntInMinor,
+    transAmntEx: t.transAmntExMinor,
+    registerId,
+    companyIdent,
+  };
+}
+
+interface TxSpec extends Partial<Omit<SaftSourceTransaction, 'signedMessage'>> {
+  readonly signedMessage?: string;
+}
+
+/** A transaction whose `signedMessage` is the canonical message of its own fields. */
+function tx(nr: string, registerId: string, previousSignature: string, over: TxSpec = {}): SaftSourceTransaction {
+  const base: Omit<SaftSourceTransaction, 'signedMessage'> = {
+    id: `tx-${nr}`,
+    eventId: `ev-fin-${nr}`,
+    nr,
+    transId: `T-${nr}`,
+    transType: 'SALE',
+    transDate: '2026-06-15',
+    transTime: '10:00:00',
+    empId: '1002',
+    transAmntInMinor: 5000n,
+    transAmntExMinor: 4000n,
+    currency: 'DKK',
+    amntTp: 'C' as AmountType,
+    voidTransaction: false,
+    trainingId: false,
+    signature: `SIG-${nr}`,
+    previousSignature,
+    keyVersion: 'dev-1',
+    certificatePem: '-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----',
+    lines: [line()],
+    payments: [payment()],
+  };
+  const merged = { ...base, ...over };
+  const signedMessage =
+    over.signedMessage ??
+    canonicalMessage(signedFields(merged, registerId, CVR));
+  return { ...merged, signedMessage };
+}
+
+function event(over: Partial<SaftSourceEvent> = {}): SaftSourceEvent {
+  return {
+    eventId: 'ev-fin-1',
+    eventType: 'sale.finalised',
+    saftEventType: 'sale.finalised',
+    cashRegisterId: REG_UUID_A,
+    empId: '1002',
+    occurredAt: new Date('2026-06-15T08:00:00.000Z'),
+    transId: 'T-1',
+    ...over,
+  };
+}
+
+function registerA(txs?: readonly SaftSourceTransaction[]): SaftSourceRegister {
+  return {
+    id: REG_UUID_A,
+    locationId: ID.location,
+    registerId: REGISTER_A,
+    transactions: txs ?? [tx('1', REGISTER_A, '0'), tx('3', REGISTER_A, 'SIG-1')],
+  };
+}
+
+function registerB(txs?: readonly SaftSourceTransaction[]): SaftSourceRegister {
+  return {
+    id: REG_UUID_B,
+    locationId: ID.location,
+    registerId: REGISTER_B,
+    transactions: txs ?? [tx('2', REGISTER_B, '0'), tx('4', REGISTER_B, 'SIG-2')],
+  };
+}
+
+function snapshot(over: Partial<SaftSourceSnapshot> = {}): SaftSourceSnapshot {
+  return {
+    company: { id: ID.company, cvr: CVR, name: 'TEST-ONLY Café ApS' },
+    locations: [
+      { id: ID.location, name: 'TEST-ONLY Nørrebro' },
+      // A location with no register: XSD cashregister is 1..U, so it must not be emitted (D-208).
+      { id: LOCATION_EMPTY, name: 'TEST-ONLY empty location' },
+    ],
+    registers: [registerA(), registerB()],
+    employees: [{ empId: '1002' }, { empId: '7777' }],
+    events: [
+      event(),
+      event({ eventId: 'ev-start-1', eventType: 'sale.started', saftEventType: 'sale.started', transId: null }),
+      event({ eventId: 'ev-fin-2', cashRegisterId: REG_UUID_B, transId: 'T-2' }),
+    ],
+    // First use BEFORE the window: dateOfEntry is over all history (D-199).
+    vatFirstUse: [{ rateBasisPoints: '2500', vatCode: null, firstUseDate: '2026-02-03' }],
+    ...over,
+  };
+}
+
+/** TEST-ONLY master data plus an employee the file never references (D-196). */
+const MASTER: SaftMasterData = {
+  ...TEST_ONLY_MASTER_DATA,
+  employees: new Map([
+    ...(TEST_ONLY_MASTER_DATA.employees ?? new Map()),
+    [
+      '7777',
+      { empID: '7777', firstName: 'TEST-ONLY', surName: 'Unreferenced TEST-ONLY', dateOfEntry: '2026-01-01', timeOfEntry: '08:00:00' },
+    ],
+  ]),
+};
+
+function assemble(
+  snap: SaftSourceSnapshot = snapshot(),
+  master: SaftMasterData = MASTER,
+  mapping: SaftCodeMapping = PENDING_ADVISOR_MAPPING,
+): ReturnType<typeof assembleSaft> {
+  return assembleSaft(snap, master, mapping, REQ);
+}
+
+function doc(snap?: SaftSourceSnapshot, master?: SaftMasterData, mapping?: SaftCodeMapping): SaftDocument {
+  const r = assemble(snap, master, mapping);
+  if (r.kind !== 'document') throw new Error(`expected a document, got gaps: ${JSON.stringify(r.gaps, null, 2)}`);
+  return r.doc;
+}
+
+function gaps(snap?: SaftSourceSnapshot, master?: SaftMasterData, mapping?: SaftCodeMapping): readonly SaftGap[] {
+  const r = assemble(snap, master, mapping);
+  if (r.kind !== 'gaps') throw new Error('expected gaps, got a document');
+  return r.gaps;
+}
+
+function gapsOf(code: SaftGapCode, all: readonly SaftGap[]): readonly SaftGap[] {
+  return all.filter((g) => g.code === code);
+}
+
+function refusal(call: () => unknown): SaftExportError {
+  try {
+    call();
+  } catch (e) {
+    if (e instanceof SaftExportError) return e;
+    throw e;
+  }
+  throw new Error('expected a SaftExportError, nothing was thrown');
+}
+
+function expectRefusal(rule: SaftRefusalRule, call: () => unknown, subject?: RegExp): void {
+  const e = refusal(call);
+  expect(e.rule).toBe(rule);
+  if (subject !== undefined) expect(e.subject).toMatch(subject);
+}
+
+function withMaster(over: Partial<SaftMasterData>): SaftMasterData {
+  return { ...MASTER, ...over };
+}
+
+/** Production composition today: only the software identity, and no company name (AC-16.4 shape). */
+const PRODUCTION_LIKE: SaftMasterData = {
+  software: { softwareDesc: 'TEST-ONLY desc', softwareVersion: '0.0.0' },
+};
+
+const POINTER_CODE = /^1[0-4]\d{3}$/;
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+describe('assembleSaft — a complete snapshot with TEST-ONLY master data', () => {
+  it('returns a document', () => {
+    expect(assemble().kind).toBe('document');
+  });
+
+  it('header: fiscal year from master data, currency from the window, created-at in Copenhagen time', () => {
+    const h = doc().header;
+    expect(h).toEqual({
+      fiscalYear: '2026',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      curCode: 'DKK',
+      dateCreated: '2026-07-01',
+      timeCreated: '12:00:00',
+      softwareDesc: 'TEST-ONLY POS software description',
+      softwareVersion: '0.0.0-test-only',
+      softwareCompanyName: 'TEST-ONLY Fixture ApS',
+      auditfileVersion: '1.0.4',
+    });
+  });
+
+  it('company identity comes from the snapshot, not the fixture', () => {
+    const c = doc().company;
+    expect(c.companyIdent).toBe(CVR);
+    expect(c.companyName).toBe('TEST-ONLY Café ApS');
+    expect(c.taxRegistrationCountry).toBe('DK');
+  });
+
+  it('drops a location that has no register (XSD cashregister 1..U, D-208)', () => {
+    const locs = doc().company.locations;
+    expect(locs).toHaveLength(1);
+    expect(locs[0].name).toBe('TEST-ONLY Nørrebro');
+    expect(locs[0].cashregisters.map((r) => r.registerID)).toEqual([REGISTER_A, REGISTER_B]);
+  });
+
+  it('emits a register with no activity in the window (it is a real register)', () => {
+    const idle: SaftSourceRegister = { id: 'reg-idle', locationId: ID.location, registerId: 'IDLE-1', transactions: [] };
+    const d = doc(snapshot({ registers: [registerA(), registerB(), idle] }));
+    const regs = d.company.locations[0].cashregisters;
+    expect(regs.map((r) => r.registerID)).toEqual([REGISTER_A, REGISTER_B, 'IDLE-1']);
+    expect(regs[2]).toEqual({ registerID: 'IDLE-1', events: [], cashtransactions: [] });
+  });
+
+  it('keeps transactions in chain order per register and the signed fields byte-identical', () => {
+    const regs = doc().company.locations[0].cashregisters;
+    expect(regs[0].cashtransactions.map((t) => t.nr)).toEqual(['1', '3']);
+    expect(regs[1]!.cashtransactions.map((t) => t.nr)).toEqual(['2', '4']);
+    const t = regs[0].cashtransactions[0]!;
+    expect(t).toMatchObject({
+      transID: 'T-1',
+      transType: 'SALE',
+      transAmntIn: '50.00',
+      transAmntEx: '40.00',
+      amntTp: 'C',
+      empID: '1002',
+      transDate: '2026-06-15',
+      transTime: '10:00:00',
+      signature: 'SIG-1',
+      keyVersion: 'dev-1',
+      voidTransaction: 'false',
+      trainingID: 'false',
+    });
+    expect(t.certificateData).toContain('BEGIN CERTIFICATE');
+  });
+
+  it('ctLine: amounts formatted, VAT derived, vatCode minted VAT<bp> and pointing at vatCodeDetail (D-199)', () => {
+    const t = doc().company.locations[0].cashregisters[0].cashtransactions[0]!;
+    expect(t.ctLines).toEqual([
+      {
+        nr: '1',
+        lineID: 'L1',
+        lineType: 'article',
+        artID: 'COFFEE',
+        qnt: '1.000000',
+        lineAmntIn: '50.00',
+        lineAmntEx: '40.00',
+        amntTp: 'C',
+        vat: { vatCode: 'VAT2500', vatPerc: '25.00', vatAmnt: '10.00', vatAmntTp: 'C', vatBasAmnt: '40.00' },
+      },
+    ]);
+    expect(t.payments).toEqual([{ paymentType: '101', paidAmnt: '50.00', empID: '1002' }]);
+  });
+
+  it('vatCodeDetail: one row per code, dateOfEntry is first use over all history, standardVatCode 1 for 2500 bp (never 25)', () => {
+    const v = doc().company.vatCodeDetails;
+    expect(v).toEqual([
+      { vatCode: 'VAT2500', dateOfEntry: '2026-02-03', vatDesc: 'TEST-ONLY VAT VAT2500', standardVatCode: '1' },
+    ]);
+    expect(v[0].standardVatCode).not.toBe('25');
+  });
+
+  it("standardVatCode is '0' for a 0 bp rate", () => {
+    const zero = line({ taxRule: { schemaVersion: 1, label: 'Momsfri', rateBasisPoints: '0' }, lineAmntExMinor: 5000n });
+    const snap = snapshot({
+      registers: [registerA([tx('1', REGISTER_A, '0', { lines: [zero] })])],
+      events: [event()],
+      vatFirstUse: [{ rateBasisPoints: '0', vatCode: null, firstUseDate: '2026-05-01' }],
+    });
+    const v = doc(snap).company.vatCodeDetails;
+    expect(v).toEqual([{ vatCode: 'VAT0', dateOfEntry: '2026-05-01', standardVatCode: '0' }]);
+  });
+
+  it('an explicit vatCode on the rule is used in both places', () => {
+    const explicit = line({ taxRule: { schemaVersion: 1, label: 'Moms 25%', rateBasisPoints: '2500', vatCode: 'S25' } });
+    const snap = snapshot({
+      registers: [registerA([tx('1', REGISTER_A, '0', { lines: [explicit] })])],
+      events: [event()],
+      vatFirstUse: [{ rateBasisPoints: '2500', vatCode: 'S25', firstUseDate: '2026-04-04' }],
+    });
+    const d = doc(snap);
+    expect(d.company.vatCodeDetails.map((v) => [v.vatCode, v.dateOfEntry])).toEqual([['S25', '2026-04-04']]);
+    expect(d.company.locations[0].cashregisters[0].cashtransactions[0]?.ctLines[0]?.vat?.vatCode).toBe('S25');
+  });
+
+  it('basics: one row per distinct pointer value per type, predefined only on 11/12/13, from the mapping or the row', () => {
+    const b = doc().company.basics;
+    expect(b).toEqual([
+      { basicType: '05', basicID: 'article', basicDesc: 'TEST-ONLY line type article' },
+      { basicType: '11', basicID: 'SALE', predefinedBasicID: PENDING_ADVISOR_MAPPING.transType['SALE']?.predefinedBasicID, basicDesc: 'Sale' },
+      { basicType: '12', basicID: '101', predefinedBasicID: PAYMENT_PREDEFINED_FROM_ROW, basicDesc: 'TEST-ONLY payment type 101' },
+      { basicType: '13', basicID: 'sale.finalised', predefinedBasicID: PENDING_ADVISOR_MAPPING.eventType['sale.finalised']?.predefinedBasicID, basicDesc: 'Sale finalised' },
+      { basicType: '13', basicID: 'sale.started', predefinedBasicID: PENDING_ADVISOR_MAPPING.eventType['sale.started']?.predefinedBasicID, basicDesc: 'Sale started' },
+    ]);
+  });
+
+  it('AC-16.6: pointer elements never hold a Code-list value, and each resolves in the same document', () => {
+    const d = doc();
+    const basicIds = new Set(d.company.basics.map((b) => b.basicID));
+    const vatCodes = new Set(d.company.vatCodeDetails.map((v) => v.vatCode));
+    const pointers: string[] = [];
+    for (const loc of d.company.locations) {
+      for (const reg of loc.cashregisters) {
+        for (const e of reg.events) pointers.push(e.eventType);
+        for (const t of reg.cashtransactions) {
+          pointers.push(t.transType);
+          for (const p of t.payments) pointers.push(p.paymentType);
+          for (const l of t.ctLines) {
+            pointers.push(l.lineType);
+            expect(l.vat?.vatCode).toBeDefined();
+            expect(l.vat?.vatCode).not.toMatch(POINTER_CODE);
+            expect(vatCodes.has(l.vat?.vatCode ?? '')).toBe(true);
+          }
+        }
+      }
+    }
+    expect(pointers.length).toBeGreaterThan(5);
+    for (const p of pointers) {
+      expect(p).not.toMatch(POINTER_CODE);
+      expect(basicIds.has(p), p).toBe(true);
+    }
+  });
+
+  it('events: placed under their own register, rendered in Copenhagen time, transID from the reverse join', () => {
+    const regs = doc().company.locations[0].cashregisters;
+    expect(regs[0].events).toEqual([
+      { eventID: 'ev-fin-1', eventType: 'sale.finalised', transID: 'T-1', empID: '1002', eventDate: '2026-06-15', eventTime: '10:00:00' },
+      { eventID: 'ev-start-1', eventType: 'sale.started', empID: '1002', eventDate: '2026-06-15', eventTime: '10:00:00' },
+    ]);
+    expect(regs[1]!.events.map((e) => e.eventID)).toEqual(['ev-fin-2']);
+  });
+
+  it("events keep the reader's order, never re-sorted by occurredAt (J-5; review F2)", () => {
+    const snap = snapshot({
+      events: [
+        event({ eventId: 'ev-fin-1', occurredAt: new Date('2026-06-15T09:00:00.000Z') }),
+        // Earlier timestamp, later in the reader's order (e.g. after a clock adjustment).
+        event({ eventId: 'ev-start-1', eventType: 'sale.started', saftEventType: 'sale.started', transId: null, occurredAt: new Date('2026-06-15T07:00:00.000Z') }),
+      ],
+    });
+    const regs = doc(snap).company.locations[0].cashregisters;
+    expect(regs[0].events.map((e) => [e.eventID, e.eventTime])).toEqual([
+      ['ev-fin-1', '11:00:00'],
+      ['ev-start-1', '09:00:00'],
+    ]);
+  });
+
+  it('employees: only those referenced by the file (D-196); articles: only referenced', () => {
+    const c = doc().company;
+    expect(c.employees.map((e) => e.empID)).toEqual(['1002']);
+    expect(c.articles.map((a) => a.artID)).toEqual(['COFFEE']);
+    expect(c.periods).toEqual(TEST_ONLY_MASTER_DATA.periods);
+  });
+
+  it('carries training and void flags, and a payment currency/exchange rate/ref when stored', () => {
+    const p = payment({ curCode: 'EUR', exchRt: '7.460000', digitalPaymentRef: 'REF-1' });
+    const snap = snapshot({
+      registers: [registerA([tx('1', REGISTER_A, '0', { trainingId: true, voidTransaction: true, payments: [p] })])],
+      events: [event()],
+    });
+    const t = doc(snap).company.locations[0].cashregisters[0].cashtransactions[0]!;
+    expect(t.trainingID).toBe('true');
+    expect(t.voidTransaction).toBe('true');
+    expect(t.payments[0]).toEqual({ paymentType: '101', paidAmnt: '50.00', empID: '1002', curCode: 'EUR', exchRt: '7.460000', paymentRefID: 'REF-1' });
+  });
+
+  it('basicType is a closed union of Code-list values (U-1 verify F2)', () => {
+    const allowed: readonly SaftBasicType[] = ['05', '11', '12', '13'];
+    // @ts-expect-error — '10' is not a basicType the writer emits; the union must reject it.
+    const outside: SaftBasicType = '10';
+    // @ts-expect-error — an arbitrary string cannot be a basicType either.
+    const free: SaftBasicType = 'lineType' as string;
+    expect([outside, free]).toHaveLength(2);
+    for (const b of doc().company.basics) expect(allowed).toContain(b.basicType);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+// Gaps — one test per code. Missing master data is a named gap, never a default.
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+describe('assembleSaft — gaps (D-192: missing is a gap, never a default)', () => {
+  it('F-4: company address and tax registration country', () => {
+    const g = gapsOf('F-4', gaps(undefined, withMaster({ company: undefined })));
+    expect(g).toEqual([
+      { code: 'F-4', element: 'auditfile/company/streetAddress', subject: `company ${CVR}`, owner: 'saft-schema' },
+      { code: 'F-4', element: 'auditfile/company/taxRegistrationCountry', subject: `company ${CVR}`, owner: 'saft-schema' },
+    ]);
+  });
+
+  it('F-5: location address, only for locations that are emitted', () => {
+    const g = gapsOf('F-5', gaps(undefined, withMaster({ locationAddresses: undefined })));
+    expect(g).toEqual([
+      { code: 'F-5', element: 'auditfile/company/location/streetAddress', subject: `location ${ID.location}`, owner: 'saft-schema' },
+    ]);
+  });
+
+  it('F-6: referenced employee without master detail; the PII-free snapshot never fills it', () => {
+    const g = gapsOf('F-6', gaps(undefined, withMaster({ employees: undefined })));
+    expect(g).toEqual([
+      { code: 'F-6', element: 'auditfile/company/employees/employee', subject: 'empID 1002', owner: 'item-5' },
+    ]);
+  });
+
+  it('F-7: event without an operator and no systemEmpId (S5-3)', () => {
+    const snap = snapshot({ events: [event(), event({ eventId: 'ev-x', saftEventType: 'sale.started', transId: null, empId: null })] });
+    expect(gapsOf('F-7', gaps(snap))).toEqual([
+      { code: 'F-7', element: 'auditfile/company/location/cashregister/event/empID', subject: 'event ev-x', owner: 'advisor' },
+    ]);
+  });
+
+  it('F-7 is closed by a mapping systemEmpId, which is then a referenced employee', () => {
+    const snap = snapshot({
+      employees: [{ empId: '1002' }, { empId: 'SYS' }],
+      events: [event(), event({ eventId: 'ev-x', saftEventType: 'sale.started', transId: null, empId: null })],
+    });
+    const mapping: SaftCodeMapping = { ...PENDING_ADVISOR_MAPPING, systemEmpId: 'SYS' };
+    const master = buildTestOnlyMasterData({
+      locationIds: [ID.location], empIds: ['1002', 'SYS'], artIds: ['COFFEE'], lineTypes: ['article'], paymentTypes: ['101'], vatCodes: ['VAT2500'],
+    });
+    const d = doc(snap, master, mapping);
+    expect(d.company.employees.map((e) => e.empID)).toEqual(['1002', 'SYS']);
+  });
+
+  it('CAT: referenced article without master detail', () => {
+    const g = gapsOf('CAT', gaps(undefined, withMaster({ articles: undefined })));
+    expect(g).toEqual([
+      { code: 'CAT', element: 'auditfile/company/articles/article', subject: 'artID COFFEE', owner: 'catalogue' },
+    ]);
+  });
+
+  it('CAT: a line without artID (mandatory-if-available for the mapped sale codes)', () => {
+    const snap = snapshot({ registers: [registerA([tx('1', REGISTER_A, '0', { lines: [line({ artId: null })] })])], events: [event()] });
+    expect(gapsOf('CAT', gaps(snap))).toEqual([
+      { code: 'CAT', element: 'auditfile/company/location/cashregister/cashtransaction/ctLine/artID', subject: 'transaction nr 1 line nr 1', owner: 'catalogue' },
+    ]);
+  });
+
+  it('FISCAL_YEAR: never derived from the request window (D-197)', () => {
+    expect(gapsOf('FISCAL_YEAR', gaps(undefined, withMaster({ fiscalYear: undefined })))).toEqual([
+      { code: 'FISCAL_YEAR', element: 'auditfile/header/fiscalYear', subject: `company ${CVR}`, owner: 'saft-schema' },
+    ]);
+  });
+
+  it('PERIODS: no periods at all', () => {
+    expect(gapsOf('PERIODS', gaps(undefined, withMaster({ periods: undefined })))).toEqual([
+      { code: 'PERIODS', element: 'auditfile/company/periods/period', subject: `company ${CVR}`, owner: 'saft-schema' },
+    ]);
+  });
+
+  it('PERIODS: an exported date that no period covers', () => {
+    const periods = [{ startDatePeriod: '2026-06-01', startTimePeriod: '00:00:00', endDatePeriod: '2026-06-15', endTimePeriod: '09:59:59' }];
+    const g = gapsOf('PERIODS', gaps(undefined, withMaster({ periods })));
+    expect(g.map((x) => x.subject)).toEqual([
+      'event ev-fin-1',
+      'event ev-fin-2',
+      'event ev-start-1',
+      'transaction nr 1',
+      'transaction nr 2',
+      'transaction nr 3',
+      'transaction nr 4',
+    ]);
+    expect(new Set(g.map((x) => x.element))).toEqual(new Set(['auditfile/company/periods/period']));
+  });
+
+  it('SOFTWARE_COMPANY_NAME: the human\'s fact, never invented (D-195)', () => {
+    const master = withMaster({ software: { softwareDesc: 'TEST-ONLY', softwareVersion: '0.0.0' } });
+    expect(gapsOf('SOFTWARE_COMPANY_NAME', gaps(undefined, master))).toEqual([
+      { code: 'SOFTWARE_COMPANY_NAME', element: 'auditfile/header/softwareCompanyName', subject: `company ${CVR}`, owner: 'human' },
+    ]);
+  });
+
+  it('BASIC_DESC: lineType and paymentType descriptions', () => {
+    const g = gapsOf('BASIC_DESC', gaps(undefined, withMaster({ basicDesc: undefined })));
+    expect(g).toEqual([
+      { code: 'BASIC_DESC', element: 'auditfile/company/basics/basic/basicDesc', subject: 'lineType article', owner: 'saft-schema' },
+      { code: 'BASIC_DESC', element: 'auditfile/company/basics/basic/basicDesc', subject: 'paymentType 101', owner: 'saft-schema' },
+    ]);
+  });
+
+  it('PAYMENT_PREDEFINED: a tender row with no saft_predefined_basic_id', () => {
+    const p = payment({ saftPredefinedBasicId: null });
+    const snap = snapshot({ registers: [registerA([tx('1', REGISTER_A, '0', { payments: [p] })])], events: [event()] });
+    expect(gapsOf('PAYMENT_PREDEFINED', gaps(snap))).toEqual([
+      { code: 'PAYMENT_PREDEFINED', element: 'auditfile/company/basics/basic/predefinedBasicID', subject: 'paymentType 101', owner: 'saft-schema' },
+    ]);
+  });
+
+  it('S5_MAPPING: a transType or eventType the mapping has no row for', () => {
+    const mapping: SaftCodeMapping = {
+      ...PENDING_ADVISOR_MAPPING,
+      transType: {},
+      eventType: { 'sale.finalised': PENDING_ADVISOR_MAPPING.eventType['sale.finalised']! },
+    };
+    expect(gapsOf('S5_MAPPING', gaps(undefined, undefined, mapping))).toEqual([
+      { code: 'S5_MAPPING', element: 'auditfile/company/basics/basic/predefinedBasicID', subject: 'eventType sale.started', owner: 'advisor' },
+      { code: 'S5_MAPPING', element: 'auditfile/company/basics/basic/predefinedBasicID', subject: 'transType SALE', owner: 'advisor' },
+    ]);
+  });
+
+  it('S5_MAPPING: an event whose saft_event_type is NULL (F-9) has no pointer to map', () => {
+    const snap = snapshot({ events: [event(), event({ eventId: 'ev-null', saftEventType: null, transId: null })] });
+    expect(gapsOf('S5_MAPPING', gaps(snap))).toEqual([
+      { code: 'S5_MAPPING', element: 'auditfile/company/location/cashregister/event/eventType', subject: 'event ev-null', owner: 'saft-schema' },
+    ]);
+  });
+
+  it('NO_REGISTER: an event with a NULL register is a gap, never attached to an arbitrary register (D-201)', () => {
+    const snap = snapshot({ events: [event(), event({ eventId: 'ev-floating', saftEventType: 'sale.started', transId: null, cashRegisterId: null })] });
+    const r = assemble(snap);
+    expect(r.kind).toBe('gaps');
+    expect(gapsOf('NO_REGISTER', r.kind === 'gaps' ? r.gaps : [])).toEqual([
+      { code: 'NO_REGISTER', element: 'auditfile/company/location/cashregister/event', subject: 'event ev-floating', owner: 'advisor' },
+    ]);
+  });
+
+  it('TRANS_ID_REQUIRED: a mapping that sends a transaction-less event to a transID-requiring code', () => {
+    const requiring = PENDING_ADVISOR_MAPPING.eventType['sale.finalised']!; // in TRANS_ID_REQUIRED_EVENT_CODES
+    const mapping: SaftCodeMapping = {
+      ...PENDING_ADVISOR_MAPPING,
+      eventType: { ...PENDING_ADVISOR_MAPPING.eventType, 'void.recorded': { ...requiring, basicDesc: 'Void recorded' } },
+    };
+    const snap = snapshot({ events: [event(), event({ eventId: 'ev-void', eventType: 'void.recorded', saftEventType: 'void.recorded', transId: null })] });
+    expect(gapsOf('TRANS_ID_REQUIRED', gaps(snap, undefined, mapping))).toEqual([
+      { code: 'TRANS_ID_REQUIRED', element: 'auditfile/company/location/cashregister/event/transID', subject: 'event ev-void', owner: 'advisor' },
+    ]);
+  });
+
+  it('ITEM-7: a report event (eventReport is item 7\'s)', () => {
+    const snap = snapshot({ events: [event(), event({ eventId: 'ev-z', eventType: 'report.z_generated', saftEventType: 'report.z_generated', transId: null })] });
+    expect(gapsOf('ITEM-7', gaps(snap))).toEqual([
+      { code: 'ITEM-7', element: 'auditfile/company/location/cashregister/event/eventReport', subject: 'event ev-z', owner: 'item-7' },
+    ]);
+  });
+
+  it('collects ALL gaps before returning, sorted by (code, element, subject), with no document', () => {
+    const snap = snapshot({
+      events: [...snapshot().events, event({ eventId: 'ev-floating', saftEventType: 'sale.started', transId: null, cashRegisterId: null, empId: null })],
+    });
+    const r = assemble(snap, PRODUCTION_LIKE);
+    expect(r.kind).toBe('gaps');
+    expect('doc' in r).toBe(false);
+    const all = r.kind === 'gaps' ? r.gaps : [];
+    expect([...new Set(all.map((g) => g.code))].sort()).toEqual(
+      ['BASIC_DESC', 'CAT', 'F-4', 'F-5', 'F-6', 'F-7', 'FISCAL_YEAR', 'NO_REGISTER', 'PERIODS', 'SOFTWARE_COMPANY_NAME'].sort(),
+    );
+    const sorted = [...all].sort((a, b) =>
+      a.code !== b.code ? (a.code < b.code ? -1 : 1) : a.element !== b.element ? (a.element < b.element ? -1 : 1) : a.subject < b.subject ? -1 : a.subject > b.subject ? 1 : 0,
+    );
+    expect(all).toEqual(sorted);
+    // No duplicates.
+    expect(new Set(all.map((g) => `${g.code}|${g.element}|${g.subject}`)).size).toBe(all.length);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+// Refusals — data present but wrong (AC-16.5). One test per rule the assembler owns.
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+describe('assembleSaft — refusals (AC-16.5)', () => {
+  const one = (t: SaftSourceTransaction): SaftSourceSnapshot => snapshot({ registers: [registerA([t])], events: [event()] });
+
+  it('NEGATIVE_AMOUNT: transaction amount', () => {
+    expectRefusal('NEGATIVE_AMOUNT', () => assemble(one(tx('1', REGISTER_A, '0', { transAmntInMinor: -5000n, signedMessage: 'x' }))), /transaction nr 1/);
+  });
+
+  it('NEGATIVE_AMOUNT: line amount, and a line whose ex exceeds in (negative VAT)', () => {
+    expectRefusal('NEGATIVE_AMOUNT', () => assemble(one(tx('1', REGISTER_A, '0', { lines: [line({ lineAmntExMinor: -1n })] }))), /line nr 1/);
+    expectRefusal('NEGATIVE_AMOUNT', () => assemble(one(tx('1', REGISTER_A, '0', { lines: [line({ lineAmntExMinor: 6000n })] }))), /line nr 1/);
+  });
+
+  it('NEGATIVE_AMOUNT: payment amount', () => {
+    expectRefusal('NEGATIVE_AMOUNT', () => assemble(one(tx('1', REGISTER_A, '0', { payments: [payment({ amountMinor: -1n })] }))), /payment nr 1/);
+  });
+
+  it('NEGATIVE_VAT_PERC', () => {
+    const neg = line({ taxRule: { schemaVersion: 1, label: 'x', rateBasisPoints: '-2500' } });
+    expectRefusal('NEGATIVE_VAT_PERC', () => assemble(one(tx('1', REGISTER_A, '0', { lines: [neg] }))));
+  });
+
+  it('NEGATIVE_QNT', () => {
+    expectRefusal('NEGATIVE_QNT', () => assemble(one(tx('1', REGISTER_A, '0', { lines: [line({ qnt: '-1.000000' })] }))));
+  });
+
+  it('CURRENCY_NOT_DKK_EUR: transaction currency and payment currency', () => {
+    expectRefusal('CURRENCY_NOT_DKK_EUR', () => assemble(one(tx('1', REGISTER_A, '0', { currency: 'USD' }))));
+    expectRefusal('CURRENCY_NOT_DKK_EUR', () => assemble(one(tx('1', REGISTER_A, '0', { payments: [payment({ curCode: 'SEK' })] }))));
+  });
+
+  it('MIXED_CURRENCY: one DKK sale plus one EUR sale (D-201)', () => {
+    const snap = snapshot({ registers: [registerA([tx('1', REGISTER_A, '0'), tx('3', REGISTER_A, 'SIG-1', { currency: 'EUR' })]), registerB()] });
+    expectRefusal('MIXED_CURRENCY', () => assemble(snap), new RegExp(`company ${CVR}`));
+  });
+
+  it('BASIC_ID_COLLISION: a lineType equal to a paymentType value (v1.0.9 ignores basicType)', () => {
+    const l = line({ lineType: '101' });
+    expectRefusal('BASIC_ID_COLLISION', () => assemble(one(tx('1', REGISTER_A, '0', { lines: [l] }))), /101/);
+  });
+
+  it('BASIC_ID_COLLISION: one paymentType stored with two different predefined codes', () => {
+    const t = tx('1', REGISTER_A, '0', { payments: [payment(), payment({ nr: '2', saftPredefinedBasicId: '12002', amountMinor: 0n })] });
+    expectRefusal('BASIC_ID_COLLISION', () => assemble(one(t)), /101/);
+  });
+
+  it('VAT_CODE_AMBIGUOUS: one vatCode used for two rates', () => {
+    const a = line({ taxRule: { schemaVersion: 1, label: 'a', rateBasisPoints: '2500', vatCode: 'S' } });
+    const b = line({ nr: '2', lineId: 'L2', taxRule: { schemaVersion: 1, label: 'b', rateBasisPoints: '0', vatCode: 'S' }, lineAmntExMinor: 5000n });
+    const t = tx('1', REGISTER_A, '0', { lines: [a, b], transAmntInMinor: 10000n, transAmntExMinor: 9000n, payments: [payment({ amountMinor: 10000n })] });
+    expectRefusal('VAT_CODE_AMBIGUOUS', () => assemble(one(t)), /S/);
+  });
+
+  it('DANGLING_POINTER: an event on a register the company does not have', () => {
+    const snap = snapshot({ events: [event({ cashRegisterId: 'no-such-register' })] });
+    expectRefusal('DANGLING_POINTER', () => assemble(snap), /no-such-register/);
+  });
+
+  it('DANGLING_POINTER: a register on a location the company does not have', () => {
+    const snap = snapshot({ registers: [{ ...registerA(), locationId: 'no-such-location' }], events: [event()] });
+    expectRefusal('DANGLING_POINTER', () => assemble(snap), /no-such-location/);
+  });
+
+  it('DANGLING_POINTER: an empID with no employee row', () => {
+    const snap = snapshot({ employees: [{ empId: '7777' }] });
+    expectRefusal('DANGLING_POINTER', () => assemble(snap), /1002/);
+  });
+
+  it('DANGLING_POINTER: a VAT key used in the window with no first-use row', () => {
+    expectRefusal('DANGLING_POINTER', () => assemble(snapshot({ vatFirstUse: [] })), /VAT2500/);
+  });
+
+  it('SIGNED_MESSAGE_MISMATCH: the emitted signed fields do not reproduce signed_message', () => {
+    const t = tx('1', REGISTER_A, '0', { signedMessage: 'tampered' });
+    expectRefusal('SIGNED_MESSAGE_MISMATCH', () => assemble(one(t)), /transaction nr 1/);
+  });
+
+  it('SIGNED_MESSAGE_MISMATCH: a stored field the canonical form rejects', () => {
+    const t = tx('1', REGISTER_A, '0', { signedMessage: 'x' });
+    expectRefusal('SIGNED_MESSAGE_MISMATCH', () => assemble(one({ ...t, empId: ' 1002' })), /transaction nr 1/);
+  });
+
+  it('SIGNED_MESSAGE_MISMATCH: the register ID is part of the signed string', () => {
+    const snap = snapshot({ registers: [{ ...registerA(), registerId: 'OTHER' }, registerB()] });
+    expectRefusal('SIGNED_MESSAGE_MISMATCH', () => assemble(snap));
+  });
+
+  it('UNKNOWN_STANDARD_VAT_RATE: 1250 bp has no Code-list §3 value', () => {
+    const l = line({ taxRule: { schemaVersion: 1, label: 'x', rateBasisPoints: '1250' }, lineAmntExMinor: 4444n });
+    const snap = snapshot({
+      registers: [registerA([tx('1', REGISTER_A, '0', { lines: [l] })])],
+      events: [event()],
+      vatFirstUse: [{ rateBasisPoints: '1250', vatCode: null, firstUseDate: '2026-01-01' }],
+    });
+    expectRefusal('UNKNOWN_STANDARD_VAT_RATE', () => assemble(snap), /1250/);
+  });
+
+  it('EMPTY_ELEMENT: a window with no transactions cannot fill header/curCode or the 1..U lists', () => {
+    const snap = snapshot({ registers: [{ ...registerA(), transactions: [] }], events: [] });
+    expectRefusal('EMPTY_ELEMENT', () => assemble(snap));
+  });
+
+  it('DANGLING_POINTER: event/transID naming a training sale filtered out by scope.includeTraining=false (review F1)', () => {
+    const snap = snapshot({
+      registers: [registerA([tx('1', REGISTER_A, '0'), tx('3', REGISTER_A, 'SIG-1', { trainingId: true })]), registerB()],
+      events: [event(), event({ eventId: 'ev-fin-3', transId: 'T-3' })],
+    });
+    const mapping: SaftCodeMapping = { ...PENDING_ADVISOR_MAPPING, scope: { includeTraining: false, includeVoided: true } };
+    expectRefusal('DANGLING_POINTER', () => assemble(snap, MASTER, mapping), /event ev-fin-3 → transID T-3/);
+    // With training included the same snapshot assembles: the refusal is about the filter, not the data.
+    expect(assemble(snap).kind).toBe('document');
+  });
+
+  it('DANGLING_POINTER: event/transID naming a voided sale filtered out by scope.includeVoided=false', () => {
+    const snap = snapshot({
+      registers: [registerA([tx('1', REGISTER_A, '0'), tx('3', REGISTER_A, 'SIG-1', { voidTransaction: true })]), registerB()],
+      events: [event(), event({ eventId: 'ev-fin-3', transId: 'T-3' })],
+    });
+    const mapping: SaftCodeMapping = { ...PENDING_ADVISOR_MAPPING, scope: { includeTraining: true, includeVoided: false } };
+    expectRefusal('DANGLING_POINTER', () => assemble(snap, MASTER, mapping), /transID T-3/);
+  });
+
+  it('structural refusals run before the gap return: an empty window is refused even with every master gap open (review F6)', () => {
+    const snap = snapshot({ registers: [{ ...registerA(), transactions: [] }], events: [] });
+    expectRefusal('EMPTY_ELEMENT', () => assemble(snap, PRODUCTION_LIKE));
+  });
+
+  it('a dangling event/transID is refused even when gaps exist', () => {
+    const snap = snapshot({ events: [event({ transId: 'T-NOWHERE' })] });
+    expectRefusal('DANGLING_POINTER', () => assemble(snap, PRODUCTION_LIKE), /T-NOWHERE/);
+  });
+
+  it('a refusal is raised even when gaps exist (corrupt is never hidden behind incomplete)', () => {
+    const t = tx('1', REGISTER_A, '0', { signedMessage: 'tampered' });
+    expectRefusal('SIGNED_MESSAGE_MISMATCH', () => assemble(one(t), PRODUCTION_LIKE));
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+// U-2d sweep (J-13): v1.0.9's mandatory-if-available rules that a gate-B run found or that the sweep
+// found reachable. Each would have produced an XSD-valid file that fails v1.0.9's value check.
+// Codes below are test DATA (what a stored row or an injected mapping carries), not code constants.
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+describe('assembleSaft — U-2d sweep: v1.0.9 mandatory-if-available rules (J-13)', () => {
+  const one = (t: SaftSourceTransaction): SaftSourceSnapshot => snapshot({ registers: [registerA([t])], events: [event()] });
+  const card = (code: string, ref: string | null, nr = '1'): SaftSourcePayment =>
+    payment({ nr, saftPredefinedBasicId: code, digitalPaymentRef: ref });
+
+  it.each(['12002', '12003', '12011'])('PAYMENT_REF: a %s payment with no paymentRefID is a gap (variables_value_test.py:252)', (code) => {
+    const snap = one(tx('1', REGISTER_A, '0', { payments: [card(code, null)] }));
+    expect(gapsOf('PAYMENT_REF', gaps(snap))).toEqual([
+      {
+        code: 'PAYMENT_REF',
+        element: 'auditfile/company/location/cashregister/cashtransaction/payment/paymentRefID',
+        subject: 'transaction nr 1 payment nr 1',
+        owner: 'item-10',
+      },
+    ]);
+  });
+
+  it('PAYMENT_REF: closed by a stored reference, which is emitted as paymentRefID; a 12001 tender needs none', () => {
+    const withRef = doc(one(tx('1', REGISTER_A, '0', { payments: [card('12002', 'TERM-0001')] })));
+    expect(withRef.company.locations[0]!.cashregisters[0]!.cashtransactions[0]!.payments[0]!.paymentRefID).toBe('TERM-0001');
+    expect(doc(one(tx('1', REGISTER_A, '0', { payments: [card('12001', null)] }))).company.basics.length).toBeGreaterThan(0);
+  });
+
+  it('QNT_MISSING: a line with NULL qnt under a qnt-requiring transType code (variables_value_test.py:447-456)', () => {
+    const t = tx('1', REGISTER_A, '0', { lines: [line({ qnt: null })] });
+    expect(gapsOf('QNT_MISSING', gaps(one(t)))).toEqual([
+      {
+        code: 'QNT_MISSING',
+        element: 'auditfile/company/location/cashregister/cashtransaction/ctLine/qnt',
+        subject: 'transaction nr 1 line nr 1',
+        owner: 'catalogue',
+      },
+    ]);
+  });
+
+  it('NO_PAYMENT: a transaction with no payment under a payment-requiring code (variables_value_test.py:467-471)', () => {
+    const t = tx('1', REGISTER_A, '0', { payments: [] });
+    expect(gapsOf('NO_PAYMENT', gaps(one(t)))).toEqual([
+      {
+        code: 'NO_PAYMENT',
+        element: 'auditfile/company/location/cashregister/cashtransaction/payment',
+        subject: 'transaction nr 1',
+        owner: 'advisor',
+      },
+    ]);
+  });
+
+  it('QNT_MISSING and NO_PAYMENT are waived for a void transaction, as v1.0.9 waives them (:449-450, :469-470)', () => {
+    const t = tx('1', REGISTER_A, '0', { voidTransaction: true, lines: [line({ qnt: null })], payments: [] });
+    const d = doc(one(t));
+    const emitted = d.company.locations[0]!.cashregisters[0]!.cashtransactions[0]!;
+    expect(emitted.voidTransaction).toBe('true');
+    expect(emitted.ctLines[0]!.qnt).toBeUndefined();
+    expect(emitted.payments).toEqual([]);
+  });
+
+  it('ITEM-7 by code: a mapping that sends a non-report pointer to an eventReport-requiring code still gaps', () => {
+    const z = PENDING_ADVISOR_MAPPING.eventType['report.z_generated']!; // its code is in EVENT_REPORT_REQUIRED_EVENT_CODES
+    const mapping: SaftCodeMapping = {
+      ...PENDING_ADVISOR_MAPPING,
+      eventType: { ...PENDING_ADVISOR_MAPPING.eventType, 'sale.started': { ...z, basicDesc: 'Sale started' } },
+    };
+    expect(gapsOf('ITEM-7', gaps(snapshot(), undefined, mapping))).toEqual([
+      { code: 'ITEM-7', element: 'auditfile/company/location/cashregister/event/eventReport', subject: 'event ev-start-1', owner: 'item-7' },
+    ]);
+  });
+
+  it('DUPLICATE_PAYMENT_REF: one paymentRefID on two ref-requiring payments is refused (validate_value_test.py:485-507, O-7)', () => {
+    const snap = snapshot({
+      registers: [registerA([
+        tx('1', REGISTER_A, '0', { payments: [card('12002', 'TERM-0001')] }),
+        tx('3', REGISTER_A, 'SIG-1', { payments: [card('12002', 'TERM-0001')] }),
+      ])],
+      events: [event()],
+    });
+    expectRefusal('DUPLICATE_PAYMENT_REF', () => assemble(snap), /transaction nr 3 payment nr 1/);
+    // Refused even when master-data gaps exist (F6 ordering).
+    expectRefusal('DUPLICATE_PAYMENT_REF', () => assemble(snap, PRODUCTION_LIKE));
+  });
+
+  it('DUPLICATE_PAYMENT_REF: scoped as v1.0.9 scopes it — a repeated reference on 12001 tenders is not refused', () => {
+    const snap = snapshot({
+      registers: [registerA([
+        tx('1', REGISTER_A, '0', { payments: [card('12001', 'SAME')] }),
+        tx('3', REGISTER_A, 'SIG-1', { payments: [card('12001', 'SAME')] }),
+      ])],
+      events: [event()],
+    });
+    expect(assemble(snap).kind).toBe('document');
+  });
+});
