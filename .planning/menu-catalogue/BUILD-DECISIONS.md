@@ -1,5 +1,9 @@
 # BUILD-DECISIONS — item 3 build-phase judgement calls awaiting decision IDs
 
+> **2026-10-04:** driver granted D-350…D-399. DC-1…DC-23 are re-recorded in `DECISIONS.md` as
+> **D-350…D-372** (DC-n → D-(349+n)). New lane decisions go straight to `DECISIONS.md`; this file is
+> kept unchanged below as provenance.
+
 The lane's reserved range D-140…D-169 is exhausted (D-169 used by U-C1). Until the driver grants an
 extension block, build-phase judgement calls are recorded here as **DC-n** with the same fields as
 `DECISIONS.md`. When IDs arrive, each DC is appended to `DECISIONS.md` as a new D-entry citing its DC
@@ -239,3 +243,39 @@ number; this file is then kept as the provenance trail, not edited.
   from a TS module). The coarse journal-writer belt is deliberately over-broad; any legitimate false
   positive is exempted by name with a recorded reason (none today).
 - **Why:** U-C4 re-review R-2/R-3 hardening. **Reversal cost:** low. **Confidence:** high.
+
+## DC-21 · U-C5 admin shell judgement calls
+- **Decision:** `Origin` must be strictly same-origin (`'http://' + Host`, port from the socket's
+  `localPort`) — stricter than AC-20's "a loopback origin", matching D-168; any non-`GET`/`HEAD` method
+  string (incl. lowercase) is treated as a write. CSS inlined in `admin-css.ts`, served at the single
+  allow-listed `/static/admin.css`; `ADMIN_ALLOWED_ASSETS` stays empty. Boot in `boot.ts`
+  (`bootAdmin(port)`), `main.ts` is the entry only (reads `ADMIN_PORT`, no argv). `html` tagged template
+  auto-escapes; `SafeHtml` constructed only in `html.ts`. `CatalogueError` → 404 (`NOT_FOUND`) / 400;
+  anything else → generic Danish 500, logged to stderr. Route-table test fixes allowed first path
+  segments; U-C6 adds new ones deliberately. tsconfig includes `apps/catalogue-admin/**/*.ts`, not
+  PLAN's `apps/**/*.ts` (would pull `apps/checkout-proto`, which has its own Vite tsconfig) — possible
+  line conflict with `proto` at integration. Root `package.json` gains `"admin"` script (no deps).
+  N-1: a value import of `JOURNAL_TABLES` + a mutation-verb literal marks a file a journal writer.
+- **Why:** U-C5 build; D-168 conditions. **Reversal cost:** low. **Confidence:** high, pending the
+  dedicated security review and CI.
+
+## DC-22 · U-C5 security review follow-ups (amends DC-21; AC-20 CSP string updated)
+- **Decision:** missing-Host on HTTP/1.1 is Node's own 400 (kept — stricter; `requireHostHeader`
+  stays on); HTTP/1.0 without Host reaches the guard → 403. Any response sent before the request body
+  is complete carries `Connection: close` (no unbounded drain of a declared oversize body — the
+  earlier "no ceiling" call was unlogged and is withdrawn). CSP adds `base-uri 'none'; script-src
+  'none'; object-src 'none'` (+ `form-action 'self'`). `SafeHtml` can't be constructed outside
+  `html.ts` (test-enforced). A `clientError` handler writes a hardened 400 for Node-level parse
+  errors so every response carries the security headers.
+- **Why:** dedicated security review of U-C5 (no S-1 finding; REQUEST-CHANGES on a red test + 4
+  hardening items). **Reversal cost:** low. **Confidence:** high.
+
+## DC-23 · Correction to DC-22's wording; U-C5 nits
+- **Correction:** DC-22 said the `clientError` handler makes "every response carry the security
+  headers". It does not: Node's own `requireHostHeader` 400 (HTTP/1.1 without `Host`) is written by
+  Node before any handler and carries none — read DC-22 as "every response **except Node's own no-Host
+  400**" (empty body, fails closed). PLAN AC-20 annotated with the amended CSP.
+- **Decision (re-review nits):** `onClientError` writes its raw 400 only when the socket has no
+  in-flight `ServerResponse` (mirrors Node's default), else destroys the socket; the chunked-overflow
+  test is made deterministic over a raw socket.
+- **Reversal cost:** low. **Confidence:** high.

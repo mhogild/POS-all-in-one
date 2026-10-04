@@ -11,7 +11,7 @@
 | `proto` | checkout UI prototype (human direction 2026-09-15) | `lane/proto` · `../pos-worktrees/lane-proto` | `.planning/lanes/proto/BRIEF.md` | lane closed 2026-10-04 (workspace removed; U-P1 on `main`; UQ-1/UQ-2 still open) |
 | `catalogue` | item 3 — menu & catalogue | `lane/catalogue` · `../pos-worktrees/lane-catalogue` | `.planning/lanes/catalogue/BRIEF.md` | running |
 | `o4` | O-4 — DB-level journal immutability | `lane/o4` · `../pos-worktrees/lane-o4` | `.planning/lanes/o4/BRIEF.md` | lane closed 2026-10-04 (workspace removed; units 1–2 on `main`) — **O-4 itself still OPEN** |
-| `saft` | item 16 — SAF-T writer | `lane/saft` · `../pos-worktrees/lane-saft` | `.planning/lanes/saft/BRIEF.md` | lane closed 2026-10-04 at brief exit; relaunch for schema units S-U-1…6 after `0005` lands |
+| `saft` | item 16 — SAF-T writer | `lane/saft` · `../pos-worktrees/lane-saft` | `.planning/lanes/saft/BRIEF.md` | relaunched 2026-10-04 (workspace wB) for schema units — building `0006_saft_master_data` |
 
 ## Merge queue
 | # | Lane · unit | Lane head | Integrated as | CI | State |
@@ -21,9 +21,11 @@
 | 3 | o4 · U-O4-2 role separation (alone: migration + contract) | `49e573e` (CI `37144134955`) | `integrate/o4-2` | `37191766595` ✅ | merged → `main` `e60a3da` |
 | 4 | saft · U-1b CI supply-chain hardening (alone: ci.yml) | `5d25fb8` (CI `37193139077`) | `integrate/saft-u1b` | `37196444044` ✅ | merged → `main` `81f6d8c` |
 | 5 | saft · U-2d SAF-T writer (alone: contract 1.9.0) | `d0e34d0` (CI `37193910452`) | `integrate/saft-u2d` | `37197171415` ✅ | merged → `main` `6aeb772` |
-| 6 | catalogue · U-C1 schema `0005` + U-C3 modifiers (U-C3 contains U-C1) | `d2e15af` · `6a88cce` | `integrate/catalogue-1` | pending | integrating — driver-run verifier on the integrated head |
+| 6 | catalogue · U-C1 schema `0005` + U-C3 modifiers (U-C3 contains U-C1) | `d2e15af` · `6a88cce` | `integrate/catalogue-1` | `37208194597` ✅ | merged → `main` `e089b40` (driver verifier PASS-WITH-NOTES 61/61) |
+| 7 | catalogue · U-C2 products/variants/prices + U-C4 till view, listArticles, seed (U-C4 contains U-C2) | `a067293` | `integrate/catalogue-2` | pending | integrating — lane verifier ran on the identical code |
 
 ## Log
+- 2026-10-04 — catalogue U-C1+U-C3 merged (`e089b40`). saft relaunched for schema units. Lane decision ranges re-issued (D-218). Integrating catalogue U-C2+U-C4.
 - 2026-10-04 — saft U-1b, U-2d merged (`81f6d8c`, `6aeb772`; contract 1.9.0); saft lane closed. Watcher back on (human). Integrating catalogue U-C1+U-C3; union merge duplicated D-160…D-168 — identical, later copy removed (D-217). Stale `.catalogue-test.lock` (empty, no holder, 15 h old) removed again.
 - 2026-10-04 — U-O4-2 merged (`e60a3da`). Lanes proto and o4 closed at the human's go-ahead (worktree workspaces removed; proto's two verify worktrees kept — they hold verifier screenshots). saft reached brief exit: U-1b and U-2d READY, integrating one at a time; schema units queued behind catalogue. catalogue: U-C1 renumbered to `0005` with grants in-lane (driver call, DC-15).
 - 2026-10-04 — Batch-2 merged (`7a7f948`). Integrating o4 U-O4-2 as `0004` / `1.8.0`; catalogue told its U-C1 becomes `0005` and must carry a grants block + PRIVILEGE_MATRIX entry.
