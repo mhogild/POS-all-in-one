@@ -106,8 +106,8 @@ flowchart LR
 ### ▶ You are here
 
 **Milestone 1 — work runs in four parallel lanes since 2026-10-01 (`.planning/LANES.md`, D-113).**
-Item 3: catalogue schema + modifier groups merged (U-C1, U-C3) · Checkout UI prototype built and merged — **UQ-1/UQ-2 still open** (heuristic findings only; participant sessions are the human's) · item 3 building ·
-O-4 units 1–2 merged — Postgres app role refused journal DML by privilege, but owner/superuser can still bypass and PGlite tills rely on a temporary control; **O-4 still open** · item 16 harness + contract stub merged. Live state:
+Item 3: catalogue schema, modifiers, products/variants/prices, till view and `listArticles` merged (U-C1…U-C4); admin page (U-C5) in its gates · Checkout UI prototype built and merged — **UQ-1/UQ-2 still open** (heuristic findings only; participant sessions are the human's) · item 3 building ·
+O-4 units 1–2 merged — Postgres app role refused journal DML by privilege, but owner/superuser can still bypass and PGlite tills rely on a temporary control; **O-4 still open** · item 16 harness, CI hardening and schema-free writer merged (named gaps only — no real SAF-T file yet); schema units building. Live state:
 `.planning/RUN.md`. *The 2b-era text below is kept as the record of how we got here.*
 
 Item 2b built the event core — the project's first application code — and phase verification
