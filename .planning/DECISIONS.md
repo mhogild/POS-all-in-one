@@ -4498,3 +4498,17 @@ through the link (lane saft's J-10, repaired there). CLAUDE.md gains saft's four
 **Because:** The old cell was wrong under the pointer-vs-code rule: `eventType` holds the pointer; the 13xxx `predefinedBasicID` sits on the `basic` row and comes from the injected mapping (`mapping-defaults.ts`, D-194/D-200), never from `journal_event.saft_predefined_basic_id`, which nothing reads for export. The check now tests the column that actually carries the element.
 **Alternative not taken:** Keeping the column named and exempting it in the test — preserves a false statement in the document.
 **Reversal cost:** trivial (doc + test). **Confidence:** high.
+
+## D-221 · saft A-U-1 integrates on CI + review for a tests-only delta; correction to D-220's wording
+**Date:** 2026-10-04 · **Phase:** integration (R-5) · **Source:** saft READY entry; review of `integrate/saft-sua`
+**Decided:** Integrate `lane/saft-au1` @ `04d3ad1` (no migration, no contract bump) with `lane/saft`, before S-U-6
+(D-310). The verifier passed `36f8fbc`; the delta to `04d3ad1` is tests and a docstring only, review-approved
+(r2) and CI-green on both legs with gate B executed on a catalogue-sourced articles file — accepted as the
+same evidence standard as U-1b (D-216's predecessor). Integrated code equals `04d3ad1` outside `.planning/`.
+The unit branch carried no `.planning/` files and the union merge produced no duplicates: R-9 is holding.
+**Correction to D-220:** it called the removed D-300…D-307 copies "byte-identical"; D-307's copy differed by one
+trailing blank line — the content was identical, and the dedupe script compares with trailing newlines stripped.
+**Because:** Tests-only deltas after a verifier pass add no runtime surface for a smoke test to observe.
+**Alternative not taken:** Re-verifying — no new behaviour to observe.
+**Reversal cost:** cheap.
+**Confidence:** high.
