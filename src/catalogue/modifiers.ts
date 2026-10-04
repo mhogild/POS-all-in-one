@@ -171,6 +171,9 @@ async function requireCompany(db: Db, companyId: string): Promise<void> {
 
 /** The group, with the requested row lock. Missing or foreign → `NOT_FOUND`. */
 async function loadGroup(db: Db, companyId: string, groupId: string, lock: LockMode): Promise<GroupDbRow> {
+  // F-4: a malformed company id is answered like a foreign target, before the DB (a uuid cast error
+  // would be a raw DB error, and distinguishable).
+  if (!isUuid(companyId)) throw notFound(DA.groupNotFound, 'group', groupId);
   const id = canonicalTargetId(groupId, DA.groupNotFound, 'group');
   const rows = await db.query<GroupDbRow>(
     `SELECT id, name, min_select, max_select, archived_at
@@ -185,6 +188,9 @@ async function loadGroup(db: Db, companyId: string, groupId: string, lock: LockM
 
 /** The option row (no delta), with the requested row lock. Missing or foreign → `NOT_FOUND`. */
 async function loadOption(db: Db, companyId: string, optionId: string, lock: LockMode): Promise<OptionDbRow> {
+  // F-4: a malformed company id is answered like a foreign target, before the DB (a uuid cast error
+  // would be a raw DB error, and distinguishable).
+  if (!isUuid(companyId)) throw notFound(DA.optionNotFound, 'option', optionId);
   const id = canonicalTargetId(optionId, DA.optionNotFound, 'option');
   const rows = await db.query<OptionDbRow>(
     `SELECT id, group_id, art_id, name, archived_at
@@ -215,6 +221,9 @@ async function currentDelta(db: Db, companyId: string, optionId: string): Promis
 }
 
 async function loadProduct(db: Db, companyId: string, productId: string, lock: LockMode): Promise<ProductDbRow> {
+  // F-4: a malformed company id is answered like a foreign target, before the DB (a uuid cast error
+  // would be a raw DB error, and distinguishable).
+  if (!isUuid(companyId)) throw notFound(DA.productNotFound, 'product', productId);
   const id = canonicalTargetId(productId, DA.productNotFound, 'product');
   const rows = await db.query<ProductDbRow>(
     `SELECT id, archived_at
@@ -277,6 +286,7 @@ async function appendDelta(db: Db, companyId: string, optionId: string, delta: M
 }
 
 async function readGroups(db: Db, companyId: string, includeArchived: boolean): Promise<GroupDetail[]> {
+  if (!isUuid(companyId)) return []; // F-4: as listCategories does; never a raw uuid cast error
   const groups = await db.query<GroupDbRow>(
     `SELECT id, name, min_select, max_select, archived_at
        FROM catalogue_modifier_group

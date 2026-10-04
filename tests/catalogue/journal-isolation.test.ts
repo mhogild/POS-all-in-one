@@ -34,12 +34,25 @@ async function journalCounts(db: Db): Promise<Record<string, number>> {
   return out;
 }
 
+/**
+ * F-5: numbering and chain state, row by row. Neither table is in JOURNAL_TABLES (both are mutable by
+ * design, see append-only.ts), so the counts above would not see a burnt number or a moved segment.
+ */
+async function numberingAndChain(db: Db): Promise<string> {
+  const counter = await db.query('SELECT * FROM consecutive_number_counter ORDER BY company_id');
+  const segments = await db.query('SELECT * FROM chain_segment ORDER BY id');
+  expect(counter.length).toBeGreaterThan(0);
+  expect(segments.length).toBeGreaterThan(0);
+  return JSON.stringify({ counter, segments }, (_k, v: unknown) => (typeof v === 'bigint' ? `${v}n` : v));
+}
+
 describe(`AC-18 · journal isolation (${LEG})`, () => {
   it('scripting T1–T4 through the catalogue service leaves every journal table count unchanged', async () => {
     const db = await migratedDb();
     await finaliseSale(db, deps(), aSale());
     const before = await journalCounts(db);
     for (const table of JOURNAL_TABLES) expect(before[table], table).toBeGreaterThan(0);
+    const stateBefore = await numberingAndChain(db);
 
     const company = ID.company;
     await seedCafeProve(db, company);
@@ -71,6 +84,7 @@ describe(`AC-18 · journal isolation (${LEG})`, () => {
     expect(new Set(active.map((v) => v.artId)).size).toBe(6);
 
     expect(await journalCounts(db)).toEqual(before);
+    expect(await numberingAndChain(db)).toBe(stateBefore);
   });
 
   it('no catalogue table is in the journal protected set or in tools/lint/**', () => {

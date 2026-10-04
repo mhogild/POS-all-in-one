@@ -30,6 +30,7 @@ import { finaliseSale, type FinaliseLineInput } from '../../src/core/finalise';
 import { receiptSourceFromPayload } from '../../src/core/receipt-source';
 import { readRenderedReceipt, verifyStoredReceipt } from '../../src/receipt/store';
 import { receiptText, render, RENDERER_VERSION } from '../../src/receipt/render';
+import type { Db } from '../../src/db/port';
 import { aSale, closeAll, deps, eventId, ID, LEG, migratedDb } from '../core/finalise-fixture';
 
 afterAll(closeAll);
@@ -48,6 +49,22 @@ function exVat(inclMinor: MinorUnits, rateBasisPoints: string): MinorUnits {
   const scaled = inclMinor * 10_000n;
   const divisor = 10_000n + r;
   return (scaled + divisor / 2n) / divisor;
+}
+
+/**
+ * Everything the journal holds for one sale, as comparable text: every `transaction_line` column, the
+ * `journal_transaction` row, and the `journal_event` payload (which carries the line descriptions;
+ * `transaction_line` has no description column). bigint, Date and bytea become strings.
+ */
+async function journalSnapshot(db: Db, transactionId: string, eventId: string): Promise<string> {
+  const lines = await db.query('SELECT * FROM transaction_line WHERE transaction_id = $1 ORDER BY nr::integer', [transactionId]);
+  const header = await db.query('SELECT * FROM journal_transaction WHERE id = $1', [transactionId]);
+  const event = await db.query('SELECT payload FROM journal_event WHERE event_id = $1', [eventId]);
+  expect(lines).toHaveLength(4);
+  expect(header).toHaveLength(1);
+  return JSON.stringify({ lines, header, event }, (_key, value: unknown) =>
+    typeof value === 'bigint' ? `${value}n` : value instanceof Uint8Array ? Buffer.from(value).toString('hex') : value,
+  );
 }
 
 interface Pick { readonly variant: TillVariant; readonly options: readonly TillOption[] }
@@ -145,9 +162,21 @@ describe(`AC-14 · the till view feeds a real finaliseSale (${LEG})`, () => {
     const text = receiptText(issued.bytes);
     // The verifier reads this (PLAN §3 U-C4 smoke).
     console.log(`--- AC-14 receipt (${LEG}) ---\n${text}\n--- end receipt ---`);
-    for (const expected of ['Cappuccino', 'Sødmælk', 'Chai latte', 'Havre', '38,00', '0,00', '42,00', '5,00', '85,00', 'Moms 25%']) {
+    for (const expected of ['Cappuccino', 'Chai latte', 'Havre', '38,00', '42,00', '5,00', '85,00', 'Moms 25%']) {
       expect(text).toContain(expected);
     }
+    // The 0,00 option line itself (D-160): item 2's own receipt block, whose one amount is 0,00.
+    const rows = text.split('\n');
+    const from = rows.indexOf('2. Sødmælk');
+    expect(from).toBeGreaterThan(-1);
+    const to = rows.findIndex((row, i) => i > from && /^\d+\. /.test(row));
+    const block = rows.slice(from + 1, to === -1 ? undefined : to);
+    const amounts = block.filter((row) => /\d+,\d{2}/.test(row));
+    expect(amounts).toHaveLength(1);
+    expect(amounts[0]).toMatch(/\s0,00$/);
+    expect(result.payload.lines[1]).toMatchObject({ nr: '2', description: 'Sødmælk', lineAmntInMinor: '0', lineAmntExMinor: '0' });
+
+    const journalBefore = await journalSnapshot(db, result.transactionId, result.eventId);
 
     // Edit the price and archive the product. The till view moves; the stored sale must not.
     await setVariantPrice(db, ID.company, cappuccino.variants[0]!.variantId, 4000n);
@@ -178,5 +207,8 @@ describe(`AC-14 · the till view feeds a real finaliseSale (${LEG})`, () => {
       lines.map((l) => [l.nr, l.lineAmntInMinor, l.artId]),
     );
     expect(payload.lines.map((l) => l.description)).toEqual(lines.map((l) => l.description));
+    // F-3: the stored sale itself (every line column, the header, the payload) is untouched by the
+    // price edit and the archive.
+    expect(await journalSnapshot(db, result.transactionId, result.eventId)).toBe(journalBefore);
   });
 });

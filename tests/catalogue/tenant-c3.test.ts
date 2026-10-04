@@ -158,3 +158,43 @@ describe('DC-17 · createModifierGroup checks the company exists (NOT_FOUND, nev
     });
   }
 });
+
+describe("F-4 · a malformed company id is NOT_FOUND (or []) before the DB, never a raw uuid cast error", () => {
+  const BAD = 'not-a-uuid';
+
+  it('listModifierGroups with a malformed or unknown company is []', async () => {
+    expect(await listModifierGroups(db, BAD)).toEqual([]);
+    expect(await listModifierGroups(db, BAD, { includeArchived: true })).toEqual([]);
+    expect(await listModifierGroups(db, UNKNOWN)).toEqual([]);
+  });
+
+  it("every C3 function given A's real ids and a malformed company is NOT_FOUND, and A is unchanged", async () => {
+    const before = JSON.stringify(await listModifierGroups(db, A, { includeArchived: true }), (_k, v: unknown) =>
+      typeof v === 'bigint' ? `${v}n` : v,
+    );
+    const g = aGroup.id;
+    const o = aGroup.options[0]!.id;
+    const calls: readonly (readonly [string, () => Promise<unknown>])[] = [
+      ['updateModifierGroup', () => updateModifierGroup(db, BAD, g, { name: 'X' })],
+      ['archiveModifierGroup', () => archiveModifierGroup(db, BAD, g)],
+      ['restoreModifierGroup', () => restoreModifierGroup(db, BAD, g)],
+      ['addModifierOption', () => addModifierOption(db, BAD, g, { name: 'Soja', deltaInclMinor: 500n })],
+      ['renameModifierOption', () => renameModifierOption(db, BAD, o, 'X')],
+      ['setOptionDelta', () => setOptionDelta(db, BAD, o, 100n)],
+      ['reorderModifierOptions', () => reorderModifierOptions(db, BAD, g, aGroup.options.map((x) => x.id))],
+      ['archiveModifierOption', () => archiveModifierOption(db, BAD, o)],
+      ['restoreModifierOption', () => restoreModifierOption(db, BAD, o)],
+      ['getOptionPriceHistory', () => getOptionPriceHistory(db, BAD, o)],
+      ['attachModifierGroup', () => attachModifierGroup(db, BAD, aProduct, g)],
+      ['detachModifierGroup', () => detachModifierGroup(db, BAD, aProduct, g)],
+      ['reorderProductModifierGroups', () => reorderProductModifierGroups(db, BAD, aProduct, [g])],
+    ];
+    for (const [name, call] of calls) {
+      expect((await code(call())).code, name).toBe('NOT_FOUND');
+    }
+    const after = JSON.stringify(await listModifierGroups(db, A, { includeArchived: true }), (_k, v: unknown) =>
+      typeof v === 'bigint' ? `${v}n` : v,
+    );
+    expect(after).toBe(before);
+  });
+});
