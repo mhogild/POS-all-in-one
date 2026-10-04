@@ -230,3 +230,12 @@ number; this file is then kept as the provenance trail, not edited.
   passed), R-2, R-3, R-4. Unit is at review round 2 of R-8's 3.
 - **Reversal cost:** low. **Confidence:** high that the named holes close; medium that a static scan
   is ever complete — hence the stated limits.
+
+## DC-20 · Admin import rule specifics (U-C4 R-2/R-3 judgement calls)
+- **Decision:** admin runtime (value) imports may come only from `node:*` builtins, `package.json`
+  `dependencies`, and resolved repo files; `devDependencies` only type-only (a production install won't
+  ship them); bare builtin names (`fs`) fail — the repo uses `node:` everywhere; non-code assets fail
+  unless named in `ADMIN_ALLOWED_ASSETS` (empty today — U-C5/U-C6 must name `admin.css` there or serve it
+  from a TS module). The coarse journal-writer belt is deliberately over-broad; any legitimate false
+  positive is exempted by name with a recorded reason (none today).
+- **Why:** U-C4 re-review R-2/R-3 hardening. **Reversal cost:** low. **Confidence:** high.
