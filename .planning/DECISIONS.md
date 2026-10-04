@@ -3203,6 +3203,24 @@ triggers" while carrying them.
 **Decided:** the statement-level trigger fires before the row-level one (PG semantics). The PLAN was wrong, the frozen message is unchanged, and a row-trigger-alone test was added. PLAN sentence corrected in place.
 **Reversal cost:** n/a. **Confidence:** high.
 
+## D-185 · Q-O4-1 answered YES: build U-O4-2 role separation as planned
+**Date:** 2026-10-01 · **Phase:** build (lane o4) · **Source:** the human, relayed by the driver 2026-10-01 (ESCALATION S-1 + S-2 answer)
+**Decided:** build PLAN §3 on `lane/o4-u2-roles` off the latest `origin/main`. Scope:
+- `pos_owner` NOLOGIN plus a migration login; `pos_app` with SELECT/INSERT only on journal tables;
+- a `DATABASE_URL` / `MIGRATION_DATABASE_URL` split;
+- CI provisioning with throwaway CI-only passwords only;
+- a startup check that refuses to run the app as owner or superuser.
+Then review → verify → CI on both legs → READY TO MERGE.
+**Hard constraint (the human's):** never put a non-throwaway credential anywhere. Production credentials stay out of scope until a deployment exists.
+**Sequencing (lane lead):** U-O4-2 branches only after U-O4-1 is on `main` (R-7). Its tests and the tamper helper build on 0003.
+**Reversal cost:** moderate (permissions migration plus CI provisioning). **Confidence:** high (the human's call).
+
+## D-186 · PGlite-till limit accepted for now as a stated temporary control
+**Date:** 2026-10-01 · **Phase:** build (lane o4) · **Source:** the human, relayed by the driver 2026-10-01
+**Decided:** on a PGlite offline till, the database cannot stop its owner. Until revisited, the control there is the O-4 triggers plus signature-chain / receipt-digest **detection**, not prevention. Recorded as a temporary control, not a closure. Two follow-ups:
+- **Item 13** (offline architecture) must revisit whether tills need a real Postgres with role separation.
+- **The Danish-advisor question**, alongside U15: does detection suffice under bekendtgørelse § 64 stk. 3 / bogføringsloven § 15 nr. 1–2? Until answered, O-4 on the till is "partially closed by a temporary control", never "closed".
+**Reversal cost:** high if the advisor says detection does not suffice (till storage architecture). **Confidence:** n/a (the human's call; legal sufficiency is S-5 and open).
 ## D-212 · Integration merges the lane's planning branch with its unit branch
 **Date:** 2026-10-01 · **Phase:** integration (R-5) · **Source:** review of `integrate/o4-1` (MEDIUM)
 **Decided:** `integrate/o4-1` also merges `origin/lane/o4` @ `9433694` (RESEARCH, PLAN, D-170…D-184,
@@ -3390,3 +3408,39 @@ failure attributable to one unit.
 **Alternative not taken:** Strict one-at-a-time — triples the queue time for no added isolation here.
 **Reversal cost:** cheap — un-batch if a batch ever fails ambiguously.
 **Confidence:** high.
+## D-187 · U-O4-2 provisioning, ownership and migration identity
+**Date:** 2026-10-01 · **Phase:** plan (lane o4, U-O4-2) · **Source:** PLAN-U2.md §13, approved by lane lead
+**Decided:**
+- Roles (`pos_owner` NOLOGIN, `pos_migrator` login, `pos_app`) are created by a PG-only, idempotent `db/provision.ts` run by a superuser. Passwords come from env, with no defaults and never logged.
+- Grants live in numbered migration `0004_role_grants.sql` (provisional), conditional on `pos_owner` existing: a no-op on PGlite, and it raises if `pos_owner` exists without `pos_app`.
+- Ownership comes from `pos_migrator` sessions starting as `pos_owner` (`ALTER ROLE … SET role`). `pos_owner` gets `CREATE` on the database for the test reset.
+- Gated by a step-1 CI spike that must print `current_user=pos_owner session_user=pos_migrator`. Fallback B is `options=-c role=pos_owner`; if that also fails, stop.
+**Because:** a migration must never need a superuser, grants must survive schema resets, and the login default keeps the shared runner role-agnostic.
+**Alternative not taken:** roles in a migration; grants in a PG-only script; `ALTER … OWNER TO`; `SET LOCAL ROLE` in the runner.
+**Reversal cost:** moderate. **Confidence:** high on semantics (spiked on PGlite); medium-high on the PG17 login default until step 1 is green.
+
+## D-188 · U-O4-2 privilege matrix: code-audited, column-scoped, fail-closed (amends PLAN §3.2 / D-180)
+**Date:** 2026-10-01 · **Phase:** plan (lane o4, U-O4-2) · **Source:** PLAN-U2.md §2, §13
+**Decided:**
+- `pos_app` gets SELECT and INSERT on the journal tables.
+- SELECT, INSERT and UPDATE on dimension tables, with no DELETE.
+- UPDATE only on `signing_key(valid_to)`, `chain_segment(closed_at)` and `consecutive_number_counter(next_value)`, with no DELETE on the counter or `chain_segment`.
+- Full DML on projections, but no TRUNCATE. SELECT on `schema_migrations`.
+- No EXECUTE on the trigger function (not needed at fire time, spiked).
+- `ALTER DEFAULT PRIVILEGES` grants **no** table defaults, so a new table without its own grant block turns the PG leg red.
+- Consequence: the app cannot `SELECT … FOR UPDATE` journal rows. No `src` path does.
+**Also accepted as a stated residual (lane lead):** `pos_app` keeps PUBLIC's default `TEMPORARY`, so a temp table can shadow a journal table **in that session only**. It cannot touch the record. Revoking it is deployment hardening and would risk the suite for no tamper protection.
+**Alternative not taken:** PLAN §3.2 as first written (mirrored defaults, table-wide UPDATE); revoking TEMP now.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-189 · U-O4-2 connection checks, test identities, contract 1.8.0 (last o4 decision ID)
+**Date:** 2026-10-01 · **Phase:** plan (lane o4, U-O4-2) · **Source:** PLAN-U2.md §4, §6, §13
+**Decided:**
+- `createDb(url, { purpose })`: on the Postgres driver only, `'app'` (the default) refuses a superuser, membership in the `public` owner, or any journal-writable privilege. PGlite is exempt by driver branch, as the stated D-186 control.
+- `migrate()` refuses unless `current_user = pos_owner` (PGlite allowed).
+- Env: `DATABASE_URL` (app) and `MIGRATION_DATABASE_URL`, plus test-only `OWNER_DATABASE_URL` and `ADMIN_DATABASE_URL`. Nothing in `src/` may read the test-only variables.
+- The PG leg runs the whole suite as `pos_app`.
+- Contract minor bump to 1.8.0 (provisional).
+**Alternative not taken:** a check inside `postgres.ts`; a version-string PGlite exemption; a single owner/superuser test URL; no bump.
+**Reversal cost:** cheap. **Confidence:** high.
+**Note:** o4's reserved range D-170…D-189 is now exhausted. Further o4 judgement calls go to the driver for an ID, or are recorded in the unit's PLAN files and named in STATUS.md.
