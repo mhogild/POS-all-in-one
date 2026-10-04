@@ -68,8 +68,8 @@ move, or 3 failed gate rounds on one unit (R-8).
 ### U-C5 · catalogue admin HTTP shell (unauthenticated, loopback-only — D-168)
 - **Unit branch:** `lane/catalogue-u-c5` · **head `601f9cb`** (= `9cc8018` + main `e8ab8ab`; diff vs main is
   U-C5 only: `apps/catalogue-admin/**`, `tests/catalogue/admin/**`, import-boundary N-1, package.json,
-  tsconfig.json). **CI on `601f9cb` pending** — review/verify verdicts below were on `9cc8018` (no U-C5
-  code changed by the merge).
+  tsconfig.json). **CI `37219612741` on `601f9cb`: success both legs** (75 files each; Postgres 17 as
+  pos_app). Review/verify verdicts below were on `9cc8018`; the merge changed no U-C5 code.
 - **Lane planning head:** `lane/catalogue` @ the commit adding this entry (D-370…D-372 = DC-21…DC-23).
 - **Shared files:** root `package.json` gains `"admin": "tsx apps/catalogue-admin/main.ts"` (no deps);
   `tsconfig.json` include gains `apps/catalogue-admin/**/*.ts` (not `apps/**` — would pull
