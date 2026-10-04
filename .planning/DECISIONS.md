@@ -4317,3 +4317,52 @@ artifact that reaches `main`.
 - **Why:** This keeps the schema change small and separate from the UI unit, so `saft`'s schema work interleaves cleanly. No journal or contract surface changes.
 - **Alternative not taken:** Fold the schema into U-C6. That would put a migration and a UI in one unit, two review profiles in one diff, and a longer-lived schema branch.
 - **Reversal cost:** Low. **Confidence:** high.
+
+## D-381 · Proto-reconciliation plan check (PASS-WITH-FIXES): ten fixes; amends D-374, D-375, D-377, D-379
+- **Date:** 2026-10-04 · **Phase:** plan amendment (item 3) · **Source:** the plan check of `RECONCILE-PROTO.md` at `cc36bb2`; fixes folded into the same file (search "D-381")
+- **Decision:** the ten fixes are recorded here. D-374, D-375, D-377 and D-379 are amended **by reference**; their text is unchanged.
+  1. **Removal bypass closed** (amends D-379).
+     - `setOptionDelta` refuses a delta above 0 on **any** option of a removal group, archived or not.
+     - `restoreModifierOption` refuses with `REMOVAL_PRICED` when the group is removal and the option's latest delta is above 0.
+     - That state can only come from outside the service, so the restore check is a belt. It is tested with a raw-SQL planted price row.
+  2. **Modifier default fallback** (amends D-375). A 1/1 group with no usable flag defaults to its first **active, available** option by sort order.
+     - If no option is available, `defaultOptionIds` is `[]` while `required` stays `true`, and item 4 must force a tap.
+     - An unavailable option may still be *flagged*, but the till view skips it.
+  3. **Sparse grids** (amends D-375's axis rule). When the flagged or fallback default tuple has no emitted variant, `defaultVariantId` is the first variant. Each axis's `isDefault` is then taken from that variant's own values.
+     - Invariant, tested on general fixtures and not only on the seed: the defaults always resolve to `defaultVariantId`.
+     - Item 4 must disable value tuples that have no variant.
+  4. **`receiptName` is the only source** item 4 may use for an option line's description. U-C7 switches the AC-14 helper to it.
+     - The AC-30 snapshot test asserts "Uden Løg" in the issued receipt text and in the payload line before any change.
+     - After a rename, `getTillView` changes while the stored bytes do not.
+  5. **Default swap frozen.**
+     - Lock the owning **axis or group** `FOR UPDATE`.
+     - Then `UPDATE … SET is_default = false WHERE … AND is_default`, then `UPDATE … SET is_default = true WHERE id = $x`.
+     - These are two statements, because the partial unique index is not deferrable.
+     - Tested A→B→A.
+  6. **`presentation` is set at create only** (amends D-374 and D-379).
+     - `createModifierGroup` takes an optional `presentation` (default `'standard'`).
+     - No setter, no admin route, and **no** `GRANT UPDATE (presentation)`. The `PRIVILEGE_MATRIX` entry for `catalogue_modifier_group` is unchanged, and role-separation 7c gains a refused `UPDATE … SET presentation`.
+     - U-C7 therefore has **eight** setters, not nine.
+  7. **Kinds are explicit.** `TillAxis.kind: 'variant'` and `TillModifierGroup.kind: 'modifier'`.
+  8. **Shared files named in §7.**
+     - `migration-0002.test` needs no edit (prefix checks).
+     - `field-contract.test` needs no edit, but it is ERD-driven: the ERD must name `0006_…` and draw every new column.
+     - `saft-sufficiency.test` needs no edit, but must run.
+     - `schema-0006.test` finds the migration by its `_catalogue_presentation.sql` suffix.
+  9. **Setter edge cases.**
+     - `setDefaultModifierOption` with an option of another group gives `NOT_FOUND`.
+     - Flagging an unavailable option is allowed, and the till-view default skips it (consistent with 2).
+     - `types.ts`'s FROZEN header cites RECONCILE-PROTO §6.2 for the additive fields.
+  10. **`available` toggle scope** (amends D-377). FINDINGS open question 3 reads, in full: *"Carry an `available` flag in the schema (cheap, and the till can grey it later). Build no admin UI for it in item 3."* Item 3 adopts the first half as written. It departs from the second half in one way only: a single *Kan sælges* checkbox on product and option.
+- **Why:**
+  - **1 (removal bypass):** without these refusals, a removal group could still carry a priced "Uden …" line through an archived option, and a priced line reading "Uden …" is the exact failure FINDINGS warns about.
+  - **2–3 (defaults):** they make the till view's defaults total and self-consistent, so item 4 never receives a default that cannot be sold or a default tuple that resolves to nothing.
+  - **4 (one source):** a single source for the option line text keeps C7 testable.
+  - **5 (swap):** a single `UPDATE` swapping two flags would violate the non-deferrable partial unique index on Postgres. Locking the owning axis or group serialises concurrent swaps.
+  - **6 (create only):** an option's `artID` is permanent, and SAF-T `articles` describes it. Flipping a group between standard and removal would turn the same `artID` from "Løg" (an addition) into "Uden Løg" (a removal), or back. Already-exported or already-sold lines would then mean the opposite of the article's current description. Set-at-create keeps one meaning per `artID`; an owner who wants the other meaning creates a new group, which gets new `artID`s.
+  - **10 (toggle):** the field must be settable by the owner and visible in the read-only preview to be verifiable at all (AC-31/AC-35). Item 3's admin is the only write surface before item 5, so a schema-only flag would be dead data that no test exercises end to end. The checkbox is a field on an existing form; it is not an 86'ing workflow. Stock counts, a till-side 86 action (a networked write, S-1, item 5) and variant-level availability stay out.
+- **Alternatives not taken:**
+  - A presentation setter that refuses once any option has been sold. That would need the catalogue to read the journal, which D-143/D-156 avoid.
+  - A single-statement swap through a deferrable constraint. A deferrable constraint cannot be a partial unique index.
+  - Schema-only `available`, as FINDINGS' second half suggests.
+- **Reversal cost:** Low. All of this is in unbuilt U-C7/U-C6 scope; a presentation setter could be added later if a journal-aware guard exists. **Confidence:** high (1, 4–9); medium-high (2, 3, 10).

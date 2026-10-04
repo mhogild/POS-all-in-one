@@ -1,7 +1,10 @@
 # RECONCILE-PROTO: item 3 catalogue vs. the checkout prototype's "For catalogue"
 
 **PLAN amendment.** Written 2026-10-04 by tech-lead with product-manager judgement (reconciliation
-phase), lane `catalogue`, branch `lane/catalogue`. Decisions **D-373…D-380**.
+phase), lane `catalogue`, branch `lane/catalogue`. Decisions **D-373…D-380**, plus **D-381**.
+
+**D-381 plan-check fixes.** The plan check of `cc36bb2` returned PASS-WITH-FIXES with ten findings,
+and all ten are folded in below. Search for "D-381" to find each change.
 
 **Inputs:**
 - `origin/main:.planning/checkout-prototype/FINDINGS.md` §"For catalogue" (model, render needs, TS
@@ -101,8 +104,8 @@ Key:
 |---|---|---|
 | Short labels: product ≤ 14, category / axis value / option ≤ 12 | **Adopt now** (U-C7 schema + setters, U-C6 fields) | [stable] and owner-set. FINDINGS' must-fix #1 shows tiles breaking mid-word. A nullable column each, with the same character rule as names. |
 | Default axis value (one per axis) | **Adopt now** | Proto requires exactly one default per variant group. A three-size menu defaults to the middle size, which "first is default" cannot express. One boolean with a partial unique index. Falls back to the first value, so existing data needs no backfill. |
-| Default modifier option (exactly-one groups only) | **Adopt now** | [stable]. It removes a tap on every milk drink, and Mælk is used by 12 items. The flag is allowed only where proto's semantics allow it, i.e. a 1/1 group. |
-| Removal presentation (`'removal'` ⇒ min 0, every delta 0, "Uden …") | **Adopt now** | [stable]. The receipt must never read a removal as an addition. One column on the group plus two refusals. |
+| Default modifier option (exactly-one groups only) | **Adopt now** | [stable]. It removes a tap on every milk drink, and Mælk is used by 12 items. The flag is allowed only where proto's semantics allow it, i.e. a 1/1 group. **D-381:** with no flag set, the default falls back to the first active, available option, just as the axis default does. |
+| Removal presentation (`'removal'` ⇒ min 0, every delta 0, "Uden …") | **Adopt now** | [stable]. The receipt must never read a removal as an addition. One column on the group plus the refusals. **D-381:** it can be set **at create only**. There is no setter, because a flip would invert the meaning of an existing option `artID` in SAF-T `articles`. |
 | `available` on product and option | **Adopt now** (column + setter + till-view field + one checkbox) | Cheap, and the till can grey items later. Archive means gone; unavailable means greyed. D-377 limits it to a toggle. |
 | ≤ 12 tiles per category | **Adopt as a warning** (pure helper + admin message) | The grid is item 4's and pending UQ-1. Never refuse an owner's 13th product. |
 | `kind`, `select`, `required`, `basePrice`, axes as variant groups, resolved variant price, group/tap order | **Project in the till view** (U-C7, `till-view.ts` + `types.ts`) | Derivable from what is stored. No schema. |
@@ -145,8 +148,11 @@ None of the additions makes a receipt depend on a mutable row.
   and so does `TillOption.receiptName`. **AC-27** tests that setting a short label leaves
   `description` unchanged.
 - **Removal text is composed once, in the till view** (`receiptName = 'Uden ' + name`), and item 4
-  copies it onto the line. Toggling a group's presentation after a sale leaves the stored receipt
+  copies it onto the line. `receiptName` is the **only** source item 4 may use for an option line's
+  description (D-381).
+- **Renaming a sold removal option** changes `getTillView`'s text, but the stored receipt stays
   byte-identical (**AC-30**, an extension of AC-14's re-render check).
+- **Presentation itself cannot change after create** (D-381).
 - **Defaults and `available`** only decide what the till pre-selects or greys. A selected default is
   an ordinary selected option, and becomes its own snapshotted line (D-160). That includes the 0,00
   Sødmælk line that AC-14 already produces.
@@ -172,14 +178,14 @@ Verification codes as in PLAN §1:
 |---|---|---|---|
 | AC-24 *(amended)* | As PLAN §1, plus four seed changes. (1) *Mælk* has default **Sødmælk**. (2) Every seeded product whose name is longer than 14 code points gets a short label: *Hjemmelavet limonade* → `Limonade`, *Dobbelt espresso* → `Dbl. espresso`, *Sandwich med kylling* → `Kylling`, *Sandwich med laks* → `Laks`, *Vegetarsandwich* → `Vegetar`, *Tærte med salat* → `Tærte`. (3) Every sized product's *Lille* is flagged as its default. (4) One removal group *Uden* (options *Løg*, *Tomat*, 0,00 each, rule 0/∞) is attached to *Sandwich med kylling*. The variant count stays 30–60, and T1/T4's preconditions are unchanged (no Chai latte, no T-shirt). | C7 | DB |
 | AC-27 | **Short labels.** These rows take a nullable short label: product (≤ 14 code points), and category, axis value and modifier option (≤ 12 each). They are set or cleared with `null` through the §6.3 setters. The value goes through the same `normaliseName` rule as names, so U+00AD and other receipt-forbidden characters are refused with `INVALID_NAME`. The DB `CHECK` refuses an empty or over-long value. The till view emits `shortLabel` (or `null`) on category, product, axis value and option. **Setting or clearing a short label never changes** `TillVariant.description`, `TillOption.receiptName` or `listArticles` descriptions. | C7 | U + DB |
-| AC-28 | **Axis default.** An axis has at most one flagged default value, enforced by a DB partial unique index. `setDefaultAxisValue` flags one active value and clears the others on that axis in one transaction. An archived value is refused with `DEFAULT_NOT_ALLOWED`. Archiving the default value clears its flag. In the till view, each listed axis has **exactly one** `isDefault` value: the flagged one if it is listed, otherwise the first listed value. | C7 | DB |
-| AC-29 | **Modifier default.** `setDefaultModifierOption(…, optionId \| null)` behaves as follows. **Eligible:** only an **active, standard** group with rule exactly-one (min 1, max 1). Any other group gets `DEFAULT_NOT_ALLOWED`. **Requirements on the option:** it must be an active option of that group. **At most one default per group,** enforced by a DB partial unique index. `null` clears it. **Clearing:** `updateModifierGroup` to a rule other than 1/1 clears the default in the same transaction, and so does archiving the default option. **Till view:** `defaultOptionIds` holds the flagged option only if it is active **and** available, otherwise `[]`. | C7 | U + DB |
-| AC-30 | **Removal presentation.** A group's `presentation` is `'standard'` (the default) or `'removal'`, with a DB `CHECK`. `createModifierGroup` accepts an optional `presentation`. `setModifierGroupPresentation` sets it. **Rules for a removal group:** `min` must be 0, otherwise `INVALID_RULE`. Every active option delta must be 0. Setting a removal group's presentation while any active option is priced, or adding or repricing an option above 0 in it, gets `REMOVAL_PRICED`. A removal group never has a default (AC-29). **Till view:** the group carries `presentation`. Each option carries `receiptName` = `'Uden ' + name` for removal groups, else `name`. `listArticles` uses the same text for option descriptions. **Snapshot:** finalise a sale carrying a removal option line, then flip the group to standard and rename the option. Re-rendering the stored receipt is byte-identical. | C7 | U + DB |
+| AC-28 | **Axis default.** An axis has at most one flagged default value, enforced by a DB partial unique index. `setDefaultAxisValue` flags one active value and clears the others on that axis in one transaction. An archived value is refused with `DEFAULT_NOT_ALLOWED`. Archiving the default value clears its flag. **The swap is frozen (§6.3)** and tested A→B→A. In the till view, each listed axis has **exactly one** `isDefault` value, chosen as follows (amended by D-381). **Flagged tuple emitted:** the flagged value, or the first listed value on an axis without a flag. **Not emitted** (a sparse grid): every axis's `isDefault` is taken from `defaultVariantId`'s own values (AC-32). | C7 | DB |
+| AC-29 | **Modifier default.** `setDefaultModifierOption(…, optionId \| null)` behaves as follows. **Eligible:** only an **active, standard** group with rule exactly-one (min 1, max 1). Any other group gets `DEFAULT_NOT_ALLOWED`. **Requirements on the option:** it must be an active option of **that** group. An option of another group, or of another company, gets `NOT_FOUND` (D-381). An **unavailable** option may be flagged. **At most one default per group,** enforced by a DB partial unique index. `null` clears it. **Clearing:** `updateModifierGroup` to a rule other than 1/1 clears the default in the same transaction, and so does archiving the default option. **The swap is frozen (§6.3)** and tested A→B→A. **Till view (D-381):** for a 1/1 group, `defaultOptionIds` is resolved in three steps. (1) The flagged option, if it is active and available. (2) Otherwise the first active, available option by sort order, which also covers a flagged option that is unavailable. (3) If **no** option is available, `[]`. In case (3) the group is `required: true` with no default, and **item 4 must force a tap**. A non-1/1 group always has `[]`. | C7 | U + DB |
+| AC-30 | **Removal presentation** *(amended D-381)*. A group's `presentation` is `'standard'` (the default) or `'removal'`, with a DB `CHECK`. **Set at create only:** `createModifierGroup` takes an optional `presentation`. There is **no** setter, no route and no `UPDATE` grant on the column, so a group's presentation never changes. **Rules for a removal group:** `min` must be 0 (at create, and in `updateModifierGroup`), otherwise `INVALID_RULE`. Every option delta must be 0. The following get `REMOVAL_PRICED`: creating the group with a priced option; `addModifierOption` above 0; `setOptionDelta` above 0 on **any** option of the group, archived or not; and `restoreModifierOption` of an option whose latest delta is above 0. A removal group never has a default (AC-29). **Till view:** the group carries `presentation`. Each option carries `receiptName` = `'Uden ' + name` for removal groups, else `name`. `listArticles` uses the same text for option descriptions. **Snapshot (`real-sale.test.ts`):** the line helper builds option line descriptions from `option.receiptName` (U-C7 switches it). Finalise a sale with *Sandwich med kylling* + *Uden Løg*. Before any change, assert "Uden Løg" in the issued receipt text **and** in the payload line's description. Then rename *Løg*. `getTillView` now shows the new text, and the stored receipt bytes are unchanged (byte-identical re-render, `verifyStoredReceipt` intact). | C7 | U + DB |
 | AC-31 | **Availability.** `available boolean NOT NULL DEFAULT true` on product and option, set through `setProductAvailable` and `setOptionAvailable`. Unavailable rows **stay in** the till view with `available: false`. Archive still removes; unavailable only greys. Availability changes **no** price history and **no** journal row. | C7 | DB |
-| AC-32 | **Variant-group projection.** **Per product:** `axes` holds the product's axes in `axis_position` order. Each axis lists its active values that occur in at least one emitted variant, in value order, with `valueId`, `name`, `shortLabel` and `isDefault`. **Per variant:** `axisValueIds` aligned with `axes`. **`defaultVariantId`:** the emitted variant whose values are the axis defaults; if that combination is not emitted, the first variant in till order; for an axis-less product, its only variant. **`basePriceInclMinor`:** the default variant's `unitPriceInclMinor` plus Σ the deltas of every attached group's `defaultOptionIds`. **Per group:** `select` (`'single'` iff `max === 1`) and `required` (`min >= 1`). **Test, against the seed:** for every product, the defaults resolve to `defaultVariantId`; every emitted variant is reachable by exactly one value tuple; and `basePriceInclMinor` matches the formula. | C7 | U + DB |
+| AC-32 | **Variant-group projection** *(amended D-381)*. **Per product:** `axes` holds the product's axes in `axis_position` order, each with `kind: 'variant'`. Each axis lists its active values that occur in at least one emitted variant, in value order, with `valueId`, `name`, `shortLabel` and `isDefault`. **Per variant:** `axisValueIds` aligned with `axes`. **`defaultVariantId`:** the emitted variant whose values are the flagged or fallback axis defaults; if that combination is not emitted, the first variant in till order; for an axis-less product, its only variant. **In the fallback case,** each axis's `isDefault` is taken from `defaultVariantId`'s own values. **Invariant:** the `isDefault` values always resolve to `defaultVariantId`. **`basePriceInclMinor`:** the default variant's `unitPriceInclMinor` plus Σ the deltas of every attached group's `defaultOptionIds`. **Per group:** `kind: 'modifier'`, `select` (`'single'` iff `max === 1`) and `required` (`min >= 1`). **Sparse grids exist:** an archived single variant or combination leaves a value tuple with no variant, and **item 4 must disable a tuple that has no variant**. **Tests:** run on the seed **and** on general fixtures (a sparse 2-axis grid whose flagged default tuple is archived; a 3-axis grid; an axis with no flag; an axis whose flagged value is archived). For each product: the defaults resolve to `defaultVariantId`; every emitted variant is reachable by exactly one value tuple; and `basePriceInclMinor` matches the formula. | C7 | U + DB |
 | AC-33 | **Tile limit (warning only).** `TILL_TILES_PER_CATEGORY = 12` and a pure `isOverTileLimit(category: TillCategory): boolean` (active products > 12). The admin shows a Danish warning on a category over the limit, and on the save that crosses it. **No service refuses a 13th product.** | C7 (helper), C6 (warning) | U + V |
-| AC-34 | **Schema unit.** `db/migrations/0006_catalogue_presentation.sql` (provisional number, see R-2) does **only** the following. **Allowed changes:** `ALTER … ADD COLUMN IF NOT EXISTS` on five `catalogue_*` tables; two `CREATE UNIQUE INDEX IF NOT EXISTS`; one `DO $grants$` block of **column-level** `GRANT UPDATE` for exactly the new mutable columns. **Untouched:** every non-catalogue table, and every existing column. It applies twice as raw SQL after `migrate` with no error. **Pins and docs:** `PRIVILEGE_MATRIX` lists the new update columns; the migrate and role-separation pins move from 5 to 6 migrations; `docs/ERD.md` names the file and lists the new columns. The V-6 diff on `docs/CONTRACT.md`, `src/contract/types.ts`, `src/core`, `src/journal` and `src/receipt` is **empty**. | C7 | DB + R |
-| AC-35 | **Owner UI for the additions** (U-C6, Danish). **Fields:** *Kort navn (kassen)* on category, product, size value and option, with a live counter, and a hint when the name exceeds the bound and no short name is set. **Defaults:** *Standard* on a size value, and on an option of a *Vælg præcis én* group. **Presets:** *Fravalg (vises som "Uden …")* is a fourth group preset; it forces 0/∞ and 0,00 and hides the price field. **Toggle:** a *Kan sælges* checkbox on product and option. **Warning:** the tile-limit warning (AC-33). **Preview** renders short labels, the default value or option marked, "Uden …" chips, and unavailable items greyed. None of these fields is required to complete T1–T4. | C6 | V |
+| AC-34 | **Schema unit.** `db/migrations/0006_catalogue_presentation.sql` (provisional number, see R-2) does **only** the following. **Allowed changes:** `ALTER … ADD COLUMN IF NOT EXISTS` on five `catalogue_*` tables; two `CREATE UNIQUE INDEX IF NOT EXISTS`; one `DO $grants$` block of **column-level** `GRANT UPDATE` for exactly the new mutable columns. **Untouched:** every non-catalogue table, every existing column, and the `presentation` column, which gets no UPDATE grant (D-381). It applies twice as raw SQL after `migrate` with no error. **Pins and docs:** `PRIVILEGE_MATRIX` lists the new update columns; the migrate and role-separation pins move from 5 to 6 migrations; `docs/ERD.md` names the file and lists the new columns. The V-6 diff on `docs/CONTRACT.md`, `src/contract/types.ts`, `src/core`, `src/journal` and `src/receipt` is **empty**. | C7 | DB + R |
+| AC-35 | **Owner UI for the additions** (U-C6, Danish). **Fields:** *Kort navn (kassen)* on category, product, size value and option, with a live counter, and a hint when the name exceeds the bound and no short name is set. **Defaults:** *Standard* on a size value, and on an option of a *Vælg præcis én* group. **Presets:** *Fravalg (vises som "Uden …")* is a fourth group preset, offered **only when creating a group** (D-381); it forces 0/∞ and 0,00 and hides the price field. **Toggle:** a *Kan sælges* checkbox on product and option. **Warning:** the tile-limit warning (AC-33). **Preview** renders short labels, the default value or option marked, "Uden …" chips, and unavailable items greyed. None of these fields is required to complete T1–T4. | C6 | V |
 
 AC-22, AC-23 and AC-25 keep their PLAN §1 wording. **The KR1.3 success keys (DISCOVERY §8) are not
 changed.** The protocol is the human's (S-3), and none of T1–T4 needs the new fields.
@@ -193,7 +199,7 @@ changed.** The protocol is the human's (S-3), and none of T1–T4 needs the new 
 ```sql
 -- 0006_catalogue_presentation.sql: item 3, build unit U-C7 (RECONCILE-PROTO §6.1).
 -- Catalogue tables ONLY. Additive: new nullable/defaulted columns, two partial unique indexes,
--- column-level UPDATE grants. No existing column altered, no row written, no non-catalogue table touched.
+-- column-level UPDATE grants (none for `presentation`: set at create only, D-381). No existing column altered, no row written, no non-catalogue table touched.
 -- Table-level SELECT/INSERT granted in 0005 already cover new columns; only UPDATE is column-level (DC-16).
 -- Idempotent (applies twice). NUMBERED AT MERGE: `saft` may land schema first; renumber per R-2.
 
@@ -234,7 +240,7 @@ BEGIN
     GRANT UPDATE (short_label)                         ON catalogue_category        TO pos_app;
     GRANT UPDATE (short_label, available)              ON catalogue_product         TO pos_app;
     GRANT UPDATE (short_label, is_default)             ON catalogue_axis_value      TO pos_app;
-    GRANT UPDATE (presentation)                        ON catalogue_modifier_group  TO pos_app;
+    -- catalogue_modifier_group.presentation: NO UPDATE grant. Set at create only (D-381).
     GRANT UPDATE (short_label, available, is_default)  ON catalogue_modifier_option TO pos_app;
 END
 $grants$;
@@ -254,10 +260,12 @@ Say so in code comments.
 | `catalogue_category` | `name, sort_order, archived_at, short_label` |
 | `catalogue_product` | `category_id, name, vat_code, sort_order, archived_at, short_label, available` |
 | `catalogue_axis_value` | `name, sort_order, archived_at, short_label, is_default` |
-| `catalogue_modifier_group` | `name, min_select, max_select, archived_at, presentation` |
+| `catalogue_modifier_group` | `name, min_select, max_select, archived_at` (**unchanged**: no `presentation`, D-381) |
 | `catalogue_modifier_option` | `name, sort_order, archived_at, short_label, available, is_default` |
 
-The other catalogue entries are unchanged. 7d's `schema_migrations` count: `5n` → `6n`.
+The other catalogue entries are unchanged. 7d's `schema_migrations` count: `5n` → `6n`. 7c gains
+`UPDATE catalogue_modifier_group SET presentation = 'removal'`, which must be refused by privilege on
+the Postgres leg as `pos_app` (D-381).
 
 ### 6.2 `src/catalogue/types.ts`: additive fields (frozen once U-C7 is READY)
 
@@ -274,6 +282,7 @@ export interface TillProduct {
   readonly basePriceInclMinor: MinorUnits;         // default variant + Σ default option deltas
 }
 export interface TillAxis {
+  readonly kind: 'variant';                        // D-381
   readonly axisId: string;
   readonly name: string;                           // "Størrelse"
   readonly position: 1 | 2 | 3;
@@ -288,10 +297,11 @@ export interface TillAxisValue {
 export interface TillVariant      { /* existing */ readonly axisValueIds: readonly string[]; } // aligned with TillProduct.axes
 export interface TillModifierGroup {
   /* existing */
-  readonly presentation: GroupPresentation;
+  readonly kind: 'modifier';                       // D-381
+  readonly presentation: GroupPresentation;        // fixed at create (D-381)
   readonly select: 'single' | 'multi';             // max === 1
   readonly required: boolean;                      // min >= 1
-  readonly defaultOptionIds: readonly string[];    // 0 or 1; active AND available only
+  readonly defaultOptionIds: readonly string[];    // 0 or 1; flagged-else-first active AND available (1/1 only); [] + required => item 4 forces a tap
 }
 export interface TillOption {
   /* existing */
@@ -300,6 +310,9 @@ export interface TillOption {
   readonly receiptName: string;                    // 'Uden ' + name for removal groups, else name; item 4 snapshots THIS
 }
 ```
+
+`types.ts`'s FROZEN header gains a line citing **RECONCILE-PROTO §6.2** (D-380/D-381) as the source
+of these additive fields (D-381).
 
 `CatalogueErrorCode` in `errors.ts` gains `'DEFAULT_NOT_ALLOWED' | 'REMOVAL_PRICED'`. **This file
 authorises that edit to the frozen file.**
@@ -327,8 +340,9 @@ export function setDefaultAxisValue(db: Db, companyId: string, valueId: string):
 export function setOptionShortLabel(db: Db, companyId: string, optionId: string, shortLabel: string | null): Promise<void>;
 export function setOptionAvailable(db: Db, companyId: string, optionId: string, available: boolean): Promise<void>;
 export function setDefaultModifierOption(db: Db, companyId: string, groupId: string, optionId: string | null): Promise<void>;
-export function setModifierGroupPresentation(db: Db, companyId: string, groupId: string, presentation: GroupPresentation): Promise<void>;
+// NO setModifierGroupPresentation (D-381): presentation is set at create only.
 // createModifierGroup input gains `presentation?: GroupPresentation` (default 'standard').
+// Eight setters in total (D-381; was nine).
 // presentation.ts (new, pure)
 export const SHORT_LABEL_MAX = { product: 14, category: 12, axisValue: 12, option: 12 } as const;
 export const TILL_TILES_PER_CATEGORY = 12;
@@ -344,12 +358,31 @@ export function isOverTileLimit(category: TillCategory): boolean;
 - An unchanged value is a no-op.
 - Every new export is named in the barrel `index.ts`.
 
+**Default swap, frozen (D-381).** This applies to `setDefaultAxisValue` and `setDefaultModifierOption`.
+"Owning row" means the **axis** (`catalogue_option_axis`) or the **group**
+(`catalogue_modifier_group`), not the value or option. In one transaction:
+1. `SELECT … FOR UPDATE` the owning axis or group. That serialises concurrent swaps. Any lock the
+   existing order puts before it is taken first.
+2. Validate the target: active, belongs to **this** axis or group (otherwise `NOT_FOUND`), and
+   eligible (AC-28, AC-29).
+3. `UPDATE catalogue_axis_value SET is_default = false WHERE company_id = $1 AND axis_id = $2 AND is_default`
+   (for a group, the same on `catalogue_modifier_option` / `group_id`).
+4. `UPDATE … SET is_default = true WHERE company_id = $1 AND id = $3`. With `null`, this step is
+   skipped (the clear only).
+
+Steps 3 and 4 are **two statements, in that order**. One statement would trip the partial unique
+index mid-update on Postgres, because the index is not deferrable. Test: swap A→B→A, then read back
+exactly one flag on A, and confirm the DB index accepted every step.
+
 **Changes to existing functions:**
 
 | Function | Change |
 |---|---|
+| `createModifierGroup` | Optional `presentation`. If it is `'removal'`: refuses `min > 0` with `INVALID_RULE`, and refuses any priced initial option with `REMOVAL_PRICED`. |
 | `updateModifierGroup` | Clears the default when the new rule is not 1/1. Refuses `min > 0` on a removal group with `INVALID_RULE`. |
-| `addModifierOption`, `setOptionDelta` | Refuse a delta above 0 in a removal group with `REMOVAL_PRICED`. |
+| `addModifierOption` | Refuses a delta above 0 in a removal group with `REMOVAL_PRICED`. |
+| `setOptionDelta` | Refuses a delta above 0 on **any** option of a removal group, **archived or not**, with `REMOVAL_PRICED` (D-381). |
+| `restoreModifierOption` | Refuses with `REMOVAL_PRICED` when the group is removal and the option's **latest** delta is above 0 (D-381). Through the service that state is unreachable, so this is the belt for rows written outside the service, by a raw driver or by data from before 0006. |
 | `archiveModifierOption`, `archiveAxisValue` | Clear `is_default` in the same statement. |
 
 ---
@@ -367,7 +400,8 @@ LANES R-2: **one open schema-touching branch per lane.** U-C7 is it, and it clos
 | **ACs** | 24 (amended), 27, 28, 29, 30, 31, 32, 33 (helper), 34. Keeps AC-13…AC-18 green. |
 | **Depends on** | U-C4's code. **Parallel with:** nothing in-lane. U-C6 waits for it. |
 
-**Goal.** One small additive migration, nine setters, and the till-view projection. Nothing else.
+**Goal.** One small additive migration, **eight** setters (D-381), and the till-view projection.
+Nothing else.
 
 **New files:**
 - `db/migrations/0006_catalogue_presentation.sql` (§6.1, verbatim);
@@ -375,7 +409,8 @@ LANES R-2: **one open schema-touching branch per lane.** U-C7 is it, and it clos
 - `tests/catalogue/presentation.test.ts` (pure: `receiptNameFor`, `isOverTileLimit`, `SHORT_LABEL_MAX`);
 - `tests/catalogue/presentation-db.test.ts` (AC-27…AC-31 on the DB);
 - `tests/catalogue/till-view-projection.test.ts` (AC-32);
-- `tests/catalogue/schema-0006.test.ts` (AC-34: the file applies twice; it names only `catalogue_*`
+- `tests/catalogue/schema-0006.test.ts`. It finds the migration by its
+  **`_catalogue_presentation.sql` suffix**, never by number (D-381). It checks AC-34: the file applies twice; it names only `catalogue_*`
   tables, which is a regex over the SQL; the CHECKs refuse 0- and over-length labels and an unknown
   presentation; the second default on an axis or group is refused by the DB).
 
@@ -392,6 +427,13 @@ LANES R-2: **one open schema-touching branch per lane.** U-C7 is it, and it clos
   naming `0006_catalogue_presentation.sql`, and 7d's count `5n` → `6n`.
 - `docs/ERD.md`: name the file in the header's "checked against" line, §7 and the Provenance
   paragraph; add the new columns to the catalogue `erDiagram` attribute blocks.
+- `tests/compliance/field-contract.test.ts`: **no edit**, but it is ERD-driven. It fails unless
+  `docs/ERD.md` names `0006_catalogue_presentation.sql` and draws **every** new column in the
+  attribute blocks. Run it (D-381).
+- `tests/db/migration-0002.test.ts`: **no edit**. Its applied-list checks are prefix checks (D-167).
+  Re-check, do not assume (D-381).
+- `tests/compliance/saft-sufficiency.test.ts`: **no edit**, but it must run and pass. U-C7 touches
+  `listArticles` descriptions, which feed `articles` (D-381).
 - Re-grep every pin of `0005` and of the migration count. **Do not trust this list alone.**
 
 **Not touched:**
@@ -410,22 +452,37 @@ LANES R-2: **one open schema-touching branch per lane.** U-C7 is it, and it clos
 *Defaults*
 - **Axis default:** flag, re-flag (the old flag is cleared), archive clears it, and the fallback is
   the first value.
-- **Modifier default:** on 1/1 ok; on 0/1, 0/N, 2/2 and a removal group `DEFAULT_NOT_ALLOWED`; a
-  foreign option `NOT_FOUND`; changing the rule to 0/N clears it.
-- **Unavailable default:** an unavailable default is absent from `defaultOptionIds`.
+- **Modifier default:** on 1/1 ok; on 0/1, 0/N, 2/2 and a removal group `DEFAULT_NOT_ALLOWED`.
+  `NOT_FOUND` for an option of **another group** of the same company, and for a foreign company's
+  option. Changing the rule to 0/N clears it.
+- **Swap A→B→A** on an axis and on a group, per the frozen procedure (D-381).
+- **Fallback (D-381):**
+  - a 1/1 group with no flag defaults to its first active, available option;
+  - a flagged-but-unavailable option may be set, and the till view skips it to the next available option;
+  - with every option unavailable, `defaultOptionIds` is `[]` and `required` is `true`.
 
 *Removal*
 - Create a removal group with a priced option: `REMOVAL_PRICED`.
-- `setOptionDelta` 500 in a removal group: `REMOVAL_PRICED`.
-- Set removal on a priced group: `REMOVAL_PRICED`.
-- Removal with min 1: `INVALID_RULE`.
+- `setOptionDelta` 500 on an active option of a removal group: `REMOVAL_PRICED`.
+- `setOptionDelta` 500 on an **archived** option of a removal group: `REMOVAL_PRICED` (D-381).
+- **Restore belt (D-381):** archive an option of a removal group, plant a priced row by raw SQL
+  (`INSERT INTO catalogue_option_price …` amount 500), then call `restoreModifierOption`. It gives
+  `REMOVAL_PRICED` and the option stays archived. Raw SQL is used because the service can no longer
+  produce that state.
+- Removal with min 1, at create and via `updateModifierGroup`: `INVALID_RULE`.
+- No exported function changes `presentation`; a barrel scan confirms there is no
+  `setModifierGroupPresentation`.
 - `receiptName` reads "Uden Løg".
 - `listArticles` shows the same text.
 
 *Snapshot (`real-sale.test.ts`)*
+- U-C7 switches the line helper's option description to `option.receiptName` (D-381).
 - Finalise a sale with *Sandwich med kylling* + *Uden Løg*.
-- Flip the group to standard and rename *Løg*.
-- The stored receipt re-renders byte-identical.
+- **Before any change**, assert "Uden Løg" in the issued receipt text **and** in the payload line's
+  `description`.
+- Rename *Løg* → *Rødløg*. `getTillView` now shows "Uden Rødløg".
+- The stored receipt re-renders byte-identical, and `verifyStoredReceipt` is intact.
+- No presentation flip is tested: none exists (D-381).
 
 *Availability*
 - The toggle round-trips.
@@ -433,9 +490,13 @@ LANES R-2: **one open schema-touching branch per lane.** U-C7 is it, and it clos
 - No history row is appended.
 
 *Projection*
-- Run over the seed (AC-32).
-- A three-axis product: every tuple resolves to exactly one variant.
-- An archived default combination falls back to the first variant.
+- Run over the seed **and** general fixtures (AC-32, D-381). The fixtures are: a sparse 2-axis grid
+  whose flagged default tuple is archived; a 3-axis grid; an axis with no flag; an axis whose flagged
+  value is archived.
+- Invariant on every fixture: the `isDefault` values resolve to `defaultVariantId`.
+- In the sparse fixture, `isDefault` follows `defaultVariantId`'s own values.
+- A three-axis product: every emitted variant is reachable by exactly one tuple.
+- `TillAxis.kind === 'variant'` and `TillModifierGroup.kind === 'modifier'` everywhere.
 
 *Other*
 - Cross-tenant: every new setter called with company B's ids → `NOT_FOUND`, and the row is unchanged.
@@ -480,8 +541,10 @@ site list.
 **New routes**, all `POST` and `kind: 'write'`; AC-21's table test covers them automatically:
 - short label (×4);
 - default (×2);
-- presentation;
 - available (×2).
+
+There is **no presentation route** (D-381). The *Fravalg* preset is chosen only on the
+create-group form, and on an existing group it is shown read-only.
 
 Short-label inputs carry `maxlength` matching `SHORT_LABEL_MAX`, but the server-side refusal is the
 real check.
@@ -516,7 +579,7 @@ real check.
 | Check | U-C7 | U-C6 |
 |---|---|---|
 | ACs testable, frozen wording | ✓ §5 (AC-27…AC-34) | ✓ PLAN §1 + AC-33/AC-35 |
-| RESEARCH + PLAN passed reviewer check | RESEARCH/PLAN ✓ (D-167). **This amendment: independent plan check PENDING.** The lane lead runs it before assigning. **Not met until then.** | same |
+| RESEARCH + PLAN passed reviewer check | RESEARCH/PLAN ✓ (D-167). **This amendment:** plan check of `cc36bb2` returned **PASS-WITH-FIXES**, and all ten fixes are folded in (D-381). ✓ | same |
 | Contract stub landed | §6 is the stub; U-C7 lands it | U-C7 gated |
 | Spike / engine risk retired | Partial unique index and `ADD COLUMN IF NOT EXISTS`, both stock PG. Retired by U-C7's own CI on **both** legs before U-C6 is assigned. No external integration. | U-C7 green both legs |
 | Owned paths disjoint from open units | ✓ U-C5 does not touch `src/catalogue/**`; U-C7 does not touch `apps/` | ✓ |
@@ -524,8 +587,8 @@ real check.
 | §1 stop open | none | none (S-1-A answered, D-168) |
 | Four risks | Unchanged from PLAN §4. Usability is still instrumented, not measured (S-3). | same |
 
-**Outstanding before U-C7 is assigned:** one independent reviewer pass over this file. It is PLAN-level,
-like D-167.
+**DoR for U-C7: met** once the D-381 fixes commit lands. The plan check was PASS-WITH-FIXES, and the
+fixes were applied in the same way as D-167's.
 
 ---
 
@@ -535,5 +598,12 @@ like D-167.
   wins, an `inline_axis` flag or the "position 1" rule is the additive next step.
 - **A real menu needs per-item defaults or hidden options** (P11). Add override columns to
   `catalogue_product_modifier_group` (D-376).
-- **Item 4 opens.** Hand it `receiptName` as the line-description source for options, `shortLabel`
-  as tile-only, and `colourToken` as its own call.
+- **Item 4 opens.** Hand it four things:
+  - `TillOption.receiptName` is the **ONLY** source item 4 may use for an option line's
+    `description`. Never `name`, and never `shortLabel` (D-381).
+  - `shortLabel` is tile and chip text only.
+  - **Sparse grids exist.** A value tuple with no emitted variant must be disabled.
+  - A `required` 1/1 group with `defaultOptionIds: []` means every option is unavailable, so the
+    barista must tap.
+
+  `colourToken` is item 4's own call.
