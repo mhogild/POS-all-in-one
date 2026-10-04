@@ -65,41 +65,11 @@ move, or 3 failed gate rounds on one unit (R-8).
   off U-C4 `a067293`. Then **U-C6** (owner UI on U-C5 + U-C7, KR1.3 T1–T4 verifier run).
 
 ## READY TO MERGE
-### U-C2 · categories, products, axes, variants, prices + price history
-- **Unit branch:** `lane/catalogue-u-c2` · **head `9999676`** (= `e11a13a` + main `e089b40`, which already
-  contains U-C1/U-C3 as integrated; no catalogue code changed by that merge).
-- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (DC-4, DC-5, DC-9, DC-11, DC-12, DC-14).
-- **CI:** run `37209640734` on `9999676` — success both legs (64 files each; Postgres 17 as pos_app).
-  Earlier: run `37198027426` on `e11a13a` — success both legs (PGlite 60 files; Postgres 17 as pos_app
-  60 files, `variants.test.ts` 28/28 incl. the deterministic lock-holding race tests).
-- **Review:** **APPROVE** (after two REQUEST-CHANGES rounds: lost-price-edit race, deadlock order,
-  restore-stamp ordering).
-- **Verify:** **PASS** — KR1.3 T1–T3 on the real service; owner-archived variant survives parent restore
-  (DC-4/11/12/14); 4th axis refused (service + DB 23514); 22 artIDs never change; history
-  byte-identical append-only; 22 cross-tenant calls all NOT_FOUND with A unchanged; 13 hostile names
-  refused.
-
-### U-C4 · till view, listArticles, Café Prøve seed, barrel, AC-14 real sale
-- **Unit branch:** `lane/catalogue-u-c4` · **head `a067293`** (= `27651d7` + main `e089b40`) — contains U-C2's
-  code (identical to `9999676`). **Merging this one head integrates U-C2 + U-C4** (U-C1/U-C3 are on main).
-- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (DC-17…DC-20).
-- **CI:** run `37209712462` on `a067293` — success both legs (70 files each; `real-sale.test.ts` passed on
-  PGlite and on Postgres 17 as pos_app). Earlier: run `37206008400` on `27651d7` — success both legs; on Postgres 17 as pos_app every U-C4 file ran
-  unskipped, incl. `real-sale.test.ts` (prints "AC-14 receipt (Postgres)") — the PG proof of RESEARCH
-  R-1 (option = own line) and R-6 (0,00 line).
-- **Review:** **APPROVE** at round 3 of 3 (R-8); rounds 1–2 CHANGES REQUESTED on the AC-17 boundary.
-- **Verify:** **PASS-WITH-NOTES** — seed idempotent (36 active variants); till view only active, one valid
-  TaxRuleV1 per variant, empty groups dropped, order = admin order; listArticles includes archived;
-  real `finaliseSale` of Cappuccino+Sødmælk / Chai latte+Havre (85,00 incl. 17,00 moms); after price
-  edit, archive, option-delta edit and rename, journal tables and the 1716-byte stored receipt are
-  byte-identical and `verifyStoredReceipt` = intact. Notes: dev certificate, not OCES3; item 4 must read
-  AC-13/D-157 (one taxRule per variant), not D-155's older wording; a restored category goes last.
-- **V-6:** `git diff origin/main...HEAD -- docs/CONTRACT.md src/contract/types.ts src/core src/journal
-  src/receipt` is empty — no contract bump, no core change.
-
 ### U-C5 · catalogue admin HTTP shell (unauthenticated, loopback-only — D-168)
-- **Unit branch:** `lane/catalogue-u-c5` · **head `9cc8018`** — built on U-C4 (`27651d7`) + main `e089b40`;
-  contains U-C2/U-C4 code. Merge after U-C4 (or instead of it: it carries U-C4 in full).
+- **Unit branch:** `lane/catalogue-u-c5` · **head `601f9cb`** (= `9cc8018` + main `e8ab8ab`; diff vs main is
+  U-C5 only: `apps/catalogue-admin/**`, `tests/catalogue/admin/**`, import-boundary N-1, package.json,
+  tsconfig.json). **CI on `601f9cb` pending** — review/verify verdicts below were on `9cc8018` (no U-C5
+  code changed by the merge).
 - **Lane planning head:** `lane/catalogue` @ the commit adding this entry (D-370…D-372 = DC-21…DC-23).
 - **Shared files:** root `package.json` gains `"admin": "tsx apps/catalogue-admin/main.ts"` (no deps);
   `tsconfig.json` include gains `apps/catalogue-admin/**/*.ts` (not `apps/**` — would pull
@@ -117,6 +87,11 @@ move, or 3 failed gate rounds on one unit (R-8).
   `DATABASE_URL` set, no files written. Not covered: the generic 500 page (not triggerable from outside).
 
 ## For the driver
+- **Item 3 is NOT down to U-C5.** Remaining after U-C5: **U-C7** (additive migration
+  `0006_catalogue_presentation` + setters + till-view fields — proto FINDINGS reconciliation,
+  RECONCILE-PROTO.md, D-373…D-381) and **U-C6** (Danish owner UI + preview, KR1.3 T1–T4 verifier run =
+  AC-22/AC-25, item 3's actual goal). U-C7's migration is provisionally `0006`; if `saft` lands one
+  first, renumber at integration. Item 4 can consume today's till view; U-C7 adds fields additively.
 - **Integration order (suggested):** U-C1 and U-C3 are on main (e089b40). Next: **U-C4 `a067293`**, which
   contains U-C2 — U-C2's own READY entry needs no separate merge if U-C4 goes in. U-C5 (admin shell) is next and is
   built on U-C4. **Item 4 can open once U-C4 merges** (LANES §5: "when catalogue's first build unit
