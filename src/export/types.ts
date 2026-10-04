@@ -38,6 +38,9 @@ export type SaftGapCode =
   | 'SOFTWARE_COMPANY_NAME'  // header softwareCompanyName — the human's fact, never invented
   | 'BASIC_DESC'             // basicDesc for basicType 05 (lineType) / 12 (paymentType)
   | 'PAYMENT_PREDEFINED'     // transaction_payment.saft_predefined_basic_id NULL
+  | 'PAYMENT_REF'            // a payment whose predefined code is in PAYMENT_REF_REQUIRED_CODES (§4.3) carries no paymentRefID (digital_payment_ref NULL); owner 'item-10' (J-13)
+  | 'QNT_MISSING'            // a ctLine with NULL qnt under a transType code in QNT_REQUIRED_TRANS_CODES (§4.3), not a void transaction; owner 'catalogue' (J-13)
+  | 'NO_PAYMENT'             // a transaction with no payment under a code in PAYMENT_REQUIRED_TRANS_CODES (§4.3), not a void transaction; owner 'advisor' (J-13, S-5)
   | 'S5_MAPPING'             // mapping table has no row for a transType / eventType / VAT rate
   | 'NO_REGISTER'            // journal_event.cash_register_id NULL: XSD:343 places event only under cashregister (D-201); owner 'advisor' (where such events belong is S5-5)
   | 'TRANS_ID_REQUIRED'      // event's predefined code is in TRANS_ID_REQUIRED_EVENT_CODES (§4.3) and no transaction joins (D-201); owner 'advisor' (S5-2)
@@ -56,7 +59,8 @@ export type SaftRefusalRule =
   | 'NEGATIVE_AMOUNT' | 'NEGATIVE_VAT_PERC' | 'NEGATIVE_QNT'
   | 'CURRENCY_NOT_DKK_EUR' | 'MIXED_CURRENCY' | 'BASIC_ID_COLLISION' | 'VAT_CODE_AMBIGUOUS'
   | 'DANGLING_POINTER' | 'EMPTY_ELEMENT' | 'LENGTH_EXCEEDED'
-  | 'SIGNED_MESSAGE_MISMATCH' | 'UNKNOWN_STANDARD_VAT_RATE';
+  | 'SIGNED_MESSAGE_MISMATCH' | 'UNKNOWN_STANDARD_VAT_RATE'
+  | 'DUPLICATE_PAYMENT_REF';   // one paymentRefID on two payments coded in PAYMENT_REF_REQUIRED_CODES (O-7, J-13)
 
 export class SaftExportError extends Error {
   constructor(readonly rule: SaftRefusalRule, readonly subject: string, message: string) {

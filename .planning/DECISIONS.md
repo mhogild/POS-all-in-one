@@ -3881,3 +3881,15 @@ M1-exit sentence dropped read as resolved — an overclaim on a leadership-facin
 **Alternative not taken:** Editing D-214 in place — DECISIONS is append-only.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-216 · U-2d's public `exportSaft` entry bumps the contract to 1.9.0 at integration
+**Date:** 2026-10-04 · **Phase:** integration (R-5) · **Source:** saft READY entry ("number at merge if your rules want one")
+**Decided:** Integrate `lane/saft-u2d` @ `d0e34d0` alone, and bump `docs/CONTRACT.md` / `CONTRACT_VERSION`
+1.8.0 → **1.9.0**, retitling the lane's paragraph as "Changed in 1.9.0". Only the three current-version
+statements change (CONTRACT header, `types.ts`, CLAUDE.md); historical "since 1.8.0" references stay.
+**Because:** The paragraph adds a public, caller-visible entry (`exportSaft`, its result/gap/refusal types) to
+the published contract — additive, so a minor bump. Leaving the version unchanged would make "1.8.0" mean two
+different surfaces.
+**Alternative not taken:** No bump (the event core is untouched) — but CONTRACT.md versions the whole document.
+**Reversal cost:** cheap.
+**Confidence:** high.
