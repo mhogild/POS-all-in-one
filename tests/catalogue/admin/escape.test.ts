@@ -91,9 +91,9 @@ describe('end to end on the real pages', () => {
   });
 
   /** The name field, whole: its value holds no raw `"` and the tag has no attribute it should not. */
-  const INPUT_TAG = /<input type="text" name="name" value="[^"<>]*" maxlength="80" required>/;
+  const INPUT_TAG = /<input type="text" id="product-name" name="name" value="[^"<>]*" maxlength="80" required>/;
   const nameAttribute = (body: string): string | undefined =>
-    /<input type="text" name="name" value="([^"]*)"/.exec(body)?.[1];
+    /<input type="text" id="product-name" name="name" value="([^"]*)"/.exec(body)?.[1];
 
   it('ELEMENT context: a stored <script> product name renders escaped on the overview and product page', async () => {
     const { productId } = await createProduct(admin.db, admin.companyId, { categoryId, name: ELEMENT_ATTACK, priceInclMinor: 4200n });
@@ -125,9 +125,9 @@ describe('end to end on the real pages', () => {
   it('a hostile name written THROUGH the admin (POST + PRG) renders inert in both contexts', async () => {
     const { productId } = await createProduct(admin.db, admin.companyId, { categoryId, name: 'Testvare til omdøbning', priceInclMinor: 3000n });
     for (const name of [SINGLE_QUOTE_ATTACK, ATTRIBUTE_ATTACK, ELEMENT_ATTACK]) {
-      const res = await post(admin.port, '/vare/omdoeb', { id: productId, name });
+      const res = await post(admin.port, '/vare/gem', { id: productId, name });
       expect(res.status, name).toBe(303);
-      expect(res.headers.location).toBe(productUrl(productId));
+      expect(res.headers.location).toBe(`${productUrl(productId)}&besked=gemt`);
       expectHardened(res);
       const page = await send({ port: admin.port, path: res.headers.location! });
       expect(unescape(nameAttribute(page.body) ?? ''), name).toBe(name);

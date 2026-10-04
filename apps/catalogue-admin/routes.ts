@@ -9,23 +9,61 @@
  *     finalises, touches the journal or takes payment (D-107 — `recordCorrection` has no caller
  *     authorisation, so exposing it through any route is an S-1 stop);
  *   * every GET route is `kind: 'read'`, and every `kind: 'write'` route is POST (D-167);
- *   * a write answers with Post/Redirect/Get: a `redirect` result, sent as 303. `server.ts` refuses a
- *     write handler that returns a page, and a read handler that returns a redirect.
+ *   * a write that succeeds answers with Post/Redirect/Get: a `redirect` result, sent as 303. A write
+ *     whose input is refused may answer a 400 page instead (U-C6). `server.ts` refuses a write handler
+ *     that returns a 200 page, and a read handler that returns a redirect or a 400.
  *
- * U-C5 ships the SHELL: an overview, a product page, and two writes, enough to prove routing, PRG and
- * escaping in element and attribute context end to end. U-C6 replaces the pages with the Danish owner
- * UI (`pages/*.ts`, `text-da.ts`) and adds its routes here.
+ * U-C5 shipped the shell; U-C6 adds the Danish owner UI (`pages/*.ts`, `text-da.ts`). Handlers live with
+ * their pages; this file is only the table. A write that the owner's input fails answers 400 with the
+ * form re-rendered and the error next to the field (nothing for PRG to redirect to); a write that
+ * succeeds always redirects (303). The preview (`/forhaandsvisning`) is a READ and has no form (AC-23).
  */
-import {
-  createCategory,
-  formatDanishPrice,
-  getProduct,
-  listCategories,
-  listProducts,
-  updateProduct,
-} from '../../src/catalogue/index';
 import type { Db } from '../../src/db/port';
-import { html, layout, type SafeHtml } from './html';
+import type { SafeHtml } from './html';
+import {
+  archiveCategoryWrite,
+  archiveProductWrite,
+  categoryPage,
+  createCategoryWrite,
+  moveCategoryWrite,
+  moveProductWrite,
+  restoreCategoryWrite,
+  restoreProductWrite,
+  saveCategoryWrite,
+} from './pages/category';
+import {
+  addOptionWrite,
+  archiveGroupWrite,
+  archiveOptionWrite,
+  createGroupWrite,
+  groupListPage,
+  groupPage,
+  restoreGroupWrite,
+  restoreOptionWrite,
+  saveGroupWrite,
+  saveOptionWrite,
+  setDefaultOptionWrite,
+} from './pages/groups';
+import { overviewPage } from './pages/overview';
+import { previewPage } from './pages/preview';
+import {
+  addAxisValueWrite,
+  archiveAxisValueWrite,
+  attachGroupWrite,
+  createAxisWrite,
+  createProductWrite,
+  detachGroupWrite,
+  newProductPage,
+  productPage,
+  renameAxisWrite,
+  restoreAxisValueWrite,
+  saveAxisValueWrite,
+  saveProductWrite,
+  setDefaultAxisValueWrite,
+  setPricesWrite,
+  setProductAvailableWrite,
+  setProductShortLabelWrite,
+} from './pages/product';
 
 export interface AdminDeps {
   readonly db: Db;
@@ -41,7 +79,8 @@ export interface HandlerContext {
 }
 
 export type HandlerResult =
-  | { readonly type: 'page'; readonly status?: 200; readonly body: SafeHtml }
+  /** 200 from a read; 400 only from a write whose input was refused (the form again, with errors). */
+  | { readonly type: 'page'; readonly status?: 200 | 400; readonly body: SafeHtml }
   | { readonly type: 'redirect'; readonly location: string };
 
 export type Handler = (ctx: HandlerContext) => Promise<HandlerResult>;
@@ -53,63 +92,60 @@ export interface Route {
   readonly handler: Handler;
 }
 
-const field = (form: URLSearchParams | null, name: string): string => form?.get(name) ?? '';
-
 /** The product page's URL. `id` is percent-encoded, so a Location header never carries raw input. */
 export const productUrl = (productId: string): string => `/vare?id=${encodeURIComponent(productId)}`;
 
-async function overviewPage({ deps }: HandlerContext): Promise<HandlerResult> {
-  const categories = await listCategories(deps.db, deps.companyId);
-  const products = await listProducts(deps.db, deps.companyId);
-  const sections = categories.map((category) => {
-    const items = products
-      .filter((p) => p.categoryId === category.id)
-      .map((p) => html`<li><a href="${productUrl(p.id)}">${p.name}</a></li>`);
-    return html`<section>
-<h2>${category.name}</h2>
-<ul>${items}</ul>
-</section>`;
-  });
-  const body = html`<h1>Katalog</h1>
-${sections}
-<form method="post" action="/kategori/opret">
-<label>Ny kategori <input type="text" name="name" maxlength="80" required></label>
-<button type="submit">Opret kategori</button>
-</form>`;
-  return { type: 'page', body: layout('Katalog', body) };
-}
-
-async function productPage({ deps, query }: HandlerContext): Promise<HandlerResult> {
-  const product = await getProduct(deps.db, deps.companyId, query.get('id') ?? '');
-  const variants = product.variants
-    .filter((v) => v.archivedAt === null)
-    .map((v) => html`<li>${v.artId}: ${formatDanishPrice(v.priceInclMinor)}</li>`);
-  const body = html`<p><a href="/">Tilbage til kataloget</a></p>
-<h1>${product.name}</h1>
-<form method="post" action="/vare/omdoeb">
-<input type="hidden" name="id" value="${product.id}">
-<label>Navn <input type="text" name="name" value="${product.name}" maxlength="80" required></label>
-<button type="submit">Gem</button>
-</form>
-<h2>Varianter</h2>
-<ul>${variants}</ul>`;
-  return { type: 'page', body: layout(product.name, body) };
-}
-
-async function createCategoryWrite({ deps, form }: HandlerContext): Promise<HandlerResult> {
-  await createCategory(deps.db, deps.companyId, { name: field(form, 'name') });
-  return { type: 'redirect', location: '/' };
-}
-
-async function renameProductWrite({ deps, form }: HandlerContext): Promise<HandlerResult> {
-  const productId = field(form, 'id');
-  await updateProduct(deps.db, deps.companyId, productId, { name: field(form, 'name') });
-  return { type: 'redirect', location: productUrl(productId) };
-}
+const read = (path: string, handler: Handler): Route => Object.freeze({ method: 'GET', path, kind: 'read', handler });
+const write = (path: string, handler: Handler): Route => Object.freeze({ method: 'POST', path, kind: 'write', handler });
 
 export const ROUTES: readonly Route[] = Object.freeze([
-  Object.freeze({ method: 'GET', path: '/', kind: 'read', handler: overviewPage }),
-  Object.freeze({ method: 'GET', path: '/vare', kind: 'read', handler: productPage }),
-  Object.freeze({ method: 'POST', path: '/kategori/opret', kind: 'write', handler: createCategoryWrite }),
-  Object.freeze({ method: 'POST', path: '/vare/omdoeb', kind: 'write', handler: renameProductWrite }),
-] satisfies Route[]);
+  // Reads: pages only. None of them changes anything.
+  read('/', overviewPage),
+  read('/kategori', categoryPage),
+  read('/vare', productPage),
+  read('/vare/ny', newProductPage),
+  read('/tilvalgsgruppe/liste', groupListPage),
+  read('/tilvalgsgruppe', groupPage),
+  read('/forhaandsvisning', previewPage),
+
+  // Kategori
+  write('/kategori/opret', createCategoryWrite),
+  write('/kategori/gem', saveCategoryWrite),
+  write('/kategori/flyt', moveCategoryWrite),
+  write('/kategori/arkiver', archiveCategoryWrite),
+  write('/kategori/gendan', restoreCategoryWrite),
+
+  // Vare
+  write('/vare/opret', createProductWrite),
+  write('/vare/gem', saveProductWrite),
+  write('/vare/kort-navn', setProductShortLabelWrite),
+  write('/vare/kan-saelges', setProductAvailableWrite),
+  write('/vare/flyt', moveProductWrite),
+  write('/vare/arkiver', archiveProductWrite),
+  write('/vare/gendan', restoreProductWrite),
+  write('/vare/tilvalgsgruppe/tilknyt', attachGroupWrite),
+  write('/vare/tilvalgsgruppe/fjern', detachGroupWrite),
+
+  // Variant prices (one form for every variant of a product)
+  write('/variant/priser', setPricesWrite),
+
+  // Akse (størrelser/varianter) and its values
+  write('/akse/opret', createAxisWrite),
+  write('/akse/omdoeb', renameAxisWrite),
+  write('/akse/standard', setDefaultAxisValueWrite),
+  write('/akse/vaerdi/opret', addAxisValueWrite),
+  write('/akse/vaerdi/gem', saveAxisValueWrite),
+  write('/akse/vaerdi/arkiver', archiveAxisValueWrite),
+  write('/akse/vaerdi/gendan', restoreAxisValueWrite),
+
+  // Tilvalgsgruppe and tilvalg. NO presentation route: Fravalg is set at create only (D-381).
+  write('/tilvalgsgruppe/opret', createGroupWrite),
+  write('/tilvalgsgruppe/gem', saveGroupWrite),
+  write('/tilvalgsgruppe/standard', setDefaultOptionWrite),
+  write('/tilvalgsgruppe/arkiver', archiveGroupWrite),
+  write('/tilvalgsgruppe/gendan', restoreGroupWrite),
+  write('/tilvalg/opret', addOptionWrite),
+  write('/tilvalg/gem', saveOptionWrite),
+  write('/tilvalg/arkiver', archiveOptionWrite),
+  write('/tilvalg/gendan', restoreOptionWrite),
+]);
