@@ -54,7 +54,8 @@ move, or 3 failed gate rounds on one unit (R-8).
   green both legs, every U-C4 file ran unskipped on Postgres 17 as pos_app (real-sale = the PG proof of
   RESEARCH R-1/R-6). **Verify pending — blocked by the stale lane test lock.** Residual N-1 (journal
   write built from the imported `JOURNAL_TABLES` constant evades the coarse belt) carried into U-C5.
-- U-C5 (admin HTTP shell) started off U-C4's head.
+- **U-C5** (admin HTTP shell) — head `3f904eb`: security review round 1 REQUEST-CHANGES (no S-1 finding;
+  red test + hardening, DC-22) → fixes applied; security re-review + CI running.
 
 ## READY TO MERGE
 ### U-C1 · catalogue schema + contract stub + pos_app grants
@@ -97,7 +98,41 @@ move, or 3 failed gate rounds on one unit (R-8).
   is closed by the U-C1 merge (names via `normaliseName`); CI on the merged head proves it.
   Note for item 4: link `sort_order` is not dense after detach/re-attach — sort, don't index.
 
+### U-C2 · categories, products, axes, variants, prices + price history
+- **Unit branch:** `lane/catalogue-u-c2` · **head `e11a13a`** (contains U-C1 `d2e15af` + main `6aeb772`).
+- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (DC-4, DC-5, DC-9, DC-11, DC-12, DC-14).
+- **CI:** run `37198027426` on `e11a13a` — success both legs (PGlite 60 files; Postgres 17 as pos_app
+  60 files, `variants.test.ts` 28/28 incl. the deterministic lock-holding race tests).
+- **Review:** **APPROVE** (after two REQUEST-CHANGES rounds: lost-price-edit race, deadlock order,
+  restore-stamp ordering).
+- **Verify:** **PASS** — KR1.3 T1–T3 on the real service; owner-archived variant survives parent restore
+  (DC-4/11/12/14); 4th axis refused (service + DB 23514); 22 artIDs never change; history
+  byte-identical append-only; 22 cross-tenant calls all NOT_FOUND with A unchanged; 13 hostile names
+  refused.
+
+### U-C4 · till view, listArticles, Café Prøve seed, barrel, AC-14 real sale
+- **Unit branch:** `lane/catalogue-u-c4` · **head `27651d7`** — contains U-C1, U-C2 (`4fb2da2`; identical
+  catalogue code to `e11a13a`), U-C3 and main `6aeb772`. **Merging this one head integrates U-C1…U-C4.**
+- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (DC-17…DC-20).
+- **CI:** run `37206008400` on `27651d7` — success both legs; on Postgres 17 as pos_app every U-C4 file ran
+  unskipped, incl. `real-sale.test.ts` (prints "AC-14 receipt (Postgres)") — the PG proof of RESEARCH
+  R-1 (option = own line) and R-6 (0,00 line).
+- **Review:** **APPROVE** at round 3 of 3 (R-8); rounds 1–2 CHANGES REQUESTED on the AC-17 boundary.
+- **Verify:** **PASS-WITH-NOTES** — seed idempotent (36 active variants); till view only active, one valid
+  TaxRuleV1 per variant, empty groups dropped, order = admin order; listArticles includes archived;
+  real `finaliseSale` of Cappuccino+Sødmælk / Chai latte+Havre (85,00 incl. 17,00 moms); after price
+  edit, archive, option-delta edit and rename, journal tables and the 1716-byte stored receipt are
+  byte-identical and `verifyStoredReceipt` = intact. Notes: dev certificate, not OCES3; item 4 must read
+  AC-13/D-157 (one taxRule per variant), not D-155's older wording; a restored category goes last.
+- **V-6:** `git diff origin/main...HEAD -- docs/CONTRACT.md src/contract/types.ts src/core src/journal
+  src/receipt` is empty — no contract bump, no core change.
+
 ## For the driver
+- **Integration order (suggested):** U-C1 `d2e15af` first if you want `saft` unblocked on schema early
+  (it is the only migration, `0005`); then **U-C4 `27651d7`**, which already contains U-C2 and U-C3 — so
+  U-C2/U-C3 READY entries need no separate merge if U-C4 goes in. U-C5 (admin shell) is next and is
+  built on U-C4. **Item 4 can open once U-C4 merges** (LANES §5: "when catalogue's first build unit
+  merges" — the till view is the contract item 4 consumes).
 - **main 6aeb772 merged** into `lane/catalogue` (`d32cbdc`, clean) and `lane/catalogue-u-c2` (`e11a13a`,
   CI pending). **Not** merged into READY heads U-C1 `d2e15af` / U-C3 `6a88cce` — moving them would
   invalidate their READY entries; main adds no migration, so integration CI covers it. Say if you want
