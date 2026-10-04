@@ -48,6 +48,14 @@ move, or 3 failed gate rounds on one unit (R-8).
   integration (driver renumbers). Re-review + CI, then READY again.
 - **U-C2** — head `4fb2da2` (contains U-C1 `d2e15af`): review **APPROVE** (after two REQUEST-CHANGES rounds; DC-9, DC-11, DC-12, DC-14); CI `37196640543` green both legs as pos_app (deterministic race tests ran on PG). **Verify pending — blocked by the stale lane test lock.** Main 6aeb772 merged → `e11a13a`, CI pending.
 
+- **U-C4** (till view, listArticles, Café Prøve seed, barrel, import-boundary/journal-isolation, AC-14
+  real sale) — head `27651d7` (= U-C2 + U-C3 + main 6aeb772): review **APPROVE** at round 3 of 3
+  (R-8; rounds 1–2 CHANGES REQUESTED on the AC-17 boundary — DC-17→DC-18→DC-19/20); CI `37206008400`
+  green both legs, every U-C4 file ran unskipped on Postgres 17 as pos_app (real-sale = the PG proof of
+  RESEARCH R-1/R-6). **Verify pending — blocked by the stale lane test lock.** Residual N-1 (journal
+  write built from the imported `JOURNAL_TABLES` constant evades the coarse belt) carried into U-C5.
+- U-C5 (admin HTTP shell) started off U-C4's head.
+
 ## READY TO MERGE
 ### U-C1 · catalogue schema + contract stub + pos_app grants
 - **Unit branch:** `lane/catalogue-u-c1` · **head `d2e15af`** (contains main `e60a3da`).
@@ -97,6 +105,7 @@ move, or 3 failed gate rounds on one unit (R-8).
 - **o4 test gap (from U-C1 review, belongs upstream in o4's test):** `role-separation.test.ts` 7a uses
   `has_table_privilege`, which can't see a sequence's USAGE — `{table: []}` for sequences proves
   nothing. Suggest: for `relkind='S'` also assert `has_sequence_privilege('pos_app', …, 'USAGE') = false`.
+- **Verification blocked (U-C2, U-C4; and a fresh U-C1 verify):** needs the stale lock removed.
 - **Stale lock:** `pos-worktrees/.catalogue-test.lock` (from 2026-10-04 01:19) still present; hung PIDs
   are gone. Removing it was part of an action denied to the lane — please `rmdir` it. Until then the
   lane runs no local tests; CI is its only proof.
