@@ -5,7 +5,9 @@
  *   - the S-5 mapping is the injected `pendingAdvisor` table (D-194, D-200) and each code sits under
  *     the basic type its prefix requires;
  *   - AC-16.7: no `1xxxx` Code-list literal anywhere under `src/export/` except `mapping-defaults.ts`;
- *   - every behaviour module is a signature-only stub that throws `not implemented`;
+ *   - (the U-2a stub rows are gone: every behaviour module is implemented — U-2b, U-2c, U-2e, U-2d;
+ *     `exportSaft` / `productionMasterData` are covered by `write.test.ts`, `production-gaps.test.ts`
+ *     and `end-to-end.test.ts`);
  *   - `SaftExportError` carries its rule and subject;
  *   - the TEST-ONLY master-data fixture is visibly test-only and supplies only §4.2 fields (D-192).
  */
@@ -13,24 +15,15 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EVENT_TYPES } from '../../src/contract/types';
 import { TRANS_TYPE } from '../../src/core/finalise';
-import type { Db } from '../../src/db/port';
-import { assembleSaft } from '../../src/export/assemble';
-import { saftFileName } from '../../src/export/file-name';
 import {
+  EVENT_REPORT_REQUIRED_EVENT_CODES,
+  PAYMENT_REF_REQUIRED_CODES,
+  PAYMENT_REQUIRED_TRANS_CODES,
   PENDING_ADVISOR_MAPPING,
+  QNT_REQUIRED_TRANS_CODES,
   TRANS_ID_REQUIRED_EVENT_CODES,
 } from '../../src/export/mapping-defaults';
-import { productionMasterData } from '../../src/export/production-master-data';
-import { readSaftSnapshot } from '../../src/export/read';
-import {
-  SaftExportError,
-  type SaftExportRequest,
-  type SaftMasterData,
-  type SaftSourceSnapshot,
-  type SaftDocument,
-} from '../../src/export/types';
-import { exportSaft } from '../../src/export/write';
-import { serializeSaft } from '../../src/export/xml';
+import { SaftExportError } from '../../src/export/types';
 import { TEST_ONLY_MASTER_DATA } from './fixtures/TEST-ONLY-master-data';
 
 const url = (relative: string): URL => new URL(relative, import.meta.url);
@@ -101,6 +94,34 @@ describe('S-5 mapping — PENDING_ADVISOR_MAPPING (D-194, D-200)', () => {
     );
   });
 
+  // U-2d sweep (J-13): v1.0.9's other mandatory-if-available sets, transcribed exactly.
+  it('PAYMENT_REF_REQUIRED_CODES is exactly 12002, 12003, 12011 (v1.0.9 variables_value_test.py:252)', () => {
+    expect([...PAYMENT_REF_REQUIRED_CODES].sort()).toEqual(['12002', '12003', '12011']);
+  });
+
+  it('EVENT_REPORT_REQUIRED_EVENT_CODES is exactly 13008, 13009 (v1.0.9 variables_value_test.py:174)', () => {
+    expect([...EVENT_REPORT_REQUIRED_EVENT_CODES].sort()).toEqual(['13008', '13009']);
+  });
+
+  it('QNT_REQUIRED_TRANS_CODES is exactly v1.0.9 variables_value_test.py:266-267 / :337-338', () => {
+    expect([...QNT_REQUIRED_TRANS_CODES].sort()).toEqual(
+      ['11001', '11002', '11003', '11004', '11006', '11008', '11009', '11012', '11013', '11014', '11015', '11016', '11017', '11999'],
+    );
+  });
+
+  it('PAYMENT_REQUIRED_TRANS_CODES is exactly v1.0.9 variables_value_test.py:339-340', () => {
+    expect([...PAYMENT_REQUIRED_TRANS_CODES].sort()).toEqual(
+      ['11001', '11002', '11003', '11004', '11005', '11006', '11008', '11009', '11012', '11015', '11016', '11017', '11999'],
+    );
+  });
+
+  it('every default transType code requires qnt and a payment, so both gaps can fire on real data', () => {
+    for (const [pointer, row] of Object.entries(PENDING_ADVISOR_MAPPING.transType)) {
+      expect(QNT_REQUIRED_TRANS_CODES.has(row.predefinedBasicID), pointer).toBe(true);
+      expect(PAYMENT_REQUIRED_TRANS_CODES.has(row.predefinedBasicID), pointer).toBe(true);
+    }
+  });
+
   it('of the default event codes only 13012 needs transID (the D-200 re-check)', () => {
     const needing = Object.entries(PENDING_ADVISOR_MAPPING.eventType)
       .filter(([, row]) => TRANS_ID_REQUIRED_EVENT_CODES.has(row.predefinedBasicID))
@@ -152,32 +173,6 @@ describe('AC-16.7 — Code-list literals are fenced into mapping-defaults.ts', (
   it('the grep is not vacuous — it does see the codes in mapping-defaults.ts', () => {
     const body = readFileSync(new URL('mapping-defaults.ts', EXPORT_DIR), 'utf8');
     expect(CODE_LITERAL.test(body)).toBe(true);
-  });
-});
-
-describe('U-2a stubs — signatures only, no behaviour', () => {
-  const db = {} as Db;
-  const req: SaftExportRequest = {
-    companyId: '00000000-0000-0000-0000-000000000000',
-    fromDate: '2026-06-01',
-    toDate: '2026-06-30',
-    createdAt: new Date('2026-07-01T10:00:00.000Z'),
-  };
-  const snap = {} as SaftSourceSnapshot;
-  const doc = {} as SaftDocument;
-  const master: SaftMasterData = TEST_ONLY_MASTER_DATA;
-
-  const stubs: Array<[string, () => unknown]> = [
-    ['readSaftSnapshot', () => readSaftSnapshot(db, req)],
-    ['assembleSaft', () => assembleSaft(snap, master, PENDING_ADVISOR_MAPPING, req)],
-    ['serializeSaft', () => serializeSaft(doc, { write: () => undefined })],
-    ['saftFileName', () => saftFileName('12345678', req.createdAt)],
-    ['exportSaft', () => exportSaft(db, req, master, PENDING_ADVISOR_MAPPING)],
-    ['productionMasterData', () => productionMasterData(db, req.companyId, master.software)],
-  ];
-
-  it.each(stubs)('%s throws "not implemented"', (_name, call) => {
-    expect(call).toThrow(/not implemented/);
   });
 });
 

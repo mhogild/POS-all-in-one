@@ -1,0 +1,76 @@
+# Hash lock for gate B's v1.0.9 venv (item 16, build unit U-1b). Consumed ONLY by the gate-B step
+# of `.github/workflows/ci.yml`, as `pip install --require-hashes --no-deps --only-binary=:all:`.
+#
+# The pins are the authority's: exactly the `==` set of the `requirements.txt` inside
+# `tools/authority/ufst-xml-validation-v109.zip` (SHA256SUMS-verified in the same step), minus every
+# package whose name starts with `win32` (the step's `grep -v '^win32'`; today that is only the
+# Windows-only `win32_setctime`). That file has no hashes and the vendored zip must not
+# be edited, so the hashes live here. CI asserts this file's name==version set EQUALS the zip's set
+# plus the declared extras at the bottom (V109_LOCK_EXTRAS in ci.yml), so the two cannot drift; a
+# version bump is a change to the authority zip, not to this file.
+#
+# Hashes: only the wheels CI's platform can select — CPython 3.12 (setup-python pins '3.12'),
+# manylinux x86_64 (ubuntu-latest), plus pure-python `none-any` wheels. No sdists: `--only-binary`
+# forbids building, because a source build pulls unhashed build dependencies. Taken from PyPI's
+# per-file sha256 digests, then cross-checked by a hash-verified `pip download` of all 23 wheels for
+# that platform, `typing-extensions` included (2026-10-04, re-run on this whole file). Regenerate the same way if the authority ships a new requirements.txt.
+certifi==2025.1.31 \
+    --hash=sha256:ca78db4565a652026a4db2bcdf68f2fb589ea80d0be70e03929ed730746b84fe
+cffi==1.17.1 \
+    --hash=sha256:b62ce867176a75d03a665bad002af8e6d54644fad99a3c70905c543130e39d93
+charset-normalizer==3.4.1 \
+    --hash=sha256:bc2722592d8998c870fa4e290c2eec2c1569b87fe58618e67d38b4665dfa680d \
+    --hash=sha256:d98b1668f06378c6dbefec3b92299716b931cd4e6061f3c875a71ced1780ab85
+colorama==0.4.6 \
+    --hash=sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
+cryptography==44.0.1 \
+    --hash=sha256:887143b9ff6bad2b7570da75a7fe8bbf5f65276365ac259a5d2d5147a73775f2 \
+    --hash=sha256:df978682c1504fc93b3209de21aeabf2375cb1571d4e61907b3e7a2540e83026 \
+    --hash=sha256:8e6a85a93d0642bd774460a86513c5d9d80b5c002ca9693e63f6e540f1815ed0 \
+    --hash=sha256:1e8d181e90a777b63f3f0caa836844a1182f1f265687fac2115fcf245f5fbec3 \
+    --hash=sha256:72198e2b5925155497a5a3e8c216c7fb3e64c16ccee11f0e7da272fa93b35c4c \
+    --hash=sha256:53f23339864b617a3dfc2b0ac8d5c432625c80014c25caac9082314e9de56f41
+et_xmlfile==2.0.0 \
+    --hash=sha256:7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa
+idna==3.10 \
+    --hash=sha256:946d195a0d259cbba61165e88e65941f16e9b36ea6ddb97f00452bae8b1287d3
+loguru==0.7.3 \
+    --hash=sha256:31a33c10c8e1e10422bfd431aeb5d351c7cf7fa671e3c4df004162264b28220c
+lxml==5.3.1 \
+    --hash=sha256:1c93ed3c998ea8472be98fb55aed65b5198740bfceaec07b2eba551e55b7b9ae \
+    --hash=sha256:d184f85ad2bb1f261eac55cddfcf62a70dee89982c978e92b9a74a1bfef2e367
+numpy==2.2.0 \
+    --hash=sha256:85ad7d11b309bd132d74397fcf2920933c9d1dc865487128f5c03d580f2c3d03
+openpyxl==3.1.5 \
+    --hash=sha256:5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2
+pandas==2.2.3 \
+    --hash=sha256:fffb8ae78d8af97f849404f21411c95062db1496aeb3e56f146f0355c9989319
+pycparser==2.22 \
+    --hash=sha256:c3702b6d3dd8c7abc1afa565d7e63d53a1d0bd86cdc24edd75470f4de499cfcc
+pyOpenSSL==25.0.0 \
+    --hash=sha256:424c247065e46e76a37411b9ab1782541c23bb658bf003772c3405fbaa128e90
+python-dateutil==2.9.0.post0 \
+    --hash=sha256:a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427
+pytz==2025.1 \
+    --hash=sha256:89dd22dca55b46eac6eda23b2d72721bf1bdfef212645d81513ef5d03038de57
+requests==2.32.3 \
+    --hash=sha256:70761cfe03c773ceb22aa2f671b4757976145175cdfca038c02654d061d6dcc6
+six==1.17.0 \
+    --hash=sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274
+tqdm==4.67.1 \
+    --hash=sha256:26445eca388f82e72884e0d580d5464cd801a3ea01e63e5601bdff9ba6a48de2
+tzdata==2025.1 \
+    --hash=sha256:7e127113816800496f027041c570f50bcd464a020098a3b6b199517772303639
+urllib3==2.3.0 \
+    --hash=sha256:1cee9ad369867bfdbbb48b7dd50374c0967a0bb7710050facf0dd6911440e3df
+XlsxWriter==3.2.2 \
+    --hash=sha256:272ce861e7fa5e82a4a6ebc24511f2cb952fde3461f6c6e1a1e81d3272db1471
+
+# ---- Transitive dependencies the authority's freeze LACKS on CPython 3.12 --------------------------
+# Every entry below must also be listed in ci.yml's V109_LOCK_EXTRAS, which is the only set the drift
+# check lets this file carry beyond the zip's pins; `pip check` after install proves nothing is missing.
+# typing-extensions: pyOpenSSL 25.0.0 requires `typing-extensions>=4.9; python_version < "3.13"` (the
+# authority evidently froze on 3.13+). 4.16.0 is what CI resolved unpinned in run 36916964347, so this
+# pin preserves the environment gate B was last proven in.
+typing-extensions==4.16.0 \
+    --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
