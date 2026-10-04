@@ -127,7 +127,7 @@ than trusting this sentence; **`ctLine` and `payment` are the only two `(M)` ele
 | 6 | `amntTp` | `Debitcredittype` | M | `1..1` | `journal_transaction.amnt_tp` |
 | 7 | `empID` | `IdentificationString36` | M | `1..1` | `journal_transaction.emp_id` |
 | 8 | `custSupID` | `IdentificationString36` | O | `0..1` | GAP — no customer/supplier register; deferred → unscheduled |
-| 9 | `periodNumber` | `Nonnegativeinteger3` | O | `0..1` | GAP — no period table; deferred → unscheduled (see F-4) |
+| 9 | `periodNumber` | `Nonnegativeinteger3` | O | `0..1` | GAP — optional and not emitted per transaction; periods are company master data since `0006` §4 (`accounting_period`), not linked to a transaction; deferred → unscheduled |
 | 10 | `transDate` | `xsd:date` | M | `1..1` | `journal_transaction.trans_date` |
 | 11 | `transTime` | `xsd:time` | M | `1..1` | `journal_transaction.trans_time` |
 | 12 | `bookDate` | `xsd:date` | O | `0..1` | GAP — booking/table reference; deferred → item 6 |
@@ -243,8 +243,9 @@ fifteen are `O`.
 
 **These are findings, not omissions.** U-6 owns documentation and tests; it **does not touch
 `db/migrations/**`**. Migration `0002` (build unit **U-S1**) has since landed and
-closed four of them — **F-1, F-2, F-3 and F-8** — which are recorded in **§5.4** rather than
-deleted. The five below are still open.
+closed four of them — **F-1, F-2, F-3 and F-8** — and migration `0006` (item 16, build unit
+**S-U-A**) closed **F-5** and narrowed **F-4**. All five are recorded in **§5.4** rather than deleted.
+The four below are still open.
 
 > 🛑 **This paragraph used to claim every finding had a pending test naming it, "so none of them
 > can quietly disappear." That was false, and independent review proved it by deleting each row in
@@ -264,8 +265,7 @@ deleted. The five below are still open.
 
 | ID | Sev. | Finding | Evidence | Blocks | Route |
 |---|---|---|---|---|---|
-| **F-4** | MEDIUM | **Five mandatory `company` children have nowhere to live.** `taxRegistrationCountry` (M), `streetAddress` (M `1..U`), `vatCodeDetails` (M `1..1`), `periods` (M `1..U`), `basics` (M `1..1`) — and `articles` (M `1..1`), whose source data is item 3's (catalogue, U-C1) and whose emission is **item 16**'s. `company` holds only `id`, `cvr`, `name`, `created_at`. | XSD v1.0.4 lines 90–318; tech. desc. v1.5.3 §3.1 (read 2026-09-05). | **item 16** (E-10) | **item 16** (E-10) for `taxRegistrationCountry` + address (D-84: new master data, not a U-S1 correction); `basics` and `vatCodeDetails` are **item 16** (E-10) design questions (synthesised at export vs stored); `periods` is **item 16**'s; `articles` source data: item 3 (catalogue, U-C1); emission: **item 16** |
-| **F-5** | MEDIUM | **`location` has no address, and `location/streetAddress` is mandatory `1..U`** with mandatory children `streetname`, `number`, `city`, `postalCode`, `country`. `location` holds only `id`, `company_id`, `name`, `created_at`. | XSD v1.0.4 lines 319–337; tech. desc. v1.5.3 §4.1. | **item 16** (E-10) | **item 16** (E-10), per D-84 |
+| **F-4** | MEDIUM | **Narrowed by `0006` (S-U-A, 2026-10-04): two mandatory `company` facts remain unguaranteed.** (1) `taxRegistrationCountry` (M `1..1`) now has a column, `company.tax_registration_country`, but it is **nullable with no default** (D-303: a `DK` default would be a fabricated fact), so a company without one cannot export (§5.2). (2) `articles` (M `1..1`): the source data is item 3's (catalogue, U-C1), and reading it into the export is item 16's adapter **A-U-1** (behind catalogue's `listArticles`). Closed by `0006` or the writer and no longer part of this finding: `streetAddress` (`company_address`), `periods` (`accounting_period`), `basics` (writer-synthesised; 05/12 descriptions in `saft_basic`), `vatCodeDetails` (writer-synthesised from the lines' tax rules, D-199). | XSD v1.0.4 lines 90–318; tech. desc. v1.5.3 §3.1 (read 2026-09-05). | **item 16** (E-10) | **item 16** (E-10): the operator enters the country (no default, ever); `articles` via adapter A-U-1, source data item 3 (catalogue, U-C1) |
 | **F-6** | MEDIUM | **`employee` cannot produce four mandatory `employee` children** — `dateOfEntry` (M), `timeOfEntry` (M), `firstName` (M), `surName` (M). We hold `emp_id` and one nullable `name`. | XSD v1.0.4 lines 247–273; tech. desc. v1.5.3 §3.15. | **item 16** (E-10) | **item 5** (staff PIN & authority), where employee records get real, per D-84. Item 16 reads them |
 | **F-7** | LOW | **`journal_event.employee_id` is nullable, but SAF-T `event/empID` is `M 1..1`.** An event recorded without an operator — `system.clock_adjusted` is the obvious one — cannot be exported. | XSD v1.0.4 line 353; tech. desc. v1.5.3 §5.1. | **item 16** (E-10) for `event` | **item 16** (E-10) / **item 7** to decide: require an operator, or define a system pseudo-employee |
 | **F-9** | MEDIUM | **`journal_event.saft_event_type` is nullable, but SAF-T `event/eventType` is `M 1..1`.** Both SAF-T columns on `journal_event` are nullable. ✅ **Update 2026-09-30 (item-2b checkpoint): `saft_event_type` IS populated for every event 2b writes** — `finaliseSale` and `recordCorrection` write it as the event type verbatim (`src/core/finalise.ts`, the `journal_event` append, O-20), and replay carries the recorded value across unchanged (`src/core/replay.ts`, `saftEventType: event.saft_event_type`). What is still owed: the column is **still nullable**, so nothing in the schema forces a *future* event writer to populate it — the `NOT NULL` is owed to **item 16** (the writer) or **item 7** (the first unit to write report events). `saft_predefined_basic_id` on `journal_event` stays NULL by design (the 13xxx proposal in §7 is not a landed constant). The same is not true of `cashtransaction`, whose mandatory columns are all `NOT NULL`. | XSD v1.0.4 line 348; tech. desc. v1.5.3 §5.1. `docs/CONTRACT.md` §4.1: *"Both are nullable and unpopulated at U-0. U-6 owns the mapping."* §7 below is that mapping; **populating the column is not U-6's**. | `event` export, and therefore **J-19, J-20, J-22** | **Populating: done by U-4b/U-4d** (2b's writers). **`NOT NULL`: item 16 or item 7**, whichever lands first; the `saft_predefined_basic_id` side cannot tighten until §7's proposal is landed as constants |
@@ -307,6 +307,7 @@ hard failure — this register is the only way to have one, and each entry carri
 |---|---|---|
 | `empID` on `event` | `journal_event.employee_id` | **F-7** |
 | `eventType` on `event` | `journal_event.saft_event_type` | **F-9** |
+| `taxRegistrationCountry` on `company` | `company.tax_registration_country` | **F-4** |
 
 > **F-9's row stays, correctly, as of 2026-09-30.** `journal_event.saft_event_type` is populated for
 > every event 2b writes (F-9 above), but the *column* is still nullable, and this register is about
@@ -316,16 +317,18 @@ hard failure — this register is the only way to have one, and each entry carri
 > a fix does not turn the suite red in someone else's unit — but a stale entry here is dead weight
 > and should be removed with the migration that retires it.
 
-### 5.4 Resolved by migration `0002` (build unit U-S1)
+### 5.4 Resolved by migration — `0002` (build unit U-S1) and `0006` (build unit S-U-A)
 
 **Kept rather than deleted.** Four of the original nine findings were closed by
-`db/migrations/0002_saft_and_replay_corrections.sql`. They are recorded here because *why a column
+`db/migrations/0002_saft_and_replay_corrections.sql`, and a fifth, F-5, by
+`db/migrations/0006_saft_master_data.sql` (item 16). They are recorded here because *why a column
 looks the way it does* is the thing this project has repeatedly lost, and because a reviewer who
 finds `saft_predefined_basic_id` on `journal_transaction` should be able to trace it to the
 `basicType` 11 pointer rule rather than guess.
 
-**Every claim below is proved by a real INSERT** in `tests/db/migration-0002.test.ts` — an accepted
-value and a rejected one for each — never by reading the migration's text.
+**Every claim below is proved by a real INSERT** — in `tests/db/migration-0002.test.ts` for `0002`'s
+and in `tests/export/master-data-schema.test.ts` for `0006`'s — an accepted value and a rejected one
+for each, never by reading the migration's text.
 
 <!-- saft-resolved -->
 
@@ -334,13 +337,15 @@ value and a rejected one for each — never by reading the migration's text.
 | **F-1** | `journal_transaction` had no `predefinedBasicID` companion for `transType`, so `basicType` 11's domain — `11009` Correction, `11013` Return products — could not be synthesised. The **third** instance of the `1xxxx` pointer confusion, and the first that was an omission. | `saft_predefined_basic_id text CHECK (… BETWEEN 11001 AND 11999)`, mirroring both siblings. | §4 |
 | **F-2** | `training_id` was nullable `text` where SAF-T `trainingID` is a mandatory `Flag` (`xsd:boolean`, `M 1..1`); `text` made "unknown" indistinguishable from "not training", which is the distinction **J-17** needs. | `boolean NOT NULL`. **No backfill and no `DEFAULT`** — see the migration's §6 for why both are deliberate. | §6 |
 | **F-3** | `journal_event.saft_predefined_basic_id` was `BETWEEN 13001 AND 13028` and rejected **`13999` Øvrige hændelser**, which code list §1.1 directs suppliers to and which is the only correct code for `sale.started`, `sale.line_added` and `sale.discontinued`. | `BETWEEN 13001 AND 13999`, mirroring the `12xxx` sibling that already admitted `12999`. | §5 |
+| **F-5** | `location` had no address, while `location/streetAddress` is mandatory `1..U` with mandatory children `streetname`, `number`, `city`, `postalCode`, `country`; `location` held only `id`, `company_id`, `name`, `created_at`. | `location_address` (1..U per location, XSD facets as CHECKs, composite tenant FK to `location`, archive never delete); the export emits a location's unarchived rows (D-303). | `0006` §2 |
 | **F-8** | **HIGH.** `trans_type` carried no length `CHECK` while its siblings in the same eleven signed fields all did, so an empty or 40-character value was storable — signed, chained, and unfixable afterwards. | `CHECK (char_length(trans_type) BETWEEN 1 AND 36)`, and it **leads** the migration (D-65). | §1 |
 
-> **F-4, F-5, F-6, F-7 and F-9 remain open.** §5 used to route F-4, F-5 and F-6 to U-S1, which did
+> **F-4, F-6, F-7 and F-9 remain open.** §5 used to route F-4, F-5 and F-6 to U-S1, which did
 > not address them. **D-84 re-routed them:** F-4's `taxRegistrationCountry` and address and F-5's
-> `location` address go to **item 16** (E-10), and F-6's employee names and entry date go to
-> **item 5**. They are new master data, not corrections to the frozen schema. Their failing and
-> pending tests stay, so the gaps stay visible.
+> `location` address went to **item 16** (E-10), and F-6's employee names and entry date go to
+> **item 5**. They are new master data, not corrections to the frozen schema. Item 16's `0006`
+> (S-U-A) then closed F-5 and narrowed F-4 to the nullable country and `articles`. The remaining
+> failing and pending tests stay, so the gaps stay visible.
 
 ### 5.3 Residues — real, and not findings
 
@@ -366,17 +371,17 @@ Covered because E-04 makes it the **mandated** export shape and AC-14 names it a
 |---|---|---|---|---|---|
 | 1 | `companyIdent` | `IdentificationString36` | M | `1..1` | `company.cvr` — the café's 8-digit CVR, and what reaches `companyIdent` in the signed string |
 | 2 | `companyName` | `String100` | M | `1..1` | `company.name` |
-| 3 | `taxRegistrationCountry` | `Countrycode` | M | `1..1` | GAP — **F-4**; deferred → **item 16** (E-10), per D-84 |
+| 3 | `taxRegistrationCountry` | `Countrycode` | M | `1..1` | `company.tax_registration_country` (`0006` §1) — nullable, no default, so **F-4** (§5.2) |
 | 4 | `taxRegIdent` | `String50` | O | `0..1` | `company.cvr` — *"If taxRegistrationCountry is DK: Danish CVR-number"* |
-| 5 | `streetAddress` | `<structure>` | M | `1..U` | GAP — **F-4**; deferred → **item 16** (E-10), per D-84 |
+| 5 | `streetAddress` | `<structure>` | M | `1..U` | `company_address` (`0006` §2) — unarchived rows, in `company_address.sort_order` |
 | 6 | `postalAddress` | `<structure>` | O | `0..U` | GAP — deferred → unscheduled |
 | 7 | `customersSuppliers` | `<structure>` | O | `0..1` | GAP — deferred → unscheduled |
 | 8 | `generalLedger` | `<structure>` | O | `0..1` | GAP — deferred → unscheduled |
-| 9 | `vatCodeDetails` | `<structure>` | M | `1..1` | GAP — **F-4**; deferred → **item 16** (E-10) |
-| 10 | `periods` | `<structure>` | M | `1..U` | GAP — **F-4**; deferred → **item 16** (E-10) |
+| 9 | `vatCodeDetails` | `<structure>` | M | `1..1` | `transaction_line.tax_rule` — writer-synthesised, one row per rate used, `vatCode` minted `VAT<bp>` (D-199) |
+| 10 | `periods` | `<structure>` | M | `1..U` | `accounting_period` (`0006` §4) — rows overlapping the export window (D-302) |
 | 11 | `employees` | `<structure>` | M | `1..U` | `employee` — partial; four mandatory children missing, **F-6** |
 | 12 | `articles` | `<structure>` | M | `1..1` | GAP — **F-4**; source data: `catalogue_variant.art_id` + `catalogue_modifier_option.art_id` via `listArticles` (item 3, catalogue U-C1); emission → **item 16** |
-| 13 | `basics` | `<structure>` | M | `1..1` | GAP — **F-4**; the `basicType` 11 pointer half was closed by migration `0002` §4 (§5.4), but the `basics` structure itself is deferred → **item 16** (E-10) |
+| 13 | `basics` | `<structure>` | M | `1..1` | `saft_basic` (`0006` §5) for the `basicDesc` of types 05 and 12, plus rows the writer synthesises from the journal's pointers: types 11 and 13 with code and description from the S-5 mapping, type 12's code from the payment row (D-304) |
 | 14 | `location` | `<structure>` | M | `1..U` | `location` — §6.2 |
 
 ### 6.2 `location` — 3 children
@@ -386,7 +391,7 @@ Covered because E-04 makes it the **mandated** export shape and AC-14 names it a
 | # | Element | Type (XSD v1.0.4) | Req | Rep. | Carried by |
 |---|---|---|---|---|---|
 | 1 | `name` | `String100` | O | `0..1` | `location.name` |
-| 2 | `streetAddress` | `<structure>` | M | `1..U` | GAP — **F-5**; deferred → **item 16** (E-10), per D-84 |
+| 2 | `streetAddress` | `<structure>` | M | `1..U` | `location_address` (`0006` §2) — the location's unarchived rows (closed by `0006`, §5.4) |
 | 3 | `cashregister` | `<structure>` | M | `1..U` | `cash_register` — §6.3 |
 
 ### 6.3 `cashregister` — 4 children
@@ -455,8 +460,8 @@ Beyond AC-14's required scope. Covered because **J-19 (Z-report), J-20 (X-report
 * **No XML writer, no schema validation, no file naming.** D2. **E-10** owns all three, and it is
   now **roadmap item 16** — *"SAF-T Cash Register export — the statutory writer"*, Milestone 2, a
   **GA blocker** (added 2026-09-06, D-64, because this document found it had no item at all).
-* **No claim that the export is valid.** It is not, today: **F-4 through F-7** each still block a
-  mandatory element. **F-1, F-2, F-3 and F-8 were closed by migration `0002`** (§5.4) — including
+* **No claim that the export is valid.** It is not, today: **F-4, F-6 and F-7** each still block a
+  mandatory element. **F-1, F-2, F-3 and F-8 were closed by migration `0002`**, and **F-5 by `0006`** (§5.4) — including
   F-8, which was HIGH and would have been irrecoverable once a transaction was signed. What is
   proven is the `cashtransaction` subtree, which is what AC-14 asks for.
 * **No migration.** U-6 does not touch `db/migrations/**`. Every finding is routed.
@@ -480,3 +485,9 @@ Re-checked at the item-2b checkpoint, 2026-09-30, against `docs/CONTRACT.md` **v
 U-4d (merge `2cd1222`): F-9 (populated, still nullable), R-A (shape chosen by U-4a, `ctLine/vat` derivable)
 and §7's correction row (11009 derived from `correction_kind`, not stored) were brought up to the built
 code. Phase verification V-8 (2026-09-30) confirmed 16 mandatory elements + `ctLine` accounted for.
+
+Brought up to `db/migrations/0006_saft_master_data.sql` (item 16, build unit S-U-A, lane `saft`,
+2026-10-04; contract 1.10.0 at merge): F-5 closed and moved to §5.4; F-4 narrowed to the nullable
+`company.tax_registration_country` (now in §5.2) and `articles`; §6.1 `taxRegistrationCountry`,
+`streetAddress`, `vatCodeDetails`, `periods` and `basics` and §6.2 `streetAddress` re-pointed at their
+carriers. `PAYMENT_PREDEFINED` is not a schema finding here: it is an S5-1-family reading (D-304).
