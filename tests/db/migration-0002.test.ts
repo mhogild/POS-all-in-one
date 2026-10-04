@@ -199,12 +199,11 @@ describe('the migration itself', () => {
     const rows = await db.query<{ version: string }>(
       'SELECT version FROM schema_migrations ORDER BY version',
     );
-    expect(rows.map((r) => r.version)).toEqual([
+    // A prefix check, not an exact list (D-167): later migrations — item 3's catalogue, `o4`'s —
+    // append to this list and must not have to edit this test to do it.
+    expect(rows.map((r) => r.version).slice(0, 2)).toEqual([
       '0001_event_core',
       '0002_saft_and_replay_corrections',
-      // Every later migration applies after 0002 too; listed so the order assertion stays exact.
-      '0003_journal_immutability',
-      '0004_role_grants',
     ]);
   });
 
@@ -897,19 +896,14 @@ describe('R-2 / D-87 — 0002 refuses a database that already holds sales, and r
 
   it('MIGRATES an empty 0001 database, and records 0002', async () => {
     const db = await db0001();
-    expect((await migrate(db)).map((m) => [m.version, m.skipped])).toEqual([
+    // Prefix checks (D-167, as in `is recorded and is applied after 0001` above): later migrations
+    // append to both lists and must not have to edit this test to do it.
+    expect((await migrate(db)).map((m) => [m.version, m.skipped]).slice(0, 2)).toEqual([
       ['0001_event_core', true],
       ['0002_saft_and_replay_corrections', false],
-      ['0003_journal_immutability', false],
-      ['0004_role_grants', false],
     ]);
     const { versions, columns } = await snapshot(db);
-    expect(versions).toEqual([
-      '0001_event_core',
-      '0002_saft_and_replay_corrections',
-      '0003_journal_immutability',
-      '0004_role_grants',
-    ]);
+    expect(versions.slice(0, 2)).toEqual(['0001_event_core', '0002_saft_and_replay_corrections']);
     expect(columns.find((c) => c.column_name === 'training_id')?.data_type).toBe('boolean');
   });
 

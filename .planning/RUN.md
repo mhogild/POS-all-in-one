@@ -11,7 +11,7 @@
 | `proto` | checkout UI prototype (human direction 2026-09-15) | `lane/proto` · `../pos-worktrees/lane-proto` | `.planning/lanes/proto/BRIEF.md` | lane closed 2026-10-04 (workspace removed; U-P1 on `main`; UQ-1/UQ-2 still open) |
 | `catalogue` | item 3 — menu & catalogue | `lane/catalogue` · `../pos-worktrees/lane-catalogue` | `.planning/lanes/catalogue/BRIEF.md` | running |
 | `o4` | O-4 — DB-level journal immutability | `lane/o4` · `../pos-worktrees/lane-o4` | `.planning/lanes/o4/BRIEF.md` | lane closed 2026-10-04 (workspace removed; units 1–2 on `main`) — **O-4 itself still OPEN** |
-| `saft` | item 16 — SAF-T writer | `lane/saft` · `../pos-worktrees/lane-saft` | `.planning/lanes/saft/BRIEF.md` | running |
+| `saft` | item 16 — SAF-T writer | `lane/saft` · `../pos-worktrees/lane-saft` | `.planning/lanes/saft/BRIEF.md` | lane closed 2026-10-04 at brief exit; relaunch for schema units S-U-1…6 after `0005` lands |
 
 ## Merge queue
 | # | Lane · unit | Lane head | Integrated as | CI | State |
@@ -20,9 +20,11 @@
 | 2 | proto · U-P1 prototype; saft · U-1 harness; saft · U-2a contract stub (D-213 batch) | `ad01fb4` · `ecd7462` · `c9ac595` | `integrate/batch-2` | `37160928795` ✅ | merged → `main` `7a7f948` |
 | 3 | o4 · U-O4-2 role separation (alone: migration + contract) | `49e573e` (CI `37144134955`) | `integrate/o4-2` | `37191766595` ✅ | merged → `main` `e60a3da` |
 | 4 | saft · U-1b CI supply-chain hardening (alone: ci.yml) | `5d25fb8` (CI `37193139077`) | `integrate/saft-u1b` | `37196444044` ✅ | merged → `main` `81f6d8c` |
-| 5 | saft · U-2d SAF-T writer (alone: contract 1.9.0) | `d0e34d0` (CI `37193910452`) | `integrate/saft-u2d` | pending | integrating |
+| 5 | saft · U-2d SAF-T writer (alone: contract 1.9.0) | `d0e34d0` (CI `37193910452`) | `integrate/saft-u2d` | `37197171415` ✅ | merged → `main` `6aeb772` |
+| 6 | catalogue · U-C1 schema `0005` + U-C3 modifiers (U-C3 contains U-C1) | `d2e15af` · `6a88cce` | `integrate/catalogue-1` | pending | integrating — driver-run verifier on the integrated head |
 
 ## Log
+- 2026-10-04 — saft U-1b, U-2d merged (`81f6d8c`, `6aeb772`; contract 1.9.0); saft lane closed. Watcher back on (human). Integrating catalogue U-C1+U-C3; union merge duplicated D-160…D-168 — identical, later copy removed (D-217). Stale `.catalogue-test.lock` (empty, no holder, 15 h old) removed again.
 - 2026-10-04 — U-O4-2 merged (`e60a3da`). Lanes proto and o4 closed at the human's go-ahead (worktree workspaces removed; proto's two verify worktrees kept — they hold verifier screenshots). saft reached brief exit: U-1b and U-2d READY, integrating one at a time; schema units queued behind catalogue. catalogue: U-C1 renumbered to `0005` with grants in-lane (driver call, DC-15).
 - 2026-10-04 — Batch-2 merged (`7a7f948`). Integrating o4 U-O4-2 as `0004` / `1.8.0`; catalogue told its U-C1 becomes `0005` and must carry a grants block + PRIVILEGE_MATRIX entry.
 - 2026-10-03 — Batch-2 integrating (proto U-P1, saft U-1, U-2a; disjoint files, D-213). Driver cleared two hung vitest processes + a stale lock that had stalled lane catalogue ~1.5 days (resource rule sent 2026-10-01 after a low-memory event). Human approved o4 unit 2 (Q-O4-1) and accepted the PGlite-till limit as temporary, 2026-10-01.

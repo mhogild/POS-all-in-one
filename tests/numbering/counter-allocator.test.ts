@@ -429,6 +429,18 @@ describe('the mechanism is a counter row, not a sequence (P-D6)', () => {
     // the schema and this one did not — an asymmetry that would have made this half of the guard
     // report a system sequence from another schema and fail for the wrong reason, or, once the
     // application runs under a non-`public` search_path, miss the sequence it exists to catch.
+    //
+    // ⚠️ ONE EXACT, NAMED EXCEPTION (item 3, U-C1, D-169). The catalogue's two price-history tables
+    // order their rows by a `GENERATED ALWAYS AS IDENTITY` `seq` (frozen DDL, `.planning/menu-catalogue/
+    // PLAN.md` §2.1, AC-8). That is ordering, not numbering: a gap there loses nothing, nothing
+    // statutory reads it, and it is not `nr`. They are listed BY NAME, so any other sequence or
+    // identity column — above all one on a journal or numbering table — still turns this red.
+    const CATALOGUE_HISTORY_IDENTITIES = [
+      { table_name: 'catalogue_option_price', column_name: 'seq' },
+      { table_name: 'catalogue_variant_price', column_name: 'seq' },
+    ];
+    // (`information_schema.sequences` does not list an identity column's internal sequence, so the
+    // exception touches only the identity half below; this half is unchanged and stays empty.)
     const sequences = await db.query(
       `SELECT sequence_name FROM information_schema.sequences WHERE sequence_schema = 'public'`,
     );
@@ -436,9 +448,10 @@ describe('the mechanism is a counter row, not a sequence (P-D6)', () => {
 
     const identities = await db.query(
       `SELECT table_name, column_name FROM information_schema.columns
-        WHERE table_schema = 'public' AND is_identity = 'YES'`,
+        WHERE table_schema = 'public' AND is_identity = 'YES'
+        ORDER BY table_name, column_name`,
     );
-    expect(identities).toEqual([]);
+    expect(identities).toEqual(CATALOGUE_HISTORY_IDENTITIES);
 
     const [counter] = await db.query<{ data_type: string; column_default: string | null }>(
       `SELECT data_type, column_default FROM information_schema.columns

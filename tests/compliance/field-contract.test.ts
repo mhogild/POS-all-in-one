@@ -632,9 +632,9 @@ describe('AC-16 — docs/ERD.md exists and matches the schema', () => {
   it('renders as Mermaid so GitHub draws it and git diffs it', () => {
     const fences = [...ERD.matchAll(/```mermaid\n([\s\S]*?)```/g)].map((m) => at(m, 1));
     // Pinned exactly, not `>= 3`: under a floor, one whole diagram can be deleted silently, which
-    // is the same shrinking-population hole review found in the deferred check. Four diagrams —
-    // the whole schema, the journal core, the dimensions, the projections.
-    expect(fences.length, 'docs/ERD.md must carry exactly four erDiagram blocks').toBe(4);
+    // is the same shrinking-population hole review found in the deferred check. Five diagrams —
+    // the whole schema, the journal core, the dimensions, the projections, the catalogue (item 3).
+    expect(fences.length, 'docs/ERD.md must carry exactly five erDiagram blocks').toBe(5);
     for (const fence of fences) {
       expect(fence.trimStart().startsWith('erDiagram')).toBe(true);
     }
