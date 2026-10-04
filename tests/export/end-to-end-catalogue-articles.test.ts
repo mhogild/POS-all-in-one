@@ -13,8 +13,8 @@
  * number of distinct `ctLine/artID`s, so the unsold article is absent; no `artGroupID` anywhere.
  *
  * Test-data residue: catalogue `created_at` is the DB's real `now()`, so `dateOfEntry` here is the run
- * date, later than the fixed 2026-06-01 sales. Production cannot produce that ordering (an article id
- * exists before any line can carry it); neither gate checks it (v1.0.9 reads `dateOfEntry` unchecked).
+ * date, later than the fixed 2026-06-01 sales. Production should not produce that ordering (an article id
+ * exists before any line can carry it), barring clock skew between till and catalogue; neither gate checks it (v1.0.9 reads `dateOfEntry` unchecked).
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,6 +29,7 @@ import {
   type ArticleRow,
 } from '../../src/catalogue';
 import { asPaymentType, type MinorUnits } from '../../src/contract/types';
+import { copenhagenRendering } from '../../src/core/finalise';
 import type { DbDriver } from '../../src/db/port';
 import { PENDING_ADVISOR_MAPPING } from '../../src/export/mapping-defaults';
 import { productionMasterData } from '../../src/export/production-master-data';
@@ -203,7 +204,9 @@ describe(`AC-16.17 — provenance and minimisation of articles [${LEG}]`, () => 
     const r = parseXml(xml);
     for (const a of all(r, 'article')) {
       const id = child(a, 'artID')!;
-      expect(child(a, 'dateOfEntry'), id).toBe(master.articles!.get(id)!.dateOfEntry);
+      const row = catalogue.find((c) => c.artId === id);
+      expect(row, id).toBeDefined();
+      expect(child(a, 'dateOfEntry'), id).toBe(copenhagenRendering(row!.createdAt).transDate);
       expect(child(a, 'dateOfEntry')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     }
   });

@@ -103,7 +103,10 @@ export function toSaftArticle(row: ArticleRow): SaftArticle {
   };
 }
 
-/** Keyed by `artID`; a repeated id is the XSD `artIDKey` violated, so it throws (fail-closed, J-30). */
+/**
+ * Keyed by `artID`; a repeated id is the XSD `artIDKey` violated, so it throws (fail-closed, J-30).
+ * Exported for its unit test only — not public contract surface.
+ */
 export function toSaftArticles(rows: readonly ArticleRow[]): Map<string, SaftArticle> {
   const articles = new Map<string, SaftArticle>();
   for (const row of rows) {
