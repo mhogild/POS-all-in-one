@@ -2,7 +2,7 @@
 
 ## Now
 **Phase 2: A-U-1 and S-U-6 building in parallel** (S-U-A merged — `main` `29caa5b`, `0006`, contract 1.10.0, CI `37221356821`).
-- **A-U-1** articles adapter — `lane/saft-au1` off `origin/main` `29caa5b`; PLAN §6.2, D-309. No schema, no contract bump. Integrates first.
+- **A-U-1** articles adapter — **READY** (below) — `lane/saft-au1` off `origin/main` `29caa5b`; PLAN §6.2, D-309. No schema, no contract bump. Integrates first.
 - **S-U-6** `saft_event_type` NOT NULL — `lane/saft-su6` off `origin/main` `29caa5b`; PLAN §6.3, D-310. Migration `0007`, contract 1.11.0. Integrates alone, after A-U-1.
 - Unit branches carry no `.planning/` edits (R-9); own `npm ci` per worktree (R-10); one local test process at a time via a shared `mkdir` lock.
 - Left queued: **S-U-5** employee names (item 5). Dropped: S-U-4 (D-301).
@@ -28,7 +28,14 @@
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
-None open. **S-U-A merged** → `main` `29caa5b` (`0006_saft_master_data`, contract 1.10.0, CI `37221356821`).
+- **A-U-1 · SAF-T articles adapter (via catalogue `listArticles`)** — no migration, **no contract bump** (one current-state sentence in CONTRACT.md). **Integrate before S-U-6** (D-310/J-38); may batch with nothing that touches `src/export/**`, `tests/export/**` or `docs/{CONTRACT,SAFT-SUFFICIENCY}.md`.
+  - Unit branch **`lane/saft-au1`**, head **`04d3ad1`** (off `main` `29caa5b`; no `.planning/` files — R-9).
+  - Planning head: **`lane/saft`** at the commit carrying this line (PLAN §6.2, D-309).
+  - CI **`37227260769`** on `04d3ad1`: success — PGlite 81/81 files; **Postgres 17 as `pos_app` 81/81**; gate B EXECUTED on both legs on three files (E2E, DB-master-data, **catalogue-articles**), `violations=0`, `networkAttempts=[]`. (Run `37226515144` on `36f8fbc` was cancelled by the next push — proves nothing.)
+  - Review: APPROVE-WITH-NITS on `36f8fbc` (tautological dateOfEntry check, docstring, wording) → fixed → round 2 **APPROVE** on `04d3ad1`.
+  - Verify: **PASS** on `36f8fbc` (PGlite; catalogue built through its public services; GHOST is the only CAT gap; 4 referenced articles emitted incl. archived-but-sold and superseded; unsold/other-company absent; no `artGroupID`; dateOfEntry checked independently; gate A valid; rename-after-sale shows the current name, D-309/S5-10). Delta `36f8fbc..04d3ad1` is tests + a docstring only: review-approved and CI-green, not re-smoke-tested.
+  - Unproven: verifier ran PGlite only (Postgres proven by CI's tests).
+- **S-U-6** — review APPROVE (r2, `35a6fb4`), verify PASS (`e2bbfd9`; delta = test lexer + ERD comma); **CI `37227581513` on `35a6fb4` running** — READY entry follows when green.
 
 ## For the driver
 - **At S-U-A's integration:** `CLAUDE.md` *Current state* still says "Contract **v1.9.0**, migrations through `0005`" — becomes 1.10.0 / `0006` (or the renumbered file). Review nit 3.
