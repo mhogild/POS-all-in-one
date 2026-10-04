@@ -57,6 +57,7 @@ const DELTA_MAX = 999_999_999n;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const DA = {
+  companyNotFound: 'Firmaet findes ikke.',
   groupNotFound: 'Tilvalgsgruppen findes ikke.',
   optionNotFound: 'Tilvalget findes ikke.',
   productNotFound: 'Varen findes ikke.',
@@ -156,8 +157,23 @@ function canonicalTargetId(id: unknown, messageDa: string, what: string): string
   return id.toLowerCase();
 }
 
+/**
+ * The company exists, else `NOT_FOUND` (DC-17): uuid shape first, then existence, the same order and
+ * Danish message as `categories.ts`'s helper (not imported: this unit imports nothing from U-C2). Without
+ * it, an unknown company reached the INSERT and surfaced a raw FK error, and a malformed one a raw uuid
+ * cast error. The company row is read, never locked (DC-9).
+ */
+async function requireCompany(db: Db, companyId: string): Promise<void> {
+  if (!isUuid(companyId)) throw notFound(DA.companyNotFound, 'company', companyId);
+  const rows = await db.query<{ id: string }>('SELECT id FROM company WHERE id = $1', [companyId]);
+  if (rows.length !== 1) throw notFound(DA.companyNotFound, 'company', companyId);
+}
+
 /** The group, with the requested row lock. Missing or foreign → `NOT_FOUND`. */
 async function loadGroup(db: Db, companyId: string, groupId: string, lock: LockMode): Promise<GroupDbRow> {
+  // F-4: a malformed company id is answered like a foreign target, before the DB (a uuid cast error
+  // would be a raw DB error, and distinguishable).
+  if (!isUuid(companyId)) throw notFound(DA.groupNotFound, 'group', groupId);
   const id = canonicalTargetId(groupId, DA.groupNotFound, 'group');
   const rows = await db.query<GroupDbRow>(
     `SELECT id, name, min_select, max_select, archived_at
@@ -172,6 +188,9 @@ async function loadGroup(db: Db, companyId: string, groupId: string, lock: LockM
 
 /** The option row (no delta), with the requested row lock. Missing or foreign → `NOT_FOUND`. */
 async function loadOption(db: Db, companyId: string, optionId: string, lock: LockMode): Promise<OptionDbRow> {
+  // F-4: a malformed company id is answered like a foreign target, before the DB (a uuid cast error
+  // would be a raw DB error, and distinguishable).
+  if (!isUuid(companyId)) throw notFound(DA.optionNotFound, 'option', optionId);
   const id = canonicalTargetId(optionId, DA.optionNotFound, 'option');
   const rows = await db.query<OptionDbRow>(
     `SELECT id, group_id, art_id, name, archived_at
@@ -202,6 +221,9 @@ async function currentDelta(db: Db, companyId: string, optionId: string): Promis
 }
 
 async function loadProduct(db: Db, companyId: string, productId: string, lock: LockMode): Promise<ProductDbRow> {
+  // F-4: a malformed company id is answered like a foreign target, before the DB (a uuid cast error
+  // would be a raw DB error, and distinguishable).
+  if (!isUuid(companyId)) throw notFound(DA.productNotFound, 'product', productId);
   const id = canonicalTargetId(productId, DA.productNotFound, 'product');
   const rows = await db.query<ProductDbRow>(
     `SELECT id, archived_at
@@ -264,6 +286,7 @@ async function appendDelta(db: Db, companyId: string, optionId: string, delta: M
 }
 
 async function readGroups(db: Db, companyId: string, includeArchived: boolean): Promise<GroupDetail[]> {
+  if (!isUuid(companyId)) return []; // F-4: as listCategories does; never a raw uuid cast error
   const groups = await db.query<GroupDbRow>(
     `SELECT id, name, min_select, max_select, archived_at
        FROM catalogue_modifier_group
@@ -337,6 +360,7 @@ export async function createModifierGroup(
   assertMinWithinOptions(rule.min, options.length);
 
   return db.transaction(async (tx) => {
+    await requireCompany(tx, companyId);
     const id = randomUUID();
     await tx.query(
       `INSERT INTO catalogue_modifier_group (id, company_id, name, min_select, max_select)
