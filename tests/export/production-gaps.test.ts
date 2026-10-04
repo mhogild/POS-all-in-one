@@ -16,6 +16,11 @@
  * PAYMENT_PREDEFINED and no new code. PAYMENT_REF cannot fire in production today: it keys on the
  * tender's predefined code, which production leaves NULL (that is PAYMENT_PREDEFINED). QNT_MISSING and
  * NO_PAYMENT do not fire here because every line carries qnt and every transaction a tender.
+ *
+ * S-U-A (PLAN §6.1, AC-16.11): this file's database holds NO master-data rows in the `0006` tables, so
+ * the gap list is unchanged except that `PAYMENT_PREDEFINED`'s owner is `advisor` (J-24 / D-304): which
+ * predefined code a tender carries is an S5-1-family reading, not a schema gap. The seeded scenarios
+ * (AC-16.12) live in `production-master-data.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -56,8 +61,8 @@ const EXPECTED_GAPS: readonly SaftGap[] = [
   { code: 'F-5', element: 'auditfile/company/location/streetAddress', subject: `location ${LOCATION_B.id}`, owner: 'saft-schema' },
   { code: 'F-6', element: 'auditfile/company/employees/employee', subject: 'empID 1002', owner: 'item-5' },
   { code: 'FISCAL_YEAR', element: 'auditfile/header/fiscalYear', subject: company, owner: 'saft-schema' },
-  { code: 'PAYMENT_PREDEFINED', element: 'auditfile/company/basics/basic/predefinedBasicID', subject: 'paymentType 101', owner: 'saft-schema' },
-  { code: 'PAYMENT_PREDEFINED', element: 'auditfile/company/basics/basic/predefinedBasicID', subject: 'paymentType 201', owner: 'saft-schema' },
+  { code: 'PAYMENT_PREDEFINED', element: 'auditfile/company/basics/basic/predefinedBasicID', subject: 'paymentType 101', owner: 'advisor' },
+  { code: 'PAYMENT_PREDEFINED', element: 'auditfile/company/basics/basic/predefinedBasicID', subject: 'paymentType 201', owner: 'advisor' },
   { code: 'PERIODS', element: 'auditfile/company/periods/period', subject: company, owner: 'saft-schema' },
   { code: 'SOFTWARE_COMPANY_NAME', element: 'auditfile/header/softwareCompanyName', subject: company, owner: 'human' },
 ];
@@ -78,7 +83,7 @@ const productionSql: string[] = [];
 
 beforeAll(async () => {
   journal = await buildSignedJournal({ paymentPredefined: false });
-  const master = await productionMasterData(spy(journal.db, productionSql), REQUEST.companyId, SOFTWARE);
+  const master = await productionMasterData(spy(journal.db, productionSql), REQUEST, SOFTWARE);
   result = await exportSaft(journal.db, REQUEST, master, PENDING_ADVISOR_MAPPING);
 }, 120_000);
 
@@ -109,8 +114,8 @@ describe(`AC-16.4 — production composition returns named gaps, never XML [${LE
 });
 
 describe(`productionMasterData — no defaults, no names [${LEG}]`, () => {
-  it('supplies the software identity as given and nothing else', async () => {
-    const master = await productionMasterData(journal.db, REQUEST.companyId, SOFTWARE);
+  it('AC-16.11: with no master-data rows it supplies the software identity as given and nothing else', async () => {
+    const master = await productionMasterData(journal.db, REQUEST, SOFTWARE);
     expect(master).toEqual({ software: SOFTWARE });
     expect(master.software).not.toHaveProperty('softwareCompanyName');
   });
@@ -125,7 +130,7 @@ describe(`productionMasterData — no defaults, no names [${LEG}]`, () => {
 
   it('passes a caller-supplied softwareCompanyName through — that gap then closes, the others stay', async () => {
     const withName = { ...SOFTWARE, softwareCompanyName: 'TEST-ONLY Supplier ApS' };
-    const master = await productionMasterData(journal.db, REQUEST.companyId, withName);
+    const master = await productionMasterData(journal.db, REQUEST, withName);
     const r = await exportSaft(journal.db, REQUEST, master, PENDING_ADVISOR_MAPPING);
     if (r.kind !== 'gaps') throw new Error('expected gaps');
     const codes = [...new Set(r.gaps.map((g) => g.code))].sort();
@@ -134,7 +139,7 @@ describe(`productionMasterData — no defaults, no names [${LEG}]`, () => {
 
   it('refuses a company that does not exist, by name', async () => {
     await expect(
-      productionMasterData(journal.db, '018f7b00-0004-7000-8000-00000000dead', SOFTWARE),
+      productionMasterData(journal.db, { ...REQUEST, companyId: '018f7b00-0004-7000-8000-00000000dead' }, SOFTWARE),
     ).rejects.toThrow(/no company/);
   });
 });

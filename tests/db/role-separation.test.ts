@@ -70,7 +70,7 @@ const PRIVILEGE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   // Item 3, `0005_catalogue.sql`'s grants block (U-C1). No DELETE anywhere (archive, never delete);
   // price history is insert-only (DC-13); UPDATE is column-level, never an id, tenant key, art id,
   // created_at or parent foreign key (DC-16).
-  // `0006_catalogue_presentation.sql` (U-C7, RECONCILE-PROTO §6.1) adds column-level UPDATE on exactly
+  // `0007_catalogue_presentation.sql` (U-C7, RECONCILE-PROTO §6.1) adds column-level UPDATE on exactly
   // its new mutable columns: short_label, available, is_default. NOT `presentation` on
   // catalogue_modifier_group, which is set at create only (D-381); 7c proves that refusal.
   catalogue_category: { table: ['SELECT', 'INSERT'], updateColumns: ['name', 'sort_order', 'archived_at', 'short_label'] },
@@ -99,7 +99,19 @@ const PRIVILEGE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   // default does not check sequence privileges, so INSERT on the table suffices.
   catalogue_variant_price_seq_seq: { table: [] },
   catalogue_option_price_seq_seq: { table: [] },
+  // Item 16 (S-U-A), `0006_saft_master_data.sql`'s grants block: SAF-T master data is SELECT-only for
+  // pos_app (J-25 / D-305). Nothing in the app writes it yet; the export only reads it. A later admin
+  // unit widens this in its own migration (INSERT + column-level UPDATE, never DELETE).
+  // `company.tax_registration_country` rides on company's table-level UPDATE (0004), covered above.
+  accounting_period: { table: ['SELECT'] },
+  company_address: { table: ['SELECT'] },
+  fiscal_year: { table: ['SELECT'] },
+  location_address: { table: ['SELECT'] },
+  saft_basic: { table: ['SELECT'] },
 };
+
+/** S-U-A's SELECT-only master-data tables (AC-16.10). */
+const SAFT_MASTER_TABLES = ['company_address', 'location_address', 'fiscal_year', 'accounting_period', 'saft_basic'] as const;
 
 const PK: Record<JournalTable, string> = {
   journal_event: 'event_id',
@@ -427,6 +439,31 @@ describe(`AC-O4-7 — role separation (${LEG_TITLE})`, () => {
   });
 
   // -------------------------------------------------------------------------
+  // Item 16 (S-U-A, AC-16.10, J-25): the SAF-T master-data tables are SELECT-only for pos_app.
+  // INSERT, UPDATE and DELETE are refused by PRIVILEGE (42501) at the permission check, before any
+  // row or constraint is looked at, so the statements need no seeded master-data rows.
+  describe('7c (saft master data) — INSERT, UPDATE, DELETE refused by privilege; SELECT succeeds', () => {
+    for (const table of SAFT_MASTER_TABLES) {
+      for (const sql of [
+        `INSERT INTO ${table} (id) VALUES ('018f7b00-00c1-7000-8000-0000000000aa')`,
+        `UPDATE ${table} SET created_at = now()`,
+        `DELETE FROM ${table}`,
+      ]) {
+        it(sql, async () => {
+          await expectPrivilegeRefusal(sql, () => leg.app.query(sql));
+          expect(await journalState(leg.app)).toEqual(baseline);
+        });
+      }
+      it(`SELECT count(*) FROM ${table}`, async () => {
+        const [row] = await expectLegitimate(`${table} read`, () =>
+          leg.app.query<{ n: bigint }>(`SELECT count(*) AS n FROM ${table}`),
+        );
+        expect(row?.n).toBe(0n);
+      });
+    }
+  });
+
+  // -------------------------------------------------------------------------
   describe('7d — every legitimate application write still succeeds as pos_app', () => {
     it('the full graph insert (event, transaction, line, payment, receipt) landed as pos_app', async () => {
       // Done in setup, through the real write path, on the app handle.
@@ -515,7 +552,7 @@ describe(`AC-O4-7 — role separation (${LEG_TITLE})`, () => {
       const [row] = await expectLegitimate('schema_migrations read', () =>
         leg.app.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations'),
       );
-      expect(row?.n).toBe(6n);
+      expect(row?.n).toBe(7n);
     });
 
     it('the journal is still exactly the seeded graph', async () => {

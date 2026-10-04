@@ -140,9 +140,9 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 | `proto` | checkout UI prototype | **closed** — prototype merged; **UQ-1/UQ-2 still open** (heuristic findings only) (`apps/checkout-proto/`); real participant sessions are the human's (`.planning/checkout-prototype/SESSION-KIT.md`) |
 | `catalogue` | item 3 — menu & catalogue | build units U-C1…U-C5 merged (schema `0005`, modifiers, products/variants/prices, till view, `listArticles`, admin page — **localhost-only, no login until item 5**, human S-1-A); item 3 acceptance + SUMMARY pending; **KR1.3 unproven with real owners** |
 | `o4` | O-4 journal immutability | **lane closed** — units 1 (triggers) + 2 (role split, human-approved 2026-10-01) merged; **O-4 itself still OPEN** |
-| `saft` | item 16 — SAF-T writer | relaunched 2026-10-04 for schema units (`0006_saft_master_data` building); harness, CI hardening and the schema-free writer (`exportSaft`) merged — **production returns named gaps only, no real SAF-T file yet** |
+| `saft` | item 16 — SAF-T writer | schema unit S-U-A merged (`0006`: addresses, fiscal years/periods, `saft_basic`); writer, harness, CI hardening merged; A-U-1 (articles), S-U-6 next; S-U-5 waits on item 5 — **production still returns named gaps only, no real SAF-T file yet** |
 
-- Contract **v1.9.0**, migrations through `0005`. Lanes' merges each go through review + CI on an
+- Contract **v1.10.0**, migrations through `0006`. Lanes' merges each go through review + CI on an
   `integrate/*` branch; `main` only fast-forwards.
 - **Lane sessions need human clicks for every `git push`** (D-210) — that is deliberate.
 
@@ -178,7 +178,10 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 - **Node is 24 LTS**, not the 22 the plan first pinned (amended 2026-09-02; 22 is in maintenance).
   Do not "correct" it back.
 - **Wherever a plan names a SAF-T `1xxxx` code, check whether the element holds it or points at a
-  `basics` row.** It almost always points; plans got this wrong three times.
+  `basics` row.** It almost always points; plans got this wrong three times. Every code reference
+  (trans/line/payment/event/raise type) must point at a `basics` row, and `basicID` is unique across
+  types. **Fourth trap:** `ctLine/vat/vatCode` points at a `vatCodeDetail` row; `standardVatCode` holds
+  the code (25 % → `1`, 0 % → `0`) — Skattestyrelsen's own sample writes `25`; never copy the sample.
 - **The auto-commit hook was removed 2026-09-03 (D-1)** — a `Stop` hook that ran `git add -A`,
   committed `wip: auto-save` and **pushed**. No such commit has appeared since. If one does, the hook
   is back (check `~/.claude/settings.json`): remove it before running parallel worktrees.

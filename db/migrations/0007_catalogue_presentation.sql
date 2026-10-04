@@ -1,8 +1,9 @@
--- 0006_catalogue_presentation.sql: item 3, build unit U-C7 (RECONCILE-PROTO §6.1).
+-- 0007_catalogue_presentation.sql: item 3, build unit U-C7 (RECONCILE-PROTO §6.1).
 -- Catalogue tables ONLY. Additive: new nullable/defaulted columns, two partial unique indexes,
 -- column-level UPDATE grants (none for `presentation`: set at create only, D-381). No existing column altered, no row written, no non-catalogue table touched.
 -- Table-level SELECT/INSERT granted in 0005 already cover new columns; only UPDATE is column-level (DC-16).
--- Idempotent (applies twice). NUMBERED AT MERGE: `saft` may land schema first; renumber per R-2.
+-- Idempotent (applies twice). NUMBERED AT MERGE (R-2): drafted as `0006`; renumbered to `0007` because `saft`'s
+-- `0006_saft_master_data.sql` merged first. It applies after 0006, whose grants it does not touch.
 --
 -- Renumber sites (as 0005's header, re-grep; do not trust this list alone):
 --   1. this file's name and line 1 of this header;

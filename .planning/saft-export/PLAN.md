@@ -2,6 +2,7 @@
 
 **Level 2 artifact · ROADMAP item 16 · phase `/plan` · lane `saft` · branch `lane/saft`.** Owner: tech-lead.
 **Written:** 2026-10-01 · **Status:** DoR review 2026-10-01 **PASS-WITH-FIXES** (head `0bcb77e`); all ten fixes applied in place 2026-10-01 (D-200…D-202).
+**Amended 2026-10-04:** §6.1 — S-U-A build-ready spec (J-16…J-27; contract deltas to §4.2 and §4.4 named there, CONTRACT 1.10.0 at merge).
 **Inputs:** `.planning/saft-export/RESEARCH.md` (the facts) · `.planning/lanes/saft/BRIEF.md` ·
 ROADMAP row 16 *Done when* · D-190 (no SPEC; this plan restates the acceptance criteria) ·
 `.planning/LANES.md` R-1…R-8. **Decisions written by this plan:** D-191…D-202.
@@ -159,6 +160,7 @@ export interface SaftMasterData {
   readonly fiscalYear?: { readonly fiscalYear: string; readonly startDate: string; readonly endDate: string };
   readonly periods?: readonly SaftPeriod[];
   readonly company?: { readonly taxRegistrationCountry: string; readonly streetAddresses: readonly SaftAddress[] };
+  // ⚠️ AMENDED by S-U-A (J-22, §6.1): taxRegistrationCountry becomes optional (`?:`).
   readonly locationAddresses?: ReadonlyMap<string /* location.id */, readonly SaftAddress[]>;
   readonly employees?: ReadonlyMap<string /* empID */, SaftEmployeeDetail>;
   readonly articles?: ReadonlyMap<string /* artID */, SaftArticle>;
@@ -232,6 +234,7 @@ export function exportSaft(
 
 // src/export/production-master-data.ts — what today's schema can supply; everything else absent
 export function productionMasterData(db: Db, companyId: string, software: SaftSoftwareIdentity): Promise<SaftMasterData>;
+// ⚠️ AMENDED by S-U-A (J-26, §6.1): productionMasterData(db, req: Pick<SaftExportRequest, 'companyId' | 'fromDate' | 'toDate'>, software)
 ```
 
 `SaftSourceSnapshot` (rows as read: company, locations, registers with `register_id`, transactions
@@ -339,16 +342,286 @@ numbers + `CONTRACT_VERSION` (bumped at merge time) · `tests/compliance/saft-su
 
 | Unit | Scope | Closes gap | Coordinates with | DoR |
 |---|---|---|---|---|
-| **S-U-1** | `company`: `tax_registration_country`, `fiscal_year_start` (month-day); `company_address` / `location_address` tables (1..U, XSD address shape) | F-4, F-5, FISCAL_YEAR | — | ⏳ catalogue migration |
-| **S-U-2** | `accounting_period` (company_id, start/end date+time, number, desc) — periods are master data (D-197) | PERIODS | S-U-1 | ⏳ after S-U-1 |
-| **S-U-3** | `saft_basic` (company_id, basic_type, basic_id **UNIQUE per company across types**, predefined, desc) for types 05/12; backfill rule for NULL `transaction_payment.saft_predefined_basic_id` is a refusal, not a guess | BASIC_DESC, PAYMENT_PREDEFINED | `catalogue` if it models tenders / line types — whoever owns the vocabulary owns the rows | ⏳ after S-U-2; re-check catalogue's SPEC |
-| **S-U-4** | `vat_code` (code, rate, desc) — **only if** `catalogue`'s tax model doesn't already carry `vatCode`/`vatDesc` | (optional `vatDesc`) | `catalogue` | ⏳ conditional |
-| **S-U-5** | `employee`: `first_name`, `sur_name`, `date_of_entry`, `time_of_entry` (or item 5's staff table, whichever item 5 decides) — **personal data: S-3 check before real staff data flows** (D-196) | F-6 | **item 5** — its lane decides the table; this unit may become an adapter | ⏳ item 5 |
-| **S-U-6** | `journal_event.saft_event_type` **NOT NULL** (F-9), if item 7 hasn't already | — | `o4` (journal migrations) | ⏳ after `o4` trigger merges |
-| **A-U-1** | Articles **adapter** only: read `catalogue`'s article table into `SaftArticle` | CAT | `catalogue` owns the table | ⏳ catalogue article schema on `main` |
+| **S-U-1** | `company`: `tax_registration_country`, `fiscal_year_start` (month-day); `company_address` / `location_address` tables (1..U, XSD address shape) | F-4, F-5, FISCAL_YEAR | — | ⏳ catalogue migration → **folded into S-U-A (J-16)**; month-day **superseded** by a `fiscal_year` table (J-19) |
+| **S-U-2** | `accounting_period` (company_id, start/end date+time, number, desc) — periods are master data (D-197) | PERIODS | S-U-1 | ⏳ after S-U-1 → **folded into S-U-A (J-16)** |
+| **S-U-3** | `saft_basic` (company_id, basic_type, basic_id **UNIQUE per company across types**, predefined, desc) for types 05/12; backfill rule for NULL `transaction_payment.saft_predefined_basic_id` is a refusal, not a guess | BASIC_DESC, ~~PAYMENT_PREDEFINED~~ | `catalogue` if it models tenders / line types — whoever owns the vocabulary owns the rows | ⏳ after S-U-2; re-check catalogue's SPEC → **folded into S-U-A (J-16)**; no `predefined` column and **does not close PAYMENT_PREDEFINED** (J-23, J-24). Re-checked: catalogue (0005) models neither tenders nor line types, so the rows are this lane's |
+| **S-U-4** | `vat_code` (code, rate, desc) — **only if** `catalogue`'s tax model doesn't already carry `vatCode`/`vatDesc` | (optional `vatDesc`) | `catalogue` | ⏳ conditional → **DROPPED (J-17)** |
+| **S-U-5** | `employee`: `first_name`, `sur_name`, `date_of_entry`, `time_of_entry` (or item 5's staff table, whichever item 5 decides) — **personal data: S-3 check before real staff data flows** (D-196) | F-6 | **item 5** — its lane decides the table; this unit may become an adapter | ⏳ item 5 (unchanged, J-18) |
+| **S-U-6** | `journal_event.saft_event_type` **NOT NULL** (F-9), if item 7 hasn't already | — | `o4` (journal migrations) | ⏳ after `o4` trigger merges → **queued behind S-U-A's merge** (J-18): a journal table under `0003`'s triggers is a different risk class; kept isolated |
+| **A-U-1** | Articles **adapter** only: read `catalogue`'s article table into `SaftArticle` | CAT | `catalogue` owns the table | ⏳ catalogue article schema on `main` → **behind catalogue U-C4 `listArticles`** (J-18): the adapter reads through catalogue's reader, never its tables |
+| **S-U-A** | **S-U-1 + S-U-2 + S-U-3 in one migration** `0006_saft_master_data.sql` (final number at integration, R-2). Build-ready spec: **§6.1** | F-5, FISCAL_YEAR, PERIODS, BASIC_DESC; F-4 **narrowed** (address + country) | — | ✅ **§6.1 DoR** (pending the independent plan check named there) |
 
 After all of them, AC-16.4's expected gap set is empty except `SOFTWARE_COMPANY_NAME` (the human's)
-and whatever S-5 returns — that is the honest end state of *Done when*.
+and whatever S-5 returns — that is the honest end state of *Done when*. *(Amended by J-24:
+`PAYMENT_PREDEFINED` also stays until the S5-1 tender→12xxx reading is answered and a payment writer
+records it — it is an S-5 dependency, not a schema gap.)*
+
+### 6.1 S-U-A — build-ready spec (amendment 2026-10-04, tech-lead; decisions J-16…J-27)
+
+**One coder, one worktree, branch `lane/saft-sua`.** No production code is written by this plan.
+Every judgement below is recorded as a **J-id** (the D-range D-190…D-209 is exhausted; the lane lead
+asked for J-ids, and none goes into `DECISIONS.md` until the driver numbers them).
+
+#### 6.1.1 Decisions
+
+| J | Decision | Why / alternative | Conf. | Reversal cost |
+|---|---|---|---|---|
+| **J-16** | One schema unit **S-U-A** = S-U-1 + S-U-2 + S-U-3, one migration `0006_saft_master_data.sql`. *(Lane lead's call, recorded.)* | R-2 permits one open schema branch per lane; three serial migrations = three driver round-trips with the lane idle. Alt: three units. | high | low (unmerged) |
+| **J-17** | **S-U-4 dropped.** `catalogue_product/variant.vat_code` (`'1'`/`'0'`, 0005) already is the `standardVatCode`; the writer mints `vatCode` `VAT<bp>` (D-199); `vatDesc` is optional and closes no gap. *(Lane lead's call.)* | Alt: a `vat_code` table for an optional element. | high | low (additive table later) |
+| **J-18** | **S-U-6** queued behind S-U-A's merge (journal table under `0003` triggers — different risk class). **S-U-5** queued on item 5. **A-U-1** queued on catalogue U-C4 `listArticles` (adapter reads through catalogue's reader, not its tables). *(Lane lead's call.)* | — | high | nil |
+| **J-19** | **Fiscal year is a table of declared years**, `fiscal_year (company_id, fiscal_year String9, start_date, end_date)`, not a start month-day. The export uses the **one** row whose `[start_date, end_date]` contains the **whole** request window. None, or a window that spans two years → `fiscalYear` **absent** → gap `FISCAL_YEAR` (never a computed year). *(Review fix 4.)* Both causes give the **same** gap (subject `company <cvr>`). Telling them apart is **not cheap**: `assembleSaft` raises the gap from an absent field, and `productionMasterData` has no gap channel, so it would need a new field or code (a contract widening). This is a stated limitation. The remedy for a window across two years is to **split the export per fiscal year** (one file per year, v1.0.9's `_x_y` numbering). That remedy is **out of scope** for S-U-A; until then the caller narrows the window. Two or more rows that each contain the window (overlapping master data, which plain SQL cannot exclude without an extension) → `productionMasterData` throws a plain `Error` naming the company and window (the existing "no company" pattern; no refusal-rule widening). | A month-day cannot express a first or changed (*omlagt*) fiscal year, and it would **mint** the `fiscalYear` label — a value nobody entered. The header holds exactly one `fiscalYear` (XSD:35-37), so "the window must lie in one year" is the schema's structure, not a legal reading. Alt: derive from the request (rejected by D-197). | high | low before merge; one migration after |
+| **J-20** | **Periods are `accounting_period`, independent of `fiscal_year`** (no FK between them). Emitted: every row of the company that **overlaps the window by date** (`start_date <= toDate AND end_date >= fromDate`), ordered `(start_date, start_time, id)`. Zero rows → `periods` absent → gap `PERIODS`; coverage of every exported instant stays the assembler's existing check (`assemble.ts` `periods()`). | Independence keeps the `FISCAL_YEAR` and `PERIODS` gaps from masking each other. Alt: FK to `fiscal_year` and emit that year's periods — couples two gaps and needs a cross-table CHECK plain SQL can't express. | med-high | low |
+| **J-21** | **Addresses** are `company_address` and `location_address`, 1..U each, columns = XSD address children with their facets as `CHECK`s (§6.1.2). Optional children are nullable and `CHECK (char_length BETWEEN 1 AND n)`, so `''` is unstorable (O-2). `country` is `CHECK (~ '^[A-Z]{2}$')`; the **enumeration** authority stays `SAFT_COUNTRY_CODES` in `src/export/xml.ts` (252 values, already enforced at serialisation) — not transcribed into SQL a second time. Tenant: composite FK `(company_id, location_id) → location (company_id, id)` backed by a new **unique index** on `location (company_id, id)` (spiked on PGlite 2026-10-04: cross-tenant attach refused `23503`, idempotent re-run, index undroppable while the FK depends on it `2BP01`). **Archive, never delete:** `archived_at`; the export emits **unarchived** rows only. | Limitation, stated: SAF-T addresses carry no validity dates, so a re-export of an old window shows the **current** address. Recorded as an advisor candidate (§6.1.8), not a stop. Alt: emit archived rows too (misleading 1..U list). | med | low |
+| **J-22** | **`company.tax_registration_country`** is a **nullable** column added by `ALTER TABLE … ADD COLUMN IF NOT EXISTS` with **no default** — a `'DK'` default would be a fabricated fact, and `company` rows already exist (every test seed). Because it is nullable and `taxRegistrationCountry` is mandatory, it enters `SAFT-SUFFICIENCY.md` §5.2's nullable-mandatory register under **F-4**. **Contract widening (named):** `SaftMasterData.company.taxRegistrationCountry` becomes **optional** (`?:`), and `assembleSaft` reports the country gap and the address gap **independently**. Without it, a company with addresses but no country would be reported as missing its address too — a false gap. | Alt: keep §4.2 frozen and accept the false F-4 address gap (rejected: reporting must be faithful). Alt: a 1:1 profile table — same widening needed, one more table. `SaftMasterData` is not a seam type (§5), so U-2b/U-2e are not re-opened; `assemble.ts` changes get the assembler's reviewer focus. | high | low |
+| **J-23** | **`saft_basic`** holds **operator-entered `basicDesc` for basic types `05` (lineType) and `12` (paymentType) only**, `UNIQUE (company_id, basic_id)` — unique **across** types, as v1.0.9 looks a row up by `basicID` alone (O-20 broadened). **No `predefined_basic_id` column:** the 12xxx code lives per payment on `transaction_payment.saft_predefined_basic_id` (CONTRACT §4.2), and type 05 has no predefined domain; a second store would be a second source of truth. `basic_id` also `CHECK (basic_id !~ '^1[0-4][0-9]{3}$')` — the AC-16.6 pointer rule, enforced at rest. No `archived_at` (a pointer in a 5-year record must keep its description). Types 11/13 keep their `basicDesc` from the S-5 mapping table. *(Corrected, review fix 5.)* `saft_basic` rows **never create** `basic` rows. They are only **looked up** by journal pointers (`assemble.ts:675` lineType, `:748` paymentType), so an unreferenced row never reaches the file, and `BASIC_ID_COLLISION` can come only from journal pointers colliding across types. The `UNIQUE (company_id, basic_id)` rule stands, because v1.0.9 looks a row up by `basicID` alone, so a `basicID` can carry only one description. | Alt: store `predefined` and let it fill NULL journal columns — that is the guess D-197 forbids (J-24). | high | low (additive column later) |
+| **J-24** | **S-U-A does not close `PAYMENT_PREDEFINED`.** The writer never substitutes anything for a NULL `transaction_payment.saft_predefined_basic_id`; which 12xxx a tender carries is an **S5-1-family reading**, and writing it is a payment writer's job (item 4 cash, item 10 card). The gap's **owner moves `saft-schema` → `advisor`** (in `assemble.ts`, an existing `SaftGapOwner` value — no union widening), because no schema unit of this lane can close it any more. | Alt: owner `item-10` (only card); `item-4` is not in the union (would be a widening). | med-high | trivial |
+| **J-25** | **Grants: `pos_app` gets `SELECT` only** on all five new tables. Nothing in the app writes them yet; the export only reads. Tests seed through `ownerFor(db)` (`tests/support/db-handles.ts`; the PG leg's owner is `pos_owner`, PGlite's is the one superuser) — the pattern U-2d already uses for tamper writes. Production rows can today only be entered through the owner/migration login (operational). The future master-data admin unit widens grants **in its own migration**: `INSERT` + column-level `UPDATE` (never `id`, `company_id`, `basic_id`, `created_at`), **never `DELETE`**. `company.tax_registration_country` inherits `pos_app`'s existing table-level `UPDATE` on `company` (`0004`, applied, not editable) — accepted: `company` is already app-maintained master data. | Least privilege. Alt: SELECT+INSERT now, mirroring `company` — grants a write path no code uses. | high | low (a later grants block) |
+| **J-26** | **`productionMasterData` signature** becomes `productionMasterData(db, req: Pick<SaftExportRequest, 'companyId' \| 'fromDate' \| 'toDate'>, software)` — the fiscal year and periods depend on the window (J-19, J-20). Passing one request object keeps `companyId` and window from disagreeing; a stale string caller fails `tsc` loudly. **Contract change to §4.4** plus J-22's §4.2 widening → **CONTRACT 1.10.0, numbered at merge (R-2)**: unlike catalogue's `0005` (no bump; it touched no contract entity), S-U-A adds a column to `company`, a CONTRACT §3 entity, and changes a public composition function named in the 1.9.0 paragraph. | Alt: optional 4th param — a caller that forgets it silently loses the fiscal year. | high | low |
+| **J-27** | **Escalation screen: no S-1…S-6 stop in S-U-A.** S-3 (addresses): a sole proprietor's business address can be personal data → **note, not stop** — operator-entered business master data that SAF-T requires by statute, published in CVR, read only by the export to the authority, and **no real data flows in this unit** (TEST-ONLY seeds only). The check is bundled with S-U-5's S-3 check before real customer data is onboarded. No S-5 reading is made: J-19 is XSD structure; J-21's "current address" limitation is an advisor candidate. The supplier's legal name stays the human's (B-saft-2); every test value is `TEST-ONLY`. | — | high | nil |
+
+#### 6.1.2 The migration — `db/migrations/0006_saft_master_data.sql`
+
+In `0005`'s style: header with purpose, the **renumber-site list** (§6.1.5 item 1, transcribed into the
+header like `0005`'s), rules (plain SQL, idempotent, PGlite + PG 17 byte-identical, no row inserted,
+updated or deleted), and **numbered sections** `§1…§6` (`SAFT-SUFFICIENCY.md` §5.4's test requires a
+migration section per resolved finding). DDL, normative — the coder may only add comments:
+
+```sql
+-- §1 company: the tax registration country (F-4). Nullable, NO DEFAULT (J-22).
+ALTER TABLE company
+    ADD COLUMN IF NOT EXISTS tax_registration_country text CHECK (tax_registration_country ~ '^[A-Z]{2}$');
+
+-- §2 addresses (F-4 streetAddress, F-5). XSD v1.0.4 :97-107 (company), :323-334 (location).
+CREATE UNIQUE INDEX IF NOT EXISTS location_company_id_id_key ON location (company_id, id);
+
+CREATE TABLE IF NOT EXISTS company_address (
+    id                          uuid        PRIMARY KEY,
+    company_id                  uuid        NOT NULL REFERENCES company (id),
+    streetname                  text        NOT NULL CHECK (char_length(streetname) BETWEEN 1 AND 100),
+    number                      text        NOT NULL CHECK (char_length(number) BETWEEN 1 AND 20),
+    building                    text        CHECK (char_length(building) BETWEEN 1 AND 20),
+    additional_address_details  text        CHECK (char_length(additional_address_details) BETWEEN 1 AND 100),
+    city                        text        NOT NULL CHECK (char_length(city) BETWEEN 1 AND 50),
+    postal_code                 text        NOT NULL CHECK (char_length(postal_code) BETWEEN 1 AND 20),
+    region                      text        CHECK (char_length(region) BETWEEN 1 AND 50),
+    country                     text        NOT NULL CHECK (country ~ '^[A-Z]{2}$'),
+    sort_order                  integer     NOT NULL CHECK (sort_order >= 0),
+    archived_at                 timestamptz,
+    created_at                  timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (company_id, id)
+);
+CREATE INDEX IF NOT EXISTS company_address_company_idx ON company_address (company_id, sort_order);
+
+CREATE TABLE IF NOT EXISTS location_address (
+    id                          uuid        PRIMARY KEY,
+    company_id                  uuid        NOT NULL REFERENCES company (id),
+    location_id                 uuid        NOT NULL,
+    streetname                  text        NOT NULL CHECK (char_length(streetname) BETWEEN 1 AND 100),
+    number                      text        NOT NULL CHECK (char_length(number) BETWEEN 1 AND 20),
+    building                    text        CHECK (char_length(building) BETWEEN 1 AND 20),
+    additional_address_details  text        CHECK (char_length(additional_address_details) BETWEEN 1 AND 100),
+    city                        text        NOT NULL CHECK (char_length(city) BETWEEN 1 AND 50),
+    postal_code                 text        NOT NULL CHECK (char_length(postal_code) BETWEEN 1 AND 20),
+    region                      text        CHECK (char_length(region) BETWEEN 1 AND 50),
+    country                     text        NOT NULL CHECK (country ~ '^[A-Z]{2}$'),
+    sort_order                  integer     NOT NULL CHECK (sort_order >= 0),
+    archived_at                 timestamptz,
+    created_at                  timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (company_id, id),
+    FOREIGN KEY (company_id, location_id) REFERENCES location (company_id, id)
+);
+CREATE INDEX IF NOT EXISTS location_address_location_idx ON location_address (company_id, location_id, sort_order);
+
+-- §3 fiscal year (FISCAL_YEAR). XSD :35-37. J-19.
+CREATE TABLE IF NOT EXISTS fiscal_year (
+    id           uuid        PRIMARY KEY,
+    company_id   uuid        NOT NULL REFERENCES company (id),
+    -- TD v1.5.3 l.466-467: 'YYYY' or 'YYYY-YYYY'; fits String9 (XSD :35) by construction (review fix 3).
+    fiscal_year  text        NOT NULL CHECK (fiscal_year ~ '^[0-9]{4}(-[0-9]{4})?$'),
+    -- PG accepts 'infinity' and BC dates; v1.0.9 _check_date flags BC (review fix 1).
+    start_date   date        NOT NULL CHECK (isfinite(start_date) AND start_date >= '0001-01-01'),
+    end_date     date        NOT NULL CHECK (isfinite(end_date) AND end_date >= '0001-01-01'),
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    CHECK (end_date >= start_date),
+    UNIQUE (company_id, id),
+    UNIQUE (company_id, fiscal_year),
+    UNIQUE (company_id, start_date)
+);
+
+-- §4 accounting periods (PERIODS). XSD :227-240. J-20.
+CREATE TABLE IF NOT EXISTS accounting_period (
+    id             uuid        PRIMARY KEY,
+    company_id     uuid        NOT NULL REFERENCES company (id),
+    period_number  smallint    CHECK (period_number BETWEEN 0 AND 999),          -- Nonnegativeinteger3
+    period_desc    text        CHECK (char_length(period_desc) BETWEEN 1 AND 50), -- String50
+    start_date     date        NOT NULL CHECK (isfinite(start_date) AND start_date >= '0001-01-01'),
+    -- PG time accepts '24:00:00'; Python's time (v1.0.9) rejects hour 24 (review fix 1).
+    start_time     time        NOT NULL CHECK (extract(second from start_time) = floor(extract(second from start_time))
+                                               AND start_time < '24:00:00'),
+    end_date       date        NOT NULL CHECK (isfinite(end_date) AND end_date >= '0001-01-01'),
+    end_time       time        NOT NULL CHECK (extract(second from end_time) = floor(extract(second from end_time))
+                                               AND end_time < '24:00:00'),
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    CHECK ((end_date, end_time) >= (start_date, start_time)),
+    UNIQUE (company_id, id),
+    UNIQUE (company_id, start_date, start_time)
+);
+
+-- §5 basicDesc for basic types 05 and 12 (BASIC_DESC). XSD :294-313. J-23.
+CREATE TABLE IF NOT EXISTS saft_basic (
+    id          uuid        PRIMARY KEY,
+    company_id  uuid        NOT NULL REFERENCES company (id),
+    basic_type  text        NOT NULL CHECK (basic_type IN ('05', '12')),
+    basic_id    text        NOT NULL CHECK (char_length(basic_id) BETWEEN 1 AND 36
+                                            AND basic_id !~ '^1[0-4][0-9]{3}$'),
+    basic_desc  text        NOT NULL CHECK (char_length(basic_desc) BETWEEN 1 AND 999),
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (company_id, id),
+    UNIQUE (company_id, basic_id)          -- ACROSS types (v1.0.9 looks up by basicID alone)
+);
+
+-- §6 grants: DO $grants$ block in 0005's shape, NOTICE/EXCEPTION texts say "saft master-data grants"
+-- (number-free), GRANT SELECT ON company_address, location_address, fiscal_year, accounting_period,
+-- saft_basic TO pos_app;  — and nothing else (J-25). No REVOKEs, no default privileges (those are 0004's).
+```
+
+Notes for the coder: `date` and `time` read as strings on both drivers already (`src/db/pglite.ts` /
+`postgres.ts` parsers; `time` has no parser and arrives `HH:MM:SS`) — assert the exact shape on both
+legs, don't add parsers. All PKs are client-minted `uuid` (no identity, so no sequence enters the
+privilege matrix). The only `ALTER TABLE` form is `ADD COLUMN IF NOT EXISTS`, which both migration
+parsers (`field-contract.test.ts` / `saft-sufficiency.test.ts` `applyAlters`) already model.
+
+#### 6.1.3 `productionMasterData` (J-19…J-26)
+
+`src/export/production-master-data.ts`, signature per J-26. All reads via `appendOnly(db).query`,
+parameterised, deterministic `ORDER BY`. **No SQL text may contain `employee` or the word `name`**
+(the existing `production-gaps.test.ts` spy asserts it), and **no `1xxxx`-shaped literal** anywhere in
+the file, comments included (AC-16.7 grep).
+
+| Read | Maps to `SaftMasterData` | Absent when |
+|---|---|---|
+| `company` `id, tax_registration_country` by `id` (zero rows → existing `Error`) | `company.taxRegistrationCountry` (omitted when NULL) | — |
+| `company_address` unarchived, `ORDER BY sort_order, id` | `company.streetAddresses` (optional children omitted when NULL, never `''`) | `company` is **absent** iff country NULL **and** zero addresses; otherwise present with whichever it has (J-22) |
+| `location_address` unarchived, `ORDER BY location_id, sort_order, id` | `locationAddresses` map `location_id → SaftAddress[]` | zero rows → absent (a location with no rows → F-5 for it, as today) |
+| `fiscal_year` with `start_date <= $from::date AND end_date >= $to::date` | `fiscalYear {fiscalYear, startDate, endDate}` | 0 rows → absent; ≥ 2 → `Error` (J-19) |
+| `accounting_period` overlapping the window by date, `ORDER BY start_date, start_time, id` | `periods` (`periodNumber` as `String(n)` when non-NULL; `periodDesc` omitted when NULL) | 0 rows → absent |
+| `saft_basic` `ORDER BY basic_type, basic_id` | `basicDesc {lineType: 05 rows, paymentType: 12 rows}` | 0 rows → absent |
+
+`employees`, `articles`, `vatDesc` stay absent. `software` passes through unchanged. **No defaults,
+anywhere.** It does not open its own transaction (unchanged; residue: master data read outside
+`exportSaft`'s `REPEATABLE READ` — negligible for operator data, noted).
+
+**`assemble.ts` changes (and only these):** (a) `companyMaster()` — country gap and address gap fire
+independently (J-22); `company` absent still fires both. (b) `PAYMENT_PREDEFINED` owner `'advisor'` (J-24).
+**`types.ts`:** `taxRegistrationCountry?: string` in `SaftMasterData.company` (J-22), and the
+`productionMasterData` doc comment. Nothing else in `src/export/` changes.
+
+#### 6.1.4 Acceptance criteria (spec-ref: AC-16.3, AC-16.4, AC-16.6, AC-16.7 + new AC-16.9…16.14)
+
+| AC | Criterion | Falsified by |
+|---|---|---|
+| **AC-16.9** | Schema, both legs: the five tables and the column exist; for **every** CHECK in §6.1.2 a boundary value is accepted and the first out-of-facet value is refused `23514` (incl. `''` in each optional text column, `'dk'`/`'DNK'` country, `basic_type '11'`, `basic_id '12001'`, reversed FY/period, `12:00:00.5`; **review fixes 1/3:** `'infinity'`, `'-infinity'` and a BC date `'0001-12-31 BC'` in each of the four date columns, `'24:00:00'` in both time columns, `fiscal_year` `'26'` / `'2026/27'` / `'2026-'` / `'FY2026'` refused while `'2026'` and `'2025-2026'` are accepted); a `location_address` pointing at another company's location is refused `23503`; one `basic_id` as both `05` and `12` in one company is refused `23505`, but accepted across two companies; re-executing the raw file on a migrated DB is a no-op. | Any expected refusal accepted, or any boundary refused. |
+| **AC-16.10** | Least privilege: `PRIVILEGE_MATRIX` gives each new table exactly `['SELECT']`; on the PG leg `INSERT`, `UPDATE`, `DELETE` on each are refused `42501` as `pos_app`, `SELECT` succeeds. | 7a matrix mismatch, or a write executes as `pos_app`. |
+| **AC-16.11** | No default: on a DB with **no** master-data rows, `productionMasterData` returns exactly `{ software }`, and the production gap list equals today's `EXPECTED_GAPS` with only `PAYMENT_PREDEFINED`'s owner changed to `advisor`. | Any extra field, or any other gap difference. |
+| **AC-16.12** | With master data seeded via the owner (country, ≥1 company address, an address per location, one FY containing `REQUEST`'s window, periods covering every exported instant, `saft_basic` for `article`/05 and `101`,`201`/12), the gap list is **exactly** CAT ×2 (`BUN`, `COFFEE`), F-6 ×1 (`1002`), PAYMENT_PREDEFINED ×2 (owner `advisor`), SOFTWARE_COMPANY_NAME ×1. Partial-seed table, one test each: country only → F-4 `streetAddress` only; addresses only → F-4 `taxRegistrationCountry` only; one location addressed → F-5 for the other only; window across two FYs → FISCAL_YEAR; two overlapping FYs containing the window → `Error`; a period hole over one sale → PERIODS with that sale's subject; an archived-only company address → F-4 `streetAddress`. | Any case's gap set differs by one entry. |
+| **AC-16.13** | XML from DB master data: seeded DB + `buildSignedJournal({ paymentPredefined: true })` + TEST-ONLY employees/articles + TEST-ONLY software name → `kind: 'xml'`; **gate A** valid; **gate B** (CI) zero findings outside the D-199 allow-list, `networkAttempts=[]`; **provenance**: every `company/streetAddress`, `location/streetAddress`, header `fiscalYear/startDate/endDate`, `periods/period` and 05/12 `basicDesc` value equals the **DB seed**, whose labels (`TEST-ONLY DB-…`) differ from `TEST-ONLY-master-data.ts`'s, so a value from the fixture is detectable. | Gate A/B failure, a network attempt, or any of those values matching the fixture instead of the DB. |
+| **AC-16.9b** | *(review fix 7)* A stored country that passes the DB regex but is not in XSD `Countrycode`, `'XX'` (once in `company.tax_registration_country`, once in an address `country`), produces **no file**: `exportSaft` rejects with the serializer's **existing `TypeError`** (`src/export/xml.ts:393`, `malformed`, J-7). It is not a `SaftExportError`: no refusal rule matches, and none is added. | XML returned, or a different error. |
+| **AC-16.14** | Hygiene: `productionMasterData` SQL never names `employee`/`name`; `npm run lint:append-only` green; AC-16.6 XPath and AC-16.7 grep still green; `tsc` clean. | Any of them red. |
+
+#### 6.1.5 R-2 drag-along — every site, same unit
+
+1. **Migration header** lists these renumber sites (like `0005`'s): file name + header line 2;
+   `tests/db/migrate.test.ts` both applied lists (`skipped: false` / `true`) and the
+   `schema_migrations` count (`6n`); `tests/db/role-separation.test.ts` comment above the new matrix
+   entries and 7d's count (`6n`); `docs/ERD.md` header "checked against", the new tables' section
+   sentence and Provenance; `docs/CONTRACT.md` "In code" list. *Re-grep for the old number and the count.*
+2. `tests/db/migrate.test.ts`: `EXPECTED_TABLES` + `accounting_period`, `company_address`,
+   `fiscal_year`, `location_address`, `saft_basic` (sorted); the raw-`0001` idempotence test's filter
+   (today `!t.startsWith('catalogue_')`) must also exclude the five — use a named set of later-migration
+   tables, not another prefix.
+3. `tests/db/role-separation.test.ts`: five `{ table: ['SELECT'] }` entries; 7c statements per AC-16.10;
+   7d count `6n`.
+4. `docs/ERD.md`: **26 → 31 tables**; §1 relationship lines + "Twenty-two … joined by foreign keys"
+   prose recounted; §3 dimensions diagram gains the five entities with **every** column and
+   `COMPANY.tax_registration_country` (keep **five** mermaid fences — `field-contract.test.ts` pins 5);
+   `erd-tables` list + five rows (SAF-T element each feeds); §6 "No `basics` table" / "No addresses"
+   bullets rewritten to what remains.
+5. `docs/SAFT-SUFFICIENCY.md` + `tests/compliance/saft-sufficiency.test.ts`: §6.1 rows
+   `taxRegistrationCountry` → `company.tax_registration_country`, `streetAddress` → `company_address`,
+   `periods` → `accounting_period`, `basics` → `saft_basic` (+ synthesised 11/13 rows from the journal and
+   the S-5 mapping); §6.2 `streetAddress` → `location_address`; §5.2 register + row
+   `taxRegistrationCountry` on `company` / `company.tax_registration_country` / **F-4**; **F-5 closes**:
+   leaves §5, enters the `saft-resolved` table (`0006 §2`) whose heading generalises beyond `0002`, and the
+   test's pinned resolved list becomes `['F-1','F-2','F-3','F-5','F-8']` with a schema tie
+   (`location_address` exists); **F-4 narrows** (remaining: `articles` → A-U-1, nullable country) —
+   its row is rewritten, not deleted. `vatCodeDetails` may move to `transaction_line.tax_rule` (writer-
+   synthesised, D-199) in the same edit.
+6. `tests/export/production-gaps.test.ts`: new signature; owner change; the seeded scenarios of AC-16.12.
+7. `docs/CONTRACT.md`: §3 `company` row + `tax_registration_country` (`0006`); a **Changed in 1.10.0**
+   paragraph (S-U-A: five SAF-T master-data tables, SELECT-only for `pos_app`; `productionMasterData`
+   signature; `SaftMasterData.company.taxRegistrationCountry` optional). *(Review fix 9.)* It must say plainly that
+   the `productionMasterData` signature change **breaks callers**: the second parameter goes from
+   `companyId: string` to a request object. The only callers today are tests. `src/contract/types.ts`
+   `CONTRACT_VERSION = '1.10.0'` — both renumbered at merge (R-2).
+8. **Not touched:** `0001`–`0005` (applied, checksummed), `.github/workflows/*`, `package.json`.
+
+#### 6.1.6 Files
+
+**New:** `db/migrations/0006_saft_master_data.sql` · `tests/export/master-data-schema.test.ts`
+(AC-16.9) · `tests/export/production-master-data.test.ts` (AC-16.11/12 partial-seed table, AC-16.14) ·
+`tests/export/end-to-end-db-master.test.ts` (AC-16.13, gates A+B) ·
+`tests/export/fixtures/TEST-ONLY-db-master-data.ts` (seeds via `ownerFor`, `TEST-ONLY DB-…` labels).
+**Changed:** `src/export/production-master-data.ts` · `src/export/types.ts` · `src/export/assemble.ts` ·
+`tests/export/assemble.test.ts` · `tests/export/production-gaps.test.ts` · `tests/db/migrate.test.ts` ·
+`tests/db/role-separation.test.ts` · `tests/compliance/saft-sufficiency.test.ts` ·
+`docs/SAFT-SUFFICIENCY.md` · `docs/ERD.md` · `docs/CONTRACT.md` · `src/contract/types.ts`.
+**Shared files (R-2), flag in STATUS:** the migration, `migrate.test.ts`, `role-separation.test.ts`,
+`ERD.md`, `CONTRACT.md` + `CONTRACT_VERSION`, `SAFT-SUFFICIENCY.md` + its test. Integrates **alone** (D-213).
+
+#### 6.1.7 Tests, gates, verifier smoke
+
+- **Local:** `npx tsc --noEmit`; `npx vitest run tests/export tests/db tests/compliance` on PGlite;
+  `npm run lint:append-only`. Gate B skips loudly locally unless `PYTHON_V109` is set.
+- **CI:** both legs green on the exact head; gate B **executed** on PGlite and Postgres 17 (`pos_app`);
+  role-separation 7a/7c on the PG leg (the only place AC-16.10 is real — PGlite's SET ROLE simulation is
+  partial, D-186). A green PGlite run alone is **unproven**.
+- **Review:** independent `agent-team:code-reviewer` — focus: DDL vs §6.1.2 line by line, grants block,
+  no default anywhere, `assemble.ts` delta limited to §6.1.3, §1 tripwire (no write path, no route).
+- **Verifier smoke (real artifact):** fresh worktree, `npm ci`; a script (not the tests) that builds **two** signed
+  journals: **J-null** = `buildSignedJournal({ paymentPredefined: false })` (NULL predefined, as production
+  writes today) for steps 1–2, and **J-coded** = `buildSignedJournal({ paymentPredefined: true })` (TEST-ONLY
+  codes on test rows) for step 3. It seeds DB master data via the owner, and (1) runs `productionMasterData` on the
+  **unseeded** DB → prints gaps = AC-16.11's set; (2) on the **seeded** DB → prints exactly AC-16.12's
+  set; (3) on **J-coded** with the same seed, composes with TEST-ONLY employees/articles/software name → writes the **kept** file
+  `SAF-T Cash Register_12345678_<ts>_1_1.xml`, opens and reads `company/streetAddress`,
+  `location/streetAddress`, header `fiscalYear`, `periods`, the 05/12 `basic` rows (DB labels, not
+  fixture labels); (4) gate A on that file by a fresh invocation; gate B locally if the venv installs,
+  else "gate B locally unproven — CI run `<id>`".
+
+#### 6.1.8 Definition of Ready — tech-lead verification
+
+| Item | State |
+|---|---|
+| Testable AC | ✅ AC-16.9…16.14, each with a falsifier |
+| Four risks | value/viability: statutory (D-64, D-109) — closes 4 named gaps; usability: nil (no UI; data entry is a later admin unit); feasibility: composite FK via unique index **spiked** (PGlite, 2026-10-04), PG 17 proven by the unit's first push |
+| Out of scope stated | ✅ data-entry UI/grants widening (J-25), PAYMENT_PREDEFINED (J-24), S-U-4 (J-17), S-U-5/S-U-6/A-U-1 (J-18), employees/articles/supplier name |
+| Sequencing | ✅ catalogue's `0005` is on `main` (LANES §5 satisfied); one open schema branch in this lane |
+| Contract stub | ✅ the contract delta is two type edits + one signature, specified exactly (§6.1.3); no stub unit needed |
+| Escalation | ✅ none (J-27). **Advisor candidates for B-saft-1** (lane lead to add, non-blocking): S5-9 — does a re-export of an old window need the address valid **then** rather than now (J-21)? |
+| PLAN reviewed | ✅ independent DoR review of `7de6f80`: **PASS-WITH-FIXES**; fixes 1–7 and 9 applied in place (fix 8, DECISIONS numbering J-19…J-27 → D-302+, is the lane lead's) |
+
+**Verdict: READY.** The fixes are applied, and nothing else blocks assignment.
+
+#### 6.1.9 Self-review — pointer vs code (§11 discipline)
+
+| Mention | Element holds | Checked |
+|---|---|---|
+| `saft_basic.basic_id` | the **pointer target** `basicID` (`article`, `101`) — never a code; CHECK forbids `^1[0-4]\d{3}$` | ✅ AC-16.6 enforced at rest |
+| `saft_basic.basic_type` `'05'`/`'12'` | **Code-list values** held by `basic/basicType` — not pointers, not `1xxxx` | ✅ |
+| 12xxx | **only** on `transaction_payment.saft_predefined_basic_id` → `basic/predefinedBasicID`; `payment/paymentType` points at `basicID` | ✅ never stored in `saft_basic` (J-23), never substituted (J-24) |
+| 11xxx / 13xxx | unchanged: `predefinedBasicID` on 11/13 rows, from the S-5 mapping | ✅ not touched by S-U-A |
+| `country` / `taxRegistrationCountry` | ISO 3166-1 alpha-2 value, not a code-list pointer | ✅ |
+| `fiscalYear` | a String9 **label** the operator declared, never computed | ✅ J-19 |
 
 ---
 
