@@ -61,8 +61,11 @@ move, or 3 failed gate rounds on one unit (R-8).
   default value/option (+ fallback), removal presentation (set-at-create, min 0, deltas 0), `available`
   (*Kan sælges*), ≤ 12-per-category warning. Defer: per-item overrides, colourToken, size-dependent
   modifier price, `inlineVariantGroupId` (UQ-1). Plan check **PASS-WITH-FIXES**, all 10 fixes applied.
-- **U-C7** (additive migration `0006_catalogue_presentation` + 8 setters + till-view fields) — built
-  `a9e30e2` on main e8ab8ab (D-382); local PGlite green; review (incl. grants tripwire) + CI running. Then **U-C6** (owner UI on U-C5 + U-C7, KR1.3 T1–T4 verifier run).
+- **U-C7** (additive migration `…_catalogue_presentation` + 8 setters + till-view fields) — `a9e30e2`:
+  review **PASS-WITH-NOTES** (no §1 finding, D-383), CI `37221271201` green both legs (lead-verified from
+  the log), verify **PASS-WITH-NOTES** (143/144 real-service checks; the 1 was the verifier's script).
+  Now absorbing main 29caa5b (saft `0006`) and renumbering to **`0007`** (D-384), then CI → READY.
+- **U-C6** (Danish owner UI) — building on U-C5 + U-C7. Then **U-C6** (owner UI on U-C5 + U-C7, KR1.3 T1–T4 verifier run).
 
 ## READY TO MERGE
 (none open — U-C7 and U-C6 in progress, see Now.)
@@ -74,8 +77,8 @@ move, or 3 failed gate rounds on one unit (R-8).
 - **Item 3 is NOT complete with U-C5 merged.** Remaining: **U-C7** (additive migration
   `0006_catalogue_presentation` + setters + till-view fields — proto FINDINGS reconciliation,
   RECONCILE-PROTO.md, D-373…D-381) and **U-C6** (Danish owner UI + preview, KR1.3 T1–T4 verifier run =
-  AC-22/AC-25, item 3's actual goal). U-C7's migration is provisionally `0006`; `saft` S-U-A takes
-  `0006` / contract 1.10.0 → U-C7 becomes **`0007`** at integration (no contract bump from U-C7). Item 4 can consume today's till view; U-C7 adds fields additively.
+  AC-22/AC-25, item 3's actual goal). `saft`'s `0006` is on main; U-C7 renames to **`0007`** on
+  its branch (D-384) — no contract bump from U-C7. Item 4 can consume today's till view; U-C7 adds fields additively.
 - **Integration order (suggested):** U-C1 and U-C3 are on main (e089b40). Next: **U-C4 `a067293`**, which
   contains U-C2 — U-C2's own READY entry needs no separate merge if U-C4 goes in. U-C5 (admin shell) is next and is
   built on U-C4. **Item 4 can open once U-C4 merges** (LANES §5: "when catalogue's first build unit

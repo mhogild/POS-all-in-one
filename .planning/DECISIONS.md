@@ -4508,3 +4508,13 @@ through the link (lane saft's J-10, repaired there). CLAUDE.md gains saft's four
 **Alternative not taken:** Keep deduplicating at integration — it works, but it is a recurring manual step.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-384 · U-C7 absorbs main and renames its migration to `0007_catalogue_presentation.sql`
+- **Decision:** after `saft` S-U-A merged `0006_saft_master_data` (main 29caa5b, contract 1.10.0), U-C7
+  merges main and `git mv`s its migration `0006_catalogue_presentation.sql` → `0007_…`, updating every
+  pin (migrate.test lists + `7n`, role-separation matrix/7d, ERD, migration header); PRIVILEGE_MATRIX
+  keeps both saft's and the catalogue's entries. No contract bump from U-C7.
+- **Why:** same reasoning as D-364 (DC-15) — a same-number pair conflicts in the pinned migration lists,
+  and only a merged branch can prove the grants against main's PRIVILEGE_MATRIX; the driver's message
+  gives "next free migration 0007". **If the classifier refuses the rename:** stop; it goes to the human.
+- **Reversal cost:** low (the driver can still renumber at integration). **Confidence:** high.
