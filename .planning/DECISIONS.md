@@ -2795,6 +2795,29 @@ deny-list of flags.
 **Confidence:** high for the shapes named; the server-side backstop (branch protection) remains the
 human's call (D-118).
 
+## D-120 · Checkout prototype stack: Vite + React + TypeScript, isolated in `apps/checkout-proto/`
+**Date:** 2026-10-01 · **Phase:** proto lane — discovery · **Source:** lane `proto` BRIEF
+**Decided:** The prototype is a standalone Vite + React + TypeScript app with its own `package.json` and
+lockfile under `apps/checkout-proto/`, tested with its own Vitest (scoring + reducer logic) and type-checked
+by its own `tsconfig`. Root `package.json`, lockfile, `tsconfig.json`, `vitest.config.ts` and CI are untouched;
+root CI therefore neither builds nor tests the prototype — its tests run locally and in the verifier gate.
+**Because:** The brief's default; zero conflict surface with the other three lanes; the prototype is a
+throwaway discovery instrument, not product code, and must not import `src/` (D-107 tripwire).
+**Alternative not taken:** A separate CI workflow for `apps/checkout-proto` — a shared `.github/workflows/`
+edit for a throwaway app; proposed to the driver instead if the prototype outlives round 1.
+**Reversal cost:** cheap (the app is self-contained).
+**Confidence:** high.
+
+## D-121 · Proto lane collapses spec/research/plan into DISCOVERY.md
+**Date:** 2026-10-01 · **Phase:** proto lane — discovery · **Source:** lane `proto` BRIEF
+**Decided:** For the prototype, the product-designer's `.planning/checkout-prototype/DISCOVERY.md` carries the
+opportunity frame, menu, script + key, both modifier variants, the finalisation design, the log schema and
+numbered acceptance criteria (AC-P*). It is the build spec. One build unit (U-P1) builds against it; the
+standard gates (code review, real-browser verifier, CI both legs) still apply in full.
+**Because:** A discovery prototype's job is to retire usability risk cheaply; a separate SPEC/RESEARCH/PLAN
+cycle would triple the paperwork for a single-unit, no-schema, no-contract app.
+**Alternative not taken:** The full pipeline per phase — no frozen contract or migration exists to protect.
+**Reversal cost:** cheap.
 ## D-190 · Item 16 skips discovery and SPEC; the ROADMAP "Done when" + BRIEF are its spec
 **Date:** 2026-10-01 · **Phase:** research (lane `saft`) · **Would once have been:** a human gate
 **Decided:** Lane `saft` enters item 16 at `research`, not `discovery`/`spec`. The acceptance criteria
@@ -3013,6 +3036,75 @@ nobody chose, and a flaky one. Patching in-process is possible because the harne
 **Reversal cost:** trivial.
 **Confidence:** high.
 
+## D-122 · Checkout prototype DISCOVERY.md approved as the build spec (adopts its §8 D-a1…D-a21)
+**Date:** 2026-10-01 · **Phase:** proto lane — discovery exit · **Source:** `.planning/checkout-prototype/DISCOVERY.md`
+**Decided:** DISCOVERY.md is approved by the lane lead as the U-P1 build spec: 46-item / 6-category Danish café
+menu with a single option-group model (`kind: variant | modifier`), 10 scripted orders + E1/E2 injections with a
+script key whose totals the build must recompute (AC-P14), two variants (A modifier sheet, B inline segments +
+rail), the finalisation design, the session-log schema and `score()`, and AC-P1…AC-P22. Its §8 judgement calls
+D-a1…D-a21 are adopted as written, with the confidences stated there; D-123…D-125 single out the ones that matter.
+**Because:** Every AC is testable; script arithmetic is written out; the D-107 tripwire is honoured (void mock
+offers only "Luk", no import from `src/`); S-3 is honoured (participant code `^P\d{2}$` only, no userAgent).
+**Alternative not taken:** A second designer round to reach the 5–10 menu-source target — only 4 sources gave
+usable prices (many Wolt/PDF fetches failed). Prices are plausible and exact values do not bear on UQ-1.
+**Reversal cost:** cheap before build; moderate after (menu and key are data).
+**Confidence:** medium-high.
+
+## D-123 · Finalisation = tender + "Afslut salg", no confirmation dialog (the UQ-2 bet)
+**Date:** 2026-10-01 · **Phase:** proto lane — discovery · **Source:** DISCOVERY.md §5, D-a10/D-a12
+**Decided:** No modal confirm. Two deliberate acts (choose tender — none preselected — then a separately worded
+commit button), a fixed hint "Når salget er afsluttet, kan det ikke ændres.", and a locked state that persists
+until "Næste ordre".
+**Because:** A confirm is paid on every sale and is dismissed by habit within a shift; permanence is better
+signalled by an unmistakable, persistent locked state.
+**Alternative not taken:** Confirm dialog, or hold-to-finalise. Revisit trigger: ≥ 2 of 5 participants cannot
+describe the consequence of finalising, or > 1 post-finalisation error per participant.
+**Reversal cost:** cheap in the prototype; this shapes item 4, so it is **the** finding to carry forward.
+**Confidence:** **low-medium** — it is the hypothesis UQ-2 tests.
+
+## D-124 · Retail flow (STRATEGY D-89 amendment) deferred out of prototype round 1
+**Date:** 2026-10-01 · **Phase:** proto lane — discovery · **Source:** DISCOVERY.md D-a14
+**Decided:** The retail-participant flow added by STRATEGY's D-89 amendment is not built in U-P1. It is deferred,
+not dropped: if a shop participant is recruited for round 1, they run the café script for gross usability only and
+their results are reported separately from the barista KR1.1/KR1.2 numbers.
+**Because:** The brief scopes the prototype to UQ-1/UQ-2 for counter baristas; a second catalogue doubles build and
+scoring work for a secondary participant.
+**Alternative not taken:** A retail catalogue + script in U-P1.
+**Reversal cost:** cheap (a data swap + second script key).
+**Confidence:** medium.
+
+## D-125 · Flag for item 4: pre-finalisation edits are free in the prototype, but `sale.discontinued` exists
+**Date:** 2026-10-01 · **Phase:** proto lane — discovery · **Source:** DISCOVERY.md D-a20, CONTRACT §4
+**Decided:** The prototype treats line removals and "Ryd ordre" as free and unrecorded. This is **not** a decision
+for item 4: the contract journals `sale.discontinued`, so whether pre-finalisation removals are journalled must be
+settled in item 4's SPEC. Carried to the driver via STATUS.md.
+**Because:** I4 describes pre-finalisation edits as free; the contract is stricter for abandoned sales.
+**Alternative not taken:** Simulating discontinuation in the prototype — it would change what UQ-2 measures.
+**Reversal cost:** n/a (a flag).
+**Confidence:** high that it is open; no position taken.
+
+## D-126 · SESSION-KIT.md adopted; its scoring/protocol assumptions 1–8 logged as written
+**Date:** 2026-10-01 · **Phase:** proto lane — session kit · **Source:** `.planning/checkout-prototype/SESSION-KIT.md` (end section)
+**Decided:** The kit is the human's runbook for round 1. Its assumptions are adopted: UQ-2 question asked straight
+after block 1; own-till endpoint = the till's own tender-confirm tap (terminal processing excluded); skipped/missing
+orders count as discrepant for KR1.2; a "correct" UQ-2 answer must state both "already registered" and "cannot be
+edited, only visibly cancelled" (manager approval noted, not required); KR1.1/UQ-2 targets judged on the 5 baristas
+with owner-operators reported beside them; proxy codes start at P51 (KR1.1 then **unproven**); the E1 cue may follow
+a tender tap but not finalisation; the app README is authoritative for commands/ports.
+**Because:** Each makes the scoring stricter or the evidence cleaner, none changes what UQ-1/UQ-2 ask.
+**Alternative not taken:** Leaving them implicit in the kit — they shape the KR numbers and must be reviewable.
+**Reversal cost:** cheap (protocol text) before round 1; after round 1, results would need re-coding.
+**Confidence:** medium (judgement thresholds, as STRATEGY D-88 #5).
+
+## D-127 · The own-till baseline never finalises a scripted order on a real till
+**Date:** 2026-10-01 · **Phase:** proto lane — session kit · **Source:** SESSION-KIT.md assumption 2
+**Decided:** Baseline timing uses, in order of preference: the participant's till in training mode; ringing up
+without taking payment, only after the owner confirms that leaves no record; or stopwatch-observing 20 real orders
+with the owner's permission. Never a scripted sale finalised, sent to a card terminal, MobilePay or a cash drawer.
+**Because:** A finalised scripted sale on a real Danish till creates a real bookkeeping record and may move money —
+ESCALATION S-3 territory, and someone else's books. Method two is slightly conservative against us (excludes their
+tender step), which is the safe direction for KR1.1.
+**Alternative not taken:** Ring-and-void on the real till — it leaves visible voids in the café's records.
 ## D-203 · Lane unit branches are `lane/<lane>-<unit>`, not `lane/<lane>/<unit>`
 **Date:** 2026-10-01 · **Phase:** build (lane `saft`) · **Would once have been:** a driver question
 **Decided:** Lane `saft`'s unit branches are named `lane/saft-<unit>` (first: `lane/saft-u1`, worktree
@@ -3122,6 +3214,79 @@ D-211's union check passed only because it ran against a ref that lacked them.
 **Reversal cost:** cheap.
 **Confidence:** high.
 
+## D-128 · U-P1 build deviations from DISCOVERY.md, adopted
+**Date:** 2026-10-01 · **Phase:** proto lane — build U-P1 · **Source:** U-P1 builder report; code review round 1 (MEDIUM 2)
+**Decided:** The deviations recorded in `apps/checkout-proto/README.md` are adopted:
+(1) in variant A an open sheet also blocks the basket (tender, Ryd ordre, Afslut, line taps → `tap.blocked`), so a
+sale cannot finalise while an item is half-configured — the reviewer judged this the guard against a partial basket;
+(2) an extra tap zone `other` for taps between panels, which never starts the KR1.1 interval;
+(3) option column 276/252 px (spec 264/240) so Danish chip labels do not break mid-word, tiles still ≥ 137×152;
+(4) basket lines wrap instead of truncating ("Ekstra varm" was cut off), chips get display-only soft hyphens;
+(5) `ScoreResult.notes` carries heuristic-evidence caveats;
+(6) AC-P9/AC-P18 enforced by a Vitest boundary scanner over source **and** the built bundle instead of an ESLint
+`no-restricted-imports` rule — a probe import of `src/core/correction` was caught;
+(7) relabelling — superseded by D-129.
+**Because:** Each either closes a correctness hole or fixes legibility at the target viewports; none changes what
+UQ-1/UQ-2 measure.
+**Alternative not taken:** Holding the spec's exact geometry and ESLint — worse legibility; ESLint is an extra
+dependency for an equivalent (stronger, bundle-level) check.
+**Reversal cost:** cheap.
+**Confidence:** high, except (1) medium — it adds a blocked state a participant may hit; watch for it in round 1.
+
+## D-129 · Facilitator relabel rewrites the whole current interval (fixes review MEDIUM 1)
+**Date:** 2026-10-01 · **Phase:** proto lane — build U-P1 · **Source:** code review round 1, MEDIUM 1
+**Decided:** ◀ ▶ re-label the **current interval** retroactively — every event since its `order.started` takes the new
+label; the `facilitator.label_set {from,to}` event is the audit trail. The scorer agrees with the engine and notes any
+relabel that follows a sale in the same interval.
+**Because:** As built at 534b341, a relabel after finalisation left the sale under the wrong label, so one mis-read
+order card produced a false discrepancy plus a "missing" order — silently wrong KR1.2 evidence. DISCOVERY §6.3
+promised "fixable live".
+**Alternative not taken:** Keep labels immutable and warn facilitators in the kit — relies on hand-editing JSON.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-130 · Pre-round-1 polish folded into U-P1 before READY (one more gate round)
+**Date:** 2026-10-01 · **Phase:** proto lane — build U-P1 · **Source:** heuristic pass (FINDINGS.md must-fix list)
+**Decided:** U-P1 passed review + verify at `d85073d`, but the heuristic pass found four things that would damage
+round-1 evidence: tile labels breaking mid-word at 1024 px; variant A silently ignoring taps while its sheet is open
+(reads as a frozen till); facilitator ◀ ▶ within participant reach (a mis-tap silently relabels — D-129 makes that
+retroactive); variant B's default size segment looking pre-selected. They are fixed in U-P1 (◀ ▶ move into the ⋯
+menu; A gets a toast + pulse; B segments neutral and ≥ 56 px), and U-P1 then gets a third review + verify pass
+before READY TO MERGE.
+**Because:** The prototype's only job is clean session evidence; a frozen-looking till or a relabel mis-tap
+corrupts KR1.1/KR1.2 in ways the scorer cannot detect. One READY branch is cheaper for the driver than two.
+**Alternative not taken:** Mark U-P1 READY at `d85073d` and stack U-P2 on it — a stacked unmerged branch, and the
+human could start sessions on the flawed build.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-131 · Display-only short tile labels for four long product names
+**Date:** 2026-10-01 · **Phase:** proto lane — build U-P1 · **Source:** U-P1 polish round; review r3 L-2
+**Decided:** Four items get a display-only `tileLabel` (Kyllingesandwich, Serranosandwich, Avocadosandwich,
+"Smoothie jordbær-banan") because they needed three lines at 1024 px even at 15 px. Ids, canonical labels, prices,
+sheet/rail titles, basket lines and scoring keep the canonical label. Order cards keep the customer's wording; the
+kit tells the facilitator not to point out the difference.
+**Because:** Mid-word breaks or clipped ingredient names were the one defect that made the till read as a demo;
+a short tile name is what real tills show. It applies equally to A and B, so it does not bias the comparison.
+**Alternative not taken:** Changing order cards to the tile names — that would make the card a lookup key rather
+than a customer's order, flattering search time.
+**Reversal cost:** cheap. **Effect on evidence:** may add search time on O5 (both variants); noted for FINDINGS.
+**Confidence:** medium-high. It also feeds the catalogue lane's `shortLabel` (FINDINGS "For catalogue").
+
+## D-132 · Variant B Toast segments use a compact 13 px label (a known A/B stimulus asymmetry)
+**Date:** 2026-10-01 · **Phase:** proto lane — build U-P1 · **Source:** verify r3 FAIL fix; review r4 LOW
+**Decided:** In variant B, a variant group whose option labels are longer than "Lille"/"Stor" (today only Toast's
+filling, e.g. "Skinke & ost") renders its tile segments in a compact 13 px wrapping layout inside fixed 56 px
+segments; variant A shows the same options at full size in the sheet. Accepted below AC-P19's 15 px body floor for
+this one control. The `label.length > 5` trigger is a heuristic that a future 6-character option (e.g. "Mellem")
+would also hit — revisit if sizes ever become three.
+**Because:** At 1024×768 the alternative was clipped segments (verify r3 FAIL) or a taller tile that breaks the
+no-scroll 3×4 grid. Only one scripted order (O10) contains Toast, in both blocks.
+**Alternative not taken:** Short display labels ("Skinke/ost") — less natural Danish; widening tiles — layout change
+deferred until round-1 evidence (D-130).
+**Effect on evidence:** O10's Toast step may be slightly slower or more error-prone in B for a legibility reason,
+not a pattern reason. Analysts should read O10 B-vs-A with that in mind (also noted in FINDINGS §5).
+**Reversal cost:** cheap. **Confidence:** medium.
 ## D-204 · Gate B's positive run swaps the authority sample's certificate for the dev certificate
 **Date:** 2026-10-01 · **Phase:** build U-1 (lane `saft`) · **Would once have been:** a spec-defect escalation
 **Decided:** U-1 acceptance (4) runs v1.0.9 over the authority sample with every `certificateData`
@@ -3145,4 +3310,83 @@ was single-writer `package.json`. Under D-212 units merge to `main` via the driv
 entries, not into `lane/saft`, so "U-1 merges into lane/saft" no longer describes the flow.
 **Alternative not taken:** Waiting for U-1's review + verify — idle time with no risk reduction.
 **Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-206 · U-1 harness additions beyond PLAN §U-1, and gate B's known residuals
+**Date:** 2026-10-01 · **Phase:** build U-1 review (lane `saft`) · **Would once have been:** a contract-change question
+**Decided:** Accept U-1's additive contract widening: `V109Report` also carries `unexpectedErrors`
+(crashes v1.0.9 swallows via `main.__run_function`), `statusError`, `harnessError`, `lxml`; extra
+exports `runXsdGate`, `runV109Job`, `gateBViolations`; the network tripwire additionally patches
+`socket.getaddrinfo` and `socket.socket.connect_ex`; the `readFromZip` copy treats a zero-size entry
+as empty and throws only on the data-descriptor flag (the original in `saft-sufficiency.test.ts` is
+unchanged). The two frozen signatures are untouched.
+**Known residuals (recorded, not fixed):** (a) v1.0.9 swallows some crashes outside `__run_function`
+— `validate_value_test.py:34` (`filter_transactions_on_date` → `None`, event-report totals silently
+skipped at :101/:127) and `variables_value_test.py:73` (bare `except: pass`); a crash there still
+reads OK. **U-2d must carry a positive control: a `Z` event report with wrong totals must fail gate B.**
+(b) libxml2's C-level I/O (the xmldsig import in `etree.XMLSchema`, `main.py:86`) bypasses the Python
+tripwire; it is kept offline only by `XML_CATALOG_FILES` (D-202) and would fail closed as a harness
+error, unrecorded in `networkAttempts`.
+**Because:** Every addition makes the gate fail closed in more cases; none weakens a frozen signature.
+**Alternative not taken:** Reverting to the bare PLAN contract — loses swallowed-crash detection.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-207 · U-1 adds `V109Report.exitStatus`; a non-zero child exit fails gate B (extends D-206)
+**Date:** 2026-10-01 · **Phase:** build U-1 review round 2 (lane `saft`) · **Would once have been:** a contract-change question
+**Decided:** `V109Report` also carries `exitStatus`; any value other than `0` (including `null`) is a
+gate-B violation even when the child printed a clean JSON report (`v109-gate.ts:115`).
+**Because:** Review finding 7 — a crashed child must never read as a pass. Additive; frozen signatures unchanged.
+**Alternative not taken:** Trusting stdout JSON alone.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-208 · U-2a seam design accepted: snapshot population, emp_id-only employees, document optionals
+**Date:** 2026-10-01 · **Phase:** build U-2a review (lane `saft`) · **Would once have been:** a contract question
+**Decided:** The U-2a coder's design of the two seam types (not given verbatim in PLAN §4) is the
+frozen seam for U-2b/U-2c/U-2e:
+- `SaftSourceSnapshot` = raw rows: **every** `location` and **every** `cash_register` of the company
+  (registers with zero in-window transactions included), **every** `employee.emp_id` (emp_id only —
+  `employee.name` never read, D-201), all in-window events with nullable `cashRegisterId`, transactions
+  in chain order with the 11 signed fields, `transDate`/`transTime` read as stored text, amounts
+  `bigint`, and `vatFirstUse` as raw `{rateBasisPoints, vatCode|null, firstUseDate}` (the assembler mints
+  `VAT<bp>`, D-199). A location without a register is the assembler's to drop/gap (XSD `cashregister` 1..U).
+- `SaftDocument` models every XSD v1.0.4 mandatory element with `SaftNonEmpty` for each `1..U`;
+  `ctLine/vat/vatCode` is required (stricter than XSD; AC-16.6). The listed not-modelled elements are all
+  `minOccurs=0` (reviewer-checked). TS property order is **not** XSD order — U-2e serialises from an
+  explicit order table.
+- Accepted deviations from §4 verbatim: `SaftExportError` constructor body; deep-frozen
+  `PENDING_ADVISOR_MAPPING`; `systemEmpId` absent (≡ undefined); coder-worded `basicDesc` (describes our
+  pointer values, claims no Code-list name); stubs throw synchronously.
+- Seam note: snapshot rows do not carry `saft_predefined_basic_id` (always NULL today, O-20); a unit that
+  populates it reopens the seam.
+**Because:** The reviewer verified each against 0001–0003 and the extracted XSD; the population rule
+removes the one ambiguity that parallel U-2b/U-2c would otherwise resolve differently.
+**Alternative not taken:** Registers/locations filtered to in-window activity — loses event-only registers.
+**Reversal cost:** cheap now; moderate once U-2b/U-2c/U-2e build on it.
+**Confidence:** high.
+
+## D-209 · U-2b/U-2c/U-2e are gated individually but reach the driver through U-2d's branch
+**Date:** 2026-10-01 · **Phase:** build (lane `saft`) · **Would once have been:** a merge-queue question
+**Decided:** U-2b, U-2c and U-2e each build on their own branch (`lane/saft-u2b|u2c|u2e`, off U-2a
+`c9ac595`) and each passes review + verify + CI. They are **not** listed READY individually: U-2d's branch
+merges all three (the lane lead resolves lane-internal conflicts — e.g. each unit deletes its own row from
+the stub-throws list in `tests/export/contract.test.ts`), and U-2d is the one READY entry for the writer.
+**Because:** The three units touch shared test scaffolding and are useless to `main` separately (stubs
+throw until all land); one integration point in-lane keeps lane-internal conflict resolution off the
+driver's queue (R-5 step 2 is for cross-lane renumbering).
+**Alternative not taken:** Three separate READY entries — three driver integrations and three conflict
+resolutions on adjacent lines.
+**Reversal cost:** cheap.
+**Confidence:** high. **Note:** this is the last ID in lane `saft`'s D-190…D-209 range — extension requested in STATUS.
+
+## D-213 · READY units with disjoint files may integrate as one batch
+**Date:** 2026-10-03 · **Phase:** integration (R-5) · **Source:** driver
+**Decided:** `integrate/batch-2` carries proto U-P1 (`ad01fb4`), saft U-1 (`ecd7462`) and saft U-2a
+(`c9ac595`) plus both lanes' planning heads. Their non-`.planning/` file sets were checked disjoint
+(43 / 9 / 11 files, no overlap), and none touches a migration or the contract version. R-5 gains the
+batching rule and its step 3 now checks the integration branch itself (closes the LOW from D-212's review).
+**Because:** One review + one CI run (~15 min) instead of three in sequence; disjoint files keep a CI
+failure attributable to one unit.
+**Alternative not taken:** Strict one-at-a-time — triples the queue time for no added isolation here.
+**Reversal cost:** cheap — un-batch if a batch ever fails ambiguously.
 **Confidence:** high.
