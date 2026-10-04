@@ -13,14 +13,13 @@
  * When U-4 lands, this fixture should NOT become the finalisation path. It should stay a fixture,
  * so that a U-5 regression is still a U-5 test failure and not a U-4 one.
  */
-import { migrate } from '../../db/migrate';
 import {
   asConsecutiveNumber,
   asTransId,
   type CurrencyCode,
 } from '../../src/contract/types';
-import { createDb, type Db, type DbDriver } from '../../src/db/port';
-import { resetPublicSchema } from '../support/reset-schema';
+import type { Db, DbDriver } from '../../src/db/port';
+import { closeTestHandles, freshTestDb } from '../support/db-handles';
 import {
   RENDERER_VERSION,
   type ReceiptLine,
@@ -166,7 +165,6 @@ export const GOLDEN: ReadonlyArray<{ readonly name: string; readonly source: Rec
 // `journal_transaction (id)`, so the store tests need a real row graph.
 // ---------------------------------------------------------------------------
 
-const drivers: DbDriver[] = [];
 
 /**
  * ✅ D-13 CLOSED by U-S1: the reset now goes through `tests/support/reset-schema.ts`, which refuses
@@ -174,20 +172,14 @@ const drivers: DbDriver[] = [];
  * `DROP SCHEMA public CASCADE` here was a known, logged defect.
  */
 export async function migratedDb(): Promise<DbDriver> {
-  const db = await createDb();
-  drivers.push(db);
-  // GUARDED (D-13, R-3): asks this connection what it is, and refuses unless it is PGlite,
-  // its current_database() is a test database, or the opt-in is exactly 1. See
-  // `tests/support/reset-schema.ts`.
-  await resetPublicSchema(db);
-  await migrate(db);
+  // Reset + migrate on the OWNER handle; the test runs as the APP (pos_app on Postgres).
+  // The reset is GUARDED (D-13, R-3). See `tests/support/db-handles.ts`.
+  const { app: db } = await freshTestDb();
   return db;
 }
 
 export async function closeDbs(): Promise<void> {
-  while (drivers.length > 0) {
-    await drivers.pop()?.close();
-  }
+  await closeTestHandles();
 }
 
 export async function seed(db: Db): Promise<void> {

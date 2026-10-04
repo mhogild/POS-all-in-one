@@ -1,11 +1,28 @@
 # STATUS — lane `o4`
 
 ## Now
-**U-O4-1 is READY TO MERGE** (2026-10-01) and waits for the driver. U-O4-2 is planned and waits on the human
-(Q-O4-1 below). Once U-O4-1 is merged, the lane's brief exit is reached: o4 stops, apart from merging `main` in
-when told.
+**U-O4-2 is READY TO MERGE** (2026-10-03).
+
+The o4 BRIEF's exit is reached:
+- unit 1 is merged;
+- unit 2's question was answered (D-185), and unit 2 is built and gated.
+
+**The lane stops here.** o4 resumes only to merge `main` into `lane/o4-u2-roles` / `lane/o4` when the driver says
+`main` moved, or to take an integration bounce-back (R-5).
 
 ## Done
+- **U-O4-2 built and gated** on `lane/o4-u2-roles`:
+  - Commits: `d3ad0bc` (step 1: PG17 login spike, CI `36917058803`, `migrate: current_user=pos_owner session_user=pos_migrator`); `a2dde5b` (code, tests, docs, contract 1.8.0, CI `36920420257`); `49e573e` (review fix round 1, PLAN-U2 A-7).
+  - Review: APPROVE WITH NITS. Re-review of the fix: APPROVE WITH NITS. No §1 finding: credentials are CI throwaways in `ci.yml` only.
+  - Verifier: PASS. In a PGlite `SET ROLE` simulation, 0 of 48 forbidden statements executed as `pos_app` (all `42501`), 17 of 17 legitimate writes executed, and the journal was unchanged.
+  - Real PG17 logins were proven in CI only: `AC-O4-7 (Postgres 17): pos_app refused 52/52, legitimate 17/17, startup check refused owner+superuser`.
+  - Build deviations are recorded as PLAN-U2 §14 A-1…A-7, since the D-range is exhausted.
+  - Deferred nits (non-blocking):
+    - The `purpose:'admin'` guard regex misses a quoted key or a constant. It is a convenience check; the grants are the boundary.
+    - The comment-strip edge case in that guard.
+    - A duplicate `schema_create` assertion.
+    - The J-14 cell names item 13/U15 indirectly, via CONTRACT §7.5. `field-contract.test.ts` forbids naming them in a J-row.
+- **U-O4-1 MERGED** to `main` by the driver (`integrate/o4-1` → `5b6f44b`, D-211). `main` was merged into `lane/o4`.
 - Research: `.planning/journal-immutability/RESEARCH.md` (`fd7b421`). Triggers were spiked on PGlite through a raw
   driver. Every UPDATE/DELETE/TRUNCATE/upsert/MERGE form was refused, but only with `ENABLE ALWAYS`; plain `ENABLE`
   was bypassed by `session_replication_role = replica`. The table owner can still disable the triggers.
@@ -26,14 +43,32 @@ when told.
     handle" → "whatever unprivileged handle" in CONTRACT once unit 2 lands.
 
 ## READY TO MERGE
-- **U-O4-1 (DB triggers refuse journal DML)**
-  - branch `lane/o4-u1-triggers`, head **`9e0c3d4`**, off `main` `0a0da3f`
-  - CI run **`36909591243`**: green on both legs (PGlite + Postgres 17)
-  - review: APPROVE WITH NITS (conditions met: D-183, D-184)
+- **U-O4-2 (role separation: app role cannot UPDATE/DELETE/TRUNCATE/DDL the journal on Postgres)**
+  - unit branch `lane/o4-u2-roles`, head **`49e573e`**, off `main` `5b6f44b` (current `main`)
+  - planning head: `lane/o4` at the commit carrying this STATUS (PLAN-U2 incl. §14, D-185…D-189), per D-212
+  - CI run **`37144134955`**: green on both legs. PGlite 1111 passed / 38 skipped; PG17 as `pos_app` 1123 passed / 26 skipped.
+  - review: APPROVE WITH NITS (plus the fix re-review, APPROVE WITH NITS)
   - verify: PASS
-  - Renumber at merge (R-2): migration `0003_journal_immutability` and contract `1.7.0`. See *For the driver*.
+  - **Renumber at merge (R-2):** migration `0004_role_grants` and contract `1.8.0`. Both appear in the migration
+    filename, `migrate.test.ts` and `migration-0002.test.ts` version lists, `ERD.md`, the CONTRACT header and
+    changelog, and `types.ts`.
+  - **CI change (R-2: shared file):** `.github/workflows/ci.yml` Leg 2 now runs provision → migrate as
+    `pos_migrator` → tests as `pos_app`, with throwaway passwords (D-185).
+  - **New root script:** `package.json` `"provision"`. No dependency change.
 
 ## For the driver
+- **After U-O4-2 merges, tell catalogue and saft (fail-closed by design).** Every **new table** needs, in its own
+  migration:
+  - a `DO $grants$ … IF NOT EXISTS (… pos_owner) THEN RETURN …` block granting `pos_app` its privileges, in
+    0004's shape;
+  - a `PRIVILEGE_MATRIX` entry in `tests/db/role-separation.test.ts`.
+
+  Without both, the PG leg goes red. Their migrations run as `pos_owner`, so the 0003 backfill rule is unchanged.
+  If app code ever needs `SELECT … FOR UPDATE` on a journal table, that needs a grant decision (A-3).
+- **CLAUDE.md O-4 bullet and ROADMAP after U-O4-2 merges** (PLAN-U2 §8 wording). O-4 is **closed for Postgres
+  deployments**: the app role is refused journal DML and DDL; the owner/superuser credential holder can still
+  bypass. It is **partially closed by a temporary control (D-186) on PGlite tills**: triggers plus signature
+  detection. Never simply "closed". Item 13 and the Danish-advisor question (with U15) remain the follow-ups.
 - **R-1 naming is impossible as written (D-182).** Git cannot create `lane/o4/u1-triggers` while `lane/o4` exists,
   because `refs/heads/lane/o4` is a file and so cannot also be a directory. o4 uses `lane/o4-u1-triggers`. Every
   lane will hit this. Proposal: amend R-1 to `lane/<lane>-<unit>`.
@@ -52,6 +87,9 @@ when told.
   refused. It needs a reviewed `ALTER TABLE <t> DISABLE TRIGGER <t>_append_only_row/_stmt` …
   `ENABLE ALWAYS TRIGGER` pair, by name; the inventory test fails if the re-enable is forgotten. A new migration
   that uses `ALTER TABLE … ENABLE/DISABLE TRIGGER` must keep both `applyAlters` parsers happy (U-O4-1 extends them).
+- **From D-186, for ROADMAP:** item 13 must revisit whether tills need a real Postgres with role separation. Add to
+  the Danish-advisor question list, next to U15: does detection (signature chain + receipt digest) suffice under
+  § 64 stk. 3 on a PGlite till?
 - **Stale wording to update at the checkpoint after the merge.** `CLAUDE.md:143-145`, `ROADMAP.md:128` and
   `.planning/event-core-sale-contract/SUMMARY.md:69` still say "application-layer only … no triggers". The unit
   correctly does not touch them, because they are driver files.
@@ -60,6 +98,17 @@ when told.
   superuser can still bypass them; today every connection is both. **O-4 stays open** until unit 2 is answered.
 
 ## BLOCKED — needs human
+(none. Q-O4-1 was answered 2026-10-01: YES, D-185. The PGlite-till limit was accepted as a temporary control,
+D-186.)
+
+## Answered
+### Q-O4-1 · role separation + credential split: **YES** (the human, 2026-10-01)
+- Recorded as D-185 (build U-O4-2) and D-186 (PGlite-till limit = temporary control).
+- Follow-ups for the driver to carry:
+  - **Item 13** must revisit real Postgres on tills.
+  - **Danish-advisor question, next to U15:** does detection suffice under § 64 stk. 3?
+
+The original question, kept for the record:
 
 ### Q-O4-1 · May the team separate database roles and split the app's database credential? (ESCALATION S-1 permissions + S-2 credentials)
 
