@@ -292,13 +292,14 @@ describe(`AC-16.12 — partial seeds: each missing fact is its own gap, and only
 });
 
 describe(`AC-16.14 — hygiene [${LEG}]`, () => {
-  it('productionMasterData SQL never names the employee table or a name column (D-196, D-201)', async () => {
+  // J-32 (A-U-1, D-309): `name` only in a statement naming a catalogue table (listArticles); employee never.
+  it('productionMasterData SQL never names the employee table; a name column only in catalogue SQL (D-196, D-201, J-32)', async () => {
     await seedDbMasterData(journal.db, FULL_DB_SEED);
     await productionMasterData(spy(journal.db, sqlLog), REQUEST, SOFTWARE);
     expect(sqlLog.length).toBeGreaterThanOrEqual(6);
     for (const sql of sqlLog) {
       expect(sql).not.toMatch(/\bemployee\b/i);
-      expect(sql).not.toMatch(/\bname\b/i);
+      if (/\bname\b/i.test(sql)) expect(sql).toMatch(/\bcatalogue_[a-z_]+\b/);
     }
   });
 });

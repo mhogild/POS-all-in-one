@@ -244,8 +244,9 @@ fifteen are `O`.
 **These are findings, not omissions.** U-6 owns documentation and tests; it **does not touch
 `db/migrations/**`**. Migration `0002` (build unit **U-S1**) has since landed and
 closed four of them — **F-1, F-2, F-3 and F-8** — migration `0006` (item 16, build unit
-**S-U-A**) closed **F-5** and narrowed **F-4**, and migration `0007` (item 16, build unit **S-U-6**)
-closed **F-9**. All six are recorded in **§5.4** rather than deleted. The three below are still open.
+**S-U-A**) closed **F-5** and narrowed **F-4** (item 16's articles adapter **A-U-1** narrowed it again),
+and migration `0007` (item 16, build unit **S-U-6**) closed **F-9**. All six are recorded in **§5.4**
+rather than deleted. The three below are still open.
 
 > 🛑 **This paragraph used to claim every finding had a pending test naming it, "so none of them
 > can quietly disappear." That was false, and independent review proved it by deleting each row in
@@ -265,7 +266,7 @@ closed **F-9**. All six are recorded in **§5.4** rather than deleted. The three
 
 | ID | Sev. | Finding | Evidence | Blocks | Route |
 |---|---|---|---|---|---|
-| **F-4** | MEDIUM | **Narrowed by `0006` (S-U-A, 2026-10-04): two mandatory `company` facts remain unguaranteed.** (1) `taxRegistrationCountry` (M `1..1`) now has a column, `company.tax_registration_country`, but it is **nullable with no default** (D-303: a `DK` default would be a fabricated fact), so a company without one cannot export (§5.2). (2) `articles` (M `1..1`): the source data is item 3's (catalogue, U-C1), and reading it into the export is item 16's adapter **A-U-1** (behind catalogue's `listArticles`). Closed by `0006` or the writer and no longer part of this finding: `streetAddress` (`company_address`), `periods` (`accounting_period`), `basics` (writer-synthesised; 05/12 descriptions in `saft_basic`), `vatCodeDetails` (writer-synthesised from the lines' tax rules, D-199). | XSD v1.0.4 lines 90–318; tech. desc. v1.5.3 §3.1 (read 2026-09-05). | **item 16** (E-10) | **item 16** (E-10): the operator enters the country (no default, ever); `articles` via adapter A-U-1, source data item 3 (catalogue, U-C1) |
+| **F-4** | MEDIUM | **Narrowed by `0006` (S-U-A, 2026-10-04) and again by A-U-1 (item 16, 2026-10-04): one mandatory `company` fact remains unguaranteed.** `taxRegistrationCountry` (M `1..1`) has a column, `company.tax_registration_country`, but it is **nullable with no default** (D-303: a `DK` default would be a fabricated fact), so a company without one cannot export (§5.2). Closed by `0006`, the writer or A-U-1 and no longer part of this finding: `streetAddress` (`company_address`), `periods` (`accounting_period`), `basics` (writer-synthesised; 05/12 descriptions in `saft_basic`), `vatCodeDetails` (writer-synthesised from the lines' tax rules, D-199), `articles` (catalogue `art_id`s read via `listArticles`, A-U-1, D-309). | XSD v1.0.4 lines 90–318; tech. desc. v1.5.3 §3.1 (read 2026-09-05). | **item 16** (E-10) | **item 16** (E-10): the operator enters the country (no default, ever) |
 | **F-6** | MEDIUM | **`employee` cannot produce four mandatory `employee` children** — `dateOfEntry` (M), `timeOfEntry` (M), `firstName` (M), `surName` (M). We hold `emp_id` and one nullable `name`. | XSD v1.0.4 lines 247–273; tech. desc. v1.5.3 §3.15. | **item 16** (E-10) | **item 5** (staff PIN & authority), where employee records get real, per D-84. Item 16 reads them |
 | **F-7** | LOW | **`journal_event.employee_id` is nullable, but SAF-T `event/empID` is `M 1..1`.** An event recorded without an operator — `system.clock_adjusted` is the obvious one — cannot be exported. | XSD v1.0.4 line 353; tech. desc. v1.5.3 §5.1. | **item 16** (E-10) for `event` | **item 16** (E-10) / **item 7** to decide: require an operator, or define a system pseudo-employee |
 
@@ -346,7 +347,8 @@ each, never by reading the migration's text.
 > not address them. **D-84 re-routed them:** F-4's `taxRegistrationCountry` and address and F-5's
 > `location` address went to **item 16** (E-10), and F-6's employee names and entry date go to
 > **item 5**. They are new master data, not corrections to the frozen schema. Item 16's `0006`
-> (S-U-A) then closed F-5 and narrowed F-4 to the nullable country and `articles`. The remaining
+> (S-U-A) then closed F-5 and narrowed F-4 to the nullable country and `articles`; item 16's A-U-1
+> then narrowed it to the nullable country alone. The remaining
 > failing and pending tests stay, so the gaps stay visible.
 
 ### 5.3 Residues — real, and not findings
@@ -382,7 +384,7 @@ Covered because E-04 makes it the **mandated** export shape and AC-14 names it a
 | 9 | `vatCodeDetails` | `<structure>` | M | `1..1` | `transaction_line.tax_rule` — writer-synthesised, one row per rate used, `vatCode` minted `VAT<bp>` (D-199) |
 | 10 | `periods` | `<structure>` | M | `1..U` | `accounting_period` (`0006` §4) — rows overlapping the export window (D-302) |
 | 11 | `employees` | `<structure>` | M | `1..U` | `employee` — partial; four mandatory children missing, **F-6** |
-| 12 | `articles` | `<structure>` | M | `1..1` | GAP — **F-4**; source data: `catalogue_variant.art_id` + `catalogue_modifier_option.art_id` via `listArticles` (item 3, catalogue U-C1); emission → **item 16** |
+| 12 | `articles` | `<structure>` | M | `1..1` | `catalogue_variant.art_id` + `catalogue_modifier_option.art_id` (`0005`), read via `listArticles` (item 16 A-U-1, D-309) — every article the window's lines reference; `artDesc` is the current name, `artGroupID` omitted |
 | 13 | `basics` | `<structure>` | M | `1..1` | `saft_basic` (`0006` §5) for the `basicDesc` of types 05 and 12, plus rows the writer synthesises from the journal's pointers: types 11 and 13 with code and description from the S-5 mapping, type 12's code from the payment row (D-304) |
 | 14 | `location` | `<structure>` | M | `1..U` | `location` — §6.2 |
 
@@ -493,6 +495,10 @@ Brought up to `db/migrations/0006_saft_master_data.sql` (item 16, build unit S-U
 `company.tax_registration_country` (now in §5.2) and `articles`; §6.1 `taxRegistrationCountry`,
 `streetAddress`, `vatCodeDetails`, `periods` and `basics` and §6.2 `streetAddress` re-pointed at their
 carriers. `PAYMENT_PREDEFINED` is not a schema finding here: it is an S5-1-family reading (D-304).
+
+Brought up to item 16's articles adapter (build unit A-U-1, lane `saft`, 2026-10-04; PLAN §6.2, D-309;
+no contract change): §6.1 `articles` re-pointed from `GAP — F-4` at the catalogue's `art_id` columns
+(`0005`), read via `listArticles`; F-4 narrowed to the nullable `company.tax_registration_country` only.
 
 Brought up to `db/migrations/0007_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6,
 lane `saft`, 2026-10-04; contract 1.11.0 at merge): F-9 closed and moved to §5.4; its §5.2 register row

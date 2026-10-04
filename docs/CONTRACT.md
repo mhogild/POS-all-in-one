@@ -166,6 +166,8 @@ rather than joining (and changing the mode of) the caller's transaction. Its par
 `productionMasterData`/`PENDING_ADVISOR_MAPPING` (`pendingAdvisor` S-5 readings, D-194), live in
 `src/export/`; everything else there is internal. Production composition today returns gaps only:
 no real SAF-T file can be produced before item 16's schema units and the S-5 answers land (D-109).
+`productionMasterData` also reads the company's catalogue articles through the catalogue barrel's
+`listArticles` (item 16 A-U-1, D-309), so the export depends on `src/catalogue/`.
 
 **Changed in 1.10.0** (item 16, SAF-T writer, build unit S-U-A — migration `0006`; plan
 `.planning/saft-export/PLAN.md` §6.1; decisions D-302…D-306). **⚠️ Breaking for callers of
