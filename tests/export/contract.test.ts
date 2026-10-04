@@ -5,7 +5,9 @@
  *   - the S-5 mapping is the injected `pendingAdvisor` table (D-194, D-200) and each code sits under
  *     the basic type its prefix requires;
  *   - AC-16.7: no `1xxxx` Code-list literal anywhere under `src/export/` except `mapping-defaults.ts`;
- *   - every behaviour module is a signature-only stub that throws `not implemented`;
+ *   - (the U-2a stub rows are gone: every behaviour module is implemented — U-2b, U-2c, U-2e, U-2d;
+ *     `exportSaft` / `productionMasterData` are covered by `write.test.ts`, `production-gaps.test.ts`
+ *     and `end-to-end.test.ts`);
  *   - `SaftExportError` carries its rule and subject;
  *   - the TEST-ONLY master-data fixture is visibly test-only and supplies only §4.2 fields (D-192).
  */
@@ -13,18 +15,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EVENT_TYPES } from '../../src/contract/types';
 import { TRANS_TYPE } from '../../src/core/finalise';
-import type { Db } from '../../src/db/port';
 import {
   PENDING_ADVISOR_MAPPING,
   TRANS_ID_REQUIRED_EVENT_CODES,
 } from '../../src/export/mapping-defaults';
-import { productionMasterData } from '../../src/export/production-master-data';
-import {
-  SaftExportError,
-  type SaftExportRequest,
-  type SaftMasterData,
-} from '../../src/export/types';
-import { exportSaft } from '../../src/export/write';
+import { SaftExportError } from '../../src/export/types';
 import { TEST_ONLY_MASTER_DATA } from './fixtures/TEST-ONLY-master-data';
 
 const url = (relative: string): URL => new URL(relative, import.meta.url);
@@ -146,26 +141,6 @@ describe('AC-16.7 — Code-list literals are fenced into mapping-defaults.ts', (
   it('the grep is not vacuous — it does see the codes in mapping-defaults.ts', () => {
     const body = readFileSync(new URL('mapping-defaults.ts', EXPORT_DIR), 'utf8');
     expect(CODE_LITERAL.test(body)).toBe(true);
-  });
-});
-
-describe('U-2a stubs — signatures only, no behaviour', () => {
-  const db = {} as Db;
-  const req: SaftExportRequest = {
-    companyId: '00000000-0000-0000-0000-000000000000',
-    fromDate: '2026-06-01',
-    toDate: '2026-06-30',
-    createdAt: new Date('2026-07-01T10:00:00.000Z'),
-  };
-  const master: SaftMasterData = TEST_ONLY_MASTER_DATA;
-
-  const stubs: Array<[string, () => unknown]> = [
-    ['exportSaft', () => exportSaft(db, req, master, PENDING_ADVISOR_MAPPING)],
-    ['productionMasterData', () => productionMasterData(db, req.companyId, master.software)],
-  ];
-
-  it.each(stubs)('%s throws "not implemented"', (_name, call) => {
-    expect(call).toThrow(/not implemented/);
   });
 });
 

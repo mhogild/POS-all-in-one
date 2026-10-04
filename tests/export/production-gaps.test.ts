@@ -1,0 +1,132 @@
+/**
+ * AC-16.4 — production composition reports the named gaps, exactly, and emits no XML
+ * (PLAN §1 AC-16.4, §U-2d; D-192, D-195, D-196, D-201; lane J-4).
+ *
+ * Data: the same real signed journal as the end-to-end test (2 registers × ≥ 2 sales + a partial
+ * refund, through `finaliseSale` / `recordCorrection`), except that every payment's
+ * `saft_predefined_basic_id` is NULL — which is what production writes today (O-20).
+ *
+ * The expected gap set is AC-16.4's list (F-4, F-5, F-6, CAT, FISCAL_YEAR, PERIODS,
+ * SOFTWARE_COMPANY_NAME, BASIC_DESC) **plus `PAYMENT_PREDEFINED`** (PLAN §U-2d "Carried from U-2c",
+ * J-4): a real standing gap until a schema/mapping unit supplies payment codes, not a bug. When a
+ * schema unit lands one of these fields, its gap leaves this list — on purpose, in the same diff.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import type { Db } from '../../src/db/port';
+import { PENDING_ADVISOR_MAPPING } from '../../src/export/mapping-defaults';
+import { productionMasterData } from '../../src/export/production-master-data';
+import type { SaftExportResult, SaftGap, SaftSoftwareIdentity } from '../../src/export/types';
+import { exportSaft } from '../../src/export/write';
+import { closeAll, CVR, ID, LEG } from '../core/finalise-fixture';
+import { buildSignedJournal, LOCATION_B, REQUEST, type SignedJournal } from './fixtures/signed-journal';
+
+/** The caller's software identity WITHOUT a company name: the supplier's legal name is the human's fact (D-195). */
+const SOFTWARE: SaftSoftwareIdentity = { softwareDesc: 'POS-all-in-one', softwareVersion: '0.0.0' };
+
+/** AC-16.4's codes plus PAYMENT_PREDEFINED (J-4). */
+const EXPECTED_CODES = [
+  'BASIC_DESC',
+  'CAT',
+  'F-4',
+  'F-5',
+  'F-6',
+  'FISCAL_YEAR',
+  'PAYMENT_PREDEFINED',
+  'PERIODS',
+  'SOFTWARE_COMPANY_NAME',
+] as const;
+
+const company = `company ${CVR}`;
+const EXPECTED_GAPS: readonly SaftGap[] = [
+  { code: 'BASIC_DESC', element: 'auditfile/company/basics/basic/basicDesc', subject: 'lineType article', owner: 'saft-schema' },
+  { code: 'BASIC_DESC', element: 'auditfile/company/basics/basic/basicDesc', subject: 'paymentType 101', owner: 'saft-schema' },
+  { code: 'CAT', element: 'auditfile/company/articles/article', subject: 'artID BUN', owner: 'catalogue' },
+  { code: 'CAT', element: 'auditfile/company/articles/article', subject: 'artID COFFEE', owner: 'catalogue' },
+  { code: 'F-4', element: 'auditfile/company/streetAddress', subject: company, owner: 'saft-schema' },
+  { code: 'F-4', element: 'auditfile/company/taxRegistrationCountry', subject: company, owner: 'saft-schema' },
+  { code: 'F-5', element: 'auditfile/company/location/streetAddress', subject: `location ${ID.location}`, owner: 'saft-schema' },
+  { code: 'F-5', element: 'auditfile/company/location/streetAddress', subject: `location ${LOCATION_B.id}`, owner: 'saft-schema' },
+  { code: 'F-6', element: 'auditfile/company/employees/employee', subject: 'empID 1002', owner: 'item-5' },
+  { code: 'FISCAL_YEAR', element: 'auditfile/header/fiscalYear', subject: company, owner: 'saft-schema' },
+  { code: 'PAYMENT_PREDEFINED', element: 'auditfile/company/basics/basic/predefinedBasicID', subject: 'paymentType 101', owner: 'saft-schema' },
+  { code: 'PERIODS', element: 'auditfile/company/periods/period', subject: company, owner: 'saft-schema' },
+  { code: 'SOFTWARE_COMPANY_NAME', element: 'auditfile/header/softwareCompanyName', subject: company, owner: 'human' },
+];
+
+function spy(db: Db, log: string[]): Db {
+  return {
+    query: <T>(sql: string, params?: unknown[]) => {
+      log.push(sql);
+      return db.query<T>(sql, params);
+    },
+    transaction: <T>(fn: (tx: Db) => Promise<T>) => db.transaction((tx) => fn(spy(tx, log))),
+  };
+}
+
+let journal: SignedJournal;
+let result: SaftExportResult;
+const productionSql: string[] = [];
+
+beforeAll(async () => {
+  journal = await buildSignedJournal({ paymentPredefined: false });
+  const master = await productionMasterData(spy(journal.db, productionSql), REQUEST.companyId, SOFTWARE);
+  result = await exportSaft(journal.db, REQUEST, master, PENDING_ADVISOR_MAPPING);
+}, 120_000);
+
+afterAll(async () => {
+  await closeAll();
+});
+
+describe(`AC-16.4 — production composition returns named gaps, never XML [${LEG}]`, () => {
+  it("returns kind 'gaps' and no XML at all", () => {
+    expect(result.kind).toBe('gaps');
+    expect(Object.keys(result).sort()).toEqual(['gaps', 'kind']);
+    expect(result).not.toHaveProperty('xml');
+    expect(result).not.toHaveProperty('fileName');
+  });
+
+  it('reports exactly the expected gap codes: AC-16.4 plus PAYMENT_PREDEFINED (J-4)', () => {
+    if (result.kind !== 'gaps') throw new Error('expected gaps');
+    const codes = [...new Set(result.gaps.map((g) => g.code))].sort();
+    console.log(`[AC-16.4 ${LEG}] production gap codes: ${codes.join(', ')}`);
+    expect(codes).toEqual([...EXPECTED_CODES]);
+  });
+
+  it('reports exactly the expected gaps, element by element and subject by subject, sorted', () => {
+    if (result.kind !== 'gaps') throw new Error('expected gaps');
+    for (const g of result.gaps) console.log(`[AC-16.4 ${LEG}]   ${g.code} ${g.element} ${g.subject} (${g.owner})`);
+    expect(result.gaps).toEqual(EXPECTED_GAPS);
+  });
+});
+
+describe(`productionMasterData — no defaults, no names [${LEG}]`, () => {
+  it('supplies the software identity as given and nothing else', async () => {
+    const master = await productionMasterData(journal.db, REQUEST.companyId, SOFTWARE);
+    expect(master).toEqual({ software: SOFTWARE });
+    expect(master.software).not.toHaveProperty('softwareCompanyName');
+  });
+
+  it('never touches the employee table, so employee.name is never read (D-196, D-201)', () => {
+    expect(productionSql.length).toBeGreaterThan(0);
+    for (const sql of productionSql) {
+      expect(sql).not.toMatch(/\bemployee\b/i);
+      expect(sql).not.toMatch(/\bname\b/i);
+    }
+  });
+
+  it('passes a caller-supplied softwareCompanyName through — that gap then closes, the others stay', async () => {
+    const withName = { ...SOFTWARE, softwareCompanyName: 'TEST-ONLY Supplier ApS' };
+    const master = await productionMasterData(journal.db, REQUEST.companyId, withName);
+    const r = await exportSaft(journal.db, REQUEST, master, PENDING_ADVISOR_MAPPING);
+    if (r.kind !== 'gaps') throw new Error('expected gaps');
+    const codes = [...new Set(r.gaps.map((g) => g.code))].sort();
+    expect(codes).toEqual(EXPECTED_CODES.filter((c) => c !== 'SOFTWARE_COMPANY_NAME'));
+  });
+
+  it('refuses a company that does not exist, by name', async () => {
+    await expect(
+      productionMasterData(journal.db, '018f7b00-0004-7000-8000-00000000dead', SOFTWARE),
+    ).rejects.toThrow(/no company/);
+  });
+});
