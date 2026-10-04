@@ -2,12 +2,13 @@
 
 ## Now
 **Phase 2: A-U-1 and S-U-6 building in parallel** (S-U-A merged — `main` `29caa5b`, `0006`, contract 1.10.0, CI `37221356821`).
-- **A-U-1** articles adapter — **READY** (below) — `lane/saft-au1` off `origin/main` `29caa5b`; PLAN §6.2, D-309. No schema, no contract bump. Integrates first.
+- **A-U-1** articles adapter — **merged** (`main` `e08a66d`) — `lane/saft-au1` off `origin/main` `29caa5b`; PLAN §6.2, D-309. No schema, no contract bump. Integrates first.
 - **S-U-6** `saft_event_type` NOT NULL — **gated, held for A-U-1** (below) — `lane/saft-su6` off `origin/main` `29caa5b`; PLAN §6.3, D-310. Migration `0007`, contract 1.11.0. Integrates alone, after A-U-1.
 - Unit branches carry no `.planning/` edits (R-9); own `npm ci` per worktree (R-10); one local test process at a time via a shared `mkdir` lock.
 - Left queued: **S-U-5** employee names (item 5). Dropped: S-U-4 (D-301).
 
 ## Done
+- **A-U-1** (phase 2) — `lane/saft-au1` `04d3ad1` (CI `37227260769`); merged to `main` `e08a66d` (integration CI `37228344528`). D-309.
 - **S-U-A** (phase 2) — `lane/saft-sua` `7e4ed6f` (CI `37219321096`); merged to `main` `29caa5b` (integration CI `37221356821`). D-301…D-308.
 - **Landed on `main` `7a7f948` (batch-2):** U-1 harness (`ecd7462`) + U-2a export stub (`c9ac595`). Merged `main` into `lane/saft` and `lane/saft-u2d` (`1bee1ab`: tsc clean, `tests/export/` 283 passed / 3 skipped locally, PGlite).
 - D-190 — item 16 enters at research; the ROADMAP's "Done when" + BRIEF are the spec (`f26f432`).
@@ -28,15 +29,10 @@
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
-- **A-U-1 · SAF-T articles adapter (via catalogue `listArticles`)** — no migration, **no contract bump** (one current-state sentence in CONTRACT.md). **Integrate before S-U-6** (D-310/J-38); may batch with nothing that touches `src/export/**`, `tests/export/**` or `docs/{CONTRACT,SAFT-SUFFICIENCY}.md`.
-  - Unit branch **`lane/saft-au1`**, head **`04d3ad1`** (off `main` `29caa5b`; no `.planning/` files — R-9).
-  - Planning head: **`lane/saft`** at the commit carrying this line (PLAN §6.2, D-309).
-  - CI **`37227260769`** on `04d3ad1`: success — PGlite 81/81 files; **Postgres 17 as `pos_app` 81/81**; gate B EXECUTED on both legs on three files (E2E, DB-master-data, **catalogue-articles**), `violations=0`, `networkAttempts=[]`. (Run `37226515144` on `36f8fbc` was cancelled by the next push — proves nothing.)
-  - Review: APPROVE-WITH-NITS on `36f8fbc` (tautological dateOfEntry check, docstring, wording) → fixed → round 2 **APPROVE** on `04d3ad1`.
-  - Verify: **PASS** on `36f8fbc` (PGlite; catalogue built through its public services; GHOST is the only CAT gap; 4 referenced articles emitted incl. archived-but-sold and superseded; unsold/other-company absent; no `artGroupID`; dateOfEntry checked independently; gate A valid; rename-after-sale shows the current name, D-309/S5-10). Delta `36f8fbc..04d3ad1` is tests + a docstring only: review-approved and CI-green, not re-smoke-tested.
-  - Unproven: verifier ran PGlite only (Postgres proven by CI's tests).
-- **S-U-6 · `saft_event_type` NOT NULL — gates passed, HELD (not READY) until A-U-1 is on `main`.** Branch `lane/saft-su6` head `35a6fb4`. CI **`37227581513`** success: PGlite 79/79, **Postgres 17 as `pos_app` 79/79** (migration-saft-event-type 11/11 and role-separation on both legs), gate B EXECUTED both legs, `violations=0`, `networkAttempts=[]`. Review APPROVE (r2 on `35a6fb4`; r1 APPROVE-WITH-NITS → nit 1 = D-311, nits 2/3 fixed). Verify **PASS** on `e2bbfd9` (PGlite: fresh + clean-upgrade migrate, dirty upgrade refused with the row untouched and nothing backfilled, NULL insert → 23502, omitted field fails tsc, export → gate A valid). Delta `e2bbfd9..35a6fb4` = test lexer + ERD comma, review-approved and CI-green.
-  - **Why held:** trial merge with `lane/saft-au1` **conflicts in `docs/SAFT-SUFFICIENCY.md`**. When A-U-1 lands, the lane merges `main` into `lane/saft-su6`, resolves, re-runs the sufficiency test, gets the resolution reviewed, re-runs CI, then posts READY here (migration `0007`, contract 1.11.0 — integrates alone).
+None open.
+- **S-U-6 · `saft_event_type` NOT NULL — NOT YET READY: waiting for catalogue U-C7 (`0007`) on `main`, then renumber to `0008` in-lane.** Branch `lane/saft-su6` head `35a6fb4`. CI **`37227581513`** success: PGlite 79/79, **Postgres 17 as `pos_app` 79/79** (migration-saft-event-type 11/11 and role-separation on both legs), gate B EXECUTED both legs, `violations=0`, `networkAttempts=[]`. Review APPROVE (r2 on `35a6fb4`; r1 APPROVE-WITH-NITS → nit 1 = D-311, nits 2/3 fixed). Verify **PASS** on `e2bbfd9` (PGlite: fresh + clean-upgrade migrate, dirty upgrade refused with the row untouched and nothing backfilled, NULL insert → 23502, omitted field fails tsc, export → gate A valid). Delta `e2bbfd9..35a6fb4` = test lexer + ERD comma, review-approved and CI-green.
+  - **Hold 1 cleared:** A-U-1 on `main` `e08a66d`; merged into `lane/saft-su6` → **`f8c1901`**, `SAFT-SUFFICIENCY.md` conflict resolved keeping both units (§5 intro + provenance); local PGlite: compliance 138, export 456, db 179 passed; tsc + lint clean; **review round 3 APPROVE** (only the resolved §5 paragraph differs from S-U-6's own diff; CONTRACT 1.11.0 + A-U-1's sentence both present). CI on `f8c1901` running.
+  - **Hold 2 (driver, 2026-10-04):** catalogue U-C7 takes `0007`. When it lands the lane merges `main`, renames the migration to **`0008_journal_event_saft_event_type_not_null.sql`** with every renumber site (migrate.test lists + count, role-separation count, ERD sites, CONTRACT/sufficiency mentions), gets it reviewed, re-runs CI, then posts READY. Contract stays **1.11.0**.
 
 ## For the driver
 - **At S-U-A's integration:** `CLAUDE.md` *Current state* still says "Contract **v1.9.0**, migrations through `0005`" — becomes 1.10.0 / `0006` (or the renumbered file). Review nit 3.
