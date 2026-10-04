@@ -10,7 +10,8 @@
 --   2. `tests/db/migrate.test.ts`: the version in BOTH applied lists and the `schema_migrations` count;
 --   3. `tests/db/role-separation.test.ts`: the comment above the catalogue PRIVILEGE_MATRIX entries
 --      and 7d's `schema_migrations` count;
---   4. `docs/ERD.md`: the header's "checked against" line, §7, and the Provenance paragraph.
+--   4. `docs/ERD.md`: the header's "checked against" line, §7, the Provenance paragraph, and the ERD
+--      attribute annotations (kept number-free: "(catalogue presentation migration)").
 -- The catalogue tests find this file by its `_catalogue_presentation.sql` suffix, never by number.
 --
 -- Business rules the DB does NOT hold (application-layer only, `src/catalogue/*.ts`): an archived row

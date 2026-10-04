@@ -544,7 +544,7 @@ erDiagram
         integer     sort_order       ">= 0. Dense 0..n-1, ties broken by id, deliberately not UNIQUE"
         timestamptz archived_at      "nullable"
         timestamptz created_at       ""
-        text        short_label      "nullable, 1..12. Till tab text only (0006)"
+        text        short_label      "nullable, 1..12. Till tab text only (catalogue presentation migration)"
     }
 
     CATALOGUE_PRODUCT {
@@ -556,8 +556,8 @@ erDiagram
         integer     sort_order       ">= 0"
         timestamptz archived_at      "nullable"
         timestamptz created_at       ""
-        text        short_label      "nullable, 1..14. Till tile text only (0006)"
-        boolean     available        "default true. false greys the tile; still listed (0006)"
+        text        short_label      "nullable, 1..14. Till tile text only (catalogue presentation migration)"
+        boolean     available        "default true. false greys the tile; still listed (catalogue presentation migration)"
     }
 
     CATALOGUE_OPTION_AXIS {
@@ -577,8 +577,8 @@ erDiagram
         integer     sort_order       ">= 0"
         timestamptz archived_at      "nullable"
         timestamptz created_at       ""
-        text        short_label      "nullable, 1..12. Segment text only (0006)"
-        boolean     is_default       "default false. At most one per axis: partial UNIQUE index (0006)"
+        text        short_label      "nullable, 1..12. Segment text only (catalogue presentation migration)"
+        boolean     is_default       "default false. At most one per axis: partial UNIQUE index (catalogue presentation migration)"
     }
 
     CATALOGUE_VARIANT {
@@ -612,7 +612,7 @@ erDiagram
         integer     max_select       "nullable means unbounded; else >= GREATEST(min_select, 1)"
         timestamptz archived_at      "nullable"
         timestamptz created_at       ""
-        text        presentation     "standard or removal, default standard. CHECK. Set at create only, no UPDATE grant (0006)"
+        text        presentation     "standard or removal, default standard. CHECK. Set at create only, no UPDATE grant (catalogue presentation migration)"
     }
 
     CATALOGUE_MODIFIER_OPTION {
@@ -624,9 +624,9 @@ erDiagram
         integer     sort_order       ">= 0"
         timestamptz archived_at      "nullable"
         timestamptz created_at       ""
-        text        short_label      "nullable, 1..12. Chip text only (0006)"
-        boolean     available        "default true. false greys the chip; still listed (0006)"
-        boolean     is_default       "default false. At most one per group: partial UNIQUE index (0006)"
+        text        short_label      "nullable, 1..12. Chip text only (catalogue presentation migration)"
+        boolean     available        "default true. false greys the chip; still listed (catalogue presentation migration)"
+        boolean     is_default       "default false. At most one per group: partial UNIQUE index (catalogue presentation migration)"
     }
 
     CATALOGUE_OPTION_PRICE {

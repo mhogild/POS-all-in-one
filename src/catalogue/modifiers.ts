@@ -677,7 +677,7 @@ export async function restoreModifierOption(db: Db, companyId: string, optionId:
       throw new CatalogueError('PARENT_ARCHIVED', DA.groupArchived, `group ${group.id} is archived`);
     }
     // Belt (D-381): the service cannot leave a priced option in a removal group, but a raw driver or
-    // pre-0006 data could. Such an option is not brought back onto the till.
+    // data from before the presentation migration could. Such an option is not brought back onto the till.
     if (group.presentation === 'removal') {
       assertRemovalDelta(await currentDelta(tx, companyId, option.id), 'restoreModifierOption');
     }
