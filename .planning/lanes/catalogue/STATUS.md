@@ -46,7 +46,7 @@ move, or 3 failed gate rounds on one unit (R-8).
   contract 1.8.0) table privileges are fail-closed, so U-C1 needs a `DO $grants$` block (DC-13) —
   in progress — and, once main has U-O4-2, `PRIVILEGE_MATRIX` entries. Our migration → `0005` at
   integration (driver renumbers). Re-review + CI, then READY again.
-- U-C2: review REQUEST-CHANGES (lost-price-edit race, deadlock) → fixed `3b2c190` (DC-9, DC-11); re-review running.
+- **U-C2** — head `4fb2da2` (contains U-C1 `d2e15af`): review **APPROVE** (after two REQUEST-CHANGES rounds; DC-9, DC-11, DC-12, DC-14); CI `37196640543` green both legs as pos_app (deterministic race tests ran on PG). **Verify pending — blocked by the stale lane test lock.**
 
 ## READY TO MERGE
 ### U-C1 · catalogue schema + contract stub + pos_app grants
@@ -74,8 +74,20 @@ move, or 3 failed gate rounds on one unit (R-8).
   verifier smoke on this head is blocked by the stale `.catalogue-test.lock` (see below). Driver's call
   whether that suffices. Note: open the 5th ERD Mermaid diagram in GitHub preview at integration.
 - **Integration:** expect no migration conflict (branch already merged main `e60a3da`; next free is 0005).
-  Grants are proven sufficient for the service SQL only once U-C2/U-C3 (which absorbed `d2e15af`) are
-  green on their Postgres legs — CI pending on `4fb2da2` / `6a88cce`.
+  **Grants proven sufficient for the service SQL:** U-C2 `4fb2da2` (CI `37196640543`) and U-C3
+  `6a88cce` (CI `37196955239`), both containing `d2e15af`, are green on Postgres 17 **as pos_app**.
+
+### U-C3 · modifier groups, options, attachment, validateModifierSelection
+- **Unit branch:** `lane/catalogue-u-c3` · **head `6a88cce`** — contains U-C1 `d2e15af` (merge it
+  after, or instead of, U-C1: U-C3 carries U-C1 in full).
+- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (DC-1…DC-3, DC-7).
+- **CI:** run `37196955239` on `6a88cce` — success, both legs (PGlite; Postgres 17 as pos_app), 51 files.
+- **Review:** **APPROVE** (`438aabd` APPROVE-WITH-NITS → nits `aefc0ee`/`64eabb0` APPROVE). Since then only
+  merges of U-C1 (`cad41fe`, `6a88cce`) — no U-C3 code changed; U-C1's content reviewed on its own.
+- **Verify:** **PASS-WITH-NOTES** on `64eabb0` (real services: KR1.3 Mælk path, reorder, delta history,
+  min-guard, validator cases, cross-tenant all refused). Its one gap (option names accepted tab/ZWJ)
+  is closed by the U-C1 merge (names via `normaliseName`); CI on the merged head proves it.
+  Note for item 4: link `sort_order` is not dense after detach/re-attach — sort, don't index.
 
 ## For the driver
 - **o4 test gap (from U-C1 review, belongs upstream in o4's test):** `role-separation.test.ts` 7a uses
