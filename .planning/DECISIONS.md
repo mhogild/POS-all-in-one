@@ -3925,3 +3925,48 @@ artifact that reaches `main`.
 **Alternative not taken:** Three separate units per PLAN §6 (smaller reviews, ~3× the integration latency); building A-U-1 against catalogue's tables directly (couples to an unfinished owner's schema).
 **Reversal cost:** cheap while unmerged; after merge, splitting is moot.
 **Confidence:** high.
+
+## D-302 · SAF-T fiscal year and periods are declared master data: `fiscal_year` and `accounting_period` tables
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-A) · **Source:** PLAN §6.1 J-19, J-20; DoR review fixes 1, 3, 4
+**Decided:** A `fiscal_year` table of declared years (label `YYYY` or `YYYY-YYYY`, start/end dates, finite and ≥ 0001-01-01), not a start month-day. An export uses the one row containing its whole window; none → gap `FISCAL_YEAR`; two overlapping rows → plain error. `accounting_period` is a separate table; the export takes every period overlapping the window. Times refuse `24:00:00`.
+**Because:** D-197 — fiscal year and periods are facts the operator declares, never derived from the export request; a month-day rule would mint a year label we never stored.
+**Alternative not taken:** `company.fiscal_year_start` month-day (PLAN §6 S-U-1 draft) — derives values. Splitting a two-year window into files `_1_2`/`_2_2` — out of scope.
+**Known limitation:** "no fiscal year declared" and "window spans two fiscal years" give the same gap; telling them apart would widen the contract.
+**Reversal cost:** cheap before data exists; a migration after.
+**Confidence:** high (fiscal year), medium-high (period overlap rule).
+
+## D-303 · Company/location addresses: current rows only; `taxRegistrationCountry` becomes optional (contract widening)
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-A) · **Source:** PLAN §6.1 J-21, J-22
+**Decided:** `company_address` / `location_address` follow the XSD address shape and facets, tenant-keyed by composite FK (a new unique index on `location (company_id, id)`), archived never deleted. The export uses current (non-archived) addresses, so re-exporting an old window shows today's address (advisor question S5-9). `company.tax_registration_country` is a nullable column, no default; `SaftMasterData.company.taxRegistrationCountry` becomes **optional**, so a missing country is its own gap and does not also report the address as missing.
+**Because:** No address history requirement is established; inventing one costs a temporal model now. The widening keeps gaps precise.
+**Alternative not taken:** Effective-dated address history (wait for S5-9); a NOT NULL country with a default (fabrication).
+**Reversal cost:** adding history later = new columns + migration, no data loss (rows are archived, not deleted). The widening is published contract (1.10.0).
+**Confidence:** medium (current-only addresses), high (widening).
+
+## D-304 · `saft_basic` holds descriptions for basic types 05/12 only; S-U-A does not close `PAYMENT_PREDEFINED`
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-A) · **Source:** PLAN §6.1 J-23, J-24; DoR review fix 5
+**Decided:** `saft_basic` (company, basic type `05`|`12`, `basic_id` unique per company across types and never a `1xxxx` code, description) has **no predefined column**; rows are looked up only by journal pointers and never create `basic` rows. A NULL `transaction_payment.saft_predefined_basic_id` is never filled from it. `PAYMENT_PREDEFINED`'s owner moves from `saft-schema` to `advisor` (within the existing union — no widening).
+**Because:** v1.0.9 requires `predefinedBasicID` on types 10–13 (`variables.py:436`); which 12xxx code a tender carries is an S5-1-family reading, and substituting a stored value for a NULL journal column would be a guess the PLAN already forbids.
+**Alternative not taken:** A `predefined` column used as a fallback — makes the lane decide an S-5 mapping.
+**Reversal cost:** cheap (add a column later).
+**Confidence:** medium-high.
+
+## D-305 · `pos_app` gets SELECT only on the S-U-A master-data tables
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-A) · **Source:** PLAN §6.1 J-25
+**Decided:** The new tables get a grants block in 0004/0005 shape with `SELECT` only for `pos_app`, plus PRIVILEGE_MATRIX entries. Tests seed through `ownerFor`. A later admin unit may add INSERT + column-level UPDATE, never DELETE.
+**Because:** The only runtime reader is the export; nothing in the app writes master data yet. Least privilege; fail-closed matrix.
+**Alternative not taken:** SELECT + INSERT now, for a writer that doesn't exist.
+**Reversal cost:** cheap (a grant in a later migration). **Confidence:** high.
+
+## D-306 · `productionMasterData` takes the export window; contract 1.10.0 at integration, breaking its callers
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-A) · **Source:** PLAN §6.1 J-26; DoR review fix 9
+**Decided:** `productionMasterData(db, req: Pick<SaftExportRequest,'companyId'|'fromDate'|'toDate'>, software)` — it needs the window to pick the fiscal year and periods. With D-303's widening and `company` (a CONTRACT §3 table) gaining a column, the contract bumps to **1.10.0** at integration (R-2); the CONTRACT paragraph says plainly that the signature change breaks callers (only tests today).
+**Because:** Minor bump per the 1.3.0 precedent; no production caller exists.
+**Alternative not taken:** A second function, leaving the old signature — dead API.
+**Reversal cost:** cheap now; grows with callers. **Confidence:** high.
+
+## D-307 · S-U-A escalation screen: no S-1…S-6 stop; addresses noted under S-3
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-A) · **Source:** PLAN §6.1 J-27; DoR review §1 tripwire
+**Decided:** No stop. The grants follow the established least-privilege pattern (not S-1 in substance). A sole proprietor's business address may be personal data: noted, and checked together with S-U-5's S-3 check before real data flows; there is no real data and no write path now. No S-5 reading made; the supplier legal name is not invented (gap `SOFTWARE_COMPANY_NAME` stays).
+**Alternative not taken:** Stopping on the address question — business master data published in the CVR register, no real data in scope.
+**Reversal cost:** nil. **Confidence:** high.

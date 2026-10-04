@@ -5,13 +5,13 @@
 - **Building:** **S-U-A** = PLAN §6 S-U-1 + S-U-2 + S-U-3 in one migration `0006_saft_master_data` (number final at integration):
   `company.tax_registration_country`, `fiscal_year`, `accounting_period`, `company_address`, `location_address`, `saft_basic`;
   `pos_app` SELECT-only + PRIVILEGE_MATRIX; `productionMasterData` reads them. Closes gaps F-4, F-5, FISCAL_YEAR, PERIODS, BASIC_DESC.
-  Spec: PLAN §6.1 (`7de6f80`, J-16…J-27). **Phase: DoR — independent plan check running.**
+  Spec: PLAN §6.1 (`7de6f80` + DoR fixes `e8e9116`). DoR review **PASS-WITH-FIXES → fixes applied → READY**. Decisions D-301…D-307. **Phase: build — coder assigned on `lane/saft-sua`.**
 - **Not built, and why:**
   - S-U-4 `vat_code` — **dropped** (J-17): catalogue's `vat_code` '1'/'0' + our minted `VAT<bp>` cover it; `vatDesc` is optional, closes no gap.
   - S-U-6 `saft_event_type` NOT NULL — **queued behind S-U-A's merge** (J-18): one open schema branch per lane (R-2), and it alters a journal table under 0003's triggers — kept isolated.
   - S-U-5 employee names — **queued on item 5** (staff; S-3 check before real names flow).
   - A-U-1 articles adapter — **queued on catalogue U-C4 `listArticles`** (the adapter reads through catalogue's reader, not its tables).
-- Judgement calls are J-ids in PLAN §6.1 (range D-190…D-209 exhausted; no new block reserved yet).
+- Decision range: **D-300…D-349** (driver, 2026-10-04). D-300 adopts phase-1 J-1…J-15; PLAN §6.1 J-ids stay as plan notes.
 
 ## Done
 - **Landed on `main` `7a7f948` (batch-2):** U-1 harness (`ecd7462`) + U-2a export stub (`c9ac595`). Merged `main` into `lane/saft` and `lane/saft-u2d` (`1bee1ab`: tsc clean, `tests/export/` 283 passed / 3 skipped locally, PGlite).
@@ -37,7 +37,6 @@ None yet in phase 2. (Phase-1 entries U-1b and U-2d merged: `main` `81f6d8c`, `6
 
 ## For the driver
 - **Phase 2 — S-U-A (when READY) integrates alone:** migration `0006_saft_master_data` (renumber if catalogue takes 0006 first; renumber sites in PLAN §6.1.5) and a **contract bump to 1.10.0** — `company` is a CONTRACT §3 table, and `SaftMasterData.company.taxRegistrationCountry` becomes optional (J-22) and `productionMasterData` takes the export window (J-26). Both are contract widenings.
-- **Please reserve lane `saft` a new decision block** (e.g. D-230…D-249). Until then, phase-2 calls are J-16+ in PLAN §6.1.
 - **Proposed ROADMAP/RUN entry (J-15, reviewer condition):** "SAF-T: a `nr`-continuity refusal (whole-CVR, v1.0.9 `variables_value_test.py:233-291`) must land before item 13 (offline tills) or before any non-default export scope is exposed."
 - **Proposed ROADMAP item-16 row update:** writer built and gated (U-1, U-1b, U-2a…U-2e); remaining = PLAN §6 schema units S-U-1…S-U-6 + A-U-1, queued behind `catalogue`'s first migration and item 5; S-5 questions S5-1…S5-8 with the advisor; supplier legal name from the human.
 - **Not this lane's to build (S-4):** `exportSaft` returns the XML string; writing it atomically to disk and **sending it anywhere** belongs to whichever unit adds a CLI/route — delivery to the authority is outward-facing and stops for the human.
