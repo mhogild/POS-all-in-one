@@ -618,3 +618,50 @@ describe(`readSaftSnapshot — a chain that does not walk intact is refused, not
     await expect(readSaftSnapshot(db, REQ)).rejects.toThrow(/does not walk intact/);
   });
 });
+
+// After the tamper tests above, in this order. Each picks a path the earlier tampering cannot reach.
+describe(`readSaftSnapshot — cross-tenant signing key and transaction joins are refused [${LEG}]`, () => {
+  it('refuses a transaction signed with another company’s key (checked before the chain walk)', async () => {
+    // Register A ('…-A') is read first, so its refusal fires before register B's broken chain.
+    await asOwnerWithJournalTriggersDisabled(db, 'journal_transaction', () =>
+      db.query(`UPDATE journal_transaction SET signing_key_id = $1 WHERE id = $2`, [
+        X.otherSigningKey,
+        sales['a2']!.transactionId,
+      ]),
+    );
+    await expect(readSaftSnapshot(db, REQ)).rejects.toThrow(/signed with a key of company/);
+  });
+
+  it('refuses an event of ours that joins a transaction of another company', async () => {
+    // A day with no transactions on our registers (so neither earlier tamper is reached) and no
+    // foreign-employee event: only the event below is in the window.
+    const day = '2026-05-29';
+    const ours = await appendEvent(db, 'ab6', 'report.x_generated', '2026-05-29T10:00:00.000Z', ID.register, ID.employee);
+    const theirs = other['in']!;
+    // A company-B transaction pointing at our event. The schema accepts it: `event_id` is a
+    // single-column FK. INSERT is what the journal permits, so no trigger bypass is needed.
+    await db.query(
+      `INSERT INTO journal_transaction
+           (id, event_id, company_id, cash_register_id, nr, trans_id, trans_type, trans_date, trans_time,
+            emp_id, trans_amnt_in_minor, trans_amnt_ex_minor, currency, amnt_tp, void_transaction,
+            training_id, signature, previous_signature, signed_message, signing_key_id, chain_segment_id,
+            finalised_at)
+       VALUES ($1, $2, $3, $4, '99', $5, $6, '2026-05-29', '12:00:00', 'OTHER-EMP', 100, 80, 'DKK', 'C',
+               false, false, 'tamper-signature', 'tamper-previous', 'tamper-message', $7, $8, $9)`,
+      [
+        ours,
+        ours,
+        X.otherCompany,
+        X.otherRegister,
+        ours,
+        theirs.transType,
+        X.otherSigningKey,
+        theirs.chainSegmentId,
+        new Date('2026-05-29T10:00:00.000Z'),
+      ],
+    );
+    await expect(readSaftSnapshot(db, { ...REQ, fromDate: day, toDate: day })).rejects.toThrow(
+      /joins a transaction of company/,
+    );
+  });
+});
