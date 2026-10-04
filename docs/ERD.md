@@ -8,12 +8,15 @@ the first one is item 2b's deliverable, drawn from the frozen event contract."* 
 **re-checked against v1.6.0** at the item-2b checkpoint (2026-09-30) — contract 1.4.0…1.6.0 (U-4b, U-4c, U-4d) added
 behaviour and no migration, so no table or column changed · **re-checked against v1.10.0 (S-U-A)**
 (2026-10-04) — migration `0006` adds `company.tax_registration_country` and five tables, drawn in §3 ·
+**re-checked against v1.11.0 (S-U-6)** (2026-10-04) — migration `0007` makes `journal_event.saft_event_type`
+NOT NULL; no table or column added ·
 **checked against:** the schema `db/migrations/0001_event_core.sql`,
 `db/migrations/0002_saft_and_replay_corrections.sql`, `db/migrations/0003_journal_immutability.sql`,
 `db/migrations/0004_role_grants.sql` (neither adds a table or column),
 `db/migrations/0005_catalogue.sql` (item 3, build unit U-C1; drawn in §7) and
-`db/migrations/0006_saft_master_data.sql` (item 16, build unit S-U-A; drawn in §3) build together, as
-they actually stand.
+`db/migrations/0006_saft_master_data.sql` (item 16, build unit S-U-A; drawn in §3) and
+`db/migrations/0007_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6; one `SET NOT
+NULL`, noted on `journal_event` below) build together, as they actually stand.
 
 > **This file is machine-checked.** `tests/compliance/field-contract.test.ts` parses **every**
 > migration, applies each later `ALTER TABLE` to the tables `0001` creates, and asserts:
@@ -111,7 +114,7 @@ erDiagram
         jsonb       payload                     ""
         integer     schema_version              "CHECK >= 1"
         text        saft_predefined_basic_id    "basicType 13. CHECK 13001-13999 since 0002 §5"
-        text        saft_event_type             "SAF-T eventType - free string, NOT a code"
+        text        saft_event_type             "SAF-T eventType - free string, NOT a code. NOT NULL since 0007"
     }
 
     JOURNAL_TRANSACTION {
@@ -219,6 +222,13 @@ columns and changes constraints on existing ones. Each change is proved by a rea
 | 9 | `nr` on `journal_transaction`, `transaction_line` and `transaction_payment` gains `CHECK (nr ~ '^[1-9][0-9]*$')`, so `ORDER BY char_length(nr), nr COLLATE "C"` is numeric order. Our narrowing inside SAF-T `IdentificationString36`, not a SAF-T rule | D-91, D-92 |
 
 `0002` adds no foreign key, so the relationship diagram in §1 is unchanged.
+
+### What migration `0007` changed on these tables
+
+`db/migrations/0007_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6, F-9) adds no
+table, column or foreign key: `journal_event.saft_event_type` becomes **`NOT NULL`** (SAF-T `event/eventType`
+is M 1..1). The migration refuses a journal that already holds a NULL there and never backfills. Proved in
+`tests/db/migration-saft-event-type.test.ts`.
 
 ---
 
@@ -673,6 +683,9 @@ adds no table or column, only grants. Brought up to `db/migrations/0005_catalogu
 moved from four to five in the same commit. Brought up to `db/migrations/0006_saft_master_data.sql` (item 16,
 build unit S-U-A, lane `saft`, 2026-10-04): `company.tax_registration_country` and five tables drawn in §3
 and listed in §5, §1's count moved from 26 to 31 with five relationship lines, §6 rewritten to what
-remains; the diagram pin stays at five. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
+remains; the diagram pin stays at five. Brought up to
+`db/migrations/0007_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6, lane `saft`,
+2026-10-04): `journal_event.saft_event_type` noted NOT NULL in §2's diagram and in the `0007` change note; no
+table, column or relationship moved, the count stays at 31 and the diagram pin at five. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
 (`tools/authority/saf-t.zip`, read 2026-09-05) and **technical description v1.5.3** (March 2025,
 `tools/authority/technical-description-v153.pdf`, read 2026-09-05 with `pdftotext -raw`).

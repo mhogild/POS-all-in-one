@@ -801,7 +801,8 @@ describe('D2 — this is a sufficiency proof, and no XML writer ships outside sr
   });
 
   /**
-   * §5.4 — the four findings migration `0002` closed, and F-5, closed by `0006` (item 16, S-U-A).
+   * §5.4 — the four findings migration `0002` closed, F-5, closed by `0006` (item 16, S-U-A), and
+   * F-9, closed by `0007` (item 16, S-U-6).
    *
    * ⚠️ THIS REPLACED "F-8 is HIGH, and leads migration 0002". That test was right while F-8 was
    * open and became wrong the moment U-S1 closed it. The claim worth keeping is not "F-8 is still
@@ -812,7 +813,7 @@ describe('D2 — this is a sufficiency proof, and no XML writer ships outside sr
    */
   it('every finding §5.4 claims is resolved has actually left §5 AND is gone from the schema', () => {
     const resolved = tableAfter(DOC, 'saft-resolved').map((cells) => bare(at(cells, 0)));
-    expect(resolved).toEqual(['F-1', 'F-2', 'F-3', 'F-5', 'F-8']);
+    expect(resolved).toEqual(['F-1', 'F-2', 'F-3', 'F-5', 'F-8', 'F-9']);
 
     for (const id of resolved) {
       // It cannot be in both places: §5 is the OPEN findings, §5.4 the closed ones.
@@ -834,6 +835,9 @@ describe('D2 — this is a sufficiency proof, and no XML writer ships outside sr
     for (const name of ['location_id', 'streetname', 'number', 'city', 'postal_code', 'country']) {
       expect(column('location_address', name)?.notNull, `F-5 location_address.${name}`).toBe(true);
     }
+    // F-9, closed by `0007` §1 (item 16, S-U-6): `event/eventType` is M 1..1 and its column is now
+    // NOT NULL. Behaviour (refusal, no backfill) is proved in `tests/db/migration-saft-event-type.test.ts`.
+    expect(column('journal_event', 'saft_event_type')?.notNull, 'F-9').toBe(true);
   });
 
   it('§5.4 explains WHY each closed finding existed, so the columns stay traceable', () => {
@@ -972,5 +976,4 @@ for (const parent of PARENTS) {
  */
 describe('event — mandatory, but carried by a nullable column (§5.2)', () => {
   it.todo('event/empID [M] — F-7: journal_event.employee_id is nullable; an operator-less event (system.clock_adjusted) cannot export');
-  it.todo('event/eventType [M] — F-9: journal_event.saft_event_type is populated by every 2b writer, but still nullable; NOT NULL owed to item 16 / item 7');
 });

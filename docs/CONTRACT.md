@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.10.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.11.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -189,11 +189,27 @@ no real SAF-T file can be produced before item 16's schema units and the S-5 ans
   but no country reports only the country gap, and vice versa (D-303). `PAYMENT_PREDEFINED`'s gap owner
   is now `advisor` (D-304); no union widened.
 
+**Changed in 1.11.0** (item 16, SAF-T writer, build unit S-U-6 — migration `0007`; plan
+`.planning/saft-export/PLAN.md` §6.3; decision D-310; closes F-9). **⚠️ Breaking for callers of
+`append` that omit `saftEventType`** — today those are tests only; every production writer
+(`finaliseSale`, `recordCorrection` through the finaliser's path, `replayEvents`) already sets it.
+- **Schema (`0007`).** `journal_event.saft_event_type` (§3) is **`NOT NULL`**: SAF-T `event/eventType` is
+  mandatory (M 1..1), so the database now refuses a writer that leaves it out (`23502`). The migration
+  **refuses** to run against a journal that already holds an event with a NULL `saft_event_type`, and
+  rolls back whole; it **never backfills** (a backfill would rewrite an append-only bookkeeping row — on a
+  real database that is an `ESCALATION.md` §1 stop, not a migration's call). No row, trigger, grant or
+  other column changes.
+- **`JournalEventInput.saftEventType` is required** (`string`, was `?: string | null`), and
+  `JournalEventRow.saft_event_type` is `string` (was `string | null`), so a writer that omits it fails
+  `tsc` before it fails `23502`. `SaftSourceEvent.saftEventType` in `src/export/` is unchanged
+  (`string | null`, a frozen seam type); the export's NULL guard stays, fail-closed.
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·
 `db/migrations/0003_journal_immutability.sql` · `db/migrations/0004_role_grants.sql` ·
 `db/migrations/0006_saft_master_data.sql` (the `company` column and SAF-T master data, 1.10.0) ·
+`db/migrations/0007_journal_event_saft_event_type_not_null.sql` (`saft_event_type` NOT NULL, 1.11.0) ·
 `db/provision.ts` · `src/db/port.ts` · `src/db/role-check.ts`.
 
 > **What this document is.** The frozen agreement that units U-1 through U-6 build against, in
@@ -280,7 +296,7 @@ adds no table. Its own header states each change and why; the columns it introdu
 | `signing_key` | company, register, `key_version`, `certificate_pem`, valid_from/to | R-6, AC-9, AC-11 |
 | `chain_segment` | company, register, signing key, `seed_signature`, opened/closed | AC-11 — keeps **U16** open |
 | `consecutive_number_counter` | `company_id` **PK**, `next_value` | AC-5, P-D6 |
-| `journal_event` | `event_id` **PK**, dimensions, `event_type`, `occurred_at`, `recorded_at`, `payload`, `schema_version`, the two SAF-T code columns | AC-1, AC-2, J-01 |
+| `journal_event` | `event_id` **PK**, dimensions, `event_type`, `occurred_at`, `recorded_at`, `payload`, `schema_version`, the two SAF-T code columns; **`0007`**: `saft_event_type` **NOT NULL** (1.11.0) | AC-1, AC-2, J-01 |
 | `journal_transaction` | `event_id` (**§3.4**), the transaction, and its whole signature trail; **`0002`**: `saft_predefined_basic_id` (the `basicType` 11 companion to `trans_type`), `receipt_renderer_version` (**§3.7**), `training_id` retyped to `boolean NOT NULL`, and a length bound on `trans_type` | AC-3, AC-5, AC-6, AC-8, AC-13, AC-15, J-04, J-05, J-08–J-11, J-17 |
 | `transaction_line` | line amounts, `amnt_tp`, `art_id`, `qnt`, **`tax_rule` as applied, on the line**; **`0002`**: `description` (**§3.5–§3.6**) | AC-3, C7, R-10, R-03, J-02, `ctLine` |
 | `transaction_payment` | `payment_type` (a **pointer**, not a code — §4.2), `saft_predefined_basic_id`, `amount_minor`, `emp_id`, `cur_code`, `exch_rt`, `digital_payment_ref`; **`0002`**: `nr` + `UNIQUE (transaction_id, nr)` — the replay conflict key | J-18, J-21, X-04, AC-2 |
@@ -474,7 +490,8 @@ this schema.** S-2 diagnosed it; there are two columns on `journal_event`:
 | `saft_predefined_basic_id` | a `predefinedBasicID` on a `basics` row of **`basicType` 13** — this is where the `13xxx` values live | five-digit text, CHECK 13001–13999 since `0002` §5 (13001–13028 at U-0) |
 | `saft_event_type` | SAF-T's **`eventType`**, which is a **free `IdentificationString36`, not an enumeration** — v1.5.3's own example is the string `DRAWOPEN`, and the vendored sample export uses `104` | text, ≤36 chars |
 
-Both are **nullable and unpopulated at U-0**. U-6 owns the mapping.
+Both are **nullable and unpopulated at U-0**. U-6 owns the mapping. **Since 1.11.0 (`0007`)
+`saft_event_type` is `NOT NULL`**; `saft_predefined_basic_id` stays nullable.
 
 **U10 is CLOSED** (2026-09-02), from Code list **v1.3.0** §2.5, cross-checked against technical
 description v1.5.3 §5.2. The mappings the authority's table actually names, and the only ones in
