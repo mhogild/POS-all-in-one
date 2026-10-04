@@ -109,7 +109,11 @@ export interface SaftMasterData {
   readonly software: SaftSoftwareIdentity;
   readonly fiscalYear?: { readonly fiscalYear: string; readonly startDate: string; readonly endDate: string };
   readonly periods?: readonly SaftPeriod[];
-  readonly company?: { readonly taxRegistrationCountry: string; readonly streetAddresses: readonly SaftAddress[] };
+  // AMENDED by S-U-A (PLAN §6.1 J-22 / D-303, contract 1.10.0): `taxRegistrationCountry` is optional,
+  // so a company with addresses but no country reports only the country gap (and vice versa).
+  // `productionMasterData(db, req, software)` fills it from `company.tax_registration_country` and
+  // `company_address` (0006); absent when the column is NULL — never defaulted.
+  readonly company?: { readonly taxRegistrationCountry?: string; readonly streetAddresses: readonly SaftAddress[] };
   readonly locationAddresses?: ReadonlyMap<string /* location.id */, readonly SaftAddress[]>;
   readonly employees?: ReadonlyMap<string /* empID */, SaftEmployeeDetail>;
   readonly articles?: ReadonlyMap<string /* artID */, SaftArticle>;
