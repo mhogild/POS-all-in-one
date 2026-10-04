@@ -16,6 +16,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "lint:append-only": "tsx tools/lint/no-journal-mutation.ts",
+    "admin": "tsx apps/catalogue-admin/main.ts",
     "check": "npm run typecheck && npm test"
   },
   "dependencies": {
