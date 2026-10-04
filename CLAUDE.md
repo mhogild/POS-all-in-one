@@ -137,10 +137,10 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 
 | Lane | Scope | State |
 |---|---|---|
-| `proto` | checkout UI prototype | brief done — prototype merged; **UQ-1/UQ-2 still open** (heuristic findings only) (`apps/checkout-proto/`); real participant sessions are the human's (`.planning/checkout-prototype/SESSION-KIT.md`) |
+| `proto` | checkout UI prototype | **closed** — prototype merged; **UQ-1/UQ-2 still open** (heuristic findings only) (`apps/checkout-proto/`); real participant sessions are the human's (`.planning/checkout-prototype/SESSION-KIT.md`) |
 | `catalogue` | item 3 — menu & catalogue | building, from U-C1 (schema); admin page approved localhost-only (S-1-A, human 2026-10-01) |
-| `o4` | O-4 journal immutability | units 1 (triggers) + 2 (role split, human-approved 2026-10-01) merged; brief done |
-| `saft` | item 16 — SAF-T writer | U-1 harness + U-2a contract stub merged; schema units wait behind `catalogue` |
+| `o4` | O-4 journal immutability | **closed** — units 1 (triggers) + 2 (role split, human-approved 2026-10-01) merged |
+| `saft` | item 16 — SAF-T writer | brief exit: harness, stub, CI hardening and the schema-free writer integrating; schema units S-U-1…6 wait behind `catalogue`'s migration — restart the lane then |
 
 - Contract **v1.8.0**, migrations through `0004`. Lanes' merges each go through review + CI on an
   `integrate/*` branch; `main` only fast-forwards.
