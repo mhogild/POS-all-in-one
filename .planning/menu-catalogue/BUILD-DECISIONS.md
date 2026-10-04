@@ -216,3 +216,17 @@ number; this file is then kept as the provenance trail, not edited.
   (`rendered_receipt` is a journal table), the counter allocator, or `DbSigningKeyStore`. My error at
   DC-17. F-2: the regex scanner could mark a value import type-only in semicolon-less code.
 - **Reversal cost:** low. **Confidence:** high.
+
+## DC-19 · AC-17 boundary hardened; its limits stated (amends DC-18)
+- **Decision:** the admin/catalogue file itself is checked as a writer (not only what it reaches);
+  `.js/.mjs/.cjs` are parsed and walked; any unresolved non-`node:` leaf that is not a declared npm
+  dependency fails the admin rule; writer derivation adds `MERGE INTO` / `COPY … FROM` plus a coarse
+  belt (any `JOURNAL_TABLES` name + any mutation verb among a file's literals; `append-only.ts` and
+  `role-check.ts` exempt). **Stated limits:** interpolated import specifiers, `createRequire()`,
+  `module.require`, `new Worker(new URL())`, and SQL assembled without any journal table name in a
+  literal are invisible. The static check is **one of three** D-107 backstops — with U-C5's route-table
+  test (no sale/refund/correction/finalise/journal route) and code review of every admin diff.
+- **Why:** U-C4 re-review R-1 (blocking: an admin file with its own `INSERT INTO journal_event`
+  passed), R-2, R-3, R-4. Unit is at review round 2 of R-8's 3.
+- **Reversal cost:** low. **Confidence:** high that the named holes close; medium that a static scan
+  is ever complete — hence the stated limits.
