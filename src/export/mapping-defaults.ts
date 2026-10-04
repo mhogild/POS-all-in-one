@@ -1,0 +1,71 @@
+/**
+ * The S-5 mapping — `.planning/saft-export/PLAN.md` §4.3 (D-194, D-200).
+ *
+ * ⚠️ THE ONLY FILE UNDER `src/export/` ALLOWED TO NAME A CODE-LIST VALUE OF THE `1xxxx` SHAPE
+ * (AC-16.7, enforced by `tests/export/contract.test.ts`).
+ *
+ * Every row here is a LEGAL READING WITH LIABILITY (ESCALATION S-5) and is `pendingAdvisor`: these
+ * are the plan's most defensible readings, not answers. The questions are on the lane's STATUS
+ * under BLOCKED, bundled with U15 for the Danish advisor. The writer takes the table as an input,
+ * so an answer changes this table and nothing else.
+ *
+ * Each `predefinedBasicID` is emitted on a `basic` row only. The pointer elements
+ * (`transType`, `eventType`, …) hold our own values — the record keys below — never these codes.
+ */
+
+export interface SaftCodeMapping {
+  readonly status: 'pendingAdvisor' | 'advisorConfirmed';
+  readonly source: string;                                    // 'D-194' today
+  readonly transType: Readonly<Record<string, { readonly predefinedBasicID: string; readonly basicDesc: string }>>;
+  readonly eventType: Readonly<Record<string, { readonly predefinedBasicID: string; readonly basicDesc: string }>>;
+  readonly standardVatCode: Readonly<Record<string /* rateBasisPoints */, string /* Code list §3 */>>;
+  readonly systemEmpId?: string;                              // S5-3; undefined → event without operator = gap F-7
+  readonly scope: { readonly includeTraining: boolean; readonly includeVoided: boolean };   // S5-5
+}
+
+/**
+ * Defaults, each `pendingAdvisor` (D-194). `source` stays `'D-194'`; the `void.recorded` row is
+ * D-200's, which supersedes D-194's 13028 for that one row.
+ *
+ * `basicDesc` describes OUR pointer value (the `basicID`), in our own words — it is not a
+ * Code-list name and claims nothing about one.
+ */
+export const PENDING_ADVISOR_MAPPING: SaftCodeMapping = Object.freeze({
+  status: 'pendingAdvisor',
+  source: 'D-194',
+  // S5-1. Keys are `TRANS_TYPE` (src/core/finalise.ts) — the signed pointer values.
+  transType: Object.freeze({
+    SALE: Object.freeze({ predefinedBasicID: '11001', basicDesc: 'Sale' }),
+    FULL_CANCELLATION: Object.freeze({ predefinedBasicID: '11009', basicDesc: 'Full cancellation of a sale' }),
+    PARTIAL_REFUND: Object.freeze({ predefinedBasicID: '11009', basicDesc: 'Partial refund of a sale' }),
+  }),
+  // S5-2. Keys are `journal_event.saft_event_type` values (= `EVENT_TYPES`, F-9).
+  eventType: Object.freeze({
+    'sale.started': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Sale started' }),
+    'sale.line_added': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Line added to a sale' }),
+    'sale.discontinued': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Sale discontinued' }),
+    'sale.finalised': Object.freeze({ predefinedBasicID: '13012', basicDesc: 'Sale finalised' }),
+    'correction.recorded': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Correction recorded' }),
+    // D-200: 13999, not 13028 — 13028 makes event/transID mandatory-if-available and a void carries
+    // no transaction (src/core/replay.ts:207-217). Revisit when item 7 defines a void.
+    'void.recorded': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Void recorded' }),
+    // Landed constants, but a report event is gap ITEM-7: eventReport is item 7's.
+    'report.x_generated': Object.freeze({ predefinedBasicID: '13008', basicDesc: 'X report generated' }),
+    'report.z_generated': Object.freeze({ predefinedBasicID: '13009', basicDesc: 'Z report generated' }),
+    'system.clock_adjusted': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'System clock adjusted' }),
+    // One pointer value carries one code; 13023/13024 would need distinct event types.
+    'training.registration': Object.freeze({ predefinedBasicID: '13017', basicDesc: 'Training registration' }),
+  }),
+  // S5-6. Code list v1.3.0 §3: 25 % → '1', 0 % → '0'. Any other rate → UNKNOWN_STANDARD_VAT_RATE.
+  standardVatCode: Object.freeze({ '2500': '1', '0': '0' }),
+  // S5-3: systemEmpId deliberately absent — no pseudo-employee; operator-less events are gap F-7.
+  // S5-5: whole CVR, all locations/registers, contiguous window; training and voided included (v2.0 O-6).
+  scope: Object.freeze({ includeTraining: true, includeVoided: true }),
+});
+
+// Authority rule, not an advisor reading (v1.0.9 variables_value_test.py:172-173; TD v1.5.3 l.1186-1188):
+// event codes whose `event/transID` is mandatory. Lives here because AC-16.7 fences every 1xxxx literal
+// into this file; `assemble.ts` imports it for gap TRANS_ID_REQUIRED (re-check NEW-1).
+export const TRANS_ID_REQUIRED_EVENT_CODES: ReadonlySet<string> = new Set([
+  '13010', '13011', '13012', '13013', '13014', '13015', '13016', '13019', '13028',
+]);   // 13010–13016, 13019, 13028
