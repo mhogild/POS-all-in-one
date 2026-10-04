@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { Db } from '../../src/db/port';
+import { ownerFor } from '../support/db-handles';
 import {
   CATALOGUE_TABLES,
   catalogueDb,
@@ -205,10 +206,12 @@ describe('the catalogue migration', () => {
   it('the grants block is a NOTICE no-op without pos_owner (PGlite, D-186) and re-runs cleanly', async () => {
     const block = /DO \$grants\$[\s\S]*?\$grants\$;/.exec(migrationCode())?.[0] ?? '';
     expect(block).not.toBe('');
-    await db.query(block);
-    await db.query(block);
-    // With provisioned roles (the Postgres leg once U-O4-2 is on main) this applies real grants
-    // twice; GRANT is idempotent. Without pos_owner it is a NOTICE and RETURN, so nothing to read back.
+    // On the OWNER handle: only the table owner may GRANT (on PGlite it is the one driver).
+    const owner = ownerFor(db);
+    await owner.query(block);
+    await owner.query(block);
+    // With provisioned roles (the Postgres leg) this applies real grants twice; GRANT is idempotent.
+    // Without pos_owner it is a NOTICE and RETURN, so nothing to read back.
   });
 
   it('creates all 10 catalogue tables', async () => {
@@ -223,8 +226,10 @@ describe('the catalogue migration', () => {
   it('applies twice more as raw SQL after migrate, with no error and no change', async () => {
     const sql = catalogueMigrationSql();
     await graph(db, COMPANY_A.id);
-    await db.query(sql);
-    await db.query(sql);
+    // DDL runs on the OWNER handle (only the owner may migrate); the rows are read back as the app.
+    const owner = ownerFor(db);
+    await owner.query(sql);
+    await owner.query(sql);
     for (const table of CATALOGUE_TABLES) {
       const expected = ['catalogue_variant_price', 'catalogue_option_price', 'catalogue_product_modifier_group'].includes(table)
         ? 0n

@@ -44,7 +44,7 @@ Sequenced by **dependency and risk**, not by feature appeal. The two rules that 
 | **1** | ✅ **Danish compliance research spike** — **DONE 2026-08-16** | **R1 retired.** | ✅ Findings written up and human-approved: `.planning/danish-compliance-research/RESEARCH.md` + `FIELD-CONTRACT.md`. **No code**, as specified. **Headline: append-only alone does not satisfy Danish tamper-evidence — signing + chaining is mandated.** Four confirmations (U0/U1/U3/U4) carried into item 2's entry conditions. |
 | **2a** | ✅ **Compliance confirmation pass** — **DONE, approved 2026-08-27** | Closes **U0/U1/U3/U4** — all four **closed**. Needs 1. **Blocks 2b.** | ✅ Sources opened directly for the first time in this project (16 primary documents, each with URL, date read and retrieval method); § 64 enumerated; SAF-T pinned at **v1.5.3**; the correction question answered both ways. `FIELD-CONTRACT.md` revised in place, §0 caveat **lifted**, §A grown **17 → 27 rows**. Verdict written: **the event contract may freeze**, on four conditions. **No code**, as specified. ✅ **Approved by the human 2026-08-27 — item 2b is open.** `.planning/compliance-confirmation-pass/CONFIRMATIONS.md` (§13 exit gate) + `SUMMARY.md`. |
 | **9** | ✅ **Vendor & registration regime — may we legally sell this?** — **RESEARCH DONE 2026-08-27** · ⏳ **at its human gate** | Retires the last **business-viability** risk in Milestone 1. Depends on nothing. | ✅ **Yes — we may sell it.** No authority licenses, approves or registers POS suppliers under the VAT rules, and Skattestyrelsen states it affirmatively (*"Skattestyrelsen godkender ikke disse"*), established by a **recorded search**, grade **A**. **U6 closed to a decision:** supplier-held **OCES3 VOCES**, certificate subject modelled **per-tenant** — the driver is blast radius (guideline v1.5.2 §3.5 obliges market withdrawal on key compromise), not cost (a certificate is 20 kr). Verdict on 2b: **clear with conditions** (five). ⚠️ **But the negative is narrower than the question** — **bogføringsloven § 19** imposes a real pre-market notification duty on suppliers of digital *bookkeeping* systems, and whether a POS is caught is genuinely ambiguous. **Priced, not resolved: U15.** **No code**, as specified. `.planning/vendor-registration-regime/FINDINGS.md` (§7 verdict, §8 unknowns) + `SUMMARY.md`. |
-| **2b** | ✅ **Event core & sale contract** — **DONE 2026-09-30** | **R2 retired.** Needed 2a + 9. Blocks everything below. | ✅ Append-only journal, per-CVR gap-free numbering, per-(company, register) signature chain, money as integers, tax rule on the line, deterministic receipts, idempotent replay to byte-identical projections, corrections as further signed transactions. **11 units** (U-0…U-6, U-S1, U-4a…U-4d), last merge `2cd1222`, contract **v1.6.0**. **Phase verification V-1…V-8 all pass** (CI `36750485869`, both legs): byte-identical replay over two tenants / three registers; Skattestyrelsen's v1.0.9 pipeline *Signature check OK*. ⚠️ Immutability is **application-layer only** — **O-4 open** (D-108). `.planning/event-core-sale-contract/SUMMARY.md`. |
+| **2b** | ✅ **Event core & sale contract** — **DONE 2026-09-30** | **R2 retired.** Needed 2a + 9. Blocks everything below. | ✅ Append-only journal, per-CVR gap-free numbering, per-(company, register) signature chain, money as integers, tax rule on the line, deterministic receipts, idempotent replay to byte-identical projections, corrections as further signed transactions. **11 units** (U-0…U-6, U-S1, U-4a…U-4d), last merge `2cd1222`, contract **v1.6.0**. **Phase verification V-1…V-8 all pass** (CI `36750485869`, both legs): byte-identical replay over two tenants / three registers; Skattestyrelsen's v1.0.9 pipeline *Signature check OK*. ⚠️ Immutability was **application-layer only** at close — **O-4 open** (D-108); DB triggers since D-211 and Postgres app-role separation since D-214; owner/superuser bypass remains. `.planning/event-core-sale-contract/SUMMARY.md`. |
 | **3** | **Menu & catalogue admin** | Needs 2b. Blocks 4 (nothing to sell without it). | Owner creates categories, products, modifiers/variants, prices and a VAT class per item, unaided. |
 | **4** | **Order entry & checkout — the sellable slice** | Needs 2b, 3. Exercises the payment port (C2). | A staff member builds an order, takes a cash or manually-confirmed card tender, and gets a compliant receipt. ⭐ **First point the product does its job.** |
 | **5** | **Staff PIN & authority** | Needs 2b, 4. | Per-employee PIN on a shared tablet; every sale attributed; manager PIN gates voids, refunds and discounts, each landing in the audit trail. ⚠️ **S-1 tripwire (D-107):** 2b's `recordCorrection` has no caller authorisation — exposing it through **any** route (HTTP, IPC, till UI, CLI) before this item lands is an ESCALATION S-1 stop. |
@@ -54,7 +54,9 @@ Sequenced by **dependency and risk**, not by feature appeal. The two rules that 
 
 **Milestone 1 exits** when PROJECT.md §7's five criteria pass on a real rendered artifact — not
 when the last item merges. ⚠️ **And SPEC O-4 must be closed first (D-108):** 2b's journal
-immutability is application-layer only — no triggers, no `REVOKE`, no role separation — and the
+immutability was application-layer only; since D-211 DB triggers refuse journal DML and since D-214 the
+Postgres app role (`pos_app`) is refused it by privilege — the owner/superuser can still bypass, and on a
+PGlite till detection is the only control (a temporary one, D-186) — and the
 infrastructure half of § 64 stk. 3 / bogføringsloven § 15 nr. 1–2 is ours to close before exit. ✅ Item 9 has answered whether we may sell it: **yes**. ⚠️ **One residue
 travels to GA rather than to milestone exit — U15** (bogføringsloven § 19). It cannot delay the
 build; it can invalidate go-to-market. Close it with an advisor before GA, not before item 2b.
@@ -103,7 +105,10 @@ flowchart LR
 
 ### ▶ You are here
 
-**Milestone 1 — item 2b is CLOSED (2026-09-30). Next: the checkout UI prototype, then item 3.**
+**Milestone 1 — work runs in four parallel lanes since 2026-10-01 (`.planning/LANES.md`, D-113).**
+Checkout UI prototype built and merged — **UQ-1/UQ-2 still open** (heuristic findings only; participant sessions are the human's) · item 3 building ·
+O-4 units 1–2 merged — Postgres app role refused journal DML by privilege, but owner/superuser can still bypass and PGlite tills rely on a temporary control; **O-4 still open** · item 16 harness + contract stub merged. Live state:
+`.planning/RUN.md`. *The 2b-era text below is kept as the record of how we got here.*
 
 Item 2b built the event core — the project's first application code — and phase verification
 V-1…V-8 all pass (CI `36750485869`, both legs). **R2 is retired.** Read
@@ -125,7 +130,7 @@ units, the evidence and every open item with its route. Then `docs/CONTRACT.md` 
 
 | Open | Route | Blocks |
 |---|---|---|
-| **O-4** — journal immutability is **application-layer only** (no triggers, `REVOKE` or role separation) | D-108 | **Milestone 1 exit.** Never call the journal "DB-protected" |
+| **O-4** — **Postgres:** app role `pos_app` refused journal DML/DDL by privilege + triggers (`0003`, `0004`); owner/superuser can still bypass (credential custody). **PGlite till:** triggers + detection only — temporary control (D-186) | D-108 → D-211 → D-214 | **Milestone 1 exit.** Never call the journal "DB-protected" without that qualifier |
 | No `basics` rows / no writer → v1.0.9 value check fails on `transType`; real OCES3 path unproven | D-109 → item 16 | any real SAF-T export; GA |
 | A correction counts +1 in `transaction_count` | D-110 → item 7 | item 7's spec |
 | No authority check on who may refund | D-107 → item 5 | **S-1 stop** if `recordCorrection` is exposed on any route first |

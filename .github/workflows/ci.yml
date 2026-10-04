@@ -16,6 +16,9 @@
 # `modules/conventions/variables.py` imports them at module level. v1.0.9's OCSP module — which
 # does live network I/O on every run — is never imported, so this step adds no network dependency
 # to the test itself.
+#
+# O-4 unit 2 (`.planning/journal-immutability/PLAN-U2.md` §5): Leg 2 provisions three roles, migrates as
+# `pos_migrator` (sessions start as the owner `pos_owner`) and runs the suite as `pos_app`.
 
 name: CI
 
@@ -76,6 +79,21 @@ jobs:
           python -m pip install --disable-pip-version-check
           cryptography==50.0.1 loguru==0.7.3 pandas==3.0.5 lxml==6.1.3
 
+      # Item 16, gate B (U-1; PLAN `.planning/saft-export/PLAN.md` §"U-1", D-191, D-199, D-202).
+      # v1.0.9's WHOLE pipeline in its OWN pinned environment (its requirements.txt), lifted verbatim
+      # from the 2b verify branch (proven in run 36750485869). `PYTHON_V109` is what makes
+      # `tests/export/harness.test.ts` EXECUTE gate B in both test steps below; on CI an unset
+      # `PYTHON_V109` fails the suite rather than skipping. The run is offline by check: the harness
+      # patches urlopen/socket before importing v1.0.9 and fails on any attempt (D-202).
+      - name: Gate B — v1.0.9 in its OWN pinned environment (its requirements.txt)
+        run: |
+          python -m venv /tmp/v109venv
+          mkdir -p /tmp/v109req && unzip -q -o tools/authority/ufst-xml-validation-v109.zip '*/requirements.txt' -d /tmp/v109req
+          iconv -f UTF-16 -t UTF-8 /tmp/v109req/*/requirements.txt | tr -d '\r' | grep -v '^win32' > /tmp/v109req/req.txt
+          cat /tmp/v109req/req.txt
+          /tmp/v109venv/bin/python -m pip install --disable-pip-version-check -r /tmp/v109req/req.txt
+          echo "PYTHON_V109=/tmp/v109venv/bin/python" >> "$GITHUB_ENV"
+
       - name: Install
         run: npm ci
 
@@ -90,13 +108,24 @@ jobs:
       - name: Migrate and test on PGlite
         run: npm test
 
-      # Leg 2 — real Postgres 17. Same migration files, same suite, same assertions.
-      - name: Migrate on Postgres 17
+      # Leg 2 — real Postgres 17 with O-4 unit 2's role split (PLAN-U2 §3-§5). Every password below is a
+      # CI-ONLY THROWAWAY for this disposable service container, exactly like `pos:pos` (D-185). None of
+      # them is, or may ever become, a real credential. The bootstrap superuser `pos` provisions only.
+      - name: Provision roles on Postgres 17
+        run: npm run provision
+        env:
+          PROVISION_DATABASE_URL: postgres://pos:pos@localhost:5432/pos_test
+          POS_MIGRATOR_PASSWORD: ci-throwaway-migrator
+          POS_APP_PASSWORD: ci-throwaway-app
+
+      - name: Migrate on Postgres 17 (as pos_migrator -> pos_owner)
         run: npm run migrate
         env:
-          DATABASE_URL: postgres://pos:pos@localhost:5432/pos_test
+          MIGRATION_DATABASE_URL: postgres://pos_migrator:ci-throwaway-migrator@localhost:5432/pos_test
 
-      - name: Test on Postgres 17
+      - name: Test on Postgres 17 (as pos_app)
         run: npm test
         env:
-          DATABASE_URL: postgres://pos:pos@localhost:5432/pos_test
+          DATABASE_URL: postgres://pos_app:ci-throwaway-app@localhost:5432/pos_test
+          OWNER_DATABASE_URL: postgres://pos_migrator:ci-throwaway-migrator@localhost:5432/pos_test
+          ADMIN_DATABASE_URL: postgres://pos:pos@localhost:5432/pos_test

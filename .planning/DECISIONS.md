@@ -3016,6 +3016,41 @@ rebinding, CSRF). D-142's "localhost ⇒ not S-1" reasoning holds only with thes
 **Alternative not taken:** Treating the bind as sufficient (silently leaves a browser-borne write path); a local token (auth design is item 5).
 **Reversal cost:** cheap.
 **Confidence:** high that the checks are needed; the sufficiency call is security in substance — not mine to close.
+## D-120 · Checkout prototype stack: Vite + React + TypeScript, isolated in `apps/checkout-proto/`
+**Date:** 2026-10-01 · **Phase:** proto lane — discovery · **Source:** lane `proto` BRIEF
+**Decided:** The prototype is a standalone Vite + React + TypeScript app with its own `package.json` and
+lockfile under `apps/checkout-proto/`, tested with its own Vitest (scoring + reducer logic) and type-checked
+by its own `tsconfig`. Root `package.json`, lockfile, `tsconfig.json`, `vitest.config.ts` and CI are untouched;
+root CI therefore neither builds nor tests the prototype — its tests run locally and in the verifier gate.
+**Because:** The brief's default; zero conflict surface with the other three lanes; the prototype is a
+throwaway discovery instrument, not product code, and must not import `src/` (D-107 tripwire).
+**Alternative not taken:** A separate CI workflow for `apps/checkout-proto` — a shared `.github/workflows/`
+edit for a throwaway app; proposed to the driver instead if the prototype outlives round 1.
+**Reversal cost:** cheap (the app is self-contained).
+**Confidence:** high.
+
+## D-121 · Proto lane collapses spec/research/plan into DISCOVERY.md
+**Date:** 2026-10-01 · **Phase:** proto lane — discovery · **Source:** lane `proto` BRIEF
+**Decided:** For the prototype, the product-designer's `.planning/checkout-prototype/DISCOVERY.md` carries the
+opportunity frame, menu, script + key, both modifier variants, the finalisation design, the log schema and
+numbered acceptance criteria (AC-P*). It is the build spec. One build unit (U-P1) builds against it; the
+standard gates (code review, real-browser verifier, CI both legs) still apply in full.
+**Because:** A discovery prototype's job is to retire usability risk cheaply; a separate SPEC/RESEARCH/PLAN
+cycle would triple the paperwork for a single-unit, no-schema, no-contract app.
+**Alternative not taken:** The full pipeline per phase — no frozen contract or migration exists to protect.
+**Reversal cost:** cheap.
+## D-190 · Item 16 skips discovery and SPEC; the ROADMAP "Done when" + BRIEF are its spec
+**Date:** 2026-10-01 · **Phase:** research (lane `saft`) · **Would once have been:** a human gate
+**Decided:** Lane `saft` enters item 16 at `research`, not `discovery`/`spec`. The acceptance criteria
+are the ROADMAP row's "Done when" (XSD v1.0.4 validation; every mandatory element in
+`docs/SAFT-SUFFICIENCY.md` emitted from real data) plus the BRIEF's schema-free scope; `PLAN.md`
+restates them as testable per-unit criteria.
+**Because:** The export is statutory (E-10, D-64) — value and viability risk are retired by the law,
+not by discovery; usability risk is nil (no human user, the consumer is Skattestyrelsen's validator);
+feasibility is exactly what research answers. A discovery phase here could not return *killed*.
+**Alternative not taken:** Full discovery → spec — produces paperwork restating the ROADMAP row.
+**Reversal cost:** cheap — a SPEC can be written retroactively from PLAN.md.
+**Confidence:** high.
 ## D-210 · `git commit` leaves the project `ask` list; `git push` keeps asking — the human's decision
 **Date:** 2026-10-01 · **Phase:** catchup (lane setup) · **Source:** human answer, 2026-10-01
 **Decided:** `Bash(git commit:*)` is removed from `.claude/settings.json` → `permissions.ask`.
@@ -3216,3 +3251,633 @@ RESEARCH.md is unchanged: its drag-along list was incomplete, not wrong, and PLA
 **Alternative not taken:** Changing the frozen DDL to a counter row or to `recorded_at` ordering. That is a contract change for tech-lead, and it costs a lock or loses commit-order ordering for no gain. Filtering `catalogue_%` by pattern. That would let any future catalogue identity in silently.
 **Reversal cost:** Cheap. It is a test edit.
 **Confidence:** High on the reasoning. **Tech-lead to confirm at U-C1 review**, since this edits a prior phase's guard.
+## D-191 · Item 16 builds schema-free only now: harness first, then the writer split contract-first
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`) · **Source:** lane-lead direction, reasoning by tech-lead
+**Decided:** Build order U-1 validation harness → U-2a contract stub → U-2b snapshot reader ∥ U-2c
+assembler/serializer → U-2d integration (`.planning/saft-export/PLAN.md` §5). Gate A = `xmllint-wasm`
+5.3.0 (root devDependency, R-2 permits it) validating against XSD v1.0.4 read from
+`tools/authority/saf-t.zip` with `xmldsig-core-schema.xsd` preloaded under its w3.org URL, on every push,
+both legs. Gate B = Skattestyrelsen v1.0.9 whole pipeline as a CI step lifted from run `36750485869`
+(`origin/verify/2b-phase-202609301200`), skip-loud locally, fail in CI. U-1's own push is the Ubuntu
+spike; U-2d is not assigned until it is green. `package.json` and `.github/workflows/ci.yml` are
+shared files — flagged in STATUS.
+**Because:** No schema change is allowed before `catalogue`'s first migration (LANES §5), and a writer
+without an executable judge cannot be called valid. xmllint-wasm was spiked (RESEARCH §3): zero deps,
+libxml2 like v1.0.9's lxml, fails closed without the dsig preload. Splitting U-2 lets the contract freeze
+before two coders work in parallel on disjoint files.
+**Alternative not taken:** Python lxml as gate A (adds a Python hop to every Node test; already the
+skip-locally cost of AC-7); one monolithic writer unit (a large unreviewable diff).
+**Reversal cost:** cheap — test-only dependency and one CI step.
+**Confidence:** high on gate A; medium on gate B until a file we built (not the sample's basics) runs through it.
+## D-192 · The SAF-T writer returns XML or named gaps — missing data is a gap, wrong data is a refusal, nothing is defaulted
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`) · **Source:** lane-lead direction, reasoning by tech-lead
+**Decided:** `exportSaft` returns `{kind:'xml'}` or `{kind:'gaps', gaps}` (all gaps collected, sorted),
+never both. Gap codes: F-4, F-5, F-6, F-7, CAT, FISCAL_YEAR, PERIODS, SOFTWARE_COMPANY_NAME, BASIC_DESC,
+PAYMENT_PREDEFINED, S5_MAPPING, ITEM-7. Data present but wrong throws `SaftExportError` with a named rule:
+negative amount, negative `vatPerc`, negative `qnt`, currency not DKK/EUR, `basicID` collision across
+basic types, `vatCode` used for two rates, dangling pointer, empty element, length over facet,
+unknown standard-VAT rate, emitted signed fields not reproducing `signed_message`. Master data the
+schema lacks comes in as a typed `SaftMasterData` input; in tests a fixture named `TEST-ONLY`
+(`tests/export/fixtures/TEST-ONLY-master-data.ts`) supplies it, and a provenance test proves it
+supplies nothing else. Production code has no defaults for any of it.
+**Because:** BRIEF: "explicit, tested gaps — never fabricated values." The XSD accepts negative amounts
+and negative `vatPerc` while the authority applies `abs()` (S-2, P-D7), and v1.0.9 resolves `basicID`
+ignoring `basicType` (RESEARCH §0.3) — the XSD cannot catch either, so the writer must. Separating gap
+from refusal keeps "not yet modelled" (expected in production today) from hiding "corrupt".
+Negative `qnt` is refused as the conservative reading; 2b's corrections store positive `qnt` with the
+sign on `amntTp`, so nothing today is blocked by it.
+**Alternative not taken:** Placeholder values with a warning (fabrication); first-fail errors (hides
+the size of the gap); deriving missing data heuristically.
+**Reversal cost:** cheap — the result type is internal to the lane until U-2d's CONTRACT mention.
+**Confidence:** high.
+## D-193 · The D2 "no SAF-T XML under src/" guard is narrowed to exempt exactly `src/export/**`
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`) · **Source:** lane-lead direction
+**Decided:** U-2a changes `tests/compliance/saft-sufficiency.test.ts:736-755` so the walker skips
+paths under `src/export/` only, and adds a self-test that an offender elsewhere under `src/` is still
+caught. Not deleted, not widened. The file is outside lane ownership — flagged in STATUS.
+**Because:** Item 16 is the item that retires D2 (RESEARCH R5); the guard still has value as a fence
+keeping XML emission in one module. Deleting it silently is what R5 warns against.
+**Alternative not taken:** Delete the test (loses the fence); exempt by filename pattern (easy to evade).
+**Reversal cost:** trivial.
+**Confidence:** high.
+## D-194 · S-5 code mappings are one injected table with `pendingAdvisor` defaults; the legal reading stays the human's
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`) · **Source:** lane-lead direction, defaults chosen by tech-lead
+**Decided:** `SaftCodeMapping` in `src/export/mapping-defaults.ts` (the only file allowed to contain a
+`1xxxx` literal, enforced by a grep test) carries `status:'pendingAdvisor'`, `source:'D-194'`, and
+these defaults: S5-1 `SALE`→11001, `FULL_CANCELLATION`/`PARTIAL_REFUND`→11009; S5-2 `sale.finalised`→13012,
+`void.recorded`→13028, `training.registration`→13017, `sale.started`/`sale.line_added`/
+`sale.discontinued`/`correction.recorded`/`system.clock_adjusted`→13999, report events → gap ITEM-7;
+S5-3 no system pseudo-employee (operator-less events are gap F-7); S5-5 whole CVR, contiguous date
+window, all registers, training and voided included; S5-6 `standardVatCode` 2500 bp→`1`, 0→`0`, any
+other rate refused. Each value is a `predefinedBasicID` on a `basic` row; the elements hold pointers.
+The questions go to `.planning/lanes/saft/STATUS.md` under BLOCKED, bundled with U15 for the advisor.
+**Because:** Each mapping is a legal reading with liability (ESCALATION S-5), but the writer's shape
+does not depend on the answer — only one table does. 11001 is the Code list's plain "cash sale";
+11009 is SAFT-SUFFICIENCY §7's existing proposal; 13999 is the only published code for the rest.
+Refusing operator-less events beats inventing a pseudo-person the authority may reject. Exporting the
+whole CVR is forced anyway: v1.0.9 checks `nr` continuity across all registers in a file.
+**Alternative not taken:** Stop the build until an advisor answers (blocks independent work, against
+ESCALATION §6); hard-code the codes in the writer (an answer would mean a code hunt).
+**Reversal cost:** cheap for the writer (one table); **not cheap** for any file already submitted —
+which is why no real export runs before item 16 is done (D-109).
+**Confidence:** medium on the readings (they are the advisor's), high on the mechanism.
+## D-195 · `softwareCompanyName` and the OCES3 certificate are never invented; dev certificate only
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`) · **Source:** lane-lead direction
+**Decided:** `softwareCompanyName` is an optional field of `SaftSoftwareIdentity`; absent → gap
+`SOFTWARE_COMPANY_NAME` (owner: human). Tests use a TEST-ONLY name in the fixture. `softwareDesc` is a
+product constant and `softwareVersion` the `package.json` version, both injected by the caller. Export
+tests sign only with 2b's in-memory dev certificate (`tests/signing/helpers/dev-certificates.ts`);
+`envPrivateKeyProvider` is never used. The writer reads stored signatures/certificates and needs no key.
+**Because:** The supplier's legal name is a real-world fact (CLAUDE.md: never fabricate a label). A real
+OCES3 VOCES path is S-2 and unproven (D-109).
+**Alternative not taken:** Use the repo/product name as company name (fabrication).
+**Reversal cost:** trivial.
+**Confidence:** high.
+## D-196 · Employee names/entry timestamps wait for item 5; the export carries only referenced employees; S-3 before real data
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`) · **Source:** lane-lead direction (answers RESEARCH §12 Q1)
+**Decided:** No `employee` columns from this lane before `catalogue`'s first migration merges, and none
+without item 5 deciding the staff model. Planned as queued unit S-U-5, which may shrink to an adapter if
+item 5 owns the table. The writer emits only employees referenced by the file's transactions, payments
+and events. Staff first/last names in an export file are personal data: an S-3 check is owed before
+S-U-5 carries real staff data.
+**Because:** BRIEF forbids a staff table here and two lanes adding columns to `employee` would collide.
+Exporting unreferenced staff adds personal data with no statutory need.
+**Alternative not taken:** Add the four columns now (collides with item 5); export all employees.
+**Reversal cost:** cheap.
+**Confidence:** high.
+## D-197 · Schema units queue behind `catalogue`; `saft_basic` is this lane's; periods are master data; articles are an adapter
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`) · **Source:** lane-lead direction (answers RESEARCH §12 Q2, Q3)
+**Decided:** Queued, one open schema branch at a time, each carrying the R-2 drag-along list: S-U-1
+company/location addresses + `tax_registration_country` + fiscal-year start; S-U-2 `accounting_period`;
+S-U-3 `saft_basic` (basicID UNIQUE per company **across** types; types 05/12 descriptions); S-U-4
+`vat_code` only if `catalogue`'s tax model lacks it; S-U-5 employee children (D-196); S-U-6
+`journal_event.saft_event_type` NOT NULL (F-9) unless item 7 lands it first, sequenced after `o4`.
+Articles are `catalogue`'s; this lane builds only A-U-1, an adapter to `SaftArticle`. Fiscal year and
+periods are company master data; the writer never derives them from the export request window.
+**Because:** `header/startDate`/`endDate` are the **financial year** (v1.5.3 §2.2), not the export
+window — deriving them from the request would be a fabricated claim. A cross-type unique key puts
+RESEARCH §0.3's collision rule in the database. Line types and tenders may become catalogue data, so
+S-U-3 re-checks catalogue's SPEC before it starts.
+**Alternative not taken:** One period = request window (wrong meaning); basics descriptions in catalogue
+by default (catalogue may not model them at all).
+**Reversal cost:** moderate once migrated; nothing is migrated by this decision.
+**Confidence:** medium-high.
+## D-198 · v2.0 deltas stay plan notes; the writer already honours the ones compatible with v1.5.3
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`) · **Source:** lane-lead direction; D-90, D-112
+**Decided:** No re-pin (S-5, the human's; D-112). The writer honours now: O-1 (no `0001-01-01`
+sentinel — a missing date is a gap), O-2 (omit empty optionals), O-3 (dot decimals), O-4 (one file,
+`_1_1`), O-6 (training transactions keep `ctLine`s), O-7 (`paymentRefID` unique per file, asserted
+once item 10 populates it). O-8 `auditfileSender` is not emitted (the owner exports its own data).
+**Because:** Each is valid under both pins, so honouring it costs nothing and avoids a rework if the
+re-pin happens; a sentinel would be valid under one pin and invalid under the other.
+**Alternative not taken:** Use the v1.5.3 sentinel to close F-6 cheaply (invalid under v2.0, and a fabricated date).
+**Reversal cost:** trivial.
+**Confidence:** high.
+## D-199 · `vatCode` is minted when a tax rule has none; gate B's dev-certificate allow-list is frozen
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`) · **Source:** tech-lead (answers RESEARCH §12 Q4)
+**Decided:** (1) When `TaxRuleV1.vatCode` is absent the writer mints `VAT<rateBasisPoints>` and uses
+that value in both `vatCodeDetail/vatCode` and `ctLine/vat/vatCode`; one `vatCode` mapping to two rates
+is refused. `vatCodeDetail/dateOfEntry` is the first use over **all** of the company's history, not
+the export window. `TaxRuleV1` stays as it is (signed history is not touched). (2) U-1 enumerates gate
+B's tolerated certificate findings from the run-`36750485869` log into
+`tests/export/support/v109-allow-list.ts`, each with its v1.0.9 source line; any other finding fails
+the gate, and adding an entry needs its own logged decision.
+**Because:** `vatCode` is a supplier-side identifier like `basicID`, not a real-world fact, so a
+deterministic minted value is not fabrication; making it mandatory on the rule would rewrite 2b's
+contract. v1.5.3 §3.11 defines `dateOfEntry` as first use by the system. An open-ended allow-list is how
+a gate silently stops gating.
+**Alternative not taken:** Gap when `vatCode` absent (every existing sale would gap); allow-list by
+check name (would also hide non-certificate failures).
+**Reversal cost:** cheap.
+**Confidence:** medium-high.
+## D-200 · `void.recorded` maps to 13999, not 13028, until item 7 defines a void — supersedes D-194's `void.recorded` row
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`), DoR review fix 1 · **Source:** lane-lead call on the review's open choice
+**Decided:** In `PENDING_ADVISOR_MAPPING` (status still `pendingAdvisor`), `void.recorded` →
+`predefinedBasicID` **13999** (Other). D-194 is otherwise unchanged and is not edited; this entry
+replaces only its `void.recorded` → 13028 row. The S5-2 question for the advisor now also asks whether
+a void is a 13028 *Void receipt*, and if so which transaction its `event/transID` must point at.
+**Because:** v1.0.9 makes `event/transID` mandatory-if-available for 13010–13016, 13019 and 13028
+(`variables_value_test.py:172-173`; TD v1.5.3 l.1186-1188), but `void.recorded` is deliberately not
+transaction-bearing (`src/core/replay.ts:207-217`). With 13028, every exported void would fail gate B or
+turn into a gap. 13999 is a published code with no transID obligation, and it is what the other
+non-sale events already use.
+**Alternative not taken:** Keep 13028 and report each void as gap `TRANS_ID_REQUIRED` (blocks every
+file with a void, for a reading that is the advisor's anyway); invent a transaction to point at (fabrication).
+**Reversal cost:** cheap — one table row; no file has been submitted (D-109).
+**Confidence:** medium (the reading is the advisor's), high that 13028 cannot be met by today's data.
+## D-201 · DoR-review contract fixes: register-less events are a gap, mixed currency is a refusal, `employee.name` is fenced, U-2c is split
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`), DoR review fixes 3, 4, 7, 8, 9 · **Source:** lane-lead calls, recorded by tech-lead
+**Decided:** (1) An event with NULL `journal_event.cash_register_id` is gap **`NO_REGISTER`**. It is
+never attached to an arbitrary register. (2) A window holding more than one currency is refusal
+**`MIXED_CURRENCY`**. (3) An event whose mapped code needs `transID` (13010–13016, 13019, 13028) and has
+no joinable transaction is gap **`TRANS_ID_REQUIRED`**, a safety net behind D-200. (4) The export never
+SELECTs `employee.name`, and nothing splits it into `firstName`/`surName`; `productionMasterData` leaves
+employees absent, so F-6 stays reported. (5) `SaftEmployeeDetail.employeeRoles` is
+`{ roleType, roleTypeDesc? }[]`, per XSD:257-266. (6) The serializer and file name move out of U-2c into
+a new unit **U-2e**, which runs in parallel with U-2b and U-2c after U-2a. None of the three is
+assigned until U-2a's reviewer records sign-off on `SaftSourceSnapshot` and `SaftDocument`.
+**Because:** (1) XSD:343 places `event` only under `cashregister`. The event is real data we cannot
+place yet, so a gap is honest where a refusal or a guessed register is not. (2) A single
+`header/curCode` cannot represent two currencies, so the data is wrong for this file rather than
+merely incomplete. (4) The column is PII (`0001_event_core.sql:71`), and splitting one name field would
+fabricate two values ahead of D-196's S-3 check. (6) U-2c held 12+ gap codes, 12 refusals, basics/VAT
+and the serializer; the seam types are what make three parallel units safe.
+**Alternative not taken:** Refuse register-less events (blocks the whole file over one unplaceable
+row); attach them to the CVR's first register (fabricates a placement); gap for mixed currency (the
+data is not missing, it does not fit the file).
+**Reversal cost:** cheap — contract not yet frozen (U-2a unbuilt).
+**Confidence:** high.
+## D-202 · Gate B runs offline, enforced by a network tripwire in the harness
+**Date:** 2026-10-01 · **Phase:** plan (lane `saft`), DoR review fix 10 · **Source:** lane-lead call, mechanism by tech-lead
+**Decided:** U-1's `v109_pipeline.py` patches `urllib.request.urlopen`, `socket.socket.connect` and
+`socket.create_connection` in-process, **before** importing v1.0.9's `main.py`. Every attempt is
+recorded in the report's `networkAttempts` and then raises. Gate B fails if `networkAttempts` is
+non-empty. A harness self-test proves the tripwire fires, and a test asserts that the export tests'
+dev certificate carries no AIA extension. xmldsig resolution stays offline via `XML_CATALOG_FILES`.
+**Because:** `validate_certificate.py:62` can call `urlopen(ocsp_server, timeout=3)`. The OCSP address
+comes from the certificate's AIA, which 2b's in-memory dev certificate lacks, so no call is expected.
+"Expected" is not a gate, though. A silent outbound call from CI would be an outward-facing action
+nobody chose, and a flaky one. Patching in-process is possible because the harness already imports
+`main.py` unmodified rather than shelling out to it.
+**Alternative not taken:** Rely on the certificate having no AIA (unchecked); network-isolate the CI step
+(GitHub-hosted runners have no simple per-step egress block, and it would not run locally).
+**Reversal cost:** trivial.
+**Confidence:** high.
+
+## D-122 · Checkout prototype DISCOVERY.md approved as the build spec (adopts its §8 D-a1…D-a21)
+**Date:** 2026-10-01 · **Phase:** proto lane — discovery exit · **Source:** `.planning/checkout-prototype/DISCOVERY.md`
+**Decided:** DISCOVERY.md is approved by the lane lead as the U-P1 build spec: 46-item / 6-category Danish café
+menu with a single option-group model (`kind: variant | modifier`), 10 scripted orders + E1/E2 injections with a
+script key whose totals the build must recompute (AC-P14), two variants (A modifier sheet, B inline segments +
+rail), the finalisation design, the session-log schema and `score()`, and AC-P1…AC-P22. Its §8 judgement calls
+D-a1…D-a21 are adopted as written, with the confidences stated there; D-123…D-125 single out the ones that matter.
+**Because:** Every AC is testable; script arithmetic is written out; the D-107 tripwire is honoured (void mock
+offers only "Luk", no import from `src/`); S-3 is honoured (participant code `^P\d{2}$` only, no userAgent).
+**Alternative not taken:** A second designer round to reach the 5–10 menu-source target — only 4 sources gave
+usable prices (many Wolt/PDF fetches failed). Prices are plausible and exact values do not bear on UQ-1.
+**Reversal cost:** cheap before build; moderate after (menu and key are data).
+**Confidence:** medium-high.
+
+## D-123 · Finalisation = tender + "Afslut salg", no confirmation dialog (the UQ-2 bet)
+**Date:** 2026-10-01 · **Phase:** proto lane — discovery · **Source:** DISCOVERY.md §5, D-a10/D-a12
+**Decided:** No modal confirm. Two deliberate acts (choose tender — none preselected — then a separately worded
+commit button), a fixed hint "Når salget er afsluttet, kan det ikke ændres.", and a locked state that persists
+until "Næste ordre".
+**Because:** A confirm is paid on every sale and is dismissed by habit within a shift; permanence is better
+signalled by an unmistakable, persistent locked state.
+**Alternative not taken:** Confirm dialog, or hold-to-finalise. Revisit trigger: ≥ 2 of 5 participants cannot
+describe the consequence of finalising, or > 1 post-finalisation error per participant.
+**Reversal cost:** cheap in the prototype; this shapes item 4, so it is **the** finding to carry forward.
+**Confidence:** **low-medium** — it is the hypothesis UQ-2 tests.
+
+## D-124 · Retail flow (STRATEGY D-89 amendment) deferred out of prototype round 1
+**Date:** 2026-10-01 · **Phase:** proto lane — discovery · **Source:** DISCOVERY.md D-a14
+**Decided:** The retail-participant flow added by STRATEGY's D-89 amendment is not built in U-P1. It is deferred,
+not dropped: if a shop participant is recruited for round 1, they run the café script for gross usability only and
+their results are reported separately from the barista KR1.1/KR1.2 numbers.
+**Because:** The brief scopes the prototype to UQ-1/UQ-2 for counter baristas; a second catalogue doubles build and
+scoring work for a secondary participant.
+**Alternative not taken:** A retail catalogue + script in U-P1.
+**Reversal cost:** cheap (a data swap + second script key).
+**Confidence:** medium.
+
+## D-125 · Flag for item 4: pre-finalisation edits are free in the prototype, but `sale.discontinued` exists
+**Date:** 2026-10-01 · **Phase:** proto lane — discovery · **Source:** DISCOVERY.md D-a20, CONTRACT §4
+**Decided:** The prototype treats line removals and "Ryd ordre" as free and unrecorded. This is **not** a decision
+for item 4: the contract journals `sale.discontinued`, so whether pre-finalisation removals are journalled must be
+settled in item 4's SPEC. Carried to the driver via STATUS.md.
+**Because:** I4 describes pre-finalisation edits as free; the contract is stricter for abandoned sales.
+**Alternative not taken:** Simulating discontinuation in the prototype — it would change what UQ-2 measures.
+**Reversal cost:** n/a (a flag).
+**Confidence:** high that it is open; no position taken.
+
+## D-126 · SESSION-KIT.md adopted; its scoring/protocol assumptions 1–8 logged as written
+**Date:** 2026-10-01 · **Phase:** proto lane — session kit · **Source:** `.planning/checkout-prototype/SESSION-KIT.md` (end section)
+**Decided:** The kit is the human's runbook for round 1. Its assumptions are adopted: UQ-2 question asked straight
+after block 1; own-till endpoint = the till's own tender-confirm tap (terminal processing excluded); skipped/missing
+orders count as discrepant for KR1.2; a "correct" UQ-2 answer must state both "already registered" and "cannot be
+edited, only visibly cancelled" (manager approval noted, not required); KR1.1/UQ-2 targets judged on the 5 baristas
+with owner-operators reported beside them; proxy codes start at P51 (KR1.1 then **unproven**); the E1 cue may follow
+a tender tap but not finalisation; the app README is authoritative for commands/ports.
+**Because:** Each makes the scoring stricter or the evidence cleaner, none changes what UQ-1/UQ-2 ask.
+**Alternative not taken:** Leaving them implicit in the kit — they shape the KR numbers and must be reviewable.
+**Reversal cost:** cheap (protocol text) before round 1; after round 1, results would need re-coding.
+**Confidence:** medium (judgement thresholds, as STRATEGY D-88 #5).
+
+## D-127 · The own-till baseline never finalises a scripted order on a real till
+**Date:** 2026-10-01 · **Phase:** proto lane — session kit · **Source:** SESSION-KIT.md assumption 2
+**Decided:** Baseline timing uses, in order of preference: the participant's till in training mode; ringing up
+without taking payment, only after the owner confirms that leaves no record; or stopwatch-observing 20 real orders
+with the owner's permission. Never a scripted sale finalised, sent to a card terminal, MobilePay or a cash drawer.
+**Because:** A finalised scripted sale on a real Danish till creates a real bookkeeping record and may move money —
+ESCALATION S-3 territory, and someone else's books. Method two is slightly conservative against us (excludes their
+tender step), which is the safe direction for KR1.1.
+**Alternative not taken:** Ring-and-void on the real till — it leaves visible voids in the café's records.
+## D-203 · Lane unit branches are `lane/<lane>-<unit>`, not `lane/<lane>/<unit>`
+**Date:** 2026-10-01 · **Phase:** build (lane `saft`) · **Would once have been:** a driver question
+**Decided:** Lane `saft`'s unit branches are named `lane/saft-<unit>` (first: `lane/saft-u1`, worktree
+`../saft-u1`). They are still under `lane/*`, contain no `main`, and are pushed as `git push origin <branch>`.
+**Because:** git refs are files: while `refs/heads/lane/saft` exists, `refs/heads/lane/saft/u1` cannot
+be created (directory/file conflict), so LANES R-1's `lane/<name>/<unit>` form is unusable for any lane
+that also has `lane/<name>`.
+**Alternative not taken:** Deleting `lane/saft` — it carries the lane's STATUS and is the driver's watch point.
+
+## D-211 · U-O4-1 integrated: journal DML refused by DB triggers; O-4 stays open; R-1 branch naming fixed
+**Date:** 2026-10-01 · **Phase:** integration (R-5) · **Source:** lane o4 READY entry; D-182, D-183, D-184
+**Decided:** Merge `lane/o4-u1-triggers` @ `9e0c3d4` (CI `36909591243` green both legs, review APPROVE
+WITH NITS, verify PASS) as migration `0003` and contract `1.7.0` — both still free on `main` `0a0da3f`, so
+no renumber. In the same integration the driver files adopt PLAN §2.6's wording: triggers refuse DML, the
+owner/superuser can bypass, every connection today is both. **O-4 is not closed** — unit 2 (roles,
+`REVOKE`, split credentials) waits for the human. LANES.md R-1 changes to `lane/<lane>-<unit>`, because a
+`lane/<lane>/<unit>` ref cannot coexist with `lane/<lane>` (lane o4's D-182).
+**Because:** All four R-4 conditions are evidenced; R-5 union check found no removed DECISIONS lines and
+no duplicate IDs.
+**Alternative not taken:** Holding the wording change for a separate checkpoint — `main` would claim "no
+triggers" while carrying them.
+**Reversal cost:** one migration (drop the triggers) plus a contract bump.
+**Confidence:** high on the merge; the bypass qualifier is load-bearing — never drop it.
+## D-170 · O-4 acceptance criteria live in PLAN §0, not a separate SPEC.md
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §6 J-1, approved by lane lead
+**Decided:** AC-O4-1…7 are defined in `.planning/journal-immutability/PLAN.md` §0, derived from SPEC §5 O-4 + D-108 + the lane BRIEF.
+**Because:** O-4's intent is already ratified; a spec phase would restate it.
+**Alternative not taken:** a dedicated `/agent-team:spec` pass. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-171 · Journal trigger refusals raise SQLSTATE `P0001` with a frozen message
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §2.1, §6 J-2
+**Decided:** `journal_refuse_mutation()` raises `P0001`, message `journal table <t> is append-only: <OP> refused (O-4)`.
+**Because:** `42501` would make a trigger refusal indistinguishable from unit 2's real privilege refusals.
+**Alternative not taken:** `42501`; a custom code. **Reversal cost:** cheap now, moderate once callers match on it. **Confidence:** high.
+
+## D-172 · Trigger function pins `search_path = pg_catalog`
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §6 J-3
+**Decided:** standard trigger-function hardening; the body references no objects. **Alternative not taken:** default search_path. **Reversal cost:** trivial. **Confidence:** high.
+
+## D-173 · Lint still does not scan `db/migrations/*.sql`; an inventory test guards the resulting DB
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §6 J-4
+**Decided:** keep the lint's scope; `tests/journal/db-immutability.test.ts` asserts exactly two `ENABLE ALWAYS` triggers per `JOURNAL_TABLES` entry and none elsewhere.
+**Because:** a text rule would flag 0002's legitimate `ALTER TABLE`s and 0003 itself; the end-state check catches drop/disable/forgotten re-enable regardless of spelling.
+**Alternative not taken:** a narrow text check for `DISABLE TRIGGER`/`session_replication_role` in migrations. **Reversal cost:** cheap. **Confidence:** medium-high.
+
+## D-174 · Row AND statement triggers, all `ENABLE ALWAYS`; no rules
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** RESEARCH §6 spike, PLAN.md §6 J-5
+**Decided:** per table, `BEFORE UPDATE OR DELETE FOR EACH ROW` + `BEFORE UPDATE OR DELETE OR TRUNCATE FOR EACH STATEMENT`, both `ENABLE ALWAYS`.
+**Because:** row triggers miss TRUNCATE / 0-row statements; plain `ENABLE` is skipped under `session_replication_role = replica` (spiked); `DO INSTEAD NOTHING` rules turn DML into a silent success.
+**Alternative not taken:** row-only triggers; rules. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-175 · Owner-tamper tests disable/re-enable the O-4 triggers by name
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §6 J-6
+**Decided:** `tests/support/journal-tamper.ts` wraps the chain/receipt tamper tests; the old "the database does not stop it" test flips to "the database refuses it too", and a new test pins the owner bypass as a stated limit.
+**Alternative not taken:** delete those tests; `DISABLE TRIGGER USER`. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-176 · `KNOWN_LIMITS` strings unchanged; only comments reworded
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §6 J-7
+**Decided:** the strings describe the app/lint layers, which did not change. **Reversal cost:** trivial. **Confidence:** high.
+
+## D-177 · O-4 unit 1 bumps the contract minor version (provisionally 1.7.0)
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §6 J-8
+**Decided:** raw journal DML now errors (caller-visible) and §7.5's "no triggers/functions" becomes false. The driver renumbers at merge (R-2).
+**Alternative not taken:** a doc-only change with no bump. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-178 · U-O4-1 is one unit, with no unit 0 and no split
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §6 J-9
+**Decided:** splitting would put two branches on R-2's pinned files for a small change. **Reversal cost:** n/a. **Confidence:** high.
+
+## D-179 · Unit 2 plan recommends against event triggers
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §3.5, §6 J-10
+**Decided:** non-ownership already blocks DDL for the app role; event triggers guard only against principals who can switch them off, and they break `resetPublicSchema`. Planning-only; the human's unit-2 answer can override.
+**Reversal cost:** cheap. **Confidence:** medium.
+
+## D-180 · Unit 2 plan grants no DELETE on dimension/master tables
+**Date:** 2026-10-01 · **Phase:** plan (lane o4) · **Source:** PLAN.md §3.2, §6 J-11
+**Decided:** least privilege; journal FKs make those deletes fail anyway. Per-table audit at unit-2 build. **Reversal cost:** cheap. **Confidence:** medium.
+
+## D-181 · Lane lead approves O-4 PLAN; U-O4-1 meets Definition of Ready
+**Date:** 2026-10-01 · **Phase:** plan → build (lane o4) · **Source:** lane lead review of PLAN.md
+**Decided:** PLAN.md approved as written. U-O4-1 is Ready; its frozen SQL matches the RESEARCH §6 spike. PG17 parity remains unproven until the unit's own CI run (PLAN §2.5).
+**Alternative not taken:** a second plan-review subagent. Rejected because the plan is narrow and its SQL was already executed in the spike. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-182 · Unit branches are `lane/<lane>-<unit>`, not `lane/<lane>/<unit>`
+**Date:** 2026-10-01 · **Phase:** build (lane o4) · **Source:** git refused the R-1 name
+**Decided:** U-O4-1 builds on `lane/o4-u1-triggers`. Git cannot hold both `refs/heads/lane/o4` and `refs/heads/lane/o4/u1-triggers`, so R-1's `lane/<name>/<unit>` form is unusable while `lane/<name>` exists.
+**Alternative not taken:** deleting or renaming `lane/o4`, which is pushed and holds STATUS.md. **Reversal cost:** cheap. **Confidence:** high. Proposed to the driver: amend R-1 for all lanes.
+
+## D-183 · AC-O4-1 amended: plain TRUNCATE of FK-referenced journal tables is refused with `0A000`
+**Date:** 2026-10-01 · **Phase:** review (lane o4, U-O4-1) · **Source:** coder deviation 1, accepted by code-reviewer
+**Decided:** for `journal_event` and `journal_transaction`, `TRUNCATE` without CASCADE fails with Postgres's FK check (`0A000`) before any BEFORE TRUNCATE trigger fires. The test asserts `0A000` plus unchanged state for those two cells. `TRUNCATE … CASCADE` reaches the triggers and gets `P0001` on all five tables. This is not a contract change: the statement is still refused by the database and nothing mutates.
+**Alternative not taken:** forcing a P0001 for that form, which is impossible without changing FKs. **Reversal cost:** n/a. **Confidence:** high, proven on PGlite and on PG17 in CI `36909591243`.
+
+## D-184 · PLAN §2.1 trigger-order sentence corrected
+**Date:** 2026-10-01 · **Phase:** review (lane o4, U-O4-1) · **Source:** coder deviation 2, confirmed by code-reviewer
+**Decided:** the statement-level trigger fires before the row-level one (PG semantics). The PLAN was wrong, the frozen message is unchanged, and a row-trigger-alone test was added. PLAN sentence corrected in place.
+**Reversal cost:** n/a. **Confidence:** high.
+
+## D-185 · Q-O4-1 answered YES: build U-O4-2 role separation as planned
+**Date:** 2026-10-01 · **Phase:** build (lane o4) · **Source:** the human, relayed by the driver 2026-10-01 (ESCALATION S-1 + S-2 answer)
+**Decided:** build PLAN §3 on `lane/o4-u2-roles` off the latest `origin/main`. Scope:
+- `pos_owner` NOLOGIN plus a migration login; `pos_app` with SELECT/INSERT only on journal tables;
+- a `DATABASE_URL` / `MIGRATION_DATABASE_URL` split;
+- CI provisioning with throwaway CI-only passwords only;
+- a startup check that refuses to run the app as owner or superuser.
+Then review → verify → CI on both legs → READY TO MERGE.
+**Hard constraint (the human's):** never put a non-throwaway credential anywhere. Production credentials stay out of scope until a deployment exists.
+**Sequencing (lane lead):** U-O4-2 branches only after U-O4-1 is on `main` (R-7). Its tests and the tamper helper build on 0003.
+**Reversal cost:** moderate (permissions migration plus CI provisioning). **Confidence:** high (the human's call).
+
+## D-186 · PGlite-till limit accepted for now as a stated temporary control
+**Date:** 2026-10-01 · **Phase:** build (lane o4) · **Source:** the human, relayed by the driver 2026-10-01
+**Decided:** on a PGlite offline till, the database cannot stop its owner. Until revisited, the control there is the O-4 triggers plus signature-chain / receipt-digest **detection**, not prevention. Recorded as a temporary control, not a closure. Two follow-ups:
+- **Item 13** (offline architecture) must revisit whether tills need a real Postgres with role separation.
+- **The Danish-advisor question**, alongside U15: does detection suffice under bekendtgørelse § 64 stk. 3 / bogføringsloven § 15 nr. 1–2? Until answered, O-4 on the till is "partially closed by a temporary control", never "closed".
+**Reversal cost:** high if the advisor says detection does not suffice (till storage architecture). **Confidence:** n/a (the human's call; legal sufficiency is S-5 and open).
+## D-212 · Integration merges the lane's planning branch with its unit branch
+**Date:** 2026-10-01 · **Phase:** integration (R-5) · **Source:** review of `integrate/o4-1` (MEDIUM)
+**Decided:** `integrate/o4-1` also merges `origin/lane/o4` @ `9433694` (RESEARCH, PLAN, D-170…D-184,
+STATUS — planning only, no code). R-5 step 1 and the READY entry format now require the lane's planning
+head alongside the unit head.
+**Because:** The unit branch `9e0c3d4` carried the trigger code without D-170…D-184, which justify it;
+D-211's union check passed only because it ran against a ref that lacked them.
+**Alternative not taken:** Repointing citations at `lane/o4` — leaves `main` with code and no decisions.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-128 · U-P1 build deviations from DISCOVERY.md, adopted
+**Date:** 2026-10-01 · **Phase:** proto lane — build U-P1 · **Source:** U-P1 builder report; code review round 1 (MEDIUM 2)
+**Decided:** The deviations recorded in `apps/checkout-proto/README.md` are adopted:
+(1) in variant A an open sheet also blocks the basket (tender, Ryd ordre, Afslut, line taps → `tap.blocked`), so a
+sale cannot finalise while an item is half-configured — the reviewer judged this the guard against a partial basket;
+(2) an extra tap zone `other` for taps between panels, which never starts the KR1.1 interval;
+(3) option column 276/252 px (spec 264/240) so Danish chip labels do not break mid-word, tiles still ≥ 137×152;
+(4) basket lines wrap instead of truncating ("Ekstra varm" was cut off), chips get display-only soft hyphens;
+(5) `ScoreResult.notes` carries heuristic-evidence caveats;
+(6) AC-P9/AC-P18 enforced by a Vitest boundary scanner over source **and** the built bundle instead of an ESLint
+`no-restricted-imports` rule — a probe import of `src/core/correction` was caught;
+(7) relabelling — superseded by D-129.
+**Because:** Each either closes a correctness hole or fixes legibility at the target viewports; none changes what
+UQ-1/UQ-2 measure.
+**Alternative not taken:** Holding the spec's exact geometry and ESLint — worse legibility; ESLint is an extra
+dependency for an equivalent (stronger, bundle-level) check.
+**Reversal cost:** cheap.
+**Confidence:** high, except (1) medium — it adds a blocked state a participant may hit; watch for it in round 1.
+
+## D-129 · Facilitator relabel rewrites the whole current interval (fixes review MEDIUM 1)
+**Date:** 2026-10-01 · **Phase:** proto lane — build U-P1 · **Source:** code review round 1, MEDIUM 1
+**Decided:** ◀ ▶ re-label the **current interval** retroactively — every event since its `order.started` takes the new
+label; the `facilitator.label_set {from,to}` event is the audit trail. The scorer agrees with the engine and notes any
+relabel that follows a sale in the same interval.
+**Because:** As built at 534b341, a relabel after finalisation left the sale under the wrong label, so one mis-read
+order card produced a false discrepancy plus a "missing" order — silently wrong KR1.2 evidence. DISCOVERY §6.3
+promised "fixable live".
+**Alternative not taken:** Keep labels immutable and warn facilitators in the kit — relies on hand-editing JSON.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-130 · Pre-round-1 polish folded into U-P1 before READY (one more gate round)
+**Date:** 2026-10-01 · **Phase:** proto lane — build U-P1 · **Source:** heuristic pass (FINDINGS.md must-fix list)
+**Decided:** U-P1 passed review + verify at `d85073d`, but the heuristic pass found four things that would damage
+round-1 evidence: tile labels breaking mid-word at 1024 px; variant A silently ignoring taps while its sheet is open
+(reads as a frozen till); facilitator ◀ ▶ within participant reach (a mis-tap silently relabels — D-129 makes that
+retroactive); variant B's default size segment looking pre-selected. They are fixed in U-P1 (◀ ▶ move into the ⋯
+menu; A gets a toast + pulse; B segments neutral and ≥ 56 px), and U-P1 then gets a third review + verify pass
+before READY TO MERGE.
+**Because:** The prototype's only job is clean session evidence; a frozen-looking till or a relabel mis-tap
+corrupts KR1.1/KR1.2 in ways the scorer cannot detect. One READY branch is cheaper for the driver than two.
+**Alternative not taken:** Mark U-P1 READY at `d85073d` and stack U-P2 on it — a stacked unmerged branch, and the
+human could start sessions on the flawed build.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-131 · Display-only short tile labels for four long product names
+**Date:** 2026-10-01 · **Phase:** proto lane — build U-P1 · **Source:** U-P1 polish round; review r3 L-2
+**Decided:** Four items get a display-only `tileLabel` (Kyllingesandwich, Serranosandwich, Avocadosandwich,
+"Smoothie jordbær-banan") because they needed three lines at 1024 px even at 15 px. Ids, canonical labels, prices,
+sheet/rail titles, basket lines and scoring keep the canonical label. Order cards keep the customer's wording; the
+kit tells the facilitator not to point out the difference.
+**Because:** Mid-word breaks or clipped ingredient names were the one defect that made the till read as a demo;
+a short tile name is what real tills show. It applies equally to A and B, so it does not bias the comparison.
+**Alternative not taken:** Changing order cards to the tile names — that would make the card a lookup key rather
+than a customer's order, flattering search time.
+**Reversal cost:** cheap. **Effect on evidence:** may add search time on O5 (both variants); noted for FINDINGS.
+**Confidence:** medium-high. It also feeds the catalogue lane's `shortLabel` (FINDINGS "For catalogue").
+
+## D-132 · Variant B Toast segments use a compact 13 px label (a known A/B stimulus asymmetry)
+**Date:** 2026-10-01 · **Phase:** proto lane — build U-P1 · **Source:** verify r3 FAIL fix; review r4 LOW
+**Decided:** In variant B, a variant group whose option labels are longer than "Lille"/"Stor" (today only Toast's
+filling, e.g. "Skinke & ost") renders its tile segments in a compact 13 px wrapping layout inside fixed 56 px
+segments; variant A shows the same options at full size in the sheet. Accepted below AC-P19's 15 px body floor for
+this one control. The `label.length > 5` trigger is a heuristic that a future 6-character option (e.g. "Mellem")
+would also hit — revisit if sizes ever become three.
+**Because:** At 1024×768 the alternative was clipped segments (verify r3 FAIL) or a taller tile that breaks the
+no-scroll 3×4 grid. Only one scripted order (O10) contains Toast, in both blocks.
+**Alternative not taken:** Short display labels ("Skinke/ost") — less natural Danish; widening tiles — layout change
+deferred until round-1 evidence (D-130).
+**Effect on evidence:** O10's Toast step may be slightly slower or more error-prone in B for a legibility reason,
+not a pattern reason. Analysts should read O10 B-vs-A with that in mind (also noted in FINDINGS §5).
+**Reversal cost:** cheap. **Confidence:** medium.
+## D-204 · Gate B's positive run swaps the authority sample's certificate for the dev certificate
+**Date:** 2026-10-01 · **Phase:** build U-1 (lane `saft`) · **Would once have been:** a spec-defect escalation
+**Decided:** U-1 acceptance (4) runs v1.0.9 over the authority sample with every `certificateData`
+replaced by the in-memory dev certificate (no AIA extension); its findings are logged, not asserted.
+The unmodified sample is never fed to gate B.
+**Because:** The sample's own certificate is a real OCES test-CA certificate whose AIA points at
+`ca1.cti-gov.dk`; v1.0.9 would make two network calls, which D-202's tripwire forbids (offline gate,
+outward-facing call). The sample's findings were never asserted, so nothing is lost.
+**Alternative not taken:** Allowing the OCSP call for the sample run only — punches a hole in D-202
+and makes CI depend on an external host.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-205 · U-2a starts in parallel with U-1's review, off `lane/saft`, forbidden to touch `package.json`
+**Date:** 2026-10-01 · **Phase:** build (lane `saft`) · **Would once have been:** a plan-deviation question
+**Decided:** U-2a branches `lane/saft-u2a` off `lane/saft` (which carries `main` 5b6f44b and the PLAN)
+now, while U-1 is in review/verify; U-2a must not touch `package.json`/lockfile/`ci.yml`. PLAN §U-2a's
+DoR line ("after U-1 merges into `lane/saft`") is satisfied in substance by that restriction.
+**Because:** PLAN itself says U-2a needs nothing from U-1 technically; the only reason to serialise
+was single-writer `package.json`. Under D-212 units merge to `main` via the driver as separate READY
+entries, not into `lane/saft`, so "U-1 merges into lane/saft" no longer describes the flow.
+**Alternative not taken:** Waiting for U-1's review + verify — idle time with no risk reduction.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-206 · U-1 harness additions beyond PLAN §U-1, and gate B's known residuals
+**Date:** 2026-10-01 · **Phase:** build U-1 review (lane `saft`) · **Would once have been:** a contract-change question
+**Decided:** Accept U-1's additive contract widening: `V109Report` also carries `unexpectedErrors`
+(crashes v1.0.9 swallows via `main.__run_function`), `statusError`, `harnessError`, `lxml`; extra
+exports `runXsdGate`, `runV109Job`, `gateBViolations`; the network tripwire additionally patches
+`socket.getaddrinfo` and `socket.socket.connect_ex`; the `readFromZip` copy treats a zero-size entry
+as empty and throws only on the data-descriptor flag (the original in `saft-sufficiency.test.ts` is
+unchanged). The two frozen signatures are untouched.
+**Known residuals (recorded, not fixed):** (a) v1.0.9 swallows some crashes outside `__run_function`
+— `validate_value_test.py:34` (`filter_transactions_on_date` → `None`, event-report totals silently
+skipped at :101/:127) and `variables_value_test.py:73` (bare `except: pass`); a crash there still
+reads OK. **U-2d must carry a positive control: a `Z` event report with wrong totals must fail gate B.**
+(b) libxml2's C-level I/O (the xmldsig import in `etree.XMLSchema`, `main.py:86`) bypasses the Python
+tripwire; it is kept offline only by `XML_CATALOG_FILES` (D-202) and would fail closed as a harness
+error, unrecorded in `networkAttempts`.
+**Because:** Every addition makes the gate fail closed in more cases; none weakens a frozen signature.
+**Alternative not taken:** Reverting to the bare PLAN contract — loses swallowed-crash detection.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-207 · U-1 adds `V109Report.exitStatus`; a non-zero child exit fails gate B (extends D-206)
+**Date:** 2026-10-01 · **Phase:** build U-1 review round 2 (lane `saft`) · **Would once have been:** a contract-change question
+**Decided:** `V109Report` also carries `exitStatus`; any value other than `0` (including `null`) is a
+gate-B violation even when the child printed a clean JSON report (`v109-gate.ts:115`).
+**Because:** Review finding 7 — a crashed child must never read as a pass. Additive; frozen signatures unchanged.
+**Alternative not taken:** Trusting stdout JSON alone.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-208 · U-2a seam design accepted: snapshot population, emp_id-only employees, document optionals
+**Date:** 2026-10-01 · **Phase:** build U-2a review (lane `saft`) · **Would once have been:** a contract question
+**Decided:** The U-2a coder's design of the two seam types (not given verbatim in PLAN §4) is the
+frozen seam for U-2b/U-2c/U-2e:
+- `SaftSourceSnapshot` = raw rows: **every** `location` and **every** `cash_register` of the company
+  (registers with zero in-window transactions included), **every** `employee.emp_id` (emp_id only —
+  `employee.name` never read, D-201), all in-window events with nullable `cashRegisterId`, transactions
+  in chain order with the 11 signed fields, `transDate`/`transTime` read as stored text, amounts
+  `bigint`, and `vatFirstUse` as raw `{rateBasisPoints, vatCode|null, firstUseDate}` (the assembler mints
+  `VAT<bp>`, D-199). A location without a register is the assembler's to drop/gap (XSD `cashregister` 1..U).
+- `SaftDocument` models every XSD v1.0.4 mandatory element with `SaftNonEmpty` for each `1..U`;
+  `ctLine/vat/vatCode` is required (stricter than XSD; AC-16.6). The listed not-modelled elements are all
+  `minOccurs=0` (reviewer-checked). TS property order is **not** XSD order — U-2e serialises from an
+  explicit order table.
+- Accepted deviations from §4 verbatim: `SaftExportError` constructor body; deep-frozen
+  `PENDING_ADVISOR_MAPPING`; `systemEmpId` absent (≡ undefined); coder-worded `basicDesc` (describes our
+  pointer values, claims no Code-list name); stubs throw synchronously.
+- Seam note: snapshot rows do not carry `saft_predefined_basic_id` (always NULL today, O-20); a unit that
+  populates it reopens the seam.
+**Because:** The reviewer verified each against 0001–0003 and the extracted XSD; the population rule
+removes the one ambiguity that parallel U-2b/U-2c would otherwise resolve differently.
+**Alternative not taken:** Registers/locations filtered to in-window activity — loses event-only registers.
+**Reversal cost:** cheap now; moderate once U-2b/U-2c/U-2e build on it.
+**Confidence:** high.
+
+## D-209 · U-2b/U-2c/U-2e are gated individually but reach the driver through U-2d's branch
+**Date:** 2026-10-01 · **Phase:** build (lane `saft`) · **Would once have been:** a merge-queue question
+**Decided:** U-2b, U-2c and U-2e each build on their own branch (`lane/saft-u2b|u2c|u2e`, off U-2a
+`c9ac595`) and each passes review + verify + CI. They are **not** listed READY individually: U-2d's branch
+merges all three (the lane lead resolves lane-internal conflicts — e.g. each unit deletes its own row from
+the stub-throws list in `tests/export/contract.test.ts`), and U-2d is the one READY entry for the writer.
+**Because:** The three units touch shared test scaffolding and are useless to `main` separately (stubs
+throw until all land); one integration point in-lane keeps lane-internal conflict resolution off the
+driver's queue (R-5 step 2 is for cross-lane renumbering).
+**Alternative not taken:** Three separate READY entries — three driver integrations and three conflict
+resolutions on adjacent lines.
+**Reversal cost:** cheap.
+**Confidence:** high. **Note:** this is the last ID in lane `saft`'s D-190…D-209 range — extension requested in STATUS.
+
+## D-213 · READY units with disjoint files may integrate as one batch
+**Date:** 2026-10-03 · **Phase:** integration (R-5) · **Source:** driver
+**Decided:** `integrate/batch-2` carries proto U-P1 (`ad01fb4`), saft U-1 (`ecd7462`) and saft U-2a
+(`c9ac595`) plus both lanes' planning heads. Their non-`.planning/` file sets were checked disjoint
+(43 / 9 / 11 files, no overlap), and none touches a migration or the contract version. R-5 gains the
+batching rule and its step 3 now checks the integration branch itself (closes the LOW from D-212's review).
+**Because:** One review + one CI run (~15 min) instead of three in sequence; disjoint files keep a CI
+failure attributable to one unit.
+**Alternative not taken:** Strict one-at-a-time — triples the queue time for no added isolation here.
+**Reversal cost:** cheap — un-batch if a batch ever fails ambiguously.
+**Confidence:** high.
+## D-187 · U-O4-2 provisioning, ownership and migration identity
+**Date:** 2026-10-01 · **Phase:** plan (lane o4, U-O4-2) · **Source:** PLAN-U2.md §13, approved by lane lead
+**Decided:**
+- Roles (`pos_owner` NOLOGIN, `pos_migrator` login, `pos_app`) are created by a PG-only, idempotent `db/provision.ts` run by a superuser. Passwords come from env, with no defaults and never logged.
+- Grants live in numbered migration `0004_role_grants.sql` (provisional), conditional on `pos_owner` existing: a no-op on PGlite, and it raises if `pos_owner` exists without `pos_app`.
+- Ownership comes from `pos_migrator` sessions starting as `pos_owner` (`ALTER ROLE … SET role`). `pos_owner` gets `CREATE` on the database for the test reset.
+- Gated by a step-1 CI spike that must print `current_user=pos_owner session_user=pos_migrator`. Fallback B is `options=-c role=pos_owner`; if that also fails, stop.
+**Because:** a migration must never need a superuser, grants must survive schema resets, and the login default keeps the shared runner role-agnostic.
+**Alternative not taken:** roles in a migration; grants in a PG-only script; `ALTER … OWNER TO`; `SET LOCAL ROLE` in the runner.
+**Reversal cost:** moderate. **Confidence:** high on semantics (spiked on PGlite); medium-high on the PG17 login default until step 1 is green.
+
+## D-188 · U-O4-2 privilege matrix: code-audited, column-scoped, fail-closed (amends PLAN §3.2 / D-180)
+**Date:** 2026-10-01 · **Phase:** plan (lane o4, U-O4-2) · **Source:** PLAN-U2.md §2, §13
+**Decided:**
+- `pos_app` gets SELECT and INSERT on the journal tables.
+- SELECT, INSERT and UPDATE on dimension tables, with no DELETE.
+- UPDATE only on `signing_key(valid_to)`, `chain_segment(closed_at)` and `consecutive_number_counter(next_value)`, with no DELETE on the counter or `chain_segment`.
+- Full DML on projections, but no TRUNCATE. SELECT on `schema_migrations`.
+- No EXECUTE on the trigger function (not needed at fire time, spiked).
+- `ALTER DEFAULT PRIVILEGES` grants **no** table defaults, so a new table without its own grant block turns the PG leg red.
+- Consequence: the app cannot `SELECT … FOR UPDATE` journal rows. No `src` path does.
+**Also accepted as a stated residual (lane lead):** `pos_app` keeps PUBLIC's default `TEMPORARY`, so a temp table can shadow a journal table **in that session only**. It cannot touch the record. Revoking it is deployment hardening and would risk the suite for no tamper protection.
+**Alternative not taken:** PLAN §3.2 as first written (mirrored defaults, table-wide UPDATE); revoking TEMP now.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-189 · U-O4-2 connection checks, test identities, contract 1.8.0 (last o4 decision ID)
+**Date:** 2026-10-01 · **Phase:** plan (lane o4, U-O4-2) · **Source:** PLAN-U2.md §4, §6, §13
+**Decided:**
+- `createDb(url, { purpose })`: on the Postgres driver only, `'app'` (the default) refuses a superuser, membership in the `public` owner, or any journal-writable privilege. PGlite is exempt by driver branch, as the stated D-186 control.
+- `migrate()` refuses unless `current_user = pos_owner` (PGlite allowed).
+- Env: `DATABASE_URL` (app) and `MIGRATION_DATABASE_URL`, plus test-only `OWNER_DATABASE_URL` and `ADMIN_DATABASE_URL`. Nothing in `src/` may read the test-only variables.
+- The PG leg runs the whole suite as `pos_app`.
+- Contract minor bump to 1.8.0 (provisional).
+**Alternative not taken:** a check inside `postgres.ts`; a version-string PGlite exemption; a single owner/superuser test URL; no bump.
+**Reversal cost:** cheap. **Confidence:** high.
+**Note:** o4's reserved range D-170…D-189 is now exhausted. Further o4 judgement calls go to the driver for an ID, or are recorded in the unit's PLAN files and named in STATUS.md.
+
+## D-214 · U-O4-2 integrated: O-4 closed for Postgres, partially closed (temporary control) on PGlite tills
+**Date:** 2026-10-04 · **Phase:** integration (R-5) · **Source:** lane o4 READY entry; human answers 2026-10-01 (D-185, D-186)
+**Decided:** Merge `lane/o4-u2-roles` @ `49e573e` (CI `37144134955` green both legs, PG17 leg as
+`pos_app`; review APPROVE WITH NITS + fix re-review; verify PASS) alone, as migration `0004` and contract
+`1.8.0` — both free on `main` `7a7f948`, no renumber. `ci.yml` and `package.json` auto-merged with batch-2's
+U-1 changes; the combined file was read by the driver (gate B step intact, PGlite leg unchanged, Leg 2
+provisions → migrates as `pos_migrator` → tests as `pos_app`, CI-only throwaway passwords). Driver docs adopt
+PLAN-U2 §8's wording. **O-4 is not "closed"**: closed for Postgres app connections; owner/superuser bypass is
+credential custody; PGlite tills rely on a temporary detection control the human accepted, pending item 13
+and the Danish advisor. Whether that satisfies the Milestone 1 exit gate is a question for M1 exit, not this merge.
+**Because:** All R-4 evidence present; the human approved the S-1/S-2 change (Q-O4-1).
+**Alternative not taken:** Waiting for catalogue's U-C1 to batch with it — both touch migrations; R-5/D-213 forbid it.
+**Reversal cost:** one migration (revoke grants / drop roles) plus a contract bump and the CI leg.
+**Confidence:** high on the merge; the batch-2 × U-O4-2 combination (saft export tests as `pos_app`) is proven
+only by this integration's CI run.
+
+## D-215 · Correction to D-214's title: O-4 is still open, not "closed for Postgres"
+**Date:** 2026-10-04 · **Phase:** integration (R-5) · **Source:** review of `integrate/o4-2` (HIGH ×2)
+**Decided:** D-214's title phrase "closed for Postgres" is withdrawn. The status everywhere is PLAN-U2 §8's:
+the Postgres app role is refused journal DML/DDL by privilege; the owner/superuser can still bypass
+(credential custody, operational); PGlite tills rely on a temporary detection control (D-186). J-14 stays
+**partial** (`docs/COMPLIANCE-MAP.md`) and **O-4 still gates Milestone 1 exit**. CLAUDE.md and ROADMAP
+corrected in the same integration.
+**Because:** "closed for Postgres" was the driver's own phrase, contradicted COMPLIANCE-MAP, and with the
+M1-exit sentence dropped read as resolved — an overclaim on a leadership-facing status.
+**Alternative not taken:** Editing D-214 in place — DECISIONS is append-only.
+**Reversal cost:** cheap.
+**Confidence:** high.

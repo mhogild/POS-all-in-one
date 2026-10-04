@@ -31,7 +31,9 @@ import {
 } from '../../src/journal/append-only';
 import * as repository from '../../src/journal/repository';
 import { aTransaction, anEvent, closeAll, ID, migratedDb } from './helpers';
+import { ATTEMPTS } from './mutation-spellings';
 import type { Db } from '../../src/db/port';
+import { IS_POSTGRES_LEG, ownerFor } from '../support/db-handles';
 
 afterEach(closeAll);
 
@@ -69,101 +71,8 @@ describe('the repository exposes append and read functions ONLY (PLAN §6 U-1 co
   });
 });
 
-/**
- * *** THE SPELLING MATRIX. This is the load-bearing part of the file. ***
- *
- * The first version of this unit shipped green with three executed bypasses, and the reason was
- * here rather than in the guard: the matrix ran ONE spelling per verb, so nothing in it would have
- * caught a narrowing of the table pattern. Every entry below is a spelling a real tool or a real
- * person writes — `pg_dump` quotes both halves of `"public"."journal_event"`, and a comma list is
- * the natural way to truncate several tables at once, especially since CONTRACT §7.5 advertises
- * the projections as freely mutable.
- *
- * ⚠️ If `tableReference`, `OBJECT_LIST_PREFIX` or the upsert rule is narrowed, this matrix must go
- * red. Add spellings here BEFORE touching the patterns, never after.
- */
-const ATTEMPTS = [
-  { rule: 'update', sql: (t: string) => `UPDATE ${t} SET company_id = company_id` },
-  { rule: 'update', sql: (t: string) => `UPDATE "public"."${t}" SET schema_version = 99` },
-  { rule: 'update', sql: (t: string) => `UPDATE public."${t}" SET schema_version = 99` },
-  { rule: 'update', sql: (t: string) => `UPDATE "public" . ${t} SET schema_version = 99` },
-  { rule: 'update', sql: (t: string) => `UPDATE ONLY "${t}" SET schema_version = 99` },
-  { rule: 'delete', sql: (t: string) => `DELETE FROM ${t}` },
-  { rule: 'delete', sql: (t: string) => `DELETE FROM "public"."${t}"` },
-  { rule: 'delete', sql: (t: string) => `DELETE FROM "public".${t}` },
-  { rule: 'delete', sql: (t: string) => `delete from ONLY public."${t}"` },
-  { rule: 'truncate', sql: (t: string) => `TRUNCATE TABLE ${t}` },
-  // The comma-list bypass: leading with a table the guard permits used to disarm it.
-  { rule: 'truncate', sql: (t: string) => `TRUNCATE TABLE proj_tender_totals, ${t} CASCADE` },
-  { rule: 'truncate', sql: (t: string) => `TRUNCATE public.company, public.${t}` },
-  {
-    rule: 'truncate',
-    sql: (t: string) => `TRUNCATE company, location, "public"."${t}" RESTART IDENTITY`,
-  },
-  { rule: 'drop-table', sql: (t: string) => `DROP TABLE ${t}` },
-  { rule: 'drop-table', sql: (t: string) => `DROP TABLE IF EXISTS proj_tender_totals, ${t} CASCADE` },
-  { rule: 'drop-table', sql: (t: string) => `DROP TABLE IF EXISTS "public"."${t}"` },
-  { rule: 'alter-table', sql: (t: string) => `ALTER TABLE ${t} ADD COLUMN x integer` },
-  { rule: 'alter-table', sql: (t: string) => `ALTER TABLE "public"."${t}" DROP COLUMN x` },
-  { rule: 'merge', sql: (t: string) => `MERGE INTO ${t} USING x ON true WHEN MATCHED THEN DELETE` },
-  {
-    rule: 'merge',
-    sql: (t: string) => `MERGE INTO "public"."${t}" m USING s ON true WHEN MATCHED THEN DELETE`,
-  },
-  // Both escapes from the old `[^;]{0,4000}` upsert window get an entry each.
-  {
-    rule: 'upsert-do-update',
-    sql: (t: string) =>
-      `INSERT INTO ${t} (id) VALUES ('x') ON CONFLICT (id) DO UPDATE SET schema_version = 42`,
-  },
-  {
-    rule: 'upsert-do-update',
-    sql: (t: string) =>
-      `INSERT INTO ${t} (id, payload) VALUES ('x', '{"note":"a;b"}'::jsonb) ` +
-      `ON CONFLICT (id) DO UPDATE SET payload = '{"tampered":true}'::jsonb`,
-  },
-  {
-    rule: 'upsert-do-update',
-    sql: (t: string) =>
-      `INSERT INTO ${t} (id, payload) VALUES ('x', '{"pad":"${'x'.repeat(5000)}"}'::jsonb) ` +
-      `ON CONFLICT (id) DO UPDATE SET schema_version = 43`,
-  },
-  // Second review, N-1: a semicolon is legal inside a quoted identifier and split the statement.
-  {
-    rule: 'upsert-do-update',
-    sql: (t: string) =>
-      `INSERT INTO ${t} AS "a;b" (id) VALUES ('x') ` +
-      `ON CONFLICT (id) DO UPDATE SET payload = '{"tampered":true}'::jsonb`,
-  },
-  // Second review, N-3: a dollar tag may contain digits; `$q1$` went unrecognised. The payload is
-  // a BARE `a;b` — in the review's JSON spelling the `;` also sits inside `"…"`, so the quoted-
-  // identifier branch would mask a regression in the tag pattern. Both spellings are covered: this
-  // one discriminates, the JSON one is in the probe test because it is what was executed.
-  {
-    rule: 'upsert-do-update',
-    sql: (t: string) =>
-      `INSERT INTO ${t} (id, payload) VALUES ('x', $q1$a;b$q1$::text) ` +
-      `ON CONFLICT (id) DO UPDATE SET schema_version = 99`,
-  },
-  // Second review, N-2: `ESCAPE'…'` and `LIKE'…'` are not E-strings. The blanker used to run past
-  // the literal's end and hide everything downstream — including these mutations.
-  {
-    rule: 'delete',
-    sql: (t: string) =>
-      `SELECT 1 FROM ${t} WHERE id::text LIKE 'a\\_b' ESCAPE'\\'; DELETE FROM ${t}`,
-  },
-  {
-    rule: 'update',
-    sql: (t: string) => `SELECT 1 WHERE 'p' LIKE'a\\'; UPDATE ${t} SET schema_version = 55`,
-  },
-  // Third review, R3-1: `$` is legal INSIDE an unquoted identifier, so `a$b$c` is one identifier
-  // and opens no dollar quote. Without the token-start check the scanner blanked to end of input
-  // and lost everything after the terminator.
-  {
-    rule: 'delete',
-    sql: (t: string) => `SELECT a$b$c FROM t$x$y; DELETE FROM ${t}`,
-  },
-] as const;
+// The spelling matrix (`ATTEMPTS`) lives in `./mutation-spellings.ts` so that
+// `db-immutability.test.ts` can run the same spellings against the database's triggers.
 
 describe('AC-1 — every mutating form and spelling, on every protected table, is refused', () => {
   // No database here on purpose: the refusal happens before a driver is ever reached, and giving
@@ -307,25 +216,55 @@ describe('AC-1 — a real guarded Db handle refuses UPDATE and DELETE on the jou
    * *** THE TEST THAT MAKES THE OTHERS MEAN SOMETHING. ***
    *
    * Every rejection above would also pass against a database that refused the statement for its
-   * own reasons — a missing table, a permissions error, a typo. Here the identical statement is
-   * run through an UNGUARDED handle and it succeeds, deleting a real journal row. The guard, and
-   * nothing else, is what stands between application code and that outcome.
+   * own reasons — a missing table, a permissions error, a typo. So the ERROR TYPE is asserted, not
+   * just the rejection: since O-4 unit 1 (migration `0003`), the identical statement run through
+   * an UNGUARDED handle is refused by the database's triggers with SQLSTATE `P0001` — which is not
+   * a `JournalMutationError` — and through the guarded handle it is refused by the guard, before a
+   * driver is reached, with a `JournalMutationError`. The two layers are told apart by what they
+   * throw.
+   *
+   * Two database layers, told apart by SQLSTATE (O-4 unit 2, migration `0004`): on Postgres the app
+   * role `pos_app` holds only SELECT, INSERT on the journal, so the raw app handle is refused by
+   * PRIVILEGE (`42501`) before the triggers are reached; the owner `pos_owner` holds the privilege
+   * and is refused by the `ENABLE ALWAYS` TRIGGERS (`P0001`, migration `0003`). On PGlite the single
+   * connection is a superuser (D-186), so both handles are refused by the triggers. The owner and
+   * any superuser can still disable the triggers — pinned as an executed fact in
+   * `db-immutability.test.ts`.
    */
-  it('would otherwise succeed — the database itself does not stop it (SPEC O-4 is still open)', async () => {
+  it('…and the database refuses it too — privilege (42501) for the app role, trigger (P0001) for the owner', async () => {
     const raw = await withARecordedTransaction();
 
-    const before = await raw.query<{ n: bigint }>('SELECT count(*) AS n FROM journal_transaction');
+    const before = await raw.query<{ n: bigint; nr: string }>(
+      'SELECT count(*) AS n, max(nr) AS nr FROM journal_transaction',
+    );
     expect(before[0]?.n).toBe(1n);
 
-    await raw.query("UPDATE journal_transaction SET nr = '999'");
-    const updated = await raw.query<{ nr: string }>('SELECT nr FROM journal_transaction');
-    expect(updated[0]?.nr).toBe('999');
+    for (const sql of ["UPDATE journal_transaction SET nr = '999'", 'DELETE FROM journal_transaction']) {
+      const error: unknown = await raw.query(sql).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(error, sql).toBeDefined();
+      expect(error, sql).not.toBeInstanceOf(JournalMutationError);
+      expect((error as { code?: unknown }).code, sql).toBe(IS_POSTGRES_LEG ? '42501' : 'P0001');
 
-    await raw.query('DELETE FROM journal_transaction');
-    const after = await raw.query<{ n: bigint }>('SELECT count(*) AS n FROM journal_transaction');
-    expect(after[0]?.n).toBe(0n);
+      // The same statement as the OWNER, who holds the privilege: the triggers answer, on both legs.
+      const ownerError: unknown = await ownerFor(raw).query(sql).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(ownerError, `owner: ${sql}`).toBeDefined();
+      expect(ownerError, `owner: ${sql}`).not.toBeInstanceOf(JournalMutationError);
+      expect((ownerError as { code?: unknown }).code, `owner: ${sql}`).toBe('P0001');
+    }
 
-    // Which is exactly why database-level GRANTs are named residue (SPEC O-4) and not "done".
+    const after = await raw.query<{ n: bigint; nr: string }>(
+      'SELECT count(*) AS n, max(nr) AS nr FROM journal_transaction',
+    );
+    expect(after[0]?.n).toBe(1n);
+    expect(after[0]?.nr).toBe(before[0]?.nr);
+
+    // The guard runs before the driver, so on a guarded handle it is the guard that answers.
     const guarded = appendOnly(raw);
     await expect(guarded.query("UPDATE journal_transaction SET nr = '999'")).rejects.toThrow(
       JournalMutationError,
@@ -335,14 +274,20 @@ describe('AC-1 — a real guarded Db handle refuses UPDATE and DELETE on the jou
 
 describe('the guard does not refuse what the contract requires to be writable', () => {
   it('allows appends, reads, and a SELECT … FOR UPDATE row lock on a journal table', async () => {
-    const db = appendOnly(await migratedDb());
+    const raw = await migratedDb();
+    const db = appendOnly(raw);
 
     await expect(repository.append(db, anEvent())).resolves.toEqual({ inserted: true });
+    // The subject is the GUARD, which must let a row lock through. The row lock itself needs the
+    // UPDATE privilege, which the app role `pos_app` does not hold on a journal table on Postgres
+    // (O-4 unit 2, D-188; its 42501 is pinned in AC-O4-7b), so the lock runs through the guard
+    // wrapped around the OWNER handle. On PGlite that is the same single handle.
+    const locker = appendOnly(ownerFor(raw));
     await expect(
-      db.query('SELECT event_id FROM journal_event FOR UPDATE'),
+      locker.query('SELECT event_id FROM journal_event FOR UPDATE'),
     ).resolves.toHaveLength(1);
     await expect(
-      db.query('SELECT * FROM journal_event JOIN company ON true FOR UPDATE OF journal_event'),
+      locker.query('SELECT * FROM journal_event JOIN company ON true FOR UPDATE OF journal_event'),
     ).resolves.toHaveLength(1);
   });
 

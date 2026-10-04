@@ -127,22 +127,38 @@ inferred a blanket block and it was wrong. Verified 2026-09-02 on this machine: 
 route item 2a used for all sixteen of its sources. **Probe before assuming you cannot fetch
 something**; that pessimistic default cost real time twice.
 
-## Current state (2026-09-30)
+## Current state (2026-10-03)
 
-**Milestone 1, item 2b (event core & sale contract) — CLOSED 2026-09-30.** Items 1, 2a, 9 and 2b are
-done. Start at `.planning/event-core-sale-contract/SUMMARY.md`; `ROADMAP.md` → "▶ You are here".
+**Delivery runs in parallel Herdr lanes since 2026-10-01 (D-113).** Rules: `.planning/LANES.md`;
+driver index and merge queue: `.planning/RUN.md`; each lane's live state:
+`.planning/lanes/<lane>/STATUS.md` on its `lane/<lane>` branch. The main session is the **driver**:
+it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are closed (2b:
+`.planning/event-core-sale-contract/SUMMARY.md`).
 
-- 11 build units merged (last: U-4d, `2cd1222`), contract **v1.6.0**. Phase verification V-1…V-8
-  **all pass** — CI `36750485869`, both legs (PGlite + Postgres 17). Decisions through **D-112**.
-- **Next:** the **checkout UI prototype** (human direction 2026-09-15 — not a driver call), then
-  **item 3** from `/agent-team:discovery`. `.planning/STRATEGY.md` exists (D-88); items from 3 on
-  must trace to a KR in it — 2b's waiver has expired.
+| Lane | Scope | State |
+|---|---|---|
+| `proto` | checkout UI prototype | brief done — prototype merged; **UQ-1/UQ-2 still open** (heuristic findings only) (`apps/checkout-proto/`); real participant sessions are the human's (`.planning/checkout-prototype/SESSION-KIT.md`) |
+| `catalogue` | item 3 — menu & catalogue | building, from U-C1 (schema); admin page approved localhost-only (S-1-A, human 2026-10-01) |
+| `o4` | O-4 journal immutability | units 1 (triggers) + 2 (role split, human-approved 2026-10-01) merged; brief done |
+| `saft` | item 16 — SAF-T writer | U-1 harness + U-2a contract stub merged; schema units wait behind `catalogue` |
+
+- Contract **v1.8.0**, migrations through `0004`. Lanes' merges each go through review + CI on an
+  `integrate/*` branch; `main` only fast-forwards.
+- **Lane sessions need human clicks for every `git push`** (D-210) — that is deliberate.
 
 **Open, and load-bearing:**
 
-- **O-4 — journal immutability is APPLICATION-LAYER ONLY** (D-108). Runtime guard + lint + tests;
-  no triggers, no `REVOKE`, no role separation — a raw driver can `UPDATE`/`DELETE` journal rows.
-  **Never describe the journal as "DB-protected".** Must close before Milestone 1 exits.
+- **O-4 — still OPEN (J-14 partial). Units 1–2 merged (D-211, D-214); never call it "closed".**
+  *Postgres* (CI today; any future server): the app connects as `pos_app` — `SELECT, INSERT` only on the
+  five journal tables — so UPDATE/DELETE/TRUNCATE are refused by privilege before the `ENABLE ALWAYS`
+  triggers (`0003`) are reached; `pos_app` cannot disable/drop triggers or tables, and the app refuses
+  to start as owner or superuser (`0004`, contract 1.8.0). **Still able to bypass:** `pos_owner` (via
+  the migration login) and any superuser — credential custody, bogføringsloven § 15 nr. 1–2. *PGlite
+  till*: single superuser, so triggers + signature-chain **detection** only — a **temporary** control
+  the human accepted (D-186); item 13 and the Danish advisor (with U15) must answer it. Never say
+  "DB-protected" without these qualifiers. **New tables need a grants block + `PRIVILEGE_MATRIX`
+  entry** or the PG leg fails (fail-closed). **Must close before Milestone 1 exits** — what still stands
+  between it and closed: owner/superuser credential custody (operational) and the PGlite-till answer.
 - **S-1 tripwire (D-107):** `recordCorrection` has no caller authorisation. Exposing it through
   **any** route — HTTP, IPC, a till UI, a CLI — before item 5's manager PIN lands is an
   `ESCALATION.md` **S-1 stop**. The checkout prototype must not wire refunds.

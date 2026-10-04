@@ -1,11 +1,12 @@
 -- ============================================================================
--- 0003_catalogue.sql — item 3 (menu & catalogue), build unit U-C1.
+-- 0005_catalogue.sql — item 3 (menu & catalogue), build unit U-C1.
 --
 -- Frozen contract: `.planning/menu-catalogue/PLAN.md` §2.1, transcribed here.
 --
--- THE NUMBER `0003` IS PROVISIONAL (LANES R-2, D-164, D-167). Lane `o4` also claims `0003`; the
--- driver renumbers whichever migration merges second, at merge time. A renumber touches EVERY one
--- of these sites, and nothing else:
+-- NUMBERED `0005` AT MERGE (LANES R-2, D-164, D-167). Drafted as `0003`; lane `o4` merged first
+-- with `0003_journal_immutability` and `0004_role_grants`, so this file was renumbered to sort AFTER
+-- 0004 (whose `REVOKE ALL ON ALL TABLES ... FROM pos_app` would otherwise wipe the grants below).
+-- Any further renumber touches EVERY one of these sites, and nothing else:
 --   1. this file's name and line 2 of this header;
 --   2. `tests/db/migrate.test.ts`: the version in BOTH applied lists (`skipped: false` and
 --      `skipped: true`) and the `schema_migrations` count (`toBe(<n>n)`);
@@ -20,13 +21,13 @@
 --  * PLAIN SQL, IDEMPOTENT (`IF NOT EXISTS` throughout; GRANT is idempotent). DDL plus ONE
 --    privilege block, and no row is ever inserted, updated or deleted. No existing table is altered.
 --    The same file applies byte-for-byte to PGlite and Postgres 17.
---  * PRIVILEGES (lane `o4`'s U-O4-2, `db/migrations/0004_role_grants.sql` on `lane/o4-u2-roles`):
+--  * PRIVILEGES (lane `o4`'s U-O4-2, `db/migrations/0004_role_grants.sql`):
 --    the final DO block (dollar-quoted, tag `grants`) grants `pos_app` exactly what the catalogue
---    needs, in o4's shape.
+--    needs, in o4's shape. It must apply AFTER 0004, which is why this file is numbered 0005.
 --    Fail-closed: o4 grants no default table privileges, so a table without a grant here is
 --    unreachable for `pos_app`. A no-op (NOTICE) where `pos_owner` does not exist, which is PGlite
 --    (D-186). It does NOT repeat o4's schema-wide REVOKEs or default privileges; those are o4's.
---    A PRIVILEGE_MATRIX entry in `tests/db/role-separation.test.ts` follows once `main` has U-O4-2.
+--    `tests/db/role-separation.test.ts` pins these grants in its PRIVILEGE_MATRIX.
 --  * TENANT KEY EVERYWHERE (AC-11). Every table carries `company_id`; every child reaches its parent
 --    through a composite (company_id, parent_id) FK, so the DB itself refuses a cross-tenant attach.
 --  * ARCHIVE, NEVER DELETE (AC-6). Rows end with `archived_at`, never with a DELETE.

@@ -7,9 +7,8 @@
  */
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { generateKeyPairSync, randomUUID, X509Certificate } from 'node:crypto';
-import { migrate } from '../../db/migrate';
-import { createDb, type DbDriver } from '../../src/db/port';
-import { resetPublicSchema } from '../support/reset-schema';
+import type { DbDriver } from '../../src/db/port';
+import { closeTestHandles, freshTestDb } from '../support/db-handles';
 import {
   DbSigningKeyStore,
   InMemoryPrivateKeyProvider,
@@ -26,21 +25,16 @@ import { SigningKeyNotFoundError, SigningKeyUnusableError } from '../../src/sign
 import { generateDevKeyPair, sharedDevKeys, DN } from './helpers/dev-certificates';
 import { createRegister, createTenant, makeSigner, recordTransaction } from './helpers/journal-fixture';
 
-const drivers: DbDriver[] = [];
 
 async function migratedDb(): Promise<DbDriver> {
-  const db = await createDb();
-  drivers.push(db);
-  // GUARDED (D-13, R-3): asks this connection what it is, and refuses unless it is PGlite,
-  // its current_database() is a test database, or the opt-in is exactly 1. See
-  // `tests/support/reset-schema.ts`.
-  await resetPublicSchema(db);
-  await migrate(db);
+  // Reset + migrate on the OWNER handle; the test runs as the APP (pos_app on Postgres).
+  // The reset is GUARDED (D-13, R-3). See `tests/support/db-handles.ts`.
+  const { app: db } = await freshTestDb();
   return db;
 }
 
 afterEach(async () => {
-  while (drivers.length > 0) await drivers.pop()?.close();
+  await closeTestHandles();
 });
 
 /** RSA-3072 keygen once for the whole file, per PLAN.md §6 U-2. */

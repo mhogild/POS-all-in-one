@@ -8,8 +8,10 @@ the first one is item 2b's deliverable, drawn from the frozen event contract."* 
 **re-checked against v1.6.0** at the item-2b checkpoint (2026-09-30) — contract 1.4.0…1.6.0 (U-4b, U-4c, U-4d) added
 behaviour and no migration, so no table or column changed ·
 **checked against:** the schema `db/migrations/0001_event_core.sql`,
-`db/migrations/0002_saft_and_replay_corrections.sql` and `db/migrations/0003_catalogue.sql` (item 3,
-build unit U-C1; drawn in §7) build together, as they actually stand.
+`db/migrations/0002_saft_and_replay_corrections.sql`, `db/migrations/0003_journal_immutability.sql`,
+`db/migrations/0004_role_grants.sql` (neither adds a table or column) and
+`db/migrations/0005_catalogue.sql` (item 3, build unit U-C1; drawn in §7) build together, as they
+actually stand.
 
 > **This file is machine-checked.** `tests/compliance/field-contract.test.ts` parses **every**
 > migration, applies each later `ALTER TABLE` to the tables `0001` creates, and asserts:
@@ -389,11 +391,12 @@ Named so the gap is visible rather than discovered:
   data for `articles` now exists (§7: `catalogue_variant.art_id` and `catalogue_modifier_option.art_id`,
   item 3); emitting the `articles` structure is **item 16**'s. The rest are recorded in the
   sufficiency proof with their dispositions.
-* **No database-level GRANTs and no backup posture** — SPEC **O-4**'s named residue
-  (bogføringsloven § 15 nr. 1–2), deferred with eyes open and sequenced before Milestone 1 exits.
-  The same residue covers the protected set above: there are **no triggers, no `REVOKE` and no role
-  separation**, so the five protected tables are protected at the **application layer only** — a raw
-  driver connection can `UPDATE` or `DELETE` them (D-108). Never read this diagram as "DB-protected".
+* **No backup posture, and no GRANTs or role separation on PGlite tills** — SPEC **O-4**'s remaining
+  residue (bogføringsloven § 15 nr. 1–2), sequenced before Milestone 1 exits. For the protected set
+  above: **Postgres (CI today; any future server deployment):** the application connects as `pos_app`, which holds only `SELECT, INSERT` on the five journal tables, so UPDATE/DELETE/TRUNCATE are refused by privilege (`42501`) before the `ENABLE ALWAYS` triggers (migration `0003`, `P0001`) are reached. Those triggers refuse every principal that does hold the privilege. `pos_app` is neither owner nor superuser, so it cannot disable or drop the triggers, replace the function, drop the tables or set `session_replication_role`, and the app refuses to start as the owner or a superuser. **Still able to bypass:** the owner role `pos_owner` (through the migration login) and any superuser. That is credential custody and operations (bogføringsloven § 15 nr. 1–2), not a database setting. **PGlite offline tills:** the database is single-user and that user is a superuser, so role separation cannot apply. The control there is the O-4 triggers plus **detection** by the signature chain and receipt digest. That is a stated temporary control (D-186), not prevention. O-4 on the till is "partially closed by a temporary control", never "closed", until item 13 and the Danish-advisor question (with U15) answer it. The function and the ten triggers (`<table>_append_only_row` /
+  `<table>_append_only_stmt`) are created by `db/migrations/0003_journal_immutability.sql`, and the
+  grants by `db/migrations/0004_role_grants.sql` (a no-op on PGlite); neither adds a table or column, so
+  no entity above changes. Never read this diagram as "DB-protected" without those qualifiers.
 * **No constraint names or `CHECK` bodies.** The comments above summarise the bounds. The migrations
   are the authority for the exact expressions, and `tests/db/migration-0002.test.ts` executes them.
 
@@ -401,8 +404,8 @@ Named so the gap is visible rather than discovered:
 
 ## 7. The catalogue (item 3), with attributes
 
-`db/migrations/0003_catalogue.sql` (build unit U-C1; the number is provisional and is renumbered at
-merge time, LANES R-2) adds ten tables and alters none. The rules it is written under, from its header
+`db/migrations/0005_catalogue.sql` (build unit U-C1; drafted as `0003` and renumbered to `0005` at
+merge so it applies after O-4's `0004_role_grants.sql`, LANES R-2) adds ten tables and alters none. The rules it is written under, from its header
 and `.planning/menu-catalogue/PLAN.md` §2.1:
 
 * **Tenant key everywhere** (item 3 AC-11). Every table has `company_id NOT NULL` → `company`, and every
@@ -413,8 +416,10 @@ and `.planning/menu-catalogue/PLAN.md` §2.1:
   M1 (D-165).
 * **Prices are VAT-inclusive `bigint` øre** (AC-7), in two history tables ordered by an identity `seq`.
   The current price is the highest-`seq` row; there is no current-price column to drift (AC-8). **The
-  history is append-only at the application layer only**: nothing in the schema stops an `UPDATE` or
-  `DELETE` on the `*_price` tables, and they are not to be described as protected by the database.
+  history is append-only at the application layer, plus one privilege**: on Postgres `pos_app` is
+  granted only `SELECT, INSERT` on the `*_price` tables (DC-13), so its `UPDATE`/`DELETE` is refused
+  (`42501`). There is no trigger: the owner `pos_owner`, any superuser and the single PGlite user can
+  still edit them, so they are not to be described as protected by the database without that qualifier.
 * **No location column** (AC-12). Per-store prices are a new table in item 14.
 * `art_id` is `'V'` (variant) or `'M'` (option) + 32 lowercase hex and `art_group_id` is `'G'` + 32
   hex, each pinned by a `CHECK` and by `UNIQUE (company_id, …)` per table (AC-9, D-162). `vat_code` is
@@ -556,8 +561,13 @@ Drawn 2026-09-05/06 from `docs/CONTRACT.md` v1.2.0 and `db/migrations/0001_event
 item-2b checkpoint (`build/2b-checkpoint`, after U-4d's merge `2cd1222`, contract v1.6.0): `db/migrations/`
 still holds exactly `0001` and `0002`, so every entity and column stands; §4's mutability sentence was
 corrected to D-15's five-table rule, and §6 now states that the protection is application-layer only.
-Brought up to `db/migrations/0003_catalogue.sql` on 2026-10-01 (item 3, build unit U-C1, lane
-`catalogue`): §7 added, the table list and the count moved from 16 to 26, and the test's diagram pin
+Brought up to `db/migrations/0003_journal_immutability.sql` on 2026-10-01 (O-4 unit 1, contract v1.7.0):
+`db/migrations/` holds `0001`–`0003`; `0003` adds no table or column, only one function and 10 triggers,
+so every entity and column stands and only §6's residue sentence moved. Brought up to
+`db/migrations/0004_role_grants.sql` on 2026-10-01 (O-4 unit 2): `db/migrations/` holds `0001`–`0004`; `0004`
+adds no table or column, only grants. Brought up to `db/migrations/0005_catalogue.sql` (item 3, build unit U-C1, lane `catalogue`; drafted
+2026-10-01 numbered `0003` and renumbered to `0005` when it merged after O-4's `0003` and `0004`,
+2026-10-04): §7 added, the table list and the count moved from 16 to 26, and the test's diagram pin
 moved from four to five in the same commit. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
 (`tools/authority/saf-t.zip`, read 2026-09-05) and **technical description v1.5.3** (March 2025,
 `tools/authority/technical-description-v153.pdf`, read 2026-09-05 with `pdftotext -raw`).
