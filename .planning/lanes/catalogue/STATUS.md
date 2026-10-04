@@ -65,34 +65,17 @@ move, or 3 failed gate rounds on one unit (R-8).
   `a9e30e2` on main e8ab8ab (D-382); local PGlite green; review (incl. grants tripwire) + CI running. Then **U-C6** (owner UI on U-C5 + U-C7, KR1.3 T1–T4 verifier run).
 
 ## READY TO MERGE
-### U-C5 · catalogue admin HTTP shell (unauthenticated, loopback-only — D-168)
-- **Unit branch:** `lane/catalogue-u-c5` · **head `601f9cb`** (= `9cc8018` + main `e8ab8ab`; diff vs main is
-  U-C5 only: `apps/catalogue-admin/**`, `tests/catalogue/admin/**`, import-boundary N-1, package.json,
-  tsconfig.json). **CI `37219612741` on `601f9cb`: success both legs** (75 files each; Postgres 17 as
-  pos_app). Review/verify verdicts below were on `9cc8018`; the merge changed no U-C5 code.
-- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (D-370…D-372 = DC-21…DC-23).
-- **Shared files:** root `package.json` gains `"admin": "tsx apps/catalogue-admin/main.ts"` (no deps);
-  `tsconfig.json` include gains `apps/catalogue-admin/**/*.ts` (not `apps/**` — would pull
-  `apps/checkout-proto`); expect a one-line conflict with `proto` there.
-- **CI:** run `37210597553` on `9cc8018` — success both legs (75 files each; Postgres 17 as pos_app;
-  all `tests/catalogue/admin/*` + `import-boundary` ran unskipped on both).
-- **Review:** dedicated **security** review (§1 tripwire) — round 1 REQUEST-CHANGES (red no-Host test +
-  hardening; **no S-1 finding**), round 2 APPROVE-WITH-NITS, round 3 **APPROVE**. D-168's conditions hold:
-  hard-coded `127.0.0.1` bind, loopback-Host guard, strict same-origin `Origin` on writes, no CORS.
-- **Verify:** **PASS-WITH-NOTES**, live: listening only on `127.0.0.1` (LAN IP `192.168.0.128` and `[::1]`
-  refused); forged Host / every cross-origin POST → 403 with nothing written; same-origin POST → 303 +
-  change visible; four security headers + tightened CSP on every response; hostile names inert in element
-  and attribute context as served; traversal variants 404; 1 GB declared body → `Connection: close` in
-  ≤ 3 ms; no sale/refund/correction/finalise/journal path on any method; boots on in-memory PGlite with
-  `DATABASE_URL` set, no files written. Not covered: the generic 500 page (not triggerable from outside).
+(none open — U-C7 and U-C6 in progress, see Now.)
 
 ## For the driver
-- **CLAUDE.md** says "migrations through `0005`" — bump when U-C7's `0006_catalogue_presentation` merges.
-- **Item 3 is NOT down to U-C5.** Remaining after U-C5: **U-C7** (additive migration
+- **CLAUDE.md** says "migrations through `0005`" — bump when U-C7's `…_catalogue_presentation` merges.
+- **R-9/R-10 checked:** no catalogue worktree has a `node_modules` junction; no unit branch carries
+  DECISIONS edits since D-169 (U-C1, already merged).
+- **Item 3 is NOT complete with U-C5 merged.** Remaining: **U-C7** (additive migration
   `0006_catalogue_presentation` + setters + till-view fields — proto FINDINGS reconciliation,
   RECONCILE-PROTO.md, D-373…D-381) and **U-C6** (Danish owner UI + preview, KR1.3 T1–T4 verifier run =
-  AC-22/AC-25, item 3's actual goal). U-C7's migration is provisionally `0006`; if `saft` lands one
-  first, renumber at integration. Item 4 can consume today's till view; U-C7 adds fields additively.
+  AC-22/AC-25, item 3's actual goal). U-C7's migration is provisionally `0006`; `saft` S-U-A takes
+  `0006` / contract 1.10.0 → U-C7 becomes **`0007`** at integration (no contract bump from U-C7). Item 4 can consume today's till view; U-C7 adds fields additively.
 - **Integration order (suggested):** U-C1 and U-C3 are on main (e089b40). Next: **U-C4 `a067293`**, which
   contains U-C2 — U-C2's own READY entry needs no separate merge if U-C4 goes in. U-C5 (admin shell) is next and is
   built on U-C4. **Item 4 can open once U-C4 merges** (LANES §5: "when catalogue's first build unit
