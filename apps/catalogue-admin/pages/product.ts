@@ -263,6 +263,7 @@ function axisBlock(product: ProductDetail, axis: AxisRow, state: FormState | und
 <form method="post" action="/akse/vaerdi/gem" class="value-form">
 <input type="hidden" name="id" value="${value.id}">
 <input type="hidden" name="productId" value="${product.id}">
+${errorSummary(state, fid)}
 ${textField({ formId: fid, name: 'name', label: T.valueName, value: valueOf(state, fid, 'name', value.name), state, maxlength: 40, required: true }, true)}
 ${textField({ formId: fid, name: 'shortLabel', label: T.shortLabel, value: valueOf(state, fid, 'shortLabel', value.shortLabel ?? ''), state, maxlength: SHORT_LABEL_MAX.axisValue, className: 'short' }, true)}
 <button type="submit" class="button-secondary">${T.saveValue}</button>
@@ -278,6 +279,7 @@ ${active.length > 1 ? buttonForm('/akse/vaerdi/arkiver', { id: value.id, product
 <form method="post" action="/akse/omdoeb" class="axis-name-form">
 <input type="hidden" name="id" value="${axis.id}">
 <input type="hidden" name="productId" value="${product.id}">
+${errorSummary(state, axisFormId(axis.id))}
 ${textField({ formId: axisFormId(axis.id), name: 'name', label: T.axisName, value: valueOf(state, axisFormId(axis.id), 'name', axis.name), state, maxlength: 40, required: true, className: 'short' }, true)}
 <button type="submit" class="button-secondary">${T.renameAxis}</button>
 </form>

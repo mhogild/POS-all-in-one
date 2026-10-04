@@ -163,6 +163,7 @@ ul.groups.card { padding: 0.5rem 1.25rem; }
 .axis { border-top: 1px solid var(--line); padding-top: 0.75rem; margin-top: 0.75rem; }
 .axis-name-form, .value-form, .option-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; }
 .value-form .field, .option-form .field { flex: 1 1 12rem; }
+.value-form .form-error, .axis-name-form .form-error, .option-form .form-error { flex-basis: 100%; }
 .value-row, .option-card { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; padding: 0.75rem 0; border-bottom: 1px solid var(--line); }
 .value-row .value-form, .option-card .option-form { flex: 1 1 30rem; }
 .value-actions { display: flex; gap: 0.5rem; align-items: center; min-height: 48px; }
