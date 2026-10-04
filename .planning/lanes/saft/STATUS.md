@@ -5,7 +5,12 @@
 - **Building:** **S-U-A** = PLAN §6 S-U-1 + S-U-2 + S-U-3 in one migration `0006_saft_master_data` (number final at integration):
   `company.tax_registration_country`, `fiscal_year`, `accounting_period`, `company_address`, `location_address`, `saft_basic`;
   `pos_app` SELECT-only + PRIVILEGE_MATRIX; `productionMasterData` reads them. Closes gaps F-4, F-5, FISCAL_YEAR, PERIODS, BASIC_DESC.
-  Spec: PLAN §6.1 (`7de6f80` + DoR fixes `e8e9116`). DoR review **PASS-WITH-FIXES → fixes applied → READY**. Decisions D-301…D-307. **Phase: S-U-A READY TO MERGE (below).** Next: A-U-1 (articles adapter, via `listArticles` now on `main` `e8ab8ab`) once S-U-A is in — both change `productionMasterData`; then S-U-6.
+  Spec: PLAN §6.1 (`7de6f80` + DoR fixes `e8e9116`). DoR review **PASS-WITH-FIXES → fixes applied → READY**. Decisions D-301…D-307. **Phase: S-U-A READY TO MERGE (below) — driver integrating as `0006` / contract 1.10.0.**
+- **Next, specced and DoR-passed (waiting only for S-U-A on `main`, R-7):**
+  - **A-U-1** articles adapter — PLAN §6.2, D-309. Through catalogue's `listArticles`; closes gap CAT for catalogued articles. No schema, no contract bump. Integrates first.
+  - **S-U-6** `journal_event.saft_event_type` NOT NULL — PLAN §6.3, D-310. Migration `0007` (final number at integration), contract 1.11.0. Integrates alone, after A-U-1.
+  - DoR: plan check on `38f30c4` PASS-WITH-FIXES → fixes `e08f399`. Built in parallel (A-U-1 is not schema), each on a branch **off `origin/main`** (R-9: unit branches never carry DECISIONS; coders read PLAN from `lane/saft`).
+- Only S-U-5 (employees, item 5) remains unplanned-for-build after these; then this lane reaches its phase-2 exit.
   - Unit branch `lane/saft-sua`, head **`7e4ed6f`** (on `lane/saft` `a53a0d8`). Commits `dfb8048` migration · `3fde747` productionMasterData · `0b54aa3` AC tests · `1201bf3` ERD/SAFT-SUFFICIENCY · `dec7d99` CONTRACT 1.10.0 · `7e4ed6f` review nits.
   - Local (PGlite): tests/export + tests/db + tests/compliance 732 passed / 14 skipped (gate B skipped, `PYTHON_V109` unset); other dirs 1048 passed; tsc + lint:append-only clean.
   - Review: **APPROVE-WITH-NITS** on `dec7d99` → nits 1/4/5 fixed, nit 2 → D-308, nit 3 → driver → round 2 **APPROVE** on `7e4ed6f`.
