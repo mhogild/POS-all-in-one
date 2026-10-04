@@ -10,11 +10,17 @@
  *      `src/catalogue/` (type-only included) is one of: `src/contract/types`, `src/core/tax`,
  *      `src/core/money`, `src/format/**`, `src/db/port`, a `node:*` builtin, or another
  *      `src/catalogue/` file. Anything else fails, packages included: an allow-list, not a deny-list.
- *      As a second belt, nothing the catalogue loads AT RUNTIME may be `src/core/finalise`,
- *      `src/core/correction`, `src/journal/**` or `src/receipt/**`.
- *   3. THE ADMIN CANNOT SELL. Nothing under `apps/catalogue-admin/` (when it exists) imports
- *      `src/core/finalise`, `src/core/correction` or `src/journal/**` directly (type-only included),
- *      or loads one at runtime transitively.
+ *      As a second belt, nothing the catalogue loads AT RUNTIME may reach a WRITE PATH (below).
+ *   3. THE ADMIN CANNOT SELL. Nothing under `apps/catalogue-admin/` (when it exists) imports a WRITE
+ *      PATH directly (type-only included), or loads one at runtime transitively.
+ *
+ * WRITE PATHS (D-107's intent, narrowed by DC-17): the modules that sell, refund, correct or append to
+ * the journal: `src/core/finalise*`, `src/core/correction*`, any file that exports
+ * `recordCorrection`, and `src/journal/repository.ts`. NOT write paths, and allowed:
+ * `src/journal/append-only.ts` (the guard; it holds `JOURNAL_TABLES`) and `src/db/role-check.ts`. The
+ * admin's prescribed boot (`createPGliteDriver` -> `migrate` -> `seedCafeProve`) loads both through
+ * `db/migrate.ts` and `src/db/port.ts`; before DC-17 the rule said "`src/journal/**`" and would have
+ * refused that boot.
  *
  * "At runtime" = the transitive walk follows VALUE edges only: `import type` / `export type` are
  * erased by the compiler (`verbatimModuleSyntax`) and load nothing. This matters on today's tree:
@@ -123,11 +129,19 @@ function resolveSpecifier(root: string, fromFile: string, { spec, typeOnly }: Sp
   return { kind: 'unresolved', spec, typeOnly };
 }
 
+const EXPORTS_RECORD_CORRECTION = [
+  /\bexport\s+(?:async\s+)?function\s+recordCorrection\b/,
+  /\bexport\s+(?:const|let|var)\s+recordCorrection\b/,
+  /\bexport\s*\{[^}]*\brecordCorrection\b[^}]*\}/,
+];
+
 interface Graph {
   /** The CHECKED files: everything under `src/` and `apps/`. */
   readonly files: readonly string[];
   /** Edges of every parsed file: the checked ones and every file they reach, wherever it lives. */
   readonly edges: ReadonlyMap<string, readonly Target[]>;
+  /** Parsed files whose source exports `recordCorrection` (a write path wherever it lives). */
+  readonly correctionExporters: ReadonlySet<string>;
 }
 
 function walk(root: string, dir: string, out: string[]): void {
@@ -146,15 +160,19 @@ async function buildGraph(root: string): Promise<Graph> {
   for (const scope of SCOPES) if (existsSync(join(root, scope))) walk(root, scope, files);
   files.sort();
   const edges = new Map<string, Target[]>();
+  const correctionExporters = new Set<string>();
   const queue = [...files];
   while (queue.length > 0) {
     const file = queue.shift()!;
     if (edges.has(file)) continue;
-    const targets = importSpecifiers(await readFile(join(root, file), 'utf8')).map((s) => resolveSpecifier(root, file, s));
+    const source = await readFile(join(root, file), 'utf8');
+    const code = stripComments(source);
+    if (EXPORTS_RECORD_CORRECTION.some((re) => re.test(code))) correctionExporters.add(file);
+    const targets = importSpecifiers(source).map((s) => resolveSpecifier(root, file, s));
     edges.set(file, targets);
     for (const t of targets) if (t.kind === 'file' && !edges.has(t.path)) queue.push(t.path);
   }
-  return { files, edges };
+  return { files, edges, correctionExporters };
 }
 
 /**
@@ -182,9 +200,18 @@ const ALLOWED_FILES = new Set(['src/contract/types.ts', 'src/core/tax.ts', 'src/
 const isCatalogue = (p: string): boolean => p.startsWith('src/catalogue/');
 const isCoreSide = (p: string): boolean => /^src\/(?:core|journal|receipt)\//.test(p);
 const isAdmin = (p: string): boolean => p.startsWith('apps/catalogue-admin/');
-const isSalePath = (p: string): boolean =>
-  p === 'src/core/finalise.ts' || p === 'src/core/correction.ts' || p.startsWith('src/journal/');
-const isForbiddenForCatalogue = (p: string): boolean => isSalePath(p) || p.startsWith('src/receipt/');
+/**
+ * WRITE PATHS, explicit (D-107, DC-17). Exposing `recordCorrection` before item 5's manager PIN is an
+ * S-1 stop (D-107); the admin and the catalogue must never load anything that sells, refunds, corrects
+ * or appends to the journal. The guard (`src/journal/append-only.ts`) and `src/db/role-check.ts` are
+ * deliberately NOT here.
+ */
+const WRITE_PATH_PREFIXES = ['src/core/finalise', 'src/core/correction'] as const;
+const WRITE_PATH_FILES = ['src/journal/repository.ts'] as const;
+const isWritePath = (graph: Graph, p: string): boolean =>
+  WRITE_PATH_PREFIXES.some((prefix) => p.startsWith(prefix)) ||
+  (WRITE_PATH_FILES as readonly string[]).includes(p) ||
+  graph.correctionExporters.has(p);
 
 function allowedForCatalogue(target: Target): boolean {
   if (target.kind === 'external') return target.id.startsWith('node:');
@@ -213,14 +240,14 @@ function violations(graph: Graph): Violation[] {
         if (!allowedForCatalogue(target)) out.push({ rule: 'CATALOGUE_ALLOW_LIST', detail: `${file} -> ${describeTarget(target)}` });
       }
       for (const [hit, chain] of reach(graph, file, 'runtime')) {
-        if (isForbiddenForCatalogue(hit)) out.push({ rule: 'CATALOGUE_REACHES_SALE_PATH', detail: chain.join(' -> ') });
+        if (isWritePath(graph, hit)) out.push({ rule: 'CATALOGUE_REACHES_SALE_PATH', detail: chain.join(' -> ') });
       }
     }
     if (isAdmin(file)) {
       const hits = new Map<string, string[]>(reach(graph, file, 'runtime'));
       for (const t of direct) if (t.kind === 'file' && !hits.has(t.path)) hits.set(t.path, [file, t.path]);
       for (const [hit, chain] of hits) {
-        if (isSalePath(hit)) out.push({ rule: 'ADMIN_REACHES_SALE_PATH', detail: chain.join(' -> ') });
+        if (isWritePath(graph, hit)) out.push({ rule: 'ADMIN_REACHES_SALE_PATH', detail: chain.join(' -> ') });
       }
     }
   }
@@ -289,6 +316,7 @@ describe('planted imports turn it red', () => {
     const dir = await mkdtemp(join(tmpdir(), 'catalogue-boundary-'));
     try {
       await cp(join(REPO_ROOT, 'src'), join(dir, 'src'), { recursive: true });
+      await cp(join(REPO_ROOT, 'db'), join(dir, 'db'), { recursive: true });
       for (const [path, text] of Object.entries(plants)) {
         await mkdir(dirname(join(dir, path)), { recursive: true });
         await writeFile(join(dir, path), text);
@@ -372,6 +400,91 @@ describe('planted imports turn it red', () => {
       detail: 'apps/catalogue-admin/routes.ts -> apps/catalogue-admin/hop.ts -> src/core/correction.ts',
     });
     expect(found.filter((v) => v.detail.startsWith('apps/catalogue-admin/ok.ts'))).toEqual([]);
+  });
+});
+
+describe('DC-17 · write paths only: the guard is reachable, the writers are not', () => {
+  async function plant(plants: Readonly<Record<string, string>>): Promise<Violation[]> {
+    const dir = await mkdtemp(join(tmpdir(), 'catalogue-boundary-dc17-'));
+    try {
+      await cp(join(REPO_ROOT, 'src'), join(dir, 'src'), { recursive: true });
+      await cp(join(REPO_ROOT, 'db'), join(dir, 'db'), { recursive: true });
+      for (const [path, text] of Object.entries(plants)) {
+        await mkdir(dirname(join(dir, path)), { recursive: true });
+        await writeFile(join(dir, path), text);
+      }
+      return violations(await buildGraph(dir));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('the admin reaching src/journal/repository.ts (through a hop) is RED', async () => {
+    const found = await plant({
+      'apps/catalogue-admin/main.ts': "export { j } from './hop';\n",
+      'apps/catalogue-admin/hop.ts': "import { appendTransaction } from '../../src/journal/repository';\nexport const j = appendTransaction;\n",
+    });
+    expect(found).toContainEqual({
+      rule: 'ADMIN_REACHES_SALE_PATH',
+      detail: 'apps/catalogue-admin/main.ts -> apps/catalogue-admin/hop.ts -> src/journal/repository.ts',
+    });
+  });
+
+  it('the admin reaching src/core/correction.ts is RED, and so is any other file exporting recordCorrection', async () => {
+    const found = await plant({
+      'apps/catalogue-admin/refund.ts': "import { recordCorrection } from '../../src/core/correction';\nexport const r = recordCorrection;\n",
+      'src/numbering/planted-refund.ts': 'export async function recordCorrection(): Promise<void> {}\n',
+      'apps/catalogue-admin/other.ts': "import { recordCorrection } from '../../src/numbering/planted-refund';\nexport const o = recordCorrection;\n",
+    });
+    expect(found).toContainEqual({ rule: 'ADMIN_REACHES_SALE_PATH', detail: 'apps/catalogue-admin/refund.ts -> src/core/correction.ts' });
+    expect(found).toContainEqual({ rule: 'ADMIN_REACHES_SALE_PATH', detail: 'apps/catalogue-admin/other.ts -> src/numbering/planted-refund.ts' });
+  });
+
+  it('the admin reaching src/journal/append-only.ts (the guard) and src/db/role-check.ts PASSES', async () => {
+    const found = await plant({
+      'apps/catalogue-admin/guard.ts':
+        "import { JOURNAL_TABLES } from '../../src/journal/append-only';\nimport { assertAppConnection } from '../../src/db/role-check';\nexport const g = [JOURNAL_TABLES, assertAppConnection];\n",
+    });
+    expect(found).toEqual([]);
+  });
+
+  it("U-C5's prescribed boot chain (createPGliteDriver -> migrate -> seedCafeProve) PASSES", async () => {
+    const found = await plant({
+      'apps/catalogue-admin/main.ts': [
+        "import { createPGliteDriver } from '../../src/db/pglite';",
+        "import { migrate } from '../../db/migrate';",
+        "import { getTillView, seedCafeProve, SEED_COMPANY } from '../../src/catalogue/index';",
+        'export const boot = [createPGliteDriver, migrate, seedCafeProve, getTillView, SEED_COMPANY];',
+        '',
+      ].join('\n'),
+    });
+    expect(found).toEqual([]);
+  });
+
+  it('the catalogue loading the guard through an allowed module PASSES; loading repository.ts that way is RED', async () => {
+    const pass = await plant({
+      'src/format/planted-guard.ts': "export { JOURNAL_TABLES } from '../journal/append-only';\n",
+      'src/catalogue/planted.ts': "export { JOURNAL_TABLES } from '../format/planted-guard';\n",
+    });
+    expect(pass).toEqual([]);
+    const red = await plant({
+      'src/format/planted-writer.ts': "export { appendTransaction } from '../journal/repository';\n",
+      'src/catalogue/planted.ts': "export { appendTransaction } from '../format/planted-writer';\n",
+    });
+    expect(red).toContainEqual({
+      rule: 'CATALOGUE_REACHES_SALE_PATH',
+      detail: 'src/catalogue/planted.ts -> src/format/planted-writer.ts -> src/journal/repository.ts',
+    });
+  });
+
+  it('the write-path list sees the real writers (a stale list would be silently green)', async () => {
+    const graph = await buildGraph(REPO_ROOT);
+    expect(graph.correctionExporters.has('src/core/correction.ts')).toBe(true);
+    for (const p of ['src/core/finalise.ts', 'src/core/correction.ts', 'src/journal/repository.ts']) {
+      expect(graph.edges.has(p), p).toBe(true);
+      expect(isWritePath(graph, p), p).toBe(true);
+    }
+    for (const p of ['src/journal/append-only.ts', 'src/db/role-check.ts']) expect(isWritePath(graph, p), p).toBe(false);
   });
 });
 

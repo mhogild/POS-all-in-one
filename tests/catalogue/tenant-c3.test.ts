@@ -142,3 +142,19 @@ describe('AC-11 · the DB refuses a cross-tenant link even when the service is b
     ).rejects.toThrow(/foreign key/i);
   });
 });
+
+describe('DC-17 · createModifierGroup checks the company exists (NOT_FOUND, never a raw DB error)', () => {
+  async function groupCount(): Promise<number> {
+    const [row] = await db.query<{ n: number }>('SELECT count(*)::integer AS n FROM catalogue_modifier_group');
+    return row?.n ?? -1;
+  }
+
+  for (const [label, companyId] of [['an unknown', UNKNOWN], ['a malformed', 'not-a-uuid']] as const) {
+    it(`${label} company id is NOT_FOUND and writes nothing`, async () => {
+      const before = await groupCount();
+      const input = { name: 'Mælk', rule: { min: 1, max: 1 }, options: [{ name: 'Havre', deltaInclMinor: 500n }] };
+      expect(await code(createModifierGroup(db, companyId, input))).toEqual({ code: 'NOT_FOUND', messageDa: 'Firmaet findes ikke.' });
+      expect(await groupCount()).toBe(before);
+    });
+  }
+});
