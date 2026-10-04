@@ -801,7 +801,7 @@ describe('D2 — this is a sufficiency proof, and no XML writer ships outside sr
   });
 
   /**
-   * §5.4 — the four findings migration `0002` closed.
+   * §5.4 — the four findings migration `0002` closed, and F-5, closed by `0006` (item 16, S-U-A).
    *
    * ⚠️ THIS REPLACED "F-8 is HIGH, and leads migration 0002". That test was right while F-8 was
    * open and became wrong the moment U-S1 closed it. The claim worth keeping is not "F-8 is still
@@ -812,7 +812,7 @@ describe('D2 — this is a sufficiency proof, and no XML writer ships outside sr
    */
   it('every finding §5.4 claims is resolved has actually left §5 AND is gone from the schema', () => {
     const resolved = tableAfter(DOC, 'saft-resolved').map((cells) => bare(at(cells, 0)));
-    expect(resolved).toEqual(['F-1', 'F-2', 'F-3', 'F-8']);
+    expect(resolved).toEqual(['F-1', 'F-2', 'F-3', 'F-5', 'F-8']);
 
     for (const id of resolved) {
       // It cannot be in both places: §5 is the OPEN findings, §5.4 the closed ones.
@@ -827,6 +827,13 @@ describe('D2 — this is a sufficiency proof, and no XML writer ships outside sr
     expect(column('journal_transaction', 'training_id')?.notNull, 'F-2').toBe(true); // F-2
     expect(column('journal_event', 'saft_predefined_basic_id')?.definition, 'F-3').toMatch(/13999/);
     expect(column('journal_transaction', 'trans_type')?.definition, 'F-8').toMatch(/char_length/i);
+    // F-5, closed by `0006` §2 (item 16, S-U-A): location addresses have a table, with the XSD's five
+    // mandatory children as NOT NULL columns and a location to hang off. Behaviour (CHECKs, the
+    // composite tenant FK) is proved by real insert in `tests/export/master-data-schema.test.ts`.
+    expect(SCHEMA.has('location_address'), 'F-5').toBe(true);
+    for (const name of ['location_id', 'streetname', 'number', 'city', 'postal_code', 'country']) {
+      expect(column('location_address', name)?.notNull, `F-5 location_address.${name}`).toBe(true);
+    }
   });
 
   it('§5.4 explains WHY each closed finding existed, so the columns stay traceable', () => {

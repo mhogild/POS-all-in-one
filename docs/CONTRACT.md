@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.9.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.10.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -167,10 +167,33 @@ rather than joining (and changing the mode of) the caller's transaction. Its par
 `src/export/`; everything else there is internal. Production composition today returns gaps only:
 no real SAF-T file can be produced before item 16's schema units and the S-5 answers land (D-109).
 
+**Changed in 1.10.0** (item 16, SAF-T writer, build unit S-U-A — migration `0006`; plan
+`.planning/saft-export/PLAN.md` §6.1; decisions D-302…D-306). **⚠️ Breaking for callers of
+`productionMasterData`.**
+- **Schema (`0006`).** `company.tax_registration_country` (§3): nullable `text`, `CHECK (~ '^[A-Z]{2}$')`,
+  **no default** — an absent country is export gap F-4, never `DK` by assumption. Five SAF-T master-data
+  tables: `company_address` and `location_address` (the XSD address shape, 1..U, archive never delete;
+  `location_address` reaches `location` through a composite `(company_id, location_id)` FK backed by a new
+  unique index `location (company_id, id)`), `fiscal_year` (declared years, label `YYYY` or `YYYY-YYYY`),
+  `accounting_period`, and `saft_basic` (`basicDesc` for basic types `05` and `12` only, `basic_id` unique
+  per company across types, never a predefined code). No existing column, constraint or row changes.
+- **Grants (`0006`).** `pos_app` holds **SELECT only** on the five new tables (D-305); nothing in the
+  application writes them yet. `company.tax_registration_country` is covered by `pos_app`'s existing
+  table-level UPDATE on `company` (`0004`).
+- **`productionMasterData` signature — BREAKS CALLERS.** The second parameter changes from
+  `companyId: string` to a request object, `req: Pick<SaftExportRequest, 'companyId' | 'fromDate' | 'toDate'>`,
+  because the fiscal year and the periods depend on the export window (D-306). The only callers today are
+  tests. It now reads the five tables and the country (SELECT-only); still no defaults, and still never
+  `employee.name`. It throws a plain `Error` when two declared fiscal years both contain the window.
+- **`SaftMasterData.company.taxRegistrationCountry` is optional** (`?:`), so a company with addresses
+  but no country reports only the country gap, and vice versa (D-303). `PAYMENT_PREDEFINED`'s gap owner
+  is now `advisor` (D-304); no union widened.
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·
 `db/migrations/0003_journal_immutability.sql` · `db/migrations/0004_role_grants.sql` ·
+`db/migrations/0006_saft_master_data.sql` (the `company` column and SAF-T master data, 1.10.0) ·
 `db/provision.ts` · `src/db/port.ts` · `src/db/role-check.ts`.
 
 > **What this document is.** The frozen agreement that units U-1 through U-6 build against, in
@@ -250,7 +273,7 @@ adds no table. Its own header states each change and why; the columns it introdu
 
 | Table | Carries | Discharges |
 |---|---|---|
-| `company` | `cvr` (8 digits), name | J-03, AC-4 |
+| `company` | `cvr` (8 digits), name; **`0006`**: `tax_registration_country` (nullable, no default — SAF-T `taxRegistrationCountry`, 1.10.0) | J-03, AC-4 |
 | `location` | company, name | E-04, C5, AC-4 |
 | `cash_register` | company, location, **`register_id`** *and* **`system_serial_number`** — two distinct identifiers | **J-06 (a) and (b)**, AC-4 |
 | `employee` | company, `emp_id` | J-07, AC-4 |

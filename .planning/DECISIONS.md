@@ -4474,3 +4474,20 @@ arrives with item 5 — are the conditions of this merge; widening any of them i
 **Alternative not taken:** Holding the admin until item 5 — the human chose otherwise.
 **Reversal cost:** cheap — delete `apps/catalogue-admin` and the script.
 **Confidence:** high.
+
+## D-220 · saft S-U-A integrates as `0006` / contract 1.10.0; decisions on planning branches only (R-9); no node_modules junctions (R-10)
+**Date:** 2026-10-04 · **Phase:** integration (R-5) · **Source:** saft READY entry and driver notes; union-merge duplicate (second time)
+**Decided:** Integrate `lane/saft-sua` @ `7e4ed6f` alone — migration `0006_saft_master_data` and contract
+**1.10.0** are both free on `main` `c3b3a2c`, so no renumber. The bump is the lane's own (company gains
+`tax_registration_country`; `SaftMasterData.company.taxRegistrationCountry` optional; `productionMasterData`
+takes the export window — a breaking signature change, test callers only). The union merge kept D-300…D-307
+twice; all copies were byte-identical and the later ones were removed by a script that refuses on any
+difference. Because this is the second time (D-217), **R-9**: lanes append decisions on the planning branch
+only. **R-10**: never junction `node_modules` across worktrees — `git worktree remove` on Windows deletes
+through the link (lane saft's J-10, repaired there). CLAUDE.md gains saft's fourth pointer-vs-code trap
+(`vatCode` vs `standardVatCode`) and ROADMAP the whole-CVR `nr`-continuity condition before item 13 (J-15).
+**Because:** R-4 evidence present (review APPROVE r2, verify PASS on PGlite, CI both legs with PG17 as
+`pos_app` and gate B executed); the rules remove the two recurring hazards at their source.
+**Alternative not taken:** Keep deduplicating at integration — it works, but it is a recurring manual step.
+**Reversal cost:** cheap.
+**Confidence:** high.

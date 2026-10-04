@@ -133,6 +133,15 @@ branch. If it needs something, it says so in `STATUS.md` and the driver sequence
 pauses at the end of each pipeline phase to update `STATUS.md` (it does not wait for permission
 to continue — it continues).
 
+**R-9 · Decisions live on the planning branch only (D-220).** Append a decision to `DECISIONS.md` on
+`lane/<lane>` — **not also** on a unit branch. Writing the same entry on both makes git's union merge
+keep two copies (D-160…D-168 and D-300…D-307 both arrived twice). A unit branch that needs to cite a
+decision cites its ID.
+
+**R-10 · Never link into another worktree's `node_modules` (D-220).** On Windows, `git worktree remove`
+deletes *through* a junction. Give each worktree its own `npm ci`; if a junction exists, remove the
+link alone (`cmd /c rmdir <junction>`) before `git worktree remove`. (Found and repaired by lane saft, J-10.)
+
 ---
 
 ## 4. Running it (driver)

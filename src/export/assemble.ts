@@ -481,18 +481,19 @@ class Assembly {
   private companyMaster():
     | { readonly taxRegistrationCountry: string; readonly streetAddresses: SaftNonEmpty<SaftAddress> }
     | undefined {
+    // The country gap and the address gap fire independently (S-U-A, J-22 / D-303): a company with
+    // addresses but no country is missing its country only, and vice versa. Absent `company` fires both.
     const c = this.master.company;
-    if (c === undefined) {
-      this.gaps.add('F-4', EL.companyStreetAddress, this.companySubject, 'saft-schema');
-      this.gaps.add('F-4', EL.taxRegistrationCountry, this.companySubject, 'saft-schema');
-      return undefined;
-    }
-    const [first, ...rest] = c.streetAddresses;
+    const [first, ...rest] = c?.streetAddresses ?? [];
     if (first === undefined) {
       this.gaps.add('F-4', EL.companyStreetAddress, this.companySubject, 'saft-schema');
-      return undefined;
     }
-    return { taxRegistrationCountry: c.taxRegistrationCountry, streetAddresses: [first, ...rest] };
+    const country = c?.taxRegistrationCountry;
+    if (country === undefined) {
+      this.gaps.add('F-4', EL.taxRegistrationCountry, this.companySubject, 'saft-schema');
+    }
+    if (first === undefined || country === undefined) return undefined;
+    return { taxRegistrationCountry: country, streetAddresses: [first, ...rest] };
   }
 
   /** Periods are company master data, never the request window (D-197); every exported instant must fall in one. */
@@ -730,7 +731,9 @@ class Assembly {
 
     const predefined = p.saftPredefinedBasicId ?? undefined;
     if (predefined === undefined) {
-      this.gaps.add('PAYMENT_PREDEFINED', EL.predefinedBasicID, `paymentType ${p.paymentType}`, 'saft-schema');
+      // Owner 'advisor' (S-U-A, J-24 / D-304): which predefined code a tender carries is an S5-1-family
+      // reading that a payment writer records; no schema unit of this lane can close it.
+      this.gaps.add('PAYMENT_PREDEFINED', EL.predefinedBasicID, `paymentType ${p.paymentType}`, 'advisor');
     }
     // v1.0.9 variables_value_test.py:252-257: paymentRefID is mandatory-if-available for these codes (J-13).
     if (predefined !== undefined && PAYMENT_REF_REQUIRED_CODES.has(predefined) && p.digitalPaymentRef === null) {
