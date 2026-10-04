@@ -4551,3 +4551,16 @@ through the link (lane saft's J-10, repaired there). CLAUDE.md gains saft's four
   the new price was already live from the next sale: a misleading statement about money to the owner.
   **Alternative:** one transactional multi-field service per form — not in U-C6's scope (`src/`).
 - **Reversal cost:** low. **Confidence:** high.
+
+## D-387 · U-C6 multi-field saves are one transaction; admin may import the pure `names` module (amends D-386)
+- **Decision:** option / axis-value / category saves run all their service steps inside one
+  `db.transaction` (`FieldErrors.allOrNothing`; the Db port joins an enclosing transaction, as
+  `seedCafeProve` already relies on) — the first refused step rolls everything back, so D-386's
+  "partial save" summary is never needed; every refused form says "Intet er gemt. Ret det markerede
+  felt, og prøv igen." Prices are parsed before the transaction. The admin imports `normaliseName`
+  directly from `src/catalogue/names` (pure; imports only `errors.ts`) to put name refusals on the
+  right field, and copies the axis/group name bounds (40/80, D-165) with a comment — DC-17/D-366 kept
+  `normaliseName` out of the barrel. The unused `kategori` flash key is removed (U-C5 pins `/`).
+- **Why:** stronger than validate-first: it also covers refusals only the service detects (duplicate
+  value names). **Alternative:** export `normaliseName` from the barrel — a `src/` change outside U-C6.
+- **Reversal cost:** low. **Confidence:** high, pending the Postgres CI leg (pool join semantics).
