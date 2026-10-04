@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.8.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.9.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -152,7 +152,7 @@ Three things are **caller-visible**:
   still bypass everything: credential custody and operations. PGlite tills have no role separation;
   the control there is the triggers plus detection, a stated temporary control (D-186). See §7.5.
 
-**Added by item 16 (SAF-T writer, build unit U-2d) — version number assigned at merge (R-2), not here.**
+**Changed in 1.9.0** (item 16, SAF-T writer, build unit U-2d — additive: a new public read-only entry; no event-core change; plan `.planning/saft-export/PLAN.md` §4.4).
 **Public:** `exportSaft(db, req, master, mapping)` in `src/export/write.ts` is the one public entry of
 the SAF-T Cash Register writer (plan `.planning/saft-export/PLAN.md` §4.4). It is read-only: it reads one
 company's journal for a Copenhagen date window inside a single `REPEATABLE READ, READ ONLY` transaction,

@@ -19,8 +19,8 @@
 | 1 | o4 · U-O4-1 DB triggers | `9e0c3d4` (CI `36909591243`) | `integrate/o4-1` | `36911571405` ✅ | merged → `main` `5b6f44b` |
 | 2 | proto · U-P1 prototype; saft · U-1 harness; saft · U-2a contract stub (D-213 batch) | `ad01fb4` · `ecd7462` · `c9ac595` | `integrate/batch-2` | `37160928795` ✅ | merged → `main` `7a7f948` |
 | 3 | o4 · U-O4-2 role separation (alone: migration + contract) | `49e573e` (CI `37144134955`) | `integrate/o4-2` | `37191766595` ✅ | merged → `main` `e60a3da` |
-| 4 | saft · U-1b CI supply-chain hardening (alone: ci.yml) | `5d25fb8` (CI `37193139077`) | `integrate/saft-u1b` | pending | integrating |
-| 5 | saft · U-2d SAF-T writer (alone: contract 1.9.0) | `d0e34d0` (CI `37193910452`) | `integrate/saft-u2d` | — | queued |
+| 4 | saft · U-1b CI supply-chain hardening (alone: ci.yml) | `5d25fb8` (CI `37193139077`) | `integrate/saft-u1b` | `37196444044` ✅ | merged → `main` `81f6d8c` |
+| 5 | saft · U-2d SAF-T writer (alone: contract 1.9.0) | `d0e34d0` (CI `37193910452`) | `integrate/saft-u2d` | pending | integrating |
 
 ## Log
 - 2026-10-04 — U-O4-2 merged (`e60a3da`). Lanes proto and o4 closed at the human's go-ahead (worktree workspaces removed; proto's two verify worktrees kept — they hold verifier screenshots). saft reached brief exit: U-1b and U-2d READY, integrating one at a time; schema units queued behind catalogue. catalogue: U-C1 renumbered to `0005` with grants in-lane (driver call, DC-15).
