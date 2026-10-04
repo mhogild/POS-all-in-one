@@ -65,7 +65,7 @@ move, or 3 failed gate rounds on one unit (R-8).
   review **PASS-WITH-NOTES** (no §1 finding, D-383), CI `37221271201` green both legs (lead-verified from
   the log), verify **PASS-WITH-NOTES** (143/144 real-service checks; the 1 was the verifier's script).
   Now absorbing main 29caa5b (saft `0006`) and renumbering to **`0007`** (D-384), then CI → READY.
-- **U-C6** (Danish owner UI) — building on U-C5 + U-C7. Then **U-C6** (owner UI on U-C5 + U-C7, KR1.3 T1–T4 verifier run).
+- **U-C6** (Danish owner UI + read-only preview) — built `c0d00ee` (31 POST / 7 GET routes; T1–T4 completable through the real server; D-385); dedicated security review + CI running; then verifier AC-25. Then **U-C6** (owner UI on U-C5 + U-C7, KR1.3 T1–T4 verifier run).
 
 ## READY TO MERGE
 (none open — U-C7 and U-C6 in progress, see Now.)

@@ -4518,3 +4518,25 @@ through the link (lane saft's J-10, repaired there). CLAUDE.md gains saft's four
   and only a merged branch can prove the grants against main's PRIVILEGE_MATRIX; the driver's message
   gives "next free migration 0007". **If the classifier refuses the rename:** stop; it goes to the human.
 - **Reversal cost:** low (the driver can still renumber at integration). **Confidence:** high.
+
+## D-385 · U-C6 owner-UI build calls (amends D-370's "a write must redirect")
+- **Decision:** (1) A refused write answers **400 with the form re-rendered** (posted values, Danish
+  `messageDa` beside the field, `aria-invalid`, `autofocus`); success stays 303 (PRG). `server.ts`
+  enforces write → 303 or 400 page, read → 200 page only. (2) No live character counter on short labels
+  (CSP `script-src 'none'`): `maxlength`, a "Højst N tegn" hint and server refusal instead — AC-35's
+  counter is met by static means. (3) CSS stays inlined (D-370). (4) `:has()`/`:target` replace JS for
+  show/hide and preview panels. (5) A product's attached groups are read via `getTillView` (no service
+  read of links); a product not in the till shows a note instead. (6) Price input tolerates a trailing
+  "kr"/"kr." and ",-" before `parseDanishPrice` ("42.50" still refused); an empty option price = 0,00.
+  (7) UA-1 preset radios are `required` with none preselected. (8) "Standard" in the admin marks the
+  owner's flag; the preview marks the till's effective default; when they differ both pages show a
+  Danish hint (D-383 N-5). (9) Tile-limit warning on overview/category/product/preview, never refuses.
+  (10) Multi-field forms call several services: prices are parsed first, but a later refusal can leave
+  earlier fields saved, and the re-rendered page shows that saved state; the price table is
+  all-or-nothing. (11) An inline-created group is attached in a second call; if the attach fails the
+  group still exists. (12) The owner sees VAT as "Moms 25 %"; the class label ("Moms 25%") stays for the
+  receipt. (13) Not built in item 3: admin re-ordering of axis values, options and a product's groups;
+  archiving a single variant (archiving a value covers it).
+- **Why:** U-C6 build within D-168/D-370…372 and no-JS CSP. **Alternative to (10):** one transactional
+  multi-field service per form — larger service surface; revisit if KR1.3 sessions show confusion.
+- **Reversal cost:** low. **Confidence:** medium-high (10, 13 are usability bets, measured by KR1.3).
