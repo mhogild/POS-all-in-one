@@ -45,6 +45,7 @@ afterEach(async () => {
 });
 
 const EXPECTED_TABLES = [
+  'accounting_period',
   'cash_register',
   'catalogue_axis_value',
   'catalogue_category',
@@ -58,20 +59,45 @@ const EXPECTED_TABLES = [
   'catalogue_variant_price',
   'chain_segment',
   'company',
+  'company_address',
   'consecutive_number_counter',
   'employee',
+  'fiscal_year',
   'journal_event',
   'journal_transaction',
   'location',
+  'location_address',
   'proj_register_day_totals',
   'proj_seller_totals',
   'proj_tender_totals',
   'rendered_receipt',
+  'saft_basic',
   'schema_migrations',
   'signing_key',
   'transaction_line',
   'transaction_payment',
 ];
+
+/** Tables created by a migration after 0001 — named, not matched by prefix (S-U-A, PLAN §6.1.5). */
+const LATER_MIGRATION_TABLES: ReadonlySet<string> = new Set([
+  // 0005_catalogue (item 3)
+  'catalogue_axis_value',
+  'catalogue_category',
+  'catalogue_modifier_group',
+  'catalogue_modifier_option',
+  'catalogue_option_axis',
+  'catalogue_option_price',
+  'catalogue_product',
+  'catalogue_product_modifier_group',
+  'catalogue_variant',
+  'catalogue_variant_price',
+  // 0006_saft_master_data (item 16, S-U-A)
+  'accounting_period',
+  'company_address',
+  'fiscal_year',
+  'location_address',
+  'saft_basic',
+]);
 
 async function tableNames(db: Db): Promise<string[]> {
   const rows = await db.query<{ table_name: string }>(
@@ -221,7 +247,8 @@ describe('0001_event_core', () => {
       { version: '0003_journal_immutability', skipped: false },
       { version: '0004_role_grants', skipped: false },
       { version: '0005_catalogue', skipped: false },
-      { version: '0006_catalogue_presentation', skipped: false },
+      { version: '0006_saft_master_data', skipped: false },
+      { version: '0007_catalogue_presentation', skipped: false },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
   });
@@ -236,11 +263,12 @@ describe('0001_event_core', () => {
       { version: '0003_journal_immutability', skipped: true },
       { version: '0004_role_grants', skipped: true },
       { version: '0005_catalogue', skipped: true },
-      { version: '0006_catalogue_presentation', skipped: true },
+      { version: '0006_saft_master_data', skipped: true },
+      { version: '0007_catalogue_presentation', skipped: true },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
     const recorded = await db.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations');
-    expect(recorded[0]?.n).toBe(6n);
+    expect(recorded[0]?.n).toBe(7n);
   });
 
   it('is idempotent as raw SQL too — applying the file twice by hand is safe', async () => {
@@ -250,10 +278,11 @@ describe('0001_event_core', () => {
     await db.query(sql);
     await db.query(sql);
 
-    // Only 0001 is applied here, so the catalogue tables (a later migration, item 3) are not
-    // expected; 0002, 0003 and 0004 add no table, so this is exactly the 0001 set (D-167).
+    // Only 0001 is applied here, so tables created by a later migration (the catalogue's, item 3;
+    // the SAF-T master data, item 16) are not expected; 0002, 0003 and 0004 add no table, so this
+    // is exactly the 0001 set (D-167).
     expect(await tableNames(db)).toEqual(
-      EXPECTED_TABLES.filter((t) => t !== 'schema_migrations' && !t.startsWith('catalogue_')),
+      EXPECTED_TABLES.filter((t) => t !== 'schema_migrations' && !LATER_MIGRATION_TABLES.has(t)),
     );
   });
 

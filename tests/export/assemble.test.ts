@@ -468,6 +468,28 @@ describe('assembleSaft — gaps (D-192: missing is a gap, never a default)', () 
     ]);
   });
 
+  // S-U-A (J-22 / D-303): the country gap and the address gap fire independently.
+  it('F-4: addresses but no country → the country gap only', () => {
+    const company = { streetAddresses: TEST_ONLY_MASTER_DATA.company!.streetAddresses };
+    expect(gapsOf('F-4', gaps(undefined, withMaster({ company })))).toEqual([
+      { code: 'F-4', element: 'auditfile/company/taxRegistrationCountry', subject: `company ${CVR}`, owner: 'saft-schema' },
+    ]);
+  });
+
+  it('F-4: a country but no address → the address gap only', () => {
+    const company = { taxRegistrationCountry: 'DK', streetAddresses: [] };
+    expect(gapsOf('F-4', gaps(undefined, withMaster({ company })))).toEqual([
+      { code: 'F-4', element: 'auditfile/company/streetAddress', subject: `company ${CVR}`, owner: 'saft-schema' },
+    ]);
+  });
+
+  it('F-4: a company present with neither → both gaps', () => {
+    expect(gapsOf('F-4', gaps(undefined, withMaster({ company: { streetAddresses: [] } })))).toEqual([
+      { code: 'F-4', element: 'auditfile/company/streetAddress', subject: `company ${CVR}`, owner: 'saft-schema' },
+      { code: 'F-4', element: 'auditfile/company/taxRegistrationCountry', subject: `company ${CVR}`, owner: 'saft-schema' },
+    ]);
+  });
+
   it('F-5: location address, only for locations that are emitted', () => {
     const g = gapsOf('F-5', gaps(undefined, withMaster({ locationAddresses: undefined })));
     expect(g).toEqual([
@@ -562,7 +584,8 @@ describe('assembleSaft — gaps (D-192: missing is a gap, never a default)', () 
     const p = payment({ saftPredefinedBasicId: null });
     const snap = snapshot({ registers: [registerA([tx('1', REGISTER_A, '0', { payments: [p] })])], events: [event()] });
     expect(gapsOf('PAYMENT_PREDEFINED', gaps(snap))).toEqual([
-      { code: 'PAYMENT_PREDEFINED', element: 'auditfile/company/basics/basic/predefinedBasicID', subject: 'paymentType 101', owner: 'saft-schema' },
+      // Owner 'advisor' since S-U-A (J-24 / D-304): an S5-1-family reading, not a schema gap.
+      { code: 'PAYMENT_PREDEFINED', element: 'auditfile/company/basics/basic/predefinedBasicID', subject: 'paymentType 101', owner: 'advisor' },
     ]);
   });
 

@@ -22,9 +22,13 @@
 | 4 | saft · U-1b CI supply-chain hardening (alone: ci.yml) | `5d25fb8` (CI `37193139077`) | `integrate/saft-u1b` | `37196444044` ✅ | merged → `main` `81f6d8c` |
 | 5 | saft · U-2d SAF-T writer (alone: contract 1.9.0) | `d0e34d0` (CI `37193910452`) | `integrate/saft-u2d` | `37197171415` ✅ | merged → `main` `6aeb772` |
 | 6 | catalogue · U-C1 schema `0005` + U-C3 modifiers (U-C3 contains U-C1) | `d2e15af` · `6a88cce` | `integrate/catalogue-1` | `37208194597` ✅ | merged → `main` `e089b40` (driver verifier PASS-WITH-NOTES 61/61) |
-| 7 | catalogue · U-C2 products/variants/prices + U-C4 till view, listArticles, seed (U-C4 contains U-C2) | `a067293` | `integrate/catalogue-2` | pending | integrating — lane verifier ran on the identical code |
+| 7 | catalogue · U-C2 products/variants/prices + U-C4 till view, listArticles, seed (U-C4 contains U-C2) | `a067293` | `integrate/catalogue-2` | `37213907088` ✅ | merged → `main` `e8ab8ab` |
+| 8 | catalogue · U-C5 admin HTTP shell (alone: root package.json + tsconfig.json) | `601f9cb` | `integrate/catalogue-3` | `37219862980` ✅ | merged → `main` `c3b3a2c` |
+| 9 | saft · S-U-A master-data schema (alone: migration `0006` + contract 1.10.0) | `7e4ed6f` (CI `37219321096`) | `integrate/saft-sua` | pending | integrating |
 
 ## Log
+- 2026-10-04 — catalogue U-C5 (admin, localhost-only) merged (`c3b3a2c`): all item-3 build units on `main`. Integrating saft S-U-A; union merge duplicated D-300…D-307 (identical, later copies removed) → R-9. R-10 added for the node_modules-junction hazard.
+- 2026-10-04 — catalogue U-C2+U-C4 merged (`e8ab8ab`). Integrating U-C5 (admin). saft S-U-A (`0006`) in its own CI.
 - 2026-10-04 — catalogue U-C1+U-C3 merged (`e089b40`). saft relaunched for schema units. Lane decision ranges re-issued (D-218). Integrating catalogue U-C2+U-C4.
 - 2026-10-04 — saft U-1b, U-2d merged (`81f6d8c`, `6aeb772`; contract 1.9.0); saft lane closed. Watcher back on (human). Integrating catalogue U-C1+U-C3; union merge duplicated D-160…D-168 — identical, later copy removed (D-217). Stale `.catalogue-test.lock` (empty, no holder, 15 h old) removed again.
 - 2026-10-04 — U-O4-2 merged (`e60a3da`). Lanes proto and o4 closed at the human's go-ahead (worktree workspaces removed; proto's two verify worktrees kept — they hold verifier screenshots). saft reached brief exit: U-1b and U-2d READY, integrating one at a time; schema units queued behind catalogue. catalogue: U-C1 renumbered to `0005` with grants in-lane (driver call, DC-15).

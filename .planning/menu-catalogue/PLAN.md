@@ -12,6 +12,11 @@ changes), `DISCOVERY.md`, D-140…D-163. **Decisions this phase: D-164…D-166.*
 **Review amendments (D-167).** The plan review returned PASS-WITH-FIXES (nine findings); all are folded in
 below. Search this file for "D-167" to find each change.
 
+**Proto reconciliation (2026-10-04, D-373…D-380).** `RECONCILE-PROTO.md` amends this plan in four
+ways. It adds AC-27…AC-35. It amends AC-24 (the seed) and U-C6. It adds unit **U-C7**, an additive
+migration `0006_catalogue_presentation` with setters and the till-view projection, which comes before
+U-C6. For those items it takes precedence over §1 and §3.
+
 **`proto` re-check (D-154's debt, discharged 2026-10-01).** `git fetch origin`, then
 `.planning/checkout-prototype/FINDINGS.md` is **absent on `origin/main` and on `origin/lane/proto`**
 (proto holds only `DISCOVERY.md`, head `a769e38`). No "For catalogue" section exists, so D-141's model

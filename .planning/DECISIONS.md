@@ -3910,6 +3910,73 @@ artifact that reaches `main`.
 **Reversal cost:** cheap.
 **Confidence:** high.
 
+## D-300 · lane saft phase-1 judgement calls J-1…J-15 adopted as recorded
+**Date:** 2026-10-04 · **Phase:** build (lane `saft`, phase 1, retro-logged) · **Source:** `.planning/lanes/saft/STATUS.md` *For the driver*, "Judgement calls pending a D-id"
+**Decided:** The fifteen calls J-1…J-15, made while D-190…D-209 was exhausted and already merged with U-2d (`main` `6aeb772`), stand as written in STATUS.md at `961fce3`. The ones with a reversal cost: J-1/J-6 (a non-intact chain fails the whole export — fail-closed); J-2 (one REPEATABLE READ read-only transaction per export); J-4 (`PAYMENT_PREDEFINED` is a standing production gap); J-12 (gate B venv pinned with `pip --require-hashes`, `typing-extensions` declared as an extra); J-13/J-14 (contract widenings: gaps `PAYMENT_REF`, `QNT_MISSING`, `NO_PAYMENT`, refusal `DUPLICATE_PAYMENT_REF`); J-15 (whole-CVR `nr` continuity is residue, not gapped — a refusal must land before item 13 or any non-default scope).
+**Because:** They were made by the lane under the doctrine and gated (review + verify + CI); the only missing piece was an ID. Copying the full text here would duplicate it; STATUS.md at that sha is the record.
+**Alternative not taken:** One D-entry per J — fifteen entries for calls already reviewed and merged.
+**Reversal cost:** per call as stated in STATUS; J-13/J-14 are published contract (1.9.0), the rest cheap.
+**Confidence:** high.
+
+## D-301 · Phase-2 scope: one bundled schema unit S-U-A now; S-U-4 dropped; S-U-5, S-U-6, A-U-1 queued
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, phase 2) · **Source:** driver relaunch; PLAN §6, §6.1 (J-16…J-18)
+**Decided:** Build PLAN §6's S-U-1 + S-U-2 + S-U-3 as **one** unit, S-U-A, in a single migration `0006_saft_master_data` (company tax-registration country, fiscal years, accounting periods, company/location addresses, `saft_basic`). **Drop S-U-4** (`vat_code` table): catalogue's `0005` carries `vat_code` '1'/'0', the writer mints `vatCode` `VAT<bp>` (D-199), and `vatDesc` is optional — it closes no gap. **Queue** S-U-6 (`saft_event_type` NOT NULL) behind S-U-A's merge — it alters a journal table under 0003's triggers and R-2 allows one open schema branch per lane; S-U-5 behind item 5 (staff); A-U-1 behind catalogue U-C4 `listArticles` (the adapter reads through catalogue's reader, never its tables).
+**Because:** One open schema branch per lane (R-2) makes three serial migrations three driver round-trips with the lane idle in between; the three tables are the same risk class (new master-data tables, SELECT-only grants). S-U-6 is a different risk class and stays alone.
+**Alternative not taken:** Three separate units per PLAN §6 (smaller reviews, ~3× the integration latency); building A-U-1 against catalogue's tables directly (couples to an unfinished owner's schema).
+**Reversal cost:** cheap while unmerged; after merge, splitting is moot.
+**Confidence:** high.
+
+## D-302 · SAF-T fiscal year and periods are declared master data: `fiscal_year` and `accounting_period` tables
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-A) · **Source:** PLAN §6.1 J-19, J-20; DoR review fixes 1, 3, 4
+**Decided:** A `fiscal_year` table of declared years (label `YYYY` or `YYYY-YYYY`, start/end dates, finite and ≥ 0001-01-01), not a start month-day. An export uses the one row containing its whole window; none → gap `FISCAL_YEAR`; two overlapping rows → plain error. `accounting_period` is a separate table; the export takes every period overlapping the window. Times refuse `24:00:00`.
+**Because:** D-197 — fiscal year and periods are facts the operator declares, never derived from the export request; a month-day rule would mint a year label we never stored.
+**Alternative not taken:** `company.fiscal_year_start` month-day (PLAN §6 S-U-1 draft) — derives values. Splitting a two-year window into files `_1_2`/`_2_2` — out of scope.
+**Known limitation:** "no fiscal year declared" and "window spans two fiscal years" give the same gap; telling them apart would widen the contract.
+**Reversal cost:** cheap before data exists; a migration after.
+**Confidence:** high (fiscal year), medium-high (period overlap rule).
+
+## D-303 · Company/location addresses: current rows only; `taxRegistrationCountry` becomes optional (contract widening)
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-A) · **Source:** PLAN §6.1 J-21, J-22
+**Decided:** `company_address` / `location_address` follow the XSD address shape and facets, tenant-keyed by composite FK (a new unique index on `location (company_id, id)`), archived never deleted. The export uses current (non-archived) addresses, so re-exporting an old window shows today's address (advisor question S5-9). `company.tax_registration_country` is a nullable column, no default; `SaftMasterData.company.taxRegistrationCountry` becomes **optional**, so a missing country is its own gap and does not also report the address as missing.
+**Because:** No address history requirement is established; inventing one costs a temporal model now. The widening keeps gaps precise.
+**Alternative not taken:** Effective-dated address history (wait for S5-9); a NOT NULL country with a default (fabrication).
+**Reversal cost:** adding history later = new columns + migration, no data loss (rows are archived, not deleted). The widening is published contract (1.10.0).
+**Confidence:** medium (current-only addresses), high (widening).
+
+## D-304 · `saft_basic` holds descriptions for basic types 05/12 only; S-U-A does not close `PAYMENT_PREDEFINED`
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-A) · **Source:** PLAN §6.1 J-23, J-24; DoR review fix 5
+**Decided:** `saft_basic` (company, basic type `05`|`12`, `basic_id` unique per company across types and never a `1xxxx` code, description) has **no predefined column**; rows are looked up only by journal pointers and never create `basic` rows. A NULL `transaction_payment.saft_predefined_basic_id` is never filled from it. `PAYMENT_PREDEFINED`'s owner moves from `saft-schema` to `advisor` (within the existing union — no widening).
+**Because:** v1.0.9 requires `predefinedBasicID` on types 10–13 (`variables.py:436`); which 12xxx code a tender carries is an S5-1-family reading, and substituting a stored value for a NULL journal column would be a guess the PLAN already forbids.
+**Alternative not taken:** A `predefined` column used as a fallback — makes the lane decide an S-5 mapping.
+**Reversal cost:** cheap (add a column later).
+**Confidence:** medium-high.
+
+## D-305 · `pos_app` gets SELECT only on the S-U-A master-data tables
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-A) · **Source:** PLAN §6.1 J-25
+**Decided:** The new tables get a grants block in 0004/0005 shape with `SELECT` only for `pos_app`, plus PRIVILEGE_MATRIX entries. Tests seed through `ownerFor`. A later admin unit may add INSERT + column-level UPDATE, never DELETE.
+**Because:** The only runtime reader is the export; nothing in the app writes master data yet. Least privilege; fail-closed matrix.
+**Alternative not taken:** SELECT + INSERT now, for a writer that doesn't exist.
+**Reversal cost:** cheap (a grant in a later migration). **Confidence:** high.
+
+## D-306 · `productionMasterData` takes the export window; contract 1.10.0 at integration, breaking its callers
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-A) · **Source:** PLAN §6.1 J-26; DoR review fix 9
+**Decided:** `productionMasterData(db, req: Pick<SaftExportRequest,'companyId'|'fromDate'|'toDate'>, software)` — it needs the window to pick the fiscal year and periods. With D-303's widening and `company` (a CONTRACT §3 table) gaining a column, the contract bumps to **1.10.0** at integration (R-2); the CONTRACT paragraph says plainly that the signature change breaks callers (only tests today).
+**Because:** Minor bump per the 1.3.0 precedent; no production caller exists.
+**Alternative not taken:** A second function, leaving the old signature — dead API.
+**Reversal cost:** cheap now; grows with callers. **Confidence:** high.
+
+## D-307 · S-U-A escalation screen: no S-1…S-6 stop; addresses noted under S-3
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-A) · **Source:** PLAN §6.1 J-27; DoR review §1 tripwire
+**Decided:** No stop. The grants follow the established least-privilege pattern (not S-1 in substance). A sole proprietor's business address may be personal data: noted, and checked together with S-U-5's S-3 check before real data flows; there is no real data and no write path now. No S-5 reading made; the supplier legal name is not invented (gap `SOFTWARE_COMPANY_NAME` stays).
+**Alternative not taken:** Stopping on the address question — business master data published in the CVR register, no real data in scope.
+**Reversal cost:** nil. **Confidence:** high.
+
+## D-308 · S-U-A build deviations accepted (coder-declared, reviewer-confirmed)
+**Date:** 2026-10-04 · **Phase:** build (lane `saft`, S-U-A, `lane/saft-sua` `dec7d99`) · **Source:** coder report; code review APPROVE-WITH-NITS finding 2
+**Decided:** Three small deviations from PLAN §6.1 stand: (a) `productionMasterData` throws on a `saft_basic.basic_type` outside `05`/`12` — unreachable under the table's CHECK, a fail-closed guard, never a default; (b) `docs/SAFT-SUFFICIENCY.md`'s `cashtransaction/periodNumber` cell reworded (it said "no period table"); (c) `docs/ERD.md` mermaid comments describe the country CHECK in words rather than as a regex, so the diagrams render.
+**Because:** None touches the contract surface or emits a value; each keeps a document true or a guard closed.
+**Alternative not taken:** Treating unknown basic types as a gap — the CHECK makes that state impossible, so a gap would describe something that cannot happen.
+**Reversal cost:** trivial. **Confidence:** high.
 ## D-350 · U-C3 lifecycle rules PLAN left silent (attach/detach/restore/list) (lane catalogue, was DC-1)
 - **Provenance:** recorded first as DC-1 in `.planning/menu-catalogue/BUILD-DECISIONS.md` while the lane's D-range
   was exhausted; re-recorded here verbatim under the range granted 2026-10-04 (D-350…D-399).
@@ -4227,6 +4294,145 @@ artifact that reaches `main`.
   test is made deterministic over a raw socket.
 - **Reversal cost:** low. **Confidence:** high.
 
+## D-373 · Proto reconciliation: keep the variant-axis model; proto's "variant groups" are a till-view projection
+- **Date:** 2026-10-04 · **Phase:** plan amendment (item 3, reconciliation) · **Source:** `.planning/menu-catalogue/RECONCILE-PROTO.md` §0–§1
+- **Decision:**
+  - **Model:** D-141's model stands. Each option axis projects into the till view as a required single-select variant group. Its values are the options, with exactly one default.
+  - **Resolution:** the till resolves the chosen value tuple to one variant, which has an absolute price and its own `artID`.
+  - **Base price:** proto's `basePriceOre` is emitted as derived data: the default variant's price plus the default options' deltas. Per-axis deltas are not emitted.
+  - **Contract:** no restructure, and no contract bump. `docs/CONTRACT.md` and `src/contract/types.ts` are untouched; `src/catalogue/types.ts` grows additively.
+- **Why:** The projection is exact for the café case, where proto's base + delta and our absolute prices agree. It is strictly more expressive for retail grids, where prices are non-additive; an `artID` per combination was proto's own open question 6. U-C1…U-C4 are built and gated on this model.
+- **Alternative not taken:** Re-model to proto's option-group shape, with size as a shared variant group and per-option deltas. That means a migration of merged tables plus a rewrite of C2/C4, and it loses per-combination prices and SKUs.
+- **Reversal cost:** Medium (schema + services), and only if round-1 evidence shows the till cannot work from the projection. **Confidence:** high.
+
+## D-374 · Item-3 adoption set from proto's "For catalogue"
+- **Date:** 2026-10-04 · **Phase:** plan amendment (item 3) · **Source:** RECONCILE-PROTO §2
+- **Decision:**
+  - **Adopt now** (U-C7 schema, U-C6 UI): short labels (product ≤ 14; category, axis value and option ≤ 12); a default axis value; a default modifier option (1/1 groups only); removal presentation; `available` on product and option.
+  - **Warning only:** ≤ 12 products per category.
+  - **Till-view projections:** `kind`, `select`, `required`, `basePrice`, axes, `axisValueIds`, `defaultVariantId`.
+  - **Defer:** per-item group overrides (D-376); per-variant modifier pricing; category `colourToken` (item 4 owns the theme token list); `inlineVariantGroupId` (pending UQ-1; default to axis position 1 if B wins); soft-hyphen hints (D-378).
+- **Why:** Adopt the cheap, additive [stable] items an owner must set. Leave every [pending UQ-1] item alone (STRATEGY §7.1, D-114). Nothing is deferred that the KR1.3 tasks or item 4's first till need.
+- **Alternative not taken:** Adopt the whole TS sketch. That builds speculative UQ-1-dependent fields and an override layer with no evidenced need.
+- **Reversal cost:** Low. Every deferred item is an additive column or a projection. **Confidence:** medium-high.
+
+## D-375 · Defaults are explicit flags with a partial unique index; axis falls back to first value
+- **Date:** 2026-10-04 · **Phase:** plan amendment (item 3) · **Source:** RECONCILE-PROTO AC-28, AC-29, §6.1
+- **Decision:**
+  - **Schema:** `is_default boolean` on `catalogue_axis_value` and on `catalogue_modifier_option`. A partial unique index on `(company_id, axis_id|group_id) WHERE is_default` allows at most one default.
+  - **Axis:** the till view always has exactly one default value: the flagged one, else the first listed.
+  - **Modifier:** a default is allowed only in an active standard group with rule 1/1. A rule change away from 1/1 clears it, and archiving clears the flag. The till view emits a default only if the option is active **and** available.
+- **Why:** "First in order is the default" cannot express a three-size menu that defaults to the middle size (proto open question 1). The axis fallback means existing rows need no backfill. Proto's own semantics allow defaults only on required single groups.
+- **Alternative not taken:** Derive the default from sort order (no column). Or a `default_value_id` pointer on the parent, whose FK cannot check same-axis membership without an extra unique key.
+- **Reversal cost:** Low. **Confidence:** medium-high.
+
+## D-376 · Proto open question 2 dissolves in our model; per-item group overrides deferred
+- **Date:** 2026-10-04 · **Phase:** plan amendment (item 3) · **Source:** RECONCILE-PROTO §3
+- **Decision:**
+  - **Size:** a per-product axis with absolute variant prices, so "Stor +5 on black coffee vs +10 on milk drinks" needs neither cloned groups nor a per-item delta override.
+  - **Per-item override of a reused modifier group** (default, max, hidden options, delta): not built in item 3. If a real menu or round-1 evidence needs it, it is additive on `catalogue_product_modifier_group`.
+  - **Per-variant × modifier pricing:** deferred, as proto also defers it.
+- **Why:** The only concrete driver FINDINGS gives is the size-delta case, and it does not arise here. An override layer adds owner-facing complexity at a threshold persona (KR1.3), with no evidence that it is needed.
+- **Alternative not taken:** Build override columns now.
+- **Reversal cost:** Low (additive). **Confidence:** medium.
+
+## D-377 · `available` toggle is in item 3 (narrowly amends D-150); stock and 86'ing workflows stay out
+- **Date:** 2026-10-04 · **Phase:** plan amendment (item 3) · **Source:** RECONCILE-PROTO AC-31
+- **Decision:**
+  - **Schema:** `available boolean NOT NULL DEFAULT true` on product and modifier option.
+  - **Setters and admin:** a service setter for each, plus one *Kan sælges* checkbox in the admin.
+  - **Till view:** unavailable rows stay in the view, greyed (`available: false`). Archive still means gone.
+  - **Still out:** variant-level availability, stock counts, and any till-side 86 action. A till-side action is a networked catalogue write, so it waits for item 5's auth (S-1).
+- **Why:** FINDINGS open question 3 says to carry the flag because it is cheap. The till can then grey a tile or chip later without a migration.
+- **Alternative not taken:** Schema only, with no admin toggle. That leaves the field unsettable and untestable in the preview.
+- **Reversal cost:** Low. **Confidence:** medium-high.
+
+## D-378 · Short labels follow the receipt-safe name rule; soft hyphens are refused; hyphenation is the till's
+- **Date:** 2026-10-04 · **Phase:** plan amendment (item 3) · **Source:** RECONCILE-PROTO AC-27, P17
+- **Decision:** Short labels go through `normaliseName` with bounds of 14 (product) and 12 (category, axis value, option). U+00AD (`\p{Cf}`) is therefore refused. Short labels are tile and chip text only. They never feed `description`, `receiptName` or `listArticles`.
+- **Why:** There is one character rule for every owner-entered string (D-357). Proto's own fix for line breaks is display-side (its `SOFT` map, or `hyphens: auto`), so hyphenation belongs to item 4. Keeping short labels off the receipt keeps C7 trivially true.
+- **Alternative not taken:** A separate validator that allows U+00AD in short labels only. That creates a second rule to keep in parity, for a display hint the till can supply itself.
+- **Reversal cost:** Low (a validator change). **Confidence:** medium.
+
+## D-379 · Removal presentation: min 0, deltas 0, "Uden …" composed once in the till view and snapshotted by item 4
+- **Date:** 2026-10-04 · **Phase:** plan amendment (item 3) · **Source:** RECONCILE-PROTO AC-30, §4
+- **Decision:**
+  - **Column:** `presentation` (`standard` or `removal`) on `catalogue_modifier_group`.
+  - **Rules for a removal group:** `min` must be 0 (`INVALID_RULE`), every active option delta must be 0 (`REMOVAL_PRICED`), and the group never has a default.
+  - **Till view:** emits `TillOption.receiptName`, which is "Uden " + name for a removal group and the plain name otherwise. Item 4 copies it onto the line. `listArticles` uses the same text.
+  - **Test:** a finalised receipt with a removal line re-renders byte-identical after the group is flipped and the option renamed.
+- **Why:**
+  - FINDINGS: a removal must never read as an addition, on the chip **or** the line.
+  - Composing the text in one place keeps item 4 and the articles source from drifting apart.
+  - The snapshot test keeps C7/D-143.
+  - A 0,00 line taxed as its variant (D-157, D-160) needs no new VAT reading, so there is no S-5.
+- **Alternative not taken:** Owners type "Uden løg" as the option name. That is free-text drift, and the till cannot tell a removal from an addition. Or item 4 composes the text, which leaves two places to get it wrong.
+- **Reversal cost:** Low before item 4 signs real lines. **Confidence:** medium-high.
+
+## D-380 · Unit cut after reconciliation: U-C7 (schema 0006 + setters + projection) before U-C6; no contract bump
+- **Date:** 2026-10-04 · **Phase:** plan amendment (item 3) · **Source:** RECONCILE-PROTO §7–§8
+- **Decision:**
+  - **U-C7** is the lane's only open schema branch. It carries one additive migration, `0006_catalogue_presentation.sql`:
+    - catalogue tables only;
+    - column-level `GRANT UPDATE` for exactly the new mutable columns;
+    - `PRIVILEGE_MATRIX`, ERD and the migrate/role-separation pins moved to 6.
+  - U-C7 also carries the nine setters and the till-view projection. Its base is `lane/catalogue-u-c4` `a067293`, or main once U-C4 has merged.
+  - **U-C6** builds on U-C5 + U-C7.
+  - **Contract:** `CONTRACT_VERSION` is not bumped, and the 1.10.0 slot stays unused.
+  - **Numbering:** the migration number is provisional (R-2), since `saft` may land schema first.
+  - **DoR:** U-C7's Definition of Ready includes one independent plan check of RECONCILE-PROTO.md. That check is still **pending**.
+- **Why:** This keeps the schema change small and separate from the UI unit, so `saft`'s schema work interleaves cleanly. No journal or contract surface changes.
+- **Alternative not taken:** Fold the schema into U-C6. That would put a migration and a UI in one unit, two review profiles in one diff, and a longer-lived schema branch.
+- **Reversal cost:** Low. **Confidence:** high.
+
+## D-381 · Proto-reconciliation plan check (PASS-WITH-FIXES): ten fixes; amends D-374, D-375, D-377, D-379
+- **Date:** 2026-10-04 · **Phase:** plan amendment (item 3) · **Source:** the plan check of `RECONCILE-PROTO.md` at `cc36bb2`; fixes folded into the same file (search "D-381")
+- **Decision:** the ten fixes are recorded here. D-374, D-375, D-377 and D-379 are amended **by reference**; their text is unchanged.
+  1. **Removal bypass closed** (amends D-379).
+     - `setOptionDelta` refuses a delta above 0 on **any** option of a removal group, archived or not.
+     - `restoreModifierOption` refuses with `REMOVAL_PRICED` when the group is removal and the option's latest delta is above 0.
+     - That state can only come from outside the service, so the restore check is a belt. It is tested with a raw-SQL planted price row.
+  2. **Modifier default fallback** (amends D-375). A 1/1 group with no usable flag defaults to its first **active, available** option by sort order.
+     - If no option is available, `defaultOptionIds` is `[]` while `required` stays `true`, and item 4 must force a tap.
+     - An unavailable option may still be *flagged*, but the till view skips it.
+  3. **Sparse grids** (amends D-375's axis rule). When the flagged or fallback default tuple has no emitted variant, `defaultVariantId` is the first variant. Each axis's `isDefault` is then taken from that variant's own values.
+     - Invariant, tested on general fixtures and not only on the seed: the defaults always resolve to `defaultVariantId`.
+     - Item 4 must disable value tuples that have no variant.
+  4. **`receiptName` is the only source** item 4 may use for an option line's description. U-C7 switches the AC-14 helper to it.
+     - The AC-30 snapshot test asserts "Uden Løg" in the issued receipt text and in the payload line before any change.
+     - After a rename, `getTillView` changes while the stored bytes do not.
+  5. **Default swap frozen.**
+     - Lock the owning **axis or group** `FOR UPDATE`.
+     - Then `UPDATE … SET is_default = false WHERE … AND is_default`, then `UPDATE … SET is_default = true WHERE id = $x`.
+     - These are two statements, because the partial unique index is not deferrable.
+     - Tested A→B→A.
+  6. **`presentation` is set at create only** (amends D-374 and D-379).
+     - `createModifierGroup` takes an optional `presentation` (default `'standard'`).
+     - No setter, no admin route, and **no** `GRANT UPDATE (presentation)`. The `PRIVILEGE_MATRIX` entry for `catalogue_modifier_group` is unchanged, and role-separation 7c gains a refused `UPDATE … SET presentation`.
+     - U-C7 therefore has **eight** setters, not nine.
+  7. **Kinds are explicit.** `TillAxis.kind: 'variant'` and `TillModifierGroup.kind: 'modifier'`.
+  8. **Shared files named in §7.**
+     - `migration-0002.test` needs no edit (prefix checks).
+     - `field-contract.test` needs no edit, but it is ERD-driven: the ERD must name `0006_…` and draw every new column.
+     - `saft-sufficiency.test` needs no edit, but must run.
+     - `schema-0006.test` finds the migration by its `_catalogue_presentation.sql` suffix.
+  9. **Setter edge cases.**
+     - `setDefaultModifierOption` with an option of another group gives `NOT_FOUND`.
+     - Flagging an unavailable option is allowed, and the till-view default skips it (consistent with 2).
+     - `types.ts`'s FROZEN header cites RECONCILE-PROTO §6.2 for the additive fields.
+  10. **`available` toggle scope** (amends D-377). FINDINGS open question 3 reads, in full: *"Carry an `available` flag in the schema (cheap, and the till can grey it later). Build no admin UI for it in item 3."* Item 3 adopts the first half as written. It departs from the second half in one way only: a single *Kan sælges* checkbox on product and option.
+- **Why:**
+  - **1 (removal bypass):** without these refusals, a removal group could still carry a priced "Uden …" line through an archived option, and a priced line reading "Uden …" is the exact failure FINDINGS warns about.
+  - **2–3 (defaults):** they make the till view's defaults total and self-consistent, so item 4 never receives a default that cannot be sold or a default tuple that resolves to nothing.
+  - **4 (one source):** a single source for the option line text keeps C7 testable.
+  - **5 (swap):** a single `UPDATE` swapping two flags would violate the non-deferrable partial unique index on Postgres. Locking the owning axis or group serialises concurrent swaps.
+  - **6 (create only):** an option's `artID` is permanent, and SAF-T `articles` describes it. Flipping a group between standard and removal would turn the same `artID` from "Løg" (an addition) into "Uden Løg" (a removal), or back. Already-exported or already-sold lines would then mean the opposite of the article's current description. Set-at-create keeps one meaning per `artID`; an owner who wants the other meaning creates a new group, which gets new `artID`s.
+  - **10 (toggle):** the field must be settable by the owner and visible in the read-only preview to be verifiable at all (AC-31/AC-35). Item 3's admin is the only write surface before item 5, so a schema-only flag would be dead data that no test exercises end to end. The checkbox is a field on an existing form; it is not an 86'ing workflow. Stock counts, a till-side 86 action (a networked write, S-1, item 5) and variant-level availability stay out.
+- **Alternatives not taken:**
+  - A presentation setter that refuses once any option has been sold. That would need the catalogue to read the journal, which D-143/D-156 avoid.
+  - A single-statement swap through a deferrable constraint. A deferrable constraint cannot be a partial unique index.
+  - Schema-only `available`, as FINDINGS' second half suggests.
+- **Reversal cost:** Low. All of this is in unbuilt U-C7/U-C6 scope; a presentation setter could be added later if a journal-aware guard exists. **Confidence:** high (1, 4–9); medium-high (2, 3, 10).
 ## D-218 · Second decision-ID ranges for lanes; catalogue U-C2 + U-C4 integrate on the lane verifier's evidence
 **Date:** 2026-10-04 · **Phase:** integration (R-5) · **Source:** saft STATUS (range D-190…D-209 exhausted); catalogue READY entries
 **Decided:** (1) New reserved ranges: `saft` D-300…D-349, `catalogue` D-350…D-399; the driver keeps D-210…D-299.
@@ -4238,5 +4444,36 @@ owed. The docs NIT from the catalogue-1 review (SAFT-SUFFICIENCY naming `listArt
 by this merge; ROADMAP's stale item-16 line is corrected.
 **Because:** Ranges ran out mid-run; a verified artifact identical to the integrated one is the gate's evidence.
 **Alternative not taken:** Re-verifying identical code — cost without new information.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-219 · catalogue U-C5 (unauthenticated loopback admin) integrates under the human's S-1-A answer
+**Date:** 2026-10-04 · **Phase:** integration (R-5) · **Source:** catalogue READY entry; human answer to S-1-A (2026-10-01, lane D-168)
+**Decided:** Integrate `lane/catalogue-u-c5` @ `601f9cb` alone (it touches root `package.json` — an `admin` script, no
+dependency — and `tsconfig.json`, which now includes `apps/catalogue-admin/**` only, not `apps/**`). `git diff
+9cc8018 601f9cb` over the unit's files is empty, so the integrated code equals the head that passed the dedicated
+security review (APPROVE, r3) and the live verifier (PASS-WITH-NOTES: bound to 127.0.0.1 only, LAN and `[::1]`
+refused; forged Host and cross-origin writes → 403 with nothing written; no sale/refund/correction/journal path).
+The human's S-1-A conditions — loopback bind, Host and Origin checks, no CORS, never deployed or tunnelled, auth
+arrives with item 5 — are the conditions of this merge; widening any of them is a new S-1 stop.
+**Because:** All R-4 evidence present on identical code; the S-1 decision is the human's and was made.
+**Alternative not taken:** Holding the admin until item 5 — the human chose otherwise.
+**Reversal cost:** cheap — delete `apps/catalogue-admin` and the script.
+**Confidence:** high.
+
+## D-220 · saft S-U-A integrates as `0006` / contract 1.10.0; decisions on planning branches only (R-9); no node_modules junctions (R-10)
+**Date:** 2026-10-04 · **Phase:** integration (R-5) · **Source:** saft READY entry and driver notes; union-merge duplicate (second time)
+**Decided:** Integrate `lane/saft-sua` @ `7e4ed6f` alone — migration `0006_saft_master_data` and contract
+**1.10.0** are both free on `main` `c3b3a2c`, so no renumber. The bump is the lane's own (company gains
+`tax_registration_country`; `SaftMasterData.company.taxRegistrationCountry` optional; `productionMasterData`
+takes the export window — a breaking signature change, test callers only). The union merge kept D-300…D-307
+twice; all copies were byte-identical and the later ones were removed by a script that refuses on any
+difference. Because this is the second time (D-217), **R-9**: lanes append decisions on the planning branch
+only. **R-10**: never junction `node_modules` across worktrees — `git worktree remove` on Windows deletes
+through the link (lane saft's J-10, repaired there). CLAUDE.md gains saft's fourth pointer-vs-code trap
+(`vatCode` vs `standardVatCode`) and ROADMAP the whole-CVR `nr`-continuity condition before item 13 (J-15).
+**Because:** R-4 evidence present (review APPROVE r2, verify PASS on PGlite, CI both legs with PG17 as
+`pos_app` and gate B executed); the rules remove the two recurring hazards at their source.
+**Alternative not taken:** Keep deduplicating at integration — it works, but it is a recurring manual step.
 **Reversal cost:** cheap.
 **Confidence:** high.
