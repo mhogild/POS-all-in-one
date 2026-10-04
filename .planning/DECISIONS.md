@@ -3970,3 +3970,10 @@ artifact that reaches `main`.
 **Decided:** No stop. The grants follow the established least-privilege pattern (not S-1 in substance). A sole proprietor's business address may be personal data: noted, and checked together with S-U-5's S-3 check before real data flows; there is no real data and no write path now. No S-5 reading made; the supplier legal name is not invented (gap `SOFTWARE_COMPANY_NAME` stays).
 **Alternative not taken:** Stopping on the address question — business master data published in the CVR register, no real data in scope.
 **Reversal cost:** nil. **Confidence:** high.
+
+## D-308 · S-U-A build deviations accepted (coder-declared, reviewer-confirmed)
+**Date:** 2026-10-04 · **Phase:** build (lane `saft`, S-U-A, `lane/saft-sua` `dec7d99`) · **Source:** coder report; code review APPROVE-WITH-NITS finding 2
+**Decided:** Three small deviations from PLAN §6.1 stand: (a) `productionMasterData` throws on a `saft_basic.basic_type` outside `05`/`12` — unreachable under the table's CHECK, a fail-closed guard, never a default; (b) `docs/SAFT-SUFFICIENCY.md`'s `cashtransaction/periodNumber` cell reworded (it said "no period table"); (c) `docs/ERD.md` mermaid comments describe the country CHECK in words rather than as a regex, so the diagrams render.
+**Because:** None touches the contract surface or emits a value; each keeps a document true or a guard closed.
+**Alternative not taken:** Treating unknown basic types as a gap — the CHECK makes that state impossible, so a gap would describe something that cannot happen.
+**Reversal cost:** trivial. **Confidence:** high.
