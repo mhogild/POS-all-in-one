@@ -5,7 +5,7 @@ Phase 4 — `build`.
 - **U-2b** ✅ gated (`3633424`, CI `37191027255`; review APPROVE round 3; verify PASS on `72b8bdd` — later deltas tenant-guard code + tests, review-approved, CI-green).
 - **U-2c** ✅ gated (`cd179a7`), **U-2e** ✅ gated (`640955b`) — both merged into **U-2d** (`lane/saft-u2d`, `1bee1ab`, includes `main` 7a7f948).
 - **U-2d** integration: **building** on `lane/saft-u2d` (`e19c97b` = main 7a7f948 + U-2b + U-2c + U-2e; lane-lead stub-list conflict resolutions in `588298f`/`e19c97b`, covered by U-2d's review). First real end-to-end export through gate A + gate B.
-- **U-1b** CI supply-chain hardening (driver follow-up): building on `lane/saft-u1b`; integrates alone (touches `ci.yml`).
+- **U-1b** ✅ READY TO MERGE (below).
 
 ## Done
 - **Landed on `main` `7a7f948` (batch-2):** U-1 harness (`ecd7462`) + U-2a export stub (`c9ac595`). Merged `main` into `lane/saft` and `lane/saft-u2d` (`1bee1ab`: tsc clean, `tests/export/` 283 passed / 3 skipped locally, PGlite).
@@ -27,7 +27,13 @@ Phase 4 — `build`.
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
-Nothing pending. (U-1 + U-2a landed on `main` `7a7f948`, batch-2.)
+- **U-1b · v1.0.9 CI venv supply-chain hardening** (driver follow-up from batch-2 integration review)
+  - Unit branch **`lane/saft-u1b`**, head **`5d25fb8`** (contains `main` e60a3da). **Integrates alone** — touches `.github/workflows/ci.yml` (gate-B step only) + new `tests/export/support/v109-requirements.lock`.
+  - Planning head: **`lane/saft`** at the commit carrying this line (J-12 = the lock decision).
+  - CI **`37193139077`** on `5d25fb8`: success, both legs; log shows `ufst-xml-validation-v109.zip: OK`, `--require-hashes --no-deps --only-binary=:all:`, `pip check` clean, gate B EXECUTED `networkAttempts=[]` on PGlite and Postgres 17 (`pos_app`).
+  - Review: **APPROVE** (round 2, after nits: escaped-dot exact match, non-`name==version` requirement lines fail the step, header wording).
+  - Verify: **PASS** on `41823f4` — independent negative proofs on scratch copies (1-byte zip change, missing/duplicate SHA256SUMS line, lock drift all rc=1 before unzip; one wrong hash refused by pip against PyPI; real lock: 23/23 wheels match). Delta `41823f4..5d25fb8` is the nit round: review-approved, CI-green, coder re-ran all negative cases + `foo>=1.0`; not re-smoke-tested by the verifier.
+  - No migration, no contract bump, no `package.json` change. Only new download origin: none (PyPI as before).
 
 ## For the driver
 - **Not this lane's to build (S-4):** `exportSaft` returns the XML string; writing it atomically to disk and **sending it anywhere** belongs to whichever unit adds a CLI/route — delivery to the authority is outward-facing and stops for the human.
