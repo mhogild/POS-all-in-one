@@ -13,17 +13,30 @@
 --      migration numbered BEFORE `0002` would move them — re-check, do not assume;
 --   4. `docs/ERD.md`, all three places that name this file: the header's "checked against" line,
 --      §7's opening sentence, and the Provenance paragraph.
+--   (The GRANT block at the end of this file is deliberately number-free: its NOTICE/EXCEPTION
+--   texts say "catalogue grants", so a renumber does not touch it.)
 -- The catalogue tests find this file by its `_catalogue.sql` suffix, never by number.
 --
---  * PLAIN SQL ONLY, IDEMPOTENT (`IF NOT EXISTS` throughout), DDL ONLY. No existing table is
---    altered. The same file applies byte-for-byte to PGlite and Postgres 17.
+--  * PLAIN SQL, IDEMPOTENT (`IF NOT EXISTS` throughout; GRANT is idempotent). DDL plus ONE
+--    privilege block, and no row is ever inserted, updated or deleted. No existing table is altered.
+--    The same file applies byte-for-byte to PGlite and Postgres 17.
+--  * PRIVILEGES (lane `o4`'s U-O4-2, `db/migrations/0004_role_grants.sql` on `lane/o4-u2-roles`):
+--    the final DO block (dollar-quoted, tag `grants`) grants `pos_app` exactly what the catalogue
+--    needs, in o4's shape.
+--    Fail-closed: o4 grants no default table privileges, so a table without a grant here is
+--    unreachable for `pos_app`. A no-op (NOTICE) where `pos_owner` does not exist, which is PGlite
+--    (D-186). It does NOT repeat o4's schema-wide REVOKEs or default privileges; those are o4's.
+--    A PRIVILEGE_MATRIX entry in `tests/db/role-separation.test.ts` follows once `main` has U-O4-2.
 --  * TENANT KEY EVERYWHERE (AC-11). Every table carries `company_id`; every child reaches its parent
 --    through a composite (company_id, parent_id) FK, so the DB itself refuses a cross-tenant attach.
 --  * ARCHIVE, NEVER DELETE (AC-6). Rows end with `archived_at`, never with a DELETE.
 --  * PRICES ARE VAT-INCLUSIVE bigint ØRE (AC-7). There is no ex-VAT column and no float. The current
 --    price is the highest-`seq` history row; there is no current-price column to drift (AC-8).
---  * APPEND-ONLY PRICE HISTORY IS APPLICATION-LAYER ONLY. Nothing in this file stops an UPDATE or
---    DELETE on the *_price tables. Do not describe them as DB-protected.
+--  * APPEND-ONLY PRICE HISTORY. `pos_app` is granted SELECT and INSERT on the two *_price tables and
+--    NO UPDATE or DELETE (DC-13), so under role separation the database refuses the application a
+--    history edit. That is all it does: there is no trigger, the owner role and a superuser can still
+--    UPDATE or DELETE, and on PGlite (single superuser, no roles) nothing stops either. Never call the
+--    history "DB-protected" without those qualifiers.
 --  * NO LOCATION COLUMN (AC-12). Per-store prices are a new table in item 14.
 --  * Name bounds keep `product + ", " + up to three axis values` within transaction_line.description's
 --    255 (0002 §3): 80 + 3 × (2 + 40) = 206.
@@ -167,3 +180,29 @@ CREATE TABLE IF NOT EXISTS catalogue_product_modifier_group (
     FOREIGN KEY (company_id, group_id) REFERENCES catalogue_modifier_group (company_id, id)
 );
 CREATE INDEX IF NOT EXISTS catalogue_product_modifier_group_group_idx ON catalogue_product_modifier_group (company_id, group_id);
+
+-- ----------------------------------------------------------------------------------------------
+-- Privileges for `pos_app`, in the shape of o4's `0004_role_grants.sql`. Conditional on the roles
+-- existing (roles are created by `npm run provision`, never by a migration). No DELETE anywhere:
+-- the catalogue archives, it never deletes (AC-6). Price history gets no UPDATE (DC-13).
+-- The identity `seq` columns need no sequence USAGE: an identity default is evaluated through
+-- `nextval_internal(seqid, false)`, which skips the sequence privilege check (PG 17 source,
+-- execExprInterp.c ExecEvalNextValueExpr; sequence.c nextval_internal). INSERT on the table suffices.
+-- ----------------------------------------------------------------------------------------------
+DO $grants$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'pos_owner') THEN
+        RAISE NOTICE 'catalogue grants: role pos_owner absent (PGlite single-user, D-186): no grants applied';
+        RETURN;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'pos_app') THEN
+        RAISE EXCEPTION 'catalogue grants: pos_owner exists but pos_app does not: run npm run provision first'
+            USING ERRCODE = 'P0001';
+    END IF;
+
+    GRANT SELECT, INSERT, UPDATE ON catalogue_category, catalogue_product, catalogue_option_axis,
+                                    catalogue_axis_value, catalogue_variant, catalogue_modifier_group,
+                                    catalogue_modifier_option, catalogue_product_modifier_group TO pos_app;
+    GRANT SELECT, INSERT ON catalogue_variant_price, catalogue_option_price TO pos_app;
+END
+$grants$;

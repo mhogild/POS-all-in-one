@@ -158,17 +158,57 @@ beforeEach(async () => {
   db = await catalogueDb();
 });
 
+/** The migration with whole-line `--` comments removed (the header prose mentions GRANT etc.). */
+function migrationCode(): string {
+  return catalogueMigrationSql()
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('--'))
+    .join('\n');
+}
+
 // ── Existence and idempotence ─────────────────────────────────────────────────────────────────────
 
 describe('the catalogue migration', () => {
-  it('is found by suffix and is DDL only', () => {
+  it('is found by suffix and is DDL only, apart from one grants block', () => {
     expect(catalogueMigrationFile()).toMatch(/^\d{4}_catalogue\.sql$/);
     const code = catalogueMigrationSql()
       .split('\n')
       .filter((line) => !line.trimStart().startsWith('--'))
       .join('\n');
-    expect(code).not.toMatch(/\b(INSERT|UPDATE|DELETE|ALTER|DROP|TRUNCATE)\b/i);
-    expect(code).not.toMatch(/\$\$|CREATE\s+(OR\s+REPLACE\s+)?(FUNCTION|TRIGGER|PROCEDURE)/i);
+    const blocks = [...code.matchAll(/DO \$grants\$([\s\S]*?)\$grants\$;/g)];
+    expect(blocks).toHaveLength(1);
+    const ddl = code.replace(/DO \$grants\$[\s\S]*?\$grants\$;/, '');
+    expect(ddl).not.toMatch(/\b(INSERT|UPDATE|DELETE|ALTER|DROP|TRUNCATE|GRANT|REVOKE)\b/i);
+    expect(ddl).not.toMatch(/\$[A-Za-z_]*\$|CREATE\s+(OR\s+REPLACE\s+)?(FUNCTION|TRIGGER|PROCEDURE)/i);
+  });
+
+  it("the grants block gives pos_app no DELETE, no UPDATE on price history, and repeats none of o4's schema-wide statements", () => {
+    const block = /DO \$grants\$([\s\S]*?)\$grants\$;/.exec(migrationCode())?.[1] ?? '';
+    expect(block).toMatch(/pos_owner/);
+    expect(block).toMatch(/RAISE EXCEPTION[\s\S]*ERRCODE = 'P0001'/);
+    expect(block).not.toMatch(/\bDELETE\b|\bREVOKE\b|DEFAULT\s+PRIVILEGES|\bALTER\b|ALL\s+TABLES/i);
+
+    // Statement-level: which tables get which privileges.
+    const grants = [...block.matchAll(/GRANT\s+([A-Z, ]+?)\s+ON\s+([\s\S]+?)\s+TO\s+pos_app;/g)].map((m) => ({
+      privileges: (m[1] ?? '').split(',').map((p) => p.trim()).sort(),
+      tables: (m[2] ?? '').split(',').map((t) => t.trim()).sort(),
+    }));
+    const byTable = new Map<string, string[]>();
+    for (const g of grants) for (const t of g.tables) byTable.set(t, [...(byTable.get(t) ?? []), ...g.privileges].sort());
+    const history = ['catalogue_option_price', 'catalogue_variant_price'];
+    expect([...byTable.keys()].sort()).toEqual([...CATALOGUE_TABLES]);
+    for (const table of CATALOGUE_TABLES) {
+      expect(byTable.get(table), table).toEqual(history.includes(table) ? ['INSERT', 'SELECT'] : ['INSERT', 'SELECT', 'UPDATE']);
+    }
+  });
+
+  it('the grants block is a NOTICE no-op without pos_owner (PGlite, D-186) and re-runs cleanly', async () => {
+    const block = /DO \$grants\$[\s\S]*?\$grants\$;/.exec(migrationCode())?.[0] ?? '';
+    expect(block).not.toBe('');
+    await db.query(block);
+    await db.query(block);
+    // With provisioned roles (the Postgres leg once U-O4-2 is on main) this applies real grants
+    // twice; GRANT is idempotent. Without pos_owner it is a NOTICE and RETURN, so nothing to read back.
   });
 
   it('creates all 10 catalogue tables', async () => {
