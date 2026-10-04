@@ -69,6 +69,7 @@ import {
 } from './categories';
 import { CatalogueError } from './errors';
 import { normaliseName } from './names';
+import { SHORT_LABEL_MAX } from './presentation';
 import type { PriceHistoryRow, VatClassCode } from './types';
 import { DEFAULT_VAT_CODE, isVatClassCode } from './vat';
 
@@ -84,7 +85,7 @@ export interface AxisRow {
   id: string;
   name: string;
   position: 1 | 2 | 3;
-  values: { id: string; name: string; archivedAt: Date | null }[];
+  values: { id: string; name: string; archivedAt: Date | null; shortLabel: string | null; isDefault: boolean }[];
 }
 export interface ProductDetail {
   id: string;
@@ -92,6 +93,8 @@ export interface ProductDetail {
   name: string;
   vatCode: VatClassCode;
   archivedAt: Date | null;
+  shortLabel: string | null;
+  available: boolean;
   axes: AxisRow[];
   variants: VariantRow[];
 }
@@ -166,6 +169,8 @@ interface ProductDbRow {
   vat_code: VatClassCode;
   sort_order: number;
   archived_at: Date | null;
+  short_label: string | null;
+  available: boolean;
 }
 interface AxisDbRow {
   id: string;
@@ -179,6 +184,8 @@ interface ValueDbRow {
   name: string;
   sort_order: number;
   archived_at: Date | null;
+  short_label: string | null;
+  is_default: boolean;
 }
 interface VariantDbRow {
   id: string;
@@ -192,7 +199,8 @@ interface VariantDbRow {
   archived_at: Date | null;
 }
 
-const PRODUCT_COLUMNS = 'id, category_id, name, vat_code, sort_order, archived_at';
+const PRODUCT_COLUMNS = 'id, category_id, name, vat_code, sort_order, archived_at, short_label, available';
+const VALUE_COLUMNS = 'id, axis_id, name, sort_order, archived_at, short_label, is_default';
 const VARIANT_COLUMNS =
   'id, product_id, art_id, axis_value_1_id, axis_value_2_id, axis_value_3_id, vat_code, sort_order, archived_at';
 
@@ -239,7 +247,7 @@ async function lockValue(
   const { product, axis } = await lockAxis(tx, companyId, single(found).axis_id);
   const value = single(
     await tx.query<ValueDbRow>(
-      'SELECT id, axis_id, name, sort_order, archived_at FROM catalogue_axis_value WHERE company_id = $1 AND id = $2',
+      `SELECT ${VALUE_COLUMNS} FROM catalogue_axis_value WHERE company_id = $1 AND id = $2`,
       [companyId, valueId],
     ),
   );
@@ -295,7 +303,7 @@ async function loadStructure(tx: Db, companyId: string, productId: string): Prom
     [companyId, productId],
   );
   const valueRows = await tx.query<ValueDbRow>(
-    `SELECT v.id, v.axis_id, v.name, v.sort_order, v.archived_at
+    `SELECT v.id, v.axis_id, v.name, v.sort_order, v.archived_at, v.short_label, v.is_default
        FROM catalogue_axis_value v
        JOIN catalogue_option_axis a ON a.company_id = v.company_id AND a.id = v.axis_id
       WHERE v.company_id = $1 AND a.product_id = $2
@@ -733,7 +741,7 @@ export async function listProducts(
   }
   if (!isUuid(companyId)) return [];
   const rows = await db.query<ProductDbRow>(
-    `SELECT p.id, p.category_id, p.name, p.vat_code, p.sort_order, p.archived_at
+    `SELECT p.id, p.category_id, p.name, p.vat_code, p.sort_order, p.archived_at, p.short_label, p.available
        FROM catalogue_product p
        JOIN catalogue_category c ON c.company_id = p.company_id AND c.id = p.category_id
       WHERE p.company_id = $1
@@ -754,7 +762,7 @@ async function loadDetails(db: Db, companyId: string, products: readonly Product
     [companyId, ids],
   );
   const values = await db.query<ValueDbRow>(
-    `SELECT id, axis_id, name, sort_order, archived_at FROM catalogue_axis_value
+    `SELECT ${VALUE_COLUMNS} FROM catalogue_axis_value
       WHERE company_id = $1 AND axis_id = ANY($2::uuid[])
       ORDER BY (archived_at IS NOT NULL), sort_order, id`,
     [companyId, axes.map((a) => a.id)],
@@ -772,6 +780,8 @@ async function loadDetails(db: Db, companyId: string, products: readonly Product
     name: p.name,
     vatCode: p.vat_code,
     archivedAt: p.archived_at,
+    shortLabel: p.short_label,
+    available: p.available,
     axes: axes
       .filter((a) => a.product_id === p.id)
       .map((a) => toAxisRow(a, values.filter((v) => v.axis_id === a.id))),
@@ -797,7 +807,13 @@ function toAxisRow(axis: AxisDbRow, values: readonly ValueDbRow[]): AxisRow {
     id: axis.id,
     name: axis.name,
     position: axis.axis_position as 1 | 2 | 3,
-    values: values.map((v) => ({ id: v.id, name: v.name, archivedAt: v.archived_at })),
+    values: values.map((v) => ({
+      id: v.id,
+      name: v.name,
+      archivedAt: v.archived_at,
+      shortLabel: v.short_label,
+      isDefault: v.is_default,
+    })),
   };
 }
 
@@ -867,7 +883,7 @@ export async function addAxis(
     await resequenceVariants(tx, companyId, productId);
 
     const values = await tx.query<ValueDbRow>(
-      `SELECT id, axis_id, name, sort_order, archived_at FROM catalogue_axis_value
+      `SELECT ${VALUE_COLUMNS} FROM catalogue_axis_value
         WHERE company_id = $1 AND axis_id = $2 ORDER BY sort_order, id`,
       [companyId, axisId],
     );
@@ -957,7 +973,8 @@ export async function archiveAxisValue(db: Db, companyId: string, valueId: strin
       await stampParent(
         tx,
         `UPDATE catalogue_axis_value
-            SET archived_at = GREATEST(clock_timestamp(),
+            SET is_default = false,
+                archived_at = GREATEST(clock_timestamp(),
                   (SELECT max(v.archived_at) FROM catalogue_variant v
                     WHERE v.company_id = $1 AND $2 IN (v.axis_value_1_id, v.axis_value_2_id, v.axis_value_3_id))
                     + interval '1 millisecond')
@@ -1075,4 +1092,87 @@ export async function getVariantPriceHistory(db: Db, companyId: string, variantI
     [companyId, variantId],
   );
   return rows.map((r) => ({ seq: r.seq, amountInclMinor: r.amount_incl_minor, recordedAt: r.recorded_at }));
+}
+
+// ── Presentation fields (U-C7, RECONCILE-PROTO §6.3; AC-27, AC-28, AC-31) ──────────────────────────────
+//
+// Application-layer rules the database does not hold: an archived value is never a default (the DB
+// holds only "at most one default per axis", by a partial unique index). A short label is tile text
+// only and never reaches a description (D-378). Availability writes no price history and no journal
+// row (AC-31). Every setter takes the product lock first (lock order step 3), as every other
+// product-structure write here does.
+
+function assertBoolean(value: unknown, what: string): boolean {
+  // Developer error, never owner-facing: the admin always sends a boolean.
+  if (typeof value !== 'boolean') throw new TypeError(`${what} must be a boolean, got ${typeof value}`);
+  return value;
+}
+
+function defaultNotAllowed(detail: string): CatalogueError {
+  return new CatalogueError('DEFAULT_NOT_ALLOWED', 'En arkiveret værdi kan ikke være standard. Gendan den først.', detail);
+}
+
+/** Sets (or, with `null`, clears) the product's till tile label, at most 14 characters. */
+export async function setProductShortLabel(
+  db: Db,
+  companyId: string,
+  productId: string,
+  shortLabel: string | null,
+): Promise<void> {
+  const clean = shortLabel === null ? null : normaliseName(shortLabel, SHORT_LABEL_MAX.product);
+  await db.transaction(async (tx) => {
+    const product = await lockProduct(tx, companyId, productId);
+    if (product.short_label === clean) return;
+    await tx.query('UPDATE catalogue_product SET short_label = $3 WHERE company_id = $1 AND id = $2', [companyId, product.id, clean]);
+  });
+}
+
+/** Greys (false) or un-greys (true) the product on the till. It stays in the till view either way. */
+export async function setProductAvailable(db: Db, companyId: string, productId: string, available: boolean): Promise<void> {
+  const flag = assertBoolean(available, 'available');
+  await db.transaction(async (tx) => {
+    const product = await lockProduct(tx, companyId, productId);
+    if (product.available === flag) return;
+    await tx.query('UPDATE catalogue_product SET available = $3 WHERE company_id = $1 AND id = $2', [companyId, product.id, flag]);
+  });
+}
+
+/** Sets (or, with `null`, clears) an axis value's segment label, at most 12 characters. */
+export async function setAxisValueShortLabel(
+  db: Db,
+  companyId: string,
+  valueId: string,
+  shortLabel: string | null,
+): Promise<void> {
+  const clean = shortLabel === null ? null : normaliseName(shortLabel, SHORT_LABEL_MAX.axisValue);
+  await db.transaction(async (tx) => {
+    const { value } = await lockValue(tx, companyId, valueId);
+    if (value.short_label === clean) return;
+    await tx.query('UPDATE catalogue_axis_value SET short_label = $3 WHERE company_id = $1 AND id = $2', [companyId, value.id, clean]);
+  });
+}
+
+/**
+ * Flags `valueId` as its axis's default and clears any other flag on that axis, in one transaction
+ * (AC-28). The default swap is FROZEN (RECONCILE-PROTO §6.3, D-381):
+ *   1. lock the product (lock order step 3), then the owning AXIS row `FOR UPDATE`: that serialises
+ *      concurrent swaps on the axis;
+ *   2. validate: the value is active (an archived value is `DEFAULT_NOT_ALLOWED`);
+ *   3. clear the old flag;
+ *   4. set the new one.
+ * Steps 3 and 4 are TWO statements, in that order: the partial unique index is not deferrable, so a
+ * single statement could trip it mid-update on Postgres. Already the default: a no-op.
+ */
+export async function setDefaultAxisValue(db: Db, companyId: string, valueId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const { axis, value } = await lockValue(tx, companyId, valueId);
+    await tx.query('SELECT id FROM catalogue_option_axis WHERE company_id = $1 AND id = $2 FOR UPDATE', [companyId, axis.id]);
+    if (value.archived_at !== null) throw defaultNotAllowed(`axis value ${value.id} is archived`);
+    if (value.is_default) return;
+    await tx.query(
+      'UPDATE catalogue_axis_value SET is_default = false WHERE company_id = $1 AND axis_id = $2 AND is_default',
+      [companyId, axis.id],
+    );
+    await tx.query('UPDATE catalogue_axis_value SET is_default = true WHERE company_id = $1 AND id = $2', [companyId, value.id]);
+  });
 }
