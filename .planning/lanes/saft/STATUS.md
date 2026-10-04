@@ -5,7 +5,13 @@
 - **Building:** **S-U-A** = PLAN §6 S-U-1 + S-U-2 + S-U-3 in one migration `0006_saft_master_data` (number final at integration):
   `company.tax_registration_country`, `fiscal_year`, `accounting_period`, `company_address`, `location_address`, `saft_basic`;
   `pos_app` SELECT-only + PRIVILEGE_MATRIX; `productionMasterData` reads them. Closes gaps F-4, F-5, FISCAL_YEAR, PERIODS, BASIC_DESC.
-  Spec: PLAN §6.1 (`7de6f80` + DoR fixes `e8e9116`). DoR review **PASS-WITH-FIXES → fixes applied → READY**. Decisions D-301…D-307. **Phase: build — coder assigned on `lane/saft-sua`.**
+  Spec: PLAN §6.1 (`7de6f80` + DoR fixes `e8e9116`). DoR review **PASS-WITH-FIXES → fixes applied → READY**. Decisions D-301…D-307. **Phase: gates — review ✅, verify ✅, CI ⏳ (branch not yet pushed).**
+  - Unit branch `lane/saft-sua`, head **`7e4ed6f`** (on `lane/saft` `a53a0d8`). Commits `dfb8048` migration · `3fde747` productionMasterData · `0b54aa3` AC tests · `1201bf3` ERD/SAFT-SUFFICIENCY · `dec7d99` CONTRACT 1.10.0 · `7e4ed6f` review nits.
+  - Local (PGlite): tests/export + tests/db + tests/compliance 732 passed / 14 skipped (gate B skipped, `PYTHON_V109` unset); other dirs 1048 passed; tsc + lint:append-only clean.
+  - Review: **APPROVE-WITH-NITS** on `dec7d99` → nits 1/4/5 fixed, nit 2 → D-308, nit 3 → driver → round 2 **APPROVE** on `7e4ed6f`.
+  - Verify: **PASS** on `7e4ed6f` (PGlite) — fresh + idempotent migrate; unseeded 15 gaps = AC-16.11; seeded 6 gaps = AC-16.12 (CAT ×2, F-6, PAYMENT_PREDEFINED ×2 owner advisor, SOFTWARE_COMPANY_NAME); with TEST-ONLY software/employees/articles + predefined journal → XML whose master data all came from the verifier's own DB seed; **gate A valid** on the kept file; every negative probe refused (infinity/BC/24:00/label regex 23514, `1xxxx` basic_id 23514, cross-type duplicate 23505, cross-tenant 23503, 'XX' → TypeError no file); two-fiscal-year window → FISCAL_YEAR gap, no XML.
+  - **Unproven until CI on the pushed head:** Postgres 17 leg, AC-16.10 (`pos_app` 42501 refusals), gate B (v1.0.9).
+  - **Blocked:** `git push -u origin lane/saft-sua` was denied by the auto-mode classifier ("Git Destructive") — awaiting the human's push or permission.
 - **Not built, and why:**
   - S-U-4 `vat_code` — **dropped** (J-17): catalogue's `vat_code` '1'/'0' + our minted `VAT<bp>` cover it; `vatDesc` is optional, closes no gap.
   - S-U-6 `saft_event_type` NOT NULL — **queued behind S-U-A's merge** (J-18): one open schema branch per lane (R-2), and it alters a journal table under 0003's triggers — kept isolated.
@@ -36,6 +42,7 @@
 None yet in phase 2. (Phase-1 entries U-1b and U-2d merged: `main` `81f6d8c`, `6aeb772`, contract 1.9.0 — RUN rows 4–5.)
 
 ## For the driver
+- **At S-U-A's integration:** `CLAUDE.md` *Current state* still says "Contract **v1.9.0**, migrations through `0005`" — becomes 1.10.0 / `0006` (or the renumbered file). Review nit 3.
 - **Phase 2 — S-U-A (when READY) integrates alone:** migration `0006_saft_master_data` (renumber if catalogue takes 0006 first; renumber sites in PLAN §6.1.5) and a **contract bump to 1.10.0** — `company` is a CONTRACT §3 table, and `SaftMasterData.company.taxRegistrationCountry` becomes optional (J-22) and `productionMasterData` takes the export window (J-26). Both are contract widenings.
 - **Proposed ROADMAP/RUN entry (J-15, reviewer condition):** "SAF-T: a `nr`-continuity refusal (whole-CVR, v1.0.9 `variables_value_test.py:233-291`) must land before item 13 (offline tills) or before any non-default export scope is exposed."
 - **Proposed ROADMAP item-16 row update:** writer built and gated (U-1, U-1b, U-2a…U-2e); remaining = PLAN §6 schema units S-U-1…S-U-6 + A-U-1, queued behind `catalogue`'s first migration and item 5; S-5 questions S5-1…S5-8 with the advisor; supplier legal name from the human.
