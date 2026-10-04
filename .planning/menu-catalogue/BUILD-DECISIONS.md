@@ -147,3 +147,14 @@ number; this file is then kept as the provenance trail, not edited.
 - **§1 note:** this grants privileges, so it goes through the code-reviewer tripwire; it implements
   o4's human-gated role design (S-1/S-2 decided there), it doesn't create a new one.
 - **Reversal cost:** low (a later migration can GRANT more). **Confidence:** high.
+
+## DC-14 · Stamp for variants created already-archived (U-C2 R1 follow-up; completes DC-12)
+- **Decision:** a variant that `addAxis`/`addAxisValue` creates archived because a *parent* (product or
+  axis value) is archived is stamped `GREATEST(clock_timestamp(), product.archived_at, latest archived
+  value stamp)`; an `addAxis` child of an **owner-archived** variant inherits that variant's stamp
+  exactly (`'inherit'`). `archiveVariant` keeps `now()` — a lower stamp is the safe direction because
+  every later parent stamp is `max(children) + 1 ms`.
+- **Why:** a child created by a transaction that started before the parent's archive committed could
+  otherwise sort below the parent and be skipped by its restore. Re-review (APPROVE) proved no path
+  lifts an owner-archived variant to or above a parent's stamp.
+- **Reversal cost:** low. **Confidence:** high.
