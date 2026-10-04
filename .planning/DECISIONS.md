@@ -4540,3 +4540,14 @@ through the link (lane saft's J-10, repaired there). CLAUDE.md gains saft's four
 - **Why:** U-C6 build within D-168/D-370…372 and no-JS CSP. **Alternative to (10):** one transactional
   multi-field service per form — larger service surface; revisit if KR1.3 sessions show confusion.
 - **Reversal cost:** low. **Confidence:** medium-high (10, 13 are usability bets, measured by KR1.3).
+
+## D-386 · U-C6: forms validate first and tell the truth about partial saves (amends D-385(10)/(11))
+- **Decision:** every multi-field admin write validates all inputs (names via `normaliseName`, prices,
+  short labels) before any service call, so an input refusal saves nothing; if a service still refuses
+  after earlier steps committed, the summary says exactly that ("Det markerede felt blev ikke gemt.
+  Resten er gemt."). An inline group whose attach fails redirects to the new group's page with a
+  "created, not attached" flash instead of re-showing the create form.
+- **Why:** U-C6 security review F1 — a whitespace name plus a price change answered "nothing saved" while
+  the new price was already live from the next sale: a misleading statement about money to the owner.
+  **Alternative:** one transactional multi-field service per form — not in U-C6's scope (`src/`).
+- **Reversal cost:** low. **Confidence:** high.
