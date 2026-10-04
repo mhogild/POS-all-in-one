@@ -239,3 +239,18 @@ number; this file is then kept as the provenance trail, not edited.
   from a TS module). The coarse journal-writer belt is deliberately over-broad; any legitimate false
   positive is exempted by name with a recorded reason (none today).
 - **Why:** U-C4 re-review R-2/R-3 hardening. **Reversal cost:** low. **Confidence:** high.
+
+## DC-21 · U-C5 admin shell judgement calls
+- **Decision:** `Origin` must be strictly same-origin (`'http://' + Host`, port from the socket's
+  `localPort`) — stricter than AC-20's "a loopback origin", matching D-168; any non-`GET`/`HEAD` method
+  string (incl. lowercase) is treated as a write. CSS inlined in `admin-css.ts`, served at the single
+  allow-listed `/static/admin.css`; `ADMIN_ALLOWED_ASSETS` stays empty. Boot in `boot.ts`
+  (`bootAdmin(port)`), `main.ts` is the entry only (reads `ADMIN_PORT`, no argv). `html` tagged template
+  auto-escapes; `SafeHtml` constructed only in `html.ts`. `CatalogueError` → 404 (`NOT_FOUND`) / 400;
+  anything else → generic Danish 500, logged to stderr. Route-table test fixes allowed first path
+  segments; U-C6 adds new ones deliberately. tsconfig includes `apps/catalogue-admin/**/*.ts`, not
+  PLAN's `apps/**/*.ts` (would pull `apps/checkout-proto`, which has its own Vite tsconfig) — possible
+  line conflict with `proto` at integration. Root `package.json` gains `"admin"` script (no deps).
+  N-1: a value import of `JOURNAL_TABLES` + a mutation-verb literal marks a file a journal writer.
+- **Why:** U-C5 build; D-168 conditions. **Reversal cost:** low. **Confidence:** high, pending the
+  dedicated security review and CI.
