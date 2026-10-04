@@ -191,7 +191,7 @@ describe('the catalogue migration', () => {
 
     // Statement-level: which tables get which table-level privileges. Every GRANT statement in the
     // block must parse as either a table-level or a column-level grant, so none can slip past.
-    const statements = [...block.matchAll(/GRANT[\s\S]+?;/gi)].map((m) => m[0]);
+    const statements = [...block.matchAll(/\bGRANT\b[\s\S]+?;/gi)].map((m) => m[0]);
     const tableLevel = [...block.matchAll(/GRANT\s+([A-Z, ]+?)\s+ON\s+([\s\S]+?)\s+TO\s+pos_app;/gi)];
     const columnLevel = [...block.matchAll(/GRANT\s+UPDATE\s*\(([^)]*)\)\s+ON\s+(\w+)\s+TO\s+pos_app;/gi)];
     expect(tableLevel.length + columnLevel.length).toBe(statements.length);
