@@ -4226,3 +4226,94 @@ artifact that reaches `main`.
   in-flight `ServerResponse` (mirrors Node's default), else destroys the socket; the chunked-overflow
   test is made deterministic over a raw socket.
 - **Reversal cost:** low. **Confidence:** high.
+
+## D-373 · Proto reconciliation: keep the variant-axis model; proto's "variant groups" are a till-view projection
+- **Date:** 2026-10-04 · **Phase:** plan amendment (item 3, reconciliation) · **Source:** `.planning/menu-catalogue/RECONCILE-PROTO.md` §0–§1
+- **Decision:**
+  - **Model:** D-141's model stands. Each option axis projects into the till view as a required single-select variant group. Its values are the options, with exactly one default.
+  - **Resolution:** the till resolves the chosen value tuple to one variant, which has an absolute price and its own `artID`.
+  - **Base price:** proto's `basePriceOre` is emitted as derived data: the default variant's price plus the default options' deltas. Per-axis deltas are not emitted.
+  - **Contract:** no restructure, and no contract bump. `docs/CONTRACT.md` and `src/contract/types.ts` are untouched; `src/catalogue/types.ts` grows additively.
+- **Why:** The projection is exact for the café case, where proto's base + delta and our absolute prices agree. It is strictly more expressive for retail grids, where prices are non-additive; an `artID` per combination was proto's own open question 6. U-C1…U-C4 are built and gated on this model.
+- **Alternative not taken:** Re-model to proto's option-group shape, with size as a shared variant group and per-option deltas. That means a migration of merged tables plus a rewrite of C2/C4, and it loses per-combination prices and SKUs.
+- **Reversal cost:** Medium (schema + services), and only if round-1 evidence shows the till cannot work from the projection. **Confidence:** high.
+
+## D-374 · Item-3 adoption set from proto's "For catalogue"
+- **Date:** 2026-10-04 · **Phase:** plan amendment (item 3) · **Source:** RECONCILE-PROTO §2
+- **Decision:**
+  - **Adopt now** (U-C7 schema, U-C6 UI): short labels (product ≤ 14; category, axis value and option ≤ 12); a default axis value; a default modifier option (1/1 groups only); removal presentation; `available` on product and option.
+  - **Warning only:** ≤ 12 products per category.
+  - **Till-view projections:** `kind`, `select`, `required`, `basePrice`, axes, `axisValueIds`, `defaultVariantId`.
+  - **Defer:** per-item group overrides (D-376); per-variant modifier pricing; category `colourToken` (item 4 owns the theme token list); `inlineVariantGroupId` (pending UQ-1; default to axis position 1 if B wins); soft-hyphen hints (D-378).
+- **Why:** Adopt the cheap, additive [stable] items an owner must set. Leave every [pending UQ-1] item alone (STRATEGY §7.1, D-114). Nothing is deferred that the KR1.3 tasks or item 4's first till need.
+- **Alternative not taken:** Adopt the whole TS sketch. That builds speculative UQ-1-dependent fields and an override layer with no evidenced need.
+- **Reversal cost:** Low. Every deferred item is an additive column or a projection. **Confidence:** medium-high.
+
+## D-375 · Defaults are explicit flags with a partial unique index; axis falls back to first value
+- **Date:** 2026-10-04 · **Phase:** plan amendment (item 3) · **Source:** RECONCILE-PROTO AC-28, AC-29, §6.1
+- **Decision:**
+  - **Schema:** `is_default boolean` on `catalogue_axis_value` and on `catalogue_modifier_option`. A partial unique index on `(company_id, axis_id|group_id) WHERE is_default` allows at most one default.
+  - **Axis:** the till view always has exactly one default value: the flagged one, else the first listed.
+  - **Modifier:** a default is allowed only in an active standard group with rule 1/1. A rule change away from 1/1 clears it, and archiving clears the flag. The till view emits a default only if the option is active **and** available.
+- **Why:** "First in order is the default" cannot express a three-size menu that defaults to the middle size (proto open question 1). The axis fallback means existing rows need no backfill. Proto's own semantics allow defaults only on required single groups.
+- **Alternative not taken:** Derive the default from sort order (no column). Or a `default_value_id` pointer on the parent, whose FK cannot check same-axis membership without an extra unique key.
+- **Reversal cost:** Low. **Confidence:** medium-high.
+
+## D-376 · Proto open question 2 dissolves in our model; per-item group overrides deferred
+- **Date:** 2026-10-04 · **Phase:** plan amendment (item 3) · **Source:** RECONCILE-PROTO §3
+- **Decision:**
+  - **Size:** a per-product axis with absolute variant prices, so "Stor +5 on black coffee vs +10 on milk drinks" needs neither cloned groups nor a per-item delta override.
+  - **Per-item override of a reused modifier group** (default, max, hidden options, delta): not built in item 3. If a real menu or round-1 evidence needs it, it is additive on `catalogue_product_modifier_group`.
+  - **Per-variant × modifier pricing:** deferred, as proto also defers it.
+- **Why:** The only concrete driver FINDINGS gives is the size-delta case, and it does not arise here. An override layer adds owner-facing complexity at a threshold persona (KR1.3), with no evidence that it is needed.
+- **Alternative not taken:** Build override columns now.
+- **Reversal cost:** Low (additive). **Confidence:** medium.
+
+## D-377 · `available` toggle is in item 3 (narrowly amends D-150); stock and 86'ing workflows stay out
+- **Date:** 2026-10-04 · **Phase:** plan amendment (item 3) · **Source:** RECONCILE-PROTO AC-31
+- **Decision:**
+  - **Schema:** `available boolean NOT NULL DEFAULT true` on product and modifier option.
+  - **Setters and admin:** a service setter for each, plus one *Kan sælges* checkbox in the admin.
+  - **Till view:** unavailable rows stay in the view, greyed (`available: false`). Archive still means gone.
+  - **Still out:** variant-level availability, stock counts, and any till-side 86 action. A till-side action is a networked catalogue write, so it waits for item 5's auth (S-1).
+- **Why:** FINDINGS open question 3 says to carry the flag because it is cheap. The till can then grey a tile or chip later without a migration.
+- **Alternative not taken:** Schema only, with no admin toggle. That leaves the field unsettable and untestable in the preview.
+- **Reversal cost:** Low. **Confidence:** medium-high.
+
+## D-378 · Short labels follow the receipt-safe name rule; soft hyphens are refused; hyphenation is the till's
+- **Date:** 2026-10-04 · **Phase:** plan amendment (item 3) · **Source:** RECONCILE-PROTO AC-27, P17
+- **Decision:** Short labels go through `normaliseName` with bounds of 14 (product) and 12 (category, axis value, option). U+00AD (`\p{Cf}`) is therefore refused. Short labels are tile and chip text only. They never feed `description`, `receiptName` or `listArticles`.
+- **Why:** There is one character rule for every owner-entered string (D-357). Proto's own fix for line breaks is display-side (its `SOFT` map, or `hyphens: auto`), so hyphenation belongs to item 4. Keeping short labels off the receipt keeps C7 trivially true.
+- **Alternative not taken:** A separate validator that allows U+00AD in short labels only. That creates a second rule to keep in parity, for a display hint the till can supply itself.
+- **Reversal cost:** Low (a validator change). **Confidence:** medium.
+
+## D-379 · Removal presentation: min 0, deltas 0, "Uden …" composed once in the till view and snapshotted by item 4
+- **Date:** 2026-10-04 · **Phase:** plan amendment (item 3) · **Source:** RECONCILE-PROTO AC-30, §4
+- **Decision:**
+  - **Column:** `presentation` (`standard` or `removal`) on `catalogue_modifier_group`.
+  - **Rules for a removal group:** `min` must be 0 (`INVALID_RULE`), every active option delta must be 0 (`REMOVAL_PRICED`), and the group never has a default.
+  - **Till view:** emits `TillOption.receiptName`, which is "Uden " + name for a removal group and the plain name otherwise. Item 4 copies it onto the line. `listArticles` uses the same text.
+  - **Test:** a finalised receipt with a removal line re-renders byte-identical after the group is flipped and the option renamed.
+- **Why:**
+  - FINDINGS: a removal must never read as an addition, on the chip **or** the line.
+  - Composing the text in one place keeps item 4 and the articles source from drifting apart.
+  - The snapshot test keeps C7/D-143.
+  - A 0,00 line taxed as its variant (D-157, D-160) needs no new VAT reading, so there is no S-5.
+- **Alternative not taken:** Owners type "Uden løg" as the option name. That is free-text drift, and the till cannot tell a removal from an addition. Or item 4 composes the text, which leaves two places to get it wrong.
+- **Reversal cost:** Low before item 4 signs real lines. **Confidence:** medium-high.
+
+## D-380 · Unit cut after reconciliation: U-C7 (schema 0006 + setters + projection) before U-C6; no contract bump
+- **Date:** 2026-10-04 · **Phase:** plan amendment (item 3) · **Source:** RECONCILE-PROTO §7–§8
+- **Decision:**
+  - **U-C7** is the lane's only open schema branch. It carries one additive migration, `0006_catalogue_presentation.sql`:
+    - catalogue tables only;
+    - column-level `GRANT UPDATE` for exactly the new mutable columns;
+    - `PRIVILEGE_MATRIX`, ERD and the migrate/role-separation pins moved to 6.
+  - U-C7 also carries the nine setters and the till-view projection. Its base is `lane/catalogue-u-c4` `a067293`, or main once U-C4 has merged.
+  - **U-C6** builds on U-C5 + U-C7.
+  - **Contract:** `CONTRACT_VERSION` is not bumped, and the 1.10.0 slot stays unused.
+  - **Numbering:** the migration number is provisional (R-2), since `saft` may land schema first.
+  - **DoR:** U-C7's Definition of Ready includes one independent plan check of RECONCILE-PROTO.md. That check is still **pending**.
+- **Why:** This keeps the schema change small and separate from the UI unit, so `saft`'s schema work interleaves cleanly. No journal or contract surface changes.
+- **Alternative not taken:** Fold the schema into U-C6. That would put a migration and a UI in one unit, two review profiles in one diff, and a longer-lived schema branch.
+- **Reversal cost:** Low. **Confidence:** high.
