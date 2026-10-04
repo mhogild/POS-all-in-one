@@ -148,7 +148,7 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 
 **Open, and load-bearing:**
 
-- **O-4 — closed for Postgres, partially closed on PGlite tills; NOT simply "closed" (D-214).**
+- **O-4 — still OPEN (J-14 partial). Units 1–2 merged (D-211, D-214); never call it "closed".**
   *Postgres* (CI today; any future server): the app connects as `pos_app` — `SELECT, INSERT` only on the
   five journal tables — so UPDATE/DELETE/TRUNCATE are refused by privilege before the `ENABLE ALWAYS`
   triggers (`0003`) are reached; `pos_app` cannot disable/drop triggers or tables, and the app refuses
@@ -157,7 +157,8 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
   till*: single superuser, so triggers + signature-chain **detection** only — a **temporary** control
   the human accepted (D-186); item 13 and the Danish advisor (with U15) must answer it. Never say
   "DB-protected" without these qualifiers. **New tables need a grants block + `PRIVILEGE_MATRIX`
-  entry** or the PG leg fails (fail-closed).
+  entry** or the PG leg fails (fail-closed). **Must close before Milestone 1 exits** — what still stands
+  between it and closed: owner/superuser credential custody (operational) and the PGlite-till answer.
 - **S-1 tripwire (D-107):** `recordCorrection` has no caller authorisation. Exposing it through
   **any** route — HTTP, IPC, a till UI, a CLI — before item 5's manager PIN lands is an
   `ESCALATION.md` **S-1 stop**. The checkout prototype must not wire refunds.

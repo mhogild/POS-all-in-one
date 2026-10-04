@@ -3460,3 +3460,16 @@ and the Danish advisor. Whether that satisfies the Milestone 1 exit gate is a qu
 **Reversal cost:** one migration (revoke grants / drop roles) plus a contract bump and the CI leg.
 **Confidence:** high on the merge; the batch-2 × U-O4-2 combination (saft export tests as `pos_app`) is proven
 only by this integration's CI run.
+
+## D-215 · Correction to D-214's title: O-4 is still open, not "closed for Postgres"
+**Date:** 2026-10-04 · **Phase:** integration (R-5) · **Source:** review of `integrate/o4-2` (HIGH ×2)
+**Decided:** D-214's title phrase "closed for Postgres" is withdrawn. The status everywhere is PLAN-U2 §8's:
+the Postgres app role is refused journal DML/DDL by privilege; the owner/superuser can still bypass
+(credential custody, operational); PGlite tills rely on a temporary detection control (D-186). J-14 stays
+**partial** (`docs/COMPLIANCE-MAP.md`) and **O-4 still gates Milestone 1 exit**. CLAUDE.md and ROADMAP
+corrected in the same integration.
+**Because:** "closed for Postgres" was the driver's own phrase, contradicted COMPLIANCE-MAP, and with the
+M1-exit sentence dropped read as resolved — an overclaim on a leadership-facing status.
+**Alternative not taken:** Editing D-214 in place — DECISIONS is append-only.
+**Reversal cost:** cheap.
+**Confidence:** high.
