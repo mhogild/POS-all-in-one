@@ -139,24 +139,26 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 |---|---|---|
 | `proto` | checkout UI prototype | brief done — prototype merged; **UQ-1/UQ-2 still open** (heuristic findings only) (`apps/checkout-proto/`); real participant sessions are the human's (`.planning/checkout-prototype/SESSION-KIT.md`) |
 | `catalogue` | item 3 — menu & catalogue | building, from U-C1 (schema); admin page approved localhost-only (S-1-A, human 2026-10-01) |
-| `o4` | O-4 journal immutability | unit 1 merged (triggers); unit 2 (role split) approved by the human 2026-10-01, READY — integrates next, alone |
+| `o4` | O-4 journal immutability | units 1 (triggers) + 2 (role split, human-approved 2026-10-01) merged; brief done |
 | `saft` | item 16 — SAF-T writer | U-1 harness + U-2a contract stub merged; schema units wait behind `catalogue` |
 
-- Contract **v1.7.0**, migrations through `0003`. Lanes' merges each go through review + CI on an
+- Contract **v1.8.0**, migrations through `0004`. Lanes' merges each go through review + CI on an
   `integrate/*` branch; `main` only fast-forwards.
 - **Lane sessions need human clicks for every `git push`** (D-210) — that is deliberate.
 
 **Open, and load-bearing:**
 
-- **O-4 — still OPEN; unit 1 landed (D-211).** DML on the journal tables is refused by database
-  triggers (`ENABLE ALWAYS`, migration `0003`). The table owner or a superuser can still bypass them
-  (disable/drop the triggers, replace the function, drop the tables) — and **today every connection
-  (PGlite at the till, CI's `pos` user) is both**. Never say "DB-protected" without that qualifier.
-  Unit 2 (role separation, `REVOKE`, split credentials) was **approved by the human 2026-10-01** and
-  is built and READY in lane `o4` (D-185 on `lane/o4`, not yet on `main`). On a PGlite till, triggers + signature-chain *detection*
-  are the ceiling — accepted by the human as a **temporary** control (D-186 on `lane/o4`, not yet on `main`); item 13 must revisit
-  it, and whether detection suffices under § 64 stk. 3 goes to the Danish advisor with U15. Must
-  close before Milestone 1 exits.
+- **O-4 — still OPEN (J-14 partial). Units 1–2 merged (D-211, D-214); never call it "closed".**
+  *Postgres* (CI today; any future server): the app connects as `pos_app` — `SELECT, INSERT` only on the
+  five journal tables — so UPDATE/DELETE/TRUNCATE are refused by privilege before the `ENABLE ALWAYS`
+  triggers (`0003`) are reached; `pos_app` cannot disable/drop triggers or tables, and the app refuses
+  to start as owner or superuser (`0004`, contract 1.8.0). **Still able to bypass:** `pos_owner` (via
+  the migration login) and any superuser — credential custody, bogføringsloven § 15 nr. 1–2. *PGlite
+  till*: single superuser, so triggers + signature-chain **detection** only — a **temporary** control
+  the human accepted (D-186); item 13 and the Danish advisor (with U15) must answer it. Never say
+  "DB-protected" without these qualifiers. **New tables need a grants block + `PRIVILEGE_MATRIX`
+  entry** or the PG leg fails (fail-closed). **Must close before Milestone 1 exits** — what still stands
+  between it and closed: owner/superuser credential custody (operational) and the PGlite-till answer.
 - **S-1 tripwire (D-107):** `recordCorrection` has no caller authorisation. Exposing it through
   **any** route — HTTP, IPC, a till UI, a CLI — before item 5's manager PIN lands is an
   `ESCALATION.md` **S-1 stop**. The checkout prototype must not wire refunds.

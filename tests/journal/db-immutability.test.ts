@@ -2,15 +2,21 @@
  * SPEC O-4 unit 1 (U-O4-1) — the DATABASE refuses DML on the journal. AC-O4-1 … AC-O4-5.
  *
  * DML on the journal tables is refused by database triggers (`ENABLE ALWAYS`, migration `0003`).
- * The table owner or a superuser can still bypass them: disable or drop the triggers, replace the
- * function, or drop the tables. Today every connection (PGlite at the till, CI's `pos` user) is
- * both. Closing that is O-4 unit 2.
+ * Those triggers refuse every principal that HOLDS the privilege — which, since O-4 unit 2
+ * (migration `0004`), on Postgres means the OWNER `pos_owner` and superusers: the app role `pos_app`
+ * is refused earlier, by privilege (`42501`), and that is pinned in `tests/db/role-separation.test.ts`
+ * (AC-O4-7). So the trigger matrix here runs on the OWNER handle (`ownerFor`), where the triggers are
+ * the layer that answers. On PGlite every handle is the one superuser (D-186), so nothing changes there.
+ * The owner and any superuser can still disable the triggers — AC-O4-5 below pins that.
  *
  * *** EVERY HANDLE IN THIS FILE IS RAW. *** Nothing here is wrapped in `appendOnly()`: the subject
  * is what the database does when the application's guard is not in the way. A refusal is only
  * credited to the triggers when it carries SQLSTATE `P0001` AND the frozen message for that table
  * and operation (PLAN §2.1) — a rejection for any other reason (a typo, a missing column, an FK
  * check) is a different fact and is asserted as one, by its own code.
+ *
+ * Handles: `app` (`pos_app` on PG) for legitimate writes, `ownerFor(app)` for the trigger matrix,
+ * `adminFor(app)` (a superuser) for `session_replication_role = replica`, which needs one.
  *
  * Runs on both legs (P-D2): PGlite locally, Postgres 17 in CI. On the Postgres leg the schema is
  * shared across the run and `migratedDb()` resets it, so the read-only matrix shares one seeded
@@ -21,6 +27,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../../src/db/port';
 import { JOURNAL_TABLES, type JournalTable } from '../../src/journal/append-only';
 import * as repository from '../../src/journal/repository';
+import { adminFor, ownerFor } from '../support/db-handles';
 import { asOwnerWithJournalTriggersDisabled } from '../support/journal-tamper';
 import { aLine, aPayment, aTransaction, anEvent, closeAll, eventId, ID, migratedDb } from './helpers';
 import { ATTEMPTS } from './mutation-spellings';
@@ -212,8 +219,9 @@ type AttemptExpectation =
   | { readonly kind: 'skip'; readonly reason: string };
 
 const DDL_SKIP =
-  'DDL — triggers do not stop DROP/ALTER TABLE; that residue is O-4 unit 2 (roles), and the ' +
-  'pinned-limit test below shows the owner bypass. Not sent: it would destroy the seeded graph';
+  'DDL — triggers do not stop DROP/ALTER TABLE; for the app role it is refused by privilege ' +
+  '(AC-O4-7, tests/db/role-separation.test.ts), and the pinned-limit test below shows the owner ' +
+  'bypass. Not sent: it would destroy the seeded graph';
 
 /** The outcome each `ATTEMPTS` spelling must have on each table, by its index in the list. */
 function attemptExpectation(index: number, rule: string, table: JournalTable): AttemptExpectation {
@@ -289,7 +297,8 @@ describe('AC-O4-1 — through a RAW handle, every §2.3 mutation form on every j
   let baseline: Awaited<ReturnType<typeof journalState>>;
 
   beforeAll(async () => {
-    db = await seededDb();
+    // The OWNER handle: the principal that holds the privilege, so the triggers are what answers.
+    db = ownerFor(await seededDb());
     baseline = await journalState(db);
     // The seed really is one row per table — otherwise "unchanged" would be vacuous.
     for (const table of JOURNAL_TABLES) expect(baseline[table]?.n, table).toBe(1n);
@@ -371,6 +380,9 @@ describe('the triggers do not refuse what the contract requires to be writable (
 
   it('INSERT, ON CONFLICT DO NOTHING and SELECT … FOR UPDATE work on every journal table', async () => {
     const db = await seededDb();
+    // `SELECT … FOR UPDATE` needs the UPDATE privilege, which `pos_app` does not hold on a journal
+    // table (its 42501 is pinned in AC-O4-7b); the triggers must not refuse it, so it runs as owner.
+    const owner = ownerFor(db);
 
     // A new append through the real write path.
     await expect(repository.append(db, anEvent({ eventId: eventId('a2') }))).resolves.toEqual({
@@ -383,7 +395,7 @@ describe('the triggers do not refuse what the contract requires to be writable (
       // … and so is a raw duplicate of every table's row: 0 rows, no error.
       const dup = await db.query(`INSERT INTO ${table} SELECT * FROM ${table} WHERE ${PK[table]} = '${SEEDED[table]}' ON CONFLICT DO NOTHING RETURNING 1`);
       expect(dup, table).toEqual([]);
-      const locked = await db.query(`SELECT ${PK[table]} FROM ${table} FOR UPDATE`);
+      const locked = await owner.query(`SELECT ${PK[table]} FROM ${table} FOR UPDATE`);
       expect(locked.length, table).toBeGreaterThanOrEqual(1);
     }
   });
@@ -419,9 +431,11 @@ describe('AC-O4-2 — the refusal holds under session_replication_role = replica
   it('refuses an UPDATE on journal_event with replication role set to replica', async () => {
     const db = await seededDb();
     const before = await journalState(db);
+    // `session_replication_role` needs a superuser; on Postgres the owner is not one (O-4 unit 2).
+    const admin = adminFor(db);
 
     let roleInside: string | undefined;
-    const error = await db
+    const error = await admin
       .transaction(async (tx) => {
         // SET LOCAL, inside a transaction, so the setting cannot leak to a pooled connection on PG.
         await tx.query('SET LOCAL session_replication_role = replica');
@@ -451,17 +465,18 @@ describe('each trigger carries weight on its own', () => {
     // BEFORE STATEMENT triggers fire before row triggers, so in normal operation the statement
     // trigger answers first. This proves the row trigger is live underneath it.
     const db = await seededDb();
+    const owner = ownerFor(db);
     const before = await journalState(db);
-    await db.query('ALTER TABLE journal_event DISABLE TRIGGER journal_event_append_only_stmt');
+    await owner.query('ALTER TABLE journal_event DISABLE TRIGGER journal_event_append_only_stmt');
     try {
       await expectTriggerRefusal(
-        db,
+        owner,
         `UPDATE journal_event SET schema_version = 2 WHERE event_id = '${SEEDED.journal_event}'`,
         'journal_event',
         'UPDATE',
       );
     } finally {
-      await db.query('ALTER TABLE journal_event ENABLE ALWAYS TRIGGER journal_event_append_only_stmt');
+      await owner.query('ALTER TABLE journal_event ENABLE ALWAYS TRIGGER journal_event_append_only_stmt');
     }
     expect(await journalState(db)).toEqual(before);
   });
@@ -470,12 +485,13 @@ describe('each trigger carries weight on its own', () => {
 describe('AC-O4-5 — the residue, pinned as an executed fact', () => {
   afterEach(closeAll);
 
-  it('LIMIT (O-4 unit 2): the table owner can disable the triggers — and every connection today is the owner', async () => {
+  it('LIMIT: the table owner (pos_owner, via the migration login) can disable the triggers — the app role cannot (AC-O4-7); on PGlite every connection is the owner (D-186)', async () => {
     const db = await seededDb();
+    const owner = ownerFor(db);
     const update = 'UPDATE journal_event SET schema_version = 7 RETURNING event_id';
 
     // The bypass WORKS. This is the point of the test: it states the residue rather than hiding it.
-    const changed = await asOwnerWithJournalTriggersDisabled(db, 'journal_event', () => db.query(update));
+    const changed = await asOwnerWithJournalTriggersDisabled(db, 'journal_event', (o) => o.query(update));
     expect(changed).toHaveLength(1);
     const now = await db.query<{ v: number }>('SELECT schema_version AS v FROM journal_event');
     expect(now).toEqual([{ v: 7 }]);
@@ -491,6 +507,6 @@ describe('AC-O4-5 — the residue, pinned as an executed fact', () => {
       { tgname: 'journal_event_append_only_row', tgenabled: 'A' },
       { tgname: 'journal_event_append_only_stmt', tgenabled: 'A' },
     ]);
-    await expectTriggerRefusal(db, update, 'journal_event', 'UPDATE');
+    await expectTriggerRefusal(owner, update, 'journal_event', 'UPDATE');
   });
 });

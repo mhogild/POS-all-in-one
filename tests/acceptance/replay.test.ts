@@ -100,6 +100,7 @@ import {
   signerFor,
   STANDARD_RATE,
 } from '../core/finalise-fixture';
+import { ownerFor } from '../support/db-handles';
 import { resetPublicSchema } from '../support/reset-schema';
 
 const COMPANY = ID.company;
@@ -984,8 +985,8 @@ async function setUp(): Promise<void> {
   recording = await recordStream(db);
 
   // -- THE EMPTY STORE. Not truncated, not filtered — the schema is dropped. -----------------
-  await resetPublicSchema(db);
-  await migrate(db);
+  await resetPublicSchema(ownerFor(db));
+  await migrate(ownerFor(db));
   await provisionMaster(db, recording.master);
   const emptyCounts = await countRows(db);
   for (const table of PROTECTED_TABLES) {
@@ -1424,8 +1425,8 @@ describe(`AC-2 · what replay refuses (${LEG})`, () => {
 
   /** A genuinely empty, freshly seeded store on the one driver: schema dropped, re-migrated, seeded. */
   async function freshStore(options: Parameters<typeof seed>[1] = {}): Promise<DbDriver> {
-    await resetPublicSchema(refusalStore);
-    await migrate(refusalStore);
+    await resetPublicSchema(ownerFor(refusalStore));
+    await migrate(ownerFor(refusalStore));
     await seed(refusalStore, options);
     return refusalStore;
   }
@@ -1439,8 +1440,8 @@ describe(`AC-2 · what replay refuses (${LEG})`, () => {
     await finaliseSale(db, deps(), saleInput(SALES[0]!));
     const events = await readReplayStream(db, COMPANY);
     const master = await captureMaster(db);
-    await resetPublicSchema(db);
-    await migrate(db);
+    await resetPublicSchema(ownerFor(db));
+    await migrate(ownerFor(db));
     if (options.provision) await provisionMaster(db, master);
     return { db, events };
   }
@@ -1788,8 +1789,8 @@ describe(`AC-2 · what replay refuses (${LEG})`, () => {
     expect(events.map((event) => event.event_id)).toEqual([String(eventId('e6')), String(eventId('e5'))]);
 
     const master = await captureMaster(db);
-    await resetPublicSchema(db);
-    await migrate(db);
+    await resetPublicSchema(ownerFor(db));
+    await migrate(ownerFor(db));
     await provisionMaster(db, master);
     const result = await replayEvents(db, COMPANY, events);
 
