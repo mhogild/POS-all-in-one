@@ -42,15 +42,40 @@ move, or 3 failed gate rounds on one unit (R-8).
   (PGlite + Postgres 17; catalogue modifiers/option-history/tenant-c3 ran on PG). Verify
   **PASS-WITH-NOTES** — but at `64eabb0` option names still accepted tab/ZWJ (built on U-C1's older
   head). U-C1 merged into U-C3 → `cad41fe`; CI on `cad41fe` pending, then READY.
-- **U-C1** — head `d2e5667`: review APPROVE-WITH-NITS, CI `36920574895` green both legs, verify
-  PASS-WITH-NOTES. Was READY; **withdrawn** on the driver's heads-up: after U-O4-2 (migration 0004,
+- **U-C1** — now READY at `d2e15af` (above). History: was READY at `d2e5667`, **withdrawn** on the driver's heads-up: after U-O4-2 (migration 0004,
   contract 1.8.0) table privileges are fail-closed, so U-C1 needs a `DO $grants$` block (DC-13) —
   in progress — and, once main has U-O4-2, `PRIVILEGE_MATRIX` entries. Our migration → `0005` at
   integration (driver renumbers). Re-review + CI, then READY again.
 - U-C2: review REQUEST-CHANGES (lost-price-edit race, deadlock) → fixed `3b2c190` (DC-9, DC-11); re-review running.
 
 ## READY TO MERGE
-(none — U-C1 withdrawn 2026-10-04 pending the fail-closed GRANT block, see Now.)
+### U-C1 · catalogue schema + contract stub + pos_app grants
+- **Unit branch:** `lane/catalogue-u-c1` · **head `d2e15af`** (contains main `e60a3da`).
+- **Lane planning head:** `lane/catalogue` @ the commit adding this entry — carries PLAN.md,
+  BUILD-DECISIONS DC-1…DC-16, D-140…D-168 (D-169 is on the unit branch).
+- **Migration:** `db/migrations/0005_catalogue.sql` (renamed from `0003` on the unit branch, DC-15,
+  driver call) — 10 tables, no existing table altered, no row written. Ends with a fail-closed
+  `DO $grants$` block in `0004_role_grants` shape: `pos_app` gets table-level `SELECT, INSERT` on all
+  10 tables, **column-level** `UPDATE` on the 8 entity/link tables (exactly the columns the U-C2/U-C3
+  services set; never id/company_id/art_id/art_group_id/created_at/immutable FKs — DC-16), no UPDATE on
+  the 2 price-history tables (DC-13), no DELETE anywhere. `PRIVILEGE_MATRIX` has all 10 tables + the 2
+  identity sequences; new 7c cases assert `42501` for history UPDATE/DELETE and `art_id`/`company_id`
+  rewrites. No contract bump. O-4 untouched (still OPEN); docs never say "DB-protected" unqualified.
+- **CI:** run `37196559153` on `d2e15af` — success, **both legs**: PGlite (`schema.test` 51,
+  `role-separation` 87 incl. 7a/7c via SET ROLE) and Postgres 17 provisioned roles, migrated as
+  pos_migrator→pos_owner, tested **as pos_app** (`schema.test` 51, `role-separation` 87).
+- **Review:** **APPROVE** — `0c605c4` (grants + main merge + rename; §1 tripwire: no stop owed — implements
+  o4's human-gated role design), `91951ed` (column-level grants re-derived independently against every
+  service UPDATE), `d2e15af` (parser fix). Note: lead's inline fix `c45d7c0` was BLOCKED by review and
+  failed CI run `37195888017` as predicted; `d2e15af` fixes it.
+- **Verify:** **PASS-WITH-NOTES on `d2e5667`** (fresh migrator, 24 constraint refusals, history, hostile
+  names, parser). **No fresh verifier run on `d2e15af`**: the delta since (grants, renumber, main merge,
+  test-harness move to `freshTestDb().app`) is covered by review + the CI privilege tests above, but a
+  verifier smoke on this head is blocked by the stale `.catalogue-test.lock` (see below). Driver's call
+  whether that suffices. Note: open the 5th ERD Mermaid diagram in GitHub preview at integration.
+- **Integration:** expect no migration conflict (branch already merged main `e60a3da`; next free is 0005).
+  Grants are proven sufficient for the service SQL only once U-C2/U-C3 (which absorbed `d2e15af`) are
+  green on their Postgres legs — CI pending on `4fb2da2` / `6a88cce`.
 
 ## For the driver
 - **o4 test gap (from U-C1 review, belongs upstream in o4's test):** `role-separation.test.ts` 7a uses
