@@ -13,15 +13,18 @@
 import { readFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import { migrate } from '../../db/migrate';
-import { createDb, type Db, type DbDriver } from '../../src/db/port';
+import type { Db, DbDriver } from '../../src/db/port';
+import { closeTestHandles, openTestHandles } from '../support/db-handles';
 import { resetPublicSchema } from '../support/reset-schema';
 import { CHAIN_HEAD_SEED, CONTRACT_VERSION, EVENT_TYPES } from '../../src/contract/types';
 
-const drivers: DbDriver[] = [];
-
+/**
+ * Every query, reset and migrate in this file runs on the OWNER handle (O-4 unit 2, PLAN-U2 §6.3):
+ * `pos_owner` on the Postgres leg, the single superuser on PGlite. This file is the runner's gate,
+ * and only the owner may migrate.
+ */
 async function freshDb(): Promise<DbDriver> {
-  const db = await createDb();
-  drivers.push(db);
+  const { owner: db } = await openTestHandles();
   // On the Postgres leg the database is shared across the run, so each test starts from a known
   // empty schema. On PGlite this is a no-op against a brand-new in-process database.
   // GUARDED (D-13, R-3): asks this connection what it is, and refuses unless it is PGlite,
@@ -38,9 +41,7 @@ async function migratedDb(): Promise<DbDriver> {
 }
 
 afterEach(async () => {
-  while (drivers.length > 0) {
-    await drivers.pop()?.close();
-  }
+  await closeTestHandles();
 });
 
 const EXPECTED_TABLES = [
@@ -217,7 +218,9 @@ describe('0001_event_core', () => {
     expect(applied).toEqual([
       { version: '0001_event_core', skipped: false },
       { version: '0002_saft_and_replay_corrections', skipped: false },
-      { version: '0003_catalogue', skipped: false },
+      { version: '0003_journal_immutability', skipped: false },
+      { version: '0004_role_grants', skipped: false },
+      { version: '0005_catalogue', skipped: false },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
   });
@@ -229,11 +232,13 @@ describe('0001_event_core', () => {
     expect(second).toEqual([
       { version: '0001_event_core', skipped: true },
       { version: '0002_saft_and_replay_corrections', skipped: true },
-      { version: '0003_catalogue', skipped: true },
+      { version: '0003_journal_immutability', skipped: true },
+      { version: '0004_role_grants', skipped: true },
+      { version: '0005_catalogue', skipped: true },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
     const recorded = await db.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations');
-    expect(recorded[0]?.n).toBe(3n);
+    expect(recorded[0]?.n).toBe(5n);
   });
 
   it('is idempotent as raw SQL too — applying the file twice by hand is safe', async () => {
@@ -244,10 +249,34 @@ describe('0001_event_core', () => {
     await db.query(sql);
 
     // Only 0001 is applied here, so the catalogue tables (a later migration, item 3) are not
-    // expected; 0002 adds no table, so this is exactly the 0001 + 0002 set (D-167).
+    // expected; 0002, 0003 and 0004 add no table, so this is exactly the 0001 set (D-167).
     expect(await tableNames(db)).toEqual(
       EXPECTED_TABLES.filter((t) => t !== 'schema_migrations' && !t.startsWith('catalogue_')),
     );
+  });
+
+  it('0003 is idempotent as raw SQL too — re-applying the trigger file by hand keeps all ten triggers ALWAYS-enabled', async () => {
+    const db = await freshDb();
+    await migrate(db);
+    const sql = await readFile(
+      new URL('../../db/migrations/0003_journal_immutability.sql', import.meta.url),
+      'utf8',
+    );
+
+    // `CREATE OR REPLACE TRIGGER` resets `tgenabled` to 'O'; the file's trailing `ENABLE ALWAYS`
+    // lines must put it back every time, or a re-apply would silently weaken the guard.
+    await db.query(sql);
+    await db.query(sql);
+
+    const triggers = await db.query<{ tgname: string; tgenabled: string }>(
+      `SELECT t.tgname, t.tgenabled::text AS tgenabled
+         FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE NOT t.tgisinternal AND n.nspname = 'public'
+        ORDER BY t.tgname`,
+    );
+    expect(triggers).toHaveLength(10);
+    expect(triggers.every((row) => row.tgenabled === 'A')).toBe(true);
   });
 
   it('refuses to run when an already-applied migration has been edited', async () => {

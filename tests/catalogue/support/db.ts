@@ -3,19 +3,22 @@
  * `*.test.ts` only).
  *
  * A migrated database plus two companies, A and B, so every tenant test has a foreign company to
- * aim at. Same pattern as `tests/core/finalise-fixture.ts`: `createDb()` → GUARDED
- * `resetPublicSchema` (D-13, R-3) → `migrate`. Runs on whichever driver `DATABASE_URL` selects:
+ * aim at. `freshTestDb()` does the GUARDED `resetPublicSchema` (D-13, R-3) → `migrate` on the owner
+ * handle. Runs on whichever driver `DATABASE_URL` selects:
  * PGlite locally, real Postgres 17 in CI. On the Postgres leg the database is shared across the run,
  * which is why the reset is per call.
  *
- * The catalogue migration is located BY SUFFIX (`_catalogue.sql`), never by number: `0003` is
- * provisional and the driver renumbers it at merge time (LANES R-2, D-164).
+ * The catalogue migration is located BY SUFFIX (`_catalogue.sql`), never by number: it was drafted as
+ * `0003` and renumbered to `0005` at merge (LANES R-2, D-164), and a renumber must not touch the tests.
+ *
+ * Handles (O-4 unit 2, `tests/support/db-handles.ts`): the schema is reset and migrated on the OWNER
+ * handle, and `catalogueDb()` returns the APP handle, so on the Postgres leg every catalogue test runs
+ * as `pos_app` through the grants the migration's final block gives it. On PGlite they are one driver.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 
-import { migrate } from '../../../db/migrate';
-import { createDb, type DbDriver } from '../../../src/db/port';
-import { resetPublicSchema } from '../../support/reset-schema';
+import type { DbDriver } from '../../../src/db/port';
+import { closeTestHandles, freshTestDb } from '../../support/db-handles';
 
 /** Which leg this run is on. */
 export const LEG = process.env['DATABASE_URL'] === undefined ? 'PGlite' : 'Postgres';
@@ -52,14 +55,12 @@ export const CATALOGUE_TABLES = [
   'catalogue_variant_price',
 ] as const;
 
-const openDrivers: DbDriver[] = [];
-
-/** A migrated database holding companies A and B and nothing else. */
+/**
+ * A migrated database holding companies A and B and nothing else. Returns the APP handle; DDL needs
+ * `ownerFor(db)` from `tests/support/db-handles.ts`.
+ */
 export async function catalogueDb(): Promise<DbDriver> {
-  const db = await createDb();
-  openDrivers.push(db);
-  await resetPublicSchema(db);
-  await migrate(db);
+  const { app: db } = await freshTestDb();
   for (const company of [COMPANY_A, COMPANY_B]) {
     await db.query('INSERT INTO company (id, cvr, name) VALUES ($1, $2, $3)', [company.id, company.cvr, company.name]);
   }
@@ -67,7 +68,5 @@ export async function catalogueDb(): Promise<DbDriver> {
 }
 
 export async function closeAll(): Promise<void> {
-  while (openDrivers.length > 0) {
-    await openDrivers.pop()?.close();
-  }
+  await closeTestHandles();
 }

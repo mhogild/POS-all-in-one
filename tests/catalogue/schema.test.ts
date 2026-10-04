@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { Db } from '../../src/db/port';
+import { ownerFor } from '../support/db-handles';
 import {
   CATALOGUE_TABLES,
   catalogueDb,
@@ -158,17 +159,88 @@ beforeEach(async () => {
   db = await catalogueDb();
 });
 
+/** The migration with whole-line `--` comments removed (the header prose mentions GRANT etc.). */
+function migrationCode(): string {
+  return catalogueMigrationSql()
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('--'))
+    .join('\n');
+}
+
 // ── Existence and idempotence ─────────────────────────────────────────────────────────────────────
 
 describe('the catalogue migration', () => {
-  it('is found by suffix and is DDL only', () => {
+  it('is found by suffix and is DDL only, apart from one grants block', () => {
     expect(catalogueMigrationFile()).toMatch(/^\d{4}_catalogue\.sql$/);
     const code = catalogueMigrationSql()
       .split('\n')
       .filter((line) => !line.trimStart().startsWith('--'))
       .join('\n');
-    expect(code).not.toMatch(/\b(INSERT|UPDATE|DELETE|ALTER|DROP|TRUNCATE)\b/i);
-    expect(code).not.toMatch(/\$\$|CREATE\s+(OR\s+REPLACE\s+)?(FUNCTION|TRIGGER|PROCEDURE)/i);
+    const blocks = [...code.matchAll(/DO \$grants\$([\s\S]*?)\$grants\$;/g)];
+    expect(blocks).toHaveLength(1);
+    const ddl = code.replace(/DO \$grants\$[\s\S]*?\$grants\$;/, '');
+    expect(ddl).not.toMatch(/\b(INSERT|UPDATE|DELETE|ALTER|DROP|TRUNCATE|GRANT|REVOKE)\b/i);
+    expect(ddl).not.toMatch(/\$[A-Za-z_]*\$|CREATE\s+(OR\s+REPLACE\s+)?(FUNCTION|TRIGGER|PROCEDURE)/i);
+  });
+
+  it("the grants block gives pos_app no DELETE, no UPDATE on price history, column-level UPDATE only, and repeats none of o4's schema-wide statements", () => {
+    const block = /DO \$grants\$([\s\S]*?)\$grants\$;/.exec(migrationCode())?.[1] ?? '';
+    expect(block).toMatch(/pos_owner/);
+    expect(block).toMatch(/RAISE EXCEPTION[\s\S]*ERRCODE = 'P0001'/);
+    expect(block).not.toMatch(/\bDELETE\b|\bREVOKE\b|DEFAULT\s+PRIVILEGES|\bALTER\b|ALL\s+TABLES/i);
+
+    // Statement-level: which tables get which table-level privileges. Every GRANT statement in the
+    // block must parse as either a table-level or a column-level grant, so none can slip past.
+    const statements = [...block.matchAll(/\bGRANT\b[\s\S]+?;/gi)].map((m) => m[0]);
+    const tableLevel = [...block.matchAll(/GRANT\s+([A-Z, ]+?)\s+ON\s+([\s\S]+?)\s+TO\s+pos_app;/gi)];
+    const columnLevel = [...block.matchAll(/GRANT\s+UPDATE\s*\(([^)]*)\)\s+ON\s+(\w+)\s+TO\s+pos_app;/gi)];
+    expect(tableLevel.length + columnLevel.length).toBe(statements.length);
+
+    const byTable = new Map<string, string[]>();
+    for (const m of tableLevel) {
+      const privileges = (m[1] ?? '').split(',').map((p) => p.trim());
+      for (const t of (m[2] ?? '').split(',').map((x) => x.trim())) {
+        byTable.set(t, [...(byTable.get(t) ?? []), ...privileges].sort());
+      }
+    }
+    expect([...byTable.keys()].sort()).toEqual([...CATALOGUE_TABLES]);
+    // No table-level UPDATE anywhere (DC-16), no UPDATE at all on price history (DC-13).
+    for (const table of CATALOGUE_TABLES) expect(byTable.get(table), table).toEqual(['INSERT', 'SELECT']);
+
+    // Column-level UPDATE (DC-16): exactly these columns, and never an id, tenant key, art id,
+    // created_at or parent foreign key.
+    const updateColumns = new Map<string, string[]>();
+    for (const m of columnLevel) {
+      const table = m[2] ?? '';
+      expect(updateColumns.has(table), `one column grant per table: ${table}`).toBe(false);
+      updateColumns.set(table, (m[1] ?? '').split(',').map((c) => c.trim()).sort());
+    }
+    expect(Object.fromEntries(updateColumns)).toEqual({
+      catalogue_axis_value: ['archived_at', 'name', 'sort_order'],
+      catalogue_category: ['archived_at', 'name', 'sort_order'],
+      catalogue_modifier_group: ['archived_at', 'max_select', 'min_select', 'name'],
+      catalogue_modifier_option: ['archived_at', 'name', 'sort_order'],
+      catalogue_option_axis: ['name'],
+      catalogue_product: ['archived_at', 'category_id', 'name', 'sort_order', 'vat_code'],
+      catalogue_product_modifier_group: ['archived_at', 'sort_order'],
+      catalogue_variant: ['archived_at', 'sort_order', 'vat_code'],
+    });
+    const forbidden =
+      /^(id|company_id|art_id|art_group_id|created_at|product_id|group_id|axis_id|axis_position|variant_id|option_id|axis_value_[123]_id)$/;
+    for (const [table, columns] of updateColumns) {
+      for (const column of columns) expect(column, `${table}.${column}`).not.toMatch(forbidden);
+    }
+  });
+
+  it('the grants block is a NOTICE no-op without pos_owner (PGlite, D-186) and re-runs cleanly', async () => {
+    const block = /DO \$grants\$[\s\S]*?\$grants\$;/.exec(migrationCode())?.[0] ?? '';
+    expect(block).not.toBe('');
+    // On the OWNER handle: only the table owner may GRANT (on PGlite it is the one driver).
+    const owner = ownerFor(db);
+    await owner.query(block);
+    await owner.query(block);
+    // With provisioned roles (the Postgres leg) this applies real grants twice; GRANT is idempotent.
+    // Without pos_owner it is a NOTICE and RETURN, so nothing to read back.
   });
 
   it('creates all 10 catalogue tables', async () => {
@@ -183,8 +255,10 @@ describe('the catalogue migration', () => {
   it('applies twice more as raw SQL after migrate, with no error and no change', async () => {
     const sql = catalogueMigrationSql();
     await graph(db, COMPANY_A.id);
-    await db.query(sql);
-    await db.query(sql);
+    // DDL runs on the OWNER handle (only the owner may migrate); the rows are read back as the app.
+    const owner = ownerFor(db);
+    await owner.query(sql);
+    await owner.query(sql);
     for (const table of CATALOGUE_TABLES) {
       const expected = ['catalogue_variant_price', 'catalogue_option_price', 'catalogue_product_modifier_group'].includes(table)
         ? 0n
