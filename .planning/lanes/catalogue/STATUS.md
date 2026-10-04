@@ -53,6 +53,12 @@ move, or 3 failed gate rounds on one unit (R-8).
 (none — U-C1 withdrawn 2026-10-04 pending the fail-closed GRANT block, see Now.)
 
 ## For the driver
+- **o4 test gap (from U-C1 review, belongs upstream in o4's test):** `role-separation.test.ts` 7a uses
+  `has_table_privilege`, which can't see a sequence's USAGE — `{table: []}` for sequences proves
+  nothing. Suggest: for `relkind='S'` also assert `has_sequence_privilege('pos_app', …, 'USAGE') = false`.
+- **Stale lock:** `pos-worktrees/.catalogue-test.lock` (from 2026-10-04 01:19) still present; hung PIDs
+  are gone. Removing it was part of an action denied to the lane — please `rmdir` it. Until then the
+  lane runs no local tests; CI is its only proof.
 - **main 7a7f948 (batch-2) merged into `lane/catalogue`** (`ee32d23`, clean). **Not** merged into the
   unit branches `lane/catalogue-u-c1/-u-c2/-u-c3`: they carry `0003_catalogue.sql` and main already
   has `0003_journal_immutability.sql` (and soon `0004_role_grants`) — merging would create a

@@ -172,3 +172,15 @@ number; this file is then kept as the provenance trail, not edited.
 - **Reversal cost:** low (driver can still renumber at integration). **Confidence:** high.
 - **ID note:** the lane's D-range is exhausted; driver asked for this "in your D-range" — recorded here
   as DC-15 pending an extension block (see STATUS *For the driver*).
+
+## DC-16 · Column-level UPDATE for `pos_app` on catalogue entity tables (amends DC-13)
+- **Decision:** replace table-level `UPDATE` on the 8 entity/link tables with column-level
+  `GRANT UPDATE (<mutable columns>)`, derived from the U-C2/U-C3 service UPDATE statements; never `id`,
+  `company_id`, `art_id`, `art_group_id`, `created_at` or immutable parent FKs. Add Postgres-only
+  `42501` refusal tests for history UPDATE/DELETE and `art_id`/`company_id` rewrites.
+- **Why:** U-C1 review (APPROVE) finding 1 — table-level UPDATE let `pos_app` move a root row to
+  another tenant or rewrite an artID already referenced by sales; done now because the migration is
+  not merged yet (a follow-up would need its own migration). Strengthens AC-9/AC-11 at the DB layer
+  for `pos_app` only (owner/superuser/PGlite still can — same qualifier as D-108).
+- **Alternative:** follow-up migration before item 4. **Reversal cost:** low (GRANT more later).
+- **Confidence:** high; proven only once U-C2/U-C3 absorb it and their Postgres legs run as `pos_app`.
