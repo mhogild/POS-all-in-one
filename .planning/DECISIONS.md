@@ -4410,3 +4410,18 @@ arrives with item 5 — are the conditions of this merge; widening any of them i
 **Alternative not taken:** Holding the admin until item 5 — the human chose otherwise.
 **Reversal cost:** cheap — delete `apps/catalogue-admin` and the script.
 **Confidence:** high.
+
+## D-383 · U-C7 review notes accepted (amends D-382)
+- **Decision:** accept, not fix, in item 3: (N-1) `archiveModifierGroup` does not clear option default
+  flags — restoring the group restores its default; the till view hides archived groups. (N-2, adds to
+  D-382(9)) the till view's silent drop of a variant misaligned by a concurrent edit can briefly hide a
+  whole product during a read-time race — acceptable for a read. (N-5, for item 4) AC-32's fallback is
+  per default **tuple**: with one axis flagged and a sparse partner axis, `defaultVariantId` may fall back
+  to the first variant although a variant carrying the flagged value exists — spec-conformant (D-381);
+  item 4 must not assume each axis's own flag survives. Nits N-3 (duplicated boolean guard) and N-4
+  (tenant-c2 malformed-company sweep omits the five new setters; they refuse via `isUuid` in the lock
+  helpers) are left for U-C6 or later. **§1 judgement recorded:** U-C7's column-level UPDATE grants for
+  `pos_app` on catalogue presentation columns follow D-365's pattern, narrow rather than widen (no grant
+  on `presentation`, with a 42501 refusal test), touch no auth/journal/role/secret — **no stop owed**.
+- **Why:** U-C7 review PASS-WITH-NOTES, CI `37221271201` green both legs (verified by the lead from the
+  run log). **Reversal cost:** low. **Confidence:** high.
