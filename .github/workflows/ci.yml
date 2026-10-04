@@ -76,6 +76,21 @@ jobs:
           python -m pip install --disable-pip-version-check
           cryptography==50.0.1 loguru==0.7.3 pandas==3.0.5 lxml==6.1.3
 
+      # Item 16, gate B (U-1; PLAN `.planning/saft-export/PLAN.md` §"U-1", D-191, D-199, D-202).
+      # v1.0.9's WHOLE pipeline in its OWN pinned environment (its requirements.txt), lifted verbatim
+      # from the 2b verify branch (proven in run 36750485869). `PYTHON_V109` is what makes
+      # `tests/export/harness.test.ts` EXECUTE gate B in both test steps below; on CI an unset
+      # `PYTHON_V109` fails the suite rather than skipping. The run is offline by check: the harness
+      # patches urlopen/socket before importing v1.0.9 and fails on any attempt (D-202).
+      - name: Gate B — v1.0.9 in its OWN pinned environment (its requirements.txt)
+        run: |
+          python -m venv /tmp/v109venv
+          mkdir -p /tmp/v109req && unzip -q -o tools/authority/ufst-xml-validation-v109.zip '*/requirements.txt' -d /tmp/v109req
+          iconv -f UTF-16 -t UTF-8 /tmp/v109req/*/requirements.txt | tr -d '\r' | grep -v '^win32' > /tmp/v109req/req.txt
+          cat /tmp/v109req/req.txt
+          /tmp/v109venv/bin/python -m pip install --disable-pip-version-check -r /tmp/v109req/req.txt
+          echo "PYTHON_V109=/tmp/v109venv/bin/python" >> "$GITHUB_ENV"
+
       - name: Install
         run: npm ci
 
