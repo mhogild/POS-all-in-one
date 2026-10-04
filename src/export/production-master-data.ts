@@ -11,9 +11,10 @@
  * | `fiscal_year` containing the WHOLE window     | `fiscalYear`                                  | zero rows (≥ 2 → `Error`, J-19) |
  * | `accounting_period` overlapping the window    | `periods`                                     | zero rows   |
  * | `saft_basic` (basic types 05 / 12)            | `basicDesc.lineType` / `basicDesc.paymentType`| zero rows   |
+ * | `listArticles` (catalogue barrel)             | `articles` (artID → article)                  | zero rows   |
  *
  * Everything else stays ABSENT and `assembleSaft` reports it as a named gap: `employees` (F-6, item 5),
- * `articles` (CAT, catalogue adapter A-U-1), `vatDesc` (optional element). There are **no defaults**
+ * `vatDesc` (optional element). There are **no defaults**
  * here (D-192): a value invented here would reach Skattestyrelsen as a fact. An optional XSD child
  * whose column is NULL is omitted, never `''`.
  *
@@ -33,12 +34,29 @@
  * - It opens no transaction of its own: master data is read outside `exportSaft`'s `REPEATABLE READ`
  *   (residue, negligible for operator-entered data, PLAN §6.1.3).
  *
+ * - Articles (A-U-1, PLAN §6.2 J-28…J-33 / D-309) come from the catalogue's PUBLIC barrel
+ *   (`listArticles(appendOnly(db), companyId)`); this directory holds no catalogue SQL of its own. The map
+ *   holds EVERY article the company was ever assigned (archived and superseded included); the file still
+ *   carries only the ones the window's lines reference (the assembler), and a line `artId` the catalogue
+ *   does not know stays gap `CAT`. `artDesc` is the CURRENT name (names have no history, catalogue
+ *   D-162/D-167): a re-export of an old window shows today's name (advisor question S5-10). `artGroupID`
+ *   is never set: it would point at a basic row this writer does not emit (J-31).
+ *
  * ⚠️ BREAKING since contract 1.10.0 (J-26 / D-306): the second parameter is the request window, not a
  * `companyId` string — the fiscal year and periods depend on it.
  */
+import { listArticles, type ArticleRow } from '../catalogue';
+import { copenhagenRendering } from '../core/finalise';
 import type { Db } from '../db/port';
 import { appendOnly } from '../journal/append-only';
-import type { SaftAddress, SaftExportRequest, SaftMasterData, SaftPeriod, SaftSoftwareIdentity } from './types';
+import type {
+  SaftAddress,
+  SaftArticle,
+  SaftExportRequest,
+  SaftMasterData,
+  SaftPeriod,
+  SaftSoftwareIdentity,
+} from './types';
 
 interface AddressRow {
   readonly streetname: string;
@@ -65,6 +83,36 @@ function toAddress(r: AddressRow): SaftAddress {
     ...(r.additional_address_details !== null ? { additionalAddressDetails: r.additional_address_details } : {}),
     ...(r.region !== null ? { region: r.region } : {}),
   };
+}
+
+/**
+ * One catalogue article → one SAF-T `article` (PLAN §6.2 J-30). Exported for its unit test only.
+ *
+ * - `artID` is the article id VERBATIM: it is the very value the till wrote into the journal line.
+ * - `dateOfEntry` is the Copenhagen calendar date of the row's `created_at` (always the DB's `now()` at
+ *   insert, never set by a service), through the same ICU path that renders the signed `transDate`.
+ * - `artDesc` is the current description VERBATIM — no trim, no truncation; an over-long value is the
+ *   serializer's `LENGTH_EXCEEDED` refusal, never a silent cut.
+ * - `artGroupID` is never set (J-31).
+ */
+export function toSaftArticle(row: ArticleRow): SaftArticle {
+  return {
+    artID: row.artId,
+    dateOfEntry: copenhagenRendering(row.createdAt).transDate,
+    artDesc: row.description,
+  };
+}
+
+/** Keyed by `artID`; a repeated id is the XSD `artIDKey` violated, so it throws (fail-closed, J-30). */
+export function toSaftArticles(rows: readonly ArticleRow[]): Map<string, SaftArticle> {
+  const articles = new Map<string, SaftArticle>();
+  for (const row of rows) {
+    if (articles.has(row.artId)) {
+      throw new Error(`productionMasterData: the catalogue returned article ${row.artId} twice (artIDKey must be unique)`);
+    }
+    articles.set(row.artId, toSaftArticle(row));
+  }
+  return articles;
 }
 
 export async function productionMasterData(
@@ -136,6 +184,9 @@ export async function productionMasterData(
     [companyId],
   );
 
+  // Through the catalogue's own reader (J-28): every article, archived and superseded included (J-29).
+  const articles = toSaftArticles(await listArticles(read, companyId));
+
   // ── compose: every field present only when the DB holds it ──────────────────────────────────────
   const country = companyRow.tax_registration_country;
   const company =
@@ -181,6 +232,7 @@ export async function productionMasterData(
     ...(periods.length > 0 ? { periods } : {}),
     ...(company !== undefined ? { company } : {}),
     ...(locationAddresses.size > 0 ? { locationAddresses } : {}),
+    ...(articles.size > 0 ? { articles } : {}),
     ...(basicRows.length > 0 ? { basicDesc: { lineType, paymentType } } : {}),
   };
 }
