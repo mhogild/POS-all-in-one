@@ -2,8 +2,9 @@
 # of `.github/workflows/ci.yml`, as `pip install --require-hashes --no-deps --only-binary=:all:`.
 #
 # The pins are the authority's: exactly the `==` set of the `requirements.txt` inside
-# `tools/authority/ufst-xml-validation-v109.zip` (SHA256SUMS-verified in the same step), minus its
-# `win32_setctime` line, which is Windows-only. That file has no hashes and the vendored zip must not
+# `tools/authority/ufst-xml-validation-v109.zip` (SHA256SUMS-verified in the same step), minus every
+# package whose name starts with `win32` (the step's `grep -v '^win32'`; today that is only the
+# Windows-only `win32_setctime`). That file has no hashes and the vendored zip must not
 # be edited, so the hashes live here. CI asserts this file's name==version set EQUALS the zip's set
 # plus the declared extras at the bottom (V109_LOCK_EXTRAS in ci.yml), so the two cannot drift; a
 # version bump is a change to the authority zip, not to this file.
@@ -11,8 +12,8 @@
 # Hashes: only the wheels CI's platform can select — CPython 3.12 (setup-python pins '3.12'),
 # manylinux x86_64 (ubuntu-latest), plus pure-python `none-any` wheels. No sdists: `--only-binary`
 # forbids building, because a source build pulls unhashed build dependencies. Taken from PyPI's
-# per-file sha256 digests, then cross-checked by a hash-verified `pip download` of all 22 wheels for
-# that platform (2026-10-04). Regenerate the same way if the authority ships a new requirements.txt.
+# per-file sha256 digests, then cross-checked by a hash-verified `pip download` of all 23 wheels for
+# that platform, `typing-extensions` included (2026-10-04, re-run on this whole file). Regenerate the same way if the authority ships a new requirements.txt.
 certifi==2025.1.31 \
     --hash=sha256:ca78db4565a652026a4db2bcdf68f2fb589ea80d0be70e03929ed730746b84fe
 cffi==1.17.1 \

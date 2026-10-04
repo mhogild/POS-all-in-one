@@ -97,13 +97,15 @@ jobs:
           V109_LOCK_EXTRAS: typing-extensions==4.16.0
         run: |
           set -euo pipefail
-          n=$(grep -c ' \*ufst-xml-validation-v109.zip$' tools/authority/SHA256SUMS || true)
+          n=$(grep -c ' \*ufst-xml-validation-v109\.zip$' tools/authority/SHA256SUMS || true)
           if [ "$n" != 1 ]; then echo "::error::SHA256SUMS has ${n} lines for ufst-xml-validation-v109.zip, expected exactly 1"; exit 1; fi
-          (cd tools/authority && grep ' \*ufst-xml-validation-v109.zip$' SHA256SUMS | sha256sum -c --strict -)
+          (cd tools/authority && grep ' \*ufst-xml-validation-v109\.zip$' SHA256SUMS | sha256sum -c --strict -)
           python -m venv /tmp/v109venv
           mkdir -p /tmp/v109req && unzip -q -o tools/authority/ufst-xml-validation-v109.zip '*/requirements.txt' -d /tmp/v109req
           iconv -f UTF-16 -t UTF-8 /tmp/v109req/*/requirements.txt | tr -d '\r' | grep -v '^win32' > /tmp/v109req/req.txt
           cat /tmp/v109req/req.txt
+          bad=$(grep -vE '^[[:space:]]*(#.*)?$' /tmp/v109req/req.txt | grep -vE '^[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9.+!_-]+[[:space:]]*$' || true)
+          if [ -n "$bad" ]; then echo "::error::requirements.txt has line(s) not of the exact form name==version (unpinned, range, -e, --index-url ...):"; echo "$bad"; exit 1; fi
           pins() { awk -F'==' '/^[A-Za-z0-9][^ ]*==/ { split($2, v, /[ \t]/); n = tolower($1); gsub(/[-_.]+/, "-", n); print n "==" v[1] }' | sort; }
           { cat /tmp/v109req/req.txt; printf '%s\n' $V109_LOCK_EXTRAS; } | pins > /tmp/v109req/want.set
           pins < "$V109_LOCK" > /tmp/v109req/lock.set
