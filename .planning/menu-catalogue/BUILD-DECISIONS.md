@@ -254,3 +254,14 @@ number; this file is then kept as the provenance trail, not edited.
   N-1: a value import of `JOURNAL_TABLES` + a mutation-verb literal marks a file a journal writer.
 - **Why:** U-C5 build; D-168 conditions. **Reversal cost:** low. **Confidence:** high, pending the
   dedicated security review and CI.
+
+## DC-22 · U-C5 security review follow-ups (amends DC-21; AC-20 CSP string updated)
+- **Decision:** missing-Host on HTTP/1.1 is Node's own 400 (kept — stricter; `requireHostHeader`
+  stays on); HTTP/1.0 without Host reaches the guard → 403. Any response sent before the request body
+  is complete carries `Connection: close` (no unbounded drain of a declared oversize body — the
+  earlier "no ceiling" call was unlogged and is withdrawn). CSP adds `base-uri 'none'; script-src
+  'none'; object-src 'none'` (+ `form-action 'self'`). `SafeHtml` can't be constructed outside
+  `html.ts` (test-enforced). A `clientError` handler writes a hardened 400 for Node-level parse
+  errors so every response carries the security headers.
+- **Why:** dedicated security review of U-C5 (no S-1 finding; REQUEST-CHANGES on a red test + 4
+  hardening items). **Reversal cost:** low. **Confidence:** high.
