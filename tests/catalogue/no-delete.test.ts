@@ -2,11 +2,13 @@
  * U-C2 — no DELETE, no history UPDATE, no art_id rewrite under `src/catalogue/**` (AC-6, AC-8, AC-9).
  *
  * Green on the real tree, and shown RED on a planted string for every rule, so the scan is proven able
- * to fail rather than assumed to. U-C4 extends `ROOTS` to `apps/catalogue-admin/**`.
+ * to fail rather than assumed to. U-C4 extends the roots to `apps/catalogue-admin/**` (AC-6): it is
+ * scanned whenever it exists, so U-C5/U-C6's admin is covered from its first commit.
  *
  * Application-layer only: the database itself stops none of this.
  */
-import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,13 +18,25 @@ import { extractSqlCandidates } from '../../src/journal/append-only';
 import { scanSource, scanTree, type ScanRule } from './support/sql-scan';
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const ROOTS = [join(REPO_ROOT, 'src', 'catalogue')];
+const CATALOGUE = join(REPO_ROOT, 'src', 'catalogue');
+
+/** `src/catalogue/**` always; `apps/catalogue-admin/**` whenever it exists (U-C4, AC-6). */
+function scanRoots(base: string): string[] {
+  return [join(base, 'src', 'catalogue'), join(base, 'apps', 'catalogue-admin')].filter((root) => existsSync(root));
+}
 
 describe('the real tree', () => {
-  it('src/catalogue/** issues no DELETE, never updates price history and never rewrites an article id', async () => {
-    const { files, findings } = await scanTree(ROOTS, REPO_ROOT);
+  it('src/catalogue/** and apps/catalogue-admin/** issue no DELETE, never update price history and never rewrite an article id', async () => {
+    const roots = scanRoots(REPO_ROOT);
+    expect(roots).toContain(CATALOGUE);
+    const { files, findings } = await scanTree(roots, REPO_ROOT);
     expect(files).toContain('src/catalogue/categories.ts');
     expect(files).toContain('src/catalogue/products.ts');
+    expect(files).toContain('src/catalogue/till-view.ts');
+    expect(files).toContain('src/catalogue/seed.ts');
+    if (existsSync(join(REPO_ROOT, 'apps', 'catalogue-admin'))) {
+      expect(files.some((f) => f.startsWith('apps/catalogue-admin/'))).toBe(true);
+    }
     expect(findings).toEqual([]);
   });
 
@@ -74,11 +88,29 @@ describe('planted violations turn it red', () => {
     expect(scanSource("db.query('UPDATE catalogue_variant SET archived_at = now() WHERE art_id = $1')", 'w.ts')).toEqual([]);
   });
 
+  it('apps/catalogue-admin/** is scanned when it exists, and a planted DELETE there is found (AC-6, U-C4)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'catalogue-scan-admin-'));
+    try {
+      await cp(CATALOGUE, join(dir, 'src', 'catalogue'), { recursive: true });
+      expect(scanRoots(dir)).toEqual([join(dir, 'src', 'catalogue')]);
+      const admin = join(dir, 'apps', 'catalogue-admin', 'pages');
+      await mkdir(admin, { recursive: true });
+      await writeFile(join(admin, 'planted.ts'), "export const q = 'DELETE FROM catalogue_category WHERE id = $1';\n");
+      expect(scanRoots(dir)).toEqual([join(dir, 'src', 'catalogue'), join(dir, 'apps', 'catalogue-admin')]);
+      const { findings } = await scanTree(scanRoots(dir), dir);
+      expect(findings).toEqual([
+        expect.objectContaining({ file: 'apps/catalogue-admin/pages/planted.ts', line: 1, rule: 'DELETE' }),
+      ]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('a planted file in a copy of the tree is found, with its path and line', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'catalogue-scan-'));
     try {
       const tree = join(dir, 'src', 'catalogue');
-      await cp(ROOTS[0] as string, tree, { recursive: true });
+      await cp(CATALOGUE, tree, { recursive: true });
       await writeFile(join(tree, 'nested-planted.ts'), "\n\nexport const q = 'DELETE FROM catalogue_variant';\n");
       const { findings } = await scanTree([tree], dir);
       expect(findings).toEqual([

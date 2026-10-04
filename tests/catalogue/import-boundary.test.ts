@@ -1,0 +1,403 @@
+/**
+ * U-C4 — AC-17: the import boundary around the catalogue, and the barrel's surface (DC-9).
+ *
+ * Three rules, checked for every file under `src/` and `apps/`:
+ *
+ *   1. CORE NEVER SEES THE CATALOGUE. No file under `src/core/`, `src/journal/` or `src/receipt/`
+ *      reaches `src/catalogue/`, directly or transitively — type-only imports INCLUDED, because a
+ *      type dependency is still a dependency of the sale path on the catalogue.
+ *   2. THE CATALOGUE'S ALLOW-LIST (PLAN §2.4, D-167). Every DIRECT import of a file under
+ *      `src/catalogue/` (type-only included) is one of: `src/contract/types`, `src/core/tax`,
+ *      `src/core/money`, `src/format/**`, `src/db/port`, a `node:*` builtin, or another
+ *      `src/catalogue/` file. Anything else fails, packages included: an allow-list, not a deny-list.
+ *      As a second belt, nothing the catalogue loads AT RUNTIME may be `src/core/finalise`,
+ *      `src/core/correction`, `src/journal/**` or `src/receipt/**`.
+ *   3. THE ADMIN CANNOT SELL. Nothing under `apps/catalogue-admin/` (when it exists) imports
+ *      `src/core/finalise`, `src/core/correction` or `src/journal/**` directly (type-only included),
+ *      or loads one at runtime transitively.
+ *
+ * "At runtime" = the transitive walk follows VALUE edges only: `import type` / `export type` are
+ * erased by the compiler (`verbatimModuleSyntax`) and load nothing. This matters on today's tree:
+ * every catalogue module imports `src/db/port` as `import type { Db }`, while `port.ts`'s `createDb`
+ * dynamically imports `role-check.ts`, which imports `src/journal/append-only.ts`. The catalogue never
+ * loads that path; counting the type edge would make the allow-listed `src/db/port` a violation.
+ * Dynamic `import()` IS a value edge.
+ *
+ * Checked files are those under `src/` and `apps/` only: `tests/` legitimately crosses these lines
+ * (e.g. `names.test.ts` drives the real receipt renderer for its parity check). The WALK, however,
+ * follows a reached file wherever it lives (e.g. `db/migrate.ts`), so a hop outside the scope is not a
+ * blind spot. Every rule is shown RED on a planted import in a temporary copy of the tree.
+ *
+ * Limits, stated: a text scan, not a compiler. It reads `import … from`, `export … from`, bare
+ * `import '…'`, `import('…')` and `require('…')` with literal specifiers, after stripping comments; a
+ * computed specifier is invisible to it.
+ */
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const SCOPES = ['src', 'apps'] as const;
+const SOURCE_EXT = /\.(?:ts|tsx|mts|cts)$/;
+const SKIP_DIRS = new Set(['node_modules', 'dist', '.git']);
+
+// ── The graph ─────────────────────────────────────────────────────────────────────────────────────
+
+/** Removes comments while keeping string and template literals intact. */
+function stripComments(source: string): string {
+  let out = '';
+  let i = 0;
+  while (i < source.length) {
+    const c = source[i]!;
+    const next = source[i + 1];
+    if (c === '/' && next === '/') {
+      while (i < source.length && source[i] !== '\n') i++;
+    } else if (c === '/' && next === '*') {
+      const end = source.indexOf('*/', i + 2);
+      i = end === -1 ? source.length : end + 2;
+      out += ' ';
+    } else if (c === '"' || c === "'" || c === '`') {
+      const start = i;
+      i++;
+      while (i < source.length && source[i] !== c) {
+        if (source[i] === '\\') i++;
+        i++;
+      }
+      i++;
+      out += source.slice(start, i);
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+interface Specifier { readonly spec: string; readonly typeOnly: boolean }
+
+/** `[pattern, group holding the 'type ' keyword or -1, group holding the specifier]`. */
+const SPECIFIER_PATTERNS: readonly (readonly [RegExp, number, number])[] = [
+  [/(?:^|[;\s}])(?:import|export)\s+(type\s+)?[^;'"`]*?\bfrom\s*(['"])([^'"]+)\2/g, 1, 3],
+  [/(?:^|[;\s])import\s*(['"])([^'"]+)\1/g, -1, 2],
+  [/\bimport\s*\(\s*(['"])([^'"]+)\1\s*\)/g, -1, 2],
+  [/\brequire\s*\(\s*(['"])([^'"]+)\1\s*\)/g, -1, 2],
+];
+
+/** Every literal specifier; one that is imported both as a type and as a value counts as a value. */
+function importSpecifiers(source: string): Specifier[] {
+  const code = stripComments(source);
+  const found = new Map<string, boolean>();
+  for (const [pattern, typeGroup, specGroup] of SPECIFIER_PATTERNS) {
+    for (const match of code.matchAll(pattern)) {
+      const spec = match[specGroup]!;
+      const typeOnly = typeGroup >= 0 && match[typeGroup] !== undefined;
+      found.set(spec, (found.get(spec) ?? true) && typeOnly);
+    }
+  }
+  return [...found].map(([spec, typeOnly]) => ({ spec, typeOnly }));
+}
+
+type Target =
+  | { readonly kind: 'file'; readonly path: string; readonly typeOnly: boolean }
+  | { readonly kind: 'external'; readonly id: string; readonly typeOnly: boolean }
+  | { readonly kind: 'unresolved'; readonly spec: string; readonly typeOnly: boolean };
+
+const posix = (root: string, path: string): string => relative(root, path).split('\\').join('/');
+
+function resolveSpecifier(root: string, fromFile: string, { spec, typeOnly }: Specifier): Target {
+  if (!spec.startsWith('.')) return { kind: 'external', id: spec, typeOnly };
+  const base = resolve(join(root, dirname(fromFile)), spec);
+  const stem = base.replace(/\.(?:js|mjs|cjs|jsx)$/, '');
+  const candidates = [base, `${stem}.ts`, `${stem}.tsx`, `${stem}.mts`, `${stem}.cts`, join(base, 'index.ts'), join(base, 'index.tsx')];
+  for (const candidate of candidates) {
+    if (SOURCE_EXT.test(candidate) && existsSync(candidate) && statSync(candidate).isFile()) {
+      return { kind: 'file', path: posix(root, candidate), typeOnly };
+    }
+  }
+  // A non-code file (`./styles.css`, `./key.json`): a leaf, named by its path. Under src/catalogue it
+  // is outside the allow-list like any other non-`node:` leaf.
+  if (existsSync(base) && statSync(base).isFile()) return { kind: 'external', id: posix(root, base), typeOnly };
+  return { kind: 'unresolved', spec, typeOnly };
+}
+
+interface Graph {
+  /** The CHECKED files: everything under `src/` and `apps/`. */
+  readonly files: readonly string[];
+  /** Edges of every parsed file: the checked ones and every file they reach, wherever it lives. */
+  readonly edges: ReadonlyMap<string, readonly Target[]>;
+}
+
+function walk(root: string, dir: string, out: string[]): void {
+  for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+    const rel = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) {
+      if (!SKIP_DIRS.has(entry.name)) walk(root, rel, out);
+    } else if (entry.isFile() && SOURCE_EXT.test(entry.name) && !entry.name.endsWith('.d.ts')) {
+      out.push(rel);
+    }
+  }
+}
+
+async function buildGraph(root: string): Promise<Graph> {
+  const files: string[] = [];
+  for (const scope of SCOPES) if (existsSync(join(root, scope))) walk(root, scope, files);
+  files.sort();
+  const edges = new Map<string, Target[]>();
+  const queue = [...files];
+  while (queue.length > 0) {
+    const file = queue.shift()!;
+    if (edges.has(file)) continue;
+    const targets = importSpecifiers(await readFile(join(root, file), 'utf8')).map((s) => resolveSpecifier(root, file, s));
+    edges.set(file, targets);
+    for (const t of targets) if (t.kind === 'file' && !edges.has(t.path)) queue.push(t.path);
+  }
+  return { files, edges };
+}
+
+/**
+ * Every file reachable from `start` (excluding `start`), with the chain that first reached it.
+ * `runtime` follows value edges only (type-only imports load nothing).
+ */
+function reach(graph: Graph, start: string, mode: 'all' | 'runtime'): Map<string, string[]> {
+  const seen = new Map<string, string[]>([[start, [start]]]);
+  const queue = [start];
+  while (queue.length > 0) {
+    const file = queue.shift()!;
+    for (const target of graph.edges.get(file) ?? []) {
+      if (target.kind !== 'file' || seen.has(target.path) || (mode === 'runtime' && target.typeOnly)) continue;
+      seen.set(target.path, [...seen.get(file)!, target.path]);
+      queue.push(target.path);
+    }
+  }
+  seen.delete(start);
+  return seen;
+}
+
+// ── The rules ─────────────────────────────────────────────────────────────────────────────────────
+
+const ALLOWED_FILES = new Set(['src/contract/types.ts', 'src/core/tax.ts', 'src/core/money.ts', 'src/db/port.ts']);
+const isCatalogue = (p: string): boolean => p.startsWith('src/catalogue/');
+const isCoreSide = (p: string): boolean => /^src\/(?:core|journal|receipt)\//.test(p);
+const isAdmin = (p: string): boolean => p.startsWith('apps/catalogue-admin/');
+const isSalePath = (p: string): boolean =>
+  p === 'src/core/finalise.ts' || p === 'src/core/correction.ts' || p.startsWith('src/journal/');
+const isForbiddenForCatalogue = (p: string): boolean => isSalePath(p) || p.startsWith('src/receipt/');
+
+function allowedForCatalogue(target: Target): boolean {
+  if (target.kind === 'external') return target.id.startsWith('node:');
+  if (target.kind === 'unresolved') return false;
+  return isCatalogue(target.path) || ALLOWED_FILES.has(target.path) || target.path.startsWith('src/format/');
+}
+
+function describeTarget(target: Target): string {
+  return target.kind === 'file' ? target.path : target.kind === 'external' ? target.id : `unresolved ${target.spec}`;
+}
+
+type Rule = 'CORE_REACHES_CATALOGUE' | 'CATALOGUE_ALLOW_LIST' | 'CATALOGUE_REACHES_SALE_PATH' | 'ADMIN_REACHES_SALE_PATH';
+interface Violation { readonly rule: Rule; readonly detail: string }
+
+function violations(graph: Graph): Violation[] {
+  const out: Violation[] = [];
+  for (const file of graph.files) {
+    const direct = graph.edges.get(file) ?? [];
+    if (isCoreSide(file)) {
+      for (const [hit, chain] of reach(graph, file, 'all')) {
+        if (isCatalogue(hit)) out.push({ rule: 'CORE_REACHES_CATALOGUE', detail: chain.join(' -> ') });
+      }
+    }
+    if (isCatalogue(file)) {
+      for (const target of direct) {
+        if (!allowedForCatalogue(target)) out.push({ rule: 'CATALOGUE_ALLOW_LIST', detail: `${file} -> ${describeTarget(target)}` });
+      }
+      for (const [hit, chain] of reach(graph, file, 'runtime')) {
+        if (isForbiddenForCatalogue(hit)) out.push({ rule: 'CATALOGUE_REACHES_SALE_PATH', detail: chain.join(' -> ') });
+      }
+    }
+    if (isAdmin(file)) {
+      const hits = new Map<string, string[]>(reach(graph, file, 'runtime'));
+      for (const t of direct) if (t.kind === 'file' && !hits.has(t.path)) hits.set(t.path, [file, t.path]);
+      for (const [hit, chain] of hits) {
+        if (isSalePath(hit)) out.push({ rule: 'ADMIN_REACHES_SALE_PATH', detail: chain.join(' -> ') });
+      }
+    }
+  }
+  return out;
+}
+
+// ── Tests ─────────────────────────────────────────────────────────────────────────────────────────
+
+describe('the real tree', () => {
+  it('has no boundary violation', async () => {
+    expect(violations(await buildGraph(REPO_ROOT))).toEqual([]);
+  });
+
+  it('the scan actually sees the graph (an empty graph would also be green)', async () => {
+    const graph = await buildGraph(REPO_ROOT);
+    expect(graph.files).toContain('src/catalogue/index.ts');
+    expect(graph.files).toContain('src/core/finalise.ts');
+    const finaliseReaches = reach(graph, 'src/core/finalise.ts', 'runtime');
+    expect(finaliseReaches.has('src/journal/repository.ts')).toBe(true);
+    expect(finaliseReaches.has('src/receipt/render.ts')).toBe(true);
+    // The barrel reaches every catalogue module, and core/tax through vat.ts, at runtime.
+    const barrelReaches = reach(graph, 'src/catalogue/index.ts', 'runtime');
+    for (const m of ['till-view', 'articles', 'seed', 'products', 'modifiers', 'selection', 'vat', 'categories']) {
+      expect(barrelReaches.has(`src/catalogue/${m}.ts`), m).toBe(true);
+    }
+    expect(barrelReaches.has('src/core/tax.ts')).toBe(true);
+    // The catalogue's edge to the port is type-only (see the header), and the walk does see it.
+    expect(graph.edges.get('src/catalogue/till-view.ts')).toContainEqual({ kind: 'file', path: 'src/db/port.ts', typeOnly: true });
+    // No unresolved relative import anywhere (an unresolved edge would be a blind spot).
+    const unresolved = [...graph.edges].flatMap(([file, ts]) => ts.filter((t) => t.kind === 'unresolved').map((t) => `${file}: ${describeTarget(t)}`));
+    expect(unresolved).toEqual([]);
+  });
+
+  it('reads every import form, tells type-only from value, and ignores imports inside comments and strings', () => {
+    const source = [
+      "import type { A } from './a';",
+      'import {',
+      '  b,',
+      "} from '../b.js';",
+      "import { type C1, c } from './c';",
+      "export * from './d';",
+      "export type { E } from './e-types';",
+      "import './e';",
+      "const f = await import('./f');",
+      "import type { G } from './g';",
+      "import { g } from './g';",
+      "// import { x } from './commented';",
+      "/* import y from './block'; */",
+      "const s = 'not an import from ./h';",
+    ].join('\n');
+    expect(importSpecifiers(source).sort((x, y) => x.spec.localeCompare(y.spec))).toEqual([
+      { spec: '../b.js', typeOnly: false },
+      { spec: './a', typeOnly: true },
+      { spec: './c', typeOnly: false },
+      { spec: './d', typeOnly: false },
+      { spec: './e', typeOnly: false },
+      { spec: './e-types', typeOnly: true },
+      { spec: './f', typeOnly: false },
+      { spec: './g', typeOnly: false },
+    ]);
+  });
+});
+
+describe('planted imports turn it red', () => {
+  async function withPlants(plants: Readonly<Record<string, string>>): Promise<Violation[]> {
+    const dir = await mkdtemp(join(tmpdir(), 'catalogue-boundary-'));
+    try {
+      await cp(join(REPO_ROOT, 'src'), join(dir, 'src'), { recursive: true });
+      for (const [path, text] of Object.entries(plants)) {
+        await mkdir(dirname(join(dir, path)), { recursive: true });
+        await writeFile(join(dir, path), text);
+      }
+      return violations(await buildGraph(dir));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('the copied tree is green before planting (so a red below is the plant)', async () => {
+    expect(await withPlants({})).toEqual([]);
+  });
+
+  it('src/core -> src/catalogue, directly', async () => {
+    const found = await withPlants({ 'src/core/planted.ts': "import { getTillView } from '../catalogue/till-view';\nexport const x = getTillView;\n" });
+    expect(found).toContainEqual({ rule: 'CORE_REACHES_CATALOGUE', detail: 'src/core/planted.ts -> src/catalogue/till-view.ts' });
+  });
+
+  it('src/receipt -> src/catalogue, transitively through an innocent file, by a TYPE-only import', async () => {
+    const found = await withPlants({
+      'src/receipt/planted.ts': "export type { Y } from '../format/planted-hop';\n",
+      'src/format/planted-hop.ts': "import type { TillView } from '../catalogue/types';\nexport type Y = TillView;\n",
+    });
+    expect(found).toContainEqual({
+      rule: 'CORE_REACHES_CATALOGUE',
+      detail: 'src/receipt/planted.ts -> src/format/planted-hop.ts -> src/catalogue/types.ts',
+    });
+  });
+
+  it('src/journal -> src/catalogue via a dynamic import', async () => {
+    const found = await withPlants({ 'src/journal/planted.ts': "export const m = () => import('../catalogue/index');\n" });
+    expect(found).toContainEqual({ rule: 'CORE_REACHES_CATALOGUE', detail: 'src/journal/planted.ts -> src/catalogue/index.ts' });
+  });
+
+  it('src/catalogue -> src/core/finalise is outside the allow-list', async () => {
+    const found = await withPlants({ 'src/catalogue/planted.ts': "import { finaliseSale } from '../core/finalise';\nexport const f = finaliseSale;\n" });
+    expect(found).toContainEqual({ rule: 'CATALOGUE_ALLOW_LIST', detail: 'src/catalogue/planted.ts -> src/core/finalise.ts' });
+    expect(found.map((v) => v.rule)).toContain('CATALOGUE_REACHES_SALE_PATH');
+  });
+
+  it('src/catalogue -> src/receipt/render is outside the allow-list, even type-only', async () => {
+    const found = await withPlants({ 'src/catalogue/planted.ts': "import type { ReceiptSource } from '../receipt/render';\nexport type R = ReceiptSource;\n" });
+    expect(found).toContainEqual({ rule: 'CATALOGUE_ALLOW_LIST', detail: 'src/catalogue/planted.ts -> src/receipt/render.ts' });
+  });
+
+  it('src/catalogue -> an unlisted module that is NOT on the sale path is still refused (an allow-list, not a deny-list)', async () => {
+    const found = await withPlants({
+      'src/catalogue/planted.ts':
+        "import { createCounterAllocator } from '../numbering/counter-allocator';\nimport pg from 'pg';\nimport { readFile } from 'node:fs/promises';\nexport const a = [createCounterAllocator, pg, readFile];\n",
+    });
+    expect(found).toContainEqual({ rule: 'CATALOGUE_ALLOW_LIST', detail: 'src/catalogue/planted.ts -> src/numbering/counter-allocator.ts' });
+    expect(found).toContainEqual({ rule: 'CATALOGUE_ALLOW_LIST', detail: 'src/catalogue/planted.ts -> pg' });
+    expect(found.filter((v) => v.detail.includes('node:fs'))).toEqual([]);
+  });
+
+  it('a runtime sale-path reach through an ALLOWED module is caught too', async () => {
+    const found = await withPlants({
+      'src/format/planted-leak.ts': "export * from '../journal/repository';\n",
+      'src/catalogue/planted.ts': "export * from '../format/planted-leak';\n",
+    });
+    expect(found).toContainEqual({
+      rule: 'CATALOGUE_REACHES_SALE_PATH',
+      detail: 'src/catalogue/planted.ts -> src/format/planted-leak.ts -> src/journal/repository.ts',
+    });
+  });
+
+  it('apps/catalogue-admin -> the sale path: directly, type-only, and through a hop; the barrel alone is fine', async () => {
+    const found = await withPlants({
+      'apps/catalogue-admin/main.ts':
+        "import { getTillView } from '../../src/catalogue/index';\nimport { append } from '../../src/journal/repository';\nexport const a = [getTillView, append];\n",
+      'apps/catalogue-admin/types.ts': "import type { FinaliseSaleInput } from '../../src/core/finalise';\nexport type F = FinaliseSaleInput;\n",
+      'apps/catalogue-admin/routes.ts': "export { h } from './hop';\n",
+      'apps/catalogue-admin/hop.ts': "import { recordCorrection } from '../../src/core/correction';\nexport const h = recordCorrection;\n",
+      'apps/catalogue-admin/ok.ts': "import { getTillView, seedCafeProve } from '../../src/catalogue/index';\nexport const ok = [getTillView, seedCafeProve];\n",
+    });
+    expect(found).toContainEqual({ rule: 'ADMIN_REACHES_SALE_PATH', detail: 'apps/catalogue-admin/main.ts -> src/journal/repository.ts' });
+    expect(found).toContainEqual({ rule: 'ADMIN_REACHES_SALE_PATH', detail: 'apps/catalogue-admin/types.ts -> src/core/finalise.ts' });
+    expect(found).toContainEqual({
+      rule: 'ADMIN_REACHES_SALE_PATH',
+      detail: 'apps/catalogue-admin/routes.ts -> apps/catalogue-admin/hop.ts -> src/core/correction.ts',
+    });
+    expect(found.filter((v) => v.detail.startsWith('apps/catalogue-admin/ok.ts'))).toEqual([]);
+  });
+});
+
+describe('the barrel (src/catalogue/index.ts)', () => {
+  it('re-exports none of the @internal helpers of categories.ts (DC-9), and uses no export *', async () => {
+    const categories = await readFile(join(REPO_ROOT, 'src/catalogue/categories.ts'), 'utf8');
+    const internal = [...categories.matchAll(/@internal[^\n]*\n(?:\s*\*[^\n]*\n)*?\s*export\s+(?:async\s+)?function\s+(\w+)/g)].map((m) => m[1]!);
+    expect(internal.sort()).toEqual(['assertSameSet', 'isUuid', 'lockCategory', 'notFound', 'reorderMismatch', 'requireCompany', 'single']);
+
+    const barrel = await import('../../src/catalogue/index');
+    for (const name of internal) expect(Object.keys(barrel), name).not.toContain(name);
+    const barrelSource = await readFile(join(REPO_ROOT, 'src/catalogue/index.ts'), 'utf8');
+    expect(stripComments(barrelSource)).not.toMatch(/export\s*\*/);
+  });
+
+  it('exposes the frozen PLAN §2.4 surface item 4 and the admin consume', async () => {
+    const barrel = await import('../../src/catalogue/index');
+    for (const name of [
+      'getTillView', 'listArticles', 'seedCafeProve', 'SEED_COMPANY', 'validateModifierSelection',
+      'parseDanishPrice', 'formatDanishPrice', 'VAT_CLASSES', 'DEFAULT_VAT_CODE', 'isVatClassCode', 'taxRuleFor',
+      'CatalogueError', 'createCategory', 'listCategories', 'createProduct', 'setVariantPrice', 'addAxis',
+      'createModifierGroup', 'attachModifierGroup', 'setOptionDelta',
+    ]) {
+      expect(Object.keys(barrel), name).toContain(name);
+    }
+    expect(Object.keys(barrel)).not.toContain('newArtId');
+    expect(Object.keys(barrel)).not.toContain('normaliseName');
+  });
+});
