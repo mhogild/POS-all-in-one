@@ -3,6 +3,7 @@
 **Level 2 artifact · ROADMAP item 16 · phase `/plan` · lane `saft` · branch `lane/saft`.** Owner: tech-lead.
 **Written:** 2026-10-01 · **Status:** DoR review 2026-10-01 **PASS-WITH-FIXES** (head `0bcb77e`); all ten fixes applied in place 2026-10-01 (D-200…D-202).
 **Amended 2026-10-04:** §6.1 — S-U-A build-ready spec (J-16…J-27; contract deltas to §4.2 and §4.4 named there, CONTRACT 1.10.0 at merge).
+**Amended 2026-10-04 (2):** §6.2 — A-U-1 articles adapter (J-28…J-33; no contract change) · §6.3 — S-U-6 `journal_event.saft_event_type NOT NULL` (J-34…J-39; CONTRACT 1.11.0 at merge). Both wait for S-U-A on `main` (R-7).
 **Inputs:** `.planning/saft-export/RESEARCH.md` (the facts) · `.planning/lanes/saft/BRIEF.md` ·
 ROADMAP row 16 *Done when* · D-190 (no SPEC; this plan restates the acceptance criteria) ·
 `.planning/LANES.md` R-1…R-8. **Decisions written by this plan:** D-191…D-202.
@@ -347,8 +348,8 @@ numbers + `CONTRACT_VERSION` (bumped at merge time) · `tests/compliance/saft-su
 | **S-U-3** | `saft_basic` (company_id, basic_type, basic_id **UNIQUE per company across types**, predefined, desc) for types 05/12; backfill rule for NULL `transaction_payment.saft_predefined_basic_id` is a refusal, not a guess | BASIC_DESC, ~~PAYMENT_PREDEFINED~~ | `catalogue` if it models tenders / line types — whoever owns the vocabulary owns the rows | ⏳ after S-U-2; re-check catalogue's SPEC → **folded into S-U-A (J-16)**; no `predefined` column and **does not close PAYMENT_PREDEFINED** (J-23, J-24). Re-checked: catalogue (0005) models neither tenders nor line types, so the rows are this lane's |
 | **S-U-4** | `vat_code` (code, rate, desc) — **only if** `catalogue`'s tax model doesn't already carry `vatCode`/`vatDesc` | (optional `vatDesc`) | `catalogue` | ⏳ conditional → **DROPPED (J-17)** |
 | **S-U-5** | `employee`: `first_name`, `sur_name`, `date_of_entry`, `time_of_entry` (or item 5's staff table, whichever item 5 decides) — **personal data: S-3 check before real staff data flows** (D-196) | F-6 | **item 5** — its lane decides the table; this unit may become an adapter | ⏳ item 5 (unchanged, J-18) |
-| **S-U-6** | `journal_event.saft_event_type` **NOT NULL** (F-9), if item 7 hasn't already | — | `o4` (journal migrations) | ⏳ after `o4` trigger merges → **queued behind S-U-A's merge** (J-18): a journal table under `0003`'s triggers is a different risk class; kept isolated |
-| **A-U-1** | Articles **adapter** only: read `catalogue`'s article table into `SaftArticle` | CAT | `catalogue` owns the table | ⏳ catalogue article schema on `main` → **behind catalogue U-C4 `listArticles`** (J-18): the adapter reads through catalogue's reader, never its tables |
+| **S-U-6** | `journal_event.saft_event_type` **NOT NULL** (F-9), if item 7 hasn't already | — | `o4` (journal migrations) | ⏳ after `o4` trigger merges → **queued behind S-U-A's merge** (J-18): a journal table under `0003`'s triggers is a different risk class; kept isolated → build-ready spec **§6.3** (⏳ S-U-A on `main`) |
+| **A-U-1** | Articles **adapter** only: read `catalogue`'s article table into `SaftArticle` | CAT | `catalogue` owns the table | ⏳ catalogue article schema on `main` → **behind catalogue U-C4 `listArticles`** (J-18): the adapter reads through catalogue's reader, never its tables → `listArticles` on `main` (`b9868fb`); build-ready spec **§6.2** (⏳ S-U-A on `main`) |
 | **S-U-A** | **S-U-1 + S-U-2 + S-U-3 in one migration** `0006_saft_master_data.sql` (final number at integration, R-2). Build-ready spec: **§6.1** | F-5, FISCAL_YEAR, PERIODS, BASIC_DESC; F-4 **narrowed** (address + country) | — | ✅ **§6.1 DoR** (pending the independent plan check named there) |
 
 After all of them, AC-16.4's expected gap set is empty except `SOFTWARE_COMPANY_NAME` (the human's)
@@ -622,6 +623,242 @@ independently (J-22); `company` absent still fires both. (b) `PAYMENT_PREDEFINED
 | 11xxx / 13xxx | unchanged: `predefinedBasicID` on 11/13 rows, from the S-5 mapping | ✅ not touched by S-U-A |
 | `country` / `taxRegistrationCountry` | ISO 3166-1 alpha-2 value, not a code-list pointer | ✅ |
 | `fiscalYear` | a String9 **label** the operator declared, never computed | ✅ J-19 |
+
+### 6.2 A-U-1 — articles adapter, build-ready spec (amendment 2026-10-04, tech-lead; decisions J-28…J-33)
+
+**One coder, one worktree, branch `lane/saft-au1`, cut from `main` after S-U-A has merged (R-7).**
+It builds on S-U-A's `productionMasterData(db, req, software)` signature. No migration, no schema,
+**no contract change** (J-33). It closes gap `CAT` for every journal `art_id` that the catalogue knows.
+
+#### 6.2.1 Facts checked (2026-10-04, `main` `e8ab8ab`)
+
+- **Import boundary allows it.** `tests/catalogue/import-boundary.test.ts` has three rules: (1)
+  `src/core/`, `src/journal/` and `src/receipt/` never reach `src/catalogue/`; (2) the catalogue's
+  **own** outbound imports are allow-listed; (3) the admin cannot sell. None of them governs
+  `src/export/ → src/catalogue/`. No file under `src/core|journal|receipt` imports `src/export/`
+  (grep, 0 hits), so this edge cannot make the core reach the catalogue transitively. `listArticles`
+  and `ArticleRow` are on the frozen barrel (`src/catalogue/index.ts`; the barrel test pins `listArticles`).
+- **What `listArticles(db, companyId)` returns** (`src/catalogue/articles.ts`): one row per variant
+  (`'V'`+32 hex) and per modifier option (`'M'`+32 hex). **Archived and superseded rows are included**,
+  and nothing is ever deleted (AC-6). Fields: `artId`, `kind`, `description` (current, not
+  historical), `categoryId`/`artGroupId` (null for options), `createdAt: Date`, `archived`. A
+  non-uuid company returns `[]`. It reads through the given `Db` with plain `SELECT`s whose text
+  contains `name` (`p.name`, `a1.name`, `o.name`).
+- **`artID` is the journal's own pointer.** The till writes the variant's or option's `artId` into the
+  line verbatim. Proof: catalogue D-157/D-160; `tests/catalogue/real-sale.test.ts:142-143` (an option
+  line carries `M…`) and `:201-207` (the `transaction_line.art_id` read back equals what was sold).
+  Correction lines inherit `art_id` from the original (`src/core/correction.ts:789`).
+- **`createdAt` is a real first-entry instant.** Every catalogue `created_at` is `DEFAULT now()`
+  (`0005`). No service sets it, and `pos_app`'s column grants exclude it (`0005` comment at :194,
+  D-365). So it is never invented (O-1).
+- **`artGroupID` is a pointer, not free text.** TD v1.5.3 §3.18 says: *"Article group ID. Refers to the
+  group. Description of the code MUST be stated in 'basics'"* (basicType **04**, Code list v1.3.0 §2).
+  The XSD has **no keyref** for it (keys/keyrefs `SAF-T.xsd:1146-1247`), and v1.0.9 does **no**
+  relation check on it (`Article.group_id` is read and never resolved). So a dangling `artGroupID`
+  would pass **both** gates silently. The writer emits no `04` basics (`BASIC_TYPE` is a closed union).
+- **The assembler already emits only referenced articles** (`assemble.ts:529-540`): it walks the
+  window's line `artId`s, looks each one up in `master.articles`, and reports a miss as gap `CAT`
+  (`artID <id>`, owner `catalogue`). The XSD `articles 1..1 / article 1..U` rule stays the
+  assembler's existing check (`:438`).
+
+#### 6.2.2 Decisions
+
+| J | Decision | Why / alternative | Conf. | Reversal cost |
+|---|---|---|---|---|
+| **J-28** | **Compose inside `productionMasterData`**, which calls `listArticles` imported from the barrel `../catalogue` (`src/catalogue/index.ts`), never from a deep path. It passes `appendOnly(db)` as the handle. `src/export/` holds **no** `catalogue_` SQL of its own. | The boundary permits the edge (§6.2.1). Production composition stays in one function. Alt: the caller composes (`exportSaft`'s caller merges articles in). Rejected: every caller would re-implement it, and `productionMasterData` would stay knowingly incomplete. | high | low |
+| **J-29** | **The map holds all of the company's articles** (archived and superseded included), keyed by `artId`. The **file** holds only referenced ones (assembler, unchanged). An `art_id` with no catalogue article is still gap `CAT` for that id, owner `catalogue`, unchanged. Zero rows means `articles` is **absent**, not an empty map, so AC-16.11's `{ software }` still holds on an empty DB. | TD §3.17/§3.18: "articles in ctLine for the selection period … not necessary to include all". D-196's minimisation applies to the file, and the file is unchanged. Alt: pre-filter by the window's `art_id`s. Rejected: that is a second journal read outside `exportSaft`'s `REPEATABLE READ`, and it saves nothing a catalogue's size justifies. Residue: master data is read outside that transaction. Articles are never deleted and ids never change, so the only race (a sale on a brand-new article between the two reads) yields gap `CAT`. That fails safe; re-run the export. | high | low |
+| **J-30** | **Mapping is a pure function** `toSaftArticle(row: ArticleRow): SaftArticle`, internal to `production-master-data.ts` (exported for its test only). Fields: `artID` = `row.artId` **verbatim**. `dateOfEntry` = `copenhagenRendering(row.createdAt).transDate`: the Copenhagen calendar date, never `toISOString().slice(0,10)`. `artDesc` = `row.description` **verbatim**: no trim, no truncation (an over-long value is the serializer's `LENGTH_EXCEEDED` refusal, never a cut). `artGroupID` is **never set** (J-31). Two rows with one `artId` → plain `Error` naming it (the `artIDKey` XSD key; unreachable under catalogue's UNIQUE + disjoint prefixes, but fail-closed). | `artID` and `dateOfEntry` are facts (§6.2.1). **Stated limitation:** `artDesc` is the **current** name (catalogue D-162/D-167: names have no history), so a re-export of an old window shows today's name. **Advisor candidate S5-10** (with S5-9's address question; not a stop). Each line keeps its own sold `description` in the journal. `cashTransLineDescr` could carry it, but that element is deliberately not modelled (§4 seam). | high (artID, date) · med (artDesc) | low |
+| **J-31** | **`artGroupID` is omitted** on every article. Emitting it needs a `basicType 04` row per group with a `basicDesc` (the category name, via the barrel's `listCategories(…, { includeArchived: true })`), a new `BASIC_TYPE` member and a new `SaftMasterData` field. That is a **contract widening**, deferred to the unit that needs groups: item 7 (`eventReport/reportArtGroups`) or item 4 (`ctLine/artGroupID`). | The element is optional (`minOccurs=0`). A pointer with no `basic` row breaks TD's MUST and AC-16.6's "resolves in the same file". Neither gate would catch it (§6.2.1), so the omission is the only safe default. Alt: emit it now and widen the contract. Rejected: no AC needs it, and "prefer not to widen". | high | low (additive) |
+| **J-32** | **The production SQL spy is narrowed, not dropped.** `production-gaps.test.ts` today forbids `\bname\b` in **every** statement `productionMasterData` issues, and `listArticles`' statements contain `name`. New rule: (a) no statement names `employee` (unchanged; the real PII guard); (b) `\bname\b` is allowed only in a statement that names a `catalogue_` table; (c) a static check finds no `catalogue_` literal anywhere under `src/export/`. | The rule's intent is "`employee.name` is never read" (D-196, D-201). Catalogue names are product names, not personal data. Alt: hand `listArticles` an unspied handle. Rejected: that hides SQL from the spy. | high | trivial |
+| **J-33** | **No contract change.** `SaftMasterData.articles` and `SaftArticle` already exist (§4.2), and the signature is S-U-A's. No `CONTRACT_VERSION` bump: production is still gaps-only (F-6, SOFTWARE_COMPANY_NAME, PAYMENT_PREDEFINED). *(DoR fix 3)* `CONTRACT.md` gets **one current-state sentence** in the `productionMasterData` text: it now also reads the company's catalogue articles via `listArticles` (catalogue barrel), so the export depends on `src/catalogue/`. No changelog paragraph. The behaviour is also documented in `production-master-data.ts`'s header table and in `SAFT-SUFFICIENCY.md`. | Alt: a 1.11.x bump. Rejected: no type, signature or schema changes. | med-high | trivial |
+
+#### 6.2.3 Files
+
+**Changed:** `src/export/production-master-data.ts` (adds `toSaftArticle`, adds the `listArticles` call, and a header-table row: "`listArticles` (catalogue barrel) → `articles` → absent when zero rows") · `tests/export/production-gaps.test.ts` (J-32 spy) · `tests/export/production-master-data.test.ts` (AC-16.15/16) · `tests/export/fixtures/TEST-ONLY-signed-journal.ts`, **additively**: `buildSignedJournal` takes an optional hook that creates catalogue articles **through the catalogue's public services** (never an `INSERT` into a `catalogue_` table) on the same DB **before** the sales and returns the `artId`s to put on the lines. The default (no hook) keeps `COFFEE`/`BUN` byte-identical, so S-U-A's expectations do not move · `docs/SAFT-SUFFICIENCY.md` + `tests/compliance/saft-sufficiency.test.ts` (§6.2.5) · `docs/CONTRACT.md` (one current-state sentence, J-33; no version bump).
+**New:** `tests/export/articles-adapter.test.ts` (AC-16.15, pure) · `tests/export/end-to-end-catalogue-articles.test.ts` (AC-16.17, gates A+B).
+**Not touched:** any migration, `src/catalogue/**` and its tests (catalogue lane's files), `src/export/assemble.ts`, `src/export/types.ts`, `src/contract/types.ts`, `docs/ERD.md`, `.github/workflows/*`, `package.json`.
+
+#### 6.2.4 Acceptance criteria (spec-ref: AC-16.2, AC-16.3, AC-16.4, AC-16.6 + new AC-16.15…16.18)
+
+| AC | Criterion | Falsified by |
+|---|---|---|
+| **AC-16.15** | Pure mapping (`toSaftArticle` over hand-built `ArticleRow`s): `artID` equals `artId` byte for byte. `dateOfEntry` is the **Copenhagen** date: `2026-06-01T22:30:00Z` → `2026-06-02` (CEST), `2026-01-15T23:30:00Z` → `2026-01-16` (CET), `2026-06-01T21:59:59Z` → `2026-06-01`; DST-transition days: `2026-03-28T22:59:59Z` → `2026-03-28`, `2026-03-29T01:00:00Z` → `2026-03-29`, `2026-10-25T00:30:00Z` → `2026-10-25`. `artDesc` equals `description`, including a 326-character one, untrimmed. The result has **no** `artGroupID` key, for a variant row whose `artGroupId` is non-null and for an option row. Two `ArticleRow`s with one `artId` → `Error` naming it. | Any field differs, a UTC date appears, `artGroupID` is present, or a duplicate passes. |
+| **AC-16.16** | Production, both legs. A catalogue-backed signed journal holds: a **variant** line; an **option** line (`M…`); a variant **archived after** its sale; the **superseded base variant** of a product sold before `addAxis`; a **correction** line inheriting an `art_id`; and one line with `artId` `GHOST` (in no catalogue). The gap list then contains **exactly one** `CAT` (`artID GHOST`, owner `catalogue`). `master.articles` has exactly `listArticles(db, company).length` entries. Company B's articles (seeded in the same DB) are absent. On an **empty** catalogue, `articles` is absent, and AC-16.11 / AC-16.12 hold **unchanged** (CAT ×2 `BUN`/`COFFEE`). | Any other CAT, a missing CAT for `GHOST`, a B article in A's map, or an S-U-A expectation moved. |
+| **AC-16.17** | XML from catalogue articles. Inputs: S-U-A's DB master seed, the catalogue-backed journal **without** `GHOST`, TEST-ONLY employees + software name, `paymentPredefined: true`. Result: `kind: 'xml'`. **Gate A** valid. **Gate B** (CI): zero findings outside the D-199 allow-list (in particular no `NO_RELATION_TO_ARTICLES_FOUND`), and `networkAttempts=[]`. **Provenance:** each `article/artDesc` equals the catalogue `description` and matches no `TEST-ONLY-master-data.ts` label. `count(//article) = count(distinct //ctLine/artID)`: an **unsold** catalogue article seeded in the test is absent from the file. `count(//article/artGroupID) = 0`. | Gate failure, a fixture label, an unsold article in the file, or any `artGroupID`. |
+| **AC-16.18** | Hygiene: J-32 (a)–(c). `npm run lint:append-only` green. AC-16.6 XPath and AC-16.7 grep green (no `1xxxx` literal in `production-master-data.ts`, comments included). `tests/catalogue/import-boundary.test.ts` green, unedited. `tsc` clean. | Any of them red, or the boundary test edited. |
+
+#### 6.2.5 Drag-along (same unit)
+
+1. `docs/SAFT-SUFFICIENCY.md` §6.1 row 12 `articles`: drop the leading `GAP — **F-4**;`. Carried by
+   `catalogue_variant.art_id` + `catalogue_modifier_option.art_id` (`0005`), read via `listArticles`
+   (item 16 A-U-1). Both columns are `NOT NULL`, so the nullable-mandatory check stays green with no
+   register entry. Run the "every mandatory element is carried" resolver against it.
+2. **F-4 narrows again; it does not close.** Rewrite its row, don't delete it: what remains is the
+   nullable `company.tax_registration_country` only. Its Route cell loses "`articles` via A-U-1". The
+   "F-4, F-6, F-7 and F-9 remain open" prose and the S-U-A paragraph get the same edit. The pinned
+   resolved list in `saft-sufficiency.test.ts` is **unchanged** (F-4 stays in §5).
+3. `production-master-data.ts` header: `articles` moves from "stays ABSENT" to the read table.
+4. `tests/export/production-gaps.test.ts`: the expected set is **unchanged**, because the fixture's
+   `BUN`/`COFFEE` are not catalogue ids. Only J-32 changes there.
+5. The AC-16.4 wording in §1 is not edited. Its expected set is pinned by the test, and CAT still
+   appears for non-catalogue ids.
+
+#### 6.2.6 Tests, gates, verifier smoke
+
+- **Local:** `npx tsc --noEmit`; `npx vitest run tests/export tests/catalogue tests/compliance` on PGlite; `npm run lint:append-only`.
+- **CI:** both legs green on the exact head (the PG leg runs `listArticles` as `pos_app`, whose catalogue `SELECT` grant is D-362's); gate B **executed**. A PGlite-only green is **unproven**.
+- **Review:** independent `agent-team:code-reviewer`. Focus: no `catalogue_` SQL in `src/export/`; import from the barrel only; no `artGroupID`; no default or invented date; the spy narrowed exactly per J-32; §1 tripwire (read-only, no route, no write path).
+- **Verifier smoke (real artifact):** fresh worktree, `npm ci`. A script (not the tests) creates a catalogue through the public services (`seedCafeProve` or `createProduct` + `addAxis` + `createModifierGroup`) for the fixture company, finalises ≥ 2 sales with variant and option lines plus one `GHOST` line, and seeds S-U-A master data via the owner. Then: (1) compose `productionMasterData` → `exportSaft` (with `PENDING_ADVISOR_MAPPING`) and print **its** `gaps` (gaps come from `exportSaft`/`assembleSaft`, not from `productionMasterData`); it must be `CAT GHOST` + F-6 + SOFTWARE_COMPANY_NAME + PAYMENT_PREDEFINED (as `paymentPredefined: false` writes). (2) Without `GHOST`, compose with TEST-ONLY employees/software → write the **kept** file. Open it, read `articles`: ids `V…`/`M…`, `artDesc` equal to the catalogue names, dates = Copenhagen creation dates, no `artGroupID`, no unsold article. (3) Gate A by a fresh invocation; gate B locally if the venv installs, else "gate B locally unproven — CI run `<id>`".
+
+#### 6.2.7 Definition of Ready — tech-lead verification
+
+| Item | State |
+|---|---|
+| Testable AC | ✅ AC-16.15…16.18, each with a falsifier |
+| Four risks | value/viability: statutory, closes CAT (D-64, D-109) · usability: nil (no UI) · feasibility: in-process call to a merged, CI-proven reader; no external integration, so no spike is owed |
+| Out of scope stated | ✅ `artGroupID` / `04` basics (J-31) · historical `artDesc` (J-30, S5-10) · `cashTransLineDescr` · catalogue files |
+| Sequencing | ⏳ **S-U-A merged to `main`** (R-7). `listArticles` ✅ on `main` (`b9868fb`) |
+| Contract stub | ✅ none needed (J-33) |
+| Escalation | ✅ none. Catalogue names are business master data, not personal data; read-only; no route. **Advisor candidate S5-10** (lane lead adds it to B-saft-1, non-blocking) |
+| PLAN reviewed | ⏳ **an independent plan check of §6.2 is still owed** before assignment |
+
+**Verdict: READY once S-U-A is on `main` and the independent plan check passes.**
+
+#### 6.2.8 Self-review — pointer vs code
+
+| Mention | Element holds | Checked |
+|---|---|---|
+| `article/artID` = `ctLine/artID` | a **pointer target**: catalogue `V…`/`M…`, never a code | ✅ the `artIDKey`/`ctlArtIDRef` keyref resolves in-file |
+| `article/artGroupID` | would be a **pointer** to a `basicType 04` `basicID` | ✅ omitted (J-31): no `04` row exists to point at |
+| `basicType 04` | Code-list value (Article Group codes, no predefined domain) | ✅ not emitted |
+| any `1xxxx` | none in A-U-1; `production-master-data.ts` holds none (AC-16.7) | ✅ |
+
+### 6.3 S-U-6 — `journal_event.saft_event_type NOT NULL`, build-ready spec (amendment 2026-10-04, tech-lead; decisions J-34…J-39)
+
+**One coder, one worktree, branch `lane/saft-su6`, cut from `main` after S-U-A has merged (R-7).**
+This is the lane's one open schema branch. Migration `0007_journal_event_saft_event_type_not_null.sql`
+(the next number after S-U-A's `0006`; final number at integration, R-2). It closes **F-9**.
+
+#### 6.3.1 Facts checked (2026-10-04)
+
+- **Production writers: one function, two callers.** `INSERT INTO journal_event` appears in `src/` only
+  at `src/journal/repository.ts:110` (`append`), which binds `event.saftEventType ?? null` (`:130`).
+  The input type makes it optional (`JournalEventInput.saftEventType?: string | null`, `:78`). Callers:
+  `src/core/finalise.ts:1874-1889` sets `saftEventType: kind.eventType` for sales **and** corrections
+  (`recordCorrection` issues only `SELECT`s and appends through the finaliser's path,
+  `correction.ts:78-79`). `src/core/replay.ts:604-617` copies `event.saft_event_type` verbatim
+  (`JournalEventRow.saft_event_type: string | null`, `:94`). No other `src/`, `apps/` or `tools/`
+  writer exists. **So no production writer leaves it NULL today.** The gap is that nothing *forces* a
+  future writer (item 7) to set it.
+- **Test writers leave it NULL — the blocker this unit must clear.** Omitting it via `append`:
+  `tests/core/correction-refusals.test.ts:502`; **`tests/journal/helpers.ts:91` `anEvent()`** (no `saftEventType`), shared by `tests/journal/repository.test.ts` (`:48` asserts the NULL default), `tests/journal/append-only.test.ts`, `tests/journal/db-immutability.test.ts` and `tests/db/role-separation.test.ts`. Raw SQL without the column: `tests/db/migrate.test.ts:131-136`
+  (`insertEvent`; its CHECK-refusal tests at `:361-373` would start failing `23502` before `23514`,
+  because NOT NULL is checked first); `tests/db/migration-0002.test.ts:87-92, :129-136, :423-428,
+  :803-810` (including the "MIGRATES a 0001 database holding … event rows" test, `:910-917`, which
+  migrates a NULL row through to latest and **will hit the new refusal**); `tests/receipt/fixture.ts:268`;
+  `tests/numbering/counter-allocator.test.ts:158`; `tests/signing/chain.test.ts:297`;
+  `tests/signing/helpers/journal-fixture.ts:207`. **Not writers:** `tests/journal/append-only.test.ts`
+  and `lint.test.ts` strings (guard inputs); `tests/support/reset-schema.test.ts:304-305` (its own
+  one-column table).
+- **`0003`'s triggers do not fire.** They are `BEFORE UPDATE OR DELETE` (row) and
+  `BEFORE UPDATE OR DELETE OR TRUNCATE` (statement) (`0003:22-27`). `ALTER COLUMN … SET NOT NULL`
+  scans the table and writes no row, so neither trigger fires. **No DISABLE/ENABLE pair is needed, and
+  none is allowed.** Migrations run as `pos_owner`, the table owner (`0004:3-4`), so the ALTER is
+  permitted. `0004`'s grants are untouched: column privileges don't change, and no table is new.
+- **Both migration parsers already model the exact form** `ALTER TABLE journal_event ALTER COLUMN
+  saft_event_type SET NOT NULL`: `saft-sufficiency.test.ts` `applyAlters` and `field-contract.test.ts:233`.
+  Any other spelling (`ONLY`, `IF EXISTS` on the column) throws `unmodelled ALTER TABLE`.
+- **Precedent for refusing a populated DB:** `0002` §0 (D-87) uses plain-SQL `CAST(<message> ||
+  count(*) AS integer) … HAVING count(*) > 0`, not `DO $$`. The cast must not be constant-folded.
+  Migrations run one transaction per file (`db/migrate.ts:38, :80`), so a refusal rolls the whole
+  file back.
+
+#### 6.3.2 Decisions
+
+| J | Decision | Why / alternative | Conf. | Reversal cost |
+|---|---|---|---|---|
+| **J-34** | **The migration is two statements and nothing else:** §0, a preflight in `0002` §0's shape; §1, `ALTER TABLE journal_event ALTER COLUMN saft_event_type SET NOT NULL;` (the exact modelled form). No `DO`, no `UPDATE`/`DELETE`/`TRUNCATE`, no `DISABLE`/`ENABLE TRIGGER`, no `DROP`, no grant. Idempotent (`SET NOT NULL` on a NOT NULL column is a no-op; the preflight finds nothing). | The triggers don't fire (§6.3.1), so touching them would only open a window in O-4's control. Alt: `ADD CONSTRAINT … CHECK (saft_event_type IS NOT NULL) NOT VALID` + `VALIDATE`. Rejected: the parsers attach it as a CHECK, not `notNull`, so F-9's register check would still see a nullable column. | high | low before merge; afterwards a `DROP NOT NULL` migration |
+| **J-35** | **A NULL row refuses the migration loudly; nothing is backfilled.** Preflight: `SELECT CAST('saft_event_type NOT NULL (item 16 S-U-6, F-9) refused: journal_event holds ' \|\| count(*) \|\| ' row(s) with NULL saft_event_type; no backfill: see PLAN §6.3' AS integer) FROM journal_event WHERE saft_event_type IS NULL HAVING count(*) > 0;` The message is **number-free**, so a renumber does not touch it. | Any backfill (e.g. `= event_type`) is an `UPDATE` of an append-only bookkeeping row. That needs the owner's DISABLE/ENABLE pair, an irreversible change to the record. **If a real database ever hits this refusal, that is an `ESCALATION.md` §1 stop (S-4: irreversible), not a coder's call.** Today no deployed DB exists, and every 2b writer has populated the column since U-4b. Alt: let plain `SET NOT NULL` fail with `23502`. Rejected: its message names neither the cause nor the rule. | high | nil |
+| **J-36** | **The type mirrors the constraint.** `JournalEventInput.saftEventType` becomes a required `string`, and `JournalEventRow.saft_event_type` becomes `string`, so a future writer (item 7) fails `tsc` before it fails `23502`. `finalise.ts` and `replay.ts` compile unchanged. Replay of a source event with NULL (only from an un-migrated source) fails `23502` inside replay's single transaction and rolls back whole. **No new replay refusal code.** **Contract change → CONTRACT 1.11.0, numbered at merge (R-2):** a `journal_event` column (CONTRACT §3) and the U-1 `append` input type both change. **Breaking** for callers that omit the field; today those are tests only. | Alt: DB-only enforcement. Rejected: F-9's point is that nothing *forces* the next writer, and a compile error is the earliest force. | high | low |
+| **J-37** | **`assemble.ts`'s NULL branch stays as is** (`:771-774`: gap `S5_MAPPING`, owner `saft-schema`, behaviour unchanged). Only its comment changes: "unreachable from a database migrated past S-U-6; kept fail-closed because `SaftSourceEvent.saftEventType` is a frozen seam type and a hand-built snapshot can still carry null". Its test keeps running, renamed to say so. `SaftSourceEvent.saftEventType` stays `string \| null`. | Narrowing the seam type re-opens U-2b/U-2c/U-2e under §5's seam rule, which costs a lot for zero behaviour. Alt: remove the branch + narrow the seam when the seam next re-opens for another reason (noted here as the trigger). | med-high | trivial |
+| **J-38** | **Sequencing.** S-U-6 and A-U-1 can **build in parallel** once S-U-A is on `main`. A-U-1 touches no schema, and S-U-6 is the lane's single schema branch. Shared files: `SAFT-SUFFICIENCY.md` + its test (different rows). **Integrate A-U-1 first; S-U-6 rebases and integrates alone** (schema, D-213). Item 7 is not on the critical path: its future writers go through `append` and get J-36's compile error. | `o4` is closed. This unit changes no trigger, grant or role, so O-4's state is untouched (still OPEN, unchanged). | high | nil |
+| **J-39** | **Escalation screen (both units): no S-1…S-6 stop.** A-U-1 is a read-only adapter over business master data (product names, not PII), with no route. S-U-6 rewrites no row and touches no trigger, grant or credential. Its only §1 exposure is J-35's hypothetical backfill, which is stated as a stop, never as a coder's option. | — | high | nil |
+
+#### 6.3.3 The migration — `db/migrations/0007_journal_event_saft_event_type_not_null.sql`
+
+The header follows `0006`'s style: purpose (F-9), and a **renumber-site list**: file name + header line
+2; `tests/db/migrate.test.ts` both applied lists + count `7n`; `tests/db/role-separation.test.ts` 7d
+count `7n`; `docs/ERD.md` (header "checked against", `journal_event` column note, Provenance);
+`docs/CONTRACT.md` ("In code" list, §3 `journal_event` row, 1.11.0 paragraph);
+`docs/SAFT-SUFFICIENCY.md` `saft-resolved` cite `0007 §1`. Then the rules: plain SQL, idempotent, no
+row inserted/updated/deleted, no trigger touched, PGlite and PG 17 byte-identical. Body, normative
+(comments may be added):
+
+```sql
+-- §0 · refuse a journal holding an event with NULL saft_event_type — never backfill (J-35).
+SELECT CAST('saft_event_type NOT NULL (item 16 S-U-6, F-9) refused: journal_event holds '
+            || count(*) || ' row(s) with NULL saft_event_type; no backfill: see PLAN §6.3' AS integer)
+  FROM journal_event
+ WHERE saft_event_type IS NULL
+HAVING count(*) > 0;
+
+-- §1 · F-9 — SAF-T event/eventType is M 1..1 (XSD v1.0.4 :348).
+ALTER TABLE journal_event ALTER COLUMN saft_event_type SET NOT NULL;
+```
+
+#### 6.3.4 Acceptance criteria (spec-ref: AC-16.1/16.2 unchanged + new AC-16.19…16.24)
+
+| AC | Criterion | Falsified by |
+|---|---|---|
+| **AC-16.19** | Schema, both legs: `information_schema.columns.is_nullable = 'NO'` for `journal_event.saft_event_type`. An insert omitting it is refused `23502`, as `pos_app` on the PG leg and on PGlite. The same insert with it succeeds. Re-executing the raw file on a migrated DB is a no-op. | Nullable, an insert without it accepted, or a re-run error. |
+| **AC-16.20** | Refusal, both legs. A DB migrated through `0006` only (temp dir holding `0001`…`0006`, the `db0001()` pattern) gets one event with NULL `saft_event_type` and one with it set. `migrate(db)` then **rejects** with a message containing `saft_event_type`, `1 row(s)` and `no backfill`. Afterwards: `0007` is absent from `schema_migrations`, the column is still nullable, and the NULL row is **still NULL**, byte-identical. With the same two rows but none NULL, it migrates and both rows are unchanged. | Migration succeeds, any row changed, or a partial apply. |
+| **AC-16.21** | Immutability untouched, both legs. After `0007`, both `journal_event` triggers have `pg_trigger.tgenabled = 'A'`. `tests/journal/db-immutability.test.ts` and `tests/db/role-separation.test.ts` are green with **no** `PRIVILEGE_MATRIX` change (7d count `7n`). The migration file contains none of `UPDATE`, `DELETE`, `TRUNCATE`, `DISABLE`, `ENABLE`, `DROP`, `GRANT`, `REVOKE`, `DO`, matched as **whole words, case-insensitive** (`/(?:…)/i`) over the **comment-stripped** body (a static test). | A trigger not `A`, a matrix edit, or a forbidden token. |
+| **AC-16.22** | Writers. `JournalEventInput.saftEventType: string` (required) and `JournalEventRow.saft_event_type: string`. A typecheck fixture (`@ts-expect-error` on an `append` call without it) proves the omission fails `tsc`. Finalise, correction and replay suites green on both legs, and every finalised/corrected/replayed event has `saft_event_type = event_type` (extend `finalise.test.ts:162-174`'s assertion to corrections and to replay's output). The **full** suite is green on both legs, which proves no raw test writer still leaves it NULL. | `tsc` accepts the omission, a suite red, or any event written NULL. |
+| **AC-16.23** | `SAFT-SUFFICIENCY`. **F-9 closes:** it leaves §5 and enters `saft-resolved` with cite `0007 §1` and a schema tie (`journal_event.saft_event_type` `notNull === true` in the parsed model). The §5.2 register row `eventType on event` is removed. The hard-coded `it.todo('event/eventType [M] — F-9 …')` (`saft-sufficiency.test.ts:975`) is removed. The pinned resolved list becomes `['F-1','F-2','F-3','F-5','F-8','F-9']`. "A mandatory element never rests on a nullable column" is green with no register entry for `eventType`. | Any of those tests red, or F-9 still in §5. |
+| **AC-16.24** | Export unchanged. AC-16.4 / AC-16.11 / AC-16.12 gap sets identical; gates A+B on the existing end-to-end files still pass (CI); `assemble.test.ts`'s NULL-pointer test still passes, renamed per J-37; `tsc` clean; `npm run lint:append-only` green. | Any gap set moved, a gate red, or the guard removed. |
+
+#### 6.3.5 R-2 drag-along — every site, same unit
+
+1. **Migration header** renumber-site list (§6.3.3). *Re-grep for the old number and the count.*
+2. `tests/db/migrate.test.ts`: both applied lists + `0007_journal_event_saft_event_type_not_null`; count `7n`; `insertEvent` (`:131`) supplies `saft_event_type` (= the event type), so its CHECK tests still see `23514`. `EXPECTED_TABLES` is unchanged.
+3. `tests/db/role-separation.test.ts`: 7d count `7n`; no `PRIVILEGE_MATRIX` change. It also consumes `anEvent()` (item 5), so it goes green only once `helpers.ts` is fixed.
+4. `tests/db/migration-0002.test.ts`: every journal_event insert that later migrates to latest supplies `saft_event_type`, as a 2b-era writer did (`0001` already has the column). The "REFUSES … rolls back" tests stop at `0002` and are unaffected. The AC-16.20 test goes in a **new** file, `tests/db/migration-saft-event-type.test.ts`, which finds the migration by its `_saft_event_type_not_null.sql` suffix, never by number.
+5. Remaining test writers (§6.3.1): **`tests/journal/helpers.ts:91` `anEvent()` sets `saftEventType`** (= `eventType`); its four consumers (`repository`, `append-only`, `db-immutability`, `role-separation`) are re-run; `tests/journal/repository.test.ts` ( `:48`'s NULL-default assertion becomes "omitting it is a type error and a `23502`"), `tests/core/correction-refusals.test.ts:502`, `tests/receipt/fixture.ts:268`, `tests/numbering/counter-allocator.test.ts:158`, `tests/signing/chain.test.ts:297` (its expected refusal must still be the chain `UNIQUE`, so supply the column), `tests/signing/helpers/journal-fixture.ts:207`. **The coder re-greps** `INSERT INTO journal_event` (multi-line, `-U`) and `append(` and reports the final list. The full-suite run is the proof (AC-16.22).
+6. `src/journal/repository.ts`: the two types (J-36); `append` binds `event.saftEventType` with no `?? null`. `src/core/replay.ts` gets no change beyond what `tsc` demands (expected: none).
+7. `src/export/assemble.ts` comment + `tests/export/assemble.test.ts` test name (J-37). Nothing else in `src/export/`.
+8. `docs/ERD.md`: `journal_event.saft_event_type` marked NOT NULL (diagram + table), `0007` named (`field-contract.test.ts` requires every migration file named), and the "checked against" line. Table count unchanged; **five** mermaid fences kept.
+9. `docs/CONTRACT.md`: the §3 `journal_event` row (`saft_event_type` NOT NULL, `0007`). Current-state sentences that say it is nullable get updated; historical changelog paragraphs stay. A **Changed in 1.11.0** paragraph says plainly that it **breaks** callers of `append` that omit `saftEventType` (tests only today). `src/contract/types.ts` `CONTRACT_VERSION = '1.11.0'`. Both are renumbered at merge.
+10. `docs/SAFT-SUFFICIENCY.md` + its test per AC-16.23. The F-9 finding row moves to §5.4 with its "why it existed" text, and the "F-4, F-6, F-7 and F-9 remain open" prose is updated.
+11. **Not touched:** `0001`–`0006`, `0003`'s triggers, `0004`'s grants, `.github/workflows/*`, `package.json`, `src/export/types.ts`.
+
+#### 6.3.6 Tests, gates, verifier smoke
+
+- **Local:** `npx tsc --noEmit`; `npx vitest run` (**full suite**, PGlite: the writer inventory is only proven whole-suite); `npm run lint:append-only`.
+- **CI:** both legs green on the exact head. On the PG leg, the migration runs as `pos_owner` and the app as `pos_app` (AC-16.19/16.21 are real only there for role semantics). Gate B **executed**. PGlite-only green is **unproven**.
+- **Review:** independent `agent-team:code-reviewer`. Focus: the migration is exactly §6.3.3 (two statements, forbidden-token list); no trigger or grant touched; no backfill anywhere, tests included (no `UPDATE journal_event` in any new test); the type narrowing; drag-along completeness; §1 tripwire (journal-table DDL, so confirm no immutability window).
+- **Verifier smoke (real artifact):** fresh worktree, `npm ci`. Script, not the tests: (1) build a PGlite DB through `0006` from a temp dir, write one NULL event via the owner, run `migrate` → print the refusal text, and confirm the row is still NULL and `0007` unrecorded; (2) on a fresh DB, `migrate` → `\d`-equivalent query shows `is_nullable = NO`, both triggers `tgenabled = 'A'`; (3) finalise a sale and record a correction → `SELECT event_type, saft_event_type FROM journal_event` shows them equal, none NULL; (4) re-run the existing end-to-end export → gate A valid on the kept file; gate B via CI run `<id>`.
+
+#### 6.3.7 Definition of Ready — tech-lead verification
+
+| Item | State |
+|---|---|
+| Testable AC | ✅ AC-16.19…16.24, each with a falsifier |
+| Four risks | value/viability: statutory (`event/eventType` M 1..1), closes F-9 · usability: nil · feasibility: `SET NOT NULL` under `0003`'s triggers reasoned from the trigger definitions (UPDATE/DELETE/TRUNCATE only). **Not spiked**: the unit's first local run and its first PG 17 push are the proof (AC-16.21). Risk low, failure loud |
+| Out of scope stated | ✅ `journal_event.saft_predefined_basic_id` (stays nullable, §7 proposal not landed) · seam narrowing (J-37) · replay refusal code (J-36) · any backfill (J-35) |
+| Sequencing | ⏳ **S-U-A merged to `main`** (R-7); one open schema branch in this lane |
+| Contract stub | ✅ the delta is two type edits + one column, specified exactly (J-36); no stub unit |
+| Escalation | ✅ none (J-39); a real-DB NULL hit is pre-declared as a §1 stop (J-35) |
+| PLAN reviewed | ⏳ **an independent plan check of §6.3 is still owed** before assignment |
+
+**Verdict: READY once S-U-A is on `main` and the independent plan check passes.**
+
+#### 6.3.8 Self-review — pointer vs code
+
+| Mention | Element holds | Checked |
+|---|---|---|
+| `journal_event.saft_event_type` → `event/eventType` | the **pointer** (`sale.finalised`, …), a free IdentificationString36, never a 13xxx code | ✅ NOT NULL constrains presence only, adds no value domain |
+| 13xxx | only on the `basicType 13` `basic` row, from the S-5 mapping (`mapping-defaults.ts`); `journal_event.saft_predefined_basic_id` stays NULL | ✅ untouched by S-U-6 |
+| J-35's message / J-34's DDL | contains no `1xxxx` literal | ✅ |
 
 ---
 
