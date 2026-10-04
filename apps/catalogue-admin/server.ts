@@ -17,8 +17,20 @@
  * Errors: a `CatalogueError` renders its Danish `messageDa` (404 for `NOT_FOUND`, else 400). Anything
  * else renders one generic Danish 500 page; the error goes to stderr, never to the page.
  * Every response, error pages included, goes through `send()`, which applies `SECURITY_HEADERS`.
+ * A request Node's parser rejects never reaches `handle()`; the `clientError` handler answers it with
+ * a minimal response carrying the same headers.
+ *
+ * UNREAD BODIES. When a response goes out while the request still has body bytes on the wire (a 403
+ * from the guard, a 413 on a declared length, a 404/405/415 to a POST), `send()` adds
+ * `Connection: close`, so Node ends the socket instead of reading and discarding an arbitrarily large
+ * body to keep the connection alive.
+ *
+ * Not covered here, by Node's design: an HTTP/1.1 request with no `Host` is answered by Node itself
+ * (`requireHostHeader`, default on) with a bare 400 before this code runs. That refusal carries none of
+ * our headers, but also none of our content, and it is a refusal; it is deliberately left on.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { Duplex } from 'node:stream';
 
 import { CatalogueError } from '../../src/catalogue/index';
 import { readForm } from './forms';
@@ -35,8 +47,22 @@ export const LISTEN_HOST = '127.0.0.1';
 
 const HTML_TYPE = 'text/html; charset=utf-8';
 
-function send(res: ServerResponse, status: number, headers: Readonly<Record<string, string>>, body: string): void {
-  res.writeHead(status, { ...SECURITY_HEADERS, ...headers, 'Content-Length': String(Buffer.byteLength(body)) });
+/** The request still has body bytes to come: it declared a body (length > 0 or chunked) and it is not complete. */
+function bodyPending(req: IncomingMessage): boolean {
+  if (req.complete) return false;
+  const length = req.headers['content-length'];
+  return req.headers['transfer-encoding'] !== undefined || (length !== undefined && length !== '0');
+}
+
+function send(
+  req: IncomingMessage,
+  res: ServerResponse,
+  status: number,
+  headers: Readonly<Record<string, string>>,
+  body: string,
+): void {
+  const close: Record<string, string> = bodyPending(req) ? { Connection: 'close' } : {};
+  res.writeHead(status, { ...SECURITY_HEADERS, ...headers, ...close, 'Content-Length': String(Buffer.byteLength(body)) });
   res.end(body);
 }
 
@@ -50,11 +76,17 @@ const MESSAGES: Readonly<Record<number, string>> = {
   500: 'Der skete en fejl. Prøv igen.',
 };
 
-function sendError(res: ServerResponse, status: number, message?: string, extra: Readonly<Record<string, string>> = {}): void {
+function sendError(
+  req: IncomingMessage,
+  res: ServerResponse,
+  status: number,
+  message?: string,
+  extra: Readonly<Record<string, string>> = {},
+): void {
   const text = message ?? MESSAGES[status] ?? MESSAGES[500]!;
   const body = layout('Fejl', html`<p class="error" role="alert">${text}</p>
 <p><a href="/">Tilbage til kataloget</a></p>`);
-  send(res, status, { 'Content-Type': HTML_TYPE, ...extra }, body.toString());
+  send(req, res, status, { 'Content-Type': HTML_TYPE, ...extra }, body.toString());
 }
 
 function splitUrl(rawUrl: string): { path: string; query: URLSearchParams } {
@@ -77,7 +109,7 @@ async function handle(deps: AdminDeps, req: IncomingMessage, res: ServerResponse
     port: req.socket.localPort ?? 0,
   });
   if (!verdict.ok) {
-    sendError(res, verdict.status);
+    sendError(req, res, verdict.status);
     return;
   }
 
@@ -87,7 +119,7 @@ async function handle(deps: AdminDeps, req: IncomingMessage, res: ServerResponse
   if (lookupMethod === 'GET') {
     const file = staticFile(path);
     if (file !== undefined) {
-      send(res, 200, { 'Content-Type': file.contentType }, file.body);
+      send(req, res, 200, { 'Content-Type': file.contentType }, file.body);
       return;
     }
   }
@@ -96,10 +128,10 @@ async function handle(deps: AdminDeps, req: IncomingMessage, res: ServerResponse
   if (route === undefined) {
     const methods = ROUTES.filter((r) => r.path === path).map((r) => r.method);
     if (methods.length === 0) {
-      sendError(res, 404);
+      sendError(req, res, 404);
     } else {
       const allow = [...new Set(methods.flatMap((m) => (m === 'GET' ? ['GET', 'HEAD'] : [m])))].join(', ');
-      sendError(res, 405, undefined, { Allow: allow });
+      sendError(req, res, 405, undefined, { Allow: allow });
     }
     return;
   }
@@ -108,7 +140,7 @@ async function handle(deps: AdminDeps, req: IncomingMessage, res: ServerResponse
   if (route.method === 'POST') {
     const parsed = await readForm(req);
     if (!parsed.ok) {
-      sendError(res, parsed.status);
+      sendError(req, res, parsed.status);
       return;
     }
     form = parsed.form;
@@ -117,30 +149,60 @@ async function handle(deps: AdminDeps, req: IncomingMessage, res: ServerResponse
   const result = await route.handler({ deps, query, form });
   if (route.kind === 'write') {
     if (result.type !== 'redirect') throw new Error(`write route ${route.path} must redirect (PRG)`);
-    send(res, 303, { Location: result.location, 'Content-Type': HTML_TYPE }, '');
+    send(req, res, 303, { Location: result.location, 'Content-Type': HTML_TYPE }, '');
   } else {
     if (result.type !== 'page') throw new Error(`read route ${route.path} must render a page`);
-    send(res, 200, { 'Content-Type': HTML_TYPE }, result.body.toString());
+    send(req, res, 200, { 'Content-Type': HTML_TYPE }, result.body.toString());
   }
 }
 
-function onError(res: ServerResponse, error: unknown): void {
+function onError(req: IncomingMessage, res: ServerResponse, error: unknown): void {
   if (res.headersSent) {
     res.destroy();
     return;
   }
   if (error instanceof CatalogueError) {
-    sendError(res, error.code === 'NOT_FOUND' ? 404 : 400, error.messageDa);
+    sendError(req, res, error.code === 'NOT_FOUND' ? 404 : 400, error.messageDa);
     return;
   }
   console.error('catalogue-admin: unhandled error', error);
-  sendError(res, 500);
+  sendError(req, res, 500);
+}
+
+/** The status line for a request Node's parser refused. */
+function clientErrorStatus(code: string | undefined): string {
+  if (code === 'HPE_HEADER_OVERFLOW') return '431 Request Header Fields Too Large';
+  if (code === 'ERR_HTTP_REQUEST_TIMEOUT') return '408 Request Timeout';
+  return '400 Bad Request';
+}
+
+/**
+ * A request Node could not parse (malformed request line, bad header, oversized headers, timeout):
+ * one minimal response with the four security headers and `Connection: close`, then the socket goes.
+ * A reset or unwritable socket is simply destroyed.
+ */
+function onClientError(error: Error & { code?: string }, socket: Duplex): void {
+  if (error.code === 'ECONNRESET' || !socket.writable) {
+    socket.destroy();
+    return;
+  }
+  const lines = [
+    `HTTP/1.1 ${clientErrorStatus(error.code)}`,
+    ...Object.entries(SECURITY_HEADERS).map(([name, value]) => `${name}: ${value}`),
+    'Content-Length: 0',
+    'Connection: close',
+    '',
+    '',
+  ];
+  socket.end(lines.join('\r\n'), () => socket.destroy());
 }
 
 export function createAdminServer(deps: AdminDeps): Server {
-  return createServer((req, res) => {
-    handle(deps, req, res).catch((error: unknown) => onError(res, error));
+  const server = createServer((req, res) => {
+    handle(deps, req, res).catch((error: unknown) => onError(req, res, error));
   });
+  server.on('clientError', onClientError);
+  return server;
 }
 
 /** Listens on `LISTEN_HOST` and nothing else. `port` 0 asks the OS for a free port (tests). */

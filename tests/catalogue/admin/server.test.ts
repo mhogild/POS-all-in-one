@@ -19,7 +19,8 @@ import { FORM_BODY_LIMIT_BYTES } from '../../../apps/catalogue-admin/forms';
 import { createAdminServer, listen, LISTEN_HOST } from '../../../apps/catalogue-admin/server';
 import { STATIC_PATHS } from '../../../apps/catalogue-admin/static';
 import type { Db } from '../../../src/db/port';
-import { expectHardened, post, send } from './http';
+import { SECURITY_HEADERS } from '../../../apps/catalogue-admin/headers';
+import { expectHardened, post, rawSocket, send } from './http';
 
 let admin: AdminInstance;
 let port: number;
@@ -84,11 +85,38 @@ describe('AC-20 · the guard runs first, on every request', () => {
     }
   });
 
-  it('a forged Host is 403 — rebinding name, missing Host, wrong port — and still hardened', async () => {
-    for (const host of [`evil.example:${port}`, null, `127.0.0.1:${port + 1}`, '127.0.0.1']) {
+  it('a forged Host is 403 — rebinding name, wrong port, no port — and still hardened', async () => {
+    for (const host of [`evil.example:${port}`, `127.0.0.1:${port + 1}`, '127.0.0.1']) {
       const res = await send({ port, host });
       expect(res.status, String(host)).toBe(403);
       expect(res.body).not.toContain('Varme drikke');
+      expectHardened(res);
+    }
+  });
+
+  it('HTTP/1.1 with NO Host is refused by Node itself (requireHostHeader): a bare 400, no catalogue content, no CORS', async () => {
+    // Node answers before our handler runs, so our headers are not on it; it is still a refusal.
+    const res = await send({ port, host: null });
+    expect(res.status).toBe(400);
+    expect(res.body).not.toContain('Varme drikke');
+    expect(res.body).not.toContain('Katalog');
+    expect(Object.keys(res.headers).filter((h) => h.startsWith('access-control-'))).toEqual([]);
+  });
+
+  it('HTTP/1.0 with NO Host reaches the guard: 403 with the security headers', async () => {
+    const res = await rawSocket(port, 'GET / HTTP/1.0\r\n\r\n');
+    expect(res.status).toBe(403);
+    expect(res.body).not.toContain('Varme drikke');
+    expectHardened(res);
+  });
+
+  it('a malformed request line gets a minimal hardened 400 with Connection: close (clientError), and the socket closes', async () => {
+    for (const text of ['GARBAGE\r\n\r\n', `GET / HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nBad Header Line\r\n\r\n`]) {
+      const res = await rawSocket(port, text);
+      expect(res.status, JSON.stringify(text)).toBe(400);
+      expect(res.headers.connection, JSON.stringify(text)).toBe('close');
+      expect(res.body, JSON.stringify(text)).toBe('');
+      expect(res.closed, JSON.stringify(text)).toBe(true);
       expectHardened(res);
     }
   });
@@ -223,16 +251,24 @@ describe('AC-20 · static files come from a fixed allow-list, never from a path 
 describe('forms · 64 KiB cap, urlencoded only', () => {
   const big = (bytes: number): string => `name=${'x'.repeat(bytes - 'name='.length)}`;
 
-  it('a declared body over the cap is 413 and hardened', async () => {
-    const res = await send({
+  it('a declared body over the cap is 413 and hardened, before the body is read', async () => {
+    // Raw socket, a few body bytes only: the 413 goes out with Connection: close before the body
+    // arrives, so writing the whole oversize body would race the close (a reset, not a test result).
+    const CRLF = String.fromCharCode(13, 10);
+    const res = await rawSocket(
       port,
-      method: 'POST',
-      path: '/kategori/opret',
-      origin: `http://127.0.0.1:${port}`,
-      contentType: 'application/x-www-form-urlencoded',
-      body: big(FORM_BODY_LIMIT_BYTES + 1),
-    });
+      [
+        'POST /kategori/opret HTTP/1.1',
+        `Host: 127.0.0.1:${port}`,
+        `Origin: http://127.0.0.1:${port}`,
+        'Content-Type: application/x-www-form-urlencoded',
+        `Content-Length: ${FORM_BODY_LIMIT_BYTES + 1}`,
+        '',
+        'name=x',
+      ].join(CRLF),
+    );
     expect(res.status).toBe(413);
+    expect(res.closed).toBe(true);
     expectHardened(res);
   });
 
@@ -269,6 +305,72 @@ describe('forms · 64 KiB cap, urlencoded only', () => {
       expect(res.status, contentType).toBe(415);
       expectHardened(res);
     }
+  });
+});
+
+describe('unread bodies · the socket is closed, never drained', () => {
+  const CRLF = String.fromCharCode(13, 10);
+  const huge = (method: string, path: string, extra: string): string =>
+    [`${method} ${path} HTTP/1.1`, `Host: 127.0.0.1:${port}`, `${extra}Content-Length: 50000000`, '', 'name=x'].join(CRLF);
+  const form = `Content-Type: application/x-www-form-urlencoded${CRLF}`;
+  const origin = (): string => `Origin: http://127.0.0.1:${port}${CRLF}`;
+
+  const cases = (): readonly (readonly [string, string, number])[] => [
+    ['guard 403 (no Origin)', huge('POST', '/kategori/opret', form), 403],
+    ['guard 403 (forged Host)', huge('POST', '/kategori/opret', form).replace(`Host: 127.0.0.1:${port}`, `Host: evil.example:${port}`), 403],
+    ['413 on a declared length', huge('POST', '/kategori/opret', form + origin()), 413],
+    ['415 with a body pending', huge('POST', '/kategori/opret', `Content-Type: application/json${CRLF}` + origin()), 415],
+    ['404 with a body pending', huge('POST', '/nope', form + origin()), 404],
+    ['405 with a body pending', huge('POST', '/', form + origin()), 405],
+  ];
+
+  it('Content-Length: 50_000_000 with a few bytes of body: the refusal arrives with Connection: close, and the socket closes promptly', async () => {
+    for (const [label, text, status] of cases()) {
+      const res = await rawSocket(port, text, 3000);
+      expect(res.status, label).toBe(status);
+      expect(res.headers.connection, label).toBe('close');
+      expect(res.closed, `${label}: socket still open after ${res.elapsedMs} ms`).toBe(true);
+      expect(res.elapsedMs, label).toBeLessThan(2000);
+      expectHardened(res);
+    }
+  });
+
+  it('a complete request keeps its connection (no needless close on an ordinary GET or a fully read POST)', async () => {
+    // Raw sockets: node:http with `agent: false` would ask for Connection: close itself.
+    const body = 'name=Keep-alive+kategori';
+    const requests = [
+      [`GET / HTTP/1.1`, `Host: 127.0.0.1:${port}`, '', ''],
+      [
+        'POST /kategori/opret HTTP/1.1',
+        `Host: 127.0.0.1:${port}`,
+        `Origin: http://127.0.0.1:${port}`,
+        'Content-Type: application/x-www-form-urlencoded',
+        `Content-Length: ${body.length}`,
+        '',
+        body,
+      ],
+    ];
+    const expected = [200, 303];
+    for (const [i, lines] of requests.entries()) {
+      const res = await rawSocket(port, lines.join(CRLF), 750);
+      expect(res.status).toBe(expected[i]);
+      expect(res.headers.connection).not.toBe('close');
+      expect(res.closed, `request ${i} was closed`).toBe(false);
+      expectHardened(res);
+    }
+  });
+});
+
+describe('AC-20 · the security headers are pinned', () => {
+  it('SECURITY_HEADERS is exactly the four headers, with the tightened CSP', () => {
+    expect(SECURITY_HEADERS).toEqual({
+      'Content-Security-Policy':
+        "default-src 'self'; base-uri 'none'; script-src 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
+      'X-Frame-Options': 'DENY',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+    });
+    expect(Object.isFrozen(SECURITY_HEADERS)).toBe(true);
   });
 });
 

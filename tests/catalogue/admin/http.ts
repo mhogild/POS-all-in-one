@@ -5,6 +5,7 @@
  * set: a hostile `Host`, a missing `Host`, an `Origin` of `null`, a body bigger than declared limits.
  */
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
+import { createConnection } from 'node:net';
 import { expect } from 'vitest';
 
 import { SECURITY_HEADERS } from '../../../apps/catalogue-admin/headers';
@@ -58,6 +59,55 @@ export function send(req: RawRequest): Promise<RawResponse> {
     r.on('error', reject);
     if (req.body !== undefined) r.write(req.body);
     r.end();
+  });
+}
+
+export interface RawSocketResult extends RawResponse {
+  /** The server closed the connection within the timeout. */
+  readonly closed: boolean;
+  /** Milliseconds from connect to close (or to the timeout). */
+  readonly elapsedMs: number;
+}
+
+/**
+ * Writes `text` verbatim on a raw TCP socket and collects everything until the SERVER closes the
+ * connection or `timeoutMs` passes. For requests `node:http` will not send: HTTP/1.0 without Host, a
+ * malformed request line, a huge declared Content-Length with a few bytes of body.
+ */
+export function rawSocket(port: number, text: string, timeoutMs = 2000): Promise<RawSocketResult> {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const chunks: Buffer[] = [];
+    const socket = createConnection({ host: '127.0.0.1', port });
+    let done = false;
+    const finish = (closed: boolean): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      socket.destroy();
+      const raw = Buffer.concat(chunks).toString('utf8');
+      const split = raw.indexOf('\r\n\r\n');
+      const head = split === -1 ? raw : raw.slice(0, split);
+      const [statusLine = '', ...headerLines] = head.split('\r\n');
+      const headers: IncomingHttpHeaders = {};
+      for (const line of headerLines) {
+        const colon = line.indexOf(':');
+        if (colon > 0) headers[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
+      }
+      resolve({
+        status: Number(/^HTTP\/1\.[01] (\d{3})/.exec(statusLine)?.[1] ?? 0),
+        headers,
+        body: split === -1 ? '' : raw.slice(split + 4),
+        closed,
+        elapsedMs: Date.now() - started,
+      });
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    socket.on('data', (c: Buffer) => chunks.push(c));
+    socket.on('end', () => finish(true));
+    socket.on('close', () => finish(true));
+    socket.on('error', () => finish(true));
+    socket.write(text);
   });
 }
 

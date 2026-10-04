@@ -8,7 +8,7 @@
  *
  * The `html` tagged template is how pages are written: EVERY `${…}` is escaped unless it is already a
  * `SafeHtml` (the output of another `html` template, or of `layout`). A page therefore cannot forget to
- * escape: the unescaped path has to be asked for by building `SafeHtml`, and only this module does.
+ * escape: `SafeHtml` can only be built inside this module.
  * Values that are not text (objects, functions, symbols) throw instead of printing `[object Object]`.
  */
 
@@ -24,8 +24,13 @@ export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (ch) => ESCAPES[ch] ?? ch);
 }
 
-/** Markup that has already been escaped. Built only by `html` and `layout` below. */
-export class SafeHtml {
+/**
+ * Markup that has already been escaped. The class is MODULE-PRIVATE: only `html` and `layout` below
+ * construct one, so no other file can wrap unescaped text as "safe". Other files get the type and the
+ * `isSafeHtml` guard; `tests/catalogue/admin/escape.test.ts` also scans that `new SafeHtml(` appears
+ * nowhere else.
+ */
+class SafeHtml {
   readonly #value: string;
   constructor(value: string) {
     this.#value = value;
@@ -33,6 +38,12 @@ export class SafeHtml {
   toString(): string {
     return this.#value;
   }
+}
+
+export type { SafeHtml };
+
+export function isSafeHtml(value: unknown): value is SafeHtml {
+  return value instanceof SafeHtml;
 }
 
 type HtmlValue = SafeHtml | string | number | bigint | null | undefined | false | readonly HtmlValue[];

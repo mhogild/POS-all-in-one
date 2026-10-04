@@ -2,16 +2,18 @@
  * Form bodies — item 3, build unit U-C5.
  *
  * Writes are plain HTML form posts (`application/x-www-form-urlencoded`). The body is capped at
- * 64 KiB: a declared `Content-Length` above the cap is refused (413) before a byte is kept, and a body
+ * 64 KiB: a declared `Content-Length` above the cap is refused (413) before a byte is read, and a body
  * that streams past the cap is refused as soon as it does. Nothing beyond the cap is ever held in
- * memory: the refused remainder is read and discarded so the client receives its 413 rather than a
- * reset (Node discards an unread body the same way), and a streamed body is cut off outright at 16× the
- * cap. Any other content type is 415; there is no JSON, multipart or file upload.
+ * memory. Either way the request still has body bytes on the wire when the 413 goes out, so
+ * `server.ts`'s `send()` adds `Connection: close` and Node ends the socket rather than draining the
+ * rest. Until that close happens, a streamed remainder is read and discarded (never kept), and past 16×
+ * the cap the socket is destroyed outright. Any other content type is 415; there is no JSON, multipart
+ * or file upload.
  */
 import type { IncomingMessage } from 'node:http';
 
 export const FORM_BODY_LIMIT_BYTES = 64 * 1024;
-/** A refused body is drained (and discarded) up to this many times the limit, then the socket is cut. */
+/** A streamed body past the cap is discarded until the socket closes; past this many times the cap it is cut. */
 const DISCARD_CEILING_FACTOR = 16;
 
 export type FormResult =
@@ -47,8 +49,8 @@ export function readForm(req: IncomingMessage, limit: number = FORM_BODY_LIMIT_B
       if (total > limit) {
         chunks.length = 0;
         finish({ ok: false, status: 413 });
-        // The refused remainder is read and DISCARDED (nothing is kept), so the 413 reaches the client
-        // instead of a connection reset. Past DISCARD_CEILING the connection is cut outright.
+        // Until the 413 (sent with `Connection: close`) ends the socket, whatever still arrives is
+        // DISCARDED, never kept. Past DISCARD_CEILING_FACTOR × the cap the socket is destroyed outright.
         let discarded = total;
         req.on('data', (more: Buffer) => {
           discarded += more.length;

@@ -5,10 +5,13 @@
  * hostile product names stored through the real service render inert on the admin's real pages, in an
  * element (`<script>…`) and inside a double-quoted `value="…"` attribute (`" autofocus onfocus=…`).
  */
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { bootAdmin, type AdminInstance } from '../../../apps/catalogue-admin/boot';
-import { escapeHtml, html, layout, SafeHtml } from '../../../apps/catalogue-admin/html';
+import { escapeHtml, html, isSafeHtml, layout } from '../../../apps/catalogue-admin/html';
 import { productUrl } from '../../../apps/catalogue-admin/routes';
 import { createProduct, listCategories } from '../../../src/catalogue/index';
 import { expectHardened, post, send } from './http';
@@ -45,7 +48,31 @@ describe('escapeHtml', () => {
     expect(html`<input value="${ATTRIBUTE_ATTACK}">`.toString()).toBe('<input value="&quot; autofocus onfocus=alert(1) x=&quot;">');
     expect(html`${[ELEMENT_ATTACK, 42, 7n, null, undefined, false]}`.toString()).toBe('&lt;script&gt;alert(1)&lt;/script&gt;427');
     expect(() => html`${{ toString: () => '<x>' } as unknown as string}`).toThrow(TypeError);
-    expect(layout(ELEMENT_ATTACK, new SafeHtml('')).toString()).toContain('<title>&lt;script&gt;alert(1)&lt;/script&gt; · Katalog</title>');
+    expect(layout(ELEMENT_ATTACK, html``).toString()).toContain('<title>&lt;script&gt;alert(1)&lt;/script&gt; · Katalog</title>');
+  });
+});
+
+describe('SafeHtml cannot be forged outside html.ts', () => {
+  it('the constructor is not exported: html.ts exports only the type and the isSafeHtml guard', async () => {
+    const mod: Record<string, unknown> = await import('../../../apps/catalogue-admin/html');
+    expect(Object.keys(mod)).not.toContain('SafeHtml');
+    expect(isSafeHtml(html`<b></b>`)).toBe(true);
+    expect(isSafeHtml('<b></b>')).toBe(false);
+    expect(isSafeHtml({ toString: () => '<b></b>' })).toBe(false);
+  });
+
+  it('`new SafeHtml(` appears only in apps/catalogue-admin/html.ts (source scan)', () => {
+    const dir = fileURLToPath(new URL('../../../apps/catalogue-admin/', import.meta.url));
+    const hits: string[] = [];
+    const walk = (rel: string): void => {
+      for (const e of readdirSync(join(dir, rel), { withFileTypes: true })) {
+        const p = rel === '' ? e.name : `${rel}/${e.name}`;
+        if (e.isDirectory()) walk(p);
+        else if (/new\s+SafeHtml\s*\(/.test(readFileSync(join(dir, p), 'utf8'))) hits.push(p);
+      }
+    };
+    walk('');
+    expect(hits).toEqual(['html.ts']);
   });
 });
 
