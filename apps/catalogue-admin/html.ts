@@ -1,0 +1,78 @@
+/**
+ * HTML output — item 3, build unit U-C5 (AC-20).
+ *
+ * ONE escaper, `escapeHtml`, for every owner-supplied string, in element AND attribute context: it
+ * escapes all five of `& < > " '`, `&` first so nothing is double-decoded. Attribute values are always
+ * written double-quoted by the pages, and `'` is escaped too so a single-quoted attribute would also
+ * hold.
+ *
+ * The `html` tagged template is how pages are written: EVERY `${…}` is escaped unless it is already a
+ * `SafeHtml` (the output of another `html` template, or of `layout`). A page therefore cannot forget to
+ * escape: the unescaped path has to be asked for by building `SafeHtml`, and only this module does.
+ * Values that are not text (objects, functions, symbols) throw instead of printing `[object Object]`.
+ */
+
+const ESCAPES: Readonly<Record<string, string>> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+export function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (ch) => ESCAPES[ch] ?? ch);
+}
+
+/** Markup that has already been escaped. Built only by `html` and `layout` below. */
+export class SafeHtml {
+  readonly #value: string;
+  constructor(value: string) {
+    this.#value = value;
+  }
+  toString(): string {
+    return this.#value;
+  }
+}
+
+type HtmlValue = SafeHtml | string | number | bigint | null | undefined | false | readonly HtmlValue[];
+
+function render(value: HtmlValue): string {
+  if (value instanceof SafeHtml) return value.toString();
+  if (value === null || value === undefined || value === false) return '';
+  if (Array.isArray(value)) return value.map((v: HtmlValue) => render(v)).join('');
+  if (typeof value === 'string') return escapeHtml(value);
+  if (typeof value === 'number' || typeof value === 'bigint') return escapeHtml(String(value));
+  throw new TypeError(`html: cannot interpolate a ${typeof value}`);
+}
+
+export function html(strings: TemplateStringsArray, ...values: readonly HtmlValue[]): SafeHtml {
+  let out = strings[0] ?? '';
+  values.forEach((value, i) => {
+    out += render(value) + (strings[i + 1] ?? '');
+  });
+  return new SafeHtml(out);
+}
+
+/** The Danish banner (RESEARCH §6.7): the admin's data is in memory and resets on restart. */
+export const RESET_BANNER = 'Testdata: alt her nulstilles til Café Prøve, når programmet genstartes.';
+
+/** A whole page. No inline script or style anywhere (CSP `default-src 'self'`). */
+export function layout(title: string, body: SafeHtml): SafeHtml {
+  return html`<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title} · Katalog</title>
+<link rel="stylesheet" href="/static/admin.css">
+</head>
+<body>
+<p class="banner" role="status">${RESET_BANNER}</p>
+<main>
+${body}
+</main>
+</body>
+</html>
+`;
+}
