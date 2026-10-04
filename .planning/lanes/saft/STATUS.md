@@ -2,9 +2,9 @@
 
 ## Now
 Phase 4 — `build`.
-- **U-2b** reader: second fix round (two tenant-guard tests), CI pending.
+- **U-2b** ✅ gated (`3633424`, CI `37191027255`; review APPROVE round 3; verify PASS on `72b8bdd` — later deltas tenant-guard code + tests, review-approved, CI-green).
 - **U-2c** ✅ gated (`cd179a7`), **U-2e** ✅ gated (`640955b`) — both merged into **U-2d** (`lane/saft-u2d`, `1bee1ab`, includes `main` 7a7f948).
-- **U-2d** integration: starts when U-2b clears.
+- **U-2d** integration: **building** on `lane/saft-u2d` (`e19c97b` = main 7a7f948 + U-2b + U-2c + U-2e; lane-lead stub-list conflict resolutions in `588298f`/`e19c97b`, covered by U-2d's review). First real end-to-end export through gate A + gate B.
 - **U-1b** CI supply-chain hardening (driver follow-up): building on `lane/saft-u1b`; integrates alone (touches `ci.yml`).
 
 ## Done
