@@ -3910,6 +3910,73 @@ artifact that reaches `main`.
 **Reversal cost:** cheap.
 **Confidence:** high.
 
+## D-300 · lane saft phase-1 judgement calls J-1…J-15 adopted as recorded
+**Date:** 2026-10-04 · **Phase:** build (lane `saft`, phase 1, retro-logged) · **Source:** `.planning/lanes/saft/STATUS.md` *For the driver*, "Judgement calls pending a D-id"
+**Decided:** The fifteen calls J-1…J-15, made while D-190…D-209 was exhausted and already merged with U-2d (`main` `6aeb772`), stand as written in STATUS.md at `961fce3`. The ones with a reversal cost: J-1/J-6 (a non-intact chain fails the whole export — fail-closed); J-2 (one REPEATABLE READ read-only transaction per export); J-4 (`PAYMENT_PREDEFINED` is a standing production gap); J-12 (gate B venv pinned with `pip --require-hashes`, `typing-extensions` declared as an extra); J-13/J-14 (contract widenings: gaps `PAYMENT_REF`, `QNT_MISSING`, `NO_PAYMENT`, refusal `DUPLICATE_PAYMENT_REF`); J-15 (whole-CVR `nr` continuity is residue, not gapped — a refusal must land before item 13 or any non-default scope).
+**Because:** They were made by the lane under the doctrine and gated (review + verify + CI); the only missing piece was an ID. Copying the full text here would duplicate it; STATUS.md at that sha is the record.
+**Alternative not taken:** One D-entry per J — fifteen entries for calls already reviewed and merged.
+**Reversal cost:** per call as stated in STATUS; J-13/J-14 are published contract (1.9.0), the rest cheap.
+**Confidence:** high.
+
+## D-301 · Phase-2 scope: one bundled schema unit S-U-A now; S-U-4 dropped; S-U-5, S-U-6, A-U-1 queued
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, phase 2) · **Source:** driver relaunch; PLAN §6, §6.1 (J-16…J-18)
+**Decided:** Build PLAN §6's S-U-1 + S-U-2 + S-U-3 as **one** unit, S-U-A, in a single migration `0006_saft_master_data` (company tax-registration country, fiscal years, accounting periods, company/location addresses, `saft_basic`). **Drop S-U-4** (`vat_code` table): catalogue's `0005` carries `vat_code` '1'/'0', the writer mints `vatCode` `VAT<bp>` (D-199), and `vatDesc` is optional — it closes no gap. **Queue** S-U-6 (`saft_event_type` NOT NULL) behind S-U-A's merge — it alters a journal table under 0003's triggers and R-2 allows one open schema branch per lane; S-U-5 behind item 5 (staff); A-U-1 behind catalogue U-C4 `listArticles` (the adapter reads through catalogue's reader, never its tables).
+**Because:** One open schema branch per lane (R-2) makes three serial migrations three driver round-trips with the lane idle in between; the three tables are the same risk class (new master-data tables, SELECT-only grants). S-U-6 is a different risk class and stays alone.
+**Alternative not taken:** Three separate units per PLAN §6 (smaller reviews, ~3× the integration latency); building A-U-1 against catalogue's tables directly (couples to an unfinished owner's schema).
+**Reversal cost:** cheap while unmerged; after merge, splitting is moot.
+**Confidence:** high.
+
+## D-302 · SAF-T fiscal year and periods are declared master data: `fiscal_year` and `accounting_period` tables
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-A) · **Source:** PLAN §6.1 J-19, J-20; DoR review fixes 1, 3, 4
+**Decided:** A `fiscal_year` table of declared years (label `YYYY` or `YYYY-YYYY`, start/end dates, finite and ≥ 0001-01-01), not a start month-day. An export uses the one row containing its whole window; none → gap `FISCAL_YEAR`; two overlapping rows → plain error. `accounting_period` is a separate table; the export takes every period overlapping the window. Times refuse `24:00:00`.
+**Because:** D-197 — fiscal year and periods are facts the operator declares, never derived from the export request; a month-day rule would mint a year label we never stored.
+**Alternative not taken:** `company.fiscal_year_start` month-day (PLAN §6 S-U-1 draft) — derives values. Splitting a two-year window into files `_1_2`/`_2_2` — out of scope.
+**Known limitation:** "no fiscal year declared" and "window spans two fiscal years" give the same gap; telling them apart would widen the contract.
+**Reversal cost:** cheap before data exists; a migration after.
+**Confidence:** high (fiscal year), medium-high (period overlap rule).
+
+## D-303 · Company/location addresses: current rows only; `taxRegistrationCountry` becomes optional (contract widening)
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-A) · **Source:** PLAN §6.1 J-21, J-22
+**Decided:** `company_address` / `location_address` follow the XSD address shape and facets, tenant-keyed by composite FK (a new unique index on `location (company_id, id)`), archived never deleted. The export uses current (non-archived) addresses, so re-exporting an old window shows today's address (advisor question S5-9). `company.tax_registration_country` is a nullable column, no default; `SaftMasterData.company.taxRegistrationCountry` becomes **optional**, so a missing country is its own gap and does not also report the address as missing.
+**Because:** No address history requirement is established; inventing one costs a temporal model now. The widening keeps gaps precise.
+**Alternative not taken:** Effective-dated address history (wait for S5-9); a NOT NULL country with a default (fabrication).
+**Reversal cost:** adding history later = new columns + migration, no data loss (rows are archived, not deleted). The widening is published contract (1.10.0).
+**Confidence:** medium (current-only addresses), high (widening).
+
+## D-304 · `saft_basic` holds descriptions for basic types 05/12 only; S-U-A does not close `PAYMENT_PREDEFINED`
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-A) · **Source:** PLAN §6.1 J-23, J-24; DoR review fix 5
+**Decided:** `saft_basic` (company, basic type `05`|`12`, `basic_id` unique per company across types and never a `1xxxx` code, description) has **no predefined column**; rows are looked up only by journal pointers and never create `basic` rows. A NULL `transaction_payment.saft_predefined_basic_id` is never filled from it. `PAYMENT_PREDEFINED`'s owner moves from `saft-schema` to `advisor` (within the existing union — no widening).
+**Because:** v1.0.9 requires `predefinedBasicID` on types 10–13 (`variables.py:436`); which 12xxx code a tender carries is an S5-1-family reading, and substituting a stored value for a NULL journal column would be a guess the PLAN already forbids.
+**Alternative not taken:** A `predefined` column used as a fallback — makes the lane decide an S-5 mapping.
+**Reversal cost:** cheap (add a column later).
+**Confidence:** medium-high.
+
+## D-305 · `pos_app` gets SELECT only on the S-U-A master-data tables
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-A) · **Source:** PLAN §6.1 J-25
+**Decided:** The new tables get a grants block in 0004/0005 shape with `SELECT` only for `pos_app`, plus PRIVILEGE_MATRIX entries. Tests seed through `ownerFor`. A later admin unit may add INSERT + column-level UPDATE, never DELETE.
+**Because:** The only runtime reader is the export; nothing in the app writes master data yet. Least privilege; fail-closed matrix.
+**Alternative not taken:** SELECT + INSERT now, for a writer that doesn't exist.
+**Reversal cost:** cheap (a grant in a later migration). **Confidence:** high.
+
+## D-306 · `productionMasterData` takes the export window; contract 1.10.0 at integration, breaking its callers
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-A) · **Source:** PLAN §6.1 J-26; DoR review fix 9
+**Decided:** `productionMasterData(db, req: Pick<SaftExportRequest,'companyId'|'fromDate'|'toDate'>, software)` — it needs the window to pick the fiscal year and periods. With D-303's widening and `company` (a CONTRACT §3 table) gaining a column, the contract bumps to **1.10.0** at integration (R-2); the CONTRACT paragraph says plainly that the signature change breaks callers (only tests today).
+**Because:** Minor bump per the 1.3.0 precedent; no production caller exists.
+**Alternative not taken:** A second function, leaving the old signature — dead API.
+**Reversal cost:** cheap now; grows with callers. **Confidence:** high.
+
+## D-307 · S-U-A escalation screen: no S-1…S-6 stop; addresses noted under S-3
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-A) · **Source:** PLAN §6.1 J-27; DoR review §1 tripwire
+**Decided:** No stop. The grants follow the established least-privilege pattern (not S-1 in substance). A sole proprietor's business address may be personal data: noted, and checked together with S-U-5's S-3 check before real data flows; there is no real data and no write path now. No S-5 reading made; the supplier legal name is not invented (gap `SOFTWARE_COMPANY_NAME` stays).
+**Alternative not taken:** Stopping on the address question — business master data published in the CVR register, no real data in scope.
+**Reversal cost:** nil. **Confidence:** high.
+
+## D-308 · S-U-A build deviations accepted (coder-declared, reviewer-confirmed)
+**Date:** 2026-10-04 · **Phase:** build (lane `saft`, S-U-A, `lane/saft-sua` `dec7d99`) · **Source:** coder report; code review APPROVE-WITH-NITS finding 2
+**Decided:** Three small deviations from PLAN §6.1 stand: (a) `productionMasterData` throws on a `saft_basic.basic_type` outside `05`/`12` — unreachable under the table's CHECK, a fail-closed guard, never a default; (b) `docs/SAFT-SUFFICIENCY.md`'s `cashtransaction/periodNumber` cell reworded (it said "no period table"); (c) `docs/ERD.md` mermaid comments describe the country CHECK in words rather than as a regex, so the diagrams render.
+**Because:** None touches the contract surface or emits a value; each keeps a document true or a guard closed.
+**Alternative not taken:** Treating unknown basic types as a gap — the CHECK makes that state impossible, so a gap would describe something that cannot happen.
+**Reversal cost:** trivial. **Confidence:** high.
 ## D-350 · U-C3 lifecycle rules PLAN left silent (attach/detach/restore/list) (lane catalogue, was DC-1)
 - **Provenance:** recorded first as DC-1 in `.planning/menu-catalogue/BUILD-DECISIONS.md` while the lane's D-range
   was exhausted; re-recorded here verbatim under the range granted 2026-10-04 (D-350…D-399).
