@@ -4379,3 +4379,17 @@ by this merge; ROADMAP's stale item-16 line is corrected.
 **Alternative not taken:** Re-verifying identical code — cost without new information.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-219 · catalogue U-C5 (unauthenticated loopback admin) integrates under the human's S-1-A answer
+**Date:** 2026-10-04 · **Phase:** integration (R-5) · **Source:** catalogue READY entry; human answer to S-1-A (2026-10-01, lane D-168)
+**Decided:** Integrate `lane/catalogue-u-c5` @ `601f9cb` alone (it touches root `package.json` — an `admin` script, no
+dependency — and `tsconfig.json`, which now includes `apps/catalogue-admin/**` only, not `apps/**`). `git diff
+9cc8018 601f9cb` over the unit's files is empty, so the integrated code equals the head that passed the dedicated
+security review (APPROVE, r3) and the live verifier (PASS-WITH-NOTES: bound to 127.0.0.1 only, LAN and `[::1]`
+refused; forged Host and cross-origin writes → 403 with nothing written; no sale/refund/correction/journal path).
+The human's S-1-A conditions — loopback bind, Host and Origin checks, no CORS, never deployed or tunnelled, auth
+arrives with item 5 — are the conditions of this merge; widening any of them is a new S-1 stop.
+**Because:** All R-4 evidence present on identical code; the S-1 decision is the human's and was made.
+**Alternative not taken:** Holding the admin until item 5 — the human chose otherwise.
+**Reversal cost:** cheap — delete `apps/catalogue-admin` and the script.
+**Confidence:** high.
