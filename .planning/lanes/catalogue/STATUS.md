@@ -57,47 +57,11 @@ move, or 3 failed gate rounds on one unit (R-8).
 - **U-C5** (admin HTTP shell) — head `3f904eb`: security review round 1 REQUEST-CHANGES (no S-1 finding;
   red test + hardening, DC-22) → fixes applied; security re-review + CI running.
 
+- **MERGED to main e089b40 (driver, 2026-10-04):** U-C1 (`0005_catalogue` + pos_app grants) and U-C3
+  (modifiers) — review CLEARED, driver verifier PASS-WITH-NOTES on the integrated head, CI `37208194597`
+  green both legs.
+
 ## READY TO MERGE
-### U-C1 · catalogue schema + contract stub + pos_app grants
-- **Unit branch:** `lane/catalogue-u-c1` · **head `d2e15af`** (contains main `e60a3da`).
-- **Lane planning head:** `lane/catalogue` @ the commit adding this entry — carries PLAN.md,
-  BUILD-DECISIONS DC-1…DC-16, D-140…D-168 (D-169 is on the unit branch).
-- **Migration:** `db/migrations/0005_catalogue.sql` (renamed from `0003` on the unit branch, DC-15,
-  driver call) — 10 tables, no existing table altered, no row written. Ends with a fail-closed
-  `DO $grants$` block in `0004_role_grants` shape: `pos_app` gets table-level `SELECT, INSERT` on all
-  10 tables, **column-level** `UPDATE` on the 8 entity/link tables (exactly the columns the U-C2/U-C3
-  services set; never id/company_id/art_id/art_group_id/created_at/immutable FKs — DC-16), no UPDATE on
-  the 2 price-history tables (DC-13), no DELETE anywhere. `PRIVILEGE_MATRIX` has all 10 tables + the 2
-  identity sequences; new 7c cases assert `42501` for history UPDATE/DELETE and `art_id`/`company_id`
-  rewrites. No contract bump. O-4 untouched (still OPEN); docs never say "DB-protected" unqualified.
-- **CI:** run `37196559153` on `d2e15af` — success, **both legs**: PGlite (`schema.test` 51,
-  `role-separation` 87 incl. 7a/7c via SET ROLE) and Postgres 17 provisioned roles, migrated as
-  pos_migrator→pos_owner, tested **as pos_app** (`schema.test` 51, `role-separation` 87).
-- **Review:** **APPROVE** — `0c605c4` (grants + main merge + rename; §1 tripwire: no stop owed — implements
-  o4's human-gated role design), `91951ed` (column-level grants re-derived independently against every
-  service UPDATE), `d2e15af` (parser fix). Note: lead's inline fix `c45d7c0` was BLOCKED by review and
-  failed CI run `37195888017` as predicted; `d2e15af` fixes it.
-- **Verify:** **PASS-WITH-NOTES on `d2e5667`** (fresh migrator, 24 constraint refusals, history, hostile
-  names, parser). **No fresh verifier run on `d2e15af`**: the delta since (grants, renumber, main merge,
-  test-harness move to `freshTestDb().app`) is covered by review + the CI privilege tests above, but a
-  verifier smoke on this head is blocked by the stale `.catalogue-test.lock` (see below). Driver's call
-  whether that suffices. Note: open the 5th ERD Mermaid diagram in GitHub preview at integration.
-- **Integration:** expect no migration conflict (branch already merged main `e60a3da`; next free is 0005).
-  **Grants proven sufficient for the service SQL:** U-C2 `4fb2da2` (CI `37196640543`) and U-C3
-  `6a88cce` (CI `37196955239`), both containing `d2e15af`, are green on Postgres 17 **as pos_app**.
-
-### U-C3 · modifier groups, options, attachment, validateModifierSelection
-- **Unit branch:** `lane/catalogue-u-c3` · **head `6a88cce`** — contains U-C1 `d2e15af` (merge it
-  after, or instead of, U-C1: U-C3 carries U-C1 in full).
-- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (DC-1…DC-3, DC-7).
-- **CI:** run `37196955239` on `6a88cce` — success, both legs (PGlite; Postgres 17 as pos_app), 51 files.
-- **Review:** **APPROVE** (`438aabd` APPROVE-WITH-NITS → nits `aefc0ee`/`64eabb0` APPROVE). Since then only
-  merges of U-C1 (`cad41fe`, `6a88cce`) — no U-C3 code changed; U-C1's content reviewed on its own.
-- **Verify:** **PASS-WITH-NOTES** on `64eabb0` (real services: KR1.3 Mælk path, reorder, delta history,
-  min-guard, validator cases, cross-tenant all refused). Its one gap (option names accepted tab/ZWJ)
-  is closed by the U-C1 merge (names via `normaliseName`); CI on the merged head proves it.
-  Note for item 4: link `sort_order` is not dense after detach/re-attach — sort, don't index.
-
 ### U-C2 · categories, products, axes, variants, prices + price history
 - **Unit branch:** `lane/catalogue-u-c2` · **head `9999676`** (= `e11a13a` + main `e089b40`, which already
   contains U-C1/U-C3 as integrated; no catalogue code changed by that merge).
