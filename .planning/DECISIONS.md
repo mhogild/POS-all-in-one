@@ -4307,3 +4307,19 @@ by this merge; ROADMAP's stale item-16 line is corrected.
 **Alternative not taken:** Re-verifying identical code — cost without new information.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-309 · A-U-1 articles adapter: through catalogue's `listArticles`, current names, no `artGroupID`, no contract bump
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, A-U-1) · **Source:** PLAN §6.2 J-28…J-33; DoR check (38f30c4) PASS-WITH-FIXES
+**Decided:** `productionMasterData` fills `SaftMasterData.articles` by calling catalogue's public `listArticles(appendOnly(db), companyId)` — no `catalogue_` SQL in `src/export`. The map holds every company article (archived included); the file still emits only articles the journal references; an `art_id` with no catalogue article stays gap `CAT`. `artID` verbatim; `dateOfEntry` = Copenhagen date of `created_at` (always DB `now()` at insert; art ids are generated, so no article can post-date a sale referencing it); `artDesc` = the **current** name, untruncated (advisor question S5-10: must it be the name at sale time?); `artGroupID` **omitted** (it must point at a basicType 04 row the writer does not emit; `minOccurs 0`). The production SQL spy allows `name` only in catalogue statements; `employee` stays banned everywhere. No contract bump; CONTRACT.md gains one current-state sentence.
+**Because:** Reading through the owner's API keeps catalogue's schema its own (R-7); omitting a pointer we can't resolve beats emitting a dangling one no gate catches.
+**Alternative not taken:** Direct SELECTs on catalogue tables; emitting `artGroupID` from the category id; name history (no such table — S5-10).
+**Reversal cost:** cheap; S5-10 "yes" needs a name-history source from catalogue.
+**Confidence:** high; medium on `artDesc` = current name.
+
+## D-310 · S-U-6: `journal_event.saft_event_type` NOT NULL — refuse, never backfill; contract 1.11.0
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-6) · **Source:** PLAN §6.3 J-34…J-38; DoR check (38f30c4) PASS-WITH-FIXES
+**Decided:** Migration (`0007`, final number at integration) = a preflight that **refuses loudly** if any `journal_event.saft_event_type` is NULL, then `ALTER … SET NOT NULL`; nothing else (0003's triggers fire only on UPDATE/DELETE/TRUNCATE — no disable/enable needed). A real database hitting the refusal is an S-4 stop (a backfill is a data rewrite of the journal). `JournalEventInput.saftEventType` becomes required → **contract 1.11.0** at merge (breaks callers omitting it; production writers already set it). The assembler's NULL guard stays (the snapshot type is frozen). A-U-1 and S-U-6 may be built in parallel (A-U-1 is not schema); A-U-1 integrates first, S-U-6 alone.
+**Because:** F-9: `eventType` is mandatory in SAF-T; making the DB refuse a NULL is cheaper than gapping it on every export.
+**Alternative not taken:** Backfilling NULLs with a guessed pointer (fabrication on signed-journal-adjacent data).
+**Reversal cost:** low (DROP NOT NULL); the contract change is published at merge.
+**Confidence:** high.
