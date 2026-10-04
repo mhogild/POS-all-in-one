@@ -2,7 +2,7 @@
  * U-C7 — presentation fields through the services (RECONCILE-PROTO §5 AC-27…AC-31, §6.3; D-381).
  *
  * Runs on whichever driver `DATABASE_URL` selects: PGlite locally, real Postgres 17 in CI (as `pos_app`,
- * so every new UPDATE is also proven to sit inside 0006's column-level grants).
+ * so every new UPDATE is also proven to sit inside the presentation migration's column-level grants).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -430,7 +430,7 @@ describe('AC-30 · removal presentation', () => {
     const uden = await group({ min: 0, max: null }, 'removal', [0n, 0n]);
     const option = uden.options[1]!.id;
     await archiveModifierOption(db, A, option);
-    // Raw SQL: the service can no longer produce this state (pre-0006 data or a raw driver could).
+    // Raw SQL: the service can no longer produce this state (data from before the presentation migration, or a raw driver, could).
     await db.query('INSERT INTO catalogue_option_price (company_id, option_id, amount_incl_minor) VALUES ($1, $2, 500)', [A, option]);
     expect(await errorOf(restoreModifierOption(db, A, option))).toBe('REMOVAL_PRICED');
     expect((await groupDetail(uden.id)).options.find((o) => o.id === option)?.archivedAt).not.toBeNull();
