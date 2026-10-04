@@ -1,5 +1,9 @@
 # BUILD-DECISIONS — item 3 build-phase judgement calls awaiting decision IDs
 
+> **2026-10-04:** driver granted D-350…D-399. DC-1…DC-23 are re-recorded in `DECISIONS.md` as
+> **D-350…D-372** (DC-n → D-(349+n)). New lane decisions go straight to `DECISIONS.md`; this file is
+> kept unchanged below as provenance.
+
 The lane's reserved range D-140…D-169 is exhausted (D-169 used by U-C1). Until the driver grants an
 extension block, build-phase judgement calls are recorded here as **DC-n** with the same fields as
 `DECISIONS.md`. When IDs arrive, each DC is appended to `DECISIONS.md` as a new D-entry citing its DC

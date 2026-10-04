@@ -164,7 +164,8 @@ move, or 3 failed gate rounds on one unit (R-8).
     mentions (header, §7, provenance) — `field-contract.test.ts` only checks one — plus the migration
     file's own header.
   - Safe: o4's triggers are per-table on the 5 journal tables only; no dependency between the two.
-- **Decision-ID range nearly exhausted:** D-140…D-167 used; only D-168/D-169 left for the whole build.
+- **Decision IDs:** new range D-350…D-399 received; DC-1…DC-23 re-recorded as D-350…D-372. Next: D-373.
+- ~~**Decision-ID range nearly exhausted:** D-140…D-167 used; only D-168/D-169 left for the whole build.
   Requesting an extension block (e.g. D-230…D-249) for `catalogue`.
 - **Migration number clash:** `o4` is also building a `0003`. Our `0003_catalogue.sql` is provisional;
   renumber whichever merges second (R-2).
