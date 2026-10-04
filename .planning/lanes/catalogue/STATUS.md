@@ -46,7 +46,7 @@ move, or 3 failed gate rounds on one unit (R-8).
   contract 1.8.0) table privileges are fail-closed, so U-C1 needs a `DO $grants$` block (DC-13) —
   in progress — and, once main has U-O4-2, `PRIVILEGE_MATRIX` entries. Our migration → `0005` at
   integration (driver renumbers). Re-review + CI, then READY again.
-- **U-C2** — head `4fb2da2` (contains U-C1 `d2e15af`): review **APPROVE** (after two REQUEST-CHANGES rounds; DC-9, DC-11, DC-12, DC-14); CI `37196640543` green both legs as pos_app (deterministic race tests ran on PG). **Verify pending — blocked by the stale lane test lock.**
+- **U-C2** — head `4fb2da2` (contains U-C1 `d2e15af`): review **APPROVE** (after two REQUEST-CHANGES rounds; DC-9, DC-11, DC-12, DC-14); CI `37196640543` green both legs as pos_app (deterministic race tests ran on PG). **Verify pending — blocked by the stale lane test lock.** Main 6aeb772 merged → `e11a13a`, CI pending.
 
 ## READY TO MERGE
 ### U-C1 · catalogue schema + contract stub + pos_app grants
@@ -90,6 +90,10 @@ move, or 3 failed gate rounds on one unit (R-8).
   Note for item 4: link `sort_order` is not dense after detach/re-attach — sort, don't index.
 
 ## For the driver
+- **main 6aeb772 merged** into `lane/catalogue` (`d32cbdc`, clean) and `lane/catalogue-u-c2` (`e11a13a`,
+  CI pending). **Not** merged into READY heads U-C1 `d2e15af` / U-C3 `6a88cce` — moving them would
+  invalidate their READY entries; main adds no migration, so integration CI covers it. Say if you want
+  them re-headed anyway. U-C4 absorbs main at its next safe point (coder mid-unit).
 - **o4 test gap (from U-C1 review, belongs upstream in o4's test):** `role-separation.test.ts` 7a uses
   `has_table_privilege`, which can't see a sequence's USAGE — `{table: []}` for sequences proves
   nothing. Suggest: for `relkind='S'` also assert `has_sequence_privilege('pos_app', …, 'USAGE') = false`.
