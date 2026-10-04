@@ -32,7 +32,7 @@ import type { SaftAddress, SaftMasterData } from '../../src/export/types';
 import { exportSaft } from '../../src/export/write';
 import { sharedDevKeys } from '../signing/helpers/dev-certificates';
 import { closeAll, CVR, LEG, LOCATION_NAME, SELLER_NAME } from '../core/finalise-fixture';
-import { buildSignedJournal, LOCATION_B, MASTER_KEYS, REQUEST } from './fixtures/signed-journal';
+import { buildSignedJournal, LOCATION_B, MASTER_KEYS, REQUEST } from './fixtures/TEST-ONLY-signed-journal';
 import { buildTestOnlyMasterData } from './fixtures/TEST-ONLY-master-data';
 import { readAuthoritySample, SAMPLE_FILE_NAME } from './support/authority-zip';
 import { gateBMode, gateBViolations, runV109, type V109Report } from './support/v109-gate';

@@ -19,7 +19,7 @@ import { productionMasterData } from '../../src/export/production-master-data';
 import type { SaftExportResult, SaftGap, SaftSoftwareIdentity } from '../../src/export/types';
 import { exportSaft } from '../../src/export/write';
 import { closeAll, CVR, ID, LEG } from '../core/finalise-fixture';
-import { buildSignedJournal, LOCATION_B, REQUEST, type SignedJournal } from './fixtures/signed-journal';
+import { buildSignedJournal, LOCATION_B, REQUEST, type SignedJournal } from './fixtures/TEST-ONLY-signed-journal';
 
 /** The caller's software identity WITHOUT a company name: the supplier's legal name is the human's fact (D-195). */
 const SOFTWARE: SaftSoftwareIdentity = { softwareDesc: 'POS-all-in-one', softwareVersion: '0.0.0' };

@@ -1,5 +1,5 @@
 /**
- * A REAL signed journal for the SAF-T export tests (U-2d, PLAN §U-2d acceptance). Not a test file.
+ * TEST-ONLY — a REAL signed journal for the SAF-T export tests (U-2d, PLAN §U-2d acceptance). Not a test file.
  *
  * Every transaction goes through the public API — `finaliseSale` for a sale, `recordCorrection` for
  * the correction — with 2b's in-memory dev-certificate keys (`tests/core/finalise-fixture.ts`). No

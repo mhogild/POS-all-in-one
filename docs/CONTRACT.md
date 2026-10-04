@@ -151,6 +151,7 @@ Three things are **caller-visible**:
 - **Residue, stated.** The owner role `pos_owner` (through the migration login) and any superuser can
   still bypass everything: credential custody and operations. PGlite tills have no role separation;
   the control there is the triggers plus detection, a stated temporary control (D-186). See §7.5.
+
 **Added by item 16 (SAF-T writer, build unit U-2d) — version number assigned at merge (R-2), not here.**
 **Public:** `exportSaft(db, req, master, mapping)` in `src/export/write.ts` is the one public entry of
 the SAF-T Cash Register writer (plan `.planning/saft-export/PLAN.md` §4.4). It is read-only: it reads one
@@ -159,10 +160,13 @@ writes nothing, and resolves to either `{ kind: 'xml', fileName, xml, counts }` 
 per v1.0.9's pattern; the caller writes `xml` as UTF-8 without a BOM) or `{ kind: 'gaps', gaps }` — every
 missing fact named, never both and never a default (D-192). Data that is present but wrong rejects with
 `SaftExportError` and a named rule; a journal that cannot be read consistently (e.g. a chain that does not
-walk intact) rejects with a plain `Error`, and no XML is produced. Its parameter and result types, and
+walk intact) rejects with a plain `Error`, and no XML is produced. **Pass a top-level handle, not a transaction:** the
+export opens its own transaction to fix the isolation level, so it refuses a `tx` handle with an `Error`
+rather than joining (and changing the mode of) the caller's transaction. Its parameter and result types, and
 `productionMasterData`/`PENDING_ADVISOR_MAPPING` (`pendingAdvisor` S-5 readings, D-194), live in
 `src/export/`; everything else there is internal. Production composition today returns gaps only:
 no real SAF-T file can be produced before item 16's schema units and the S-5 answers land (D-109).
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·

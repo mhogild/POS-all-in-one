@@ -20,7 +20,7 @@ import { exportSaft, SNAPSHOT_TRANSACTION_MODE } from '../../src/export/write';
 import { asOwnerWithJournalTriggersDisabled } from '../support/journal-tamper';
 import { sell } from '../core/correction-fixture';
 import { aSale, closeAll, eventId, ID, LEG } from '../core/finalise-fixture';
-import { buildSignedJournal, MASTER_KEYS, REQUEST, type SignedJournal } from './fixtures/signed-journal';
+import { buildSignedJournal, MASTER_KEYS, REQUEST, type SignedJournal } from './fixtures/TEST-ONLY-signed-journal';
 import { buildTestOnlyMasterData } from './fixtures/TEST-ONLY-master-data';
 
 const MASTER = buildTestOnlyMasterData(MASTER_KEYS);
@@ -126,6 +126,28 @@ describe(`exportSaft — one REPEATABLE READ, READ ONLY snapshot [${LEG}]`, () =
 
   it.runIf(LEG === 'PGlite')('concurrent append: Postgres-leg only (PGlite is single-connection, D-91)', () => {
     console.log(`[U-2d ${LEG}] concurrent-append visibility is proven on the Postgres leg only`);
+  });
+});
+
+describe(`exportSaft — pass a top-level handle, not a transaction [${LEG}]`, () => {
+  it('refuses a tx handle, and leaves the caller\'s transaction usable and NOT read-only', async () => {
+    const after = await journal.db.transaction(async (tx) => {
+      // Before any statement (the case where SET TRANSACTION would silently succeed) …
+      await expect(exportSaft(tx, REQUEST, MASTER, PENDING_ADVISOR_MAPPING)).rejects.toThrow(
+        /pass a top-level Db handle, not a transaction handle/,
+      );
+      // … and after one (the case where it would fail with a confusing driver error).
+      await tx.query('SELECT 1');
+      await expect(exportSaft(tx, REQUEST, MASTER, PENDING_ADVISOR_MAPPING)).rejects.toThrow(
+        /pass a top-level Db handle, not a transaction handle/,
+      );
+      const [ro] = await tx.query<{ transaction_read_only: string }>('SHOW transaction_read_only');
+      const [iso] = await tx.query<{ transaction_isolation: string }>('SHOW transaction_isolation');
+      return { readOnly: ro?.transaction_read_only, isolation: iso?.transaction_isolation };
+    });
+    expect(after).toEqual({ readOnly: 'off', isolation: 'read committed' });
+    // The top-level handle still exports.
+    expect((await exportSaft(journal.db, REQUEST, MASTER, PENDING_ADVISOR_MAPPING)).kind).toBe('xml');
   });
 });
 

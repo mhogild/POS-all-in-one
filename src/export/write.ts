@@ -23,6 +23,9 @@
  * company and window; its message is kept, and the original is the `cause`. A named refusal
  * `CHAIN_NOT_INTACT` would be a contract change and is deferred (PLAN §U-2d).
  *
+ * **Pass a top-level handle, not a transaction.** A `tx` handle is refused with an `Error` (see
+ * `refuseTransactionHandle`): joining the caller's transaction would change its mode.
+ *
  * The returned `xml` is a JS string. The caller writes it as UTF-8 **without** a BOM (the
  * declaration says `encoding="UTF-8"`), under `fileName`, which follows v1.0.9's naming pattern.
  */
@@ -41,7 +44,36 @@ import { serializeSaft } from './xml';
  */
 export const SNAPSHOT_TRANSACTION_MODE = 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY';
 
+const NESTING_PROBE = 'saft_export_nesting_probe';
+
+/** SQLSTATE 25P01 `no_active_sql_transaction`: what `SAVEPOINT` raises outside a transaction block. */
+const isNoActiveTransaction = (e: unknown): boolean =>
+  typeof e === 'object' && e !== null && (e as { code?: unknown }).code === '25P01';
+
+/**
+ * **Pass a top-level handle, not a transaction.** Both drivers make `tx.transaction(fn)` JOIN the
+ * enclosing transaction (P-D6). Handed a `tx`, the export's `SET TRANSACTION` would then either fail
+ * (the caller already ran a statement) or silently make the CALLER's transaction read-only. The `Db`
+ * port carries no "am I a transaction" flag, so the database is asked: `SAVEPOINT` succeeds only inside
+ * a transaction block and fails with 25P01 outside one. A probe that succeeds is released at once,
+ * and the export refuses before touching the caller's transaction mode.
+ */
+async function refuseTransactionHandle(db: Db, req: SaftExportRequest): Promise<void> {
+  try {
+    await db.query(`SAVEPOINT ${NESTING_PROBE}`);
+  } catch (e) {
+    if (isNoActiveTransaction(e)) return; // a top-level handle: the expected case
+    throw e;
+  }
+  await db.query(`RELEASE SAVEPOINT ${NESTING_PROBE}`);
+  throw new Error(
+    `exportSaft: no file produced for company ${req.companyId}: pass a top-level Db handle, not a transaction ` +
+      'handle — the export opens its own REPEATABLE READ, READ ONLY transaction and must not join (and change the mode of) yours',
+  );
+}
+
 async function readConsistentSnapshot(db: Db, req: SaftExportRequest): Promise<SaftSourceSnapshot> {
+  await refuseTransactionHandle(db, req);
   try {
     return await db.transaction(async (tx) => {
       await tx.query(SNAPSHOT_TRANSACTION_MODE);
