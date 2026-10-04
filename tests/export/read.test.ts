@@ -610,8 +610,8 @@ describe(`readSaftSnapshot — an event naming another company's employee is ref
 // LAST in this file: it tampers with the shared fixture database.
 describe(`readSaftSnapshot — a chain that does not walk intact is refused, not exported partially [${LEG}]`, () => {
   it('refuses when an owner edited a signed amount (message no longer re-derives)', async () => {
-    await asOwnerWithJournalTriggersDisabled(db, 'journal_transaction', () =>
-      db.query(`UPDATE journal_transaction SET trans_amnt_in_minor = 999900 WHERE id = $1`, [
+    await asOwnerWithJournalTriggersDisabled(db, 'journal_transaction', (owner) =>
+      owner.query(`UPDATE journal_transaction SET trans_amnt_in_minor = 999900 WHERE id = $1`, [
         sales['b1']!.transactionId,
       ]),
     );
@@ -623,8 +623,8 @@ describe(`readSaftSnapshot — a chain that does not walk intact is refused, not
 describe(`readSaftSnapshot — cross-tenant signing key and transaction joins are refused [${LEG}]`, () => {
   it('refuses a transaction signed with another company’s key (checked before the chain walk)', async () => {
     // Register A ('…-A') is read first, so its refusal fires before register B's broken chain.
-    await asOwnerWithJournalTriggersDisabled(db, 'journal_transaction', () =>
-      db.query(`UPDATE journal_transaction SET signing_key_id = $1 WHERE id = $2`, [
+    await asOwnerWithJournalTriggersDisabled(db, 'journal_transaction', (owner) =>
+      owner.query(`UPDATE journal_transaction SET signing_key_id = $1 WHERE id = $2`, [
         X.otherSigningKey,
         sales['a2']!.transactionId,
       ]),

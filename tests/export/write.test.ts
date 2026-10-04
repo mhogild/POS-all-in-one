@@ -133,8 +133,8 @@ describe(`exportSaft — one REPEATABLE READ, READ ONLY snapshot [${LEG}]`, () =
 describe(`exportSaft — a reader failure is an export failure, never a partial file [${LEG}]`, () => {
   it('rejects, naming the company and window, with the reader\'s error as the cause', async () => {
     const [, b1] = journal.sales;
-    await asOwnerWithJournalTriggersDisabled(journal.db, 'journal_transaction', () =>
-      journal.db.query(`UPDATE journal_transaction SET trans_amnt_in_minor = 999900 WHERE id = $1`, [b1!.transactionId]),
+    await asOwnerWithJournalTriggersDisabled(journal.db, 'journal_transaction', (owner) =>
+      owner.query(`UPDATE journal_transaction SET trans_amnt_in_minor = 999900 WHERE id = $1`, [b1!.transactionId]),
     );
     let returned: unknown = 'nothing returned';
     const error = await exportSaft(journal.db, REQUEST, MASTER, PENDING_ADVISOR_MAPPING).then(
