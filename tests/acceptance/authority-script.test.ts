@@ -25,9 +25,8 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { migrate } from '../../db/migrate';
-import { createDb, type DbDriver } from '../../src/db/port';
-import { resetPublicSchema } from '../support/reset-schema';
+import type { DbDriver } from '../../src/db/port';
+import { closeTestHandles, freshTestDb } from '../support/db-handles';
 import { formatAmount } from '../../src/format/canonical';
 import { InMemoryPrivateKeyProvider } from '../../src/signing/key-store';
 import { walkChain } from '../../src/signing/chain';
@@ -110,9 +109,8 @@ function availability(): { ok: boolean; reason: string } {
 const IN_CI = process.env['CI'] === 'true' || process.env['CI'] === '1';
 const available = availability();
 
-const drivers: DbDriver[] = [];
 afterEach(async () => {
-  while (drivers.length > 0) await drivers.pop()?.close();
+  await closeTestHandles();
 });
 
 let keys: ReturnType<typeof sharedDevKeys>;
@@ -124,13 +122,9 @@ const CVR = '12345678';
 
 /** Builds a real two-register stream and returns the cases plus the certificate that signed them. */
 async function buildStream(): Promise<{ certificatePem: string; cases: Case[]; perRegister: number[] }> {
-  const db = await createDb();
-  drivers.push(db);
-  // GUARDED (D-13, R-3): asks this connection what it is, and refuses unless it is PGlite,
-  // its current_database() is a test database, or the opt-in is exactly 1. See
-  // `tests/support/reset-schema.ts`.
-  await resetPublicSchema(db);
-  await migrate(db);
+  // Reset + migrate on the OWNER handle; the test runs as the APP (pos_app on Postgres).
+  // The reset is GUARDED (D-13, R-3). See `tests/support/db-handles.ts`.
+  const { app: db } = await freshTestDb();
 
   const privateKeys = new InMemoryPrivateKeyProvider();
   const tenant = await createTenant(db, { cvr: CVR });
