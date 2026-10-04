@@ -512,6 +512,28 @@ describe('U-C6 security review fixes (F1–F7)', () => {
       expect(res.status, route.path).toBe(403);
     }
     expect(await getOk(port, '/')).toBe(before);
+
+    // Positive control (review N3): the same POST WITH the admin's own Origin passes the guard. It may
+    // then be refused by the route (400/404 for a missing id), but never 403.
+    for (const route of writes) {
+      const res = await send({ port, method: 'POST', path: route.path, origin: `http://127.0.0.1:${port}`, contentType: 'application/x-www-form-urlencoded', body: 'name=Uden+origin' });
+      expect(res.status, route.path).not.toBe(403);
+    }
+  });
+
+  it('N2 · the copied name bounds match the service: a 41-character axis name and an 81-character group name are refused ON the name field', async () => {
+    const id = productIdByName(await getOk(port, '/'), 'Cola');
+    const ok = await postForm(port, '/akse/opret', { productId: id, name: 'a'.repeat(40), value: ['Lille', 'Stor'] });
+    expect(ok.status).toBe(303);
+    const id2 = productIdByName(await getOk(port, '/'), 'Danskvand');
+    const axis = await postForm(port, '/akse/opret', { productId: id2, name: 'a'.repeat(41), value: ['Lille', 'Stor'] });
+    expect(axis.status).toBe(400);
+    expect(axis.body).toMatch(/<p class="field-error" id="axis-new-name-error">Navnet må højst være 40 tegn langt\.<\/p>/);
+
+    const group = await postForm(port, '/tilvalgsgruppe/opret', { name: 'g'.repeat(81), preset: 'any', optionName: ['A'], optionDelta: [''] });
+    expect(group.status).toBe(400);
+    expect(group.body).toMatch(/<p class="field-error" id="group-new-name-error">Navnet må højst være 80 tegn langt\.<\/p>/);
+    expect(await postOk(port, '/tilvalgsgruppe/opret', { name: 'g'.repeat(80), preset: 'any', optionName: ['A'], optionDelta: [''] })).toMatch(/^\/tilvalgsgruppe\?id=/);
   });
 
   it('F5 · the preview link percent-encodes the id', () => {

@@ -493,9 +493,13 @@ export async function setPricesWrite({ deps, form, query }: HandlerContext): Pro
     if (price !== undefined) updates.push({ variantId: variant.id, price });
   }
   if (errors.any) return refuse(deps, product.id, query, errors, PRICES_FORM, form);
-  for (const u of updates) {
-    await errors.attempt(`price.${u.variantId}`, () => setVariantPrice(deps.db, deps.companyId, u.variantId, u.price));
-  }
+  // All prices in ONE transaction: a refusal of any (e.g. a variant archived meanwhile) saves none
+  // (review N1).
+  await errors.allOrNothing(deps.db, async (tx, step) => {
+    for (const u of updates) {
+      await step(`price.${u.variantId}`, () => setVariantPrice(tx, deps.companyId, u.variantId, u.price));
+    }
+  });
   if (errors.any) return refuse(deps, product.id, query, errors, PRICES_FORM, form);
   return { type: 'redirect', location: urls.product(product.id, 'pris') };
 }
