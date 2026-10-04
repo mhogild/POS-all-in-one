@@ -54,8 +54,9 @@ Sequenced by **dependency and risk**, not by feature appeal. The two rules that 
 
 **Milestone 1 exits** when PROJECT.md §7's five criteria pass on a real rendered artifact — not
 when the last item merges. ⚠️ **And SPEC O-4 must be closed first (D-108):** 2b's journal
-immutability was application-layer only; since D-211 DB triggers refuse journal DML, but the owner /
-superuser can still bypass them (every connection today is both) — no `REVOKE`, no role separation yet — and the
+immutability was application-layer only; since D-211 DB triggers refuse journal DML and since D-214 the
+Postgres app role (`pos_app`) is refused it by privilege — the owner/superuser can still bypass, and on a
+PGlite till detection is the only control (a temporary one, D-186) — and the
 infrastructure half of § 64 stk. 3 / bogføringsloven § 15 nr. 1–2 is ours to close before exit. ✅ Item 9 has answered whether we may sell it: **yes**. ⚠️ **One residue
 travels to GA rather than to milestone exit — U15** (bogføringsloven § 19). It cannot delay the
 build; it can invalidate go-to-market. Close it with an advisor before GA, not before item 2b.
@@ -106,7 +107,7 @@ flowchart LR
 
 **Milestone 1 — work runs in four parallel lanes since 2026-10-01 (`.planning/LANES.md`, D-113).**
 Checkout UI prototype built and merged — **UQ-1/UQ-2 still open** (heuristic findings only; participant sessions are the human's) · item 3 building ·
-O-4 unit 1 merged, unit 2 building · item 16 harness + contract stub merged. Live state:
+O-4 units 1–2 merged (closed for Postgres; PGlite till on a temporary control) · item 16 harness + contract stub merged. Live state:
 `.planning/RUN.md`. *The 2b-era text below is kept as the record of how we got here.*
 
 Item 2b built the event core — the project's first application code — and phase verification
@@ -129,7 +130,7 @@ units, the evidence and every open item with its route. Then `docs/CONTRACT.md` 
 
 | Open | Route | Blocks |
 |---|---|---|
-| **O-4** — journal DML refused by **DB triggers** since unit 1 (migration `0003`, D-211); the owner/superuser can still bypass them and **every connection today is both** — role separation is unit 2, at an S-1/S-2 question | D-108 → D-211 | **Milestone 1 exit.** Never call the journal "DB-protected" without that qualifier |
+| **O-4** — **Postgres:** app role `pos_app` refused journal DML/DDL by privilege + triggers (`0003`, `0004`); owner/superuser can still bypass (credential custody). **PGlite till:** triggers + detection only — temporary control (D-186) | D-108 → D-211 → D-214 | **Milestone 1 exit.** Never call the journal "DB-protected" without that qualifier |
 | No `basics` rows / no writer → v1.0.9 value check fails on `transType`; real OCES3 path unproven | D-109 → item 16 | any real SAF-T export; GA |
 | A correction counts +1 in `transaction_count` | D-110 → item 7 | item 7's spec |
 | No authority check on who may refund | D-107 → item 5 | **S-1 stop** if `recordCorrection` is exposed on any route first |

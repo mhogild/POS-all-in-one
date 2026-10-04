@@ -3444,3 +3444,19 @@ failure attributable to one unit.
 **Alternative not taken:** a check inside `postgres.ts`; a version-string PGlite exemption; a single owner/superuser test URL; no bump.
 **Reversal cost:** cheap. **Confidence:** high.
 **Note:** o4's reserved range D-170…D-189 is now exhausted. Further o4 judgement calls go to the driver for an ID, or are recorded in the unit's PLAN files and named in STATUS.md.
+
+## D-214 · U-O4-2 integrated: O-4 closed for Postgres, partially closed (temporary control) on PGlite tills
+**Date:** 2026-10-04 · **Phase:** integration (R-5) · **Source:** lane o4 READY entry; human answers 2026-10-01 (D-185, D-186)
+**Decided:** Merge `lane/o4-u2-roles` @ `49e573e` (CI `37144134955` green both legs, PG17 leg as
+`pos_app`; review APPROVE WITH NITS + fix re-review; verify PASS) alone, as migration `0004` and contract
+`1.8.0` — both free on `main` `7a7f948`, no renumber. `ci.yml` and `package.json` auto-merged with batch-2's
+U-1 changes; the combined file was read by the driver (gate B step intact, PGlite leg unchanged, Leg 2
+provisions → migrates as `pos_migrator` → tests as `pos_app`, CI-only throwaway passwords). Driver docs adopt
+PLAN-U2 §8's wording. **O-4 is not "closed"**: closed for Postgres app connections; owner/superuser bypass is
+credential custody; PGlite tills rely on a temporary detection control the human accepted, pending item 13
+and the Danish advisor. Whether that satisfies the Milestone 1 exit gate is a question for M1 exit, not this merge.
+**Because:** All R-4 evidence present; the human approved the S-1/S-2 change (Q-O4-1).
+**Alternative not taken:** Waiting for catalogue's U-C1 to batch with it — both touch migrations; R-5/D-213 forbid it.
+**Reversal cost:** one migration (revoke grants / drop roles) plus a contract bump and the CI leg.
+**Confidence:** high on the merge; the batch-2 × U-O4-2 combination (saft export tests as `pos_app`) is proven
+only by this integration's CI run.
