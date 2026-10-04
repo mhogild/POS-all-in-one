@@ -1,0 +1,141 @@
+/**
+ * Raw HTTP for the admin tests — item 3, build unit U-C5. Not a test file.
+ *
+ * `node:http` rather than `fetch`, because the tests must FORGE what a browser would never let a page
+ * set: a hostile `Host`, a missing `Host`, an `Origin` of `null`, a body bigger than declared limits.
+ */
+import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
+import { createConnection } from 'node:net';
+import { expect } from 'vitest';
+
+import { SECURITY_HEADERS } from '../../../apps/catalogue-admin/headers';
+
+export interface RawResponse {
+  readonly status: number;
+  readonly headers: IncomingHttpHeaders;
+  readonly body: string;
+}
+
+export interface RawRequest {
+  readonly port: number;
+  readonly method?: string;
+  readonly path?: string;
+  /** `null` sends NO Host header at all; omitted sends `127.0.0.1:<port>`. */
+  readonly host?: string | null;
+  readonly origin?: string;
+  readonly contentType?: string;
+  readonly body?: string | Buffer;
+  /** Send the body as chunked transfer, without a Content-Length. */
+  readonly chunked?: boolean;
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
+export function send(req: RawRequest): Promise<RawResponse> {
+  const headers: Record<string, string> = { ...req.headers };
+  if (req.host !== null) headers['Host'] = req.host ?? `127.0.0.1:${req.port}`;
+  if (req.origin !== undefined) headers['Origin'] = req.origin;
+  if (req.contentType !== undefined) headers['Content-Type'] = req.contentType;
+  if (req.body !== undefined && req.chunked !== true) headers['Content-Length'] = String(Buffer.byteLength(req.body));
+  return new Promise((resolve, reject) => {
+    const r = httpRequest(
+      {
+        host: '127.0.0.1',
+        port: req.port,
+        method: req.method ?? 'GET',
+        path: req.path ?? '/',
+        headers,
+        setHost: false,
+        agent: false,
+      },
+      (res) => {
+        responded = true;
+        const chunks: Buffer[] = [];
+        const done = (): void => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') });
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', done);
+        // A reset after the response began: resolve with what arrived (a no-op after 'end').
+        res.on('close', done);
+        res.on('error', () => undefined);
+      },
+    );
+    // A server that refuses a large body may close the socket while we are still writing it. Once a
+    // response has arrived, a write-side EPIPE/ECONNRESET is that close, not a test failure.
+    let responded = false;
+    r.on('error', (error: Error & { code?: string }) => {
+      if (responded && (error.code === 'EPIPE' || error.code === 'ECONNRESET')) return;
+      reject(error);
+    });
+    if (req.body !== undefined) r.write(req.body);
+    r.end();
+  });
+}
+
+export interface RawSocketResult extends RawResponse {
+  /** The server closed the connection within the timeout. */
+  readonly closed: boolean;
+  /** Milliseconds from connect to close (or to the timeout). */
+  readonly elapsedMs: number;
+}
+
+/**
+ * Writes `text` verbatim on a raw TCP socket and collects everything until the SERVER closes the
+ * connection or `timeoutMs` passes. For requests `node:http` will not send: HTTP/1.0 without Host, a
+ * malformed request line, a huge declared Content-Length with a few bytes of body.
+ */
+export function rawSocket(port: number, text: string, timeoutMs = 2000): Promise<RawSocketResult> {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const chunks: Buffer[] = [];
+    const socket = createConnection({ host: '127.0.0.1', port });
+    let done = false;
+    const finish = (closed: boolean): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      socket.destroy();
+      const raw = Buffer.concat(chunks).toString('utf8');
+      const split = raw.indexOf('\r\n\r\n');
+      const head = split === -1 ? raw : raw.slice(0, split);
+      const [statusLine = '', ...headerLines] = head.split('\r\n');
+      const headers: IncomingHttpHeaders = {};
+      for (const line of headerLines) {
+        const colon = line.indexOf(':');
+        if (colon > 0) headers[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
+      }
+      resolve({
+        status: Number(/^HTTP\/1\.[01] (\d{3})/.exec(statusLine)?.[1] ?? 0),
+        headers,
+        body: split === -1 ? '' : raw.slice(split + 4),
+        closed,
+        elapsedMs: Date.now() - started,
+      });
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    socket.on('data', (c: Buffer) => chunks.push(c));
+    socket.on('end', () => finish(true));
+    socket.on('close', () => finish(true));
+    socket.on('error', () => finish(true));
+    socket.write(text);
+  });
+}
+
+/** A form POST from the admin's own origin. */
+export function post(port: number, path: string, form: Readonly<Record<string, string>>, host = `127.0.0.1:${port}`): Promise<RawResponse> {
+  return send({
+    port,
+    method: 'POST',
+    path,
+    host,
+    origin: `http://${host}`,
+    contentType: 'application/x-www-form-urlencoded',
+    body: new URLSearchParams(form).toString(),
+  });
+}
+
+/** AC-20: the four security headers on this response, and no `Access-Control-*` header. */
+export function expectHardened(res: RawResponse): void {
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    expect(res.headers[name.toLowerCase()], `${name} on a ${res.status}`).toBe(value);
+  }
+  expect(Object.keys(res.headers).filter((h) => h.toLowerCase().startsWith('access-control-')), `CORS on a ${res.status}`).toEqual([]);
+}
