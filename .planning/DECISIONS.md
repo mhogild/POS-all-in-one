@@ -4447,6 +4447,20 @@ by this merge; ROADMAP's stale item-16 line is corrected.
 **Reversal cost:** cheap.
 **Confidence:** high.
 
+## D-309 · A-U-1 articles adapter: through catalogue's `listArticles`, current names, no `artGroupID`, no contract bump
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, A-U-1) · **Source:** PLAN §6.2 J-28…J-33; DoR check (38f30c4) PASS-WITH-FIXES
+**Decided:** `productionMasterData` fills `SaftMasterData.articles` by calling catalogue's public `listArticles(appendOnly(db), companyId)` — no `catalogue_` SQL in `src/export`. The map holds every company article (archived included); the file still emits only articles the journal references; an `art_id` with no catalogue article stays gap `CAT`. `artID` verbatim; `dateOfEntry` = Copenhagen date of `created_at` (always DB `now()` at insert; art ids are generated, so no article can post-date a sale referencing it); `artDesc` = the **current** name, untruncated (advisor question S5-10: must it be the name at sale time?); `artGroupID` **omitted** (it must point at a basicType 04 row the writer does not emit; `minOccurs 0`). The production SQL spy allows `name` only in catalogue statements; `employee` stays banned everywhere. No contract bump; CONTRACT.md gains one current-state sentence.
+**Because:** Reading through the owner's API keeps catalogue's schema its own (R-7); omitting a pointer we can't resolve beats emitting a dangling one no gate catches.
+**Alternative not taken:** Direct SELECTs on catalogue tables; emitting `artGroupID` from the category id; name history (no such table — S5-10).
+**Reversal cost:** cheap; S5-10 "yes" needs a name-history source from catalogue.
+**Confidence:** high; medium on `artDesc` = current name.
+
+## D-310 · S-U-6: `journal_event.saft_event_type` NOT NULL — refuse, never backfill; contract 1.11.0
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, S-U-6) · **Source:** PLAN §6.3 J-34…J-38; DoR check (38f30c4) PASS-WITH-FIXES
+**Decided:** Migration (`0007`, final number at integration) = a preflight that **refuses loudly** if any `journal_event.saft_event_type` is NULL, then `ALTER … SET NOT NULL`; nothing else (0003's triggers fire only on UPDATE/DELETE/TRUNCATE — no disable/enable needed). A real database hitting the refusal is an S-4 stop (a backfill is a data rewrite of the journal). `JournalEventInput.saftEventType` becomes required → **contract 1.11.0** at merge (breaks callers omitting it; production writers already set it). The assembler's NULL guard stays (the snapshot type is frozen). A-U-1 and S-U-6 may be built in parallel (A-U-1 is not schema); A-U-1 integrates first, S-U-6 alone.
+**Because:** F-9: `eventType` is mandatory in SAF-T; making the DB refuse a NULL is cheaper than gapping it on every export.
+**Alternative not taken:** Backfilling NULLs with a guessed pointer (fabrication on signed-journal-adjacent data).
+**Reversal cost:** low (DROP NOT NULL); the contract change is published at merge.
 ## D-219 · catalogue U-C5 (unauthenticated loopback admin) integrates under the human's S-1-A answer
 **Date:** 2026-10-04 · **Phase:** integration (R-5) · **Source:** catalogue READY entry; human answer to S-1-A (2026-10-01, lane D-168)
 **Decided:** Integrate `lane/catalogue-u-c5` @ `601f9cb` alone (it touches root `package.json` — an `admin` script, no
@@ -4477,3 +4491,10 @@ through the link (lane saft's J-10, repaired there). CLAUDE.md gains saft's four
 **Alternative not taken:** Keep deduplicating at integration — it works, but it is a recurring manual step.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-311 · S-U-6: SAFT-SUFFICIENCY §6.4 `eventType` cell no longer names `journal_event.saft_predefined_basic_id` as a carrier
+**Date:** 2026-10-04 · **Phase:** build (lane `saft`, S-U-6, `lane/saft-su6` `e2bbfd9`) · **Source:** coder deviation; code review finding 1
+**Decided:** The §6.4 row for `event/eventType` is reworded so its "Carried by" cell names only `journal_event.saft_event_type` (the pointer, NOT NULL from S-U-6) — not the nullable `journal_event.saft_predefined_basic_id`. This is visible here because the change also takes that column out of the sufficiency test's "a mandatory element never rests on a nullable column" check (`saft-sufficiency.test.ts:708-727`).
+**Because:** The old cell was wrong under the pointer-vs-code rule: `eventType` holds the pointer; the 13xxx `predefinedBasicID` sits on the `basic` row and comes from the injected mapping (`mapping-defaults.ts`, D-194/D-200), never from `journal_event.saft_predefined_basic_id`, which nothing reads for export. The check now tests the column that actually carries the element.
+**Alternative not taken:** Keeping the column named and exempting it in the test — preserves a false statement in the document.
+**Reversal cost:** trivial (doc + test). **Confidence:** high.
