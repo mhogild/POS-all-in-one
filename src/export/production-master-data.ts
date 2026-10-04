@@ -82,6 +82,8 @@ export async function productionMasterData(
   const companyRow = companies[0];
   if (companyRow === undefined) throw new Error(`productionMasterData: no company ${companyId}`);
 
+  // Current rows only (PLAN §6.1 J-21, D-303): ANY archived_at excludes the row — a future-dated
+  // archive too, so an address scheduled to end is already gone from the export.
   const companyAddresses = await read.query<AddressRow>(
     `SELECT ${ADDRESS_COLUMNS} FROM company_address
       WHERE company_id = $1 AND archived_at IS NULL
@@ -89,6 +91,7 @@ export async function productionMasterData(
     [companyId],
   );
 
+  // Same rule as above: any archived_at, even a future one, excludes the row (D-303).
   const locationRows = await read.query<AddressRow & { location_id: string }>(
     `SELECT location_id, ${ADDRESS_COLUMNS} FROM location_address
       WHERE company_id = $1 AND archived_at IS NULL

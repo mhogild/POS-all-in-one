@@ -6,7 +6,8 @@ the first one is item 2b's deliverable, drawn from the frozen event contract."* 
 
 **Drawn from:** `docs/CONTRACT.md` **v1.3.0** (the frozen contract, §3; drawn at v1.2.0 and brought up to v1.3.0 with `0002`),
 **re-checked against v1.6.0** at the item-2b checkpoint (2026-09-30) — contract 1.4.0…1.6.0 (U-4b, U-4c, U-4d) added
-behaviour and no migration, so no table or column changed ·
+behaviour and no migration, so no table or column changed · **re-checked against v1.10.0 (S-U-A)**
+(2026-10-04) — migration `0006` adds `company.tax_registration_country` and five tables, drawn in §3 ·
 **checked against:** the schema `db/migrations/0001_event_core.sql`,
 `db/migrations/0002_saft_and_replay_corrections.sql`, `db/migrations/0003_journal_immutability.sql`,
 `db/migrations/0004_role_grants.sql` (neither adds a table or column),

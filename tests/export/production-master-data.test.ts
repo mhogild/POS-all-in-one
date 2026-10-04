@@ -151,6 +151,17 @@ describe(`AC-16.12 — full DB seed: only the gaps S-U-A cannot close remain [${
     ]);
   });
 
+  it('boundary: a period ending on fromDate and one starting on toDate both overlap, so both are emitted', async () => {
+    await seedDbMasterData(journal.db, {
+      periods: [
+        { periodNumber: 2, startDate: REQUEST.toDate, startTime: '00:00:00', endDate: '2026-07-31', endTime: '23:59:59' },
+        { periodNumber: 1, startDate: '2026-05-01', startTime: '00:00:00', endDate: REQUEST.fromDate, endTime: '23:59:59' },
+      ],
+    });
+    const master = await productionMasterData(journal.db, REQUEST, SOFTWARE);
+    expect(master.periods?.map((p) => p.periodNumber)).toEqual(['1', '2']);
+  });
+
   it('periods outside the window are not emitted; overlapping ones are, ordered by start', async () => {
     await seedDbMasterData(journal.db, {
       periods: [
@@ -190,6 +201,30 @@ describe(`AC-16.12 — partial seeds: each missing fact is its own gap, and only
         { fiscalYear: '2025-2026', startDate: '2025-06-16', endDate: '2026-06-15' },
         { fiscalYear: '2026-2027', startDate: '2026-06-16', endDate: '2027-06-15' },
       ],
+    };
+    expect(await gapsWith(seed)).toEqual(plus(gap('FISCAL_YEAR', 'header/fiscalYear', company, 'saft-schema')));
+  });
+
+  it('boundary: a fiscal year exactly equal to the window is accepted', async () => {
+    const seed: DbMasterSeed = {
+      ...FULL_DB_SEED,
+      fiscalYears: [{ fiscalYear: '2026', startDate: REQUEST.fromDate, endDate: REQUEST.toDate }],
+    };
+    expect(await gapsWith(seed)).toEqual(FULL_SEED_GAPS);
+  });
+
+  it('boundary: a fiscal year one day short at the start → FISCAL_YEAR', async () => {
+    const seed: DbMasterSeed = {
+      ...FULL_DB_SEED,
+      fiscalYears: [{ fiscalYear: '2026', startDate: '2026-06-02', endDate: REQUEST.toDate }],
+    };
+    expect(await gapsWith(seed)).toEqual(plus(gap('FISCAL_YEAR', 'header/fiscalYear', company, 'saft-schema')));
+  });
+
+  it('boundary: a fiscal year one day short at the end → FISCAL_YEAR', async () => {
+    const seed: DbMasterSeed = {
+      ...FULL_DB_SEED,
+      fiscalYears: [{ fiscalYear: '2026', startDate: REQUEST.fromDate, endDate: '2026-06-29' }],
     };
     expect(await gapsWith(seed)).toEqual(plus(gap('FISCAL_YEAR', 'header/fiscalYear', company, 'saft-schema')));
   });
