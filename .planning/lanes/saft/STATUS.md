@@ -1,11 +1,14 @@
 # STATUS — lane `saft`
 
 ## Now
-Phase 4 — `build`. U-1 and U-2a READY TO MERGE. **Seam sign-off recorded** (U-2a review, 2026-10-01):
-`SaftSourceSnapshot` SIGNED-OFF, `SaftDocument` SIGNED-OFF (D-208). Assigning **U-2b** (snapshot reader),
-**U-2c** (assembler), **U-2e** (serializer + file name) in parallel off `lane/saft-u2a` `c9ac595`; then U-2d.
+Phase 4 — `build`.
+- **U-2b** reader: second fix round (two tenant-guard tests), CI pending.
+- **U-2c** ✅ gated (`cd179a7`), **U-2e** ✅ gated (`640955b`) — both merged into **U-2d** (`lane/saft-u2d`, `1bee1ab`, includes `main` 7a7f948).
+- **U-2d** integration: starts when U-2b clears.
+- **U-1b** CI supply-chain hardening (driver follow-up): building on `lane/saft-u1b`; integrates alone (touches `ci.yml`).
 
 ## Done
+- **Landed on `main` `7a7f948` (batch-2):** U-1 harness (`ecd7462`) + U-2a export stub (`c9ac595`). Merged `main` into `lane/saft` and `lane/saft-u2d` (`1bee1ab`: tsc clean, `tests/export/` 283 passed / 3 skipped locally, PGlite).
 - D-190 — item 16 enters at research; the ROADMAP's "Done when" + BRIEF are the spec (`f26f432`).
 - Research — `.planning/saft-export/RESEARCH.md` (`a47be23`).
 - Plan — `.planning/saft-export/PLAN.md` + D-191…D-199 (`0bcb77e`); DoR review PASS-WITH-FIXES →
@@ -24,25 +27,7 @@ Phase 4 — `build`. U-1 and U-2a READY TO MERGE. **Seam sign-off recorded** (U-
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
-- **U-1 · SAF-T validation harness (gate A XSD + gate B Skattestyrelsen v1.0.9)**
-  - Unit branch **`lane/saft-u1`**, head **`ecd7462`** (contains `main` 5b6f44b).
-  - Planning head: **`lane/saft`** at the commit that carries this line (PLAN, D-190…D-207).
-  - CI **`36916964347`** on `ecd7462`: success, both legs (PGlite + Postgres 17); gate B executed
-    on both, `networkAttempts=[]`.
-  - Review: **APPROVE** (round 2, `001e955..ecd7462`).
-  - Verify: **PASS** on `001e955` (CI `36914812212`, local gate B real run, independent tripwire catch
-    of `ca1.cti-gov.dk`). Delta `001e955..ecd7462` is test/harness-hardening only; review-approved and CI-green on the exact head; not re-smoke-tested by the verifier.
-  - Shared files (R-2): `package.json` + `package-lock.json` (`xmllint-wasm` 5.3.0 exact, devDependency); `.github/workflows/ci.yml` (one step: v1.0.9 Python venv, exports `PYTHON_V109`, so every lane's CI now runs gate B — adds a pip install to CI time).
-  - No migration, no contract bump.
-
-- **U-2a · SAF-T export contract stub** (types, S-5 mapping defaults `pendingAdvisor`, signature-only stubs, TEST-ONLY fixture, D2 guard narrowed to `src/export/`)
-  - Unit branch **`lane/saft-u2a`**, head **`c9ac595`** (based on `lane/saft` `840731b`, contains `main` 5b6f44b; independent of U-1 — merge in either order).
-  - Planning head: **`lane/saft`** at the commit carrying this line (D-208 = the seam design).
-  - CI **`36919411871`** on `c9ac595`: success, both legs (PGlite + Postgres 17), typecheck + append-only lint.
-  - Review: **APPROVE** (round 2; seam SIGNED-OFF both types).
-  - Verify: **PASS** on `f150ada` (CI `36917200201`; guard caught hand-planted emitters in `src/core` + `src/receipt`, allowed `src/export`; AC-16.7 plant caught; stubs throw; mapping deep-frozen). Delta `f150ada..c9ac595` = doc comments in `types.ts` only, review-approved, CI-green; not re-smoke-tested.
-  - Shared file (R-2): `tests/compliance/saft-sufficiency.test.ts` (D2 block + `node:fs` import only).
-  - No migration, no contract bump, no `package.json` change.
+Nothing pending. (U-1 + U-2a landed on `main` `7a7f948`, batch-2.)
 
 ## For the driver
 - **Cross-lane hazard (J-10):** on this Windows machine `git worktree remove` deletes *through* a `node_modules` junction. Subagents in this lane had junctioned into `lane-o4` and `lane-catalogue` `node_modules` (to save RAM/disk); I unlinked both safely, nothing in those lanes was lost. Suggest a LANES rule: never junction into another lane's worktree; `cmd /c rmdir <junction>` before any `git worktree remove`.
