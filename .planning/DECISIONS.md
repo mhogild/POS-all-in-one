@@ -3909,3 +3909,19 @@ artifact that reaches `main`.
 **Alternative not taken:** Accepting review + CI for U-C1's last delta — the gate exists to not do that.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-300 · lane saft phase-1 judgement calls J-1…J-15 adopted as recorded
+**Date:** 2026-10-04 · **Phase:** build (lane `saft`, phase 1, retro-logged) · **Source:** `.planning/lanes/saft/STATUS.md` *For the driver*, "Judgement calls pending a D-id"
+**Decided:** The fifteen calls J-1…J-15, made while D-190…D-209 was exhausted and already merged with U-2d (`main` `6aeb772`), stand as written in STATUS.md at `961fce3`. The ones with a reversal cost: J-1/J-6 (a non-intact chain fails the whole export — fail-closed); J-2 (one REPEATABLE READ read-only transaction per export); J-4 (`PAYMENT_PREDEFINED` is a standing production gap); J-12 (gate B venv pinned with `pip --require-hashes`, `typing-extensions` declared as an extra); J-13/J-14 (contract widenings: gaps `PAYMENT_REF`, `QNT_MISSING`, `NO_PAYMENT`, refusal `DUPLICATE_PAYMENT_REF`); J-15 (whole-CVR `nr` continuity is residue, not gapped — a refusal must land before item 13 or any non-default scope).
+**Because:** They were made by the lane under the doctrine and gated (review + verify + CI); the only missing piece was an ID. Copying the full text here would duplicate it; STATUS.md at that sha is the record.
+**Alternative not taken:** One D-entry per J — fifteen entries for calls already reviewed and merged.
+**Reversal cost:** per call as stated in STATUS; J-13/J-14 are published contract (1.9.0), the rest cheap.
+**Confidence:** high.
+
+## D-301 · Phase-2 scope: one bundled schema unit S-U-A now; S-U-4 dropped; S-U-5, S-U-6, A-U-1 queued
+**Date:** 2026-10-04 · **Phase:** plan (lane `saft`, phase 2) · **Source:** driver relaunch; PLAN §6, §6.1 (J-16…J-18)
+**Decided:** Build PLAN §6's S-U-1 + S-U-2 + S-U-3 as **one** unit, S-U-A, in a single migration `0006_saft_master_data` (company tax-registration country, fiscal years, accounting periods, company/location addresses, `saft_basic`). **Drop S-U-4** (`vat_code` table): catalogue's `0005` carries `vat_code` '1'/'0', the writer mints `vatCode` `VAT<bp>` (D-199), and `vatDesc` is optional — it closes no gap. **Queue** S-U-6 (`saft_event_type` NOT NULL) behind S-U-A's merge — it alters a journal table under 0003's triggers and R-2 allows one open schema branch per lane; S-U-5 behind item 5 (staff); A-U-1 behind catalogue U-C4 `listArticles` (the adapter reads through catalogue's reader, never its tables).
+**Because:** One open schema branch per lane (R-2) makes three serial migrations three driver round-trips with the lane idle in between; the three tables are the same risk class (new master-data tables, SELECT-only grants). S-U-6 is a different risk class and stays alone.
+**Alternative not taken:** Three separate units per PLAN §6 (smaller reviews, ~3× the integration latency); building A-U-1 against catalogue's tables directly (couples to an unfinished owner's schema).
+**Reversal cost:** cheap while unmerged; after merge, splitting is moot.
+**Confidence:** high.
