@@ -28,7 +28,7 @@ export const T = Object.freeze({
   backToCatalogue: 'Tilbage til varerne',
   save: 'Gem',
   readOnlyNote: 'Kan ikke ændres her.',
-  formErrorSummary: 'Noget skal rettes, før det kan gemmes. Se markeringen ved feltet.',
+  formErrorSummary: 'Intet er gemt. Ret det markerede felt, og prøv igen.',
   previewLinkAfterSave: 'Se det i kassen',
 
   // ── Overview ──────────────────────────────────────────────────────────────────────────────────
@@ -108,7 +108,6 @@ export const T = Object.freeze({
   addAnotherAxisIntro: 'Fx Farve: Sort og Hvid. Alle eksisterende varianter kombineres med de nye værdier.',
   axisName: 'Navn på egenskaben',
   axisNameHint: 'Fx Størrelse eller Farve.',
-  axisNameRequired: 'Skriv et navn på egenskaben, fx Størrelse.',
   axisValues: 'Værdier',
   axisValuesHint: 'Én pr. felt. Tomme felter springes over.',
   axisValueN: (n: number): string => `Værdi ${n}`,
@@ -139,6 +138,7 @@ export const T = Object.freeze({
   groupsOnProduct: 'Tilvalg',
   groupsOnProductIntro: 'Tilvalg er det, kunden kan vælge til eller fra, fx mælk eller ekstra shot. En tilvalgsgruppe kan bruges på mange varer.',
   noGroupsOnProduct: 'Varen har ingen tilvalg.',
+  archivedGroupsHidden: 'Arkiverede tilvalgsgrupper vises ikke – gendan dem under Tilvalgsgrupper.',
   detachGroup: 'Fjern fra varen',
   detachGroupNamed: (name: string): string => `Fjern ${name} fra varen`,
   editGroup: 'Ret gruppen',
@@ -241,7 +241,7 @@ export const T = Object.freeze({
     arkiveret: 'Arkiveret. Intet er slettet, og du kan gendanne det herunder.',
     gendannet: 'Gendannet.',
     gruppe: 'Tilvalgsgruppen er oprettet.',
-    kategori: 'Kategorien er oprettet.',
+    gruppeIkkeTilknyttet: 'Gruppen er oprettet, men ikke tilknyttet varen. Tilføj den fra varens side.',
   } as const),
 
   // ── Till preview (AC-23) ──────────────────────────────────────────────────────────────────────

@@ -41,6 +41,10 @@ import {
   type TillProduct,
   type VatClassCode,
 } from '../../../src/catalogue/index';
+// `normaliseName` is not in the barrel. It is pure (it imports only `errors.ts`), and the admin uses
+// it ONLY to pre-check a name so a refusal lands on the right field (review F3); the service still
+// normalises and stores the name itself.
+import { normaliseName } from '../../../src/catalogue/names';
 import { html, type SafeHtml } from '../html';
 import type { HandlerContext, HandlerResult } from '../routes';
 import { T, vatLabelDa } from '../text-da';
@@ -76,6 +80,8 @@ const AXIS_FORM = 'axis-new';
 const INLINE_GROUP_FORM = 'group-inline';
 const ATTACH_FORM = 'attach';
 const AXIS_VALUES = 6;
+/** The service's axis-name bound (D-165); used only to report a bad axis name at its own field. */
+const AXIS_NAME_MAX = 40;
 
 const valueFormId = (valueId: string): string => `value-${valueId}`;
 const addValueFormId = (axisId: string): string => `value-new-${axisId}`;
@@ -314,6 +320,7 @@ function groupsCard(product: ProductDetail, attached: readonly TillModifierGroup
   const inlineOpen = state?.formId === INLINE_GROUP_FORM;
   return html`<p class="hint">${T.groupsOnProductIntro}</p>
 ${attached.length === 0 ? html`<p class="muted">${T.noGroupsOnProduct}</p>` : html`<ul class="plain groups">${attached.map((g) => attachedGroup(product, g))}</ul>`}
+<p class="hint">${T.archivedGroupsHidden}</p>
 <div class="subcard">
 <h3>${T.attachHeading}</h3>
 ${candidates.length === 0
@@ -497,17 +504,15 @@ export async function createAxisWrite({ deps, form, query }: HandlerContext): Pr
   const productId = field(form, 'productId');
   const values = (form?.getAll('value') ?? []).map((v) => v.trim()).filter((v) => v !== '');
   const errors = new FieldErrors();
-  await errors.attempt(
-    (code) => (code === 'AXIS_VALUES_REQUIRED' || code === 'AXIS_LIMIT' ? 'values' : code === 'INVALID_NAME' ? 'values' : code === 'PARENT_ARCHIVED' ? 'values' : null),
-    async () => {
-      // The axis NAME is checked on its own first, so a bad name is reported at the name field.
-      if (field(form, 'name').trim() === '') {
-        errors.set('name', T.axisNameRequired);
-        return;
-      }
-      await addAxis(deps.db, deps.companyId, productId, { name: field(form, 'name'), values });
-    },
-  );
+  // The axis NAME is checked on its own first, so its refusal lands on the name field; any
+  // INVALID_NAME from `addAxis` after that is about a value (review F3).
+  await errors.attempt('name', () => normaliseName(field(form, 'name'), AXIS_NAME_MAX));
+  if (!errors.any) {
+    await errors.attempt(
+      (code) => (code === 'NOT_FOUND' ? null : 'values'),
+      () => addAxis(deps.db, deps.companyId, productId, { name: field(form, 'name'), values }),
+    );
+  }
   if (errors.any) return refuse(deps, productId, query, errors, AXIS_FORM, form);
   return { type: 'redirect', location: urls.product(productId, 'varianter') };
 }
@@ -525,9 +530,12 @@ export async function saveAxisValueWrite({ deps, form, query }: HandlerContext):
   const productId = field(form, 'productId');
   const id = field(form, 'id');
   const errors = new FieldErrors();
-  await errors.attempt('name', () => renameAxisValue(deps.db, deps.companyId, id, field(form, 'name')));
   const text = field(form, 'shortLabel').trim();
-  await errors.attempt('shortLabel', () => setAxisValueShortLabel(deps.db, deps.companyId, id, text === '' ? null : text));
+  // Name and short label are saved together or not at all (one transaction).
+  await errors.allOrNothing(deps.db, async (tx, step) => {
+    await step('name', () => renameAxisValue(tx, deps.companyId, id, field(form, 'name')));
+    await step('shortLabel', () => setAxisValueShortLabel(tx, deps.companyId, id, text === '' ? null : text));
+  });
   if (errors.any) return refuse(deps, productId, query, errors, valueFormId(id), form);
   return { type: 'redirect', location: urls.product(productId, 'gemt') };
 }

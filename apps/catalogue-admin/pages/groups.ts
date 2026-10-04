@@ -33,6 +33,8 @@ import {
   type GroupDetail,
   type OptionRow,
 } from '../../../src/catalogue/index';
+// Pure, not in the barrel; used only to pre-check the group name (review F3). See product.ts.
+import { normaliseName } from '../../../src/catalogue/names';
 import { html, type SafeHtml } from '../html';
 import type { HandlerContext, HandlerResult } from '../routes';
 import { T } from '../text-da';
@@ -58,6 +60,8 @@ import { groupCreateForm, optionsFromForm, ruleFields, ruleFromForm } from './gr
 import { INLINE_GROUP_FORM, optionSummary, renderProduct } from './product';
 
 const NEW_GROUP_FORM = 'group-new';
+/** The service's group-name bound (D-165); used only to report a bad name at its own field. */
+const GROUP_NAME_MAX = 80;
 const GROUP_FORM = 'group';
 const DEFAULT_FORM = 'group-default';
 const NEW_OPTION_FORM = 'option-new';
@@ -238,6 +242,8 @@ export async function createGroupWrite({ deps, form, query }: HandlerContext): P
   const formId = productId === '' ? NEW_GROUP_FORM : INLINE_GROUP_FORM;
   const errors = new FieldErrors();
 
+  // The group NAME first, so its refusal lands on the name field (review F3).
+  await errors.attempt('name', () => normaliseName(field(form, 'name'), GROUP_NAME_MAX));
   const rule = ruleFromForm(values, true);
   if (!rule.ok) errors.set(rule.field, rule.message);
   const removal = rule.ok && rule.presentation === 'removal';
@@ -255,13 +261,19 @@ export async function createGroupWrite({ deps, form, query }: HandlerContext): P
   let created: GroupDetail | undefined;
   if (!errors.any && rule.ok) {
     created = await errors.attempt(
-      (code) => (code === 'INVALID_NAME' && field(form, 'name').trim() === '' ? 'name' : code === 'INVALID_NAME' ? 'options' : code === 'INVALID_RULE' ? 'rule' : 'options'),
+      (code) => (code === 'INVALID_RULE' ? 'rule' : 'options'),
       () => createModifierGroup(deps.db, deps.companyId, { name: field(form, 'name'), rule: rule.rule, options, presentation: rule.presentation }),
     );
   }
   if (created !== undefined && productId !== '') {
-    const groupId = created.id;
-    await errors.attempt((code) => (code === 'NOT_FOUND' ? null : 'options'), () => attachModifierGroup(deps.db, deps.companyId, productId, groupId));
+    // The group now EXISTS. If attaching it fails, the owner is taken to the new group with that said
+    // plainly, never back to a re-filled create form that would make a duplicate (review F2).
+    try {
+      await attachModifierGroup(deps.db, deps.companyId, productId, created.id);
+    } catch (error) {
+      if (!(error instanceof CatalogueError)) throw error;
+      return { type: 'redirect', location: urls.group(created.id, 'gruppeIkkeTilknyttet') };
+    }
   }
   if (errors.any) {
     const state = errors.state(formId, values);
@@ -338,11 +350,15 @@ export async function saveOptionWrite({ deps, form, query }: HandlerContext): Pr
   const removal = group.presentation === 'removal';
   const delta = removal ? undefined : await errors.attempt('delta', () => parseDeltaInput(field(form, 'delta')));
   if (!errors.any) {
-    await errors.attempt('name', () => renameModifierOption(deps.db, deps.companyId, id, field(form, 'name')));
-    if (delta !== undefined) await errors.attempt('delta', () => setOptionDelta(deps.db, deps.companyId, id, delta));
     const text = field(form, 'shortLabel').trim();
-    await errors.attempt('shortLabel', () => setOptionShortLabel(deps.db, deps.companyId, id, text === '' ? null : text));
-    await setOptionAvailable(deps.db, deps.companyId, id, field(form, 'available') === 'ja');
+    // Every field is saved together or not at all (one transaction): a refused name never leaves a
+    // changed price behind (review F1).
+    await errors.allOrNothing(deps.db, async (tx, step) => {
+      await step('name', () => renameModifierOption(tx, deps.companyId, id, field(form, 'name')));
+      if (delta !== undefined) await step('delta', () => setOptionDelta(tx, deps.companyId, id, delta));
+      await step('shortLabel', () => setOptionShortLabel(tx, deps.companyId, id, text === '' ? null : text));
+      await step('available', () => setOptionAvailable(tx, deps.companyId, id, field(form, 'available') === 'ja'));
+    });
   }
   if (errors.any) return invalid(await renderGroup(deps, group.id, query, errors.state(optionFormId(id.toLowerCase()), form ?? new URLSearchParams())));
   return { type: 'redirect', location: urls.group(group.id, 'gemt') };

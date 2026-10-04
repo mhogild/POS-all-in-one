@@ -5,12 +5,14 @@
  * booted admin (in-memory PGlite, Café Prøve), then escaping on every page with hostile names AND
  * hostile short labels, in element and attribute context.
  */
+import { readdirSync, readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { bootAdmin, type AdminInstance } from '../../../apps/catalogue-admin/boot';
-import { parsePriceInput, priceInputValue } from '../../../apps/catalogue-admin/pages/common';
+import { parsePriceInput, priceInputValue, urls } from '../../../apps/catalogue-admin/pages/common';
 import { presetOf, ruleFromForm } from '../../../apps/catalogue-admin/pages/group-form';
 import { ROUTES } from '../../../apps/catalogue-admin/routes';
+import { T } from '../../../apps/catalogue-admin/text-da';
 import {
   createCategory,
   createModifierGroup,
@@ -25,6 +27,7 @@ import {
   setOptionShortLabel,
   setProductShortLabel,
 } from '../../../src/catalogue/index';
+import { send } from './http';
 import { getOk, idFromLocation, postForm, postOk, productIdByName, categoryIdByName, textOf, get } from './pages-support';
 
 let admin: AdminInstance;
@@ -423,5 +426,106 @@ describe('AC-20 kept · escaping on every page, names AND short labels, element 
     const preview = await getOk(port, '/forhaandsvisning');
     expect(preview).toContain('<span class="tile-label">&lt;script&gt;</span>');
     expect(preview).toContain('&quot; onfocus=x');
+  });
+});
+
+describe('U-C6 security review fixes (F1–F7)', () => {
+  it('F1 · an option renamed to blanks WITH a price change is refused whole: 400, and the price is not changed', async () => {
+    const ekstra = (await listModifierGroups(admin.db, admin.companyId)).find((g) => g.name === 'Ekstra')!;
+    const option = ekstra.options.find((o) => o.name === 'Vaniljesirup')!;
+    const res = await postForm(port, '/tilvalg/gem', { id: option.id, name: '   ', delta: '9', shortLabel: 'Van', available: 'ja' });
+    expect(res.status).toBe(400);
+    expect(res.body).toContain('Intet er gemt. Ret det markerede felt, og prøv igen.');
+    expect(res.body).toContain('Navnet må ikke være tomt.');
+    const after = (await listModifierGroups(admin.db, admin.companyId)).find((g) => g.id === ekstra.id)!.options.find((o) => o.id === option.id)!;
+    expect([after.name, after.deltaInclMinor, after.shortLabel]).toEqual([option.name, option.deltaInclMinor, option.shortLabel]);
+  });
+
+  it('F1 · a duplicate size-value rename WITH a short-label change saves neither, and the summary says nothing was saved', async () => {
+    const id = productIdByName(await getOk(port, '/'), 'Americano');
+    const axis = (await getProduct(admin.db, admin.companyId, id)).axes[0]!;
+    const lille = axis.values.find((v) => v.name === 'Lille')!;
+    // The short label is valid; the duplicate name is found only by the service, inside the transaction.
+    const res = await postForm(port, '/akse/vaerdi/gem', { id: lille.id, productId: id, shortLabel: 'Lil', name: 'Stor' });
+    expect(res.status).toBe(400);
+    expect(res.body).toContain('Intet er gemt. Ret det markerede felt, og prøv igen.');
+    expect(res.body).toContain('findes allerede på denne egenskab');
+    const after = (await getProduct(admin.db, admin.companyId, id)).axes[0]!.values.find((v) => v.id === lille.id)!;
+    expect([after.name, after.shortLabel]).toEqual(['Lille', lille.shortLabel]);
+    // The form shows what was POSTED (so the owner can correct it); the summary says none was saved.
+    expect(res.body).toContain('value="Lil"');
+  });
+
+  it('F1 · a category name refused after a valid short label saves neither', async () => {
+    const category = await createCategory(admin.db, admin.companyId, { name: 'Atomisk' });
+    const res = await postForm(port, '/kategori/gem', { id: category.id, name: 'x'.repeat(81), shortLabel: 'Atom' });
+    expect(res.status).toBe(400);
+    const after = (await listCategories(admin.db, admin.companyId)).find((c) => c.id === category.id)!;
+    expect([after.name, after.shortLabel]).toEqual(['Atomisk', null]);
+  });
+
+  it('F2 · inline create-and-attach whose attach fails: 303 to the NEW group with a plain message, not a re-filled form', async () => {
+    const category = await createCategory(admin.db, admin.companyId, { name: 'Arkivtest' });
+    const { productId } = await createProduct(admin.db, admin.companyId, { categoryId: category.id, name: 'Arkiveret vare', priceInclMinor: 1000n });
+    await postOk(port, '/vare/arkiver', { id: productId });
+    const res = await postForm(port, '/tilvalgsgruppe/opret', { productId, name: 'Forældreløs', preset: 'any', optionName: ['A'], optionDelta: [''] });
+    expect(res.status).toBe(303);
+    const group = (await listModifierGroups(admin.db, admin.companyId)).find((g) => g.name === 'Forældreløs')!;
+    expect(res.headers.location).toBe(`/tilvalgsgruppe?id=${group.id}&besked=gruppeIkkeTilknyttet`);
+    expect(await getOk(port, res.headers.location!)).toContain('Gruppen er oprettet, men ikke tilknyttet varen.');
+  });
+
+  it('F3 · a refused axis name and a refused group name land on their own name fields', async () => {
+    const id = productIdByName(await getOk(port, '/'), 'Te');
+    const axis = await postForm(port, '/akse/opret', { productId: id, name: 'Stør\u0007relse', value: ['Lille', 'Stor'] });
+    expect(axis.status).toBe(400);
+    expect(axis.body).toMatch(/<p class="field-error" id="axis-new-name-error">Navnet indeholder et tegn/);
+    expect((await getProduct(admin.db, admin.companyId, id)).axes).toEqual([]);
+
+    const group = await postForm(port, '/tilvalgsgruppe/opret', { name: '   ', preset: 'any', optionName: ['A'], optionDelta: [''] });
+    expect(group.status).toBe(400);
+    expect(group.body).toMatch(/<p class="field-error" id="group-new-name-error">Navnet må ikke være tomt\.<\/p>/);
+  });
+
+  it('F4 · hostile input posted into a REFUSED write comes back escaped in attribute and element context', async () => {
+    const ATTRIBUTE = '" autofocus onfocus=alert(1) x="';
+    const ELEMENT = '<script>alert(1)</script>';
+    const categoryId = (await listCategories(admin.db, admin.companyId))[0]!.id;
+    const res = await postForm(port, '/vare/opret', { name: ATTRIBUTE, categoryId, price: ELEMENT });
+    expect(res.status).toBe(400);
+    expect(res.body).toContain('value="&quot; autofocus onfocus=alert(1) x=&quot;"');
+    expect(res.body).toContain('value="&lt;script&gt;alert(1)&lt;/script&gt;"');
+    expect(res.body.includes(ATTRIBUTE)).toBe(false);
+    expect(res.body).not.toMatch(/<script/i);
+    const group = await postForm(port, '/tilvalgsgruppe/opret', { name: ATTRIBUTE, preset: 'upto', upTo: ELEMENT, optionName: [ELEMENT], optionDelta: [ATTRIBUTE] });
+    expect(group.status).toBe(400);
+    expect(group.body.includes(ATTRIBUTE)).toBe(false);
+    expect(group.body).not.toMatch(/<script/i);
+  });
+
+  it('F4 · EVERY write route in ROUTES refuses a POST with no Origin (403), and writes nothing', async () => {
+    const writes = ROUTES.filter((r) => r.kind === 'write');
+    expect(writes.length).toBe(31);
+    const before = await getOk(port, '/');
+    for (const route of writes) {
+      const res = await send({ port, method: 'POST', path: route.path, contentType: 'application/x-www-form-urlencoded', body: 'name=Uden+origin' });
+      expect(res.status, route.path).toBe(403);
+    }
+    expect(await getOk(port, '/')).toBe(before);
+  });
+
+  it('F5 · the preview link percent-encodes the id', () => {
+    expect(urls.preview('a b#"x')).toBe('/forhaandsvisning#vare-a%20b%23%22x');
+  });
+
+  it('F6 · the product page says archived groups are not listed and where to restore them', async () => {
+    const id = productIdByName(await getOk(port, '/'), 'Espresso');
+    expect(await getOk(port, `/vare?id=${id}`)).toContain('Arkiverede tilvalgsgrupper vises ikke – gendan dem under Tilvalgsgrupper.');
+  });
+
+  it('F7 · every flash key is used by a redirect somewhere in the pages', () => {
+    const dir = new URL('../../../apps/catalogue-admin/pages/', import.meta.url);
+    const source = readdirSync(dir).map((f) => readFileSync(new URL(f, dir), 'utf8')).join('\n');
+    for (const key of Object.keys(T.flash)) expect(source, key).toContain(`'${key}'`);
   });
 });

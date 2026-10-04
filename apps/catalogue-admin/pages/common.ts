@@ -11,6 +11,7 @@
  * users land on it). `FormState` carries that: which form was posted, what it held, what was wrong.
  */
 import { CatalogueError, formatDanishPrice, parseDanishPrice, type CatalogueErrorCode } from '../../../src/catalogue/index';
+import type { Db } from '../../../src/db/port';
 import { html, layout, type SafeHtml } from '../html';
 import type { AdminDeps, HandlerResult } from '../routes';
 import { isFlashKey, T } from '../text-da';
@@ -29,7 +30,7 @@ export const urls = Object.freeze({
   newProduct: (categoryId?: string): string => (categoryId === undefined ? '/vare/ny' : `/vare/ny?kategori=${q(categoryId)}`),
   groups: (flash?: string): string => (flash === undefined ? '/tilvalgsgruppe/liste' : `/tilvalgsgruppe/liste?besked=${q(flash)}`),
   group: (id: string, flash?: string): string => withFlash(`/tilvalgsgruppe?id=${q(id)}`, flash),
-  preview: (productId?: string): string => (productId === undefined ? '/forhaandsvisning' : `/forhaandsvisning#vare-${productId}`),
+  preview: (productId?: string): string => (productId === undefined ? '/forhaandsvisning' : `/forhaandsvisning#vare-${q(productId)}`),
 });
 
 // ── Page frame ────────────────────────────────────────────────────────────────────────────────────
@@ -72,6 +73,25 @@ export interface FormState {
   readonly errors: ReadonlyMap<string, string>;
 }
 
+/** A field name, or a function from the refusal's code to one (`null`: rethrow, e.g. a 404). */
+export type FieldFor = string | ((code: CatalogueErrorCode) => string | null);
+export type Step = <R>(field: FieldFor, fn: () => Promise<R>) => Promise<R>;
+
+/** A plain field name never takes `NOT_FOUND`: that is the page's own subject, and the server answers 404. */
+function fieldFor(field: FieldFor, error: CatalogueError): string | null {
+  return typeof field === 'string' ? (error.code === 'NOT_FOUND' ? null : field) : field(error.code);
+}
+
+/** Carries a refused step out of the transaction, so the transaction rolls back. */
+class Refusal extends Error {
+  constructor(
+    readonly field: string,
+    readonly refusal: CatalogueError,
+  ) {
+    super(`refused: ${field}`);
+  }
+}
+
 export class FieldErrors {
   readonly #map = new Map<string, string>();
 
@@ -92,15 +112,43 @@ export class FieldErrors {
    * A `NOT_FOUND` with a plain field name is about the page's own subject, so it is rethrown and the
    * server answers 404. Anything that is not a `CatalogueError` is rethrown (generic 500).
    */
-  async attempt<R>(field: string | ((code: CatalogueErrorCode) => string | null), fn: () => Promise<R> | R): Promise<R | undefined> {
+  async attempt<R>(field: FieldFor, fn: () => Promise<R> | R): Promise<R | undefined> {
     try {
       return await fn();
     } catch (error) {
       if (!(error instanceof CatalogueError)) throw error;
-      const target = typeof field === 'string' ? (error.code === 'NOT_FOUND' ? null : field) : field(error.code);
+      const target = fieldFor(field, error);
       if (target === null) throw error;
       this.set(target, error.messageDa);
       return undefined;
+    }
+  }
+
+  /**
+   * ALL OR NOTHING. Runs `body` in ONE transaction; every service it calls with `tx` joins it (the Db
+   * port joins an enclosing transaction instead of opening a second one; `seedCafeProve` relies on
+   * the same). The first refused `step` rolls back every step before it and becomes an error on its
+   * field, so a multi-field form is either saved whole or not at all: never half (U-C6 review F1).
+   * Returns true when everything was saved.
+   */
+  async allOrNothing(db: Db, body: (tx: Db, step: Step) => Promise<void>): Promise<boolean> {
+    const step: Step = async (field, fn) => {
+      try {
+        return await fn();
+      } catch (error) {
+        if (!(error instanceof CatalogueError)) throw error;
+        const target = fieldFor(field, error);
+        if (target === null) throw error;
+        throw new Refusal(target, error);
+      }
+    };
+    try {
+      await db.transaction((tx) => body(tx, step));
+      return true;
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+      this.set(error.field, error.refusal.messageDa);
+      return false;
     }
   }
 

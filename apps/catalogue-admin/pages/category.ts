@@ -146,9 +146,12 @@ export async function saveCategoryWrite({ deps, form, query }: HandlerContext): 
   const id = field(form, 'id');
   const category = await findCategory(deps, id);
   const errors = new FieldErrors();
-  await errors.attempt('name', () => renameCategory(deps.db, deps.companyId, category.id, field(form, 'name')));
   const shortText = field(form, 'shortLabel').trim();
-  await errors.attempt('shortLabel', () => setCategoryShortLabel(deps.db, deps.companyId, category.id, shortText === '' ? null : shortText));
+  // Name and short label are saved together or not at all (one transaction).
+  await errors.allOrNothing(deps.db, async (tx, step) => {
+    await step('name', () => renameCategory(tx, deps.companyId, category.id, field(form, 'name')));
+    await step('shortLabel', () => setCategoryShortLabel(tx, deps.companyId, category.id, shortText === '' ? null : shortText));
+  });
   if (errors.any) return invalid(await renderCategory(deps, category.id, query, errors.state(DETAILS_FORM, form ?? new URLSearchParams())));
   return { type: 'redirect', location: urls.category(category.id, 'gemt') };
 }
