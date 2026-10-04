@@ -3,7 +3,7 @@
 ## Now
 **Phase 2: A-U-1 and S-U-6 building in parallel** (S-U-A merged — `main` `29caa5b`, `0006`, contract 1.10.0, CI `37221356821`).
 - **A-U-1** articles adapter — **READY** (below) — `lane/saft-au1` off `origin/main` `29caa5b`; PLAN §6.2, D-309. No schema, no contract bump. Integrates first.
-- **S-U-6** `saft_event_type` NOT NULL — `lane/saft-su6` off `origin/main` `29caa5b`; PLAN §6.3, D-310. Migration `0007`, contract 1.11.0. Integrates alone, after A-U-1.
+- **S-U-6** `saft_event_type` NOT NULL — **gated, held for A-U-1** (below) — `lane/saft-su6` off `origin/main` `29caa5b`; PLAN §6.3, D-310. Migration `0007`, contract 1.11.0. Integrates alone, after A-U-1.
 - Unit branches carry no `.planning/` edits (R-9); own `npm ci` per worktree (R-10); one local test process at a time via a shared `mkdir` lock.
 - Left queued: **S-U-5** employee names (item 5). Dropped: S-U-4 (D-301).
 
@@ -35,7 +35,8 @@
   - Review: APPROVE-WITH-NITS on `36f8fbc` (tautological dateOfEntry check, docstring, wording) → fixed → round 2 **APPROVE** on `04d3ad1`.
   - Verify: **PASS** on `36f8fbc` (PGlite; catalogue built through its public services; GHOST is the only CAT gap; 4 referenced articles emitted incl. archived-but-sold and superseded; unsold/other-company absent; no `artGroupID`; dateOfEntry checked independently; gate A valid; rename-after-sale shows the current name, D-309/S5-10). Delta `36f8fbc..04d3ad1` is tests + a docstring only: review-approved and CI-green, not re-smoke-tested.
   - Unproven: verifier ran PGlite only (Postgres proven by CI's tests).
-- **S-U-6** — review APPROVE (r2, `35a6fb4`), verify PASS (`e2bbfd9`; delta = test lexer + ERD comma); **CI `37227581513` on `35a6fb4` running** — READY entry follows when green.
+- **S-U-6 · `saft_event_type` NOT NULL — gates passed, HELD (not READY) until A-U-1 is on `main`.** Branch `lane/saft-su6` head `35a6fb4`. CI **`37227581513`** success: PGlite 79/79, **Postgres 17 as `pos_app` 79/79** (migration-saft-event-type 11/11 and role-separation on both legs), gate B EXECUTED both legs, `violations=0`, `networkAttempts=[]`. Review APPROVE (r2 on `35a6fb4`; r1 APPROVE-WITH-NITS → nit 1 = D-311, nits 2/3 fixed). Verify **PASS** on `e2bbfd9` (PGlite: fresh + clean-upgrade migrate, dirty upgrade refused with the row untouched and nothing backfilled, NULL insert → 23502, omitted field fails tsc, export → gate A valid). Delta `e2bbfd9..35a6fb4` = test lexer + ERD comma, review-approved and CI-green.
+  - **Why held:** trial merge with `lane/saft-au1` **conflicts in `docs/SAFT-SUFFICIENCY.md`**. When A-U-1 lands, the lane merges `main` into `lane/saft-su6`, resolves, re-runs the sufficiency test, gets the resolution reviewed, re-runs CI, then posts READY here (migration `0007`, contract 1.11.0 — integrates alone).
 
 ## For the driver
 - **At S-U-A's integration:** `CLAUDE.md` *Current state* still says "Contract **v1.9.0**, migrations through `0005`" — becomes 1.10.0 / `0006` (or the renumbered file). Review nit 3.
