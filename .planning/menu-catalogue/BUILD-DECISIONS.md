@@ -184,3 +184,23 @@ number; this file is then kept as the provenance trail, not edited.
   for `pos_app` only (owner/superuser/PGlite still can — same qualifier as D-108).
 - **Alternative:** follow-up migration before item 4. **Reversal cost:** low (GRANT more later).
 - **Confidence:** high; proven only once U-C2/U-C3 absorb it and their Postgres legs run as `pos_app`.
+
+## DC-17 · U-C4: AC-17 boundary narrowed to write paths; till-view/seed judgement calls
+- **Decision (AC-17 rule 3, amends PLAN):** the admin app (and anything the catalogue loads at runtime)
+  must never reach a journal **write path** — `src/core/finalise*`, `src/core/correction*`
+  (`recordCorrection`, D-107), `src/journal/repository.ts`. Reaching `src/journal/append-only.ts` (the
+  O-4 guard holding `JOURNAL_TABLES`) and `src/db/role-check.ts` is allowed: since O-4 the migrator and
+  the DB driver load them, so the literal "nothing in `src/journal/**`" rule made U-C5's prescribed
+  boot path (`createPGliteDriver → migrate → seed`) impossible. Type-only imports don't count for the
+  indirect-reach walk (they load nothing). Core/journal/receipt still never import the catalogue.
+- **Judgement calls accepted:** empty categories stay in the till view (`products: []`; item 4 may hide
+  them); unknown/malformed company → empty view / `[]` (seed → `NOT_FOUND`); `ArticleRow.archived` is the
+  row's own `archived_at`; `listArticles` orders variants then options by `created_at, art_id`; seed =
+  36 active variants in 4 categories, 5 sized products built owner-style (leaving archived base variants),
+  Mælk (1/1) + Ekstra (0/∞) groups, one transaction, concurrent seeds of one company not serialised
+  (admin seeds once at boot); barrel = named exports only, omits `newArtId`/`newArtGroupId`/
+  `normaliseName` and the DC-9 `@internal` helpers; AC-14 test-only line values (`lineType 'article'`,
+  option line description = option name, ex-VAT half-up) are placeholders for item 4 (D-155).
+  `createModifierGroup` gets the missing company-existence check (`NOT_FOUND`).
+- **Why:** U-C4 coder escalation; D-107's purpose is "no route to sale/refund/correction", not "never
+  load the guard". **Reversal cost:** low. **Confidence:** high.
