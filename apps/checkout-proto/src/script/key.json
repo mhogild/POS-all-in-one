@@ -1,0 +1,76 @@
+{
+  "scriptId": "counter-12/v1",
+  "catalogueVersion": "menu/v1",
+  "sequences": {
+    "block1": ["O1", "O2", "O3", "O4", "E1", "O5", "O6", "O7", "O8", "E2", "O9", "O10"],
+    "block2": ["O6", "O3", "O9", "O1", "O10", "O2", "O8", "O5", "O7", "O4"]
+  },
+  "orders": [
+    { "label": "O1", "kind": "typical",
+      "expected": { "tender": "card", "lines": [
+        { "itemId": "cappuccino", "qty": 1, "choices": { "size_milk": ["lille"] } } ] },
+      "expectedTotalOre": 4500 },
+    { "label": "O2", "kind": "typical",
+      "expected": { "tender": "mobilepay", "lines": [
+        { "itemId": "latte", "qty": 1, "choices": { "size_milk": ["stor"], "milk": ["havre"] } } ] },
+      "expectedTotalOre": 6200 },
+    { "label": "O3", "kind": "typical",
+      "expected": { "tender": "cash", "lines": [
+        { "itemId": "croissant", "qty": 2, "choices": {} },
+        { "itemId": "filter", "qty": 1, "choices": { "size_black": ["stor"] } } ] },
+      "expectedTotalOre": 8900 },
+    { "label": "O4", "kind": "typical",
+      "expected": { "tender": "card", "lines": [
+        { "itemId": "flatwhite", "qty": 1, "choices": { "milk": ["havre"], "extra": ["shot"], "temp": ["ekstra_varm"] } } ] },
+      "expectedTotalOre": 6000 },
+    { "label": "E1", "kind": "inject-before",
+      "expected": { "tender": "mobilepay", "lines": [
+        { "itemId": "cappuccino", "qty": 1, "choices": { "size_milk": ["lille"] } },
+        { "itemId": "chai", "qty": 1, "choices": { "size_milk": ["lille"] } },
+        { "itemId": "kanelsnegl", "qty": 1, "choices": {} } ] },
+      "expectedTotalOre": 12400 },
+    { "label": "O5", "kind": "typical",
+      "expected": { "tender": "card", "lines": [
+        { "itemId": "sw_kylling", "qty": 1, "choices": { "no_kylling": ["tomat"] } },
+        { "itemId": "danskvand", "qty": 1, "choices": {} } ] },
+      "expectedTotalOre": 10000 },
+    { "label": "O6", "kind": "typical",
+      "expected": { "tender": "mobilepay", "lines": [
+        { "itemId": "latte", "qty": 1, "choices": { "size_milk": ["lille"] } },
+        { "itemId": "latte", "qty": 1, "choices": { "size_milk": ["lille"], "milk": ["soja"] } },
+        { "itemId": "brownie", "qty": 2, "choices": {} } ] },
+      "expectedTotalOre": 16300 },
+    { "label": "O7", "kind": "typical",
+      "expected": { "tender": "card", "lines": [
+        { "itemId": "icedlatte", "qty": 1, "choices": { "size_milk": ["stor"], "milk": ["havre"], "syrup": ["vanilje"] } },
+        { "itemId": "appelsin", "qty": 1, "choices": { "size_juice": ["lille"] } } ] },
+      "expectedTotalOre": 10500 },
+    { "label": "O8", "kind": "typical",
+      "expected": { "tender": "cash", "lines": [
+        { "itemId": "kakao", "qty": 3, "choices": { "size_milk": ["lille"], "topping": ["flodeskum"] } },
+        { "itemId": "americano", "qty": 1, "choices": { "size_black": ["lille"], "splash": ["kold"] } },
+        { "itemId": "rugbolle", "qty": 1, "choices": { "bread_add": ["smor", "ost"] } } ] },
+      "expectedTotalOre": 22100 },
+    { "label": "E2", "kind": "inject-after",
+      "expected": { "tender": "card", "lines": [
+        { "itemId": "cappuccino", "qty": 1, "choices": { "size_milk": ["stor"] } },
+        { "itemId": "tebirkes", "qty": 1, "choices": {} } ] },
+      "expectedTotalOre": 7700,
+      "changed": { "lines": [
+        { "itemId": "chai", "qty": 1, "choices": { "size_milk": ["stor"] } },
+        { "itemId": "tebirkes", "qty": 1, "choices": {} } ], "expectedTotalOre": 8100 } },
+    { "label": "O9", "kind": "typical",
+      "expected": { "tender": "card", "lines": [
+        { "itemId": "espresso", "qty": 1, "choices": {} },
+        { "itemId": "cortado", "qty": 1, "choices": { "milk": ["havre"] } },
+        { "itemId": "earlgrey", "qty": 1, "choices": { "tea_add": ["honning"] } } ] },
+      "expectedTotalOre": 11700 },
+    { "label": "O10", "kind": "typical",
+      "expected": { "tender": "mobilepay", "lines": [
+        { "itemId": "toast", "qty": 1, "choices": { "toast_fill": ["ost_tomat"] } },
+        { "itemId": "sw_tun", "qty": 1, "choices": { "no_tun": ["rodlog"] } },
+        { "itemId": "cola", "qty": 1, "choices": {} },
+        { "itemId": "colazero", "qty": 1, "choices": {} } ] },
+      "expectedTotalOre": 18600 }
+  ]
+}

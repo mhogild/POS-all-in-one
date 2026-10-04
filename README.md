@@ -17,8 +17,8 @@ client and no UI yet — that records a sale the way Danish rules require:
 - **idempotent replay** to byte-identical projections (per-register-day, per-tender, per-seller
   totals).
 
-What it is **not** yet, stated plainly: the journal is protected at the **application layer only**
-(no database triggers or role separation — SPEC O-4, must close before Milestone 1 exits); **no
+What it is **not** yet, stated plainly: the journal is not owner-proof (SPEC O-4, must close before
+Milestone 1 exits). **Postgres (CI today; any future server deployment):** the application connects as `pos_app`, which holds only `SELECT, INSERT` on the five journal tables, so UPDATE/DELETE/TRUNCATE are refused by privilege (`42501`) before the `ENABLE ALWAYS` triggers (migration `0003`, `P0001`) are reached. Those triggers refuse every principal that does hold the privilege. `pos_app` is neither owner nor superuser, so it cannot disable or drop the triggers, replace the function, drop the tables or set `session_replication_role`, and the app refuses to start as the owner or a superuser. **Still able to bypass:** the owner role `pos_owner` (through the migration login) and any superuser. That is credential custody and operations (bogføringsloven § 15 nr. 1–2), not a database setting. **PGlite offline tills:** the database is single-user and that user is a superuser, so role separation cannot apply. The control there is the O-4 triggers plus **detection** by the signature chain and receipt digest. That is a stated temporary control (D-186), not prevention. O-4 on the till is "partially closed by a temporary control", never "closed", until item 13 and the Danish-advisor question (with U15) answer it. Also: **no
 SAF-T export file** can be produced (roadmap item 16); only a **development certificate** has ever
 signed anything; and nothing may expose refunds to a caller until staff authority (item 5) exists.
 
@@ -100,7 +100,14 @@ One `Db` port, two drivers (`PLAN.md` P-D2), selected by one environment variabl
 
 ```bash
 npm test                                                     # PGlite, in-process, empty per run
-DATABASE_URL=postgres://user:pass@localhost:5432/pos npm test  # real Postgres 17
+
+# Real Postgres 17: three logins (O-4 unit 2). user:pass below are placeholders, never real values.
+PROVISION_DATABASE_URL=postgres://user:pass@localhost:5432/pos_test \
+  POS_MIGRATOR_PASSWORD=pass POS_APP_PASSWORD=pass npm run provision                # 1. roles (superuser)
+MIGRATION_DATABASE_URL=postgres://pos_migrator:pass@localhost:5432/pos_test npm run migrate   # 2. as pos_owner
+DATABASE_URL=postgres://pos_app:pass@localhost:5432/pos_test \
+  OWNER_DATABASE_URL=postgres://pos_migrator:pass@localhost:5432/pos_test \
+  ADMIN_DATABASE_URL=postgres://user:pass@localhost:5432/pos_test npm test          # 3. suite as pos_app
 ```
 
 The **same migrations and the same suite** run against both, and CI runs **both legs on every

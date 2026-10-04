@@ -38,7 +38,10 @@
 > (allocate → format → sign → render → append → project, one transaction). Re-scored the open
 > questions (2 and 8 answered by the build, 9 half-answered), and replaced "candidate stack" with
 > the stack the core actually runs on. Stated the one limit that must not be lost: **journal
-> immutability is application-layer only** until SPEC O-4 closes (D-108). Source:
+> immutability was application-layer only** at that checkpoint (D-108). *Updated 2026-10-01 (O-4
+> unit 1):* DML on the journal tables became refused by database triggers (`ENABLE ALWAYS`, migration
+> `0003`); the owner or a superuser could still bypass them. *Updated 2026-10-01 (O-4 unit 2,
+> migration `0004`):* **Postgres (CI today; any future server deployment):** the application connects as `pos_app`, which holds only `SELECT, INSERT` on the five journal tables, so UPDATE/DELETE/TRUNCATE are refused by privilege (`42501`) before the `ENABLE ALWAYS` triggers (migration `0003`, `P0001`) are reached. Those triggers refuse every principal that does hold the privilege. `pos_app` is neither owner nor superuser, so it cannot disable or drop the triggers, replace the function, drop the tables or set `session_replication_role`, and the app refuses to start as the owner or a superuser. **Still able to bypass:** the owner role `pos_owner` (through the migration login) and any superuser. That is credential custody and operations (bogføringsloven § 15 nr. 1–2), not a database setting. **PGlite offline tills:** the database is single-user and that user is a superuser, so role separation cannot apply. The control there is the O-4 triggers plus **detection** by the signature chain and receipt digest. That is a stated temporary control (D-186), not prevention. O-4 on the till is "partially closed by a temporary control", never "closed", until item 13 and the Danish-advisor question (with U15) answer it. Source:
 > `.planning/event-core-sale-contract/SUMMARY.md`.
 
 ## The one idea
@@ -145,10 +148,8 @@ flowchart TB
 
 **What the picture must not be read as:**
 
-- **The journal is protected at the application layer only** (D-108, SPEC O-4). `appendOnly()` and
-  the `lint:append-only` scan stop application code; **no trigger, `REVOKE` or role separation**
-  exists, so a raw driver connection can mutate a protected table. Closing that is O-4, and it must
-  close before Milestone 1 exits.
+- **The journal is not owner-proof** (SPEC O-4). `appendOnly()` and the `lint:append-only` scan stop
+  application code. **Postgres (CI today; any future server deployment):** the application connects as `pos_app`, which holds only `SELECT, INSERT` on the five journal tables, so UPDATE/DELETE/TRUNCATE are refused by privilege (`42501`) before the `ENABLE ALWAYS` triggers (migration `0003`, `P0001`) are reached. Those triggers refuse every principal that does hold the privilege. `pos_app` is neither owner nor superuser, so it cannot disable or drop the triggers, replace the function, drop the tables or set `session_replication_role`, and the app refuses to start as the owner or a superuser. **Still able to bypass:** the owner role `pos_owner` (through the migration login) and any superuser. That is credential custody and operations (bogføringsloven § 15 nr. 1–2), not a database setting. **PGlite offline tills:** the database is single-user and that user is a superuser, so role separation cannot apply. The control there is the O-4 triggers plus **detection** by the signature chain and receipt digest. That is a stated temporary control (D-186), not prevention. O-4 on the till is "partially closed by a temporary control", never "closed", until item 13 and the Danish-advisor question (with U15) answer it. O-4 must close before Milestone 1 exits.
 - **The private key never touches the database.** `signing_key` holds the public half; the private
   half arrives through a `PrivateKeyProvider` (in-memory or environment). Only a **self-signed dev
   certificate** has ever signed anything — a real OCES3 VOCES path is unproven (D-109).
@@ -156,6 +157,17 @@ flowchart TB
   ROADMAP item 16.
 - **No caller authorisation.** `recordCorrection` records any refund the policy allows; exposing it
   through any route before item 5's manager PIN is an ESCALATION **S-1** stop (D-107).
+
+### Database roles (Postgres only; O-4 unit 2)
+
+Three roles, created once per database by `npm run provision` (`db/provision.ts`, run by a superuser;
+it reads `PROVISION_DATABASE_URL`, `POS_MIGRATOR_PASSWORD` and `POS_APP_PASSWORD` and has **no
+defaults**): **`pos_owner`** never logs in and owns schema `public` and everything in it;
+**`pos_migrator`** logs in for `npm run migrate` (`MIGRATION_DATABASE_URL`) and its sessions start as
+`pos_owner`, so what it creates is owner-owned; **`pos_app`** is the application (`DATABASE_URL`) and holds
+only the privilege matrix that migration `0004_role_grants.sql` grants. The order on a fresh server is
+**provision → migrate → app**. `createDb()` refuses to start the app as the owner or a superuser, and
+`migrate()` refuses anything but `pos_owner`. PGlite tills have one superuser and none of this (D-186).
 
 ### Finalisation, as built — one transaction, fixed order
 

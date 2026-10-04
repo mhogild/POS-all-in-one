@@ -31,7 +31,7 @@
  * Optional elements that are not carried become `it.todo`, one per element, named. That is R1's
  * "under-building stays visible" in mechanical form.
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { AUTHORITY_PINS } from '../../src/contract/types';
@@ -332,6 +332,8 @@ function splitStatements(sql: string): string[] {
  * §5.1 probe (`f6`) is about column EXISTENCE, and the nullable-mandatory register is about
  * NULLability, both of which are modelled exactly. The place `CHECK` semantics are actually proved
  * is `tests/db/migration-0002.test.ts`, which inserts real rows and lets the database answer.
+ *
+ * Trigger enable/disable does not change the column model.
  */
 function applyAlters(clean: string, tables: Map<string, Map<string, Column>>): void {
   const statements = splitStatements(clean)
@@ -401,6 +403,7 @@ function applyAlters(clean: string, tables: Map<string, Map<string, Column>>): v
 
     if (/^ADD\s+CONSTRAINT\s+[a-z_][a-z0-9_]*\s+UNIQUE\s*\(.*\)$/i.test(rest)) continue;
     if (/^DROP\s+CONSTRAINT\s+(?:IF\s+EXISTS\s+)?[a-z_][a-z0-9_]*$/i.test(rest)) continue;
+    if (/^(?:ENABLE(?:\s+ALWAYS|\s+REPLICA)?|DISABLE)\s+TRIGGER\s+[a-z_][a-z0-9_]*$/i.test(rest)) continue;
 
     throw new Error(`unmodelled ALTER TABLE clause on ${table}: ${rest}`);
   }
@@ -733,25 +736,59 @@ describe('AC-14 — every mandatory element is carried', () => {
   });
 });
 
-describe('D2 — this is a sufficiency proof, and no XML writer ships', () => {
-  it('nothing under src/ emits SAF-T XML', () => {
-    // E-10 is its own later item. The single easiest way to blow this unit's scope is to start
-    // emitting XML "just to prove the mapping", so the absence is asserted rather than intended.
-    const offenders: string[] = [];
-    const walk = (dir: URL): void => {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const child = new URL(`${entry.name}${entry.isDirectory() ? '/' : ''}`, dir);
-        if (entry.isDirectory()) walk(child);
-        else if (entry.name.endsWith('.ts')) {
-          const body = readFileSync(child, 'utf8');
-          if (/<\?xml|<auditfile|<cashtransaction|createElement\(|XMLSerializer/.test(body)) {
-            offenders.push(entry.name);
-          }
-        }
+/**
+ * D2's fence, narrowed by item 16 (D-193): SAF-T XML may be emitted from `src/export/**` and from
+ * nowhere else under `src/`. The exemption is one directory, compared by exact URL — not a name
+ * pattern, so `src/export-x/` or `src/core/export/` are still walked.
+ */
+const SRC_DIR = url('../../src/');
+const SAFT_EXPORT_DIR = url('../../src/export/');
+
+function saftXmlEmitters(dir: URL, exempt: URL): string[] {
+  const offenders: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const child = new URL(`${entry.name}${entry.isDirectory() ? '/' : ''}`, dir);
+    if (entry.isDirectory()) {
+      if (child.href !== exempt.href) offenders.push(...saftXmlEmitters(child, exempt));
+    } else if (entry.name.endsWith('.ts')) {
+      const body = readFileSync(child, 'utf8');
+      if (/<\?xml|<auditfile|<cashtransaction|createElement\(|XMLSerializer/.test(body)) {
+        offenders.push(child.href.slice(SRC_DIR.href.length));
       }
-    };
-    walk(url('../../src/'));
-    expect(offenders, 'D2 is a sufficiency proof, not the writer').toEqual([]);
+    }
+  }
+  return offenders;
+}
+
+describe('D2 — this is a sufficiency proof, and no XML writer ships outside src/export/', () => {
+  it('nothing under src/ outside src/export/ emits SAF-T XML (D-193)', () => {
+    // E-10 is item 16, and its writer lives in `src/export/`. Everywhere else the absence is still
+    // asserted rather than intended: XML emission stays in one module.
+    expect(saftXmlEmitters(SRC_DIR, SAFT_EXPORT_DIR), 'SAF-T XML belongs in src/export/ only').toEqual(
+      [],
+    );
+  });
+
+  it('the narrowed guard still catches a planted emitter under src/core/, and exempts only src/export/', () => {
+    // Self-test (AC-16.8): plant the same string in three temp directories and walk the real tree.
+    const probe = `__d2_guard_probe_${process.pid}_${Date.now()}`;
+    const planted = [
+      new URL(`core/${probe}/`, SRC_DIR), // must be caught
+      new URL(`${probe}_export/`, SRC_DIR), // a look-alike sibling of src/export/ — must be caught
+      new URL(`export/${probe}/`, SRC_DIR), // inside the exemption — must NOT be caught
+    ];
+    const offender = "export const x = '<?xml version=\"1.0\"?><auditfile/>';\n";
+    try {
+      for (const dir of planted) {
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(new URL('planted.ts', dir), offender);
+      }
+      expect(saftXmlEmitters(SRC_DIR, SAFT_EXPORT_DIR).sort()).toEqual(
+        [`${probe}_export/planted.ts`, `core/${probe}/planted.ts`].sort(),
+      );
+    } finally {
+      for (const dir of planted) rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('every finding names a severity, what it blocks, and where it is routed', () => {

@@ -66,7 +66,7 @@ Open, named and routed — not dropped.
 
 | Open item | Where it lives | Why it matters |
 |---|---|---|
-| **O-4 — journal immutability is application-layer only.** No triggers, no `REVOKE`, no role separation; a raw driver can `UPDATE`/`DELETE` journal rows | **D-108** · ROADMAP (Milestone 1 exit) | **Must close before Milestone 1 exits.** Never describe the journal as "DB-protected" |
+| **O-4 — journal immutability is application-layer only.** *(As of 2b's close. Since 2026-10-01 DB triggers refuse journal DML — D-211; owner/superuser bypass remains.)* Then: No triggers, no `REVOKE`, no role separation; a raw driver can `UPDATE`/`DELETE` journal rows | **D-108** · ROADMAP (Milestone 1 exit) | **Must close before Milestone 1 exits.** Never describe the journal as "DB-protected" |
 | **No SAF-T export exists, and a real one cannot pass yet.** v1.0.9's value check flags `transType` on every transaction (no `basics` rows, O-20); a real OCES3 VOCES certificate path is unproven | **D-109** · ROADMAP **item 16** | Item 16 gates any real export, and is a GA blocker |
 | **A correction counts +1 in `transaction_count`**; CONTRACT §7.12 is silent | **D-110** · ROADMAP **item 7** | Decide when the Z-report defines what it counts |
 | **No authority check on who may refund.** `recordCorrection` has no caller authorisation | **D-107** tripwire · ROADMAP **item 5** | Exposing it through any route before manager-PIN auth lands is an **ESCALATION S-1 stop** |

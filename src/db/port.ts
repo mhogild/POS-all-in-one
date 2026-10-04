@@ -56,20 +56,54 @@ export const PG_TYPE = {
 } as const;
 
 /**
+ * What a `createDb()` handle is for (O-4 unit 2, PLAN-U2 §4.2). Additive; `Db`/`DbDriver` are not
+ * widened.
+ *
+ *   'app'   (the default) the application. On the Postgres driver, the connection is checked by
+ *           `assertAppConnection` (`./role-check`) and REFUSED if it is a superuser, (a member of)
+ *           the schema owner, or can write a journal table; the pool is closed and the
+ *           `AppConnectionRefusedError` rethrown.
+ *   'admin' tooling that must connect as the owner or a superuser: `db/migrate.ts` and the test
+ *           harness's owner/admin handles. Nothing in `src/` passes it.
+ */
+export interface CreateDbOptions {
+  readonly purpose?: 'app' | 'admin';
+}
+
+/**
  * Open a database using whichever driver the environment selects (PLAN.md P-D2).
  *
  *   DATABASE_URL unset -> PGlite, in-process, a brand-new empty database per call. This is what
  *                         gives AC-2 a genuinely disposable empty store per test run with no
  *                         Docker and no `psql` on the machine.
- *   DATABASE_URL set   -> real Postgres 17.
+ *   DATABASE_URL set   -> real Postgres 17. DATABASE_URL is the APPLICATION's login (`pos_app`);
+ *                         migrations read MIGRATION_DATABASE_URL instead (`db/migrate.ts`).
+ *
+ * The role check runs on the POSTGRES branch only. The PGlite branch has no check BY CONSTRUCTION:
+ * it is in-process and single-user, and that user is a superuser, so the check could only ever
+ * refuse. That is the stated temporary control of D-186, not an oversight, and it is decided by
+ * which driver is built, not by an environment read or by `version()`.
  *
  * The imports are dynamic so that this module stays dependency-free and the PGlite WASM bundle is
  * never loaded on the Postgres leg (and vice versa).
  */
-export async function createDb(url: string | undefined = process.env['DATABASE_URL']): Promise<DbDriver> {
+export async function createDb(
+  url: string | undefined = process.env['DATABASE_URL'],
+  options: CreateDbOptions = {},
+): Promise<DbDriver> {
   if (url && url.length > 0) {
     const { createPostgresDriver } = await import('./postgres');
-    return createPostgresDriver(url);
+    const driver = createPostgresDriver(url);
+    if (options.purpose !== 'admin') {
+      const { assertAppConnection } = await import('./role-check');
+      try {
+        await assertAppConnection(driver);
+      } catch (error) {
+        await driver.close();
+        throw error;
+      }
+    }
+    return driver;
   }
   const { createPGliteDriver } = await import('./pglite');
   return createPGliteDriver();

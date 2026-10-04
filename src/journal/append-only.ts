@@ -24,7 +24,7 @@
  * blanker that the first fix introduced. `KNOWN_LIMITS` below is the honest list; it is expected to
  * grow, and growing it is not a defect report against this file.
  *
- * THE THREE LAYERS, restated with the right weights:
+ * THE FOUR LAYERS, restated with the right weights (layer 4 added by SPEC O-4 unit 1):
  *
  *   1. API SHAPE (carries the guarantee) — the repository exposes no mutating function.
  *   2. RUNTIME (defence in depth)        — `appendOnly(db)` refuses recognised mutating statements
@@ -35,22 +35,45 @@
  *   3. STATIC (defence in depth)         — `tools/lint/no-journal-mutation.ts` scans `src/` and
  *                                          `db/` with the SAME patterns and fails CI on a hit.
  *                                          Shares layers 2's limits by construction.
+ *   4. DATABASE (defence in depth)       — migration `0003_journal_immutability.sql`: row and
+ *                                          statement triggers, `ENABLE ALWAYS`, refuse UPDATE,
+ *                                          DELETE and TRUNCATE on the five journal tables with
+ *                                          SQLSTATE `P0001`, whatever handle sent them; plus, on
+ *                                          Postgres, the role split (`0004_role_grants.sql`): the
+ *                                          app role `pos_app` is refused by privilege (`42501`)
+ *                                          first, and cannot disable the triggers. BYPASSABLE BY
+ *                                          THE OWNER: `pos_owner` (through the migration login) or
+ *                                          a superuser. On PGlite tills the single connection is a
+ *                                          superuser, so only the triggers apply (D-186).
  *
  * Layers 2 and 3 share ONE definition of "a mutating statement against a journal table" — the
  * patterns below. There is deliberately not a second list that agrees with this one today.
  *
  * *** THE STANDING BAR FOR CHANGING THIS FILE. ***
  *
- * A spelling goes into the matrix in `tests/journal/append-only.test.ts` BEFORE a pattern is
+ * A spelling goes into the matrix (`tests/journal/mutation-spellings.ts`) BEFORE a pattern is
  * tightened, never after. And any change to the patterns or to `blankSqlNonCode` must be checked
  * by MUTATION: narrow the thing you changed, confirm the matrix goes red, restore. Reading the
  * regex and concluding it looks right is exactly the step that failed twice here. Execute it.
  *
- * WHAT THIS UNIT IS NOT. Database-level `GRANT`s, role separation and backup posture are SPEC
- * O-4's *named residue* (`docs/CONTRACT.md` §7.5) — deferred with eyes open and sequenced before
- * Milestone 1 exits. This module is application-code enforcement and says so, rather than implying
- * it is the whole of § 64 stk. 3. The database will happily execute every statement this module
- * refuses, whenever the handle is not a guarded one; a test asserts exactly that.
+ * WHAT THIS UNIT IS NOT. Database-level `GRANT`s and role separation were SPEC O-4's *named
+ * residue* (`docs/CONTRACT.md` §7.5); they now exist on Postgres (O-4 unit 2, below), not on PGlite
+ * tills, and backup posture is still residue. This module is application-code enforcement and says
+ * so, rather than implying it is the whole of § 64 stk. 3.
+ *
+ * Below it, since SPEC O-4 unit 1, sits a fourth layer, and since unit 2 it has two parts.
+ * POSTGRES (CI today; any future server deployment): the application connects as `pos_app`, which
+ * holds only SELECT, INSERT on the five journal tables, so UPDATE/DELETE/TRUNCATE are refused by
+ * privilege (`42501`) before the `ENABLE ALWAYS` triggers (migration `0003`, `P0001`) are reached.
+ * Those triggers refuse every principal that does hold the privilege. `pos_app` is neither owner nor
+ * superuser, so it cannot disable or drop the triggers, replace the function, drop the tables or
+ * set `session_replication_role`, and the app refuses to start as the owner or a superuser. Still
+ * able to bypass: the owner role `pos_owner` (through the migration login) and any superuser — that
+ * is credential custody and operations (bogføringsloven § 15 nr. 1–2), not a database setting.
+ * PGLITE OFFLINE TILLS: the database is single-user and that user is a superuser, so role separation
+ * cannot apply. The control there is the O-4 triggers plus DETECTION by the signature chain and
+ * receipt digest — a stated temporary control (D-186), not prevention.
+ * (`tests/journal/db-immutability.test.ts`, `tests/db/role-separation.test.ts`.)
  */
 import type { Db } from '../db/port';
 
@@ -66,6 +89,8 @@ import type { Db } from '../db/port';
  *     dangerous once a variable is substituted.
  *  2. AN INTERPOLATED TABLE NAME. `UPDATE ${table} SET …` — same reason.
  *  3. SQL FROM OUTSIDE `src/` AND `db/`. Migrations, psql sessions, a DBA at a console.
+ *     DML from these sources is now refused by the database triggers (O-4 unit 1); DDL and an
+ *     owner or superuser are not.
  *  4. LEXICAL CONSTRUCTS NOT MODELLED. `blankSqlNonCode` covers the constructs enumerated from
  *     PostgreSQL 17 §4.1 that can carry a semicolon. Anything Postgres adds later, or that the
  *     enumeration missed, can in principle split a statement and hide the second half of an
@@ -74,6 +99,8 @@ import type { Db } from '../db/port';
  *     DBA statement that no application code path issues, and catching it in a text guard would
  *     add false-positive surface for no real coverage. It belongs to **SPEC O-4** — database-level
  *     roles and permissions — and is named here so the gap is visible rather than discovered.
+ *     Not stopped by triggers. On Postgres the app role cannot issue it (it owns nothing, AC-O4-7);
+ *     the owner and superusers can. On PGlite tills it remains open (D-186).
  *  6. A CALLER THAT NEVER WRAPS ITS `Db`. Layer 3 is the backstop for that, and layer 3 only sees
  *     the two trees it scans.
  *
@@ -184,7 +211,7 @@ const MUTATING_VERBS: ReadonlyArray<{
  * ⚠️ A narrower version of `IDENTIFIER` matched the schema qualifier bare only, and `pg_dump`'s own
  * spelling — `UPDATE "public"."journal_event"` — walked straight past every rule. It was found by
  * executing it against a real database through the guard, not by reading the regex. Any change
- * here needs the same treatment: the spelling matrix in `tests/journal/append-only.test.ts` is
+ * here needs the same treatment: the spelling matrix (`tests/journal/mutation-spellings.ts`) is
  * where a narrowing gets caught, and it must grow before this shrinks.
  *
  * `QUOTE` allows a leading backslash because SQL embedded in a double-quoted JavaScript string
