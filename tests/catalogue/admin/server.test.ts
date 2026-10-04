@@ -121,6 +121,20 @@ describe('AC-20 · the guard runs first, on every request', () => {
     }
   });
 
+  it('garbage pipelined after a valid request (response still in flight) closes that socket without a crash', async () => {
+    const valid = `GET / HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`;
+    const res = await rawSocket(port, `${valid}GARBAGE\r\n\r\n`, 3000);
+    expect(res.closed).toBe(true);
+    // No raw 400 spliced into the in-flight response: whatever arrived, if anything, is the GET's own
+    // response (or nothing at all), never a second status line after it.
+    expect((res.body.match(/HTTP\/1\.[01] \d{3}/g) ?? []).length).toBe(0);
+    if (res.status !== 0) expect(res.status).toBe(200);
+    // The server is still up and serving.
+    const after = await send({ port });
+    expect(after.status).toBe(200);
+    expectHardened(after);
+  });
+
   it('a forged Host is 403 even for a static file and an unknown path (the guard precedes everything)', async () => {
     for (const path of ['/static/admin.css', '/no-such-page']) {
       const res = await send({ port, path, host: `evil.example:${port}` });
@@ -272,17 +286,28 @@ describe('forms · 64 KiB cap, urlencoded only', () => {
     expectHardened(res);
   });
 
-  it('a chunked body that streams past the cap is 413', async () => {
-    const res = await send({
+  it('a chunked body that streams just past the cap is 413 with Connection: close, and the socket closes', async () => {
+    // Raw socket, deterministic: one chunk frame 16 bytes past the cap, no terminating 0-chunk, then
+    // nothing more is written. The server must refuse on the overflow, not wait for the body to end.
+    const CRLF = String.fromCharCode(13, 10);
+    const payload = big(FORM_BODY_LIMIT_BYTES + 16);
+    const res = await rawSocket(
       port,
-      method: 'POST',
-      path: '/kategori/opret',
-      origin: `http://127.0.0.1:${port}`,
-      contentType: 'application/x-www-form-urlencoded',
-      body: big(FORM_BODY_LIMIT_BYTES + 1024),
-      chunked: true,
-    });
+      [
+        'POST /kategori/opret HTTP/1.1',
+        `Host: 127.0.0.1:${port}`,
+        `Origin: http://127.0.0.1:${port}`,
+        'Content-Type: application/x-www-form-urlencoded',
+        'Transfer-Encoding: chunked',
+        '',
+        payload.length.toString(16),
+        payload,
+      ].join(CRLF) + CRLF,
+      3000,
+    );
     expect(res.status).toBe(413);
+    expect(res.headers.connection).toBe('close');
+    expect(res.closed).toBe(true);
     expectHardened(res);
   });
 

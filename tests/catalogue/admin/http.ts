@@ -48,15 +48,23 @@ export function send(req: RawRequest): Promise<RawResponse> {
         agent: false,
       },
       (res) => {
+        responded = true;
         const chunks: Buffer[] = [];
+        const done = (): void => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') });
         res.on('data', (c: Buffer) => chunks.push(c));
-        res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
-        res.on('error', reject);
+        res.on('end', done);
+        // A reset after the response began: resolve with what arrived (a no-op after 'end').
+        res.on('close', done);
+        res.on('error', () => undefined);
       },
     );
-    // A server that refuses a large body may close the socket while we are still writing it; the
-    // response has usually arrived by then, so a write-side reset is not a test failure by itself.
-    r.on('error', reject);
+    // A server that refuses a large body may close the socket while we are still writing it. Once a
+    // response has arrived, a write-side EPIPE/ECONNRESET is that close, not a test failure.
+    let responded = false;
+    r.on('error', (error: Error & { code?: string }) => {
+      if (responded && (error.code === 'EPIPE' || error.code === 'ECONNRESET')) return;
+      reject(error);
+    });
     if (req.body !== undefined) r.write(req.body);
     r.end();
   });

@@ -179,10 +179,13 @@ function clientErrorStatus(code: string | undefined): string {
 /**
  * A request Node could not parse (malformed request line, bad header, oversized headers, timeout):
  * one minimal response with the four security headers and `Connection: close`, then the socket goes.
- * A reset or unwritable socket is simply destroyed.
+ * A reset or unwritable socket is simply destroyed, and so is a socket with a response already in
+ * flight (an earlier pipelined request still being answered): writing a raw 400 there would splice
+ * bytes into the middle of that response. This mirrors Node's own default handler.
  */
 function onClientError(error: Error & { code?: string }, socket: Duplex): void {
-  if (error.code === 'ECONNRESET' || !socket.writable) {
+  const inFlight = (socket as Duplex & { _httpMessage?: unknown })._httpMessage;
+  if (error.code === 'ECONNRESET' || !socket.writable || (inFlight !== undefined && inFlight !== null)) {
     socket.destroy();
     return;
   }
