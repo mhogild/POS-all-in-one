@@ -21,7 +21,14 @@
  * the gap list is unchanged except that `PAYMENT_PREDEFINED`'s owner is `advisor` (J-24 / D-304): which
  * predefined code a tender carries is an S5-1-family reading, not a schema gap. The seeded scenarios
  * (AC-16.12) live in `production-master-data.test.ts`.
+ *
+ * A-U-1 (PLAN §6.2.5 item 4, D-309): `productionMasterData` now also reads the catalogue's articles. This
+ * file's journal carries `BUN`/`COFFEE`, which are not catalogue ids, so the expected set is UNCHANGED
+ * (CAT ×2 stays). Only the SQL spy changed (J-32).
  */
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { Db } from '../../src/db/port';
@@ -120,12 +127,33 @@ describe(`productionMasterData — no defaults, no names [${LEG}]`, () => {
     expect(master.software).not.toHaveProperty('softwareCompanyName');
   });
 
-  it('never touches the employee table, so employee.name is never read (D-196, D-201)', () => {
+  // J-32 (A-U-1, PLAN §6.2.2 / D-309): narrowed, not dropped. The rule's intent is "employee.name is
+  // never read". Catalogue product names are business master data, read through the catalogue's own
+  // `listArticles`, so `name` is allowed in a statement that names a catalogue table, and only there.
+  it('(a) never touches the employee table, so employee.name is never read (D-196, D-201)', () => {
     expect(productionSql.length).toBeGreaterThan(0);
-    for (const sql of productionSql) {
-      expect(sql).not.toMatch(/\bemployee\b/i);
-      expect(sql).not.toMatch(/\bname\b/i);
-    }
+    for (const sql of productionSql) expect(sql).not.toMatch(/\bemployee\b/i);
+  });
+
+  it('(b) a name column is read only by a statement that names a catalogue table', () => {
+    const named = productionSql.filter((sql) => /\bname\b/i.test(sql));
+    expect(named.length, 'listArticles is reached through the spied handle').toBeGreaterThan(0);
+    for (const sql of named) expect(sql).toMatch(/\bcatalogue_[a-z_]+\b/);
+  });
+
+  it('(c) src/export/ holds no catalogue SQL of its own: no catalogue_ literal in any file', () => {
+    const root = fileURLToPath(new URL('../../src/export/', import.meta.url));
+    const offenders: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) walk(path);
+        else if (/catalogue_/.test(readFileSync(path, 'utf8'))) offenders.push(path);
+      }
+    };
+    expect(readdirSync(root).length, 'the walk must see the directory').toBeGreaterThan(5);
+    walk(root);
+    expect(offenders).toEqual([]);
   });
 
   it('passes a caller-supplied softwareCompanyName through — that gap then closes, the others stay', async () => {

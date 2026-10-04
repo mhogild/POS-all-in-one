@@ -22,6 +22,12 @@
  * a zero-total sale with no tender, and one terminal reference on two card sales. The finaliser
  * accepts every one of them today.
  *
+ * Catalogue-backed variant (item 16 A-U-1, PLAN §6.2.3): `buildSignedJournal` takes an optional
+ * `catalogue` hook. It runs on the same DB BEFORE the sales, creates the articles through the
+ * catalogue's PUBLIC services (never an INSERT into a catalogue table), and returns the `artId`s the
+ * coffee and bun lines carry instead of `COFFEE` / `BUN`. Without the hook every line is byte-identical
+ * to what it was, so S-U-A's expectations (CAT ×2 `BUN`/`COFFEE`) do not move.
+ *
  * The dev certificate (`devKey()`) is valid 2024-01-01 … 2034-01-01, which covers every `transDate`
  * here (2026-06-01) — D-206(b): otherwise v1.0.9 adds `CERTIFICATE_NOT_VALID_YET`.
  */
@@ -70,6 +76,13 @@ export interface SignedJournal {
   readonly cancellation: FinalisationResult;
 }
 
+/** The `artId`s the coffee and bun lines carry. */
+export interface JournalArtIds {
+  readonly coffee: string;
+  readonly bun: string;
+}
+const DEFAULT_ART_IDS: JournalArtIds = { coffee: 'COFFEE', bun: 'BUN' };
+
 const coffee = {
   lineType: 'article',
   description: 'Kaffe, stor',
@@ -114,26 +127,38 @@ function cardTender(nr: string, amount: bigint, predefined: boolean, ref: string
   };
 }
 
-function oneCoffee(suffix: string, cashRegisterId: string, at: string, payments: readonly Tender[]): FinaliseSaleInput {
+function oneCoffee(
+  suffix: string,
+  cashRegisterId: string,
+  at: string,
+  payments: readonly Tender[],
+  ids: JournalArtIds = DEFAULT_ART_IDS,
+): FinaliseSaleInput {
   return aSale({
     eventId: eventId(suffix),
     cashRegisterId,
     occurredAt: new Date(at),
-    lines: [{ nr: '1', lineId: 'L1', ...coffee }],
+    lines: [{ nr: '1', lineId: 'L1', ...coffee, artId: ids.coffee }],
     transAmntInMinor: 12_500n as MinorUnits,
     transAmntExMinor: 10_000n as MinorUnits,
     payments,
   });
 }
 
-function coffeeAndBun(suffix: string, cashRegisterId: string, at: string, payments: readonly Tender[]): FinaliseSaleInput {
+function coffeeAndBun(
+  suffix: string,
+  cashRegisterId: string,
+  at: string,
+  payments: readonly Tender[],
+  ids: JournalArtIds = DEFAULT_ART_IDS,
+): FinaliseSaleInput {
   return aSale({
     eventId: eventId(suffix),
     cashRegisterId,
     occurredAt: new Date(at),
     lines: [
-      { nr: '1', lineId: 'L-COFFEE', ...coffee },
-      { nr: '2', lineId: 'L-BUN', ...bun },
+      { nr: '1', lineId: 'L-COFFEE', ...coffee, artId: ids.coffee },
+      { nr: '2', lineId: 'L-BUN', ...bun, artId: ids.bun },
     ],
     transAmntInMinor: 20_000n as MinorUnits,
     transAmntExMinor: 16_000n as MinorUnits,
@@ -163,18 +188,32 @@ async function seedLocationB(db: DbDriver): Promise<void> {
  * Register B: b1 (card with reference), b2 (cash), then a full cancellation of b1 (cash refund).
  * All on 2026-06-01, in DKK, through the public API.
  */
-export async function buildSignedJournal(options: { readonly paymentPredefined: boolean }): Promise<SignedJournal> {
+export async function buildSignedJournal(options: {
+  readonly paymentPredefined: boolean;
+  /** Creates catalogue articles through the public services before the sales; returns the lines' `artId`s. */
+  readonly catalogue?: (db: DbDriver) => Promise<JournalArtIds>;
+}): Promise<SignedJournal> {
   const p = options.paymentPredefined;
   const db = await migratedDb();
   await seedLocationB(db);
+  const ids = options.catalogue === undefined ? DEFAULT_ART_IDS : await options.catalogue(db);
 
-  const a1 = await sell(db, oneCoffee('a1', ID.register, '2026-06-01T08:00:00.000Z', [cash('1', 12_500n, p)]));
-  const b1 = await sell(db, oneCoffee('b1', REGISTER_B.id, '2026-06-01T08:30:00.000Z', [cardTender('1', 12_500n, p, 'TEST-ONLY-REF-b1')]));
+  const a1 = await sell(db, oneCoffee('a1', ID.register, '2026-06-01T08:00:00.000Z', [cash('1', 12_500n, p)], ids));
+  const b1 = await sell(
+    db,
+    oneCoffee('b1', REGISTER_B.id, '2026-06-01T08:30:00.000Z', [cardTender('1', 12_500n, p, 'TEST-ONLY-REF-b1')], ids),
+  );
   const a2 = await sell(
     db,
-    coffeeAndBun('a2', ID.register, '2026-06-01T09:00:00.000Z', [cash('1', 10_000n, p), cardTender('2', 10_000n, p, 'TEST-ONLY-REF-a2')]),
+    coffeeAndBun(
+      'a2',
+      ID.register,
+      '2026-06-01T09:00:00.000Z',
+      [cash('1', 10_000n, p), cardTender('2', 10_000n, p, 'TEST-ONLY-REF-a2')],
+      ids,
+    ),
   );
-  const b2 = await sell(db, coffeeAndBun('b2', REGISTER_B.id, '2026-06-01T09:30:00.000Z', [cash('1', 20_000n, p)]));
+  const b2 = await sell(db, coffeeAndBun('b2', REGISTER_B.id, '2026-06-01T09:30:00.000Z', [cash('1', 20_000n, p)], ids));
 
   const refund = aPartialRefund(a2, eventId('c1'), [{ lineId: 'L-BUN', inMinor: 7_500n, exMinor: 6_000n, qnt: '1.000000' }]);
   const correction = await correct(db, { ...refund, payments: [{ ...cash('1', 7_500n, p), label: 'Kontant retur' }] });
