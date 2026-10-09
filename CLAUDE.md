@@ -140,13 +140,18 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 | `proto` | checkout UI prototype | **closed** — prototype merged; **UQ-1/UQ-2 still open** (heuristic findings only) (`apps/checkout-proto/`); real participant sessions are the human's (`.planning/checkout-prototype/SESSION-KIT.md`) |
 | `catalogue` | item 3 — menu & catalogue | build units U-C1…U-C7 merged (schema `0005`, presentation `0007`, modifiers, products/variants/prices, till view, `listArticles`, Danish owner UI + read-only till preview; admin **localhost-only, no login until item 5**, human S-1-A); U-C8 polish, item 3 acceptance + SUMMARY pending; **KR1.3 unproven — needs a real-owner session (the human's, S-3)** |
 | `o4` | O-4 journal immutability | **lane closed** — units 1 (triggers) + 2 (role split, human-approved 2026-10-01) merged; **O-4 itself still OPEN** |
-| `saft` | item 16 — SAF-T writer | merged: writer, harness, CI hardening, master-data schema `0006`, articles adapter (A-U-1, via catalogue `listArticles`); S-U-6 next; employees wait on item 5 — **production still returns named gaps only, no real SAF-T file yet** |
+| `saft` | item 16 — SAF-T writer | merged: writer, harness, CI hardening, master-data schema `0006`, articles adapter, `saft_event_type` NOT NULL (`0008`); employees wait on item 5 — **production still returns named gaps only, no real SAF-T file yet** |
 
-- Contract **v1.10.0**, migrations through `0007`. Lanes' merges each go through review + CI on an
+- Contract **v1.11.0**, migrations through `0008`. Lanes' merges each go through review + CI (local PGlite + PG17-unproven under R-4a) on an
   `integrate/*` branch; `main` only fast-forwards.
 - **Lane sessions need human clicks for every `git push`** (D-210) — that is deliberate.
 
 **Open, and load-bearing:**
+
+- **GitHub Actions is blocked by a billing failure (since 2026-10-09 ~19:50Z, D-224).** Every job fails "not
+  started because recent account payments have failed". While it lasts, merges ride a **local PGlite gate** and are
+  marked **PG17-unproven** in `.planning/RUN.md`; re-run CI on `main` the moment billing is fixed. Fixing billing
+  is the human's (money, S-3).
 
 - **O-4 — still OPEN (J-14 partial). Units 1–2 merged (D-211, D-214); never call it "closed".**
   *Postgres* (CI today; any future server): the app connects as `pos_app` — `SELECT, INSERT` only on the
