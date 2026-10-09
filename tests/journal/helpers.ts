@@ -89,16 +89,20 @@ export async function seed(db: Db): Promise<void> {
 }
 
 export function anEvent(overrides: Partial<JournalEventInput> = {}): JournalEventInput {
+  const eventType = overrides.eventType ?? 'sale.finalised';
   return {
     eventId: eventId('a1'),
     companyId: ID.company,
     locationId: ID.location,
     cashRegisterId: ID.register,
     employeeId: ID.employee,
-    eventType: 'sale.finalised',
+    eventType,
     occurredAt: new Date('2026-10-25T01:30:00.000Z'),
     payload: { lines: 1 },
     schemaVersion: 1,
+    // NOT NULL since item 16 S-U-6 (F-9). A production writer stores the event type verbatim
+    // (`finalise.ts`, O-20), so the fixture does the same unless the test overrides it.
+    saftEventType: eventType,
     ...overrides,
   };
 }

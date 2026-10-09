@@ -265,8 +265,9 @@ export async function appendTransaction(
 ): Promise<AppendedTransaction> {
   const id = `018f5f6e-0005-7000-8000-0000000${options.suffix.padStart(5, '0')}`;
   await db.query(
-    `INSERT INTO journal_event (event_id, company_id, cash_register_id, event_type, occurred_at, payload, schema_version)
-     VALUES ($1, $2, $3, 'sale.finalised', now(), '{}'::jsonb, 1)`,
+    `INSERT INTO journal_event (event_id, company_id, cash_register_id, event_type, occurred_at, payload, schema_version,
+                                saft_event_type)
+     VALUES ($1, $2, $3, 'sale.finalised', now(), '{}'::jsonb, 1, 'sale.finalised')`,
     [id, ID.company, ID.register],
   );
   await db.query(

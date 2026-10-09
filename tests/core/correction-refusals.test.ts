@@ -509,6 +509,7 @@ describe('refused inside the transaction, and no number is burnt', () => {
         occurredAt: new Date('2026-06-01T10:30:00.000Z'),
         payload: { fixture: 'a line-less original, as a stream from elsewhere could carry' },
         schemaVersion: 1,
+        saftEventType: 'sale.finalised',
       });
       await appendTransaction(tx, {
         id: lineless,
