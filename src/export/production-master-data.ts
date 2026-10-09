@@ -38,8 +38,10 @@
  *   (`listArticles(appendOnly(db), companyId)`); this directory holds no catalogue SQL of its own. The map
  *   holds EVERY article the company was ever assigned (archived and superseded included); the file still
  *   carries only the ones the window's lines reference (the assembler), and a line `artId` the catalogue
- *   does not know stays gap `CAT`. `artDesc` is the CURRENT name (names have no history, catalogue
- *   D-162/D-167): a re-export of an old window shows today's name (advisor question S5-10). `artGroupID`
+ *   does not know stays gap `CAT`. `artDesc` is the catalogue's CURRENT description from
+ *   `listArticles` (names have no history, catalogue D-162/D-167): a re-export of an old window shows
+ *   today's text (advisor question S5-10). For an option in a removal group that description is
+ *   "Uden <name>" (`receiptNameFor`), the same text as the receipt line (D-312). `artGroupID`
  *   is never set: it would point at a basic row this writer does not emit (J-31).
  *
  * ⚠️ BREAKING since contract 1.10.0 (J-26 / D-306): the second parameter is the request window, not a

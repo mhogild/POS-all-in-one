@@ -3,7 +3,8 @@
  *
  * Data (TEST-ONLY throughout): `buildSignedJournal({ paymentPredefined: true, catalogue })` — the coffee
  * and bun lines carry real catalogue `V…` ids, created through the catalogue's public services — plus one
- * more sale with a coffee line and an OPTION line (`M…`), and NO `GHOST`. S-U-A's full DB master seed. An
+ * more sale with a coffee line, an OPTION line (`M…`) and a REMOVAL-group option line (D-312: its
+ * `artDesc` is "Uden <name>"), and NO `GHOST`. S-U-A's full DB master seed. An
  * UNSOLD catalogue product. Master data = `productionMasterData` (the DB, articles included) overlaid
  * with ONLY the in-memory fixture's employees and its TEST-ONLY software identity (company name).
  *
@@ -51,7 +52,7 @@ const say = (...parts: unknown[]): void => {
 /** The in-memory TEST-ONLY fixture: ONLY its employees and software identity are used. */
 const FIXTURE = buildTestOnlyMasterData(MASTER_KEYS);
 
-const ids: { coffee?: string; bun?: string; option?: string; unsold?: string } = {};
+const ids: { coffee?: string; bun?: string; option?: string; removal?: string; unsold?: string } = {};
 const need = (k: keyof typeof ids): string => {
   const v = ids[k];
   if (v === undefined) throw new Error(`not seeded: ${k}`);
@@ -67,8 +68,22 @@ async function seedCatalogue(db: DbDriver): Promise<{ coffee: string; bun: strin
     rule: { min: 0, max: 1 },
     options: [{ name: 'TEST-ONLY Havremælk', deltaInclMinor: 500n as MinorUnits }],
   });
+  // D-312: a REMOVAL-group option. `listArticles` describes it as `receiptNameFor('removal', name)`,
+  // i.e. "Uden <name>" — the receipt line's text — and that is what reaches `artDesc`.
+  const removal = await createModifierGroup(db, ID.company, {
+    name: 'TEST-ONLY Uden',
+    rule: { min: 0, max: null },
+    presentation: 'removal',
+    options: [{ name: 'TEST-ONLY Løg', deltaInclMinor: 0n as MinorUnits }],
+  });
   const unsold = await createProduct(db, ID.company, { categoryId: category.id, name: 'TEST-ONLY Aldrig solgt', priceInclMinor: 1_000n as MinorUnits });
-  Object.assign(ids, { coffee: coffee.artId, bun: bun.artId, option: group.options[0]!.artId, unsold: unsold.artId });
+  Object.assign(ids, {
+    coffee: coffee.artId,
+    bun: bun.artId,
+    option: group.options[0]!.artId,
+    removal: removal.options[0]!.artId,
+    unsold: unsold.artId,
+  });
   return { coffee: coffee.artId, bun: bun.artId };
 }
 
@@ -129,6 +144,8 @@ beforeAll(async () => {
       lines: [
         { nr: '1', lineId: 'L1', lineType: 'article', description: 'TEST-ONLY Kaffe', lineAmntInMinor: 12_500n as MinorUnits, lineAmntExMinor: 10_000n as MinorUnits, qnt: '1.000000', artId: need('coffee'), taxRule: STANDARD_RATE },
         { nr: '2', lineId: 'L2', lineType: 'article', description: 'TEST-ONLY Havremælk', lineAmntInMinor: 500n as MinorUnits, lineAmntExMinor: 400n as MinorUnits, qnt: '1.000000', artId: need('option'), taxRule: STANDARD_RATE },
+        // D-312: a removal option on the sold coffee, unpriced, as the till's receipt line reads it.
+        { nr: '3', lineId: 'L3', lineType: 'article', description: 'Uden TEST-ONLY Løg', lineAmntInMinor: 0n as MinorUnits, lineAmntExMinor: 0n as MinorUnits, qnt: '1.000000', artId: need('removal'), taxRule: STANDARD_RATE },
       ],
       transAmntInMinor: 13_000n as MinorUnits,
       transAmntExMinor: 10_400n as MinorUnits,
@@ -190,9 +207,17 @@ describe(`AC-16.17 — provenance and minimisation of articles [${LEG}]`, () => 
     const emitted = all(r, 'article').map((a) => child(a, 'artID')!).sort();
     const referenced = [...new Set(all(r, 'ctLine').map((l) => child(l, 'artID')!))].sort();
     expect(emitted).toEqual(referenced);
-    expect(emitted.sort()).toEqual([need('bun'), need('coffee'), need('option')].sort());
+    expect(emitted.sort()).toEqual([need('bun'), need('coffee'), need('option'), need('removal')].sort());
     expect(emitted).not.toContain(need('unsold'));
     expect(xml).not.toContain('TEST-ONLY Aldrig solgt');
+  });
+
+  it("D-312: a removal-group option's artDesc is 'Uden <name>', the catalogue's description and the receipt text", () => {
+    const r = parseXml(xml);
+    const article = all(r, 'article').find((a) => child(a, 'artID') === need('removal'));
+    expect(article, 'the sold removal option is an article').toBeDefined();
+    expect(child(article!, 'artDesc')).toBe('Uden TEST-ONLY Løg');
+    expect(catalogue.find((a) => a.artId === need('removal'))?.description).toBe('Uden TEST-ONLY Løg');
   });
 
   it('count(//article/artGroupID) = 0', () => {

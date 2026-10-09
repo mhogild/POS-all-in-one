@@ -384,7 +384,7 @@ Covered because E-04 makes it the **mandated** export shape and AC-14 names it a
 | 9 | `vatCodeDetails` | `<structure>` | M | `1..1` | `transaction_line.tax_rule` — writer-synthesised, one row per rate used, `vatCode` minted `VAT<bp>` (D-199) |
 | 10 | `periods` | `<structure>` | M | `1..U` | `accounting_period` (`0006` §4) — rows overlapping the export window (D-302) |
 | 11 | `employees` | `<structure>` | M | `1..U` | `employee` — partial; four mandatory children missing, **F-6** |
-| 12 | `articles` | `<structure>` | M | `1..1` | `catalogue_variant.art_id` + `catalogue_modifier_option.art_id` (`0005`), read via `listArticles` (item 16 A-U-1, D-309) — every article the window's lines reference; `artDesc` is the current name, `artGroupID` omitted |
+| 12 | `articles` | `<structure>` | M | `1..1` | `catalogue_variant.art_id` + `catalogue_modifier_option.art_id` (`0005`), read via `listArticles` (item 16 A-U-1, D-309) — every article the window's lines reference; `artDesc` is the catalogue's current description from `listArticles` (for a removal-group option "Uden <name>", the receipt line's text, D-312), `artGroupID` omitted |
 | 13 | `basics` | `<structure>` | M | `1..1` | `saft_basic` (`0006` §5) for the `basicDesc` of types 05 and 12, plus rows the writer synthesises from the journal's pointers: types 11 and 13 with code and description from the S-5 mapping, type 12's code from the payment row (D-304) |
 | 14 | `location` | `<structure>` | M | `1..U` | `location` — §6.2 |
 
