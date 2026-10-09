@@ -69,7 +69,8 @@ move, or 3 failed gate rounds on one unit (R-8).
 
 ## READY TO MERGE
 ### U-C7 · catalogue presentation fields (proto reconciliation)
-- **Unit branch:** `lane/catalogue-u-c7` · **head `d46982e`** (contains main `29caa5b`; diff vs main is U-C7 only).
+- **Unit branch:** `lane/catalogue-u-c7` · **head `a304efc`** (= `d46982e` + main `e08a66d` incl. saft A-U-1
+  articles adapter; diff vs main is U-C7 only).
 - **Lane planning head:** `lane/catalogue` @ the commit adding this entry (RECONCILE-PROTO.md;
   D-373…D-384).
 - **Migration:** `db/migrations/0007_catalogue_presentation.sql` (renamed from `0006` after saft's
@@ -77,7 +78,8 @@ move, or 3 failed gate rounds on one unit (R-8).
   fail-closed grants: column-level `UPDATE` on exactly the new mutable columns; **no** grant on
   `modifier_group.presentation` (set at create only, D-381) with a 42501 refusal test. PRIVILEGE_MATRIX
   keeps saft's entries and ours. **No contract bump.** No change to core/journal/receipt/contract.
-- **CI:** run `37226832570` on `d46982e` — success both legs (82 files each; Postgres 17 as pos_app:
+- **CI:** run `37229974232` on `a304efc` — success both legs, incl. saft's `production-master-data` /
+  articles tests against U-C7's `listArticles`. Earlier: run `37226832570` on `d46982e` — success both legs (82 files each; Postgres 17 as pos_app:
   role-separation 108 tests, "pos_app refused 76/76, legitimate 22/22"; real-sale incl. AC-30 "Uden Løg").
 - **Review:** **PASS** — unit review PASS-WITH-NOTES on `a9e30e2` (no §1 finding, D-383), integration
   review of the merge + renumber PASS-WITH-NOTES on `0999451`, cleanup `d46982e` PASS.
