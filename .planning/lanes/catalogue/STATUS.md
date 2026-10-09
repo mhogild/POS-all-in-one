@@ -1,7 +1,15 @@
 # STATUS — lane `catalogue`
 
 ## Now
-2026-10-01 — Phase 5 **build** — U-C1 (schema + contract stub) on `lane/catalogue-u-c1`, worktree `pos-worktrees/catalogue-u-c1`. Migration renumbered provisional `0004_catalogue.sql` after o4 merged `0003` (main 5b6f44b, merged into lane `a25687d`).
+2026-10-09 — Phase 6 **checkpoint** done. **Start at `.planning/menu-catalogue/SUMMARY.md`.**
+- **Build:** complete. U-C1…U-C5 and U-C7 are on `main` (`765d6b3`).
+- **U-C6:** READY at `b3c3872` but **not merged**. The driver is integrating it on
+  `integrate/catalogue-5` (D-223).
+- **Acceptance:** 35 ACs, 26 met, 9 met-with-notes, 0 not met, 0 unverified.
+- **KR1.3:** **UNMEASURED**. It needs the human's S-3 session (`OUTCOME.md`).
+- **BRIEF exit:** ACs met ✓ · SUMMARY ✓ · merged ✗ (waits on U-C6).
+- **Next for the lane:** U-C8 polish (D-389), once U-C6 is on `main`.
+
 Stop condition: BRIEF exit (item 3 ACs met + merged + SUMMARY.md), an S-trigger with nothing else to
 move, or 3 failed gate rounds on one unit (R-8).
 
@@ -90,6 +98,35 @@ move, or 3 failed gate rounds on one unit (R-8).
 - **Follow-up:** U-C8 admin polish before the first KR1.3 session (D-389).
 
 ## For the driver
+- **Checkpoint (2026-10-09): proposed edits on `main`.** These are not made here, because the lane is
+  planning-docs-only and these files are the driver's.
+  - **ROADMAP.md** → "▶ You are here":
+    - item 3's **build is complete pending the U-C6 merge**;
+    - 35/35 ACs met (26 met, 9 with notes), see `.planning/menu-catalogue/SUMMARY.md`;
+    - **KR1.3 is unmeasured** and needs the human's S-3 session (DISCOVERY §8);
+    - U-C8 polish comes before that session.
+    - The diagram's ▶ is still on the checkout prototype: move it to item 3, done-pending-merge,
+      then item 4.
+  - **RUN.md:**
+    - row 11 (U-C7) still says CI "pending / integrating". It merged as `765d6b3`, with integration
+      CI `37972330630` ✅.
+    - Add a row for U-C6 (`integrate/catalogue-5`, CI `37981098564`).
+    - Lane `catalogue` → "build complete; U-C6 integrating; SUMMARY written".
+  - **CLAUDE.md "Current state":**
+    - date it 2026-10-09;
+    - catalogue row → "item 3 build complete (U-C1…U-C7), SUMMARY at
+      `.planning/menu-catalogue/SUMMARY.md`; U-C6 merge pending/landed; **KR1.3 unmeasured (S-3)**;
+      U-C8 polish next; admin localhost-only, no login until item 5 (D-168)";
+    - add the D-388 lesson (a real-browser smoke for browser-facing surfaces).
+  - **Migrations:** `main` holds **`0001`…`0007`** (checked 2026-10-09: `0007_catalogue_presentation`
+    is the last). saft S-U-6's **`0008`** is **not on `main` yet**. Write "through `0007`" now, and
+    `0008` only after S-U-6 merges.
+  - **docs/ARCHITECTURE.md** has **no catalogue component** (zero mentions). The checkpoint standard
+    counts that as a stale diagram. Add `src/catalogue` → till view → item 4, plus
+    `apps/catalogue-admin` (loopback), via the diagrams skill.
+  - **README.md** "Next" still says "prototype, then item 3". It needs a refresh.
+  - **After U-C6 lands:** run one V-8 admin smoke on `main` (see SUMMARY §2 "Not done"), then
+    re-checkpoint SUMMARY's "On main" column.
 - **Defect on main (U-C5, D-388):** the merged catalogue admin cannot save from any real browser — every
   POST is 403 because `Referrer-Policy: no-referrer` makes the browser send `Origin: null`. Read-only
   pages work. The fix lands with U-C6 (`headers.ts` → `same-origin`; guard unchanged). No data or
