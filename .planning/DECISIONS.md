@@ -4614,3 +4614,18 @@ in RUN.md row 4. The standard itself stands; the citation was wrong.
 **Alternative not taken:** Holding U-C7 until S-U-6 is ready.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-388 · Admin `Referrer-Policy` becomes `same-origin` (fixes browser writes; amends D-163/D-371)
+- **Decision:** `SECURITY_HEADERS` sends `Referrer-Policy: same-origin` instead of `no-referrer`. The
+  CSRF guard is **unchanged** — `Origin: null` stays refused. A regression test models the Fetch rule
+  ("append a request Origin header": under `no-referrer` a non-GET request's Origin serializes to
+  `null`) and asserts the served policy yields the real origin, which the guard accepts.
+- **Why:** U-C6's AC-25 browser verification found every form POST from Chromium/Chrome 153 refused with
+  403: `no-referrer` (U-C5, D-163) made the browser send `Origin: null`, which the D-168 guard correctly
+  rejects. Tests and CI used synthetic `Origin` headers and U-C5's live verify used curl, so no gate saw
+  a real browser POST. **This defect is on main since U-C5** — the merged admin cannot save from a browser.
+- **Alternative not taken:** accept `Origin: null` in the guard — would weaken the CSRF defence that
+  D-168's yes depends on. `same-origin` only ever sends a referrer to the admin itself (loopback), so it
+  opens nothing outward; not an S-1 stop, but a security-header diff → dedicated security review.
+- **Process lesson:** for a browser-facing surface, a real-browser smoke is a required gate; synthetic
+  header tests cannot stand in for it. **Reversal cost:** low. **Confidence:** high.

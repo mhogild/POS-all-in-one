@@ -65,12 +65,16 @@ move, or 3 failed gate rounds on one unit (R-8).
   review **PASS-WITH-NOTES** (no §1 finding, D-383), CI `37221271201` green both legs (lead-verified from
   the log), verify **PASS-WITH-NOTES** (143/144 real-service checks; the 1 was the verifier's script).
   Now absorbing main 29caa5b (saft `0006`) and renumbering to **`0007`** (D-384), then CI → READY.
-- **U-C6** (Danish owner UI + read-only preview) — head `a380a4a`: dedicated security review **APPROVE** (rounds: REQUEST-CHANGES → APPROVE-WITH-NITS → APPROVE; never an S-1 finding; D-385…D-387); CI `37229876229` green both legs. **AC-25 browser verification running** (first attempt died on a login error mid-run). Then READY, then item-3 acceptance + `SUMMARY.md`.
+- **U-C6** (Danish owner UI + read-only preview) — head `a380a4a`: dedicated security review **APPROVE** (rounds: REQUEST-CHANGES → APPROVE-WITH-NITS → APPROVE; never an S-1 finding; D-385…D-387); CI `37229876229` green both legs. **AC-25 browser verification FAILED** (gate round 2 of 3, R-8): every form POST from a real browser is 403 — `Referrer-Policy: no-referrer` makes browsers send `Origin: null`, which the guard rightly refuses. **This is on main since U-C5.** Fix in progress (D-388: `same-origin`, guard unchanged); then security re-review, CI, browser re-verify.
 
 ## READY TO MERGE
 (none — U-C6 awaiting its AC-25 browser verification, see Now.)
 
 ## For the driver
+- **Defect on main (U-C5, D-388):** the merged catalogue admin cannot save from any real browser — every
+  POST is 403 because `Referrer-Policy: no-referrer` makes the browser send `Origin: null`. Read-only
+  pages work. The fix lands with U-C6 (`headers.ts` → `same-origin`; guard unchanged). No data or
+  security exposure — it fails closed. Process lesson logged in D-388.
 - **CLAUDE.md** says "migrations through `0005`" — bump when U-C7's `…_catalogue_presentation` merges.
 - **R-9/R-10 checked:** no catalogue worktree has a `node_modules` junction; no unit branch carries
   DECISIONS edits since D-169 (U-C1, already merged).
