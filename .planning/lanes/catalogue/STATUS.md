@@ -85,35 +85,27 @@ move, or 3 failed gate rounds on one unit (R-8).
 - **U-C6** (Danish owner UI + read-only preview) — head `a380a4a`: dedicated security review **APPROVE** (rounds: REQUEST-CHANGES → APPROVE-WITH-NITS → APPROVE; never an S-1 finding; D-385…D-387); CI `37229876229` green both legs. AC-25 round 1 FAILED (browser POSTs 403, D-388 — gate round 2 of 3, R-8) → fixed `b3c3872`; **AC-25 re-verify in real Chrome PASS-WITH-NOTES** (T1–T4 meet DISCOVERY §8 keys; every browser POST 303 with the real Origin; D-387 rollback, AC-33 warning, AC-35, error flows, 768/390 px all verified). Security re-review + CI on `b3c3872` pending → READY. Usability notes → **U-C8** polish before the KR1.3 session (D-389).
 
 ## READY TO MERGE
-Nothing. U-C6 below **merged as `5de7743`** (CI `37981098564`, both legs green); entry kept for the
-record. U-C8 will land here when it passes its gates.
-
-### ~~U-C6 · Danish owner UI + read-only till preview (+ D-388 admin fix)~~ MERGED `5de7743`
-- **Unit branch:** `lane/catalogue-u-c6` · **head `b3c3872`** (contains main `765d6b3`; diff vs main is U-C6 +
-  the D-388 header fix in `apps/catalogue-admin/headers.ts`).
-- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (D-385…D-389; PLAN AC-20 amendment rides on the unit branch, not the lane, to avoid a line conflict).
-- **Fixes a defect on main:** since U-C5 every real-browser form POST to the admin is 403
-  (`Referrer-Policy: no-referrer` → browsers send `Origin: null`). This head sends `same-origin`; the
-  guard is unchanged and still refuses `null` (D-388).
-- **CI:** run `37978023162` on `b3c3872` — success both legs (PGlite; Postgres 17 as pos_app).
-- **Review:** dedicated **security** review (§1 tripwire) — REQUEST-CHANGES (misleading partial-save
-  summary) → APPROVE-WITH-NITS → APPROVE (nits) → **APPROVE** (D-388 fix). **Never an S-1 finding.**
-  D-168's conditions hold: 127.0.0.1 bind, loopback Host, same-origin Origin on writes, no CORS.
-- **Verify (AC-25):** round 1 at `a380a4a` **FAIL** (browser POSTs 403 — found D-388); re-verify at
-  `b3c3872` in real Chrome **PASS-WITH-NOTES**: T1–T4 meet the DISCOVERY §8 success keys (T1 both ways,
-  T2 40,00, T3 preview, T4 6 variants with 6 distinct varenumre); every browser POST 303 with the real
-  Origin; AC-23 (preview read-only), AC-33 (13th product warns, not refused), AC-35 (short label,
-  Standard on value/option, Fravalg "Uden" chips with server-forced 0 prices, Kan sælges greyed
-  "UDSOLGT"), error flows incl. D-387 rollback, 768/390 px no overflow, no CSP violations. **Proves the
-  tasks are completable — KR1.3 (owners unaided) is unmeasured; it is the human's S-3 session.**
-- **R-8:** U-C6 used 2 of 3 failed gate rounds (review round 1, AC-25 round 1).
-- **Follow-up:** U-C8 admin polish before the first KR1.3 session (D-389).
+### U-C8 · admin polish before the first KR1.3 session (optional; D-389…D-391)
+- **Unit branch:** `lane/catalogue-u-c8` · **head `d682a23`** (= `d353035` + main `2e71032`; diff vs main is
+  `apps/catalogue-admin/**` + `tests/catalogue/admin/**` only — no `src/`, no migration, no contract).
+- **Lane planning head:** `lane/catalogue` @ the commit adding this entry.
+- **CI: blocked by billing (D-224) — local PGlite green on `d682a23`** (lead-run, locked:
+  `tests/catalogue/admin` + `import-boundary` → 11/11 files, 232/232 tests; `tsc --noEmit` clean). No
+  real CI has ever run on a U-C8 commit; the Postgres 17 leg is **unproven** (U-C8 touches no SQL or
+  grants — the admin runs on in-memory PGlite).
+- **Review:** security + correctness — REQUEST-CHANGES (Enter submitted through a warning action; reuse
+  without seeing contents) → **APPROVE-WITH-NITS** (`d353035`; no S-1). Nits deferred: N1 test matcher
+  for bare `<button>`, N2 screen-reader link warning↔buttons, N3 rename-to-taken-name doesn't warn.
+- **Verify:** **PASS-WITH-NOTES** in real Chrome on `d353035` — all 7 D-389 checks incl. the Enter-key
+  test (retype → Enter creates normally, never attaches/duplicates), 15 POSTs with real Origin → 303,
+  390 px scroll cue, no CSP violations. Notes for the KR1.3 session: two same-named groups after a
+  deliberate "Opret alligevel" are hard to tell apart; overview shows 42,00 while the till shows 47,00
+  when a priced default exists (cue only in the preview); faint scroll shade; `/favicon.ico` 404.
 
 ## For the driver
 - **KR1.3 session kit note (D-390):** with U-C8, T1's "create Mælk" step meets a duplicate-name warning
   (Café Prøve already has Mælk) → "Brug den eksisterende". Whoever runs the S-3 session should expect it.
-- **U-C8** (admin polish before the KR1.3 session, D-389/D-390) — built `8366141` on U-C6; security
-  review + CI + real-browser check running.
+- **U-C8** → READY at `d682a23` (above), under the CI-outage gate (D-224).
 - **Checkpoint — FINAL proposed edits on `main` (re-checkpoint 2026-10-09, after `5de7743`).** Not
   made here: the lane is planning-docs-only and these files are the driver's.
   - **ROADMAP.md** → "▶ You are here": **item 3 closed (build)** — all units on `main` (`5de7743`),
