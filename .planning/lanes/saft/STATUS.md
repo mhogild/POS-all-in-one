@@ -1,9 +1,9 @@
 # STATUS — lane `saft`
 
 ## Now
-**Phase 2 near exit: S-U-6 renumbering to `0008` after U-C7 (below); S-U-A and A-U-1 merged.** After S-U-6 lands, only S-U-5 (employee names, item 5) remains → lane stops at phase-2 exit.
+**Phase 2 at exit: S-U-6 READY (`0008`, below); S-U-A and A-U-1 merged. CI is blocked by GitHub billing (B-saft-3).** After S-U-6 lands, only S-U-5 (employee names, item 5) remains → lane stops at phase-2 exit.
 - **A-U-1** articles adapter — **merged** (`main` `e08a66d`) — `lane/saft-au1` off `origin/main` `29caa5b`; PLAN §6.2, D-309. No schema, no contract bump. Integrates first.
-- **S-U-6** `saft_event_type` NOT NULL — **READY** (below) — `lane/saft-su6` off `origin/main` `29caa5b`; PLAN §6.3, D-310. Migration `0007`, contract 1.11.0. Integrates alone, after A-U-1.
+- **S-U-6** `saft_event_type` NOT NULL — **READY at `d020921`** (below) — `lane/saft-su6` off `origin/main` `29caa5b`; PLAN §6.3, D-310. Migration `0007`, contract 1.11.0. Integrates alone, after A-U-1.
 - Unit branches carry no `.planning/` edits (R-9); own `npm ci` per worktree (R-10); one local test process at a time via a shared `mkdir` lock.
 - Left queued: **S-U-5** employee names (item 5). Dropped: S-U-4 (D-301).
 
@@ -29,15 +29,14 @@
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
-- **⏸ S-U-6 WITHDRAWN FROM READY (2026-10-09) — do not integrate `f8c1901`.** U-C7 landed (`main` `765d6b3`) and the driver asked for an in-lane renumber: the lane is merging `main` into `lane/saft-su6` and renaming to **`0008_journal_event_saft_event_type_not_null.sql`**; it returns here with a new head, review of the renumber and CI. The record below is the pre-renumber gate history.
-- **S-U-6 · `journal_event.saft_event_type` NOT NULL (contract 1.11.0)** — integrates alone.
-  - Unit branch **`lane/saft-su6`**, head **`f8c1901`** (contains `main` `e08a66d` = A-U-1). No `.planning/` edits of its own (R-9).
-  - Planning head: **`lane/saft`** at the commit carrying this line (PLAN §6.3, D-310, D-311).
-  - CI **`37230065014`** on `f8c1901`: success — PGlite 82/82 files; **Postgres 17 as `pos_app` 82/82**; `migration-saft-event-type` 11/11 on both legs; gate B EXECUTED on both legs on all three files (E2E, DB-master-data, catalogue-articles), `violations=0`, `networkAttempts=[]`. Earlier heads: `35a6fb4` CI `37227581513` green; `e2bbfd9` run cancelled by the next push.
-  - Review: r1 APPROVE-WITH-NITS (`e2bbfd9`) → nit 1 = D-311, nits 2/3 fixed → r2 **APPROVE** (`35a6fb4`) → r3 **APPROVE** on the merge `f8c1901` (only the conflict-resolved §5 paragraph of `SAFT-SUFFICIENCY.md` differs from S-U-6's own diff; both units' substance kept).
-  - Verify: **PASS** on `e2bbfd9` (PGlite): fresh + clean-upgrade migrate; dirty upgrade **refused, row untouched, nothing backfilled**; NULL insert → 23502; omitted field fails tsc; export → gate A valid. Deltas since (test lexer, ERD comma, merge of `main`) are review-approved and CI-green, not re-smoke-tested.
-  - **Renumber (driver's offer taken, 2026-10-09 — U-C7 not yet on `main`, lane would otherwise idle):** if `0007_catalogue_presentation` lands first, rename to **`0008_journal_event_saft_event_type_not_null.sql`** and update the sites in its header: (1) file name + header line 2; (2) `tests/db/migrate.test.ts` both applied lists (:254 and its `skipped: true` twin) + `schema_migrations` count; (3) `tests/db/role-separation.test.ts` 7d count; (4) `docs/ERD.md` :11, :18, :117, :226-228, :687-688; (5) `docs/CONTRACT.md` :194, :198, :214, :495 and the §3 `journal_event` row; (6) `docs/SAFT-SUFFICIENCY.md` :248, :311-313, :320, :325, :332, :344, :346, :503 — plus comment mentions in `tests/compliance/saft-sufficiency.test.ts` :805, :838. Tests find the file by suffix, never number; the refusal message is number-free. **If you'd rather the lane do it, say so and I renumber on the branch after U-C7 lands.**
-  - Contract stays **1.11.0** (U-C7 bumps nothing). It breaks callers of `append` that omit `saftEventType` (production writers already set it).
+- **S-U-6 · `journal_event.saft_event_type` NOT NULL — migration `0008_journal_event_saft_event_type_not_null.sql`, contract 1.11.0** — **integrates alone**. Also carries D-312 (removal-option `artDesc = 'Uden <name>'`: doc + E2E test, no catalogue change).
+  - Unit branch **`lane/saft-su6`**, READY head **`d020921`** (contains `main` `765d6b3` = U-C7; renumbered `0007`→`0008` in-lane). No `.planning/` edits of its own (R-9).
+  - Planning head: **`lane/saft`** at the commit carrying this line (PLAN §6.3, D-310, D-311, D-312).
+  - CI **`37979733861`** on `d020921`: success — PGlite 86/86 files; **Postgres 17 as `pos_app` 86/86**; `migration-saft-event-type` 11/11 and `end-to-end-catalogue-articles` 9/9 on both legs; gate B EXECUTED on both legs on all three files (E2E, DB-master-data, catalogue-articles), `violations=0`, `networkAttempts=[]`.
+  - **Branch tip `3860458`** = `d020921` + a conflict-free merge of `main` `5de7743` (U-C6) that changes nothing under `db/`, `docs/`, `src/{export,journal,contract}`, `tests/{db,export,compliance}`. Its CI run `37983008870` **never started — GitHub billing (B-saft-3)** — so `3860458` is **unproven**; integrate from `d020921` (your integrate branch merges `main` anyway) or from the tip once CI runs.
+  - Review: r1 APPROVE-WITH-NITS → r2 APPROVE (`35a6fb4`) → r3 APPROVE (merge `f8c1901`) → **r4 APPROVE on `d020921`** (merge of U-C7, renumber — migration body byte-identical, all `0008` sites, `8n` counts — and D-312's test, which sells a real removal option through catalogue's services).
+  - Verify: **PASS** on `e2bbfd9` (PGlite: fresh + clean-upgrade migrate; dirty upgrade refused, row untouched, nothing backfilled; NULL insert → 23502; omitted field fails tsc; export → gate A valid). Later deltas (test lexer, ERD comma, merges of `main`, renumber, D-312 test + doc) are review-approved and CI-green, not re-smoke-tested.
+  - Local note: ~21 `tests/catalogue` files hit the 300 s cap on this loaded machine and ran only in CI (green above).
   - **Real-database note (S-4, D-310):** a deployed DB holding a NULL `saft_event_type` makes this migration refuse; filling it would rewrite journal data — that stops for the human.
 
 ## For the driver
@@ -70,6 +69,16 @@
   (articles) and the human's supplier name land. The XSD requires ≥1 employee and ≥1 article.
 
 ## BLOCKED — needs human
+### B-saft-3 · S-3 — GitHub Actions won't start: account billing
+**What happened:** CI run `37983008870` (`lane/saft-su6` @ `3860458`, 2026-10-09 19:50Z) never started. GitHub's annotation: *"The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings."*
+**Why it's yours:** it is money on your GitHub account (payment method or Actions spending limit) — S-3. The team does not touch billing or settings.
+**What it blocks:** every CI run — this lane's, the other lanes', and the driver's `integrate/*` runs. No unit can be proven on Postgres (CI is the only Postgres) and `main` cannot move under R-5 until CI runs again.
+**What we are NOT doing:** no workaround (no self-hosted runner, no skipping CI, no treating a local PGlite run as proof).
+**If it stays:** delivery stops at "READY, proven up to the last green run". S-U-6 is READY on `d020921`, which went green before the block.
+**Recommendation:** fix the payment method or raise the Actions spending limit under Settings → Billing & plans, then tell the driver; re-run `37983008870` (or push again) to prove `3860458`.
+**Kept moving meanwhile:** nothing else in this lane needs CI — the lane is at its phase-2 exit.
+**Also noted (no action):** GitHub announces `ubuntu-latest` moves to Ubuntu 26 from 2026-10-19 — gate B's venv pins Python 3.12 wheels (cp312 manylinux), so the first CI run after that date should be watched.
+
 None of these stops a unit. The writer takes the answers as injected inputs, and builds on.
 
 ### B-saft-1 · S-5 — which SAF-T codes our transactions and events map to (bundle with U15 for the Danish advisor)
