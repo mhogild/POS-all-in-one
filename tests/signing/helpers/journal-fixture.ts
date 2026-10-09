@@ -206,8 +206,8 @@ export async function recordTransaction(
   await db.query(
     `INSERT INTO journal_event
        (event_id, company_id, location_id, cash_register_id, employee_id, event_type,
-        occurred_at, payload, schema_version)
-     VALUES ($1, $2, $3, $4, $5, 'sale.finalised', $6, $7, 1)`,
+        occurred_at, payload, schema_version, saft_event_type)
+     VALUES ($1, $2, $3, $4, $5, 'sale.finalised', $6, $7, 1, 'sale.finalised')`,
     [
       eventId,
       tenant.companyId,

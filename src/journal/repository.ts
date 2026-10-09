@@ -74,8 +74,12 @@ export interface JournalEventInput {
   readonly schemaVersion: number;
   /** `predefinedBasicID` on a `basicType` 13 row. Unpopulated until U-6 owns the mapping. */
   readonly saftPredefinedBasicId?: string | null;
-  /** SAF-T `eventType` — a free `IdentificationString36`, NOT a 13xxx code. */
-  readonly saftEventType?: string | null;
+  /**
+   * SAF-T `eventType` — a free `IdentificationString36`, NOT a 13xxx code. REQUIRED since contract
+   * 1.11.0 (item 16 S-U-6, F-9): the column is `NOT NULL`, and the type mirrors it so a writer that
+   * omits it fails `tsc` before it fails `23502`.
+   */
+  readonly saftEventType: string;
 }
 
 /** A `journal_event` row, in the database's own column names. */
@@ -91,7 +95,8 @@ export interface JournalEventRow {
   readonly payload: unknown;
   readonly schema_version: number;
   readonly saft_predefined_basic_id: string | null;
-  readonly saft_event_type: string | null;
+  /** `NOT NULL` since contract 1.11.0 (item 16 S-U-6, F-9). */
+  readonly saft_event_type: string;
 }
 
 const EVENT_COLUMNS = `event_id, company_id, location_id, cash_register_id, employee_id,
@@ -127,7 +132,7 @@ export async function append(tx: Db, event: JournalEventInput): Promise<AppendRe
       JSON.stringify(event.payload ?? null),
       event.schemaVersion,
       event.saftPredefinedBasicId ?? null,
-      event.saftEventType ?? null,
+      event.saftEventType,
     ],
   );
   return { inserted: rows.length > 0 };

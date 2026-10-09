@@ -772,8 +772,11 @@ class Assembly {
     let complete = true;
 
     const pointer = e.saftEventType;
+    // F-9: unreachable from a database migrated past S-U-6 (`journal_event.saft_event_type` is NOT
+    // NULL); kept fail-closed because `SaftSourceEvent.saftEventType` is a frozen seam type and a
+    // hand-built snapshot can still carry null (J-37).
     if (pointer === null) {
-      this.gaps.add('S5_MAPPING', EL.eventType, subject, 'saft-schema'); // F-9: nothing to map
+      this.gaps.add('S5_MAPPING', EL.eventType, subject, 'saft-schema'); // nothing to map
       complete = false;
     } else {
       const mapped = own(this.mapping.eventType, pointer);

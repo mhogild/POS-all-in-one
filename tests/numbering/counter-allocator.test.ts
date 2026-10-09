@@ -156,8 +156,9 @@ async function finalise(
       const eventId = randomUUID();
       await tx.query(
         `INSERT INTO journal_event
-             (event_id, company_id, cash_register_id, event_type, occurred_at, payload, schema_version)
-         VALUES ($1, $2, $3, 'sale.finalised', now(), '{}'::jsonb, 1)`,
+             (event_id, company_id, cash_register_id, event_type, occurred_at, payload, schema_version,
+              saft_event_type)
+         VALUES ($1, $2, $3, 'sale.finalised', now(), '{}'::jsonb, 1, 'sale.finalised')`,
         [eventId, company.id, register.id],
       );
       await tx.query(

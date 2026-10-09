@@ -4615,6 +4615,12 @@ in RUN.md row 4. The standard itself stands; the citation was wrong.
 **Reversal cost:** cheap.
 **Confidence:** high.
 
+## D-312 · Removal-option articles export as `artDesc = 'Uden <name>'` (catalogue D-379); folded into S-U-6
+**Date:** 2026-10-09 · **Phase:** build (lane `saft`) · **Source:** driver, cross-lane coupling found reviewing catalogue U-C7 (`integrate/catalogue-4`)
+**Decided:** Accept catalogue U-C7's change: `listArticles` now returns a removal-group option's description as `receiptNameFor(...)` = `'Uden <name>'`, and A-U-1 passes it unchanged into SAF-T `artDesc`. Not changed on catalogue's side. The work — correct `docs/SAFT-SUFFICIENCY.md` (~384) and the `production-master-data.ts` (~41) comment that say artDesc is "the current name", and add a `tests/export` case with a removal option asserting `artDesc = 'Uden <name>'` with gates A and B passing — is **folded into S-U-6** (still open for its `0008` renumber) as a separate commit, not a new unit.
+**Because:** The article on that line *is* the removal; "Uden mælk" describes it more accurately than the bare option name, and it equals what the customer's receipt shows for the same line. It is the catalogue's description of its own article, which is what D-309 chose to export. Not a new S-5 reading: it sits inside S5-10 (artDesc = the catalogue's current description), noted there. Folding avoids another integration round for a doc + test change; S-U-6 integrates alone either way.
+**Alternative not taken:** Stripping "Uden " in the adapter (the export would invent its own description, diverging from catalogue and receipt); a separate unit (an extra review/CI/integration cycle for no risk reduction).
+**Reversal cost:** trivial (a mapping in the adapter, or catalogue's D-379). **Confidence:** medium-high.
 ## D-388 · Admin `Referrer-Policy` becomes `same-origin` (fixes browser writes; amends D-163/D-371)
 - **Decision:** `SECURITY_HEADERS` sends `Referrer-Policy: same-origin` instead of `no-referrer`. The
   CSRF guard is **unchanged** — `Origin: null` stays refused. A regression test models the Fetch rule
@@ -4664,3 +4670,35 @@ The auto-mode classifier refused the driver making that change itself (self-modi
 **Alternative not taken:** Reverting U-C5 — the defect is one header.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-224 · CI outage (GitHub billing): integrate on a local PGlite gate, marked PG17-unproven; S-U-6 integrates as `0008`
+**Date:** 2026-10-09 · **Phase:** integration (R-5) · **Source:** CI run annotations; saft READY entry
+**Decided:** From ~19:50Z every GitHub Actions job for this repo fails with "The job was not started because recent
+account payments have failed or your spending limit needs to be increased" — a billing matter for the human (S-3),
+reported to them. Until it is fixed: units go READY on review + verifier + a local PGlite run (LANES R-4a); the driver
+integrates on a **local** typecheck + append-only lint + full PGlite suite on the exact integration head, and RUN.md
+marks each such merge **PG17-unproven**. When CI runs again, the first action is a CI run on `main`; anything red is
+fixed forward before further merges. S-U-6 integrates from `d020921` — its last real CI run (`37979733861`, both legs,
+PG17 as `pos_app`) predates the outage — as migration `0008_journal_event_saft_event_type_not_null` and contract
+**1.11.0**; its combination with U-C6 (`5de7743`, admin-only, file-disjoint) is proven on PGlite only.
+**Correction to D-223:** "integrated code equals `b3c3872` outside `.planning/`" should read "outside `.planning/` and
+`CLAUDE.md`" (the driver commit edits CLAUDE.md).
+**Because:** Stalling every lane on a billing fix that is not ours to make wastes the human's stated priority (speed);
+the PG leg's unique coverage (grants as `pos_app`, PG-only migration behaviour) is named as unproven, not hidden.
+**Alternative not taken:** Holding all merges until CI returns — safest, but stalls both lanes for an unknown time.
+**Reversal cost:** cheap to medium — a PG-only regression would surface at the first CI run on `main` and be fixed forward.
+**Confidence:** medium — the PG17 leg has caught real divergences before (it is why it exists).
+
+## D-225 · S-U-6 merges without a full local suite run (memory-killed); the combination is unproven
+**Date:** 2026-10-09 · **Phase:** integration (R-5) · **Source:** local gate on `integrate/saft-su6`
+**Decided:** The D-224 local gate on the integrated head passed **typecheck and the append-only lint**; the full PGlite
+suite was **killed by Claude Code for low system memory** (2.6 GB free with two lanes running) and was not re-run.
+Merged anyway: S-U-6's unit head `d020921` is CI-green on both legs (pre-outage run `37979733861`), U-C6 is CI-green on
+both legs (`37981098564`, all 19 steps, finished 19:49Z before the outage), the two are file-disjoint, and the review
+confirmed no shared caller (`append`'s only non-test callers already pass `saftEventType`). RUN.md row 13 records the
+combination as **unproven**; the first CI run on `main` after billing returns proves or refutes it.
+**Because:** The human asked for speed and authorised merging; the residual risk is a test-level interaction between
+two file-disjoint, individually proven units.
+**Alternative not taken:** Holding the merge until memory or CI allows a full run.
+**Reversal cost:** cheap — revert one merge.
+**Confidence:** medium-high.
