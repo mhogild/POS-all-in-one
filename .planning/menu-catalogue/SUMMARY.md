@@ -1,7 +1,8 @@
 # SUMMARY: item 3 · Menu & catalogue admin
 
 **Phase 6 artifact (checkpoint).** Written 2026-10-09 by solution-lead, lane `catalogue`, branch
-`lane/catalogue`. It covers ROADMAP item 3: *the owner creates categories, products,
+`lane/catalogue`. **Re-checkpointed 2026-10-09** after U-C6 merged to `main` (`5de7743`): every
+item-3 build unit is now on `main`, and item 3's exit holds. It covers ROADMAP item 3: *the owner creates categories, products,
 modifiers/variants, prices and a VAT class per item, unaided.* It traces to **KR1.3** in
 `.planning/STRATEGY.md`. Decision IDs: D-140…D-169 and D-350…D-389 (lane), plus driver D-217…D-223.
 
@@ -9,17 +10,27 @@ modifiers/variants, prices and a VAT class per item, unaided.* It traces to **KR
 
 | Exit condition | Holds? |
 |---|---|
-| Item 3's ACs met | **Yes.** 35/35 are met: 26 met, 9 met-with-notes, 0 not met, 0 unverified (§2). Six of them are proven only on U-C6's branch until it merges. |
-| Merged via the driver | **Not yet.** U-C1…U-C5 and U-C7 are on `main` (`765d6b3`). **U-C6 is READY at `lane/catalogue-u-c6` `b3c3872` but not merged.** The driver is integrating it on `integrate/catalogue-5` (`5de7743`, D-223); CI run `37981098564` was still in progress when this was written. |
-| SUMMARY.md written | **Yes** (this file). |
+| Item 3's ACs met | **Yes.** 35/35 are met: 26 met, 9 met-with-notes, 0 not met, 0 unverified (§2). All 35 are now on `main`. |
+| Merged via the driver | **Yes.** U-C1…U-C5 and U-C7 merged by `765d6b3`; **U-C6 merged as `5de7743`** (`integrate/catalogue-5`, D-223), integration CI `37981098564` **green on both legs** (PGlite; Postgres 17 as `pos_app`). |
+| SUMMARY.md written | **Yes** (this file, re-checkpointed after U-C6 landed). |
 
-**Re-checkpoint when U-C6 lands on `main`:** update the "On main" column in §2 and this table.
+**Item 3 is closed for build.** It has **not** moved KR1.3: that needs the human's S-3 session (§1,
+`OUTCOME.md`).
+
+**`main` no longer carries the browser-POST defect (D-388).** From U-C5's merge (`c3b3a2c`) until
+`5de7743`, every real-browser form POST to the admin on `main` was 403. U-C6 brought
+`Referrer-Policy: same-origin`, so `main` now matches the head that AC-25 verified in real Chrome.
+
+**V-8 admin smoke on `main` (real browser, after `5de7743`): pending — lane lead will fill in.**
+This is the check that `main` behaves like the verified branch (§2 "Not done"). Until its result is
+recorded here, AC-25's real-browser evidence is from `b3c3872`, not from `main` itself.
 
 ---
 
 ## 1. Outcome against the brief and KR1.3
 
-- **Build: complete.** Seven units have been built and gated. Six are on `main`; one (U-C6) is READY.
+- **Build: complete.** Seven units have been built and gated, and all seven are on `main` (U-C6 as
+  `5de7743`).
 - **The tasks are *completable*.** AC-25 ran T1–T4 from DISCOVERY §8 in **real Chrome** against Café
   Prøve at `b3c3872`, and every task met its success key. Verdict: PASS-WITH-NOTES.
 - **KR1.3 is UNMEASURED.** The target is ≥ 4 of 5 owners unaided, with a median ≤ 5 min. A verifier
@@ -49,7 +60,7 @@ passed: PGlite, and Postgres 17 tested as `pos_app`.
 | U-C4 | `37206008400` (`27651d7`), `37209712462` (`a067293`) | PASS-WITH-NOTES | CI `37213907088` → `e8ab8ab` (D-218) |
 | U-C5 | `37210597553` (`9cc8018`), `37219612741` (`601f9cb`) | PASS-WITH-NOTES, live; security review APPROVE (round 3) | CI `37219862980` → `c3b3a2c` (D-219) |
 | U-C7 | `37226832570` (`d46982e`), `37229974232` (`a304efc`) | PASS-WITH-NOTES on `a9e30e2` (143/144; the one miss was the verifier's own script) | CI `37972330630` → `765d6b3` (D-222) |
-| U-C6 | `37229876229` (`a380a4a`), `37978023162` (`b3c3872`) | AC-25 round 1 **FAIL** on `a380a4a` (D-388); re-verify **PASS-WITH-NOTES** on `b3c3872` in real Chrome; security review APPROVE | **not merged**; `integrate/catalogue-5`, CI `37981098564` running |
+| U-C6 | `37229876229` (`a380a4a`), `37978023162` (`b3c3872`) | AC-25 round 1 **FAIL** on `a380a4a` (D-388); re-verify **PASS-WITH-NOTES** on `b3c3872` in real Chrome; security review APPROVE | CI `37981098564` (both legs green) → `5de7743` (D-223) |
 
 Test files live under `tests/catalogue/` (and `tests/catalogue/admin/` for the admin).
 
@@ -74,12 +85,12 @@ Test files live under `tests/catalogue/` (and `tests/catalogue/admin/` for the a
 | AC-17 import boundary (planted failures) | C4 | `import-boundary.test.ts`; review needed 3 rounds | met-with-notes: rule 3 was narrowed to journal **write paths** (D-366/D-367), and the static scan's limits are stated (D-368) | yes |
 | AC-18 T1–T4 leave journal counts unchanged | C4 | `journal-isolation.test.ts` | met | yes |
 | AC-19 `LISTEN_HOST` literal 127.0.0.1; LAN refused | C5 | `server.test.ts`; U-C5 live verify: LAN IP and `[::1]` refused | met | yes |
-| AC-20 guard, CSP, headers, escaping, static allow-list | C5 (C6) | `guard/escape/server.test.ts`; security reviews | met-with-notes: CSP amended (D-371); Node's own no-Host 400 has no headers (D-372); **Referrer-Policy is `same-origin` (D-388), but only on U-C6's branch. `main` still sends `no-referrer`, so browser saves there are 403.** | partly |
+| AC-20 guard, CSP, headers, escaping, static allow-list | C5 (C6) | `guard/escape/server.test.ts`; security reviews | met-with-notes: CSP amended (D-371); Node's own no-Host 400 has no headers (D-372); **Referrer-Policy is `same-origin` (D-388)**, on `main` since `5de7743`; before that, `main` sent `no-referrer` and browser saves were 403 | yes (referrer half since `5de7743`) |
 | AC-21 route table: no sale/refund/correction; GET = read | C5 (C6) | `routes.test.ts` (covers U-C6's 31 POST / 7 GET routes) | met | yes (C5) |
-| AC-22 Danish owner UI, presets, reset banner | C6 | `pages.test.ts`, `text-da.test.ts`; AC-25 browser run | met-with-notes: the owner sees "Moms 25 %" while the receipt label stays "Moms 25%" (D-385(12)); U-C8 polish items (D-389) | **no** |
-| AC-23 read-only preview | C6 | `preview.test.ts`; browser run | met | **no** |
+| AC-22 Danish owner UI, presets, reset banner | C6 | `pages.test.ts`, `text-da.test.ts`; AC-25 browser run | met-with-notes: the owner sees "Moms 25 %" while the receipt label stays "Moms 25%" (D-385(12)); U-C8 polish items (D-389) | yes |
+| AC-23 read-only preview | C6 | `preview.test.ts`; browser run | met | yes |
 | AC-24 *(amended)* Café Prøve seed + presentation seed | C4, C7 | `seed.test.ts` (36 active variants; idempotent) | met | yes |
-| AC-25 verifier T1–T4 in a real browser | C6 | re-verify on `b3c3872`: T1 both ways, T2 40,00, T3 preview, T4 6 variants / 6 varenumre; every POST 303 | met-with-notes: round 1 FAILED (D-388); this proves the tasks are *completable*, **not usable** (KR1.3 unmeasured) | **no** |
+| AC-25 verifier T1–T4 in a real browser | C6 | re-verify on `b3c3872`: T1 both ways, T2 40,00, T3 preview, T4 6 variants / 6 varenumre; every POST 303 | met-with-notes: round 1 FAILED (D-388); this proves the tasks are *completable*, **not usable** (KR1.3 unmeasured). Browser evidence is from `b3c3872`; the V-8 smoke on `main` is pending | yes |
 | AC-26 every unit head green on both legs | all | CI ids above; every leg executed | met | — |
 | AC-27 short labels; never change descriptions | C7 | `presentation*.test.ts`, `schema-catalogue-presentation.test.ts` | met | yes |
 | AC-28 axis default, partial unique index | C7 | `presentation-db.test.ts`, `till-view-projection.test.ts` | met | yes |
@@ -87,9 +98,9 @@ Test files live under `tests/catalogue/` (and `tests/catalogue/admin/` for the a
 | AC-30 removal presentation, set at create; "Uden Løg" snapshot | C7 | `real-sale.test.ts` (AC-30 on PG); verify: receipt byte-identical after rename | met | yes |
 | AC-31 `available` greys, never removes | C7 | `presentation-db.test.ts` | met | yes |
 | AC-32 variant-group projection, `defaultVariantId`, base price | C7 | `till-view-projection.test.ts` (seed + sparse/3-axis fixtures) | met-with-notes: the fallback works per **tuple** (D-383 N-5); sparse tuples are item 4's to disable | yes |
-| AC-33 ≤ 12 tiles: warning only | C7, C6 | helper test; browser run: the 13th product warns and is not refused | met | helper yes / warning **no** |
+| AC-33 ≤ 12 tiles: warning only | C7, C6 | helper test; browser run: the 13th product warns and is not refused | met | yes |
 | AC-34 additive schema unit + grants, no `presentation` grant | C7 | landed as **`0007`**, not `0006` (D-384/D-222); 42501 test; role-separation 108 tests | met | yes |
-| AC-35 owner UI for the additions | C6 | browser run: short label, Standard, Fravalg "Uden" chips at forced 0,00, Kan sælges greyed | met-with-notes: the live counter became `maxlength` + a "Højst N tegn" hint, because CSP has `script-src 'none'` (D-385(2)) | **no** |
+| AC-35 owner UI for the additions | C6 | browser run: short label, Standard, Fravalg "Uden" chips at forced 0,00, Kan sælges greyed | met-with-notes: the live counter became `maxlength` + a "Højst N tegn" hint, because CSP has `script-src 'none'` (D-385(2)) | yes |
 
 **Tally:** 26 met · 9 met-with-notes · **0 not met** · 0 unverified.
 
@@ -100,8 +111,8 @@ Test files live under `tests/catalogue/` (and `tests/catalogue/admin/` for the a
   - the driver's integration verifier (D-217);
   - integration CI;
   - V-6 in U-C4's READY entry.
-- **Recommended:** one V-8 smoke of the admin on `main` after U-C6 merges, since the browser-POST
-  defect shows that `main` can differ from a verified branch.
+- **V-8 smoke of the admin on `main`** (after U-C6 merged), since the browser-POST defect showed
+  that `main` can differ from a verified branch: **pending — lane lead will fill in.**
 
 ## 3. What was built
 
@@ -134,7 +145,7 @@ Test files live under `tests/catalogue/` (and `tests/catalogue/admin/` for the a
 
 **Admin (`apps/catalogue-admin/`):** Danish owner UI plus a read-only till preview, on `node:http`
 over an in-memory PGlite (it resets on restart, and a banner says so).
-- U-C5 (the shell) is on `main`; U-C6 (pages, preview) is READY.
+- U-C5 (the shell) and U-C6 (pages, preview, the D-388 header fix) are both on `main`.
 - **D-168 conditions (the human's S-1-A yes):**
   - unauthenticated;
   - bound to the literal `127.0.0.1`;
@@ -209,9 +220,9 @@ over an in-memory PGlite (it resets on restart, and a banner says so).
 
 | Item | Owner | Blocks |
 |---|---|---|
-| **U-C6 merge** (`b3c3872`, `integrate/catalogue-5`) — until it lands, the admin on `main` cannot save from a browser (D-388) | driver | item-3 exit; KR1.3 session |
+| **V-8 real-browser smoke of the admin on `main`** (after `5de7743`) — pending, lane lead will fill in | lane lead | confidence that `main` = the verified head; KR1.3 session |
 | **KR1.3 usability session** (DISCOVERY §8; 5 café owners + ≥ 1 shop owner) | **human (S-3)** | KR1.3 verdict |
-| **U-C8 admin polish** (D-389): duplicate group names; the 2nd axis is hidden; the tile-price cue; no confirmation after creating a category; 390 px scroll cue; T2 field pre-filled. Also the D-383 nits N-3/N-4 | lane catalogue | should precede the KR1.3 session |
+| **U-C8 admin polish — optional for item-3 exit** (D-389/D-390), in review on `lane/catalogue-u-c8`: duplicate group names; the 2nd axis is hidden; the tile-price cue; no confirmation after creating a category; 390 px scroll cue; T2 field pre-filled. Also the D-383 nits N-3/N-4. With U-C8, T1's "create Mælk" meets a duplicate-name warning (D-390) | lane catalogue | nothing in item 3; **should precede the KR1.3 session** |
 | **Q-S5-1** 0 % goods and their label · **Q-S5-2** journalling price/name changes · **Q-S5-3** modifier VAT ≠ parent (STATUS → BLOCKED) | **human / Danish advisor (S-5)** | compliance of 0 % lines, SAF-T master-data history, mixed-rate add-ons |
 | **Item 4 hand-offs:** (a) land `artGroupID` (→ `basics` 04) and `ppu` on `transaction_line`, and settle whether `ppu` is VAT-inclusive (D-161); (b) **one `taxRule` per variant**, which option lines reuse (D-166/D-157); (c) an option line's description = **`receiptName`** only, never `name`/`shortLabel` (D-381); (d) **disable sparse tuples**; the default fallback is per tuple (D-383 N-5); (e) a 1/1 group with `defaultOptionIds: []` forces a tap; (f) **the journal has no link from a modifier line to its drink line**; (g) link `sort_order` is not dense, so sort rather than index; (h) mint distinct `lineId`s | item 4 | item 4 checkout |
 | **Deferred (D-376…D-380):** per-item group overrides (D-376), category `colourToken` (item 4), `inlineVariantGroupId` (after UQ-1), size-dependent modifier price, soft-hyphen hints | item 4 / after UQ-1 | — |
@@ -220,7 +231,7 @@ over an in-memory PGlite (it resets on restart, and a banner says so).
 | **saft D-312:** docs + a removal-option export test, folded into S-U-6 (`0008`, not on `main` yet) | saft | — |
 | **O-4: still OPEN.** The catalogue's history tables, like the journal, are application-layer only, except for `pos_app` privileges on Postgres. **Never call the journal (or catalogue history) "DB-protected" without the qualifier.** | driver / O-4 | Milestone 1 exit |
 | **S-1 tripwire (D-107/D-168):** no admin route may reach `recordCorrection`. Any bind, deploy or tunnel change is S-1 | everyone | — |
-| `docs/ARCHITECTURE.md` has **no catalogue component**; README "Next" is stale | solution-lead via driver (on `main`) | checkpoint standard |
+| ~~`docs/ARCHITECTURE.md` has no catalogue component~~ **Fixed on `lane/catalogue`** (re-checkpoint): new section "As built — the catalogue (item 3)"; reaches `main` when the driver merges the lane. README "Next" and ARCHITECTURE's header status line / stack paragraph (they still say migrations `0001`, `0002`) are the driver's | driver (on `main`) | checkpoint standard |
 | o4 test gap: `role-separation` 7a can't see sequence USAGE | o4 owner / driver | — |
 | Admin process left running on 127.0.0.1:4317 from the main repo (PIDs 15824/14964) | driver | — |
 

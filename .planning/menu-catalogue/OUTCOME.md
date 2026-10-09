@@ -14,3 +14,14 @@ Checkpoint skill's outcome loop. Append-only: add a dated entry each time the nu
   running it is the human's (S-3).
 - **Next:** U-C8 polish (D-389), then the human-run session. Record the numbers here, separating café
   owners from shop owners.
+
+## 2026-10-09 · re-checkpoint after U-C6 merged (solution-lead)
+
+- **Key result:** KR1.3, unchanged.
+- **Actual:** **still not measured.** All of item 3 is now on `main` (U-C6 as `5de7743`, CI
+  `37981098564` green on both legs), so the instrument's subject exists on `main`. That changes
+  nothing about the number: no owner has tried T1–T4.
+- **Verdict:** **never instrumented** (so far). Item 3 is closed for build; KR1.3 stays UNMEASURED
+  until the human runs the DISCOVERY §8 session (S-3).
+- **Next:** U-C8 polish (optional for item-3 exit, in review), the V-8 admin smoke on `main`
+  (pending), then the human-run session.

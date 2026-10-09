@@ -1,14 +1,23 @@
 # STATUS — lane `catalogue`
 
 ## Now
-2026-10-09 — Phase 6 **checkpoint** done. **Start at `.planning/menu-catalogue/SUMMARY.md`.**
-- **Build:** complete. U-C1…U-C5 and U-C7 are on `main` (`765d6b3`).
-- **U-C6:** READY at `b3c3872` but **not merged**. The driver is integrating it on
-  `integrate/catalogue-5` (D-223).
-- **Acceptance:** 35 ACs, 26 met, 9 met-with-notes, 0 not met, 0 unverified.
-- **KR1.3:** **UNMEASURED**. It needs the human's S-3 session (`OUTCOME.md`).
-- **BRIEF exit:** ACs met ✓ · SUMMARY ✓ · merged ✗ (waits on U-C6).
-- **Next for the lane:** U-C8 polish (D-389), once U-C6 is on `main`.
+2026-10-09 — **Item 3 exit MET.** Re-checkpoint after U-C6 merged. **Start at
+`.planning/menu-catalogue/SUMMARY.md`.**
+- **Build:** complete, and **all of it is on `main`**: U-C1…U-C5 and U-C7 by `765d6b3`, U-C6 as
+  `5de7743` (D-223), integration CI `37981098564` green on both legs.
+- **BRIEF exit:** ACs met ✓ (35/35: 26 met, 9 met-with-notes, 0 not met, 0 unverified) · merged via
+  the driver ✓ · SUMMARY ✓.
+- **`main` no longer carries the D-388 browser-POST defect** (U-C6 brought `Referrer-Policy:
+  same-origin`).
+- **KR1.3:** **UNMEASURED**. It needs the human's S-3 session (`OUTCOME.md`). Item 3 is closed for
+  build, not for outcome.
+- **V-8 real-browser admin smoke on `main`:** pending — lane lead will fill in.
+- **In progress (optional for exit):** U-C8 admin polish (D-389/D-390) on `lane/catalogue-u-c8`,
+  built `8366141`, in review (security review + CI + real-browser check).
+- **Lane's remaining work:** (1) U-C8 through its gates to READY; (2) record the V-8 result in
+  SUMMARY §2/§6; (3) re-checkpoint if U-C8 lands. Then the lane is done; item 4 owns the till.
+- **Docs:** `docs/ARCHITECTURE.md` now has "As built — the catalogue (item 3)" on this branch
+  (insert-only, R-2); it reaches `main` with the lane merge.
 
 Stop condition: BRIEF exit (item 3 ACs met + merged + SUMMARY.md), an S-trigger with nothing else to
 move, or 3 failed gate rounds on one unit (R-8).
@@ -76,7 +85,10 @@ move, or 3 failed gate rounds on one unit (R-8).
 - **U-C6** (Danish owner UI + read-only preview) — head `a380a4a`: dedicated security review **APPROVE** (rounds: REQUEST-CHANGES → APPROVE-WITH-NITS → APPROVE; never an S-1 finding; D-385…D-387); CI `37229876229` green both legs. AC-25 round 1 FAILED (browser POSTs 403, D-388 — gate round 2 of 3, R-8) → fixed `b3c3872`; **AC-25 re-verify in real Chrome PASS-WITH-NOTES** (T1–T4 meet DISCOVERY §8 keys; every browser POST 303 with the real Origin; D-387 rollback, AC-33 warning, AC-35, error flows, 768/390 px all verified). Security re-review + CI on `b3c3872` pending → READY. Usability notes → **U-C8** polish before the KR1.3 session (D-389).
 
 ## READY TO MERGE
-### U-C6 · Danish owner UI + read-only till preview (+ D-388 admin fix)
+Nothing. U-C6 below **merged as `5de7743`** (CI `37981098564`, both legs green); entry kept for the
+record. U-C8 will land here when it passes its gates.
+
+### ~~U-C6 · Danish owner UI + read-only till preview (+ D-388 admin fix)~~ MERGED `5de7743`
 - **Unit branch:** `lane/catalogue-u-c6` · **head `b3c3872`** (contains main `765d6b3`; diff vs main is U-C6 +
   the D-388 header fix in `apps/catalogue-admin/headers.ts`).
 - **Lane planning head:** `lane/catalogue` @ the commit adding this entry (D-385…D-389; PLAN AC-20 amendment rides on the unit branch, not the lane, to avoid a line conflict).
@@ -102,40 +114,36 @@ move, or 3 failed gate rounds on one unit (R-8).
   (Café Prøve already has Mælk) → "Brug den eksisterende". Whoever runs the S-3 session should expect it.
 - **U-C8** (admin polish before the KR1.3 session, D-389/D-390) — built `8366141` on U-C6; security
   review + CI + real-browser check running.
-- **Checkpoint (2026-10-09): proposed edits on `main`.** These are not made here, because the lane is
-  planning-docs-only and these files are the driver's.
-  - **ROADMAP.md** → "▶ You are here":
-    - item 3's **build is complete pending the U-C6 merge**;
-    - 35/35 ACs met (26 met, 9 with notes), see `.planning/menu-catalogue/SUMMARY.md`;
-    - **KR1.3 is unmeasured** and needs the human's S-3 session (DISCOVERY §8);
-    - U-C8 polish comes before that session.
-    - The diagram's ▶ is still on the checkout prototype: move it to item 3, done-pending-merge,
-      then item 4.
-  - **RUN.md:**
-    - row 11 (U-C7) still says CI "pending / integrating". It merged as `765d6b3`, with integration
-      CI `37972330630` ✅.
-    - Add a row for U-C6 (`integrate/catalogue-5`, CI `37981098564`).
-    - Lane `catalogue` → "build complete; U-C6 integrating; SUMMARY written".
-  - **CLAUDE.md "Current state":**
-    - date it 2026-10-09;
-    - catalogue row → "item 3 build complete (U-C1…U-C7), SUMMARY at
-      `.planning/menu-catalogue/SUMMARY.md`; U-C6 merge pending/landed; **KR1.3 unmeasured (S-3)**;
-      U-C8 polish next; admin localhost-only, no login until item 5 (D-168)";
-    - add the D-388 lesson (a real-browser smoke for browser-facing surfaces).
-  - **Migrations:** `main` holds **`0001`…`0007`** (checked 2026-10-09: `0007_catalogue_presentation`
-    is the last). saft S-U-6's **`0008`** is **not on `main` yet**. Write "through `0007`" now, and
-    `0008` only after S-U-6 merges.
-  - **docs/ARCHITECTURE.md** has **no catalogue component** (zero mentions). The checkpoint standard
-    counts that as a stale diagram. Add `src/catalogue` → till view → item 4, plus
-    `apps/catalogue-admin` (loopback), via the diagrams skill.
-  - **README.md** "Next" still says "prototype, then item 3". It needs a refresh.
-  - **After U-C6 lands:** run one V-8 admin smoke on `main` (see SUMMARY §2 "Not done"), then
-    re-checkpoint SUMMARY's "On main" column.
-- **Defect on main (U-C5, D-388):** the merged catalogue admin cannot save from any real browser — every
+- **Checkpoint — FINAL proposed edits on `main` (re-checkpoint 2026-10-09, after `5de7743`).** Not
+  made here: the lane is planning-docs-only and these files are the driver's.
+  - **ROADMAP.md** → "▶ You are here": **item 3 closed (build)** — all units on `main` (`5de7743`),
+    35/35 ACs met (26 met, 9 with notes), see `.planning/menu-catalogue/SUMMARY.md`; **KR1.3
+    unmeasured** (human's S-3 session, DISCOVERY §8); U-C8 polish optional, before that session.
+    Move the diagram's ▶ off the checkout prototype / item 3: **next = item 4 can open** (its
+    hand-off is RECONCILE-PROTO §9 + SUMMARY §6).
+  - **RUN.md:** row 11 (U-C7) → merged `765d6b3`, integration CI `37972330630` ✅. Add a U-C6 row →
+    `integrate/catalogue-5`, CI `37981098564` ✅ both legs, merged `5de7743`. Lane `catalogue` →
+    "item 3 closed (build); SUMMARY written; KR1.3 unmeasured; U-C8 optional polish in review".
+  - **CLAUDE.md "Current state":** date it 2026-10-09; **items 1, 2a, 9, 2b and 3 done**; item 3 →
+    "closed (build), U-C1…U-C7 on `main`, SUMMARY at `.planning/menu-catalogue/SUMMARY.md`; **KR1.3
+    unmeasured (S-3)**; admin is localhost-only and unauthenticated until item 5 (D-168) — widening
+    it is S-1"; **next = item 4 can open**. Migrations: **through `0007`** (`origin/main`
+    `db/migrations/` checked 2026-10-09: `0001`…`0007`, no `0008`; write `0008` only after saft
+    S-U-6 merges). Add the D-388 lesson: a real-browser smoke is a required gate for a
+    browser-facing surface.
+  - **README.md:** "Next" still says "prototype, then item 3" → item 3 closed (build), next item 4;
+    mention `apps/catalogue-admin` (`npm run admin`, 127.0.0.1 only, in-memory data).
+  - **docs/ARCHITECTURE.md:** the catalogue component is **done on `lane/catalogue`** (new section
+    "As built — the catalogue (item 3, 2026-10-09)", inserted before "Component view"; insert-only).
+    Still the driver's on `main`: the header **Status** line ("the event core is built") and the
+    **Stack** paragraph and closing ERD note (they say migrations `0001`, `0002`) are stale — say
+    "through `0007`".
+  - **V-8 admin smoke on `main`:** pending — lane lead will fill in; then update SUMMARY §2/§6.
+- ~~**Defect on main (U-C5, D-388)**~~ **RESOLVED by `5de7743`** (U-C6 merged). History: the merged catalogue admin cannot save from any real browser — every
   POST is 403 because `Referrer-Policy: no-referrer` makes the browser send `Origin: null`. Read-only
   pages work. The fix lands with U-C6 (`headers.ts` → `same-origin`; guard unchanged). No data or
   security exposure — it fails closed. Process lesson logged in D-388.
-- **CLAUDE.md** says "migrations through `0005`" — bump when U-C7's `…_catalogue_presentation` merges.
+- **CLAUDE.md** migrations line → "through `0007`" (superseded by the final checkpoint edits above).
 - **R-9/R-10 checked:** no catalogue worktree has a `node_modules` junction; no unit branch carries
   DECISIONS edits since D-169 (U-C1, already merged).
 - **Admin process left running on 127.0.0.1:4317** since 2026-10-04 21:54, started from the **main repo**
@@ -143,7 +151,7 @@ move, or 3 failed gate rounds on one unit (R-8).
 ode_modules\.bin	sx … apps/catalogue-admin/main.ts`, PIDs 15824/14964) — not a
   catalogue-lane process (lane verifiers run from `pos-worktrees/catalogue-verify-*`). Likely the driver's
   U-C5 integration verify. Resource rule: please stop it if it's yours. The lane did not touch it.
-- **Item 3 is NOT complete with U-C5 merged.** Remaining: **U-C7** (additive migration
+- *(Historical, superseded: item 3 is now complete.)* **Item 3 is NOT complete with U-C5 merged.** Remaining: **U-C7** (additive migration
   `0006_catalogue_presentation` + setters + till-view fields — proto FINDINGS reconciliation,
   RECONCILE-PROTO.md, D-373…D-381) and **U-C6** (Danish owner UI + preview, KR1.3 T1–T4 verifier run =
   AC-22/AC-25, item 3's actual goal). `saft`'s `0006` is on main; U-C7 renames to **`0007`** on
