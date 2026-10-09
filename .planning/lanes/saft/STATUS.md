@@ -1,13 +1,12 @@
 # STATUS — lane `saft`
 
 ## Now
-**Phase 2 at exit: S-U-6 READY (`0008`, below); S-U-A and A-U-1 merged. CI is blocked by GitHub billing (B-saft-3).** After S-U-6 lands, only S-U-5 (employee names, item 5) remains → lane stops at phase-2 exit.
-- **A-U-1** articles adapter — **merged** (`main` `e08a66d`) — `lane/saft-au1` off `origin/main` `29caa5b`; PLAN §6.2, D-309. No schema, no contract bump. Integrates first.
-- **S-U-6** `saft_event_type` NOT NULL — **READY at `d020921`** (below) — `lane/saft-su6` off `origin/main` `29caa5b`; PLAN §6.3, D-310. Migration `0007`, contract 1.11.0. Integrates alone, after A-U-1.
-- Unit branches carry no `.planning/` edits (R-9); own `npm ci` per worktree (R-10); one local test process at a time via a shared `mkdir` lock.
-- Left queued: **S-U-5** employee names (item 5). Dropped: S-U-4 (D-301).
+**Phase-2 exit reached — lane `saft` stopping (2026-10-09).** All buildable schema units are on `main`: S-U-A (`0006`, 1.10.0), A-U-1 (articles adapter), S-U-6 (`0008`, 1.11.0, merged under outage mode — **PG17-unproven** until CI returns, D-224/D-225). Only **S-U-5** (employee names) remains — blocked on item 5 (staff), with its S-3 check. S-U-4 dropped (D-301). Restart this lane when item 5 decides the staff table, or when the advisor answers S5-x and the mapping table needs editing.
+- **SAF-T state, honestly:** the writer produces a gate-A/B-valid file **only with TEST-ONLY fixtures**. In production it still returns named gaps: F-6 employees (S-U-5/item 5), `PAYMENT_PREDEFINED` (advisor, D-304), `SOFTWARE_COMPANY_NAME` (the human). Not GA-ready.
+- Decisions this phase: D-300…D-312 (range D-300…D-349).
 
 ## Done
+- **S-U-6** (phase 2) — `lane/saft-su6`, READY head `d020921` (CI `37979733861` green both legs, the last real CI); tip `3860458` local PGlite: tests/db 180 passed / 6 skipped, tests/export 457 passed / 9 skipped (2026-10-09). Merged to `main` `2e71032` under outage mode — **combination PG17-unproven** (D-224/D-225). D-310…D-312.
 - **A-U-1** (phase 2) — `lane/saft-au1` `04d3ad1` (CI `37227260769`); merged to `main` `e08a66d` (integration CI `37228344528`). D-309.
 - **S-U-A** (phase 2) — `lane/saft-sua` `7e4ed6f` (CI `37219321096`); merged to `main` `29caa5b` (integration CI `37221356821`). D-301…D-308.
 - **Landed on `main` `7a7f948` (batch-2):** U-1 harness (`ecd7462`) + U-2a export stub (`c9ac595`). Merged `main` into `lane/saft` and `lane/saft-u2d` (`1bee1ab`: tsc clean, `tests/export/` 283 passed / 3 skipped locally, PGlite).
@@ -29,17 +28,10 @@
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
-- **S-U-6 · `journal_event.saft_event_type` NOT NULL — migration `0008_journal_event_saft_event_type_not_null.sql`, contract 1.11.0** — **integrates alone**. Also carries D-312 (removal-option `artDesc = 'Uden <name>'`: doc + E2E test, no catalogue change).
-  - Unit branch **`lane/saft-su6`**, READY head **`d020921`** (contains `main` `765d6b3` = U-C7; renumbered `0007`→`0008` in-lane). No `.planning/` edits of its own (R-9).
-  - Planning head: **`lane/saft`** at the commit carrying this line (PLAN §6.3, D-310, D-311, D-312).
-  - CI **`37979733861`** on `d020921`: success — PGlite 86/86 files; **Postgres 17 as `pos_app` 86/86**; `migration-saft-event-type` 11/11 and `end-to-end-catalogue-articles` 9/9 on both legs; gate B EXECUTED on both legs on all three files (E2E, DB-master-data, catalogue-articles), `violations=0`, `networkAttempts=[]`.
-  - **Branch tip `3860458`** = `d020921` + a conflict-free merge of `main` `5de7743` (U-C6) that changes nothing under `db/`, `docs/`, `src/{export,journal,contract}`, `tests/{db,export,compliance}`. Its CI run `37983008870` **never started — GitHub billing (B-saft-3)** — so `3860458` is **unproven**; integrate from `d020921` (your integrate branch merges `main` anyway) or from the tip once CI runs.
-  - Review: r1 APPROVE-WITH-NITS → r2 APPROVE (`35a6fb4`) → r3 APPROVE (merge `f8c1901`) → **r4 APPROVE on `d020921`** (merge of U-C7, renumber — migration body byte-identical, all `0008` sites, `8n` counts — and D-312's test, which sells a real removal option through catalogue's services).
-  - Verify: **PASS** on `e2bbfd9` (PGlite: fresh + clean-upgrade migrate; dirty upgrade refused, row untouched, nothing backfilled; NULL insert → 23502; omitted field fails tsc; export → gate A valid). Later deltas (test lexer, ERD comma, merges of `main`, renumber, D-312 test + doc) are review-approved and CI-green, not re-smoke-tested.
-  - Local note: ~21 `tests/catalogue` files hit the 300 s cap on this loaded machine and ran only in CI (green above).
-  - **Real-database note (S-4, D-310):** a deployed DB holding a NULL `saft_event_type` makes this migration refuse; filling it would rewrite journal data — that stops for the human.
+None. S-U-6 merged → `main` `2e71032` (integrated on `d020921`/tip under outage mode, D-224/D-225).
 
 ## For the driver
+- **When CI returns (B-saft-3):** re-run CI on `main` and confirm on the Postgres leg as `pos_app`: `migration-saft-event-type` (0008 refusal + 23502), `end-to-end-catalogue-articles` (incl. D-312's removal option), and gate B on all three files. Until then S-U-6-on-`main` is PG17-unproven, not passed.
 - **At S-U-A's integration:** `CLAUDE.md` *Current state* still says "Contract **v1.9.0**, migrations through `0005`" — becomes 1.10.0 / `0006` (or the renumbered file). Review nit 3.
 - **Phase 2 — S-U-A (when READY) integrates alone:** migration `0006_saft_master_data` (renumber if catalogue takes 0006 first; renumber sites in PLAN §6.1.5) and a **contract bump to 1.10.0** — `company` is a CONTRACT §3 table, and `SaftMasterData.company.taxRegistrationCountry` becomes optional (J-22) and `productionMasterData` takes the export window (J-26). Both are contract widenings.
 - **Proposed ROADMAP/RUN entry (J-15, reviewer condition):** "SAF-T: a `nr`-continuity refusal (whole-CVR, v1.0.9 `variables_value_test.py:233-291`) must land before item 13 (offline tills) or before any non-default export scope is exposed."
