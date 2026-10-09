@@ -138,7 +138,7 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 | Lane | Scope | State |
 |---|---|---|
 | `proto` | checkout UI prototype | **closed** — prototype merged; **UQ-1/UQ-2 still open** (heuristic findings only) (`apps/checkout-proto/`); real participant sessions are the human's (`.planning/checkout-prototype/SESSION-KIT.md`) |
-| `catalogue` | item 3 — menu & catalogue | build units U-C1…U-C5 + U-C7 merged (schema `0005`, presentation fields `0007`, modifiers, products/variants/prices, till view, `listArticles`, admin page — **localhost-only, no login until item 5**, human S-1-A); U-C6 and item 3 acceptance + SUMMARY pending; **KR1.3 unproven with real owners** |
+| `catalogue` | item 3 — menu & catalogue | build units U-C1…U-C7 merged (schema `0005`, presentation `0007`, modifiers, products/variants/prices, till view, `listArticles`, Danish owner UI + read-only till preview; admin **localhost-only, no login until item 5**, human S-1-A); U-C8 polish, item 3 acceptance + SUMMARY pending; **KR1.3 unproven — needs a real-owner session (the human's, S-3)** |
 | `o4` | O-4 journal immutability | **lane closed** — units 1 (triggers) + 2 (role split, human-approved 2026-10-01) merged; **O-4 itself still OPEN** |
 | `saft` | item 16 — SAF-T writer | merged: writer, harness, CI hardening, master-data schema `0006`, articles adapter (A-U-1, via catalogue `listArticles`); S-U-6 next; employees wait on item 5 — **production still returns named gaps only, no real SAF-T file yet** |
 

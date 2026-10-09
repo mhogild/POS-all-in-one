@@ -61,35 +61,47 @@ move, or 3 failed gate rounds on one unit (R-8).
   default value/option (+ fallback), removal presentation (set-at-create, min 0, deltas 0), `available`
   (*Kan sælges*), ≤ 12-per-category warning. Defer: per-item overrides, colourToken, size-dependent
   modifier price, `inlineVariantGroupId` (UQ-1). Plan check **PASS-WITH-FIXES**, all 10 fixes applied.
-- **U-C7** → READY at `d46982e` (below). History — `a9e30e2`:
+- **U-C7** → MERGED (765d6b3). History — `a9e30e2`:
   review **PASS-WITH-NOTES** (no §1 finding, D-383), CI `37221271201` green both legs (lead-verified from
   the log), verify **PASS-WITH-NOTES** (143/144 real-service checks; the 1 was the verifier's script).
   Now absorbing main 29caa5b (saft `0006`) and renumbering to **`0007`** (D-384), then CI → READY.
-- **U-C6** (Danish owner UI + read-only preview) — built `c0d00ee` (31 POST / 7 GET routes; T1–T4 completable through the real server; D-385); dedicated security review + CI running; then verifier AC-25. Then **U-C6** (owner UI on U-C5 + U-C7, KR1.3 T1–T4 verifier run).
+- **U-C6** (Danish owner UI + read-only preview) — head `a380a4a`: dedicated security review **APPROVE** (rounds: REQUEST-CHANGES → APPROVE-WITH-NITS → APPROVE; never an S-1 finding; D-385…D-387); CI `37229876229` green both legs. AC-25 round 1 FAILED (browser POSTs 403, D-388 — gate round 2 of 3, R-8) → fixed `b3c3872`; **AC-25 re-verify in real Chrome PASS-WITH-NOTES** (T1–T4 meet DISCOVERY §8 keys; every browser POST 303 with the real Origin; D-387 rollback, AC-33 warning, AC-35, error flows, 768/390 px all verified). Security re-review + CI on `b3c3872` pending → READY. Usability notes → **U-C8** polish before the KR1.3 session (D-389).
 
 ## READY TO MERGE
-### U-C7 · catalogue presentation fields (proto reconciliation)
-- **Unit branch:** `lane/catalogue-u-c7` · **head `d46982e`** (contains main `29caa5b`; diff vs main is U-C7 only).
-- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (RECONCILE-PROTO.md;
-  D-373…D-384).
-- **Migration:** `db/migrations/0007_catalogue_presentation.sql` (renamed from `0006` after saft's
-  `0006_saft_master_data`, D-384) — 9 additive columns on 5 catalogue tables, 2 partial unique indexes,
-  fail-closed grants: column-level `UPDATE` on exactly the new mutable columns; **no** grant on
-  `modifier_group.presentation` (set at create only, D-381) with a 42501 refusal test. PRIVILEGE_MATRIX
-  keeps saft's entries and ours. **No contract bump.** No change to core/journal/receipt/contract.
-- **CI:** run `37226832570` on `d46982e` — success both legs (82 files each; Postgres 17 as pos_app:
-  role-separation 108 tests, "pos_app refused 76/76, legitimate 22/22"; real-sale incl. AC-30 "Uden Løg").
-- **Review:** **PASS** — unit review PASS-WITH-NOTES on `a9e30e2` (no §1 finding, D-383), integration
-  review of the merge + renumber PASS-WITH-NOTES on `0999451`, cleanup `d46982e` PASS.
-- **Verify:** **PASS-WITH-NOTES** on `a9e30e2` (143/144 real-service checks; the 1 was the verifier's
-  script) — real "Uden Løg" sale's receipt byte-identical after rename + short-label edits. Since then:
-  merges of main, the renumber and comments only (DDL/grants byte-identical, reviewed).
-- **Driver notes:** CLAUDE.md says "migrations through `0006`" → `0007` when this merges.
+### U-C6 · Danish owner UI + read-only till preview (+ D-388 admin fix)
+- **Unit branch:** `lane/catalogue-u-c6` · **head `b3c3872`** (contains main `765d6b3`; diff vs main is U-C6 +
+  the D-388 header fix in `apps/catalogue-admin/headers.ts`).
+- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (D-385…D-389; PLAN AC-20 amendment rides on the unit branch, not the lane, to avoid a line conflict).
+- **Fixes a defect on main:** since U-C5 every real-browser form POST to the admin is 403
+  (`Referrer-Policy: no-referrer` → browsers send `Origin: null`). This head sends `same-origin`; the
+  guard is unchanged and still refuses `null` (D-388).
+- **CI:** run `37978023162` on `b3c3872` — success both legs (PGlite; Postgres 17 as pos_app).
+- **Review:** dedicated **security** review (§1 tripwire) — REQUEST-CHANGES (misleading partial-save
+  summary) → APPROVE-WITH-NITS → APPROVE (nits) → **APPROVE** (D-388 fix). **Never an S-1 finding.**
+  D-168's conditions hold: 127.0.0.1 bind, loopback Host, same-origin Origin on writes, no CORS.
+- **Verify (AC-25):** round 1 at `a380a4a` **FAIL** (browser POSTs 403 — found D-388); re-verify at
+  `b3c3872` in real Chrome **PASS-WITH-NOTES**: T1–T4 meet the DISCOVERY §8 success keys (T1 both ways,
+  T2 40,00, T3 preview, T4 6 variants with 6 distinct varenumre); every browser POST 303 with the real
+  Origin; AC-23 (preview read-only), AC-33 (13th product warns, not refused), AC-35 (short label,
+  Standard on value/option, Fravalg "Uden" chips with server-forced 0 prices, Kan sælges greyed
+  "UDSOLGT"), error flows incl. D-387 rollback, 768/390 px no overflow, no CSP violations. **Proves the
+  tasks are completable — KR1.3 (owners unaided) is unmeasured; it is the human's S-3 session.**
+- **R-8:** U-C6 used 2 of 3 failed gate rounds (review round 1, AC-25 round 1).
+- **Follow-up:** U-C8 admin polish before the first KR1.3 session (D-389).
 
 ## For the driver
+- **Defect on main (U-C5, D-388):** the merged catalogue admin cannot save from any real browser — every
+  POST is 403 because `Referrer-Policy: no-referrer` makes the browser send `Origin: null`. Read-only
+  pages work. The fix lands with U-C6 (`headers.ts` → `same-origin`; guard unchanged). No data or
+  security exposure — it fails closed. Process lesson logged in D-388.
 - **CLAUDE.md** says "migrations through `0005`" — bump when U-C7's `…_catalogue_presentation` merges.
 - **R-9/R-10 checked:** no catalogue worktree has a `node_modules` junction; no unit branch carries
   DECISIONS edits since D-169 (U-C1, already merged).
+- **Admin process left running on 127.0.0.1:4317** since 2026-10-04 21:54, started from the **main repo**
+  (`POS-all-in-one
+ode_modules\.bin	sx … apps/catalogue-admin/main.ts`, PIDs 15824/14964) — not a
+  catalogue-lane process (lane verifiers run from `pos-worktrees/catalogue-verify-*`). Likely the driver's
+  U-C5 integration verify. Resource rule: please stop it if it's yours. The lane did not touch it.
 - **Item 3 is NOT complete with U-C5 merged.** Remaining: **U-C7** (additive migration
   `0006_catalogue_presentation` + setters + till-view fields — proto FINDINGS reconciliation,
   RECONCILE-PROTO.md, D-373…D-381) and **U-C6** (Danish owner UI + preview, KR1.3 T1–T4 verifier run =

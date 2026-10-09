@@ -26,9 +26,11 @@
 | 8 | catalogue · U-C5 admin HTTP shell (alone: root package.json + tsconfig.json) | `601f9cb` | `integrate/catalogue-3` | `37219862980` ✅ | merged → `main` `c3b3a2c` |
 | 9 | saft · S-U-A master-data schema (alone: migration `0006` + contract 1.10.0) | `7e4ed6f` (CI `37219321096`) | `integrate/saft-sua` | `37221356821` ✅ | merged → `main` `29caa5b` |
 | 10 | saft · A-U-1 articles adapter (before S-U-6; no migration/contract) | `04d3ad1` (CI `37227260769`) | `integrate/saft-au1` | `37228344528` ✅ | merged → `main` `e08a66d` |
-| 11 | catalogue · U-C7 presentation fields (alone: migration `0007`) | `d46982e` (CI `37226832570`) | `integrate/catalogue-4` | pending | integrating |
+| 11 | catalogue · U-C7 presentation fields (alone: migration `0007`) | `d46982e` (CI `37226832570`) | `integrate/catalogue-4` | `37972330630` ✅ | merged → `main` `765d6b3` |
+| 12 | catalogue · U-C6 owner UI + till preview + D-388 admin fix (alone: admin surface) | `b3c3872` (CI `37978023162`) | `integrate/catalogue-5` | pending | integrating |
 
 ## Log
+- 2026-10-09 — Login lapse stalled all sessions ~5 days (no work lost). U-C7 merged (`765d6b3`). Human relaxed prompts locally (skip-worktree settings in the three lead checkouts; not committed). Integrating U-C6, which fixes a defect on `main`: every real-browser admin POST was 403 since U-C5 (D-388).
 - 2026-10-04 — saft A-U-1 merged (`e08a66d`). Human previewed the prototype and admin locally. Integrating catalogue U-C7 as `0007`; saft S-U-6 moves to `0008` (told).
 - 2026-10-04 — saft S-U-A merged (`29caa5b`, contract 1.10.0). Integrating A-U-1; no union duplicates this time (R-9 holding).
 - 2026-10-04 — catalogue U-C5 (admin, localhost-only) merged (`c3b3a2c`): all item-3 build units on `main`. Integrating saft S-U-A; union merge duplicated D-300…D-307 (identical, later copies removed) → R-9. R-10 added for the node_modules-junction hazard.
