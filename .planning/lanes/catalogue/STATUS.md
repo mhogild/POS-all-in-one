@@ -218,6 +218,9 @@ ode_modules\.bin	sx … apps/catalogue-admin/main.ts`, PIDs 15824/14964) — not
 - *If left:* every lane stalls at its next READY gate; local work and reviews continue.
 - *Recommendation:* the account owner fixes the payment / raises the Actions spending limit in GitHub
   → Settings → Billing & plans; then re-run failed workflows (`gh run rerun <id>` or re-push).
+- *Interim rule (driver, D-224):* gate = review + verifier + a locked LOCAL PGlite run of the affected
+  files; READY says "CI: blocked by billing — local PGlite green on <head>; last real CI green on <run>";
+  Postgres-specific behaviour (pos_app grants, PG migrations) stays **unproven**, never "passed".
 - *On fix:* the lane re-runs CI for U-C8 and continues. *Meanwhile:* U-C8 review fixes, the item-3
   re-checkpoint and the V-8 real-browser smoke on main continue — none need CI.
 
