@@ -802,7 +802,7 @@ describe('D2 — this is a sufficiency proof, and no XML writer ships outside sr
 
   /**
    * §5.4 — the four findings migration `0002` closed, F-5, closed by `0006` (item 16, S-U-A), and
-   * F-9, closed by `0007` (item 16, S-U-6).
+   * F-9, closed by `0008` (item 16, S-U-6).
    *
    * ⚠️ THIS REPLACED "F-8 is HIGH, and leads migration 0002". That test was right while F-8 was
    * open and became wrong the moment U-S1 closed it. The claim worth keeping is not "F-8 is still
@@ -835,7 +835,7 @@ describe('D2 — this is a sufficiency proof, and no XML writer ships outside sr
     for (const name of ['location_id', 'streetname', 'number', 'city', 'postal_code', 'country']) {
       expect(column('location_address', name)?.notNull, `F-5 location_address.${name}`).toBe(true);
     }
-    // F-9, closed by `0007` §1 (item 16, S-U-6): `event/eventType` is M 1..1 and its column is now
+    // F-9, closed by `0008` §1 (item 16, S-U-6): `event/eventType` is M 1..1 and its column is now
     // NOT NULL. Behaviour (refusal, no backfill) is proved in `tests/db/migration-saft-event-type.test.ts`.
     expect(column('journal_event', 'saft_event_type')?.notNull, 'F-9').toBe(true);
   });

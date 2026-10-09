@@ -1,5 +1,5 @@
 -- ============================================================================
--- 0007_journal_event_saft_event_type_not_null.sql — item 16 (SAF-T writer), build unit S-U-6.
+-- 0008_journal_event_saft_event_type_not_null.sql — item 16 (SAF-T writer), build unit S-U-6.
 --
 -- Frozen spec: `.planning/saft-export/PLAN.md` §6.3 (decisions J-34…J-39 = D-310). The two
 -- statements below are the PLAN's §6.3.3 body verbatim; only comments are added.
@@ -8,9 +8,9 @@
 -- from `journal_event.saft_event_type`, which `0001` left nullable. Every production writer has set
 -- it since U-4b; this makes the database refuse the next writer that does not.
 --
--- NUMBERED `0007` AT MERGE (LANES R-2): the next free number on the `main` this unit branched from
--- (`0006_saft_master_data` is merged). The driver renumbers it at integration if another migration
--- lands first. Any renumber touches EVERY one of these sites, and nothing else:
+-- NUMBERED `0008` AT MERGE (LANES R-2): drafted as `0007` and renumbered to `0008` because catalogue's
+-- `0007_catalogue_presentation` (U-C7) reached `main` first. The driver renumbers it again at
+-- integration if another migration lands first. Any renumber touches EVERY one of these sites, and nothing else:
 --   1. this file's name and line 2 of this header;
 --   2. `tests/db/migrate.test.ts`: the version in BOTH applied lists (`skipped: false` and
 --      `skipped: true`) and the `schema_migrations` count (`toBe(<n>n)`);
@@ -18,7 +18,7 @@
 --   4. `docs/ERD.md`, every place that names this file: the header's "checked against" line, the
 --      `journal_event.saft_event_type` column note, and the Provenance paragraph;
 --   5. `docs/CONTRACT.md`: the "In code" list, the §3 `journal_event` row and the 1.11.0 paragraph;
---   6. `docs/SAFT-SUFFICIENCY.md`: the `saft-resolved` table's `0007 §1` (F-9) cite.
+--   6. `docs/SAFT-SUFFICIENCY.md`: the `saft-resolved` table's `0008 §1` (F-9) cite.
 --   Re-grep for every pin of the old number and of the migration count; do not trust this list alone.
 --   (§0's refusal message is deliberately number-free, so a renumber does not touch it.)
 -- The S-U-6 tests find this file by its `_saft_event_type_not_null.sql` suffix, never by number.

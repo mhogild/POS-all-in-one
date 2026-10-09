@@ -245,7 +245,7 @@ fifteen are `O`.
 `db/migrations/**`**. Migration `0002` (build unit **U-S1**) has since landed and
 closed four of them — **F-1, F-2, F-3 and F-8** — migration `0006` (item 16, build unit
 **S-U-A**) closed **F-5** and narrowed **F-4** (item 16's articles adapter **A-U-1** narrowed it again),
-and migration `0007` (item 16, build unit **S-U-6**) closed **F-9**. All six are recorded in **§5.4**
+and migration `0008` (item 16, build unit **S-U-6**) closed **F-9**. All six are recorded in **§5.4**
 rather than deleted. The three below are still open.
 
 > 🛑 **This paragraph used to claim every finding had a pending test naming it, "so none of them
@@ -308,28 +308,28 @@ hard failure — this register is the only way to have one, and each entry carri
 | `empID` on `event` | `journal_event.employee_id` | **F-7** |
 | `taxRegistrationCountry` on `company` | `company.tax_registration_country` | **F-4** |
 
-> **F-9's row left with `0007` (item 16, S-U-6, 2026-10-04).** `journal_event.saft_event_type` had been
+> **F-9's row left with `0008` (item 16, S-U-6, 2026-10-04).** `journal_event.saft_event_type` had been
 > populated for every event 2b writes since 2026-09-30, but the *column* stayed nullable, and this
-> register is about the column. `0007 §1` makes it `NOT NULL`, so `event/eventType` no longer rests on
+> register is about the column. `0008 §1` makes it `NOT NULL`, so `event/eventType` no longer rests on
 > a nullable column and needs no entry here (F-9 is in §5.4).
 >
 > **U-S1's `0002` landed, and `trainingID` left this table** because `training_id` is no longer nullable. The check is a subset, not an equality, so
 > a fix does not turn the suite red in someone else's unit — but a stale entry here is dead weight
 > and should be removed with the migration that retires it.
 
-### 5.4 Resolved by migration — `0002` (build unit U-S1), `0006` (build unit S-U-A) and `0007` (build unit S-U-6)
+### 5.4 Resolved by migration — `0002` (build unit U-S1), `0006` (build unit S-U-A) and `0008` (build unit S-U-6)
 
 **Kept rather than deleted.** Four of the original nine findings were closed by
 `db/migrations/0002_saft_and_replay_corrections.sql`, a fifth, F-5, by
 `db/migrations/0006_saft_master_data.sql` (item 16), and a sixth, F-9, by
-`db/migrations/0007_journal_event_saft_event_type_not_null.sql` (item 16). They are recorded here because *why a column
+`db/migrations/0008_journal_event_saft_event_type_not_null.sql` (item 16). They are recorded here because *why a column
 looks the way it does* is the thing this project has repeatedly lost, and because a reviewer who
 finds `saft_predefined_basic_id` on `journal_transaction` should be able to trace it to the
 `basicType` 11 pointer rule rather than guess.
 
 **Every claim below is proved by a real INSERT** — in `tests/db/migration-0002.test.ts` for `0002`'s
 in `tests/export/master-data-schema.test.ts` for `0006`'s and in
-`tests/db/migration-saft-event-type.test.ts` for `0007`'s — an accepted value and a rejected one for
+`tests/db/migration-saft-event-type.test.ts` for `0008`'s — an accepted value and a rejected one for
 each, never by reading the migration's text.
 
 <!-- saft-resolved -->
@@ -341,9 +341,9 @@ each, never by reading the migration's text.
 | **F-3** | `journal_event.saft_predefined_basic_id` was `BETWEEN 13001 AND 13028` and rejected **`13999` Øvrige hændelser**, which code list §1.1 directs suppliers to and which is the only correct code for `sale.started`, `sale.line_added` and `sale.discontinued`. | `BETWEEN 13001 AND 13999`, mirroring the `12xxx` sibling that already admitted `12999`. | §5 |
 | **F-5** | `location` had no address, while `location/streetAddress` is mandatory `1..U` with mandatory children `streetname`, `number`, `city`, `postalCode`, `country`; `location` held only `id`, `company_id`, `name`, `created_at`. | `location_address` (1..U per location, XSD facets as CHECKs, composite tenant FK to `location`, archive never delete); the export emits a location's unarchived rows (D-303). | `0006` §2 |
 | **F-8** | **HIGH.** `trans_type` carried no length `CHECK` while its siblings in the same eleven signed fields all did, so an empty or 40-character value was storable — signed, chained, and unfixable afterwards. | `CHECK (char_length(trans_type) BETWEEN 1 AND 36)`, and it **leads** the migration (D-65). | §1 |
-| **F-9** | `journal_event.saft_event_type` was nullable, but SAF-T `event/eventType` is `M 1..1` (XSD v1.0.4 :348). Every 2b writer populated it (`finaliseSale`, `recordCorrection` and replay write the event type verbatim, O-20), but nothing in the schema forced a *future* event writer (item 7) to. | `NOT NULL`, and `JournalEventInput.saftEventType` is required (contract 1.11.0), so an omission fails `tsc` before `23502`. The migration **refuses** a journal already holding a NULL and **never backfills** (a backfill rewrites an append-only row). | `0007` §1 |
+| **F-9** | `journal_event.saft_event_type` was nullable, but SAF-T `event/eventType` is `M 1..1` (XSD v1.0.4 :348). Every 2b writer populated it (`finaliseSale`, `recordCorrection` and replay write the event type verbatim, O-20), but nothing in the schema forced a *future* event writer (item 7) to. | `NOT NULL`, and `JournalEventInput.saftEventType` is required (contract 1.11.0), so an omission fails `tsc` before `23502`. The migration **refuses** a journal already holding a NULL and **never backfills** (a backfill rewrites an append-only row). | `0008` §1 |
 
-> **F-4, F-6 and F-7 remain open** (F-9 was closed by `0007`, S-U-6). §5 used to route F-4, F-5 and F-6 to U-S1, which did
+> **F-4, F-6 and F-7 remain open** (F-9 was closed by `0008`, S-U-6). §5 used to route F-4, F-5 and F-6 to U-S1, which did
 > not address them. **D-84 re-routed them:** F-4's `taxRegistrationCountry` and address and F-5's
 > `location` address went to **item 16** (E-10), and F-6's employee names and entry date go to
 > **item 5**. They are new master data, not corrections to the frozen schema. Item 16's `0006`
@@ -500,6 +500,6 @@ Brought up to item 16's articles adapter (build unit A-U-1, lane `saft`, 2026-10
 no contract change): §6.1 `articles` re-pointed from `GAP — F-4` at the catalogue's `art_id` columns
 (`0005`), read via `listArticles`; F-4 narrowed to the nullable `company.tax_registration_country` only.
 
-Brought up to `db/migrations/0007_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6,
+Brought up to `db/migrations/0008_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6,
 lane `saft`, 2026-10-04; contract 1.11.0 at merge): F-9 closed and moved to §5.4; its §5.2 register row
 removed; `journal_event.saft_event_type` is `NOT NULL` in the parsed model.

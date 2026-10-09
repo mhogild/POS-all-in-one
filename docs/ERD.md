@@ -8,7 +8,7 @@ the first one is item 2b's deliverable, drawn from the frozen event contract."* 
 **re-checked against v1.6.0** at the item-2b checkpoint (2026-09-30) — contract 1.4.0…1.6.0 (U-4b, U-4c, U-4d) added
 behaviour and no migration, so no table or column changed · **re-checked against v1.10.0 (S-U-A)**
 (2026-10-04) — migration `0006` adds `company.tax_registration_country` and five tables, drawn in §3 ·
-**re-checked against v1.11.0 (S-U-6)** (2026-10-04) — migration `0007` makes `journal_event.saft_event_type`
+**re-checked against v1.11.0 (S-U-6)** (2026-10-04) — migration `0008` makes `journal_event.saft_event_type`
 NOT NULL; no table or column added ·
 **checked against:** the schema `db/migrations/0001_event_core.sql`,
 `db/migrations/0002_saft_and_replay_corrections.sql`, `db/migrations/0003_journal_immutability.sql`,
@@ -17,7 +17,7 @@ NOT NULL; no table or column added ·
 `db/migrations/0006_saft_master_data.sql` (item 16, build unit S-U-A; drawn in §3),
 `db/migrations/0007_catalogue_presentation.sql` (item 3, build unit U-C7; new catalogue columns, drawn
 in §7) and
-`db/migrations/0007_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6; one `SET NOT
+`db/migrations/0008_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6; one `SET NOT
 NULL`, noted on `journal_event` below) build together, as they actually stand.
 
 > **This file is machine-checked.** `tests/compliance/field-contract.test.ts` parses **every**
@@ -116,7 +116,7 @@ erDiagram
         jsonb       payload                     ""
         integer     schema_version              "CHECK >= 1"
         text        saft_predefined_basic_id    "basicType 13. CHECK 13001-13999 since 0002 §5"
-        text        saft_event_type             "SAF-T eventType - free string, NOT a code. NOT NULL since 0007"
+        text        saft_event_type             "SAF-T eventType - free string, NOT a code. NOT NULL since 0008"
     }
 
     JOURNAL_TRANSACTION {
@@ -225,9 +225,9 @@ columns and changes constraints on existing ones. Each change is proved by a rea
 
 `0002` adds no foreign key, so the relationship diagram in §1 is unchanged.
 
-### What migration `0007` changed on these tables
+### What migration `0008` changed on these tables
 
-`db/migrations/0007_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6, F-9) adds no
+`db/migrations/0008_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6, F-9) adds no
 table, column or foreign key: `journal_event.saft_event_type` becomes **`NOT NULL`** (SAF-T `event/eventType`
 is M 1..1). The migration refuses a journal that already holds a NULL there and never backfills. Proved in
 `tests/db/migration-saft-event-type.test.ts`.
@@ -705,8 +705,8 @@ remains; the diagram pin stays at five. Brought up to `db/migrations/0007_catalo
 merged after saft's `0006_saft_master_data.sql`, LANES R-2): no table added, so the list and the count
 stand; nine columns drawn into §7's catalogue attribute blocks and §7's opening paragraph extended, in the
 same commit. Brought up to
-`db/migrations/0007_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6, lane `saft`,
-2026-10-04): `journal_event.saft_event_type` noted NOT NULL in §2's diagram and in the `0007` change note; no
+`db/migrations/0008_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6, lane `saft`,
+2026-10-04): `journal_event.saft_event_type` noted NOT NULL in §2's diagram and in the `0008` change note; no
 table, column or relationship moved, the count stays at 31 and the diagram pin at five. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
 (`tools/authority/saf-t.zip`, read 2026-09-05) and **technical description v1.5.3** (March 2025,
 `tools/authority/technical-description-v153.pdf`, read 2026-09-05 with `pdftotext -raw`).
