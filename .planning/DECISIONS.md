@@ -4643,3 +4643,24 @@ in RUN.md row 4. The standard itself stands; the citation was wrong.
   for them would keep a browser-broken admin (D-388) on main longer.
 - **Alternative:** a 4th U-C6 gate round — rejected (R-8 budget; the defects are polish, not failures).
 - **Reversal cost:** low. **Confidence:** medium (impact estimates are a verifier's, not owners').
+
+## D-223 · catalogue U-C6 integrates (fixes the admin's browser 403 on `main`); correction to D-222's "disjoint"
+**Date:** 2026-10-09 · **Phase:** integration (R-5) · **Source:** catalogue READY entry; review of `integrate/catalogue-4`
+**Decided:** Integrate `lane/catalogue-u-c6` @ `b3c3872` alone (it touches the S-1-A admin surface). Its only
+security-relevant change is `Referrer-Policy: no-referrer` → `same-origin` (lane D-388): under `no-referrer`
+browsers send `Origin: null` on every same-origin form POST, which the unchanged guard rightly refuses — so since
+U-C5 (`c3b3a2c`) the admin on `main` could display but not save in a real browser. `same-origin` sends no referrer
+to any other origin. `guard.ts` is unchanged; dedicated security review APPROVE (no S-1 finding); verified in real
+Chrome (AC-25, every POST 303 with the real Origin). The human's S-1-A conditions are unchanged. Integrated code
+equals `b3c3872` outside `.planning/`.
+**Correction to D-222:** it called U-C7 and A-U-1 "disjoint". File-disjoint, yes — but behaviourally coupled: U-C7
+makes a removal option's `listArticles` description "Uden <name>", which A-U-1 passes into SAF-T `artDesc`. Intended
+on catalogue's side (lane D-379); lane saft was asked to update its docs and add a removal-option export test.
+**Also recorded:** the human relaxed approval prompts *locally* (2026-10-09) — `.claude/settings.json` edited in the
+three lead checkouts and marked `skip-worktree`; the committed file is unchanged, so no other machine is affected.
+The auto-mode classifier refused the driver making that change itself (self-modification) — correctly.
+**Because:** R-4 evidence present; the fix closes a user-visible defect the earlier review and live verifier missed
+(they used curl with an explicit Origin, not a browser).
+**Alternative not taken:** Reverting U-C5 — the defect is one header.
+**Reversal cost:** cheap.
+**Confidence:** high.
