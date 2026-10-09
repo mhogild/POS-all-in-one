@@ -242,6 +242,7 @@ flowchart TB
     BOOT --> CT
     SVC --> CT & PH
     SVC --> HLP
+    SVC --> SEL
     TV --> CT & PH
     LA --> CT
     TILL -.->|"reads; copies a snapshot onto each sold line"| TV
@@ -253,7 +254,7 @@ flowchart TB
 combination of axis values, with an absolute VAT-inclusive price in integer øre and its own
 system-assigned, immutable `artID`. Modifier groups are reusable, carry min/max, and attach to
 products; each option has a delta ≥ 0 and its own `artID` (D-141). Every row carries `company_id`,
-with composite tenant FKs; there is **no location column** (item 14 adds one additively). Nothing is
+with composite tenant FKs; there is **no location column** (per-store prices arrive as a new table in item 14, AC-12). Nothing is
 ever deleted, only archived, and prices change by appending a history row (AC-6, AC-8). The services
 live in `src/catalogue/` and are public **only** through the named exports in
 `src/catalogue/index.ts`.
@@ -264,8 +265,9 @@ live in `src/catalogue/` and are public **only** through the named exports in
 and `TaxRuleV1`, so **a receipt never reads a catalogue row**: renaming, repricing or archiving a
 product cannot change a recorded sale or its re-rendered receipt (AC-14, AC-30: byte-identical
 after a rename). The catalogue in turn may import only `src/contract/types`, `src/core/tax`,
-`src/core/money`, `src/format/**`, `src/db/port` and `node:*` (rule 2), and nothing under
-`src/catalogue/` or `apps/` may reach a journal write path (rule 3, D-367).
+`src/core/money`, `src/format/**`, `src/db/port` and `node:*` (rule 2), and neither
+`src/catalogue/` nor `apps/catalogue-admin/` may reach a journal write path, directly or at runtime
+(`CATALOGUE_REACHES_SALE_PATH`; rule 3 "the admin cannot sell"; D-367).
 
 **The till-view contract item 4 consumes.** `getTillView(db, companyId)` (signature frozen, PLAN
 §2.4; types in `src/catalogue/types.ts`) returns the **active** catalogue in admin order:
@@ -283,7 +285,8 @@ tuple with no variant (a sparse grid) must be disabled; a required 1/1 group wit
 assigned, archived and superseded included, because an old sale's line still points at it.
 `src/export/production-master-data.ts` reads it through the public barrel
 (`listArticles(appendOnly(db), companyId)`, D-309) and holds no catalogue SQL of its own; a
-removal option exports as "Uden <name>" (D-312). `artDesc` is the **current** name, since names
+removal option exports as "Uden <name>" (`receiptNameFor` in `src/catalogue/articles.ts`, D-379;
+saft's export test for it, D-312, is not on `main` yet). `artDesc` is the **current** name, since names
 have no history (S5-10, Q-S5-2).
 
 **Migrations and grants.** `0005_catalogue` creates the ten `catalogue_*` tables;
@@ -291,9 +294,11 @@ have no history (S5-10, Q-S5-2).
 (`0006` is saft's master data). On Postgres, `pos_app` gets table-level `SELECT, INSERT` on all ten
 tables and **column-level `UPDATE` only on mutable entity and link columns**: never on the two price
 history tables, `art_id`, `company_id`, or `catalogue_modifier_group.presentation` (set at create
-only, D-381); a refused write is `42501` (D-362, D-365). The same qualifier as the journal applies:
-the owner, a superuser and every PGlite database can still write, so **catalogue history is
-application-layer protected, not "DB-protected"** (O-4, D-108).
+only, D-381); a refused write is `42501` (D-362, D-365). On Postgres that is a privilege, not a trigger:
+`pos_app` is refused (`42501`), but unlike the journal there are **no `ENABLE ALWAYS` triggers** on
+catalogue tables (`0005` says so). The owner `pos_owner`, any superuser, and every PGlite database
+(the admin's included) can still rewrite catalogue history. Never call it "DB-protected" without that
+qualifier; O-4 is still OPEN (D-108, D-215).
 
 **The admin is loopback-only, and that is a security condition, not a deployment preference.**
 `apps/catalogue-admin` runs unauthenticated under the human's S-1-A yes (**D-168**), which holds only
@@ -305,8 +310,8 @@ while **all** of these hold:
   and any write whose `Origin` is not exactly the same origin (CSRF; a missing or `null` Origin is
   refused);
 - it sends no `Access-Control-*` header;
-- no route reaches sale, refund, correction, finalise or the journal (`routes.test.ts`, AC-21;
-  D-107's S-1 tripwire on `recordCorrection`).
+- and, separately (AC-21, D-107): no route reaches sale, refund, correction, finalise or the
+  journal (`routes.test.ts`; D-107's S-1 tripwire on `recordCorrection`).
 
 Its data is an in-memory PGlite seeded with Café Prøve; it never opens the environment-selected
 database. **D-388:** `Referrer-Policy` is `same-origin`, not `no-referrer`, because under

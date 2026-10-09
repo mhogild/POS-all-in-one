@@ -21,9 +21,9 @@ modifiers/variants, prices and a VAT class per item, unaided.* It traces to **KR
 `5de7743`, every real-browser form POST to the admin on `main` was 403. U-C6 brought
 `Referrer-Policy: same-origin`, so `main` now matches the head that AC-25 verified in real Chrome.
 
-**V-8 admin smoke on `main` (real browser, after `5de7743`): **PASS** (2026-10-09, real Chrome via Playwright, `main` 5de7743): `Referrer-Policy: same-origin`, CSP unchanged; T2 price save, product create and group attach each 303 with `Origin: http://127.0.0.1:<port>` (never `null`); a whitespace name → 400 with the Danish field error; preview read-only (0 forms); no CSP violations. CI for that SHA: integration run `37981098564` green both legs (the `main` push run `37982942975` never started — billing block, not a code failure).**
-This is the check that `main` behaves like the verified branch (§2 "Not done"). Until its result is
-recorded here, AC-25's real-browser evidence is from `b3c3872`, not from `main` itself.
+V-8 admin smoke on `main` (real browser, after `5de7743`): **PASS** (2026-10-09, real Chrome via Playwright, `main` 5de7743): `Referrer-Policy: same-origin`, CSP unchanged; T2 price save, product create and group attach each 303 with `Origin: http://127.0.0.1:<port>` (never `null`); a whitespace name → 400 with the Danish field error; preview read-only (0 forms); no CSP violations. CI for that SHA: integration run `37981098564` green both legs (the `main` push run `37982942975` never started — billing block, not a code failure).
+This is the check that `main` behaves like the verified branch (§2 "Not done"). `main` now carries
+its own real-browser evidence.
 
 ---
 
@@ -90,7 +90,7 @@ Test files live under `tests/catalogue/` (and `tests/catalogue/admin/` for the a
 | AC-22 Danish owner UI, presets, reset banner | C6 | `pages.test.ts`, `text-da.test.ts`; AC-25 browser run | met-with-notes: the owner sees "Moms 25 %" while the receipt label stays "Moms 25%" (D-385(12)); U-C8 polish items (D-389) | yes |
 | AC-23 read-only preview | C6 | `preview.test.ts`; browser run | met | yes |
 | AC-24 *(amended)* Café Prøve seed + presentation seed | C4, C7 | `seed.test.ts` (36 active variants; idempotent) | met | yes |
-| AC-25 verifier T1–T4 in a real browser | C6 | re-verify on `b3c3872`: T1 both ways, T2 40,00, T3 preview, T4 6 variants / 6 varenumre; every POST 303 | met-with-notes: round 1 FAILED (D-388); this proves the tasks are *completable*, **not usable** (KR1.3 unmeasured). Browser evidence is from `b3c3872`; the V-8 smoke on `main` is pending | yes |
+| AC-25 verifier T1–T4 in a real browser | C6 | re-verify on `b3c3872`: T1 both ways, T2 40,00, T3 preview, T4 6 variants / 6 varenumre; every POST 303 | met-with-notes: round 1 FAILED (D-388); this proves the tasks are *completable*, **not usable** (KR1.3 unmeasured). Browser evidence from `b3c3872`, plus V-8 PASS on `main` `5de7743` | yes |
 | AC-26 every unit head green on both legs | all | CI ids above; every leg executed | met | — |
 | AC-27 short labels; never change descriptions | C7 | `presentation*.test.ts`, `schema-catalogue-presentation.test.ts` | met | yes |
 | AC-28 axis default, partial unique index | C7 | `presentation-db.test.ts`, `till-view-projection.test.ts` | met | yes |
@@ -220,7 +220,7 @@ over an in-memory PGlite (it resets on restart, and a banner says so).
 
 | Item | Owner | Blocks |
 |---|---|---|
-| **V-8 real-browser smoke of the admin on `main`** (after `5de7743`) — pending, lane lead will fill in | lane lead | confidence that `main` = the verified head; KR1.3 session |
+| ~~**V-8 real-browser smoke of the admin on `main`**~~ **Done: PASS on `5de7743`** (2026-10-09; CI proof is integration run `37981098564` — `main`'s push run `37982942975` never executed, billing block) | lane lead | — |
 | **KR1.3 usability session** (DISCOVERY §8; 5 café owners + ≥ 1 shop owner) | **human (S-3)** | KR1.3 verdict |
 | **U-C8 admin polish — optional for item-3 exit** (D-389/D-390), in review on `lane/catalogue-u-c8`: duplicate group names; the 2nd axis is hidden; the tile-price cue; no confirmation after creating a category; 390 px scroll cue; T2 field pre-filled. Also the D-383 nits N-3/N-4. With U-C8, T1's "create Mælk" meets a duplicate-name warning (D-390) | lane catalogue | nothing in item 3; **should precede the KR1.3 session** |
 | **Q-S5-1** 0 % goods and their label · **Q-S5-2** journalling price/name changes · **Q-S5-3** modifier VAT ≠ parent (STATUS → BLOCKED) | **human / Danish advisor (S-5)** | compliance of 0 % lines, SAF-T master-data history, mixed-rate add-ons |

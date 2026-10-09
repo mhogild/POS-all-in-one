@@ -25,3 +25,13 @@ Checkpoint skill's outcome loop. Append-only: add a dated entry each time the nu
   until the human runs the DISCOVERY §8 session (S-3).
 - **Next:** U-C8 polish (optional for item-3 exit, in review), the V-8 admin smoke on `main`
   (pending), then the human-run session.
+
+## 2026-10-09 · V-8 PASS on `5de7743` (solution-lead)
+
+- **V-8 PASS on `5de7743` (2026-10-09):** a real-browser smoke of the admin on `main` (real Chrome via
+  Playwright) saved, created and attached with every POST 303 and a real `Origin`, so `main` now
+  carries its own real-browser evidence. CI proof for that SHA is integration run `37981098564`
+  (green on both legs); `main`'s push run `37982942975` never executed (billing block), so it proves
+  nothing either way.
+- **KR1.3:** unchanged, **UNMEASURED**. V-8 shows the admin works on `main`; it says nothing about
+  whether owners can use it unaided. That still needs the human's S-3 session.
