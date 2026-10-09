@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { guard, type GuardInput } from '../../../apps/catalogue-admin/guard';
+import { SECURITY_HEADERS } from '../../../apps/catalogue-admin/headers';
 
 const PORT = 4317;
 const OK = { ok: true };
@@ -82,5 +83,41 @@ describe('guard · Origin on writes', () => {
 
   it('a non-GET/HEAD method with a good Origin passes the guard (routing then answers 405)', () => {
     expect(g({ method: 'OPTIONS', origin: `http://127.0.0.1:${PORT}` })).toEqual(OK);
+  });
+});
+
+/**
+ * D-388 regression. The tests elsewhere set a synthetic `Origin`, so they never saw what a REAL
+ * browser sends. Fetch spec, "append a request `Origin` header": for a request whose method is
+ * neither GET nor HEAD, when the request's referrer policy is `no-referrer` the serialized origin is
+ * set to `null`; otherwise the request's origin is serialized. (For a same-origin POST, no other
+ * policy changes the value.) So under `Referrer-Policy: no-referrer` every form POST arrives with
+ * `Origin: null` and the guard refuses it: every write in Chrome was a 403.
+ */
+function browserOriginOnSameOriginFormPost(referrerPolicy: string, pageOrigin: string): string {
+  return referrerPolicy.trim().toLowerCase() === 'no-referrer' ? 'null' : pageOrigin;
+}
+
+describe('guard · what a real browser sends on the admin\'s own form POST (D-388)', () => {
+  const page = `http://127.0.0.1:${PORT}`;
+
+  it('the model: no-referrer gives "null", any other policy gives the page origin', () => {
+    expect(browserOriginOnSameOriginFormPost('no-referrer', page)).toBe('null');
+    for (const policy of ['same-origin', 'strict-origin', 'strict-origin-when-cross-origin', 'origin', 'no-referrer-when-downgrade']) {
+      expect(browserOriginOnSameOriginFormPost(policy, page), policy).toBe(page);
+    }
+  });
+
+  it('the admin\'s served Referrer-Policy makes the browser send the real origin, and the guard accepts it', () => {
+    const served = SECURITY_HEADERS['Referrer-Policy']!;
+    const origin = browserOriginOnSameOriginFormPost(served, page);
+    expect(origin).toBe(page);
+    expect(g({ method: 'POST', origin })).toEqual(OK);
+    expect(g({ method: 'POST', host: `localhost:${PORT}`, origin: browserOriginOnSameOriginFormPost(served, `http://localhost:${PORT}`) })).toEqual(OK);
+  });
+
+  it('the guard still refuses Origin "null" (it is not loosened to make browsers work)', () => {
+    expect(g({ method: 'POST', origin: 'null' })).toEqual(DENY);
+    expect(g({ method: 'POST', origin: browserOriginOnSameOriginFormPost('no-referrer', page) })).toEqual(DENY);
   });
 });
