@@ -4629,3 +4629,17 @@ in RUN.md row 4. The standard itself stands; the citation was wrong.
   opens nothing outward; not an S-1 stop, but a security-header diff → dedicated security review.
 - **Process lesson:** for a browser-facing surface, a real-browser smoke is a required gate; synthetic
   header tests cannot stand in for it. **Reversal cost:** low. **Confidence:** high.
+
+## D-389 · U-C6 browser-run usability notes → a pre-KR1.3 polish unit, not a U-C6 blocker
+- **Decision:** U-C6 merges on AC-25's PASS-WITH-NOTES (real Chrome, `b3c3872`: T1–T4 all meet the
+  DISCOVERY §8 keys). These browser-run notes become **U-C8 · admin polish before the first KR1.3
+  session**, ranked: (1) duplicate modifier-group names accepted silently → two identical "Mælk" entries
+  in the attach dropdown (warn/refuse, or show usage count); (2) the 2nd axis for T4 hides behind
+  "Tilføj endnu en egenskab"; (3) tile price includes default-option deltas (AC-32, spec-correct) — the
+  only cue is "Med standardvalgene"; (4) no confirmation after creating a category; (5) at 390 px the
+  overview table scrolls inside its card with no scroll cue; (6) T2's price field is pre-filled.
+- **Why:** none blocks AC-25 (tasks completable); they bear on KR1.3's ≥ 4/5 unaided / ≤ 5 min bar,
+  which only the human session (S-3) measures. Fixing them before that session is cheap; holding U-C6
+  for them would keep a browser-broken admin (D-388) on main longer.
+- **Alternative:** a 4th U-C6 gate round — rejected (R-8 budget; the defects are polish, not failures).
+- **Reversal cost:** low. **Confidence:** medium (impact estimates are a verifier's, not owners').

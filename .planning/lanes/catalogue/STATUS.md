@@ -65,7 +65,7 @@ move, or 3 failed gate rounds on one unit (R-8).
   review **PASS-WITH-NOTES** (no §1 finding, D-383), CI `37221271201` green both legs (lead-verified from
   the log), verify **PASS-WITH-NOTES** (143/144 real-service checks; the 1 was the verifier's script).
   Now absorbing main 29caa5b (saft `0006`) and renumbering to **`0007`** (D-384), then CI → READY.
-- **U-C6** (Danish owner UI + read-only preview) — head `a380a4a`: dedicated security review **APPROVE** (rounds: REQUEST-CHANGES → APPROVE-WITH-NITS → APPROVE; never an S-1 finding; D-385…D-387); CI `37229876229` green both legs. **AC-25 browser verification FAILED** (gate round 2 of 3, R-8): every form POST from a real browser is 403 — `Referrer-Policy: no-referrer` makes browsers send `Origin: null`, which the guard rightly refuses. **This is on main since U-C5.** Fix in progress (D-388: `same-origin`, guard unchanged); then security re-review, CI, browser re-verify.
+- **U-C6** (Danish owner UI + read-only preview) — head `a380a4a`: dedicated security review **APPROVE** (rounds: REQUEST-CHANGES → APPROVE-WITH-NITS → APPROVE; never an S-1 finding; D-385…D-387); CI `37229876229` green both legs. AC-25 round 1 FAILED (browser POSTs 403, D-388 — gate round 2 of 3, R-8) → fixed `b3c3872`; **AC-25 re-verify in real Chrome PASS-WITH-NOTES** (T1–T4 meet DISCOVERY §8 keys; every browser POST 303 with the real Origin; D-387 rollback, AC-33 warning, AC-35, error flows, 768/390 px all verified). Security re-review + CI on `b3c3872` pending → READY. Usability notes → **U-C8** polish before the KR1.3 session (D-389).
 
 ## READY TO MERGE
 (none — U-C6 awaiting its AC-25 browser verification, see Now.)
