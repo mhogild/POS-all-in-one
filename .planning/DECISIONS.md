@@ -4643,3 +4643,22 @@ in RUN.md row 4. The standard itself stands; the citation was wrong.
   for them would keep a browser-broken admin (D-388) on main longer.
 - **Alternative:** a 4th U-C6 gate round — rejected (R-8 budget; the defects are polish, not failures).
 - **Reversal cost:** low. **Confidence:** medium (impact estimates are a verifier's, not owners').
+
+## D-390 · U-C8 admin polish calls (implements D-389)
+- **Decision:** (1) creating a modifier group whose normalised, case-insensitive name matches an
+  **active** group answers 400 with a warning and two choices — "Brug den eksisterende" (a `formaction`
+  submit to the existing attach route on the product page; a link on the group list) or "Opret
+  alligevel" (a second submit carrying the normalised name; the check is skipped only while it still
+  matches). No `src/catalogue` change; archived groups don't warn. (2) Usage shown as "bruges på N
+  varer" (one wording across the admin; counts products in the till view only). (3) The 2nd/3rd axis
+  form is open by default while < 3 axes. (4) Preview price cue names priced defaults, e.g.
+  "40,00 kr (med Havre +5,00 kr)", replacing "Med standardvalgene" when a priced default exists.
+  (5) `/kategori/opret` → 303 `/kategori?id=…&besked=kategori` ("Kategorien er oprettet."); U-C5's
+  pin updated deliberately. (6) CSS-only scroll shadows on `.table-scroll` (no "rul" text: CSS can't
+  tell whether a table overflows). (7) Select-on-focus for T2's price field **not done** — impossible
+  without script under `script-src 'none'`; `autocomplete="off"` asserted. Enter in the re-shown
+  duplicate form clicks the first submit (accepted; the warning is shown first).
+- **Consequence for the KR1.3 session (S-3):** Café Prøve already has "Mælk", so T1's "create Mælk"
+  path now meets the duplicate warning → "Brug den eksisterende". The session protocol (DISCOVERY §8)
+  should expect that; it is the intended outcome (no second identical Mælk).
+- **Why:** D-389 polish ahead of the owner session. **Reversal cost:** low. **Confidence:** medium-high.

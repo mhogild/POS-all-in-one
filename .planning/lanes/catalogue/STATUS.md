@@ -98,6 +98,10 @@ move, or 3 failed gate rounds on one unit (R-8).
 - **Follow-up:** U-C8 admin polish before the first KR1.3 session (D-389).
 
 ## For the driver
+- **KR1.3 session kit note (D-390):** with U-C8, T1's "create Mælk" step meets a duplicate-name warning
+  (Café Prøve already has Mælk) → "Brug den eksisterende". Whoever runs the S-3 session should expect it.
+- **U-C8** (admin polish before the KR1.3 session, D-389/D-390) — built `8366141` on U-C6; security
+  review + CI + real-browser check running.
 - **Checkpoint (2026-10-09): proposed edits on `main`.** These are not made here, because the lane is
   planning-docs-only and these files are the driver's.
   - **ROADMAP.md** → "▶ You are here":
