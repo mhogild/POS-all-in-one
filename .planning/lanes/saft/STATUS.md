@@ -1,7 +1,7 @@
 # STATUS — lane `saft`
 
 ## Now
-**Phase 2 near exit: S-U-6 READY (below); S-U-A and A-U-1 merged.** After S-U-6 lands, only S-U-5 (employee names, item 5) remains → lane stops at phase-2 exit.
+**Phase 2 near exit: S-U-6 renumbering to `0008` after U-C7 (below); S-U-A and A-U-1 merged.** After S-U-6 lands, only S-U-5 (employee names, item 5) remains → lane stops at phase-2 exit.
 - **A-U-1** articles adapter — **merged** (`main` `e08a66d`) — `lane/saft-au1` off `origin/main` `29caa5b`; PLAN §6.2, D-309. No schema, no contract bump. Integrates first.
 - **S-U-6** `saft_event_type` NOT NULL — **READY** (below) — `lane/saft-su6` off `origin/main` `29caa5b`; PLAN §6.3, D-310. Migration `0007`, contract 1.11.0. Integrates alone, after A-U-1.
 - Unit branches carry no `.planning/` edits (R-9); own `npm ci` per worktree (R-10); one local test process at a time via a shared `mkdir` lock.
@@ -29,7 +29,8 @@
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
-- **S-U-6 · `journal_event.saft_event_type` NOT NULL (migration `0007` → **renumber to `0008` at integration if U-C7 lands first**, contract 1.11.0)** — **integrates alone**.
+- **⏸ S-U-6 WITHDRAWN FROM READY (2026-10-09) — do not integrate `f8c1901`.** U-C7 landed (`main` `765d6b3`) and the driver asked for an in-lane renumber: the lane is merging `main` into `lane/saft-su6` and renaming to **`0008_journal_event_saft_event_type_not_null.sql`**; it returns here with a new head, review of the renumber and CI. The record below is the pre-renumber gate history.
+- **S-U-6 · `journal_event.saft_event_type` NOT NULL (contract 1.11.0)** — integrates alone.
   - Unit branch **`lane/saft-su6`**, head **`f8c1901`** (contains `main` `e08a66d` = A-U-1). No `.planning/` edits of its own (R-9).
   - Planning head: **`lane/saft`** at the commit carrying this line (PLAN §6.3, D-310, D-311).
   - CI **`37230065014`** on `f8c1901`: success — PGlite 82/82 files; **Postgres 17 as `pos_app` 82/82**; `migration-saft-event-type` 11/11 on both legs; gate B EXECUTED on both legs on all three files (E2E, DB-master-data, catalogue-articles), `violations=0`, `networkAttempts=[]`. Earlier heads: `35a6fb4` CI `37227581513` green; `e2bbfd9` run cancelled by the next push.
