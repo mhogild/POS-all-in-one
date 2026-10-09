@@ -127,9 +127,14 @@ describe('purity and shape', () => {
       min: 1,
       max: 1,
       options: [
-        { optionId: 'a', groupId: 'g', artId: `M${'0'.repeat(32)}`, name: 'Sødmælk', deltaInclMinor: 0n },
-        { optionId: 'b', groupId: 'g', artId: `M${'1'.repeat(32)}`, name: 'Havre', deltaInclMinor: 500n },
+        { optionId: 'a', groupId: 'g', artId: `M${'0'.repeat(32)}`, name: 'Sødmælk', deltaInclMinor: 0n, shortLabel: null, available: true, receiptName: 'Sødmælk' },
+        { optionId: 'b', groupId: 'g', artId: `M${'1'.repeat(32)}`, name: 'Havre', deltaInclMinor: 500n, shortLabel: null, available: true, receiptName: 'Havre' },
       ],
+      kind: 'modifier',
+      presentation: 'standard',
+      select: 'single',
+      required: true,
+      defaultOptionIds: ['a'],
     };
     expect(validateModifierSelection(till, ['b'])).toEqual({ ok: true });
   });

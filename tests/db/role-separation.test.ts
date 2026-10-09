@@ -70,19 +70,28 @@ const PRIVILEGE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   // Item 3, `0005_catalogue.sql`'s grants block (U-C1). No DELETE anywhere (archive, never delete);
   // price history is insert-only (DC-13); UPDATE is column-level, never an id, tenant key, art id,
   // created_at or parent foreign key (DC-16).
-  catalogue_category: { table: ['SELECT', 'INSERT'], updateColumns: ['name', 'sort_order', 'archived_at'] },
+  // `0007_catalogue_presentation.sql` (U-C7, RECONCILE-PROTO §6.1) adds column-level UPDATE on exactly
+  // its new mutable columns: short_label, available, is_default. NOT `presentation` on
+  // catalogue_modifier_group, which is set at create only (D-381); 7c proves that refusal.
+  catalogue_category: { table: ['SELECT', 'INSERT'], updateColumns: ['name', 'sort_order', 'archived_at', 'short_label'] },
   catalogue_product: {
     table: ['SELECT', 'INSERT'],
-    updateColumns: ['category_id', 'name', 'vat_code', 'sort_order', 'archived_at'],
+    updateColumns: ['category_id', 'name', 'vat_code', 'sort_order', 'archived_at', 'short_label', 'available'],
   },
   catalogue_option_axis: { table: ['SELECT', 'INSERT'], updateColumns: ['name'] },
-  catalogue_axis_value: { table: ['SELECT', 'INSERT'], updateColumns: ['name', 'sort_order', 'archived_at'] },
+  catalogue_axis_value: {
+    table: ['SELECT', 'INSERT'],
+    updateColumns: ['name', 'sort_order', 'archived_at', 'short_label', 'is_default'],
+  },
   catalogue_variant: { table: ['SELECT', 'INSERT'], updateColumns: ['vat_code', 'sort_order', 'archived_at'] },
   catalogue_modifier_group: {
     table: ['SELECT', 'INSERT'],
     updateColumns: ['name', 'min_select', 'max_select', 'archived_at'],
   },
-  catalogue_modifier_option: { table: ['SELECT', 'INSERT'], updateColumns: ['name', 'sort_order', 'archived_at'] },
+  catalogue_modifier_option: {
+    table: ['SELECT', 'INSERT'],
+    updateColumns: ['name', 'sort_order', 'archived_at', 'short_label', 'available', 'is_default'],
+  },
   catalogue_product_modifier_group: { table: ['SELECT', 'INSERT'], updateColumns: ['sort_order', 'archived_at'] },
   catalogue_variant_price: { table: ['SELECT', 'INSERT'] },
   catalogue_option_price: { table: ['SELECT', 'INSERT'] },
@@ -418,6 +427,8 @@ describe(`AC-O4-7 — role separation (${LEG_TITLE})`, () => {
       "UPDATE catalogue_variant SET company_id = '018f7b00-00c1-7000-8000-00000000000b'",
       "UPDATE catalogue_category SET art_group_id = 'G00000000000000000000000000000000'",
       "UPDATE catalogue_category SET company_id = '018f7b00-00c1-7000-8000-00000000000b'",
+      // D-381: a group's presentation is set at create only; pos_app has no UPDATE on the column.
+      "UPDATE catalogue_modifier_group SET presentation = 'removal'",
     ];
     for (const sql of attempts) {
       it(sql, async () => {
@@ -541,7 +552,7 @@ describe(`AC-O4-7 — role separation (${LEG_TITLE})`, () => {
       const [row] = await expectLegitimate('schema_migrations read', () =>
         leg.app.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations'),
       );
-      expect(row?.n).toBe(6n);
+      expect(row?.n).toBe(7n);
     });
 
     it('the journal is still exactly the seeded graph', async () => {

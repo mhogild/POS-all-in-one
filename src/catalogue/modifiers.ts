@@ -21,6 +21,14 @@
  *    unknown, archived and foreign alike (D-167), so a foreign id cannot be told from an unknown one.
  *    An id that is not even uuid-shaped is answered the same way, before it reaches the DB (Postgres
  *    would otherwise raise a type error that a caller could tell apart).
+ *  * PRESENTATION (U-C7, RECONCILE-PROTO §6.3; AC-27, AC-29, AC-30, AC-31). A group's `presentation`
+ *    ('standard' | 'removal') is set AT CREATE ONLY: there is no setter and no UPDATE grant on the
+ *    column (D-381), so it never changes and may be read without a lock. A REMOVAL group has min 0
+ *    (`INVALID_RULE`) and every option delta 0 (`REMOVAL_PRICED`), archived options included, and never
+ *    a default. A modifier DEFAULT is allowed only in an active standard 1/1 group (`DEFAULT_NOT_ALLOWED`)
+ *    and is cleared by a rule change away from 1/1 and by archiving the option. All of these are
+ *    APPLICATION-LAYER rules; the database holds only "at most one default per group" (a partial unique
+ *    index) and the `presentation` CHECK.
  *  * Products are read by direct SQL on `catalogue_product` (existence, tenancy, archived state). This
  *    unit imports nothing from U-C2's `products.ts` (PLAN §3 U-C3).
  *
@@ -33,12 +41,30 @@ import type { Db } from '../db/port';
 import { newArtId } from './artid';
 import { CatalogueError } from './errors';
 import { normaliseName } from './names';
-import type { ModifierRule, PriceHistoryRow } from './types';
+import { SHORT_LABEL_MAX } from './presentation';
+import type { GroupPresentation, ModifierRule, PriceHistoryRow } from './types';
 
-// ── Contract types (PLAN §2.4) ────────────────────────────────────────────────────────────────────
+// ── Contract types (PLAN §2.4; U-C7 fields from RECONCILE-PROTO §6.2) ─────────────────────────────
 
-export interface OptionRow { id: string; artId: string; name: string; deltaInclMinor: MinorUnits; archivedAt: Date | null; }
-export interface GroupDetail { id: string; name: string; rule: ModifierRule; archivedAt: Date | null; options: OptionRow[]; }
+export interface OptionRow {
+  id: string;
+  artId: string;
+  name: string;
+  deltaInclMinor: MinorUnits;
+  archivedAt: Date | null;
+  shortLabel: string | null;
+  available: boolean;
+  isDefault: boolean;
+}
+export interface GroupDetail {
+  id: string;
+  name: string;
+  rule: ModifierRule;
+  archivedAt: Date | null;
+  options: OptionRow[];
+  presentation: GroupPresentation;
+  defaultOptionId: string | null;
+}
 
 // ── Constants ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -69,6 +95,11 @@ const DA = {
   alreadyAttached: 'Tilvalgsgruppen er allerede tilknyttet varen.',
   groupArchived: 'Tilvalgsgruppen er arkiveret. Gendan den først.',
   productArchived: 'Varen er arkiveret. Gendan den først.',
+  invalidPresentation: 'Ukendt gruppetype. Vælg en almindelig gruppe eller en fravalgsgruppe.',
+  removalMin: 'En fravalgsgruppe (vises som "Uden …") kan ikke kræve et valg: "mindst" skal være 0.',
+  removalPriced: 'Et fravalg (vises som "Uden …") kan ikke koste noget: tillægget skal være 0,00.',
+  defaultNotAllowed: 'Standardvalg kan kun sættes i en aktiv gruppe, hvor kunden skal vælge præcis én.',
+  defaultArchived: 'Et arkiveret tilvalg kan ikke være standard. Gendan det først.',
 } as const;
 
 function ruleExceedsDa(min: number, active: number): string {
@@ -134,10 +165,46 @@ function validateDelta(delta: unknown): MinorUnits {
   return delta;
 }
 
+function validatePresentation(value: unknown): GroupPresentation {
+  if (value === undefined) return 'standard';
+  if (value === 'standard' || value === 'removal') return value;
+  throw new CatalogueError('INVALID_RULE', DA.invalidPresentation, `presentation ${JSON.stringify(value)} is not 'standard' | 'removal'`);
+}
+
+/** AC-30: a removal group can require nothing. */
+function assertRemovalRule(min: number): void {
+  if (min > 0) throw new CatalogueError('INVALID_RULE', DA.removalMin, `removal group with min ${min}`);
+}
+
+/** AC-30: every option of a removal group costs 0. */
+function assertRemovalDelta(delta: bigint, where: string): void {
+  if (delta > 0n) throw new CatalogueError('REMOVAL_PRICED', DA.removalPriced, `${where}: delta ${delta}n in a removal group`);
+}
+
+function isExactlyOne(rule: ModifierRule): boolean {
+  return rule.min === 1 && rule.max === 1;
+}
+
 // ── Row access ────────────────────────────────────────────────────────────────────────────────────
 
-interface GroupDbRow { id: string; name: string; min_select: number; max_select: number | null; archived_at: Date | null; }
-interface OptionDbRow { id: string; group_id: string; art_id: string; name: string; archived_at: Date | null; }
+interface GroupDbRow {
+  id: string;
+  name: string;
+  min_select: number;
+  max_select: number | null;
+  archived_at: Date | null;
+  presentation: GroupPresentation;
+}
+interface OptionDbRow {
+  id: string;
+  group_id: string;
+  art_id: string;
+  name: string;
+  archived_at: Date | null;
+  short_label: string | null;
+  available: boolean;
+  is_default: boolean;
+}
 interface OptionListDbRow extends OptionDbRow { delta: bigint; }
 interface ProductDbRow { id: string; archived_at: Date | null; }
 
@@ -176,7 +243,7 @@ async function loadGroup(db: Db, companyId: string, groupId: string, lock: LockM
   if (!isUuid(companyId)) throw notFound(DA.groupNotFound, 'group', groupId);
   const id = canonicalTargetId(groupId, DA.groupNotFound, 'group');
   const rows = await db.query<GroupDbRow>(
-    `SELECT id, name, min_select, max_select, archived_at
+    `SELECT id, name, min_select, max_select, archived_at, presentation
        FROM catalogue_modifier_group
       WHERE company_id = $1 AND id = $2${LOCK_SQL[lock]}`,
     [companyId, id],
@@ -193,7 +260,7 @@ async function loadOption(db: Db, companyId: string, optionId: string, lock: Loc
   if (!isUuid(companyId)) throw notFound(DA.optionNotFound, 'option', optionId);
   const id = canonicalTargetId(optionId, DA.optionNotFound, 'option');
   const rows = await db.query<OptionDbRow>(
-    `SELECT id, group_id, art_id, name, archived_at
+    `SELECT id, group_id, art_id, name, archived_at, short_label, available, is_default
        FROM catalogue_modifier_option
       WHERE company_id = $1 AND id = $2${LOCK_SQL[lock]}`,
     [companyId, id],
@@ -236,6 +303,26 @@ async function loadProduct(db: Db, companyId: string, productId: string, lock: L
   return row;
 }
 
+/** The group's presentation, read unlocked: it is fixed at create (D-381). */
+async function groupPresentation(db: Db, companyId: string, groupId: string): Promise<GroupPresentation> {
+  const rows = await db.query<{ presentation: GroupPresentation }>(
+    'SELECT presentation FROM catalogue_modifier_group WHERE company_id = $1 AND id = $2',
+    [companyId, groupId],
+  );
+  const row = rows[0];
+  if (row === undefined) throw new Error(`catalogue: group ${groupId} of an existing option not found`);
+  return row.presentation;
+}
+
+/** Clears the group's default flag, if any. The caller holds the group lock. Step 3 of the frozen swap. */
+async function clearDefault(db: Db, companyId: string, groupId: string): Promise<void> {
+  await db.query(
+    `UPDATE catalogue_modifier_option SET is_default = false
+      WHERE company_id = $1 AND group_id = $2 AND is_default`,
+    [companyId, groupId],
+  );
+}
+
 async function activeOptionCount(db: Db, companyId: string, groupId: string): Promise<number> {
   const rows = await db.query<{ n: number }>(
     `SELECT count(*)::integer AS n
@@ -273,7 +360,7 @@ async function insertOption(
     [id, companyId, groupId, artId, name, sortOrder],
   );
   await appendDelta(db, companyId, id, delta);
-  return { id, artId, name, deltaInclMinor: delta, archivedAt: null };
+  return { id, artId, name, deltaInclMinor: delta, archivedAt: null, shortLabel: null, available: true, isDefault: false };
 }
 
 /** Appends one history row. Callers either just inserted the option or hold its row lock. */
@@ -288,7 +375,7 @@ async function appendDelta(db: Db, companyId: string, optionId: string, delta: M
 async function readGroups(db: Db, companyId: string, includeArchived: boolean): Promise<GroupDetail[]> {
   if (!isUuid(companyId)) return []; // F-4: as listCategories does; never a raw uuid cast error
   const groups = await db.query<GroupDbRow>(
-    `SELECT id, name, min_select, max_select, archived_at
+    `SELECT id, name, min_select, max_select, archived_at, presentation
        FROM catalogue_modifier_group
       WHERE company_id = $1
         AND ($2::boolean OR archived_at IS NULL)
@@ -297,7 +384,7 @@ async function readGroups(db: Db, companyId: string, includeArchived: boolean): 
   );
   if (groups.length === 0) return [];
   const options = await db.query<OptionListDbRow>(
-    `SELECT o.id, o.group_id, o.art_id, o.name, o.archived_at,
+    `SELECT o.id, o.group_id, o.art_id, o.name, o.archived_at, o.short_label, o.available, o.is_default,
             (SELECT p.amount_incl_minor
                FROM catalogue_option_price p
               WHERE p.company_id = o.company_id AND p.option_id = o.id
@@ -311,7 +398,16 @@ async function readGroups(db: Db, companyId: string, includeArchived: boolean): 
   const byGroup = new Map<string, OptionRow[]>();
   for (const o of options) {
     const list = byGroup.get(o.group_id) ?? [];
-    list.push({ id: o.id, artId: o.art_id, name: o.name, deltaInclMinor: o.delta, archivedAt: o.archived_at });
+    list.push({
+      id: o.id,
+      artId: o.art_id,
+      name: o.name,
+      deltaInclMinor: o.delta,
+      archivedAt: o.archived_at,
+      shortLabel: o.short_label,
+      available: o.available,
+      isDefault: o.is_default,
+    });
     byGroup.set(o.group_id, list);
   }
   return groups.map((g) => ({
@@ -320,6 +416,8 @@ async function readGroups(db: Db, companyId: string, includeArchived: boolean): 
     rule: { min: g.min_select, max: g.max_select },
     archivedAt: g.archived_at,
     options: byGroup.get(g.id) ?? [],
+    presentation: g.presentation,
+    defaultOptionId: (byGroup.get(g.id) ?? []).find((o) => o.isDefault)?.id ?? null,
   }));
 }
 
@@ -349,29 +447,40 @@ function exactlyActiveSet(orderedIds: readonly string[], activeIds: readonly str
 export async function createModifierGroup(
   db: Db,
   companyId: string,
-  input: { name: string; rule: ModifierRule; options?: readonly { name: string; deltaInclMinor: MinorUnits }[] },
+  input: {
+    name: string;
+    rule: ModifierRule;
+    options?: readonly { name: string; deltaInclMinor: MinorUnits }[];
+    /** Fixed at create; there is no setter (D-381). Default 'standard'. */
+    presentation?: GroupPresentation;
+  },
 ): Promise<GroupDetail> {
   const name = normaliseName(input.name, GROUP_NAME_MAX);
   const rule = validateRule(input.rule);
+  const presentation = validatePresentation(input.presentation);
   const options = (input.options ?? []).map((o) => ({
     name: normaliseName(o.name, OPTION_NAME_MAX),
     delta: validateDelta(o.deltaInclMinor),
   }));
+  if (presentation === 'removal') {
+    assertRemovalRule(rule.min);
+    for (const option of options) assertRemovalDelta(option.delta, 'createModifierGroup');
+  }
   assertMinWithinOptions(rule.min, options.length);
 
   return db.transaction(async (tx) => {
     await requireCompany(tx, companyId);
     const id = randomUUID();
     await tx.query(
-      `INSERT INTO catalogue_modifier_group (id, company_id, name, min_select, max_select)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [id, companyId, name, rule.min, rule.max],
+      `INSERT INTO catalogue_modifier_group (id, company_id, name, min_select, max_select, presentation)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [id, companyId, name, rule.min, rule.max, presentation],
     );
     const rows: OptionRow[] = [];
     for (const [index, option] of options.entries()) {
       rows.push(await insertOption(tx, companyId, id, option.name, option.delta, index));
     }
-    return { id, name, rule, archivedAt: null, options: rows };
+    return { id, name, rule, archivedAt: null, options: rows, presentation, defaultOptionId: null };
   });
 }
 
@@ -387,12 +496,15 @@ export async function updateModifierGroup(
   await db.transaction(async (tx) => {
     const group = await loadGroup(tx, companyId, groupId, 'update');
     if (rule !== undefined) {
+      if (group.presentation === 'removal') assertRemovalRule(rule.min);
       assertMinWithinOptions(rule.min, await activeOptionCount(tx, companyId, group.id));
       await tx.query(
         `UPDATE catalogue_modifier_group SET min_select = $3, max_select = $4
           WHERE company_id = $1 AND id = $2`,
         [companyId, group.id, rule.min, rule.max],
       );
+      // A default exists only in a 1/1 group (AC-29): any other rule clears it, under the group lock.
+      if (!isExactlyOne(rule)) await clearDefault(tx, companyId, group.id);
     }
     if (name !== undefined) {
       await tx.query(
@@ -456,6 +568,7 @@ export async function addModifierOption(
     if (group.archived_at !== null) {
       throw new CatalogueError('PARENT_ARCHIVED', DA.groupArchived, `group ${group.id} is archived`);
     }
+    if (group.presentation === 'removal') assertRemovalDelta(delta, 'addModifierOption');
     return insertOption(tx, companyId, group.id, name, delta, await nextOptionSortOrder(tx, companyId, group.id));
   });
 }
@@ -486,6 +599,11 @@ export async function setOptionDelta(
   const delta = validateDelta(deltaInclMinor);
   return db.transaction(async (tx) => {
     const option = await loadOption(tx, companyId, optionId, 'update');
+    // D-381: refused on ANY option of a removal group, archived or not. `presentation` never changes
+    // after create, so it is read without the group lock and this function's lock set stays the option.
+    if ((await groupPresentation(tx, companyId, option.group_id)) === 'removal') {
+      assertRemovalDelta(delta, 'setOptionDelta');
+    }
     if ((await currentDelta(tx, companyId, option.id)) === delta) return { changed: false };
     await appendDelta(tx, companyId, option.id, delta);
     return { changed: true };
@@ -536,8 +654,9 @@ export async function archiveModifierOption(db: Db, companyId: string, optionId:
         `archiving option ${option.id} leaves ${remaining} active option(s), group min is ${group.min_select}`,
       );
     }
+    // An archived option is never a default (AC-29): its flag is cleared in the same statement.
     await tx.query(
-      `UPDATE catalogue_modifier_option SET archived_at = now()
+      `UPDATE catalogue_modifier_option SET archived_at = now(), is_default = false
         WHERE company_id = $1 AND id = $2`,
       [companyId, option.id],
     );
@@ -556,6 +675,11 @@ export async function restoreModifierOption(db: Db, companyId: string, optionId:
     if (option.archived_at === null) return;
     if (group.archived_at !== null) {
       throw new CatalogueError('PARENT_ARCHIVED', DA.groupArchived, `group ${group.id} is archived`);
+    }
+    // Belt (D-381): the service cannot leave a priced option in a removal group, but a raw driver or
+    // data from before the presentation migration could. Such an option is not brought back onto the till.
+    if (group.presentation === 'removal') {
+      assertRemovalDelta(await currentDelta(tx, companyId, option.id), 'restoreModifierOption');
     }
     const sortOrder = await nextOptionSortOrder(tx, companyId, group.id);
     await tx.query(
@@ -577,6 +701,91 @@ export async function getOptionPriceHistory(db: Db, companyId: string, optionId:
     [companyId, option.id],
   );
   return rows.map((r) => ({ seq: r.seq, amountInclMinor: r.amount_incl_minor, recordedAt: r.recorded_at }));
+}
+
+// ── Presentation fields (U-C7, RECONCILE-PROTO §6.3; AC-27, AC-29, AC-31) ─────────────────────────
+
+/** Sets (or, with `null`, clears) the option's chip label, at most 12 characters. Archived options too. */
+export async function setOptionShortLabel(db: Db, companyId: string, optionId: string, shortLabel: string | null): Promise<void> {
+  const clean = shortLabel === null ? null : normaliseName(shortLabel, SHORT_LABEL_MAX.option);
+  await db.transaction(async (tx) => {
+    const option = await loadOption(tx, companyId, optionId, 'update');
+    if (option.short_label === clean) return;
+    await tx.query(
+      `UPDATE catalogue_modifier_option SET short_label = $3
+        WHERE company_id = $1 AND id = $2`,
+      [companyId, option.id, clean],
+    );
+  });
+}
+
+/**
+ * Greys (false) or un-greys (true) the option on the till; it stays in the till view either way (AC-31).
+ * No history row, no journal row. A flagged default may be unavailable: the till view then defaults to
+ * the next available option (AC-29, D-381).
+ */
+export async function setOptionAvailable(db: Db, companyId: string, optionId: string, available: boolean): Promise<void> {
+  // Developer error, never owner-facing: the admin always sends a boolean.
+  if (typeof available !== 'boolean') throw new TypeError(`available must be a boolean, got ${typeof available}`);
+  await db.transaction(async (tx) => {
+    const option = await loadOption(tx, companyId, optionId, 'update');
+    if (option.available === available) return;
+    await tx.query(
+      `UPDATE catalogue_modifier_option SET available = $3
+        WHERE company_id = $1 AND id = $2`,
+      [companyId, option.id, available],
+    );
+  });
+}
+
+/**
+ * Flags `optionId` as the group's default, or with `null` clears the flag (AC-29). The default swap is
+ * FROZEN (RECONCILE-PROTO §6.3, D-381):
+ *   1. lock the owning GROUP `FOR UPDATE` (serialises concurrent swaps), then the option;
+ *   2. validate: the option belongs to THIS group of THIS company (else `NOT_FOUND`, the same as a
+ *      foreign id), is active, and the group is an active STANDARD group with rule exactly 1/1 (else
+ *      `DEFAULT_NOT_ALLOWED`);
+ *   3. clear the old flag;
+ *   4. set the new one (skipped for `null`).
+ * Steps 3 and 4 are TWO statements, in that order: the partial unique index is not deferrable.
+ * Already the default: a no-op. Clearing with `null` is allowed on any group of the company (it is a
+ * no-op where nothing is flagged). An UNAVAILABLE option may be flagged.
+ */
+export async function setDefaultModifierOption(
+  db: Db,
+  companyId: string,
+  groupId: string,
+  optionId: string | null,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const group = await loadGroup(tx, companyId, groupId, 'update');
+    if (optionId === null) {
+      await clearDefault(tx, companyId, group.id);
+      return;
+    }
+    // Membership first, unlocked, so an option of another group is never locked under this group.
+    const unlocked = await loadOption(tx, companyId, optionId, 'none');
+    if (unlocked.group_id !== group.id) throw notFound(DA.optionNotFound, 'option', optionId);
+    const option = await loadOption(tx, companyId, unlocked.id, 'update');
+    if (option.archived_at !== null) {
+      throw new CatalogueError('DEFAULT_NOT_ALLOWED', DA.defaultArchived, `option ${option.id} is archived`);
+    }
+    const rule = { min: group.min_select, max: group.max_select };
+    if (group.archived_at !== null || group.presentation !== 'standard' || !isExactlyOne(rule)) {
+      throw new CatalogueError(
+        'DEFAULT_NOT_ALLOWED',
+        DA.defaultNotAllowed,
+        `group ${group.id}: archived=${group.archived_at !== null}, presentation=${group.presentation}, rule ${rule.min}/${String(rule.max)}`,
+      );
+    }
+    if (option.is_default) return;
+    await clearDefault(tx, companyId, group.id);
+    await tx.query(
+      `UPDATE catalogue_modifier_option SET is_default = true
+        WHERE company_id = $1 AND id = $2`,
+      [companyId, option.id],
+    );
+  });
 }
 
 // ── Product attachment ────────────────────────────────────────────────────────────────────────────

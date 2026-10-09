@@ -23,7 +23,10 @@ import {
   reorderProductModifierGroups,
   restoreModifierGroup,
   restoreModifierOption,
+  setDefaultModifierOption,
+  setOptionAvailable,
   setOptionDelta,
+  setOptionShortLabel,
   updateModifierGroup,
   type GroupDetail,
 } from '../../src/catalogue/modifiers';
@@ -88,6 +91,12 @@ describe('AC-11 · C3 target ids from another company are NOT_FOUND', () => {
       ['detach from B product', () => detachModifierGroup(db, A, bProduct, bGroup.id)],
       ['detach B group from A product', () => detachModifierGroup(db, A, aProduct, bGroup.id)],
       ['reorderProductModifierGroups (target)', () => reorderProductModifierGroups(db, A, bProduct, [bGroup.id])],
+      // U-C7 presentation setters (RECONCILE-PROTO §6.3).
+      ['setOptionShortLabel', () => setOptionShortLabel(db, A, bOption, 'X')],
+      ['setOptionAvailable', () => setOptionAvailable(db, A, bOption, false)],
+      ['setDefaultModifierOption (B group)', () => setDefaultModifierOption(db, A, bGroup.id, bGroup.options[1]!.id)],
+      ['setDefaultModifierOption (B group, clear)', () => setDefaultModifierOption(db, A, bGroup.id, null)],
+      ['setDefaultModifierOption (A group, B option)', () => setDefaultModifierOption(db, A, aGroup.id, bOption)],
     ];
     for (const [label, call] of calls) {
       const foreign = await code(call());
@@ -188,6 +197,9 @@ describe("F-4 · a malformed company id is NOT_FOUND (or []) before the DB, neve
       ['attachModifierGroup', () => attachModifierGroup(db, BAD, aProduct, g)],
       ['detachModifierGroup', () => detachModifierGroup(db, BAD, aProduct, g)],
       ['reorderProductModifierGroups', () => reorderProductModifierGroups(db, BAD, aProduct, [g])],
+      ['setOptionShortLabel', () => setOptionShortLabel(db, BAD, o, 'X')],
+      ['setOptionAvailable', () => setOptionAvailable(db, BAD, o, false)],
+      ['setDefaultModifierOption', () => setDefaultModifierOption(db, BAD, g, o)],
     ];
     for (const [name, call] of calls) {
       expect((await code(call())).code, name).toBe('NOT_FOUND');

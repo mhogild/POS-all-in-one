@@ -103,6 +103,14 @@ function cases(): Case[] {
     ['setVariantPrice', 'NOT_FOUND', () => P.setVariantPrice(db, A, b.variantId, 1n)],
     ['setVariantVatOverride', 'NOT_FOUND', () => P.setVariantVatOverride(db, A, b.variantId, '0')],
     ['getVariantPriceHistory', 'NOT_FOUND', () => P.getVariantPriceHistory(db, A, b.variantId)],
+
+    // U-C7 presentation setters (RECONCILE-PROTO §6.3).
+    ['setCategoryShortLabel', 'NOT_FOUND', () => C.setCategoryShortLabel(db, A, b.categoryId, 'X')],
+    ['setCategoryShortLabel', 'NOT_FOUND', () => C.setCategoryShortLabel(db, A, b.categoryId, null)],
+    ['setProductShortLabel', 'NOT_FOUND', () => P.setProductShortLabel(db, A, b.productId, 'X')],
+    ['setProductAvailable', 'NOT_FOUND', () => P.setProductAvailable(db, A, b.productId, false)],
+    ['setAxisValueShortLabel', 'NOT_FOUND', () => P.setAxisValueShortLabel(db, A, b.valueIds[0] as string, 'X')],
+    ['setDefaultAxisValue', 'NOT_FOUND', () => P.setDefaultAxisValue(db, A, b.valueIds[1] as string)],
   ];
 }
 
