@@ -71,7 +71,7 @@ move, or 3 failed gate rounds on one unit (R-8).
 ### U-C6 · Danish owner UI + read-only till preview (+ D-388 admin fix)
 - **Unit branch:** `lane/catalogue-u-c6` · **head `b3c3872`** (contains main `765d6b3`; diff vs main is U-C6 +
   the D-388 header fix in `apps/catalogue-admin/headers.ts`).
-- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (D-385…D-389; PLAN AC-20 amended).
+- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (D-385…D-389; PLAN AC-20 amendment rides on the unit branch, not the lane, to avoid a line conflict).
 - **Fixes a defect on main:** since U-C5 every real-browser form POST to the admin is 403
   (`Referrer-Policy: no-referrer` → browsers send `Origin: null`). This head sends `same-origin`; the
   guard is unchanged and still refuses `null` (D-388).
