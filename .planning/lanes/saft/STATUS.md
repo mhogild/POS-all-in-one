@@ -1,7 +1,7 @@
 # STATUS — lane `saft`
 
 ## Now
-**Phase 2: A-U-1 and S-U-6 building in parallel** (S-U-A merged — `main` `29caa5b`, `0006`, contract 1.10.0, CI `37221356821`).
+**Phase 2 near exit: S-U-6 READY (below); S-U-A and A-U-1 merged.** After S-U-6 lands, only S-U-5 (employee names, item 5) remains → lane stops at phase-2 exit.
 - **A-U-1** articles adapter — **merged** (`main` `e08a66d`) — `lane/saft-au1` off `origin/main` `29caa5b`; PLAN §6.2, D-309. No schema, no contract bump. Integrates first.
 - **S-U-6** `saft_event_type` NOT NULL — **READY** (below) — `lane/saft-su6` off `origin/main` `29caa5b`; PLAN §6.3, D-310. Migration `0007`, contract 1.11.0. Integrates alone, after A-U-1.
 - Unit branches carry no `.planning/` edits (R-9); own `npm ci` per worktree (R-10); one local test process at a time via a shared `mkdir` lock.
@@ -43,7 +43,7 @@
 - **At S-U-A's integration:** `CLAUDE.md` *Current state* still says "Contract **v1.9.0**, migrations through `0005`" — becomes 1.10.0 / `0006` (or the renumbered file). Review nit 3.
 - **Phase 2 — S-U-A (when READY) integrates alone:** migration `0006_saft_master_data` (renumber if catalogue takes 0006 first; renumber sites in PLAN §6.1.5) and a **contract bump to 1.10.0** — `company` is a CONTRACT §3 table, and `SaftMasterData.company.taxRegistrationCountry` becomes optional (J-22) and `productionMasterData` takes the export window (J-26). Both are contract widenings.
 - **Proposed ROADMAP/RUN entry (J-15, reviewer condition):** "SAF-T: a `nr`-continuity refusal (whole-CVR, v1.0.9 `variables_value_test.py:233-291`) must land before item 13 (offline tills) or before any non-default export scope is exposed."
-- **Proposed ROADMAP item-16 row update:** writer built and gated (U-1, U-1b, U-2a…U-2e); remaining = PLAN §6 schema units S-U-1…S-U-6 + A-U-1, queued behind `catalogue`'s first migration and item 5; S-5 questions S5-1…S5-8 with the advisor; supplier legal name from the human.
+- **Proposed ROADMAP item-16 row update (phase 2, supersedes the earlier proposal):** writer built and gated (U-1, U-1b, U-2a…U-2e); master data (S-U-A, `0006`), articles (A-U-1, via `listArticles`) and `saft_event_type` NOT NULL (S-U-6) built. **Still no real SAF-T file in production** — remaining gaps: F-6 employees (S-U-5, blocked on item 5), `PAYMENT_PREDEFINED` (advisor, D-304), `SOFTWARE_COMPANY_NAME` (the human); advisor questions S5-1…S5-10; real OCES3 certificate unproven (S-2). S-U-4 dropped (D-301).
 - **Not this lane's to build (S-4):** `exportSaft` returns the XML string; writing it atomically to disk and **sending it anywhere** belongs to whichever unit adds a CLI/route — delivery to the authority is outward-facing and stops for the human.
 - ~~Decision IDs for J-1…J-15~~ — **resolved:** range D-300…D-349 reserved; D-300 adopts them.
 - **Cross-lane hazard (J-10):** on this Windows machine `git worktree remove` deletes *through* a `node_modules` junction. Subagents in this lane had junctioned into `lane-o4` and `lane-catalogue` `node_modules` (to save RAM/disk); I unlinked both safely, nothing in those lanes was lost. Suggest a LANES rule: never junction into another lane's worktree; `cmd /c rmdir <junction>` before any `git worktree remove`.
