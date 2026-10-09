@@ -1,26 +1,17 @@
 # STATUS — lane `catalogue`
 
 ## Now
-2026-10-09 — **Item 3 exit MET.** Re-checkpoint after U-C6 merged. **Start at
-`.planning/menu-catalogue/SUMMARY.md`.**
-- **Build:** complete, and **all of it is on `main`**: U-C1…U-C5 and U-C7 by `765d6b3`, U-C6 as
-  `5de7743` (D-223), integration CI `37981098564` green on both legs.
-- **BRIEF exit:** ACs met ✓ (35/35: 26 met, 9 met-with-notes, 0 not met, 0 unverified) · merged via
-  the driver ✓ · SUMMARY ✓.
-- **`main` no longer carries the D-388 browser-POST defect** (U-C6 brought `Referrer-Policy:
-  same-origin`).
-- **KR1.3:** **UNMEASURED**. It needs the human's S-3 session (`OUTCOME.md`). Item 3 is closed for
-  build, not for outcome.
-- **V-8 real-browser admin smoke on `main`:** **PASS** (2026-10-09, real Chrome via Playwright, `main` 5de7743): `Referrer-Policy: same-origin`, CSP unchanged; T2 price save, product create and group attach each 303 with `Origin: http://127.0.0.1:<port>` (never `null`); a whitespace name → 400 with the Danish field error; preview read-only (0 forms); no CSP violations. CI for that SHA: integration run `37981098564` green both legs (the `main` push run `37982942975` never started — billing block, not a code failure).
-- **In progress (optional for exit):** U-C8 admin polish (D-389/D-390) on `lane/catalogue-u-c8`,
-  built `8366141`, in review (security review + CI + real-browser check).
-- **Lane's remaining work:** (1) U-C8 through its gates to READY; (2) record the V-8 result in
-  SUMMARY §2/§6; (3) re-checkpoint if U-C8 lands. Then the lane is done; item 4 owns the till.
-- **Docs:** `docs/ARCHITECTURE.md` now has "As built — the catalogue (item 3)" on this branch
-  (insert-only, R-2); it reaches `main` with the lane merge.
-
-Stop condition: BRIEF exit (item 3 ACs met + merged + SUMMARY.md), an S-trigger with nothing else to
-move, or 3 failed gate rounds on one unit (R-8).
+**2026-10-09 — lane `catalogue` has reached its BRIEF exit and is STOPPING.**
+- Item 3 exit holds: ACs met (35/35: 26 met, 9 met-with-notes), all build units merged via the driver
+  (U-C1…U-C7 on main; last U-C6 = `5de7743`), `.planning/menu-catalogue/SUMMARY.md` written; V-8
+  real-browser smoke PASS on main `5de7743`; ARCHITECTURE catalogue section added and reviewed.
+- **KR1.3 is UNMEASURED** — the build proves the tasks are completable, not that owners can do them
+  unaided. That needs the human's S-3 session (protocol DISCOVERY §8; note D-390 about T1's Mælk path).
+- Only open lane item: **U-C8** (optional polish before that session) — READY TO MERGE below.
+- Waiting on the human: **GitHub Actions billing** (BLOCKED below); **Q-S5-1/2/3** for the Danish
+  advisor; the KR1.3 session. Driver edits proposed under *For the driver*.
+- The lane resumes on: a driver/human message (e.g. U-C8 integration feedback, KR1.3 results, S-5
+  answers), or a new brief (e.g. item 4).
 
 ## Done
 - Discovery — `.planning/menu-catalogue/DISCOVERY.md`, verdict **RESHAPED** (D-140…D-153).
