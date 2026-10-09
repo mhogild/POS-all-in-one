@@ -190,6 +190,8 @@ export const T = Object.freeze({
   createGroupAndAttach: 'Opret og tilføj til varen',
   // A new group whose name an active group already has (U-C8, D-389 #1): warn, offer both ways.
   duplicateGroup: (name: string): string => `Der findes allerede en tilvalgsgruppe ved navn ${name} — brug den, eller opret alligevel.`,
+  /** What the existing group holds, so the owner sees what "Brug den eksisterende" would add (review F2). */
+  duplicateContents: (rule: string, options: string): string => (options === '' ? `Den eksisterende: ${rule}.` : `Den eksisterende: ${rule} · ${options}.`),
   useExistingGroup: 'Brug den eksisterende',
   openExistingGroup: 'Åbn den eksisterende',
   duplicateAlreadyOnProduct: 'Den er allerede på varen.',

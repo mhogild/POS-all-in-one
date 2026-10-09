@@ -268,7 +268,15 @@ export async function createGroupWrite({ deps, form, query }: HandlerContext): P
       const dup = active.find((g) => g.archivedAt === null && g.name.toLowerCase() === wanted.toLowerCase());
       if (dup !== undefined) {
         const attached = productId !== '' && ((await usage(deps)).get(dup.id) ?? []).some((p) => p.productId === productId.toLowerCase());
-        const state: FormState = { ...errors.state(formId, values), duplicate: { id: dup.id, name: dup.name, confirmName: wanted, attached } };
+        const state: FormState = { ...errors.state(formId, values), duplicate: {
+            id: dup.id,
+            name: dup.name,
+            ruleText: ruleTextOf(dup),
+            optionsText: optionSummary(dup.presentation, dup.options.filter((o) => o.archivedAt === null)),
+            confirmName: wanted,
+            attached,
+          },
+        };
         return invalid(productId === '' ? await renderGroups(deps, query, state) : await renderProduct(deps, productId, query, state));
       }
     }

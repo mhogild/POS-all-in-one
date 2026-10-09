@@ -51,6 +51,21 @@ async function usageCount(groupId: string): Promise<number> {
   const till = await getTillView(admin.db, admin.companyId);
   return till.categories.flatMap((c) => c.products).filter((p) => p.modifierGroups.some((g) => g.groupId === groupId)).length;
 }
+/**
+ * Review F1: Enter in a text field clicks the form's FIRST submit button. In the re-rendered create
+ * form that must be the primary one: no `formaction` (attach) and no `opretAlligevel` (duplicate).
+ */
+function firstSubmitOfCreateForm(body: string): string {
+  const start = body.indexOf('<form method="post" action="/tilvalgsgruppe/opret"');
+  expect(start, 'the create form').toBeGreaterThan(0);
+  const formHtml = body.slice(start, body.indexOf('</form>', start));
+  const first = /<button type="submit"[^>]*>[^<]*<\/button>/.exec(formHtml)?.[0] ?? '';
+  expect(first).not.toContain('formaction');
+  expect(first).not.toContain('opretAlligevel');
+  expect(first).not.toContain('name=');
+  return first;
+}
+
 async function productId(name: string): Promise<string> {
   return productIdByName(await getOk(port, '/'), name);
 }
@@ -65,6 +80,10 @@ describe('U-C8 #1 · duplicate tilvalgsgruppe names are not created silently', (
     expect(res.body).toContain(escapeHtml(T.duplicateGroup('Mælk')));
     expect(res.body).toContain('Der findes allerede en tilvalgsgruppe ved navn Mælk — brug den, eller opret alligevel.');
     expect(res.body).toMatch(/class="warning duplicate-warning" role="alert"/);
+    // Review F2: what the existing group holds, so the owner can tell whether it is the one she wants.
+    expect(res.body).toContain('<p class="duplicate-contents">Den eksisterende: Vælg præcis én · Sødmælk (gratis), Havre +5,00 kr, Soja +5,00 kr.</p>');
+    // Review F1: Enter still means the primary submit, never "Opret alligevel".
+    expect(firstSubmitOfCreateForm(res.body)).toBe(`<button type="submit">${T.createGroup}</button>`);
     // "Brug den" on the list page opens the existing group; "Opret alligevel" confirms THIS name.
     expect(res.body).toContain(`<a class="button-secondary" href="/tilvalgsgruppe?id=${maelk}">${T.openExistingGroup}</a>`);
     expect(res.body).toContain(`name="opretAlligevel" value="mælk">${T.createAnyway}</button>`);
@@ -114,6 +133,9 @@ describe('U-C8 #1 · duplicate tilvalgsgruppe names are not created silently', (
     expect(res.body).toContain(escapeHtml(T.duplicateGroup('Mælk')));
     // The inline create form stays open, and the "use it" button posts THIS form to the attach route.
     expect(res.body).toMatch(/<details class="subcard" open>/);
+    // Review F1: Enter is the primary "Opret og tilføj til varen", never the attach (formaction) button.
+    expect(firstSubmitOfCreateForm(res.body)).toBe(`<button type="submit">${T.createGroupAndAttach}</button>`);
+    expect(res.body).toContain(escapeHtml(T.duplicateContents('Vælg præcis én', 'Sødmælk (gratis), Havre +5,00 kr, Soja +5,00 kr')));
     expect(res.body).toContain(
       `<button type="submit" class="button-secondary" formaction="/vare/tilvalgsgruppe/tilknyt" formnovalidate name="groupId" value="${maelk}">${T.useExistingGroup}</button>`,
     );
@@ -131,17 +153,23 @@ describe('U-C8 #1 · duplicate tilvalgsgruppe names are not created silently', (
     expect(again.body).toContain(T.duplicateAlreadyOnProduct);
     expect(again.body).not.toContain('formaction=');
     expect(again.body).toContain(`name="opretAlligevel" value="MÆLK">${T.createAnyway}</button>`);
+    expect(firstSubmitOfCreateForm(again.body)).toBe(`<button type="submit">${T.createGroupAndAttach}</button>`);
   });
 
   it('hostile names are escaped inside the warning text and in the confirm button\'s value', async () => {
     const hostile = `<img src=x onerror=alert(1)>"q'`;
-    await createModifierGroup(admin.db, admin.companyId, { name: hostile, rule: { min: 0, max: null }, options: [{ name: 'A', deltaInclMinor: 0n }] });
+    const hostileOption = `<b onmouseover=x>"o'`;
+    await createModifierGroup(admin.db, admin.companyId, { name: hostile, rule: { min: 0, max: null }, options: [{ name: hostileOption, deltaInclMinor: 0n }] });
     const res = await postForm(port, '/tilvalgsgruppe/opret', { name: hostile, preset: 'any' });
     expect(res.status).toBe(400);
     expect(res.body).not.toContain('<img src=x');
     expect(res.body).not.toMatch(/"q'/);
     expect(res.body).toContain(escapeHtml(T.duplicateGroup(hostile)));
     expect(res.body).toContain(`name="opretAlligevel" value="${escapeHtml(hostile)}"`);
+    // The existing group's contents (F2) are escaped too: its option name is owner data.
+    expect(res.body).not.toContain('<b onmouseover');
+    expect(res.body).toContain(`<p class="duplicate-contents">${escapeHtml(T.duplicateContents(T.ruleText(0, null), `${hostileOption} (${T.free})`))}</p>`);
+    expect(firstSubmitOfCreateForm(res.body)).toBe(`<button type="submit">${T.createGroup}</button>`);
   });
 });
 

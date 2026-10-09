@@ -207,7 +207,6 @@ ul.groups.card { padding: 0.5rem 1.25rem; }
 .tile-price { font-variant-numeric: tabular-nums; color: #cfc9bd; }
 .tile-included { display: block; font-size: 0.85rem; color: #e8e2d4; }
 .till-included { font-weight: 600; color: #1f5f4a; }
-.duplicate-warning .actions { margin-top: 0.5rem; }
 .tile-status, .till .chip-flag { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
 .tile.is-unavailable { opacity: 0.45; filter: grayscale(1); }
 .till-panel { display: none; background: #fbf9f4; color: #1d1b17; border-radius: 12px; padding: 1rem 1.25rem; margin: 0.75rem 0; scroll-margin-top: 1rem; }

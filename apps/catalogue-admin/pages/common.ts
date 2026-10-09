@@ -79,6 +79,9 @@ export interface DuplicateGroup {
   /** The existing group. */
   readonly id: string;
   readonly name: string;
+  /** Its rule as the owner reads it ("Vælg præcis én") and its active options ("Sødmælk (gratis), Havre +5,00 kr"). */
+  readonly ruleText: string;
+  readonly optionsText: string;
   /** The posted name, normalised. "Opret alligevel" posts it back; it confirms only that name. */
   readonly confirmName: string;
   /** On the product page: the existing group is already on this product, so it cannot be attached. */
