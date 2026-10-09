@@ -83,6 +83,73 @@ describe('seedCafeProve', () => {
     expect(products.flatMap((p) => p.variants).every((v) => v.vatCode === '1')).toBe(true);
   });
 
+  describe('AC-24 amended (U-C7, RECONCILE-PROTO §5)', () => {
+    it('Mælk defaults to Sødmælk, in the admin read and in the till view', async () => {
+      await seedCafeProve(db, A);
+      const maelk = (await listModifierGroups(db, A)).find((g) => g.name === 'Mælk')!;
+      const sodmaelk = maelk.options.find((o) => o.name === 'Sødmælk')!;
+      expect(maelk.defaultOptionId).toBe(sodmaelk.id);
+      expect(maelk.options.filter((o) => o.isDefault).map((o) => o.name)).toEqual(['Sødmælk']);
+      const view = await getTillView(db, A);
+      for (const p of view.categories.flatMap((c) => c.products)) {
+        for (const g of p.modifierGroups.filter((x) => x.name === 'Mælk')) expect(g.defaultOptionIds).toEqual([sodmaelk.id]);
+      }
+    });
+
+    it('every product named longer than 14 code points has exactly the planned short label; the others have none', async () => {
+      await seedCafeProve(db, A);
+      const expected: Record<string, string> = {
+        'Hjemmelavet limonade': 'Limonade',
+        'Dobbelt espresso': 'Dbl. espresso',
+        'Sandwich med kylling': 'Kylling',
+        'Sandwich med laks': 'Laks',
+        Vegetarsandwich: 'Vegetar',
+        'Tærte med salat': 'Tærte',
+      };
+      const products = await listProducts(db, A);
+      for (const p of products) {
+        if ([...p.name].length > 14) expect(p.shortLabel, p.name).toBe(expected[p.name]);
+        else expect(p.shortLabel, p.name).toBeNull();
+      }
+      expect(products.filter((p) => p.shortLabel !== null).map((p) => p.name).sort()).toEqual(Object.keys(expected).sort());
+      // Tile text only: the descriptions still use the full names (D-378).
+      const view = await getTillView(db, A);
+      const kylling = view.categories.flatMap((c) => c.products).find((p) => p.name === 'Sandwich med kylling')!;
+      expect(kylling.shortLabel).toBe('Kylling');
+      expect(kylling.variants[0]?.description).toBe('Sandwich med kylling');
+    });
+
+    it("every sized product's Lille is its flagged axis default", async () => {
+      await seedCafeProve(db, A);
+      const sized = (await listProducts(db, A)).filter((p) => p.axes.length > 0);
+      expect(sized.length).toBeGreaterThan(0);
+      for (const p of sized) {
+        expect(p.axes).toHaveLength(1);
+        expect(p.axes[0]!.values.filter((v) => v.isDefault).map((v) => v.name), p.name).toEqual(['Lille']);
+      }
+    });
+
+    it('one removal group Uden (Løg, Tomat, 0,00, rule 0/∞) is attached to Sandwich med kylling only', async () => {
+      await seedCafeProve(db, A);
+      const uden = (await listModifierGroups(db, A)).filter((g) => g.name === 'Uden');
+      expect(uden).toHaveLength(1);
+      expect(uden[0]).toMatchObject({ presentation: 'removal', rule: { min: 0, max: null }, defaultOptionId: null });
+      expect(uden[0]!.options.map((o) => [o.name, o.deltaInclMinor])).toEqual([['Løg', 0n], ['Tomat', 0n]]);
+      const view = await getTillView(db, A);
+      const withUden = view.categories.flatMap((c) => c.products).filter((p) => p.modifierGroups.some((g) => g.name === 'Uden'));
+      expect(withUden.map((p) => p.name)).toEqual(['Sandwich med kylling']);
+      const group = withUden[0]!.modifierGroups.find((g) => g.name === 'Uden')!;
+      expect(group.options.map((o) => o.receiptName)).toEqual(['Uden Løg', 'Uden Tomat']);
+      expect(group).toMatchObject({ kind: 'modifier', presentation: 'removal', select: 'multi', required: false, defaultOptionIds: [] });
+    });
+
+    it('the variant count is unchanged (36, inside 30–60)', async () => {
+      await seedCafeProve(db, A);
+      const view = await getTillView(db, A);
+      expect(view.categories.flatMap((c) => c.products.flatMap((p) => p.variants))).toHaveLength(36);
+    });
+  });
+
   it('a second call writes nothing and says loaded:false', async () => {
     await seedCafeProve(db, A);
     const before = await rowCounts();

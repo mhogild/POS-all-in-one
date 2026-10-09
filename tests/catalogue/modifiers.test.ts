@@ -218,7 +218,10 @@ describe('AC-5 · options', () => {
 
   it('carries no VAT field (D-157)', async () => {
     const group = await milk();
-    expect(Object.keys(group.options[0]!).sort()).toEqual(['archivedAt', 'artId', 'deltaInclMinor', 'id', 'name']);
+    // U-C7 added shortLabel / available / isDefault (RECONCILE-PROTO §6.2); still no VAT field.
+    expect(Object.keys(group.options[0]!).sort()).toEqual([
+      'archivedAt', 'artId', 'available', 'deltaInclMinor', 'id', 'isDefault', 'name', 'shortLabel',
+    ]);
     const columns = await db.query<{ column_name: string }>(
       `SELECT column_name FROM information_schema.columns WHERE table_name = 'catalogue_modifier_option'`,
     );

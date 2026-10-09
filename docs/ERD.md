@@ -11,9 +11,10 @@ behaviour and no migration, so no table or column changed · **re-checked agains
 **checked against:** the schema `db/migrations/0001_event_core.sql`,
 `db/migrations/0002_saft_and_replay_corrections.sql`, `db/migrations/0003_journal_immutability.sql`,
 `db/migrations/0004_role_grants.sql` (neither adds a table or column),
-`db/migrations/0005_catalogue.sql` (item 3, build unit U-C1; drawn in §7) and
-`db/migrations/0006_saft_master_data.sql` (item 16, build unit S-U-A; drawn in §3) build together, as
-they actually stand.
+`db/migrations/0005_catalogue.sql` (item 3, build unit U-C1; drawn in §7),
+`db/migrations/0006_saft_master_data.sql` (item 16, build unit S-U-A; drawn in §3) and
+`db/migrations/0007_catalogue_presentation.sql` (item 3, build unit U-C7; new catalogue columns, drawn
+in §7) build together, as they actually stand.
 
 > **This file is machine-checked.** `tests/compliance/field-contract.test.ts` parses **every**
 > migration, applies each later `ALTER TABLE` to the tables `0001` creates, and asserts:
@@ -502,8 +503,14 @@ Named so the gap is visible rather than discovered:
 ## 7. The catalogue (item 3), with attributes
 
 `db/migrations/0005_catalogue.sql` (build unit U-C1; drafted as `0003` and renumbered to `0005` at
-merge so it applies after O-4's `0004_role_grants.sql`, LANES R-2) adds ten tables and alters none. The rules it is written under, from its header
-and `.planning/menu-catalogue/PLAN.md` §2.1:
+merge so it applies after O-4's `0004_role_grants.sql`, LANES R-2) adds ten tables and alters none.
+`db/migrations/0007_catalogue_presentation.sql` (build unit U-C7, `.planning/menu-catalogue/RECONCILE-PROTO.md`
+§6.1) then adds presentation columns to five of them, additively: `short_label` on category, product,
+axis value and modifier option; `available` on product and option; `is_default` on axis value and option
+(at most one per axis or group, by a partial unique index); and `presentation` (`standard` | `removal`)
+on modifier group, which is set at create only and has **no** `UPDATE` grant (D-381). The new mutable
+columns get a column-level `UPDATE` grant for `pos_app`; no other column or table changes. The rules
+both are written under, from their headers and `.planning/menu-catalogue/PLAN.md` §2.1:
 
 * **Tenant key everywhere** (item 3 AC-11). Every table has `company_id NOT NULL` → `company`, and every
   child reaches its parent through a **composite** `(company_id, parent_id)` foreign key onto the
@@ -537,6 +544,7 @@ erDiagram
         integer     sort_order       ">= 0. Dense 0..n-1, ties broken by id, deliberately not UNIQUE"
         timestamptz archived_at      "nullable"
         timestamptz created_at       ""
+        text        short_label      "nullable, 1..12. Till tab text only (catalogue presentation migration)"
     }
 
     CATALOGUE_PRODUCT {
@@ -548,6 +556,8 @@ erDiagram
         integer     sort_order       ">= 0"
         timestamptz archived_at      "nullable"
         timestamptz created_at       ""
+        text        short_label      "nullable, 1..14. Till tile text only (catalogue presentation migration)"
+        boolean     available        "default true. false greys the tile; still listed (catalogue presentation migration)"
     }
 
     CATALOGUE_OPTION_AXIS {
@@ -567,6 +577,8 @@ erDiagram
         integer     sort_order       ">= 0"
         timestamptz archived_at      "nullable"
         timestamptz created_at       ""
+        text        short_label      "nullable, 1..12. Segment text only (catalogue presentation migration)"
+        boolean     is_default       "default false. At most one per axis: partial UNIQUE index (catalogue presentation migration)"
     }
 
     CATALOGUE_VARIANT {
@@ -600,6 +612,7 @@ erDiagram
         integer     max_select       "nullable means unbounded; else >= GREATEST(min_select, 1)"
         timestamptz archived_at      "nullable"
         timestamptz created_at       ""
+        text        presentation     "standard or removal, default standard. CHECK. Set at create only, no UPDATE grant (catalogue presentation migration)"
     }
 
     CATALOGUE_MODIFIER_OPTION {
@@ -611,6 +624,9 @@ erDiagram
         integer     sort_order       ">= 0"
         timestamptz archived_at      "nullable"
         timestamptz created_at       ""
+        text        short_label      "nullable, 1..12. Chip text only (catalogue presentation migration)"
+        boolean     available        "default true. false greys the chip; still listed (catalogue presentation migration)"
+        boolean     is_default       "default false. At most one per group: partial UNIQUE index (catalogue presentation migration)"
     }
 
     CATALOGUE_OPTION_PRICE {
@@ -673,6 +689,10 @@ adds no table or column, only grants. Brought up to `db/migrations/0005_catalogu
 moved from four to five in the same commit. Brought up to `db/migrations/0006_saft_master_data.sql` (item 16,
 build unit S-U-A, lane `saft`, 2026-10-04): `company.tax_registration_country` and five tables drawn in §3
 and listed in §5, §1's count moved from 26 to 31 with five relationship lines, §6 rewritten to what
-remains; the diagram pin stays at five. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
+remains; the diagram pin stays at five. Brought up to `db/migrations/0007_catalogue_presentation.sql`
+(item 3, build unit U-C7, lane `catalogue`, 2026-10-04; drafted as `0006` and renumbered to `0007` when it
+merged after saft's `0006_saft_master_data.sql`, LANES R-2): no table added, so the list and the count
+stand; nine columns drawn into §7's catalogue attribute blocks and §7's opening paragraph extended, in the
+same commit. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
 (`tools/authority/saf-t.zip`, read 2026-09-05) and **technical description v1.5.3** (March 2025,
 `tools/authority/technical-description-v153.pdf`, read 2026-09-05 with `pdftotext -raw`).

@@ -14,11 +14,15 @@
  * Runs on whichever driver `DATABASE_URL` selects. On the Postgres leg it runs as `pos_app`, and it is
  * the Postgres proof of R-1/R-6 (option lines, a zero-amount line) that PLAN §0 schedules here.
  * `lineType`, `lineId` and `nr` are item 4's to decide (D-155); the values below are this test's.
+ *
+ * U-C7 (RECONCILE-PROTO AC-30, D-381): the line helper builds an option line's description from
+ * `option.receiptName`, the ONLY source item 4 may use; and a second case sells a removal option
+ * ("Uden Løg"), renames it, and proves the stored receipt does not move.
  */
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { listCategories } from '../../src/catalogue/categories';
-import { attachModifierGroup, listModifierGroups } from '../../src/catalogue/modifiers';
+import { attachModifierGroup, listModifierGroups, renameModifierOption } from '../../src/catalogue/modifiers';
 import { archiveProduct, createProduct, setVariantPrice } from '../../src/catalogue/products';
 import { seedCafeProve } from '../../src/catalogue/seed';
 import { validateModifierSelection } from '../../src/catalogue/selection';
@@ -56,11 +60,11 @@ function exVat(inclMinor: MinorUnits, rateBasisPoints: string): MinorUnits {
  * `journal_transaction` row, and the `journal_event` payload (which carries the line descriptions;
  * `transaction_line` has no description column). bigint, Date and bytea become strings.
  */
-async function journalSnapshot(db: Db, transactionId: string, eventId: string): Promise<string> {
+async function journalSnapshot(db: Db, transactionId: string, eventId: string, lineCount = 4): Promise<string> {
   const lines = await db.query('SELECT * FROM transaction_line WHERE transaction_id = $1 ORDER BY nr::integer', [transactionId]);
   const header = await db.query('SELECT * FROM journal_transaction WHERE id = $1', [transactionId]);
   const event = await db.query('SELECT payload FROM journal_event WHERE event_id = $1', [eventId]);
-  expect(lines).toHaveLength(4);
+  expect(lines).toHaveLength(lineCount);
   expect(header).toHaveLength(1);
   return JSON.stringify({ lines, header, event }, (_key, value: unknown) =>
     typeof value === 'bigint' ? `${value}n` : value instanceof Uint8Array ? Buffer.from(value).toString('hex') : value,
@@ -88,7 +92,8 @@ function linesFor(picks: readonly Pick[]): FinaliseLineInput[] {
       });
     };
     push(variant.artId, variant.description, variant.unitPriceInclMinor * 1n);
-    for (const option of options) push(option.artId, option.name, option.deltaInclMinor * 1n); // delta × qnt (1)
+    // receiptName is the only text item 4 may copy onto an option line (D-381): never name or shortLabel.
+    for (const option of options) push(option.artId, option.receiptName, option.deltaInclMinor * 1n); // delta × qnt (1)
   }
   return lines;
 }
@@ -210,5 +215,65 @@ describe(`AC-14 · the till view feeds a real finaliseSale (${LEG})`, () => {
     // F-3: the stored sale itself (every line column, the header, the payload) is untouched by the
     // price edit and the archive.
     expect(await journalSnapshot(db, result.transactionId, result.eventId)).toBe(journalBefore);
+  });
+
+  it('AC-30: Sandwich med kylling + Uden Løg finalises with "Uden Løg" on the receipt and in the payload; a rename moves the till view, not the stored receipt', async () => {
+    const db = await migratedDb();
+    expect(await seedCafeProve(db, ID.company)).toEqual({ loaded: true });
+
+    const view = await getTillView(db, ID.company);
+    const sandwich = product(view, 'Sandwich med kylling');
+    const udenGroup = sandwich.modifierGroups.find((g) => g.name === 'Uden')!;
+    expect(udenGroup.presentation).toBe('removal');
+    const log = udenGroup.options.find((o) => o.name === 'Løg')!;
+    expect(log.receiptName).toBe('Uden Løg');
+
+    const lines = linesFor([choose(sandwich, { Uden: ['Løg'] })]);
+    expect(lines.map((l) => [l.description, l.lineAmntInMinor])).toEqual([
+      ['Sandwich med kylling', 8500n],
+      ['Uden Løg', 0n],
+    ]);
+    expect(lines[1]?.artId).toBe(log.artId);
+
+    const totalIn = lines.reduce((sum, l) => sum + l.lineAmntInMinor, 0n);
+    const totalEx = lines.reduce((sum, l) => sum + l.lineAmntExMinor, 0n);
+    const base = aSale();
+    const id = eventId('c7a30');
+    const result = await finaliseSale(db, deps(), aSale({
+      eventId: id,
+      transId: asTransId(String(id)),
+      transAmntInMinor: totalIn,
+      transAmntExMinor: totalEx,
+      lines,
+      payments: [{ ...base.payments[0]!, amountMinor: totalIn }],
+    }));
+    expect(result.replayed).toBe(false);
+    const issued = result.receipt!;
+    const text = receiptText(issued.bytes);
+    console.log(`--- AC-30 receipt (${LEG}) ---
+${text}
+--- end receipt ---`);
+
+    // BEFORE any change: the removal text is on the issued receipt and in the payload line.
+    expect(text).toContain('Uden Løg');
+    expect(result.payload.lines[1]).toMatchObject({ nr: '2', description: 'Uden Løg', lineAmntInMinor: '0' });
+    const journalBefore = await journalSnapshot(db, result.transactionId, result.eventId, 2);
+
+    // Rename Løg → Rødløg. The till view moves...
+    await renameModifierOption(db, ID.company, log.optionId, 'Rødløg');
+    const after = product(await getTillView(db, ID.company), 'Sandwich med kylling');
+    expect(after.modifierGroups.find((g) => g.name === 'Uden')?.options.map((o) => o.receiptName)).toEqual(['Uden Rødløg', 'Uden Tomat']);
+
+    // ...the stored sale does not: byte-identical re-render, intact stored receipt, unchanged journal.
+    const [event] = await db.query<{ payload: unknown }>('SELECT payload FROM journal_event WHERE event_id = $1', [result.eventId]);
+    const payload = assertTransactionPayloadV1(event?.payload);
+    expect(payload.lines[1]?.description).toBe('Uden Løg');
+    const rerendered = render(receiptSourceFromPayload(payload));
+    expect(Buffer.from(rerendered.bytes).equals(Buffer.from(issued.bytes))).toBe(true);
+    expect(receiptText(rerendered.bytes)).not.toContain('Rødløg');
+    const stored = await readRenderedReceipt(db, result.transactionId, RENDERER_VERSION);
+    expect(Buffer.from(stored!.bytes).equals(Buffer.from(issued.bytes))).toBe(true);
+    expect((await verifyStoredReceipt(db, result.transactionId)).status).toBe('intact');
+    expect(await journalSnapshot(db, result.transactionId, result.eventId, 2)).toBe(journalBefore);
   });
 });
