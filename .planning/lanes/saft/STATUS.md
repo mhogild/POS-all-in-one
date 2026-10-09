@@ -91,7 +91,7 @@ S5-1 (sale→11001; corrections→11009 vs 11013/11006), S5-2 (event mapping; a 
 code), S5-3 (may events with no operator use a "system" employee? default: no — they are reported as
 gaps), S5-4 (is v1.5.3 or v2.0 of the technical description in force — D-112), S5-5 (one export =
 whole CVR incl. training and voided sales?), S5-6 (`standardVatCode` `0` covers both exempt and
-zero-rated — acceptable?), S5-7 (does a zero-total sale need a `payment` element? today gap `NO_PAYMENT`, J-14), S5-8 (with training/voided excluded, a filtered sale's finalised event blocks the export — J-11). S5-9 (phase 2, J-21: re-exporting an old window shows the company/location address that is current *today*, not the one valid then — acceptable, or must address history be kept?). S5-10 (phase 2, D-309: an article's `artDesc` is its *current* catalogue name, not the name at sale time — acceptable?).
+zero-rated — acceptable?), S5-7 (does a zero-total sale need a `payment` element? today gap `NO_PAYMENT`, J-14), S5-8 (with training/voided excluded, a filtered sale's finalised event blocks the export — J-11). S5-9 (phase 2, J-21: re-exporting an old window shows the company/location address that is current *today*, not the one valid then — acceptable, or must address history be kept?). S5-10 (phase 2, D-309: an article's `artDesc` is its *current* catalogue description, not the name at sale time — acceptable? Since catalogue U-C7/D-379 a removal option exports as `'Uden <name>'`, the same text as the receipt — D-312).
 **On yes:** nothing changes until the advisor answers; then we edit the table. **On no:** tell us
 which reading to use instead.
 **Kept moving meanwhile:** harness and writer build against the injected table.

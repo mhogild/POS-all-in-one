@@ -4614,3 +4614,10 @@ in RUN.md row 4. The standard itself stands; the citation was wrong.
 **Alternative not taken:** Holding U-C7 until S-U-6 is ready.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-312 · Removal-option articles export as `artDesc = 'Uden <name>'` (catalogue D-379); folded into S-U-6
+**Date:** 2026-10-09 · **Phase:** build (lane `saft`) · **Source:** driver, cross-lane coupling found reviewing catalogue U-C7 (`integrate/catalogue-4`)
+**Decided:** Accept catalogue U-C7's change: `listArticles` now returns a removal-group option's description as `receiptNameFor(...)` = `'Uden <name>'`, and A-U-1 passes it unchanged into SAF-T `artDesc`. Not changed on catalogue's side. The work — correct `docs/SAFT-SUFFICIENCY.md` (~384) and the `production-master-data.ts` (~41) comment that say artDesc is "the current name", and add a `tests/export` case with a removal option asserting `artDesc = 'Uden <name>'` with gates A and B passing — is **folded into S-U-6** (still open for its `0008` renumber) as a separate commit, not a new unit.
+**Because:** The article on that line *is* the removal; "Uden mælk" describes it more accurately than the bare option name, and it equals what the customer's receipt shows for the same line. It is the catalogue's description of its own article, which is what D-309 chose to export. Not a new S-5 reading: it sits inside S5-10 (artDesc = the catalogue's current description), noted there. Folding avoids another integration round for a doc + test change; S-U-6 integrates alone either way.
+**Alternative not taken:** Stripping "Uden " in the adapter (the export would invent its own description, diverging from catalogue and receipt); a separate unit (an extra review/CI/integration cycle for no risk reduction).
+**Reversal cost:** trivial (a mapping in the adapter, or catalogue's D-379). **Confidence:** medium-high.
