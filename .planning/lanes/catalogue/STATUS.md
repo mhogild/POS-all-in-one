@@ -68,7 +68,26 @@ move, or 3 failed gate rounds on one unit (R-8).
 - **U-C6** (Danish owner UI + read-only preview) — head `a380a4a`: dedicated security review **APPROVE** (rounds: REQUEST-CHANGES → APPROVE-WITH-NITS → APPROVE; never an S-1 finding; D-385…D-387); CI `37229876229` green both legs. AC-25 round 1 FAILED (browser POSTs 403, D-388 — gate round 2 of 3, R-8) → fixed `b3c3872`; **AC-25 re-verify in real Chrome PASS-WITH-NOTES** (T1–T4 meet DISCOVERY §8 keys; every browser POST 303 with the real Origin; D-387 rollback, AC-33 warning, AC-35, error flows, 768/390 px all verified). Security re-review + CI on `b3c3872` pending → READY. Usability notes → **U-C8** polish before the KR1.3 session (D-389).
 
 ## READY TO MERGE
-(none — U-C6 awaiting its AC-25 browser verification, see Now.)
+### U-C6 · Danish owner UI + read-only till preview (+ D-388 admin fix)
+- **Unit branch:** `lane/catalogue-u-c6` · **head `b3c3872`** (contains main `765d6b3`; diff vs main is U-C6 +
+  the D-388 header fix in `apps/catalogue-admin/headers.ts`).
+- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (D-385…D-389; PLAN AC-20 amended).
+- **Fixes a defect on main:** since U-C5 every real-browser form POST to the admin is 403
+  (`Referrer-Policy: no-referrer` → browsers send `Origin: null`). This head sends `same-origin`; the
+  guard is unchanged and still refuses `null` (D-388).
+- **CI:** run `37978023162` on `b3c3872` — success both legs (PGlite; Postgres 17 as pos_app).
+- **Review:** dedicated **security** review (§1 tripwire) — REQUEST-CHANGES (misleading partial-save
+  summary) → APPROVE-WITH-NITS → APPROVE (nits) → **APPROVE** (D-388 fix). **Never an S-1 finding.**
+  D-168's conditions hold: 127.0.0.1 bind, loopback Host, same-origin Origin on writes, no CORS.
+- **Verify (AC-25):** round 1 at `a380a4a` **FAIL** (browser POSTs 403 — found D-388); re-verify at
+  `b3c3872` in real Chrome **PASS-WITH-NOTES**: T1–T4 meet the DISCOVERY §8 success keys (T1 both ways,
+  T2 40,00, T3 preview, T4 6 variants with 6 distinct varenumre); every browser POST 303 with the real
+  Origin; AC-23 (preview read-only), AC-33 (13th product warns, not refused), AC-35 (short label,
+  Standard on value/option, Fravalg "Uden" chips with server-forced 0 prices, Kan sælges greyed
+  "UDSOLGT"), error flows incl. D-387 rollback, 768/390 px no overflow, no CSP violations. **Proves the
+  tasks are completable — KR1.3 (owners unaided) is unmeasured; it is the human's S-3 session.**
+- **R-8:** U-C6 used 2 of 3 failed gate rounds (review round 1, AC-25 round 1).
+- **Follow-up:** U-C8 admin polish before the first KR1.3 session (D-389).
 
 ## For the driver
 - **Defect on main (U-C5, D-388):** the merged catalogue admin cannot save from any real browser — every
