@@ -4621,3 +4621,52 @@ in RUN.md row 4. The standard itself stands; the citation was wrong.
 **Because:** The article on that line *is* the removal; "Uden mælk" describes it more accurately than the bare option name, and it equals what the customer's receipt shows for the same line. It is the catalogue's description of its own article, which is what D-309 chose to export. Not a new S-5 reading: it sits inside S5-10 (artDesc = the catalogue's current description), noted there. Folding avoids another integration round for a doc + test change; S-U-6 integrates alone either way.
 **Alternative not taken:** Stripping "Uden " in the adapter (the export would invent its own description, diverging from catalogue and receipt); a separate unit (an extra review/CI/integration cycle for no risk reduction).
 **Reversal cost:** trivial (a mapping in the adapter, or catalogue's D-379). **Confidence:** medium-high.
+## D-388 · Admin `Referrer-Policy` becomes `same-origin` (fixes browser writes; amends D-163/D-371)
+- **Decision:** `SECURITY_HEADERS` sends `Referrer-Policy: same-origin` instead of `no-referrer`. The
+  CSRF guard is **unchanged** — `Origin: null` stays refused. A regression test models the Fetch rule
+  ("append a request Origin header": under `no-referrer` a non-GET request's Origin serializes to
+  `null`) and asserts the served policy yields the real origin, which the guard accepts.
+- **Why:** U-C6's AC-25 browser verification found every form POST from Chromium/Chrome 153 refused with
+  403: `no-referrer` (U-C5, D-163) made the browser send `Origin: null`, which the D-168 guard correctly
+  rejects. Tests and CI used synthetic `Origin` headers and U-C5's live verify used curl, so no gate saw
+  a real browser POST. **This defect is on main since U-C5** — the merged admin cannot save from a browser.
+- **Alternative not taken:** accept `Origin: null` in the guard — would weaken the CSRF defence that
+  D-168's yes depends on. `same-origin` only ever sends a referrer to the admin itself (loopback), so it
+  opens nothing outward; not an S-1 stop, but a security-header diff → dedicated security review.
+- **Process lesson:** for a browser-facing surface, a real-browser smoke is a required gate; synthetic
+  header tests cannot stand in for it. **Reversal cost:** low. **Confidence:** high.
+
+## D-389 · U-C6 browser-run usability notes → a pre-KR1.3 polish unit, not a U-C6 blocker
+- **Decision:** U-C6 merges on AC-25's PASS-WITH-NOTES (real Chrome, `b3c3872`: T1–T4 all meet the
+  DISCOVERY §8 keys). These browser-run notes become **U-C8 · admin polish before the first KR1.3
+  session**, ranked: (1) duplicate modifier-group names accepted silently → two identical "Mælk" entries
+  in the attach dropdown (warn/refuse, or show usage count); (2) the 2nd axis for T4 hides behind
+  "Tilføj endnu en egenskab"; (3) tile price includes default-option deltas (AC-32, spec-correct) — the
+  only cue is "Med standardvalgene"; (4) no confirmation after creating a category; (5) at 390 px the
+  overview table scrolls inside its card with no scroll cue; (6) T2's price field is pre-filled.
+- **Why:** none blocks AC-25 (tasks completable); they bear on KR1.3's ≥ 4/5 unaided / ≤ 5 min bar,
+  which only the human session (S-3) measures. Fixing them before that session is cheap; holding U-C6
+  for them would keep a browser-broken admin (D-388) on main longer.
+- **Alternative:** a 4th U-C6 gate round — rejected (R-8 budget; the defects are polish, not failures).
+- **Reversal cost:** low. **Confidence:** medium (impact estimates are a verifier's, not owners').
+
+## D-223 · catalogue U-C6 integrates (fixes the admin's browser 403 on `main`); correction to D-222's "disjoint"
+**Date:** 2026-10-09 · **Phase:** integration (R-5) · **Source:** catalogue READY entry; review of `integrate/catalogue-4`
+**Decided:** Integrate `lane/catalogue-u-c6` @ `b3c3872` alone (it touches the S-1-A admin surface). Its only
+security-relevant change is `Referrer-Policy: no-referrer` → `same-origin` (lane D-388): under `no-referrer`
+browsers send `Origin: null` on every same-origin form POST, which the unchanged guard rightly refuses — so since
+U-C5 (`c3b3a2c`) the admin on `main` could display but not save in a real browser. `same-origin` sends no referrer
+to any other origin. `guard.ts` is unchanged; dedicated security review APPROVE (no S-1 finding); verified in real
+Chrome (AC-25, every POST 303 with the real Origin). The human's S-1-A conditions are unchanged. Integrated code
+equals `b3c3872` outside `.planning/`.
+**Correction to D-222:** it called U-C7 and A-U-1 "disjoint". File-disjoint, yes — but behaviourally coupled: U-C7
+makes a removal option's `listArticles` description "Uden <name>", which A-U-1 passes into SAF-T `artDesc`. Intended
+on catalogue's side (lane D-379); lane saft was asked to update its docs and add a removal-option export test.
+**Also recorded:** the human relaxed approval prompts *locally* (2026-10-09) — `.claude/settings.json` edited in the
+three lead checkouts and marked `skip-worktree`; the committed file is unchanged, so no other machine is affected.
+The auto-mode classifier refused the driver making that change itself (self-modification) — correctly.
+**Because:** R-4 evidence present; the fix closes a user-visible defect the earlier review and live verifier missed
+(they used curl with an explicit Origin, not a browser).
+**Alternative not taken:** Reverting U-C5 — the defect is one header.
+**Reversal cost:** cheap.
+**Confidence:** high.

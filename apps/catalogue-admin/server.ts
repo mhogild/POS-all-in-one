@@ -12,7 +12,8 @@
  *   2. Static files, GET/HEAD only, by exact path from `static.ts`'s in-memory allow-list.
  *   3. `ROUTES` by exact method + path (HEAD is served as GET without a body). 404 / 405 otherwise.
  *   4. POST: urlencoded body, 64 KiB cap (`forms.ts`).
- *   5. The handler. A write must answer with a redirect (303, Post/Redirect/Get); a read with a page.
+ *   5. The handler. A write must answer with a redirect (303, Post/Redirect/Get), or, when the owner's
+ *      input is refused, with the form re-rendered as a 400 page (U-C6); a read with a 200 page.
  *
  * Errors: a `CatalogueError` renders its Danish `messageDa` (404 for `NOT_FOUND`, else 400). Anything
  * else renders one generic Danish 500 page; the error goes to stderr, never to the page.
@@ -148,10 +149,17 @@ async function handle(deps: AdminDeps, req: IncomingMessage, res: ServerResponse
 
   const result = await route.handler({ deps, query, form });
   if (route.kind === 'write') {
-    if (result.type !== 'redirect') throw new Error(`write route ${route.path} must redirect (PRG)`);
-    send(req, res, 303, { Location: result.location, 'Content-Type': HTML_TYPE }, '');
+    if (result.type === 'redirect') {
+      send(req, res, 303, { Location: result.location, 'Content-Type': HTML_TYPE }, '');
+    } else if (result.status === 400) {
+      // A refused write (U-C6): the form again, with the owner's input and the Danish error next to
+      // the field. Nothing was saved by the refused step, so there is nothing to redirect to.
+      send(req, res, 400, { 'Content-Type': HTML_TYPE }, result.body.toString());
+    } else {
+      throw new Error(`write route ${route.path} must redirect (PRG) or refuse with 400`);
+    }
   } else {
-    if (result.type !== 'page') throw new Error(`read route ${route.path} must render a page`);
+    if (result.type !== 'page' || result.status === 400) throw new Error(`read route ${route.path} must render a 200 page`);
     send(req, res, 200, { 'Content-Type': HTML_TYPE }, result.body.toString());
   }
 }
