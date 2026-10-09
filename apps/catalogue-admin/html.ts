@@ -11,6 +11,7 @@
  * escape: `SafeHtml` can only be built inside this module.
  * Values that are not text (objects, functions, symbols) throw instead of printing `[object Object]`.
  */
+import { T } from './text-da';
 
 const ESCAPES: Readonly<Record<string, string>> = {
   '&': '&amp;',
@@ -66,20 +67,25 @@ export function html(strings: TemplateStringsArray, ...values: readonly HtmlValu
 }
 
 /** The Danish banner (RESEARCH §6.7): the admin's data is in memory and resets on restart. */
-export const RESET_BANNER = 'Testdata: alt her nulstilles til Café Prøve, når programmet genstartes.';
+export const RESET_BANNER = T.resetBanner;
 
-/** A whole page. No inline script or style anywhere (CSP `default-src 'self'`). */
-export function layout(title: string, body: SafeHtml): SafeHtml {
+/**
+ * A whole page. No inline script or style anywhere (CSP `default-src 'self'`, `script-src 'none'`):
+ * the admin is plain HTML forms and one same-origin stylesheet. `nav` is the page header's menu
+ * (U-C6); error pages pass none. The reset banner is always first.
+ */
+export function layout(title: string, body: SafeHtml, nav?: SafeHtml): SafeHtml {
   return html`<!doctype html>
 <html lang="da">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title} · Katalog</title>
+<title>${title} · ${T.siteName}</title>
 <link rel="stylesheet" href="/static/admin.css">
 </head>
 <body>
 <p class="banner" role="status">${RESET_BANNER}</p>
+${nav === undefined ? '' : nav}
 <main>
 ${body}
 </main>
