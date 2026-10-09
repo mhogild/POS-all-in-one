@@ -85,10 +85,12 @@ async function seed(
      VALUES ($1, $2, $3, $4, '0', now())`,
     [ID.chainSegment, ID.company, ID.register, ID.signingKey],
   );
+  // `saft_event_type` is supplied, as every 2b-era writer did (`0001` already has the column): this
+  // row migrates on to latest, and item 16 S-U-6's migration refuses a NULL one (never backfills).
   await db.query(
     `INSERT INTO journal_event (event_id, company_id, cash_register_id, event_type, occurred_at,
-                                payload, schema_version)
-     VALUES ($1, $2, $3, 'sale.finalised', now(), '{}'::jsonb, 1)`,
+                                payload, schema_version, saft_event_type)
+     VALUES ($1, $2, $3, 'sale.finalised', now(), '{}'::jsonb, 1, 'sale.finalised')`,
     [ID.event, ID.company, ID.register],
   );
 }
@@ -130,8 +132,8 @@ async function insertEventFor(db: Db): Promise<string> {
   const id = nextId('e0');
   await db.query(
     `INSERT INTO journal_event (event_id, company_id, cash_register_id, event_type, occurred_at,
-                                payload, schema_version)
-     VALUES ($1, $2, $3, 'sale.finalised', now(), '{}'::jsonb, 1)`,
+                                payload, schema_version, saft_event_type)
+     VALUES ($1, $2, $3, 'sale.finalised', now(), '{}'::jsonb, 1, 'sale.finalised')`,
     [id, ID.company, ID.register],
   );
   return id;
@@ -423,8 +425,8 @@ describe('§5 · U-6 F-3 — journal_event admits 13999 Other', () => {
   const insertEvent = (db: Db, code: string, suffix: string): Promise<unknown[]> =>
     db.query(
       `INSERT INTO journal_event (event_id, company_id, cash_register_id, event_type, occurred_at,
-                                  payload, schema_version, saft_predefined_basic_id)
-       VALUES ($1, $2, $3, 'sale.started', now(), '{}'::jsonb, 1, $4)`,
+                                  payload, schema_version, saft_predefined_basic_id, saft_event_type)
+       VALUES ($1, $2, $3, 'sale.started', now(), '{}'::jsonb, 1, $4, 'sale.started')`,
       [`018f7a00-0002-7000-8000-0000000002${suffix}`, ID.company, ID.register, code],
     );
 
@@ -803,8 +805,8 @@ describe('R-2 / D-87 — 0002 refuses a database that already holds sales, and r
   ): Promise<void> {
     await db.query(
       `INSERT INTO journal_event (event_id, company_id, cash_register_id, event_type, occurred_at,
-                                  payload, schema_version)
-       VALUES ($1, $2, $3, 'sale.finalised', now(), '{}'::jsonb, 1)
+                                  payload, schema_version, saft_event_type)
+       VALUES ($1, $2, $3, 'sale.finalised', now(), '{}'::jsonb, 1, 'sale.finalised')
        ON CONFLICT (event_id) DO NOTHING`, // `seed` has already written ID.event
       [o.eventId, ID.company, ID.register],
     );

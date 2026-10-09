@@ -99,6 +99,10 @@ checks every merge (R-5).
 CI green on **both legs** for the exact head. A lane is **"READY TO MERGE"** only when all four hold
 — write that line in `STATUS.md` with the branch, head sha, CI run id and review/verify verdicts.
 
+**R-4a · CI outage mode (D-224).** If GitHub Actions cannot run (e.g. billing), units go READY on review +
+verifier + a local PGlite run, stating the last real CI head if any; the driver integrates on a local PGlite
+gate and marks the merge **PG17-unproven** until CI on `main` is green again.
+
 **R-5 · Merge queue (driver).** The driver integrates one READY branch at a time, never rewriting history:
 1. Branch `integrate/<lane>-<n>` off `origin/main`; `git merge --no-ff` the READY head into it, **and the
    lane's planning branch `lane/<lane>`** — a unit branch usually lacks the lane's DECISIONS/PLAN entries

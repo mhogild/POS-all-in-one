@@ -601,7 +601,7 @@ describe('assembleSaft — gaps (D-192: missing is a gap, never a default)', () 
     ]);
   });
 
-  it('S5_MAPPING: an event whose saft_event_type is NULL (F-9) has no pointer to map', () => {
+  it('S5_MAPPING: a hand-built snapshot event with a NULL saftEventType has no pointer to map (unreachable from a DB past S-U-6; guard kept, J-37)', () => {
     const snap = snapshot({ events: [event(), event({ eventId: 'ev-null', saftEventType: null, transId: null })] });
     expect(gapsOf('S5_MAPPING', gaps(snap))).toEqual([
       { code: 'S5_MAPPING', element: 'auditfile/company/location/cashregister/event/eventType', subject: 'event ev-null', owner: 'saft-schema' },

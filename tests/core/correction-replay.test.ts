@@ -210,6 +210,32 @@ describe('D-106 (4) — replay over a stream whose corrections came from the pub
     void ids.refund;
   });
 
+  it('every-finalised-corrected-and-replayed-event-carries-saft-event-type', async () => {
+    // Item 16 S-U-6 (AC-16.22, F-9). `journal_event.saft_event_type` is NOT NULL; every writer stores
+    // the event type verbatim (O-20). `finalise.test.ts` proves it for a sale; this proves it for both
+    // correction kinds and for replay's output, which copies the column from the source stream.
+    await recordAStreamWithCorrections();
+    const read = async (from: Db) =>
+      from.query<{ event_id: string; event_type: string; saft_event_type: string | null }>(
+        'SELECT event_id, event_type, saft_event_type FROM journal_event WHERE company_id = $1 ORDER BY event_id',
+        [ID.company],
+      );
+
+    const source = await read(db);
+    expect(source).toHaveLength(4);
+    for (const event of source) {
+      expect(event.saft_event_type, event.event_id).not.toBeNull();
+      expect(event.saft_event_type, event.event_id).toBe(event.event_type);
+    }
+
+    const master = await captureMaster(db);
+    const events = await readReplayStream(db, ID.company);
+    const target = await emptyStoreWith(master);
+    await replayEvents(target, ID.company, events);
+
+    expect(await read(target)).toEqual(source);
+  });
+
   it('replay-orders-an-original-before-its-correction', async () => {
     await recordAStreamWithCorrections();
     const master = await captureMaster(db);

@@ -296,8 +296,8 @@ describe('the database refuses a fork even if application code tries', () => {
     const forkedInsert = db.query(
       `INSERT INTO journal_event
          (event_id, company_id, location_id, cash_register_id, employee_id, event_type,
-          occurred_at, payload, schema_version)
-       VALUES ($1, $2, $3, $4, $5, 'sale.finalised', now(), '{}'::jsonb, 1)`,
+          occurred_at, payload, schema_version, saft_event_type)
+       VALUES ($1, $2, $3, $4, $5, 'sale.finalised', now(), '{}'::jsonb, 1, 'sale.finalised')`,
       [randomUUID(), tenant.companyId, tenant.locationId, register.cashRegisterId, tenant.employeeId],
     );
     await forkedInsert;
