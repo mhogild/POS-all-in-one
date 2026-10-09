@@ -4682,3 +4682,15 @@ The auto-mode classifier refused the driver making that change itself (self-modi
 **Alternative not taken:** Reverting U-C5 — the defect is one header.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-391 · U-C8: duplicate-warning actions sit after the primary submit (fixes Enter-key default button)
+- **Decision:** the duplicate-name warning's text stays at the top of the create form; its actions ("Brug
+  den eksisterende" / "Opret alligevel") render **after** the primary submit in the same row, so the
+  primary is the form's default button and Enter never attaches the existing group or creates the
+  duplicate. The warning also shows the existing group's rule and active options ("Den eksisterende:
+  Vælg præcis én · Sødmælk (gratis), Havre +5,00 kr, …"). Renaming a group to a taken name still does not
+  warn (review F3, deferred).
+- **Why:** U-C8 review F1 (Enter submitted through the first submit in tree order, which was a warning
+  action) and F2 (reusing a group without seeing its contents). **Alternative:** a visually hidden copy
+  of the primary submit first in the form — rejected: a second focusable button for keyboard and
+  screen-reader users. **Reversal cost:** low. **Confidence:** high.
