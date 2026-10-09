@@ -11,7 +11,7 @@
   same-origin`).
 - **KR1.3:** **UNMEASURED**. It needs the human's S-3 session (`OUTCOME.md`). Item 3 is closed for
   build, not for outcome.
-- **V-8 real-browser admin smoke on `main`:** pending — lane lead will fill in.
+- **V-8 real-browser admin smoke on `main`:** **PASS** (2026-10-09, real Chrome via Playwright, `main` 5de7743): `Referrer-Policy: same-origin`, CSP unchanged; T2 price save, product create and group attach each 303 with `Origin: http://127.0.0.1:<port>` (never `null`); a whitespace name → 400 with the Danish field error; preview read-only (0 forms); no CSP violations. CI for that SHA: integration run `37981098564` green both legs (the `main` push run `37982942975` never started — billing block, not a code failure).
 - **In progress (optional for exit):** U-C8 admin polish (D-389/D-390) on `lane/catalogue-u-c8`,
   built `8366141`, in review (security review + CI + real-browser check).
 - **Lane's remaining work:** (1) U-C8 through its gates to READY; (2) record the V-8 result in
@@ -138,7 +138,7 @@ record. U-C8 will land here when it passes its gates.
     Still the driver's on `main`: the header **Status** line ("the event core is built") and the
     **Stack** paragraph and closing ERD note (they say migrations `0001`, `0002`) are stale — say
     "through `0007`".
-  - **V-8 admin smoke on `main`:** pending — lane lead will fill in; then update SUMMARY §2/§6.
+  - **V-8 admin smoke on `main`:** PASS on 5de7743 (recorded in SUMMARY).
 - ~~**Defect on main (U-C5, D-388)**~~ **RESOLVED by `5de7743`** (U-C6 merged). History: the merged catalogue admin cannot save from any real browser — every
   POST is 403 because `Referrer-Policy: no-referrer` makes the browser send `Origin: null`. Read-only
   pages work. The fix lands with U-C6 (`headers.ts` → `same-origin`; guard unchanged). No data or

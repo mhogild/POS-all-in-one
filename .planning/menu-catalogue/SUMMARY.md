@@ -21,7 +21,7 @@ modifiers/variants, prices and a VAT class per item, unaided.* It traces to **KR
 `5de7743`, every real-browser form POST to the admin on `main` was 403. U-C6 brought
 `Referrer-Policy: same-origin`, so `main` now matches the head that AC-25 verified in real Chrome.
 
-**V-8 admin smoke on `main` (real browser, after `5de7743`): pending — lane lead will fill in.**
+**V-8 admin smoke on `main` (real browser, after `5de7743`): **PASS** (2026-10-09, real Chrome via Playwright, `main` 5de7743): `Referrer-Policy: same-origin`, CSP unchanged; T2 price save, product create and group attach each 303 with `Origin: http://127.0.0.1:<port>` (never `null`); a whitespace name → 400 with the Danish field error; preview read-only (0 forms); no CSP violations. CI for that SHA: integration run `37981098564` green both legs (the `main` push run `37982942975` never started — billing block, not a code failure).**
 This is the check that `main` behaves like the verified branch (§2 "Not done"). Until its result is
 recorded here, AC-25's real-browser evidence is from `b3c3872`, not from `main` itself.
 
@@ -112,7 +112,7 @@ Test files live under `tests/catalogue/` (and `tests/catalogue/admin/` for the a
   - integration CI;
   - V-6 in U-C4's READY entry.
 - **V-8 smoke of the admin on `main`** (after U-C6 merged), since the browser-POST defect showed
-  that `main` can differ from a verified branch: **pending — lane lead will fill in.**
+  that `main` can differ from a verified branch: **closed by V-8 PASS on 5de7743.**
 
 ## 3. What was built
 
