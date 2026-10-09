@@ -71,6 +71,18 @@ export interface FormState {
   readonly formId: string;
   readonly values: URLSearchParams;
   readonly errors: ReadonlyMap<string, string>;
+  /** Set when a new tilvalgsgruppe's name matches an active group's (U-C8): warn, and offer both ways. */
+  readonly duplicate?: DuplicateGroup;
+}
+
+export interface DuplicateGroup {
+  /** The existing group. */
+  readonly id: string;
+  readonly name: string;
+  /** The posted name, normalised. "Opret alligevel" posts it back; it confirms only that name. */
+  readonly confirmName: string;
+  /** On the product page: the existing group is already on this product, so it cannot be attached. */
+  readonly attached: boolean;
 }
 
 /** A field name, or a function from the refusal's code to one (`null`: rethrow, e.g. a 404). */

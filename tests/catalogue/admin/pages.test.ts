@@ -272,7 +272,7 @@ describe('tilvalgsgrupper (UA-1, UA-3, AC-30, AC-35)', () => {
     expect(firstPage).toContain('Sirup Vælg op til 2 Vanilje +4,00 kr, Hasselnød +4,00 kr');
     const nextPage = await getOk(port, `/vare?id=${next}`);
     const sirup = (await listModifierGroups(admin.db, admin.companyId)).find((g) => g.name === 'Sirup')!;
-    expect(nextPage).toMatch(new RegExp(`<option value="${sirup.id}">Sirup · Vælg op til 2 · Vanilje \\+4,00 kr, Hasselnød \\+4,00 kr</option>`));
+    expect(nextPage).toMatch(new RegExp(`<option value="${sirup.id}">Sirup · Vælg op til 2 · Vanilje \\+4,00 kr, Hasselnød \\+4,00 kr · bruges på 1 vare</option>`)); // U-C8: usage count
     await postOk(port, '/vare/tilvalgsgruppe/tilknyt', { productId: next, groupId: sirup.id });
     expect(textOf(await getOk(port, `/vare?id=${next}`))).toContain('Sirup Vælg op til 2');
     await postOk(port, '/vare/tilvalgsgruppe/fjern', { productId: next, groupId: sirup.id });

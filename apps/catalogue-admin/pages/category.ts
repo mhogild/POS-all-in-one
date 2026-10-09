@@ -137,9 +137,10 @@ export async function categoryPage({ deps, query }: HandlerContext): Promise<Han
 
 export async function createCategoryWrite({ deps, form, query }: HandlerContext): Promise<HandlerResult> {
   const errors = new FieldErrors();
-  await errors.attempt('name', () => createCategory(deps.db, deps.companyId, { name: field(form, 'name') }));
-  if (errors.any) return invalid(await renderOverview(deps, query, errors.state(NEW_CATEGORY_FORM, form ?? new URLSearchParams())));
-  return { type: 'redirect', location: '/' };
+  const created = await errors.attempt('name', () => createCategory(deps.db, deps.companyId, { name: field(form, 'name') }));
+  if (created === undefined) return invalid(await renderOverview(deps, query, errors.state(NEW_CATEGORY_FORM, form ?? new URLSearchParams())));
+  // U-C8 (D-389 #4): the new category's own page, with a confirmation, not back to the start page.
+  return { type: 'redirect', location: urls.category(created.id, 'kategori') };
 }
 
 export async function saveCategoryWrite({ deps, form, query }: HandlerContext): Promise<HandlerResult> {

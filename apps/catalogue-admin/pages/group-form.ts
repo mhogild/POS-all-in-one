@@ -17,7 +17,7 @@
 import { REMOVAL_PREFIX_DA, type GroupPresentation, type ModifierRule } from '../../../src/catalogue/index';
 import { html, type SafeHtml } from '../html';
 import { T } from '../text-da';
-import { domId, errorOf, errorSummary, groupError, textField, valueAt, valueOf, type FormState } from './common';
+import { domId, errorOf, errorSummary, groupError, textField, urls, valueAt, valueOf, type FormState } from './common';
 
 export type Preset = 'one' | 'upto' | 'any' | 'removal' | 'advanced';
 
@@ -122,6 +122,33 @@ ${textField({ formId, name: 'max', label: T.maxSelect, hint: T.maxSelectHint, va
 </fieldset>`;
 }
 
+/**
+ * U-C8 (D-389 #1): the posted name matches an active group's. Nothing is created yet; the form comes
+ * back with everything the owner typed and two ways on, both plain submit buttons (no JavaScript):
+ *
+ *   * use the existing group: on the product page a `formaction` button posts THIS form to the
+ *     existing attach route with `groupId` (the form already carries `productId`; the attach handler
+ *     reads only those two). On the group list it is a link to the existing group;
+ *   * "Opret alligevel": posts `opretAlligevel` = the normalised name. The server skips the check only
+ *     when that still equals the posted name, so editing the name to another taken one warns again.
+ */
+function duplicateWarning(formId: string, state: FormState | undefined, productId: string | undefined): SafeHtml | '' {
+  const dup = state?.formId === formId ? state.duplicate : undefined;
+  if (dup === undefined) return '';
+  const useIt = productId === undefined
+    ? html`<a class="button-secondary" href="${urls.group(dup.id)}">${T.openExistingGroup}</a>`
+    : dup.attached
+      ? html`<span class="muted">${T.duplicateAlreadyOnProduct}</span>`
+      : html`<button type="submit" class="button-secondary" formaction="/vare/tilvalgsgruppe/tilknyt" formnovalidate name="groupId" value="${dup.id}">${T.useExistingGroup}</button>`;
+  return html`<div class="warning duplicate-warning" role="alert">
+<p>${T.duplicateGroup(dup.name)}</p>
+<div class="actions">
+${useIt}
+<button type="submit" class="button-secondary" name="opretAlligevel" value="${dup.confirmName}">${T.createAnyway}</button>
+</div>
+</div>`;
+}
+
 /** The create form: name, rule, up to six options. With `productId`, the new group is also attached. */
 export function groupCreateForm(formId: string, state: FormState | undefined, productId?: string): SafeHtml {
   const rows = Array.from({ length: OPTION_ROWS }, (_, i) => {
@@ -146,6 +173,7 @@ ${deltaError === undefined ? '' : html`<p class="field-error" id="${deltaId}-err
   return html`<form method="post" action="/tilvalgsgruppe/opret" class="stack group-form">
 ${productId === undefined ? '' : html`<input type="hidden" name="productId" value="${productId}">`}
 ${errorSummary(state, formId)}
+${duplicateWarning(formId, state, productId)}
 ${textField({ formId, name: 'name', label: T.groupName, hint: T.groupNameHint, value: valueOf(state, formId, 'name', ''), state, maxlength: 80, required: true }, true)}
 ${ruleFields({ formId, state, allowRemoval: true })}
 <fieldset class="options">

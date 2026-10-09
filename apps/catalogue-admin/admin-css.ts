@@ -12,7 +12,10 @@
  *   * the group form shows "N" only for "Vælg op til N", and hides prices for "Fravalg" (`:has()`;
  *     without `:has()` support everything simply stays visible and the server ignores what does not
  *     apply);
- *   * the till preview opens a product's panel with `:target` when its tile is tapped.
+ *   * the till preview opens a product's panel with `:target` when its tile is tapped;
+ *   * a table wider than its card (390 px phones) shows a shadow at the edge that has more to scroll
+ *     to (U-C8, D-389 #5): "scroll shadows" from `background-attachment: local` covers over `scroll`
+ *     shades, so the cue appears only while there IS more, and needs no script and no inline style.
  */
 export const ADMIN_CSS = `:root {
   color-scheme: light dark;
@@ -37,6 +40,7 @@ export const ADMIN_CSS = `:root {
   --till-tile: #34312b;
   --till-ink: #f6f4ef;
   --radius: 10px;
+  --scroll-shade: rgba(29, 27, 23, 0.38);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 17px;
   line-height: 1.45;
@@ -60,6 +64,7 @@ export const ADMIN_CSS = `:root {
     --error-bg: #3d1a1e;
     --danger: #ff8a8a;
     --focus: #8ab4ff;
+    --scroll-shade: rgba(241, 238, 232, 0.32);
   }
 }
 * { box-sizing: border-box; }
@@ -136,7 +141,14 @@ button, .button, .button-secondary, .button-danger, .button-small {
 button:hover, .button:hover { filter: brightness(1.08); }
 .inline-form { display: inline; margin: 0; }
 
-.table-scroll { max-width: 100%; overflow-x: auto; }
+.table-scroll {
+  max-width: 100%; overflow-x: auto;
+  background:
+    linear-gradient(to right, var(--surface) 40%, transparent) left center / 2.5rem 100% no-repeat local,
+    linear-gradient(to left, var(--surface) 40%, transparent) right center / 2.5rem 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, var(--scroll-shade), transparent) left center / 1.25rem 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, var(--scroll-shade), transparent) right center / 1.25rem 100% no-repeat scroll;
+}
 table.list { width: 100%; border-collapse: collapse; }
 table.list td.wrap { overflow-wrap: anywhere; min-width: 6rem; }
 table.list th, table.list td { text-align: left; padding: 0.55rem 0.5rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
@@ -193,6 +205,9 @@ ul.groups.card { padding: 0.5rem 1.25rem; }
 .tile:hover { border-color: #8fd3b6; }
 .tile-label { font-weight: 700; font-size: 1.05rem; overflow-wrap: anywhere; }
 .tile-price { font-variant-numeric: tabular-nums; color: #cfc9bd; }
+.tile-included { display: block; font-size: 0.85rem; color: #e8e2d4; }
+.till-included { font-weight: 600; color: #1f5f4a; }
+.duplicate-warning .actions { margin-top: 0.5rem; }
 .tile-status, .till .chip-flag { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
 .tile.is-unavailable { opacity: 0.45; filter: grayscale(1); }
 .till-panel { display: none; background: #fbf9f4; color: #1d1b17; border-radius: 12px; padding: 1rem 1.25rem; margin: 0.75rem 0; scroll-margin-top: 1rem; }
