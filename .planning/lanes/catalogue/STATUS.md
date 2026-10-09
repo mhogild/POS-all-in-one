@@ -198,6 +198,21 @@ ode_modules\.bin	sx … apps/catalogue-admin/main.ts`, PIDs 15824/14964) — not
   human's (S-3). Not a build precondition.
 
 ## BLOCKED — needs human
+**S-3 · GitHub Actions is blocked by billing — no CI runs anywhere in the repo (since 2026-10-09 ~19:50Z)**
+- *What happened:* every CI run since ~19:50Z (main, lane/saft, lane/saft-su6, lane/catalogue,
+  lane/catalogue-u-c8) fails in 2 s without starting. GitHub's annotation: "The job was not started
+  because recent account payments have failed or your spending limit needs to be increased. Please check
+  the 'Billing & plans' section in your settings." (run `37982907638`, lane/catalogue-u-c8 @ 8366141).
+- *Why it matters:* CI is the only Postgres 17 leg on this program (no local Postgres) and a required
+  gate (R-4). Nothing can be marked READY, and the driver can't integrate (R-5 step 5), until it runs.
+- *What we are NOT doing:* touching billing, spending limits or payment methods (money — S-3), or
+  marking anything READY on local PGlite results.
+- *If left:* every lane stalls at its next READY gate; local work and reviews continue.
+- *Recommendation:* the account owner fixes the payment / raises the Actions spending limit in GitHub
+  → Settings → Billing & plans; then re-run failed workflows (`gh run rerun <id>` or re-push).
+- *On fix:* the lane re-runs CI for U-C8 and continues. *Meanwhile:* U-C8 review fixes, the item-3
+  re-checkpoint and the V-8 real-browser smoke on main continue — none need CI.
+
 Nothing in the lane is halted. Three **S-5** questions for the Danish advisor (same contact as U15).
 Until answered the lane builds with the already-recorded VAT classes and the assumptions below.
 
