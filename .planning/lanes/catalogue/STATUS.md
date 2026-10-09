@@ -61,37 +61,24 @@ move, or 3 failed gate rounds on one unit (R-8).
   default value/option (+ fallback), removal presentation (set-at-create, min 0, deltas 0), `available`
   (*Kan sælges*), ≤ 12-per-category warning. Defer: per-item overrides, colourToken, size-dependent
   modifier price, `inlineVariantGroupId` (UQ-1). Plan check **PASS-WITH-FIXES**, all 10 fixes applied.
-- **U-C7** → READY at `d46982e` (below). History — `a9e30e2`:
+- **U-C7** → MERGED (765d6b3). History — `a9e30e2`:
   review **PASS-WITH-NOTES** (no §1 finding, D-383), CI `37221271201` green both legs (lead-verified from
   the log), verify **PASS-WITH-NOTES** (143/144 real-service checks; the 1 was the verifier's script).
   Now absorbing main 29caa5b (saft `0006`) and renumbering to **`0007`** (D-384), then CI → READY.
-- **U-C6** (Danish owner UI + read-only preview) — built `c0d00ee` (31 POST / 7 GET routes; T1–T4 completable through the real server; D-385); dedicated security review + CI running; then verifier AC-25. Then **U-C6** (owner UI on U-C5 + U-C7, KR1.3 T1–T4 verifier run).
+- **U-C6** (Danish owner UI + read-only preview) — head `a380a4a`: dedicated security review **APPROVE** (rounds: REQUEST-CHANGES → APPROVE-WITH-NITS → APPROVE; never an S-1 finding; D-385…D-387); CI `37229876229` green both legs. **AC-25 browser verification running** (first attempt died on a login error mid-run). Then READY, then item-3 acceptance + `SUMMARY.md`.
 
 ## READY TO MERGE
-### U-C7 · catalogue presentation fields (proto reconciliation)
-- **Unit branch:** `lane/catalogue-u-c7` · **head `a304efc`** (= `d46982e` + main `e08a66d` incl. saft A-U-1
-  articles adapter; diff vs main is U-C7 only).
-- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (RECONCILE-PROTO.md;
-  D-373…D-384).
-- **Migration:** `db/migrations/0007_catalogue_presentation.sql` (renamed from `0006` after saft's
-  `0006_saft_master_data`, D-384) — 9 additive columns on 5 catalogue tables, 2 partial unique indexes,
-  fail-closed grants: column-level `UPDATE` on exactly the new mutable columns; **no** grant on
-  `modifier_group.presentation` (set at create only, D-381) with a 42501 refusal test. PRIVILEGE_MATRIX
-  keeps saft's entries and ours. **No contract bump.** No change to core/journal/receipt/contract.
-- **CI:** run `37229974232` on `a304efc` — success both legs, incl. saft's `production-master-data` /
-  articles tests against U-C7's `listArticles`. Earlier: run `37226832570` on `d46982e` — success both legs (82 files each; Postgres 17 as pos_app:
-  role-separation 108 tests, "pos_app refused 76/76, legitimate 22/22"; real-sale incl. AC-30 "Uden Løg").
-- **Review:** **PASS** — unit review PASS-WITH-NOTES on `a9e30e2` (no §1 finding, D-383), integration
-  review of the merge + renumber PASS-WITH-NOTES on `0999451`, cleanup `d46982e` PASS.
-- **Verify:** **PASS-WITH-NOTES** on `a9e30e2` (143/144 real-service checks; the 1 was the verifier's
-  script) — real "Uden Løg" sale's receipt byte-identical after rename + short-label edits. Since then:
-  merges of main, the renumber and comments only (DDL/grants byte-identical, reviewed).
-- **Driver notes:** CLAUDE.md says "migrations through `0006`" → `0007` when this merges.
+(none — U-C6 awaiting its AC-25 browser verification, see Now.)
 
 ## For the driver
 - **CLAUDE.md** says "migrations through `0005`" — bump when U-C7's `…_catalogue_presentation` merges.
 - **R-9/R-10 checked:** no catalogue worktree has a `node_modules` junction; no unit branch carries
   DECISIONS edits since D-169 (U-C1, already merged).
+- **Admin process left running on 127.0.0.1:4317** since 2026-10-04 21:54, started from the **main repo**
+  (`POS-all-in-one
+ode_modules\.bin	sx … apps/catalogue-admin/main.ts`, PIDs 15824/14964) — not a
+  catalogue-lane process (lane verifiers run from `pos-worktrees/catalogue-verify-*`). Likely the driver's
+  U-C5 integration verify. Resource rule: please stop it if it's yours. The lane did not touch it.
 - **Item 3 is NOT complete with U-C5 merged.** Remaining: **U-C7** (additive migration
   `0006_catalogue_presentation` + setters + till-view fields — proto FINDINGS reconciliation,
   RECONCILE-PROTO.md, D-373…D-381) and **U-C6** (Danish owner UI + preview, KR1.3 T1–T4 verifier run =
