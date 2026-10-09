@@ -4614,3 +4614,32 @@ in RUN.md row 4. The standard itself stands; the citation was wrong.
 **Alternative not taken:** Holding U-C7 until S-U-6 is ready.
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-388 · Admin `Referrer-Policy` becomes `same-origin` (fixes browser writes; amends D-163/D-371)
+- **Decision:** `SECURITY_HEADERS` sends `Referrer-Policy: same-origin` instead of `no-referrer`. The
+  CSRF guard is **unchanged** — `Origin: null` stays refused. A regression test models the Fetch rule
+  ("append a request Origin header": under `no-referrer` a non-GET request's Origin serializes to
+  `null`) and asserts the served policy yields the real origin, which the guard accepts.
+- **Why:** U-C6's AC-25 browser verification found every form POST from Chromium/Chrome 153 refused with
+  403: `no-referrer` (U-C5, D-163) made the browser send `Origin: null`, which the D-168 guard correctly
+  rejects. Tests and CI used synthetic `Origin` headers and U-C5's live verify used curl, so no gate saw
+  a real browser POST. **This defect is on main since U-C5** — the merged admin cannot save from a browser.
+- **Alternative not taken:** accept `Origin: null` in the guard — would weaken the CSRF defence that
+  D-168's yes depends on. `same-origin` only ever sends a referrer to the admin itself (loopback), so it
+  opens nothing outward; not an S-1 stop, but a security-header diff → dedicated security review.
+- **Process lesson:** for a browser-facing surface, a real-browser smoke is a required gate; synthetic
+  header tests cannot stand in for it. **Reversal cost:** low. **Confidence:** high.
+
+## D-389 · U-C6 browser-run usability notes → a pre-KR1.3 polish unit, not a U-C6 blocker
+- **Decision:** U-C6 merges on AC-25's PASS-WITH-NOTES (real Chrome, `b3c3872`: T1–T4 all meet the
+  DISCOVERY §8 keys). These browser-run notes become **U-C8 · admin polish before the first KR1.3
+  session**, ranked: (1) duplicate modifier-group names accepted silently → two identical "Mælk" entries
+  in the attach dropdown (warn/refuse, or show usage count); (2) the 2nd axis for T4 hides behind
+  "Tilføj endnu en egenskab"; (3) tile price includes default-option deltas (AC-32, spec-correct) — the
+  only cue is "Med standardvalgene"; (4) no confirmation after creating a category; (5) at 390 px the
+  overview table scrolls inside its card with no scroll cue; (6) T2's price field is pre-filled.
+- **Why:** none blocks AC-25 (tasks completable); they bear on KR1.3's ≥ 4/5 unaided / ≤ 5 min bar,
+  which only the human session (S-3) measures. Fixing them before that session is cheap; holding U-C6
+  for them would keep a browser-broken admin (D-388) on main longer.
+- **Alternative:** a 4th U-C6 gate round — rejected (R-8 budget; the defects are polish, not failures).
+- **Reversal cost:** low. **Confidence:** medium (impact estimates are a verifier's, not owners').
