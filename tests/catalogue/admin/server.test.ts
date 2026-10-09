@@ -393,7 +393,7 @@ describe('AC-20 · the security headers are pinned', () => {
         "default-src 'self'; base-uri 'none'; script-src 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
       'X-Frame-Options': 'DENY',
       'X-Content-Type-Options': 'nosniff',
-      'Referrer-Policy': 'no-referrer',
+      'Referrer-Policy': 'same-origin', // D-388: no-referrer makes browsers send Origin: null on form POSTs
     });
     expect(Object.isFrozen(SECURITY_HEADERS)).toBe(true);
   });

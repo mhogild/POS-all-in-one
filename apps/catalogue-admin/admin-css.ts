@@ -136,7 +136,9 @@ button, .button, .button-secondary, .button-danger, .button-small {
 button:hover, .button:hover { filter: brightness(1.08); }
 .inline-form { display: inline; margin: 0; }
 
+.table-scroll { max-width: 100%; overflow-x: auto; }
 table.list { width: 100%; border-collapse: collapse; }
+table.list td.wrap { overflow-wrap: anywhere; min-width: 6rem; }
 table.list th, table.list td { text-align: left; padding: 0.55rem 0.5rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
 table.list thead th { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
 table.list td.num, table.list th.num { text-align: right; }
@@ -216,6 +218,8 @@ ul.groups.card { padding: 0.5rem 1.25rem; }
 
 @media (max-width: 40rem) {
   main { padding: 0 0.75rem 3rem; }
+  .card { padding: 1rem 0.75rem; }
+  table.list th, table.list td { padding: 0.5rem 0.35rem; }
   .option-row { grid-template-columns: minmax(0, 1fr); }
   h1 { font-size: 1.6rem; }
 }

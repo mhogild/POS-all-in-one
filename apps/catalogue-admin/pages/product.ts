@@ -217,10 +217,10 @@ function pricesCard(product: ProductDetail, state: FormState | undefined, disabl
 <input type="hidden" name="productId" value="${product.id}">
 <p class="hint" id="prices-hint">${T.pricesHint}</p>
 ${errorSummary(state, PRICES_FORM)}
-<table class="list prices">
+<div class="table-scroll"><table class="list prices">
 <thead${single ? html` class="visually-hidden"` : ''}><tr><th scope="col">${single ? T.colProduct : T.previewVariantsHeading}</th><th scope="col">${T.articleId}</th><th scope="col">${T.colPrice}</th></tr></thead>
 <tbody>${rows}</tbody>
-</table>
+</table></div>
 ${disabled ? '' : html`<div><button type="submit">${single ? T.savePrice : T.savePrices}</button></div>`}
 </form>`;
 }

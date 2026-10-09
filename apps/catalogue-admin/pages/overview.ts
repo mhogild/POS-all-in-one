@@ -30,7 +30,7 @@ function productRow(product: ProductDetail, groupNames: readonly string[]): Safe
   return html`<tr${product.available ? '' : html` class="is-unavailable"`}>
 <th scope="row"><a href="${urls.product(product.id)}">${product.name}</a>${product.available ? '' : html` <span class="badge">${T.notForSale}</span>`}</th>
 <td class="num">${priceRange(prices)}</td>
-<td>${groupNames.length === 0 ? html`<span class="muted">${T.noGroups}</span>` : groupNames.join(', ')}</td>
+<td class="wrap">${groupNames.length === 0 ? html`<span class="muted">${T.noGroups}</span>` : groupNames.join(', ')}</td>
 </tr>`;
 }
 
@@ -58,10 +58,10 @@ export async function renderOverview(deps: AdminDeps, query: URLSearchParams, st
 ${tileWarning(tillCategory.get(category.id))}
 ${rows.length === 0
     ? html`<p class="muted">${T.emptyCategory}</p>`
-    : html`<table class="list">
+    : html`<div class="table-scroll"><table class="list">
 <thead><tr><th scope="col">${T.colProduct}</th><th scope="col" class="num">${T.colPrice}</th><th scope="col">${T.colGroups}</th></tr></thead>
 <tbody>${rows}</tbody>
-</table>`}
+</table></div>`}
 </section>`;
   });
 
