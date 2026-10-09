@@ -251,6 +251,7 @@ describe('0001_event_core', () => {
       { version: '0004_role_grants', skipped: false },
       { version: '0005_catalogue', skipped: false },
       { version: '0006_saft_master_data', skipped: false },
+      { version: '0007_catalogue_presentation', skipped: false },
       { version: '0007_journal_event_saft_event_type_not_null', skipped: false },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
@@ -267,6 +268,7 @@ describe('0001_event_core', () => {
       { version: '0004_role_grants', skipped: true },
       { version: '0005_catalogue', skipped: true },
       { version: '0006_saft_master_data', skipped: true },
+      { version: '0007_catalogue_presentation', skipped: true },
       { version: '0007_journal_event_saft_event_type_not_null', skipped: true },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);

@@ -7,16 +7,23 @@
  * public surface (DC-9). `tests/catalogue/import-boundary.test.ts` holds that by reading the
  * `@internal` tags.
  *
+ * U-C7 adds the eight presentation setters, `presentation.ts` and the additive till-view types
+ * (RECONCILE-PROTO §6.2, §6.3). There is NO `setModifierGroupPresentation`: a group's presentation is
+ * fixed at create (D-381).
+ *
  * Deliberately not exported: `newArtId` / `newArtGroupId` (article ids are system-assigned at insert,
  * AC-9, and no caller outside the services has a reason to mint one) and `normaliseName` (the services
  * normalise every name themselves).
  */
 export type {
   ArticleRow,
+  GroupPresentation,
   ModifierRule,
   PriceHistoryRow,
   SelectionResult,
   SelectionRuleSource,
+  TillAxis,
+  TillAxisValue,
   TillCategory,
   TillModifierGroup,
   TillOption,
@@ -38,6 +45,7 @@ export {
   renameCategory,
   reorderCategories,
   restoreCategory,
+  setCategoryShortLabel,
   type CategoryRow,
 } from './categories';
 
@@ -58,6 +66,10 @@ export {
   restoreAxisValue,
   restoreProduct,
   restoreVariant,
+  setAxisValueShortLabel,
+  setDefaultAxisValue,
+  setProductAvailable,
+  setProductShortLabel,
   setVariantPrice,
   setVariantVatOverride,
   updateProduct,
@@ -80,12 +92,22 @@ export {
   reorderProductModifierGroups,
   restoreModifierGroup,
   restoreModifierOption,
+  setDefaultModifierOption,
+  setOptionAvailable,
   setOptionDelta,
+  setOptionShortLabel,
   updateModifierGroup,
   type GroupDetail,
   type OptionRow,
 } from './modifiers';
 
+export {
+  REMOVAL_PREFIX_DA,
+  SHORT_LABEL_MAX,
+  TILL_TILES_PER_CATEGORY,
+  isOverTileLimit,
+  receiptNameFor,
+} from './presentation';
 export { validateModifierSelection } from './selection';
 export { getTillView } from './till-view';
 export { listArticles } from './articles';

@@ -61,37 +61,40 @@ move, or 3 failed gate rounds on one unit (R-8).
   default value/option (+ fallback), removal presentation (set-at-create, min 0, deltas 0), `available`
   (*Kan sælges*), ≤ 12-per-category warning. Defer: per-item overrides, colourToken, size-dependent
   modifier price, `inlineVariantGroupId` (UQ-1). Plan check **PASS-WITH-FIXES**, all 10 fixes applied.
-- **U-C7** (additive migration `0006_catalogue_presentation` + 8 setters + till-view fields) — building
-  off U-C4 `a067293`. Then **U-C6** (owner UI on U-C5 + U-C7, KR1.3 T1–T4 verifier run).
+- **U-C7** → READY at `d46982e` (below). History — `a9e30e2`:
+  review **PASS-WITH-NOTES** (no §1 finding, D-383), CI `37221271201` green both legs (lead-verified from
+  the log), verify **PASS-WITH-NOTES** (143/144 real-service checks; the 1 was the verifier's script).
+  Now absorbing main 29caa5b (saft `0006`) and renumbering to **`0007`** (D-384), then CI → READY.
+- **U-C6** (Danish owner UI + read-only preview) — built `c0d00ee` (31 POST / 7 GET routes; T1–T4 completable through the real server; D-385); dedicated security review + CI running; then verifier AC-25. Then **U-C6** (owner UI on U-C5 + U-C7, KR1.3 T1–T4 verifier run).
 
 ## READY TO MERGE
-### U-C5 · catalogue admin HTTP shell (unauthenticated, loopback-only — D-168)
-- **Unit branch:** `lane/catalogue-u-c5` · **head `601f9cb`** (= `9cc8018` + main `e8ab8ab`; diff vs main is
-  U-C5 only: `apps/catalogue-admin/**`, `tests/catalogue/admin/**`, import-boundary N-1, package.json,
-  tsconfig.json). **CI on `601f9cb` pending** — review/verify verdicts below were on `9cc8018` (no U-C5
-  code changed by the merge).
-- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (D-370…D-372 = DC-21…DC-23).
-- **Shared files:** root `package.json` gains `"admin": "tsx apps/catalogue-admin/main.ts"` (no deps);
-  `tsconfig.json` include gains `apps/catalogue-admin/**/*.ts` (not `apps/**` — would pull
-  `apps/checkout-proto`); expect a one-line conflict with `proto` there.
-- **CI:** run `37210597553` on `9cc8018` — success both legs (75 files each; Postgres 17 as pos_app;
-  all `tests/catalogue/admin/*` + `import-boundary` ran unskipped on both).
-- **Review:** dedicated **security** review (§1 tripwire) — round 1 REQUEST-CHANGES (red no-Host test +
-  hardening; **no S-1 finding**), round 2 APPROVE-WITH-NITS, round 3 **APPROVE**. D-168's conditions hold:
-  hard-coded `127.0.0.1` bind, loopback-Host guard, strict same-origin `Origin` on writes, no CORS.
-- **Verify:** **PASS-WITH-NOTES**, live: listening only on `127.0.0.1` (LAN IP `192.168.0.128` and `[::1]`
-  refused); forged Host / every cross-origin POST → 403 with nothing written; same-origin POST → 303 +
-  change visible; four security headers + tightened CSP on every response; hostile names inert in element
-  and attribute context as served; traversal variants 404; 1 GB declared body → `Connection: close` in
-  ≤ 3 ms; no sale/refund/correction/finalise/journal path on any method; boots on in-memory PGlite with
-  `DATABASE_URL` set, no files written. Not covered: the generic 500 page (not triggerable from outside).
+### U-C7 · catalogue presentation fields (proto reconciliation)
+- **Unit branch:** `lane/catalogue-u-c7` · **head `d46982e`** (contains main `29caa5b`; diff vs main is U-C7 only).
+- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (RECONCILE-PROTO.md;
+  D-373…D-384).
+- **Migration:** `db/migrations/0007_catalogue_presentation.sql` (renamed from `0006` after saft's
+  `0006_saft_master_data`, D-384) — 9 additive columns on 5 catalogue tables, 2 partial unique indexes,
+  fail-closed grants: column-level `UPDATE` on exactly the new mutable columns; **no** grant on
+  `modifier_group.presentation` (set at create only, D-381) with a 42501 refusal test. PRIVILEGE_MATRIX
+  keeps saft's entries and ours. **No contract bump.** No change to core/journal/receipt/contract.
+- **CI:** run `37226832570` on `d46982e` — success both legs (82 files each; Postgres 17 as pos_app:
+  role-separation 108 tests, "pos_app refused 76/76, legitimate 22/22"; real-sale incl. AC-30 "Uden Løg").
+- **Review:** **PASS** — unit review PASS-WITH-NOTES on `a9e30e2` (no §1 finding, D-383), integration
+  review of the merge + renumber PASS-WITH-NOTES on `0999451`, cleanup `d46982e` PASS.
+- **Verify:** **PASS-WITH-NOTES** on `a9e30e2` (143/144 real-service checks; the 1 was the verifier's
+  script) — real "Uden Løg" sale's receipt byte-identical after rename + short-label edits. Since then:
+  merges of main, the renumber and comments only (DDL/grants byte-identical, reviewed).
+- **Driver notes:** CLAUDE.md says "migrations through `0006`" → `0007` when this merges.
 
 ## For the driver
-- **Item 3 is NOT down to U-C5.** Remaining after U-C5: **U-C7** (additive migration
+- **CLAUDE.md** says "migrations through `0005`" — bump when U-C7's `…_catalogue_presentation` merges.
+- **R-9/R-10 checked:** no catalogue worktree has a `node_modules` junction; no unit branch carries
+  DECISIONS edits since D-169 (U-C1, already merged).
+- **Item 3 is NOT complete with U-C5 merged.** Remaining: **U-C7** (additive migration
   `0006_catalogue_presentation` + setters + till-view fields — proto FINDINGS reconciliation,
   RECONCILE-PROTO.md, D-373…D-381) and **U-C6** (Danish owner UI + preview, KR1.3 T1–T4 verifier run =
-  AC-22/AC-25, item 3's actual goal). U-C7's migration is provisionally `0006`; if `saft` lands one
-  first, renumber at integration. Item 4 can consume today's till view; U-C7 adds fields additively.
+  AC-22/AC-25, item 3's actual goal). `saft`'s `0006` is on main; U-C7 renames to **`0007`** on
+  its branch (D-384) — no contract bump from U-C7. Item 4 can consume today's till view; U-C7 adds fields additively.
 - **Integration order (suggested):** U-C1 and U-C3 are on main (e089b40). Next: **U-C4 `a067293`**, which
   contains U-C2 — U-C2's own READY entry needs no separate merge if U-C4 goes in. U-C5 (admin shell) is next and is
   built on U-C4. **Item 4 can open once U-C4 merges** (LANES §5: "when catalogue's first build unit

@@ -8,7 +8,9 @@
  *
  *  * `description` is CURRENT, not historical: the product name and the variant's axis values joined
  *    by `", "` (archived values included, so an archived variant still reads as what it was), or the
- *    option's name. Names have no history (D-162, D-167); each sold line keeps its own snapshot.
+ *    option's `receiptName` (`receiptNameFor`: "Uden " + name in a removal group, else the name), the
+ *    same text the till view hands item 4 (D-379). A short label never appears here (D-378). Names
+ *    have no history (D-162, D-167); each sold line keeps its own snapshot.
  *  * `categoryId` / `artGroupId` are the product's CURRENT category (a moved product reports its new
  *    one); both are `null` for an option, which belongs to no category.
  *  * `createdAt` is the row's own `created_at` (item 16 renders `dateOfEntry` from it).
@@ -21,7 +23,8 @@
  */
 import type { Db } from '../db/port';
 import { isUuid } from './categories';
-import type { ArticleRow } from './types';
+import { receiptNameFor } from './presentation';
+import type { ArticleRow, GroupPresentation } from './types';
 
 interface VariantArticleDbRow {
   art_id: string;
@@ -34,7 +37,13 @@ interface VariantArticleDbRow {
   created_at: Date;
   archived: boolean;
 }
-interface OptionArticleDbRow { art_id: string; name: string; created_at: Date; archived: boolean }
+interface OptionArticleDbRow {
+  art_id: string;
+  name: string;
+  presentation: GroupPresentation;
+  created_at: Date;
+  archived: boolean;
+}
 
 export async function listArticles(db: Db, companyId: string): Promise<ArticleRow[]> {
   if (!isUuid(companyId)) return [];
@@ -55,8 +64,9 @@ export async function listArticles(db: Db, companyId: string): Promise<ArticleRo
     [companyId],
   );
   const options = await db.query<OptionArticleDbRow>(
-    `SELECT o.art_id, o.name, o.created_at, (o.archived_at IS NOT NULL) AS archived
+    `SELECT o.art_id, o.name, g.presentation, o.created_at, (o.archived_at IS NOT NULL) AS archived
        FROM catalogue_modifier_option o
+       JOIN catalogue_modifier_group g ON g.company_id = o.company_id AND g.id = o.group_id
       WHERE o.company_id = $1
       ORDER BY o.created_at, o.art_id`,
     [companyId],
@@ -75,7 +85,7 @@ export async function listArticles(db: Db, companyId: string): Promise<ArticleRo
     ...options.map((o): ArticleRow => ({
       artId: o.art_id,
       kind: 'option',
-      description: o.name,
+      description: receiptNameFor(o.presentation, o.name),
       categoryId: null,
       artGroupId: null,
       createdAt: o.created_at,
