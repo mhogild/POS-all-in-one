@@ -1,0 +1,1600 @@
+{
+  "companyId": "018f7b00-00c1-7000-8000-00000000000a",
+  "currency": "DKK",
+  "categories": [
+    {
+      "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+      "artGroupId": "Gd85f540f9d8f42f5992dbcc973e1c127",
+      "name": "Varme drikke",
+      "products": [
+        {
+          "productId": "ecce8d62-3263-48b2-b297-03c941056c54",
+          "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+          "name": "Espresso",
+          "variants": [
+            {
+              "variantId": "3f8c9b4a-ed04-4f41-9497-3b06ffae8766",
+              "productId": "ecce8d62-3263-48b2-b297-03c941056c54",
+              "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+              "artGroupId": "Gd85f540f9d8f42f5992dbcc973e1c127",
+              "artId": "Vfe5e16faafd44eba9ad7362b98585d3e",
+              "description": "Espresso",
+              "axisValues": [],
+              "unitPriceInclMinor": "2800",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": null,
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "3f8c9b4a-ed04-4f41-9497-3b06ffae8766",
+          "basePriceInclMinor": "2800"
+        },
+        {
+          "productId": "4e278e8b-fd6a-4a6e-8e67-2c4a863270bf",
+          "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+          "name": "Dobbelt espresso",
+          "variants": [
+            {
+              "variantId": "b2285005-53d0-4467-9c8c-a6e44b694dd9",
+              "productId": "4e278e8b-fd6a-4a6e-8e67-2c4a863270bf",
+              "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+              "artGroupId": "Gd85f540f9d8f42f5992dbcc973e1c127",
+              "artId": "V816c392c75014e1d9eba4311c2724dc0",
+              "description": "Dobbelt espresso",
+              "axisValues": [],
+              "unitPriceInclMinor": "3400",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": "Dbl. espresso",
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "b2285005-53d0-4467-9c8c-a6e44b694dd9",
+          "basePriceInclMinor": "3400"
+        },
+        {
+          "productId": "8e0df008-aba9-4b7d-af8a-1b0f5be3b344",
+          "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+          "name": "Cappuccino",
+          "variants": [
+            {
+              "variantId": "aa33367d-9d58-4af3-a045-365e64c7b911",
+              "productId": "8e0df008-aba9-4b7d-af8a-1b0f5be3b344",
+              "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+              "artGroupId": "Gd85f540f9d8f42f5992dbcc973e1c127",
+              "artId": "Vecebdb1ffbe5480cafd8bff8edef05e2",
+              "description": "Cappuccino",
+              "axisValues": [],
+              "unitPriceInclMinor": "3800",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [
+            {
+              "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+              "name": "Mælk",
+              "min": 1,
+              "max": 1,
+              "options": [
+                {
+                  "optionId": "351706ee-7e64-4ff0-90d4-fdea0753a75a",
+                  "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+                  "artId": "M903c0946979b41968f620a35cf60e656",
+                  "name": "Sødmælk",
+                  "deltaInclMinor": "0",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Sødmælk"
+                },
+                {
+                  "optionId": "f71f7b7c-b0b8-4ac2-9708-4c6b992a1ec1",
+                  "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+                  "artId": "M76e8f554ca6d4efab6bfeb6fb85585a5",
+                  "name": "Havre",
+                  "deltaInclMinor": "500",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Havre"
+                },
+                {
+                  "optionId": "0718757b-0d05-4aa3-82fe-5e40155025fa",
+                  "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+                  "artId": "M7c3454b5730842249856a1c4b8407b62",
+                  "name": "Soja",
+                  "deltaInclMinor": "500",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Soja"
+                }
+              ],
+              "kind": "modifier",
+              "presentation": "standard",
+              "select": "single",
+              "required": true,
+              "defaultOptionIds": [
+                "351706ee-7e64-4ff0-90d4-fdea0753a75a"
+              ]
+            }
+          ],
+          "shortLabel": null,
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "aa33367d-9d58-4af3-a045-365e64c7b911",
+          "basePriceInclMinor": "3800"
+        },
+        {
+          "productId": "4e1c5ac2-43a1-4d4a-a040-bbc343bece66",
+          "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+          "name": "Caffè latte",
+          "variants": [
+            {
+              "variantId": "e5e2bc87-afa9-4c2a-927a-c9829d144351",
+              "productId": "4e1c5ac2-43a1-4d4a-a040-bbc343bece66",
+              "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+              "artGroupId": "Gd85f540f9d8f42f5992dbcc973e1c127",
+              "artId": "Vdf24c618536541a0a398ff82df78e3f8",
+              "description": "Caffè latte, Lille",
+              "axisValues": [
+                "Lille"
+              ],
+              "unitPriceInclMinor": "4000",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": [
+                "1c0a7333-a31c-4462-9b03-a74ad5543cae"
+              ]
+            },
+            {
+              "variantId": "c7376dde-2d46-4e8c-b1ee-84e35e6577ea",
+              "productId": "4e1c5ac2-43a1-4d4a-a040-bbc343bece66",
+              "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+              "artGroupId": "Gd85f540f9d8f42f5992dbcc973e1c127",
+              "artId": "V0b3d20ba32a64292a83c323fc4ad2a5a",
+              "description": "Caffè latte, Stor",
+              "axisValues": [
+                "Stor"
+              ],
+              "unitPriceInclMinor": "4800",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": [
+                "e666a09f-7217-40c6-9660-85db5a030630"
+              ]
+            }
+          ],
+          "modifierGroups": [
+            {
+              "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+              "name": "Mælk",
+              "min": 1,
+              "max": 1,
+              "options": [
+                {
+                  "optionId": "351706ee-7e64-4ff0-90d4-fdea0753a75a",
+                  "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+                  "artId": "M903c0946979b41968f620a35cf60e656",
+                  "name": "Sødmælk",
+                  "deltaInclMinor": "0",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Sødmælk"
+                },
+                {
+                  "optionId": "f71f7b7c-b0b8-4ac2-9708-4c6b992a1ec1",
+                  "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+                  "artId": "M76e8f554ca6d4efab6bfeb6fb85585a5",
+                  "name": "Havre",
+                  "deltaInclMinor": "500",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Havre"
+                },
+                {
+                  "optionId": "0718757b-0d05-4aa3-82fe-5e40155025fa",
+                  "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+                  "artId": "M7c3454b5730842249856a1c4b8407b62",
+                  "name": "Soja",
+                  "deltaInclMinor": "500",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Soja"
+                }
+              ],
+              "kind": "modifier",
+              "presentation": "standard",
+              "select": "single",
+              "required": true,
+              "defaultOptionIds": [
+                "351706ee-7e64-4ff0-90d4-fdea0753a75a"
+              ]
+            },
+            {
+              "groupId": "c3640840-519e-4b44-8a76-f5cda0d356e3",
+              "name": "Ekstra",
+              "min": 0,
+              "max": null,
+              "options": [
+                {
+                  "optionId": "f53c5de1-0b79-49c6-a1fb-7fba0ae64f4c",
+                  "groupId": "c3640840-519e-4b44-8a76-f5cda0d356e3",
+                  "artId": "M72bed202e50c4b6884becef117d9faea",
+                  "name": "Ekstra shot",
+                  "deltaInclMinor": "600",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Ekstra shot"
+                },
+                {
+                  "optionId": "83ad966b-8311-43bf-b9f7-9176e420eb06",
+                  "groupId": "c3640840-519e-4b44-8a76-f5cda0d356e3",
+                  "artId": "M91608866cf684c23aef84629a668666d",
+                  "name": "Vaniljesirup",
+                  "deltaInclMinor": "500",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Vaniljesirup"
+                },
+                {
+                  "optionId": "c45f9812-456c-4fff-8695-c6b0e574e49a",
+                  "groupId": "c3640840-519e-4b44-8a76-f5cda0d356e3",
+                  "artId": "M0fe0e9ce927c4b87ab584d2c024275a2",
+                  "name": "Karamelsirup",
+                  "deltaInclMinor": "500",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Karamelsirup"
+                }
+              ],
+              "kind": "modifier",
+              "presentation": "standard",
+              "select": "multi",
+              "required": false,
+              "defaultOptionIds": []
+            }
+          ],
+          "shortLabel": null,
+          "available": true,
+          "axes": [
+            {
+              "kind": "variant",
+              "axisId": "6d064013-30de-4eb6-8a6c-90feb324f40a",
+              "name": "Størrelse",
+              "position": 1,
+              "values": [
+                {
+                  "valueId": "1c0a7333-a31c-4462-9b03-a74ad5543cae",
+                  "name": "Lille",
+                  "shortLabel": null,
+                  "isDefault": true
+                },
+                {
+                  "valueId": "e666a09f-7217-40c6-9660-85db5a030630",
+                  "name": "Stor",
+                  "shortLabel": null,
+                  "isDefault": false
+                }
+              ]
+            }
+          ],
+          "defaultVariantId": "e5e2bc87-afa9-4c2a-927a-c9829d144351",
+          "basePriceInclMinor": "4000"
+        },
+        {
+          "productId": "d6224160-b8c5-42f4-a88e-b82a8d5ba24d",
+          "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+          "name": "Flat white",
+          "variants": [
+            {
+              "variantId": "31b047cd-a82f-4490-842a-4b4ab35a6547",
+              "productId": "d6224160-b8c5-42f4-a88e-b82a8d5ba24d",
+              "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+              "artGroupId": "Gd85f540f9d8f42f5992dbcc973e1c127",
+              "artId": "V0441bb363c1b4d79b2fb1f0f01f3c16e",
+              "description": "Flat white",
+              "axisValues": [],
+              "unitPriceInclMinor": "4200",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [
+            {
+              "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+              "name": "Mælk",
+              "min": 1,
+              "max": 1,
+              "options": [
+                {
+                  "optionId": "351706ee-7e64-4ff0-90d4-fdea0753a75a",
+                  "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+                  "artId": "M903c0946979b41968f620a35cf60e656",
+                  "name": "Sødmælk",
+                  "deltaInclMinor": "0",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Sødmælk"
+                },
+                {
+                  "optionId": "f71f7b7c-b0b8-4ac2-9708-4c6b992a1ec1",
+                  "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+                  "artId": "M76e8f554ca6d4efab6bfeb6fb85585a5",
+                  "name": "Havre",
+                  "deltaInclMinor": "500",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Havre"
+                },
+                {
+                  "optionId": "0718757b-0d05-4aa3-82fe-5e40155025fa",
+                  "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+                  "artId": "M7c3454b5730842249856a1c4b8407b62",
+                  "name": "Soja",
+                  "deltaInclMinor": "500",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Soja"
+                }
+              ],
+              "kind": "modifier",
+              "presentation": "standard",
+              "select": "single",
+              "required": true,
+              "defaultOptionIds": [
+                "351706ee-7e64-4ff0-90d4-fdea0753a75a"
+              ]
+            }
+          ],
+          "shortLabel": null,
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "31b047cd-a82f-4490-842a-4b4ab35a6547",
+          "basePriceInclMinor": "4200"
+        },
+        {
+          "productId": "eff5be36-bff0-4738-aa8a-06b068c26af1",
+          "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+          "name": "Americano",
+          "variants": [
+            {
+              "variantId": "54957ca1-1ed8-4d8a-ac87-2224a0e1fb33",
+              "productId": "eff5be36-bff0-4738-aa8a-06b068c26af1",
+              "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+              "artGroupId": "Gd85f540f9d8f42f5992dbcc973e1c127",
+              "artId": "Ve9c8645cd2ba4c64942dcca923745ab7",
+              "description": "Americano, Lille",
+              "axisValues": [
+                "Lille"
+              ],
+              "unitPriceInclMinor": "3000",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": [
+                "825e8ca2-48a9-4153-8d64-d5ed2d169251"
+              ]
+            },
+            {
+              "variantId": "c8fea255-702b-4026-b9bc-e3d70b362209",
+              "productId": "eff5be36-bff0-4738-aa8a-06b068c26af1",
+              "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+              "artGroupId": "Gd85f540f9d8f42f5992dbcc973e1c127",
+              "artId": "Ve12ea29ac3854077977142926e4313fc",
+              "description": "Americano, Stor",
+              "axisValues": [
+                "Stor"
+              ],
+              "unitPriceInclMinor": "3600",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": [
+                "14d73ba2-41cc-4551-8022-3eb7e952ccdc"
+              ]
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": null,
+          "available": true,
+          "axes": [
+            {
+              "kind": "variant",
+              "axisId": "e9504723-4932-4537-ac2d-5030d8e3a3cb",
+              "name": "Størrelse",
+              "position": 1,
+              "values": [
+                {
+                  "valueId": "825e8ca2-48a9-4153-8d64-d5ed2d169251",
+                  "name": "Lille",
+                  "shortLabel": null,
+                  "isDefault": true
+                },
+                {
+                  "valueId": "14d73ba2-41cc-4551-8022-3eb7e952ccdc",
+                  "name": "Stor",
+                  "shortLabel": null,
+                  "isDefault": false
+                }
+              ]
+            }
+          ],
+          "defaultVariantId": "54957ca1-1ed8-4d8a-ac87-2224a0e1fb33",
+          "basePriceInclMinor": "3000"
+        },
+        {
+          "productId": "000f6601-59c0-403f-a8d2-9094088596ce",
+          "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+          "name": "Te",
+          "variants": [
+            {
+              "variantId": "ea634d9a-b6d5-4245-8c87-d8b2b0f0af9a",
+              "productId": "000f6601-59c0-403f-a8d2-9094088596ce",
+              "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+              "artGroupId": "Gd85f540f9d8f42f5992dbcc973e1c127",
+              "artId": "Vbbf26596bd994411849c5f654a142690",
+              "description": "Te",
+              "axisValues": [],
+              "unitPriceInclMinor": "2800",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": null,
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "ea634d9a-b6d5-4245-8c87-d8b2b0f0af9a",
+          "basePriceInclMinor": "2800"
+        },
+        {
+          "productId": "43cea714-2030-4289-988a-a8eb90190226",
+          "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+          "name": "Varm kakao",
+          "variants": [
+            {
+              "variantId": "97a26ad6-97d8-40dc-b5d0-8109cde087e1",
+              "productId": "43cea714-2030-4289-988a-a8eb90190226",
+              "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+              "artGroupId": "Gd85f540f9d8f42f5992dbcc973e1c127",
+              "artId": "V0109e7a4f3d84770aedddef2c57eb66f",
+              "description": "Varm kakao, Lille",
+              "axisValues": [
+                "Lille"
+              ],
+              "unitPriceInclMinor": "3500",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": [
+                "5c1c5e7c-7141-4816-be1a-f293ba9d4e3f"
+              ]
+            },
+            {
+              "variantId": "e3489bdf-6b17-4d3d-a13a-7f2afeb7ced6",
+              "productId": "43cea714-2030-4289-988a-a8eb90190226",
+              "categoryId": "a528ef1b-fb9b-4534-9006-182f29a878cf",
+              "artGroupId": "Gd85f540f9d8f42f5992dbcc973e1c127",
+              "artId": "V4acd5ca5501e429fa9b52916847b41bd",
+              "description": "Varm kakao, Stor",
+              "axisValues": [
+                "Stor"
+              ],
+              "unitPriceInclMinor": "4200",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": [
+                "c0a36a3f-269a-4d45-a165-9bc3ac80f7be"
+              ]
+            }
+          ],
+          "modifierGroups": [
+            {
+              "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+              "name": "Mælk",
+              "min": 1,
+              "max": 1,
+              "options": [
+                {
+                  "optionId": "351706ee-7e64-4ff0-90d4-fdea0753a75a",
+                  "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+                  "artId": "M903c0946979b41968f620a35cf60e656",
+                  "name": "Sødmælk",
+                  "deltaInclMinor": "0",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Sødmælk"
+                },
+                {
+                  "optionId": "f71f7b7c-b0b8-4ac2-9708-4c6b992a1ec1",
+                  "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+                  "artId": "M76e8f554ca6d4efab6bfeb6fb85585a5",
+                  "name": "Havre",
+                  "deltaInclMinor": "500",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Havre"
+                },
+                {
+                  "optionId": "0718757b-0d05-4aa3-82fe-5e40155025fa",
+                  "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+                  "artId": "M7c3454b5730842249856a1c4b8407b62",
+                  "name": "Soja",
+                  "deltaInclMinor": "500",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Soja"
+                }
+              ],
+              "kind": "modifier",
+              "presentation": "standard",
+              "select": "single",
+              "required": true,
+              "defaultOptionIds": [
+                "351706ee-7e64-4ff0-90d4-fdea0753a75a"
+              ]
+            }
+          ],
+          "shortLabel": null,
+          "available": true,
+          "axes": [
+            {
+              "kind": "variant",
+              "axisId": "e25b4dfa-bea2-4d4c-8b94-98ce556351e0",
+              "name": "Størrelse",
+              "position": 1,
+              "values": [
+                {
+                  "valueId": "5c1c5e7c-7141-4816-be1a-f293ba9d4e3f",
+                  "name": "Lille",
+                  "shortLabel": null,
+                  "isDefault": true
+                },
+                {
+                  "valueId": "c0a36a3f-269a-4d45-a165-9bc3ac80f7be",
+                  "name": "Stor",
+                  "shortLabel": null,
+                  "isDefault": false
+                }
+              ]
+            }
+          ],
+          "defaultVariantId": "97a26ad6-97d8-40dc-b5d0-8109cde087e1",
+          "basePriceInclMinor": "3500"
+        }
+      ],
+      "shortLabel": null
+    },
+    {
+      "categoryId": "a97e0528-2a44-4aaf-b91d-6967c5d8ca35",
+      "artGroupId": "Gbee25478f4984fae95d38ebac9a7dc43",
+      "name": "Kolde drikke",
+      "products": [
+        {
+          "productId": "8e6b328b-4d4c-42e7-9b14-a66c682f1665",
+          "categoryId": "a97e0528-2a44-4aaf-b91d-6967c5d8ca35",
+          "name": "Iskaffe",
+          "variants": [
+            {
+              "variantId": "701cf005-83f5-4b17-aa38-e1a69399d7f4",
+              "productId": "8e6b328b-4d4c-42e7-9b14-a66c682f1665",
+              "categoryId": "a97e0528-2a44-4aaf-b91d-6967c5d8ca35",
+              "artGroupId": "Gbee25478f4984fae95d38ebac9a7dc43",
+              "artId": "V6a6c23d33281484981dc503e227d7431",
+              "description": "Iskaffe",
+              "axisValues": [],
+              "unitPriceInclMinor": "4200",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [
+            {
+              "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+              "name": "Mælk",
+              "min": 1,
+              "max": 1,
+              "options": [
+                {
+                  "optionId": "351706ee-7e64-4ff0-90d4-fdea0753a75a",
+                  "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+                  "artId": "M903c0946979b41968f620a35cf60e656",
+                  "name": "Sødmælk",
+                  "deltaInclMinor": "0",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Sødmælk"
+                },
+                {
+                  "optionId": "f71f7b7c-b0b8-4ac2-9708-4c6b992a1ec1",
+                  "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+                  "artId": "M76e8f554ca6d4efab6bfeb6fb85585a5",
+                  "name": "Havre",
+                  "deltaInclMinor": "500",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Havre"
+                },
+                {
+                  "optionId": "0718757b-0d05-4aa3-82fe-5e40155025fa",
+                  "groupId": "9f488408-b0c7-4ee0-85f8-163608b45687",
+                  "artId": "M7c3454b5730842249856a1c4b8407b62",
+                  "name": "Soja",
+                  "deltaInclMinor": "500",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Soja"
+                }
+              ],
+              "kind": "modifier",
+              "presentation": "standard",
+              "select": "single",
+              "required": true,
+              "defaultOptionIds": [
+                "351706ee-7e64-4ff0-90d4-fdea0753a75a"
+              ]
+            },
+            {
+              "groupId": "c3640840-519e-4b44-8a76-f5cda0d356e3",
+              "name": "Ekstra",
+              "min": 0,
+              "max": null,
+              "options": [
+                {
+                  "optionId": "f53c5de1-0b79-49c6-a1fb-7fba0ae64f4c",
+                  "groupId": "c3640840-519e-4b44-8a76-f5cda0d356e3",
+                  "artId": "M72bed202e50c4b6884becef117d9faea",
+                  "name": "Ekstra shot",
+                  "deltaInclMinor": "600",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Ekstra shot"
+                },
+                {
+                  "optionId": "83ad966b-8311-43bf-b9f7-9176e420eb06",
+                  "groupId": "c3640840-519e-4b44-8a76-f5cda0d356e3",
+                  "artId": "M91608866cf684c23aef84629a668666d",
+                  "name": "Vaniljesirup",
+                  "deltaInclMinor": "500",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Vaniljesirup"
+                },
+                {
+                  "optionId": "c45f9812-456c-4fff-8695-c6b0e574e49a",
+                  "groupId": "c3640840-519e-4b44-8a76-f5cda0d356e3",
+                  "artId": "M0fe0e9ce927c4b87ab584d2c024275a2",
+                  "name": "Karamelsirup",
+                  "deltaInclMinor": "500",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Karamelsirup"
+                }
+              ],
+              "kind": "modifier",
+              "presentation": "standard",
+              "select": "multi",
+              "required": false,
+              "defaultOptionIds": []
+            }
+          ],
+          "shortLabel": null,
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "701cf005-83f5-4b17-aa38-e1a69399d7f4",
+          "basePriceInclMinor": "4200"
+        },
+        {
+          "productId": "42e07ab4-d61b-4317-8ba2-cfc23e227012",
+          "categoryId": "a97e0528-2a44-4aaf-b91d-6967c5d8ca35",
+          "name": "Hjemmelavet limonade",
+          "variants": [
+            {
+              "variantId": "49b830a7-ed44-4f71-a74a-98155c1fd138",
+              "productId": "42e07ab4-d61b-4317-8ba2-cfc23e227012",
+              "categoryId": "a97e0528-2a44-4aaf-b91d-6967c5d8ca35",
+              "artGroupId": "Gbee25478f4984fae95d38ebac9a7dc43",
+              "artId": "V804e96ca997a491eab32491f5074f75d",
+              "description": "Hjemmelavet limonade",
+              "axisValues": [],
+              "unitPriceInclMinor": "3500",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": "Limonade",
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "49b830a7-ed44-4f71-a74a-98155c1fd138",
+          "basePriceInclMinor": "3500"
+        },
+        {
+          "productId": "1015e036-f484-4291-a523-ce74d5bb0482",
+          "categoryId": "a97e0528-2a44-4aaf-b91d-6967c5d8ca35",
+          "name": "Appelsinjuice",
+          "variants": [
+            {
+              "variantId": "9309c25c-6974-437e-94db-89cd353b1bb4",
+              "productId": "1015e036-f484-4291-a523-ce74d5bb0482",
+              "categoryId": "a97e0528-2a44-4aaf-b91d-6967c5d8ca35",
+              "artGroupId": "Gbee25478f4984fae95d38ebac9a7dc43",
+              "artId": "V87cdf3057c5e40e2bb4bb595cdd4ffbc",
+              "description": "Appelsinjuice, Lille",
+              "axisValues": [
+                "Lille"
+              ],
+              "unitPriceInclMinor": "3000",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": [
+                "f799e6d5-ba85-4e98-bc3b-4217f30062a0"
+              ]
+            },
+            {
+              "variantId": "c702892e-769f-4243-8084-1b79d5ff62b3",
+              "productId": "1015e036-f484-4291-a523-ce74d5bb0482",
+              "categoryId": "a97e0528-2a44-4aaf-b91d-6967c5d8ca35",
+              "artGroupId": "Gbee25478f4984fae95d38ebac9a7dc43",
+              "artId": "V391eb64107e34a59b0b24304b1d3b070",
+              "description": "Appelsinjuice, Stor",
+              "axisValues": [
+                "Stor"
+              ],
+              "unitPriceInclMinor": "3800",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": [
+                "75a57aa5-ce38-417e-9aa5-0ce14765340d"
+              ]
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": null,
+          "available": true,
+          "axes": [
+            {
+              "kind": "variant",
+              "axisId": "f9a6db1a-d4ee-45e6-bd03-b63c40164552",
+              "name": "Størrelse",
+              "position": 1,
+              "values": [
+                {
+                  "valueId": "f799e6d5-ba85-4e98-bc3b-4217f30062a0",
+                  "name": "Lille",
+                  "shortLabel": null,
+                  "isDefault": true
+                },
+                {
+                  "valueId": "75a57aa5-ce38-417e-9aa5-0ce14765340d",
+                  "name": "Stor",
+                  "shortLabel": null,
+                  "isDefault": false
+                }
+              ]
+            }
+          ],
+          "defaultVariantId": "9309c25c-6974-437e-94db-89cd353b1bb4",
+          "basePriceInclMinor": "3000"
+        },
+        {
+          "productId": "bf418225-8153-4ac0-a329-b6c98d3e474a",
+          "categoryId": "a97e0528-2a44-4aaf-b91d-6967c5d8ca35",
+          "name": "Danskvand",
+          "variants": [
+            {
+              "variantId": "301166c0-0ec0-45b8-abf5-bbc75f8f24ad",
+              "productId": "bf418225-8153-4ac0-a329-b6c98d3e474a",
+              "categoryId": "a97e0528-2a44-4aaf-b91d-6967c5d8ca35",
+              "artGroupId": "Gbee25478f4984fae95d38ebac9a7dc43",
+              "artId": "Vdaea3805123f42adad2b30335b64d77a",
+              "description": "Danskvand",
+              "axisValues": [],
+              "unitPriceInclMinor": "2500",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": null,
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "301166c0-0ec0-45b8-abf5-bbc75f8f24ad",
+          "basePriceInclMinor": "2500"
+        },
+        {
+          "productId": "3cddbb8d-531f-4a0c-9d37-41a4684b3596",
+          "categoryId": "a97e0528-2a44-4aaf-b91d-6967c5d8ca35",
+          "name": "Cola",
+          "variants": [
+            {
+              "variantId": "32136dd2-d0e6-496e-9edb-85db8b990449",
+              "productId": "3cddbb8d-531f-4a0c-9d37-41a4684b3596",
+              "categoryId": "a97e0528-2a44-4aaf-b91d-6967c5d8ca35",
+              "artGroupId": "Gbee25478f4984fae95d38ebac9a7dc43",
+              "artId": "V50ce2b792ff44cfb84571b9c4c50327d",
+              "description": "Cola",
+              "axisValues": [],
+              "unitPriceInclMinor": "2800",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": null,
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "32136dd2-d0e6-496e-9edb-85db8b990449",
+          "basePriceInclMinor": "2800"
+        },
+        {
+          "productId": "02a64242-18d8-4724-89a4-2bfb6a259c44",
+          "categoryId": "a97e0528-2a44-4aaf-b91d-6967c5d8ca35",
+          "name": "Kombucha",
+          "variants": [
+            {
+              "variantId": "9b226bcd-26a7-4285-b05c-f97fc0ccbc0b",
+              "productId": "02a64242-18d8-4724-89a4-2bfb6a259c44",
+              "categoryId": "a97e0528-2a44-4aaf-b91d-6967c5d8ca35",
+              "artGroupId": "Gbee25478f4984fae95d38ebac9a7dc43",
+              "artId": "V08928f08723f431792b324acb827ae0f",
+              "description": "Kombucha",
+              "axisValues": [],
+              "unitPriceInclMinor": "3800",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": null,
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "9b226bcd-26a7-4285-b05c-f97fc0ccbc0b",
+          "basePriceInclMinor": "3800"
+        },
+        {
+          "productId": "3e8dc9fa-4ffc-45af-9ade-b68d0b33e788",
+          "categoryId": "a97e0528-2a44-4aaf-b91d-6967c5d8ca35",
+          "name": "Smoothie",
+          "variants": [
+            {
+              "variantId": "ee0a4086-dea4-455d-ad99-3fcb86a34ea1",
+              "productId": "3e8dc9fa-4ffc-45af-9ade-b68d0b33e788",
+              "categoryId": "a97e0528-2a44-4aaf-b91d-6967c5d8ca35",
+              "artGroupId": "Gbee25478f4984fae95d38ebac9a7dc43",
+              "artId": "V676d446a166942f096a49d6e4a8544d2",
+              "description": "Smoothie, Lille",
+              "axisValues": [
+                "Lille"
+              ],
+              "unitPriceInclMinor": "4500",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": [
+                "deb383b1-aead-45ee-8528-d44bc5e8592e"
+              ]
+            },
+            {
+              "variantId": "c415c859-4b0d-4e87-97d8-cd3ddac9ebdc",
+              "productId": "3e8dc9fa-4ffc-45af-9ade-b68d0b33e788",
+              "categoryId": "a97e0528-2a44-4aaf-b91d-6967c5d8ca35",
+              "artGroupId": "Gbee25478f4984fae95d38ebac9a7dc43",
+              "artId": "V19afba7e021642189e2358d4e0262c04",
+              "description": "Smoothie, Stor",
+              "axisValues": [
+                "Stor"
+              ],
+              "unitPriceInclMinor": "5500",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": [
+                "9eeba538-032a-4f88-8fa2-faea3b945bab"
+              ]
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": null,
+          "available": true,
+          "axes": [
+            {
+              "kind": "variant",
+              "axisId": "8ef2b3cc-45cb-43b2-abfc-8578315ef723",
+              "name": "Størrelse",
+              "position": 1,
+              "values": [
+                {
+                  "valueId": "deb383b1-aead-45ee-8528-d44bc5e8592e",
+                  "name": "Lille",
+                  "shortLabel": null,
+                  "isDefault": true
+                },
+                {
+                  "valueId": "9eeba538-032a-4f88-8fa2-faea3b945bab",
+                  "name": "Stor",
+                  "shortLabel": null,
+                  "isDefault": false
+                }
+              ]
+            }
+          ],
+          "defaultVariantId": "ee0a4086-dea4-455d-ad99-3fcb86a34ea1",
+          "basePriceInclMinor": "4500"
+        }
+      ],
+      "shortLabel": null
+    },
+    {
+      "categoryId": "acaded66-7fa5-4f41-9413-eceb48bc3121",
+      "artGroupId": "Gd5316f3a38b944c1a140be6361fdfbe5",
+      "name": "Kage",
+      "products": [
+        {
+          "productId": "819d5b75-8e0b-4683-b028-d0d67c4c2e6a",
+          "categoryId": "acaded66-7fa5-4f41-9413-eceb48bc3121",
+          "name": "Kanelsnegl",
+          "variants": [
+            {
+              "variantId": "b969c7a5-e0c7-44e4-96c3-c12f38787f80",
+              "productId": "819d5b75-8e0b-4683-b028-d0d67c4c2e6a",
+              "categoryId": "acaded66-7fa5-4f41-9413-eceb48bc3121",
+              "artGroupId": "Gd5316f3a38b944c1a140be6361fdfbe5",
+              "artId": "Va96c6835d79442918bdb30c857606dc5",
+              "description": "Kanelsnegl",
+              "axisValues": [],
+              "unitPriceInclMinor": "3200",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": null,
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "b969c7a5-e0c7-44e4-96c3-c12f38787f80",
+          "basePriceInclMinor": "3200"
+        },
+        {
+          "productId": "7ca9b554-8d5a-4acb-b751-c6d6e4ec3253",
+          "categoryId": "acaded66-7fa5-4f41-9413-eceb48bc3121",
+          "name": "Croissant",
+          "variants": [
+            {
+              "variantId": "e066656d-cc78-43f3-85a9-2e95cd246a3a",
+              "productId": "7ca9b554-8d5a-4acb-b751-c6d6e4ec3253",
+              "categoryId": "acaded66-7fa5-4f41-9413-eceb48bc3121",
+              "artGroupId": "Gd5316f3a38b944c1a140be6361fdfbe5",
+              "artId": "V5827b1a76b3e45e9a335efbb856bcc37",
+              "description": "Croissant",
+              "axisValues": [],
+              "unitPriceInclMinor": "2800",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": null,
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "e066656d-cc78-43f3-85a9-2e95cd246a3a",
+          "basePriceInclMinor": "2800"
+        },
+        {
+          "productId": "fdefe5aa-79d6-4dd5-9659-2c43ebefe069",
+          "categoryId": "acaded66-7fa5-4f41-9413-eceb48bc3121",
+          "name": "Chokoladekage",
+          "variants": [
+            {
+              "variantId": "4a3e9f18-24c1-4762-82eb-dada5f5402c9",
+              "productId": "fdefe5aa-79d6-4dd5-9659-2c43ebefe069",
+              "categoryId": "acaded66-7fa5-4f41-9413-eceb48bc3121",
+              "artGroupId": "Gd5316f3a38b944c1a140be6361fdfbe5",
+              "artId": "V732951c0733a48b4972ed13f8c74c219",
+              "description": "Chokoladekage",
+              "axisValues": [],
+              "unitPriceInclMinor": "4500",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": null,
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "4a3e9f18-24c1-4762-82eb-dada5f5402c9",
+          "basePriceInclMinor": "4500"
+        },
+        {
+          "productId": "13fad84b-dae1-44e0-945f-a429c0b31e14",
+          "categoryId": "acaded66-7fa5-4f41-9413-eceb48bc3121",
+          "name": "Gulerodskage",
+          "variants": [
+            {
+              "variantId": "a507d689-d68e-45ed-b724-43ec3f14ce4d",
+              "productId": "13fad84b-dae1-44e0-945f-a429c0b31e14",
+              "categoryId": "acaded66-7fa5-4f41-9413-eceb48bc3121",
+              "artGroupId": "Gd5316f3a38b944c1a140be6361fdfbe5",
+              "artId": "Ve98441ea4eda4d3a9ba9665fafb90c3d",
+              "description": "Gulerodskage",
+              "axisValues": [],
+              "unitPriceInclMinor": "4500",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": null,
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "a507d689-d68e-45ed-b724-43ec3f14ce4d",
+          "basePriceInclMinor": "4500"
+        },
+        {
+          "productId": "c929b4a7-b42b-47f3-917a-a6a020cb7c77",
+          "categoryId": "acaded66-7fa5-4f41-9413-eceb48bc3121",
+          "name": "Hindbærsnitte",
+          "variants": [
+            {
+              "variantId": "9c45e8b4-6ced-4017-8741-876d381f89b1",
+              "productId": "c929b4a7-b42b-47f3-917a-a6a020cb7c77",
+              "categoryId": "acaded66-7fa5-4f41-9413-eceb48bc3121",
+              "artGroupId": "Gd5316f3a38b944c1a140be6361fdfbe5",
+              "artId": "V0ba167df73e940519ea280140b6c0b0e",
+              "description": "Hindbærsnitte",
+              "axisValues": [],
+              "unitPriceInclMinor": "3500",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": null,
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "9c45e8b4-6ced-4017-8741-876d381f89b1",
+          "basePriceInclMinor": "3500"
+        },
+        {
+          "productId": "41eb4b6e-5b06-4834-9111-3565d005c568",
+          "categoryId": "acaded66-7fa5-4f41-9413-eceb48bc3121",
+          "name": "Cookie",
+          "variants": [
+            {
+              "variantId": "84f4e7a7-9ed8-459a-9d3d-7ba757ec5d36",
+              "productId": "41eb4b6e-5b06-4834-9111-3565d005c568",
+              "categoryId": "acaded66-7fa5-4f41-9413-eceb48bc3121",
+              "artGroupId": "Gd5316f3a38b944c1a140be6361fdfbe5",
+              "artId": "V0c9fd5fc84414ebb9e42cfbe7a68256e",
+              "description": "Cookie",
+              "axisValues": [],
+              "unitPriceInclMinor": "2200",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": null,
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "84f4e7a7-9ed8-459a-9d3d-7ba757ec5d36",
+          "basePriceInclMinor": "2200"
+        },
+        {
+          "productId": "24377bdd-44ee-4a81-83a4-2b3a82a6c8ad",
+          "categoryId": "acaded66-7fa5-4f41-9413-eceb48bc3121",
+          "name": "Brownie",
+          "variants": [
+            {
+              "variantId": "1299fc9a-d0f2-4efb-b3b7-13079a818051",
+              "productId": "24377bdd-44ee-4a81-83a4-2b3a82a6c8ad",
+              "categoryId": "acaded66-7fa5-4f41-9413-eceb48bc3121",
+              "artGroupId": "Gd5316f3a38b944c1a140be6361fdfbe5",
+              "artId": "V878860826a454bfeb5659e121cb2624a",
+              "description": "Brownie",
+              "axisValues": [],
+              "unitPriceInclMinor": "3200",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": null,
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "1299fc9a-d0f2-4efb-b3b7-13079a818051",
+          "basePriceInclMinor": "3200"
+        },
+        {
+          "productId": "fafb99b2-f1dd-4736-bd84-423900f7e0e7",
+          "categoryId": "acaded66-7fa5-4f41-9413-eceb48bc3121",
+          "name": "Bolle med smør",
+          "variants": [
+            {
+              "variantId": "99fa586c-aace-4bfc-8c09-a7176e05e156",
+              "productId": "fafb99b2-f1dd-4736-bd84-423900f7e0e7",
+              "categoryId": "acaded66-7fa5-4f41-9413-eceb48bc3121",
+              "artGroupId": "Gd5316f3a38b944c1a140be6361fdfbe5",
+              "artId": "V7ecc516aa2644958b962a3351ce923ca",
+              "description": "Bolle med smør",
+              "axisValues": [],
+              "unitPriceInclMinor": "2500",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": null,
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "99fa586c-aace-4bfc-8c09-a7176e05e156",
+          "basePriceInclMinor": "2500"
+        }
+      ],
+      "shortLabel": null
+    },
+    {
+      "categoryId": "4245a1ed-a263-4fbf-a02c-65012aa4a589",
+      "artGroupId": "G26905c198104424f90f01ea349d649c5",
+      "name": "Frokost",
+      "products": [
+        {
+          "productId": "b76fb407-9340-4b78-b755-53cd54f20d37",
+          "categoryId": "4245a1ed-a263-4fbf-a02c-65012aa4a589",
+          "name": "Sandwich med kylling",
+          "variants": [
+            {
+              "variantId": "6a8a2e18-4db6-463f-b6f7-ab138ab81bac",
+              "productId": "b76fb407-9340-4b78-b755-53cd54f20d37",
+              "categoryId": "4245a1ed-a263-4fbf-a02c-65012aa4a589",
+              "artGroupId": "G26905c198104424f90f01ea349d649c5",
+              "artId": "V6280f7667c1e4cad9c90c540effd273b",
+              "description": "Sandwich med kylling",
+              "axisValues": [],
+              "unitPriceInclMinor": "8500",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [
+            {
+              "groupId": "ad126d33-2340-48af-b63b-4b0b03542a5f",
+              "name": "Uden",
+              "min": 0,
+              "max": null,
+              "options": [
+                {
+                  "optionId": "79250a4c-af19-4281-96dc-8c64ba8f04d1",
+                  "groupId": "ad126d33-2340-48af-b63b-4b0b03542a5f",
+                  "artId": "Mb78e666334d649a7b0bcb835c426062a",
+                  "name": "Løg",
+                  "deltaInclMinor": "0",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Uden Løg"
+                },
+                {
+                  "optionId": "5cdd1818-e7c0-4daa-98ad-0ea7ee21109a",
+                  "groupId": "ad126d33-2340-48af-b63b-4b0b03542a5f",
+                  "artId": "Ma9b3d9730a234abb8423c705cd28521a",
+                  "name": "Tomat",
+                  "deltaInclMinor": "0",
+                  "shortLabel": null,
+                  "available": true,
+                  "receiptName": "Uden Tomat"
+                }
+              ],
+              "kind": "modifier",
+              "presentation": "removal",
+              "select": "multi",
+              "required": false,
+              "defaultOptionIds": []
+            }
+          ],
+          "shortLabel": "Kylling",
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "6a8a2e18-4db6-463f-b6f7-ab138ab81bac",
+          "basePriceInclMinor": "8500"
+        },
+        {
+          "productId": "00cf0f86-b2b9-4987-8091-d58bac635cc7",
+          "categoryId": "4245a1ed-a263-4fbf-a02c-65012aa4a589",
+          "name": "Sandwich med laks",
+          "variants": [
+            {
+              "variantId": "7c32a527-490d-4ce7-bc4c-973bb72faed8",
+              "productId": "00cf0f86-b2b9-4987-8091-d58bac635cc7",
+              "categoryId": "4245a1ed-a263-4fbf-a02c-65012aa4a589",
+              "artGroupId": "G26905c198104424f90f01ea349d649c5",
+              "artId": "Vcb5c287502bb494d9c5fee8f6afa755a",
+              "description": "Sandwich med laks",
+              "axisValues": [],
+              "unitPriceInclMinor": "9500",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": "Laks",
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "7c32a527-490d-4ce7-bc4c-973bb72faed8",
+          "basePriceInclMinor": "9500"
+        },
+        {
+          "productId": "334ba0e5-b8b3-4b03-b1e0-773b4dfc9060",
+          "categoryId": "4245a1ed-a263-4fbf-a02c-65012aa4a589",
+          "name": "Vegetarsandwich",
+          "variants": [
+            {
+              "variantId": "d0b36023-e257-4d97-b70c-2e5ffbd6e91b",
+              "productId": "334ba0e5-b8b3-4b03-b1e0-773b4dfc9060",
+              "categoryId": "4245a1ed-a263-4fbf-a02c-65012aa4a589",
+              "artGroupId": "G26905c198104424f90f01ea349d649c5",
+              "artId": "V49761562a9bb425e9a414674062e250d",
+              "description": "Vegetarsandwich",
+              "axisValues": [],
+              "unitPriceInclMinor": "7900",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": "Vegetar",
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "d0b36023-e257-4d97-b70c-2e5ffbd6e91b",
+          "basePriceInclMinor": "7900"
+        },
+        {
+          "productId": "c78660b1-2d96-470b-bc80-2eb72975aa60",
+          "categoryId": "4245a1ed-a263-4fbf-a02c-65012aa4a589",
+          "name": "Dagens suppe",
+          "variants": [
+            {
+              "variantId": "53f66831-e502-4c96-8d74-100cf92c96a2",
+              "productId": "c78660b1-2d96-470b-bc80-2eb72975aa60",
+              "categoryId": "4245a1ed-a263-4fbf-a02c-65012aa4a589",
+              "artGroupId": "G26905c198104424f90f01ea349d649c5",
+              "artId": "V567ab21b6e41477185d2ba2ade393cc8",
+              "description": "Dagens suppe",
+              "axisValues": [],
+              "unitPriceInclMinor": "7500",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": null,
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "53f66831-e502-4c96-8d74-100cf92c96a2",
+          "basePriceInclMinor": "7500"
+        },
+        {
+          "productId": "798dba37-7d0e-443f-851d-740144225538",
+          "categoryId": "4245a1ed-a263-4fbf-a02c-65012aa4a589",
+          "name": "Salat",
+          "variants": [
+            {
+              "variantId": "eff8f4e9-3b1f-4f75-a742-53ee400773aa",
+              "productId": "798dba37-7d0e-443f-851d-740144225538",
+              "categoryId": "4245a1ed-a263-4fbf-a02c-65012aa4a589",
+              "artGroupId": "G26905c198104424f90f01ea349d649c5",
+              "artId": "Vf42029fdf06f4e838527623ae4c01a96",
+              "description": "Salat, Lille",
+              "axisValues": [
+                "Lille"
+              ],
+              "unitPriceInclMinor": "6500",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": [
+                "79c8abc5-d311-402b-982f-8bd9335d7611"
+              ]
+            },
+            {
+              "variantId": "051cac57-b761-4de1-9af2-745b37bc16c0",
+              "productId": "798dba37-7d0e-443f-851d-740144225538",
+              "categoryId": "4245a1ed-a263-4fbf-a02c-65012aa4a589",
+              "artGroupId": "G26905c198104424f90f01ea349d649c5",
+              "artId": "V972cfef6b44e4839b68f304a74132065",
+              "description": "Salat, Stor",
+              "axisValues": [
+                "Stor"
+              ],
+              "unitPriceInclMinor": "8900",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": [
+                "24c51158-6838-4f0c-96fb-a80792cc3f5a"
+              ]
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": null,
+          "available": true,
+          "axes": [
+            {
+              "kind": "variant",
+              "axisId": "b3db83c1-a802-476f-b606-7d9026d42278",
+              "name": "Størrelse",
+              "position": 1,
+              "values": [
+                {
+                  "valueId": "79c8abc5-d311-402b-982f-8bd9335d7611",
+                  "name": "Lille",
+                  "shortLabel": null,
+                  "isDefault": true
+                },
+                {
+                  "valueId": "24c51158-6838-4f0c-96fb-a80792cc3f5a",
+                  "name": "Stor",
+                  "shortLabel": null,
+                  "isDefault": false
+                }
+              ]
+            }
+          ],
+          "defaultVariantId": "eff8f4e9-3b1f-4f75-a742-53ee400773aa",
+          "basePriceInclMinor": "6500"
+        },
+        {
+          "productId": "0e4786f0-3a83-41f4-9aea-bba8058c0156",
+          "categoryId": "4245a1ed-a263-4fbf-a02c-65012aa4a589",
+          "name": "Tærte med salat",
+          "variants": [
+            {
+              "variantId": "d5ed3734-e648-4a79-b659-7e33327f29c7",
+              "productId": "0e4786f0-3a83-41f4-9aea-bba8058c0156",
+              "categoryId": "4245a1ed-a263-4fbf-a02c-65012aa4a589",
+              "artGroupId": "G26905c198104424f90f01ea349d649c5",
+              "artId": "V2a474da6ec6a41c3ad542f110ab7775c",
+              "description": "Tærte med salat",
+              "axisValues": [],
+              "unitPriceInclMinor": "7900",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": "Tærte",
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "d5ed3734-e648-4a79-b659-7e33327f29c7",
+          "basePriceInclMinor": "7900"
+        },
+        {
+          "productId": "a7dca05e-953f-4747-a6c9-3a2f672343b4",
+          "categoryId": "4245a1ed-a263-4fbf-a02c-65012aa4a589",
+          "name": "Avocadomad",
+          "variants": [
+            {
+              "variantId": "5cdf2753-1977-4e1f-bea7-8099c4edf75c",
+              "productId": "a7dca05e-953f-4747-a6c9-3a2f672343b4",
+              "categoryId": "4245a1ed-a263-4fbf-a02c-65012aa4a589",
+              "artGroupId": "G26905c198104424f90f01ea349d649c5",
+              "artId": "Vf829574b43594030b0951668c33c6d07",
+              "description": "Avocadomad",
+              "axisValues": [],
+              "unitPriceInclMinor": "8900",
+              "vatCode": "1",
+              "taxRule": {
+                "schemaVersion": 1,
+                "label": "Moms 25%",
+                "rateBasisPoints": "2500",
+                "vatCode": "1"
+              },
+              "axisValueIds": []
+            }
+          ],
+          "modifierGroups": [],
+          "shortLabel": null,
+          "available": true,
+          "axes": [],
+          "defaultVariantId": "5cdf2753-1977-4e1f-bea7-8099c4edf75c",
+          "basePriceInclMinor": "8900"
+        }
+      ],
+      "shortLabel": null
+    }
+  ]
+}
