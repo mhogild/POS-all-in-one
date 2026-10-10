@@ -213,7 +213,7 @@ describe(`U-4b · cross-tenant event ids (${LEG})`, () => {
        VALUES ($1, $2, $3, $4, $5)`,
       [other.register, other.company, other.location, '999.11111-Z', 'SN-9999'],
     );
-    await db.query('INSERT INTO employee (id, company_id, emp_id) VALUES ($1, $2, $3)', [
+    await db.query(`INSERT INTO employee (id, company_id, emp_id, first_name, sur_name) VALUES ($1, $2, $3, 'Test', 'Medarbejder-' || $3::text)`, [
       other.employee,
       other.company,
       '2001',

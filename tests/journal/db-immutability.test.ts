@@ -348,7 +348,7 @@ describe('AC-O4-1 — through a RAW handle, every §2.3 mutation form on every j
   });
 
   describe('AC-O4-4 — the trigger inventory is DERIVED from JOURNAL_TABLES', () => {
-    it('exactly two ALWAYS-enabled triggers per journal table, and none on any other table', async () => {
+    it('exactly two ALWAYS-enabled triggers per journal table, and on any other table only the declared ones', async () => {
       const rows = await db.query<{ relname: string; tgname: string; tgenabled: string }>(
         `SELECT c.relname, t.tgname, t.tgenabled::text AS tgenabled
            FROM pg_trigger t
@@ -357,12 +357,15 @@ describe('AC-O4-1 — through a RAW handle, every §2.3 mutation form on every j
           WHERE NOT t.tgisinternal AND n.nspname = 'public'`,
       );
       const actual = rows.map((r) => `${r.relname}|${r.tgname}|${r.tgenabled}`).sort();
-      const expected = JOURNAL_TABLES.flatMap((t) => [
+      const journal = JOURNAL_TABLES.flatMap((t) => [
         `${t}|${t}_append_only_row|A`,
         `${t}|${t}_append_only_stmt|A`,
-      ]).sort();
+      ]);
+      // The one non-journal trigger: item 5 S-U1a's employee immutability guard (D-463). Declared here
+      // by name, so any other trigger on any other table still goes red.
+      const expected = [...journal, 'employee|employee_immutable_columns|A'].sort();
       expect(actual).toEqual(expected);
-      expect(actual).toHaveLength(10);
+      expect(journal).toHaveLength(10);
     });
 
     it('the trigger function exists, once, in public', async () => {

@@ -53,7 +53,7 @@ export async function createTenant(
     companyId,
     'Main',
   ]);
-  await db.query(`INSERT INTO employee (id, company_id, emp_id, name) VALUES ($1, $2, $3, $4)`, [
+  await db.query(`INSERT INTO employee (id, company_id, emp_id, name, first_name, sur_name) VALUES ($1, $2, $3, $4, 'Test', 'Medarbejder-' || $3::text)`, [
     employeeId,
     companyId,
     empId,

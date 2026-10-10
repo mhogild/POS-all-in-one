@@ -9,7 +9,8 @@ the first one is item 2b's deliverable, drawn from the frozen event contract."* 
 behaviour and no migration, so no table or column changed · **re-checked against v1.10.0 (S-U-A)**
 (2026-10-04) — migration `0006` adds `company.tax_registration_country` and five tables, drawn in §3 ·
 **re-checked against v1.11.0 (S-U-6)** (2026-10-04) — migration `0008` makes `journal_event.saft_event_type`
-NOT NULL; no table or column added ·
+NOT NULL; no table or column added · **re-checked against the employee master-data migration (item 5,
+S-U1a; contract bump numbered at merge)** (2026-10-10) — `0009` adds four `employee` columns, drawn in §3 ·
 **checked against:** the schema `db/migrations/0001_event_core.sql`,
 `db/migrations/0002_saft_and_replay_corrections.sql`, `db/migrations/0003_journal_immutability.sql`,
 `db/migrations/0004_role_grants.sql` (neither adds a table or column),
@@ -18,7 +19,9 @@ NOT NULL; no table or column added ·
 `db/migrations/0007_catalogue_presentation.sql` (item 3, build unit U-C7; new catalogue columns, drawn
 in §7) and
 `db/migrations/0008_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6; one `SET NOT
-NULL`, noted on `journal_event` below) build together, as they actually stand.
+NULL`, noted on `journal_event` below) and
+`db/migrations/0009_employee_master_data.sql` (item 5, build unit S-U1a; four `employee` columns, one
+trigger, a column-level UPDATE grant; drawn in §3) build together, as they actually stand.
 
 > **This file is machine-checked.** `tests/compliance/field-contract.test.ts` parses **every**
 > migration, applies each later `ALTER TABLE` to the tables `0001` creates, and asserts:
@@ -263,11 +266,15 @@ erDiagram
     }
 
     EMPLOYEE {
-        uuid        id         PK ""
-        uuid        company_id FK ""
-        text        emp_id        "SAF-T empID. One of the 11 signed fields. UNIQUE(company_id, emp_id). Field-safe CHECK since 0002 §7"
-        text        name          "nullable - see the SAF-T employee gap"
-        timestamptz created_at    ""
+        uuid        id             PK "immutable (employee master-data trigger)"
+        uuid        company_id     FK "immutable"
+        text        emp_id            "SAF-T empID. One of the 11 signed fields. UNIQUE(company_id, emp_id). Field-safe CHECK since 0002 §7. Immutable"
+        text        name              "nullable. DEPRECATED - never written by src/staff, immutable, not UPDATE-able by pos_app (D-454)"
+        timestamptz created_at        "SAF-T dateOfEntry/timeOfEntry, rendered Europe/Copenhagen (D-450). Immutable"
+        text        first_name        "SAF-T firstName (String50). NOT NULL, no default. CHECK 1..50 chars"
+        text        sur_name          "SAF-T surName (String100). NOT NULL, no default. CHECK 1..100 chars"
+        text        role              "NOT NULL DEFAULT staff. CHECK staff or manager. A label only, authorises nothing (D-452)"
+        timestamptz deactivated_at    "nullable. One-way - set once, never cleared or moved (D-453, D-463)"
     }
 
     SIGNING_KEY {
@@ -377,6 +384,17 @@ erDiagram
 
 **`cash_register` carries two identifiers and they are never collapsed** (J-06 (a) and (b)).
 `register_id` is signed; `system_serial_number` is not. Two values, two obligations, two lifetimes.
+
+**The employee master data (item 5, build unit S-U1a).** `db/migrations/0009_employee_master_data.sql`
+adds `first_name` and `sur_name` (NOT NULL, no default: a database already holding an employee row refuses
+the migration rather than receive a fabricated name, D-451), `role` (`staff` | `manager`, default `staff`,
+a label only until the PIN/authority design is approved) and `deactivated_at` (D-453; the application never
+deletes an employee). `created_at` is the SAF-T entry instant (D-450). An `ENABLE ALWAYS` trigger,
+`employee_immutable_columns`, refuses any change to `id`, `company_id`, `emp_id`, `created_at` or the
+deprecated `name`, and any change to a non-NULL `deactivated_at` (D-463). `pos_app`'s UPDATE on `employee`
+is column-level: `first_name`, `sur_name`, `role`, `deactivated_at` only (D-455). On Postgres the identity
+columns are therefore refused to `pos_app` by privilege; on a PGlite till by the trigger only, which the
+single superuser can drop (D-186). No relationship moves.
 
 **The SAF-T master data (item 16, build unit S-U-A).** `db/migrations/0006_saft_master_data.sql` adds
 one nullable column, `company.tax_registration_country`, and five tables: `company_address`,
@@ -499,7 +517,9 @@ Named so the gap is visible rather than discovered:
   `articles` exists (§7: `catalogue_variant.art_id` and `catalogue_modifier_option.art_id`, item 3);
   reading it into the export is item 16's adapter A-U-1. `vatCodeDetails` is writer-synthesised from
   the lines' tax rules (D-199). The rest are recorded in the sufficiency proof with their dispositions.
-* **No employee first name, surname or entry timestamp** (F-6) — item 5's, with an S-3 check first.
+* **No employee names in an export yet** (F-6). Since item 5's S-U1a the columns exist (§3); the export
+  does not read them until lane saft's S-U-5, and the first real employee record waits on the human's S-3
+  (D-196).
 * **No backup posture, and no GRANTs or role separation on PGlite tills** — SPEC **O-4**'s remaining
   residue (bogføringsloven § 15 nr. 1–2), sequenced before Milestone 1 exits. For the protected set
   above: **Postgres (CI today; any future server deployment):** the application connects as `pos_app`, which holds only `SELECT, INSERT` on the five journal tables, so UPDATE/DELETE/TRUNCATE are refused by privilege (`42501`) before the `ENABLE ALWAYS` triggers (migration `0003`, `P0001`) are reached. Those triggers refuse every principal that does hold the privilege. `pos_app` is neither owner nor superuser, so it cannot disable or drop the triggers, replace the function, drop the tables or set `session_replication_role`, and the app refuses to start as the owner or a superuser. **Still able to bypass:** the owner role `pos_owner` (through the migration login) and any superuser. That is credential custody and operations (bogføringsloven § 15 nr. 1–2), not a database setting. **PGlite offline tills:** the database is single-user and that user is a superuser, so role separation cannot apply. The control there is the O-4 triggers plus **detection** by the signature chain and receipt digest. That is a stated temporary control (D-186), not prevention. O-4 on the till is "partially closed by a temporary control", never "closed", until item 13 and the Danish-advisor question (with U15) answer it. The function and the ten triggers (`<table>_append_only_row` /
@@ -707,6 +727,10 @@ stand; nine columns drawn into §7's catalogue attribute blocks and §7's openin
 same commit. Brought up to
 `db/migrations/0008_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6, lane `saft`,
 2026-10-04): `journal_event.saft_event_type` noted NOT NULL in §2's diagram and in the `0008` change note; no
-table, column or relationship moved, the count stays at 31 and the diagram pin at five. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
+table, column or relationship moved, the count stays at 31 and the diagram pin at five. Brought up to
+`db/migrations/0009_employee_master_data.sql` (item 5, build unit S-U1a, lane `staff`, 2026-10-10; numbered at
+merge, LANES R-2): four `employee` columns drawn in §3's `EMPLOYEE` block with the immutability annotations,
+§3's employee paragraph and §6's F-6 bullet rewritten; no table or relationship moved, the count stays at 31
+and the diagram pin at five. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
 (`tools/authority/saf-t.zip`, read 2026-09-05) and **technical description v1.5.3** (March 2025,
 `tools/authority/technical-description-v153.pdf`, read 2026-09-05 with `pdftotext -raw`).
