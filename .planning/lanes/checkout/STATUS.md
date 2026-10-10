@@ -6,11 +6,11 @@
 - SPEC PASS (223cbc2). PLAN PASS (6236697, ba2732f). Decisions D-400…D-426. S-1 Q1 answered YES (D-421).
 - `main` 81f9eba (contract 1.13.0) merged into `lane/checkout` and the open unit branches.
 - **U-K2**: READY TO MERGE (below).
-- **U-K4a** till UI order entry (fake): `lane/checkout-k4a` @ 9e9ee8e — review **PASS** (round + fix pass); **verifier
-  running** (own real-browser smoke). Deferred to U-K4b's first commit: S4 remainder (edit-while-busy can leave the
-  sheet open → duplicate add) + a reduced-motion nit.
+- **U-K4a**: READY TO MERGE (below). Deferred to U-K4b (reviewed there): S4 remainder (edit-while-busy can leave the
+  sheet open → duplicate add), reduced-motion nit, three verifier nits (edit-mode toast wording, edit header unit
+  price, dimmed-tab contrast).
 - **S-K1 spike: PASS** (pre-final events replay byte-identically; export emits 13999 basics, no refusal; NULL
-  employee → existing gap F-7). **U-K3a** order session + events: `lane/checkout-k3a` @ 6574784 — **in review**.
+  employee → existing gap F-7). **U-K3a** order session + events: review PASS-with-fixes (D-427) — fixes being applied.
 - **U-K4b** tender/locked/receipt UI (fake): coding on `lane/checkout-k4b` (from U-K4a head).
 - **U-K6** artGroupID/ppu, payload v2, migration 0009 (shared; integrates alone): coding on `lane/checkout-k6`.
 - Next: U-K3b (finalise/receipt) after U-K3a review → U-K5a signer + dev boot → U-K5b HTTP (D-421).
@@ -33,8 +33,19 @@
     without echoing values.
   - Tests: `tests/checkout` 82/82 (with U-K1's), `tsc` clean, `lint:append-only` clean. **Full local suite not run**
     (memory). CI: none (billing) → **R-4a, PG17-unproven**.
-
-## For the driver
+- **U-K4a — till web UI, order entry, on the in-browser fake** · branch `lane/checkout-k4a` @ **9e9ee8e** (base U-K1
+  d1acfdd + merge of `main` 81f9eba) · planning branch `lane/checkout` (D-416, D-425, D-426).
+  - Files: `apps/till/**` only (new package `apps/till/web` with its own lockfile; `apps/till/shared/api.ts` = the
+    frozen `TillApi` contract). ~1 050 new source + ~410 test/e2e lines, ~850 lines CSS copied from the prototype, a
+    generated 1 600-line till-view fixture (D-425). No root package/lockfile/tsconfig change. Disjoint from U-K2.
+  - Review: **PASS** (one round PASS-with-fixes → fixes 15a6738..9e9ee8e → diff pass PASS; one should-fix remainder
+    deferred to U-K4b, named above).
+  - Verify: **VERIFIED** in real Chromium on the built page (127.0.0.1, 1180×820 + 1024×768): CSP `script-src 'self'`,
+    no console errors, no off-host requests; Caffè latte Stor + Havre = 53,00 → qty 2 = 106,00; remove/clear; blocked
+    taps give toast + pulse and change nothing; keyboard open/Escape restores focus; no inputs/void/employee/card
+    controls; axe 0 violations (all severities) in empty/sheet/basket at both viewports; no page scroll.
+  - Tests: web vitest 16/16, web tsc + root tsc clean, Playwright 4/4 (coder). **Web tests are not in CI** (own
+    package — see For the driver) → unproven in CI; no DB code, so PG17 is not relevant.
 - **Web tests are not in CI.** `apps/till/web` is its own package (D-416); CI runs only the root suite. Proposed CI step
   (when billing returns): `npm ci --prefix apps/till/web && npm test --prefix apps/till/web` (vitest; Playwright stays
   a local/verifier smoke). Shared `.github/workflows/*` — the driver's call.
