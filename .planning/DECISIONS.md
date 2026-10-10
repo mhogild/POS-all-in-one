@@ -4783,3 +4783,22 @@ question unasked until item 4 ends. Removing review rounds entirely — the gate
 - Porting v1.0.9's dash and duplicate-threshold fallbacks: they are unreachable for a counter that writes digits.
 **Reversal cost:** low. It is one check and one refusal code, a widening of `SaftRefusalRule`, and the contract bump is numbered at merge.
 **Confidence:** high on the refusal. Medium on how often the race happens: never measured, and it needs two registers within milliseconds of midnight in a window export.
+
+## D-314 · D-110 answered for the Z-report: `transaction_count` stays as built; the report shows sales and returns (by correction kind) separately
+**Date:** 2026-10-10 · **Phase:** plan (lane `saft` phase 3, Z-1, item 7 groundwork) · **Source:** BRIEF-PHASE3 unit 3; `.planning/z-report/PLAN.md` J-48 + review amendment ZA-2
+**Decided:** `proj_register_day_totals.transaction_count` keeps counting a correction as +1 (D-110 as built). The in-process Z-report shows:
+- `salesCount` (amntTp `C`);
+- `returnCount` (amntTp `D`, every correction), broken down by `correctionKind` (`full_cancellation` / `partial_refund`);
+- `journalTransactionCount`, which equals their sum and is cross-checked against the projection.
+
+Training and voided rows are excluded from takings and shown on their own lines (J-49). The report is flagged `provisional: true`. The statutory reading goes to the advisor as S5-11…S5-14:
+- does a return or storno count as a receipt?
+- gross or net?
+- void and training precedence;
+- calendar day versus since the last Z.
+**Because:** in this codebase every correction is amntTp `D` (CONTRACT:1276-1282), and the projection already filters out training and void (`project.ts:152,169`). Showing both counts answers either reading of D-110 without touching the projection, so V-1's byte-identical dump holds. Picking one "number of sales" now would be an S-5 reading.
+**Alternative not taken:**
+- Excluding corrections from the projection count, a rebuild that moves V-1 for no consumer.
+- A single count that hides the split.
+**Reversal cost:** cheap. This is an in-process report with no persisted format; the projections are untouched.
+**Confidence:** high on the shape. The statutory meaning is open (advisor).

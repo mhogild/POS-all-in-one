@@ -91,3 +91,14 @@ verbatim.
 - The rate travels as `rateBasisPoints`; `vatPerc` rendering belongs to the later `eventReport` writer.
 - 13009 (Z report) is **not** emitted. Returns are identified by `amnt_tp = 'D'`, never by 11xxx
   `predefinedBasicID`s (v1.5.3 p.60's "method 2"). No `1xxxx` value appears in code.
+
+## 9. Review amendments (2026-10-10, independent product-manager check: READY-WITH-AMENDMENTS — binding; win over anything above)
+- **ZA-1 (J-51).** Tender currency is keyed exactly as the projection keys it: `COALESCE(p.cur_code, t.currency)` (`project.ts:224,232`; CONTRACT:1166). AC-Z.6 gains a case: a tender in a foreign currency gives no false `projection-disagrees-with-journal`.
+- **ZA-2 (J-48).** `returns` gains a breakdown by `correctionKind` (`full_cancellation` / `partial_refund`, one GROUP BY). S5-11 is widened: is a full cancellation (storno) a "return", a void or a correction for the Z-report? Total counts are unchanged, so D-110's answer stands.
+- **ZA-3 (J-52).** The report carries sales, returns and net, and **does not label any of them** "gross revenue". Which figure is the statutory "gross revenue excluding returns" (v1.5.3 p.60) moves to S5-12; it is no longer called a stated requirement.
+- **ZA-4 (J-49).**
+  - "Training wins over void" is a presentation choice. It is listed in S5-13, together with how a **voided correction** should count (`correction.ts:196` accepts `voidTransaction`).
+  - AC-Z.4 gains a voided-correction fixture.
+- **ZA-5 (J-55).** The function takes a `DbDriver` and opens its own REPEATABLE READ read-only transaction, the same pattern as `recordCorrection` (CONTRACT:1266). It never joins a caller's transaction. A test covers the chosen signature.
+- **ZA-6 (AC-Z.9).** `businessDate` must be a real calendar date: `2026-02-30` is refused `invalid-business-date` before any query runs.
+- **Minor.** `corrects_transaction_id` / `correction_kind` live in **0001**:283-299, not 0002.
