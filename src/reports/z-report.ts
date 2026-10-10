@@ -122,7 +122,9 @@ export type ZReportErrorCode =
   | 'invalid-id'
   | 'projection-disagrees-with-journal'
   /** ZA-5: handed a transaction handle instead of a root driver. */
-  | 'needs-a-root-driver';
+  | 'needs-a-root-driver'
+  /** Z-2 (J-60): a report that is not `provisional: true, contentVersion: 1` is not serialised. */
+  | 'unsupported-content-version';
 
 export class ZReportError extends Error {
   constructor(
