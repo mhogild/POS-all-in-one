@@ -254,6 +254,8 @@ export function uuidv7(now?: () => number): string;
     - An option id that is in none of the product's groups maps to `UNKNOWN_OPTION`.
     - An option with `available: false` maps to `OPTION_UNAVAILABLE`. A product with `available: false` maps to
       `PRODUCT_UNAVAILABLE`.
+    - `validateModifierSelection`'s own `UNKNOWN_OPTION` also maps to `UNKNOWN_OPTION`. Every
+      `INVALID_SELECTION` carries the validator's `messageDa` as its `messageDa`, unchanged.
     - An unknown product maps to `UNKNOWN_PRODUCT`. A variant not emitted for the product, including a sparse
       tuple, maps to `UNKNOWN_VARIANT`.
   - **Non-negative money.** `unitPriceInclMinor` and every `deltaInclMinor` must be ≥ 0. Otherwise refuse with
@@ -596,19 +598,19 @@ export async function bootTill(): Promise<TillInstance>;
 - **The DB is in-memory, structurally (review nit).** This goes beyond the `NODE_ENV` denylist:
   - Boot calls `createPGliteDriver()`. That function takes no arguments, so it cannot be given a `dataDir`. A
     type test pins `Parameters<typeof createPGliteDriver>` to `[]`.
-  - A source scan of `apps/till/server/**` refuses `createDb`, `src/db/postgres`, `pg`, `dataDir`, `DATABASE_URL`
-    and `process.env`. The one exception is `NODE_ENV`, read once in `boot.ts`.
+  - A source scan refuses `createDb`, `src/db/postgres`, `pg`, `dataDir`, `DATABASE_URL` and `process.env`
+    in `apps/till/server/{boot,dev-key}.ts` and `src/checkout/**` (U-K5b's `static.ts` may read only the dist manifest's files, and `main.ts` may read only `TILL_PORT`; U-K5b's review re-checks this). The one exception is `NODE_ENV`, read once in `boot.ts`.
 - **Acceptance:**
   - The signer test copies `handle-bound-byId-does-not-see-the-finalisation-snapshot`'s method: a key row
     inserted inside `tx` is visible to the adapter's `byId`, and the recorded `signing_key_id` verifies.
   - Boot test: a boot plus one cash sale gives a stored receipt whose signature verifies against the dev
     certificate.
   - `bootTill` ignores `DATABASE_URL`.
-  - **The reviewer's five "crosses the line → stop and escalate (S-2/S-1)" conditions.** Each is an acceptance
+  - **The reviewer's "crosses the line → stop and escalate (S-2/S-1)" conditions.** Each is an acceptance
     test that must hold:
     1. **No key from outside the process.** No key or certificate is read from an env var, a file or a pre-existing
-       row. A scan forbids `envPrivateKeyProvider`, `readFile*` and `fs` in `apps/till/server/**` and
-       `src/checkout/**`.
+       row. A scan forbids `envPrivateKeyProvider`, `readFile*` and `fs`
+       in `apps/till/server/{boot,dev-key}.ts` and `src/checkout/**` (U-K5b's `static.ts` may read only the dist manifest's files, and `main.ts` may read only `TILL_PORT`; U-K5b's review re-checks this).
     2. **No key material on disk.** Compare the file listings of the temp dir, the cwd and the repo before and
        after a boot plus a sale. No `.pem` or `.key` appears, and no file contains `BEGIN … PRIVATE KEY`.
     3. **No persistent or remote DB.** The structural checks above, plus a runtime check that `bootTill` succeeds
@@ -618,6 +620,15 @@ export async function bootTill(): Promise<TillInstance>;
     5. **The signer is bound to the factory's `tx` only.** The adapter constructs exactly one
        `DbSigningKeyStore`, and only from its `tx` argument (AST check). `src/signing/**` and
        `DevKeySigningDriver` are unedited (`git diff` names no `src/signing` file).
+    6. No key material leaves the process: a test that forces a signing failure asserts that no thrown message,
+       error cause, log line or `ApiErrorDto` contains "PRIVATE KEY" or the generated PEM.
+    7. The scan also forbids `privateKeyEnvVar`.
+    8. No fallback: `finalisationSignerFor` has no default `PrivateKeyProvider` (a type test makes the parameter
+       required), and if `bootTill` fails to generate a key the boot fails. There is no "real key missing, so use
+       the dev key" branch anywhere.
+    9. Not a real certificate: no OCES3/VOCES path, file or issuer name. The dev certificate subject contains a
+       literal "DEV – not for production" marker and SEED_COMPANY's fictitious CVR 12345678 (asserted).
+       Breaking any of 1–9 is an S-1/S-2 stop, not a review finding.
 - **Depends on:** U-K3b. **Browser smoke:** no. **Review:** a dedicated security review (signing adapter), per
   D-102 and D-418.
 
