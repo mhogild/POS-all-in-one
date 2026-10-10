@@ -1,0 +1,21 @@
+/**
+ * The checkout's one error type — item 4, build unit U-K1. FROZEN (PLAN §3, U-K1).
+ *
+ * `messageDa` is what the cashier sees: Danish, plain, no codes and no ids. `detail` is for the
+ * developer and goes into `Error.message` only; it is never shown at the till.
+ */
+
+export type CheckoutErrorCode =
+  | 'UNKNOWN_PRODUCT' | 'PRODUCT_UNAVAILABLE' | 'UNKNOWN_VARIANT'
+  | 'UNKNOWN_OPTION' | 'OPTION_UNAVAILABLE' | 'INVALID_SELECTION'
+  | 'INVALID_QUANTITY' | 'TOO_MANY_LINES' | 'UNKNOWN_ORDER_LINE'
+  | 'EMPTY_ORDER' | 'ORDER_LOCKED' | 'ORDER_NOT_FINALISED'
+  | 'INVALID_TENDER' | 'CASH_GIVEN_TOO_LITTLE'
+  | 'TENANT_MISMATCH' | 'RECEIPT_MISSING' | 'FINALISE_REFUSED';
+
+export class CheckoutError extends Error {
+  constructor(readonly code: CheckoutErrorCode, readonly messageDa: string, detail: string, options?: { cause?: unknown }) {
+    super(`${code}: ${detail}`, options);
+    this.name = 'CheckoutError';
+  }
+}
