@@ -1,9 +1,14 @@
 # STATUS — lane `saft`
 
 ## Now
-**Phase-2 exit reached — lane `saft` stopping (2026-10-09).** All buildable schema units are on `main`: S-U-A (`0006`, 1.10.0), A-U-1 (articles adapter), S-U-6 (`0008`, 1.11.0, merged under outage mode — **PG17-unproven** until CI returns, D-224/D-225). Only **S-U-5** (employee names) remains — blocked on item 5 (staff), with its S-3 check. S-U-4 dropped (D-301). Restart this lane when item 5 decides the staff table, or when the advisor answers S5-x and the mapping table needs editing.
+**Phase 3 running (2026-10-10, BRIEF-PHASE3, D-227 build bias; outage mode R-4a — CI blocked by billing).**
+`main` `ae2360f` merged into `lane/saft` (`07df0ef`). PLAN §6.4 (`482fa1c`, J-40…J-47, AC-16.25…16.35) — independent plan check running.
+- **P3-1 `nr`-continuity refusal** (`lane/saft-nr`, off `origin/main`) — coder building.
+- **P3-2 `cashTransLineDescr`** (`lane/saft-linedescr`) — starts after the plan check.
+- **Z-report core (item 7 groundwork)** — SPEC/PLAN being written in `.planning/z-report/` (decides D-110).
+- **S-U-5** — waits for lane `staff`'s employee schema on `main`.
 - **SAF-T state, honestly:** the writer produces a gate-A/B-valid file **only with TEST-ONLY fixtures**. In production it still returns named gaps: F-6 employees (S-U-5/item 5), `PAYMENT_PREDEFINED` (advisor, D-304), `SOFTWARE_COMPANY_NAME` (the human). Not GA-ready.
-- Decisions this phase: D-300…D-312 (range D-300…D-349).
+- Decisions: D-300…D-312 so far; phase 3 continues at D-313 (range ends D-349).
 
 ## Done
 - **S-U-6** (phase 2) — `lane/saft-su6`, READY head `d020921` (CI `37979733861` green both legs, the last real CI); tip `3860458` local PGlite: tests/db 180 passed / 6 skipped, tests/export 457 passed / 9 skipped (2026-10-09). Merged to `main` `2e71032` under outage mode — **combination PG17-unproven** (D-224/D-225). D-310…D-312.
