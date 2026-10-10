@@ -5430,3 +5430,20 @@ route or schema; production pepper custody stays S-2. U-K4a binds only 127.0.0.1
 - **What is unchanged:** both detectors fire only if the hidden sales are ever sent. D-320/D-321's conclusion stands.
 **Because:** the record must name the constraint that actually fires.
 **Reversal cost:** none. **Confidence:** high, because the tests assert the constraint names.
+
+## D-323 · Spike finding: sync accepts what a rebuild refuses — a correction numbered below its original; corrections must take top numbers, and the server needs an ingest check (J-68)
+**Date:** 2026-10-10 · **Phase:** spike SP-3 (lane `saft`, item 13 groundwork) · **Source:** SP-3 `lane/saft-sp3` `969f178`, `tests/offline/replay-interleaved.test.ts`
+**Found:**
+- **AC-2 holds for honest offline data.** Out-of-order sync onto the server, with batches reversed or split and successors arriving first, gives byte-identical projections, journal, Z-reports and export XML. Each of these matches an all-online run of the same sales, and every sync order gives the same result.
+- **The counter.** Sync never lowers it (`GREATEST`). A rebuild sets it to `max(nr)+1`.
+- **Chain arrival.** Replay accepts a chain successor before its predecessor. The chain shows orphans until the predecessor arrives, and nothing on ingest checks this: J-68 is not built.
+- **Hazard: a correction numbered below its original.** This is reachable when numbers are reused. Example: correction nr 9 for original nr 11. `recordCorrection` accepts it, and so does a two-batch sync. A **rebuild refuses it** (`correction-precedes-its-original`). A server that accepted it by sync could then not be rebuilt from its own journal, which breaks AC-2.
+**Decided:** these are design invariants for any future lease/sync build unit. Nothing is built now.
+1. **Corrections are numbered from the top** (J-65), never from a lease or refill.
+2. **The server's sync ingest (J-68) must refuse** anything a rebuild would refuse: correction-before-original, plus chain orphans that are not later resolved. In other words, ingest and rebuild must agree.
+
+This is further evidence on B-saft-4. Refilling reused numbers is what makes the hazard reachable.
+**Because:** this is spike evidence. A journal that cannot be replayed defeats AC-2, the integrity guarantee item 2b built.
+**Alternative not taken:** making rebuild accept it. That would weaken AC-2's ordering rule.
+**Reversal cost:** none; this is a record only.
+**Confidence:** high. It is shown on real `recordCorrection`, `replayEvents` and rebuild.

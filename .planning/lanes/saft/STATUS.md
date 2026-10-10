@@ -4,7 +4,7 @@
 **Running (2026-10-10).** `lane/saft` has merged `main` `d24d289` (batch-4; P3-5 is in it). The next contract change is 1.16.0+.
 1. **S-U-5 employee names: in build.** PLAN §6.5 (`5bbe63e`, J-71…J-77, AC-16.37…42). The plan check and the coder (`lane/saft-su5`, off `d24d289`) are running in parallel.
 2. **SP-2 offline chain spike: READY** (`a14d922`, see below).
-3. **SP-3** (replay over interleaved synced data): **coder building** on `lane/saft-sp3`, on SP-2. No lease/sync build unit before B-saft-4 is answered.
+3. **SP-3** (replay over interleaved synced data): built at `969f178` (unpushed), **in review**. D-323 finding. No lease/sync build unit before B-saft-4 is answered.
 - **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. Production still returns gaps F-6 (S-U-5 closes it), `PAYMENT_PREDEFINED` and `SOFTWARE_COMPANY_NAME`.
 - **Decisions:** D-300…D-322 used. Next free is D-323.
 
@@ -112,6 +112,7 @@
 **New evidence (spike SP-1, D-319):** reuse also breaks exporting a period by receipt number. When a reused number lands later in a till's chain, cutting the export at a number drops the middle of that chain. Skattestyrelsen's checker then reports a signature failure. Option (a) would therefore need extra machinery for period exports; (b) and (c) keep each till's numbers in order and pass.
 **Stronger evidence (spike SP-2, D-320):** we tested the fraud end to end. A till hid its last offline sales and reported their numbers as unused, and the numbers were reused. **Nothing in the system detects it today**: not our checks, not our export, not Skattestyrelsen's checker. Option (a) is only safe if all three guards are built new. Option (b) needs none of them.
 **Precisely (D-321):** the fraud needs a till that deliberately rewinds its own signature chain. It can do that because it holds its own signing key. An honest till that merely held sales back would be caught at its next sync. So any guard under (a) has to tie what the till *reports* to what it *signed*.
+**Third finding (spike SP-3, D-323):** reused numbers also let a refund carry a lower number than the sale it refunds. Sync accepts that, but the server can then no longer rebuild its own records. Option (b) avoids this too.
 **Recommendation:** (b), with (c) as the first shipped step. No returned number ever needs to be trusted. If the advisor rejects void blocks (S5-25), fall back to (a) with all three guards.
 **On yes (b + c):** the lease/sync build units are designed with tail-voiding and start after spikes SP-1…SP-3. **On (a):** we design the signed return statement and the server lease ledger first. **On no / later:** spikes continue; no lease/sync build unit starts.
 **Kept moving meanwhile:** spike SP-1 (simulator, tests only), and spikes SP-2 and SP-3 after it.
