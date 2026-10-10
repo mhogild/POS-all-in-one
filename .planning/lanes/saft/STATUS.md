@@ -2,10 +2,10 @@
 
 ## Now
 **Running (2026-10-10).** `lane/saft` has merged `main` `d24d289` (batch-4; P3-5 is in it). The next contract change is 1.16.0+.
-1. **S-U-5 employee names: in build.** PLAN §6.5 (`5bbe63e`, J-71…J-77, AC-16.37…42). The plan check and the coder (`lane/saft-su5`, off `d24d289`) are running in parallel.
+1. **S-U-5 employee names: READY** (`11ab8ef`, see below). F-6 closes.
 2. **SP-2 offline chain spike: READY** (`a14d922`, see below).
 3. **SP-3: READY** (`68d4a4c`, see below). Spikes SP-1…SP-3 are done. **The offline groundwork's next step needs B-saft-4 answered** (lease/sync build units). Invariants for that unit: D-319, D-323/D-324 (J-65, J-68), D-325 (lease ledger). No lease/sync build unit before B-saft-4 is answered.
-- **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. Production still returns gaps F-6 (S-U-5 closes it), `PAYMENT_PREDEFINED` and `SOFTWARE_COMPANY_NAME`.
+- **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. Once S-U-5 merges, production still returns only two gaps: `PAYMENT_PREDEFINED` (advisor, D-304) and `SOFTWARE_COMPANY_NAME` (the human).
 - **Decisions:** D-300…D-322 used. Next free is D-323.
 
 ## Done
@@ -38,6 +38,37 @@
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
+- **S-U-5: employee names in the SAF-T export (closes F-6)**. Branch `lane/saft-su5` head **`11ab8ef`** (pushed). Two commits on `main` `2187b95`: `6fb8732` (unit) and `11ab8ef` (review fixes). Planning record: PLAN §6.5 plus §6.5.6 SA-1…SA-7 on `lane/saft`; J-76 escalation screen (S-3: no stop, TEST-ONLY data).
+  - **Files:**
+    - new `src/export/employees.ts`, a narrow reader: `emp_id, first_name, sur_name, created_at WHERE company_id = $1`;
+    - `production-master-data.ts`, `read.ts`, `types.ts` (comments);
+    - `tests/export/production-employees.test.ts` (new);
+    - `production-gaps`, `production-master-data` and `end-to-end-db-master` tests;
+    - shared fixture `tests/core/finalise-fixture.ts`, where employee 1002 gets a fixed `created_at`;
+    - `docs/CONTRACT.md` and `docs/SAFT-SUFFICIENCY.md`.
+  - **CI: blocked by billing. Local PGlite green on `11ab8ef`; no real CI.** **PG17-unproven** (R-4a).
+    - Coder: tsc 0, lint 0; `tests/export` 509 passed / 1 skipped (pre-existing); `tests/db` 201/6; `tests/core` 167/6.
+    - Gate B executed in all four end-to-end files: 0 violations, no network.
+  - **Review:** `agent-team:code-reviewer` APPROVE-WITH-FIXES, **no §1 finding**:
+    - no PII in any log or error path;
+    - the replaced guard spy is stricter (exactly one statement, four columns);
+    - minimisation falsifier is real.
+
+    A diff-only pass then marked findings 1, 2 and 5 CLOSED: fixed fixture date, SA-1…SA-7 references, and an SA-1 race test giving exactly F-6.
+  - **Verify:** `agent-team:verifier` **PASS** on its own fresh-DB script (5 employees, 2 companies):
+    - exactly 3 referenced employees exported, including the deactivated one;
+    - names verbatim and escaped;
+    - CEST entry instant `2026-04-01 00:00:30`;
+    - the unreferenced and other-company employees are absent from the XML (grep 0);
+    - no `employeeRole`, no F-6;
+    - gates A and B clean;
+    - the captured SQL is exactly the four-column, company-filtered SELECT.
+
+    **Not proven:** PG17. The non-BMP 50-character boundary is covered by tests only, not by the verifier pass.
+  - **⚠️ Contract (review finding 3):** the CONTRACT entry is "numbered at merge (1.16.0+)" and `CONTRACT_VERSION` stays `'1.15.0'`. **The driver must set the CONTRACT header and `src/contract/types.ts` `CONTRACT_VERSION` together at integration.**
+  - **SAF-T effect:** production now emits employees, so F-6 closes. The remaining production gaps are `PAYMENT_PREDEFINED` (advisor) and `SOFTWARE_COMPANY_NAME` (the human).
+  - **Onboarding gate (S-3):** see *For the driver*.
+
 - **SP-1 leased-`nr` simulator spike (item 13 groundwork, D-232, D-318)**: branch `lane/saft-sp1` head **`a94b41a`** (pushed). Three commits on `main` `a122d3f`: `741d681` SP-1a, `9df7264` SP-1b, `a94b41a` review fixes. **Tests only**: `tests/offline/{lease-sim.ts, lease-sim.test.ts, lease-export.test.ts}`. No `src/`, migration, route or contract change.
   - The reuse/refill logic is simulator code only. It is not product behaviour, and the S-1 question B-saft-4 is still open.
   - **CI: blocked by billing — local PGlite green on `a94b41a`; no real CI.** **PG17-unproven** (R-4a).
