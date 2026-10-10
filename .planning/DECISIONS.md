@@ -5131,3 +5131,11 @@ here) and, with CI blocked (D-224), the batching rules' stated reason — CI att
 **Because:** Keeps every lane developing; one integration cycle instead of two for disjoint units.
 **Alternative not taken:** Two separate integrations; leaving saft idle.
 **Reversal cost:** cheap. **Confidence:** medium-high.
+
+## D-425 · U-K4a accepted over the unit-size target; its copy and scan-scoping calls
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · build U-K4a · **Source:** U-K4a coder report
+**Decided:** (1) U-K4a lands at ~1 050 new source + ~410 test/e2e lines (plus ~850 lines of CSS copied from the prototype, a generated 1 600-line till-view fixture and a lockfile), over the ~600 target; it is reviewed as one unit rather than split after the fact. (2) The five new Danish UI strings ("Henter menuen …", "Menuen kunne ikke hentes.", "Prøv igen", "Noget gik galt. Prøv igen.", "Linjen findes ikke længere i ordren.") are accepted. (3) The prototype's proven sheet wording "Annullér" / "Tryk Tilføj eller Annullér først." stays; U-K4b's no-void/refund DOM scan is scoped to the locked state and the tender panel instead of matching `/annull/` page-wide. (4) The fixture is generated from the real Café Prøve seed via `getTillView`; sparse-grid and required-no-default cases are covered on a hand-built view in jsdom only.
+**Because:** the overage is mostly copied CSS and one cohesive screen; splitting a finished unit costs more review than it saves. "Annullér" closes a configuration sheet, not a sale — renaming tested copy to satisfy a regex would be backwards.
+**Alternative not taken:** splitting U-K4a into grid/sheet/basket units; renaming the sheet button.
+**Reversal cost:** Low. **Confidence:** Medium-high.
