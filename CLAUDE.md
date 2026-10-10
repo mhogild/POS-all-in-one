@@ -142,10 +142,10 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 | `catalogue` | item 3 — menu & catalogue | **closed for build** (lane at BRIEF exit) — U-C1…U-C8 on `main` (schema `0005`, presentation `0007`, modifiers, products/variants/prices, till view, `listArticles`, Danish owner UI + read-only till preview); SUMMARY at `.planning/menu-catalogue/SUMMARY.md`; admin **localhost-only and unauthenticated until item 5** (D-168, human S-1-A — widening it is S-1); **KR1.3 unmeasured — needs a real-owner session (the human's, S-3)** |
 | `o4` | O-4 journal immutability | **lane closed** — units 1 (triggers) + 2 (role split, human-approved 2026-10-01) merged; **O-4 itself still OPEN** |
 | `saft` | item 16 — SAF-T writer (+ item 7 groundwork) | merged: writer, harness, CI hardening, master-data schema `0006`, articles adapter, `saft_event_type` NOT NULL (`0008`), whole-file `nr`-continuity refusal, `cashTransLineDescr`, and an in-process **provisional** Z-report core (`src/reports`, not statutory) — these three PG17-unproven (D-224); employees (S-U-5) wait on lane `staff` — **production still returns named gaps only, no real SAF-T file yet** |
-| `checkout` | item 4 — order entry & checkout | **opened 2026-10-10** (D-227): SPEC + PLAN, then build; network exposure of sale writes is an S-1 question |
+| `checkout` | item 4 — order entry & checkout | **opened 2026-10-10** (D-227): SPEC + PLAN done; U-K1 (pricing, pure) merged, further units building; network exposure of sale writes is an S-1 question |
 | `staff` | item 5 — staff & authority | **opened 2026-10-10** (D-227): employee master data + sale attribution; **PIN/authority design goes to the human (S-1) before it is built** |
 
-- Contract **v1.12.0**, migrations through `0008`. Lanes' merges each go through review + CI (local PGlite + PG17-unproven under R-4a) on an
+- Contract **v1.13.0**, migrations through `0008`. Lanes' merges each go through review + CI (local PGlite + PG17-unproven under R-4a) on an
   `integrate/*` branch; `main` only fast-forwards.
 - **Committed rule: lane sessions need human clicks for every `git push`** (D-210). On *this machine* the human
   relaxed the approval prompts on 2026-10-09 (D-223; skip-worktree, not committed — other machines still ask). The
