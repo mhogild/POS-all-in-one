@@ -21,7 +21,7 @@
  *
  * - `software` is passed through exactly as the caller gave it. `softwareCompanyName` is the human's
  *   fact (D-195): when the caller has none it stays absent, and becomes gap `SOFTWARE_COMPANY_NAME`.
- * - **Employees (S-U-5, PLAN §6.5 J-71…J-77 / SA-1…SA-6)** come from `readSaftEmployees`
+ * - **Employees (S-U-5, PLAN §6.5 J-71…J-77 / SA-1…SA-7)** come from `readSaftEmployees`
  *   (`./employees.ts`): ONE narrow SELECT of `emp_id`, `first_name`, `sur_name`, `created_at` — never
  *   `role`, `deactivated_at` or `name` (PII minimisation, D-196; `name` is deprecated, D-454). Names
  *   are verbatim, never derived; deactivated employees are included (J-75); only referenced ones reach

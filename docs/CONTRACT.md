@@ -311,7 +311,7 @@ two names — today tests only; nothing under `src/` writes `employee`.
   `finaliseSale` is unchanged (attribution checks are S-U2).
 
 **Changed in a version numbered at merge (1.16.0+)** (item 16, SAF-T writer, lane saft unit S-U-5 — no
-migration, no signature change; plan `.planning/saft-export/PLAN.md` §6.5, J-71…J-77 and amendments SA-1…SA-6).
+migration, no signature change; plan `.planning/saft-export/PLAN.md` §6.5, J-71…J-77 and amendments SA-1…SA-7).
 **Behaviour change, not breaking:** `productionMasterData` now returns `employees` when the company has any.
 - **What it reads.** One SELECT of `emp_id`, `first_name`, `sur_name` and `created_at` from `employee` (§3),
   scoped to the export's company, through `appendOnly`. It never selects `role`, `deactivated_at` or the

@@ -1,6 +1,6 @@
 /**
  * S-U-5 — employee names in the SAF-T export (PLAN §6.5: J-71…J-77, AC-16.37…AC-16.42; amendments
- * SA-1…SA-6). ALL DATA IS TEST-ONLY: synthetic names, a TEST-ONLY software company name, TEST-ONLY
+ * SA-1…SA-7). ALL DATA IS TEST-ONLY: synthetic names, a TEST-ONLY software company name, TEST-ONLY
  * predefined payment codes (J-4).
  *
  * Data: the real signed journal (`buildSignedJournal({ paymentPredefined: true })`) with the full TEST-ONLY
@@ -9,7 +9,7 @@
  *
  * | empID          | created_at (UTC)        | Copenhagen            | referenced | note                       |
  * |----------------|-------------------------|-----------------------|------------|----------------------------|
- * | `1002`         | now() (journal fixture) | —                     | yes        | `Test` / `Medarbejder-1002` |
+ * | `1002`         | 2026-05-01T08:00:00Z    | 2026-05-01 10:00:00   | yes        | `Test` / `Medarbejder-1002` |
  * | `2001`         | 2026-03-31T22:00:30Z    | 2026-04-01 00:00:30   | yes        | XML specials (AC-16.40/41)  |
  * | `2002`         | 2026-01-31T23:30:00Z    | 2026-02-01 00:30:00   | yes        | 50 cp with 𝔄 / 100 cp (SA-6) |
  * | `2003`         | 2026-05-15T08:00:00Z    | 2026-05-15 10:00:00   | yes        | deactivated after its sale  |
@@ -31,7 +31,7 @@ import type { Db } from '../../src/db/port';
 import { EMPLOYEE_MASTER_SQL } from '../../src/export/employees';
 import { PENDING_ADVISOR_MAPPING } from '../../src/export/mapping-defaults';
 import { productionMasterData } from '../../src/export/production-master-data';
-import { SaftExportError, type SaftMasterData } from '../../src/export/types';
+import { SaftExportError, type SaftGap, type SaftMasterData } from '../../src/export/types';
 import { exportSaft } from '../../src/export/write';
 import { sell } from '../core/correction-fixture';
 import { aSale, closeAll, eventId, ID, LEG } from '../core/finalise-fixture';
@@ -160,7 +160,7 @@ describe(`AC-16.37 — production export emits exactly the referenced employees,
     for (const e of els) say('   employee', JSON.stringify(e));
     expect(els.map((e) => e['empID'])).toEqual(['1002', '2001', '2002', '2003']);
     const byId = new Map(els.map((e) => [e['empID'], e]));
-    expect(byId.get('1002')).toMatchObject({ firstName: 'Test', surName: 'Medarbejder-1002' });
+    expect(byId.get('1002')).toEqual({ empID: '1002', dateOfEntry: '2026-05-01', timeOfEntry: '10:00:00', firstName: 'Test', surName: 'Medarbejder-1002' });
     expect(byId.get('2001')).toEqual({ empID: '2001', dateOfEntry: '2026-04-01', timeOfEntry: '00:00:30', firstName: DST.first, surName: DST.sur });
     expect(byId.get('2002')).toEqual({ empID: '2002', dateOfEntry: '2026-02-01', timeOfEntry: '00:30:00', firstName: FIRST_50, surName: SUR_100 });
     expect(byId.get('2003')).toEqual({ empID: '2003', dateOfEntry: '2026-05-15', timeOfEntry: '10:00:00', firstName: DEACTIVATED.first, surName: DEACTIVATED.sur });
@@ -242,6 +242,21 @@ describe(`AC-16.42 — no employeeRole; the reader never selects role, deactivat
     expect(touching).toEqual([EMPLOYEE_MASTER_SQL]);
     expect(EMPLOYEE_MASTER_SQL).toMatch(/^SELECT emp_id, first_name, sur_name, created_at FROM employee WHERE company_id = \$1 /);
     expect(EMPLOYEE_MASTER_SQL).not.toMatch(/\brole\b|\bdeactivated_at\b|\bname\b|\*/i);
+  });
+});
+
+// ── SA-1: the race between the master read and the snapshot fails closed ─────────────────────────
+
+describe(`SA-1 — an employee inserted after the master read is gap F-6, never a guessed name [${LEG}]`, () => {
+  it('master read → insert employee + attributed sale → export: F-6 for that empID', async () => {
+    const LATE: Emp = { id: '018f7b00-0005-7000-8000-000000002004', empId: '2004', first: 'TEST-ONLY Sen', sur: 'Medarbejder-2004', createdAt: '2026-06-01T14:30:00Z' };
+    const before: SaftMasterData = { ...(await productionMasterData(journal.db, REQUEST, FIXTURE.software)), articles: FIXTURE.articles! };
+    await insertEmployee(journal.db, LATE);
+    await sell(journal.db, saleBy(LATE, 'e04', '2026-06-01T15:00:00.000Z'));
+    const r = await exportSaft(journal.db, REQUEST, before, PENDING_ADVISOR_MAPPING);
+    if (r.kind !== 'gaps') throw new Error('expected gaps');
+    const expected: SaftGap = { code: 'F-6', element: 'auditfile/company/employees/employee', subject: 'empID 2004', owner: 'item-5' };
+    expect(r.gaps).toEqual([expected]);
   });
 });
 

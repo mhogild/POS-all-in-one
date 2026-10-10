@@ -1,5 +1,5 @@
 /**
- * Employee master data for the SAF-T export — lane saft S-U-5 (PLAN §6.5, J-71…J-77; amendments SA-1…SA-6).
+ * Employee master data for the SAF-T export — lane saft S-U-5 (PLAN §6.5, J-71…J-77; amendments SA-1…SA-7).
  *
  * Internal reader, not public contract surface. One narrow, company-scoped SELECT of exactly the four
  * columns SAF-T `employee` needs: `emp_id`, `first_name`, `sur_name`, `created_at` (`0009`, D-450).
