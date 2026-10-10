@@ -7,7 +7,7 @@
   - **Z-2 bookkeeper day-summary export core** (string only; writing or sending it is S-4) and **Z-3 range variant**: SPEC/PLAN addendum `255333a` (J-56…J-62, S5-15/16). Review READY-WITH-AMENDMENTS led to §10.10 ZB-1…ZB-10, which includes the 184-day cap; D-317 records the format (`accc4af`). **Z-2 READY** (`4dddf1c`, see below). **Z-3 READY** (`45585d2`, see below). Every D-230 unit is now READY or merged. Z-2 and Z-3 merged (`a122d3f`, 1.14.0). The next contract change is 1.15.0+.
 - **D-232 (driver, keep developing):**
   - **P3-5 Z-3 nits**: **READY** (`5438925`, see below).
-  - **O-1 item 13 groundwork: offline numbering and signing.** RESEARCH and PLAN (`52b9c20`), with review amendments RA-1…RA-8 and the D-318 direction (`787b628`). **Spike SP-1 (lease simulator, tests only) coder building** on `lane/saft-sp1`. SP-2 (signature chain across an offline period) and SP-3 (replay over interleaved data) follow. **No lease/sync build unit before B-saft-4 is answered.**
+  - **O-1 item 13 groundwork: offline numbering and signing.** RESEARCH and PLAN (`52b9c20`), with review amendments RA-1…RA-8 and the D-318 direction (`787b628`). **SP-1 READY** (`a94b41a`, see below; D-319 finding). **SP-2 (signature chain across an offline period) coder building** on `lane/saft-sp2`, on SP-1. SP-2 (signature chain across an offline period) and SP-3 (replay over interleaved data) follow. **No lease/sync build unit before B-saft-4 is answered.**
   - **S-U-5** jumps the queue as soon as `staff`'s employee schema is on `main`.
   - Still deferred: Z-2's token-ban widening (`eval`, `Function(`, `globalThis[...]`).
   - **S-U-5 (employee names):** picked up the moment `staff`'s employee schema is on `main` (the driver will say).
@@ -65,6 +65,25 @@
     - The import graph is acyclic.
     - On real PGlite, `finaliseSale` accepted payment type `p;"q"` and vatCode `V;"1"`. The range CSV parses in Python as 22 rows × 11 cells, and the keys decode exactly.
     - Not proven: PG17.
+
+- **SP-1 leased-`nr` simulator spike (item 13 groundwork, D-232, D-318)**: branch `lane/saft-sp1` head **`a94b41a`** (pushed). Three commits on `main` `a122d3f`: `741d681` SP-1a, `9df7264` SP-1b, `a94b41a` review fixes. **Tests only**: `tests/offline/{lease-sim.ts, lease-sim.test.ts, lease-export.test.ts}`. No `src/`, migration, route or contract change.
+  - The reuse/refill logic is simulator code only. It is not product behaviour, and the S-1 question B-saft-4 is still open.
+  - **CI: blocked by billing — local PGlite green on `a94b41a`; no real CI.** **PG17-unproven** (R-4a).
+    - Coder: tsc 0, lint 0, `tests/offline` 17/17.
+    - Gate B executed on all four exports. The local venv is not hash-checked.
+  - **Review:** `agent-team:code-reviewer` APPROVE-WITH-FIXES. A diff-only pass closed all 5 findings:
+    - the D-319 finding is pinned exactly: one `SIGNATURE_NOT_VERIFIED` on register A, nr 9;
+    - network and exit asserts added;
+    - the AC-SP1.4 falsifier is real;
+    - temp-dir housekeeping;
+    - the 1200 simulator runs are memoized.
+  - **Verify:** `agent-team:verifier` **PASS 5/5**, using its own 3-register scenario and harness.
+    - Simulator: no duplicates, the used numbers are exactly 1..16, and the LWM never decreases.
+    - Real `finaliseSale` → export: gates A and B clean.
+    - **D-319 reproduced independently:** the nr≤12 cut gives `SIGNATURE_NOT_VERIFIED` on A's nr 12; the prefix cut nr≤11 is clean.
+    - Date windows are refused `NR_NOT_CONTINUOUS`.
+  - **Leftover:** three old `%TEMP%/saft-sp1-*` dirs (test-only XML) from pre-fix runs. The lead's delete was refused by permissions, so they are left for the human. The tests now clean up after themselves.
+  - **Merge:** standalone, tests only. SP-2 (`lane/saft-sp2`) builds on this branch.
 
 ## For the driver
 - **When CI returns (B-saft-3):** re-run CI on `main` and confirm on the Postgres leg as `pos_app`: `migration-saft-event-type` (0008 refusal + 23502), `end-to-end-catalogue-articles` (incl. D-312's removal option), and gate B on all three files. Until then S-U-6-on-`main` is PG17-unproven, not passed.
