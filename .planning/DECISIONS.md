@@ -5420,3 +5420,11 @@ route or schema; production pepper custody stays S-2. U-K4a binds nothing to the
 **Because:** D-213 batching for disjoint units; a CI change should be proven by CI.
 **Alternative not taken:** editing the workflow now — it could not run, so it would be an unproven change to the gate.
 **Reversal cost:** cheap. **Confidence:** medium-high.
+
+## D-428 · U-K4b widens the till dev server's `fs.allow` by two exact files
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · build U-K4b · **Source:** U-K4b coder escalation (amends PLAN F8)
+**Decided:** `apps/till/web/vite.config.ts` `FS_ALLOW` gains exactly `src/contract/types.ts` and `src/core/money.ts` (files, not folders), because U-K2's `payment.ts` imports `asPaymentType` and two money checks from them at runtime. Both files have no runtime imports of their own. The five-entry list is pinned by `tests/config.test.ts`. The fake's test seam `window.__TILL_FIXTURE__` (inject a hand-built till view in the browser smoke; seed prices are whole kroner, so cash rounding can't otherwise appear) is accepted pending review of how it is gated; it disappears with the fake in U-K5b.
+**Because:** the fake must use the real payment port (D-411's spirit); the dev server binds loopback only and serves no secrets; file-level entries keep the widening minimal.
+**Alternative not taken:** allowing `src/core` and `src/contract` as folders; copying the helpers into the web package.
+**Reversal cost:** Low. **Confidence:** High.
