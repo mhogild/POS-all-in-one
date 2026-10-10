@@ -1744,13 +1744,22 @@ describe(`AC-2 · what replay refuses (${LEG})`, () => {
     // on write AND on read-back (§7 R-3), and replay is the read-back path — so a key this validator
     // cannot account for is a key it cannot promise to reproduce in year five.
     const { db, events } = await oneSale({ provision: true });
-    const widened = events.map((event) => ({
-      ...event,
-      payload: { ...(event.payload as Record<string, unknown>), roundingTender: 'true' },
-    }));
-    await expect(replayEvents(db, COMPANY, widened)).rejects.toThrow(
-      /not part of transaction payload version 1/,
-    );
+    // Since U-K6 the sale is written as version 2, which is closed the same way; the same event
+    // relabelled as version 1 (its lines state neither v2 key) is held to version 1's key set.
+    for (const version of [2, 1]) {
+      const widened = events.map((event) => ({
+        ...event,
+        schema_version: version,
+        payload: {
+          ...(event.payload as Record<string, unknown>),
+          schemaVersion: version,
+          roundingTender: 'true',
+        },
+      }));
+      await expect(replayEvents(db, COMPANY, widened)).rejects.toThrow(
+        new RegExp(`roundingTender.*not part of transaction payload version ${String(version)}`, 's'),
+      );
+    }
     expect((await countRows(db))['journal_event']).toBe('0');
   });
 

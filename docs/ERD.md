@@ -9,7 +9,8 @@ the first one is item 2b's deliverable, drawn from the frozen event contract."* 
 behaviour and no migration, so no table or column changed · **re-checked against v1.10.0 (S-U-A)**
 (2026-10-04) — migration `0006` adds `company.tax_registration_country` and five tables, drawn in §3 ·
 **re-checked against v1.11.0 (S-U-6)** (2026-10-04) — migration `0008` makes `journal_event.saft_event_type`
-NOT NULL; no table or column added ·
+NOT NULL; no table or column added · **re-checked against v1.15.0 (U-K6)** (2026-10-10) — migration `0009`
+adds `transaction_line.art_group_id` and `transaction_line.ppu`, drawn in §2; no table added ·
 **checked against:** the schema `db/migrations/0001_event_core.sql`,
 `db/migrations/0002_saft_and_replay_corrections.sql`, `db/migrations/0003_journal_immutability.sql`,
 `db/migrations/0004_role_grants.sql` (neither adds a table or column),
@@ -18,7 +19,9 @@ NOT NULL; no table or column added ·
 `db/migrations/0007_catalogue_presentation.sql` (item 3, build unit U-C7; new catalogue columns, drawn
 in §7) and
 `db/migrations/0008_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6; one `SET NOT
-NULL`, noted on `journal_event` below) build together, as they actually stand.
+NULL`, noted on `journal_event` below) and
+`db/migrations/0009_transaction_line_art_group_ppu.sql` (item 4, build unit U-K6; two nullable columns on
+`transaction_line`, drawn in §2) build together, as they actually stand.
 
 > **This file is machine-checked.** `tests/compliance/field-contract.test.ts` parses **every**
 > migration, applies each later `ALTER TABLE` to the tables `0001` creates, and asserts:
@@ -163,6 +166,8 @@ erDiagram
         text    description           "0002 §3. Nullable, CHECK 1..255. NULL means art_id is the summary"
         numeric qnt                   "numeric(24,6), CHECK >= 0. Read as a STRING, never a number"
         jsonb   tax_rule              "THE RULE AS APPLIED, ON THE LINE (AC-3, C7, R-10)"
+        text    art_group_id          "0009. Nullable, CHECK G + 32 hex. SAF-T artGroupID, pointer to basics type 04 (D-161)"
+        numeric ppu                   "0009. Nullable numeric(24,6), CHECK >= 0. SAF-T ppu, VAT-inclusive unit price (D-414)"
     }
 
     TRANSACTION_PAYMENT {
@@ -231,6 +236,15 @@ columns and changes constraints on existing ones. Each change is proved by a rea
 table, column or foreign key: `journal_event.saft_event_type` becomes **`NOT NULL`** (SAF-T `event/eventType`
 is M 1..1). The migration refuses a journal that already holds a NULL there and never backfills. Proved in
 `tests/db/migration-saft-event-type.test.ts`.
+
+### What migration `0009` changed on these tables
+
+`db/migrations/0009_transaction_line_art_group_ppu.sql` (item 4, build unit U-K6, SPEC AC-13) adds no table and
+no foreign key. It adds two **nullable** columns to `transaction_line`, with no backfill: `art_group_id`
+(`CHECK ~ '^G[0-9a-f]{32}$'`, mirroring `catalogue_category.art_group_id`; SAF-T `ctLine/artGroupID`, a pointer
+to a `basics` type 04 row, D-161) and `ppu` (`numeric(24,6)`, `CHECK >= 0`; SAF-T `ctLine/ppu`, the
+VAT-inclusive unit price as sold, D-414). Payload version 2 carries both (`docs/CONTRACT.md` 1.15.0). Grants are
+table-level, so `0004` needed no change. Proved in `tests/core/payload-v2.test.ts`.
 
 ---
 
@@ -460,12 +474,12 @@ create, and no others.
 | `proj_register_day_totals` | — (derived) | AC-2 |
 | `proj_tender_totals` | — (derived) | AC-2, **J-21** |
 | `proj_seller_totals` | — (derived) | AC-2, **J-25** |
-| `catalogue_category` | `basics` type 04 row, pointed at by `ctLine/artGroupID` (`art_group_id`; on the line from item 4, D-161) | item 3 AC-1, AC-9, AC-11 |
+| `catalogue_category` | `basics` type 04 row, pointed at by `ctLine/artGroupID` (`art_group_id`; on the line as `transaction_line.art_group_id` since `0009`, D-161) | item 3 AC-1, AC-9, AC-11 |
 | `catalogue_product` | — (owner-facing grouping; its name is the first part of `artDesc`) | item 3 AC-2, AC-10, AC-11 |
 | `catalogue_option_axis` | — (catalogue data) | item 3 AC-3 |
 | `catalogue_axis_value` | — (catalogue data; the rest of a variant's `artDesc`) | item 3 AC-3 |
 | `catalogue_variant` | `company/articles/article` (`artID`) and `ctLine/artID`; `articles` is emitted by item 16 | item 3 AC-3, AC-9, AC-10 |
-| `catalogue_variant_price` | source of `ctLine/ppu` (on the line from item 4, D-161) | item 3 AC-7, AC-8 |
+| `catalogue_variant_price` | source of `ctLine/ppu` (on the line as `transaction_line.ppu` since `0009`, D-414) | item 3 AC-7, AC-8 |
 | `catalogue_modifier_group` | — (catalogue data) | item 3 AC-4 |
 | `catalogue_modifier_option` | `company/articles/article` (`artID`) and the option line's `ctLine/artID` (D-160) | item 3 AC-5, AC-9 |
 | `catalogue_option_price` | — (source of the option line's `lineAmntIn`) | item 3 AC-5, AC-8 |
@@ -707,6 +721,9 @@ stand; nine columns drawn into §7's catalogue attribute blocks and §7's openin
 same commit. Brought up to
 `db/migrations/0008_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6, lane `saft`,
 2026-10-04): `journal_event.saft_event_type` noted NOT NULL in §2's diagram and in the `0008` change note; no
-table, column or relationship moved, the count stays at 31 and the diagram pin at five. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
+table, column or relationship moved, the count stays at 31 and the diagram pin at five. Brought up to
+`db/migrations/0009_transaction_line_art_group_ppu.sql` (item 4, build unit U-K6, lane `checkout`, 2026-10-10;
+numbered at merge, LANES R-2): `transaction_line.art_group_id` and `transaction_line.ppu` drawn in §2 with a
+`0009` change note; no table or relationship moved, the count stays at 31 and the diagram pin at five. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
 (`tools/authority/saf-t.zip`, read 2026-09-05) and **technical description v1.5.3** (March 2025,
 `tools/authority/technical-description-v153.pdf`, read 2026-09-05 with `pdftotext -raw`).
