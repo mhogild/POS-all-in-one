@@ -261,6 +261,16 @@ U-2a seam types** in `src/export/types.ts`; the only callers that build them by 
 `ZReportErrorCode` gains **`projection-value-malformed`**: a projection figure that is not canonical integer text.
 It was formerly reported as `projection-disagrees-with-journal`; that code now means only a real disagreement.
 
+**Pending — numbered at merge (1.14.0+)** (item 7 groundwork, lane `saft` unit Z-2 — no migration, no route,
+no UI, no file; `.planning/z-report/SPEC.md` § Addendum AC-Z.10…16, PLAN §10, J-56…J-60, ZB-1…ZB-10; D-317).
+`src/reports` adds `formatZDaySummary(report: ZReportCore): string` (pure, synchronous), `Z_SUMMARY_FORMAT`
+(`'pos-z-day-summary/1'`) and `Z_SUMMARY_COLUMNS`; `ZReportErrorCode` gains `unsupported-content-version`.
+- **Provisional, commercial, not SAF-T** (E-08). It returns a string; writing or sending it is S-4.
+- Format: U+FEFF, `;`, RFC 4180 quoting, CRLF after every record; 11 columns (PLAN §10.4); decimal-comma
+  amounts with 2 decimals and a leading `-`; four META rows (`format`, `provisional`, `content_version`,
+  `company_id`) open every block. A text cell starting with `= + - @`, TAB, CR or `'` gets a `'` prefix.
+- A report that is not `provisional: true, contentVersion: 1` is refused (`unsupported-content-version`).
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·

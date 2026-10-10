@@ -124,7 +124,9 @@ export type ZReportErrorCode =
   /** A projection figure is not canonical integer text (a malformed value, not a disagreement). */
   | 'projection-value-malformed'
   /** ZA-5: handed a transaction handle instead of a root driver. */
-  | 'needs-a-root-driver';
+  | 'needs-a-root-driver'
+  /** Z-2 (J-60): a report that is not `provisional: true, contentVersion: 1` is not serialised. */
+  | 'unsupported-content-version';
 
 export class ZReportError extends Error {
   constructor(
