@@ -5,6 +5,7 @@
 ## Now
 - **S-U1a** (employee columns `0009`, grants, immutability trigger, R-2 drag): coder building on
   `lane/staff-u1a` (off `origin/main` `ae2360f`).
+- **U-A1** (PIN hashing module, no schema — D-479): coder building on `lane/staff-ua1`.
 - Next, pipelined from S-U1a's head: **S-U1b** (`src/staff` in-process API) and **S-U2** (sale attribution
   required + validated in the finalise path).
 - Step 3 **approved by the human (D-467)** — building U-A1…U-A7 (AUTH-DESIGN §8), each with a
@@ -21,6 +22,10 @@
 _none yet_
 
 ## For the driver
+- **CLAUDE.md `staff` row is stale** — proposed: "item 5 — staff & authority | S-1 PIN/authority design
+  **approved by the human 2026-10-10 (D-467)**; building S-U1a/S-U1b/S-U2 (employee data, attribution) and
+  U-A1…U-A7 (PIN & manager authority); U-A4 (closes D-107) merges only with/after U-A5; pepper custody S-2".
+- `lane/staff` merged `origin/main` `c5054a5` (`1addb12`). Open unit branches merge it at their next safe point.
 - **Relay to lane `checkout`** (PLAN §6), effective once S-U2 merges:
   1. `finaliseSale` **requires** `employeeId` (an `employee.id`) and an `empId` equal to that employee's
      `emp_id`; the employee must be active and in the same company, else refusal `employee-required` /
