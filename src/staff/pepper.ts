@@ -37,6 +37,9 @@ export interface PepperKey {
  * - `byVersion(v)` returns the key for an older version still able to verify (lazy rotation:
  *   re-enrol under `current()` on the next successful PIN), or `undefined` if that version is
  *   not held — the caller then raises `PepperVersionUnavailableError`.
+ *
+ * *** EVERY RETURNED KEY BUFFER IS A FRESH COPY OWNED BY THE CALLER. *** `pin.ts` zeroes it after
+ * use, so an implementation that returned its own buffer would wipe its master key.
  */
 export interface PepperPort {
   current(): PepperKey;

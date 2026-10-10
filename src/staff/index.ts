@@ -5,6 +5,7 @@ export {
   CURRENT_SCRYPT_PARAMS,
   PIN_BLOCKLIST,
   PIN_LENGTH,
+  MAX_PIN_INPUT_LENGTH,
   PIN_SCHEME_VERSION,
   PinCredentialFormatError,
   PinHashingError,

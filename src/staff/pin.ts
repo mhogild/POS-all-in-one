@@ -83,9 +83,15 @@ export const CURRENT_SCRYPT_PARAMS: ScryptParams = Object.freeze({
  * Bounds on parameters READ FROM A STORED CREDENTIAL. A tampered or corrupt row must not be able to
  * make one verification cost minutes. `SCRYPT_MAXMEM` bounds N·r; these bound the rest.
  */
+const MIN_LOG2_N = 14; // a row below 2^14 is a downgrade: refused as corrupt, never verified
 const MAX_LOG2_N = 20;
 const MAX_R = 32;
-const MAX_P = 16;
+const MAX_P = 4;
+/** CPU budget N·r·p: 4× the current 2^15·8·1 = 2^18. */
+const MAX_COST = 2 ** 20;
+
+/** Longest PIN-shaped input accepted before any crypto (a real PIN is ≤ 6 digits). */
+export const MAX_PIN_INPUT_LENGTH = 64;
 
 // ---------------------------------------------------------------------------------------------
 // Types
@@ -99,6 +105,8 @@ export type PinPolicyRefusal =
   | 'wrong_length'
   | 'all_same'
   | 'straight_run'
+  | 'repeated_pattern'
+  | 'keypad_pattern'
   | 'blocklisted'
   | 'confirmation_mismatch';
 
@@ -110,9 +118,10 @@ export const PIN_LENGTH: Readonly<Record<PinRole, { readonly min: number; readon
   });
 
 /**
- * The design's named blocklist (AUTH-DESIGN §1.4: "`1212`, `2580`, `0000`…"). All-same and straight
- * runs are refused by rule, not by list, so `0000` is also caught there; it is listed for
- * traceability to the design text.
+ * The explicit list the design names (AUTH-DESIGN §1.4: "`1212`, `2580`, `0000`…"). The "…" is
+ * carried by RULES in `checkPinPolicy` (all-same, runs, repeated units, doubled pairs, keypad
+ * lines), so every entry here is also caught by a rule; the list is kept for traceability and as a
+ * backstop if a rule is ever narrowed.
  */
 export const PIN_BLOCKLIST: ReadonlySet<string> = new Set(['1212', '2580', '0000']);
 
@@ -199,12 +208,46 @@ function isStraightRun(pin: string, step: 1 | -1): boolean {
   return true;
 }
 
+/** `1212`, `121212` (unit 2); `123123` (unit 3). Only when the unit fills the length exactly. */
+function isRepeatedUnit(pin: string, unit: 2 | 3): boolean {
+  if (pin.length % unit !== 0 || pin.length === unit) return false;
+  return pin === pin.slice(0, unit).repeat(pin.length / unit);
+}
+
+/** `1122`, `112233`, `7733`: every pair is one digit doubled. */
+function isDoubledPairs(pin: string): boolean {
+  if (pin.length % 2 !== 0) return false;
+  for (let i = 0; i < pin.length; i += 2) if (pin[i] !== pin[i + 1]) return false;
+  return true;
+}
+
+/**
+ * Lines on the phone keypad (1-2-3 on top, 0 under 8): rows and columns, each walked in both
+ * directions. A PIN is a keypad pattern when it is a contiguous window of one line repeated
+ * cyclically and fills the whole length: `2580`, `0852`, `5802`, `258025`, `147147`, `369`-based,
+ * `456456`, `9874`-style row/column walks.
+ */
+const KEYPAD_LINES: readonly string[] = (() => {
+  const forward = ['123', '456', '789', '147', '2580', '369'];
+  return [...forward, ...forward.map((l) => l.split('').reverse().join(''))];
+})();
+
+function isKeypadLine(pin: string): boolean {
+  for (const line of KEYPAD_LINES) {
+    const cycled = line.repeat(Math.ceil(pin.length / line.length) + 1);
+    for (let start = 0; start < line.length; start += 1) {
+      if (cycled.slice(start, start + pin.length) === pin) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Checks a NEW PIN against the rules for `role`. Pure; returns a closed-enum reason, never the PIN.
  * Straight runs do not wrap (`7890` is not a run: 0 does not follow 9).
  */
 export function checkPinPolicy(pin: string, role: PinRole): PinPolicyResult {
-  if (typeof pin !== 'string') throw new PinInputError('pin');
+  assertPinInput(pin, 'pin');
   if (role !== 'staff' && role !== 'manager') throw new PinInputError('role');
   const length = PIN_LENGTH[role];
 
@@ -212,6 +255,10 @@ export function checkPinPolicy(pin: string, role: PinRole): PinPolicyResult {
   if (pin.length < length.min || pin.length > length.max) return { ok: false, refusal: 'wrong_length' };
   if (pin.split('').every((d) => d === pin[0])) return { ok: false, refusal: 'all_same' };
   if (isStraightRun(pin, 1) || isStraightRun(pin, -1)) return { ok: false, refusal: 'straight_run' };
+  if (isRepeatedUnit(pin, 2) || isRepeatedUnit(pin, 3) || isDoubledPairs(pin)) {
+    return { ok: false, refusal: 'repeated_pattern' };
+  }
+  if (isKeypadLine(pin)) return { ok: false, refusal: 'keypad_pattern' };
   if (PIN_BLOCKLIST.has(pin)) return { ok: false, refusal: 'blocklisted' };
   return { ok: true };
 }
@@ -219,6 +266,11 @@ export function checkPinPolicy(pin: string, role: PinRole): PinPolicyResult {
 // ---------------------------------------------------------------------------------------------
 // Derivation
 // ---------------------------------------------------------------------------------------------
+
+/** A PIN-shaped input: a string of at most `MAX_PIN_INPUT_LENGTH` characters. Never echoed. */
+function assertPinInput(value: unknown, field: 'pin' | 'confirmation'): asserts value is string {
+  if (typeof value !== 'string' || value.length > MAX_PIN_INPUT_LENGTH) throw new PinInputError(field);
+}
 
 function assertIdentifier(value: unknown, field: 'companyId' | 'employeeId'): asserts value is string {
   if (typeof value !== 'string' || value.length === 0 || value.length > 256 || value.includes('\u0000')) {
@@ -249,8 +301,8 @@ function scryptAsync(password: Buffer, salt: Buffer, params: ScryptParams): Prom
 
 /**
  * The full construction for one (pepper key, company, employee, PIN, salt, params). Every buffer it
- * creates that is derived from the PIN is zeroed before it returns; the pepper key is NOT zeroed
- * (it belongs to the port).
+ * creates that is derived from the PIN is zeroed before it returns. The pepper key copy is zeroed
+ * by the caller once `derive` settles.
  */
 async function derive(
   pepperKey: Buffer,
@@ -288,11 +340,14 @@ function constantTimeStringEqual(a: string, b: string): boolean {
 function validateParams(params: ScryptParams): void {
   const { N, r, p, keyLen } = params;
   const log2N = Math.log2(N);
-  if (!Number.isSafeInteger(N) || !Number.isInteger(log2N) || log2N < 1 || log2N > MAX_LOG2_N) {
+  if (!Number.isSafeInteger(N) || !Number.isInteger(log2N) || log2N < MIN_LOG2_N || log2N > MAX_LOG2_N) {
     throw new PinCredentialFormatError('scrypt N out of bounds');
   }
   if (!Number.isSafeInteger(r) || r < 1 || r > MAX_R) throw new PinCredentialFormatError('scrypt r out of bounds');
   if (!Number.isSafeInteger(p) || p < 1 || p > MAX_P) throw new PinCredentialFormatError('scrypt p out of bounds');
+  // scrypt's working memory is 128·N·r bytes; refuse here rather than let the KDF fail at runtime.
+  if (128 * N * r > SCRYPT_MAXMEM) throw new PinCredentialFormatError('scrypt memory beyond maxmem');
+  if (N * r * p > MAX_COST) throw new PinCredentialFormatError('scrypt cost beyond budget');
   if (keyLen !== DERIVED_KEY_BYTES) throw new PinCredentialFormatError('verifier length is not 32 bytes');
 }
 
@@ -320,7 +375,8 @@ function validateCredential(credential: PinCredential): void {
  * the current parameters under the pepper's current version. Who may call this is U-A5's question.
  */
 export async function hashNewPin(input: NewPinInput, pepper: PepperPort): Promise<NewPinResult> {
-  if (typeof input.confirmation !== 'string') throw new PinInputError('confirmation');
+  assertPinInput(input.pin, 'pin');
+  assertPinInput(input.confirmation, 'confirmation');
   assertIdentifier(input.companyId, 'companyId');
   assertIdentifier(input.employeeId, 'employeeId');
 
@@ -333,7 +389,12 @@ export async function hashNewPin(input: NewPinInput, pepper: PepperPort): Promis
   const { version, key } = pepper.current();
   const salt = randomBytes(SALT_BYTES);
   const params = CURRENT_SCRYPT_PARAMS;
-  const verifier = await derive(key, input.companyId, input.employeeId, input.pin, salt, params);
+  let verifier: Buffer;
+  try {
+    verifier = await derive(key, input.companyId, input.employeeId, input.pin, salt, params);
+  } finally {
+    key.fill(0); // the port hands out a copy (PepperPort contract); wipe it, best effort
+  }
   return {
     ok: true,
     credential: { scheme: PIN_SCHEME_VERSION, kdf: 'scrypt', params: { ...params }, pepperVersion: version, salt, verifier },
@@ -359,7 +420,7 @@ function dummyMaterial(): { salt: Buffer; verifier: Buffer } {
  * `PinCredentialFormatError` for a corrupt credential.
  */
 export async function verifyPin(input: VerifyPinInput, pepper: PepperPort): Promise<PinVerification> {
-  if (typeof input.pin !== 'string') throw new PinInputError('pin');
+  assertPinInput(input.pin, 'pin');
   assertIdentifier(input.companyId, 'companyId');
   assertIdentifier(input.employeeId, 'employeeId');
 
@@ -367,7 +428,12 @@ export async function verifyPin(input: VerifyPinInput, pepper: PepperPort): Prom
   if (credential === undefined) {
     const { key } = pepper.current();
     const { salt, verifier } = dummyMaterial();
-    const derived = await derive(key, input.companyId, input.employeeId, input.pin, salt, CURRENT_SCRYPT_PARAMS);
+    let derived: Buffer;
+    try {
+      derived = await derive(key, input.companyId, input.employeeId, input.pin, salt, CURRENT_SCRYPT_PARAMS);
+    } finally {
+      key.fill(0);
+    }
     timingSafeEqual(derived, verifier);
     derived.fill(0);
     return { ok: false, needsRehash: false };
@@ -377,7 +443,12 @@ export async function verifyPin(input: VerifyPinInput, pepper: PepperPort): Prom
   const key = pepper.byVersion(credential.pepperVersion);
   if (key === undefined) throw new PepperVersionUnavailableError(credential.pepperVersion);
 
-  const derived = await derive(key, input.companyId, input.employeeId, input.pin, credential.salt, credential.params);
+  let derived: Buffer;
+  try {
+    derived = await derive(key, input.companyId, input.employeeId, input.pin, credential.salt, credential.params);
+  } finally {
+    key.fill(0);
+  }
   const ok = timingSafeEqual(derived, credential.verifier);
   derived.fill(0);
   return { ok, needsRehash: ok && needsRehash(credential, pepper) };
@@ -387,6 +458,12 @@ export async function verifyPin(input: VerifyPinInput, pepper: PepperPort): Prom
  * True when a credential was not made at the current KDF, parameters and pepper version — the
  * caller re-enrols it (with the PIN it just verified) on the next successful sign-in.
  */
+function currentPepperVersion(pepper: PepperPort): number {
+  const { version, key } = pepper.current();
+  key.fill(0);
+  return version;
+}
+
 export function needsRehash(credential: PinCredential, pepper: PepperPort): boolean {
   const c = CURRENT_SCRYPT_PARAMS;
   return (
@@ -396,7 +473,7 @@ export function needsRehash(credential: PinCredential, pepper: PepperPort): bool
     credential.params.r !== c.r ||
     credential.params.p !== c.p ||
     credential.params.keyLen !== c.keyLen ||
-    credential.pepperVersion !== pepper.current().version
+    credential.pepperVersion !== currentPepperVersion(pepper)
   );
 }
 
@@ -451,7 +528,7 @@ export function decodePinCredential(encoded: string): PinCredential {
   const pm = PARAMS_SEGMENT.exec(paramsSeg ?? '');
   if (pm === null) throw new PinCredentialFormatError('malformed parameters');
   const log2N = Number(pm[1]);
-  if (log2N < 1 || log2N > MAX_LOG2_N) throw new PinCredentialFormatError('scrypt N out of bounds');
+  if (log2N < MIN_LOG2_N || log2N > MAX_LOG2_N) throw new PinCredentialFormatError('scrypt N out of bounds');
   const params: ScryptParams = { N: 2 ** log2N, r: Number(pm[2]), p: Number(pm[3]), keyLen: Number(pm[4]) };
 
   const pv = PEPPER_SEGMENT.exec(pepperSeg ?? '');

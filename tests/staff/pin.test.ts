@@ -12,8 +12,9 @@ import {
   DevPepperInProductionError,
   PepperConfigurationError,
   PepperVersionUnavailableError,
+  MAX_PIN_INPUT_LENGTH,
+  PIN_BLOCKLIST,
   PinCredentialFormatError,
-  PinHashingError,
   PinInputError,
   SCRYPT_MAXMEM,
   checkPinPolicy,
@@ -93,7 +94,32 @@ describe('PIN policy (AUTH-DESIGN §1.4, D-470)', () => {
     }
     expect(checkPinPolicy('123456', 'manager')).toEqual({ ok: false, refusal: 'straight_run' });
     expect(checkPinPolicy('666666', 'manager')).toEqual({ ok: false, refusal: 'all_same' });
-    for (const pin of ['1212', '2580']) expect(checkPinPolicy(pin, 'staff')).toEqual({ ok: false, refusal: 'blocklisted' });
+    for (const pin of PIN_BLOCKLIST) expect(checkPinPolicy(pin, 'staff').ok).toBe(false);
+  });
+
+  it('refuses repeated 2- and 3-digit units and doubled pairs, for 4- and 6-digit PINs', () => {
+    for (const pin of ['1212', '4747', '121212', '909090', '123123', '830830', '1122', '7733', '112233', '995577']) {
+      expect(checkPinPolicy(pin, 'staff'), pin).toEqual({ ok: false, refusal: 'repeated_pattern' });
+    }
+    expect(checkPinPolicy('121212', 'manager')).toEqual({ ok: false, refusal: 'repeated_pattern' });
+    expect(checkPinPolicy('123123', 'manager')).toEqual({ ok: false, refusal: 'repeated_pattern' });
+  });
+
+  it('refuses keypad rows and columns, top-down and bottom-up, cycled to fill the length', () => {
+    for (const pin of ['2580', '0852', '5802', '258025', '085208', '1471', '7417', '3693', '96396', '4564', '98798', '369369']) {
+      expect(checkPinPolicy(pin, 'staff').ok, pin).toBe(false);
+    }
+    for (const pin of ['2580', '0852', '258025', '1471', '96396']) {
+      expect(checkPinPolicy(pin, 'staff'), pin).toEqual({ ok: false, refusal: 'keypad_pattern' });
+    }
+    expect(checkPinPolicy('258025', 'manager')).toEqual({ ok: false, refusal: 'keypad_pattern' });
+  });
+
+  it('accepts ordinary PINs', () => {
+    for (const pin of ['4071', '3719', '52916', '830516', '371958', '604273']) {
+      expect(checkPinPolicy(pin, 'staff'), pin).toEqual({ ok: true });
+    }
+    for (const pin of ['830516', '371958', '604273']) expect(checkPinPolicy(pin, 'manager'), pin).toEqual({ ok: true });
   });
 
   it('does not wrap runs (7890, 8901 are not straight runs)', () => {
@@ -196,20 +222,25 @@ describe('hash and verify (AUTH-DESIGN §1.1, D-469)', () => {
     });
   });
 
-  it('refuses parameters beyond the explicit 64 MiB maxmem with a named error', async () => {
+  it('refuses parameters beyond the explicit 64 MiB maxmem as a corrupt credential, before the KDF', async () => {
     const credential: PinCredential = {
       ...(await enrol('3719')),
       params: { N: 2 ** 17, r: 8, p: 1, keyLen: 32 }, // 128 MiB
     };
     await expect(
       verifyPin({ pin: '3719', companyId: COMPANY, employeeId: EMPLOYEE, credential }, PEPPER),
-    ).rejects.toBeInstanceOf(PinHashingError);
+    ).rejects.toBeInstanceOf(PinCredentialFormatError);
   });
 
   it('refuses stored parameters outside the accepted bounds before any KDF runs', async () => {
     const good = await enrol('3719');
     const bad: Array<Partial<PinCredential>> = [
       { params: { N: 2 ** 21, r: 8, p: 1, keyLen: 32 } },
+      { params: { N: 2 ** 13, r: 8, p: 1, keyLen: 32 } }, // downgrade below the 2^14 floor
+      { params: { N: 2 ** 10, r: 8, p: 1, keyLen: 32 } },
+      { params: { N: 2 ** 15, r: 8, p: 5, keyLen: 32 } }, // p cap 4
+      { params: { N: 2 ** 16, r: 8, p: 4, keyLen: 32 } }, // within maxmem; N*r*p = 2^21 beyond budget
+      { params: { N: 2 ** 20, r: 1, p: 2, keyLen: 32 } }, // within maxmem; N*r*p = 2^21 beyond budget
       { params: { N: 3000, r: 8, p: 1, keyLen: 32 } },
       { params: { N: 2 ** 15, r: 8, p: 100, keyLen: 32 } },
       { params: { N: 2 ** 15, r: 0, p: 1, keyLen: 32 } },
@@ -233,6 +264,33 @@ describe('hash and verify (AUTH-DESIGN §1.1, D-469)', () => {
         verifyPin({ pin: '3719', companyId: companyId!, employeeId: employeeId!, credential }, PEPPER),
       ).rejects.toBeInstanceOf(PinInputError);
     }
+  });
+});
+
+describe('oversized PIN input (> 64 characters) is refused before any crypto', () => {
+  it('throws PinInputError from verify and set; 64 characters still runs', async () => {
+    const credential = await enrol('3719');
+    const tooLong = '7'.repeat(MAX_PIN_INPUT_LENGTH + 1);
+    const calls = { current: 0, byVersion: 0 };
+    const counting: PepperPort = {
+      current: () => {
+        calls.current += 1;
+        return PEPPER.current();
+      },
+      byVersion: (v) => {
+        calls.byVersion += 1;
+        return PEPPER.byVersion(v);
+      },
+    };
+    const base = { companyId: COMPANY, employeeId: EMPLOYEE };
+    await expect(verifyPin({ ...base, pin: tooLong, credential }, counting)).rejects.toBeInstanceOf(PinInputError);
+    await expect(verifyPin({ ...base, pin: tooLong, credential: undefined }, counting)).rejects.toBeInstanceOf(PinInputError);
+    await expect(hashNewPin({ ...base, role: 'staff', pin: tooLong, confirmation: '3719' }, counting)).rejects.toBeInstanceOf(PinInputError);
+    await expect(hashNewPin({ ...base, role: 'staff', pin: '3719', confirmation: tooLong }, counting)).rejects.toBeInstanceOf(PinInputError);
+    expect(() => checkPinPolicy(tooLong, 'staff')).toThrow(PinInputError);
+    expect(calls).toEqual({ current: 0, byVersion: 0 }); // no key fetched, so no crypto ran
+    const atLimit = '7'.repeat(MAX_PIN_INPUT_LENGTH);
+    expect((await verifyPin({ ...base, pin: atLimit, credential }, counting)).ok).toBe(false);
   });
 });
 
@@ -324,6 +382,29 @@ describe('pepper (AUTH-DESIGN §1.2)', () => {
     expect(generateDevTestPepperKey(TEST_ENV)).toHaveLength(32);
   });
 
+  it('every key copy the port hands out is zeroed after use', async () => {
+    const handed: Buffer[] = [];
+    const recording: PepperPort = {
+      current: () => {
+        const k = PEPPER.current();
+        handed.push(k.key);
+        return k;
+      },
+      byVersion: (v) => {
+        const k = PEPPER.byVersion(v);
+        if (k !== undefined) handed.push(k);
+        return k;
+      },
+    };
+    const credential = await enrol('3719', 'staff', recording);
+    await verifyPin({ pin: '3719', companyId: COMPANY, employeeId: EMPLOYEE, credential }, recording);
+    await verifyPin({ pin: '3718', companyId: COMPANY, employeeId: EMPLOYEE, credential }, recording);
+    await verifyPin({ pin: '3719', companyId: COMPANY, employeeId: EMPLOYEE, credential: undefined }, recording);
+    needsRehash(credential, recording);
+    expect(handed.length).toBeGreaterThanOrEqual(5);
+    for (const k of handed) expect(k.every((b) => b === 0)).toBe(true);
+  });
+
   it('the dev/test port copies keys in and out (callers cannot mutate the master key)', async () => {
     const input = Buffer.alloc(32, 0x11);
     const port = createDevTestPepperPort({ keys: new Map([[1, input]]), currentVersion: 1, env: TEST_ENV });
@@ -357,6 +438,9 @@ describe('encoded credential format', () => {
       encoded.replace('$v1$', '$v2$'),
       variant(3, 'argon2id'),
       variant(4, 'ln=30,r=8,p=1,len=32'),
+      variant(4, 'ln=13,r=8,p=1,len=32'),
+      variant(4, 'ln=15,r=8,p=5,len=32'),
+      variant(4, 'ln=16,r=8,p=4,len=32'),
       variant(4, 'ln=15,r=8,p=1,len=16'),
       variant(4, 'ln=15,r=8,p=999,len=32'),
       variant(4, 'N=32768,r=8,p=1'),
@@ -443,10 +527,12 @@ describe('the PIN never leaks (AUTH-DESIGN §1.1, §8 U-A1 done-when)', () => {
     };
     await capture(() => hashNewPin({ pin: PIN, confirmation: PIN, role: 'manager', companyId: COMPANY, employeeId: EMPLOYEE }, brokenPepper));
     await capture(() => verifyPin({ pin: PIN, companyId: COMPANY, employeeId: EMPLOYEE, credential: undefined }, brokenPepper));
+    await capture(() => verifyPin({ pin: PIN.repeat(11), companyId: COMPANY, employeeId: EMPLOYEE, credential }, PEPPER));
+    await capture(() => hashNewPin({ pin: PIN.repeat(11), confirmation: PIN, role: 'manager', companyId: COMPANY, employeeId: EMPLOYEE }, PEPPER));
     await capture(() => decodePinCredential(`$pos-pin$v1$scrypt$ln=15,r=8,p=1,len=32$pv=1$${PIN}$`));
 
     // The paths above really did throw and really did refuse — the test is not vacuous.
-    expect(errors.length).toBeGreaterThanOrEqual(11);
+    expect(errors.length).toBeGreaterThanOrEqual(13);
     expect(results.filter((r) => typeof r === 'object' && r !== null && (r as { ok?: unknown }).ok === false).length).toBeGreaterThanOrEqual(5);
 
     for (const err of errors) {
