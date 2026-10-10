@@ -111,7 +111,8 @@ settings, cheap to change).
 
 **What happens next if you say yes:** seven build units (§8, about a day each), starting with the PIN
 store and the guess limits; the refund function gets its gate in unit U-A4, which is what closes the
-D-107 tripwire. Each unit goes through code review (security-focused) and a verifier before merge.
+D-107 tripwire. U-A4 merges only together with or after U-A5, which puts manager role changes behind
+the same approval, so nobody can make themselves a manager first. Each unit goes through code review (security-focused) and a verifier before merge.
 **If you say no:** nothing in §8 is built; refunds, voids and discounts stay unreachable from any till,
 and we revise whichever part you reject (tell us which) and ask again.
 
@@ -189,14 +190,20 @@ length is **not** stored (it would tell an attacker the search space).
 ## §2 · Attempt limits and lockout
 
 ### 2.1 Rule
-Per employee, consecutive failures (reset on success):
-- **5** → soft lock 60 s (`soft_locked_until`). A PIN typed during a soft lock is refused *without*
-  being checked and does not count.
-- **10** → **hard lock**: no PIN accepted until a manager unlocks (or the bootstrap CLI, §6.3, if the
-  last manager is the one locked).
-- Worst-case guessing per employee is therefore 10 per manager intervention: 0.1 % for a 4-digit staff
-  PIN, 0.001 % for a manager's. A spray across 10 employees ≈ 1 % before every tile is hard-locked —
-  loud, journalled, and stopping service.
+Per employee, consecutive failures (reset on success). **Time-based only, escalating, never permanent**
+(review B1: a permanent lock let any staff member lock out every manager, with recovery only at the
+server host):
+- Every 5th consecutive failure sets `locked_until` = now + **1 min, 5 min, 15 min, then 30 min** for
+  each further block (capped at 30 min). A PIN typed while locked is refused *without* being checked
+  (no scrypt, §1.1) and does not count.
+- A manager (`staff.manage` grant) can clear any lock at once, including another manager's. The
+  lock and the clear are both journalled.
+- **Residual guessing, stated:** a determined person at the till all night (8 h) gets ≈ 20 + 16×5 ≈
+  100 guesses per employee — ≈ 1 % for a 4-digit staff PIN (it only lets them sell under that name),
+  ≈ 0.01 % for a 6-digit manager PIN. Every lock from the 15-minute level up is journalled with
+  register and time, and item 7's owner report should list them.
+- **Residual DoS, stated:** anyone can make a given employee wait up to 30 minutes at a time. A second
+  manager clears it at once; a lone locked manager waits or uses `--recover` (§6.3). Also in §0.
 
 ### 2.2 Per-till throttle
 Additionally, a register with ≥ 20 failures in 10 minutes (any employees) adds a 2 s delay per further
@@ -204,14 +211,14 @@ attempt for 10 minutes. In-memory on the server; not journalled (it resets on re
 
 ### 2.3 Where counters live (M1, online-only — C3)
 In `employee_credential` on the server DB, updated in the same DB transaction as the verify
-(`SELECT … FOR UPDATE` on the row, so two tills cannot each get "attempt 10"). Every till in the store
+(`SELECT … FOR UPDATE` on the row, so two tills cannot each get "attempt 5" and skip a lock). Every till in the store
 talks to that server, so the count is shared automatically. Lock and unlock are journalled (§5).
 
 ### 2.4 Offline (item 13 — **not built**, constraints recorded)
 An offline till must verify locally, so it needs a verifier copy **and the pepper on the device** —
 then a stolen tablet is a stolen pepper, and every PIN on it falls to brute force. Item 13 must decide:
 (a) which employees' verifiers replicate to which till; (b) per-till counters while offline, merged on
-reconnect by **sum** (a hard lock anywhere propagates; never by max); (c) whether manager approval is
+reconnect by **sum** (the longest lock anywhere propagates; never by max of counts); (c) whether manager approval is
 available offline at all. The formats here (self-describing KDF, pepper version, failure counts as
 integers) are chosen so item 13 does not need a re-enrolment.
 
@@ -225,7 +232,7 @@ integers) are chosen so item 13 does not need a re-enrolment.
   registry, in memory: `{token → companyId, cashRegisterId, employeeId, empId, role, lastActivityAt}`.
 - **Bound to one register.** A token presented with another `cashRegisterId` is refused.
 - **Ends on** 60 s idle (company setting 15–300 s), another employee signing in on that register,
-  "lock" pressed, deactivation/hard lock of the employee, or server restart.
+  "lock" pressed, deactivation or role change of the employee, or server restart.
 - **Mid-sale switch:** an open, un-finalised sale stays with its sale record; the next operator who
   finalises it is the `empId` that is signed. (Tabs across staff are item 6's; each line event there
   carries its own operator.)
@@ -234,6 +241,13 @@ integers) are chosen so item 13 does not need a re-enrolment.
   `finaliseSale` keeps its plain `employeeId`/`empId` (replay and tests need it); the authenticated
   boundary is the service layer, not the core. Until U-A3 merges, step 2's attribution stays
   tests/fixtures-only (BRIEF).
+- **The signed `empId` is bound to the authenticated employee (review S1).** Step 2's S-U2
+  (`PLAN.md` §4) makes `employeeId` required and refuses `emp-id-mismatch` unless
+  `empId === employee.emp_id` for that `employeeId` in the company, inside the transaction. So the
+  service derives only `employeeId` from the `OperatorContext`; S-U2's check then pins the signed
+  `empId` to it. For corrections and voids, U-A4 additionally requires
+  `grant.requestedByEmployeeId === input.employeeId` (§4.3), so the signed `empId` is the operator the
+  manager approved for, never a free string.
 - Training mode (`trainingId`) uses the same sign-in; no separate identity.
 
 ---
@@ -243,36 +257,70 @@ integers) are chosen so item 13 does not need a re-enrolment.
 ### 4.1 Gated actions (closed enum, `AuthorityAction`)
 `correction.full_cancellation` · `correction.partial_refund` · `sale.void` (a sale finalised with
 `voidTransaction: true`) · `sale.discount` (reserved: the enum value exists; the check lands when a
-discount concept exists in item 4/6) · `staff.manage` (create/deactivate, PIN reset, unlock).
+discount concept exists in item 4/6) · `staff.manage` — create an employee, **change a role**
+(staff ↔ manager), **deactivate/reactivate**, start a PIN reset, clear a lock (review B2).
 Items 6 and 7 add actions by extending the enum (e.g. drawer open without sale).
+
+**Role escalation (B2).** Step 1's S-U1a grants `pos_app` `UPDATE (first_name, sur_name, role,
+deactivated_at)` on `employee`, and S-U1b ships an in-process role/deactivate setter. **Until U-A5
+lands, that setter is ungated** — stated, and acceptable only because no authority exists yet to
+escalate to: role `manager` grants nothing until U-A4 introduces grants. **U-A5 changes S-U1b's
+`setRole` / `deactivate` (and reactivate) to require a `staff.manage` grant** and to journal
+`staff.account_changed` (§5); U-A4 must not merge without U-A5 merged or landing in the same
+integration, or a staff member could promote themselves and then approve refunds. A manager may not
+demote or deactivate the last active manager with a PIN (refused `last-manager`).
 
 ### 4.2 Minting
 `authoriseAction(db, deps, { companyId, cashRegisterId, approverEmployeeId, pin, action,
 forEventId, requestedBy: OperatorContext, bind })` → verifies the PIN through §2's counters, checks
 the approver is active with role `manager`, and returns a branded `AuthorityGrant`:
 `{ grantId (UUID v7), companyId, cashRegisterId, action, forEventId, bind
-(e.g. { correctsTransactionId }), approverEmployeeId, requestedByEmployeeId, selfApproved, issuedAt,
-expiresAt = issuedAt + 60 s }`. Frozen object, registered in a module-private WeakSet; a hand-built
-lookalike is refused `authority-grant-not-issued`. *(Stated limit, as in D-107 #8: this guards against
-a second well-meaning caller, not against hostile code in the same process.)*
+(e.g. { correctsTransactionId } or { subjectEmployeeId, newRole }), approverEmployeeId,
+requestedByEmployeeId, selfApproved, issuedAt, expiresAt = issuedAt + 60 s }`. Frozen object,
+registered in a module-private WeakSet; a hand-built lookalike is refused `authority-grant-not-issued`.
+*(Stated limit, as in D-107 #8: this guards against a second well-meaning caller, not against hostile
+code in the same process.)*
 
 `forEventId` is the client-minted `eventId` of the correction/sale the grant authorises — so a grant
 cannot be spent on a different refund, and the approval links to it without touching the frozen
 correction payload (payload v1 stays closed).
 
+### 4.2a How a grant reaches the write (review S2)
+**The grant object never leaves the server process, and `grantId` is never a bearer credential**
+(a UUID v7 is time-ordered and partly guessable). Two shapes, in order of preference:
+1. **Combined request (default, used for corrections, voids and every `staff.manage` action):** the
+   till sends the refund *and* the approving manager's tile + PIN in one request. The service calls
+   `authoriseAction` and then `recordCorrection` in the same call; the grant lives only on the stack.
+2. **Approval token (only where approval must precede a later write, e.g. a discount applied while
+   the order is still being built):** the server returns an opaque token of **256 bits from
+   `crypto.randomBytes`** (base64url). A server-side in-memory registry maps token → grant, single-use
+   (deleted on first resolve), expires with the grant (60 s), bound to the register and the operator
+   session that requested it. The token is held in page memory only.
+
 ### 4.3 Verifying — one new step in the frozen order
-`recordCorrection` and `finaliseSale` gain `authority?: AuthorityGrant`. Checked in two places:
-- **Ingress (no DB):** grant genuine; `action` matches (correction kind, or `voidTransaction`);
-  `companyId`, `cashRegisterId`, `forEventId === input.eventId`, `bind` and
-  `requestedByEmployeeId === input.employeeId` match. A correction **without** a grant →
-  `authority-required` before a connection is taken. A `SALE` with `voidTransaction: true` likewise.
-- **New step A-1 in `recordOn`, after `allocate` and after the I-4 idempotency pre-check** (so a
-  retried refund after a lost response returns its recorded result even if the grant has expired, and
-  burns nothing): not expired (`deps.now()`), approver still active + manager (re-read under the
-  transaction — revocation between approve and use wins), and **not already used**: the approval is
-  appended as a journal event whose `event_id = grantId`; an existing row with that id →
-  `authority-grant-already-used`. Rolled back with everything else if the correction is refused, so a
-  refused refund leaves no approval behind and the series stays gap-free.
+`recordCorrection` and `finaliseSale` gain `authority?: AuthorityGrant`. Checked in three places:
+- **Fail closed at `recordTransaction`'s entry (review S4, `src/core/finalise.ts`, where the F-2
+  issued-kind check already sits):** any kind other than `SALE` without an `authority` → refused
+  `authority-required` before a connection is taken — so a future non-SALE kind cannot forget the gate.
+  `finaliseSale` refuses `voidTransaction: true` without one in the same way. `recordCorrection`'s
+  ingress repeats the check only for a clearer error.
+- **Ingress (no DB):** grant genuine (WeakSet); `action` matches (correction kind, or
+  `voidTransaction`); `companyId`, `cashRegisterId`, `forEventId === input.eventId`, `bind` and
+  `requestedByEmployeeId === input.employeeId` match. Expiry is **not** checked here (see below).
+- **New step A-1 in `recordOn`, after the I-4 idempotency pre-check and after `allocate`:** not
+  expired (`deps.now()`), approver still active + manager (re-read under the transaction — revocation
+  between approve and use wins), and **not already used**: the approval is appended as a journal event
+  whose `event_id = grantId`; an existing row with that id → `authority-grant-already-used`. Rolled
+  back with everything else if the correction is refused, so a refused refund leaves no approval behind
+  and the series stays gap-free.
+- **Idempotent retries (review S6).** Within the server's lifetime, a retry after a lost response
+  carries the same (possibly expired) grant: ingress passes, I-4 finds the recorded correction and
+  returns `replayed: true` before A-1 checks expiry, so nothing is burned or refused. **Limit, stated:**
+  after a server restart no genuine grant can exist, and the core still requires one (fail-closed
+  wins). The service layer therefore **looks the `eventId` up first** — U-A4 adds a read-only
+  `findRecordedTransaction(db, companyId, eventId)` — and returns the recorded result for a retry
+  without a grant; only an unrecorded `eventId` asks for a manager PIN again. A retry never needs a
+  second approval for a refund that already happened.
 - One implementation for both kinds (no copy in `correction.ts`); a `SALE` without a grant runs exactly
   as today (A-1 is a no-op). CONTRACT minor bump; the D-107 tripwire text is replaced by "requires an
   `AuthorityGrant`".
@@ -295,7 +343,7 @@ materialise nothing.
 | `staff.signed_in` | the operator | **13003** Employee log in | `{ cashRegisterId }` |
 | `staff.signed_out` | the operator | **13004** Employee log out | `{ reason: 'idle' \| 'switched' \| 'locked' \| 'deactivated' }` |
 | `authority.approved` | the **approving manager** | **13999** Øvrige | `{ action, forEventId, requestedByEmployeeId, selfApproved, bind }` |
-| `staff.credential_changed` | the actor (manager; the subject itself for set/lock) | **13999** Øvrige | `{ change: 'set' \| 'reset_started' \| 'locked' \| 'unlocked' \| 'cleared', subjectEmployeeId, bootstrap? }` |
+| `staff.account_changed` | the actor (manager; the subject itself for PIN set/lock) | **13999** Øvrige | `{ change: 'created' \| 'pin_set' \| 'pin_reset_started' \| 'locked' \| 'unlocked' \| 'role_changed' \| 'deactivated' \| 'reactivated', subjectEmployeeId, fromRole?, toRole?, lockMinutes?, bootstrap?, recover? }` |
 
 - The requesting operator is already in the correction's **signed** `empId` and `journal_event.employee_id`;
   the approver is the approval event's `employee_id`. SAF-T `event` has one `empID`, so a separate
@@ -303,9 +351,22 @@ materialise nothing.
   to the signed fields.
 - `transID` on the approval event (export): derivable via `forEventId → journal_transaction.event_id`.
 - These events satisfy F-7 (every one has an employee).
-- **Cross-lane:** item 16's writer needs `basics` rows for 13003/13004/13999 and the eventType pointers
-  for the four new types — proposed to `saft` via the driver. Failed-PIN attempts are **not** journalled
-  one by one (noise, and a guessing log is not a statutory event); the lock they cause is.
+- **SAF-T mapping is a merge dependency of U-A2, not a follow-up (review S5).** `saft_event_type` is
+  `NOT NULL` since `0008`, so no event of a new type can be written without its `saftEventType`. U-A2
+  must ship, in the same unit, the four types' entries in `src/export/mapping-defaults.ts` (eventType
+  pointer + `predefinedBasicID`) and the `basics` rows they point at. **The two types sharing 13999
+  need two distinct `basics` rows** (`basicID` is unique across types; each row's
+  `predefinedBasicID` is 13999). The pointer is never the code itself (the CLAUDE.md trap). Coordinated
+  with lane `saft` via the driver, since it owns the writer.
+- Failed-PIN attempts are **not** journalled one by one (noise, and a guessing log is not a
+  statutory event); the lock they cause is.
+- **Integrity, stated (nit):** journal events are **not signed or chained** — only transactions are.
+  On Postgres these four types are protected like every journal table (`pos_app` has `SELECT, INSERT`
+  only; owner/superuser can still bypass — O-4). **On a PGlite till** a superuser can delete an
+  approval event **with no detection at all**: the chain covers the correction it authorised, not the
+  approval. A missing approval for a recorded correction is detectable only by a cross-check (every
+  correction must have an `authority.approved` with `forEventId` = its event) — U-A4 adds that check
+  to the journal-verification tests; item 13 owns the till's answer.
 - `employee_credential` changes are mutable state; the journal is the history.
 
 ---
@@ -315,14 +376,16 @@ materialise nothing.
 ### 6.1 Normal
 - **Create employee** (step-1 API) → `must_set = true`, no verifier. Requires a `staff.manage` grant.
 - **Reset** (manager, `staff.manage` grant): clears the verifier and lock, sets a 10-minute
-  `setup_expires_at`; journalled `reset_started`. The employee then taps their tile, types the new PIN
-  twice → `set`. **The manager never sees or types the employee's PIN.** An expired window needs a new
+  `setup_expires_at`; journalled `pin_reset_started`. The employee then taps their tile, types the new PIN
+  twice → `pin_set`. **The manager never sees or types the employee's PIN.** An expired window needs a new
   reset.
 - **Change own PIN:** current PIN + new PIN twice.
-- **Unlock** (manager): clears the counter; journalled `unlocked`.
-- **Deactivate** (employee leaves): verifier deleted, sessions ended, employee row kept (it is
-  referenced by signed transactions and the SAF-T export); journalled `cleared`. Retention of the row is
-  S-5 (§9).
+- **Clear a lock** (manager, `staff.manage`): resets counter and `locked_until`; journalled `unlocked`.
+- **Change role** (manager, `staff.manage`, B2): staff ↔ manager; sessions of the subject end;
+  promotion to manager forces a new 6-digit PIN (`must_set`); journalled `role_changed` with from/to.
+- **Deactivate** (employee leaves, `staff.manage`): verifier deleted, sessions ended, employee row kept
+  (it is referenced by signed transactions and the SAF-T export); journalled `deactivated`.
+  Reactivation is the same gate. Retention of the row is S-5 (§9).
 
 ### 6.2 Who may
 Role `manager` only, for every staff action, including on other managers. Step 1's schema must carry
@@ -331,8 +394,8 @@ Role `manager` only, for every staff action, including on other managers. Step 1
 ### 6.3 Bootstrap and recovery — the root of trust is the server host
 `npm run staff:bootstrap` (local CLI, TTY, no echo): refuses unless the company has **no active manager
 with a PIN**; creates (or picks) a manager, reads the PIN twice, writes the verifier, journals
-`credential_changed { change: 'set', bootstrap: true }`. `--recover <employee>` (all managers locked out
-or gone) does the same for an existing manager and is journalled likewise. Whoever has OS access to the
+`account_changed { change: 'pin_set', bootstrap: true }`. `--recover <employee>` (all managers
+waiting out a lock, forgotten PINs, or gone) does the same for an existing manager and is journalled likewise. Whoever has OS access to the
 server already holds the DB and pepper, so this adds no trust that did not exist — and it is recorded.
 
 ---
@@ -358,10 +421,10 @@ with the security rubric (§1 tripwire), verifier smoke, local PGlite + PG17-unp
 | Unit | Concern | Done when |
 |---|---|---|
 | **U-A1** | `employee_credential` migration + grants + `PRIVILEGE_MATRIX`; `PepperPort`; `src/staff/pin.ts` (policy, HKDF, HMAC→scrypt, timingSafeEqual, dummy verify, params per row). **Spike inside:** measure scrypt on the target till-server class. | Set/verify round-trips; wrong PIN fails; DB copy without pepper cannot verify; a test greps every thrown error / log for the PIN and fails on a hit. |
-| **U-A2** | Event-type migration (14 types) + contract + replay; `verifyPin` with §2 counters under row lock; lock/unlock events. | 5→soft, 10→hard on both drivers; concurrent attempts cannot both be "the 10th"; events carry no PIN material. |
+| **U-A2** | Event-type migration (14 types) + contract + replay **+ SAF-T mapping for the four types in `mapping-defaults.ts` and their `basics` rows (two distinct 13999 rows) — a merge dependency, coordinated with `saft` (S5)**; `verifyPin` with §2's escalating locks under row lock; lock/unlock events. | 1/5/15/30-min locks on both drivers; a locked attempt runs no scrypt; concurrent attempts cannot skip a lock; every new event exports with a valid eventType pointer; events carry no PIN material. |
 | **U-A3** | Operator session registry, `OperatorContext`, idle/switch/lock, sign-in/out events; the service-layer hook checkout consumes. | Idle timeout and register binding enforced; attribution comes only from a context. |
-| **U-A4** | `AuthorityGrant` minting + step A-1 in `recordOn` + ingress checks; `recordCorrection` requires a grant, `finaliseSale` requires one for `voidTransaction`. CONTRACT bump. **Closes the D-107 tripwire.** | No grant / forged / expired / reused / wrong event / wrong company / demoted approver → named refusal; replay after expiry returns the recorded result; refused refund leaves no approval event. Full re-review (security). |
-| **U-A5** | Lifecycle: create/reset/self-set window/change/deactivate under `staff.manage`; bootstrap + recover CLI. | Manager never handles another's PIN; CLI refuses when a manager exists. |
+| **U-A4** | `AuthorityGrant` minting + fail-closed check at `recordTransaction` entry for every non-SALE kind (S4) + ingress checks + step A-1 in `recordOn`; `recordCorrection` requires a grant, `finaliseSale` requires one for `voidTransaction`; combined-request path and the 256-bit approval-token registry (S2); `findRecordedTransaction` for retries after restart (S6); correction-has-approval cross-check. CONTRACT bump. **Closes the D-107 tripwire — merges only with or after U-A5 (B2).** | No grant / forged / expired / reused / wrong event / wrong company / wrong operator / demoted approver → named refusal; a hand-issued non-SALE kind without a grant is refused before a connection; replay after expiry and after restart returns the recorded result; refused refund leaves no approval event. Full re-review (security). |
+| **U-A5** | Lifecycle under `staff.manage`: create, PIN reset + self-set window, own change, clear lock, **role change and deactivate/reactivate — gating S-U1b's existing setters (B2)**, `last-manager` refusal; bootstrap + recover CLI. | Manager never handles another's PIN; role change/deactivation without a grant is refused and every one is journalled; CLI refuses when a manager exists. |
 | **U-A6** | Catalogue admin behind manager sign-in (in-memory session, HttpOnly SameSite=Strict cookie, 15 min idle), still 127.0.0.1. Real-browser smoke (D-388). | Unauthenticated write → 401; D-168 conditions retired. |
 | **U-A7** | Till PIN pad + employee tiles + manager-approval dialog in `apps/till`. **Waits on checkout's S-1 transport answer.** | Real-browser smoke of sign-in, switch, timeout, refund approval. |
 
@@ -390,10 +453,11 @@ Discount gating lands in whichever unit introduces a discount (item 4/6), using 
 | 1 | Select-employee-then-PIN; PINs not unique | No collision oracle, per-person limits, no typo cross-login | PIN identifies employee | Low (UI + lookup) | High |
 | 2 | HMAC(HKDF(pepper, company)) → scrypt N=2^15 r=8 p=1, params per row | Pepper is the real control; 81 ms keeps till responsive; built-in, no native deps | Argon2id now (engines floor 24.0); OWASP N=2^17 (550 ms, no real gain for 6 digits); PBKDF2 | Low — lazy upgrade on next PIN | High on pepper, medium on params |
 | 3 | Staff 4–6 digits, managers 6, trivial-pattern blocklist, no expiry | Speed vs money-out risk | Uniform 4; uniform 6 | Low | Medium |
-| 4 | 5 → 60 s soft lock, 10 → manager unlock; per-register throttle; counters server-side under row lock | Bounds guesses per manager intervention | Time-only lockout (unbounded overnight spraying) | Low | Medium (numbers) |
+| 4 | Escalating time locks every 5 failures (1/5/15/30 min, capped), manager can clear; no permanent lock; per-register throttle; counters server-side under row lock | A permanent lock let any staff member lock out every manager (review B1); ≈100 guesses/night residual stated | Permanent lock after 10 (DoS); fixed 60 s only (≈ unbounded guessing) | Low | Medium (numbers) |
 | 5 | Sticky operator, 60 s idle default (15–300 s setting), register-bound, token in page memory | KR1.1 speed vs C6 attribution | PIN per sale; long sessions | Low (setting) | Medium |
-| 6 | One-use, 60 s, event-bound `AuthorityGrant`; consumed by new step A-1 after `allocate`, approval journalled with `event_id = grantId` | Atomic with the refund; idempotent retries; durable single-use; no payload v2 | Grant in a separate tx before the refund; approver column on `journal_transaction` | Medium (frozen order + contract) | High |
+| 6 | One-use, 60 s, event-bound `AuthorityGrant`, never a bearer (combined request by default; 256-bit CSPRNG token only when approval precedes the write); fail-closed at `recordTransaction` for non-SALE kinds; consumed by new step A-1 after I-4 and `allocate`, approval journalled with `event_id = grantId`; service looks up recorded `eventId` before asking again | Atomic with the refund; idempotent retries incl. after restart; durable single-use; no payload v2 | Grant in a separate tx; `grantId` as the token; approver column on `journal_transaction` | Medium (frozen order + contract) | High |
 | 7 | Self-approval allowed, flagged | Lone-manager cafés | Forbid (blocks lone shifts) | Low (setting) | Medium |
-| 8 | Four new event types (13003/13004/13999×2), one migration; failed attempts not journalled | SAF-T has one `empID` per event; locks matter, guesses are noise | Columns on existing events; no audit of logins | Medium (journal schema is append-only history) | High |
+| 8 | Four new event types (13003/13004/13999×2, two distinct `basics` rows), one migration, SAF-T mapping shipped in the same unit; failed attempts not journalled; role changes and deactivation journalled | SAF-T has one `empID` per event; `saft_event_type` NOT NULL; locks and role changes matter, guesses are noise | Columns on existing events; mapping as a follow-up (cannot write the events) | Medium (journal schema is append-only history) | High |
 | 9 | Bootstrap/recover via local CLI only; host access is the root of trust | No unauthenticated network path to the first credential | Set first PIN in the localhost admin (it is unauthenticated, D-168) | Low | High |
 | 10 | Auth boundary is the service layer (`OperatorContext`); `src/core` keeps plain `employeeId`, enforces only the grant | Replay/tests need plain ids; money-out is the S-1 surface | Core requires an operator context everywhere | Medium | Medium |
+| 11 | Role change / deactivation gated by `staff.manage`; S-U1b's setter ungated only until U-A5, and U-A4 never merges before U-A5 | Otherwise a staff member promotes themselves, then approves refunds | Gate in S-U1b now (no grant exists yet) | Low | High |
