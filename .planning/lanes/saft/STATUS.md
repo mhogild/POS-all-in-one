@@ -4,7 +4,7 @@
 **Phase 3 units 1–3 merged (2026-10-10): `main` `c5054a5`, contract 1.12.0, D-228. PG17-unproven until CI returns (R-4a).** `lane/saft` fast-forwarded to `c5054a5`. Unit worktrees removed after a junction check found none.
 - **D-230 (driver, human direction: keep lanes developing). Next units, in order:**
   - **P3-4 deferred nits** — **READY** (`edcf442`, see below).
-  - **Z-2 bookkeeper day-summary export core** (string only; writing or sending it is S-4) and **Z-3 range variant**: SPEC/PLAN addendum `255333a` (J-56…J-62, S5-15/16) — review running.
+  - **Z-2 bookkeeper day-summary export core** (string only; writing or sending it is S-4) and **Z-3 range variant**: SPEC/PLAN addendum `255333a` (J-56…J-62, S5-15/16). Review READY-WITH-AMENDMENTS led to §10.10 ZB-1…ZB-10, which includes the 184-day cap; D-317 records the format (`accc4af`). **Z-2 coder building** (`lane/saft-z2`, off `c5054a5`). Z-3 starts from Z-2's head.
   - **S-U-5 (employee names):** picked up the moment `staff`'s employee schema is on `main` (the driver will say).
 - **SAF-T state, honestly:** the writer produces a gate-A/B-valid file **only with TEST-ONLY fixtures**. In production it still returns named gaps:
   - F-6 employees (S-U-5, item 5);
@@ -125,6 +125,10 @@ zero-rated — acceptable?), S5-7 (does a zero-total sale need a `payment` eleme
 - S5-12: Are payment and VAT totals gross sales or net of returns? Which figure is "gross revenue excluding returns"?
 - S5-13: Is our `void_transaction` the authority's "non-completed cash sale"? How does a voided correction count? Does training win over void when a row is both?
 - S5-14: Does a Z cover the calendar day, or the period since the previous Z for a register trading past midnight?
+
+Bookkeeper export (D-317):
+- S5-15: does a bookkeeper export move the U15 / § 19 reading? Default: no.
+- S5-16: is a day summary an acceptable voucher (bilag), or must it carry a Z number or first/last `nr`? Default: company, register and date only.
 
 Phase 3 SAF-T: if a period export is refused because a date window cut between two registers near midnight (D-313), is choosing period boundaries by `nr` acceptable? That is item 13's question, noted here only.
 **On yes:** nothing changes until the advisor answers; then we edit the table. **On no:** tell us
