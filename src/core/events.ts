@@ -48,12 +48,23 @@ import { describeValue } from './money';
 import { assertTaxRuleV1, type TaxRuleV1 } from './tax';
 
 /**
- * The version carried INSIDE the payload, and the value written to `journal_event.schema_version`.
+ * The version WRITTEN today, carried INSIDE the payload, and the value written to
+ * `journal_event.schema_version`.
  *
  * The two are deliberately the same number: a reader holding only the row can tell which validator
  * to run without parsing the `jsonb` first.
+ *
+ * **Version 2** (item 4, U-K6, contract 1.14.0; D-161, D-414) is version 1 plus two OPTIONAL keys per
+ * line, `artGroupId` and `ppu`. Nothing else differs. Version 1 is still READ: every event written
+ * before it validates and replays unchanged ({@link assertTransactionPayload}), and a version-1
+ * payload carrying either new key is refused, because version 1 is closed.
  */
-export const TRANSACTION_PAYLOAD_SCHEMA_VERSION = 1;
+export const TRANSACTION_PAYLOAD_SCHEMA_VERSION = 2;
+
+/** Every payload version this module reads. Version 1 is closed to writers, never unreadable. */
+export const TRANSACTION_PAYLOAD_SCHEMA_VERSIONS = [1, 2] as const;
+
+export type TransactionPayloadSchemaVersion = (typeof TRANSACTION_PAYLOAD_SCHEMA_VERSIONS)[number];
 
 /** A refusal of a payload. Thrown at ingress (before a number is drawn) and again on read-back. */
 export class PayloadError extends Error {
@@ -92,6 +103,7 @@ const MAX = {
   lineType: 36,
   description: 255,
   artId: 36,
+  artGroupId: 36,
   qnt: 40,
   paymentType: 36,
   saftPredefinedBasicId: 9,
@@ -105,6 +117,8 @@ const MAX = {
 const CANONICAL_NR = /^[1-9][0-9]*$/;
 /** SAF-T `Amount6decimals` as `numeric(24,6)` renders it. A STRING, never a number (C7). */
 const QUANTITY_TEXT = /^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,6})?$/;
+/** `0009`'s CHECK on `transaction_line.art_group_id`, mirroring `0005`'s on the category (D-161). */
+const ART_GROUP_ID_TEXT = /^G[0-9a-f]{32}$/;
 const DATE_TEXT = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_TEXT = /^\d{2}:\d{2}:\d{2}$/;
 const CVR_TEXT = /^\d{8}$/;
@@ -151,6 +165,23 @@ export interface FinalisedLineV1 {
   readonly taxRule: TaxRuleV1;
 }
 
+/**
+ * One `transaction_line` in payload **version 2**: version 1 plus two optional SAF-T keys (U-K6).
+ * Absent means absent, exactly as in version 1 — never `null`, never `''`.
+ */
+export interface FinalisedLineV2 extends FinalisedLineV1 {
+  /**
+   * SAF-T `ctLine/artGroupID` — a POINTER to a `basics` row of `basicType` 04 (D-161), `'G'` + 32
+   * lowercase hex. Present on a variant line priced from the catalogue; absent on an option line.
+   */
+  readonly artGroupId?: string;
+  /**
+   * SAF-T `ctLine/ppu`, `Amount6decimals` as TEXT — the VAT-INCLUSIVE unit price as sold (D-414): the
+   * variant's unit price, or the option's delta. So `lineAmntIn = ppu × qnt`.
+   */
+  readonly ppu?: string;
+}
+
 /** One `transaction_payment`, as the payload carries it. */
 export interface FinalisedPaymentV1 {
   /** The tender's ordinal in the SAF-T `payment` sequence, and the replay conflict key (D-21). */
@@ -177,7 +208,7 @@ export interface FinalisedPaymentV1 {
  * payload is structurally assignable to it).
  */
 export interface TransactionPayloadCoreV1 {
-  readonly schemaVersion: typeof TRANSACTION_PAYLOAD_SCHEMA_VERSION;
+  readonly schemaVersion: 1;
   /** `journal_transaction.id`. U-4b uses the event id (see `src/core/finalise.ts`). */
   readonly transactionId: string;
   /** THE DEDUP KEY (§2). Client-minted, and what makes replay idempotent. */
@@ -221,6 +252,25 @@ export interface TransactionPayloadV1 extends TransactionPayloadCoreV1 {
   /** The `RENDERER_VERSION` that digest belongs to (D-76). §7 R-5 makes replay check it. */
   readonly receiptRendererVersion: string;
 }
+
+/** Version 2's core: version 1's, with {@link FinalisedLineV2} lines. Nothing else differs. */
+export interface TransactionPayloadCoreV2
+  extends Omit<TransactionPayloadCoreV1, 'schemaVersion' | 'lines'> {
+  readonly schemaVersion: 2;
+  readonly lines: readonly FinalisedLineV2[];
+}
+
+/** Version 2 as written to `journal_event.payload` — what finalisation writes since U-K6. */
+export interface TransactionPayloadV2 extends TransactionPayloadCoreV2 {
+  readonly receiptDigest: string;
+  readonly receiptRendererVersion: string;
+}
+
+/** Any readable core. `schemaVersion` discriminates. */
+export type TransactionPayloadCore = TransactionPayloadCoreV1 | TransactionPayloadCoreV2;
+
+/** Any readable payload — what replay and a read-back hold. `schemaVersion` discriminates. */
+export type TransactionPayload = TransactionPayloadV1 | TransactionPayloadV2;
 
 // ---------------------------------------------------------------------------
 // The validator. Runs on write AND on replay (§7 R-3).
@@ -290,19 +340,20 @@ function amntTp(value: unknown, field: string): AmountType {
   return value;
 }
 
-/** Refuses any key version 1 does not know. A richer payload is version 2, never an edit. */
+/** Refuses any key the payload's version does not know. A richer payload is a new version, never an edit. */
 function assertNoUnknownKeys(
   row: Record<string, unknown>,
   known: readonly string[],
   field: string,
+  version: TransactionPayloadSchemaVersion,
 ): void {
   const allowed = new Set(known);
   for (const key of Object.keys(row)) {
     if (!allowed.has(key)) {
       throw new PayloadError(
         `${field}.${key}`,
-        'is not part of transaction payload version 1. A richer payload is version 2, never an ' +
-          'edit to version 1 — the events carrying version 1 are append-only.',
+        `is not part of transaction payload version ${String(version)}. A richer payload is a new ` +
+          `version, never an edit to version ${String(version)} — the events carrying it are append-only.`,
       );
     }
   }
@@ -320,6 +371,9 @@ const LINE_KEYS = [
   'artId',
   'taxRule',
 ] as const;
+
+/** Version 2 = version 1's line keys plus exactly these two (U-K6). */
+const LINE_KEYS_V2 = [...LINE_KEYS, 'artGroupId', 'ppu'] as const;
 
 const PAYMENT_KEYS = [
   'nr',
@@ -372,9 +426,13 @@ function put(target: Record<string, unknown>, key: string, value: string | undef
   if (value !== undefined) target[key] = value;
 }
 
-function receiptContext(value: unknown, field: string): ReceiptContextV1 {
+function receiptContext(
+  value: unknown,
+  field: string,
+  version: TransactionPayloadSchemaVersion,
+): ReceiptContextV1 {
   const row = object(value, field);
-  assertNoUnknownKeys(row, CONTEXT_KEYS, field);
+  assertNoUnknownKeys(row, CONTEXT_KEYS, field, version);
   const out: Record<string, unknown> = {
     cvr: matches(row['cvr'], `${field}.cvr`, MAX.cvr, CVR_TEXT, 'exactly 8 digits'),
     sellerName: text(row['sellerName'], `${field}.sellerName`, MAX.sellerName),
@@ -384,9 +442,9 @@ function receiptContext(value: unknown, field: string): ReceiptContextV1 {
   return out as unknown as ReceiptContextV1;
 }
 
-function line(value: unknown, field: string): FinalisedLineV1 {
+function line(value: unknown, field: string, version: TransactionPayloadSchemaVersion): FinalisedLineV2 {
   const row = object(value, field);
-  assertNoUnknownKeys(row, LINE_KEYS, field);
+  assertNoUnknownKeys(row, version === 1 ? LINE_KEYS : LINE_KEYS_V2, field, version);
   const out: Record<string, unknown> = {
     nr: matches(row['nr'], `${field}.nr`, MAX.nr, CANONICAL_NR, 'a positive decimal with no leading zero (D-92)'),
     lineId: text(row['lineId'], `${field}.lineId`, MAX.lineId),
@@ -420,12 +478,37 @@ function line(value: unknown, field: string): FinalisedLineV1 {
     );
   }
   put(out, 'qnt', qnt);
-  return out as unknown as FinalisedLineV1;
+  if (version === 2) {
+    // Mirrored from `0009`'s CHECKs, never tightened (see MAX): a value refused here but accepted by
+    // the column would make a lawful sale unfinalisable, and the reverse would fail after the render.
+    const artGroupId = optionalText(row['artGroupId'], `${field}.artGroupId`, MAX.artGroupId);
+    if (artGroupId !== undefined && !ART_GROUP_ID_TEXT.test(artGroupId)) {
+      throw new PayloadError(
+        `${field}.artGroupId`,
+        `is ${JSON.stringify(artGroupId)}; expected 'G' + 32 lowercase hex, a pointer to a basics ` +
+          'row of basicType 04 (D-161).',
+      );
+    }
+    put(out, 'artGroupId', artGroupId);
+    const ppu = optionalText(row['ppu'], `${field}.ppu`, MAX.qnt);
+    if (ppu !== undefined && !QUANTITY_TEXT.test(ppu)) {
+      throw new PayloadError(
+        `${field}.ppu`,
+        `is ${JSON.stringify(ppu)}; expected SAF-T Amount6decimals as TEXT (numeric(24,6)), never a number.`,
+      );
+    }
+    put(out, 'ppu', ppu);
+  }
+  return out as unknown as FinalisedLineV2;
 }
 
-function payment(value: unknown, field: string): FinalisedPaymentV1 {
+function payment(
+  value: unknown,
+  field: string,
+  version: TransactionPayloadSchemaVersion,
+): FinalisedPaymentV1 {
   const row = object(value, field);
-  assertNoUnknownKeys(row, PAYMENT_KEYS, field);
+  assertNoUnknownKeys(row, PAYMENT_KEYS, field, version);
   const out: Record<string, unknown> = {
     nr: matches(row['nr'], `${field}.nr`, MAX.nr, CANONICAL_NR, 'a positive decimal with no leading zero (D-92)'),
     paymentType: text(row['paymentType'], `${field}.paymentType`, MAX.paymentType),
@@ -499,20 +582,38 @@ function assertMintedOneToN(items: readonly { readonly nr: string }[], field: st
   }
 }
 
-function coreInto(row: Record<string, unknown>, field: string): Record<string, unknown> {
-  if (row['schemaVersion'] !== TRANSACTION_PAYLOAD_SCHEMA_VERSION) {
+/**
+ * The version gate. `accepted` is the set the calling validator reads: the `…V1` validators read
+ * version 1 only (they pin the closed shape), the unversioned ones read every version in
+ * {@link TRANSACTION_PAYLOAD_SCHEMA_VERSIONS}.
+ */
+function versionOf(
+  row: Record<string, unknown>,
+  field: string,
+  accepted: readonly TransactionPayloadSchemaVersion[],
+): TransactionPayloadSchemaVersion {
+  const value = row['schemaVersion'];
+  const found = accepted.find((v) => v === value);
+  if (found === undefined) {
     throw new PayloadError(
       `${field}.schemaVersion`,
-      `is ${describeValue(row['schemaVersion'])}; this validator reads version ` +
-        `${String(TRANSACTION_PAYLOAD_SCHEMA_VERSION)} only.`,
+      `is ${describeValue(value)}; this validator reads version ` +
+        `${accepted.map(String).join(' or ')} only.`,
     );
   }
+  return found;
+}
 
+function coreInto(
+  row: Record<string, unknown>,
+  field: string,
+  version: TransactionPayloadSchemaVersion,
+): Record<string, unknown> {
   const lines = array(row['lines'], `${field}.lines`).map((item, index) =>
-    line(item, `${field}.lines[${String(index)}]`),
+    line(item, `${field}.lines[${String(index)}]`, version),
   );
   const payments = array(row['payments'], `${field}.payments`).map((item, index) =>
-    payment(item, `${field}.payments[${String(index)}]`),
+    payment(item, `${field}.payments[${String(index)}]`, version),
   );
   assertMintedOneToN(lines, `${field}.lines`);
   assertMintedOneToN(payments, `${field}.payments`);
@@ -544,7 +645,7 @@ function coreInto(row: Record<string, unknown>, field: string): Record<string, u
   }
 
   const out: Record<string, unknown> = {
-    schemaVersion: TRANSACTION_PAYLOAD_SCHEMA_VERSION,
+    schemaVersion: version,
     transactionId: text(row['transactionId'], `${field}.transactionId`, MAX.id),
     eventId: text(row['eventId'], `${field}.eventId`, MAX.id),
     transId: text(row['transId'], `${field}.transId`, MAX.id),
@@ -583,7 +684,7 @@ function coreInto(row: Record<string, unknown>, field: string): Record<string, u
     signedMessage: text(row['signedMessage'], `${field}.signedMessage`, MAX.signedMessage),
     signingKeyId: text(row['signingKeyId'], `${field}.signingKeyId`, MAX.id),
     chainSegmentId: text(row['chainSegmentId'], `${field}.chainSegmentId`, MAX.id),
-    receiptContext: receiptContext(row['receiptContext'], `${field}.receiptContext`),
+    receiptContext: receiptContext(row['receiptContext'], `${field}.receiptContext`, version),
     lines,
     payments,
   };
@@ -600,10 +701,28 @@ function coreInto(row: Record<string, unknown>, field: string): Record<string, u
  * Validated on write **and** on replay (§7 R-3). Writing it and never reading it back would leave
  * the shape pinned only by the writer, which is the situation D-44 refused.
  */
+export function assertTransactionPayload(value: unknown, field = 'payload'): TransactionPayload {
+  return full(value, field, TRANSACTION_PAYLOAD_SCHEMA_VERSIONS) as unknown as TransactionPayload;
+}
+
+/**
+ * {@link assertTransactionPayload}, held to **version 1 only** — the closed shape. A version-2
+ * payload is refused at `schemaVersion`. For fixtures and tests that pin version 1; every reader of
+ * the journal uses the unversioned validator, because the journal holds both.
+ */
 export function assertTransactionPayloadV1(value: unknown, field = 'payload'): TransactionPayloadV1 {
+  return full(value, field, [1]) as unknown as TransactionPayloadV1;
+}
+
+function full(
+  value: unknown,
+  field: string,
+  accepted: readonly TransactionPayloadSchemaVersion[],
+): Record<string, unknown> {
   const row = object(value, field);
-  assertNoUnknownKeys(row, FULL_KEYS, field);
-  const out = coreInto(row, field);
+  const version = versionOf(row, field, accepted);
+  assertNoUnknownKeys(row, FULL_KEYS, field, version);
+  const out = coreInto(row, field, version);
   out['receiptDigest'] = matches(
     row['receiptDigest'],
     `${field}.receiptDigest`,
@@ -616,7 +735,7 @@ export function assertTransactionPayloadV1(value: unknown, field = 'payload'): T
     `${field}.receiptRendererVersion`,
     MAX.signature,
   );
-  return out as unknown as TransactionPayloadV1;
+  return out;
 }
 
 /**
@@ -627,11 +746,25 @@ export function assertTransactionPayloadV1(value: unknown, field = 'payload'): T
  * {@link assertTransactionPayloadV1} at step 5a, so the payload that is rendered and the payload
  * that is written are both validated rather than one standing in for the other.
  */
+export function assertTransactionPayloadCore(value: unknown, field = 'payload'): TransactionPayloadCore {
+  return core(value, field, TRANSACTION_PAYLOAD_SCHEMA_VERSIONS) as unknown as TransactionPayloadCore;
+}
+
+/** {@link assertTransactionPayloadCore}, held to version 1 only (see {@link assertTransactionPayloadV1}). */
 export function assertTransactionPayloadCoreV1(
   value: unknown,
   field = 'payload',
 ): TransactionPayloadCoreV1 {
+  return core(value, field, [1]) as unknown as TransactionPayloadCoreV1;
+}
+
+function core(
+  value: unknown,
+  field: string,
+  accepted: readonly TransactionPayloadSchemaVersion[],
+): Record<string, unknown> {
   const row = object(value, field);
-  assertNoUnknownKeys(row, CORE_KEYS, field);
-  return coreInto(row, field) as unknown as TransactionPayloadCoreV1;
+  const version = versionOf(row, field, accepted);
+  assertNoUnknownKeys(row, CORE_KEYS, field, version);
+  return coreInto(row, field, version);
 }

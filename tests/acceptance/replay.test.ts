@@ -60,8 +60,8 @@ import { asPaymentType, asTransId, type EventId, type MinorUnits } from '../../s
 import { finaliseSale } from '../../src/core/finalise';
 import { projectionDump, projectionDumpRows, PROJECTION_STATEMENTS, projectTransaction, projectionSubjectFromPayload } from '../../src/core/projections';
 import {
+  assertTransactionPayload,
   assertTransactionPayloadV1,
-  TRANSACTION_PAYLOAD_SCHEMA_VERSION,
   type TransactionPayloadCoreV1,
 } from '../../src/core/events';
 import { receiptSourceFromPayload } from '../../src/core/receipt-source';
@@ -724,8 +724,11 @@ async function recordCorrection(
     const signingKeyId = await signer.currentKeyId(COMPANY, options.register);
     const issued = await signer.sign(COMPANY, options.register, signedMessage);
 
+    // Pinned to payload VERSION 1, literally (U-K6): this hand-built correction is the stream's
+    // genuine v1 event, written as the pre-v2 writer wrote it, so AC-2 replays a MIXED stream —
+    // finaliseSale's v2 sales and this v1 correction — byte-identically.
     const payload = assertTransactionPayloadV1({
-      schemaVersion: TRANSACTION_PAYLOAD_SCHEMA_VERSION,
+      schemaVersion: 1,
       transactionId: String(id),
       eventId: String(id),
       transId: String(id),
@@ -802,7 +805,7 @@ async function recordCorrection(
       eventType: 'correction.recorded',
       occurredAt,
       payload: full,
-      schemaVersion: TRANSACTION_PAYLOAD_SCHEMA_VERSION,
+      schemaVersion: 1,
       saftEventType: 'correction.recorded',
       saftPredefinedBasicId: null,
     });
@@ -1355,7 +1358,7 @@ describe(`AC-2 · replay (${LEG})`, () => {
     const bearing = recording.events.filter((event) =>
       TRANSACTION_BEARING_EVENT_TYPES.includes(event.event_type),
     );
-    const payloads = bearing.map((event) => assertTransactionPayloadV1(event.payload));
+    const payloads = bearing.map((event) => assertTransactionPayload(event.payload));
     expect(recording.events.length).toBe(11);
     expect(bearing.length).toBe(9);
     expect(payloads.reduce((n, payload) => n + payload.lines.length, 0)).toBe(10);

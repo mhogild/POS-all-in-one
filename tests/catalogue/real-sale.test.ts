@@ -29,7 +29,7 @@ import { validateModifierSelection } from '../../src/catalogue/selection';
 import { getTillView } from '../../src/catalogue/till-view';
 import type { TillOption, TillProduct, TillVariant, TillView } from '../../src/catalogue/types';
 import { asTransId, type MinorUnits } from '../../src/contract/types';
-import { assertTransactionPayloadV1 } from '../../src/core/events';
+import { assertTransactionPayload } from '../../src/core/events';
 import { finaliseSale, type FinaliseLineInput } from '../../src/core/finalise';
 import { receiptSourceFromPayload } from '../../src/core/receipt-source';
 import { readRenderedReceipt, verifyStoredReceipt } from '../../src/receipt/store';
@@ -191,7 +191,7 @@ describe(`AC-14 · the till view feeds a real finaliseSale (${LEG})`, () => {
     expect(after.categories.flatMap((c) => c.products).some((p) => p.name === 'Chai latte')).toBe(false);
 
     const [event] = await db.query<{ payload: unknown }>('SELECT payload FROM journal_event WHERE event_id = $1', [result.eventId]);
-    const payload = assertTransactionPayloadV1(event?.payload);
+    const payload = assertTransactionPayload(event?.payload);
     const rerendered = render(receiptSourceFromPayload(payload));
     expect(Buffer.from(rerendered.bytes).equals(Buffer.from(issued.bytes))).toBe(true);
     expect(rerendered.digest).toBe(issued.digest);
@@ -266,7 +266,7 @@ ${text}
 
     // ...the stored sale does not: byte-identical re-render, intact stored receipt, unchanged journal.
     const [event] = await db.query<{ payload: unknown }>('SELECT payload FROM journal_event WHERE event_id = $1', [result.eventId]);
-    const payload = assertTransactionPayloadV1(event?.payload);
+    const payload = assertTransactionPayload(event?.payload);
     expect(payload.lines[1]?.description).toBe('Uden Løg');
     const rerendered = render(receiptSourceFromPayload(payload));
     expect(Buffer.from(rerendered.bytes).equals(Buffer.from(issued.bytes))).toBe(true);

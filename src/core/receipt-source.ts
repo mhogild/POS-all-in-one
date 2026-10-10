@@ -36,7 +36,7 @@
  */
 import type { ConsecutiveNumber, CurrencyCode, TransId } from '../contract/types';
 import type { ReceiptLine, ReceiptPayment, ReceiptSource } from '../receipt/render';
-import type { FinalisedLineV1, FinalisedPaymentV1, TransactionPayloadCoreV1 } from './events';
+import type { FinalisedLineV1, FinalisedPaymentV1, TransactionPayloadCore } from './events';
 import { minorUnitsFromText } from './money';
 
 /**
@@ -67,6 +67,9 @@ function receiptLine(line: FinalisedLineV1, index: number): ReceiptLine {
   put(out, 'description', line.description);
   put(out, 'qnt', line.qnt);
   put(out, 'artId', line.artId);
+  // ⚠️ Payload v2's `artGroupId` and `ppu` (U-K6) are DELIBERATELY NOT PASSED. They are SAF-T export
+  // fields, not receipt content, so a v1 and a v2 payload for the same sale render the same bytes and
+  // `RENDERER_VERSION` does not move. `tests/core/payload-v2.test.ts` pins that.
   return out as unknown as ReceiptLine;
 }
 
@@ -89,10 +92,10 @@ function receiptPayment(payment: FinalisedPaymentV1, index: number): ReceiptPaym
  * Builds the renderer's value object from a payload.
  *
  * Takes the **core** payload so that finalisation can call it at step 4, before the digest the full
- * payload carries exists. A full `TransactionPayloadV1` is structurally assignable, so replay and
- * re-derivation pass their complete payload unchanged.
+ * payload carries exists. A full `TransactionPayload` (either version) is structurally assignable, so
+ * replay and re-derivation pass their complete payload unchanged.
  */
-export function receiptSourceFromPayload(payload: TransactionPayloadCoreV1): ReceiptSource {
+export function receiptSourceFromPayload(payload: TransactionPayloadCore): ReceiptSource {
   const seller: Record<string, unknown> = {
     cvr: payload.receiptContext.cvr,
     name: payload.receiptContext.sellerName,

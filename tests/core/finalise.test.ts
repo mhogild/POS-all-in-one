@@ -11,7 +11,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { asTransId, CHAIN_HEAD_SEED, SAFT_PREDEFINED_BASIC_ID } from '../../src/contract/types';
-import { assertTransactionPayloadV1 } from '../../src/core/events';
+import { assertTransactionPayload } from '../../src/core/events';
 import { finaliseSale, TRANS_TYPE } from '../../src/core/finalise';
 import { receiptSourceFromPayload } from '../../src/core/receipt-source';
 import { buildTaxRule } from '../../src/core/tax';
@@ -298,7 +298,7 @@ describe(`U-4b · finaliseSale (${LEG})`, () => {
       'SELECT payload FROM journal_event WHERE event_id = $1',
       [result.eventId],
     );
-    const payload = assertTransactionPayloadV1(events[0]?.payload);
+    const payload = assertTransactionPayload(events[0]?.payload);
     const rederived = render(receiptSourceFromPayload(payload));
 
     expect(rederived.digest).toBe(result.receipt!.digest);
@@ -449,8 +449,9 @@ describe(`U-4b · finaliseSale (${LEG})`, () => {
       'SELECT payload, schema_version FROM journal_event WHERE event_id = $1',
       [result.eventId],
     );
-    expect(assertTransactionPayloadV1(stored[0]?.payload)).toEqual(payload);
-    expect(stored[0]?.schema_version).toBe(1);
+    expect(assertTransactionPayload(stored[0]?.payload)).toEqual(payload);
+    // Payload version 2 since U-K6 (contract 1.14.0); the column and the payload agree.
+    expect(stored[0]?.schema_version).toBe(2);
 
     // ⚠️ AND AGAIN WITH UPPERCASE IDS, which is what makes the two id assertions above
     // DISCRIMINATING rather than decorative. The fixture's ids are already lowercase, so on that
