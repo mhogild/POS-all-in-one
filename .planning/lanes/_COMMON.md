@@ -27,3 +27,21 @@ You are a **lane lead**: a Claude session running in your own Herdr worktree wor
 - Report faithfully. "Unproven" is not "passed"; "review pending" is not "done".
 - Stop condition for your lane: your BRIEF's exit, or an S-trigger with nothing else left to move,
   or 3 failed gate rounds on one unit (R-8). Then write STATUS.md and stop.
+
+## Build bias (D-227, human direction 2026-10-10: "develop things, not review 99% of the time")
+Gates stay (R-4); their *cost* comes down. Most of the lane's time goes to code that lands.
+- **Pipeline the units.** While unit N is in review/verify/CI, a coder is already building unit N+1 from
+  `origin/main` (or from N's head when it depends on it). Never sit idle waiting for a gate.
+- **One review round is the norm.** The reviewer reports findings once; the coder fixes them; re-review
+  only the fix diff, and only for logic/security findings. Nits are fixed without re-review, or deferred
+  to a later unit and listed in STATUS. A second full re-review is an exception you name in STATUS.
+- **One verifier pass per unit**, on the head you mark READY (a later `main` merge with no file overlap
+  does not need a new pass). The verifier smoke-tests the real thing; it does not re-read tests.
+- **Planning artifacts are short.** Where inputs exist, merge discovery+spec into one SPEC and
+  research+plan into one PLAN; one reviewer check each. Units are small (≈ a day of coder work,
+  one concern, ≤ ~600 changed lines) so review is fast.
+- **Don't gold-plate.** Ship the acceptance criteria; list polish as later units.
+- **Resources:** at most one test process per lane at a time, targeted files while iterating, stop dev
+  servers after use; memory on this machine is tight.
+- GitHub Actions is blocked by billing (D-224): go READY under R-4a (review + verifier + local PGlite,
+  state "PG17-unproven") — do not wait for CI.

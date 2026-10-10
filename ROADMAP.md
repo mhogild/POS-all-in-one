@@ -105,7 +105,7 @@ flowchart LR
 
 ### ▶ You are here
 
-**Milestone 1 — work runs in four parallel lanes since 2026-10-01 (`.planning/LANES.md`, D-113).**
+**Milestone 1 — delivered in parallel lanes since 2026-10-01 (`.planning/LANES.md`, D-113); as of 2026-10-10 the first four are closed or at exit.**
 **Item 3 closed for build** — U-C1…U-C8 on `main`, 35/35 ACs met (9 with notes), `.planning/menu-catalogue/SUMMARY.md`; **KR1.3 (owner self-service) unmeasured** — a real-owner session is the human's · **next: item 4 (checkout) can open** (hand-off: RECONCILE-PROTO §9 + item-3 SUMMARY §6) · Checkout UI prototype built and merged — **UQ-1/UQ-2 still open** (heuristic findings only; participant sessions are the human's) ·
 O-4 units 1–2 merged — Postgres app role refused journal DML by privilege, but owner/superuser can still bypass and PGlite tills rely on a temporary control; **O-4 still open** · item 16 writer + first schema unit (`0006`) merged — still named gaps only, no real SAF-T file yet; articles adapter and S-U-6 `saft_event_type` NOT NULL (`0008`) also merged (remaining: employees via item 5, the S-5 advisor answers, the supplier's legal name). **Before item 13 or any non-default export scope:** a whole-CVR `nr`-continuity refusal must land (saft J-15). Live state:
 `.planning/RUN.md`. *The 2b-era text below is kept as the record of how we got here.*

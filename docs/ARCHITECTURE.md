@@ -432,7 +432,8 @@ on concurrency (open question 2 below) and the largest known threat to offline-f
 **Decided and built (PLAN P-D1…P-D10, CONTRACT §9):** TypeScript on **Node 24 LTS**, npm, Vitest;
 **Postgres 17** as the store, with **PGlite** for local and in-process tests behind one `Db` port;
 plain numbered SQL migrations (`0001`…`0008` today) with a checksumming runner, no ORM; CI runs the whole
-suite on both drivers on every push. The rows below for client, API and desktop shell are still
+suite on both drivers on every push (blocked since 2026-10-09 by a GitHub billing failure — merges marked
+PG17-unproven, D-224). The rows below for client, API and desktop shell are still
 **candidates**, as first proposed.
 
 | Layer | Candidate | Why it fits the constraints |

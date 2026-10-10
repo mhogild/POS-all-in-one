@@ -4735,9 +4735,9 @@ two file-disjoint, individually proven units.
 ## D-226 · catalogue U-C8 integrates under outage mode; item 3 recorded closed for build; next is item 4
 **Date:** 2026-10-10 · **Phase:** integration (R-5) + checkpoint · **Source:** catalogue READY entry and final checkpoint proposal
 **Decided:** Integrate `lane/catalogue-u-c8` @ `d682a23` alone (admin surface) under R-4a: no real CI has run on any
-U-C8 commit; the merge rides a local typecheck + lint + targeted PGlite gate on the integration head and is marked
+U-C8 commit; the merge rides a local gate on the integration head (result in RUN row 14) and is marked
 **PG17-unproven** (it touches no SQL, grants, `src/` or contract). Review APPROVE-WITH-NITS (no S-1); verified in
-real Chrome (D-388's lesson applied). Apply the lane's final checkpoint edits to the driver files: item 3 is
+real Chrome on `d353035` (PASS-WITH-NOTES; `d682a23` adds only a non-admin main merge — D-388's lesson applied). Apply the lane's final checkpoint edits to the driver files: item 3 is
 **closed for build** — every unit on `main`, 35/35 ACs met (9 with notes), SUMMARY written — with **KR1.3
 unmeasured** (the human's real-owner session, S-3). The ROADMAP ▶ moves to **item 4 (checkout)**. Recorded the
 D-388 lesson in CLAUDE.md as a standing gate.
@@ -4747,3 +4747,25 @@ unmeasured rather than blocking the record. Item 4 is the next roadmap item and 
 only the human can run; the item's outcome stays visibly unproven instead.
 **Reversal cost:** cheap — the KR1.3 session can reopen item 3 if owners fail it.
 **Confidence:** medium-high.
+
+## D-227 · Third lane wave: `checkout` (item 4), `staff` (item 5), `saft` phase 3; a build bias for every lane
+**Date:** 2026-10-10 · **Phase:** lane planning (driver) · **Source:** human direction 2026-10-10 ("set your lanes to
+work … to develop things — not reviewing 99% of the time"); ROADMAP Milestone 1 order
+**Decided:** Close lane `catalogue` (BRIEF exit). Open `checkout` for item 4 (the sellable slice; its discovery is
+largely done by the prototype and RECONCILE-PROTO §9, so it compresses to one SPEC + one PLAN and builds). Open
+`staff` for item 5, building employee master data and sale attribution now and taking the PIN/authority design to
+the human as **one S-1 question** before any of that code is written — item 5 is auth and crypto in substance.
+Give `saft` phase 3: the J-15 `nr`-continuity refusal, `cashTransLineDescr`, and an in-process Z-report core
+(item 7 groundwork, deciding D-110), then S-U-5 when `staff`'s employee schema lands. Add a **build bias** to
+`_COMMON.md`: units pipelined so a coder is always building, one review round as the norm (re-review only logic/
+security fixes), one verifier pass per READY head, short merged planning artifacts, small units. R-4's gates
+themselves are unchanged — every unit still gets independent review, a real verifier pass and (when billing
+returns) CI.
+**Because:** The lanes spent most of their time in repeated review rounds and re-verification of heads that only
+gained a `main` merge; the human asked for development throughput. The gates exist to catch defects, and one
+good round catches nearly all of them — D-388 was missed by *method* (curl, not a browser), not by too few rounds.
+Item 5's employee data and item 7's aggregation have no auth dependency, so they can run beside item 4.
+**Alternative not taken:** Only item 4 in one lane — leaves the machine's parallel capacity idle and item 5's S-1
+question unasked until item 4 ends. Removing review rounds entirely — the gates are the only backstop (CLAUDE.md).
+**Reversal cost:** cheap — briefs and a doc section.
+**Confidence:** medium-high (risk: a single review round lets more nits through; deferred nits are listed in STATUS).
