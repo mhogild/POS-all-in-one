@@ -21,6 +21,7 @@ import type { DbDriver } from '../db/port';
 import { minorUnitsFromText } from '../core/money';
 import { assertTaxRuleV1 } from '../core/tax';
 import { acceptBusinessDate, acceptId } from './dates';
+import { ZReportError } from './errors';
 
 export interface ZReportQuery {
   readonly companyId: string;
@@ -118,28 +119,7 @@ export interface ZReportCore {
   readonly voided: readonly ZSideBucket[];
 }
 
-export type ZReportErrorCode =
-  | 'invalid-business-date'
-  | 'invalid-id'
-  | 'projection-disagrees-with-journal'
-  /** A projection figure is not canonical integer text (a malformed value, not a disagreement). */
-  | 'projection-value-malformed'
-  /** ZA-5: handed a transaction handle instead of a root driver. */
-  | 'needs-a-root-driver'
-  /** Z-2 (J-60): a report that is not `provisional: true, contentVersion: 1` is not serialised. */
-  | 'unsupported-content-version'
-  /** Z-3 (J-61, ZB-1): `fromDate > toDate`, or an inclusive span over `Z_RANGE_MAX_DAYS`. */
-  | 'invalid-date-range';
-
-export class ZReportError extends Error {
-  constructor(
-    readonly code: ZReportErrorCode,
-    detail: string,
-  ) {
-    super(`z-report: ${detail} [${code}]`);
-    this.name = 'ZReportError';
-  }
-}
+export { ZReportError, type ZReportErrorCode } from './errors';
 
 // ---------------------------------------------------------------------------
 // Ingress — refused before any query (AC-Z.9, ZA-6)
