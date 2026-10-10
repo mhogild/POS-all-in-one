@@ -100,7 +100,7 @@ export function blocker(product: TillProductDto, state: SheetState): { groupId: 
   return null;
 }
 
-/** Display-only preview of one unit (variant + chosen deltas), in øre. The order's numbers come from the API. */
+/** Display-only (D-426): never submitted; the basket shows the API-confirmed amount once the line is added. */
 export function previewUnit(product: TillProductDto, state: SheetState): bigint {
   const v = variantFor(product, state.axisValueIds);
   let ore = v ? BigInt(v.unitPriceInclMinor) : 0n;

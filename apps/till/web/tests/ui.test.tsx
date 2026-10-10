@@ -8,8 +8,8 @@ import { TEST_VIEW } from './view';
 
 afterEach(cleanup);
 
-async function mount() {
-  render(<Till api={createFakeTillApi(TEST_VIEW)} />);
+async function mount(latencyMs = 0) {
+  render(<Till api={createFakeTillApi(TEST_VIEW, { latencyMs })} />);
   await screen.findByRole('navigation', { name: 'Kategorier' });
 }
 const tile = (name: string) => screen.getAllByTestId('tile').find((t) => t.textContent?.includes(name))!;
@@ -99,5 +99,32 @@ describe('basket', () => {
     await tap(tile('Cola'));
     const labels = screen.getAllByRole('button').map((b) => `${b.textContent} ${b.getAttribute('aria-label') ?? ''}`);
     expect(labels.filter((l) => /annull|refus|retur|rabat|void|medarbejder|log ind|kort|kontant/i.test(l))).toEqual([]);
+  });
+
+  it('S4: a commit that lands after Annullér does not close the sheet opened since', async () => {
+    await mount(80);
+    await tap(tile('Latte'));
+    await tap(chip('Havre'));
+    await tap(sheet().getByTestId('sheet-add'));
+    expect(sheet().getByTestId('sheet-add').getAttribute('aria-disabled')).toBe('true'); // busy
+    await tap(sheet().getByRole('button', { name: 'Annullér' }));
+    await tap(tile('Iste'));
+    expect(screen.getByTestId('sheet').getAttribute('aria-label')).toBe('Iste');
+    await act(() => new Promise((r) => setTimeout(r, 150)));
+    expect(screen.getByTestId('sheet').getAttribute('aria-label')).toBe('Iste'); // still open
+    expect(screen.getByTestId('basket-line').textContent).toContain('Latte');
+    expect(sheet().getByTestId('sheet-add').getAttribute('aria-disabled')).toBe('false'); // not busy any more
+  });
+
+  it('S5: closing the sheet returns focus to the tile or line that opened it', async () => {
+    await mount();
+    await tap(tile('Iste'));
+    expect(document.activeElement?.tagName).toBe('H2'); // the sheet takes focus
+    await tap(sheet().getByRole('button', { name: 'Annullér' }));
+    expect(document.activeElement).toBe(tile('Iste'));
+    await tap(tile('Cola'));
+    await tap(screen.getByTestId('basket-line'));
+    await tap(sheet().getByRole('button', { name: 'Annullér' }));
+    expect(document.activeElement).toBe(screen.getByTestId('basket-line'));
   });
 });

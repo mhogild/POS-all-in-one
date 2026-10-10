@@ -9,6 +9,7 @@ import { uuidv7 } from '../../../../../src/checkout/ids';
 import { applyChange, orderTotals, snapshotLine, toFinaliseLines } from '../../../../../src/checkout/pricing';
 import type { OrderLine } from '../../../../../src/checkout/types';
 import type { ApiErrorDto, OrderDto, OrderLineDto, TillApi, TillViewDto } from '../../../shared/api';
+import { COPY } from '../copy';
 
 /** JSON-safe view: bigints as base-10 text, and a tax rule reduced to its label. */
 export function toViewDto(view: TillView): TillViewDto {
@@ -41,7 +42,7 @@ function toLineDto(line: OrderLine): OrderLineDto {
   };
 }
 
-const GENERIC: ApiErrorDto = { code: 'INTERNAL', messageDa: 'Noget gik galt. Prøv igen.' }; // (till)
+const GENERIC: ApiErrorDto = { code: 'INTERNAL', messageDa: COPY.genericError };
 
 function toApiError(err: unknown): ApiErrorDto {
   if (err instanceof CheckoutError) return { code: err.code, messageDa: err.messageDa };

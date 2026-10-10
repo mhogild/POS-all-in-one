@@ -1,5 +1,7 @@
 /* The till (U-K4a). Copied from apps/checkout-proto/src/styles.css (D-408); the facilitator, start screen,
    void mock and Variant B rail/segment rules were not carried. Additions are at the end, marked (till).
+   The tender, final/locked and paid rules (.tenders, .tender, .commit, .hint, .paid, .locked-msg, .final-block)
+   are unused in U-K4a; they are kept for U-K4b.
    Prototype header follows. Checkout prototype — a working till, not a demo.
    Calm warm-neutral surfaces, near-black ink, one dark primary, category colour only as a strip.
    No web fonts (no network): system stack. Numbers are tabular everywhere money appears.

@@ -78,6 +78,9 @@ export interface TillOptionDto {
   receiptName: string;
 }
 
+// unitPriceIncl: the VARIANT's unit price only, options excluded.
+// lineTotalIncl: the WHOLE order line, its options included, × quantity (Σ lineTotalIncl = OrderDto.totalIncl);
+// options[].lineTotalIncl: that option's delta × quantity. Comment only; the shape is the frozen one.
 export interface OrderLineDto { orderLineId: string; productId: string; variantId: string; optionIds: string[];
   quantity: number; description: string; unitPriceIncl: Ore; lineTotalIncl: Ore;
   options: { optionId: string; description: string; lineTotalIncl: Ore }[] }

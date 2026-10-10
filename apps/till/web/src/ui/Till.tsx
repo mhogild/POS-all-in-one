@@ -1,12 +1,13 @@
 // The till's order-entry screen (U-K4a): category tabs, the product grid, Variant A's sheet (D-401)
 // and the basket. Layout and classes are the prototype's (D-408); every price shown for the order
 // comes from TillApi. Tender, finalise, the locked state and the receipt are U-K4b.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { QUANTITY_MAX } from '../../../../../src/checkout/types';
-import type { ApiErrorDto, OrderDto, TillApi, TillModifierGroupDto, TillProductDto, TillViewDto } from '../../../shared/api';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ApiErrorDto, OrderDto, TillApi, TillProductDto, TillViewDto } from '../../../shared/api';
 import { COPY } from '../copy';
-import { Stepper, breakable, categoryStyle, formatDelta, formatKr } from './parts';
-import * as S from './sheet';
+import { Basket } from './Basket';
+import { breakable, categoryStyle, formatKr } from './parts';
+import { Sheet } from './Sheet';
+import * as S from './sheet-model';
 
 const TOAST_MS = 2500;
 type Toast = { text: string; nonce: number };
@@ -21,9 +22,20 @@ export function Till({ api }: { api: TillApi }) {
   const [sheet, setSheet] = useState<S.SheetState | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [nudge, setNudge] = useState(0);
-  const [shake, setShake] = useState<{ id: string; nonce: number } | null>(null);
-  const busy = useRef(false);
+  const [shake, setShake] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false); // the synchronous guard; `busy` is its rendered twin
+  const opener = useRef<HTMLElement | null>(null);
   const nonce = useRef(0);
+
+  // Review S5: when the sheet closes, focus returns to the tile or line that opened it (if still there).
+  const sheetOpen = sheet !== null;
+  useEffect(() => {
+    if (sheetOpen) return;
+    const el = opener.current;
+    opener.current = null;
+    if (el?.isConnected) el.focus();
+  }, [sheetOpen]);
 
   const fetchAll = useCallback(() => {
     setLoad({ kind: 'loading' });
@@ -47,16 +59,18 @@ export function Till({ api }: { api: TillApi }) {
 
   /** One API call at a time; a refusal is shown as the service's own Danish text. */
   const run = async (fn: () => Promise<OrderDto>): Promise<boolean> => {
-    if (busy.current) return false;
-    busy.current = true;
+    if (inFlight.current) return false;
+    inFlight.current = true;
+    setBusy(true);
     try {
       setOrder(await fn());
       return true;
     } catch (e) {
-      say(isApiError(e) ? e.messageDa : COPY.loadFailed);
+      say(isApiError(e) ? e.messageDa : COPY.genericError);
       return false;
     } finally {
-      busy.current = false;
+      inFlight.current = false;
+      setBusy(false);
     }
   };
 
@@ -87,11 +101,10 @@ export function Till({ api }: { api: TillApi }) {
   const { view } = load;
   const products = new Map(view.categories.flatMap((c) => c.products.map((p) => [p.productId, p] as const)));
   const catIndex = new Map(view.categories.map((c, i) => [c.categoryId, i]));
-  const sheetOpen = sheet !== null;
-
-  const tapTile = (p: TillProductDto) => {
+  const tapTile = (p: TillProductDto, el: HTMLElement) => {
     if (sheetOpen) return blocked();
     if (p.available && (p.axes.length > 0 || p.modifierGroups.length > 0)) {
+      opener.current = el;
       setNudge(0);
       return setSheet(S.openForAdd(p));
     }
@@ -99,11 +112,12 @@ export function Till({ api }: { api: TillApi }) {
     void run(() => api.addLine({ productId: p.productId, variantId: p.defaultVariantId, optionIds: S.selectedOptionIds(p, S.openForAdd(p)), quantity: 1 }));
   };
 
-  const tapLine = (orderLineId: string) => {
+  const tapLine = (orderLineId: string, el: HTMLElement) => {
     if (sheetOpen) return blocked();
     const line = order.lines.find((l) => l.orderLineId === orderLineId);
     const p = line && products.get(line.productId);
     if (line && p) {
+      opener.current = el;
       setNudge(0);
       setSheet(S.openForEdit(p, line));
     }
@@ -140,7 +154,7 @@ export function Till({ api }: { api: TillApi }) {
               style={categoryStyle(cat)}
               aria-disabled={sheetOpen || !p.available}
               data-testid="tile"
-              onClick={() => tapTile(p)}
+              onClick={(e) => tapTile(p, e.currentTarget)}
             >
               <TileLabel text={p.shortLabel ?? p.name} />
               <span className="tile-price num">{formatKr(p.basePriceInclMinor)}</span>
@@ -154,9 +168,10 @@ export function Till({ api }: { api: TillApi }) {
               product={products.get(sheet.productId)!}
               state={sheet}
               nudge={nudge}
+              busy={busy}
               shake={shake}
               onChange={setSheet}
-              onShake={(id) => setShake({ id, nonce: ++nonce.current })}
+              onShake={setShake}
               onBlocked={say}
               onCancel={() => setSheet(null)}
               onCommit={async (p, s) => {
@@ -171,10 +186,11 @@ export function Till({ api }: { api: TillApi }) {
                   if (optionIds.join() !== line.optionIds.join()) change.optionIds = optionIds;
                   return Object.keys(change).length ? api.updateLine(line.orderLineId, change) : Promise.resolve(order);
                 });
-                if (ok) setSheet(null);
+                // Review S4: close only the sheet this commit came from; a newer sheet stays open.
+                if (ok) setSheet((cur) => (cur === s ? null : cur));
               }}
-              onRemove={async (id) => {
-                if (await run(() => api.removeLine(id))) setSheet(null);
+              onRemove={async (s) => {
+                if (await run(() => api.removeLine(s.orderLineId!))) setSheet((cur) => (cur === s ? null : cur));
               }}
             />
           ) : (
@@ -216,210 +232,5 @@ function TileLabel({ text }: { text: string }) {
     <span className="tile-label" ref={ref}>
       {breakable(text)}
     </span>
-  );
-}
-
-interface SheetProps {
-  product: TillProductDto;
-  state: S.SheetState;
-  nudge: number;
-  shake: { id: string; nonce: number } | null;
-  onChange(s: S.SheetState): void;
-  onShake(optionId: string): void;
-  onBlocked(text: string): void;
-  onCancel(): void;
-  onCommit(p: TillProductDto, s: S.SheetState): void;
-  onRemove(orderLineId: string): void;
-}
-
-function Sheet({ product: p, state: s, nudge, shake, onChange, onShake, onBlocked, onCancel, onCommit, onRemove }: SheetProps) {
-  const headRef = useRef<HTMLHeadingElement>(null);
-  useEffect(() => headRef.current?.focus(), [s.productId, s.orderLineId]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCancel();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onCancel]);
-
-  const unit = S.previewUnit(p, s);
-  const block = S.blocker(p, s);
-  const commit = () => (block ? onBlocked(block.messageDa) : onCommit(p, s));
-  const toggle = (g: TillModifierGroupDto, optionId: string) => {
-    const r = S.toggleOption(g, s, optionId);
-    if (r.kind === 'changed') onChange(r.state);
-    else if (r.kind === 'rejected-max') onShake(optionId);
-  };
-
-  return (
-    <div className={`panel sheet${s.mode === 'edit' ? ' edit' : ''}`} role="region" aria-label={p.name} data-testid="sheet">
-      <h2 className="panel-head" ref={headRef} tabIndex={-1}>
-        <span className="panel-title">{p.name}</span>
-        <span className="panel-price num">{formatKr(unit)}</span>
-      </h2>
-      <div className="panel-body">
-        <div className="groups">
-          {p.axes.map((axis, a) => (
-            <ChipGroup key={axis.axisId} id={axis.axisId} label={axis.name} hint={null} missing={false}>
-              {axis.values.map((v) => {
-                const on = s.axisValueIds[a] === v.valueId;
-                const enabled = S.axisValueEnabled(p, s, a, v.valueId);
-                return (
-                  <Chip key={v.valueId} on={on} disabled={!enabled} label={v.shortLabel ?? v.name} delta="" shaking={false} onClick={() => onChange(S.pickAxisValue(p, s, a, v.valueId))} />
-                );
-              })}
-            </ChipGroup>
-          ))}
-          {p.modifierGroups.map((g) => (
-            <ChipGroup
-              key={g.groupId}
-              id={g.groupId}
-              label={g.name}
-              hint={g.select === 'multi' && g.max !== null && g.max < g.options.length ? COPY.maxHint(g.max) : null}
-              missing={block?.groupId === g.groupId && g.required}
-            >
-              {g.options.map((o) => (
-                <Chip
-                  key={shake?.id === o.optionId ? `${o.optionId}-${shake.nonce}` : o.optionId}
-                  on={(s.picked[g.groupId] ?? []).includes(o.optionId)}
-                  disabled={!o.available}
-                  removal={g.presentation === 'removal'}
-                  label={o.shortLabel ?? o.name}
-                  delta={formatDelta(o.deltaInclMinor)}
-                  shaking={shake?.id === o.optionId}
-                  onClick={() => toggle(g, o.optionId)}
-                />
-              ))}
-            </ChipGroup>
-          ))}
-        </div>
-      </div>
-      <div className="panel-foot">
-        <Stepper
-          value={s.quantity}
-          min={1}
-          max={QUANTITY_MAX}
-          onDec={() => s.quantity > 1 && onChange({ ...s, quantity: s.quantity - 1 })}
-          onInc={() => s.quantity < QUANTITY_MAX && onChange({ ...s, quantity: s.quantity + 1 })}
-        />
-        {s.mode === 'add' ? (
-          <div className={`foot-row two${nudge > 0 ? ' nudge' : ''}`} key={`add-${nudge}`}>
-            <button type="button" className="btn secondary" onClick={onCancel}>
-              {COPY.cancel}
-            </button>
-            <button type="button" className="btn primary tall add" aria-disabled={block !== null} data-testid="sheet-add" onClick={commit}>
-              <span>
-                {COPY.addPrefix} <span className="money num">{formatKr(unit * BigInt(s.quantity))}</span>
-              </span>
-            </button>
-          </div>
-        ) : (
-          <>
-            <div className="foot-row one">
-              <button type="button" className="btn destructive" data-testid="sheet-remove" onClick={() => onRemove(s.orderLineId!)}>
-                {COPY.removeLine}
-              </button>
-            </div>
-            <div className={`foot-row halves${nudge > 0 ? ' nudge' : ''}`} key={`edit-${nudge}`}>
-              <button type="button" className="btn secondary" onClick={onCancel}>
-                {COPY.cancel}
-              </button>
-              <button type="button" className="btn primary tall" aria-disabled={block !== null} data-testid="sheet-save" onClick={commit}>
-                {COPY.save}
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function ChipGroup({ id, label, hint, missing, children }: { id: string; label: string; hint: string | null; missing: boolean; children: ReactNode }) {
-  return (
-    <section className={`group${missing ? ' missing' : ''}`} aria-labelledby={`h-${id}`}>
-      <h3 id={`h-${id}`} className="group-head">
-        {label}
-        {hint ? <span className="group-max">{hint}</span> : null}
-      </h3>
-      <div className="chips">{children}</div>
-    </section>
-  );
-}
-
-function Chip({ on, disabled, removal, label, delta, shaking, onClick }: {
-  on: boolean; disabled: boolean; removal?: boolean; label: string; delta: string; shaking: boolean; onClick(): void;
-}) {
-  return (
-    <button
-      type="button"
-      className={`chip${on ? ' on' : ''}${shaking ? ' shake' : ''}${removal ? ' removal' : ''}`}
-      aria-pressed={on}
-      aria-disabled={disabled}
-      onClick={onClick}
-    >
-      {on ? <span className="chip-tick" aria-hidden="true">✓</span> : null}
-      <span className="chip-label">{breakable(label)}</span>
-      {delta ? <span className="chip-delta num">{delta} kr</span> : null}
-    </button>
-  );
-}
-
-function Basket({ order, sheet, catIndex, products, onLine, onClear }: {
-  order: OrderDto;
-  sheet: S.SheetState | null;
-  catIndex: Map<string, number>;
-  products: Map<string, TillProductDto>;
-  onLine(id: string): void;
-  onClear(): void;
-}) {
-  const listRef = useRef<HTMLOListElement>(null);
-  const count = order.lines.length;
-  useEffect(() => {
-    const el = listRef.current;
-    if (el) el.scrollTop = el.scrollHeight; // keep the newest line in view
-  }, [count]);
-
-  return (
-    <aside className="basket" aria-label={COPY.basket}>
-      <div className="basket-head">
-        <span className="basket-title">{COPY.newOrder}</span>
-        <button type="button" className="btn-text" aria-disabled={sheet !== null || count === 0} data-testid="clear" onClick={onClear}>
-          {COPY.clearOrder}
-        </button>
-      </div>
-      <ol className="lines" ref={listRef} aria-label={COPY.lines}>
-        {count === 0 ? <li className="lines-empty">{COPY.emptyBasket}</li> : null}
-        {order.lines.map((l) => {
-          const detail = l.options.map((o) => o.description).join(', ');
-          const p = products.get(l.productId);
-          return (
-            <li key={l.orderLineId}>
-              <button
-                type="button"
-                className={`line${sheet?.orderLineId === l.orderLineId ? ' selected' : ''}`}
-                style={categoryStyle(p ? (catIndex.get(p.categoryId) ?? 0) : 0)}
-                data-testid="basket-line"
-                onClick={() => onLine(l.orderLineId)}
-              >
-                <span className="line-main">
-                  <span className="line-label">
-                    {l.quantity > 1 ? <span className="line-qty num">{l.quantity} × </span> : null}
-                    {l.description}
-                  </span>
-                  {detail ? <span className="line-detail">{detail}</span> : null}
-                </span>
-                <span className="line-total num">{formatKr(l.lineTotalIncl)}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-      <div className="total-row">
-        <span className="total-label">{COPY.total}</span>
-        <span className="total-amount num" data-testid="total">
-          {formatKr(order.totalIncl)}
-        </span>
-      </div>
-    </aside>
   );
 }

@@ -28,4 +28,5 @@ export const COPY = {
   loading: 'Henter menuen …', // (till)
   loadFailed: 'Menuen kunne ikke hentes.', // (till)
   retry: 'Prøv igen', // (till)
+  genericError: 'Noget gik galt. Prøv igen.', // (till) a failure that is not a service refusal
 } as const;
