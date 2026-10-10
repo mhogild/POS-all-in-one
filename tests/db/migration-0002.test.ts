@@ -70,11 +70,23 @@ async function seed(
      VALUES ($1, $2, $3, $4, 'SN-0001')`,
     [ID.register, ID.company, ID.location, options.registerId ?? '123.45678-A'],
   );
-  await db.query('INSERT INTO employee (id, company_id, emp_id) VALUES ($1, $2, $3)', [
-    ID.employee,
-    ID.company,
-    options.empId ?? '1002',
-  ]);
+  // `seed` runs on a fully migrated database AND on a `0001`-only one (§9 below). The employee
+  // master-data migration (item 5, S-U1a) makes `first_name`/`sur_name` NOT NULL, so they are written
+  // exactly when the columns exist. Synthetic names only (SPEC AC-14).
+  const hasNames =
+    (
+      await db.query(
+        `SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'employee' AND column_name = 'first_name'`,
+      )
+    ).length === 1;
+  await db.query(
+    hasNames
+      ? `INSERT INTO employee (id, company_id, emp_id, first_name, sur_name)
+         VALUES ($1, $2, $3, 'Test', 'Medarbejder-' || $3::text)`
+      : 'INSERT INTO employee (id, company_id, emp_id) VALUES ($1, $2, $3)',
+    [ID.employee, ID.company, options.empId ?? '1002'],
+  );
   await db.query(
     `INSERT INTO signing_key (id, company_id, cash_register_id, key_version, certificate_pem, valid_from)
      VALUES ($1, $2, $3, 'v1', 'pem', now())`,
@@ -557,7 +569,7 @@ describe('§7 · D-24 — register_id and emp_id cannot hold a value the signer 
     );
 
   const employee = (db: Db, empId: string): Promise<unknown[]> =>
-    db.query('INSERT INTO employee (id, company_id, emp_id) VALUES ($1, $2, $3)', [
+    db.query(`INSERT INTO employee (id, company_id, emp_id, first_name, sur_name) VALUES ($1, $2, $3, 'Test', 'Medarbejder-' || $3::text)`, [
       nextId('d0'),
       ID.company,
       empId,
@@ -781,6 +793,21 @@ describe('R-2 / D-87 — 0002 refuses a database that already holds sales, and r
     payment: '018f7a00-0002-7000-8000-0000000000c1',
   } as const;
 
+  /** A temp dir holding byte-identical copies of every migration before `*_employee_master_data.sql`. */
+  async function migrationsBeforeEmployeeMasterData(): Promise<string> {
+    const { mkdtemp, copyFile, readdir } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const source = fileURLToPath(new URL('../../db/migrations/', import.meta.url));
+    const files = (await readdir(source)).filter((f) => f.endsWith('.sql')).sort();
+    const stop = files.findIndex((f) => f.endsWith('_employee_master_data.sql'));
+    expect(stop, 'exactly one *_employee_master_data.sql').toBeGreaterThan(0);
+    const dir = await mkdtemp(join(tmpdir(), 'pos-before-employee-master-data-'));
+    for (const f of files.slice(0, stop)) await copyFile(join(source, f), join(dir, f));
+    return dir;
+  }
+
   /** A database with `0001` applied and nothing else. */
   async function db0001(): Promise<DbDriver> {
     const { mkdtemp, copyFile } = await import('node:fs/promises');
@@ -912,7 +939,10 @@ describe('R-2 / D-87 — 0002 refuses a database that already holds sales, and r
   it('MIGRATES a 0001 database holding dimension and event rows but no sales, keeping those rows', async () => {
     const db = await db0001();
     await seed(db); // company, location, register, employee, signing key, chain segment, one event
-    await migrate(db);
+    // Migrated up to, NOT through, the employee master-data migration (item 5, S-U1a): that one refuses
+    // a database already holding an employee row, by design (no fabricated names), and is proved in
+    // `employee-master-data.test.ts`. This test is about 0002 keeping dimension rows.
+    await migrate(db, await migrationsBeforeEmployeeMasterData());
     const events = await db.query<{ event_id: string }>('SELECT event_id FROM journal_event');
     expect(events).toEqual([{ event_id: ID.event }]);
     expect((await snapshot(db)).versions).toContain('0002_saft_and_replay_corrections');

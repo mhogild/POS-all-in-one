@@ -75,7 +75,7 @@ async function seedCompany(db: Db, registerCount: number): Promise<Company> {
     companyId,
     'Nørrebro',
   ]);
-  await db.query('INSERT INTO employee (id, company_id, emp_id) VALUES ($1, $2, $3)', [
+  await db.query(`INSERT INTO employee (id, company_id, emp_id, first_name, sur_name) VALUES ($1, $2, $3, 'Test', 'Medarbejder-' || $3::text)`, [
     randomUUID(),
     companyId,
     '1002',
