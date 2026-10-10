@@ -313,7 +313,20 @@ ${buttonForm('/vare/tilvalgsgruppe/fjern', { productId: product.id, groupId: gro
 </li>`;
 }
 
-function groupsCard(product: ProductDetail, attached: readonly TillModifierGroup[] | null, groups: readonly GroupDetail[], state: FormState | undefined): SafeHtml {
+/** How many till products use each group (U-C8): from the till view, the only read of the links. */
+function usageCounts(till: { categories: readonly { products: readonly TillProduct[] }[] }): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const c of till.categories) for (const p of c.products) for (const g of p.modifierGroups) out.set(g.groupId, (out.get(g.groupId) ?? 0) + 1);
+  return out;
+}
+
+function groupsCard(
+  product: ProductDetail,
+  attached: readonly TillModifierGroup[] | null,
+  groups: readonly GroupDetail[],
+  usedOn: ReadonlyMap<string, number>,
+  state: FormState | undefined,
+): SafeHtml {
   if (attached === null) return html`<p class="muted">${T.notInTillNoGroups}</p>`;
   const attachedIds = new Set(attached.map((g) => g.groupId));
   const candidates = groups.filter((g) => g.archivedAt === null && !attachedIds.has(g.id));
@@ -334,7 +347,7 @@ ${candidates.length === 0
 ${attachError === undefined ? '' : html`<p class="field-error" id="${selectId}-error">${attachError}</p>`}
 <select id="${selectId}" name="groupId" required${attachError === undefined ? '' : html` aria-invalid="true" aria-describedby="${selectId}-error" autofocus`}>
 <option value="" selected disabled>${T.attachChoose}</option>
-${candidates.map((g) => html`<option value="${g.id}">${g.name} · ${g.presentation === 'removal' ? T.removalRuleText : T.ruleText(g.rule.min, g.rule.max)} · ${optionSummary(g.presentation, g.options.filter((o) => o.archivedAt === null))}</option>`)}
+${candidates.map((g) => html`<option value="${g.id}">${g.name} · ${g.presentation === 'removal' ? T.removalRuleText : T.ruleText(g.rule.min, g.rule.max)} · ${optionSummary(g.presentation, g.options.filter((o) => o.archivedAt === null))} · ${T.usedOnInline(usedOn.get(g.id) ?? 0)}</option>`)}
 </select>
 </div>
 <button type="submit">${T.attach}</button>
@@ -390,12 +403,12 @@ ${archived ? '' : product.axes.length >= 3
     ? html`<p class="muted">${T.axisLimitReached}</p>`
     : product.axes.length === 0
       ? newAxisForm(product, state)
-      : html`<details class="subcard"${state?.formId === AXIS_FORM ? html` open` : ''}><summary>${T.addAnotherAxisHeading}</summary>${newAxisForm(product, state)}</details>`}
+      : html`<div class="subcard"><h3 id="sec-ny-egenskab">${T.addAnotherAxisHeading}</h3>${newAxisForm(product, state)}</div>`}
 </section>
 
 <section class="card card-groups" aria-labelledby="sec-tilvalg">
 <h2 id="sec-tilvalg">${T.groupsOnProduct}</h2>
-${groupsCard(product, inTill ? tillProduct.modifierGroups : null, groups, state)}
+${groupsCard(product, inTill ? tillProduct.modifierGroups : null, groups, usageCounts(till), state)}
 </section>
 
 <section class="card" aria-labelledby="sec-vare">

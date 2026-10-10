@@ -127,24 +127,32 @@ inferred a blanket block and it was wrong. Verified 2026-09-02 on this machine: 
 route item 2a used for all sixteen of its sources. **Probe before assuming you cannot fetch
 something**; that pessimistic default cost real time twice.
 
-## Current state (2026-10-03)
+## Current state (2026-10-10)
 
 **Delivery runs in parallel Herdr lanes since 2026-10-01 (D-113).** Rules: `.planning/LANES.md`;
 driver index and merge queue: `.planning/RUN.md`; each lane's live state:
 `.planning/lanes/<lane>/STATUS.md` on its `lane/<lane>` branch. The main session is the **driver**:
 it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are closed (2b:
-`.planning/event-core-sale-contract/SUMMARY.md`).
+`.planning/event-core-sale-contract/SUMMARY.md`); item 3 is closed **for build** (KR1.3 unmeasured,
+`.planning/menu-catalogue/SUMMARY.md`). **Next: item 4 (checkout) can open** — hand-off: RECONCILE-PROTO §9 + item-3 SUMMARY §6.
 
 | Lane | Scope | State |
 |---|---|---|
 | `proto` | checkout UI prototype | **closed** — prototype merged; **UQ-1/UQ-2 still open** (heuristic findings only) (`apps/checkout-proto/`); real participant sessions are the human's (`.planning/checkout-prototype/SESSION-KIT.md`) |
-| `catalogue` | item 3 — menu & catalogue | build units U-C1…U-C7 merged (schema `0005`, presentation `0007`, modifiers, products/variants/prices, till view, `listArticles`, Danish owner UI + read-only till preview; admin **localhost-only, no login until item 5**, human S-1-A); U-C8 polish, item 3 acceptance + SUMMARY pending; **KR1.3 unproven — needs a real-owner session (the human's, S-3)** |
+| `catalogue` | item 3 — menu & catalogue | **closed for build** (lane at BRIEF exit) — U-C1…U-C8 on `main` (schema `0005`, presentation `0007`, modifiers, products/variants/prices, till view, `listArticles`, Danish owner UI + read-only till preview); SUMMARY at `.planning/menu-catalogue/SUMMARY.md`; admin **localhost-only and unauthenticated until item 5** (D-168, human S-1-A — widening it is S-1); **KR1.3 unmeasured — needs a real-owner session (the human's, S-3)** |
 | `o4` | O-4 journal immutability | **lane closed** — units 1 (triggers) + 2 (role split, human-approved 2026-10-01) merged; **O-4 itself still OPEN** |
 | `saft` | item 16 — SAF-T writer | merged: writer, harness, CI hardening, master-data schema `0006`, articles adapter, `saft_event_type` NOT NULL (`0008`); employees wait on item 5 — **production still returns named gaps only, no real SAF-T file yet** |
+| `checkout` | item 4 — order entry & checkout | **opened 2026-10-10** (D-227): SPEC + PLAN, then build; network exposure of sale writes is an S-1 question |
+| `staff` | item 5 — staff & authority | **opened 2026-10-10** (D-227): employee master data + sale attribution; **PIN/authority design goes to the human (S-1) before it is built** |
 
 - Contract **v1.11.0**, migrations through `0008`. Lanes' merges each go through review + CI (local PGlite + PG17-unproven under R-4a) on an
   `integrate/*` branch; `main` only fast-forwards.
-- **Lane sessions need human clicks for every `git push`** (D-210) — that is deliberate.
+- **Committed rule: lane sessions need human clicks for every `git push`** (D-210). On *this machine* the human
+  relaxed the approval prompts on 2026-10-09 (D-223; skip-worktree, not committed — other machines still ask). The
+  lane launch flags still deny any push naming `main`, refspecs and force-push; never rebasing a pushed branch is a
+  written rule (`_COMMON.md`).
+- **A browser-facing surface needs a real-browser smoke before READY** (D-388): curl with a hand-set `Origin`
+  passed while every real browser got 403.
 
 **Open, and load-bearing:**
 

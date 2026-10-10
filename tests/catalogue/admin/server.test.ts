@@ -177,7 +177,9 @@ describe('AC-20 · the guard runs first, on every request', () => {
       const name = `Ny kategori via ${host.split(':')[0]}`;
       const res = await post(port, '/kategori/opret', { name }, host);
       expect(res.status, host).toBe(303);
-      expect(res.headers.location).toBe('/');
+      // U-C8 (D-389 #4) moved this pin deliberately: a new category lands on ITS page with a
+      // confirmation (`/kategori?id=<uuid>&besked=kategori`), no longer back on `/`. Still 303 + PRG.
+      expect(res.headers.location).toMatch(/^\/kategori\?id=[0-9a-f-]{36}&besked=kategori$/);
       expect(res.body).toBe('');
       expectHardened(res);
       expect((await send({ port, host })).body).toContain(name);

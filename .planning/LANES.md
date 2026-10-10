@@ -58,6 +58,17 @@ live state is `.planning/lanes/<name>/STATUS.md` (the lane owns that file; nobod
 
 **Second ranges (D-218, 2026-10-04 — first ranges exhausted):** `saft` **D-300…D-349** · `catalogue` **D-350…D-399**.
 
+**Third wave (D-227, 2026-10-10):** `catalogue` closed at BRIEF exit (item 3 closed for build). New lanes:
+
+| Lane | Scope | First deliverable | Owns (exclusively) | Decision IDs |
+|---|---|---|---|---|
+| **`checkout`** | Item 4 — order entry & checkout (`lanes/checkout/BRIEF.md`) | `SPEC.md` + `PLAN.md`, then the in-process checkout service | `.planning/checkout/**`, new `src/checkout/**`, `tests/checkout/**`, new `apps/till/**` | D-400…D-449 |
+| **`staff`** | Item 5 — employees, attribution, PIN design to the human (`lanes/staff/BRIEF.md`) | employee master-data unit | `.planning/staff-authority/**`, new `src/staff/**`, `tests/staff/**` | D-450…D-499 |
+| **`saft`** (phase 3) | continuity refusal, `cashTransLineDescr`, Z-report core (`lanes/saft/BRIEF-PHASE3.md`) | J-15 refusal unit | as before + `.planning/z-report/**`, `src/reports/**`, `tests/reports/**` | D-313…D-349 |
+
+Shared files (`src/core/**`, `docs/CONTRACT.md`, migrations, root `package.json`) follow R-2: changes are numbered at
+merge time and integrate alone. Sale attribution (staff ↔ checkout) is coordinated through STATUS *For the driver*.
+
 ---
 
 ## 3. Rules every lane follows

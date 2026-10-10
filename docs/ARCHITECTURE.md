@@ -1,7 +1,7 @@
 # Architecture — POS-all-in-one
 
-> **Status: part built, part target.** The **event core is built** (item 2b, 2026-09-30) and is
-> drawn from the code in **"As built"** below. The *Component view* and *Critical path* further down
+> **Status: part built, part target.** The **event core is built** (item 2b, 2026-09-30) and so is the
+> **catalogue** (item 3, 2026-10-09); both are drawn from the code in the **"As built"** sections below. The *Component view* and *Critical path* further down
 > are still the Level-1 target for the product around it — client, API, staff identity, payments,
 > devices, exports — none of which exists yet. **A stale diagram is a bug** — see the
 > `agent-team:diagrams` skill.
@@ -203,6 +203,122 @@ A **correction** runs the same body: the kind supplies `transType` (`FULL_CANCEL
 the original's lines from the journal under the lock. The original stays in the journal and in the
 chain — nothing is updated.
 
+## As built — the catalogue (item 3, 2026-10-09)
+
+Everything in this section is on `main` (U-C1…U-C7, last catalogue merge `5de7743`, integration CI
+`37981098564` green on both legs). Item 3 bumps **no contract** and touches **no journal table**
+(D-161, D-373). Source: `.planning/menu-catalogue/SUMMARY.md`; ERD: `docs/ERD.md` §1 and §7.
+
+```mermaid
+flowchart TB
+    subgraph admin["apps/catalogue-admin — owner UI (Danish), UNAUTHENTICATED (D-168)"]
+        SRV["server.ts · node:http<br/>binds LISTEN_HOST = literal 127.0.0.1<br/>port only configurable (ADMIN_PORT, 4317)"]
+        GRD["guard.ts · runs first on every request<br/>loopback Host · same-origin Origin on writes"]
+        HDR["headers.ts · CSP script-src 'none'<br/>Referrer-Policy same-origin (D-388) · no CORS"]
+        RT["routes.ts · 7 GET pages (incl. read-only preview)<br/>31 POST writes · none reach sale/refund/correction"]
+        BOOT["boot.ts · in-memory PGlite<br/>migrate + Café Prøve seed · resets on restart"]
+    end
+
+    subgraph cat["src/catalogue — public only through index.ts"]
+        SVC["services: categories · products (axes, variants, prices)<br/>modifiers · presentation setters · seed"]
+        SEL["validateModifierSelection"]
+        TV["getTillView(db, companyId)<br/>till-view.ts · types.ts · read-only"]
+        LA["listArticles(db, companyId)<br/>articles.ts · every artID ever assigned"]
+        HLP["pure: price · artid · names · vat · errors"]
+    end
+
+    subgraph db["Postgres 17 (CI) · PGlite (admin, tests)"]
+        CT[("10 catalogue_* tables · 0005_catalogue<br/>+ 9 presentation columns · 0007_catalogue_presentation<br/>company_id on every row · VAT-incl. bigint øre")]
+        PH[("catalogue_variant_price · catalogue_option_price<br/>append-only price history (seq)")]
+    end
+
+    TILL["item 4 till (not built)"]
+    SAFT["src/export/production-master-data.ts<br/>SAF-T master-data adapter (item 16 writer)"]
+    CORE["src/core · src/journal · src/receipt"]
+
+    SRV --> GRD --> RT --> SVC
+    SRV --> HDR
+    RT -->|"preview"| TV
+    BOOT --> CT
+    SVC --> CT & PH
+    SVC --> HLP
+    SVC --> SEL
+    TV --> CT & PH
+    LA --> CT
+    TILL -.->|"reads; copies a snapshot onto each sold line"| TV
+    SAFT -->|"articles (artID → article)"| LA
+    CORE -.-|"NEVER imports (D-143, AC-17)"| cat
+```
+
+**What the catalogue owns.** Categories → products with **0..3 option axes**; a **variant** is one
+combination of axis values, with an absolute VAT-inclusive price in integer øre and its own
+system-assigned, immutable `artID`. Modifier groups are reusable, carry min/max, and attach to
+products; each option has a delta ≥ 0 and its own `artID` (D-141). Every row carries `company_id`,
+with composite tenant FKs; there is **no location column** (per-store prices arrive as a new table in item 14, AC-12). Nothing is
+ever deleted, only archived, and prices change by appending a history row (AC-6, AC-8). The services
+live in `src/catalogue/` and are public **only** through the named exports in
+`src/catalogue/index.ts`.
+
+**The snapshot rule (D-143).** The catalogue is **upstream only**. `src/core/`, `src/journal/` and
+`src/receipt/` never import it, directly or transitively, type-only imports included
+(`tests/catalogue/import-boundary.test.ts`, rule 1). A sold line carries its own description, price
+and `TaxRuleV1`, so **a receipt never reads a catalogue row**: renaming, repricing or archiving a
+product cannot change a recorded sale or its re-rendered receipt (AC-14, AC-30: byte-identical
+after a rename). The catalogue in turn may import only `src/contract/types`, `src/core/tax`,
+`src/core/money`, `src/format/**`, `src/db/port` and `node:*` (rule 2), and neither
+`src/catalogue/` nor `apps/catalogue-admin/` may reach a journal write path, directly or at runtime
+(`CATALOGUE_REACHES_SALE_PATH`; rule 3 "the admin cannot sell"; D-367).
+
+**The till-view contract item 4 consumes.** `getTillView(db, companyId)` (signature frozen, PLAN
+§2.4; types in `src/catalogue/types.ts`) returns the **active** catalogue in admin order:
+categories → products → variants, each product's modifier groups in link order. Each variant
+carries its own freshly built `TaxRuleV1`; an option has none and is taxed with its variant (D-157,
+D-166). U-C7 added the presentation projection: axes as `kind: 'variant'` groups, `defaultVariantId`,
+`basePriceInclMinor`, short labels, `available` (greys, never removes), and `receiptName`. It does
+**not** supply `nr`, `lineId`, `lineType`, `qnt` or ex-VAT amounts; those are item 4's (D-155).
+**Item 4 must follow RECONCILE-PROTO §9**, not PLAN §2.2 alone: `receiptName` is the only text an
+option line may carry (never `name` or `shortLabel`, D-381); `shortLabel` is tile text only; a value
+tuple with no variant (a sparse grid) must be disabled; a required 1/1 group with
+`defaultOptionIds: []` forces a tap. The full hand-off list is SUMMARY §6.
+
+**`listArticles` is the SAF-T `articles` source.** It returns every `artID` the company was ever
+assigned, archived and superseded included, because an old sale's line still points at it.
+`src/export/production-master-data.ts` reads it through the public barrel
+(`listArticles(appendOnly(db), companyId)`, D-309) and holds no catalogue SQL of its own; a
+removal option exports as "Uden <name>" (`receiptNameFor` in `src/catalogue/articles.ts`, D-379;
+saft's export test for it, D-312, is not on `main` yet). `artDesc` is the **current** name, since names
+have no history (S5-10, Q-S5-2).
+
+**Migrations and grants.** `0005_catalogue` creates the ten `catalogue_*` tables;
+`0007_catalogue_presentation` adds nine columns on five of them plus two partial unique indexes
+(`0006` is saft's master data). On Postgres, `pos_app` gets table-level `SELECT, INSERT` on all ten
+tables and **column-level `UPDATE` only on mutable entity and link columns**: never on the two price
+history tables, `art_id`, `company_id`, or `catalogue_modifier_group.presentation` (set at create
+only, D-381); a refused write is `42501` (D-362, D-365). On Postgres that is a privilege, not a trigger:
+`pos_app` is refused (`42501`), but unlike the journal there are **no `ENABLE ALWAYS` triggers** on
+catalogue tables (`0005` says so). The owner `pos_owner`, any superuser, and every PGlite database
+(the admin's included) can still rewrite catalogue history. Never call it "DB-protected" without that
+qualifier; O-4 is still OPEN (D-108, D-215).
+
+**The admin is loopback-only, and that is a security condition, not a deployment preference.**
+`apps/catalogue-admin` runs unauthenticated under the human's S-1-A yes (**D-168**), which holds only
+while **all** of these hold:
+
+- it binds to the literal `127.0.0.1` (`LISTEN_HOST`), which no variable, flag or config changes;
+- it is never deployed or tunnelled;
+- `guard()` refuses any `Host` other than `127.0.0.1:<port>` / `localhost:<port>` (DNS rebinding),
+  and any write whose `Origin` is not exactly the same origin (CSRF; a missing or `null` Origin is
+  refused);
+- it sends no `Access-Control-*` header;
+- and, separately (AC-21, D-107): no route reaches sale, refund, correction, finalise or the
+  journal (`routes.test.ts`; D-107's S-1 tripwire on `recordCorrection`).
+
+Its data is an in-memory PGlite seeded with Café Prøve; it never opens the environment-selected
+database. **D-388:** `Referrer-Policy` is `same-origin`, not `no-referrer`, because under
+`no-referrer` browsers send `Origin: null` on every form POST and the guard (rightly) refused every
+real-browser save; the guard itself is unchanged. The D-168 conditions **expire when item 5 adds
+staff auth**. Widening any of them before then is an `ESCALATION.md` S-1 stop.
+
 ## Component view — the target product (mostly unbuilt)
 
 The *As built* section above is the part of this picture that exists. Everything else here is still
@@ -315,8 +431,9 @@ on concurrency (open question 2 below) and the largest known threat to offline-f
 
 **Decided and built (PLAN P-D1…P-D10, CONTRACT §9):** TypeScript on **Node 24 LTS**, npm, Vitest;
 **Postgres 17** as the store, with **PGlite** for local and in-process tests behind one `Db` port;
-plain numbered SQL migrations (`0001`, `0002`) with a checksumming runner, no ORM; CI runs the whole
-suite on both drivers on every push. The rows below for client, API and desktop shell are still
+plain numbered SQL migrations (`0001`…`0008` today) with a checksumming runner, no ORM; CI runs the whole
+suite on both drivers on every push (blocked since 2026-10-09 by a GitHub billing failure — merges marked
+PG17-unproven, D-224). The rows below for client, API and desktop shell are still
 **candidates**, as first proposed.
 
 | Layer | Candidate | Why it fits the constraints |
@@ -409,5 +526,5 @@ Re-scored at checkpoint 2026-08-22 against item 2a's confirmations, and again at
 
 > **The ERD is `docs/ERD.md`.** It was item 2b's deliverable (U-6), drawn from the frozen event
 > contract, and is machine-checked against every migration in `db/migrations/` (currently `0001`
-> and `0002`) by `tests/compliance/field-contract.test.ts`. This note used to say no ERD existed,
+> through `0008`) by `tests/compliance/field-contract.test.ts`. This note used to say no ERD existed,
 > which was true before 2b.

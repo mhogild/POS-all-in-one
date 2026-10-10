@@ -4650,6 +4650,24 @@ in RUN.md row 4. The standard itself stands; the citation was wrong.
 - **Alternative:** a 4th U-C6 gate round — rejected (R-8 budget; the defects are polish, not failures).
 - **Reversal cost:** low. **Confidence:** medium (impact estimates are a verifier's, not owners').
 
+## D-390 · U-C8 admin polish calls (implements D-389)
+- **Decision:** (1) creating a modifier group whose normalised, case-insensitive name matches an
+  **active** group answers 400 with a warning and two choices — "Brug den eksisterende" (a `formaction`
+  submit to the existing attach route on the product page; a link on the group list) or "Opret
+  alligevel" (a second submit carrying the normalised name; the check is skipped only while it still
+  matches). No `src/catalogue` change; archived groups don't warn. (2) Usage shown as "bruges på N
+  varer" (one wording across the admin; counts products in the till view only). (3) The 2nd/3rd axis
+  form is open by default while < 3 axes. (4) Preview price cue names priced defaults, e.g.
+  "40,00 kr (med Havre +5,00 kr)", replacing "Med standardvalgene" when a priced default exists.
+  (5) `/kategori/opret` → 303 `/kategori?id=…&besked=kategori` ("Kategorien er oprettet."); U-C5's
+  pin updated deliberately. (6) CSS-only scroll shadows on `.table-scroll` (no "rul" text: CSS can't
+  tell whether a table overflows). (7) Select-on-focus for T2's price field **not done** — impossible
+  without script under `script-src 'none'`; `autocomplete="off"` asserted. Enter in the re-shown
+  duplicate form clicks the first submit (accepted; the warning is shown first).
+- **Consequence for the KR1.3 session (S-3):** Café Prøve already has "Mælk", so T1's "create Mælk"
+  path now meets the duplicate warning → "Brug den eksisterende". The session protocol (DISCOVERY §8)
+  should expect that; it is the intended outcome (no second identical Mælk).
+- **Why:** D-389 polish ahead of the owner session. **Reversal cost:** low. **Confidence:** medium-high.
 ## D-223 · catalogue U-C6 integrates (fixes the admin's browser 403 on `main`); correction to D-222's "disjoint"
 **Date:** 2026-10-09 · **Phase:** integration (R-5) · **Source:** catalogue READY entry; review of `integrate/catalogue-4`
 **Decided:** Integrate `lane/catalogue-u-c6` @ `b3c3872` alone (it touches the S-1-A admin surface). Its only
@@ -4671,6 +4689,17 @@ The auto-mode classifier refused the driver making that change itself (self-modi
 **Reversal cost:** cheap.
 **Confidence:** high.
 
+## D-391 · U-C8: duplicate-warning actions sit after the primary submit (fixes Enter-key default button)
+- **Decision:** the duplicate-name warning's text stays at the top of the create form; its actions ("Brug
+  den eksisterende" / "Opret alligevel") render **after** the primary submit in the same row, so the
+  primary is the form's default button and Enter never attaches the existing group or creates the
+  duplicate. The warning also shows the existing group's rule and active options ("Den eksisterende:
+  Vælg præcis én · Sødmælk (gratis), Havre +5,00 kr, …"). Renaming a group to a taken name still does not
+  warn (review F3, deferred).
+- **Why:** U-C8 review F1 (Enter submitted through the first submit in tree order, which was a warning
+  action) and F2 (reusing a group without seeing its contents). **Alternative:** a visually hidden copy
+  of the primary submit first in the form — rejected: a second focusable button for keyboard and
+  screen-reader users. **Reversal cost:** low. **Confidence:** high.
 ## D-224 · CI outage (GitHub billing): integrate on a local PGlite gate, marked PG17-unproven; S-U-6 integrates as `0008`
 **Date:** 2026-10-09 · **Phase:** integration (R-5) · **Source:** CI run annotations; saft READY entry
 **Decided:** From ~19:50Z every GitHub Actions job for this repo fails with "The job was not started because recent
@@ -4702,3 +4731,41 @@ two file-disjoint, individually proven units.
 **Alternative not taken:** Holding the merge until memory or CI allows a full run.
 **Reversal cost:** cheap — revert one merge.
 **Confidence:** medium-high.
+
+## D-226 · catalogue U-C8 integrates under outage mode; item 3 recorded closed for build; next is item 4
+**Date:** 2026-10-10 · **Phase:** integration (R-5) + checkpoint · **Source:** catalogue READY entry and final checkpoint proposal
+**Decided:** Integrate `lane/catalogue-u-c8` @ `d682a23` alone (admin surface) under R-4a: no real CI has run on any
+U-C8 commit; the merge rides a local gate on the integration head (result in RUN row 14) and is marked
+**PG17-unproven** (it touches no SQL, grants, `src/` or contract). Review APPROVE-WITH-NITS (no S-1); verified in
+real Chrome on `d353035` (PASS-WITH-NOTES; `d682a23` adds only a non-admin main merge — D-388's lesson applied). Apply the lane's final checkpoint edits to the driver files: item 3 is
+**closed for build** — every unit on `main`, 35/35 ACs met (9 with notes), SUMMARY written — with **KR1.3
+unmeasured** (the human's real-owner session, S-3). The ROADMAP ▶ moves to **item 4 (checkout)**. Recorded the
+D-388 lesson in CLAUDE.md as a standing gate.
+**Because:** The build work is done and proven to the standard available; the outcome measure is honestly marked
+unmeasured rather than blocking the record. Item 4 is the next roadmap item and its hand-off exists.
+**Alternative not taken:** Keeping item 3 open until KR1.3 is measured — it would stall the roadmap on a session
+only the human can run; the item's outcome stays visibly unproven instead.
+**Reversal cost:** cheap — the KR1.3 session can reopen item 3 if owners fail it.
+**Confidence:** medium-high.
+
+## D-227 · Third lane wave: `checkout` (item 4), `staff` (item 5), `saft` phase 3; a build bias for every lane
+**Date:** 2026-10-10 · **Phase:** lane planning (driver) · **Source:** human direction 2026-10-10 ("set your lanes to
+work … to develop things — not reviewing 99% of the time"); ROADMAP Milestone 1 order
+**Decided:** Close lane `catalogue` (BRIEF exit). Open `checkout` for item 4 (the sellable slice; its discovery is
+largely done by the prototype and RECONCILE-PROTO §9, so it compresses to one SPEC + one PLAN and builds). Open
+`staff` for item 5, building employee master data and sale attribution now and taking the PIN/authority design to
+the human as **one S-1 question** before any of that code is written — item 5 is auth and crypto in substance.
+Give `saft` phase 3: the J-15 `nr`-continuity refusal, `cashTransLineDescr`, and an in-process Z-report core
+(item 7 groundwork, deciding D-110), then S-U-5 when `staff`'s employee schema lands. Add a **build bias** to
+`_COMMON.md`: units pipelined so a coder is always building, one review round as the norm (every fix diff still
+gets a short diff-only review; full re-review only for logic/security fixes), one verifier pass per READY head, short merged planning artifacts, small units. R-4's gates
+themselves are unchanged — every unit still gets independent review, a real verifier pass and (when billing
+returns) CI.
+**Because:** The lanes spent most of their time in repeated review rounds and re-verification of heads that only
+gained a `main` merge; the human asked for development throughput. The gates exist to catch defects, and one
+good round catches nearly all of them — D-388 was missed by *method* (curl, not a browser), not by too few rounds.
+Item 5's employee data and item 7's aggregation have no auth dependency, so they can run beside item 4.
+**Alternative not taken:** Only item 4 in one lane — leaves the machine's parallel capacity idle and item 5's S-1
+question unasked until item 4 ends. Removing review rounds entirely — the gates are the only backstop (CLAUDE.md).
+**Reversal cost:** cheap — briefs and a doc section.
+**Confidence:** medium-high (risk: a single review round lets more nits through; deferred nits are listed in STATUS).
