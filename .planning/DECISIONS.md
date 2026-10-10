@@ -5250,6 +5250,7 @@ here) and, with CI blocked (D-224), the batching rules' stated reason — CI att
 
 ## D-488 · S-U1a: EXECUTE on the employee trigger function is revoked from PUBLIC
 - **Why:** nothing should call it directly; least privilege. **Reversal cost:** none. **Confidence:** high.
+
 ## D-231 · saft Z-2 + Z-3 integrate as 1.14.0; lane approval prompts stay the human's
 **Date:** 2026-10-10 · **Phase:** integration (R-5, R-4a) + process · **Source:** saft READY entries; the human's
 request "approve it for me"
@@ -5273,7 +5274,13 @@ be the same bypass by another route.
 and contract **1.15.0** — the lane wrote 1.14.0, which saft Z-2/Z-3 took first (R-2: first READY takes the number); the
 driver renumbered the CONTRACT entry, the in-code references list and the §3 table row, and bumped `CONTRACT_VERSION`.
 Local gate on the integration head; **PG17-unproven** — the column-level grant refusals (`42501`) and the D-464 guard run
-only on Postgres. Lane saft is told S-U-5 can start once this is on `main`. (2) Lane saft, idle, was given P3-5 (Z-3's
+only on Postgres. The local full suite on the integration head was killed by low memory and did not run (as for
+S-U-6, D-225): the combination is unproven beyond typecheck + lint; the code it adds over the unit's verified tip is
+saft's `src/reports`, which S-U1a does not call. **§1 check:** `0009` changes `pos_app`'s privileges only by
+*narrowing* them — table-level UPDATE on `employee` revoked, a column subset granted, nothing new for SELECT/INSERT/
+DELETE, the trigger function not SECURITY DEFINER with EXECUTE revoked from PUBLIC — so it needed no human stop; the
+one residue, `role` still updatable by `pos_app` (D-455), is harmless while nothing reads it and U-A5 must gate it.
+Lane saft is told S-U-5 can start once this is on `main`. (2) Lane saft, idle, was given P3-5 (Z-3's
 deferred nits) and item-13 groundwork in its domain: a RESEARCH + PLAN for offline numbering and chaining (U7, D-186,
 O-4's PGlite-till question) ending in in-process spike units — any reading of what Danish rules allow offline is S-5.
 **Because:** first-READY numbering keeps the queue moving; offline numbering is the long pole of Milestone 3 and the
