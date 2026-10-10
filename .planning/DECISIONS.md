@@ -4950,3 +4950,18 @@ separate question), real employee data (S-3, test data only), or the design's §
 force until U-A4 lands, and U-A4 only after U-A5.
 **Because:** recorded so the lanes' and the driver's records agree; the lanes log the same answer in their ranges.
 **Reversal cost:** n/a (human decision). **Confidence:** n/a.
+
+## D-480 · U-A1: HMAC input is `employeeId ‖ 0x00 ‖ pin` (per AUTH-DESIGN §1.1); employeeId may not contain NUL
+- **Why:** binds a hash to its employee so rows cannot be swapped between employees; the NUL refusal makes the encoding unambiguous. **Alternative:** HMAC over the PIN alone. **Reversal cost:** low before real credentials exist. **Confidence:** high.
+
+## D-481 · U-A1: the dev/test pepper reads no file or env var — keys are caller-supplied — and refuses `NODE_ENV=production` at construction and on every call
+- **Why:** production pepper custody is S-2 (D-467); inventing a location would be deciding it. **Alternative:** a default key-file path. **Reversal cost:** none. **Confidence:** high.
+
+## D-482 · U-A1: a credential naming a pepper version this process does not hold throws `PepperVersionUnavailableError`; it never counts as a wrong PIN
+- **Why:** a misconfigured server must not burn employees' attempts or lock them out. **Alternative:** treat as a failed verify. **Reversal cost:** low. **Confidence:** high.
+
+## D-483 · U-A1: PIN blocklist is a deterministic pattern check (all-same, runs, repeated 2/3-digit units, doubled pairs, keypad lines) plus a small explicit list — not only `1212/2580/0000`
+- **Why:** review should-fix 1 — the design's "…" meant a short list; 6-digit manager PINs like `121212`, `123123`, `112233` must be refused. **Alternative:** the literal three items. **Reversal cost:** low (existing PINs stay valid until reset). **Confidence:** medium-high.
+
+## D-484 · U-A1: stored scrypt params are bounded on decode — log2N 14…20, r ≤ 32, p ≤ 4, total cost within maxmem — out-of-range rows are corrupt credentials, not wrong PINs; PIN input capped at 64 characters before any crypto
+- **Why:** review should-fix 2 and nits — a tampered row must not buy a 32× CPU cost or a downgrade; very long inputs stopped at the boundary. **Alternative:** maxmem only. **Reversal cost:** low. **Confidence:** high.
