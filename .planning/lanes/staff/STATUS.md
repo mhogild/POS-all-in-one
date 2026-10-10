@@ -7,8 +7,9 @@
   `lane/staff-u1a` (off `origin/main` `ae2360f`).
 - Next, pipelined from S-U1a's head: **S-U1b** (`src/staff` in-process API) and **S-U2** (sale attribution
   required + validated in the finalise path).
-- Step 3 **AUTH-DESIGN** (S-1): reviewed (READY-AFTER-FIXES → fix pass READY-FOR-HUMAN). **Waiting for
-  the human — see BLOCKED. No PIN/authority code until answered.**
+- Step 3 **approved by the human (D-467)** — building U-A1…U-A7 (AUTH-DESIGN §8), each with a
+  security-rubric review + verifier. **U-A4 (closes D-107) merges only with/after U-A5.** No route to
+  `recordCorrection`/voids/refunds/discounts until U-A4+U-A5 are merged (D-107 boundary still stands).
 
 ## Done
 - 2026-10-10 lane opened; `npm ci` in worktree (no junction, R-10).
@@ -42,29 +43,6 @@ _none yet_
   them to the advisor list next to U15.
 
 ## BLOCKED — needs human
-### S-1 · Approve the PIN & manager-authority design? (asked 2026-10-10)
-Full text a human can decide from: **`.planning/staff-authority/AUTH-DESIGN.md` §0** (no code to read).
-- **What we want to do / what changes:** staff tap their name and type a 4–6 digit PIN (managers 6); the
-  till keeps that person as operator until 60 s idle / someone else taps / "lock". Refunds, voids, discounts,
-  role changes and deactivations need a manager's PIN **for that one action** (single-use approval, 60 s).
-  PINs are stored only as scrypt hashes keyed by a secret ("pepper") held outside the database. Wrong PINs
-  cause escalating waits (1/5/15/30 min, never permanent; a manager can clear). Every sign-in/out,
-  approval, lock and role change is a journal event (SAF-T 13003/13004/13999); no PIN material ever in the
-  journal or logs. The first manager is created by a command-line tool on the server only.
-- **Why:** item 5's goal, and it closes the D-107 tripwire (today `recordCorrection` records a refund for
-  any caller). Name-then-PIN avoids PIN-uniqueness leaks and allows per-person guess limits.
-- **What we are NOT doing:** no network exposure (checkout's separate S-1), no offline PIN check (item 13),
-  no passwords/cards/biometrics, no real employees, no production key custody (S-2, asked before deployment).
-- **If wrong:** a shoulder-surfed manager PIN lets a colleague approve refunds as that manager — visible in
-  the journal, not prevented. Staff can make a manager wait up to 30 min by mistyping on purpose. ~100
-  guesses/employee/night (≈1 % per night for a 4-digit staff PIN). Stealing the whole server (DB + pepper)
-  recovers all PINs. No server → nobody signs in (already true in M1).
-- **Alternative not taken:** PIN-only login (unique PINs leak colleagues' PINs, no per-person limits); PIN on
-  every sale (too slow, KR1.1); permanent lockout (lets staff lock out every manager).
-- **Recommendation:** **yes** to the design as a whole — strong on name-then-PIN, pepper, one-use approval;
-  moderate on 60 s sticky operator and allowing self-approval (both settings).
-- **On yes:** units U-A1…U-A7 (§8), ≈ a day each, security-rubric review + verifier each; U-A4 (closes
-  D-107) merges only with/after U-A5 (role changes gated). **On no:** nothing in §8 is built; tell us which
-  part to revise and we ask again.
-- **Meanwhile:** steps 1–2 (employee master data, sale attribution as a plain in-process parameter) keep
-  building.
+_none._ The S-1 PIN & authority question was **answered YES by the human on 2026-10-10** (relayed by the
+driver; D-467): as designed, including the 60 s sticky operator and flagged self-approval. Production pepper/key
+custody stays **S-2**, asked before any deployment.

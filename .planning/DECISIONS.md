@@ -4820,3 +4820,42 @@ question unasked until item 4 ends. Removing review rounds entirely — the gate
 
 ## D-466 · Staff S-U2: `employee-required` is raised before the generic uuid assertion; the ingress test's code changes deliberately
 - **Why:** plan review nit — a missing `employeeId` must name its own refusal. **Reversal cost:** none. **Confidence:** high.
+
+## D-467 · HUMAN APPROVED (S-1, 2026-10-10): the PIN & manager-authority design, as written in AUTH-DESIGN.md §0
+- **Decision (the human's, relayed by the driver):** **yes, as designed** — including the 60 s sticky operator and
+  recorded (flagged) self-approval. Build U-A1…U-A7 per AUTH-DESIGN §8, each with a security-focused review and a
+  verifier; **U-A4 (closes D-107) merges only with or after U-A5**. Production pepper/key custody remains **S-2**,
+  asked before any deployment. Design rows logged as D-468…D-478. **Reversal cost:** per the rows below.
+
+## D-468 · Auth: select-employee-then-PIN; PINs are not unique
+- **Why:** no collision oracle, per-person limits, no typo cross-login. **Alternative:** PIN identifies the employee. **Reversal cost:** low. **Confidence:** high.
+
+## D-469 · Auth: PIN hash = scrypt(N=2^15, r=8, p=1, maxmem 64 MiB) over HMAC(HKDF(pepper, company), PIN); params stored per row
+- **Why:** the out-of-DB pepper is the real control for 4–6 digits; ~81 ms keeps the till responsive; built into Node, no native deps; lazy upgrade to Argon2id later. **Alternative:** Argon2id now (engines floor 24.0); N=2^17; PBKDF2. **Reversal cost:** low. **Confidence:** high on pepper, medium on params (U-A1 spike measures till hardware).
+
+## D-470 · Auth: staff PINs 4–6 digits, managers exactly 6, trivial-pattern blocklist, no expiry
+- **Why:** speed vs money-out risk. **Alternative:** uniform 4 or 6. **Reversal cost:** low. **Confidence:** medium.
+
+## D-471 · Auth: escalating time locks every 5 consecutive failures (1/5/15/30 min cap), manager can clear, no permanent lock; per-register throttle; counters server-side under row lock; every lock journalled
+- **Why:** a permanent lock let any staff member lock out every manager (review B1); residual ≈100 guesses/employee/night stated to the human. **Alternative:** permanent lock after 10; fixed 60 s. **Reversal cost:** low. **Confidence:** medium (numbers).
+
+## D-472 · Auth: sticky operator, 60 s idle default (setting 15–300 s), register-bound, token in page memory
+- **Why:** KR1.1 speed vs C6 attribution; human-approved. **Alternative:** PIN per sale; long sessions. **Reversal cost:** low. **Confidence:** medium.
+
+## D-473 · Auth: one-use, 60 s, event-bound `AuthorityGrant`, never a bearer; fail-closed at `recordTransaction` for every non-SALE kind
+- **Decision:** combined request by default; a 256-bit CSPRNG token in a single-use server registry only when approval precedes the write; consumed by new step A-1 after I-4 and `allocate`; approval journalled with `event_id = grantId`; the service looks up a recorded `eventId` (`findRecordedTransaction`) before asking again. **Why:** atomic with the refund, idempotent retries including after restart, durable single use. **Alternative:** grant in a separate transaction; `grantId` as token; approver column on `journal_transaction`. **Reversal cost:** medium (frozen order + contract). **Confidence:** high.
+
+## D-474 · Auth: self-approval allowed and flagged in the journal (human-approved)
+- **Why:** lone-manager cafés. **Alternative:** forbid. **Reversal cost:** low (setting). **Confidence:** medium.
+
+## D-475 · Auth: four new journal event types (SAF-T 13003, 13004, 13999 ×2 with distinct `basics` rows) in one migration, SAF-T mapping shipped in the same unit (U-A2); failed attempts not journalled; locks, role changes and deactivation journalled
+- **Why:** SAF-T has one `empID` per event; `saft_event_type` NOT NULL (0008) — unmapped types would break export. **Alternative:** columns on existing events; mapping as a follow-up. **Reversal cost:** medium (journal history is append-only). **Confidence:** high.
+
+## D-476 · Auth: first manager / recovery via a local CLI only; host access is the root of trust
+- **Why:** no unauthenticated network path to the first credential. **Alternative:** set the first PIN in the localhost admin (unauthenticated, D-168). **Reversal cost:** low. **Confidence:** high.
+
+## D-477 · Auth: the authentication boundary is the service layer (`OperatorContext`); `src/core` keeps plain `employeeId` and enforces only the grant
+- **Why:** replay and tests need plain ids; money-out is the S-1 surface. **Alternative:** core requires an operator context everywhere. **Reversal cost:** medium. **Confidence:** medium.
+
+## D-478 · Auth: role change and deactivation gated by `staff.manage` (U-A5); S-U1b's setters are ungated only until U-A5; U-A4 never merges before U-A5
+- **Why:** otherwise a staff member promotes themselves, then approves refunds (review B2). Until then `role = manager` grants nothing. **Alternative:** gate in S-U1b now (no grant exists yet). **Reversal cost:** low. **Confidence:** high.
