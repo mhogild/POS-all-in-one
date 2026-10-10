@@ -18,7 +18,7 @@
  * - **Tenancy.** The register (and the employee row, when one is named) must belong to `ctx.companyId`,
  *   and the till view must be that company's; otherwise `TENANT_MISMATCH` and nothing is written.
  *
- * No method here corrects, voids, refunds or discounts anything, and none can (D-107).
+ * The service exposes only the methods above; none reaches a post-sale path (D-107).
  */
 import { getTillView } from '../catalogue/till-view';
 import type { TillView } from '../catalogue/types';
