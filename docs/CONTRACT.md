@@ -206,6 +206,27 @@ no real SAF-T file can be produced before item 16's schema units and the S-5 ans
   `tsc` before it fails `23502`. `SaftSourceEvent.saftEventType` in `src/export/` is unchanged
   (`string | null`, a frozen seam type); the export's NULL guard stays, fail-closed.
 
+**Changed in 1.(next) — version numbered at merge** (item 16, SAF-T writer, build unit P3-1; plan
+`.planning/saft-export/PLAN.md` §6.4, decisions J-40…J-43 and §6.4.6; proposed 1.12.0, a public-type
+widening). **`SaftRefusalRule` gains `NR_NOT_CONTINUOUS`.** No schema, grant or event-core change.
+- **The rule.** After scope filtering (`includeTraining`/`includeVoided`) and the reader's window cut, the
+  `cashtransaction/nr` values of the **whole file**, across all registers, must be distinct and, sorted,
+  step by exactly 1 (v1.0.9 `NOT_CONTINOUS_NUMBERING`); the first need not be 1. Otherwise `exportSaft`
+  rejects with `SaftExportError` `NR_NOT_CONTINUOUS`, subject `nr <a> → <b>` (the first hole; the message
+  counts the missing values), `nr <v> appears more than once`, `nr <v> is not a decimal counter value` (not
+  `^[1-9][0-9]*$`, the `0002` CHECK pattern), or `nr <v> exceeds 2^53-1` (v1.0.9 compares floats). Stricter
+  than v1.0.9: no dash fallback. Line and payment `nr` are not checked.
+- **Ordering.** It runs right after the transactions are mapped: before the event pointer check (so a
+  filtered sale's event is `NR_NOT_CONTINUOUS`, no longer `DANGLING_POINTER`), before the structural
+  refusals and before the gap return (a holey export with gaps is refused, not returned as gaps).
+- **Who sees it.** Default scope on an online, single-counter journal never trips it. A non-default scope
+  around a training or voided sale, or a date window cutting an nr/date inversion (an offline till; two
+  registers near midnight), does.
+- **The full `SaftRefusalRule` union** (pinned in `tests/export/contract.test.ts`): `NEGATIVE_AMOUNT`,
+  `NEGATIVE_VAT_PERC`, `NEGATIVE_QNT`, `CURRENCY_NOT_DKK_EUR`, `MIXED_CURRENCY`, `BASIC_ID_COLLISION`,
+  `VAT_CODE_AMBIGUOUS`, `DANGLING_POINTER`, `EMPTY_ELEMENT`, `LENGTH_EXCEEDED`, `SIGNED_MESSAGE_MISMATCH`,
+  `UNKNOWN_STANDARD_VAT_RATE`, `DUPLICATE_PAYMENT_REF`, `NR_NOT_CONTINUOUS`.
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·

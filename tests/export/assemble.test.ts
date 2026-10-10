@@ -762,23 +762,24 @@ describe('assembleSaft — refusals (AC-16.5)', () => {
   });
 
   it('DANGLING_POINTER: event/transID naming a training sale filtered out by scope.includeTraining=false (review F1)', () => {
+    // The filtered sale is the file's last nr, so no hole precedes the pointer check (NR_NOT_CONTINUOUS, A1).
     const snap = snapshot({
-      registers: [registerA([tx('1', REGISTER_A, '0'), tx('3', REGISTER_A, 'SIG-1', { trainingId: true })]), registerB()],
-      events: [event(), event({ eventId: 'ev-fin-3', transId: 'T-3' })],
+      registers: [registerA(), registerB([tx('2', REGISTER_B, '0'), tx('4', REGISTER_B, 'SIG-2', { trainingId: true })])],
+      events: [event(), event({ eventId: 'ev-fin-4', cashRegisterId: REG_UUID_B, transId: 'T-4' })],
     });
     const mapping: SaftCodeMapping = { ...PENDING_ADVISOR_MAPPING, scope: { includeTraining: false, includeVoided: true } };
-    expectRefusal('DANGLING_POINTER', () => assemble(snap, MASTER, mapping), /event ev-fin-3 → transID T-3/);
+    expectRefusal('DANGLING_POINTER', () => assemble(snap, MASTER, mapping), /event ev-fin-4 → transID T-4/);
     // With training included the same snapshot assembles: the refusal is about the filter, not the data.
     expect(assemble(snap).kind).toBe('document');
   });
 
   it('DANGLING_POINTER: event/transID naming a voided sale filtered out by scope.includeVoided=false', () => {
     const snap = snapshot({
-      registers: [registerA([tx('1', REGISTER_A, '0'), tx('3', REGISTER_A, 'SIG-1', { voidTransaction: true })]), registerB()],
-      events: [event(), event({ eventId: 'ev-fin-3', transId: 'T-3' })],
+      registers: [registerA(), registerB([tx('2', REGISTER_B, '0'), tx('4', REGISTER_B, 'SIG-2', { voidTransaction: true })])],
+      events: [event(), event({ eventId: 'ev-fin-4', cashRegisterId: REG_UUID_B, transId: 'T-4' })],
     });
     const mapping: SaftCodeMapping = { ...PENDING_ADVISOR_MAPPING, scope: { includeTraining: true, includeVoided: false } };
-    expectRefusal('DANGLING_POINTER', () => assemble(snap, MASTER, mapping), /transID T-3/);
+    expectRefusal('DANGLING_POINTER', () => assemble(snap, MASTER, mapping), /transID T-4/);
   });
 
   it('structural refusals run before the gap return: an empty window is refused even with every master gap open (review F6)', () => {
@@ -887,10 +888,90 @@ describe('assembleSaft — U-2d sweep: v1.0.9 mandatory-if-available rules (J-13
     const snap = snapshot({
       registers: [registerA([
         tx('1', REGISTER_A, '0', { payments: [card('12001', 'SAME')] }),
-        tx('3', REGISTER_A, 'SIG-1', { payments: [card('12001', 'SAME')] }),
+        tx('2', REGISTER_A, 'SIG-1', { payments: [card('12001', 'SAME')] }),
       ])],
       events: [event()],
     });
     expect(assemble(snap).kind).toBe('document');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+// P3-1 — nr continuity (PLAN §6.4, J-40…J-43, §6.4.6 A1/A3/A4/A9; AC-16.25…AC-16.28, AC-16.36)
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+describe('assembleSaft — NR_NOT_CONTINUOUS (J-40, J-41)', () => {
+  /** One register holding the given nrs, each chained to the previous one's signature. */
+  const regOf = (base: SaftSourceRegister, nrs: readonly string[]): SaftSourceRegister => ({
+    ...base,
+    transactions: nrs.map((nr, i) => tx(nr, base.registerId, i === 0 ? '0' : `SIG-${nrs[i - 1]!}`)),
+  });
+  const snapOf = (a: readonly string[], b?: readonly string[]): SaftSourceSnapshot =>
+    snapshot({
+      registers: b === undefined ? [regOf(registerA(), a)] : [regOf(registerA(), a), regOf(registerB(), b)],
+      events: [event({ transId: `T-${a[0]!}` })],
+    });
+
+  it('AC-16.25: nr 1, 2, 4 is refused, the subject naming the first hole', () => {
+    const e = refusal(() => assemble(snapOf(['1', '2', '4'])));
+    expect(e.rule).toBe('NR_NOT_CONTINUOUS');
+    expect(e.subject).toBe('nr 2 → 4');
+    expect(e.message).toMatch(/1 counter value\(s\) between nr 1 and nr 4 are missing/);
+  });
+
+  it('AC-16.26: the check spans the whole file across registers', () => {
+    expect(assemble(snapOf(['1', '4', '5'], ['2', '3', '6'])).kind).toBe('document');
+    const e = refusal(() => assemble(snapOf(['1', '4', '5'], ['2', '6'])));
+    expect([e.rule, e.subject]).toEqual(['NR_NOT_CONTINUOUS', 'nr 2 → 4']);
+  });
+
+  it('J-43: the file need not start at nr 1', () => {
+    expect(assemble(snapOf(['5', '6'], ['7'])).kind).toBe('document');
+  });
+
+  it('AC-16.27 / AC-16.36 (A1): a training sale filtered out mid-window is NR_NOT_CONTINUOUS, not DANGLING_POINTER', () => {
+    const snap = snapshot({
+      registers: [registerA([tx('1', REGISTER_A, '0'), tx('2', REGISTER_A, 'SIG-1', { trainingId: true }), tx('3', REGISTER_A, 'SIG-2')])],
+      events: [event(), event({ eventId: 'ev-fin-2', transId: 'T-2' })],
+    });
+    const noTraining: SaftCodeMapping = { ...PENDING_ADVISOR_MAPPING, scope: { includeTraining: false, includeVoided: true } };
+    expectRefusal('NR_NOT_CONTINUOUS', () => assemble(snap, MASTER, noTraining), /^nr 1 → 3$/);
+    // Also when the export has gaps (production composition): the refusal precedes the gap return.
+    expectRefusal('NR_NOT_CONTINUOUS', () => assemble(snap, PRODUCTION_LIKE, noTraining), /^nr 1 → 3$/);
+    // Default scope: the same journal assembles.
+    expect(assemble(snap).kind).toBe('document');
+  });
+
+  it('a voided sale filtered out mid-window is refused the same way', () => {
+    const snap = snapshot({
+      registers: [registerA([tx('1', REGISTER_A, '0'), tx('2', REGISTER_A, 'SIG-1', { voidTransaction: true }), tx('3', REGISTER_A, 'SIG-2')])],
+      events: [event()],
+    });
+    const noVoided: SaftCodeMapping = { ...PENDING_ADVISOR_MAPPING, scope: { includeTraining: true, includeVoided: false } };
+    expectRefusal('NR_NOT_CONTINUOUS', () => assemble(snap, MASTER, noVoided), /^nr 1 → 3$/);
+  });
+
+  it('AC-16.36: a holey export with gaps is refused NR_NOT_CONTINUOUS, never returned as gaps', () => {
+    expectRefusal('NR_NOT_CONTINUOUS', () => assemble(snapOf(['1', '3']), PRODUCTION_LIKE), /^nr 1 → 3$/);
+  });
+
+  it.each([
+    ['a duplicate nr across registers', ['1', '2'], ['2'], /^nr 2 appears more than once$/],
+    ['nr "01"', ['01'], undefined, /^nr 01 is not a decimal counter value$/],
+    ['nr "7-2"', ['7-2'], undefined, /^nr 7-2 is not a decimal counter value$/],
+    ['nr "0" (A3: the schema pattern ^[1-9][0-9]*$)', ['0', '1'], undefined, /^nr 0 is not a decimal counter value$/],
+    ['a single nr above 2^53-1 (A4)', ['9007199254740993'], undefined, /^nr 9007199254740993 exceeds 2\^53-1$/],
+    ['…993 then …995', ['9007199254740993', '9007199254740995'], undefined, /^nr 9007199254740993 exceeds 2\^53-1$/],
+  ] as const)('AC-16.28: %s is refused', (_label, a, b, subject) => {
+    expectRefusal('NR_NOT_CONTINUOUS', () => assemble(snapOf(a, b)), subject);
+  });
+
+  it('BigInt, not float: 2^53-2 → 2^53-1 is continuous (the largest pair v1.0.9 also compares exactly)', () => {
+    expect(assemble(snapOf(['9007199254740990', '9007199254740991'])).kind).toBe('document');
+  });
+
+  it('A9: only cashtransaction/nr is checked — line and payment nr are not', () => {
+    const t = tx('1', REGISTER_A, '0', { lines: [line({ nr: '7' })], payments: [payment({ nr: '9' })] });
+    expect(assemble(snapshot({ registers: [registerA([t])], events: [event()] })).kind).toBe('document');
   });
 });

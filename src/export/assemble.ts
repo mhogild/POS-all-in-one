@@ -39,7 +39,8 @@
  *     A list left empty only because its members are gapped (e.g. every line lacks `artID`) is the gap's.
  *   - `event/transID` must name a transaction emitted in the same file. One that does not (e.g. its
  *     sale was filtered out by `scope.includeTraining`/`includeVoided`) is refusal `DANGLING_POINTER`,
- *     as a dangling empID is. The event is never silently dropped.
+ *     as a dangling empID is. The event is never silently dropped. (A sale filtered from mid-file leaves an
+ *     nr hole, which is refused `NR_NOT_CONTINUOUS` first — P3-1, J-40.)
  *   - Events keep the reader's order (event_id, lane decision J-5); they are never re-sorted by
  *     `occurredAt`, which a clock adjustment makes unreliable.
  *   - `company/taxRegIdent` is omitted. It is optional, and a Danish VAT registration number is not
@@ -158,6 +159,48 @@ function own<T>(record: Readonly<Record<string, T>>, key: string): T | undefined
 
 function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** J-41 / A3: the schema's own `journal_transaction.nr` pattern (`0002` CHECK), so `"0"` is refused. */
+const COUNTER_NR = /^[1-9][0-9]*$/;
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+
+/**
+ * J-40/J-41 (PLAN §6.4, §6.4.6 A1/A3/A4/A9): v1.0.9 (validate_value_test.py:233-291) requires the distinct
+ * `cashtransaction/nr` values of the whole file, sorted, to step by exactly 1. Stricter than v1.0.9: only the
+ * schema's counter shape, no duplicate, nothing above 2^53-1 (v1.0.9 compares floats), no dash fallback.
+ * Compared as BigInt. The first nr need not be 1 (J-43). Only `cashtransaction/nr` is checked (A9).
+ */
+function refuseNrHoles(txs: readonly SaftDocCashTransaction[]): void {
+  const seen = new Set<string>();
+  const nrs: bigint[] = [];
+  for (const t of txs) {
+    if (!COUNTER_NR.test(t.nr)) {
+      refuse('NR_NOT_CONTINUOUS', `nr ${t.nr} is not a decimal counter value`, 'continuity is provable only for the counter\'s own shape');
+    }
+    const n = BigInt(t.nr);
+    if (n > MAX_SAFE) {
+      refuse('NR_NOT_CONTINUOUS', `nr ${t.nr} exceeds 2^53-1`, 'v1.0.9 compares nr as a float, so its continuity cannot be judged');
+    }
+    if (seen.has(t.nr)) refuse('NR_NOT_CONTINUOUS', `nr ${t.nr} appears more than once`, 'one counter value carries one transaction');
+    seen.add(t.nr);
+    nrs.push(n);
+  }
+  nrs.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const first = nrs[0];
+  const last = nrs[nrs.length - 1];
+  for (let i = 1; i < nrs.length; i += 1) {
+    const prev = nrs[i - 1]!;
+    const cur = nrs[i]!;
+    if (cur === prev + 1n) continue;
+    const missing = last! - first! + 1n - BigInt(nrs.length);
+    refuse(
+      'NR_NOT_CONTINUOUS',
+      `nr ${prev} → ${cur}`,
+      `${missing} counter value(s) between nr ${first!} and nr ${last!} are missing from the file; ` +
+        'v1.0.9 rejects it (NOT_CONTINOUS_NUMBERING)',
+    );
+  }
 }
 
 /** XSD `1..U`: refuses an empty list rather than emitting an invalid wrapper. */
@@ -334,6 +377,11 @@ class Assembly {
       }
       transactionsByRegister.set(r.id, out);
     }
+
+    // J-40…J-42 / A1: nr continuity over exactly the transactions that will be serialised (after scope
+    // filtering; the window cut is the reader's), across ALL registers. Immediately after the loop, so it
+    // precedes the event loop's DANGLING_POINTER for a filtered sale, the structural refusals and the gap return.
+    refuseNrHoles([...transactionsByRegister.values()].flat());
 
     // Events, placed only under their own register (D-201), in the reader's order (J-5: by event_id,
     // never by occurredAt).

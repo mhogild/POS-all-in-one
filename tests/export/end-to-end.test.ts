@@ -323,7 +323,7 @@ describe(`AC-16.3 — the fixture reaches only §4.2 elements [${LEG}]`, () => {
 // | artID resolves to an article (NO_RELATION_TO_ARTICLES) | validate_value_test.py:331-353 | GAP CAT for any referenced artID without master data |
 // | duplicate basicID across types (DUPLICATE_BASIC_IDS)   | validate_value_test.py:472-483 | REFUSAL BASIC_ID_COLLISION |
 // | duplicate paymentRefID (DUPLICATE_PAYMENT_REF_IDS)     | validate_value_test.py:485-507 | REFUSAL DUPLICATE_PAYMENT_REF (J-13), same 12002/12003/12011 scope |
-// | nr continuous across the CVR (NOT_CONTINOUS_NUMBERING) | validate_value_test.py:233-291 | EMITS for the default scope (one CVR-wide counter, whole CVR exported). RESIDUE, not gapped: a date window cutting a non-monotonic nr/date order (offline tills), or scope filters includeTraining/includeVoided=false, can leave a hole |
+// | nr continuous across the CVR (NOT_CONTINOUS_NUMBERING) | validate_value_test.py:233-291 | EMITS for the default scope (one CVR-wide counter, whole CVR exported). A hole (scope filters includeTraining/includeVoided=false, or a date window cutting a non-monotonic nr/date order) is REFUSAL NR_NOT_CONTINUOUS (P3-1, J-40; nr-continuity.test.ts) |
 // | event-report totals vs transactions (EVENT_REPORT_*)   | validate_value_test.py:84-195  | N/A: no eventReport is emitted (gap ITEM-7); the check itself is proven live by the D-206(a) control below |
 //
 // The gap/refusal rows are unit-tested in `assemble.test.ts` ("U-2d sweep"); the reachable ones are
