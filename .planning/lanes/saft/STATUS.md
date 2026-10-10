@@ -1,21 +1,15 @@
 # STATUS — lane `saft`
 
 ## Now
-**Paused 2026-10-10: usage limit reached mid-run. Resume from this list.**
-`lane/saft` has merged `main` `b98f353` (staff S-U1a, `0009`, contract 1.15.0). The next contract change is 1.16.0+.
-1. **S-U-5 employee names: NEXT (driver: ahead of the offline work).** PLAN §6.5 (`5bbe63e`): J-71…J-77, AC-16.37…42, J-76 escalation screen (no stop). **Still to do:**
-   - one plan check;
-   - a coder on `lane/saft-su5` off `origin/main`;
-   - review, verifier, READY.
-   - Log S5-26 (employee names have no history) in B-saft-1, and log the J-76 onboarding S-3 gate for the driver.
-2. **SP-2 offline chain spike.** `lane/saft-sp2` head **`a14d922`**, not pushed. It is the review-fix commit on `fde5f58`, built on SP-1. **Still to do:** a diff-only pass on `fde5f58..a14d922`, one verifier pass, push, READY.
-   - **Correction to D-321 §2** (log as a new D-entry): without a refill, a re-sent tail (and a two-writer fork) is refused by `UNIQUE (chain_segment_id, previous_signature)` (`journal_transaction_chain_segment_id_previous_signature_key`), **not** by `journal_transaction_chain_fork_idx`. The fork index guards forks across segments and is never reached. Local run: `tests/offline` 30/30, gate B executed.
-3. **SP-3** (replay over interleaved synced data): not started. No lease/sync build unit before B-saft-4 is answered.
-- **READY, awaiting integration:** P3-5 (`5438925`), SP-1 (`a94b41a`). Merge `origin/main` `b98f353` into both before integration. Neither shares files with `0009`.
-- **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. Production still returns gaps F-6 (closes with S-U-5), `PAYMENT_PREDEFINED` and `SOFTWARE_COMPANY_NAME`.
-- Decisions D-300…D-321; next free is D-322 (range ends D-349).
+**Running (2026-10-10).** `lane/saft` has merged `main` `d24d289` (batch-4; P3-5 is in it). The next contract change is 1.16.0+.
+1. **S-U-5 employee names: in build.** PLAN §6.5 (`5bbe63e`, J-71…J-77, AC-16.37…42). The plan check and the coder (`lane/saft-su5`, off `d24d289`) are running in parallel.
+2. **SP-2 offline chain spike.** `lane/saft-sp2` `a14d922` (unpushed). Diff-only pass running; one verifier pass is next. D-322 corrects which constraint fires.
+3. **SP-3** (replay over interleaved synced data): next after SP-2. No lease/sync build unit before B-saft-4 is answered.
+- **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. Production still returns gaps F-6 (S-U-5 closes it), `PAYMENT_PREDEFINED` and `SOFTWARE_COMPANY_NAME`.
+- **Decisions:** D-300…D-322 used. Next free is D-323.
 
 ## Done
+- **P3-5 Z-3 nits** (`lane/saft-p35` `5438925`): merged to `main` `d24d289` (batch-4).
 - **Z-2 bookkeeper day summary** (`lane/saft-z2` `4dddf1c`, D-317) and **Z-3 range variant** (`lane/saft-z3` `45585d2`): merged to `main` `a122d3f` as contract **1.14.0** (D-231, R-4a, **PG17-unproven**).
 - **P3-4 deferred nits**: `lane/saft-nits` `edcf442`, merged to `main` `81f9eba` as contract **1.13.0** (D-230, R-4a, PG17-unproven).
 - **Phase 3 (2026-10-10)**, all merged to `main` `c5054a5` as contract **1.12.0** (D-228, R-4a, **PG17-unproven**). Each unit had one review round, a diff-only fix pass, one verifier PASS, and local PGlite green; there was no real CI.
@@ -44,23 +38,6 @@
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
-- **P3-5: Z-3 deferred nits (D-232)**: branch `lane/saft-p35`, head **`5438925`**, pushed. Unit commit `5c02fc7` and a clean merge of `main` `a122d3f`.
-  - **What it changes:**
-    - `ZReportError` and `ZReportErrorCode` move to a new `src/reports/errors.ts`. `z-report.ts` re-exports both, so the public surface is unchanged and the `dates.ts` ↔ `z-report.ts` cycle is gone.
-    - A new quoting-regression test in `tests/reports/z-range.test.ts`: on day 2 of a range, the keys `a;b`, `say "hi"` and `=1+1;"x"` must survive the join.
-  - **Contract:** no change and no version bump. CONTRACT does not name the defining file.
-  - **CI: blocked by billing. Local PGlite green on `5438925`; no real CI.** **PG17-unproven** (R-4a).
-    - Coder: tsc 0, lint 0, 91/91.
-    - Verifier: z-range 18/0.
-  - **Review:** `agent-team:code-reviewer` **APPROVE**, no blocking findings. Optional nits deferred:
-    - (3) list `'errors.ts'` in `reports-boundary.test.ts:75`'s `arrayContaining`. The directory scan already covers the file.
-    - (4) a CR/LF key in the join test. The lead judges this unneeded: the join cuts each later block at its first CRLF, which always ends the fixed header (column names, no CRLF). A CRLF inside a quoted cell can only come after that point.
-  - **Verify:** `agent-team:verifier` **PASS 4/4**.
-    - `instanceof ZReportError` (imported from `index.ts`) holds for refusals from all three modules.
-    - The import graph is acyclic.
-    - On real PGlite, `finaliseSale` accepted payment type `p;"q"` and vatCode `V;"1"`. The range CSV parses in Python as 22 rows × 11 cells, and the keys decode exactly.
-    - Not proven: PG17.
-
 - **SP-1 leased-`nr` simulator spike (item 13 groundwork, D-232, D-318)**: branch `lane/saft-sp1` head **`a94b41a`** (pushed). Three commits on `main` `a122d3f`: `741d681` SP-1a, `9df7264` SP-1b, `a94b41a` review fixes. **Tests only**: `tests/offline/{lease-sim.ts, lease-sim.test.ts, lease-export.test.ts}`. No `src/`, migration, route or contract change.
   - The reuse/refill logic is simulator code only. It is not product behaviour, and the S-1 question B-saft-4 is still open.
   - **CI: blocked by billing — local PGlite green on `a94b41a`; no real CI.** **PG17-unproven** (R-4a).
