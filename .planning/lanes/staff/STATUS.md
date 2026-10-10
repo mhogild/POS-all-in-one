@@ -20,7 +20,7 @@
 ## READY TO MERGE
 - **U-A1 — PIN hashing module** (no schema, no contract change; new files only: `src/staff/pin.ts`, `pepper.ts`,
   `index.ts`, `tests/staff/pin.test.ts`, `tools/staff/pin-timing-spike.ts`). Branch `lane/staff-ua1`, head
-  **`26adf4f`** (includes `origin/main` `c5054a5`). Decisions on `lane/staff` (D-467…D-484), head `see below`.
+  **`26adf4f`** (includes `origin/main` `c5054a5`). Decisions on `lane/staff` (D-467…D-484), head `14f71cc`.
   - Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS** (one test-comment nit deferred).
   - Verify: **VERIFIED** — real-module smoke (hash/verify, row swap, cross-company, wrong pepper, policy,
     tampered params refused in ≤0.1 ms, 64-char cap, no PIN in 18 errors, prod refuses dev pepper; verify
