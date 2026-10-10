@@ -4825,3 +4825,30 @@ Training and voided rows are excluded from takings and shown on their own lines 
 **Alternative not taken:** forcing a CR into a fixture through direct SQL, which would prove the serializer against data the product cannot produce.
 **Reversal cost:** none. This changes the record only.
 **Confidence:** high.
+
+## D-228 · saft P3-1 + P3-2 + Z-1 integrate together as one contract bump, 1.12.0
+**Date:** 2026-10-10 · **Phase:** integration (R-5, R-4a) · **Source:** saft READY entries
+**Decided:** Integrate `lane/saft-nr` @ `93a8c90`, `lane/saft-linedescr` @ `a85b52f` and `lane/saft-z1` @ `0788545`
+on one `integrate/saft-p3` branch, with one contract version **1.12.0** (`NR_NOT_CONTINUOUS`; `cashTransLineDescr`
+and the two widened seam types; the new `src/reports` API, whose CONTRACT entry the driver wrote from the merged
+code). R-5's "contract changes integrate alone" is read as *alone from other lanes*: all three come from one lane,
+were planned together (PLAN §6.4, z-report PLAN), and overlap only in CONTRACT.md's changelog, which the lane
+pre-resolved ("keep both, P3-1 first"). CI is blocked by billing (D-224): local gate on the integration head, marked
+**PG17-unproven**.
+**Because:** Three integration cycles for one lane's sequential units would triple the driver's gate cost for no
+extra safety — each unit already has its own review and verifier PASS; the combination gets the local gate and a
+review of the driver's edits.
+**Alternative not taken:** Three separate integrations and three contract minors (1.12/1.13/1.14).
+**Reversal cost:** cheap. **Confidence:** medium-high.
+
+## D-229 · Human answers two S-1 questions (2026-10-10): the till's local server, and the PIN & authority design
+**Date:** 2026-10-10 · **Phase:** escalation (S-1) · **Source:** the human, via the driver's question
+**Decided (human):** (1) lane `checkout` S-1 Q1 — **yes**: the till's browser screen may record sales through a
+local server under the S-1-A conditions (127.0.0.1 hard-coded, origin guard, strict security headers, no
+correction/refund/void/discount routes, in-memory database, throwaway in-memory dev key, never deployed or tunnelled)
+until item 5 adds authentication; any widening is a new question. (2) lane `staff` S-1 — **yes, as designed**
+(`.planning/staff-authority/AUTH-DESIGN.md` §0: name-then-PIN, scrypt + pepper, single-use manager approval,
+escalating non-permanent lockout, journalled auth events, 60 s sticky operator, recorded self-approval). Production
+pepper/key custody stays **S-2**, asked before any deployment.
+**Because:** recorded so the lanes' and the driver's records agree; the lanes log the same answer in their ranges.
+**Reversal cost:** n/a (human decision). **Confidence:** n/a.

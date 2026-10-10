@@ -241,6 +241,20 @@ U-2a seam types** in `src/export/types.ts`; the only callers that build them by 
 - A line without a description produces the same bytes as before. A line with one gains the element, so
   every end-to-end export whose fixture stores descriptions changes.
 
+**Also in 1.12.0** (item 7 groundwork, lane `saft` unit Z-1 — no migration, no route, no UI;
+`.planning/z-report/SPEC.md` + `PLAN.md`, J-48…J-55, ZA-1…ZA-6; D-314 answers D-110). **New public module
+`src/reports`**: `computeZReportCore(db: DbDriver, query: ZReportQuery): Promise<ZReportCore>` and its types
+(`ZReportQuery`, `ZReportCore`, `ZTotals`, `ZTender`, `ZVatRate`, `ZSideBucket`, `SignedMinorUnits`, …) and
+`ZReportError` with codes `invalid-business-date`, `invalid-id`, `projection-disagrees-with-journal`,
+`needs-a-root-driver`.
+- **⚠️ Not a statutory Z-report** (J-54): it journals nothing (no 13009), resets nothing, keeps no grand totals.
+  Every result carries `provisional: true` until the Danish advisor answers S5-11…S5-14.
+- One `(companyId, cashRegisterId, businessDate)`; `SELECT`s only, inside a `REPEATABLE READ, READ ONLY`
+  transaction it owns, so it takes a **root** `DbDriver` (the `recordCorrection` rule, §7.14).
+- Source is the journal; the projections are a cross-check. Sales (`C`) and returns (`D`, by `correctionKind`)
+  are counted separately; `transaction_count` is unchanged (D-314). Training and voided rows are excluded from
+  takings and reported on their own.
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·
