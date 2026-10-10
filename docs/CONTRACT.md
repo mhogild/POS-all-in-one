@@ -1501,15 +1501,17 @@ through `append`. Amounts are canonical base-10 **text** of minor units; `qnt` i
 
 | Event | Written when | Payload |
 |---|---|---|
-| `sale.started` | the first `addLine` of an order | `{ orderId }` |
+| `sale.started` | the first `addLine` of an order | `{ orderId, saleEventId }` (the sale's `eventId`, = its `transId`, D-412) |
 | `sale.line_added` | every `addLine` | `orderId`, `orderLineId`, `productId`, `variantId`, `artId`, `description`, `qnt`, `unitPriceInclMinor`, `lineAmntInMinor`, `lineAmntExMinor`, `taxRule` (TaxRuleV1, verbatim: the rule the line is finalised with), `options[]` of `{ optionId, artId, description, deltaInclMinor, lineAmntInMinor, lineAmntExMinor }` (option lines reuse `taxRule`, D-157) |
 | `sale.discontinued` | `clear` on an order whose `sale.started` is in the journal | `{ orderId, orderLineCount (integer), totalInclMinor }` |
 
 `sale.line_added` carries the **full** snapshot (review F10): the events are permanent, so the journal is a
 superset of what a later edit leaves on the sale (J-02). Line updates and removals are **not** journalled
-(SPEC D-406, until SPEC Q4 is answered). No payload names the finalised sale's `eventId`/`transId`, so, as
-§7.13 already records, nothing links a `sale.started` to the sale it began, and replay writes
-`journal_transaction.started_at` NULL. Proven through replay and the SAF-T read path by spike S-K1
+(SPEC D-406, until SPEC Q4 is answered). `sale.started` names the sale's `eventId` (= `transId`); for a
+discontinued order that id is never used for a sale (`clear` mints fresh ids). Replay still writes
+`journal_transaction.started_at` NULL (§7.13) until a core change reads it (D-427). `journal_event.employee_id`
+is NULL until lane staff lands; each event is then SAF-T gap F-7 (COMPLIANCE-MAP J-07), pinned by the
+spike's hand-off test. Proven through replay and the SAF-T read path by spike S-K1
 (`tests/checkout/spike-prefinal-events.test.ts`). Contract-version bump: the driver's ruling at merge.
 
 

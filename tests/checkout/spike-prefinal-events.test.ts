@@ -50,7 +50,7 @@ const MASTER = buildTestOnlyMasterData({
 
 const ORDER_ID = '018f7b00-0004-7000-8000-0000000000c1';
 const PREFINAL: readonly { id: EventId; type: EventType; at: string; payload: unknown }[] = [
-  { id: eventId('c1'), type: 'sale.started', at: '2026-06-01T09:00:00.000Z', payload: { orderId: ORDER_ID } },
+  { id: eventId('c1'), type: 'sale.started', at: '2026-06-01T09:00:00.000Z', payload: { orderId: ORDER_ID, saleEventId: String(eventId('a1')) } },
   {
     id: eventId('c2'),
     type: 'sale.line_added',

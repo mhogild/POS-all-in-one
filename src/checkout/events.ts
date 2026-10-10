@@ -28,7 +28,8 @@ export const PREFINAL_EVENT_TYPE = {
   discontinued: 'sale.discontinued',
 } as const;
 
-export interface SaleStartedV1 { readonly orderId: string }
+/** `saleEventId` is the sale's `eventId` (= its `transId`, D-412): the link from the start to the sale (D-427). */
+export interface SaleStartedV1 { readonly orderId: string; readonly saleEventId: string }
 
 export interface SaleLineAddedOptionV1 {
   readonly optionId: string; readonly artId: string; readonly description: string;
@@ -50,8 +51,8 @@ export interface SaleDiscontinuedV1 { readonly orderId: string; readonly orderLi
 
 const text = (minor: MinorUnits): string => minor.toString(10);
 
-export function saleStartedV1(orderId: string): SaleStartedV1 {
-  return assertSaleStartedV1({ orderId });
+export function saleStartedV1(orderId: string, saleEventId: string): SaleStartedV1 {
+  return assertSaleStartedV1({ orderId, saleEventId });
 }
 
 /** The line's own amounts are the ones `toFinaliseLines` will finalise: one source, never re-derived. */
@@ -91,9 +92,13 @@ export function saleDiscontinuedV1(orderId: string, orderLineCount: number, tota
 
 const MINOR_TEXT = /^(?:0|[1-9][0-9]*)$/;
 const QNT_TEXT = /^[1-9][0-9]*\.000000$/;
+const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function record(value: unknown, field: string, keys: readonly string[]): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new TypeError(`${field} must be an object`);
+  // Plain objects only, as U-K2's parser: no array, class instance or null-prototype object.
+  if (typeof value !== 'object' || value === null || Object.getPrototypeOf(value) !== Object.prototype) {
+    throw new TypeError(`${field} must be a plain object`);
+  }
   const r = value as Record<string, unknown>;
   const unknown = Object.keys(r).filter((k) => !keys.includes(k));
   if (unknown.length > 0) throw new TypeError(`${field} has unknown keys: ${unknown.join(', ')}`);
@@ -109,7 +114,7 @@ function str(r: Record<string, unknown>, k: string, field: string, shape?: RegEx
   return v;
 }
 
-const STARTED_KEYS = ['orderId'] as const;
+const STARTED_KEYS = ['orderId', 'saleEventId'] as const;
 const LINE_KEYS = [
   'orderId', 'orderLineId', 'productId', 'variantId', 'artId', 'description', 'qnt',
   'unitPriceInclMinor', 'lineAmntInMinor', 'lineAmntExMinor', 'taxRule', 'options',
@@ -119,7 +124,7 @@ const DISCONTINUED_KEYS = ['orderId', 'orderLineCount', 'totalInclMinor'] as con
 
 export function assertSaleStartedV1(value: unknown, field = 'sale.started'): SaleStartedV1 {
   const r = record(value, field, STARTED_KEYS);
-  return { orderId: str(r, 'orderId', field) };
+  return { orderId: str(r, 'orderId', field), saleEventId: str(r, 'saleEventId', field, UUID_TEXT) };
 }
 
 export function assertSaleLineAddedV1(value: unknown, field = 'sale.line_added'): SaleLineAddedV1 {

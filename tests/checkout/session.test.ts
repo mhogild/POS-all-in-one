@@ -99,7 +99,10 @@ describe(`U-K3a · AC-8 journalling (D-406) [${LEG}]`, () => {
     for (const e of events) {
       expect([e.saft_event_type, e.saft_predefined_basic_id, e.schema_version, e.employee_id]).toEqual([e.event_type, null, 1, null]);
     }
-    expect(assertSaleStartedV1(events[0]!.payload)).toEqual({ orderId: first.orderId });
+    // D-427: the start names the sale it will become (eventId = transId, minted with the order).
+    const started = assertSaleStartedV1(events[0]!.payload);
+    expect(started).toEqual({ orderId: first.orderId, saleEventId: started.saleEventId });
+    expect(started.saleEventId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(second.startedAt).toEqual(events[0]!.occurred_at);
     expect(first.startedAt).toEqual(second.startedAt);
 
@@ -173,6 +176,34 @@ describe(`U-K3a · AC-8 journalling (D-406) [${LEG}]`, () => {
     expect(s.current()).toMatchObject({ orderId: id, lines: [], startedAt: null });
   });
 
+  it('a failed line_added after sale.started leaves the order unchanged; the retry writes no second sale.started', async () => {
+    let calls = 0;
+    let failSecond = true;
+    const flaky: DbDriver = {
+      query: (sql, params) => db.query(sql, params),
+      transaction: (fn) => {
+        calls += 1;
+        if (failSecond && calls === 2) return Promise.reject(new Error('injected: 2nd transaction'));
+        return db.transaction(fn);
+      },
+      close: () => Promise.resolve(),
+    };
+    const s = createCheckoutService(
+      { db: flaky, finalise: deps(), clock, payments: { cash: cashPort(), 'card-manual': manualCardPort() } }, CTX);
+    const id = s.current().orderId;
+    await expect(s.addLine(croissant())).rejects.toThrow(/injected/);
+    const after = s.current();
+    expect(after).toMatchObject({ orderId: id, lines: [], totals: { inclMinor: 0n, exMinor: 0n } });
+    expect(after.startedAt).not.toBeNull();
+    expect((await eventsOf(id)).map((e) => e.event_type)).toEqual(['sale.started']);
+
+    failSecond = false;
+    const retried = await s.addLine(croissant());
+    expect(retried.lines).toHaveLength(1);
+    expect(retried.startedAt).toEqual(after.startedAt);
+    expect((await eventsOf(id)).map((e) => e.event_type)).toEqual(['sale.started', 'sale.line_added']);
+  });
+
   it('two concurrent adds are serialised: ordered lines and one sale.started', async () => {
     const s = service();
     const [a, b] = await Promise.all([s.addLine(cappuccino()), s.addLine(croissant())]);
@@ -234,6 +265,7 @@ describe(`U-K3a · tenancy [${LEG}]`, () => {
 });
 
 describe('U-K3a · payload asserts are strict (D-415)', () => {
+  const SALE_ID = '018f7b00-0004-7000-8000-0000000000a1';
   const line = (): Record<string, unknown> => ({
     orderId: 'o', orderLineId: 'l', productId: 'p', variantId: 'v', artId: 'V1', description: 'Kaffe', qnt: '1.000000',
     unitPriceInclMinor: '3800', lineAmntInMinor: '3800', lineAmntExMinor: '3040',
@@ -243,7 +275,7 @@ describe('U-K3a · payload asserts are strict (D-415)', () => {
 
   it('accepts the pinned shapes', () => {
     expect(() => assertSaleLineAddedV1(line())).not.toThrow();
-    expect(() => assertSaleStartedV1({ orderId: 'o' })).not.toThrow();
+    expect(() => assertSaleStartedV1({ orderId: 'o', saleEventId: SALE_ID })).not.toThrow();
     expect(() => assertSaleDiscontinuedV1({ orderId: 'o', orderLineCount: 0, totalInclMinor: '0' })).not.toThrow();
   });
 
@@ -256,14 +288,19 @@ describe('U-K3a · payload asserts are strict (D-415)', () => {
     ['a bad qnt', { ...line(), qnt: '1' }],
     ['an unknown option key', { ...line(), options: [{ ...(line()['options'] as object[])[0], ppu: '1' }] }],
     ['a number for an option amount', { ...line(), options: [{ ...(line()['options'] as object[])[0], deltaInclMinor: 500 }] }],
+    ['a class instance', Object.assign(new (class Payload {})(), line())],
+    ['a null-prototype object', Object.assign(Object.create(null) as object, line())],
+    ['an array', [line()]],
     ['a bad tax rule', { ...line(), taxRule: { schemaVersion: 1, label: 'x', rateBasisPoints: 2500 } }],
   ])('sale.line_added refuses %s', (_, value) => {
     expect(() => assertSaleLineAddedV1(value)).toThrow();
   });
 
   it('sale.started and sale.discontinued refuse unknown keys and wrong types', () => {
-    expect(() => assertSaleStartedV1({ orderId: 'o', at: 'x' })).toThrow(TypeError);
-    expect(() => assertSaleStartedV1({ orderId: 1 })).toThrow(TypeError);
+    expect(() => assertSaleStartedV1({ orderId: 'o', saleEventId: SALE_ID, at: 'x' })).toThrow(TypeError);
+    expect(() => assertSaleStartedV1({ orderId: 1, saleEventId: SALE_ID })).toThrow(TypeError);
+    expect(() => assertSaleStartedV1({ orderId: 'o' })).toThrow(TypeError);
+    expect(() => assertSaleStartedV1({ orderId: 'o', saleEventId: 'not-a-uuid' })).toThrow(TypeError);
     expect(() => assertSaleDiscontinuedV1({ orderId: 'o', orderLineCount: 1, totalInclMinor: 100 })).toThrow(TypeError);
     expect(() => assertSaleDiscontinuedV1({ orderId: 'o', orderLineCount: '1', totalInclMinor: '100' })).toThrow(TypeError);
     expect(() => assertSaleDiscontinuedV1({ orderId: 'o', orderLineCount: 1, totalInclMinor: '1', x: 1 })).toThrow(TypeError);

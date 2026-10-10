@@ -63,7 +63,7 @@ export interface CheckoutService {
   addLine(req: AddLineRequest): Promise<OrderState>;        // sale.started (first line) + sale.line_added
   updateLine(orderLineId: string, change: LineChange): Promise<OrderState>; // not journalled (D-406)
   removeLine(orderLineId: string): Promise<OrderState>;     // not journalled (D-406)
-  clear(): Promise<OrderState>;                             // sale.discontinued if lines existed; new order
+  clear(): Promise<OrderState>;                             // sale.discontinued if sale.started was written; new order
   finalise(tender: TenderRequest): Promise<FinaliseOutcome>;
   next(): Promise<OrderState>;                              // leaves 'finalised' (D-a12); new empty order
   receipt(transactionId: string): Promise<string | undefined>; // stored bytes at RENDERER_VERSION, reprint
@@ -191,7 +191,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       const totals = orderTotals(candidate);   // D-422: both caps, before any write
       const payload = saleLineAddedV1(order.orderId, line);   // built (and asserted) before any write
       if (order.startedAt === null) {
-        order.startedAt = await journal(PREFINAL_EVENT_TYPE.started, saleStartedV1(order.orderId));
+        order.startedAt = await journal(PREFINAL_EVENT_TYPE.started, saleStartedV1(order.orderId, String(order.saleEventId)));
       }
       await journal(PREFINAL_EVENT_TYPE.lineAdded, payload);
       order.lines = candidate;
