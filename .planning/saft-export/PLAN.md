@@ -1021,6 +1021,26 @@ Source: D-196 and D-201. It is unblocked by staff S-U1a (`0009`, contract 1.15.0
 - Escalation: J-76, no stop.
 - ⏳ One plan check.
 
+
+#### 6.5.6 Plan-check amendments (2026-10-10, tech-lead: READY-WITH-AMENDMENTS — binding; they win over §6.5.1–6.5.5)
+- **SA-1 (J-71). Where the read happens.** The master data is read **outside** `exportSaft`'s REPEATABLE READ: the caller builds `master` and passes it in (`production-master-data.ts:34-35`, `write.ts:106-109`).
+  - The known gap: an employee inserted between the master read and the snapshot read becomes an F-6 gap. That fails closed and never produces wrong data.
+  - Grants: `pos_app` already has table-level SELECT on `employee` (`0004:33`), so no grant change is needed.
+- **SA-2 (J-71 reversal note). Reading the table directly, for now.** No staff reader exists on `main`; the `src/staff` barrel exports only pin and pepper.
+  - When the export later switches to staff's planned `listEmployees` (staff PLAN:155), it must pass `includeDeactivated: true` (J-75).
+  - That reader returns `role`/`deactivated_at`, so AC-16.42 must be rewritten at that point.
+- **SA-3. Tests and comments replaced on purpose.**
+  - `tests/export/production-gaps.test.ts:135` asserts that no production SQL mentions `employee`, and `:69` expects F-6. Both are **deliberately replaced** by AC-16.42's column spy and the F-6 closure.
+  - The "never read" comments at `production-master-data.ts:16-27` and `read.ts:11` are updated too, in addition to J-77's list.
+- **SA-4 (AC-16.41). Rewritten.** It is about the employee's `created_at`, not the sale's time:
+  - `2026-03-31T22:00:30Z` → `dateOfEntry 2026-04-01`, `timeOfEntry 00:00:30` (CEST).
+  - Winter case: `2026-01-31T23:30:00Z` → `2026-02-01 00:30:00` (CET).
+  - Falsifier: a UTC slice gives `2026-03-31` / `22:00:30`.
+  - The referencing sale is inside the export window.
+- **SA-5 (S5-26). Bundled question.** S5-26 covers two things: the name-history limitation (J-75), and D-450's open reading of "entry" (hire date, or registration in this POS; DECISIONS:4774).
+- **SA-6 (AC-16.40). New case.** Add a 50-code-point `firstName` containing a non-BMP character (`𝔄`). This pins that the DB's `char_length` and the serializer (`xml.ts:14-15`) both count code points.
+- **SA-7 (J-76). Where the S-3 gate is recorded.** The S-3 onboarding gate, together with D-462, is recorded in the lane STATUS for the driver, not only in this plan.
+
 ---
 
 ## 7. Phase verification (what the verifier does on the real artifact)
