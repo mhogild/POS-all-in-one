@@ -114,10 +114,19 @@ async function journalState(db: Db): Promise<unknown> {
       FROM journal_transaction t LEFT JOIN journal_transaction o ON o.id = t.corrects_transaction_id
      ORDER BY char_length(t.nr), t.nr`);
   const ev = await db.query(`SELECT event_id, event_type, cash_register_id, occurred_at, payload::text AS payload FROM journal_event ORDER BY event_id`);
-  const counts = await db.query(`SELECT (SELECT count(*) FROM transaction_line)::text AS lines, (SELECT count(*) FROM transaction_payment)::text AS tenders,
-                                        (SELECT count(*) FROM rendered_receipt)::text AS receipts`);
-  return { tx, ev, counts };
+  // Child rows by business key and content. Their `id`s are fresh uuids on EVERY write path (finalise and replay
+  // both mint them, D-21), so id lists can only be compared within one store: see `childIds` and AC-SP3.1.
+  const lines = await db.query(`SELECT transaction_id, nr, line_id, line_type, line_amnt_in_minor::text AS incl, line_amnt_ex_minor::text AS excl,
+                                       amnt_tp, art_id, qnt::text AS qnt, tax_rule::text AS tax_rule FROM transaction_line ORDER BY transaction_id, nr`);
+  const tenders = await db.query(`SELECT transaction_id, nr, payment_type, saft_predefined_basic_id, amount_minor::text AS amount, emp_id, cur_code
+                                    FROM transaction_payment ORDER BY transaction_id, nr`);
+  const receipts = await db.query(`SELECT transaction_id, encode(bytes, 'hex') AS bytes, content_type, renderer_version FROM rendered_receipt ORDER BY transaction_id`);
+  return { tx, ev, lines, tenders, receipts };
 }
+/** The child-row id lists, as `tests/acceptance/replay.test.ts` snapshots them (`rowIds`). */
+const childIds = async (db: Db): Promise<string[][]> =>
+  Promise.all(['transaction_line', 'transaction_payment', 'rendered_receipt'].map(async (t) =>
+    (await db.query<{ id: string }>(`SELECT id FROM ${t} ORDER BY id`)).map((row) => row.id)));
 const zReports = (db: DbDriver) => Promise.all([A, B, C.id].map((reg) => computeZReportCore(db, { companyId: ID.company, cashRegisterId: reg, businessDate: DAY })));
 async function exportXml(db: DbDriver): Promise<string> {
   const r = await exportSaft(db, FULL, MASTER, PENDING_ADVISOR_MAPPING);
@@ -171,7 +180,7 @@ beforeAll(async () => {
   offB = (await stream(tillB)).filter((e) => nrOf(e) >= 4);
   // Three arrival orders, none of them nr order or finalisation order.
   runs.BA = await syncedServer([[...offB].reverse(), [...offA].reverse()]);
-  runs.AB = await syncedServer([offA, offB]);
+  runs.AB = await syncedServer([[...offA].reverse(), offB]);
   runs.split = await syncedServer([pick(offA, [7, 6]), pick(offB, [10, 8, 9]), pick(offA, [5, 4])]); // successors before predecessors
   // The reference: the same sales, all online, finalised in nr order with the real counter.
   const online = await storeLike(server0);
@@ -215,6 +224,11 @@ describe.skipIf(ON_PG)(`SP-3 — replay over interleaved synced data [${LEG}]`, 
     expect(await journalState(rebuilt)).toEqual(await journalState(runs.BA.db));
     // Pass 2 materialised in nr order, whatever the stream's order.
     expect(rebuild.transactions.map((t) => Number(t.nr))).toEqual(Array.from({ length: 13 }, (_, i) => i + 1));
+    // O-31 on the rebuilt store: replaying the stream again inserts nothing — the line, tender and receipt ids are unchanged.
+    const ids = await childIds(rebuilt);
+    expect(ids.map((xs) => xs.length)).toEqual([13, 13, 13]);
+    await sync(rebuilt, await stream(runs.BA.db));
+    expect(await childIds(rebuilt)).toEqual(ids);
   });
 
   it('AC-SP3.2: the synced server equals the all-online run of the same sales (projections, journal, Z, export)', async () => {
@@ -226,12 +240,16 @@ describe.skipIf(ON_PG)(`SP-3 — replay over interleaved synced data [${LEG}]`, 
 
   it('AC-SP3.3: sync order does not matter — A-then-B, B-then-A and split batches give identical server state', async () => {
     const ref = { dump: await projectionDump(runs.BA.db, ID.company), journal: await journalState(runs.BA.db), xml: await exportXml(runs.BA.db) };
-    for (const run of [runs.AB, runs.split]) {
+    const refZ = await zReports(runs.online.db);
+    for (const run of [runs.BA, runs.AB, runs.split]) {
       expect(await projectionDump(run.db, ID.company)).toBe(ref.dump);
       expect(await journalState(run.db)).toEqual(ref.journal);
       expect(await exportXml(run.db)).toBe(ref.xml);
+      expect(await zReports(run.db)).toEqual(refZ);
     }
-    // Falsifier: the rebuild fed the server's stream REVERSED is unchanged (pass 2 sorts by nr).
+    // Shuffle falsifier: the rebuild fed the server's stream REVERSED is unchanged. ⚠️ Degenerate by construction:
+    // pass 2 sorts by nr WITHIN each batch, so a single-batch reorder cannot reach it. The orders that matter are the
+    // cross-batch ones above (BA, AB and split all differ, and none is nr order).
     expect(await projectionDump(rebuiltShuffled, ID.company)).toBe(ref.dump);
     expect(await journalState(rebuiltShuffled)).toEqual(ref.journal);
   });
@@ -261,17 +279,19 @@ describe.skipIf(ON_PG)(`SP-3 — replay over interleaved synced data [${LEG}]`, 
     await sync(mid, pick(offA, [7, 6])); // A's 6, 7 arrive while 4, 5 are still on the till
     const partial = await walkChain(mid, ID.company, A);
     expect(partial.intact).toBe(false); // replay itself did NOT refuse: no predecessor check on ingest (J-68 is unbuilt)
-    say('A after a successor-first batch:', JSON.stringify(partial.segments[0]?.defects.map((d) => d.kind)));
+    const kinds = partial.segments.flatMap((sg) => sg.defects.map((d) => d.kind));
+    say('A after a successor-first batch:', JSON.stringify(kinds));
+    expect(kinds).toContain('orphan');
     await sync(mid, pick(offA, [5, 4]));
     expect((await walkChain(mid, ID.company, A)).intact).toBe(true);
     for (const reg of [A, B, C.id]) expect((await walkChain(runs.split.db, ID.company, reg)).intact).toBe(true);
   });
 
-  it('AC-SP3.7 (the break J-65 avoids): a refilled correction BELOW its original is accepted incrementally but refused on rebuild', async () => {
+  it('AC-SP3.7 (the break J-65 avoids): a correction taking a non-top number (lease or refill) is accepted by sync but refused by rebuild', async () => {
     const db = await storeLike(server0);
     await sync(db, prefix);
     await sell(db, [ONLINE_C[0]!], true); // C 11
-    expect(await cancel(db, C.id, 11, one(9))).toBe('9'); // the write path takes a refilled 9 for a correction of 11
+    expect(await cancel(db, C.id, 11, one(9))).toBe('9'); // a non-top 9 (from a lease or a refill) for a correction of 11; the write path takes it
     const s = await stream(db);
     const target = await storeLike(server0);
     const err = await refusal(sync(target, s));
