@@ -2,12 +2,10 @@
 
 ## Now
 **Phase 3 units 1–3 merged (2026-10-10): `main` `c5054a5`, contract 1.12.0, D-228. PG17-unproven until CI returns (R-4a).** `lane/saft` fast-forwarded to `c5054a5`. Unit worktrees removed after a junction check found none.
-- **Next: unit 4, S-U-5 (employee names).** It waits for lane `staff`'s employee schema on `main`, with an S-3 check before real names flow. The lane is idle until then (driver: "idle is fine").
-- **Deferred nits, for a later unit:**
-  - P3-1 review nit 3: the `nr-continuity.test.ts` regex also matches line/payment `<nr>`.
-  - P3-1 review nit 4: a note that the falsifier uses 1→3.
-  - Z-1: the `signedFromText` error-code name.
-  - Any contract change from now on is 1.13.0+, numbered at merge.
+- **D-230 (driver, human direction: keep lanes developing). Next units, in order:**
+  - **P3-4 deferred nits** (`lane/saft-nits`, off `c5054a5`) — coder building. Covers the `nr-continuity.test.ts` regex, the falsifier note, and a new Z-1 code `projection-value-malformed`. Contract 1.13.0+, numbered at merge.
+  - **Z-2 bookkeeper day-summary export core** (string only; writing or sending it is S-4) and **Z-3 range variant**: SPEC/PLAN addendum (`.planning/z-report/` §10) being written; one review, then build.
+  - **S-U-5 (employee names):** picked up the moment `staff`'s employee schema is on `main` (the driver will say).
 - **SAF-T state, honestly:** the writer produces a gate-A/B-valid file **only with TEST-ONLY fixtures**. In production it still returns named gaps:
   - F-6 employees (S-U-5, item 5);
   - `PAYMENT_PREDEFINED` (advisor, D-304);
