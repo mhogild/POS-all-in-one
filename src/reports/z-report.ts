@@ -121,6 +121,8 @@ export type ZReportErrorCode =
   | 'invalid-business-date'
   | 'invalid-id'
   | 'projection-disagrees-with-journal'
+  /** A projection figure is not canonical integer text (a malformed value, not a disagreement). */
+  | 'projection-value-malformed'
   /** ZA-5: handed a transaction handle instead of a root driver. */
   | 'needs-a-root-driver';
 
@@ -221,7 +223,7 @@ interface ProjTenderRow { payment_type: string; currency: string; amount: string
 const SIGNED = /^-?(?:0|[1-9][0-9]*)$/;
 function signedFromText(value: unknown, field: string): bigint {
   if (typeof value !== 'string' || !SIGNED.test(value)) {
-    throw new ZReportError('projection-disagrees-with-journal', `${field} is not canonical integer text.`);
+    throw new ZReportError('projection-value-malformed', `${field} is not canonical integer text.`);
   }
   return BigInt(value);
 }
