@@ -179,7 +179,12 @@ export interface RecordCorrectionInput {
    * original must belong to the same **company**; that much is required, and refused by name.
    */
   readonly cashRegisterId: string;
-  readonly employeeId?: string | null;
+  /**
+   * `employee.id`. **Required since S-U2** and checked exactly as for a sale (`employee-required`,
+   * `employee-not-found`, `employee-deactivated`, `emp-id-mismatch`). Caller-asserted, not
+   * authenticated (step 3).
+   */
+  readonly employeeId: string;
   /** SAF-T `empID` — field 7 of the eleven. The employee recording the correction. */
   readonly empId: string;
   readonly occurredAt: Date;

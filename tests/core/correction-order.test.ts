@@ -123,6 +123,12 @@ describe('U-4d · the correction path keeps the frozen order', () => {
     const precheck = indexOfMatch(log, /FROM journal_transaction WHERE event_id = /i);
     expect(precheck).toBeGreaterThanOrEqual(0);
     expect(precheck).toBeLessThan(allocate);
+
+    // S-U2 (AC-11): a correction runs the same I-5 attribution read — after I-4, before the lock.
+    const employee = indexOfMatch(log, /FROM employee WHERE id = \$1 AND company_id = \$2/i);
+    expect(employee).toBeGreaterThanOrEqual(0);
+    expect(precheck).toBeLessThan(employee);
+    expect(employee).toBeLessThan(allocate);
   });
 
   it('a-refused-correction-issues-no-insert-at-all', async () => {

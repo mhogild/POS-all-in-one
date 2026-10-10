@@ -561,13 +561,24 @@ describe(`AC-O4-7 — role separation (${LEG_TITLE})`, () => {
     });
 
     it('UPDATE employee SET first_name, sur_name, role, deactivated_at (item 5 S-U1a column grant)', async () => {
+      // S-U2: a DEDICATED employee, never the shared seeded `ID.employee`. Deactivation is one-way
+      // (D-463) and finalise refuses a deactivated employee (D-465), so deactivating the shared row
+      // would make any later finalise in this block fail for no visible reason.
+      const deactivatable = '018f7b00-0004-7000-8000-0000000007d1';
+      await expectLegitimate('employee INSERT (dedicated row)', () =>
+        leg.app.query(
+          `INSERT INTO employee (id, company_id, emp_id, first_name, sur_name)
+           VALUES ($1, $2, 'E-7D', 'Test', 'Medarbejder-7D')`,
+          [deactivatable, ID.company],
+        ),
+      );
       const [row] = await expectLegitimate('employee master-data columns', () =>
         leg.app.query<{ first_name: string; sur_name: string; role: string; deactivated: boolean }>(
           `UPDATE employee
               SET first_name = 'Test', sur_name = 'Medarbejder-Omdøbt', role = 'manager', deactivated_at = now()
             WHERE id = $1
         RETURNING first_name, sur_name, role, deactivated_at IS NOT NULL AS deactivated`,
-          [ID.employee],
+          [deactivatable],
         ),
       );
       expect(row).toEqual({ first_name: 'Test', sur_name: 'Medarbejder-Omdøbt', role: 'manager', deactivated: true });
