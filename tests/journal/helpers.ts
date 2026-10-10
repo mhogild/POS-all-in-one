@@ -71,7 +71,7 @@ export async function seed(db: Db): Promise<void> {
      VALUES ($1, $2, $3, $4, $5)`,
     [ID.register, ID.company, ID.location, '123.45678-A', 'SN-0001'],
   );
-  await db.query('INSERT INTO employee (id, company_id, emp_id) VALUES ($1, $2, $3)', [
+  await db.query(`INSERT INTO employee (id, company_id, emp_id, first_name, sur_name) VALUES ($1, $2, $3, 'Test', 'Medarbejder-' || $3::text)`, [
     ID.employee,
     ID.company,
     '1002',
