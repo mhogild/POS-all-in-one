@@ -4,7 +4,12 @@
 **Phase 3 units 1–3 merged (2026-10-10): `main` `c5054a5`, contract 1.12.0, D-228. PG17-unproven until CI returns (R-4a).** `lane/saft` fast-forwarded to `c5054a5`. Unit worktrees removed after a junction check found none.
 - **D-230 (driver, human direction: keep lanes developing). Next units, in order:**
   - **P3-4 deferred nits**: merged (`81f9eba`, 1.13.0).
-  - **Z-2 bookkeeper day-summary export core** (string only; writing or sending it is S-4) and **Z-3 range variant**: SPEC/PLAN addendum `255333a` (J-56…J-62, S5-15/16). Review READY-WITH-AMENDMENTS led to §10.10 ZB-1…ZB-10, which includes the 184-day cap; D-317 records the format (`accc4af`). **Z-2 READY** (`4dddf1c`, see below). **Z-3 READY** (`45585d2`, see below). Every D-230 unit is now READY or merged. **Next:** S-U-5 when `staff`'s employee schema lands. Meanwhile, deferred nits (Z-2 token-ban widening; Z-3 `errors.ts` + quoting test) can form a P3-5 polish unit if the driver wants it.
+  - **Z-2 bookkeeper day-summary export core** (string only; writing or sending it is S-4) and **Z-3 range variant**: SPEC/PLAN addendum `255333a` (J-56…J-62, S5-15/16). Review READY-WITH-AMENDMENTS led to §10.10 ZB-1…ZB-10, which includes the 184-day cap; D-317 records the format (`accc4af`). **Z-2 READY** (`4dddf1c`, see below). **Z-3 READY** (`45585d2`, see below). Every D-230 unit is now READY or merged. The driver is integrating Z-2 and Z-3 as contract 1.14.0.
+- **D-232 (driver, keep developing):**
+  - **P3-5 Z-3 nits** (`lane/saft-p35`, built on `lane/saft-z3` `45585d2`; it merges `main` once Z-3 lands). It moves `ZReportError` to `errors.ts` and adds a quoting-regression test. **Coder building.**
+  - **O-1 item 13 groundwork: offline numbering and signing.** RESEARCH and PLAN are being written in `.planning/offline-numbering/`. They end in spike units, and spike 1 is built after one review. Covers U7, D-186 and O-4's PGlite-till question; S-5 readings go to the advisor list (S5-17 onward).
+  - **S-U-5** jumps the queue as soon as `staff`'s employee schema is on `main`.
+  - Still deferred: Z-2's token-ban widening (`eval`, `Function(`, `globalThis[...]`).
   - **S-U-5 (employee names):** picked up the moment `staff`'s employee schema is on `main` (the driver will say).
 - **SAF-T state, honestly:** the writer produces a gate-A/B-valid file **only with TEST-ONLY fixtures**. In production it still returns named gaps:
   - F-6 employees (S-U-5, item 5);
