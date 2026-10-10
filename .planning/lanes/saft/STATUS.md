@@ -3,8 +3,8 @@
 ## Now
 **Phase 3 units 1–3 merged (2026-10-10): `main` `c5054a5`, contract 1.12.0, D-228. PG17-unproven until CI returns (R-4a).** `lane/saft` fast-forwarded to `c5054a5`. Unit worktrees removed after a junction check found none.
 - **D-230 (driver, human direction: keep lanes developing). Next units, in order:**
-  - **P3-4 deferred nits** (`lane/saft-nits`, off `c5054a5`) — coder building. Covers the `nr-continuity.test.ts` regex, the falsifier note, and a new Z-1 code `projection-value-malformed`. Contract 1.13.0+, numbered at merge.
-  - **Z-2 bookkeeper day-summary export core** (string only; writing or sending it is S-4) and **Z-3 range variant**: SPEC/PLAN addendum (`.planning/z-report/` §10) being written; one review, then build.
+  - **P3-4 deferred nits** — **READY** (`edcf442`, see below).
+  - **Z-2 bookkeeper day-summary export core** (string only; writing or sending it is S-4) and **Z-3 range variant**: SPEC/PLAN addendum `255333a` (J-56…J-62, S5-15/16) — review running.
   - **S-U-5 (employee names):** picked up the moment `staff`'s employee schema is on `main` (the driver will say).
 - **SAF-T state, honestly:** the writer produces a gate-A/B-valid file **only with TEST-ONLY fixtures**. In production it still returns named gaps:
   - F-6 employees (S-U-5, item 5);
@@ -42,7 +42,21 @@
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
-None. Phase-3 units P3-1, P3-2 and Z-1 merged → `main` `c5054a5` (1.12.0, D-228).
+- **P3-4 deferred nits** — branch `lane/saft-nits` head **`edcf442`** (pushed; 1 commit on `main` `c5054a5`; +27/−3).
+  - **What it changes** (D-230 direction; no new D-entry, review nits only):
+    - `nr-continuity.test.ts` asserts the cashtransaction `nr` extracted from the XML;
+    - adds a falsifier comment;
+    - Z-1 gains the error code `projection-value-malformed` (`signedFromText`), documented unversioned in CONTRACT.
+  - **CI: blocked by billing — local PGlite green on `edcf442`; no real CI.** **PG17-unproven** (R-4a).
+    - Coder: tsc 0, lint 0; z-report-core 19/0.
+    - Verifier: nr-continuity 5/0, gate B executed (local venv, not hash-checked).
+  - **Review:** `agent-team:code-reviewer` **APPROVE**, no findings.
+  - **Verify:** `agent-team:verifier` **PASS** 4/4.
+    - Gate B rejects nr 1,3.
+    - The new regex fails, where the old one passed, on XML whose line/payment `nr` contains 3.
+    - Real `computeZReportCore`: a malformed value (`'01'`, `'1.5'`) gives `projection-value-malformed`, and a tampered value gives `projection-disagrees-with-journal`.
+  - **Contract:** widens the `ZReportError` code union → **1.13.0+, numbered at merge**; the changelog entry is the driver's.
+  - **Merge:** touches `src/reports/z-report.ts`. The planned Z-2/Z-3 build on `main` and don't edit `z-report.ts`, except that Z-3 moves the date checks into `dates.ts`. Merge P3-4 first if possible.
 
 ## For the driver
 - **When CI returns (B-saft-3):** re-run CI on `main` and confirm on the Postgres leg as `pos_app`: `migration-saft-event-type` (0008 refusal + 23502), `end-to-end-catalogue-articles` (incl. D-312's removal option), and gate B on all three files. Until then S-U-6-on-`main` is PG17-unproven, not passed.
