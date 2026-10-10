@@ -5447,3 +5447,16 @@ This is further evidence on B-saft-4. Refilling reused numbers is what makes the
 **Alternative not taken:** making rebuild accept it. That would weaken AC-2's ordering rule.
 **Reversal cost:** none; this is a record only.
 **Confidence:** high. It is shown on real `recordCorrection`, `replayEvents` and rebuild.
+
+## D-324 · Correction to D-323: the correction-below-original hazard needs any non-top correction number (lease or refill) — evidence for J-65/J-68, not for B-saft-4
+**Date:** 2026-10-10 · **Phase:** spike SP-3 review (lane `saft`) · **Source:** SP-3 code review on `969f178`, finding 1
+**Decided:** D-323 is corrected here and not edited, because the log is append-only.
+- **What triggers the hazard.** It arises whenever a correction takes **any number that is not from the top of the series**. A correction drawn from an outstanding lease does it with no refill at all. Example: B holds 8–10, C sells 11, and B corrects 11 using 9.
+- **What the spike showed.** The test scripted the number directly, with no refill.
+- **So D-323 overstated it in two places.** "Reachable when numbers are reused" is wrong, and so is "refilling is what makes the hazard reachable … evidence on B-saft-4".
+- **What it is evidence for.** It supports **J-65** (corrections numbered from the top only) and **J-68** (sync ingest must refuse what a rebuild refuses). It is **not** evidence on the S-1 reuse question.
+- **What stands from D-323.** Its two invariants are unchanged.
+- **Separately,** offline corrections are already blocked by D-107 until manager authority exists.
+- **STATUS.** B-saft-4's "third finding" line, which the lead added under D-323, is removed.
+**Because:** the S-1 evidence going to the human must not be inflated.
+**Reversal cost:** none. **Confidence:** high.
