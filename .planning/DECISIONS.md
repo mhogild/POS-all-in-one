@@ -4770,6 +4770,98 @@ question unasked until item 4 ends. Removing review rounds entirely — the gate
 **Reversal cost:** cheap — briefs and a doc section.
 **Confidence:** medium-high (risk: a single review round lets more nits through; deferred nits are listed in STATUS).
 
+## D-450 · Staff S-U1: SAF-T `dateOfEntry`/`timeOfEntry` render `employee.created_at`; no new date columns
+- **Decision:** the SAF-T employee entry date/time is the Copenhagen rendering of `employee.created_at` (registration in this POS), as articles do (J-30). **Why:** a second timestamp would only drift. **Alternative:** `date_of_entry`/`time_of_entry` columns, or the HR hire date. **Reversal cost:** low (add a column). **Confidence:** medium-high — an advisor may read "entry" as hire date; on the S-5 list.
+
+## D-451 · Staff S-U1: `first_name`/`sur_name` NOT NULL without default; `0009` refuses a DB already holding employees
+- **Decision:** both names mandatory, no backfill; a DB with employee rows fails the migration. **Why:** a mandatory SAF-T element cannot come from a nullable column, a backfilled name is fabricated, and no real deployment holds employees (S-3, D-196). **Alternative:** nullable plus a §5.2 register entry; placeholder backfill. **Reversal cost:** medium. **Confidence:** high.
+
+## D-452 · Staff S-U1: `role` is `staff` | `manager`, default `staff`; `manager` grants nothing until step 3
+- **Why:** the minimum the S-1 design gates on; least privilege by default. **Alternative:** a role table or more roles. **Reversal cost:** low. **Confidence:** high.
+
+## D-453 · Staff S-U1: deactivation is `deactivated_at`; no delete path, no reactivation yet
+- **Why:** attributed rows are FK-pinned, bookkeeping retention applies, GDPR erasure is S-5 (D-462). **Alternative:** boolean `active`; hard delete of never-attributed rows. **Reversal cost:** low. **Confidence:** high.
+
+## D-454 · Staff S-U1: `employee.name` (0001) kept, deprecated — never written, not UPDATE-able
+- **Why:** dropping it drags tests/ERD for nothing; splitting a name into first/sur is guesswork. **Alternative:** drop or migrate it. **Reversal cost:** low. **Confidence:** high.
+
+## D-455 · Staff S-U1: `pos_app` UPDATE on `employee` narrowed to `(first_name, sur_name, role, deactivated_at)`
+- **Why:** `emp_id` is signed and keyed on by projections; `created_at` is the SAF-T entry instant. **Alternative:** keep table-level UPDATE. **Reversal cost:** low. **Confidence:** high. Note: `role` stays UPDATE-able by the till's own login — step 3 must gate role changes (AUTH-DESIGN review B2) and must not trust `role` alone.
+
+## D-456 · Staff S-U1: `emp_id` is caller-supplied (the owner's staff number), unique per company, immutable, never reused
+- **Why:** meaningful to staff and on receipts; fixtures already use it; UNIQUE covers deactivated rows. **Alternative:** system-minted like `art_id`. **Reversal cost:** medium after real data. **Confidence:** medium.
+
+## D-457 · Staff: split step 1 into S-U1a (schema) and S-U1b (in-process API)
+- **Why:** saft S-U-5 can start on the columns as soon as S-U1a merges; each unit stays ≤ ~600 lines. **Alternative:** one unit. **Reversal cost:** none. **Confidence:** high.
+
+## D-458 · Staff S-U2: `employeeId` becomes required on `finaliseSale`/`recordCorrection`; checked at I-5
+- **Decision:** after idempotency (I-4), before allocation: employee exists in the company, is active, and its `emp_id` equals the signed `empId`. Attribution is caller-asserted, never presented as authenticated (step 3). **Why:** "every sale attributed" (item 5); refusals burn no number; a retry of a recorded sale never re-judges history. **Alternative:** optional + validate-if-present; derive `empId` from `employeeId` (changes the signed-input shape at ~114 call sites). **Reversal cost:** low-medium. **Confidence:** high.
+
+## D-459 · Staff S-U2: no DB constraint making `journal_event.employee_id` NOT NULL for sales; F-7 stays open
+- **Why:** system events have no operator (F-7 is item 16/7's call); the app-level requirement covers sales; touching a journal table's constraints is heavier than the benefit. **Alternative:** a CHECK on `journal_event`. **Reversal cost:** low. **Confidence:** medium.
+
+## D-460 · Staff S-U2: tender `empId`s are not validated in this item
+- **Why:** keeps S-U2 small; the export's `DANGLING_POINTER` already refuses an unknown `empID`. **Alternative:** validate every tender. **Reversal cost:** low. **Confidence:** medium.
+
+## D-461 · Staff S-U2: no row lock on the employee during finalise
+- **Why:** `FOR SHARE` needs UPDATE privilege; a sale racing a deactivation is harmless. **Alternative:** `SELECT … FOR SHARE`. **Reversal cost:** low. **Confidence:** high.
+
+## D-462 · Staff: retention/erasure of former employees' names is an S-5 question — built minimum is "never delete"
+- **Decision:** not decided; written for the human/advisor (GDPR erasure vs bogføringsloven retention of records that name the employee via SAF-T). **Reversal cost:** n/a. **Confidence:** n/a.
+
+## D-463 · Staff S-U1a: an `ENABLE ALWAYS` trigger keeps `emp_id`/`created_at`/`company_id`/`name` immutable and `deactivated_at` one-way
+- **Why:** plan review F2 — column grants protect only on Postgres; on a PGlite till (single superuser, D-186) only a trigger refuses, and the grant alone let `pos_app` clear or move `deactivated_at`. Wording keeps the qualifier: bypassable by a PGlite superuser. **Alternative:** state the gap only. **Reversal cost:** low (drop trigger). **Confidence:** high.
+
+## D-464 · Staff S-U1a: `0009`'s grants block refuses when `pos_owner` exists but `pos_app` does not
+- **Why:** plan review F5; matches `0005`:206, fail-closed. **Reversal cost:** none. **Confidence:** high.
+
+## D-465 · Staff S-U2: "active" is judged at commit time, not at `occurredAt`
+- **Decision:** a sale whose commit happens after the employee was deactivated is refused (`employee-deactivated`), even if captured before. **Why:** on a till the sale commits locally at capture (PGlite), so the offline window is tiny in practice; judging at `occurredAt` would trust a client-supplied instant, letting a deactivated employee back-date. A retry of an already-recorded sale still succeeds (I-4 runs first). **Alternative:** compare `deactivated_at > occurredAt`. **Reversal cost:** low (one predicate). **Confidence:** medium — revisit when item 13's offline sync exists.
+
+## D-466 · Staff S-U2: `employee-required` is raised before the generic uuid assertion; the ingress test's code changes deliberately
+- **Why:** plan review nit — a missing `employeeId` must name its own refusal. **Reversal cost:** none. **Confidence:** high.
+
+## D-467 · HUMAN APPROVED (S-1, 2026-10-10): the PIN & manager-authority design, as written in AUTH-DESIGN.md §0
+- **Decision (the human's, relayed by the driver):** **yes, as designed** — including the 60 s sticky operator and
+  recorded (flagged) self-approval. Build U-A1…U-A7 per AUTH-DESIGN §8, each with a security-focused review and a
+  verifier; **U-A4 (closes D-107) merges only with or after U-A5**. Production pepper/key custody remains **S-2**,
+  asked before any deployment. Design rows logged as D-468…D-478. **Reversal cost:** per the rows below.
+
+## D-468 · Auth: select-employee-then-PIN; PINs are not unique
+- **Why:** no collision oracle, per-person limits, no typo cross-login. **Alternative:** PIN identifies the employee. **Reversal cost:** low. **Confidence:** high.
+
+## D-469 · Auth: PIN hash = scrypt(N=2^15, r=8, p=1, maxmem 64 MiB) over HMAC(HKDF(pepper, company), PIN); params stored per row
+- **Why:** the out-of-DB pepper is the real control for 4–6 digits; ~81 ms keeps the till responsive; built into Node, no native deps; lazy upgrade to Argon2id later. **Alternative:** Argon2id now (engines floor 24.0); N=2^17; PBKDF2. **Reversal cost:** low. **Confidence:** high on pepper, medium on params (U-A1 spike measures till hardware).
+
+## D-470 · Auth: staff PINs 4–6 digits, managers exactly 6, trivial-pattern blocklist, no expiry
+- **Why:** speed vs money-out risk. **Alternative:** uniform 4 or 6. **Reversal cost:** low. **Confidence:** medium.
+
+## D-471 · Auth: escalating time locks every 5 consecutive failures (1/5/15/30 min cap), manager can clear, no permanent lock; per-register throttle; counters server-side under row lock; every lock journalled
+- **Why:** a permanent lock let any staff member lock out every manager (review B1); residual ≈100 guesses/employee/night stated to the human. **Alternative:** permanent lock after 10; fixed 60 s. **Reversal cost:** low. **Confidence:** medium (numbers).
+
+## D-472 · Auth: sticky operator, 60 s idle default (setting 15–300 s), register-bound, token in page memory
+- **Why:** KR1.1 speed vs C6 attribution; human-approved. **Alternative:** PIN per sale; long sessions. **Reversal cost:** low. **Confidence:** medium.
+
+## D-473 · Auth: one-use, 60 s, event-bound `AuthorityGrant`, never a bearer; fail-closed at `recordTransaction` for every non-SALE kind
+- **Decision:** combined request by default; a 256-bit CSPRNG token in a single-use server registry only when approval precedes the write; consumed by new step A-1 after I-4 and `allocate`; approval journalled with `event_id = grantId`; the service looks up a recorded `eventId` (`findRecordedTransaction`) before asking again. **Why:** atomic with the refund, idempotent retries including after restart, durable single use. **Alternative:** grant in a separate transaction; `grantId` as token; approver column on `journal_transaction`. **Reversal cost:** medium (frozen order + contract). **Confidence:** high.
+
+## D-474 · Auth: self-approval allowed and flagged in the journal (human-approved)
+- **Why:** lone-manager cafés. **Alternative:** forbid. **Reversal cost:** low (setting). **Confidence:** medium.
+
+## D-475 · Auth: four new journal event types (SAF-T 13003, 13004, 13999 ×2 with distinct `basics` rows) in one migration, SAF-T mapping shipped in the same unit (U-A2); failed attempts not journalled; locks, role changes and deactivation journalled
+- **Why:** SAF-T has one `empID` per event; `saft_event_type` NOT NULL (0008) — unmapped types would break export. **Alternative:** columns on existing events; mapping as a follow-up. **Reversal cost:** medium (journal history is append-only). **Confidence:** high.
+
+## D-476 · Auth: first manager / recovery via a local CLI only; host access is the root of trust
+- **Why:** no unauthenticated network path to the first credential. **Alternative:** set the first PIN in the localhost admin (unauthenticated, D-168). **Reversal cost:** low. **Confidence:** high.
+
+## D-477 · Auth: the authentication boundary is the service layer (`OperatorContext`); `src/core` keeps plain `employeeId` and enforces only the grant
+- **Why:** replay and tests need plain ids; money-out is the S-1 surface. **Alternative:** core requires an operator context everywhere. **Reversal cost:** medium. **Confidence:** medium.
+
+## D-478 · Auth: role change and deactivation gated by `staff.manage` (U-A5); S-U1b's setters are ungated only until U-A5; U-A4 never merges before U-A5
+- **Why:** otherwise a staff member promotes themselves, then approves refunds (review B2). Until then `role = manager` grants nothing. **Alternative:** gate in S-U1b now (no grant exists yet). **Reversal cost:** low. **Confidence:** high.
+
+## D-479 · Auth U-A1 ships without schema; `employee_credential` moves into U-A2's migration
+- **Decision:** U-A1 = `PepperPort`, `src/staff/pin.ts` (policy, HKDF, HMAC→scrypt, timingSafeEqual, dummy verify, per-row params, encoded hash format) + tests + the scrypt timing spike, **no migration**. The `employee_credential` table (+ grants, `PRIVILEGE_MATRIX`) joins U-A2's event-type migration, built stacked on S-U1a's head after S-U1a is READY. **Why:** R-2 allows one open schema-touching branch per lane and S-U1a (`0009`) holds it; this keeps U-A1 building now. **Alternative:** stack a second migration branch on S-U1a now. **Reversal cost:** none. **Confidence:** high.
 ## D-313 · SAF-T exports refuse any `nr` hole (`NR_NOT_CONTINUOUS`), knowing a date-window export can be refused by a midnight race between online registers
 **Date:** 2026-10-10 · **Phase:** plan (lane `saft` phase 3, P3-1) · **Source:** BRIEF-PHASE3 unit 1; PLAN §6.4 J-40…J-43, plan-check amendments A1/A3/A4/A5
 **Decided:**
@@ -4858,6 +4950,21 @@ separate question), real employee data (S-3, test data only), or the design's §
 force until U-A4 lands, and U-A4 only after U-A5.
 **Because:** recorded so the lanes' and the driver's records agree; the lanes log the same answer in their ranges.
 **Reversal cost:** n/a (human decision). **Confidence:** n/a.
+
+## D-480 · U-A1: HMAC input is `employeeId ‖ 0x00 ‖ pin` (per AUTH-DESIGN §1.1); employeeId may not contain NUL
+- **Why:** binds a hash to its employee so rows cannot be swapped between employees; the NUL refusal makes the encoding unambiguous. **Alternative:** HMAC over the PIN alone. **Reversal cost:** low before real credentials exist. **Confidence:** high.
+
+## D-481 · U-A1: the dev/test pepper reads no file or env var — keys are caller-supplied — and refuses `NODE_ENV=production` at construction and on every call
+- **Why:** production pepper custody is S-2 (D-467); inventing a location would be deciding it. **Alternative:** a default key-file path. **Reversal cost:** none. **Confidence:** high.
+
+## D-482 · U-A1: a credential naming a pepper version this process does not hold throws `PepperVersionUnavailableError`; it never counts as a wrong PIN
+- **Why:** a misconfigured server must not burn employees' attempts or lock them out. **Alternative:** treat as a failed verify. **Reversal cost:** low. **Confidence:** high.
+
+## D-483 · U-A1: PIN blocklist is a deterministic pattern check (all-same, runs, repeated 2/3-digit units, doubled pairs, keypad lines) plus a small explicit list — not only `1212/2580/0000`
+- **Why:** review should-fix 1 — the design's "…" meant a short list; 6-digit manager PINs like `121212`, `123123`, `112233` must be refused. **Alternative:** the literal three items. **Reversal cost:** low (existing PINs stay valid until reset). **Confidence:** medium-high.
+
+## D-484 · U-A1: stored scrypt params are bounded on decode — log2N 14…20, r ≤ 32, p ≤ 4, total cost within maxmem — out-of-range rows are corrupt credentials, not wrong PINs; PIN input capped at 64 characters before any crypto
+- **Why:** review should-fix 2 and nits — a tampered row must not buy a 32× CPU cost or a downgrade; very long inputs stopped at the boundary. **Alternative:** maxmem only. **Reversal cost:** low. **Confidence:** high.
 ## D-400 · Item 4 discovery verdict
 
 **Date:** 2026-10-10 · **Phase:** lane checkout · SPEC (item 4) · **Source:** `.planning/checkout/SPEC.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
@@ -5132,6 +5239,18 @@ here) and, with CI blocked (D-224), the batching rules' stated reason — CI att
 **Alternative not taken:** Two separate integrations; leaving saft idle.
 **Reversal cost:** cheap. **Confidence:** medium-high.
 
+## D-485 · S-U1a: `migration-0002.test.ts`'s employee-seeding case migrates up to, not through, the employee migration
+- **Why:** PLAN check (b) was false — that test seeds an employee on a `0001`-only DB, which `0009` refuses by design (D-451). The test keeps proving `0002` on its own; its seed writes the names only when the columns exist. **Alternative:** drop the case. **Reversal cost:** none. **Confidence:** high.
+
+## D-486 · S-U1a: trigger-inventory tests (migrate, db-immutability, role-separation) name `employee_immutable_columns` explicitly
+- **Why:** an allow-list of known triggers; any other new trigger still fails them. **Reversal cost:** none. **Confidence:** high.
+
+## D-487 · S-U1a: SAFT-SUFFICIENCY §5.1 register may be empty — guard becomes "register rows equal implemented probes"
+- **Why:** F-6's probe was the last §5.1 row; F-6 itself stays open (cited from §6.1 row 11) until saft S-U-5 reads the columns. `allowEmpty` applies to that register only. **Reversal cost:** none. **Confidence:** high.
+
+## D-488 · S-U1a: EXECUTE on the employee trigger function is revoked from PUBLIC
+- **Why:** nothing should call it directly; least privilege. **Reversal cost:** none. **Confidence:** high.
+
 ## D-425 · U-K4a accepted over the unit-size target; its copy and scan-scoping calls
 
 **Date:** 2026-10-10 · **Phase:** lane checkout · build U-K4a · **Source:** U-K4a coder report
@@ -5171,3 +5290,133 @@ system — the human's own action is the right channel.
 **Alternative not taken:** (2) relaunching lanes with wider flags — the committed ask rules override them, and it would
 be the same bypass by another route.
 **Reversal cost:** cheap. **Confidence:** high.
+
+## D-232 · staff S-U1a integrates alone as migration `0009`, contract 1.15.0; saft's next work (P3-5, offline groundwork)
+**Date:** 2026-10-10 · **Phase:** integration (R-5, R-2, R-4a) + lane direction · **Source:** staff READY entry; saft idle
+**Decided:** (1) Integrate `lane/staff-u1a` @ `1a79695` alone (migration + contract, D-213) as `0009_employee_master_data`
+and contract **1.15.0** — the lane wrote 1.14.0, which saft Z-2/Z-3 took first (R-2: first READY takes the number); the
+driver renumbered the CONTRACT entry, the in-code references list and the §3 table row, and bumped `CONTRACT_VERSION`.
+Local gate on the integration head; **PG17-unproven** — the column-level grant refusals (`42501`) and the D-464 guard run
+only on Postgres. The local full suite on the integration head was killed by low memory and did not run (as for
+S-U-6, D-225): the combination is unproven beyond typecheck + lint; the code it adds over the unit's verified tip is
+saft's `src/reports`, which S-U1a does not call. **§1 check:** `0009` changes `pos_app`'s privileges only by
+*narrowing* them — table-level UPDATE on `employee` revoked, a column subset granted, nothing new for SELECT/INSERT/
+DELETE, the trigger function not SECURITY DEFINER with EXECUTE revoked from PUBLIC — so it needed no human stop; the
+one residue, `role` still updatable by `pos_app` (D-455), is harmless while nothing reads it and U-A5 must gate it.
+Lane saft is told S-U-5 can start once this is on `main`. (2) Lane saft, idle, was given P3-5 (Z-3's
+deferred nits) and item-13 groundwork in its domain: a RESEARCH + PLAN for offline numbering and chaining (U7, D-186,
+O-4's PGlite-till question) ending in in-process spike units — any reading of what Danish rules allow offline is S-5.
+**Because:** first-READY numbering keeps the queue moving; offline numbering is the long pole of Milestone 3 and the
+open half of O-4, and nothing else is unblocked for that lane.
+**Alternative not taken:** leaving saft idle until S-U-5.
+**Reversal cost:** cheap. **Confidence:** medium-high.
+## D-318 · Offline numbering direction (item 13 groundwork): one plain-digit `nr` series per CVR, leased blocks for multi-register, till-side signing, `nr`-bounded export windows — spikes only until the S-1 reuse question and S5-17…25 are answered
+**Date:** 2026-10-10 · **Phase:** research + plan (lane `saft`, D-232 O-1) · **Source:** `.planning/offline-numbering/RESEARCH.md` + `PLAN.md` J-63…J-70, review amendments RA-1…RA-8
+**Decided:**
+- **Direction for spikes.**
+  - Keep one plain-digit `nr` series per CVR. No format, schema or signed-message change (J-63).
+  - Single-register companies come first, with a till-owned counter (J-64).
+  - Multi-register companies use leased `nr` blocks (J-65).
+  - Each till signs at finalisation on its own per-register chain, with one writer per register (J-66).
+  - Export windows are bounded by `nr`, conditional on S5-19; period close is not decided (J-67, RA-7).
+  - The server verifies chain and signatures on sync (J-68).
+  - A dead till's unused block is never reissued; the export refuses past it (J-69).
+- **What gets built now.** Only in-process, tests-only spikes SP-1…SP-4, through the existing `NumberAllocator` port with no `src/` change (J-70, RA-6).
+- **Gated on a human decision.** No lease/sync **build** unit starts before the human answers the S-1 question on reusing returned numbers (STATUS BLOCKED). Mitigations on the table:
+  - till-signed return statements;
+  - reissue only from the server's lease record;
+  - Z cross-check;
+  - consuming the tail as signed voids (S5-25).
+- **Advisor questions.** S5-17…S5-25 go to the advisor.
+**Because:**
+- A single CVR series is the only scheme v1.0.9 checks strictly. Its dash fallback masks holes (RA-2).
+- Per-register signing is already how the chain works.
+- Date-bounded windows fail only when a lease spans the boundary (RA-4), so `nr` bounds remove the residual case.
+- Spikes retire the feasibility risk cheaply, before any schema or security commitment.
+**Alternative not taken:**
+- Per-register dash series: v1.0.9 masks holes (RA-2) and collisions are possible.
+- Numbering deferred to sync: it changes the signed message and breaks till-side signing.
+- Daily restart: legality is S5-21, and it conflicts with J-15.
+**Reversal cost:** low now, because these are documents and test-only spikes. It becomes high once a lease schema or sync protocol ships, which is why that waits for the S-1 answer.
+**Confidence:** medium. Feasibility will be shown by the spikes. Legality rests on S5-17…25.
+
+## D-319 · Spike finding: an `nr`-bounded export window is valid only if `nr` increases along each register's signature chain — refilling returned numbers breaks that
+**Date:** 2026-10-10 · **Phase:** spike SP-1 (lane `saft`, item 13 groundwork) · **Source:** SP-1 `lane/saft-sp1` `9df7264`, `tests/offline/lease-export.test.ts`; v1.0.9 gate B
+**Found:**
+- **The scenario.** Register A's chain held `nr` 1–5, 16–20, then refilled 9, 10. A window cut at the low-water mark (LWM) 13 keeps 1–5, 9 and 10, and drops 16–20 from the *middle* of A's chain.
+- **What v1.0.9 reports:** `SIGNATURE_NOT_VERIFIED`.
+- **What passed:** a window that keeps a chain prefix of every register (LWM 8).
+- **The general rule.** v1.0.9 starts each register's chain check at the first signature in the file (RA-1). So an `nr` window passes only when, for every register, the kept transactions form a **prefix of its chain**. Refilled (reused) numbers put lower `nr`s later in a chain, which breaks that.
+
+**Decided:** add a design invariant for any future lease/sync unit, at the technical level:
+- **Within one register, `nr` must strictly increase along its signature chain.**
+- J-67's `nr`-bounded window is valid only under this invariant.
+- Refill of returned numbers (J-65's "returned numbers are handed out first") violates it unless refills go only to a register whose chain has not yet passed them, which no general scheme guarantees.
+
+This does not decide the S-1 question (B-saft-4), which stays with the human. It records a new cost of option (a) and adds weight to option (b), consuming the unused tail as signed voids, which keeps `nr` monotonic per register.
+**Because:** this is spike evidence, the purpose of SP-1.
+**Alternative not taken:** dropping `nr`-bounded windows and keeping date windows, which fail whenever a lease spans the boundary (RA-4). Or windows that keep whole chains, which no longer bound by period.
+**Reversal cost:** none. This records an invariant; nothing is built.
+**Confidence:** high on the mechanism, which was shown by gate B on a real file. The legal side is still S5-19 / S5-25.
+
+## D-320 · Spike finding: with number refill, a truncated offline tail is undetectable by anything in the system today
+**Date:** 2026-10-10 · **Phase:** spike SP-2 (lane `saft`, item 13 groundwork) · **Source:** SP-2 `lane/saft-sp2` `fde5f58`, `tests/offline/chain-offline.test.ts` AC-SP2.3a–f; v1.0.9 gate B
+**Found:**
+- **Setup.** Two tills offline at once, each finalising through the real `finaliseSale`. Sync is `replayEvents` onto a server DB.
+- **The scenario.** A till withholds its last offline sales (nr 6–7) and reports them as unused. The numbers are refilled to another register.
+- **Not detected by:** `walkSegment`, `replayEvents`, `exportSaft`, or v1.0.9 gate B.
+- **Before refill,** it is indistinguishable from an honest return: `NR_NOT_CONTINUOUS` / `NOT_CONTINOUS_NUMBERING` either way.
+- **D-319's chain-order check** flags the *receiving* register, not the truncating one.
+- **The only detection** is if the till later re-sends the tail: `UNIQUE (company_id, nr)` refuses it.
+- **What does work:**
+  - Mid-chain deletion is detected, both by `walkSegment` orphans and by gate B `SIGNATURE_NOT_VERIFIED`.
+  - Offline chains stay intact and independent per register.
+  - Signatures made on the till and on the server are byte-identical.
+
+**Decided:**
+- This is recorded as evidence on B-saft-4 (S-1, the human's decision). Under option (a), reuse with guards, *every* guard has to come from new mechanism: a till-signed return statement bound to the chain tip and sale count, a server lease ledger, and a Z cross-check. Nothing existing catches the fraud.
+- Option (b) has no such dependency. It consumes the unused tail as signed voids and never refills.
+- The lead's recommendation on B-saft-4 is unchanged: (b), with (c) first.
+- Nothing is built.
+
+**Because:** this is the purpose of SP-2: show what detects tail truncation today.
+**Alternative not taken:** building a mitigation in the spike. That would pre-empt the human's S-1 decision.
+**Reversal cost:** none. This is a record only.
+**Confidence:** high. It is shown end to end on real finalise, replay and export paths with gate B.
+
+## D-321 · Corrections to D-320 (SP-2 review) and the SP-2 AC numbering
+**Date:** 2026-10-10 · **Phase:** spike SP-2 review (lane `saft`) · **Source:** SP-2 code review on `fde5f58` (findings 1, 2, 3, 5)
+**Decided:** D-320 is corrected as follows. D-320 itself stays unedited, because the log is append-only.
+1. **Precondition.** The truncated tail goes undetected **when the till rewinds its own chain tip**, which it can do because it holds its signing key (S-2), **or when the server signs that register's later sales**. In the spike, A's next online sale was signed by the server, chained onto the server's tip at nr 5.
+   - Under J-66 an *honest* till that merely withheld 6–7 would chain its next sale onto nr 7. That sale would surface as an `orphan` at its next sync.
+   - The fraud therefore needs a till that deliberately rewinds its chain. That is exactly what a key on the till permits.
+   - This sharpens B-saft-4 rather than weakening it: the guard has to bind what the till *reports* to what it *signed*.
+2. **Late detectors.** There are two:
+   - `UNIQUE (company_id, nr)` (`journal_transaction_company_id_nr_key`) refuses a re-sent tail after a refill.
+   - Without a refill, the chain-fork index (`journal_transaction_chain_fork_idx`) refuses it.
+   - Both fire only if the hidden sales are ever sent.
+3. **"Byte-identical signatures" means** that sync copied the till's signatures unchanged. It does not mean the server would independently produce the same signature.
+4. **AC numbering.** SP-2's tests are named AC-SP2.1 (chain intact across offline), AC-SP2.2 (mid-chain deletion falsifier), AC-SP2.3a–f (tail-truncation blind spot) and AC-SP2.4 (independent per-register chains).
+   - They map to PLAN's S-2 ACs, renamed SP-2 by RA-5.
+   - PLAN S-2's own falsifier ("two writers → fork refused or reported") is added as a test in the review-fix commit.
+**Because:** the S-1 evidence going to the human must state its preconditions exactly.
+**Reversal cost:** none. This changes the record only.
+**Confidence:** high.
+
+## D-233 · Batch-4: checkout U-K2 + U-K4a, staff U-A1, saft P3-5; till web tests join CI when billing returns
+**Date:** 2026-10-10 · **Phase:** integration (R-5, D-213, R-4a) · **Source:** checkout, staff, saft READY entries
+**Decided:** Integrate four READY units in one batch: `lane/checkout-k2` @ `d07e1dd` (`src/checkout/payment.ts` + tests),
+`lane/checkout-k4a` @ `9e9ee8e` (`apps/till/**` only — new package `apps/till/web`, own lockfile), `lane/staff-ua1` @
+`26adf4f` (new `src/staff/` PIN module + tests + a timing-spike tool; nothing imports it) and `lane/saft-p35` @ `5438925`
+(`src/reports` refactor: `ZReportError` moved to `errors.ts`, re-exported unchanged). Their file sets are disjoint and
+none touches a migration, the contract, root package files or CI — so this satisfies D-213 as written. Each unit has its
+in-lane review (diff-only fix passes) and verifier pass. Local gate on the integration head; **PG17-unproven**.
+**Also decided:** `apps/till/web`'s tests (vitest) are not run by CI, which runs only the root suite. Adding the lane's
+proposed step (`npm ci --prefix apps/till/web && npm test --prefix apps/till/web`) to `.github/workflows/` waits until
+billing returns, so the change can be proven by a real run rather than merged blind; until then the driver runs the web
+tests locally at each integration that touches `apps/till/`.
+**§1 note:** U-A1 is security-relevant code (PIN hashing) under the human's S-1 approval (D-229): it adds no caller,
+route or schema; production pepper custody stays S-2. U-K4a binds nothing to the network (an in-browser fake).
+**Because:** D-213 batching for disjoint units; a CI change should be proven by CI.
+**Alternative not taken:** editing the workflow now — it could not run, so it would be an unproven change to the gate.
+**Reversal cost:** cheap. **Confidence:** medium-high.

@@ -10,7 +10,8 @@
  */
 import type { DbDriver } from '../db/port';
 import { acceptBusinessDate, acceptId } from './dates';
-import { computeZReportCore, ZReportError, type ZReportCore } from './z-report';
+import { ZReportError } from './errors';
+import { computeZReportCore, type ZReportCore } from './z-report';
 import { formatZDaySummary, Z_SUMMARY_COLUMNS } from './z-summary';
 
 /** ZB-1: 184 days, so a half-year VAT period fits. */
