@@ -4831,24 +4831,30 @@ Training and voided rows are excluded from takings and shown on their own lines 
 **Decided:** Integrate `lane/saft-nr` @ `93a8c90`, `lane/saft-linedescr` @ `a85b52f` and `lane/saft-z1` @ `0788545`
 on one `integrate/saft-p3` branch, with one contract version **1.12.0** (`NR_NOT_CONTINUOUS`; `cashTransLineDescr`
 and the two widened seam types; the new `src/reports` API, whose CONTRACT entry the driver wrote from the merged
-code). R-5's "contract changes integrate alone" is read as *alone from other lanes*: all three come from one lane,
-were planned together (PLAN §6.4, z-report PLAN), and overlap only in CONTRACT.md's changelog, which the lane
-pre-resolved ("keep both, P3-1 first"). CI is blocked by billing (D-224): local gate on the integration head, marked
+code). This **deviates from D-213** (LANES.md "Batching": contract-touching units integrate alone, and batched
+units must be file-disjoint). P3-1 and P3-2 are **not** file-disjoint — both touch `src/export/assemble.ts`,
+`src/export/types.ts`, `tests/export/assemble.test.ts` (textually clean merge; only CONTRACT.md conflicted,
+resolved "keep both, P3-1 first" as the lane advised). Z-1 is disjoint from both. Accepted because all three are
+one lane's sequential, separately reviewed and verified units, and with CI blocked the CI-attribution reason behind
+D-213 does not apply; the price is that a local-gate failure in `tests/export` must be bisected between P3-1 and
+P3-2 by the driver. `tsc --noEmit` on the integration head: clean. CI is blocked by billing (D-224): local gate on the integration head, marked
 **PG17-unproven**.
 **Because:** Three integration cycles for one lane's sequential units would triple the driver's gate cost for no
 extra safety — each unit already has its own review and verifier PASS; the combination gets the local gate and a
 review of the driver's edits.
 **Alternative not taken:** Three separate integrations and three contract minors (1.12/1.13/1.14).
-**Reversal cost:** cheap. **Confidence:** medium-high.
+**Reversal cost:** cheap. **Confidence:** medium.
 
 ## D-229 · Human answers two S-1 questions (2026-10-10): the till's local server, and the PIN & authority design
-**Date:** 2026-10-10 · **Phase:** escalation (S-1) · **Source:** the human, via the driver's question
+**Date:** 2026-10-10 · **Phase:** escalation (S-1) · **Source:** the human, via the driver's question; lanes record it as D-421 (checkout) and D-467 (staff)
 **Decided (human):** (1) lane `checkout` S-1 Q1 — **yes**: the till's browser screen may record sales through a
 local server under the S-1-A conditions (127.0.0.1 hard-coded, origin guard, strict security headers, no
-correction/refund/void/discount routes, in-memory database, throwaway in-memory dev key, never deployed or tunnelled)
-until item 5 adds authentication; any widening is a new question. (2) lane `staff` S-1 — **yes, as designed**
+correction/refund/void/discount routes, in-memory database, throwaway in-memory dev key, never deployed or tunnelled, no card data
+entered) until item 5 adds authentication; any widening is a new question. (2) lane `staff` S-1 — **yes, as designed**
 (`.planning/staff-authority/AUTH-DESIGN.md` §0: name-then-PIN, scrypt + pepper, single-use manager approval,
 escalating non-permanent lockout, journalled auth events, 60 s sticky operator, recorded self-approval). Production
-pepper/key custody stays **S-2**, asked before any deployment.
+pepper/key custody stays **S-2**, asked before any deployment. The yes does not cover network exposure (checkout's
+separate question), real employee data (S-3, test data only), or the design's §9 S-5 questions. D-107 stays in
+force until U-A4 lands, and U-A4 only after U-A5.
 **Because:** recorded so the lanes' and the driver's records agree; the lanes log the same answer in their ranges.
 **Reversal cost:** n/a (human decision). **Confidence:** n/a.

@@ -226,6 +226,7 @@ widening). **`SaftRefusalRule` gains `NR_NOT_CONTINUOUS`.** No schema, grant or 
   `NEGATIVE_VAT_PERC`, `NEGATIVE_QNT`, `CURRENCY_NOT_DKK_EUR`, `MIXED_CURRENCY`, `BASIC_ID_COLLISION`,
   `VAT_CODE_AMBIGUOUS`, `DANGLING_POINTER`, `EMPTY_ELEMENT`, `LENGTH_EXCEEDED`, `SIGNED_MESSAGE_MISMATCH`,
   `UNKNOWN_STANDARD_VAT_RATE`, `DUPLICATE_PAYMENT_REF`, `NR_NOT_CONTINUOUS`.
+
 **Also in 1.12.0** (item 16, SAF-T writer, build unit P3-2 — no migration; plan
 `.planning/saft-export/PLAN.md` §6.4, decisions J-44…J-47, amendments A8/A10). **⚠️ Widens two frozen
 U-2a seam types** in `src/export/types.ts`; the only callers that build them by hand are tests.
@@ -247,13 +248,14 @@ U-2a seam types** in `src/export/types.ts`; the only callers that build them by 
 (`ZReportQuery`, `ZReportCore`, `ZTotals`, `ZTender`, `ZVatRate`, `ZSideBucket`, `SignedMinorUnits`, …) and
 `ZReportError` with codes `invalid-business-date`, `invalid-id`, `projection-disagrees-with-journal`,
 `needs-a-root-driver`.
-- **⚠️ Not a statutory Z-report** (J-54): it journals nothing (no 13009), resets nothing, keeps no grand totals.
+- **⚠️ Not a statutory Z-report** (J-54): it journals nothing (no 13009), resets nothing, keeps no grand totals, emits no `eventReport`, and
+  labels no figure "gross revenue" (ZA-3).
   Every result carries `provisional: true` until the Danish advisor answers S5-11…S5-14.
 - One `(companyId, cashRegisterId, businessDate)`; `SELECT`s only, inside a `REPEATABLE READ, READ ONLY`
   transaction it owns, so it takes a **root** `DbDriver` (the `recordCorrection` rule, §7.14).
 - Source is the journal; the projections are a cross-check. Sales (`C`) and returns (`D`, by `correctionKind`)
   are counted separately; `transaction_count` is unchanged (D-314). Training and voided rows are excluded from
-  takings and reported on their own.
+  takings and reported on their own; a row that is both is reported under training only (J-49, S5-13).
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
