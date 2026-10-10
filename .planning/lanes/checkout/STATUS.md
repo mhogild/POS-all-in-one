@@ -5,26 +5,16 @@
 ## Now
 - 2026-10-10 — lane opened. `npm ci` in own worktree (real `node_modules`, no junction — R-10).
 - SPEC PASS (223cbc2). PLAN PASS (fix passes 6236697, ba2732f). Decisions D-400…D-421 appended (D-421 = S-1 Q1 YES).
-- **U-K1**: READY TO MERGE (below).
+- `main` 81f9eba (contract 1.13.0) merged into `lane/checkout`; unit branches merge it at their next commit point.
 - **U-K2** payment port (pure): review PASS-with-fixes (D-424 + nits) — fixes being applied on `lane/checkout-k2`.
 - **S-K1 spike + U-K3a** (pre-sale events, order session): coding on `lane/checkout-k3a` (= K1 + K2 merged, e212a78).
 - Next: S-K1 spike → U-K3a/U-K3b service, U-K4a/b till UI on fake, U-K5a signer + dev boot, U-K5b HTTP (unblocked by D-421), U-K6 schema.
 
 ## Done
-- —
+- **U-K1** pricing + line snapshot (pure) — `lane/checkout-k1` @ d1acfdd, merged to `main` 81f9eba (D-230, PG17-unproven).
 
 ## READY TO MERGE
-- **U-K1 — pricing + line snapshot (pure)** · branch `lane/checkout-k1` @ **d1acfdd** (base `ae2360f`) · planning
-  branch `lane/checkout` (SPEC, PLAN, D-400…D-424) — merge both (R-5/D-212).
-  - Files: 7 new under `src/checkout/` + `tests/checkout/` only (types, errors, pricing, ids + 3 test files). No
-    shared file, migration, contract or package change.
-  - Review: **PASS** (one round PASS-with-fixes → fixes c6477d3..d1acfdd → diff-only pass PASS). Deviations: D-422.
-  - Verify: **VERIFIED** — end-to-end on PGlite through the real catalogue till view and real `finaliseSale`:
-    8-line order (multi-axis variant, delta/zero-delta/removal options, 50 × 9,99 → ex 39 960), Σ lines = header
-    (91050/72840), receipt byte-identical + `verifyStoredReceipt` intact after rename/price/tax-class changes,
-    UNKNOWN_VARIANT / INVALID_SELECTION / OPTION_UNAVAILABLE against the real view.
-  - Tests: `tests/checkout` 36/36, `tsc` clean, `lint:append-only` clean, import-boundary 42/42, journal lint
-    34/34. **Full local suite not run** (memory). CI: none (billing, D-224) → **R-4a, PG17-unproven**.
+- —
 
 ## For the driver
 - —
