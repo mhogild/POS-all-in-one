@@ -1434,6 +1434,27 @@ correction) while not counting it could over-refund an original permanently.
 > (manager PIN). Until item 5 lands, `recordCorrection` must not be exposed through any route —
 > doing so is an ESCALATION S-1 stop (D-107).
 
+### 7.x Pre-finalisation event payloads v1 (§ number assigned at merge, R-2; item 4, U-K3a, D-415)
+
+The till's first production writers of three admitted event types (§4), pinned in
+`src/checkout/events.ts` with one strict assert per type (unknown key, missing key, or a number where text
+is required is refused). Every row: `schemaVersion` 1, `saft_event_type` = the event type verbatim,
+`saft_predefined_basic_id` NULL (item 16 maps the pointer to 13999), each event in its own transaction
+through `append`. Amounts are canonical base-10 **text** of minor units; `qnt` is `<q>.000000`.
+
+| Event | Written when | Payload |
+|---|---|---|
+| `sale.started` | the first `addLine` of an order | `{ orderId }` |
+| `sale.line_added` | every `addLine` | `orderId`, `orderLineId`, `productId`, `variantId`, `artId`, `description`, `qnt`, `unitPriceInclMinor`, `lineAmntInMinor`, `lineAmntExMinor`, `taxRule` (TaxRuleV1, verbatim: the rule the line is finalised with), `options[]` of `{ optionId, artId, description, deltaInclMinor, lineAmntInMinor, lineAmntExMinor }` (option lines reuse `taxRule`, D-157) |
+| `sale.discontinued` | `clear` on an order whose `sale.started` is in the journal | `{ orderId, orderLineCount (integer), totalInclMinor }` |
+
+`sale.line_added` carries the **full** snapshot (review F10): the events are permanent, so the journal is a
+superset of what a later edit leaves on the sale (J-02). Line updates and removals are **not** journalled
+(SPEC D-406, until SPEC Q4 is answered). No payload names the finalised sale's `eventId`/`transId`, so, as
+§7.13 already records, nothing links a `sale.started` to the sale it began, and replay writes
+`journal_transaction.started_at` NULL. Proven through replay and the SAF-T read path by spike S-K1
+(`tests/checkout/spike-prefinal-events.test.ts`). Contract-version bump: the driver's ruling at merge.
+
 
 ---
 
