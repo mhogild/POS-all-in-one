@@ -4859,3 +4859,6 @@ question unasked until item 4 ends. Removing review rounds entirely — the gate
 
 ## D-478 · Auth: role change and deactivation gated by `staff.manage` (U-A5); S-U1b's setters are ungated only until U-A5; U-A4 never merges before U-A5
 - **Why:** otherwise a staff member promotes themselves, then approves refunds (review B2). Until then `role = manager` grants nothing. **Alternative:** gate in S-U1b now (no grant exists yet). **Reversal cost:** low. **Confidence:** high.
+
+## D-479 · Auth U-A1 ships without schema; `employee_credential` moves into U-A2's migration
+- **Decision:** U-A1 = `PepperPort`, `src/staff/pin.ts` (policy, HKDF, HMAC→scrypt, timingSafeEqual, dummy verify, per-row params, encoded hash format) + tests + the scrypt timing spike, **no migration**. The `employee_credential` table (+ grants, `PRIVILEGE_MATRIX`) joins U-A2's event-type migration, built stacked on S-U1a's head after S-U1a is READY. **Why:** R-2 allows one open schema-touching branch per lane and S-U1a (`0009`) holds it; this keeps U-A1 building now. **Alternative:** stack a second migration branch on S-U1a now. **Reversal cost:** none. **Confidence:** high.
