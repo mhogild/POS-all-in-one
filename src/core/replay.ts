@@ -285,7 +285,7 @@ function prepare(companyId: string, events: readonly JournalEventRow[]): Prepare
     if (!TRANSACTION_BEARING_EVENT_TYPES.includes(event.event_type)) continue;
 
     // Either version (U-K6): a stream written before payload v2 holds v1 events, and they replay
-    // unchanged — v1 lines simply carry no `artGroupId`/`ppu`, so `0009`'s columns stay NULL.
+    // unchanged — v1 lines simply carry no `artGroupId`/`ppu`, so `0010`'s columns stay NULL.
     const payload = assertTransactionPayload(event.payload, `event ${event.event_id} payload`);
     if (payload.eventId !== event.event_id) {
       throw new ReplayError(
@@ -710,7 +710,7 @@ export async function replayEvents(
           description: line.description ?? null,
           qnt: line.qnt ?? null,
           taxRule: line.taxRule,
-          // `0009` (U-K6), from the payload exactly as finalisation wrote them. NULL for a v1 line.
+          // `0010` (U-K6), from the payload exactly as finalisation wrote them. NULL for a v1 line.
           artGroupId: ('artGroupId' in line ? line.artGroupId : undefined) ?? null,
           ppu: ('ppu' in line ? line.ppu : undefined) ?? null,
         });

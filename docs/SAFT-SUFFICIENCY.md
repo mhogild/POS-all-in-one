@@ -178,13 +178,13 @@ mandatory when the transaction relates to articles, optional only when `predefin
 | 1 | `nr` | `IdentificationString36` | M | `1..1` | `transaction_line.nr` |
 | 2 | `lineID` | `IdentificationString36` | M | `1..1` | `transaction_line.line_id` |
 | 3 | `lineType` | `IdentificationString36` | M | `1..1` | `transaction_line.line_type` — pointer into `basicType` 05, which has **no** predefined domain |
-| 4 | `artGroupID` | `IdentificationString36` | O | `0..1` | `transaction_line.art_group_id` (`0009`, item 4 U-K6) — snapshotted from `catalogue_category.art_group_id`, a pointer to a basics type 04 row (D-161); NULL on option lines and before `0009`. Not yet emitted by the writer (lane saft) |
+| 4 | `artGroupID` | `IdentificationString36` | O | `0..1` | `transaction_line.art_group_id` (`0010`, item 4 U-K6) — snapshotted from `catalogue_category.art_group_id`, a pointer to a basics type 04 row (D-161); NULL on option lines and before `0010`. Not yet emitted by the writer (lane saft) |
 | 5 | `artID` | `IdentificationString36` | **(M)** | `0..1` | `transaction_line.art_id` |
 | 6 | `qnt` | `Amount6decimals` | **(M)** | `0..1` | `transaction_line.qnt` |
 | 7 | `lineAmntIn` | `Amount2decimals` | M | `1..1` | `transaction_line.line_amnt_in_minor` |
 | 8 | `lineAmntEx` | `Amount2decimals` | M | `1..1` | `transaction_line.line_amnt_ex_minor` |
 | 9 | `amntTp` | `Debitcredittype` | M | `1..1` | `transaction_line.amnt_tp` |
-| 10 | `ppu` | `Amount6decimals` | O | `0..1` | `transaction_line.ppu` (`0009`, item 4 U-K6) — the VAT-inclusive unit price as sold (D-414): the variant's unit price, or an option's delta; NULL before `0009`. Not yet emitted by the writer (lane saft) |
+| 10 | `ppu` | `Amount6decimals` | O | `0..1` | `transaction_line.ppu` (`0010`, item 4 U-K6) — the VAT-inclusive unit price as sold (D-414): the variant's unit price, or an option's delta; NULL before `0010`. Not yet emitted by the writer (lane saft) |
 | 11 | `costPrice` | `Amount2decimals` | O | `0..1` | GAP — cost price; deferred → item 15 |
 | 12 | `costID` | `IdentificationString36` | O | `0..1` | GAP — cost accounting; deferred → unscheduled |
 | 13 | `costObjID` | `IdentificationString36` | O | `0..1` | GAP — cost accounting; deferred → unscheduled |
@@ -267,20 +267,23 @@ rather than deleted. The three below are still open.
 | ID | Sev. | Finding | Evidence | Blocks | Route |
 |---|---|---|---|---|---|
 | **F-4** | MEDIUM | **Narrowed by `0006` (S-U-A, 2026-10-04) and again by A-U-1 (item 16, 2026-10-04): one mandatory `company` fact remains unguaranteed.** `taxRegistrationCountry` (M `1..1`) has a column, `company.tax_registration_country`, but it is **nullable with no default** (D-303: a `DK` default would be a fabricated fact), so a company without one cannot export (§5.2). Closed by `0006`, the writer or A-U-1 and no longer part of this finding: `streetAddress` (`company_address`), `periods` (`accounting_period`), `basics` (writer-synthesised; 05/12 descriptions in `saft_basic`), `vatCodeDetails` (writer-synthesised from the lines' tax rules, D-199), `articles` (catalogue `art_id`s read via `listArticles`, A-U-1, D-309). | XSD v1.0.4 lines 90–318; tech. desc. v1.5.3 §3.1 (read 2026-09-05). | **item 16** (E-10) | **item 16** (E-10): the operator enters the country (no default, ever) |
-| **F-6** | MEDIUM | **`employee` cannot produce four mandatory `employee` children** — `dateOfEntry` (M), `timeOfEntry` (M), `firstName` (M), `surName` (M). We hold `emp_id` and one nullable `name`. | XSD v1.0.4 lines 247–273; tech. desc. v1.5.3 §3.15. | **item 16** (E-10) | **item 5** (staff PIN & authority), where employee records get real, per D-84. Item 16 reads them |
+| **F-6** | MEDIUM | **Export gap, no longer a schema defect: the export does not read `employee` master data yet.** The schema now holds all four mandatory `employee` children — `firstName` (`employee.first_name`, NOT NULL), `surName` (`employee.sur_name`, NOT NULL), and `dateOfEntry`/`timeOfEntry` rendered from `employee.created_at` (D-450) — since item 5's employee master-data migration (S-U1a). What is missing is the reader: `production-master-data.ts` does not read `employee` yet, so production still reports the named gap `F-6`. | XSD v1.0.4 lines 247–273; tech. desc. v1.5.3 §3.15. | **item 16** (E-10) | **item 16** (E-10): lane saft S-U-5 reads `employee` in `production-master-data.ts`. The columns came from **item 5** (S-U1a, D-450…D-455) |
 | **F-7** | LOW | **`journal_event.employee_id` is nullable, but SAF-T `event/empID` is `M 1..1`.** An event recorded without an operator — `system.clock_adjusted` is the obvious one — cannot be exported. | XSD v1.0.4 line 353; tech. desc. v1.5.3 §5.1. | **item 16** (E-10) for `event` | **item 16** (E-10) / **item 7** to decide: require an operator, or define a system pseudo-employee |
 
 ### 5.1 The schema-defect register — the anchor for findings no mapping table reaches
 
-**F-6 is an assertion about the migrations themselves**, not about a mapping — as were F-1, F-2,
-F-3 and F-8 before `0002` closed them, and three of those five were pinned by nothing at all until independent review deleted them and
-watched the suite stay green. Each row below carries a **probe** the test evaluates against
+**This register is empty today.** Its last entry, **F-6**, left with item 5's employee master-data
+migration (S-U1a), which added the columns the probe looked for; F-6 itself stays open in §5 as an
+**export gap**, anchored by §6.1 row 11. F-1, F-2, F-3 and F-8 left the same way when `0002` closed
+them — three of those were pinned by nothing at all until independent review deleted them and
+watched the suite stay green. The register and its machinery stay, for the next finding that is an
+assertion about the migrations themselves rather than about a mapping. Each row below carries a **probe** the test evaluates against
 **every** migration in `db/migrations/`, in order, and the test asserts the probe is **still true** — the defect is still there. Two
 consequences, both intended:
 
 * **deleting a finding while the defect stands goes red**, which is the hole review found;
 * **fixing the defect and deleting both rows together goes green**, which is what U-S1 did for
-  F-1, F-2, F-3 and F-8.
+  F-1, F-2, F-3 and F-8, and item 5's S-U1a did for F-6's probe (F-6 stayed in §5, re-anchored as an export gap).
   Fixing it and *leaving* the rows red-flags with *"F-n appears fixed — remove it from §5 and from
   this register."*
 
@@ -288,7 +291,6 @@ consequences, both intended:
 
 | Finding | Probe against the EFFECTIVE schema (every file in `db/migrations/`, in order) | Probe key |
 |---|---|---|
-| **F-6** | `employee` carries none of `date_of_entry`, `time_of_entry`, `first_name`, `sur_name` | `f6-employee-missing-children` |
 
 > The probe key names a function in `tests/compliance/saft-sufficiency.test.ts`. A key the test does
 > not implement fails the suite, so a row cannot be added here to silence something without also
@@ -348,7 +350,9 @@ each, never by reading the migration's text.
 > `location` address went to **item 16** (E-10), and F-6's employee names and entry date go to
 > **item 5**. They are new master data, not corrections to the frozen schema. Item 16's `0006`
 > (S-U-A) then closed F-5 and narrowed F-4 to the nullable country and `articles`; item 16's A-U-1
-> then narrowed it to the nullable country alone. The remaining
+> then narrowed it to the nullable country alone. Item 5's employee master-data migration (S-U1a)
+> then gave `employee` the columns F-6 named, turning F-6 from a schema defect into an export gap
+> (lane saft S-U-5 reads them). The remaining
 > failing and pending tests stay, so the gaps stay visible.
 
 ### 5.3 Residues — real, and not findings
@@ -383,7 +387,7 @@ Covered because E-04 makes it the **mandated** export shape and AC-14 names it a
 | 8 | `generalLedger` | `<structure>` | O | `0..1` | GAP — deferred → unscheduled |
 | 9 | `vatCodeDetails` | `<structure>` | M | `1..1` | `transaction_line.tax_rule` — writer-synthesised, one row per rate used, `vatCode` minted `VAT<bp>` (D-199) |
 | 10 | `periods` | `<structure>` | M | `1..U` | `accounting_period` (`0006` §4) — rows overlapping the export window (D-302) |
-| 11 | `employees` | `<structure>` | M | `1..U` | `employee` — partial; four mandatory children missing, **F-6** |
+| 11 | `employees` | `<structure>` | M | `1..U` | `employee` — `empID` from `employee.emp_id`, `firstName` from `employee.first_name`, `surName` from `employee.sur_name`, `dateOfEntry`/`timeOfEntry` rendered from `employee.created_at` (D-450); all NOT NULL since item 5's employee master-data migration (S-U1a). Not read by the export yet: **F-6** (export gap, lane saft S-U-5) |
 | 12 | `articles` | `<structure>` | M | `1..1` | `catalogue_variant.art_id` + `catalogue_modifier_option.art_id` (`0005`), read via `listArticles` (item 16 A-U-1, D-309) — every article the window's lines reference; `artDesc` is the catalogue's current description from `listArticles` (for a removal-group option "Uden <name>", the receipt line's text, D-312), `artGroupID` omitted |
 | 13 | `basics` | `<structure>` | M | `1..1` | `saft_basic` (`0006` §5) for the `basicDesc` of types 05 and 12, plus rows the writer synthesises from the journal's pointers: types 11 and 13 with code and description from the S-5 mapping, type 12's code from the payment row (D-304) |
 | 14 | `location` | `<structure>` | M | `1..U` | `location` — §6.2 |

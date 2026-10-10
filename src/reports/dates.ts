@@ -2,7 +2,7 @@
  * Ingress validation shared by Z-1 and Z-3 (PLAN §10.3). INTERNAL: never re-exported from `./index`.
  * Moved here unchanged from `z-report.ts`; refused before any query (AC-Z.9, ZA-6).
  */
-import { ZReportError } from './z-report';
+import { ZReportError } from './errors';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;

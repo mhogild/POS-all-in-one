@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.15.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.16.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -284,11 +284,36 @@ no UI, no file; `.planning/z-report/SPEC.md` § Addendum AC-Z.17…19, PLAN §10
 - The summary has one header, then each day's block (its own META rows); a 1-day range equals
   `formatZDaySummary` of that day. Provisional, commercial, not SAF-T; writing or sending it is S-4.
 
-**Changed in 1.15.0** (item 4, lane `checkout` unit U-K6 — migration **`0009`**, payload **version 2**;
+**Changed in 1.15.0** (item 5, staff & authority, build unit S-U1a — migration `0009`; plan
+`.planning/staff-authority/PLAN.md` §2; decisions D-450…D-455, D-463, D-464. Version and migration number
+are assigned at merge, LANES R-2). **⚠️ Breaking for anything that inserts into `employee`** without the
+two names — today tests only; nothing under `src/` writes `employee`.
+- **Schema (`0009`).** `employee` (§3) gains `first_name` (`text NOT NULL`, 1..50 characters — SAF-T
+  `firstName` String50), `sur_name` (`text NOT NULL`, 1..100 — `surName` String100), `role`
+  (`text NOT NULL DEFAULT 'staff'`, `staff` | `manager`; **a label only — it authorises nothing** until the
+  PIN/authority design is approved, D-452) and `deactivated_at` (`timestamptz`, nullable; the application
+  never deletes an employee, D-453). Neither name has a default, and **the migration refuses a database that
+  already holds an employee row** (`23502`, rolled back whole, version not recorded) — a backfilled name would
+  be a fabricated fact (D-451). `created_at` is unchanged and **is** SAF-T `dateOfEntry`/`timeOfEntry`,
+  rendered in Europe/Copenhagen (D-450). `name` (0001) stays, **deprecated** (D-454).
+- **Immutability (`0009`, D-463).** An `ENABLE ALWAYS` row trigger, `employee_immutable_columns`, refuses
+  (`P0001`) any UPDATE that changes `id`, `company_id`, `emp_id`, `created_at` or `name`, and any change to
+  `deactivated_at` once it is non-NULL (one-way: NULL → an instant; re-stamping the same instant is a no-op).
+- **Grants (`0009`, D-455, D-464).** `pos_app`'s table-level UPDATE on `employee` (`0004`) is narrowed to
+  column-level `UPDATE (first_name, sur_name, role, deactivated_at)`; SELECT, INSERT unchanged; no DELETE.
+  So an UPDATE of `emp_id`, `company_id`, `created_at`, `name` or `id` is **refused to `pos_app` on Postgres
+  by privilege (`42501`); on a PGlite till by the trigger only, which the single superuser can drop
+  (D-186)** — a temporary control, not a guarantee. The grants block raises when `pos_owner` exists but
+  `pos_app` does not (fail-closed). The trigger function has EXECUTE for no one.
+- **Not in this version.** No `src/` code reads or writes the new columns (the in-process staff API is
+  S-U1b; the export's reader is lane saft S-U-5, so SAF-T export gap F-6 stays). No route, UI or CLI.
+  `finaliseSale` is unchanged (attribution checks are S-U2).
+
+**Changed in 1.16.0** (item 4, lane `checkout` unit U-K6 — migration **`0010`**, payload **version 2**;
 `.planning/checkout/PLAN.md` §3 U-K6, SPEC AC-13; D-161, D-407, D-414). Full text: **§7.x (number at merge)**.
-- **Schema (`0009`).** `transaction_line.art_group_id` (`text`, nullable, `CHECK ~ '^G[0-9a-f]{32}$'`, SAF-T
+- **Schema (`0010`).** `transaction_line.art_group_id` (`text`, nullable, `CHECK ~ '^G[0-9a-f]{32}$'`, SAF-T
   `ctLine/artGroupID`, a pointer to `basics` type 04) and `transaction_line.ppu` (`numeric(24,6)`, nullable,
-  `CHECK >= 0`, SAF-T `ctLine/ppu`). No backfill: every line written before `0009` keeps NULL. Grants unchanged
+  `CHECK >= 0`, SAF-T `ctLine/ppu`). No backfill: every line written before `0010` keeps NULL. Grants unchanged
   (table-level; no new relation, so no `PRIVILEGE_MATRIX` entry).
 - **`src/core/events.ts`.** `TRANSACTION_PAYLOAD_SCHEMA_VERSION` is now **`2`** (what is written); new
   `TRANSACTION_PAYLOAD_SCHEMA_VERSIONS` (`[1, 2]`), `FinalisedLineV2`, `TransactionPayloadCoreV2`,
@@ -312,7 +337,8 @@ no UI, no file; `.planning/z-report/SPEC.md` § Addendum AC-Z.17…19, PLAN §10
 `db/migrations/0003_journal_immutability.sql` · `db/migrations/0004_role_grants.sql` ·
 `db/migrations/0006_saft_master_data.sql` (the `company` column and SAF-T master data, 1.10.0) ·
 `db/migrations/0008_journal_event_saft_event_type_not_null.sql` (`saft_event_type` NOT NULL, 1.11.0) ·
-`db/migrations/0009_transaction_line_art_group_ppu.sql` (`art_group_id`, `ppu` on the line, 1.15.0) ·
+`db/migrations/0009_employee_master_data.sql` (`employee` names, role, deactivation; column-level grant; 1.15.0) ·
+`db/migrations/0010_transaction_line_art_group_ppu.sql` (`art_group_id`, `ppu` on the line, 1.16.0) ·
 `db/provision.ts` · `src/db/port.ts` · `src/db/role-check.ts`.
 
 > **What this document is.** The frozen agreement that units U-1 through U-6 build against, in
@@ -395,13 +421,13 @@ adds no table. Its own header states each change and why; the columns it introdu
 | `company` | `cvr` (8 digits), name; **`0006`**: `tax_registration_country` (nullable, no default — SAF-T `taxRegistrationCountry`, 1.10.0) | J-03, AC-4 |
 | `location` | company, name | E-04, C5, AC-4 |
 | `cash_register` | company, location, **`register_id`** *and* **`system_serial_number`** — two distinct identifiers | **J-06 (a) and (b)**, AC-4 |
-| `employee` | company, `emp_id` | J-07, AC-4 |
+| `employee` | company, `emp_id`; **`0009`**: `first_name`, `sur_name` (NOT NULL, no default), `role` (`staff` \| `manager`, default `staff`, a label only), `deactivated_at` (one-way); `id`, `company_id`, `emp_id`, `created_at`, `name` immutable (trigger; on Postgres also by privilege); `created_at` is the SAF-T entry instant (1.15.0) | J-07, AC-4 |
 | `signing_key` | company, register, `key_version`, `certificate_pem`, valid_from/to | R-6, AC-9, AC-11 |
 | `chain_segment` | company, register, signing key, `seed_signature`, opened/closed | AC-11 — keeps **U16** open |
 | `consecutive_number_counter` | `company_id` **PK**, `next_value` | AC-5, P-D6 |
 | `journal_event` | `event_id` **PK**, dimensions, `event_type`, `occurred_at`, `recorded_at`, `payload`, `schema_version`, the two SAF-T code columns; **`0008`**: `saft_event_type` **NOT NULL** (1.11.0) | AC-1, AC-2, J-01 |
 | `journal_transaction` | `event_id` (**§3.4**), the transaction, and its whole signature trail; **`0002`**: `saft_predefined_basic_id` (the `basicType` 11 companion to `trans_type`), `receipt_renderer_version` (**§3.7**), `training_id` retyped to `boolean NOT NULL`, and a length bound on `trans_type` | AC-3, AC-5, AC-6, AC-8, AC-13, AC-15, J-04, J-05, J-08–J-11, J-17 |
-| `transaction_line` | line amounts, `amnt_tp`, `art_id`, `qnt`, **`tax_rule` as applied, on the line**; **`0002`**: `description` (**§3.5–§3.6**); **`0009`**: `art_group_id`, `ppu` (nullable — SAF-T `artGroupID`/`ppu`, 1.15.0, §7.x) | AC-3, C7, R-10, R-03, J-02, `ctLine` |
+| `transaction_line` | line amounts, `amnt_tp`, `art_id`, `qnt`, **`tax_rule` as applied, on the line**; **`0002`**: `description` (**§3.5–§3.6**); **`0010`**: `art_group_id`, `ppu` (nullable — SAF-T `artGroupID`/`ppu`, 1.16.0, §7.x) | AC-3, C7, R-10, R-03, J-02, `ctLine` |
 | `transaction_payment` | `payment_type` (a **pointer**, not a code — §4.2), `saft_predefined_basic_id`, `amount_minor`, `emp_id`, `cur_code`, `exch_rt`, `digital_payment_ref`; **`0002`**: `nr` + `UNIQUE (transaction_id, nr)` — the replay conflict key | J-18, J-21, X-04, AC-2 |
 | `rendered_receipt` | `bytes`, `content_type`, `renderer_version` | AC-15, D3, T-05 |
 | `proj_register_day_totals`, `proj_tender_totals`, `proj_seller_totals` | **derived only** | AC-2, J-21, J-25 |
@@ -1025,7 +1051,7 @@ receipt's VAT silently (F-A).
 > 2**, never an edit to version 1 — the events carrying version 1 are append-only and must keep
 > meaning what they meant in year five. Same rule as `tax_rule` v1, for the same reason.
 >
-> **Version 2 exists since 1.15.0** (U-K6, **§7.x (number at merge)**): version 1 plus two optional line
+> **Version 2 exists since 1.16.0** (U-K6, **§7.x (number at merge)**): version 1 plus two optional line
 > keys. Version 1 is still read, validated and replayed unchanged; it is no longer written.
 
 **U-4b's own narrowing, stated as one.** Line and tender `nr` must be exactly `'1'…'n'` — canonical,
@@ -1540,19 +1566,19 @@ correction) while not counting it could over-refund an original permanently.
 > (manager PIN). Until item 5 lands, `recordCorrection` must not be exposed through any route —
 > doing so is an ESCALATION S-1 stop (D-107).
 
-### 7.x (number at merge) The `sale.finalised` payload — **version 2** (added in 1.15.0, U-K6) — AC-13
+### 7.x (number at merge) The `sale.finalised` payload — **version 2** (added in 1.16.0, U-K6) — AC-13
 
 Version 2 is §7.7's version 1 **plus exactly two OPTIONAL keys on each line**, and nothing else:
 
-| Key | SAF-T | Shape (mirrors `0009`'s CHECK — never tightened) | Meaning |
+| Key | SAF-T | Shape (mirrors `0010`'s CHECK — never tightened) | Meaning |
 |---|---|---|---|
 | **artGroupId** | `ctLine/artGroupID` (O, `0..1`) | `'G'` + 32 lowercase hex | A **pointer** to a `basics` row of `basicType` 04 (D-161): the category's `art_group_id`, snapshotted when the line was priced. The till sets it on a **variant** line; an **option** line has none |
 | **ppu** | `ctLine/ppu` (O, `0..1`) | `Amount6decimals` as TEXT, `≥ 0` | The **VAT-inclusive unit price as sold** (D-414): the variant's unit price; on an option line, the option's delta. So `lineAmntIn = ppu × qnt` exactly. The till writes six decimals in major units (`4500` øre → `'45.000000'`) |
 
 - **Written:** `finaliseSale` and `recordTransaction` write version 2 (`journal_event.schema_version = 2`),
   with each key present only when the caller stated it — §7.7's one spelling of absence holds. Each value is
-  written to its `0009` column from the **validated payload**, so payload and column cannot disagree.
-  A correction's lines state neither key today (U-4d is untouched), so `0009`'s columns are NULL on them.
+  written to its `0010` column from the **validated payload**, so payload and column cannot disagree.
+  A correction's lines state neither key today (U-4d is untouched), so `0010`'s columns are NULL on them.
 - **Read:** `assertTransactionPayload` reads versions 1 and 2; replay (§7.13) reads both and writes a v1
   line's two columns as NULL. Version 1 **refuses** both new keys (it is closed); version 2 refuses any third.
   `assertTransactionPayloadV1` reads version 1 only.

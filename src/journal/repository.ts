@@ -524,15 +524,15 @@ export interface TransactionLineInput {
   /** THE RULE AS APPLIED, ON THE LINE (AC-3, C7, R-10). Serialised to `jsonb`. */
   readonly taxRule: unknown;
   /**
-   * SAF-T `ctLine/artGroupID` (migration `0009`, item 4 U-K6, D-161): a POINTER to a `basics` row of
+   * SAF-T `ctLine/artGroupID` (migration `0010`, item 4 U-K6, D-161): a POINTER to a `basics` row of
    * `basicType` 04 — the category's `art_group_id`, snapshotted when the line was priced. NULL on
-   * every line written before `0009` (payload v1) and on an option line.
+   * every line written before `0010` (payload v1) and on an option line.
    */
   readonly artGroupId?: string | null;
   /**
-   * SAF-T `ctLine/ppu`, `Amount6decimals` as TEXT (migration `0009`, D-414): the VAT-INCLUSIVE unit
+   * SAF-T `ctLine/ppu`, `Amount6decimals` as TEXT (migration `0010`, D-414): the VAT-INCLUSIVE unit
    * price as sold, so `lineAmntIn = ppu × qnt`. A STRING, never a number — `numeric` must not become
-   * a float. NULL on every line written before `0009` (payload v1).
+   * a float. NULL on every line written before `0010` (payload v1).
    */
   readonly ppu?: string | null;
 }
@@ -551,9 +551,9 @@ export interface TransactionLineRow {
   readonly description: string | null;
   readonly qnt: string | null;
   readonly tax_rule: unknown;
-  /** Added by migration `0009` (D-161). NULL before payload v2, and on an option line. */
+  /** Added by migration `0010` (D-161). NULL before payload v2, and on an option line. */
   readonly art_group_id: string | null;
-  /** Added by migration `0009` (D-414). `numeric(24,6)` read as a STRING. NULL before payload v2. */
+  /** Added by migration `0010` (D-414). `numeric(24,6)` read as a STRING. NULL before payload v2. */
   readonly ppu: string | null;
 }
 

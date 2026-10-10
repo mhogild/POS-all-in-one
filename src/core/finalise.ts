@@ -607,7 +607,7 @@ export interface FinaliseLineInput {
   /** THE RULE AS APPLIED (AC-3). Validated by `src/core/tax.ts`; must carry a `label` (O-6). */
   readonly taxRule: unknown;
   /**
-   * SAF-T `ctLine/artGroupID` (payload v2, contract 1.14.0, D-161): a POINTER to a `basics` row of
+   * SAF-T `ctLine/artGroupID` (payload v2, contract 1.16.0, D-161): a POINTER to a `basics` row of
    * `basicType` 04 — `'G'` + 32 lowercase hex, the category's `art_group_id`. Optional; `null` and
    * absent both mean "none", and the payload then carries no key.
    */
@@ -1005,7 +1005,7 @@ function assertSequence(items: readonly { readonly nr: string }[], field: string
 /** SAF-T `Amount6decimals` as `numeric(24,6)` renders it — text, never a number (C7). */
 export const QUANTITY_TEXT = /^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,6})?$/;
 
-/** `0009`'s CHECK on `transaction_line.art_group_id`, mirroring `0005`'s on the category (D-161). */
+/** `0010`'s CHECK on `transaction_line.art_group_id`, mirroring `0005`'s on the category (D-161). */
 const ART_GROUP_ID_TEXT = /^G[0-9a-f]{32}$/;
 
 /**
@@ -1054,7 +1054,7 @@ export function acceptRecordedLine(
     );
   }
 
-  // Payload v2 (U-K6). Refused HERE, before a number is drawn, rather than by `0009`'s CHECKs after
+  // Payload v2 (U-K6). Refused HERE, before a number is drawn, rather than by `0010`'s CHECKs after
   // the receipt was rendered. Both mirror the column; neither is tightened beyond it.
   const artGroupId = optionalBoundedText(input.artGroupId, `${at}.artGroupId`, 36);
   if (artGroupId !== undefined && !ART_GROUP_ID_TEXT.test(artGroupId)) {
@@ -1990,7 +1990,7 @@ async function finaliseInTransaction(
         description: line.description ?? null,
         qnt: line.qnt ?? null,
         taxRule: line.taxRule,
-        // `0009` (U-K6). Read off the VALIDATED payload, like every other column here, so the
+        // `0010` (U-K6). Read off the VALIDATED payload, like every other column here, so the
         // columns and the payload cannot disagree. A v1 line has neither key and writes NULL.
         artGroupId: ('artGroupId' in line ? line.artGroupId : undefined) ?? null,
         ppu: ('ppu' in line ? line.ppu : undefined) ?? null,

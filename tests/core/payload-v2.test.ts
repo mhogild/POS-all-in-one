@@ -1,13 +1,13 @@
 /**
  * **Item 4, build unit U-K6 — payload v2: `artGroupId` and `ppu` on the line** (SPEC AC-13; D-161,
- * D-414; migration `0009`).
+ * D-414; migration `0010`).
  *
  * What this file proves, and how:
  *
  *  * `v2-sale-writes-both-columns` — a sale whose lines state `artGroupId`/`ppu` writes payload
  *    version 2 (`journal_event.schema_version = 2`) and lands both values in `transaction_line`.
  *  * `ingress-refuses-…` — a malformed value is refused at I-2, BEFORE a number is drawn, rather than
- *    by `0009`'s CHECKs after the receipt was rendered.
+ *    by `0010`'s CHECKs after the receipt was rendered.
  *  * `the-validator-…` — version 1 is CLOSED (it refuses the two new keys); version 2 admits exactly
  *    those two; absence keeps its one spelling (no `null`, no `''`).
  *  * `v1-and-v2-render-the-same-bytes` — the receipt does not read the new keys, so the same sale as

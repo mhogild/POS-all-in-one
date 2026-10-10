@@ -9,7 +9,9 @@ the first one is item 2b's deliverable, drawn from the frozen event contract."* 
 behaviour and no migration, so no table or column changed · **re-checked against v1.10.0 (S-U-A)**
 (2026-10-04) — migration `0006` adds `company.tax_registration_country` and five tables, drawn in §3 ·
 **re-checked against v1.11.0 (S-U-6)** (2026-10-04) — migration `0008` makes `journal_event.saft_event_type`
-NOT NULL; no table or column added · **re-checked against v1.15.0 (U-K6)** (2026-10-10) — migration `0009`
+NOT NULL; no table or column added · **re-checked against the employee master-data migration (item 5,
+S-U1a; contract bump numbered at merge)** (2026-10-10) — `0009` adds four `employee` columns, drawn in §3 ·
+**re-checked against v1.16.0 (U-K6)** (2026-10-10) — migration `0010`
 adds `transaction_line.art_group_id` and `transaction_line.ppu`, drawn in §2; no table added ·
 **checked against:** the schema `db/migrations/0001_event_core.sql`,
 `db/migrations/0002_saft_and_replay_corrections.sql`, `db/migrations/0003_journal_immutability.sql`,
@@ -20,7 +22,9 @@ adds `transaction_line.art_group_id` and `transaction_line.ppu`, drawn in §2; n
 in §7) and
 `db/migrations/0008_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6; one `SET NOT
 NULL`, noted on `journal_event` below) and
-`db/migrations/0009_transaction_line_art_group_ppu.sql` (item 4, build unit U-K6; two nullable columns on
+`db/migrations/0009_employee_master_data.sql` (item 5, build unit S-U1a; four `employee` columns, one
+trigger, a column-level UPDATE grant; drawn in §3) and
+`db/migrations/0010_transaction_line_art_group_ppu.sql` (item 4, build unit U-K6; two nullable columns on
 `transaction_line`, drawn in §2) build together, as they actually stand.
 
 > **This file is machine-checked.** `tests/compliance/field-contract.test.ts` parses **every**
@@ -166,8 +170,8 @@ erDiagram
         text    description           "0002 §3. Nullable, CHECK 1..255. NULL means art_id is the summary"
         numeric qnt                   "numeric(24,6), CHECK >= 0. Read as a STRING, never a number"
         jsonb   tax_rule              "THE RULE AS APPLIED, ON THE LINE (AC-3, C7, R-10)"
-        text    art_group_id          "0009. Nullable, CHECK G + 32 hex. SAF-T artGroupID, pointer to basics type 04 (D-161)"
-        numeric ppu                   "0009. Nullable numeric(24,6), CHECK >= 0. SAF-T ppu, VAT-inclusive unit price (D-414)"
+        text    art_group_id          "0010. Nullable, CHECK G + 32 hex. SAF-T artGroupID, pointer to basics type 04 (D-161)"
+        numeric ppu                   "0010. Nullable numeric(24,6), CHECK >= 0. SAF-T ppu, VAT-inclusive unit price (D-414)"
     }
 
     TRANSACTION_PAYMENT {
@@ -237,9 +241,9 @@ table, column or foreign key: `journal_event.saft_event_type` becomes **`NOT NUL
 is M 1..1). The migration refuses a journal that already holds a NULL there and never backfills. Proved in
 `tests/db/migration-saft-event-type.test.ts`.
 
-### What migration `0009` changed on these tables
+### What migration `0010` changed on these tables
 
-`db/migrations/0009_transaction_line_art_group_ppu.sql` (item 4, build unit U-K6, SPEC AC-13) adds no table and
+`db/migrations/0010_transaction_line_art_group_ppu.sql` (item 4, build unit U-K6, SPEC AC-13) adds no table and
 no foreign key. It adds two **nullable** columns to `transaction_line`, with no backfill: `art_group_id`
 (`CHECK ~ '^G[0-9a-f]{32}$'`, mirroring `catalogue_category.art_group_id`; SAF-T `ctLine/artGroupID`, a pointer
 to a `basics` type 04 row, D-161) and `ppu` (`numeric(24,6)`, `CHECK >= 0`; SAF-T `ctLine/ppu`, the
@@ -277,11 +281,15 @@ erDiagram
     }
 
     EMPLOYEE {
-        uuid        id         PK ""
-        uuid        company_id FK ""
-        text        emp_id        "SAF-T empID. One of the 11 signed fields. UNIQUE(company_id, emp_id). Field-safe CHECK since 0002 §7"
-        text        name          "nullable - see the SAF-T employee gap"
-        timestamptz created_at    ""
+        uuid        id             PK "immutable (employee master-data trigger)"
+        uuid        company_id     FK "immutable"
+        text        emp_id            "SAF-T empID. One of the 11 signed fields. UNIQUE(company_id, emp_id). Field-safe CHECK since 0002 §7. Immutable"
+        text        name              "nullable. DEPRECATED - never written by src/staff, immutable, not UPDATE-able by pos_app (D-454)"
+        timestamptz created_at        "SAF-T dateOfEntry/timeOfEntry, rendered Europe/Copenhagen (D-450). Immutable"
+        text        first_name        "SAF-T firstName (String50). NOT NULL, no default. CHECK 1..50 chars"
+        text        sur_name          "SAF-T surName (String100). NOT NULL, no default. CHECK 1..100 chars"
+        text        role              "NOT NULL DEFAULT staff. CHECK staff or manager. A label only, authorises nothing (D-452)"
+        timestamptz deactivated_at    "nullable. One-way - set once, never cleared or moved (D-453, D-463)"
     }
 
     SIGNING_KEY {
@@ -392,6 +400,17 @@ erDiagram
 **`cash_register` carries two identifiers and they are never collapsed** (J-06 (a) and (b)).
 `register_id` is signed; `system_serial_number` is not. Two values, two obligations, two lifetimes.
 
+**The employee master data (item 5, build unit S-U1a).** `db/migrations/0009_employee_master_data.sql`
+adds `first_name` and `sur_name` (NOT NULL, no default: a database already holding an employee row refuses
+the migration rather than receive a fabricated name, D-451), `role` (`staff` | `manager`, default `staff`,
+a label only until the PIN/authority design is approved) and `deactivated_at` (D-453; the application never
+deletes an employee). `created_at` is the SAF-T entry instant (D-450). An `ENABLE ALWAYS` trigger,
+`employee_immutable_columns`, refuses any change to `id`, `company_id`, `emp_id`, `created_at` or the
+deprecated `name`, and any change to a non-NULL `deactivated_at` (D-463). `pos_app`'s UPDATE on `employee`
+is column-level: `first_name`, `sur_name`, `role`, `deactivated_at` only (D-455). On Postgres the identity
+columns are therefore refused to `pos_app` by privilege; on a PGlite till by the trigger only, which the
+single superuser can drop (D-186). No relationship moves.
+
 **The SAF-T master data (item 16, build unit S-U-A).** `db/migrations/0006_saft_master_data.sql` adds
 one nullable column, `company.tax_registration_country`, and five tables: `company_address`,
 `location_address`, `fiscal_year`, `accounting_period` and `saft_basic` (decisions D-302…D-305). They hold
@@ -474,12 +493,12 @@ create, and no others.
 | `proj_register_day_totals` | — (derived) | AC-2 |
 | `proj_tender_totals` | — (derived) | AC-2, **J-21** |
 | `proj_seller_totals` | — (derived) | AC-2, **J-25** |
-| `catalogue_category` | `basics` type 04 row, pointed at by `ctLine/artGroupID` (`art_group_id`; on the line as `transaction_line.art_group_id` since `0009`, D-161) | item 3 AC-1, AC-9, AC-11 |
+| `catalogue_category` | `basics` type 04 row, pointed at by `ctLine/artGroupID` (`art_group_id`; on the line as `transaction_line.art_group_id` since `0010`, D-161) | item 3 AC-1, AC-9, AC-11 |
 | `catalogue_product` | — (owner-facing grouping; its name is the first part of `artDesc`) | item 3 AC-2, AC-10, AC-11 |
 | `catalogue_option_axis` | — (catalogue data) | item 3 AC-3 |
 | `catalogue_axis_value` | — (catalogue data; the rest of a variant's `artDesc`) | item 3 AC-3 |
 | `catalogue_variant` | `company/articles/article` (`artID`) and `ctLine/artID`; `articles` is emitted by item 16 | item 3 AC-3, AC-9, AC-10 |
-| `catalogue_variant_price` | source of `ctLine/ppu` (on the line as `transaction_line.ppu` since `0009`, D-414) | item 3 AC-7, AC-8 |
+| `catalogue_variant_price` | source of `ctLine/ppu` (on the line as `transaction_line.ppu` since `0010`, D-414) | item 3 AC-7, AC-8 |
 | `catalogue_modifier_group` | — (catalogue data) | item 3 AC-4 |
 | `catalogue_modifier_option` | `company/articles/article` (`artID`) and the option line's `ctLine/artID` (D-160) | item 3 AC-5, AC-9 |
 | `catalogue_option_price` | — (source of the option line's `lineAmntIn`) | item 3 AC-5, AC-8 |
@@ -513,7 +532,9 @@ Named so the gap is visible rather than discovered:
   `articles` exists (§7: `catalogue_variant.art_id` and `catalogue_modifier_option.art_id`, item 3);
   reading it into the export is item 16's adapter A-U-1. `vatCodeDetails` is writer-synthesised from
   the lines' tax rules (D-199). The rest are recorded in the sufficiency proof with their dispositions.
-* **No employee first name, surname or entry timestamp** (F-6) — item 5's, with an S-3 check first.
+* **No employee names in an export yet** (F-6). Since item 5's S-U1a the columns exist (§3); the export
+  does not read them until lane saft's S-U-5, and the first real employee record waits on the human's S-3
+  (D-196).
 * **No backup posture, and no GRANTs or role separation on PGlite tills** — SPEC **O-4**'s remaining
   residue (bogføringsloven § 15 nr. 1–2), sequenced before Milestone 1 exits. For the protected set
   above: **Postgres (CI today; any future server deployment):** the application connects as `pos_app`, which holds only `SELECT, INSERT` on the five journal tables, so UPDATE/DELETE/TRUNCATE are refused by privilege (`42501`) before the `ENABLE ALWAYS` triggers (migration `0003`, `P0001`) are reached. Those triggers refuse every principal that does hold the privilege. `pos_app` is neither owner nor superuser, so it cannot disable or drop the triggers, replace the function, drop the tables or set `session_replication_role`, and the app refuses to start as the owner or a superuser. **Still able to bypass:** the owner role `pos_owner` (through the migration login) and any superuser. That is credential custody and operations (bogføringsloven § 15 nr. 1–2), not a database setting. **PGlite offline tills:** the database is single-user and that user is a superuser, so role separation cannot apply. The control there is the O-4 triggers plus **detection** by the signature chain and receipt digest. That is a stated temporary control (D-186), not prevention. O-4 on the till is "partially closed by a temporary control", never "closed", until item 13 and the Danish-advisor question (with U15) answer it. The function and the ten triggers (`<table>_append_only_row` /
@@ -722,8 +743,12 @@ same commit. Brought up to
 `db/migrations/0008_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6, lane `saft`,
 2026-10-04): `journal_event.saft_event_type` noted NOT NULL in §2's diagram and in the `0008` change note; no
 table, column or relationship moved, the count stays at 31 and the diagram pin at five. Brought up to
-`db/migrations/0009_transaction_line_art_group_ppu.sql` (item 4, build unit U-K6, lane `checkout`, 2026-10-10;
+`db/migrations/0009_employee_master_data.sql` (item 5, build unit S-U1a, lane `staff`, 2026-10-10; numbered at
+merge, LANES R-2): four `employee` columns drawn in §3's `EMPLOYEE` block with the immutability annotations,
+§3's employee paragraph and §6's F-6 bullet rewritten; no table or relationship moved, the count stays at 31
+and the diagram pin at five. Brought up to
+`db/migrations/0010_transaction_line_art_group_ppu.sql` (item 4, build unit U-K6, lane `checkout`, 2026-10-10;
 numbered at merge, LANES R-2): `transaction_line.art_group_id` and `transaction_line.ppu` drawn in §2 with a
-`0009` change note; no table or relationship moved, the count stays at 31 and the diagram pin at five. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
+`0010` change note; no table or relationship moved, the count stays at 31 and the diagram pin at five. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
 (`tools/authority/saf-t.zip`, read 2026-09-05) and **technical description v1.5.3** (March 2025,
 `tools/authority/technical-description-v153.pdf`, read 2026-09-05 with `pdftotext -raw`).

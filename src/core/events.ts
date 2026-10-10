@@ -54,7 +54,7 @@ import { assertTaxRuleV1, type TaxRuleV1 } from './tax';
  * The two are deliberately the same number: a reader holding only the row can tell which validator
  * to run without parsing the `jsonb` first.
  *
- * **Version 2** (item 4, U-K6, contract 1.14.0; D-161, D-414) is version 1 plus two OPTIONAL keys per
+ * **Version 2** (item 4, U-K6, contract 1.16.0; D-161, D-414) is version 1 plus two OPTIONAL keys per
  * line, `artGroupId` and `ppu`. Nothing else differs. Version 1 is still READ: every event written
  * before it validates and replays unchanged ({@link assertTransactionPayload}), and a version-1
  * payload carrying either new key is refused, because version 1 is closed.
@@ -117,7 +117,7 @@ const MAX = {
 const CANONICAL_NR = /^[1-9][0-9]*$/;
 /** SAF-T `Amount6decimals` as `numeric(24,6)` renders it. A STRING, never a number (C7). */
 const QUANTITY_TEXT = /^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,6})?$/;
-/** `0009`'s CHECK on `transaction_line.art_group_id`, mirroring `0005`'s on the category (D-161). */
+/** `0010`'s CHECK on `transaction_line.art_group_id`, mirroring `0005`'s on the category (D-161). */
 const ART_GROUP_ID_TEXT = /^G[0-9a-f]{32}$/;
 const DATE_TEXT = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_TEXT = /^\d{2}:\d{2}:\d{2}$/;
@@ -479,7 +479,7 @@ function line(value: unknown, field: string, version: TransactionPayloadSchemaVe
   }
   put(out, 'qnt', qnt);
   if (version === 2) {
-    // Mirrored from `0009`'s CHECKs, never tightened (see MAX): a value refused here but accepted by
+    // Mirrored from `0010`'s CHECKs, never tightened (see MAX): a value refused here but accepted by
     // the column would make a lawful sale unfinalisable, and the reverse would fail after the render.
     const artGroupId = optionalText(row['artGroupId'], `${field}.artGroupId`, MAX.artGroupId);
     if (artGroupId !== undefined && !ART_GROUP_ID_TEXT.test(artGroupId)) {

@@ -1,5 +1,5 @@
 -- ============================================================================
--- 0009_transaction_line_art_group_ppu.sql — item 4 (checkout), build unit U-K6.
+-- 0010_transaction_line_art_group_ppu.sql — item 4 (checkout), build unit U-K6.
 --
 -- Frozen spec: `.planning/checkout/PLAN.md` §3 U-K6 (SPEC AC-13; decisions D-161, D-407, D-414).
 --
@@ -14,14 +14,14 @@
 --    holds exactly. `numeric` is EXACT and is read into TypeScript as a STRING, never a number (C7),
 --    the same as `qnt`. Unsigned for the same reason every amount is (P-D7): the sign is `amnt_tp`.
 --
--- NUMBERED `0009` AT MERGE (LANES R-2). The driver renumbers it at integration if another migration
+-- NUMBERED `0010` AT MERGE (LANES R-2). The driver renumbers it at integration if another migration
 -- lands first. A renumber touches EVERY one of these sites, and nothing else:
 --   1. this file's name and line 2 of this header;
 --   2. `tests/db/migrate.test.ts`: the version in BOTH applied lists and the `schema_migrations` count;
 --   3. `tests/db/role-separation.test.ts`: 7d's `schema_migrations` count;
---   4. `docs/ERD.md`: the header's "checked against" line, the `0009` change note, the two column
+--   4. `docs/ERD.md`: the header's "checked against" line, the `0010` change note, the two column
 --      comments on `TRANSACTION_LINE`, and the Provenance paragraph;
---   5. `docs/CONTRACT.md`: the "In code" list, the §3 `transaction_line` row and the 1.14.0 paragraph;
+--   5. `docs/CONTRACT.md`: the "In code" list, the §3 `transaction_line` row and the 1.16.0 paragraph;
 --   6. `docs/SAFT-SUFFICIENCY.md`: `ctLine` rows 4 and 10.
 --   Re-grep for every pin of the old number and of the migration count; do not trust this list alone.
 --

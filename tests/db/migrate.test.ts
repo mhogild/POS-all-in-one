@@ -134,7 +134,7 @@ async function seed(db: Db): Promise<void> {
     // The sample export's own registerID shape.
     [ID.register, ID.company, ID.location, '123.45678-A', 'SN-0001'],
   );
-  await db.query('INSERT INTO employee (id, company_id, emp_id) VALUES ($1, $2, $3)', [
+  await db.query(`INSERT INTO employee (id, company_id, emp_id, first_name, sur_name) VALUES ($1, $2, $3, 'Test', 'Medarbejder-' || $3::text)`, [
     ID.employee,
     ID.company,
     '1002',
@@ -253,7 +253,8 @@ describe('0001_event_core', () => {
       { version: '0006_saft_master_data', skipped: false },
       { version: '0007_catalogue_presentation', skipped: false },
       { version: '0008_journal_event_saft_event_type_not_null', skipped: false },
-      { version: '0009_transaction_line_art_group_ppu', skipped: false },
+      { version: '0009_employee_master_data', skipped: false },
+      { version: '0010_transaction_line_art_group_ppu', skipped: false },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
   });
@@ -271,11 +272,12 @@ describe('0001_event_core', () => {
       { version: '0006_saft_master_data', skipped: true },
       { version: '0007_catalogue_presentation', skipped: true },
       { version: '0008_journal_event_saft_event_type_not_null', skipped: true },
-      { version: '0009_transaction_line_art_group_ppu', skipped: true },
+      { version: '0009_employee_master_data', skipped: true },
+      { version: '0010_transaction_line_art_group_ppu', skipped: true },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
     const recorded = await db.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations');
-    expect(recorded[0]?.n).toBe(9n);
+    expect(recorded[0]?.n).toBe(10n);
   });
 
   it('is idempotent as raw SQL too — applying the file twice by hand is safe', async () => {
@@ -313,7 +315,9 @@ describe('0001_event_core', () => {
         WHERE NOT t.tgisinternal AND n.nspname = 'public'
         ORDER BY t.tgname`,
     );
-    expect(triggers).toHaveLength(10);
+    // Ten journal triggers (0003) plus `employee_immutable_columns` (the employee master-data
+    // migration, item 5 S-U1a, D-463), every one ALWAYS-enabled.
+    expect(triggers).toHaveLength(11);
     expect(triggers.every((row) => row.tgenabled === 'A')).toBe(true);
   });
 
