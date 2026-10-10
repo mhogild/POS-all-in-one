@@ -5416,7 +5416,7 @@ proposed step (`npm ci --prefix apps/till/web && npm test --prefix apps/till/web
 billing returns, so the change can be proven by a real run rather than merged blind; until then the driver runs the web
 tests locally at each integration that touches `apps/till/`.
 **§1 note:** U-A1 is security-relevant code (PIN hashing) under the human's S-1 approval (D-229): it adds no caller,
-route or schema; production pepper custody stays S-2. U-K4a binds nothing to the network (an in-browser fake).
+route or schema; production pepper custody stays S-2. U-K4a binds only 127.0.0.1 dev/preview servers (strictPort); no API or sale-write server (an in-browser fake).
 **Because:** D-213 batching for disjoint units; a CI change should be proven by CI.
 **Alternative not taken:** editing the workflow now — it could not run, so it would be an unproven change to the gate.
 **Reversal cost:** cheap. **Confidence:** medium-high.
