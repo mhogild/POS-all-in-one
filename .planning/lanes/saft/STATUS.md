@@ -6,7 +6,7 @@
   - **P3-4 deferred nits**: merged (`81f9eba`, 1.13.0).
   - **Z-2 bookkeeper day-summary export core** (string only; writing or sending it is S-4) and **Z-3 range variant**: SPEC/PLAN addendum `255333a` (J-56…J-62, S5-15/16). Review READY-WITH-AMENDMENTS led to §10.10 ZB-1…ZB-10, which includes the 184-day cap; D-317 records the format (`accc4af`). **Z-2 READY** (`4dddf1c`, see below). **Z-3 READY** (`45585d2`, see below). Every D-230 unit is now READY or merged. Z-2 and Z-3 merged (`a122d3f`, 1.14.0). The next contract change is 1.15.0+.
 - **D-232 (driver, keep developing):**
-  - **P3-5 Z-3 nits** (`lane/saft-p35`, built on `lane/saft-z3` `45585d2`; it merges `main` once Z-3 lands). It moves `ZReportError` to `errors.ts` and adds a quoting-regression test. **Coder building.**
+  - **P3-5 Z-3 nits**: **READY** (`5438925`, see below).
   - **O-1 item 13 groundwork: offline numbering and signing.** RESEARCH and PLAN are being written in `.planning/offline-numbering/`. They end in spike units, and spike 1 is built after one review. Covers U7, D-186 and O-4's PGlite-till question; S-5 readings go to the advisor list (S5-17 onward).
   - **S-U-5** jumps the queue as soon as `staff`'s employee schema is on `main`.
   - Still deferred: Z-2's token-ban widening (`eval`, `Function(`, `globalThis[...]`).
@@ -49,7 +49,22 @@
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
-None. Z-2 and Z-3 merged to `main` `a122d3f` (1.14.0, D-231).
+- **P3-5: Z-3 deferred nits (D-232)**: branch `lane/saft-p35`, head **`5438925`**, pushed. Unit commit `5c02fc7` and a clean merge of `main` `a122d3f`.
+  - **What it changes:**
+    - `ZReportError` and `ZReportErrorCode` move to a new `src/reports/errors.ts`. `z-report.ts` re-exports both, so the public surface is unchanged and the `dates.ts` ↔ `z-report.ts` cycle is gone.
+    - A new quoting-regression test in `tests/reports/z-range.test.ts`: on day 2 of a range, the keys `a;b`, `say "hi"` and `=1+1;"x"` must survive the join.
+  - **Contract:** no change and no version bump. CONTRACT does not name the defining file.
+  - **CI: blocked by billing. Local PGlite green on `5438925`; no real CI.** **PG17-unproven** (R-4a).
+    - Coder: tsc 0, lint 0, 91/91.
+    - Verifier: z-range 18/0.
+  - **Review:** `agent-team:code-reviewer` **APPROVE**, no blocking findings. Optional nits deferred:
+    - (3) list `'errors.ts'` in `reports-boundary.test.ts:75`'s `arrayContaining`. The directory scan already covers the file.
+    - (4) a CR/LF key in the join test. The lead judges this unneeded: the join cuts each later block at its first CRLF, which always ends the fixed header (column names, no CRLF). A CRLF inside a quoted cell can only come after that point.
+  - **Verify:** `agent-team:verifier` **PASS 4/4**.
+    - `instanceof ZReportError` (imported from `index.ts`) holds for refusals from all three modules.
+    - The import graph is acyclic.
+    - On real PGlite, `finaliseSale` accepted payment type `p;"q"` and vatCode `V;"1"`. The range CSV parses in Python as 22 rows × 11 cells, and the keys decode exactly.
+    - Not proven: PG17.
 
 ## For the driver
 - **When CI returns (B-saft-3):** re-run CI on `main` and confirm on the Postgres leg as `pos_app`: `migration-saft-event-type` (0008 refusal + 23502), `end-to-end-catalogue-articles` (incl. D-312's removal option), and gate B on all three files. Until then S-U-6-on-`main` is PG17-unproven, not passed.
