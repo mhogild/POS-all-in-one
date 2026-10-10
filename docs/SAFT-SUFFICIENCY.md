@@ -191,7 +191,7 @@ mandatory when the transaction relates to articles, optional only when `predefin
 | 14 | `projID` | `IdentificationString36` | O | `0..1` | GAP — project accounting; deferred → unscheduled |
 | 15 | `empID` | `IdentificationString36` | O | `0..1` | GAP — per-line seller attribution; deferred → item 5 |
 | 16 | `lineAmntInAccID` | `IdentificationString36` | O | `0..1` | GAP — no general ledger; deferred → unscheduled |
-| 17 | `cashTransLineDescr` | `String9999` | O | `0..1` | GAP — free-text line note; deferred → item 4 |
+| 17 | `cashTransLineDescr` | `String9999` | O | `0..1` | `transaction_line.description` — **emitted when present**, verbatim; NULL omits it, with no fallback (item 16 P3-2, J-44) |
 | 18 | `lineDate` | `xsd:date` | O | `0..1` | GAP — per-line date; deferred → unscheduled |
 | 19 | `lineTime` | `xsd:time` | O | `0..1` | GAP — per-line time; deferred → unscheduled |
 | 20 | `vat` | `<structure>` | O | `0..1` | `transaction_line.tax_rule` — **the rule as applied, on the line** (AC-3, C7, R-10). ⚠️ shape not pinned: residue **R-A** |
