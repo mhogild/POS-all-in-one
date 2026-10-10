@@ -63,9 +63,14 @@ participants, and recruiting them is S-3.
    first line, `sale.line_added` per line added, and `sale.discontinued` when an order with lines is
    cleared. The payload shapes are pinned in PLAN as a contract delta (D-406).
 6. **Receipt.** The `rendered_receipt` bytes from finalisation are shown on screen. The receipt is
-   deterministic and re-derivable from the journal. Printing is item 12.
-7. **Till UI** in a new app, `apps/till/`. It uses Variant A (configure, then commit; D-401), applies
-   FINDINGS' four must-fixes, and keeps D-a10 (no confirm modal), D-a11 (no tender preselected) and
+   deterministic and re-derivable from the journal. Printing is item 12. The seller is shown by
+   **name + CVR** under the recorded FIELD-CONTRACT R-02 relaxation. The address is not printed: it
+   exists (migration `0006`, `company_address`/`location_address`, docs/ERD.md:495), but only as a
+   current row that is not in the signed payload (§5 Q3, D-420). Lines are listed in sale order; the
+   journal has no modifier→drink link (SUMMARY §6 hand-off (f), accepted for item 4).
+7. **Till UI** in a new app, `apps/till/`. It uses Variant A (configure, then commit; D-401). It applies
+   FINDINGS' **must-fixes 1–2** (label breaks, blocked-tap feedback); must-fixes 3–4 apply only to the
+   prototype or to Variant B. It keeps D-a10 (no confirm modal), D-a11 (no tender preselected) and
    D-a12 (the locked state persists until "Næste ordre"). The UI is in Danish. `apps/checkout-proto/`
    is not edited.
 8. **`artGroupID` / `ppu` on `transaction_line`** (D-161 hand-off): migration, payload v2 and a
@@ -76,7 +81,9 @@ participants, and recruiting them is S-3.
   item 5). The locked screen has **no** void control.
 - Real terminals, providers and money (item 10, S-3). Automatic card capture (J-15).
 - Choosing or setting the employee in any UI. Employee attribution comes from a process-level fixture
-  `empId` (D-405) until item 5's S-1 design is approved, and nothing presents it as authenticated.
+  `empId` (D-405) until item 5's S-1 design is approved. The renderer prints it as "Ekspedient: <empId>"
+  (render.ts:1326), so the fixture value is obviously not a real person (`TEST-FIXTURE`). Nothing
+  presents it as authenticated.
 - Split tenders and tabs (item 6). One customer tender per sale, plus an optional rounding tender.
 - Training mode UI. `trainingId` is stated `false` by the service (D-405).
 - The full-invoice path for business buyers above DKK 3,000 (R-07, R-08): unscheduled, and named here
@@ -101,36 +108,42 @@ it is wired.
   passes §7.11 at qty 50 × 9,99 kr. An option line's description equals `receiptName`.
 - **AC-4 (T)** A sparse variant tuple, and a required 1/1 group with no default left untouched, cannot
   be added. The service refuses both with a named error (hand-off d/e).
-- **AC-5 (T) Cash.** Given ≥ due is accepted, and change = given − due. Given < due is refused. The
-  given amount and the change are **not persisted** (D-403). A due of 47,25 paid in cash records cash
-  47,00 + rounding 0,25; Σ tenders = 47,25.
+- **AC-5 (T) Cash.** Payable = roundDown50(due), i.e. the due rounded down to a multiple of 50 øre.
+  Given ≥ payable is accepted, and change = given − payable. Given < payable is refused. The given
+  amount and the change are **not persisted** (D-403). A due of 47,25 paid in cash records cash
+  47,00 + rounding 0,25; Σ tenders = 47,25. **A card tender is never rounded.**
 - **AC-6 (T) Manual card.** A card tender requires an explicit `approved` confirmation. A declined
   confirmation finalises nothing and draws no number. The `PaymentPort` type has no field that can hold
-  card data, and a test asserts the shape.
+  card data, and a test asserts the shape. On the manual-card path the external reference is
+  **unset** (no `digital_payment_ref`), and the UI offers **no text input** for it. Both are asserted.
 - **AC-7 (T) Idempotent finalise.** Submitting the same order twice (a double tap or a retry) yields one
   sale and one `nr`, and the second call returns the first result.
 - **AC-8 (T) J-01/J-05.** The first line writes `sale.started`. Each add writes `sale.line_added`.
   "Ryd ordre" with lines writes `sale.discontinued` and no transaction. A finalised sale's `started_at`
   equals its `sale.started` instant.
 - **AC-9 (T)** The receipt for a finalised sale shows every R-row the renderer implements: issue date
-  (R-01), seller name and CVR (R-02, address excepted: §5 Q3), each line with quantity and description
+  (R-01), seller name and CVR (R-02 relaxation; address not printed until §5 Q3, D-420), each line with quantity and description
   (R-03), the total and the VAT block (R-04/R-05), and the tender. The test asserts each field's
   presence on a 3-line, 2-modifier fixture.
 - **AC-10 (T) Boundary.** No module under `src/checkout/` or `apps/till/` imports `recordCorrection`
   or a void path. The D-107 scan and route-table test are extended to cover both.
-- **AC-11 (B)** In a real browser at 1180 × 820 and at 1024 × 768, a staff user rings O2 (size + milk)
+- **AC-11 (B) — blocked on S-1 Q1** (needs the wired route). In a real browser at 1180 × 820 and at 1024 × 768, a staff user rings O2 (size + milk)
   and O8 (qty 3 + modifiers across 3 categories) from SESSION-KIT, pays cash for one and card for the
   other, and sees the locked state and the receipt for each. The receipt matches the journal row.
-- **AC-12 (B)** FINDINGS must-fixes, checked in the browser: no tile label breaks mid-word at
+- **AC-12 (B)** Runs on the till UI over the in-process fake, so it is not blocked by Q1. FINDINGS
+  must-fixes 1–2 plus D-a11/D-a12, checked in the browser: no tile label breaks mid-word at
   1024 × 768; a tap blocked while the sheet is open gives visible feedback; no tender is preselected,
   and "Afslut salg" stays disabled until one is chosen; after finalising, a tap on a line or tile changes
   nothing and shows the locked message.
 - **AC-13 (T)** Payload v2 and the migration land `artGroupID` and `ppu` on new lines. Version-1 events
-  still validate and replay unchanged. New columns have a grants block and a `PRIVILEGE_MATRIX` entry.
+  still validate and replay unchanged. The role-separation suite passes. Any new relation gets a grants
+  block and a `PRIVILEGE_MATRIX` entry.
 
 **Later (polish, not ACs):** FINDINGS' nice-to-haves (a wider option column, larger headings, toasts
 anchored to the tapped column, a solid empty panel, a bigger ✓), quick-cash denomination buttons
 beyond "exact" plus a keypad, a "line N" label in the editor, and colour tokens beyond a default.
+**Deferred:** a journal link from a modifier line to its drink line (SUMMARY §6 hand-off (f)). The
+receipt lists lines in sale order meanwhile.
 
 ## 5. Open questions
 
@@ -143,21 +156,28 @@ beyond "exact" plus a keypad, a "line N" label in the editor, and colour tokens 
 - **Q2, S-5: cash rounding.** Does Danish practice require *symmetric* rounding to the nearest 50 øre?
   If it does, which VAT treatment does a round-up line carry (CONTRACT §7.8 left this to item 4 "with a
   source")? Interim: round down only, as a tender, which carries no VAT reading (D-402).
-- **Q3, S-5: seller address on a kassebon (R-02).** The renderer cannot show an address because no
-  schema column holds one (a U-5 finding). FIELD-CONTRACT's recorded relaxation lets a kassebon show
-  "either the name or the CVR". Whether that relieves the address is not recorded, and the team does not
-  read it. The receipt shows name + CVR meanwhile.
+- **Q3, S-5: seller address on a kassebon (R-02).** The address now exists: migration `0006` added
+  `company_address`/`location_address` (docs/ERD.md:495; the comment at src/receipt/render.ts:115 is
+  stale). But it is held as a current row (`archived_at`, no validity dates) and is not in the signed
+  payload. Rendering it would therefore need a snapshot in the payload, or the receipt would not be
+  re-derivable as issued (R-10). FIELD-CONTRACT's recorded relaxation lets a kassebon show "either the
+  name or the CVR". Whether that relieves the address is not recorded, and the team does not read it.
+  Meanwhile the receipt prints name + CVR, and the address snapshot is deferred until Q3 is answered
+  (D-420).
 - **Q4, S-5: pre-finalisation edits.** Does § 64 nr. 1's "every action" reach line removals or quantity
   changes before finalising? No event type exists for them, and an eleventh type would be a migration.
   Interim: J-01's recorded reading (D-406).
 - **Q5, S-3: KR1.1/KR1.2 measurement.** A built-till round with real baristas, plus the still-unrun
-  prototype round (UQ-1/UQ-2). Both belong to the human.
+  prototype round (UQ-1/UQ-2). Both belong to the human. The measurement round runs only on a
+  **disposable, non-production dataset, never on a live café journal**. This matters because session
+  sales are recorded with `trainingId = false` (D-405).
 - Inherited and unchanged: Q-S5-1…3 (0 % lines, journalling price changes, modifier VAT), U15, O-4.
 
 **Decided by the team (logged in §7):** the Variant A pattern (D-401), rounding (D-402), not
 persisting the cash given (D-403), the manual-card port shape (D-404), the fixture employee and the
 training flag (D-405), pre-finalisation events (D-406), sequencing `artGroupID`/`ppu` (D-407), copying
-code from the prototype (D-408), and the KR instrument (D-409). PLAN decides whether `ppu` includes VAT
+code from the prototype (D-408), the KR instrument (D-409), and not snapshotting the seller address
+(D-420). PLAN decides whether `ppu` includes VAT
 (D-161), the `paymentType` pointer values, and the event payload shapes.
 
 ## 6. Definition of Ready (asserted item by item; tech-lead verifies)
@@ -171,7 +191,7 @@ code from the prototype (D-408), and the KR instrument (D-409). PLAN decides whe
    (merged), lane `staff`'s `empId` parameter (not needed; the fixture stands in), and S-1 Q1 for the
    wiring unit only. ✔
 
-## 7. Decisions to log (drafts for D-400…D-409)
+## 7. Decisions to log (drafts for D-400…D-409, plus D-420)
 
 | ID | Title | Decision | Why | Alternative not taken | Reversal cost | Confidence |
 |---|---|---|---|---|---|---|
@@ -179,9 +199,10 @@ code from the prototype (D-408), and the KR instrument (D-409). PLAN decides whe
 | D-401 | Till pattern = Variant A | Configure, then commit, in a sheet, with the must-fixes applied. | Handles 0..3 axes and sparse grids as the catalogue built them, with no catalogue change. B's advantage is a heuristic tap count, and B needs `inlineVariantGroupId`, deferred until after UQ-1. | Variant B (fewer taps, unproven accuracy per H2). | Medium: UI only, the service is pattern-agnostic | Medium-low |
 | D-402 | Cash rounding: down only, as a tender | Round the cash due down to 50 øre. The forgiven øre form a rounding tender. | Encodable under CONTRACT §7.8 with no VAT reading; favours the customer. | Symmetric rounding with a round-up line (needs a VAT reading, S-5 Q2). | Low: additive once Q2 is answered | Medium-low |
 | D-403 | Cash given and change not persisted | Shown on screen only, never stored anywhere. | Payload v1 is closed, and J-16 forbids storing transaction data outside the journal. | A payload v2 field. | Low | High |
-| D-404 | PaymentPort shape; manual card | The port returns `approved`/`declined` plus an optional reference. Manual card = an explicit staff confirmation; there are no card-data fields. | Item 10 then plugs in rather than redesigning. No PCI scope is created. | A free-text card reference (invites PAN entry). | Medium: the port is a seam | Medium-high |
-| D-405 | Fixture employee; training flag false | The service takes `empId` from process config (a test fixture), not from the UI. `trainingId` is stated `false`. | `empID` is mandatory and signed (J-07). BRIEF forbids UI attribution before item 5. | A UI picker (S-1). | Low | High |
+| D-404 | PaymentPort shape; manual card | The port returns `approved`/`declined` plus an optional external reference. **Only item 10's terminal implementation sets the reference.** Manual card = an explicit staff confirmation: it leaves the reference unset, offers no text input, and has no card-data fields (AC-6). | Item 10 then plugs in rather than redesigning. No PCI scope is created. | A free-text card reference (invites PAN entry). | Medium: the port is a seam | Medium-high |
+| D-405 | Fixture employee; training flag false | The service takes `empId` from process config, not from the UI. The value is an obviously non-real fixture (`TEST-FIXTURE`, printed as "Ekspedient: TEST-FIXTURE"), never presented as authenticated. `trainingId` is stated `false`. | `empID` is mandatory and signed (J-07). BRIEF forbids UI attribution before item 5. | A UI picker (S-1). | Low | High |
 | D-406 | Pre-finalisation journalling | `sale.started`, `sale.line_added` and `sale.discontinued` per J-01's recorded reading. Line edits and removals are not journalled until S-5 Q4 is answered. | Builds on the recorded reading, with no new legal reading. | A new event type now (a migration on an unanswered question). | Medium: pre-answer edit history is unrecoverable if the answer is "yes" | Medium |
 | D-407 | `artGroupID`/`ppu` as the last unit | Lands in item 4 (D-161), after the sellable path. | It is owed, but it does not gate a sale. Payload v2 is a self-contained unit. | Handing it to saft (D-161 assigned it here). | Low | High |
 | D-408 | `apps/till` is new; the prototype is copied, not promoted | Layout and CSS may be copied. Facilitator, log and void-mock code are not carried. `checkout-proto` stays the record. | D-a19: promotion must be logged; this logs a copy instead. | Promoting `checkout-proto` in place. | Low | High |
-| D-409 | KR instrument = the journal | KR1.1 runs from `started_at` to `finalised_at`. KR1.2 compares journal lines and tenders with the script key. | No second data store (J-16), and the data exists by construction. | A client telemetry log. | Low | Medium (the interval start is offset by up to one tap) |
+| D-409 | KR instrument = the journal | KR1.1 runs from `started_at` to `finalised_at`. KR1.2 compares journal lines and tenders with the script key. The round runs only on a disposable, non-production dataset, never on a live café journal (`trainingId = false`). | No second data store (J-16), and the data exists by construction. | A client telemetry log. | Low | Medium (the interval start is offset by up to one tap) |
+| D-420 | Seller address not snapshotted until S-5 Q3 | The receipt prints name + CVR under the recorded R-02 relaxation. The `0006` address (a current row, not in the signed payload) is not rendered, and its snapshot is deferred until Q3 is answered. | Rendering a mutable row would break R-10 re-derivability. Snapshotting it needs a payload change on an unanswered legal question. | Snapshot the address into payload v2 now. | Low-medium: additive payload field later; receipts issued before then lack it | Medium |
