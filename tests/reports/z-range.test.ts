@@ -155,6 +155,42 @@ describe('computeZReportRange / formatZRangeSummary', () => {
     await expect(computeZReportRange(failing, Q('2026-06-01', '2026-06-02'))).rejects.toBe(boom);
   });
 
+  it('P3-5: a day-2 cell that needs RFC 4180 quoting keeps range = joined day bodies, 11 cells a row', async () => {
+    const empty = await computeZReportRange(emptyDriver().db, Q('2026-06-01', '2026-06-02'));
+    const tender = (paymentType: string) => ({ paymentType, currency: 'DKK', sales: { count: 1, amountMinor: 100n },
+      returns: { count: 0, amountMinor: 0n }, net: { count: 1, amountMinor: 100n } });
+    const keys = ['a;b', 'say "hi"', '=1+1;"x"'];
+    const range = { ...empty, days: [empty.days[0]!, { ...empty.days[1]!, tenders: keys.map(tender) }] } as ZReportRange;
+
+    const csv = formatZRangeSummary(range);
+    const bodies = range.days.map((d) => formatZDaySummary(d).slice(`﻿${HEADER}\r\n`.length));
+    expect(bodies[1]).toContain('"a;b"');
+    expect(bodies[1]).toContain('"say ""hi"""');
+    expect(bodies[1]).toContain(`"'=1+1;""x"""`);
+    expect(csv).toBe(`﻿${HEADER}\r\n${bodies.join('')}`);
+
+    // Python csv.reader(delimiter=';', quotechar='"') semantics: every record has 11 cells.
+    const records: string[][] = [];
+    let cells: string[] = [];
+    let cell = '';
+    let quoted = false;
+    for (let i = 1; i < csv.length; i++) { // i = 1 skips the BOM
+      const c = csv[i]!;
+      if (quoted) {
+        if (c === '"' && csv[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') quoted = false; else cell += c;
+      } else if (c === '"') quoted = true;
+      else if (c === ';') { cells.push(cell); cell = ''; } else if (c === '\r' && csv[i + 1] === '\n') {
+        cells.push(cell); records.push(cells); cells = []; cell = ''; i++;
+      } else cell += c;
+    }
+    expect(quoted).toBe(false);
+    expect([cells, cell]).toEqual([[], '']); // ended on a CRLF
+    expect(records).toHaveLength(1 + 4 + 4 + 9); // header, two 4-row META blocks, 3 tenders x 3 sides
+    for (const r of records) expect(r, r.join('|')).toHaveLength(11);
+    expect(records.filter((r) => r[0] === 'TENDER').map((r) => r[5])).toEqual(
+      keys.flatMap((k) => [k, k, k]).map((k) => (k.startsWith('=') ? `'${k}` : k)));
+  });
+
   it('formatZRangeSummary refuses a range that is not provisional contentVersion 1', () => {
     const range = { provisional: false, contentVersion: 1, companyId: ID.company, cashRegisterId: ID.register,
       fromDate: '2026-06-01', toDate: '2026-06-01', days: [] } as unknown as ZReportRange;

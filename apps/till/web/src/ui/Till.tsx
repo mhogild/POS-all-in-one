@@ -1,0 +1,236 @@
+// The till's order-entry screen (U-K4a): category tabs, the product grid, Variant A's sheet (D-401)
+// and the basket. Layout and classes are the prototype's (D-408); every price shown for the order
+// comes from TillApi. Tender, finalise, the locked state and the receipt are U-K4b.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ApiErrorDto, OrderDto, TillApi, TillProductDto, TillViewDto } from '../../../shared/api';
+import { COPY } from '../copy';
+import { Basket } from './Basket';
+import { breakable, categoryStyle, formatKr } from './parts';
+import { Sheet } from './Sheet';
+import * as S from './sheet-model';
+
+const TOAST_MS = 2500;
+type Toast = { text: string; nonce: number };
+type Load = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; view: TillViewDto };
+
+const isApiError = (e: unknown): e is ApiErrorDto => typeof e === 'object' && e !== null && 'messageDa' in e;
+
+export function Till({ api }: { api: TillApi }) {
+  const [load, setLoad] = useState<Load>({ kind: 'loading' });
+  const [order, setOrder] = useState<OrderDto | null>(null);
+  const [cat, setCat] = useState(0);
+  const [sheet, setSheet] = useState<S.SheetState | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [nudge, setNudge] = useState(0);
+  const [shake, setShake] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false); // the synchronous guard; `busy` is its rendered twin
+  const opener = useRef<HTMLElement | null>(null);
+  const nonce = useRef(0);
+
+  // Review S5: when the sheet closes, focus returns to the tile or line that opened it (if still there).
+  const sheetOpen = sheet !== null;
+  useEffect(() => {
+    if (sheetOpen) return;
+    const el = opener.current;
+    opener.current = null;
+    if (el?.isConnected) el.focus();
+  }, [sheetOpen]);
+
+  const fetchAll = useCallback(() => {
+    setLoad({ kind: 'loading' });
+    Promise.all([api.view(), api.order()]).then(
+      ([view, o]) => {
+        setOrder(o);
+        setLoad({ kind: 'ready', view });
+      },
+      () => setLoad({ kind: 'failed' }),
+    );
+  }, [api]);
+  useEffect(fetchAll, [fetchAll]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const h = window.setTimeout(() => setToast((t) => (t?.nonce === toast.nonce ? null : t)), TOAST_MS);
+    return () => window.clearTimeout(h);
+  }, [toast]);
+
+  const say = (text: string) => setToast({ text, nonce: ++nonce.current });
+
+  /** One API call at a time; a refusal is shown as the service's own Danish text. */
+  const run = async (fn: () => Promise<OrderDto>): Promise<boolean> => {
+    if (inFlight.current) return false;
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      setOrder(await fn());
+      return true;
+    } catch (e) {
+      say(isApiError(e) ? e.messageDa : COPY.genericError);
+      return false;
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  };
+
+  // FINDINGS must-fix 2: a tap blocked by the open sheet pulses its buttons and says why.
+  const blocked = () => {
+    setNudge((n) => n + 1);
+    say(COPY.toastSheetOpen);
+  };
+
+  if (load.kind !== 'ready' || !order) {
+    return (
+      <main className="till-status">
+        <h1 className="sr-only">{COPY.tillName}</h1>
+        {load.kind === 'failed' ? (
+          <div role="alert">
+            <p>{COPY.loadFailed}</p>
+            <button type="button" className="btn primary" onClick={fetchAll}>
+              {COPY.retry}
+            </button>
+          </div>
+        ) : (
+          <p role="status">{COPY.loading}</p>
+        )}
+      </main>
+    );
+  }
+
+  const { view } = load;
+  const products = new Map(view.categories.flatMap((c) => c.products.map((p) => [p.productId, p] as const)));
+  const catIndex = new Map(view.categories.map((c, i) => [c.categoryId, i]));
+  const tapTile = (p: TillProductDto, el: HTMLElement) => {
+    if (sheetOpen) return blocked();
+    if (p.available && (p.axes.length > 0 || p.modifierGroups.length > 0)) {
+      opener.current = el;
+      setNudge(0);
+      return setSheet(S.openForAdd(p));
+    }
+    // No choices to make (or unavailable: the service says why).
+    void run(() => api.addLine({ productId: p.productId, variantId: p.defaultVariantId, optionIds: S.selectedOptionIds(p, S.openForAdd(p)), quantity: 1 }));
+  };
+
+  const tapLine = (orderLineId: string, el: HTMLElement) => {
+    if (sheetOpen) return blocked();
+    const line = order.lines.find((l) => l.orderLineId === orderLineId);
+    const p = line && products.get(line.productId);
+    if (line && p) {
+      opener.current = el;
+      setNudge(0);
+      setSheet(S.openForEdit(p, line));
+    }
+  };
+
+  return (
+    <div className="till">
+      <header className="topbar">
+        <h1 className="brand-name">{COPY.tillName}</h1>
+      </header>
+      <main className="till-main">
+        <nav className={`tabs${sheetOpen ? ' locked' : ''}`} aria-label={COPY.categories}>
+          {view.categories.map((c, i) => (
+            <button
+              key={c.categoryId}
+              type="button"
+              className={`tab${i === cat ? ' on' : ''}`}
+              style={categoryStyle(i)}
+              aria-pressed={i === cat}
+              aria-disabled={sheetOpen}
+              onClick={() => (sheetOpen ? blocked() : setCat(i))}
+            >
+              {c.shortLabel ?? c.name}
+            </button>
+          ))}
+        </nav>
+
+        <section className={`grid${sheetOpen ? ' locked' : ''}`} aria-label={COPY.products}>
+          {(view.categories[cat]?.products ?? []).map((p) => (
+            <button
+              key={p.productId}
+              type="button"
+              className="tile"
+              style={categoryStyle(cat)}
+              aria-disabled={sheetOpen || !p.available}
+              data-testid="tile"
+              onClick={(e) => tapTile(p, e.currentTarget)}
+            >
+              <TileLabel text={p.shortLabel ?? p.name} />
+              <span className="tile-price num">{formatKr(p.basePriceInclMinor)}</span>
+            </button>
+          ))}
+        </section>
+
+        <section className="column" aria-label={COPY.options}>
+          {sheet ? (
+            <Sheet
+              product={products.get(sheet.productId)!}
+              state={sheet}
+              nudge={nudge}
+              busy={busy}
+              shake={shake}
+              onChange={setSheet}
+              onShake={setShake}
+              onBlocked={say}
+              onCancel={() => setSheet(null)}
+              onCommit={async (p, s) => {
+                const variantId = S.variantFor(p, s.axisValueIds)!.variantId;
+                const optionIds = S.selectedOptionIds(p, s);
+                const ok = await run(() => {
+                  if (s.mode === 'add') return api.addLine({ productId: p.productId, variantId, optionIds, quantity: s.quantity });
+                  const line = order.lines.find((l) => l.orderLineId === s.orderLineId)!;
+                  const change: { quantity?: number; variantId?: string; optionIds?: string[] } = {};
+                  if (s.quantity !== line.quantity) change.quantity = s.quantity;
+                  if (variantId !== line.variantId) change.variantId = variantId;
+                  if (optionIds.join() !== line.optionIds.join()) change.optionIds = optionIds;
+                  return Object.keys(change).length ? api.updateLine(line.orderLineId, change) : Promise.resolve(order);
+                });
+                // Review S4: close only the sheet this commit came from; a newer sheet stays open.
+                if (ok) setSheet((cur) => (cur === s ? null : cur));
+              }}
+              onRemove={async (s) => {
+                if (await run(() => api.removeLine(s.orderLineId!))) setSheet((cur) => (cur === s ? null : cur));
+              }}
+            />
+          ) : (
+            <div className="column-empty" />
+          )}
+        </section>
+
+        <Basket order={order} sheet={sheet} catIndex={catIndex} products={products} onLine={tapLine} onClear={() => (sheetOpen ? blocked() : void run(() => api.clear()))} />
+      </main>
+
+      {toast ? (
+        <div className="toast" role="status" key={toast.nonce}>
+          {toast.text}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The prototype's tile label: soft hyphens only (`hyphens: manual`), and a label that would need a
+ * third line, or overflow, drops one font step. Re-measured on resize.
+ */
+function TileLabel({ text }: { text: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      el.classList.remove('small');
+      const lines = () => Math.round(el.scrollHeight / parseFloat(getComputedStyle(el).lineHeight));
+      if (lines() > 2 || el.scrollWidth > el.clientWidth) el.classList.add('small');
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [text]);
+  return (
+    <span className="tile-label" ref={ref}>
+      {breakable(text)}
+    </span>
+  );
+}

@@ -970,6 +970,77 @@ Source: BRIEF-PHASE3 units 1–2; residue J-15 (STATUS). Short plan under the bu
 - **A9.** Only `cashTransaction/nr` is checked. The `nr` of `ctLine` and `payment` is out of scope.
 - **A10 (AC-16.31).** XSD position: after `lineAmntInAccID` and before `lineDate`. In what we emit, that is **after `amntTp`, before `vat`**.
 
+
+### 6.5 S-U-5 — employee names in the SAF-T export (amendment 2026-10-10, lane lead; decisions J-71…J-77)
+
+Source: D-196 and D-201. It is unblocked by staff S-U1a (`0009`, contract 1.15.0, D-232). The staff decisions it builds on are D-450 (entry instant = `employee.created_at`), D-451 (names NOT NULL, no backfill), D-453/D-463 (deactivation is one-way, never deleted) and D-462 (erasure versus retention is S-5). Short plan under D-227.
+
+#### 6.5.1 Facts checked (2026-10-10)
+- **`0009`** adds `first_name text NOT NULL` (1..50), `sur_name text NOT NULL` (1..100), `role` and `deactivated_at`. `employee.name` (from `0001`) is deprecated and never written (D-454).
+- **XSD v1.0.4 `employee`.** The sequence is `empID` (IdentificationString36), `dateOfEntry` (xsd:date), `timeOfEntry` (xsd:time), `firstName` (**String50**), `surName` (**String100**), then `employeeRole` 0..U (`roleType` String50, `roleTypeDesc` String100). The DB limits equal the XSD limits.
+- **The assembler** (`src/export/assemble.ts`) already:
+  - emits only employees referenced by the file's transactions, payments and events (`empIds`, D-196);
+  - refuses an unknown `empID` with `DANGLING_POINTER`;
+  - reports `F-6` for a referenced employee with no detail in `master.employees` (`:565-571`).
+- **`productionMasterData`** never reads the employee table today (`production-master-data.ts:16-24`), so F-6 is always reported in production.
+
+#### 6.5.2 Decisions
+| J | Decision | Why / alternative not taken | Conf. | Reversal |
+|---|---|---|---|---|
+| **J-71** | `productionMasterData` gains `employees: ReadonlyMap<empID, SaftEmployeeDetail>`. It selects **only** `emp_id`, `first_name`, `sur_name` and `created_at` of the export company's employees. It is read inside the export's existing read-only transaction, through a new internal reader in `src/export/` (narrow SELECT, parameterised by `company_id`). | **Not taken:** reading through staff's in-process API. S-U1b is not on `main`; switching the reader later is a one-file change. Also not taken: reading `employee.name`, which is deprecated. | high | low |
+| **J-72** | **Minimisation.** The file still carries only referenced employees, because the assembler's selection is unchanged. The reader may hold all of the company's employees in memory for one export, but nothing unreferenced reaches the string. An AC asserts that an unreferenced employee's names never appear in the XML. | D-196 governs what is *exported*. A per-window referenced-ID query would duplicate the assembler's reference walk. **Not taken:** prefiltering in SQL. | high | low |
+| **J-73** | `dateOfEntry`/`timeOfEntry` = `copenhagenRendering(created_at)` (D-450), never `toISOString().slice`. | It is the same pattern as articles (J-30). | high | low |
+| **J-74** | `firstName`/`surName` are copied **verbatim**: no trim, no split, no fallback. **No `employeeRole`** is emitted. | Names are facts. `role` (`staff`/`manager`) is an authority flag whose meaning is still being designed (item 5 step 3, S-1). Emitting it would invent a SAF-T role reading; the element is optional. | high | low |
+| **J-75** | A **deactivated** employee who is referenced is exported like any other. | The file must resolve every `empID`, and retention applies. **Stated limitation:** names have no history (`pos_app` may UPDATE them, D-455), so re-exporting an old window shows the **current** name. This is an advisor candidate, **S5-26**, alongside S5-9 (addresses) and S5-10 (`artDesc`). | high (export) · med (history) | low |
+| **J-76** | **Escalation screen (S-3): no stop for this unit.** Employee names in the export are personal data, but: they are a **statutory** SAF-T element (M 1..1); the export carries only referenced staff (D-196); `exportSaft` returns a string, and writing or sending it stays S-4; and **no real staff data flows in this unit**, only TEST-ONLY fixtures. D-196's S-3 check is owed **before a real deployment onboards real staff**. That is recorded for the driver as an onboarding gate, together with D-462's retention/erasure question (S-5). | Same shape as J-27 (addresses). | high | nil |
+| **J-77** | Contract: `productionMasterData` returning employees changes **behaviour** (F-6 closes when names exist), not a signature. CONTRACT documents it. The version bump is numbered at merge (1.16.0+). SAFT-SUFFICIENCY: the F-6 row moves to "met from `employee` (`0009`)". The code comments at `production-master-data.ts:16-24` and `types.ts:148` are updated. | R-2 drag-along. | high | low |
+
+#### 6.5.3 Acceptance criteria
+- **AC-16.37** With TEST-ONLY employees seeded through the real path (staff's `0009` columns, inserted the way `tests/db/employee-master-data.test.ts` does), a production export (`exportSaft` with `productionMasterData`) emits `employee` elements for **exactly** the referenced `empID`s.
+  - Each element has `firstName`/`surName` verbatim and the Copenhagen `dateOfEntry`/`timeOfEntry` of `created_at`.
+  - The F-6 gap is gone.
+  - Gates A and B pass (with the other remaining gaps filled by TEST-ONLY mapping, as the existing end-to-end tests do).
+- **AC-16.38** An unreferenced employee of the same company, and any employee of another company, never appear: neither their names nor their `empID` occur anywhere in the XML string.
+- **AC-16.39** A referenced, deactivated employee is exported.
+- **AC-16.40** Names with Danish letters and XML specials (`Æblegrød & "Ø" <Å>`) are escaped and round-trip. A 50-character first name and a 100-character surname pass gate A. The DB refuses longer values, and the serializer's `LENGTH_EXCEEDED` stays the backstop.
+- **AC-16.41** A sale shortly after 22:00Z on 31 March, with `created_at` straddling the Copenhagen date change, renders the Copenhagen date and time, not UTC.
+- **AC-16.42** No `employeeRole` element is ever emitted, and the reader never selects `role`, `deactivated_at` or `name`. This is checked by asserting the SQL text, or a column-list spy.
+
+#### 6.5.4 Tests, gates, verifier
+- **Local (R-4a):** tsc, lint, and **targeted** `tests/export/*` under the lane lock, with `PYTHON_V109` set so gate B executes.
+- **Review:** one round.
+- **Verifier, one pass:** a real PGlite DB. Add employees through the real path, plus sales attributed to some of them. Run a production export and print the `employee` elements. Grep the XML for the names of the unreferenced employee (expect none). Run gates A and B.
+
+#### 6.5.5 DoR (lane lead)
+- ACs: AC-16.37…42, each with a falsifier.
+- Risks:
+  - value: closes F-6, one of the three remaining production gaps;
+  - feasibility: an adapter only, no migration;
+  - usability: nil;
+  - viability: statutory.
+- Escalation: J-76, no stop.
+- ⏳ One plan check.
+
+
+#### 6.5.6 Plan-check amendments (2026-10-10, tech-lead: READY-WITH-AMENDMENTS — binding; they win over §6.5.1–6.5.5)
+- **SA-1 (J-71). Where the read happens.** The master data is read **outside** `exportSaft`'s REPEATABLE READ: the caller builds `master` and passes it in (`production-master-data.ts:34-35`, `write.ts:106-109`).
+  - The known gap: an employee inserted between the master read and the snapshot read becomes an F-6 gap. That fails closed and never produces wrong data.
+  - Grants: `pos_app` already has table-level SELECT on `employee` (`0004:33`), so no grant change is needed.
+- **SA-2 (J-71 reversal note). Reading the table directly, for now.** No staff reader exists on `main`; the `src/staff` barrel exports only pin and pepper.
+  - When the export later switches to staff's planned `listEmployees` (staff PLAN:155), it must pass `includeDeactivated: true` (J-75).
+  - That reader returns `role`/`deactivated_at`, so AC-16.42 must be rewritten at that point.
+- **SA-3. Tests and comments replaced on purpose.**
+  - `tests/export/production-gaps.test.ts:135` asserts that no production SQL mentions `employee`, and `:69` expects F-6. Both are **deliberately replaced** by AC-16.42's column spy and the F-6 closure.
+  - The "never read" comments at `production-master-data.ts:16-27` and `read.ts:11` are updated too, in addition to J-77's list.
+- **SA-4 (AC-16.41). Rewritten.** It is about the employee's `created_at`, not the sale's time:
+  - `2026-03-31T22:00:30Z` → `dateOfEntry 2026-04-01`, `timeOfEntry 00:00:30` (CEST).
+  - Winter case: `2026-01-31T23:30:00Z` → `2026-02-01 00:30:00` (CET).
+  - Falsifier: a UTC slice gives `2026-03-31` / `22:00:30`.
+  - The referencing sale is inside the export window.
+- **SA-5 (S5-26). Bundled question.** S5-26 covers two things: the name-history limitation (J-75), and D-450's open reading of "entry" (hire date, or registration in this POS; DECISIONS:4774).
+- **SA-6 (AC-16.40). New case.** Add a 50-code-point `firstName` containing a non-BMP character (`𝔄`). This pins that the DB's `char_length` and the serializer (`xml.ts:14-15`) both count code points.
+- **SA-7 (J-76). Where the S-3 gate is recorded.** The S-3 onboarding gate, together with D-462, is recorded in the lane STATUS for the driver, not only in this plan.
+
 ---
 
 ## 7. Phase verification (what the verifier does on the real artifact)

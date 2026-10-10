@@ -976,7 +976,7 @@ async function setUp(): Promise<void> {
   store = db;
   // A second employee, for `proj_seller_totals` to have more than one key. `empId` is the SAF-T
   // signed field and free text; the `employee` row is what `journal_event.employee_id` points at.
-  await db.query('INSERT INTO employee (id, company_id, emp_id) VALUES ($1, $2, $3)', [
+  await db.query(`INSERT INTO employee (id, company_id, emp_id, first_name, sur_name) VALUES ($1, $2, $3, 'Test', 'Medarbejder-' || $3::text)`, [
     '018f7b00-0004-7000-8000-000000000014',
     COMPANY,
     '1003',
