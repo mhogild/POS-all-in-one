@@ -189,6 +189,13 @@ describe('computeZReportCore', () => {
     await expect(z(db)).rejects.toMatchObject({ code: 'projection-disagrees-with-journal' });
   });
 
+  it('AC-Z.6 (J-51): a missing tender projection row is refused by name', async () => {
+    const db = await migratedDb();
+    await refundDay(db);
+    await db.query("DELETE FROM proj_tender_totals WHERE payment_type = '201'");
+    await expect(z(db)).rejects.toMatchObject({ code: 'projection-disagrees-with-journal' });
+  });
+
   it('AC-Z.6 (ZA-1): a foreign-currency tender gives no false refusal and keeps its currency', async () => {
     const db = await migratedDb();
     await sell(db, aSale({ eventId: eventId('f1'), payments: [{ ...cash('1', 12_500n), curCode: 'EUR' }] }));
@@ -200,13 +207,28 @@ describe('computeZReportCore', () => {
   it('AC-Z.7 (J-50): another register, another date or another company never appears', async () => {
     const db = await migratedDb({ withSecondRegister: true });
     await sell(db, aSale({ eventId: eventId('a1') }));
+    await sell(db, aSale({ eventId: eventId('a4'), trainingId: true }));
+    await sell(db, aSale({ eventId: eventId('a5'), voidTransaction: true }));
     const before = await z(db);
+    // Every group is non-empty for the right company, so the whole-report check below falsifies
+    // the company filter of all five queries.
+    expect([before.totals, before.tenders, before.vatRates, before.training, before.voided].map((a) => a.length))
+      .toEqual([1, 1, 1, 1, 1]);
     await sell(db, aSale({ eventId: eventId('a2'), cashRegisterId: ID.registerB }));
     await sell(db, aSale({ eventId: eventId('a3'), occurredAt: new Date('2026-06-02T10:00:00.000Z') }));
     expect(await z(db)).toEqual(before);
     expect(before.totals[0]!.journalTransactionCount).toBe(1);
     const otherCompany = { ...Q, companyId: '018f7b00-0004-7000-8000-0000000000ff' };
-    expect((await z(db, otherCompany)).totals).toEqual([]);
+    expect(await z(db, otherCompany)).toEqual({
+      provisional: true,
+      contentVersion: 1,
+      ...otherCompany,
+      totals: [],
+      tenders: [],
+      vatRates: [],
+      training: [],
+      voided: [],
+    });
     expect((await z(db, { ...Q, cashRegisterId: ID.registerB, businessDate: '2026-06-02' })).totals).toEqual([]);
   });
 
@@ -244,6 +266,7 @@ describe('computeZReportCore', () => {
     ['invalid-business-date', { businessDate: '2026-6-1' }],
     ['invalid-business-date', { businessDate: '2026-02-30' }], // ZA-6
     ['invalid-business-date', { businessDate: '2026-13-01' }],
+    ['invalid-business-date', { businessDate: '0000-06-01' }],
     ['invalid-id', { companyId: 'not-a-uuid' }],
     ['invalid-id', { cashRegisterId: 42 as unknown as string }],
   ])('AC-Z.9: refuses %s before any query runs (%o)', async (code, override) => {

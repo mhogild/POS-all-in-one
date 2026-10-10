@@ -28,10 +28,22 @@ export interface ZReportQuery {
   readonly businessDate: string;
 }
 
-/** Magnitudes for `sales` / `returns`; SIGNED for `net` (C adds, D subtracts). */
+/**
+ * A SIGNED amount in minor units (C adds, D subtracts) — a `net` can be negative. Kept distinct from
+ * `MinorUnits`, which is a magnitude everywhere else in the contract.
+ */
+export type SignedMinorUnits = bigint;
+
+/** Magnitudes, for `sales` / `returns`. */
 export interface Amounts {
   readonly inclMinor: MinorUnits;
   readonly exclMinor: MinorUnits;
+}
+
+/** Signed, for `net`. */
+export interface SignedAmounts {
+  readonly inclMinor: SignedMinorUnits;
+  readonly exclMinor: SignedMinorUnits;
 }
 
 /** ZA-2: the returns split by `correction_kind`. Only kinds that occurred appear. */
@@ -44,7 +56,7 @@ export interface ZTotals {
   readonly currency: string;
   readonly sales: Amounts & { readonly count: number };
   readonly returns: Amounts & { readonly count: number; readonly byKind: readonly ZReturnKind[] };
-  readonly net: Amounts;
+  readonly net: SignedAmounts;
   /** `sales.count + returns.count` — equals `proj_register_day_totals.transaction_count` (D-110, J-48). */
   readonly journalTransactionCount: number;
 }
@@ -62,12 +74,17 @@ export interface ZTender {
   readonly sales: ZTenderFigure;
   readonly returns: ZTenderFigure;
   /** `count` = tender rows, as `proj_tender_totals.payment_count`; `amountMinor` is signed. */
-  readonly net: ZTenderFigure;
+  readonly net: { readonly count: number; readonly amountMinor: SignedMinorUnits };
 }
 
 export interface ZVatFigure {
   readonly exclMinor: MinorUnits;
   readonly vatMinor: MinorUnits;
+}
+
+export interface ZSignedVatFigure {
+  readonly exclMinor: SignedMinorUnits;
+  readonly vatMinor: SignedMinorUnits;
 }
 
 export interface ZVatRate {
@@ -77,14 +94,14 @@ export interface ZVatRate {
   readonly vatCode: string | null;
   readonly sales: ZVatFigure;
   readonly returns: ZVatFigure;
-  readonly net: ZVatFigure;
+  readonly net: ZSignedVatFigure;
 }
 
 export interface ZSideBucket {
   readonly currency: string;
   readonly count: number;
   /** Signed: C adds, D subtracts. */
-  readonly netInclMinor: MinorUnits;
+  readonly netInclMinor: SignedMinorUnits;
 }
 
 export interface ZReportCore {
@@ -138,7 +155,7 @@ function acceptBusinessDate(value: unknown): string {
     const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
     const date = new Date(0);
     date.setUTCFullYear(year, month - 1, day);
-    if (date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day) {
+    if (year >= 1 && date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day) {
       return value as string;
     }
   }
@@ -168,12 +185,12 @@ SELECT p.payment_type, COALESCE(p.cur_code, t.currency) AS currency, t.amnt_tp,
  GROUP BY p.payment_type, COALESCE(p.cur_code, t.currency), t.amnt_tp`;
 
 const LINES = `
-SELECT t.currency, t.amnt_tp, l.tax_rule,
+SELECT t.currency, l.amnt_tp, l.tax_rule,
        SUM(l.line_amnt_in_minor)::text AS incl, SUM(l.line_amnt_ex_minor)::text AS excl
   FROM transaction_line l
   JOIN journal_transaction t ON t.id = l.transaction_id
  WHERE ${SCOPE} AND ${INCLUDED}
- GROUP BY t.currency, t.amnt_tp, l.tax_rule`;
+ GROUP BY t.currency, l.amnt_tp, l.tax_rule`;
 
 const PROJ_DAY = `
 SELECT currency, total_in_minor::text AS incl, total_ex_minor::text AS excl,
@@ -204,7 +221,7 @@ interface ProjTenderRow { payment_type: string; currency: string; amount: string
 const SIGNED = /^-?(?:0|[1-9][0-9]*)$/;
 function signedFromText(value: unknown, field: string): bigint {
   if (typeof value !== 'string' || !SIGNED.test(value)) {
-    throw new Error(`z-report: ${field} is not canonical integer text.`);
+    throw new ZReportError('projection-disagrees-with-journal', `${field} is not canonical integer text.`);
   }
   return BigInt(value);
 }
