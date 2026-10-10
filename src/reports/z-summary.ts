@@ -106,5 +106,5 @@ export function formatZDaySummary(report: ZReportCore): string {
     const texts = [record, report.businessDate, report.cashRegisterId, side, currency, key].map(text);
     lines.push([...texts, ...figures].join(';'));
   }
-  return `﻿${lines.map((line) => `${line}\r\n`).join('')}`;
+  return `\uFEFF${lines.map((line) => `${line}\r\n`).join('')}`;
 }
