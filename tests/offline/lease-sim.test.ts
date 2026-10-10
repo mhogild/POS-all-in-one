@@ -16,8 +16,15 @@ const STEPS = 240;
 const run = (seed: number, m: { registers: number; leaseSize: number }, fillBeforeAdvance = true): SimResult =>
   simulate({ ...m, fillBeforeAdvance } satisfies SimOptions, randomOps(seed, m.registers, STEPS));
 
+/** The 1200 runs per flag value, computed once and shared by every AC below. */
+const memo = new Map<boolean, { r: SimResult; label: string }[]>();
 const each = (fn: (r: SimResult, label: string) => void, fill = true): void => {
-  for (const m of MATRIX) for (const seed of SEEDS) fn(run(seed, m, fill), `N=${m.registers} B=${m.leaseSize} seed=${seed}`);
+  let runs = memo.get(fill);
+  if (runs === undefined) {
+    runs = MATRIX.flatMap((m) => SEEDS.map((seed) => ({ r: run(seed, m, fill), label: `N=${m.registers} B=${m.leaseSize} seed=${seed}` })));
+    memo.set(fill, runs);
+  }
+  for (const { r, label } of runs) fn(r, label);
 };
 
 describe('SP-1a — leased nr-block simulator (pure)', () => {
@@ -70,6 +77,17 @@ describe('SP-1a — leased nr-block simulator (pure)', () => {
         prev = p.lwm;
       }
     });
+  });
+
+  it('AC-SP1.4 falsifier: a refill below the LWM turns the minOutstanding > lwm check red', () => {
+    let red = 0;
+    for (const m of MATRIX) {
+      for (const seed of SEEDS.slice(0, 20)) {
+        const r = simulate({ ...m, fillBeforeAdvance: true, faultRefillBelowLwm: true }, randomOps(seed, m.registers, STEPS));
+        if (r.syncPoints.some((p) => !(p.minOutstanding > p.lwm))) red += 1;
+      }
+    }
+    expect(red).toBeGreaterThan(0);
   });
 
   it('AC-SP1.5: a dead till leaves exactly its unused lease tail as holes, never reissued, and the LWM stops below it', () => {

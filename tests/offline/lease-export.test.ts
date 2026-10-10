@@ -22,9 +22,9 @@ import type { SaftDocument, SaftExportRequest, SaftNonEmpty, SaftSourceSnapshot 
 import { exportSaft } from '../../src/export/write';
 import { serializeSaft } from '../../src/export/xml';
 import type { CounterNumberAllocator } from '../../src/numbering/counter-allocator';
-import { aSale, closeAll, CVR, deps, devKey, eventId, ID, installSigningKey, KEY_VERSION, LEG, migratedDb } from '../core/finalise-fixture';
+import { aSale, closeAll, CVR, deps, devKey, eventId, ID, installSigningKey, KEY_VERSION, LEG, migratedDb, REGISTER_ID } from '../core/finalise-fixture';
 import { buildTestOnlyMasterData } from '../export/fixtures/TEST-ONLY-master-data';
-import { gateBMode, gateBViolations, runV109, type V109Report } from '../export/support/v109-gate';
+import { gateBMode, gateBViolations, runV109, type V109Finding, type V109Report } from '../export/support/v109-gate';
 import { simulate, usedIsOneToMax, type Op, type SimResult } from './lease-sim';
 
 const say = (...parts: unknown[]): void => console.log(`[SP-1b ${LEG}]`, ...parts);
@@ -163,7 +163,7 @@ async function fullDocPastRefusal(db: DbDriver): Promise<SaftDocument> {
   };
 }
 
-const work = mkdtempSync(join(tmpdir(), 'saft-sp1-'));
+let work: string;
 const writeFile = (label: string, xml: string): string => {
   const dir = mkdtempSync(join(work, `${label}-`));
   const path = join(dir, saftFileName(CVR, FULL.createdAt));
@@ -171,6 +171,16 @@ const writeFile = (label: string, xml: string): string => {
   say(`${label} written to ${path}`);
   return path;
 };
+/** The register and cashtransaction/nr enclosing a 1-based line of the file (v1.0.9's `row`). */
+function txAtRow(xml: string, row: number): { registerID: string; nr: string } {
+  const lines = xml.split('\n');
+  let i = row - 1;
+  while (i >= 0 && !lines[i]!.includes('<cashtransaction>')) i -= 1;
+  const nr = lines.slice(i).join('\n').match(/<nr>([^<]*)<\/nr>/)?.[1] ?? '?';
+  const regs = [...lines.slice(0, i).join('\n').matchAll(/<registerID>([^<]*)<\/registerID>/g)];
+  return { registerID: regs[regs.length - 1]?.[1] ?? '?', nr };
+}
+
 const logReport = (label: string, report: V109Report): void => {
   say(`${label}: exit=${String(report.exitStatus)} findings=${report.findings.length} network=${JSON.stringify(report.networkAttempts)}`);
   for (const f of report.findings) if (f.status !== 'OK') say(`   v1.0.9 [${f.check}] status=${f.status} type=${f.type} element=${f.element} row=${f.row}`);
@@ -181,6 +191,7 @@ let off: Built;
 let fullXml: string;
 
 beforeAll(async () => {
+  work = mkdtempSync(join(tmpdir(), 'saft-sp1-'));
   on = await build(true);
   off = await build(false);
   const r = await exportSaft(on.db, FULL, MASTER, PENDING_ADVISOR_MAPPING);
@@ -190,7 +201,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await closeAll();
-  if (process.env['SP1_KEEP_XML'] === undefined) rmSync(work, { recursive: true, force: true });
+  if (process.env['SP1_KEEP_XML'] === undefined && work !== undefined) rmSync(work, { recursive: true, force: true });
 });
 
 describe(`SP-1b — the scripted lease scenario through finaliseSale → exportSaft [${LEG}]`, () => {
@@ -257,10 +268,19 @@ describe.runIf(mode.kind === 'run')(`SP-1b — gate B (v1.0.9) [${LEG}]`, () => 
 
   it(`finding (RA-1): an nr-bounded window at LWM ${LWM_MID} cuts A's chain in the middle, and gate B rejects its signatures`, async () => {
     const doc = filterDoc(await fullDocPastRefusal(on.db), (nr) => nr <= LWM_MID);
-    const report = await runV109(writeFile('lwm-mid', toXml(doc)));
+    const xml = toXml(doc);
+    const report = await runV109(writeFile('lwm-mid', xml));
     logReport(`finding nr ≤ ${LWM_MID}`, report);
-    const signature = report.findings.filter((f) => f.check === 'Signature check' && f.status !== 'OK');
-    expect(signature.length).toBeGreaterThan(0);
+    expect(report.networkAttempts).toEqual([]);
+    expect(report.exitStatus).toBe(0);
+    const isSigError = (f: V109Finding): boolean => f.check === 'Signature check' && f.status !== 'OK';
+    const signature = report.findings.filter(isSigError);
+    expect(signature.map((f) => f.type)).toEqual(['SIGNATURE_NOT_VERIFIED']);
+    // D-319: the break is exactly at A's first link after the cut — nr 9, whose previousSignature is nr 20's.
+    expect(txAtRow(xml, Number(signature[0]!.row))).toEqual({ registerID: REGISTER_ID, nr: '9' });
+    // And nothing else fails: the cut breaks only the signature chain.
+    // (Filtered on the verdict lines: dropping the only Signature row would itself read as "no row at all".)
+    expect(gateBViolations(report).filter((v) => !v.startsWith('[Signature check] SIGNATURE_NOT_VERIFIED'))).toEqual([]);
   }, 300_000);
 
   it('falsifier: the holed scenario, written past our refusal, makes gate B report NOT_CONTINOUS_NUMBERING', async () => {
@@ -268,6 +288,8 @@ describe.runIf(mode.kind === 'run')(`SP-1b — gate B (v1.0.9) [${LEG}]`, () => 
     expect(new Set(ctNrs(xml)).size).toBe(off.sim.finalisations.length);
     const report = await runV109(writeFile('falsifier', xml));
     logReport('falsifier', report);
+    expect(report.networkAttempts).toEqual([]);
+    expect(report.exitStatus).toBe(0);
     expect(report.findings.filter((f) => /NOT_CONTINOUS_NUMBERING/i.test(f.type) && f.status !== 'OK').length).toBeGreaterThan(0);
     // Only continuity broke: the real signed nrs went back in, so every signature still verifies.
     expect(report.findings.filter((f) => f.check === 'Signature check' && f.status !== 'OK')).toEqual([]);

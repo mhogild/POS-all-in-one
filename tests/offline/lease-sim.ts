@@ -29,6 +29,8 @@ export interface SimOptions {
   readonly registers: number;
   readonly leaseSize: number;
   readonly fillBeforeAdvance: boolean;
+  /** FAULT INJECTION, falsifier only: the first sync with LWM > 0 puts the LWM back in the pool (a refill below the LWM). */
+  readonly faultRefillBelowLwm?: boolean;
 }
 
 export type Op =
@@ -122,6 +124,7 @@ export function simulate(opts: SimOptions, ops: readonly Op[]): SimResult {
   let lwm = 0;
   let leaseOverlaps = 0;
   let blocked = 0;
+  let faulted = false;
   let day = 0;
   let seq = 0;
 
@@ -159,6 +162,10 @@ export function simulate(opts: SimOptions, ops: readonly Op[]): SimResult {
   const sync = (r: Reg, returnLease: boolean): void => {
     for (const n of r.unsynced) synced.add(n);
     r.unsynced = [];
+    if (opts.faultRefillBelowLwm === true && !faulted && lwm > 0) {
+      faulted = true;
+      pool = [lwm, ...pool].sort(asc);
+    }
     if (returnLease) {
       giveBack(r.lease);
       r.lease = [];
