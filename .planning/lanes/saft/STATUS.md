@@ -4,7 +4,7 @@
 **Running (2026-10-10).** `lane/saft` has merged `main` `d24d289` (batch-4; P3-5 is in it). The next contract change is 1.16.0+.
 1. **S-U-5 employee names: in build.** PLAN §6.5 (`5bbe63e`, J-71…J-77, AC-16.37…42). The plan check and the coder (`lane/saft-su5`, off `d24d289`) are running in parallel.
 2. **SP-2 offline chain spike: READY** (`a14d922`, see below).
-3. **SP-3** (replay over interleaved synced data): built at `969f178` (unpushed), **in review**. D-323 finding. No lease/sync build unit before B-saft-4 is answered.
+3. **SP-3: READY** (`68d4a4c`, see below). Spikes SP-1…SP-3 are done. **The offline groundwork's next step needs B-saft-4 answered** (lease/sync build units). Invariants for that unit: D-319, D-323/D-324 (J-65, J-68), D-325 (lease ledger). No lease/sync build unit before B-saft-4 is answered.
 - **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. Production still returns gaps F-6 (S-U-5 closes it), `PAYMENT_PREDEFINED` and `SOFTWARE_COMPANY_NAME`.
 - **Decisions:** D-300…D-322 used. Next free is D-323.
 
@@ -67,6 +67,18 @@
     - Two writers are refused by `journal_transaction_chain_segment_id_previous_signature_key`, with row counts unchanged.
     - D-320 and D-322 hold as written, amended by D-321.
   - **Merge:** carries SP-1. Merge SP-1 then SP-2, or SP-2 alone.
+
+- **SP-3 replay over interleaved synced data (item 13 groundwork, D-318)**: branch `lane/saft-sp3` head **`68d4a4c`** (pushed). Built on SP-2 `a14d922`, with commits `969f178` (spike) and `68d4a4c` (review fixes). **Tests only:** `tests/offline/replay-interleaved.test.ts`. No `src/`, migration, route or contract change, and no lease/sync protocol.
+  - **CI: blocked by billing. Local PGlite is green on `68d4a4c`, with no real CI. PG17 is unproven** (R-4a), and the file skips loudly on the PG leg. Coder: `tests/offline` 40/40, gate B executed; tsc 0, lint 0.
+  - **Review:** `agent-team:code-reviewer` APPROVE-WITH-FIXES. It corrected the lead's D-323 overstatement (D-324). A diff-only pass then closed all 5 findings.
+    - **Deferred low:** `journalState` omits `transaction_line.description` as a content column. Receipt bytes are compared, and they contain each line's description, so the risk is covered indirectly.
+  - **Verify:** `agent-team:verifier` **PASS 5/5**, using its own scenario.
+    - Synced servers, in two orders, and an all-online server give identical `projectionDump`, deep-equal Z-reports and byte-equal XML (52,214 B, nr 1–13).
+    - Rebuild leaves both unchanged. The counter behaves as `GREATEST` during sync and `max+1` after a rebuild.
+    - The D-324 hazard is reproduced with a lease number and no refill: sync accepts it, rebuild refuses it.
+    - Gates A and B are clean.
+    - **New finding D-325:** a rebuild resets the counter below outstanding leases.
+  - **Merge:** carries SP-1 and SP-2. Merge them in order, or SP-3 alone.
 
 ## For the driver
 - **Onboarding gate (S-3, from S-U-5 J-76/SA-7):** before a real deployment registers real staff, staff names will flow into SAF-T exports. The S-3 check owed under D-196 must happen then, together with D-462 (GDPR erasure versus bogføringsloven retention of names in exported files, S-5). Proposed as a RUN.md / ROADMAP gate on going live. Nothing real flows today; tests use TEST-ONLY data only.

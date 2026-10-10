@@ -5460,3 +5460,18 @@ This is further evidence on B-saft-4. Refilling reused numbers is what makes the
 - **STATUS.** B-saft-4's "third finding" line, which the lead added under D-323, is removed.
 **Because:** the S-1 evidence going to the human must not be inflated.
 **Reversal cost:** none. **Confidence:** high.
+
+## D-325 · Spike finding: a rebuild resets the `nr` counter below any outstanding lease — a lease unit needs a server-side lease ledger
+**Date:** 2026-10-10 · **Phase:** spike SP-3 verify (lane `saft`, item 13 groundwork) · **Source:** SP-3 verifier pass on `lane/saft-sp3` `68d4a4c`
+**Found:**
+- **The setup.** A lease of 14–16 was outstanding.
+- **What sync did.** A re-sync kept `consecutive_number_counter` at 17, because of `GREATEST`.
+- **What rebuild did.** Rebuilding the server from its journal (`replayCompany` into an empty store) set the counter to `max(nr)+1` = 14. The rebuilt server would therefore re-issue numbers that a till still holds, giving duplicate `nr`s once that till syncs.
+**Decided:** this becomes a design invariant for any future lease/sync build unit. Nothing is built now.
+- Outstanding leases are **server state that a rebuild must preserve**: a lease ledger outside the derived projections, or leases recorded as journal events so that a replay reproduces them.
+- The counter after a rebuild must be `max(max(nr), highest leased) + 1`.
+- This joins J-65 (top-numbered corrections), J-68 (ingest refuses what rebuild refuses) and D-319 (`nr` monotonic per chain) as invariants for that unit.
+**Because:** AC-2 (rebuild from the journal) and leasing interact. A counter that is derived purely from the journal cannot know about numbers that were granted but not yet used.
+**Alternative not taken:** forbidding rebuilds while leases are outstanding. That is operationally fragile.
+**Reversal cost:** none; this is a record only.
+**Confidence:** high. The verifier observed it on the real `replayCompany`.
