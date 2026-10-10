@@ -3,8 +3,8 @@
 ## Now
 **Phase 3 units 1–3 merged (2026-10-10): `main` `c5054a5`, contract 1.12.0, D-228. PG17-unproven until CI returns (R-4a).** `lane/saft` fast-forwarded to `c5054a5`. Unit worktrees removed after a junction check found none.
 - **D-230 (driver, human direction: keep lanes developing). Next units, in order:**
-  - **P3-4 deferred nits** — **READY** (`edcf442`, see below).
-  - **Z-2 bookkeeper day-summary export core** (string only; writing or sending it is S-4) and **Z-3 range variant**: SPEC/PLAN addendum `255333a` (J-56…J-62, S5-15/16). Review READY-WITH-AMENDMENTS led to §10.10 ZB-1…ZB-10, which includes the 184-day cap; D-317 records the format (`accc4af`). **Z-2 coder building** (`lane/saft-z2`, off `c5054a5`). Z-3 starts from Z-2's head.
+  - **P3-4 deferred nits**: merged (`81f9eba`, 1.13.0).
+  - **Z-2 bookkeeper day-summary export core** (string only; writing or sending it is S-4) and **Z-3 range variant**: SPEC/PLAN addendum `255333a` (J-56…J-62, S5-15/16). Review READY-WITH-AMENDMENTS led to §10.10 ZB-1…ZB-10, which includes the 184-day cap; D-317 records the format (`accc4af`). **Z-2 READY** (`4dddf1c`, see below). **Z-3 coder building** (`lane/saft-z3`, on Z-2).
   - **S-U-5 (employee names):** picked up the moment `staff`'s employee schema is on `main` (the driver will say).
 - **SAF-T state, honestly:** the writer produces a gate-A/B-valid file **only with TEST-ONLY fixtures**. In production it still returns named gaps:
   - F-6 employees (S-U-5, item 5);
@@ -16,6 +16,7 @@
 - **Decisions:** D-300…D-316. The next free ID is D-317; the range ends at D-349.
 
 ## Done
+- **P3-4 deferred nits**: `lane/saft-nits` `edcf442`, merged to `main` `81f9eba` as contract **1.13.0** (D-230, R-4a, PG17-unproven).
 - **Phase 3 (2026-10-10)**, all merged to `main` `c5054a5` as contract **1.12.0** (D-228, R-4a, **PG17-unproven**). Each unit had one review round, a diff-only fix pass, one verifier PASS, and local PGlite green; there was no real CI.
   - P3-1 `nr`-continuity refusal: `lane/saft-nr` `93a8c90`, D-313.
   - P3-2 `cashTransLineDescr`: `lane/saft-linedescr` `a85b52f`, D-315, D-316.
@@ -42,21 +43,27 @@
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
-- **P3-4 deferred nits** — branch `lane/saft-nits` head **`edcf442`** (pushed; 1 commit on `main` `c5054a5`; +27/−3).
-  - **What it changes** (D-230 direction; no new D-entry, review nits only):
-    - `nr-continuity.test.ts` asserts the cashtransaction `nr` extracted from the XML;
-    - adds a falsifier comment;
-    - Z-1 gains the error code `projection-value-malformed` (`signedFromText`), documented unversioned in CONTRACT.
-  - **CI: blocked by billing — local PGlite green on `edcf442`; no real CI.** **PG17-unproven** (R-4a).
-    - Coder: tsc 0, lint 0; z-report-core 19/0.
-    - Verifier: nr-continuity 5/0, gate B executed (local venv, not hash-checked).
-  - **Review:** `agent-team:code-reviewer` **APPROVE**, no findings.
-  - **Verify:** `agent-team:verifier` **PASS** 4/4.
-    - Gate B rejects nr 1,3.
-    - The new regex fails, where the old one passed, on XML whose line/payment `nr` contains 3.
-    - Real `computeZReportCore`: a malformed value (`'01'`, `'1.5'`) gives `projection-value-malformed`, and a tampered value gives `projection-disagrees-with-journal`.
-  - **Contract:** widens the `ZReportError` code union → **1.13.0+, numbered at merge**; the changelog entry is the driver's.
-  - **Merge:** touches `src/reports/z-report.ts`. The planned Z-2/Z-3 build on `main` and don't edit `z-report.ts`, except that Z-3 moves the date checks into `dates.ts`. Merge P3-4 first if possible.
+- **Z-2 bookkeeper day-summary export core (item 7 groundwork, D-230)**: branch `lane/saft-z2`, head **`4dddf1c`**, pushed.
+  - **Branch contents:** `0fc307f` build, `e7902f2` review fixes, `4dddf1c` merge of `main` `81f9eba`. The only conflict was CONTRACT, resolved by the lead and reviewed.
+  - **Planning record (on `lane/saft`):** PLAN §10 + §10.10 ZB-1…ZB-10, D-317. **Format:** `;`-separated CSV, decimal comma, BOM, CRLF, 11 columns, typed rows. Returns a string only; writing or sending it is S-4.
+  - **Files:**
+    - `src/reports/z-summary.ts` (`formatZDaySummary`, `Z_SUMMARY_FORMAT`, `Z_SUMMARY_COLUMNS`)
+    - `index.ts`
+    - `z-report.ts` (error code `unsupported-content-version`)
+    - `tests/reports/{z-day-summary,reports-boundary}.test.ts`
+    - CONTRACT entry "(1.14.0+)"
+  - **CI: blocked by billing. Local PGlite is green on `4dddf1c`; there is no real CI on this head.** **PG17-unproven** (R-4a). Post-merge results: tsc 0, lint 0; `tests/reports/*` + `catalogue/import-boundary` **73/73**.
+  - **Review:** `agent-team:code-reviewer` returned APPROVE-WITH-FIXES. A diff-only pass then closed findings 1–4: the dynamic-import hole in the boundary checker, the BOM escape, renderer edge cases, and multi-currency order.
+    - Deferred nit: widen the token ban to `eval`, `Function(` and `globalThis[...]`.
+    - The merge resolution got its own diff-only pass: **OK**.
+  - **Verify:** `agent-team:verifier` **PASS 8/8** on `e7902f2`, run against a real PGlite DB through `finaliseSale`/`recordCorrection`.
+    - Python `csv` (`;`, `utf-8-sig`) reads 24 rows × 11 cells. CRLF throughout and the BOM are present.
+    - Hand check: NET VAT = TOTAL NET = tender NET = 237,50.
+    - Output is byte-identical across runs; unsupported versions are refused; no fs/net imports.
+    - **After the `main` merge:** the merge changed `z-report.ts`, which Z-2 calls (D-227), so the affected step 6, the version refusal, was re-run on `4dddf1c`: **OK**. No other module Z-2 calls changed.
+  - **Not proven:** PG17; real bookkeeper usability (KR2.3); real Excel rendering. Excel will likely show `business_date` as `01-06-2026`, a harmless display change added to the ZB-6 usability assumptions.
+  - **Contract:** new public API plus one error code → **1.14.0+, numbered at merge**.
+  - **Merge:** Z-3 (`lane/saft-z3`) builds on this branch. Merge Z-2 first, or both together.
 
 ## For the driver
 - **When CI returns (B-saft-3):** re-run CI on `main` and confirm on the Postgres leg as `pos_app`: `migration-saft-event-type` (0008 refusal + 23502), `end-to-end-catalogue-articles` (incl. D-312's removal option), and gate B on all three files. Until then S-U-6-on-`main` is PG17-unproven, not passed.
