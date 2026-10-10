@@ -4991,3 +4991,11 @@ Danish refusal; the cap requirement was unmeetable where the PLAN put it.
 **Because:** one error type at the service/HTTP boundary; no rework of U-K2 in review.
 **Alternative not taken:** sending U-K2 back to rebuild on U-K1 (a second review round for a 10-line change).
 **Reversal cost:** Low. **Confidence:** High.
+
+## D-424 · A cash due under 50 øre records only the rounding tender, no `CASH 0,00` leg
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · build U-K2 · **Source:** U-K2 code review, finding 1
+**Decided:** When `payable = roundDown50(due)` is 0 and `due > 0`, the cash path emits no CASH leg; the CASH_ROUNDING leg alone balances the header. A due of exactly 0 keeps a single `CASH 0` leg (the core needs at least one tender). `PaymentError` is deleted outright (no alias) when U-K3a swaps it for `CheckoutError` (D-423), so no error escapes an `instanceof CheckoutError` mapping.
+**Because:** a "Kontant 0,00" line beside "Afrunding 0,49" is a confusing receipt; the core accepts both, so this is presentation of the tender set, not a rule reading.
+**Alternative not taken:** keeping a zero CASH leg deliberately.
+**Reversal cost:** Low (before real sales). **Confidence:** Medium-high.
