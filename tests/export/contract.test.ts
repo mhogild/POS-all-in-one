@@ -23,7 +23,7 @@ import {
   QNT_REQUIRED_TRANS_CODES,
   TRANS_ID_REQUIRED_EVENT_CODES,
 } from '../../src/export/mapping-defaults';
-import { SaftExportError } from '../../src/export/types';
+import { SaftExportError, type SaftRefusalRule } from '../../src/export/types';
 import { TEST_ONLY_MASTER_DATA } from './fixtures/TEST-ONLY-master-data';
 
 const url = (relative: string): URL => new URL(relative, import.meta.url);
@@ -185,6 +185,26 @@ describe('SaftExportError', () => {
     expect(e.subject).toBe('company 12345678');
     expect(e.message).toBe('DKK and EUR in one window');
     expect(e.name).toBe('SaftExportError');
+  });
+
+  /**
+   * AC-16.30 / A7: the SaftRefusalRule union, pinned exhaustively. `satisfies` refuses a name the union lacks;
+   * the conditional type refuses a union member this list lacks — so widening the union fails tsc here until
+   * the list (and docs/CONTRACT.md, which documents the same set) is updated.
+   */
+  it('SaftRefusalRule is exactly the documented set (AC-16.30)', () => {
+    const RULES = [
+      'NEGATIVE_AMOUNT', 'NEGATIVE_VAT_PERC', 'NEGATIVE_QNT',
+      'CURRENCY_NOT_DKK_EUR', 'MIXED_CURRENCY', 'BASIC_ID_COLLISION', 'VAT_CODE_AMBIGUOUS',
+      'DANGLING_POINTER', 'EMPTY_ELEMENT', 'LENGTH_EXCEEDED',
+      'SIGNED_MESSAGE_MISMATCH', 'UNKNOWN_STANDARD_VAT_RATE',
+      'DUPLICATE_PAYMENT_REF', 'NR_NOT_CONTINUOUS',
+    ] as const satisfies readonly SaftRefusalRule[];
+    const exhaustive: [Exclude<SaftRefusalRule, (typeof RULES)[number]>] extends [never] ? true : false = true;
+    expect(exhaustive).toBe(true);
+    expect(new Set(RULES).size).toBe(14);
+    const contract = readFileSync(url('../../docs/CONTRACT.md'), 'utf8');
+    for (const rule of RULES) expect(contract, rule).toContain(`\`${rule}\``);
   });
 });
 

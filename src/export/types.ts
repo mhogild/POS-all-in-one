@@ -60,7 +60,8 @@ export type SaftRefusalRule =
   | 'CURRENCY_NOT_DKK_EUR' | 'MIXED_CURRENCY' | 'BASIC_ID_COLLISION' | 'VAT_CODE_AMBIGUOUS'
   | 'DANGLING_POINTER' | 'EMPTY_ELEMENT' | 'LENGTH_EXCEEDED'
   | 'SIGNED_MESSAGE_MISMATCH' | 'UNKNOWN_STANDARD_VAT_RATE'
-  | 'DUPLICATE_PAYMENT_REF';   // one paymentRefID on two payments coded in PAYMENT_REF_REQUIRED_CODES (O-7, J-13)
+  | 'DUPLICATE_PAYMENT_REF'    // one paymentRefID on two payments coded in PAYMENT_REF_REQUIRED_CODES (O-7, J-13)
+  | 'NR_NOT_CONTINUOUS';       // the file's cashtransaction nr values have a hole, a duplicate or a non-counter value (J-40, J-41)
 
 export class SaftExportError extends Error {
   constructor(readonly rule: SaftRefusalRule, readonly subject: string, message: string) {
