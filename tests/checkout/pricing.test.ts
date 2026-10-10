@@ -210,6 +210,10 @@ describe('AC-4 and the refusals', () => {
     expectCode(() => snapshotLine(VIEW, req('p-latte', 'v-lille', ['o-soja']), 'x'), 'OPTION_UNAVAILABLE');
   });
 
+  it('precedence: a selection error in the group wins over an unavailable option in it', () => {
+    expectCode(() => snapshotLine(VIEW, req('p-latte', 'v-lille', ['o-soja', 'o-havre']), 'x'), 'INVALID_SELECTION');
+  });
+
   it('an unknown product is UNKNOWN_PRODUCT; an unavailable one is PRODUCT_UNAVAILABLE', () => {
     expectCode(() => snapshotLine(VIEW, req('p-nope', 'v-vand'), 'x'), 'UNKNOWN_PRODUCT');
     expectCode(() => snapshotLine(VIEW, req('p-kage', 'v-kage'), 'x'), 'PRODUCT_UNAVAILABLE');
@@ -224,14 +228,14 @@ describe('AC-4 and the refusals', () => {
     expect(snapshotLine(VIEW, req('p-vand', 'v-vand', [], 1), 'x').quantity).toBe(1);
   });
 
-  it('a negative price or delta in the view is a catalogue defect, refused (a C line is a magnitude)', () => {
+  it('a negative price or delta in the view is refused as INVALID_SELECTION (a C line is a magnitude)', () => {
     const bad: TillView = { ...VIEW, categories: [{ ...VIEW.categories[0]!, products: [
       product('p-neg', 'Neg', [variant('p-neg', 'v-neg', 'A-neg', 'Neg', -1n)]),
       product('p-negopt', 'NegOpt', [variant('p-negopt', 'v-negopt', 'A-negopt', 'NegOpt', 100n)],
         [group('g-neg', 'Neg', 0, null, [option('g-neg', 'o-neg', 'Rabat', -100n)])]),
     ] }] };
-    expect(() => snapshotLine(bad, req('p-neg', 'v-neg'), 'x')).toThrow(TypeError);
-    expect(() => snapshotLine(bad, req('p-negopt', 'v-negopt', ['o-neg']), 'x')).toThrow(TypeError);
+    expectCode(() => snapshotLine(bad, req('p-neg', 'v-neg'), 'x'), 'INVALID_SELECTION');
+    expectCode(() => snapshotLine(bad, req('p-negopt', 'v-negopt', ['o-neg']), 'x'), 'INVALID_SELECTION');
   });
 });
 
@@ -269,6 +273,18 @@ describe('TOO_MANY_LINES', () => {
     expect(toFinaliseLines(Array(ORDER_LINES_MAX).fill(one))).toHaveLength(ORDER_LINES_MAX);
     expectCode(() => toFinaliseLines(Array(ORDER_LINES_MAX + 1).fill(one)), 'TOO_MANY_LINES');
     expectCode(() => orderTotals(Array(ORDER_LINES_MAX + 1).fill(one)), 'TOO_MANY_LINES');
+  });
+
+  it('one line whose 1 + options exceeds JOURNAL_LINES_MAX is refused at snapshot', () => {
+    const build = (n: number): TillView => {
+      const opts = Array.from({ length: n }, (_, i) => option('g-huge', `o-${i}`, `Top ${i}`, 1n));
+      return { ...VIEW, categories: [{ ...VIEW.categories[0]!, products: [
+        product('p-huge', 'Huge', [variant('p-huge', 'v-huge', 'A-huge', 'Huge', 100n)], [group('g-huge', 'Top', 0, null, opts)]),
+      ] }] };
+    };
+    const ids = (n: number): string[] => Array.from({ length: n }, (_, i) => `o-${i}`);
+    expect(snapshotLine(build(JOURNAL_LINES_MAX - 1), req('p-huge', 'v-huge', ids(JOURNAL_LINES_MAX - 1)), 'x').options).toHaveLength(JOURNAL_LINES_MAX - 1);
+    expectCode(() => snapshotLine(build(JOURNAL_LINES_MAX), req('p-huge', 'v-huge', ids(JOURNAL_LINES_MAX)), 'x'), 'TOO_MANY_LINES');
   });
 
   it(`more than JOURNAL_LINES_MAX (${JOURNAL_LINES_MAX}) journal lines, options included, is refused`, () => {

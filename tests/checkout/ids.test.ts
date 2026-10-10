@@ -1,5 +1,5 @@
 /** U-K1 — `uuidv7` (PLAN §3): version and variant bits, the timestamp, and monotonicity within a millisecond. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { uuidv7 } from '../../src/checkout/ids';
 
@@ -25,9 +25,12 @@ describe('uuidv7', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('defaults to Date.now and refuses a clock value that is not a 48-bit millisecond count', () => {
-    const before = Date.now();
-    expect(parseInt(uuidv7().replace(/-/g, '').slice(0, 12), 16)).toBeGreaterThanOrEqual(before);
-    for (const bad of [-1, 1.5, Number.NaN, 2 ** 48]) expect(() => uuidv7(() => bad)).toThrow(RangeError);
+  it('defaults to Date.now (fresh module state) and refuses a clock value that is not a 48-bit millisecond count', async () => {
+    // The tests above pin the process-wide state to 2027; a fresh module copy isolates this one from them.
+    vi.resetModules();
+    const fresh = (await import('../../src/checkout/ids')).uuidv7;
+    const ms = parseInt(fresh().replace(/-/g, '').slice(0, 12), 16);
+    expect(Math.abs(ms - Date.now())).toBeLessThanOrEqual(1000);
+    for (const bad of [-1, 1.5, Number.NaN, 2 ** 48]) expect(() => fresh(() => bad)).toThrow(RangeError);
   });
 });

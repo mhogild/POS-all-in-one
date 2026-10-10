@@ -25,6 +25,10 @@ function hex(value: number, width: number): string {
   return value.toString(16).padStart(width, '0');
 }
 
+/**
+ * NOTE: an injected `now` advances the PROCESS-WIDE state. A future `now` makes every later id, from
+ * every caller, carry that timestamp (or a later one) until the real clock catches up.
+ */
 export function uuidv7(now: () => number = Date.now): string {
   const ms = now();
   if (!Number.isInteger(ms) || ms < 0 || ms > TIMESTAMP_MAX) {

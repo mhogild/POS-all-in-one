@@ -27,10 +27,12 @@ function parseEdges(name: string, text: string): Edge[] {
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       const clause = node.importClause;
-      const typeOnly = clause !== undefined && (clause.isTypeOnly || (clause.name === undefined
-        && clause.namedBindings !== undefined && ts.isNamedImports(clause.namedBindings)
-        && clause.namedBindings.elements.length > 0 && clause.namedBindings.elements.every((e) => e.isTypeOnly)));
+      // Only `import type …` is erased. `import { type X }` still loads the module under verbatimModuleSyntax.
+      const typeOnly = clause?.isTypeOnly === true;
       out.push({ specifier: node.moduleSpecifier.text, typeOnly });
+    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+      const ref = node.moduleReference.expression;
+      out.push({ specifier: ts.isStringLiteral(ref) ? ref.text : '<computed>', typeOnly: node.isTypeOnly });
     } else if (ts.isExportDeclaration(node) && node.moduleSpecifier !== undefined && ts.isStringLiteral(node.moduleSpecifier)) {
       out.push({ specifier: node.moduleSpecifier.text, typeOnly: node.isTypeOnly });
     } else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword
@@ -97,13 +99,15 @@ describe('R-9: U-K1 is bundleable for the browser', () => {
     const planted = parseEdges('x.ts', [
       "import type { Stats } from 'node:fs';",
       "import { randomUUID } from 'node:crypto';",
+      "import { type X } from 'node:fs';",
+      "import y = require('node:path');",
       "export { a } from 'pg';",
       "const m = await import('node:os');",
       'const n = await import(name);',
       "import { b } from './local';",
     ].join('\n'));
     expect(planted.filter((e) => !isLocal(e.specifier)).map((e) => [e.specifier, e.typeOnly])).toEqual([
-      ['node:fs', true], ['node:crypto', false], ['pg', false], ['node:os', false], ['<computed>', false],
+      ['node:fs', true], ['node:crypto', false], ['node:fs', false], ['node:path', false], ['pg', false], ['node:os', false], ['<computed>', false],
     ]);
   });
 });

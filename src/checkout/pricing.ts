@@ -41,6 +41,7 @@ const DA = {
   unknownOption: 'Et valgt tilvalg findes ikke (længere) for denne vare.',
   optionUnavailable: 'Et valgt tilvalg er ikke tilgængeligt lige nu.',
   quantity: `Antal skal være et helt tal fra 1 til ${QUANTITY_MAX}.`,
+  badPrice: 'Varen eller tilvalget har en ugyldig pris og kan ikke sælges.',
   tooManyLines: 'Ordren har for mange linjer. Afslut den og start en ny.',
 } as const;
 
@@ -58,10 +59,15 @@ function assertQuantity(quantity: unknown): number {
   return quantity;
 }
 
-/** A 'C' line is a magnitude: a negative price or delta in the till view is a catalogue defect, not a sale. */
-function assertMagnitude(value: unknown, field: string): MinorUnits {
-  if (typeof value !== 'bigint' || value < 0n) {
-    throw new TypeError(`${field} must be a non-negative bigint (minor units), got ${String(value)}`);
+const isMagnitude = (value: unknown): value is MinorUnits => typeof value === 'bigint' && value >= 0n;
+
+/**
+ * A 'C' line is a magnitude: a negative (or non-bigint) price or delta in the till view cannot be sold,
+ * so the selection is refused as INVALID_SELECTION (PLAN §3, review F1(c)).
+ */
+function viewMagnitude(value: unknown, field: string): MinorUnits {
+  if (!isMagnitude(value)) {
+    throw new CheckoutError('INVALID_SELECTION', DA.badPrice, `${field} must be a non-negative bigint (minor units), got ${String(value)}`);
   }
   return value;
 }
@@ -105,7 +111,7 @@ function snapshotOption(option: TillOption): SnapshotOption {
     groupId: option.groupId,
     artId: option.artId,
     description: option.receiptName,  // the ONLY text an option line may carry (D-381); never name/shortLabel
-    deltaInclMinor: assertMagnitude(option.deltaInclMinor, `option ${option.optionId} deltaInclMinor`),
+    deltaInclMinor: viewMagnitude(option.deltaInclMinor, `option ${option.optionId} deltaInclMinor`),
   };
 }
 
@@ -119,6 +125,9 @@ export function snapshotLine(view: TillView, req: AddLineRequest, orderLineId: s
     throw new CheckoutError('UNKNOWN_VARIANT', DA.unknownVariant, `variant ${req.variantId} is not a variant of product ${product.productId}`);
   }
   const options = selectOptions(product, req.optionIds);
+  if (1 + options.length > JOURNAL_LINES_MAX) {
+    throw new CheckoutError('TOO_MANY_LINES', DA.tooManyLines, `one line with ${options.length} options exceeds ${JOURNAL_LINES_MAX} journal lines`);
+  }
   const quantity = assertQuantity(req.quantity);
   return {
     orderLineId,
@@ -127,7 +136,7 @@ export function snapshotLine(view: TillView, req: AddLineRequest, orderLineId: s
     artId: variant.artId,
     artGroupId: variant.artGroupId,
     description: variant.description,
-    unitPriceInclMinor: assertMagnitude(variant.unitPriceInclMinor, `variant ${variant.variantId} unitPriceInclMinor`),
+    unitPriceInclMinor: viewMagnitude(variant.unitPriceInclMinor, `variant ${variant.variantId} unitPriceInclMinor`),
     taxRule: variant.taxRule,
     options,
     quantity,
@@ -155,7 +164,7 @@ export function applyChange(view: TillView, line: OrderLine, change: LineChange)
 
 /** ex = incl × 10000 / (10000 + r), rounded half-up ONCE on the line's whole inclusive amount (§7.11). */
 export function exclusiveAtLineLevel(inclMinor: MinorUnits, rule: TaxRuleV1): MinorUnits {
-  assertMagnitude(inclMinor, 'inclMinor');
+  if (!isMagnitude(inclMinor)) throw new TypeError(`inclMinor must be a non-negative bigint (minor units), got ${String(inclMinor)}`);
   if (!RATE_TEXT.test(rule.rateBasisPoints)) {
     throw new TypeError(`taxRule.rateBasisPoints ${rule.rateBasisPoints} is not canonical base-10 text`);
   }
