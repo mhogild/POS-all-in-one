@@ -328,9 +328,9 @@ function splitStatements(sql: string): string[] {
  *
  * ⚠️ STATED LIMIT: `DROP CONSTRAINT` is recognised and then IGNORED. This model has no constraint
  * names for the inline `CHECK`s `0001` writes, so a dropped-and-replaced constraint leaves both
- * texts in the column's `definition`. Nothing in this file depends on that today — the surviving
- * §5.1 probe (`f6`) is about column EXISTENCE, and the nullable-mandatory register is about
- * NULLability, both of which are modelled exactly. The place `CHECK` semantics are actually proved
+ * texts in the column's `definition`. Nothing in this file depends on that today — §5.1 has no
+ * probe left (the last, `f6`, was about column EXISTENCE), and the nullable-mandatory register is
+ * about NULLability, which is modelled exactly. The place `CHECK` semantics are actually proved
  * is `tests/db/migration-0002.test.ts`, which inserts real rows and lets the database answer.
  *
  * Trigger enable/disable does not change the column model.
@@ -415,7 +415,7 @@ const column = (table: string, name: string): Column | undefined => SCHEMA.get(t
 
 // ── The document, parsed ─────────────────────────────────────────────────────────────────────────
 
-function tableAfter(markdown: string, marker: string): string[][] {
+function tableAfter(markdown: string, marker: string, options: { allowEmpty?: boolean } = {}): string[][] {
   const start = markdown.indexOf(`<!-- ${marker} -->`);
   if (start === -1) throw new Error(`marker <!-- ${marker} --> not found`);
   const lines = markdown.slice(start).split('\n').slice(1);
@@ -435,7 +435,9 @@ function tableAfter(markdown: string, marker: string): string[][] {
     if (cells.every((c) => /^:?-{2,}:?$/.test(c))) continue; // separator
     rows.push(cells);
   }
-  if (rows.length < 2) throw new Error(`no table after <!-- ${marker} -->`);
+  // A header row is always required. Only a register that may legitimately be empty (§5.1, emptied
+  // by item 5 S-U1a) opts into a header with no body rows.
+  if (rows.length < (options.allowEmpty === true ? 1 : 2)) throw new Error(`no table after <!-- ${marker} -->`);
   return rows.slice(1); // drop the header row
 }
 
@@ -478,7 +480,7 @@ const FINDINGS = tableAfter(DOC, 'saft-findings').map((cells) => ({
 const FINDING_IDS = new Set(FINDINGS.map((f) => f.id));
 
 /** §5.1 — one probe per finding that is an assertion about the migration rather than a mapping. */
-const SCHEMA_DEFECT_REGISTER = tableAfter(DOC, 'saft-schema-defects').map((cells) => ({
+const SCHEMA_DEFECT_REGISTER = tableAfter(DOC, 'saft-schema-defects', { allowEmpty: true }).map((cells) => ({
   finding: bare(at(cells, 0)),
   probeKey: bare(at(cells, 2)),
 }));
@@ -534,13 +536,10 @@ const PROBES: Readonly<Record<string, () => boolean>> = {
   // "every implemented probe is claimed by §5.1", which is the check that keeps this map honest in
   // the other direction. The four fixes are proved by real insert in
   // `tests/db/migration-0002.test.ts` and recorded in §5.4.
-  'f6-employee-missing-children': () => {
-    const employee = SCHEMA.get('employee');
-    return (
-      employee !== undefined &&
-      ['date_of_entry', 'time_of_entry', 'first_name', 'sur_name'].every((n) => !employee.has(n))
-    );
-  },
+  // `f6-employee-missing-children` was REMOVED with its §5.1 row by item 5's employee master-data
+  // migration (S-U1a), which added `employee.first_name`/`sur_name` (entry date/time render
+  // `created_at`, D-450). F-6 stays open in §5 as an EXPORT gap, anchored by §6.1 row 11. The map is
+  // empty until the next finding that is an assertion about the migrations themselves.
 };
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -906,7 +905,9 @@ describe('no finding can quietly disappear', () => {
   });
 
   it('every §5.1 probe key is implemented, and every probe still finds its defect', () => {
-    expect(SCHEMA_DEFECT_REGISTER.length).toBeGreaterThan(0);
+    // §5.1 may be empty (it is, since item 5 S-U1a), but then so must the probe map: a register row and
+    // its probe come and go together.
+    expect(SCHEMA_DEFECT_REGISTER.length).toBe(Object.keys(PROBES).length);
     for (const entry of SCHEMA_DEFECT_REGISTER) {
       const probe = PROBES[entry.probeKey];
       expect(probe, `§5.1 names probe "${entry.probeKey}", which the test does not implement`).toBeDefined();

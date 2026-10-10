@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.11.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.12.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -206,12 +206,38 @@ no real SAF-T file can be produced before item 16's schema units and the S-5 ans
   `tsc` before it fails `23502`. `SaftSourceEvent.saftEventType` in `src/export/` is unchanged
   (`string | null`, a frozen seam type); the export's NULL guard stays, fail-closed.
 
+**Changed in 1.12.0** (item 5, staff & authority, build unit S-U1a — migration `0009`; plan
+`.planning/staff-authority/PLAN.md` §2; decisions D-450…D-455, D-463, D-464. Version and migration number
+are assigned at merge, LANES R-2). **⚠️ Breaking for anything that inserts into `employee`** without the
+two names — today tests only; nothing under `src/` writes `employee`.
+- **Schema (`0009`).** `employee` (§3) gains `first_name` (`text NOT NULL`, 1..50 characters — SAF-T
+  `firstName` String50), `sur_name` (`text NOT NULL`, 1..100 — `surName` String100), `role`
+  (`text NOT NULL DEFAULT 'staff'`, `staff` | `manager`; **a label only — it authorises nothing** until the
+  PIN/authority design is approved, D-452) and `deactivated_at` (`timestamptz`, nullable; the application
+  never deletes an employee, D-453). Neither name has a default, and **the migration refuses a database that
+  already holds an employee row** (`23502`, rolled back whole, version not recorded) — a backfilled name would
+  be a fabricated fact (D-451). `created_at` is unchanged and **is** SAF-T `dateOfEntry`/`timeOfEntry`,
+  rendered in Europe/Copenhagen (D-450). `name` (0001) stays, **deprecated** (D-454).
+- **Immutability (`0009`, D-463).** An `ENABLE ALWAYS` row trigger, `employee_immutable_columns`, refuses
+  (`P0001`) any UPDATE that changes `id`, `company_id`, `emp_id`, `created_at` or `name`, and any change to
+  `deactivated_at` once it is non-NULL (one-way: NULL → an instant; re-stamping the same instant is a no-op).
+- **Grants (`0009`, D-455, D-464).** `pos_app`'s table-level UPDATE on `employee` (`0004`) is narrowed to
+  column-level `UPDATE (first_name, sur_name, role, deactivated_at)`; SELECT, INSERT unchanged; no DELETE.
+  So an UPDATE of `emp_id`, `company_id`, `created_at`, `name` or `id` is **refused to `pos_app` on Postgres
+  by privilege (`42501`); on a PGlite till by the trigger only, which the single superuser can drop
+  (D-186)** — a temporary control, not a guarantee. The grants block raises when `pos_owner` exists but
+  `pos_app` does not (fail-closed). The trigger function has EXECUTE for no one.
+- **Not in this version.** No `src/` code reads or writes the new columns (the in-process staff API is
+  S-U1b; the export's reader is lane saft S-U-5, so SAF-T export gap F-6 stays). No route, UI or CLI.
+  `finaliseSale` is unchanged (attribution checks are S-U2).
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·
 `db/migrations/0003_journal_immutability.sql` · `db/migrations/0004_role_grants.sql` ·
 `db/migrations/0006_saft_master_data.sql` (the `company` column and SAF-T master data, 1.10.0) ·
 `db/migrations/0008_journal_event_saft_event_type_not_null.sql` (`saft_event_type` NOT NULL, 1.11.0) ·
+`db/migrations/0009_employee_master_data.sql` (`employee` names, role, deactivation; column-level grant; 1.12.0) ·
 `db/provision.ts` · `src/db/port.ts` · `src/db/role-check.ts`.
 
 > **What this document is.** The frozen agreement that units U-1 through U-6 build against, in
@@ -294,7 +320,7 @@ adds no table. Its own header states each change and why; the columns it introdu
 | `company` | `cvr` (8 digits), name; **`0006`**: `tax_registration_country` (nullable, no default — SAF-T `taxRegistrationCountry`, 1.10.0) | J-03, AC-4 |
 | `location` | company, name | E-04, C5, AC-4 |
 | `cash_register` | company, location, **`register_id`** *and* **`system_serial_number`** — two distinct identifiers | **J-06 (a) and (b)**, AC-4 |
-| `employee` | company, `emp_id` | J-07, AC-4 |
+| `employee` | company, `emp_id`; **`0009`**: `first_name`, `sur_name` (NOT NULL, no default), `role` (`staff` \| `manager`, default `staff`, a label only), `deactivated_at` (one-way); `id`, `company_id`, `emp_id`, `created_at`, `name` immutable (trigger; on Postgres also by privilege); `created_at` is the SAF-T entry instant (1.12.0) | J-07, AC-4 |
 | `signing_key` | company, register, `key_version`, `certificate_pem`, valid_from/to | R-6, AC-9, AC-11 |
 | `chain_segment` | company, register, signing key, `seed_signature`, opened/closed | AC-11 — keeps **U16** open |
 | `consecutive_number_counter` | `company_id` **PK**, `next_value` | AC-5, P-D6 |

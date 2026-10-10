@@ -59,7 +59,10 @@ const PRIVILEGE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   company: MASTER,
   location: MASTER,
   cash_register: MASTER,
-  employee: MASTER,
+  // Item 5 S-U1a, `0009_employee_master_data.sql`'s grants block (D-455/AC-3): 0004's table-level UPDATE
+  // is narrowed to the four mutable master-data columns. Never id, company_id, emp_id (signed; projections
+  // key on it), created_at (the SAF-T entry instant) or the deprecated name. 7c (employee) proves it.
+  employee: { table: ['SELECT', 'INSERT'], updateColumns: ['first_name', 'sur_name', 'role', 'deactivated_at'] },
   signing_key: { table: ['SELECT', 'INSERT'], updateColumns: ['valid_to'] },
   chain_segment: { table: ['SELECT', 'INSERT'], updateColumns: ['closed_at'] },
   consecutive_number_counter: { table: ['SELECT', 'INSERT'], updateColumns: ['next_value'] },
@@ -405,12 +408,34 @@ describe(`AC-O4-7 — role separation (${LEG_TITLE})`, () => {
           WHERE NOT t.tgisinternal AND n.nspname = 'public'`,
       );
       const actual = rows.map((r) => `${r.relname}|${r.tgname}|${r.tgenabled}`).sort();
-      const expected = JOURNAL_TABLES.flatMap((t) => [
-        `${t}|${t}_append_only_row|A`,
-        `${t}|${t}_append_only_stmt|A`,
-      ]).sort();
+      const expected = [
+        ...JOURNAL_TABLES.flatMap((t) => [`${t}|${t}_append_only_row|A`, `${t}|${t}_append_only_stmt|A`]),
+        // Item 5 S-U1a (D-463): employee identity columns immutable, deactivated_at one-way.
+        'employee|employee_immutable_columns|A',
+      ].sort();
       expect(actual).toEqual(expected);
     });
+  });
+
+  // -------------------------------------------------------------------------
+  // Item 5 S-U1a (AC-3, D-455/D-463): pos_app's UPDATE on `employee` is column-level. An UPDATE of
+  // an identity column, of created_at or of the deprecated name is refused by PRIVILEGE (42501) at
+  // the permission check, before the immutability trigger is reached.
+  describe('7c (employee) — identity, created_at and name UPDATEs are refused by privilege', () => {
+    const attempts = [
+      "UPDATE employee SET emp_id = 'X-1'",
+      "UPDATE employee SET company_id = '018f7b00-00c1-7000-8000-00000000000b'",
+      'UPDATE employee SET created_at = now()',
+      "UPDATE employee SET name = 'Test Navn'",
+      "UPDATE employee SET id = '018f7b00-00c1-7000-8000-00000000000c'",
+      'DELETE FROM employee',
+    ];
+    for (const sql of attempts) {
+      it(sql, async () => {
+        await expectPrivilegeRefusal(sql, () => leg.app.query(sql));
+        expect(await journalState(leg.app)).toEqual(baseline);
+      });
+    }
   });
 
   // -------------------------------------------------------------------------
@@ -535,6 +560,19 @@ describe(`AC-O4-7 — role separation (${LEG_TITLE})`, () => {
       ).toHaveLength(1);
     });
 
+    it('UPDATE employee SET first_name, sur_name, role, deactivated_at (item 5 S-U1a column grant)', async () => {
+      const [row] = await expectLegitimate('employee master-data columns', () =>
+        leg.app.query<{ first_name: string; sur_name: string; role: string; deactivated: boolean }>(
+          `UPDATE employee
+              SET first_name = 'Test', sur_name = 'Medarbejder-Omdøbt', role = 'manager', deactivated_at = now()
+            WHERE id = $1
+        RETURNING first_name, sur_name, role, deactivated_at IS NOT NULL AS deactivated`,
+          [ID.employee],
+        ),
+      );
+      expect(row).toEqual({ first_name: 'Test', sur_name: 'Medarbejder-Omdøbt', role: 'manager', deactivated: true });
+    });
+
     it('a projection upsert, then DELETE FROM proj_tender_totals', async () => {
       const upsert = `INSERT INTO proj_tender_totals
              (company_id, cash_register_id, business_date, payment_type, currency, total_minor, payment_count)
@@ -552,7 +590,7 @@ describe(`AC-O4-7 — role separation (${LEG_TITLE})`, () => {
       const [row] = await expectLegitimate('schema_migrations read', () =>
         leg.app.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations'),
       );
-      expect(row?.n).toBe(8n);
+      expect(row?.n).toBe(9n);
     });
 
     it('the journal is still exactly the seeded graph', async () => {
