@@ -10,7 +10,7 @@ import type { ConsecutiveNumber, EventId, MinorUnits, TransId } from '../contrac
 import type { TaxRuleV1 } from '../core/tax';
 
 export const QUANTITY_MAX = 99;          // per order line
-export const ORDER_LINES_MAX = 60;       // order lines; journal lines = Σ (1 + options) ≤ 999
+export const ORDER_LINES_MAX = 60;       // order lines; journal lines Σ (1 + options) are capped by pricing.ts's JOURNAL_LINES_MAX (the till's cap, not a core limit)
 
 export interface AddLineRequest {
   readonly productId: string;
