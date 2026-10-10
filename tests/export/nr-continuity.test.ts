@@ -107,6 +107,7 @@ if (mode.kind === 'skip') {
   process.stderr.write(`\n[E2E-NR ${LEG}] *** GATE B (v1.0.9) SKIPPED for the AC-16.25 falsifier: ${mode.reason}. UNPROVEN here — it runs on CI. ***\n\n`);
 }
 
+// The hole is 1 -> 3 rather than AC-16.25's 1,2,4: the same class of hole (one missing nr), so it falsifies the same check.
 describe.runIf(mode.kind === 'run')(`AC-16.25 falsifier — gate B rejects the unchecked hole [${LEG}]`, () => {
   it('v1.0.9 reports NOT_CONTINOUS_NUMBERING on nr 1, 3', async () => {
     const path = join(work, saftFileName(CVR, REQUEST.createdAt));
@@ -121,6 +122,8 @@ describe.runIf(mode.kind === 'run')(`AC-16.25 falsifier — gate B rejects the u
 describe(`AC-16.25 falsifier — the unchecked hole is serialisable [${LEG}]`, () => {
   it('without the check, the serializer would emit nr 1, 3 (so the refusal is what stands between it and the authority)', async () => {
     const xml = await uncheckedHoleyXml();
-    expect(xml.match(/<nr>[13]<\/nr>/g)?.length).toBeGreaterThanOrEqual(2);
+    // cashtransaction/nr only (it is the element's first child, xml.ts); ctLine/payment nr would also match a bare <nr>.
+    const ctNrs = [...xml.matchAll(/<cashtransaction>\s*<nr>([^<]*)<\/nr>/g)].map((m) => m[1]);
+    expect(ctNrs).toEqual(['1', '3']);
   });
 });

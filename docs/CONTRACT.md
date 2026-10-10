@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.12.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.13.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -247,7 +247,7 @@ U-2a seam types** in `src/export/types.ts`; the only callers that build them by 
 `src/reports`**: `computeZReportCore(db: DbDriver, query: ZReportQuery): Promise<ZReportCore>` and its types
 (`ZReportQuery`, `ZReportCore`, `ZTotals`, `ZTender`, `ZVatRate`, `ZSideBucket`, `SignedMinorUnits`, …) and
 `ZReportError` with codes `invalid-business-date`, `invalid-id`, `projection-disagrees-with-journal`,
-`needs-a-root-driver`.
+`needs-a-root-driver` — and, since **1.13.0**, `projection-value-malformed` (see below).
 - **⚠️ Not a statutory Z-report** (J-54): it journals nothing (no 13009), resets nothing, keeps no grand totals, emits no `eventReport`, and
   labels no figure "gross revenue" (ZA-3).
   Every result carries `provisional: true` until the Danish advisor answers S5-11…S5-14.
@@ -256,6 +256,10 @@ U-2a seam types** in `src/export/types.ts`; the only callers that build them by 
 - Source is the journal; the projections are a cross-check. Sales (`C`) and returns (`D`, by `correctionKind`)
   are counted separately; `transaction_count` is unchanged (D-314). Training and voided rows are excluded from
   takings and reported on their own; a row that is both is reported under training only (J-49, S5-13).
+
+**Changed in 1.13.0** (lane `saft` unit P3-4, review nits only — no migration, no behaviour change on valid data).
+`ZReportErrorCode` gains **`projection-value-malformed`**: a projection figure that is not canonical integer text.
+It was formerly reported as `projection-disagrees-with-journal`; that code now means only a real disagreement.
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
