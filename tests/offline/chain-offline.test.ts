@@ -90,6 +90,14 @@ async function storeLike(source: Db): Promise<DbDriver> {
 const stream = (db: Db): Promise<JournalEventRow[]> => readReplayStream(db, ID.company);
 const payloadNr = (e: JournalEventRow): string | undefined => (e.payload as { nr?: string } | null)?.nr;
 const sync = (target: Db, events: readonly JournalEventRow[]) => replayEvents(target, ID.company, events);
+/** The rejection's message; throws if the promise resolves instead. */
+const refusal = (p: Promise<unknown>): Promise<string> =>
+  p.then(() => { throw new Error('expected a refusal'); }, (e: unknown) => (e instanceof Error ? e.message : String(e)));
+/**
+ * What actually refuses a same-segment fork: the table-level UNIQUE (chain_segment_id, previous_signature)
+ * (`0001:296`). `journal_transaction_chain_fork_idx` (`0001:332`) is the cross-segment backstop and is not reached.
+ */
+const FORK_CONSTRAINT = 'journal_transaction_chain_segment_id_previous_signature_key';
 
 /** A register's single segment, links in CHAIN order (followed by signature, never sorted). */
 async function chainOf(db: Db, reg: string): Promise<{ segmentId: string; seed: string; links: readonly ChainLink[]; intact: boolean }> {
@@ -167,6 +175,7 @@ let truncated: DbDriver;
 let tillAStream: JournalEventRow[];
 let fullXml: string;
 let truncBeforeRefill: unknown;
+let beforeOffline: JournalEventRow[];
 let truncXml: string;
 
 beforeAll(async () => {
@@ -174,7 +183,7 @@ beforeAll(async () => {
   work = mkdtempSync(join(tmpdir(), 'saft-sp2-'));
   server = await migratedDb({ withSecondRegister: true });
   await sell(server, ONLINE_BEFORE);
-  const beforeOffline = await stream(server);
+  beforeOffline = await stream(server);
   // Sync down: each till starts from the server's record (and its own register's chain tip), then goes offline.
   tillA = await storeLike(server);
   tillB = await storeLike(server);
@@ -276,11 +285,33 @@ describe.skipIf(ON_PG)(`SP-2 — the signature chain across an offline period [$
 
   it('AC-SP2.3c: the withheld tail surfaces only if the till itself re-sends it later — replay then refuses', async () => {
     const before = await truncated.query<{ n: string }>('SELECT count(*)::text AS n FROM journal_transaction');
-    const err = await sync(truncated, tillAStream).then(() => undefined, (e: unknown) => e);
-    expect(err).toBeInstanceOf(Error);
-    say('late re-sync of the withheld tail refused:', (err as Error).message.split('\n')[0]);
+    const err = await refusal(sync(truncated, tillAStream));
+    say('late re-sync of the withheld tail (refilled) refused:', err.split('\n')[0]);
+    expect(err).toContain('journal_transaction_company_id_nr_key'); // B already holds nr 6, 7
     const after = await truncated.query<{ n: string }>('SELECT count(*)::text AS n FROM journal_transaction');
     expect(after).toEqual(before); // one transaction: nothing of it landed
+  });
+
+  it('AC-SP2.3c (no refill): a tail re-sent after A went back online is refused as a fork of A\'s chain', async () => {
+    const db = await storeLike(server);
+    await sync(db, beforeOffline);
+    await sync(db, tillAStream.filter((e) => !['6', '7'].includes(payloadNr(e) ?? '')));
+    await sell(db, [ONLINE_AFTER[0]!]); // A nr 11 chains onto nr 5; 6, 7 stay holes
+    const err = await refusal(sync(db, tillAStream)); // till's nr 6 also claims nr 5 as predecessor
+    say('late re-sync of the withheld tail (no refill) refused:', err.split('\n')[0]);
+    expect(err).toContain(FORK_CONSTRAINT);
+    expect(nrs((await chainOf(db, A)).links)).toEqual([1, 3, 4, 5, 11]);
+  });
+
+  it('PLAN S-2 falsifier: the server finalises for A while till A is offline (two writers); the sync is refused', async () => {
+    const db = await storeLike(server);
+    await sync(db, beforeOffline);
+    await sell(db, [[A, 13, at(9, 30)]]); // a second writer on A, chaining onto nr 3 like till A's nr 4
+    const err = await refusal(sync(db, tillAStream));
+    say('two-writer sync refused:', err.split('\n')[0]);
+    expect(err).toContain(FORK_CONSTRAINT);
+    const c = await chainOf(db, A);
+    expect([nrs(c.links), c.intact]).toEqual([[1, 3, 13], true]); // nothing of the till's run landed
   });
 });
 
@@ -312,7 +343,7 @@ describe.runIf(!ON_PG && mode.kind === 'run')(`SP-2 — gate B (v1.0.9) [${LEG}]
   }, 300_000);
 
   it('AC-SP2.3f (gate B): a withheld tail WITHOUT refill is seen only as a numbering hole, not by the signature check', async () => {
-    // The same data the server held before refill, as a file: A's 6–7 gone, nothing above them refilled.
+    // A's withheld tail (6, 7) and its online nr 11 removed, nothing refilled; B's nr 12 stays, so 6, 7, 11 are holes.
     const xml = toXml(filterDoc(await fullDoc(server), (nr) => nr !== 6 && nr !== 7 && nr !== 11));
     const report = await gate('truncated-no-refill', xml);
     expect(sigErrors(report)).toEqual([]);
