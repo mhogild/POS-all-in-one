@@ -3,7 +3,8 @@
  *
  * An ALLOW-LIST over every direct import (type-only included), read from the TypeScript AST as in
  * `tests/catalogue/import-boundary.test.ts`: `./*`, `../contract/types`, `../db/port` (type-only),
- * `../core/money`, `../core/tax`. No `node:*`, no package. Plus a token ban on the raw source:
+ * `../core/money`, `../core/tax`. No `node:*`, no package. Every `import(…)` / `require(…)` CALL
+ * is refused whatever its argument or spacing. Plus a token ban on the raw source:
  * `fetch`, `XMLHttpRequest`, `WebSocket`, `process.stdout`, `import(`, `require(`.
  * The checker is shown RED on planted sources.
  */
@@ -18,8 +19,10 @@ const ALLOWED = new Set(['../contract/types', '../core/money', '../core/tax']);
 const TYPE_ONLY = new Set(['../db/port']);
 const BANNED_TOKENS = ['fetch', 'XMLHttpRequest', 'WebSocket', 'process.stdout', 'import(', 'require('];
 
-function specifiers(source: string): Array<{ spec: string; typeOnly: boolean }> {
-  const out: Array<{ spec: string; typeOnly: boolean }> = [];
+interface Edge { readonly spec: string; readonly typeOnly: boolean; readonly dynamic?: true }
+
+function specifiers(source: string): Edge[] {
+  const out: Edge[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       out.push({ spec: node.moduleSpecifier.text, typeOnly: node.importClause?.isTypeOnly === true });
@@ -29,10 +32,13 @@ function specifiers(source: string): Array<{ spec: string; typeOnly: boolean }> 
       ts.isStringLiteral(node.moduleReference.expression)) {
       out.push({ spec: node.moduleReference.expression.text, typeOnly: node.isTypeOnly });
     } else if (ts.isCallExpression(node)) {
-      const [first] = node.arguments;
-      const dynamic = node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(node.expression) && node.expression.text === 'require');
-      if (dynamic && first !== undefined && ts.isStringLiteralLike(first)) out.push({ spec: first.text, typeOnly: false });
+      // EVERY `import(…)` / `require(…)` call is a violation, whatever its argument (a computed one
+      // included) and however it is spaced: the token ban alone misses `import (x)`.
+      const callee = node.expression.kind === ts.SyntaxKind.ImportKeyword ? 'import'
+        : ts.isIdentifier(node.expression) && node.expression.text === 'require' ? 'require' : null;
+      if (callee !== null) {
+        out.push({ spec: `${callee}(${node.arguments.map((a) => a.getText()).join(', ')})`, typeOnly: false, dynamic: true });
+      }
     } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
       out.push({ spec: node.argument.literal.text, typeOnly: true });
     }
@@ -45,7 +51,11 @@ function specifiers(source: string): Array<{ spec: string; typeOnly: boolean }> 
 /** Every violation in one `src/reports` file; empty means clean. */
 function violations(file: string, source: string): string[] {
   const found: string[] = [];
-  for (const { spec, typeOnly } of specifiers(source)) {
+  for (const { spec, typeOnly, dynamic } of specifiers(source)) {
+    if (dynamic === true) {
+      found.push(`${file}: dynamic ${spec}`);
+      continue;
+    }
     const sibling = /^\.\/[A-Za-z0-9_-]+(?:\.js|\.ts)?$/.test(spec);
     if (!(sibling || ALLOWED.has(spec) || (TYPE_ONLY.has(spec) && typeOnly))) found.push(`${file}: import '${spec}'`);
   }
@@ -76,9 +86,14 @@ describe('AC-Z.16: the src/reports S-4 boundary', () => {
     expect(violations('plant.ts', "import { createDb } from '../db/port';")).toEqual(["plant.ts: import '../db/port'"]);
     expect(violations('plant.ts', "import { x } from '../core/finalise';")).toEqual(["plant.ts: import '../core/finalise'"]);
     expect(violations('plant.ts', "const m = await import('node:net');")).toEqual(
-      ["plant.ts: import 'node:net'", "plant.ts: token 'import('"]);
+      ["plant.ts: dynamic import('node:net')", "plant.ts: token 'import('"]);
     expect(violations('plant.ts', "const m = require('node:http');")).toEqual(
-      ["plant.ts: import 'node:http'", "plant.ts: token 'require('"]);
+      ["plant.ts: dynamic require('node:http')", "plant.ts: token 'require('"]);
+    // Computed and spaced: no string literal, and the token ban does not see them.
+    expect(violations('plant.ts', 'const m = await import (x);')).toEqual(['plant.ts: dynamic import(x)']);
+    expect(violations('plant.ts', 'const m = require (name);')).toEqual(['plant.ts: dynamic require(name)']);
+    // Even an allow-listed specifier is refused when loaded dynamically.
+    expect(violations('plant.ts', "void import ('./z-report');")).toEqual(["plant.ts: dynamic import('./z-report')"]);
     for (const token of ['fetch', 'XMLHttpRequest', 'WebSocket', 'process.stdout']) {
       expect(violations('plant.ts', `void ${token};`)).toEqual([`plant.ts: token '${token}'`]);
     }

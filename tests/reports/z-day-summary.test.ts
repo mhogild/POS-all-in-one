@@ -65,7 +65,7 @@ const GOLDEN_REPORT: ZReportCore = {
 };
 
 const D = `2026-06-01;${REGISTER}`;
-const GOLDEN = '﻿' + [
+const GOLDEN = '\uFEFF' + [
   'record;business_date;cash_register_id;side;currency;key;rate_pct;count;amount_incl;amount_excl;vat',
   `META;${D};;;format=pos-z-day-summary/1;;;;;`,
   `META;${D};;;provisional=true;;;;;`,
@@ -93,7 +93,7 @@ const GOLDEN = '﻿' + [
 
 /** RFC 4180 reader for `;` + CRLF, as a bookkeeper's importer would read it. Throws on malformed input. */
 function parse(csv: string): string[][] {
-  expect(csv.startsWith('﻿')).toBe(true);
+  expect(csv.startsWith('\uFEFF')).toBe(true);
   const records: string[][] = [];
   let cells: string[] = [];
   let i = 1;
@@ -204,6 +204,38 @@ describe('formatZDaySummary', () => {
 
   it('AC-Z.12: the golden report, field by field, including negative nets', () => {
     expectFaithful(GOLDEN_REPORT);
+  });
+
+  it('ZB-4: the signed amount renderer — sub-krone, zero, negative whole, and beyond 2^64', () => {
+    const cases: Array<[bigint, string]> = [
+      [-5n, '-0,05'], [0n, '0,00'], [-100n, '-1,00'], [5n, '0,05'],
+      [123_456_789_012_345_678_901n, '1234567890123456789,01'], [-123_456_789_012_345_678_901n, '-1234567890123456789,01'],
+    ];
+    for (const [v, cell] of cases) {
+      const out = formatZDaySummary({ ...GOLDEN_REPORT, totals: [], tenders: [], vatRates: [], voided: [],
+        training: [{ currency: 'DKK', count: 1, netInclMinor: v }] });
+      expect(out, String(v)).toContain(`\r\nTRAINING;${D};NET;DKK;;;1;${cell};;\r\n`);
+    }
+  });
+
+  it('J-60: with a second currency, rows go kind first, then Z-1 currency order within a kind', () => {
+    const t = GOLDEN_REPORT.totals[0]!;
+    const eur = 'EUR'; // TEST-ONLY
+    const report: ZReportCore = {
+      ...GOLDEN_REPORT,
+      totals: [t, { ...t, currency: eur }],
+      tenders: [...GOLDEN_REPORT.tenders, { ...GOLDEN_REPORT.tenders[1]!, currency: eur }],
+      vatRates: [...GOLDEN_REPORT.vatRates, { ...GOLDEN_REPORT.vatRates[0]!, currency: eur }],
+      training: [...GOLDEN_REPORT.training, { ...GOLDEN_REPORT.training[0]!, currency: eur }],
+      voided: [{ ...GOLDEN_REPORT.voided[0]!, currency: eur }, ...GOLDEN_REPORT.voided], // Z-1's order, verbatim
+    };
+    const rows = expectFramed(formatZDaySummary(report));
+    const runs = rows.map((r) => `${r[0]!} ${r[4]!}`).filter((s, i, all) => s !== all[i - 1]);
+    expect(runs).toEqual([
+      'META ', 'TOTAL DKK', 'TOTAL EUR', 'RETURN_KIND DKK', 'RETURN_KIND EUR', 'TENDER DKK', 'TENDER EUR',
+      'VAT DKK', 'VAT EUR', 'TRAINING DKK', 'TRAINING EUR', 'VOIDED EUR', 'VOIDED DKK',
+    ]);
+    expectFaithful(report);
   });
 
   it('AC-Z.13 + ZB-2: a free-text pointer is neutralised and quoted, and decodes to itself', () => {
