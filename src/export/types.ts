@@ -164,6 +164,7 @@ export interface SaftSourceLine {
   readonly lineAmntExMinor: bigint;         // line_amnt_ex_minor
   readonly amntTp: AmountType;              // amnt_tp
   readonly taxRule: TaxRuleV1;              // tax_rule (jsonb NOT NULL), the rule as applied
+  readonly description: string | null;      // description — the name sold, verbatim (J-44); NULL → no cashTransLineDescr
 }
 
 /** `transaction_payment` row. */
@@ -345,6 +346,11 @@ export interface SaftDocCtLine {
   readonly lineAmntIn: string;              // Amount2decimals
   readonly lineAmntEx: string;              // Amount2decimals
   readonly amntTp: AmountType;              // Debitcredittype
+  /**
+   * String9999, 0..1 — `transaction_line.description` verbatim (J-44); `undefined` omits it. Required
+   * so every hand-built line states it (A8); `undefined`, not `null`, because a null leaf is refused.
+   */
+  readonly cashTransLineDescr: string | undefined;
   readonly vat?: SaftDocCtLineVat;          // 0..1
 }
 

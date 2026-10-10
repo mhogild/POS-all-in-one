@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.11.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.12.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -206,8 +206,8 @@ no real SAF-T file can be produced before item 16's schema units and the S-5 ans
   `tsc` before it fails `23502`. `SaftSourceEvent.saftEventType` in `src/export/` is unchanged
   (`string | null`, a frozen seam type); the export's NULL guard stays, fail-closed.
 
-**Changed in 1.(next) — version numbered at merge** (item 16, SAF-T writer, build unit P3-1; plan
-`.planning/saft-export/PLAN.md` §6.4, decisions J-40…J-43 and §6.4.6; proposed 1.12.0, a public-type
+**Changed in 1.12.0** (item 16, SAF-T writer, build unit P3-1; plan
+`.planning/saft-export/PLAN.md` §6.4, decisions J-40…J-43 and §6.4.6; a public-type
 widening). **`SaftRefusalRule` gains `NR_NOT_CONTINUOUS`.** No schema, grant or event-core change.
 - **The rule.** After scope filtering (`includeTraining`/`includeVoided`) and the reader's window cut, the
   `cashtransaction/nr` values of the **whole file**, across all registers, must be distinct and, sorted,
@@ -226,6 +226,20 @@ widening). **`SaftRefusalRule` gains `NR_NOT_CONTINUOUS`.** No schema, grant or 
   `NEGATIVE_VAT_PERC`, `NEGATIVE_QNT`, `CURRENCY_NOT_DKK_EUR`, `MIXED_CURRENCY`, `BASIC_ID_COLLISION`,
   `VAT_CODE_AMBIGUOUS`, `DANGLING_POINTER`, `EMPTY_ELEMENT`, `LENGTH_EXCEEDED`, `SIGNED_MESSAGE_MISMATCH`,
   `UNKNOWN_STANDARD_VAT_RATE`, `DUPLICATE_PAYMENT_REF`, `NR_NOT_CONTINUOUS`.
+**Also in 1.12.0** (item 16, SAF-T writer, build unit P3-2 — no migration; plan
+`.planning/saft-export/PLAN.md` §6.4, decisions J-44…J-47, amendments A8/A10). **⚠️ Widens two frozen
+U-2a seam types** in `src/export/types.ts`; the only callers that build them by hand are tests.
+- **New element: `ctLine/cashTransLineDescr`** (XSD v1.0.4 `String9999`, 0..1). It is
+  `transaction_line.description` **verbatim**, escaped only by the serializer. A NULL description
+  **omits** the element: there is no fallback to `artDesc`, `artID` or `lineID` (§3.6). Its XSD place is
+  after `lineAmntInAccID` and before `lineDate`; in what the writer emits, that is after `amntTp` and
+  before `vat`. It is **not** one of the 11 signed fields, so the signature does not cover it.
+- **`SaftSourceLine.description: string | null`** — required, read by `readLines` from
+  `transaction_line.description`.
+- **`SaftDocCtLine.cashTransLineDescr: string | undefined`** — required, so that every hand-built line has
+  to state it. It is `undefined` rather than `null` because the serializer refuses a null leaf, by design.
+- A line without a description produces the same bytes as before. A line with one gains the element, so
+  every end-to-end export whose fixture stores descriptions changes.
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
@@ -455,9 +469,11 @@ This is the position, written here rather than left implicit in a renderer fallb
 **not** a third fallback: a uuid-ish line id is not a summary of anything, and a receipt that
 printed one would satisfy nobody reading R-03.
 
-The column is nullable and bounded at 255 characters. That bound is **storage, not SAF-T** — `ctLine`
-has no `description` element at any published version, so no XSD type governs it. It exists for the
-receipt and for J-02.
+The column is nullable and bounded at 255 characters. It exists for the receipt, for J-02, and for SAF-T
+`ctLine/cashTransLineDescr` (`String9999`, so 255 always fits). **Superseded:** the claim that `ctLine` has no
+description element, made here and in `0002`'s comment "ctLine has no description element", was wrong.
+XSD v1.0.4 has `cashTransLineDescr`, and the export now emits it when the description is present (P3-2, J-46).
+The migration is immutable and stays as written.
 
 ### 3.7 `journal_transaction.receipt_renderer_version` — the digest's version (`0002` §8)
 
