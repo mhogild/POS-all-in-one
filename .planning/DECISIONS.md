@@ -5125,8 +5125,8 @@ sending it is S-4 — format decided and logged by the lane, D-317) and Z-3 (a d
 Z-1; then S-U-5. (2) Integrate `lane/checkout-k1` @ `d1acfdd` (7 new files under `src/checkout/`, `tests/checkout/`;
 no shared file, migration, contract or package change) together with `lane/saft-nits` @ `edcf442` (a
 `ZReportErrorCode` widening → contract **1.13.0**). The two are fully file-disjoint; the batch **deviates from
-D-213's** "contract-touching units integrate alone", accepted because with CI blocked (D-224) its CI-attribution
-reason does not apply and the contract change is one added error code. Local gate on the integration head;
+D-213's** "contract-touching units integrate alone", accepted because the contract change is one added error code (reviewed on its own in-lane and again
+here) and, with CI blocked (D-224), the batching rules' stated reason — CI attribution — does not apply. Local gate on the integration head;
 **PG17-unproven**.
 **Because:** Keeps every lane developing; one integration cycle instead of two for disjoint units.
 **Alternative not taken:** Two separate integrations; leaving saft idle.
