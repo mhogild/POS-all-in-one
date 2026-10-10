@@ -3,8 +3,8 @@
 ## Now
 **Running (2026-10-10).** `lane/saft` has merged `main` `d24d289` (batch-4; P3-5 is in it). The next contract change is 1.16.0+.
 1. **S-U-5 employee names: in build.** PLAN §6.5 (`5bbe63e`, J-71…J-77, AC-16.37…42). The plan check and the coder (`lane/saft-su5`, off `d24d289`) are running in parallel.
-2. **SP-2 offline chain spike.** `lane/saft-sp2` `a14d922` (unpushed). Diff-only pass running; one verifier pass is next. D-322 corrects which constraint fires.
-3. **SP-3** (replay over interleaved synced data): next after SP-2. No lease/sync build unit before B-saft-4 is answered.
+2. **SP-2 offline chain spike: READY** (`a14d922`, see below).
+3. **SP-3** (replay over interleaved synced data): **coder building** on `lane/saft-sp3`, on SP-2. No lease/sync build unit before B-saft-4 is answered.
 - **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. Production still returns gaps F-6 (S-U-5 closes it), `PAYMENT_PREDEFINED` and `SOFTWARE_COMPANY_NAME`.
 - **Decisions:** D-300…D-322 used. Next free is D-323.
 
@@ -56,6 +56,17 @@
     - Date windows are refused `NR_NOT_CONTINUOUS`.
   - **Leftover:** three old `%TEMP%/saft-sp1-*` dirs (test-only XML) from pre-fix runs. The lead's delete was refused by permissions, so they are left for the human. The tests now clean up after themselves.
   - **Merge:** standalone, tests only. SP-2 (`lane/saft-sp2`) builds on this branch.
+
+- **SP-2 offline signature-chain spike (item 13 groundwork, D-318)**: branch `lane/saft-sp2`, head **`a14d922`** (pushed). Built on SP-1 `a94b41a`: `fde5f58` is the spike, `a14d922` the review fixes. **Tests only:** `tests/offline/chain-offline.test.ts`. No `src/`, migration, route or contract change, and no B-saft-4 mitigation.
+  - **CI is blocked by billing.** Local PGlite is green on `a14d922`; there is no real CI. **PG17-unproven** (R-4a). The file **skips loudly on the Postgres leg** because `freshTestDb` shares one DB there. Coder: `tests/offline` 30/30, tsc 0, lint 0, gate B executed.
+  - **Review:** `agent-team:code-reviewer` APPROVE-WITH-FIXES. It confirmed D-320's core claim and corrected its preconditions (D-321). A diff-only pass then closed fixes 2–4: constraint names pinned, the two-writer fork falsifier added, and a comment fixed. That pass found the per-segment constraint (D-322).
+  - **Verify:** `agent-team:verifier` **PASS 5/5**, using its own script with server and till DBs, real `finaliseSale`, and `replayEvents` as the sync.
+    - An honest offline period keeps an intact chain, and gate B is clean.
+    - A mid-chain deletion is detected by the walker, by export refusal, and by gate B `SIGNATURE_NOT_VERIFIED`. Replay itself accepts it.
+    - Tail truncation plus refill is detected by nothing. A re-sent tail is refused by `journal_transaction_company_id_nr_key`, with row counts unchanged (5→5).
+    - Two writers are refused by `journal_transaction_chain_segment_id_previous_signature_key`, with row counts unchanged.
+    - D-320 and D-322 hold as written, amended by D-321.
+  - **Merge:** carries SP-1. Merge SP-1 then SP-2, or SP-2 alone.
 
 ## For the driver
 - **Onboarding gate (S-3, from S-U-5 J-76/SA-7):** before a real deployment registers real staff, staff names will flow into SAF-T exports. The S-3 check owed under D-196 must happen then, together with D-462 (GDPR erasure versus bogføringsloven retention of names in exported files, S-5). Proposed as a RUN.md / ROADMAP gate on going live. Nothing real flows today; tests use TEST-ONLY data only.
