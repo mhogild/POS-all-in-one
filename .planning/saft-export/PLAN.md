@@ -860,6 +860,90 @@ ALTER TABLE journal_event ALTER COLUMN saft_event_type SET NOT NULL;
 | 13xxx | only on the `basicType 13` `basic` row, from the S-5 mapping (`mapping-defaults.ts`); `journal_event.saft_predefined_basic_id` stays NULL | ✅ untouched by S-U-6 |
 | J-35's message / J-34's DDL | contains no `1xxxx` literal | ✅ |
 
+### 6.4 Phase 3 — P3-1 `nr`-continuity refusal and P3-2 `cashTransLineDescr` (amendment 2026-10-10, lane lead; decisions J-40…J-47)
+
+Source: BRIEF-PHASE3 units 1–2; residue J-15 (STATUS). Short plan under the build bias (D-227): one plan check, then build.
+
+#### 6.4.1 Facts checked (2026-10-10, from `tools/authority/*.zip`)
+
+- **v1.0.9 rule** (`modules/validate_value_test.py:233-291`, `__check_continous_numbering_in_cash_tran`):
+  1. It takes every `cashTransaction` in the file, across all registers.
+  2. It dedupes them by numeric `nr` (`float(nr)`; a non-numeric `nr` parses as `0`).
+  3. It sorts ascending and requires each step to be +1 (tolerance 1e-3).
+  4. If that fails, it falls back to "dash logic" (`convert_nr`/`nr_fl_dash`, `variables_value_test.py:413-430`) before logging `not_continous_numbering`.
+  5. With more than one register, a duplicate count above 90 % of the smallest register's count is a separate structure error (`:239-251`).
+- **Our data.**
+  - `journal_transaction.nr` is `text`, `UNIQUE (company_id, nr)`, allocated from the gap-free `consecutive_number_counter` (`0001`).
+  - A file covers one company, so duplicates are impossible today and the values are decimal digits.
+  - A hole reaches the file only through:
+    - non-default scope: `includeTraining` or `includeVoided` set to false (S5-5/S5-8);
+    - a date window cutting a non-monotonic nr/date order, as an offline till would (item 13).
+- **`cashTransLineDescr`.**
+  - It is in XSD v1.0.4 as `<xsd:element name="cashTransLineDescr" type="String9999" minOccurs="0"/>` inside `ctLine`, directly before `lineDate`.
+  - `transaction_line.description` is nullable `text`, 1..255, so it always fits the type.
+  - It is **not** one of the 11 signed fields: the signature does not cover it.
+  - `0002`'s comment "ctLine has no description element" is wrong. Migrations are immutable, so the correction goes in docs (J-46), never in the migration file.
+
+#### 6.4.2 Decisions
+
+| J | Decision | Why / alternative not taken | Conf. | Reversal |
+|---|---|---|---|---|
+| **J-40** | New refusal rule **`NR_NOT_CONTINUOUS`** (a widening of `SaftRefusalRule`). It is thrown when the distinct `nr` values of **all** emitted `cashTransaction`s in the file, sorted numerically, are not consecutive. The subject names the first hole as `nr <a> → <b>`. The message says how many are missing. | Named refusal, never a file the authority rejects (BRIEF). **Not taken:** emitting and warning (a known-bad file), or emitting a gap (it's not missing data; it's a file that can't be valid). | high | low |
+| **J-41** | **Our check is stricter than v1.0.9.** Each `nr` must match `^(0\|[1-9][0-9]*)$`, and is compared as `BigInt`, not float. A non-canonical `nr` is refused under `NR_NOT_CONTINUOUS` with subject `nr <value> is not a decimal counter value`. A **duplicate** `nr` in the file is refused under the same rule. We never rely on v1.0.9's dash fallback or its 90 % duplicate threshold. | We can't prove continuity for a format we never write. Fail-closed costs nothing, because the counter only writes digits. **Not taken:** porting the dash logic (it would be unreachable, untested code). | high | low |
+| **J-42** | The check runs in `assemble`, **after** scope filtering and the window cut, on exactly the transactions that will be serialised. It runs before the signed self-check output is returned and before any XML is produced. An export with zero transactions is still refused `EMPTY_ELEMENT`, as today. | It must see what the authority sees. Checking the journal instead would miss scope holes. | high | low |
+| **J-43** | **Default scope and online tills keep exporting unchanged**: an AC asserts that the existing end-to-end exports still pass gates A and B. The window's first `nr` needn't be 1; v1.0.9 starts from the lowest `nr` in the file. | It's a regression fence. | high | — |
+| **J-44** | `ctLine/cashTransLineDescr` is `transaction_line.description` **verbatim** (escaped only by the serializer). A NULL description means the element is **omitted**. There's no fallback to `artDesc`, `artID` or `lineID`: CONTRACT §3.6 already says NULL means `art_id` stands as the summary, and a fallback would invent a value. | It's the sold-at-the-time name, which J-30's `artDesc` can't carry. That softens S5-10 without answering it. **Not taken:** keeping it unmodelled. | high | low |
+| **J-45** | Removal-option lines (catalogue D-379) carry whatever the journal stored for them; P3-2 does not re-derive anything. | It's the journal's truth. | high | — |
+| **J-46** | Docs. CONTRACT documents the new refusal and the new element. SAFT-SUFFICIENCY's `cashTransLineDescr` row moves from "not modelled" to "emitted when present". CONTRACT §3.6 gets one sentence noting that `0002`'s comment is superseded. The contract bump is numbered **at merge** (proposed: 1.12.0 for P3-1 as a public-type widening; P3-2 rides the same or the next minor if it changes a public type). | It's R-2 drag-along. | high | low |
+| **J-47** | P3-1 and P3-2 are **separate units on separate branches**, both off `origin/main`, built in parallel. P3-2 merges `main` once P3-1 lands, and expects one small `types.ts`/`assemble.ts` conflict. | It's the build bias (pipelining). They don't depend on each other. | high | low |
+
+#### 6.4.3 Acceptance criteria
+
+**P3-1 (`lane/saft-nr`)**
+
+- **AC-16.25.** A file whose transactions have `nr` 1, 2, 4 is refused `NR_NOT_CONTINUOUS`, subject `nr 2 → 4`.
+  - *Falsifier:* remove the check and the same fixture yields XML that gate B rejects with `not_continous_numbering`. The test asserts this gate-B rejection once on the un-checked XML (built by calling the serializer directly) to prove that the fixture is a real hole.
+- **AC-16.26.** The check covers the whole file across registers. Two registers with interleaved `nr`s 1–6 pass; drop `nr` 3 from register B and the file is refused.
+- **AC-16.27.** With `includeTraining: false` and a training sale in the middle of the window, the export is refused `NR_NOT_CONTINUOUS`. Previously that was a file the authority would reject, or `DANGLING_POINTER` (J-11).
+- **AC-16.28.** Each of these is refused:
+  - a duplicate `nr`;
+  - `nr` `"01"`;
+  - `nr` `"7-2"`;
+  - an `nr` above 2^53, compared exactly with no float collapse: 9007199254740993 followed by 9007199254740995 is refused.
+- **AC-16.29.** The existing end-to-end exports (`end-to-end`, `end-to-end-db-master`, `end-to-end-catalogue-articles`) are unchanged byte for byte, and gates A and B still pass.
+- **AC-16.30.** `SaftRefusalRule` gains exactly `NR_NOT_CONTINUOUS`. The contract test pins the union, and CONTRACT documents it.
+
+**P3-2 (`lane/saft-linedescr`)**
+
+- **AC-16.31.** A line with `description` set emits `<cashTransLineDescr>` with exactly that text, directly before `lineDate`, or in its XSD position if `lineDate` is absent. Gate A is valid and gate B passes.
+- **AC-16.32.** A line with NULL `description` emits no `cashTransLineDescr` element, and the output is otherwise byte-identical to before.
+- **AC-16.33.** XML-special characters and Danish letters (`<`, `&`, `"`, `æøå`) round-trip. Use the TEST-ONLY fixture with `Rødgrød & "fløde" <stor>`.
+- **AC-16.34.** The signed self-check is unaffected: signatures are still verified, and `cashTransLineDescr` is in no signed field.
+- **AC-16.35.** In the real-DB end-to-end test (catalogue articles), each line's `cashTransLineDescr` equals the name that was sold. That includes a removal option's 'Uden …', and the line's `artDesc` is unchanged (J-30).
+
+#### 6.4.4 Tests, gates, verifier
+
+- **Local (R-4a, billing outage).**
+  - Run `npx tsc --noEmit` and `npm run lint:append-only`.
+  - Run **targeted** `npx vitest run` on `tests/export/*` only, holding the lane lock `C:/Users/magnu/Documents/GitHub/pos-worktrees/.saft-test.lock`. Use `mkdir` to take it and `rmdir` to release it. Only one test process runs across the lane, with a 300 s cap.
+  - A PGlite green is local only. Postgres 17 stays **unproven** until CI returns.
+- **Review.** One round by an independent `agent-team:code-reviewer`. Each fix diff gets a short diff-only pass (D-227).
+- **Verifier.** One pass on the READY head, run as a script and not as the tests.
+  - P3-1: build the real DB fixture and export once with default scope, which gives XML. Export again with `includeTraining:false` around a training sale, which gives the printed refusal. Run gate B on the first export.
+  - P3-2: export the catalogue-articles DB. Grep the XML for `cashTransLineDescr`, check that the names were the ones sold, and run gates A and B.
+
+#### 6.4.5 Definition of Ready (lane lead)
+
+- ✅ Testable ACs exist (AC-16.25…16.35), each with a falsifier.
+- ✅ The four risks are retired on the evidence above:
+  - value: the authority rejects a file with a hole;
+  - feasibility: pure functions, no schema change;
+  - no usability surface;
+  - viability: nil.
+- ✅ No migration.
+- ✅ No escalation (no S-trigger).
+- ⏳ One independent plan check is owed.
+
 ---
 
 ## 7. Phase verification (what the verifier does on the real artifact)
