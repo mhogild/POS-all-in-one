@@ -5115,3 +5115,19 @@ Advisor: S5-15 (does a bookkeeper export move the U15/§ 19 reading? default no)
 - One snapshot across the range: it would mean re-implementing Z-1's transaction handling.
 **Reversal cost:** low. This is an in-process string with no persisted files and no consumer yet; `contentVersion` marks a format change.
 **Confidence:** medium-high on the format. Medium on bookkeeper usability (English codes, unvalidated with a real bookkeeper, KR2.3).
+
+## D-230 · saft keeps building (P3-4, Z-2, Z-3); checkout U-K1 + saft P3-4 integrate as one file-disjoint batch
+**Date:** 2026-10-10 · **Phase:** lane direction + integration (R-5, R-4a) · **Source:** human direction ("set your lanes
+to work … to develop things"); saft and checkout READY entries
+**Decided:** (1) Instead of idling until lane `staff`'s employee schema lands, lane `saft` builds: P3-4 (its deferred
+review nits), Z-2 (an in-process bookkeeper day summary from `computeZReportCore`, returned as a string — writing or
+sending it is S-4 — format decided and logged by the lane, D-317) and Z-3 (a date-range variant), all provisional like
+Z-1; then S-U-5. (2) Integrate `lane/checkout-k1` @ `d1acfdd` (7 new files under `src/checkout/`, `tests/checkout/`;
+no shared file, migration, contract or package change) together with `lane/saft-nits` @ `edcf442` (a
+`ZReportErrorCode` widening → contract **1.13.0**). The two are fully file-disjoint; the batch **deviates from
+D-213's** "contract-touching units integrate alone", accepted because with CI blocked (D-224) its CI-attribution
+reason does not apply and the contract change is one added error code. Local gate on the integration head;
+**PG17-unproven**.
+**Because:** Keeps every lane developing; one integration cycle instead of two for disjoint units.
+**Alternative not taken:** Two separate integrations; leaving saft idle.
+**Reversal cost:** cheap. **Confidence:** medium-high.

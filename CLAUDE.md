@@ -145,7 +145,7 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 | `checkout` | item 4 — order entry & checkout | **opened 2026-10-10** (D-227): SPEC + PLAN, then build; network exposure of sale writes is an S-1 question |
 | `staff` | item 5 — staff & authority | **opened 2026-10-10** (D-227): employee master data + sale attribution; **PIN/authority design goes to the human (S-1) before it is built** |
 
-- Contract **v1.12.0**, migrations through `0008`. Lanes' merges each go through review + CI (local PGlite + PG17-unproven under R-4a) on an
+- Contract **v1.13.0**, migrations through `0008`. Lanes' merges each go through review + CI (local PGlite + PG17-unproven under R-4a) on an
   `integrate/*` branch; `main` only fast-forwards.
 - **Committed rule: lane sessions need human clicks for every `git push`** (D-210). On *this machine* the human
   relaxed the approval prompts on 2026-10-09 (D-223; skip-worktree, not committed — other machines still ask). The
