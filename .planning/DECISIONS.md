@@ -5222,3 +5222,22 @@ This does not decide the S-1 question (B-saft-4), which stays with the human. It
 **Alternative not taken:** building a mitigation in the spike. That would pre-empt the human's S-1 decision.
 **Reversal cost:** none. This is a record only.
 **Confidence:** high. It is shown end to end on real finalise, replay and export paths with gate B.
+
+## D-321 · Corrections to D-320 (SP-2 review) and the SP-2 AC numbering
+**Date:** 2026-10-10 · **Phase:** spike SP-2 review (lane `saft`) · **Source:** SP-2 code review on `fde5f58` (findings 1, 2, 3, 5)
+**Decided:** D-320 is corrected as follows. D-320 itself stays unedited, because the log is append-only.
+1. **Precondition.** The truncated tail goes undetected **when the till rewinds its own chain tip**, which it can do because it holds its signing key (S-2), **or when the server signs that register's later sales**. In the spike, A's next online sale was signed by the server, chained onto the server's tip at nr 5.
+   - Under J-66 an *honest* till that merely withheld 6–7 would chain its next sale onto nr 7. That sale would surface as an `orphan` at its next sync.
+   - The fraud therefore needs a till that deliberately rewinds its chain. That is exactly what a key on the till permits.
+   - This sharpens B-saft-4 rather than weakening it: the guard has to bind what the till *reports* to what it *signed*.
+2. **Late detectors.** There are two:
+   - `UNIQUE (company_id, nr)` (`journal_transaction_company_id_nr_key`) refuses a re-sent tail after a refill.
+   - Without a refill, the chain-fork index (`journal_transaction_chain_fork_idx`) refuses it.
+   - Both fire only if the hidden sales are ever sent.
+3. **"Byte-identical signatures" means** that sync copied the till's signatures unchanged. It does not mean the server would independently produce the same signature.
+4. **AC numbering.** SP-2's tests are named AC-SP2.1 (chain intact across offline), AC-SP2.2 (mid-chain deletion falsifier), AC-SP2.3a–f (tail-truncation blind spot) and AC-SP2.4 (independent per-register chains).
+   - They map to PLAN's S-2 ACs, renamed SP-2 by RA-5.
+   - PLAN S-2's own falsifier ("two writers → fork refused or reported") is added as a test in the review-fix commit.
+**Because:** the S-1 evidence going to the human must state its preconditions exactly.
+**Reversal cost:** none. This changes the record only.
+**Confidence:** high.
