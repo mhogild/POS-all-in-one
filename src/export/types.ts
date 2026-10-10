@@ -60,7 +60,8 @@ export type SaftRefusalRule =
   | 'CURRENCY_NOT_DKK_EUR' | 'MIXED_CURRENCY' | 'BASIC_ID_COLLISION' | 'VAT_CODE_AMBIGUOUS'
   | 'DANGLING_POINTER' | 'EMPTY_ELEMENT' | 'LENGTH_EXCEEDED'
   | 'SIGNED_MESSAGE_MISMATCH' | 'UNKNOWN_STANDARD_VAT_RATE'
-  | 'DUPLICATE_PAYMENT_REF';   // one paymentRefID on two payments coded in PAYMENT_REF_REQUIRED_CODES (O-7, J-13)
+  | 'DUPLICATE_PAYMENT_REF'    // one paymentRefID on two payments coded in PAYMENT_REF_REQUIRED_CODES (O-7, J-13)
+  | 'NR_NOT_CONTINUOUS';       // the file's cashtransaction nr values have a hole, a duplicate or a non-counter value (J-40, J-41)
 
 export class SaftExportError extends Error {
   constructor(readonly rule: SaftRefusalRule, readonly subject: string, message: string) {
@@ -163,6 +164,7 @@ export interface SaftSourceLine {
   readonly lineAmntExMinor: bigint;         // line_amnt_ex_minor
   readonly amntTp: AmountType;              // amnt_tp
   readonly taxRule: TaxRuleV1;              // tax_rule (jsonb NOT NULL), the rule as applied
+  readonly description: string | null;      // description — the name sold, verbatim (J-44); NULL → no cashTransLineDescr
 }
 
 /** `transaction_payment` row. */
@@ -344,6 +346,11 @@ export interface SaftDocCtLine {
   readonly lineAmntIn: string;              // Amount2decimals
   readonly lineAmntEx: string;              // Amount2decimals
   readonly amntTp: AmountType;              // Debitcredittype
+  /**
+   * String9999, 0..1 — `transaction_line.description` verbatim (J-44); `undefined` omits it. Required
+   * so every hand-built line states it (A8); `undefined`, not `null`, because a null leaf is refused.
+   */
+  readonly cashTransLineDescr: string | undefined;
   readonly vat?: SaftDocCtLineVat;          // 0..1
 }
 

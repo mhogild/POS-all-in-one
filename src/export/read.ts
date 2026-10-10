@@ -256,6 +256,7 @@ async function readLines(q: Db, transactionId: string): Promise<SaftSourceLine[]
     lineAmntExMinor: BigInt(row.line_amnt_ex_minor),
     amntTp: row.amnt_tp,
     taxRule: assertTaxRuleV1(row.tax_rule, `transaction_line ${row.id}.tax_rule`),
+    description: row.description,
   }));
 }
 

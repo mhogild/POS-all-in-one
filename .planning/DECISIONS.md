@@ -4862,3 +4862,91 @@ question unasked until item 4 ends. Removing review rounds entirely — the gate
 
 ## D-479 · Auth U-A1 ships without schema; `employee_credential` moves into U-A2's migration
 - **Decision:** U-A1 = `PepperPort`, `src/staff/pin.ts` (policy, HKDF, HMAC→scrypt, timingSafeEqual, dummy verify, per-row params, encoded hash format) + tests + the scrypt timing spike, **no migration**. The `employee_credential` table (+ grants, `PRIVILEGE_MATRIX`) joins U-A2's event-type migration, built stacked on S-U1a's head after S-U1a is READY. **Why:** R-2 allows one open schema-touching branch per lane and S-U1a (`0009`) holds it; this keeps U-A1 building now. **Alternative:** stack a second migration branch on S-U1a now. **Reversal cost:** none. **Confidence:** high.
+## D-313 · SAF-T exports refuse any `nr` hole (`NR_NOT_CONTINUOUS`), knowing a date-window export can be refused by a midnight race between online registers
+**Date:** 2026-10-10 · **Phase:** plan (lane `saft` phase 3, P3-1) · **Source:** BRIEF-PHASE3 unit 1; PLAN §6.4 J-40…J-43, plan-check amendments A1/A3/A4/A5
+**Decided:**
+- **The rule.** `exportSaft` refuses with the new rule `NR_NOT_CONTINUOUS` when the distinct `cashTransaction/nr` values in the file, sorted, are not consecutive. It also refuses when any `nr` is a duplicate, is outside the schema's own pattern `^[1-9][0-9]*$`, or is above `Number.MAX_SAFE_INTEGER`.
+- **Where it runs.** The check runs immediately after the transaction loop. A hole therefore wins over `DANGLING_POINTER` and over the gap list.
+- **Accepted consequence.** `transDate` comes from the client's `occurredAt`, and `nr` is allocated afterwards. Two online registers finalising within moments of midnight can therefore put a later date on a lower `nr`. A date-window export that cuts between them is refused, and the operator must widen the window.
+**Because:** a file with a hole is rejected by Skattestyrelsen's v1.0.9 (`validate_value_test.py:233-291`). A named refusal before writing beats a file the authority rejects, and the refusal is honest about why.
+**Alternative not taken:**
+- Emitting with a warning: that knowingly produces a rejected file.
+- Choosing period boundaries by `nr` instead of by date: that is the real fix for the race. It belongs to period close (item 13), because it changes what a "period" contains.
+- Porting v1.0.9's dash and duplicate-threshold fallbacks: they are unreachable for a counter that writes digits.
+**Reversal cost:** low. It is one check and one refusal code, a widening of `SaftRefusalRule`, and the contract bump is numbered at merge.
+**Confidence:** high on the refusal. Medium on how often the race happens: never measured, and it needs two registers within milliseconds of midnight in a window export.
+
+## D-314 · D-110 answered for the Z-report: `transaction_count` stays as built; the report shows sales and returns (by correction kind) separately
+**Date:** 2026-10-10 · **Phase:** plan (lane `saft` phase 3, Z-1, item 7 groundwork) · **Source:** BRIEF-PHASE3 unit 3; `.planning/z-report/PLAN.md` J-48 + review amendment ZA-2
+**Decided:** `proj_register_day_totals.transaction_count` keeps counting a correction as +1 (D-110 as built). The in-process Z-report shows:
+- `salesCount` (amntTp `C`);
+- `returnCount` (amntTp `D`, every correction), broken down by `correctionKind` (`full_cancellation` / `partial_refund`);
+- `journalTransactionCount`, which equals their sum and is cross-checked against the projection.
+
+Training and voided rows are excluded from takings and shown on their own lines (J-49). The report is flagged `provisional: true`. The statutory reading goes to the advisor as S5-11…S5-14:
+- does a return or storno count as a receipt?
+- gross or net?
+- void and training precedence;
+- calendar day versus since the last Z.
+**Because:** in this codebase every correction is amntTp `D` (CONTRACT:1276-1282), and the projection already filters out training and void (`project.ts:152,169`). Showing both counts answers either reading of D-110 without touching the projection, so V-1's byte-identical dump holds. Picking one "number of sales" now would be an S-5 reading.
+**Alternative not taken:**
+- Excluding corrections from the projection count, a rebuild that moves V-1 for no consumer.
+- A single count that hides the split.
+**Reversal cost:** cheap. This is an in-process report with no persisted format; the projections are untouched.
+**Confidence:** high on the shape. The statutory meaning is open (advisor).
+
+## D-315 · P3-2 emits `cashTransLineDescr` verbatim; doc-type field follows XSD naming; end-to-end export baselines move at P3-2's merge
+**Date:** 2026-10-10 · **Phase:** build (lane `saft` phase 3, P3-2) · **Source:** P3-2 coder deviations 1–2; P3-2 review findings 1 and 3; PLAN §6.4 J-44, A2, A8
+**Decided:**
+1. **Field naming.** The source seam `SaftSourceLine.description` is a required `string | null`, as A8 asked. The output document type `SaftDocCtLine.cashTransLineDescr` is a required `string | undefined`, named after the XSD element like every other doc-type property. `undefined` means the element is omitted, because the serializer refuses a null leaf by design.
+2. **Escaping proof.** Escaping is proven at the serializer level. Line descriptions with special characters (`&`, `<`, `"`, CR) also go through gates A and B in the real-DB end-to-end test (review finding 3).
+3. **Baselines.** A2's byte-identity baseline holds for P3-1. **It moves at P3-2's merge**: the three end-to-end exports gain `cashTransLineDescr` because their fixtures carry descriptions. AC-16.32's byte-identity holds only for NULL-description lines.
+**Because:**
+- The doc types mirror the XSD, so renaming one field would make it the odd one out.
+- Escaping is one generic function. Gate acceptance of its output is still worth one real check.
+- The fixtures carrying descriptions is the point of the unit.
+**Alternative not taken:**
+- `description: string | null` on the doc type, which would need a null-tolerant serializer.
+- Stripping descriptions from the fixtures to keep the old hashes, which would hide the change.
+**Reversal cost:** low. **Confidence:** high.
+
+## D-316 · Correction to D-315 §2: a carriage return cannot reach `transaction_line.description` through a sale; CR escaping is proven at serializer level only
+**Date:** 2026-10-10 · **Phase:** verify (lane `saft` phase 3, P3-2) · **Source:** P3-2 verifier pass on `a85b52f`
+**Decided:** D-315 §2 is corrected; D-315 itself stays unedited, since this log is append-only. `finaliseSale` refuses a line description containing U+000D (`src/receipt/render.ts:743`: the receipt renderer rejects control characters), so a CR never reaches the journal through the sale path. The real-DB end-to-end test runs `&`, `"` and `<` through gates A and B. CR → `&#13;` (J-9) is proven only in `tests/export/xml.test.ts`. The serializer keeps escaping CR as defence in depth, for rows written by any future path.
+**Because:** the record must say what was actually proven.
+**Alternative not taken:** forcing a CR into a fixture through direct SQL, which would prove the serializer against data the product cannot produce.
+**Reversal cost:** none. This changes the record only.
+**Confidence:** high.
+
+## D-228 · saft P3-1 + P3-2 + Z-1 integrate together as one contract bump, 1.12.0
+**Date:** 2026-10-10 · **Phase:** integration (R-5, R-4a) · **Source:** saft READY entries
+**Decided:** Integrate `lane/saft-nr` @ `93a8c90`, `lane/saft-linedescr` @ `a85b52f` and `lane/saft-z1` @ `0788545`
+on one `integrate/saft-p3` branch, with one contract version **1.12.0** (`NR_NOT_CONTINUOUS`; `cashTransLineDescr`
+and the two widened seam types; the new `src/reports` API, whose CONTRACT entry the driver wrote from the merged
+code). This **deviates from D-213** (LANES.md "Batching": contract-touching units integrate alone, and batched
+units must be file-disjoint). P3-1 and P3-2 are **not** file-disjoint — both touch `src/export/assemble.ts`,
+`src/export/types.ts`, `tests/export/assemble.test.ts` (textually clean merge; only CONTRACT.md conflicted,
+resolved "keep both, P3-1 first" as the lane advised). Z-1 is disjoint from both. Accepted because all three are
+one lane's sequential, separately reviewed and verified units, and with CI blocked the CI-attribution reason behind
+D-213 does not apply; the price is that a local-gate failure in `tests/export` must be bisected between P3-1 and
+P3-2 by the driver. `tsc --noEmit` on the integration head: clean. CI is blocked by billing (D-224): local gate on the integration head, marked
+**PG17-unproven**.
+**Because:** Three integration cycles for one lane's sequential units would triple the driver's gate cost for no
+extra safety — each unit already has its own review and verifier PASS; the combination gets the local gate and a
+review of the driver's edits.
+**Alternative not taken:** Three separate integrations and three contract minors (1.12/1.13/1.14).
+**Reversal cost:** cheap. **Confidence:** medium.
+
+## D-229 · Human answers two S-1 questions (2026-10-10): the till's local server, and the PIN & authority design
+**Date:** 2026-10-10 · **Phase:** escalation (S-1) · **Source:** the human, via the driver's question; lanes record it as D-421 (checkout) and D-467 (staff)
+**Decided (human):** (1) lane `checkout` S-1 Q1 — **yes**: the till's browser screen may record sales through a
+local server under the S-1-A conditions (127.0.0.1 hard-coded, origin guard, strict security headers, no
+correction/refund/void/discount routes, in-memory database, throwaway in-memory dev key, never deployed or tunnelled, no card data
+entered) until item 5 adds authentication; any widening is a new question. (2) lane `staff` S-1 — **yes, as designed**
+(`.planning/staff-authority/AUTH-DESIGN.md` §0: name-then-PIN, scrypt + pepper, single-use manager approval,
+escalating non-permanent lockout, journalled auth events, 60 s sticky operator, recorded self-approval). Production
+pepper/key custody stays **S-2**, asked before any deployment. The yes does not cover network exposure (checkout's
+separate question), real employee data (S-3, test data only), or the design's §9 S-5 questions. D-107 stays in
+force until U-A4 lands, and U-A4 only after U-A5.
+**Because:** recorded so the lanes' and the driver's records agree; the lanes log the same answer in their ranges.
+**Reversal cost:** n/a (human decision). **Confidence:** n/a.
