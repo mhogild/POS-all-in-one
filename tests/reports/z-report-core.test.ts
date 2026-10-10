@@ -196,6 +196,24 @@ describe('computeZReportCore', () => {
     await expect(z(db)).rejects.toMatchObject({ code: 'projection-disagrees-with-journal' });
   });
 
+  it('a malformed projection value is refused as malformed, not as a disagreement', async () => {
+    const db = await migratedDb();
+    await refundDay(db);
+    // The columns are bigint read as ::text, so SQL cannot store a malformed value; the driver hands one over.
+    const spy: DbDriver = {
+      query: (sql, params) => db.query(sql, params),
+      transaction: (fn) => db.transaction((tx) => fn({
+        query: async <T>(sql: string, params?: unknown[]) => {
+          const rows = await tx.query<T>(sql, params);
+          return /FROM proj_register_day_totals/.test(sql) ? rows.map((r) => ({ ...r, incl: '01' })) : rows;
+        },
+        transaction: tx.transaction.bind(tx),
+      })),
+      close: async () => {},
+    };
+    await expect(z(spy)).rejects.toMatchObject({ code: 'projection-value-malformed' });
+  });
+
   it('AC-Z.6 (ZA-1): a foreign-currency tender gives no false refusal and keeps its currency', async () => {
     const db = await migratedDb();
     await sell(db, aSale({ eventId: eventId('f1'), payments: [{ ...cash('1', 12_500n), curCode: 'EUR' }] }));
