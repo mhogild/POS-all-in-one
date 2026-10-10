@@ -161,6 +161,10 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
   marked **PG17-unproven** in `.planning/RUN.md`; re-run CI on `main` the moment billing is fixed. Fixing billing
   is the human's (money, S-3).
 
+- **Offline tills — a tamper blind spot, found by spike SP-2 (D-320, D-321).** If an offline till may hand unused
+  receipt numbers back for reuse, a till that rewinds its own signature chain (it holds its key) can hide its last
+  offline sales and nothing detects it — not our checks, our export, or Skattestyrelsen's checker. Whether to allow
+  number reuse is **S-1, the human's (saft B-saft-4)**; no lease/sync unit is built until it is answered.
 - **O-4 — still OPEN (J-14 partial). Units 1–2 merged (D-211, D-214); never call it "closed".**
   *Postgres* (CI today; any future server): the app connects as `pos_app` — `SELECT, INSERT` only on the
   five journal tables — so UPDATE/DELETE/TRUNCATE are refused by privilege before the `ENABLE ALWAYS`

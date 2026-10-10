@@ -5460,3 +5460,15 @@ This is further evidence on B-saft-4. Refilling reused numbers is what makes the
 - **STATUS.** B-saft-4's "third finding" line, which the lead added under D-323, is removed.
 **Because:** the S-1 evidence going to the human must not be inflated.
 **Reversal cost:** none. **Confidence:** high.
+
+## D-234 · saft spikes SP-1 + SP-2 integrate (tests only); the offline tamper blind spot goes to the human as S-1
+**Date:** 2026-10-10 · **Phase:** integration (R-5, R-4a) + escalation · **Source:** saft READY entries; D-318…D-321; B-saft-4
+**Decided:** Integrate `lane/saft-sp1` @ `a94b41a` and `lane/saft-sp2` @ `a14d922` (SP-2 is built on SP-1): four files under
+`tests/offline/`, no product code, migration or contract — each reviewed (diff-only fix passes) and verifier-PASS in-lane.
+Local gate on the integration head; **PG17-unproven** (SP-2 skips on the PG leg by design). The spikes' finding is
+load-bearing and is recorded in CLAUDE.md: with number reuse, a till that rewinds its own chain can hide its last offline
+sales undetectably (D-320 as corrected by D-321). The lane's S-1 question B-saft-4 (may an offline till return unused
+numbers for reuse?) is relayed to the human; no lease/sync build unit starts before the answer.
+**Because:** the spikes are evidence for a human S-1 decision, and evidence belongs on `main` where the decision is read.
+**Alternative not taken:** holding the spikes until the answer.
+**Reversal cost:** cheap. **Confidence:** high.
