@@ -5420,3 +5420,13 @@ route or schema; production pepper custody stays S-2. U-K4a binds only 127.0.0.1
 **Because:** D-213 batching for disjoint units; a CI change should be proven by CI.
 **Alternative not taken:** editing the workflow now — it could not run, so it would be an unproven change to the gate.
 **Reversal cost:** cheap. **Confidence:** medium-high.
+
+## D-322 · Correction to D-321 §2: the late detector without refill is the per-segment chain constraint, not the fork index
+**Date:** 2026-10-10 · **Phase:** spike SP-2 review fixes (lane `saft`) · **Source:** SP-2 `lane/saft-sp2` `a14d922`, `tests/offline/chain-offline.test.ts`
+**Decided:** D-321 §2 is corrected; D-321 itself stays unedited, since the log is append-only.
+- **Without a refill:** a re-sent tail is refused by `UNIQUE (chain_segment_id, previous_signature)` (`journal_transaction_chain_segment_id_previous_signature_key`). A two-writer fork is refused by the same constraint: the server finalises for register A while till A is offline, then the till syncs. The sync rolls back and the server chain stays intact.
+- **The fork index:** `journal_transaction_chain_fork_idx` guards forks *across* segments and is never reached in these cases.
+- **With a refill:** a re-sent tail is still refused by `UNIQUE (company_id, nr)`.
+- **What is unchanged:** both detectors fire only if the hidden sales are ever sent. D-320/D-321's conclusion stands.
+**Because:** the record must name the constraint that actually fires.
+**Reversal cost:** none. **Confidence:** high, because the tests assert the constraint names.
