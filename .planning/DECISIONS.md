@@ -4769,3 +4769,192 @@ Item 5's employee data and item 7's aggregation have no auth dependency, so they
 question unasked until item 4 ends. Removing review rounds entirely — the gates are the only backstop (CLAUDE.md).
 **Reversal cost:** cheap — briefs and a doc section.
 **Confidence:** medium-high (risk: a single review round lets more nits through; deferred nits are listed in STATUS).
+
+## D-400 · Item 4 discovery verdict
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · SPEC (item 4) · **Source:** `.planning/checkout/SPEC.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** Validated with assumptions. Value, usability and viability are accepted; feasibility is retired.
+**Because:** The slice is a precondition of every later measurement. The prototype and 2b retire what can be retired without people.
+**Alternative not taken:** Holding the build until UQ-1 runs (S-3, no date).
+**Reversal cost:** Low
+**Confidence:** Medium
+
+## D-401 · Till pattern = Variant A
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · SPEC (item 4) · **Source:** `.planning/checkout/SPEC.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** Configure, then commit, in a sheet, with the must-fixes applied.
+**Because:** Handles 0..3 axes and sparse grids as the catalogue built them, with no catalogue change. B's advantage is a heuristic tap count, and B needs `inlineVariantGroupId`, deferred until after UQ-1.
+**Alternative not taken:** Variant B (fewer taps, unproven accuracy per H2).
+**Reversal cost:** Medium: UI only, the service is pattern-agnostic
+**Confidence:** Medium-low
+
+## D-402 · Cash rounding: down only, as a tender
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · SPEC (item 4) · **Source:** `.planning/checkout/SPEC.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** Round the cash due down to 50 øre. The forgiven øre form a rounding tender.
+**Because:** Encodable under CONTRACT §7.8 with no VAT reading; favours the customer.
+**Alternative not taken:** Symmetric rounding with a round-up line (needs a VAT reading, S-5 Q2).
+**Reversal cost:** Low: additive once Q2 is answered
+**Confidence:** Medium-low
+
+## D-403 · Cash given and change not persisted
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · SPEC (item 4) · **Source:** `.planning/checkout/SPEC.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** Shown on screen only, never stored anywhere.
+**Because:** Payload v1 is closed, and J-16 forbids storing transaction data outside the journal.
+**Alternative not taken:** A payload v2 field.
+**Reversal cost:** Low
+**Confidence:** High
+
+## D-404 · PaymentPort shape; manual card
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · SPEC (item 4) · **Source:** `.planning/checkout/SPEC.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** The port returns `approved`/`declined` plus an optional external reference. **Only item 10's terminal implementation sets the reference.** Manual card = an explicit staff confirmation: it leaves the reference unset, offers no text input, and has no card-data fields (AC-6).
+**Because:** Item 10 then plugs in rather than redesigning. No PCI scope is created.
+**Alternative not taken:** A free-text card reference (invites PAN entry).
+**Reversal cost:** Medium: the port is a seam
+**Confidence:** Medium-high
+
+## D-405 · Fixture employee; training flag false
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · SPEC (item 4) · **Source:** `.planning/checkout/SPEC.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** The service takes `empId` from process config, not from the UI. The value is an obviously non-real fixture (`TEST-FIXTURE`, printed as "Ekspedient: TEST-FIXTURE"), never presented as authenticated. `trainingId` is stated `false`.
+**Because:** `empID` is mandatory and signed (J-07). BRIEF forbids UI attribution before item 5.
+**Alternative not taken:** A UI picker (S-1).
+**Reversal cost:** Low
+**Confidence:** High
+
+## D-406 · Pre-finalisation journalling
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · SPEC (item 4) · **Source:** `.planning/checkout/SPEC.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** `sale.started`, `sale.line_added` and `sale.discontinued` per J-01's recorded reading. Line edits and removals are not journalled until S-5 Q4 is answered.
+**Because:** Builds on the recorded reading, with no new legal reading.
+**Alternative not taken:** A new event type now (a migration on an unanswered question).
+**Reversal cost:** Medium: pre-answer edit history is unrecoverable if the answer is "yes"
+**Confidence:** Medium
+
+## D-407 · `artGroupID`/`ppu` as the last unit
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · SPEC (item 4) · **Source:** `.planning/checkout/SPEC.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** Lands in item 4 (D-161), after the sellable path.
+**Because:** It is owed, but it does not gate a sale. Payload v2 is a self-contained unit.
+**Alternative not taken:** Handing it to saft (D-161 assigned it here).
+**Reversal cost:** Low
+**Confidence:** High
+
+## D-408 · `apps/till` is new; the prototype is copied, not promoted
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · SPEC (item 4) · **Source:** `.planning/checkout/SPEC.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** Layout and CSS may be copied. Facilitator, log and void-mock code are not carried. `checkout-proto` stays the record.
+**Because:** D-a19: promotion must be logged; this logs a copy instead.
+**Alternative not taken:** Promoting `checkout-proto` in place.
+**Reversal cost:** Low
+**Confidence:** High
+
+## D-409 · KR instrument = the journal
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · SPEC (item 4) · **Source:** `.planning/checkout/SPEC.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** KR1.1 runs from `started_at` to `finalised_at`. KR1.2 compares journal lines and tenders with the script key. The round runs only on a disposable, non-production dataset, never on a live café journal (`trainingId = false`).
+**Because:** No second data store (J-16), and the data exists by construction.
+**Alternative not taken:** A client telemetry log.
+**Reversal cost:** Low
+**Confidence:** Medium (the interval start is offset by up to one tap)
+
+## D-410 · Item 4 unit split
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · PLAN (item 4) · **Source:** `.planning/checkout/PLAN.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** Units in this order: U-K1 pricing (pure) ∥ U-K2 payment port (pure) ∥ U-K4a UI on fake → U-K3a session + events (first commit: S-K1) → U-K3b finalise + receipt → U-K4b → U-K5a signer + boot → U-K5b HTTP (S-1; split into b-1 and b-2 if over ~600 lines) → U-K6 schema
+**Because:** Three units can start at once. U-K3 is pre-split so each half fits the size rule (review F7). The S-1 surface is isolated in one unit. The schema change is last and alone
+**Alternative not taken:** The BRIEF's four units (U-K1 would exceed 600 lines and mix pure logic with DB code)
+**Reversal cost:** Low
+**Confidence:** High
+
+## D-411 · Order state lives server-side in the service, one open order per register, in memory
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · PLAN (item 4) · **Source:** `.planning/checkout/PLAN.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** The service holds the draft and snapshots the price at `addLine`. The UI holds no prices it could submit
+**Because:** Snapshotting at add (SPEC §3.2) and writing `sale.line_added` need the order where the journal is. A client-held order would let a request set its own prices
+**Alternative not taken:** A stateless re-price at finalise with a client-sent expected total
+**Reversal cost:** Medium: service internals and the API
+**Confidence:** Medium-high
+
+## D-412 · Sale `eventId`/`transId` are minted at order creation and reused by every finalise attempt
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · PLAN (item 4) · **Source:** `.planning/checkout/PLAN.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** A retry or double tap replays through 2b's idempotency. A declined tender writes nothing, so the ids stay free. Once the order is finalised, `finalise` returns the stored outcome (`replayed: true`) and ignores any tender it is given. Even a different tender never makes a second sale (review F3). Mutators throw `ORDER_LOCKED` until `next`
+**Because:** AC-7. O-27 says no burnt numbers
+**Alternative not taken:** Minting per attempt (a retry after a lost response would number a second sale)
+**Reversal cost:** Low
+**Confidence:** High
+
+## D-413 · `paymentType` pointers `CASH`, `CARD_MANUAL`, `CASH_ROUNDING`; `lineType` `article`; `saftPredefinedBasicId` NULL
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · PLAN (item 4) · **Source:** `.planning/checkout/PLAN.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** Stable ASCII `basicID`s, with Danish labels on the receipt. Item 16 maps pointers to 12xxx/05
+**Because:** CONTRACT §4.2: the pointer is ours, the code lives on the `basics` row. O-20: no code is inferred at the till
+**Alternative not taken:** Writing `12001` at the till as the fixtures do (a debit-or-credit choice for a manual card would be a guess)
+**Reversal cost:** Low before GA (no real sales)
+**Confidence:** Medium
+
+## D-414 · `ppu` is the VAT-inclusive unit price as sold (decides D-161's open point)
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · PLAN (item 4) · **Source:** `.planning/checkout/PLAN.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** `ppu` = `TillVariant.unitPriceInclMinor` (option: delta), as `Amount6decimals` text
+**Because:** v1.5.3 p.93 says only "Price per unit." With an inclusive `ppu`, `lineAmntIn = ppu × qnt` holds exactly. `lineAmntEx` is rounded at line level, so an exclusive `ppu` would not multiply back. The catalogue stores inclusive prices (AC-7)
+**Alternative not taken:** Exclusive `ppu`, or omitting `ppu` (it is optional)
+**Reversal cost:** Medium: payload v2 rows are permanent once real sales exist
+**Confidence:** Medium-low. Re-check if the advisor or authority says otherwise
+
+## D-415 · Pre-finalisation event payloads v1
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · PLAN (item 4) · **Source:** `.planning/checkout/PLAN.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** `SaleStartedV1`, `SaleLineAddedV1` and `SaleDiscontinuedV1` as in §3 (U-K3a). `line_added` carries `productId`, `variantId`, `artId`, `description`, `qnt`, the unit price, the in and ex amounts, the verbatim `taxRule`, and each option's id, artId, description, delta and in/ex amounts (review F10). `saftEventType` = the type. Amounts as text. Pinned in `src/checkout/events.ts`, with a CONTRACT § added at merge
+**Because:** SPEC D-406 asks PLAN to pin them. Events are permanent, so `line_added` carries the full snapshot, and the journal stays a superset (J-02)
+**Alternative not taken:** No payload (an action with no content is weak evidence for § 64 nr. 1)
+**Reversal cost:** Medium: the events are permanent
+**Confidence:** Medium
+
+## D-416 · Till UI = React + Vite in its own package `apps/till/web`, with a Node server in `apps/till/server`
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · PLAN (item 4) · **Source:** `.planning/checkout/PLAN.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** Copy the prototype's toolchain and UI. JSON API. CSP `script-src 'self'`
+**Because:** AC-12 needs client state (blocked-tap feedback, locked state, tablet latency). The prototype's React code is copyable (D-408). An own package keeps the root `package.json` untouched
+**Alternative not taken:** Server-rendered, no-JS pages like the admin (strongest CSP, in CI), rejected for the UX of a page reload per tap
+**Reversal cost:** Medium: UI only
+**Confidence:** Medium
+
+## D-417 · Import the admin's `guard()` instead of copying it
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · PLAN (item 4) · **Source:** `.planning/checkout/PLAN.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** One implementation of the human-approved S-1-A check
+**Because:** A copy could drift from what the human approved
+**Alternative not taken:** A copy in `apps/till`, or extracting a shared module (edits a merged app)
+**Reversal cost:** Low
+**Confidence:** High
+
+## D-418 · The first shipped `FinalisationSigner` adapter lives in `src/checkout/signer.ts`. The dev boot generates an ephemeral in-memory key
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · PLAN (item 4) · **Source:** `.planning/checkout/PLAN.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** One `DbSigningKeyStore(tx)` behind all four methods. The dev key and certificate come from `apps/till/server/dev-key.ts`, which **imports** `generateDevKeyPair` from `tests/signing/helpers/dev-certificates.ts`: no move into `src/signing`, no copy (review F6). That is D-56's approved "generated in memory" mechanism. `dev-key.ts` is the only non-test importer of `tests/`, enforced by a scan. The key and certificate never touch disk, never come from env, and are refused under `NODE_ENV=production`. Dedicated security review
+**Because:** The till must sign. D-102 wanted the adapter proven by execution. Keeping it in the lane's folder avoids editing U-2's files
+**Alternative not taken:** Moving the helper into `src/signing` (that edits U-2's shared module and puts a certificate issuer in `src/`, which the helper's header reserves for a real dependency decision), a copy (it would drift), widening `DevKeySigningDriver`, or an env-injected key (that edges toward D-56's production-key S-2 question)
+**Reversal cost:** Low
+**Confidence:** Medium-high
+
+## D-419 · Line mechanics
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · PLAN (item 4) · **Source:** `.planning/checkout/PLAN.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** `optionIds` is the exact, complete selection. The server never injects defaults (review F1). Unit price and deltas must be ≥ 0. There are at most 60 order lines and at most 999 journal lines. `nr` `'1'…'n'`, `lineId` `L<nr>`, `qnt` `<q>.000000`, ex = half-up once per journal line from the inclusive amount, options in group-link order then option order, a zero-delta option is its own line (D-160)
+**Because:** Matches `real-sale.test.ts`, which is already proven against `finaliseSale`. Distinct `lineId`s (D-107 #1)
+**Alternative not taken:** Per-unit rounding (refused by §7.11)
+**Reversal cost:** Low
+**Confidence:** High
+
+## D-420 · Seller address not snapshotted until S-5 Q3
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · SPEC (item 4) · **Source:** `.planning/checkout/SPEC.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
+**Decided:** The receipt prints name + CVR under the recorded R-02 relaxation. The `0006` address (a current row, not in the signed payload) is not rendered, and its snapshot is deferred until Q3 is answered.
+**Because:** Rendering a mutable row would break R-10 re-derivability. Snapshotting it needs a payload change on an unanswered legal question.
+**Alternative not taken:** Snapshot the address into payload v2 now.
+**Reversal cost:** Low-medium: additive payload field later; receipts issued before then lack it
+**Confidence:** Medium
