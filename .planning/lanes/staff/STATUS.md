@@ -3,10 +3,12 @@
 **Lane:** item 5, staff & authority · **Branch:** `lane/staff` (off `main` `ae2360f`) · **D-range:** D-450…D-499
 
 ## Now
-- **S-U1a** (employee columns `0009`, grants, immutability trigger, R-2 drag): coder building on
-  `lane/staff-u1a` (off `origin/main` `ae2360f`).
-- Next, pipelined from S-U1a's head: **S-U1b** (`src/staff` in-process API) and **S-U2** (sale attribution
-  required + validated in the finalise path).
+- **S-U1a** (employee columns `0009`, grants, immutability trigger, contract **1.14.0**): built, `lane/staff-u1a`
+  head `1a79695` (includes main `81f9eba`); local PGlite full suite green at `4d61b8a`, db+compliance at `1a79695`.
+  **In review.**
+- **S-U2** (attribution required + validated in finalise) building on `lane/staff-u2` from S-U1a's head.
+- **S-U1b** (`src/staff` employee API) building on `lane/staff-u1b` from S-U1a's head + U-A1.
+- Next: U-A2 (credential table + 4 event types + SAF-T mapping + locks), stacked after S-U1a.
 - Step 3 **approved by the human (D-467)** — building U-A1…U-A7 (AUTH-DESIGN §8), each with a
   security-rubric review + verifier. **U-A4 (closes D-107) merges only with/after U-A5.** No route to
   `recordCorrection`/voids/refunds/discounts until U-A4+U-A5 are merged (D-107 boundary still stands).

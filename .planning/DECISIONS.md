@@ -5238,3 +5238,15 @@ here) and, with CI blocked (D-224), the batching rules' stated reason — CI att
 **Because:** Keeps every lane developing; one integration cycle instead of two for disjoint units.
 **Alternative not taken:** Two separate integrations; leaving saft idle.
 **Reversal cost:** cheap. **Confidence:** medium-high.
+
+## D-485 · S-U1a: `migration-0002.test.ts`'s employee-seeding case migrates up to, not through, the employee migration
+- **Why:** PLAN check (b) was false — that test seeds an employee on a `0001`-only DB, which `0009` refuses by design (D-451). The test keeps proving `0002` on its own; its seed writes the names only when the columns exist. **Alternative:** drop the case. **Reversal cost:** none. **Confidence:** high.
+
+## D-486 · S-U1a: trigger-inventory tests (migrate, db-immutability, role-separation) name `employee_immutable_columns` explicitly
+- **Why:** an allow-list of known triggers; any other new trigger still fails them. **Reversal cost:** none. **Confidence:** high.
+
+## D-487 · S-U1a: SAFT-SUFFICIENCY §5.1 register may be empty — guard becomes "register rows equal implemented probes"
+- **Why:** F-6's probe was the last §5.1 row; F-6 itself stays open (cited from §6.1 row 11) until saft S-U-5 reads the columns. `allowEmpty` applies to that register only. **Reversal cost:** none. **Confidence:** high.
+
+## D-488 · S-U1a: EXECUTE on the employee trigger function is revoked from PUBLIC
+- **Why:** nothing should call it directly; least privilege. **Reversal cost:** none. **Confidence:** high.
