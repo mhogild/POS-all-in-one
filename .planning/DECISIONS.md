@@ -5139,3 +5139,11 @@ here) and, with CI blocked (D-224), the batching rules' stated reason — CI att
 **Because:** the overage is mostly copied CSS and one cohesive screen; splitting a finished unit costs more review than it saves. "Annullér" closes a configuration sheet, not a sale — renaming tested copy to satisfy a regex would be backwards.
 **Alternative not taken:** splitting U-K4a into grid/sheet/basket units; renaming the sheet button.
 **Reversal cost:** Low. **Confidence:** Medium-high.
+
+## D-426 · The till sheet's price preview is display-only client arithmetic; order-line semantics in `TillApi`
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · build U-K4a · **Source:** U-K4a code review S1, S3
+**Decided:** (1) The Variant A sheet header and the "Tilføj · X kr" button show a preview computed in the UI (variant price + Σ option deltas × qty). It is display-only and never submitted; every amount the order holds comes from the service (D-411). A deliberate exception to "no money math in the UI", commented at `previewUnit`. (2) `TillApi` order-line semantics, frozen in `apps/till/shared/api.ts`: `lineTotalIncl` is the whole order line including its options (Σ lines = order total); `unitPriceIncl` is the variant's unit price only. `clear()` keeps the order id in the fake; U-K3a owns the real semantics. Deferred review nits: export U-K1's `DA.unknownVariant` instead of duplicating it in `sheet.ts` (next U-K1 touch); typecheck `apps/till/web/scripts/**` via the root tsconfig in U-K5a's planned include edit.
+**Because:** removing the amount from the Add button would cost a must-fix-proven affordance; the preview reuses the same inputs and cannot be submitted, so drift is cosmetic at worst and the basket corrects it.
+**Alternative not taken:** dropping the amount from the Add button; a round-trip price quote per tap.
+**Reversal cost:** Low. **Confidence:** Medium-high.
