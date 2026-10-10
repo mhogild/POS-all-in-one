@@ -942,7 +942,33 @@ Source: BRIEF-PHASE3 units 1–2; residue J-15 (STATUS). Short plan under the bu
   - viability: nil.
 - ✅ No migration.
 - ✅ No escalation (no S-trigger).
-- ⏳ One independent plan check is owed.
+- ✅ The plan check is done (2026-10-10, tech-lead): **READY-WITH-AMENDMENTS**. §6.4.6 applies every amendment. **§6.4.6 wins over anything above it.**
+
+#### 6.4.6 Plan-check amendments (binding)
+
+- **A1 (J-42).** Placement.
+  - **Where:** the check runs **immediately after the transaction loop** in `assemble` (`src/export/assemble.ts` ~:337).
+  - **Why there:** the event loop throws `DANGLING_POINTER` for a filtered transaction (`:812-818`). That throw happens before `refuseStructuralDefects` (`:393`) and before the gap return (`:395`). Production returns gaps today, so a refusal placed later would never be reached.
+  - **New AC-16.36:** an export with a hole **and** gaps refuses `NR_NOT_CONTINUOUS`. With `includeTraining:false` it refuses `NR_NOT_CONTINUOUS`, not `DANGLING_POINTER`.
+- **A2 (AC-16.29).** No golden file exists.
+  - **Baseline:** the sha256 of each of the three end-to-end exports, generated at `origin/main` and then at the P3-1 head. They must be identical.
+  - **P3-2 changes all three outputs**, because the signed-journal fixture sets line descriptions (`TEST-ONLY-signed-journal.ts:88,97,263`). AC-16.32's "byte-identical" holds only for NULL-description lines. The baseline moves at P3-2's merge.
+- **A3 (J-41).**
+  - **Pattern:** an `nr` must match the schema's own pattern, `^[1-9][0-9]*$` (`0002_saft_and_replay_corrections.sql:465` CHECK), which is the evidence that it holds only digits. `"0"` is refused.
+- **A4 (J-41, AC-16.28).** Numbers above `Number.MAX_SAFE_INTEGER`.
+  - **Rule:** an `nr` above `Number.MAX_SAFE_INTEGER` is refused under `NR_NOT_CONTINUOUS`.
+  - **Why:** v1.0.9 compares floats (`variables_value_test.py:419-421`). It would reject …993 → …994 even though BigInt sees no gap.
+  - **The AC** uses a single `nr` of 9007199254740993, which must be refused.
+- **A5 (6.4.1 corrections).**
+  - **Non-numeric `nr`:** a non-numeric `nr` keeps its digits in v1.0.9 (`"7-2"` → 72). It is `0` only when it has no digits (`:430-432`).
+  - **A further source of holes:** `transDate` comes from the client's `occurredAt` (`src/core/finalise.ts:454-469`), and `nr` is allocated afterwards. Two **online** registers near midnight can therefore invert the order of `nr` and date, and a date-window export is then refused. The refusal is correct, but J-43's "online tills unchanged" is narrowed to "the existing fixtures are unchanged".
+  - **Logged as a D-entry:** the operator consequence (a period export refused by a sub-second race) and the later fix (choose period boundaries by `nr`, an item-13/period-close concern).
+- **A6.** Add a training sale to the TEST-ONLY fixture for AC-16.27 and the verifier. Do it in a way that keeps A2's baseline, for example a separate fixture variant or a separate company/window.
+- **A7 (AC-16.30).** The AC is now: **add** an exhaustive pin of the `SaftRefusalRule` union to `tests/export/contract.test.ts`, and document the union in CONTRACT. No pin exists today.
+- **A8 (J-46, P3-2).** P3-2 widens three things:
+  - the frozen U-2a seam types `SaftSourceLine` (`types.ts:156`) and `SaftDocCtLine` (`:338`), plus `readLines` (`read.ts:250`). The new `description` is **required** (`string | null`), so `tsc` finds every hand-built line (`assemble.test.ts:53`). CONTRACT declares the seam widening.
+- **A9.** Only `cashTransaction/nr` is checked. The `nr` of `ctLine` and `payment` is out of scope.
+- **A10 (AC-16.31).** XSD position: after `lineAmntInAccID` and before `lineDate`. In what we emit, that is **after `amntTp`, before `vat`**.
 
 ---
 

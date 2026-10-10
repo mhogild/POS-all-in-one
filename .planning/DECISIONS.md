@@ -4769,3 +4769,17 @@ Item 5's employee data and item 7's aggregation have no auth dependency, so they
 question unasked until item 4 ends. Removing review rounds entirely — the gates are the only backstop (CLAUDE.md).
 **Reversal cost:** cheap — briefs and a doc section.
 **Confidence:** medium-high (risk: a single review round lets more nits through; deferred nits are listed in STATUS).
+
+## D-313 · SAF-T exports refuse any `nr` hole (`NR_NOT_CONTINUOUS`), knowing a date-window export can be refused by a midnight race between online registers
+**Date:** 2026-10-10 · **Phase:** plan (lane `saft` phase 3, P3-1) · **Source:** BRIEF-PHASE3 unit 1; PLAN §6.4 J-40…J-43, plan-check amendments A1/A3/A4/A5
+**Decided:**
+- **The rule.** `exportSaft` refuses with the new rule `NR_NOT_CONTINUOUS` when the distinct `cashTransaction/nr` values in the file, sorted, are not consecutive. It also refuses when any `nr` is a duplicate, is outside the schema's own pattern `^[1-9][0-9]*$`, or is above `Number.MAX_SAFE_INTEGER`.
+- **Where it runs.** The check runs immediately after the transaction loop. A hole therefore wins over `DANGLING_POINTER` and over the gap list.
+- **Accepted consequence.** `transDate` comes from the client's `occurredAt`, and `nr` is allocated afterwards. Two online registers finalising within moments of midnight can therefore put a later date on a lower `nr`. A date-window export that cuts between them is refused, and the operator must widen the window.
+**Because:** a file with a hole is rejected by Skattestyrelsen's v1.0.9 (`validate_value_test.py:233-291`). A named refusal before writing beats a file the authority rejects, and the refusal is honest about why.
+**Alternative not taken:**
+- Emitting with a warning: that knowingly produces a rejected file.
+- Choosing period boundaries by `nr` instead of by date: that is the real fix for the race. It belongs to period close (item 13), because it changes what a "period" contains.
+- Porting v1.0.9's dash and duplicate-threshold fallbacks: they are unreachable for a counter that writes digits.
+**Reversal cost:** low. It is one check and one refusal code, a widening of `SaftRefusalRule`, and the contract bump is numbered at merge.
+**Confidence:** high on the refusal. Medium on how often the race happens: never measured, and it needs two registers within milliseconds of midnight in a window export.
