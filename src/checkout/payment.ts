@@ -69,15 +69,17 @@ export class PaymentError extends Error {
 const CASH_STEP_MINOR = 50n;
 const INVALID_DA = 'Betalingen kunne ikke gennemføres.';
 
-const invalid = (detail: string, cause?: unknown): PaymentError =>
-  new PaymentError('INVALID_TENDER', INVALID_DA, detail, cause === undefined ? undefined : { cause });
+const invalid = (detail: string): PaymentError => new PaymentError('INVALID_TENDER', INVALID_DA, detail);
 
-/** Money in, or `INVALID_TENDER` out: a `MoneyError` from the core is wrapped, not re-derived. */
+/**
+ * Money in, or `INVALID_TENDER` out, by the core's own check. The `MoneyError` is dropped, not carried as
+ * `cause`: its message echoes the raw value, and only the field name may leave this module.
+ */
 function money(value: unknown, field: string): MinorUnits {
   try {
     return assertMinorUnits(value, field);
-  } catch (cause) {
-    throw invalid(`${field} is not a non-negative bigint amount`, cause);
+  } catch {
+    throw invalid(`${field} is not a non-negative bigint amount`);
   }
 }
 
@@ -118,7 +120,8 @@ export function cashPort(): PaymentPort<CashTender> {
           throw new PaymentError('CASH_GIVEN_TOO_LITTLE', 'Det modtagne beløb er mindre end beløbet til betaling.',
             `given ${String(given)} is below the payable ${String(payableMinor)}`);
         }
-        const legs = [leg('cash', payableMinor)];
+        // D-424: a due under 50 øre is all rounding; no "Kontant 0,00" leg. A due of 0 keeps its CASH 0 leg.
+        const legs = payableMinor > 0n || due === 0n ? [leg('cash', payableMinor)] : [];
         if (roundingMinor > 0n) legs.push(leg('cashRounding', roundingMinor));
         // D-403: the change is for the screen; it is on no leg.
         return { status: 'approved', legs: balanced(legs, due), changeMinor: given - payableMinor };
@@ -150,7 +153,9 @@ const ALLOWED_KEYS: Readonly<Record<TenderRequest['method'], readonly string[]>>
 
 /** Strict: a plain object, a known method, only that method's keys. Returns a fresh object. */
 export function parseTenderRequest(value: unknown): TenderRequest {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw invalid('a tender must be an object');
+  if (typeof value !== 'object' || value === null || Object.getPrototypeOf(value) !== Object.prototype) {
+    throw invalid('a tender must be a plain object');
+  }
   const record = value as Record<string, unknown>;
   const method = record['method'];
   if (method !== 'cash' && method !== 'card-manual') throw invalid('unknown tender method');
@@ -158,7 +163,7 @@ export function parseTenderRequest(value: unknown): TenderRequest {
   // The key names only: a refused value may be card data and is never echoed.
   if (extra.length > 0) throw invalid(`a ${method} tender has unknown keys: ${extra.join(', ')}`);
   if (method === 'cash') {
-    if (!('givenMinor' in record)) return { method };
+    if (!Object.hasOwn(record, 'givenMinor')) return { method };
     return { method, givenMinor: money(record['givenMinor'], 'givenMinor') };
   }
   const confirmation = record['confirmation'];

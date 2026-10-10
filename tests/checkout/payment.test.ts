@@ -68,6 +68,27 @@ describe('AC-5 · cash', () => {
     expect(result.changeMinor).toBe(5250n);
   });
 
+  it('D-424: a due under 50 øre is one CASH_ROUNDING leg, with no CASH 0 leg', async () => {
+    const result = await cashPort().tender({ method: 'cash' }, ctx(49n));
+    if (result.status !== 'approved') throw new Error('expected approved');
+    expect(summary(result.legs)).toEqual([['CASH_ROUNDING', 49n]]);
+    expect(result.changeMinor).toBe(0n);
+  });
+
+  it('a due of 0 keeps a single CASH 0 leg and no rounding leg', async () => {
+    const result = await cashPort().tender({ method: 'cash' }, ctx(0n));
+    if (result.status !== 'approved') throw new Error('expected approved');
+    expect(summary(result.legs)).toEqual([['CASH', 0n]]);
+  });
+
+  it('a refused amount is not echoed and carries no cause', async () => {
+    const err = await cashPort().tender({ method: 'cash', givenMinor: 987654 as unknown as bigint }, ctx(100n))
+      .then(() => undefined, (e: unknown) => e);
+    if (!(err instanceof PaymentError)) throw new Error('expected a PaymentError');
+    expect(err.message).not.toContain('987654');
+    expect(err.cause).toBeUndefined();
+  });
+
   it('given exactly the payable (not the due) is approved with change 0', async () => {
     const result = await cashPort().tender({ method: 'cash', givenMinor: 4700n }, ctx(4725n));
     if (result.status !== 'approved') throw new Error('expected approved');
@@ -156,6 +177,9 @@ describe('parseTenderRequest (strict)', () => {
     ['null', null],
     ['an array', []],
     ['a string', 'cash'],
+    ['a class instance', new (class Tender { method = 'cash'; })()],
+    ['a null-prototype object', Object.assign(Object.create(null) as object, { method: 'cash' })],
+    ['an inherited givenMinor', Object.assign(Object.create({ givenMinor: 1n }) as object, { method: 'cash' })],
     ['an unknown method', { method: 'card' }],
     ['pan on card', { method: 'card-manual', confirmation: 'approved', pan: '4111111111111111' }],
     ['cardNumber on card', { method: 'card-manual', confirmation: 'approved', cardNumber: '4111' }],
