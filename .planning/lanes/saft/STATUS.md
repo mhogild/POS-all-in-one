@@ -6,7 +6,8 @@
 2. **SP-2 offline chain spike: READY** (`a14d922`, see below).
 3. **SP-3: READY** (`68d4a4c`, see below). Spikes SP-1…SP-3 are done. **B-saft-4 answered 2026-10-11 (D-326): (b)+(c).** Next: PLAN §7 addendum — spikes SP-5 (void closure) and SP-6 (single-register offline across midnight), then build unit U-O1 (sync ingest verification, J-68). Invariants: D-319, D-323/D-324, D-325 (multi-register only).
 - **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. Once S-U-5 merges, production still returns only two gaps: `PAYMENT_PREDEFINED` (advisor, D-304) and `SOFTWARE_COMPANY_NAME` (the human).
-- **Decisions:** D-300…D-326 used. Next free is D-327.
+- **Decisions:** D-300…D-327 used. Next free is D-328.
+- **Offline (b)+(c) rests on two advisor answers:** S5-25 (void blocks) and S5-5 (voided transactions exported). **U-O1 will need a human S-2/S-1 answer at its start:** which certificate a register is trusted to sign with (RA-15). It is not raised yet; it gets raised when U-O1 starts.
 
 ## Done
 - **P3-5 Z-3 nits** (`lane/saft-p35` `5438925`): merged to `main` `d24d289` (batch-4).

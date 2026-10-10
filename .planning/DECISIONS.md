@@ -5493,3 +5493,18 @@ This is further evidence on B-saft-4. Refilling reused numbers is what makes the
 **Because:** this is the human's S-1 decision; the lead's recommendation was (b) with (c) first.
 **Alternative not taken:** (a) reuse with three new guards (D-320).
 **Reversal cost:** low today; nothing is built. **Confidence:** high that this records the decision; medium on the PLAN consequences (S5-25, S5-18 open).
+
+## D-327 · Offline PLAN §7 review amendments; D-326 qualified (void block visible only while voided transactions are exported, S5-5)
+**Date:** 2026-10-11 · **Phase:** item 13 groundwork plan review (lane `saft`) · **Source:** independent tech-lead check of PLAN §7: READY-WITH-AMENDMENTS
+**Decided:** RA-9…RA-15 are appended to `.planning/offline-numbering/PLAN.md` §7 as binding. In short:
+- **The SP-5 void.** It uses a TEST-ONLY placeholder line, because `finaliseSale` has no void kind (RA-9).
+- **The SP-5 export.** It sets `includeVoided` explicitly (RA-10).
+- **The SP-5 Z assertion.** It asserts that totals are unchanged and checks `voided.count` (RA-12).
+- **U-O1's correction rule.** It becomes "correction `nr` > original `nr`", the same rule as rebuild (RA-13). The earlier high-water-mark rule was wrong.
+- **U-O1 orphans.** U-O1 must choose a rule for them (RA-14).
+- **U-O1 certificate trust.** Binding each register to a trusted certificate is an escalation (S-2/S-1) at U-O1's start (RA-15).
+**D-326 is qualified.** The log is append-only, so D-326 itself is not edited.
+- "The void block is a visible, auditable artefact in the export" holds only while voided transactions are exported. That is `includeVoided`, which defaults to true and is open as **S5-5**.
+- **(b) therefore depends on S5-5 as well as S5-25.** If either is answered against void closure, the question returns to the human.
+**Because:** the review showed the earlier text was wrong about the code in three places.
+**Reversal cost:** none; this changes plan text only. **Confidence:** high.
