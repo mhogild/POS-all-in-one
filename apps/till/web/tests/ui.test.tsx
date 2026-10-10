@@ -127,4 +127,18 @@ describe('basket', () => {
     await tap(sheet().getByRole('button', { name: 'Annullér' }));
     expect(document.activeElement).toBe(screen.getByTestId('basket-line'));
   });
+
+  it('S4: an edit during an in-flight add is ignored; the sheet closes and no duplicate is posted', async () => {
+    await mount(600);
+    await tap(tile('Latte'));
+    await tap(chip('Havre'));
+    await tap(sheet().getByTestId('sheet-add'));
+    await tap(chip('Shot')); // busy: ignored
+    await tap(screen.getByTestId('qty-inc')); // busy: ignored
+    await tap(sheet().getByTestId('sheet-add')); // busy: ignored
+    await act(() => new Promise((r) => setTimeout(r, 900)));
+    expect(screen.queryByTestId('sheet')).toBeNull();
+    expect(screen.getAllByTestId('basket-line')).toHaveLength(1);
+    expect(total()).toBe('45,00 kr');
+  });
 });

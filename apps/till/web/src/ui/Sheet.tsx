@@ -38,6 +38,7 @@ export function Sheet({ product: p, state: s, nudge, busy, shake, onChange, onSh
     else onCommit(p, s);
   };
   const toggle = (g: TillModifierGroupDto, optionId: string) => {
+    if (busy) return;
     const r = S.toggleOption(g, s, optionId);
     if (r.kind === 'changed') onChange(r.state);
     else if (r.kind === 'rejected-max') onShake(optionId);
@@ -61,7 +62,7 @@ export function Sheet({ product: p, state: s, nudge, busy, shake, onChange, onSh
                   label={v.shortLabel ?? v.name}
                   delta=""
                   shaking={false}
-                  onClick={() => onChange(S.pickAxisValue(p, s, a, v.valueId))}
+                  onClick={() => !busy && onChange(S.pickAxisValue(p, s, a, v.valueId))}
                 />
               ))}
             </ChipGroup>
@@ -96,8 +97,8 @@ export function Sheet({ product: p, state: s, nudge, busy, shake, onChange, onSh
           value={s.quantity}
           min={1}
           max={QUANTITY_MAX}
-          onDec={() => s.quantity > 1 && onChange({ ...s, quantity: s.quantity - 1 })}
-          onInc={() => s.quantity < QUANTITY_MAX && onChange({ ...s, quantity: s.quantity + 1 })}
+          onDec={() => !busy && s.quantity > 1 && onChange({ ...s, quantity: s.quantity - 1 })}
+          onInc={() => !busy && s.quantity < QUANTITY_MAX && onChange({ ...s, quantity: s.quantity + 1 })}
         />
         {s.mode === 'add' ? (
           <div className={`foot-row two${nudge > 0 ? ' nudge' : ''}`} key={`add-${nudge}`}>

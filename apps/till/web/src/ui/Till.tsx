@@ -23,6 +23,12 @@ export function Till({ api }: { api: TillApi }) {
   const [toast, setToast] = useState<Toast | null>(null);
   const [nudge, setNudge] = useState(0);
   const [shake, setShake] = useState<string | null>(null);
+  // animationend clears the shake; under prefers-reduced-motion there is no animation, so a timer does.
+  useEffect(() => {
+    if (shake === null) return;
+    const h = window.setTimeout(() => setShake(null), 400);
+    return () => window.clearTimeout(h);
+  }, [shake]);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false); // the synchronous guard; `busy` is its rendered twin
   const opener = useRef<HTMLElement | null>(null);
@@ -106,7 +112,7 @@ export function Till({ api }: { api: TillApi }) {
     if (p.available && (p.axes.length > 0 || p.modifierGroups.length > 0)) {
       opener.current = el;
       setNudge(0);
-      return setSheet(S.openForAdd(p));
+      return setSheet({ ...S.openForAdd(p), openId: ++nonce.current });
     }
     // No choices to make (or unavailable: the service says why).
     void run(() => api.addLine({ productId: p.productId, variantId: p.defaultVariantId, optionIds: S.selectedOptionIds(p, S.openForAdd(p)), quantity: 1 }));
@@ -119,7 +125,7 @@ export function Till({ api }: { api: TillApi }) {
     if (line && p) {
       opener.current = el;
       setNudge(0);
-      setSheet(S.openForEdit(p, line));
+      setSheet({ ...S.openForEdit(p, line), openId: ++nonce.current });
     }
   };
 
@@ -170,7 +176,7 @@ export function Till({ api }: { api: TillApi }) {
               nudge={nudge}
               busy={busy}
               shake={shake}
-              onChange={setSheet}
+              onChange={(next) => !inFlight.current && setSheet(next)}
               onShake={setShake}
               onBlocked={say}
               onCancel={() => setSheet(null)}
@@ -187,10 +193,10 @@ export function Till({ api }: { api: TillApi }) {
                   return Object.keys(change).length ? api.updateLine(line.orderLineId, change) : Promise.resolve(order);
                 });
                 // Review S4: close only the sheet this commit came from; a newer sheet stays open.
-                if (ok) setSheet((cur) => (cur === s ? null : cur));
+                if (ok) setSheet((cur) => (cur?.openId === s.openId ? null : cur));
               }}
               onRemove={async (s) => {
-                if (await run(() => api.removeLine(s.orderLineId!))) setSheet((cur) => (cur === s ? null : cur));
+                if (await run(() => api.removeLine(s.orderLineId!))) setSheet((cur) => (cur?.openId === s.openId ? null : cur));
               }}
             />
           ) : (
