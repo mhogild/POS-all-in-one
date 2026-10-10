@@ -83,9 +83,10 @@ employee-monitoring or retention rules (listed as S-5 in §9).
 - **Deliberate lock-outs still hurt.** A staff member can type wrong PINs on a manager's tile and make
   that manager wait up to 30 minutes at a time (another manager can clear it at once; a lone manager
   waits or uses the server-side recovery tool). Each lock is journalled with its till and time. Without
-  a permanent lock, someone with all night at the till gets about 100 guesses per employee: about a 1 %
-  chance of finding a 4-digit staff PIN (which only lets them sell under that name) and about 0.01 % for
-  a 6-digit manager PIN.
+  a permanent lock, someone with all night at the till gets about 100 guesses per employee **per night**: about a 1 %
+  chance per night of finding a 4-digit staff PIN (which only lets them sell under that name) and about
+  0.01 % per night for a 6-digit manager PIN. It adds up over many nights, so the journalled locks are
+  what detect it (item 7's owner report lists them).
 - If the server is stolen whole, every PIN can be recovered in minutes to hours. Consequence: someone
   could approve refunds as a manager *on that stolen copy* — but they would also already hold the
   database and signing key. Mitigation is operational (disk encryption, key outside backups).
@@ -200,7 +201,7 @@ server host):
   lock and the clear are both journalled.
 - **Residual guessing, stated:** a determined person at the till all night (8 h) gets ≈ 20 + 16×5 ≈
   100 guesses per employee — ≈ 1 % for a 4-digit staff PIN (it only lets them sell under that name),
-  ≈ 0.01 % for a 6-digit manager PIN. Every lock from the 15-minute level up is journalled with
+  ≈ 0.01 % for a 6-digit manager PIN. Every lock is journalled with
   register and time, and item 7's owner report should list them.
 - **Residual DoS, stated:** anyone can make a given employee wait up to 30 minutes at a time. A second
   manager clears it at once; a lone locked manager waits or uses `--recover` (§6.3). Also in §0.
