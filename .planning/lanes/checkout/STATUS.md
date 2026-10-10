@@ -3,13 +3,17 @@
 **Item 4 — order entry & checkout.** Branch `lane/checkout` off `main` `ae2360f`. Decision IDs D-400…D-449.
 
 ## Now
-- 2026-10-10 — lane opened. `npm ci` in own worktree (real `node_modules`, no junction — R-10).
-- SPEC PASS (223cbc2). PLAN PASS (fix passes 6236697, ba2732f). Decisions D-400…D-421 appended (D-421 = S-1 Q1 YES).
-- `main` 81f9eba (contract 1.13.0) merged into `lane/checkout`; unit branches merge it at their next commit point.
+- SPEC PASS (223cbc2). PLAN PASS (6236697, ba2732f). Decisions D-400…D-426. S-1 Q1 answered YES (D-421).
+- `main` 81f9eba (contract 1.13.0) merged into `lane/checkout` and the open unit branches.
 - **U-K2**: READY TO MERGE (below).
-- **U-K4a** till web UI order entry (on the fake): `lane/checkout-k4a` @ 15a6738 — **in review** (D-425: over size target, accepted).
-- **S-K1 spike + U-K3a** (pre-sale events, order session): coding on `lane/checkout-k3a` (= K1 + K2 merged, e212a78).
-- Next: S-K1 spike → U-K3a/U-K3b service, U-K4a/b till UI on fake, U-K5a signer + dev boot, U-K5b HTTP (unblocked by D-421), U-K6 schema.
+- **U-K4a** till UI order entry (fake): `lane/checkout-k4a` @ 9e9ee8e — review **PASS** (round + fix pass); **verifier
+  running** (own real-browser smoke). Deferred to U-K4b's first commit: S4 remainder (edit-while-busy can leave the
+  sheet open → duplicate add) + a reduced-motion nit.
+- **S-K1 spike: PASS** (pre-final events replay byte-identically; export emits 13999 basics, no refusal; NULL
+  employee → existing gap F-7). **U-K3a** order session + events: `lane/checkout-k3a` @ 6574784 — **in review**.
+- **U-K4b** tender/locked/receipt UI (fake): coding on `lane/checkout-k4b` (from U-K4a head).
+- **U-K6** artGroupID/ppu, payload v2, migration 0009 (shared; integrates alone): coding on `lane/checkout-k6`.
+- Next: U-K3b (finalise/receipt) after U-K3a review → U-K5a signer + dev boot → U-K5b HTTP (D-421).
 
 ## Done
 - **U-K1** pricing + line snapshot (pure) — `lane/checkout-k1` @ d1acfdd, merged to `main` 81f9eba (D-230, PG17-unproven).
