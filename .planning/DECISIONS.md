@@ -5251,6 +5251,29 @@ here) and, with CI blocked (D-224), the batching rules' stated reason — CI att
 ## D-488 · S-U1a: EXECUTE on the employee trigger function is revoked from PUBLIC
 - **Why:** nothing should call it directly; least privilege. **Reversal cost:** none. **Confidence:** high.
 
+## D-425 · U-K4a accepted over the unit-size target; its copy and scan-scoping calls
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · build U-K4a · **Source:** U-K4a coder report
+**Decided:** (1) U-K4a lands at ~1 050 new source + ~410 test/e2e lines (plus ~850 lines of CSS copied from the prototype, a generated 1 600-line till-view fixture and a lockfile), over the ~600 target; it is reviewed as one unit rather than split after the fact. (2) The five new Danish UI strings ("Henter menuen …", "Menuen kunne ikke hentes.", "Prøv igen", "Noget gik galt. Prøv igen.", "Linjen findes ikke længere i ordren.") are accepted. (3) The prototype's proven sheet wording "Annullér" / "Tryk Tilføj eller Annullér først." stays; U-K4b's no-void/refund DOM scan is scoped to the locked state and the tender panel instead of matching `/annull/` page-wide. (4) The fixture is generated from the real Café Prøve seed via `getTillView`; sparse-grid and required-no-default cases are covered on a hand-built view in jsdom only.
+**Because:** the overage is mostly copied CSS and one cohesive screen; splitting a finished unit costs more review than it saves. "Annullér" closes a configuration sheet, not a sale — renaming tested copy to satisfy a regex would be backwards.
+**Alternative not taken:** splitting U-K4a into grid/sheet/basket units; renaming the sheet button.
+**Reversal cost:** Low. **Confidence:** Medium-high.
+
+## D-426 · The till sheet's price preview is display-only client arithmetic; order-line semantics in `TillApi`
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · build U-K4a · **Source:** U-K4a code review S1, S3
+**Decided:** (1) The Variant A sheet header and the "Tilføj · X kr" button show a preview computed in the UI (variant price + Σ option deltas × qty). It is display-only and never submitted; every amount the order holds comes from the service (D-411). A deliberate exception to "no money math in the UI", commented at `previewUnit`. (2) `TillApi` order-line semantics, frozen in `apps/till/shared/api.ts`: `lineTotalIncl` is the whole order line including its options (Σ lines = order total); `unitPriceIncl` is the variant's unit price only. `clear()` keeps the order id in the fake; U-K3a owns the real semantics. Deferred review nits: export U-K1's `DA.unknownVariant` instead of duplicating it in `sheet.ts` (next U-K1 touch); typecheck `apps/till/web/scripts/**` via the root tsconfig in U-K5a's planned include edit.
+**Because:** removing the amount from the Add button would cost a must-fix-proven affordance; the preview reuses the same inputs and cannot be submitted, so drift is cosmetic at worst and the basket corrects it.
+**Alternative not taken:** dropping the amount from the Add button; a round-trip price quote per tap.
+**Reversal cost:** Low. **Confidence:** Medium-high.
+
+## D-427 · `sale.started` names the sale; `clear` discontinues any started order; pre-final events keep `employee_id` NULL
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · build U-K3a · **Source:** U-K3a code review, findings 1, 2, (b)
+**Decided:** (1) Amends D-415: `SaleStartedV1` = `{ orderId, saleEventId }`, where `saleEventId` is the sale's `journal_transaction.id` (= `transId`, minted at order creation, D-412). `line_added`/`discontinued` join via `orderId`. For a discontinued order the id is never used for a sale (`clear` mints fresh ids). Replay still writes `started_at` NULL until a core change reads it. (2) `clear` writes `sale.discontinued` whenever `sale.started` was written, even if every line was removed since — a started sale is never left open in the journal; `clear` on a never-started order writes nothing and keeps its ids (nothing journalled, nothing burnt). This refines PLAN AC-8's "if lines existed". (3) Pre-finalisation events keep `journal_event.employee_id` NULL (existing SAF-T gap F-7, COMPLIANCE-MAP J-07) until lane `staff` lands. No fixture `employee` row and no `TEST-FIXTURE` in event payloads: that would write fabricated operator attribution into permanent, exported events, indistinguishable later from real ones (BRIEF; D-405). The `TEST-FIXTURE` `empId` stays only on the finalised sale's signed text, where the core requires it.
+**Because:** events are permanent; without the link, KR1.1 (D-409) survives only on the live projection and the § 64 action history cannot reach the sale from the journal.
+**Alternative not taken:** carrying the link on every pre-final event (duplication); a fixture employee row (fabricated attribution).
+**Reversal cost:** Medium once real events exist; low now. **Confidence:** High.
 ## D-231 · saft Z-2 + Z-3 integrate as 1.14.0; lane approval prompts stay the human's
 **Date:** 2026-10-10 · **Phase:** integration (R-5, R-4a) + process · **Source:** saft READY entries; the human's
 request "approve it for me"
