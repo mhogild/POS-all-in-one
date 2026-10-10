@@ -4817,3 +4817,11 @@ Training and voided rows are excluded from takings and shown on their own lines 
 - `description: string | null` on the doc type, which would need a null-tolerant serializer.
 - Stripping descriptions from the fixtures to keep the old hashes, which would hide the change.
 **Reversal cost:** low. **Confidence:** high.
+
+## D-316 · Correction to D-315 §2: a carriage return cannot reach `transaction_line.description` through a sale; CR escaping is proven at serializer level only
+**Date:** 2026-10-10 · **Phase:** verify (lane `saft` phase 3, P3-2) · **Source:** P3-2 verifier pass on `a85b52f`
+**Decided:** D-315 §2 is corrected; D-315 itself stays unedited, since this log is append-only. `finaliseSale` refuses a line description containing U+000D (`src/receipt/render.ts:743`: the receipt renderer rejects control characters), so a CR never reaches the journal through the sale path. The real-DB end-to-end test runs `&`, `"` and `<` through gates A and B. CR → `&#13;` (J-9) is proven only in `tests/export/xml.test.ts`. The serializer keeps escaping CR as defence in depth, for rows written by any future path.
+**Because:** the record must say what was actually proven.
+**Alternative not taken:** forcing a CR into a fixture through direct SQL, which would prove the serializer against data the product cannot produce.
+**Reversal cost:** none. This changes the record only.
+**Confidence:** high.
