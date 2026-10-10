@@ -1,9 +1,17 @@
 # STATUS — lane `catalogue`
 
 ## Now
-2026-10-01 — Phase 5 **build** — U-C1 (schema + contract stub) on `lane/catalogue-u-c1`, worktree `pos-worktrees/catalogue-u-c1`. Migration renumbered provisional `0004_catalogue.sql` after o4 merged `0003` (main 5b6f44b, merged into lane `a25687d`).
-Stop condition: BRIEF exit (item 3 ACs met + merged + SUMMARY.md), an S-trigger with nothing else to
-move, or 3 failed gate rounds on one unit (R-8).
+**2026-10-09 — lane `catalogue` has reached its BRIEF exit and is STOPPING.**
+- Item 3 exit holds: ACs met (35/35: 26 met, 9 met-with-notes), all build units merged via the driver
+  (U-C1…U-C7 on main; last U-C6 = `5de7743`), `.planning/menu-catalogue/SUMMARY.md` written; V-8
+  real-browser smoke PASS on main `5de7743`; ARCHITECTURE catalogue section added and reviewed.
+- **KR1.3 is UNMEASURED** — the build proves the tasks are completable, not that owners can do them
+  unaided. That needs the human's S-3 session (protocol DISCOVERY §8; note D-390 about T1's Mælk path).
+- Only open lane item: **U-C8** (optional polish before that session) — READY TO MERGE below.
+- Waiting on the human: **GitHub Actions billing** (BLOCKED below); **Q-S5-1/2/3** for the Danish
+  advisor; the KR1.3 session. Driver edits proposed under *For the driver*.
+- The lane resumes on: a driver/human message (e.g. U-C8 integration feedback, KR1.3 results, S-5
+  answers), or a new brief (e.g. item 4).
 
 ## Done
 - Discovery — `.planning/menu-catalogue/DISCOVERY.md`, verdict **RESHAPED** (D-140…D-153).
@@ -68,33 +76,57 @@ move, or 3 failed gate rounds on one unit (R-8).
 - **U-C6** (Danish owner UI + read-only preview) — head `a380a4a`: dedicated security review **APPROVE** (rounds: REQUEST-CHANGES → APPROVE-WITH-NITS → APPROVE; never an S-1 finding; D-385…D-387); CI `37229876229` green both legs. AC-25 round 1 FAILED (browser POSTs 403, D-388 — gate round 2 of 3, R-8) → fixed `b3c3872`; **AC-25 re-verify in real Chrome PASS-WITH-NOTES** (T1–T4 meet DISCOVERY §8 keys; every browser POST 303 with the real Origin; D-387 rollback, AC-33 warning, AC-35, error flows, 768/390 px all verified). Security re-review + CI on `b3c3872` pending → READY. Usability notes → **U-C8** polish before the KR1.3 session (D-389).
 
 ## READY TO MERGE
-### U-C6 · Danish owner UI + read-only till preview (+ D-388 admin fix)
-- **Unit branch:** `lane/catalogue-u-c6` · **head `b3c3872`** (contains main `765d6b3`; diff vs main is U-C6 +
-  the D-388 header fix in `apps/catalogue-admin/headers.ts`).
-- **Lane planning head:** `lane/catalogue` @ the commit adding this entry (D-385…D-389; PLAN AC-20 amendment rides on the unit branch, not the lane, to avoid a line conflict).
-- **Fixes a defect on main:** since U-C5 every real-browser form POST to the admin is 403
-  (`Referrer-Policy: no-referrer` → browsers send `Origin: null`). This head sends `same-origin`; the
-  guard is unchanged and still refuses `null` (D-388).
-- **CI:** run `37978023162` on `b3c3872` — success both legs (PGlite; Postgres 17 as pos_app).
-- **Review:** dedicated **security** review (§1 tripwire) — REQUEST-CHANGES (misleading partial-save
-  summary) → APPROVE-WITH-NITS → APPROVE (nits) → **APPROVE** (D-388 fix). **Never an S-1 finding.**
-  D-168's conditions hold: 127.0.0.1 bind, loopback Host, same-origin Origin on writes, no CORS.
-- **Verify (AC-25):** round 1 at `a380a4a` **FAIL** (browser POSTs 403 — found D-388); re-verify at
-  `b3c3872` in real Chrome **PASS-WITH-NOTES**: T1–T4 meet the DISCOVERY §8 success keys (T1 both ways,
-  T2 40,00, T3 preview, T4 6 variants with 6 distinct varenumre); every browser POST 303 with the real
-  Origin; AC-23 (preview read-only), AC-33 (13th product warns, not refused), AC-35 (short label,
-  Standard on value/option, Fravalg "Uden" chips with server-forced 0 prices, Kan sælges greyed
-  "UDSOLGT"), error flows incl. D-387 rollback, 768/390 px no overflow, no CSP violations. **Proves the
-  tasks are completable — KR1.3 (owners unaided) is unmeasured; it is the human's S-3 session.**
-- **R-8:** U-C6 used 2 of 3 failed gate rounds (review round 1, AC-25 round 1).
-- **Follow-up:** U-C8 admin polish before the first KR1.3 session (D-389).
+### U-C8 · admin polish before the first KR1.3 session (optional; D-389…D-391)
+- **Unit branch:** `lane/catalogue-u-c8` · **head `d682a23`** (= `d353035` + main `2e71032`; diff vs main is
+  `apps/catalogue-admin/**` + `tests/catalogue/admin/**` only — no `src/`, no migration, no contract).
+- **Lane planning head:** `lane/catalogue` @ the commit adding this entry.
+- **CI: blocked by billing (D-224) — local PGlite green on `d682a23`** (lead-run, locked:
+  `tests/catalogue/admin` + `import-boundary` → 11/11 files, 232/232 tests; `tsc --noEmit` clean). No
+  real CI has ever run on a U-C8 commit; the Postgres 17 leg is **unproven** (U-C8 touches no SQL or
+  grants — the admin runs on in-memory PGlite).
+- **Review:** security + correctness — REQUEST-CHANGES (Enter submitted through a warning action; reuse
+  without seeing contents) → **APPROVE-WITH-NITS** (`d353035`; no S-1). Nits deferred: N1 test matcher
+  for bare `<button>`, N2 screen-reader link warning↔buttons, N3 rename-to-taken-name doesn't warn.
+- **Verify:** **PASS-WITH-NOTES** in real Chrome on `d353035` — all 7 D-389 checks incl. the Enter-key
+  test (retype → Enter creates normally, never attaches/duplicates), 15 POSTs with real Origin → 303,
+  390 px scroll cue, no CSP violations. Notes for the KR1.3 session: two same-named groups after a
+  deliberate "Opret alligevel" are hard to tell apart; overview shows 42,00 while the till shows 47,00
+  when a priced default exists (cue only in the preview); faint scroll shade; `/favicon.ico` 404.
 
 ## For the driver
-- **Defect on main (U-C5, D-388):** the merged catalogue admin cannot save from any real browser — every
+- **KR1.3 session kit note (D-390):** with U-C8, T1's "create Mælk" step meets a duplicate-name warning
+  (Café Prøve already has Mælk) → "Brug den eksisterende". Whoever runs the S-3 session should expect it.
+- **U-C8** → READY at `d682a23` (above), under the CI-outage gate (D-224).
+- **Checkpoint — FINAL proposed edits on `main` (re-checkpoint 2026-10-09, after `5de7743`).** Not
+  made here: the lane is planning-docs-only and these files are the driver's.
+  - **ROADMAP.md** → "▶ You are here": **item 3 closed (build)** — all units on `main` (`5de7743`),
+    35/35 ACs met (26 met, 9 with notes), see `.planning/menu-catalogue/SUMMARY.md`; **KR1.3
+    unmeasured** (human's S-3 session, DISCOVERY §8); U-C8 polish optional, before that session.
+    Move the diagram's ▶ off the checkout prototype / item 3: **next = item 4 can open** (its
+    hand-off is RECONCILE-PROTO §9 + SUMMARY §6).
+  - **RUN.md:** row 11 (U-C7) → merged `765d6b3`, integration CI `37972330630` ✅. Add a U-C6 row →
+    `integrate/catalogue-5`, CI `37981098564` ✅ both legs, merged `5de7743`. Lane `catalogue` →
+    "item 3 closed (build); SUMMARY written; KR1.3 unmeasured; U-C8 optional polish in review".
+  - **CLAUDE.md "Current state":** date it 2026-10-09; **items 1, 2a, 9, 2b and 3 done**; item 3 →
+    "closed (build), U-C1…U-C7 on `main`, SUMMARY at `.planning/menu-catalogue/SUMMARY.md`; **KR1.3
+    unmeasured (S-3)**; admin is localhost-only and unauthenticated until item 5 (D-168) — widening
+    it is S-1"; **next = item 4 can open**. Migrations: **through `0007`** (`origin/main`
+    `db/migrations/` checked 2026-10-09: `0001`…`0007`, no `0008`; write `0008` only after saft
+    S-U-6 merges). Add the D-388 lesson: a real-browser smoke is a required gate for a
+    browser-facing surface.
+  - **README.md:** "Next" still says "prototype, then item 3" → item 3 closed (build), next item 4;
+    mention `apps/catalogue-admin` (`npm run admin`, 127.0.0.1 only, in-memory data).
+  - **docs/ARCHITECTURE.md:** the catalogue component is **done on `lane/catalogue`** (new section
+    "As built — the catalogue (item 3, 2026-10-09)", inserted before "Component view"; insert-only).
+    Still the driver's on `main`: the header **Status** line ("the event core is built") and the
+    **Stack** paragraph and closing ERD note (they say migrations `0001`, `0002`) are stale — say
+    "through `0007`".
+  - **V-8 admin smoke on `main`:** PASS on 5de7743 (recorded in SUMMARY).
+- ~~**Defect on main (U-C5, D-388)**~~ **RESOLVED by `5de7743`** (U-C6 merged). History: the merged catalogue admin cannot save from any real browser — every
   POST is 403 because `Referrer-Policy: no-referrer` makes the browser send `Origin: null`. Read-only
   pages work. The fix lands with U-C6 (`headers.ts` → `same-origin`; guard unchanged). No data or
   security exposure — it fails closed. Process lesson logged in D-388.
-- **CLAUDE.md** says "migrations through `0005`" — bump when U-C7's `…_catalogue_presentation` merges.
+- **CLAUDE.md** migrations line → "through `0007`" (superseded by the final checkpoint edits above).
 - **R-9/R-10 checked:** no catalogue worktree has a `node_modules` junction; no unit branch carries
   DECISIONS edits since D-169 (U-C1, already merged).
 - **Admin process left running on 127.0.0.1:4317** since 2026-10-04 21:54, started from the **main repo**
@@ -102,7 +134,7 @@ move, or 3 failed gate rounds on one unit (R-8).
 ode_modules\.bin	sx … apps/catalogue-admin/main.ts`, PIDs 15824/14964) — not a
   catalogue-lane process (lane verifiers run from `pos-worktrees/catalogue-verify-*`). Likely the driver's
   U-C5 integration verify. Resource rule: please stop it if it's yours. The lane did not touch it.
-- **Item 3 is NOT complete with U-C5 merged.** Remaining: **U-C7** (additive migration
+- *(Historical, superseded: item 3 is now complete.)* **Item 3 is NOT complete with U-C5 merged.** Remaining: **U-C7** (additive migration
   `0006_catalogue_presentation` + setters + till-view fields — proto FINDINGS reconciliation,
   RECONCILE-PROTO.md, D-373…D-381) and **U-C6** (Danish owner UI + preview, KR1.3 T1–T4 verifier run =
   AC-22/AC-25, item 3's actual goal). `saft`'s `0006` is on main; U-C7 renames to **`0007`** on
@@ -157,6 +189,24 @@ ode_modules\.bin	sx … apps/catalogue-admin/main.ts`, PIDs 15824/14964) — not
   human's (S-3). Not a build precondition.
 
 ## BLOCKED — needs human
+**S-3 · GitHub Actions is blocked by billing — no CI runs anywhere in the repo (since 2026-10-09 ~19:50Z)**
+- *What happened:* every CI run since ~19:50Z (main, lane/saft, lane/saft-su6, lane/catalogue,
+  lane/catalogue-u-c8) fails in 2 s without starting. GitHub's annotation: "The job was not started
+  because recent account payments have failed or your spending limit needs to be increased. Please check
+  the 'Billing & plans' section in your settings." (run `37982907638`, lane/catalogue-u-c8 @ 8366141).
+- *Why it matters:* CI is the only Postgres 17 leg on this program (no local Postgres) and a required
+  gate (R-4). Nothing can be marked READY, and the driver can't integrate (R-5 step 5), until it runs.
+- *What we are NOT doing:* touching billing, spending limits or payment methods (money — S-3), or
+  marking anything READY on local PGlite results.
+- *If left:* every lane stalls at its next READY gate; local work and reviews continue.
+- *Recommendation:* the account owner fixes the payment / raises the Actions spending limit in GitHub
+  → Settings → Billing & plans; then re-run failed workflows (`gh run rerun <id>` or re-push).
+- *Interim rule (driver, D-224):* gate = review + verifier + a locked LOCAL PGlite run of the affected
+  files; READY says "CI: blocked by billing — local PGlite green on <head>; last real CI green on <run>";
+  Postgres-specific behaviour (pos_app grants, PG migrations) stays **unproven**, never "passed".
+- *On fix:* the lane re-runs CI for U-C8 and continues. *Meanwhile:* U-C8 review fixes, the item-3
+  re-checkpoint and the V-8 real-browser smoke on main continue — none need CI.
+
 Nothing in the lane is halted. Three **S-5** questions for the Danish advisor (same contact as U15).
 Until answered the lane builds with the already-recorded VAT classes and the assumptions below.
 
