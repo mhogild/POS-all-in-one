@@ -245,7 +245,7 @@ describe.skipIf(ON_PG)(`SP-6 — single-register offline across a day boundary [
     expect(await counter(server)).toBe('11');
   });
 
-  it('AC-SP6.3: the server finalising for A while the till is offline is refused at sync by the segment constraint (D-322)', async () => {
+  it('AC-SP6.3: the server finalising for A while the till is offline is refused at sync by the segment constraint (D-322; nr forced to 100 to isolate it — see the real-counter test)', async () => {
     const db = await storeLike(server);
     await sync(db, beforeOffline);
     // A second writer on A: chains onto nr 3, as the till's nr 4 does. A nr outside the till's run (100), so
@@ -259,7 +259,7 @@ describe.skipIf(ON_PG)(`SP-6 — single-register offline across a day boundary [
     expect(await chainNrs(db)).toEqual({ nrs: [1, 2, 3, 100], intact: true });
   });
 
-  it('AC-SP6.3 (characterised): with the server\'s REAL counter the second writer takes nr 4, the till\'s own; record which constraint fires', async () => {
+  it('AC-SP6.3 (characterised): with the server\'s REAL counter the second writer takes nr 4, the till\'s own; record which constraint fires (PGlite-only; PG17 order unproven)', async () => {
     const db = await storeLike(server);
     await sync(db, beforeOffline);
     expect(await counter(db)).toBe('4'); // replay left the counter at max+1, so the server WILL allocate 4
@@ -268,7 +268,7 @@ describe.skipIf(ON_PG)(`SP-6 — single-register offline across a day boundary [
     expect(r.nr).toBe('4');
     const err = await refusal(sync(db, offlineStream));
     const fired = [FORK_CONSTRAINT, NR_CONSTRAINT].filter((c) => err.includes(c));
-    say('two-writer sync with a duplicate nr refused by:', JSON.stringify(fired), '|', err.split('\n')[0]);
+    say('two-writer sync with a duplicate nr refused by (PGlite-only; PG17 order unproven):', JSON.stringify(fired), '|', err.split('\n')[0]);
     expect(fired).toEqual([NR_CONSTRAINT]); // observed on PGlite: the duplicate nr fires first, not the chain constraint
     expect(await chainNrs(db)).toEqual({ nrs: [1, 2, 3, 4], intact: true });
   });
@@ -293,7 +293,7 @@ describe.runIf(!ON_PG && mode.kind === 'run')(`SP-6 — gate B (v1.0.9) [${LEG}]
     expect(gateBViolations(await gate('day-D', xmlD))).toEqual([]);
   }, 300_000);
 
-  it('AC-SP6.1: the server\'s export of D+1 passes gate B (its first signature is taken as the start, RA-1)', async () => {
+  it('AC-SP6.1: the server\'s export of D+1 passes gate B (its first signature is taken as the start, RA-1, so the 6→7 link is covered only by walkChain above)', async () => {
     expect(gateBViolations(await gate('day-D1', xmlD1))).toEqual([]);
   }, 300_000);
 });
