@@ -4769,3 +4769,54 @@ Item 5's employee data and item 7's aggregation have no auth dependency, so they
 question unasked until item 4 ends. Removing review rounds entirely — the gates are the only backstop (CLAUDE.md).
 **Reversal cost:** cheap — briefs and a doc section.
 **Confidence:** medium-high (risk: a single review round lets more nits through; deferred nits are listed in STATUS).
+
+## D-450 · Staff S-U1: SAF-T `dateOfEntry`/`timeOfEntry` render `employee.created_at`; no new date columns
+- **Decision:** the SAF-T employee entry date/time is the Copenhagen rendering of `employee.created_at` (registration in this POS), as articles do (J-30). **Why:** a second timestamp would only drift. **Alternative:** `date_of_entry`/`time_of_entry` columns, or the HR hire date. **Reversal cost:** low (add a column). **Confidence:** medium-high — an advisor may read "entry" as hire date; on the S-5 list.
+
+## D-451 · Staff S-U1: `first_name`/`sur_name` NOT NULL without default; `0009` refuses a DB already holding employees
+- **Decision:** both names mandatory, no backfill; a DB with employee rows fails the migration. **Why:** a mandatory SAF-T element cannot come from a nullable column, a backfilled name is fabricated, and no real deployment holds employees (S-3, D-196). **Alternative:** nullable plus a §5.2 register entry; placeholder backfill. **Reversal cost:** medium. **Confidence:** high.
+
+## D-452 · Staff S-U1: `role` is `staff` | `manager`, default `staff`; `manager` grants nothing until step 3
+- **Why:** the minimum the S-1 design gates on; least privilege by default. **Alternative:** a role table or more roles. **Reversal cost:** low. **Confidence:** high.
+
+## D-453 · Staff S-U1: deactivation is `deactivated_at`; no delete path, no reactivation yet
+- **Why:** attributed rows are FK-pinned, bookkeeping retention applies, GDPR erasure is S-5 (D-462). **Alternative:** boolean `active`; hard delete of never-attributed rows. **Reversal cost:** low. **Confidence:** high.
+
+## D-454 · Staff S-U1: `employee.name` (0001) kept, deprecated — never written, not UPDATE-able
+- **Why:** dropping it drags tests/ERD for nothing; splitting a name into first/sur is guesswork. **Alternative:** drop or migrate it. **Reversal cost:** low. **Confidence:** high.
+
+## D-455 · Staff S-U1: `pos_app` UPDATE on `employee` narrowed to `(first_name, sur_name, role, deactivated_at)`
+- **Why:** `emp_id` is signed and keyed on by projections; `created_at` is the SAF-T entry instant. **Alternative:** keep table-level UPDATE. **Reversal cost:** low. **Confidence:** high. Note: `role` stays UPDATE-able by the till's own login — step 3 must gate role changes (AUTH-DESIGN review B2) and must not trust `role` alone.
+
+## D-456 · Staff S-U1: `emp_id` is caller-supplied (the owner's staff number), unique per company, immutable, never reused
+- **Why:** meaningful to staff and on receipts; fixtures already use it; UNIQUE covers deactivated rows. **Alternative:** system-minted like `art_id`. **Reversal cost:** medium after real data. **Confidence:** medium.
+
+## D-457 · Staff: split step 1 into S-U1a (schema) and S-U1b (in-process API)
+- **Why:** saft S-U-5 can start on the columns as soon as S-U1a merges; each unit stays ≤ ~600 lines. **Alternative:** one unit. **Reversal cost:** none. **Confidence:** high.
+
+## D-458 · Staff S-U2: `employeeId` becomes required on `finaliseSale`/`recordCorrection`; checked at I-5
+- **Decision:** after idempotency (I-4), before allocation: employee exists in the company, is active, and its `emp_id` equals the signed `empId`. Attribution is caller-asserted, never presented as authenticated (step 3). **Why:** "every sale attributed" (item 5); refusals burn no number; a retry of a recorded sale never re-judges history. **Alternative:** optional + validate-if-present; derive `empId` from `employeeId` (changes the signed-input shape at ~114 call sites). **Reversal cost:** low-medium. **Confidence:** high.
+
+## D-459 · Staff S-U2: no DB constraint making `journal_event.employee_id` NOT NULL for sales; F-7 stays open
+- **Why:** system events have no operator (F-7 is item 16/7's call); the app-level requirement covers sales; touching a journal table's constraints is heavier than the benefit. **Alternative:** a CHECK on `journal_event`. **Reversal cost:** low. **Confidence:** medium.
+
+## D-460 · Staff S-U2: tender `empId`s are not validated in this item
+- **Why:** keeps S-U2 small; the export's `DANGLING_POINTER` already refuses an unknown `empID`. **Alternative:** validate every tender. **Reversal cost:** low. **Confidence:** medium.
+
+## D-461 · Staff S-U2: no row lock on the employee during finalise
+- **Why:** `FOR SHARE` needs UPDATE privilege; a sale racing a deactivation is harmless. **Alternative:** `SELECT … FOR SHARE`. **Reversal cost:** low. **Confidence:** high.
+
+## D-462 · Staff: retention/erasure of former employees' names is an S-5 question — built minimum is "never delete"
+- **Decision:** not decided; written for the human/advisor (GDPR erasure vs bogføringsloven retention of records that name the employee via SAF-T). **Reversal cost:** n/a. **Confidence:** n/a.
+
+## D-463 · Staff S-U1a: an `ENABLE ALWAYS` trigger keeps `emp_id`/`created_at`/`company_id`/`name` immutable and `deactivated_at` one-way
+- **Why:** plan review F2 — column grants protect only on Postgres; on a PGlite till (single superuser, D-186) only a trigger refuses, and the grant alone let `pos_app` clear or move `deactivated_at`. Wording keeps the qualifier: bypassable by a PGlite superuser. **Alternative:** state the gap only. **Reversal cost:** low (drop trigger). **Confidence:** high.
+
+## D-464 · Staff S-U1a: `0009`'s grants block refuses when `pos_owner` exists but `pos_app` does not
+- **Why:** plan review F5; matches `0005`:206, fail-closed. **Reversal cost:** none. **Confidence:** high.
+
+## D-465 · Staff S-U2: "active" is judged at commit time, not at `occurredAt`
+- **Decision:** a sale whose commit happens after the employee was deactivated is refused (`employee-deactivated`), even if captured before. **Why:** on a till the sale commits locally at capture (PGlite), so the offline window is tiny in practice; judging at `occurredAt` would trust a client-supplied instant, letting a deactivated employee back-date. A retry of an already-recorded sale still succeeds (I-4 runs first). **Alternative:** compare `deactivated_at > occurredAt`. **Reversal cost:** low (one predicate). **Confidence:** medium — revisit when item 13's offline sync exists.
+
+## D-466 · Staff S-U2: `employee-required` is raised before the generic uuid assertion; the ingress test's code changes deliberately
+- **Why:** plan review nit — a missing `employeeId` must name its own refusal. **Reversal cost:** none. **Confidence:** high.

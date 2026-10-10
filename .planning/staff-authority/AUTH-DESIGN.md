@@ -29,20 +29,24 @@ tripwire (today the refund function will record a refund for anyone who can call
    into Node) **plus a secret key kept outside the database** (a "pepper"). Someone who copies the
    database alone cannot work out any PIN. Someone who steals the whole server (database *and* the key
    file) can — a 4–6 digit PIN cannot be protected against that, by any hash, and we say so rather than
-   pretend.
-3. **Wrong guesses are limited.** 5 wrong PINs in a row → that employee waits 60 seconds. 10 wrong in a
-   row → locked until a manager unlocks it. Counted on the server, so all tills in the store share the
-   count.
+   pretend. (On a future offline till, item 13, the key would sit on the same tablet as the database, so
+   there a stolen tablet means recoverable PINs.)
+3. **Wrong guesses are slowed, never permanently blocked.** Every 5 wrong PINs in a row make that
+   employee wait longer: 1 minute, then 5, then 15, then 30 minutes (the maximum). A manager can clear
+   the wait at any time. Counted on the server, so all tills in the store share the count. There is no
+   permanent lock, because otherwise any staff member could lock every manager out by mis-typing on
+   purpose.
 4. **The till remembers who is serving for a short time.** After you sign in, sales are yours until
    60 seconds of no touches, until a colleague taps their own tile, or until you press "lock". Every sale
    is signed with that person's id (the one in the legally signed fields).
 5. **A manager approves money-out actions on the spot.** Refunds, cancellations, voided receipts and
    (when they exist) discounts need a manager to tap their tile and type their PIN **for that one
-   action**. That produces a one-use approval valid for 60 seconds and tied to exactly that refund. The
-   refund function refuses to run without it. A manager may approve their own action, but must retype
-   the PIN, and the record shows it was self-approved.
-6. **Everything lands in the tamper-evident journal.** Sign-in, sign-out, every manager approval (who
-   approved what, for whom), every PIN set/reset/lock/unlock — as journal events, mapped to the
+   action**. Normally the manager's PIN travels in the same request as the refund itself, so no approval
+   ever exists separately. The refund function refuses to run without a valid approval. A manager may
+   approve their own action, but must retype the PIN, and the record shows it was self-approved.
+   Making someone a manager, demoting them, or deactivating an employee needs a manager approval too.
+6. **Everything lands in the journal.** Sign-in, sign-out, every manager approval (who
+   approved what, for whom), every PIN set/reset/lock/unlock, and every role change — as journal events, mapped to the
    Danish SAF-T event codes (13003 "employee log in", 13004 "log out", 13999 "other"). No PIN, and no
    PIN fingerprint, ever goes into the journal or a log.
 7. **The first manager is created at the machine itself** with a command-line tool that only works
@@ -68,6 +72,20 @@ question asked before any real deployment, together with the signing certificate
 employee-monitoring or retention rules (listed as S-5 in §9).
 
 **If this is wrong.**
+- **The most likely real abuse is a shoulder-surfed manager PIN.** A colleague who watches a manager
+  type it can approve refunds to themselves "as the manager". The design does not stop that. It makes it
+  visible: every approval names the manager, the till and the time, and the owner can review them.
+  Later mitigations: an owner report listing approvals and self-approvals (item 7), and approval on the
+  manager's own phone instead of the shared tablet (a later item).
+- **When the till cannot reach the server, nobody can sign in, so the till stops.** That is already
+  true without PINs: in milestone 1 every sale needs the server anyway (C3, online-only), so PINs add no
+  new outage. Offline sign-in is item 13's, at the cost described in §2.4.
+- **Deliberate lock-outs still hurt.** A staff member can type wrong PINs on a manager's tile and make
+  that manager wait up to 30 minutes at a time (another manager can clear it at once; a lone manager
+  waits or uses the server-side recovery tool). Each lock is journalled with its till and time. Without
+  a permanent lock, someone with all night at the till gets about 100 guesses per employee: about a 1 %
+  chance of finding a 4-digit staff PIN (which only lets them sell under that name) and about 0.01 % for
+  a 6-digit manager PIN.
 - If the server is stolen whole, every PIN can be recovered in minutes to hours. Consequence: someone
   could approve refunds as a manager *on that stolen copy* — but they would also already hold the
   database and signing key. Mitigation is operational (disk encryption, key outside backups).
@@ -76,13 +94,15 @@ employee-monitoring or retention rules (listed as S-5 in §9).
   PINs constantly and the till is slower (KR1.1). The timeout is a per-company setting (15–300 s).
 - If self-approval is not acceptable to owners, a lone manager on shift could refund to themselves;
   it is flagged in the journal, not prevented. Turning it off is a setting, not a redesign.
-- If the guess limits are too strict, a staff member can be locked out mid-rush until a manager comes.
+- If the guess limits are too strict, a staff member who mistypes 5 times waits a minute mid-rush,
+  unless a manager clears it.
 
 **The alternative.** *PIN-only login* (type a unique PIN, the system works out who you are) — one tap
 faster, and common in cheap tills. Rejected: PINs must be unique, so the "PIN already taken" message
 leaks a colleague's PIN; guess limits cannot be per-person; a typo can sign in the wrong person.
 *Per-action PIN for every sale* (no sticky operator) — strongest attribution, but a PIN per sale fails
-the speed goal. *A heavier hash without a pepper* — does not protect a 6-digit PIN at any setting a till
+the speed goal. *A permanent lock after 10 wrong PINs* — fewer guesses, but it hands any staff
+member a way to lock every manager out until someone reaches the server. *A heavier hash without a pepper* — does not protect a 6-digit PIN at any setting a till
 server can afford (1M guesses × 0.5 s ≈ 6 CPU-days, trivially parallel).
 
 **Our recommendation:** approve this design as a whole — strongly on name-then-PIN, the pepper and the
@@ -132,6 +152,11 @@ compare   = crypto.timingSafeEqual
   every operator switch and still not protect a 6-digit PIN once the pepper leaks. 81 ms keeps the
   till responsive. Parameters are stored per row, so raising them is a lazy upgrade, not a migration.
 - Async `crypto.scrypt` only (threadpool) — the sync form would stall every till on the server.
+  **`maxmem` set explicitly to 64 MiB**: N=2^15, r=8 needs 128·N·r = exactly 32 MiB, which is Node's
+  default ceiling, so a later parameter bump would otherwise fail at runtime rather than at review.
+- **Per-attempt cost:** ≈ 81 ms CPU and 32 MiB per check, on libuv's 4-thread pool. A flood of
+  attempts could queue sign-ins and other crypto behind it. Bounded by §2: an attempt during a wait
+  period, or past the per-register throttle, is refused **before** scrypt runs.
 - An unknown employee or one with no PIN still runs one scrypt against a dummy verifier (uniform
   timing; identity is not secret, but the "has a PIN" bit should not leak).
 - PIN handled as a `Buffer`, `fill(0)` after use (best effort; JS strings are immutable). The PIN never
@@ -147,8 +172,8 @@ compare   = crypto.timingSafeEqual
 
 ### 1.3 Table `employee_credential` (mutable state, **not** a journal table)
 `company_id uuid, employee_id uuid PK → employee(id), verifier bytea, salt bytea, kdf text
-('scrypt'), kdf_params jsonb, pepper_version int, failed_count int, soft_locked_until timestamptz,
-hard_locked boolean, set_at timestamptz, must_set boolean, setup_expires_at timestamptz`.
+('scrypt'), kdf_params jsonb, pepper_version int, failed_count int, locked_until timestamptz,
+set_at timestamptz, must_set boolean, setup_expires_at timestamptz`. (No permanent-lock flag, §2.1.)
 Separate from `employee` so SAF-T/employee reads never select credential material. Grants block:
 `pos_app` SELECT, INSERT, UPDATE, DELETE + a `PRIVILEGE_MATRIX` entry (fail-closed PG leg). PIN
 length is **not** stored (it would tell an attacker the search space).

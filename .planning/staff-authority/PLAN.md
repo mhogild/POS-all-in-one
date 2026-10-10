@@ -7,7 +7,7 @@ were verified against the tree at `ae2360f`. Step 3 (PIN/authority) is a separat
 
 - `employee` (`0001`:66): `id uuid PK`, `company_id → company`, `emp_id text 1..36` + field-safe CHECK
   `employee_emp_id_field_safe_chk` (`0002`:374), `name text NULL`, `created_at timestamptz NOT NULL
-  DEFAULT now()`, `UNIQUE (company_id, emp_id)`. No code `UPDATE`s it; `src/export` never reads it (D-201).
+  DEFAULT now()`, `UNIQUE (company_id, emp_id)`. No code `UPDATE`s it; `src/export` reads only `emp_id` (`read.ts`:125, :293), never a name (D-201).
 - `0004`:33 grants `pos_app` table-level `SELECT, INSERT, UPDATE` on `employee`; `PRIVILEGE_MATRIX`
   (`tests/db/role-separation.test.ts`:62) has `employee: MASTER`. The matrix type already supports
   `updateColumns`.
@@ -189,13 +189,27 @@ stamp); try cross-tenant update (prints `employee-not-found`); try duplicate `em
 
 ---
 
+### 2.5 Review amendments (plan review, one round — D-463…D-466)
+
+- **Immutability trigger (D-463).** `0009` also adds `BEFORE UPDATE` trigger `employee_immutable_columns`
+  (`ENABLE ALWAYS`, like `0003`) refusing any change to `id`, `company_id`, `emp_id`, `created_at`, `name`,
+  and any change to `deactivated_at` once it is non-NULL (one-way: NULL → instant only). It holds on PGlite
+  too, **but** a PGlite superuser can drop it (D-186): CONTRACT/AC-3 wording says "refused to `pos_app` on
+  Postgres by privilege; on a PGlite till by trigger only, bypassable by the superuser". New ACs: AC-1
+  gains "UPDATE of emp_id/created_at refused on PGlite (trigger)", "deactivated_at cannot be cleared or moved".
+- **Grants guard (D-464).** The `$grants$` block raises if `pos_owner` exists but `pos_app` does not (as
+  `0005`:206).
+- **Active check is at commit time (D-465)** — see D-465 for the offline reasoning.
+- **Error order (D-466).** `employee-required` is raised before `assertUuid`'s generic missing-value error;
+  `finalise-ingress.test.ts`:380's expected code is updated deliberately, not incidentally.
+
 ## 4. S-U2 — sale attribution in the finalise path
 
 **Files:** `src/core/finalise.ts` (ingress + I-5) · `src/core/correction.ts` (type only) ·
 `docs/CONTRACT.md` (§7.4 order, §7.8 refusals, new limitation note, changelog) · `src/contract/types.ts`
 (`CONTRACT_VERSION` minor, numbered at merge) · `tests/core/finalise-attribution.test.ts` (new) ·
 `tests/core/finalise-order.test.ts` / `correction-order.test.ts` (pinned SQL sequence) · fixtures that need
-a matching employee row (`tests/acceptance/replay.test.ts` adds employee `'1003'`; `tests/export/read.test.ts`
+a matching employee row (`tests/acceptance/replay.test.ts`: employee `'1003'` already exists at :979 — the `empId:'1003'` specs (:270, 315, 360, 479, 503) spread `aSale()` (:592) and so carry `ID.employee` (emp_id 1002); map each spec's `empId` to its row's `employeeId`, do **not** add a row; `tests/export/read.test.ts`
 checks `OTHER-EMP`). `src/core` must **not** import `src/staff` — the check is SQL inside the transaction.
 
 ### 4.1 Frozen contract delta
