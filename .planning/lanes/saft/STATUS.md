@@ -5,7 +5,7 @@
 `main` `ae2360f` merged into `lane/saft` (`07df0ef`). PLAN §6.4 (`482fa1c`, J-40…J-47) + plan-check amendments §6.4.6 A1–A10 (`e6c3a36`, D-313).
 - **P3-1 `nr`-continuity refusal** — **READY** (`93a8c90`, see below).
 - **P3-2 `cashTransLineDescr`** (`lane/saft-linedescr` `a85b52f`) — review APPROVE (fixes closed, D-315); verifier running.
-- **Z-1 Z-report core (item 7 groundwork)** (`lane/saft-z1`) — SPEC+PLAN `1db437f`, review READY-WITH-AMENDMENTS → §9 ZA-1…ZA-6 (`9239d0a`); D-314 answers D-110; head `0788545` review APPROVE (fixes closed); verifier running. New advisor questions S5-11…S5-14 (`.planning/z-report/PLAN.md`) — to be added to B-saft-1.
+- **Z-1 Z-report core (item 7 groundwork)** (`lane/saft-z1`) — SPEC+PLAN `1db437f`, review READY-WITH-AMENDMENTS → §9 ZA-1…ZA-6 (`9239d0a`); D-314 answers D-110; **READY** (`0788545`, see below). New advisor questions S5-11…S5-14 (`.planning/z-report/PLAN.md`) — to be added to B-saft-1.
 - **S-U-5** — waits for lane `staff`'s employee schema on `main`.
 - **SAF-T state, honestly:** the writer produces a gate-A/B-valid file **only with TEST-ONLY fixtures**. In production it still returns named gaps: F-6 employees (S-U-5/item 5), `PAYMENT_PREDEFINED` (advisor, D-304), `SOFTWARE_COMPANY_NAME` (the human). Not GA-ready.
 - Decisions: D-300…D-312 so far; phase 3 continues at D-313 (range ends D-349).
@@ -49,6 +49,24 @@
   - **Not proven:** PG17; a hash-checked gate-B install (the lock pins manylinux wheels); a real OCES3 certificate.
   - **Contract:** widens `SaftRefusalRule` with `NR_NOT_CONTINUOUS` plus an exhaustive pin. Proposed **1.12.0**, numbered at merge.
   - **Merge note:** `lane/saft-linedescr` (P3-2) conflicts with this unit only in `docs/CONTRACT.md` (both append a changelog block). Keep both, P3-1's first.
+
+- **Z-1 Z-report core (item 7 groundwork)** — branch `lane/saft-z1` head **`0788545`** (pushed; 2 commits on `main` `ae2360f`: `1e1420e` + review fixes). SPEC/PLAN `.planning/z-report/` (J-48…J-55, §9 ZA-1…ZA-6), D-314 (answers D-110) on `lane/saft`.
+  - **Files:** `src/reports/z-report.ts`, `src/reports/index.ts`, `tests/reports/z-report-core.test.ts`. No migration, no route, no UI. `recordCorrection` is called from tests only (D-107).
+  - **CI: blocked by billing. Local PGlite green on `0788545`; no real CI on this head.** **PG17-unproven** (R-4a).
+    - Coder: tsc 0, lint 0; z-report-core 18/0; import-boundary 42/0.
+  - **Review:** `agent-team:code-reviewer`, APPROVE-WITH-FIXES, then diff-only pass: all 6 findings **CLOSED**.
+    - Fixed: 1 major (company-isolation test), 2 minor (line `amnt_tp`; signed net type), 3 nits.
+  - **Verify:** `agent-team:verifier` **PASS**, 12/12, on its own PGlite script through `finaliseSale`/`recordCorrection`.
+    - Counts, totals, tenders and VAT per rate all match the hand computation.
+    - Training and voided rows are separate. Other register, other date and wrong company are excluded.
+    - All four refusals fire.
+  - **Not proven / known limits:**
+    - PG17.
+    - Wrong-company isolation is proven by a foreign-id query, not by seeding a second company. The register uuid also separates companies.
+    - The `needs-a-root-driver` refusal only detects a transaction *handle*. A root driver with a transaction open elsewhere is not detected (documented; same pattern as `recordCorrection`).
+  - **Contract:** new public reports API. CONTRACT.md entry and version (proposed next minor) are numbered at merge, by the driver or a follow-up doc unit.
+  - **Content flagged `provisional: true`:** advisor questions S5-11…S5-14 open (see B-saft-1).
+  - **Merge:** no files are shared with P3-1/P3-2.
 
 ## For the driver
 - **When CI returns (B-saft-3):** re-run CI on `main` and confirm on the Postgres leg as `pos_app`: `migration-saft-event-type` (0008 refusal + 23502), `end-to-end-catalogue-articles` (incl. D-312's removal option), and gate B on all three files. Until then S-U-6-on-`main` is PG17-unproven, not passed.
