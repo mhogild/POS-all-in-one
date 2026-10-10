@@ -24,6 +24,7 @@ export const COPY = {
   removeLine: 'Fjern linje',
   maxHint: (n: number) => ` · maks. ${n}`, // (proto)
   toastSheetOpen: 'Tryk Tilføj eller Annullér først.', // (proto) FINDINGS must-fix 2
+  toastSheetOpenEdit: 'Tryk Gem eller Annullér først.', // (till) the same, for the edit sheet's "Gem"
 
   // Tender and the locked state (U-K4b). Prototype strings unmarked; (plan) = PLAN §3 U-K4b verbatim.
   cash: 'Kontant',

@@ -209,9 +209,15 @@ button.tile:active {
   min-height: 0;
 }
 
-.tabs.locked,
+.tabs.locked .tab:not(.on),
 .grid.locked {
   opacity: 0.4;
+}
+
+/* (till) verifier: the selected tab stays legible while the menu is locked (white on --ink-3, 5.9:1). */
+.tabs.locked .tab.on {
+  background: var(--ink-3);
+  border-color: var(--ink-3);
 }
 
 .tile {

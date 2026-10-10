@@ -48,7 +48,7 @@ export function Sheet({ product: p, state: s, nudge, busy, shake, onChange, onSh
     <div className={`panel sheet${s.mode === 'edit' ? ' edit' : ''}`} role="region" aria-label={p.name} data-testid="sheet">
       <h2 className="panel-head" ref={headRef} tabIndex={-1}>
         <span className="panel-title">{p.name}</span>
-        <span className="panel-price num">{formatKr(unit)}</span>
+        <span className="panel-price num" data-testid="sheet-price">{formatKr(s.mode === 'edit' ? unit * BigInt(s.quantity) : unit)}</span>
       </h2>
       <div className="panel-body">
         <div className="groups">

@@ -35,7 +35,7 @@ describe('tender', () => {
     expect(disabled(id('commit'))).toBe(true);
     await tap(id('cash-exact'));
     expect(disabled(id('commit'))).toBe(false);
-    expect(id('commit').textContent).toBe('Afslut salg · 27,25 kr');
+    expect(id('commit').textContent).toBe('Afslut salg · 27,00 kr'); // cash collects the rounded-down amount
   });
 
   it('cash rounds down to 50 øre, shows the change, then locks with the receipt', async () => {

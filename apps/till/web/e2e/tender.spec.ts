@@ -1,0 +1,123 @@
+// AC-12 (tender and locked half), AC-6 UI half (F4), D-402/D-403 cash, against the in-browser fake, at
+// 1180 × 820 and 1024 × 768: no tender preselected, cash rounding + change, card approve/decline, the
+// locked state until "Næste ordre", the receipt, axe 0, no page scroll, targets >= 44 px.
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { BASE_URL } from '../playwright.config';
+import { TEST_VIEW } from '../tests/view';
+
+const VIEWPORTS = [
+  { width: 1180, height: 820 },
+  { width: 1024, height: 768 },
+] as const;
+
+async function open(page: Page, vp: { width: number; height: number }, fixture = false) {
+  const problems: string[] = [];
+  page.on('console', (m) => m.type() === 'error' && problems.push(`console: ${m.text()}`));
+  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+  page.on('request', (r) => !r.url().startsWith(BASE_URL) && !r.url().startsWith('data:') && problems.push(`request: ${r.url()}`));
+  await page.setViewportSize(vp);
+  if (fixture) {
+    const json = JSON.parse(JSON.stringify(TEST_VIEW, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v)));
+    await page.addInitScript((view) => ((window as { __TILL_FIXTURE__?: unknown }).__TILL_FIXTURE__ = view), json);
+  }
+  await page.goto('/');
+  await expect(page.getByTestId('tile').first()).toBeVisible();
+  return problems;
+}
+
+async function checks(page: Page, state: string) {
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(r.violations.map((v) => `${v.impact} ${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`), `axe @ ${state}`).toEqual([]);
+  const m = await page.evaluate(() => ({ sh: document.documentElement.scrollHeight, sw: document.documentElement.scrollWidth, ih: innerHeight, iw: innerWidth }));
+  expect(m.sh, `page scroll @ ${state}`).toBeLessThanOrEqual(m.ih);
+  expect(m.sw, `page scroll @ ${state}`).toBeLessThanOrEqual(m.iw);
+  const small = await page.$$eval('button', (els) =>
+    els.filter((el) => (el as HTMLElement).offsetParent !== null).map((el) => ({ t: (el.textContent ?? '').trim().slice(0, 20), r: el.getBoundingClientRect() }))
+      .filter(({ r }) => r.width < 44 || r.height < 44).map(({ t }) => t),
+  );
+  expect(small, `buttons under 44 px @ ${state}`).toEqual([]);
+}
+
+const tile = (page: Page, name: string) => page.getByTestId('tile').filter({ hasText: name }).first();
+
+for (const vp of VIEWPORTS) {
+  test(`cash: rounding, change, the locked state and the receipt @ ${vp.width}x${vp.height}`, async ({ page }) => {
+    const problems = await open(page, vp, true);
+    await tile(page, 'Kage').click();
+    await expect(page.getByTestId('commit')).toHaveText('Vælg betaling');
+    await expect(page.getByTestId('commit')).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.locator('.tender[aria-pressed="true"]')).toHaveCount(0); // D-a11
+    await page.getByTestId('tender-cash').click();
+    await expect(page.getByTestId('payable')).toHaveText('27,00 kr');
+    await expect(page.getByTestId('cash-panel')).toContainText('Afrunding');
+    await page.getByTestId('cash-given').fill('50');
+    await expect(page.getByTestId('commit')).toHaveText('Afslut salg · 27,00 kr');
+    await checks(page, 'cash panel');
+    await page.screenshot({ path: `e2e-screens/cash-${vp.width}.png` });
+    await page.getByTestId('commit').click();
+
+    await expect(page.getByTestId('final-head')).toContainText('Salg nr. 1');
+    await expect(page.getByTestId('change')).toHaveText('23,00 kr');
+    const receipt = (await page.getByTestId('receipt').textContent()) ?? '';
+    expect(receipt).toMatch(/Kontant \(CASH\) +27,00/);
+    expect(receipt).toMatch(/Afrunding \(CASH_ROUNDING\) +0,25/);
+    expect(receipt).not.toContain('50,00');
+    const fits = await page.getByTestId('receipt').evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+    expect(fits, 'the 40-column receipt fits its column').toBe(true);
+
+    // D-a12: nothing changes until "Næste ordre"; each blocked tap says why.
+    await tile(page, 'Cola').click({ force: true });
+    await expect(page.locator('.toast')).toHaveText('Salget er afsluttet. Tryk “Næste ordre” for at starte en ny.');
+    await page.getByTestId('basket-line').click();
+    await expect(page.locator('.toast')).toHaveText('Salg nr. 1 er registreret og kan ikke ændres.');
+    await expect(page.getByTestId('basket-line')).toHaveCount(1);
+    await expect(page.getByTestId('sheet')).toHaveCount(0);
+    const words = await page.evaluate(() => document.body.innerText);
+    expect(words).not.toMatch(/annull|refus|retur|rabat|void/i); // D-425: the locked page
+    await checks(page, 'locked');
+    await page.screenshot({ path: `e2e-screens/locked-${vp.width}.png` });
+
+    await page.getByTestId('next').click();
+    await expect(page.getByTestId('basket-line')).toHaveCount(0);
+    await expect(page.getByTestId('commit')).toHaveText('Afslut salg');
+    expect(problems).toEqual([]);
+  });
+
+  test(`manual card: nothing to type a card into, decline, then approve @ ${vp.width}x${vp.height}`, async ({ page }) => {
+    const problems = await open(page, vp);
+    await tile(page, 'Espresso').click();
+    await page.getByTestId('tender-card').click();
+    const panel = page.getByTestId('card-panel');
+    expect(await panel.locator('input').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).type))).toEqual(['checkbox']); // F4
+    await expect(panel.locator('textarea, [contenteditable]')).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0); // D-a10
+    await expect(page.getByTestId('commit')).toHaveAttribute('aria-disabled', 'true');
+    expect(await page.getByTestId('tender-panel').innerText()).not.toMatch(/annull|refus|retur|rabat|void/i); // D-425
+    await checks(page, 'card panel');
+    await page.screenshot({ path: `e2e-screens/card-${vp.width}.png` });
+
+    await page.getByTestId('card-declined').click();
+    await expect(page.locator('.toast')).toHaveText('Kortbetalingen blev afvist.');
+    await expect(page.getByTestId('final-head')).toHaveCount(0);
+
+    await page.getByTestId('card-approved').check();
+    await page.getByTestId('commit').click();
+    await expect(page.getByTestId('final-head')).toContainText('Salg nr. 1'); // the decline used no number
+    await expect(page.getByTestId('final-block')).toContainText('Betalt: Kort');
+    await expect(page.getByTestId('change')).toHaveCount(0);
+    await expect(page.getByTestId('receipt')).toContainText('CARD_MANUAL');
+    await checks(page, 'card locked');
+    expect(problems).toEqual([]);
+  });
+
+  test(`verifier (c): the selected tab stays legible while the sheet is open @ ${vp.width}x${vp.height}`, async ({ page }) => {
+    await open(page, vp);
+    await tile(page, 'Caffè latte').click();
+    const s = await page.locator('.tab.on').evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { opacity: cs.opacity, bg: cs.backgroundColor, color: cs.color, parentOpacity: getComputedStyle(el.parentElement!).opacity };
+    });
+    expect(s).toEqual({ opacity: '1', parentOpacity: '1', bg: 'rgb(91, 102, 112)', color: 'rgb(255, 255, 255)' }); // 5.9:1
+  });
+}

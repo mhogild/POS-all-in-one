@@ -44,8 +44,10 @@ export function TenderPanel({ total, empty, blocked, busy, state: t, onChange, o
 }) {
   const ready = tenderOf(t);
   const disabled = empty || ready === null || blocked || busy;
-  const label = empty ? COPY.commitEmpty : t.method === null ? COPY.commitNoTender : COPY.commitReady(formatKr(total));
   const { payableMinor, roundingMinor } = roundCashDueDown(BigInt(total));
+  // Cash collects the rounded-down amount (D-402), so that is what the button names; card takes the total.
+  const amount = t.method === 'cash' ? formatKr(payableMinor) : formatKr(total);
+  const label = empty ? COPY.commitEmpty : t.method === null ? COPY.commitNoTender : COPY.commitReady(amount);
   const pick = (method: 'cash' | 'card') => (blocked ? onBlocked() : onChange({ ...t, method }));
 
   return (

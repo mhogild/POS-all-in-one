@@ -105,7 +105,7 @@ export function Till({ api }: { api: TillApi }) {
   // FINDINGS must-fix 2: a tap blocked by the open sheet pulses its buttons and says why.
   const blocked = () => {
     setNudge((n) => n + 1);
-    say(COPY.toastSheetOpen);
+    say(sheet?.mode === 'edit' ? COPY.toastSheetOpenEdit : COPY.toastSheetOpen);
   };
 
   if (load.kind !== 'ready' || !order) {

@@ -63,6 +63,16 @@ describe('Variant A sheet', () => {
     expect(chip('Karamel').className).toContain('shake');
   });
 
+  it('verifier: the edit sheet blocks with "Gem" wording and shows the line amount', async () => {
+    await mount();
+    await tap(tile('Cola'));
+    await tap(screen.getByTestId('basket-line'));
+    await tap(screen.getByTestId('qty-inc'));
+    expect(screen.getByTestId('sheet-price').textContent).toBe('56,00 kr'); // 2 × 28,00, as the line will read
+    await tap(tile('Iste'));
+    expect(document.querySelector('.toast')?.textContent).toBe('Tryk Gem eller Annullér først.');
+  });
+
   it('a tap blocked by the open sheet pulses the sheet buttons and says why (must-fix 2)', async () => {
     await mount();
     await tap(tile('Iste'));
