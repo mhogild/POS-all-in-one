@@ -154,7 +154,7 @@ zero-rated — acceptable?), S5-7 (does a zero-total sale need a `payment` eleme
 - S5-14: Does a Z cover the calendar day, or the period since the previous Z for a register trading past midnight?
 
 Employee data in the export (S-U-5, PLAN §6.5):
-- S5-26: names have no history, so re-exporting an old period shows today's name. Is that acceptable? Also: is the SAF-T employee `dateOfEntry` the hire date, or the date the person was registered in this POS? D-450 chose registration; this is an open reading.
+- S5-26: names have no history, so re-exporting an old period shows today's name. Is that acceptable? Also: is the SAF-T employee `dateOfEntry` the hire date, or the date the person was registered in this POS? D-450 chose registration; this is an open reading. A consequence: an employee's registration can postdate their own attributed sales. The sale check (D-458 I-5) does not compare `created_at` with the till-supplied `occurredAt`, so a skewed or queued till clock can produce this. Skattestyrelsen's checker accepts it.
 
 Offline numbering (item 13, D-318, `.planning/offline-numbering/`):
 - S5-17: may the `nr` series run out of time order across registers?
