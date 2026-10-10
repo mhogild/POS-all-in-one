@@ -4,9 +4,11 @@
 **Running (2026-10-10).** `lane/saft` has merged `main` `d24d289` (batch-4; P3-5 is in it). The next contract change is 1.16.0+.
 1. **S-U-5 employee names: READY** (`11ab8ef`, see below). F-6 closes.
 2. **SP-2 offline chain spike: READY** (`a14d922`, see below).
-3. **SP-3: READY** (`68d4a4c`, see below). Spikes SP-1…SP-3 are done. **B-saft-4 answered 2026-10-11 (D-326): (b)+(c).** Next: PLAN §7 addendum — spikes SP-5 (void closure) and SP-6 (single-register offline across midnight), then build unit U-O1 (sync ingest verification, J-68). Invariants: D-319, D-323/D-324, D-325 (multi-register only).
+3. **SP-3: READY** (now `7da027c`: `68d4a4c` + merge of `main` `2187b95`, see below).
+4. **SP-5 void closure: READY** (`ea6b8fe`, D-328). **SP-6 single-register offline:** reviewed, fixes in (`1652ef6`), verifier running.
+5. Spikes SP-1…SP-3 are done. **B-saft-4 answered 2026-10-11 (D-326): (b)+(c).** Next: PLAN §7 addendum — spikes SP-5 (void closure) and SP-6 (single-register offline across midnight), then build unit U-O1 (sync ingest verification, J-68). Invariants: D-319, D-323/D-324, D-325 (multi-register only).
 - **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. Once S-U-5 merges, production still returns only two gaps: `PAYMENT_PREDEFINED` (advisor, D-304) and `SOFTWARE_COMPANY_NAME` (the human).
-- **Decisions:** D-300…D-327 used. Next free is D-328.
+- **Decisions:** D-300…D-328 used. Next free is D-329.
 - **Offline (b)+(c) rests on two advisor answers:** S5-25 (void blocks) and S5-5 (voided transactions exported). **U-O1 will need a human S-2/S-1 answer at its start:** which certificate a register is trusted to sign with (RA-15). It is not raised yet; it gets raised when U-O1 starts.
 
 ## Done
@@ -111,6 +113,12 @@
     - Gates A and B are clean.
     - **New finding D-325:** a rebuild resets the counter below outstanding leases.
   - **Merge:** carries SP-1 and SP-2. Merge them in order, or SP-3 alone.
+
+- **SP-5 void closure (item 13 groundwork, D-326/D-328)**: branch `lane/saft-sp5` head **`ea6b8fe`** (pushed). Built on `lane/saft-sp3` `7da027c`, with `d65b30e` (spike) and `ea6b8fe` (review nits). **Tests only:** `tests/offline/void-closure.test.ts`. No `src/`, migration, route or contract change.
+  - **Review:** APPROVE, with 2 nits fixed diff-only. **Verifier:** PASS, using its own probe and reading the rendered XML; gate B ran. **PG17-unproven** (R-4a).
+  - **Shows:** voids close an unused range with no hole, v1.0.9 stays clean, and the Z-report counts the voids separately. Spec AC-SP5.4's "zero takings" means **the voids add zero takings**; B's day still takes 250,00 from its two sales.
+  - **Depends on:** S5-5 (voided transactions exported) and S5-25 (void blocks acceptable). The void line is a TEST-ONLY placeholder.
+  - **Residual, characterised:** the end state of a rewind (D-326) passes everything, and shows only in the Z-report.
 
 ## For the driver
 - **Onboarding gate (S-3, from S-U-5 J-76/SA-7):** before a real deployment registers real staff, staff names will flow into SAF-T exports. The S-3 check owed under D-196 must happen then, together with D-462 (GDPR erasure versus bogføringsloven retention of names in exported files, S-5). Proposed as a RUN.md / ROADMAP gate on going live. Nothing real flows today; tests use TEST-ONLY data only.

@@ -5508,3 +5508,26 @@ This is further evidence on B-saft-4. Refilling reused numbers is what makes the
 - **(b) therefore depends on S5-5 as well as S5-25.** If either is answered against void closure, the question returns to the human.
 **Because:** the review showed the earlier text was wrong about the code in three places.
 **Reversal cost:** none; this changes plan text only. **Confidence:** high.
+
+## D-328 · SP-5 finding: signed-void closure keeps the series whole and passes v1.0.9; it needs a placeholder article and depends on S5-5; the rewind residual shows only in the Z-report
+**Date:** 2026-10-11 · **Phase:** spike SP-5 (lane `saft`, item 13 groundwork) · **Source:** `lane/saft-sp5` `ea6b8fe`, `tests/offline/void-closure.test.ts`; review APPROVE plus 2 nits fixed; verifier PASS with its own probe (PGlite; PG17-unproven)
+**Found:**
+- **Void closure works.** Register B holds 6–10, sells 6–7 and closes 8–10 as voided transactions through the real `finaliseSale`. The result:
+  - The export is nr 1..11 contiguous, XSD-valid and v1.0.9-clean, with no network attempts.
+  - B's chain is intact, and `nr` increases along it (D-319).
+  - The Z-report's totals, tenders and VAT are unchanged; `voided.count` = 3 and the voided net is 0.
+- **Falsifiers:**
+  - Leaving 10 unvoided gives `NR_NOT_CONTINUOUS` (`nr 9 → 11`), and v1.0.9 reports the hole too.
+  - `includeVoided: false` gives `NR_NOT_CONTINUOUS` (`nr 7 → 11`). **Void closure depends on S5-5.**
+- **The void's shape:**
+  - `finaliseSale` refuses an empty void (`no-lines`) before it allocates a number.
+  - A void line without `artId` finalises, but the export then gaps on `ctLine/artID`.
+  - So the smallest shape that exports is a voided SALE with one 0-amount line on a real article. The spike's version is a **TEST-ONLY placeholder, not the design**.
+- **The residual (D-326), confirmed.** Take the end state of a rewind: voids at 6–10 where the till actually sold 6–7. It passes every check we own and v1.0.9. The only trace is B's Z-report: no takings, and 5 voids instead of 3. Nothing compares the two today.
+**Decided:**
+- A future void-closure build unit gets **its own transaction kind**, plus either a decided placeholder article or an assembler rule for void lines. What a closing void must contain is part of S5-25.
+- A **Z-report vs void-block cross-check** is recorded as a candidate detector for the residual. It is not planned; the lead decides it with the multi-register work.
+- Nothing is built now.
+**Because:** this is the evidence (b) needed before any build unit.
+**Alternative not taken:** shipping the placeholder line as the design. It would invent a receipt line that S5-25 may reject.
+**Reversal cost:** none; this is a record. **Confidence:** high, end to end on real paths, with an independent verifier probe.
