@@ -4858,3 +4858,31 @@ separate question), real employee data (S-3, test data only), or the design's §
 force until U-A4 lands, and U-A4 only after U-A5.
 **Because:** recorded so the lanes' and the driver's records agree; the lanes log the same answer in their ranges.
 **Reversal cost:** n/a (human decision). **Confidence:** n/a.
+
+## D-317 · Bookkeeper day summary (Z-2/Z-3) is a `;`-separated, decimal-comma, BOM + CRLF CSV string with typed rows; ranges up to 184 days; provisional
+**Date:** 2026-10-10 · **Phase:** plan (lane `saft`, D-230 units Z-2/Z-3, item 7 groundwork) · **Source:** driver D-230 ("a format you decide and log"); `.planning/z-report/PLAN.md` §10 J-56…J-62 + §10.10 ZB-1…ZB-10
+**Decided:** `src/reports/` returns a **string** (never a file: writing or sending it is S-4).
+- **Shape:** one CSV table with 11 fixed columns. A `record` column carries the row kind: META, TOTAL, RETURN_KIND, TENDER, VAT, TRAINING, VOIDED.
+- **Delimiting and encoding:** `;` separator, RFC 4180 quoting, a UTF-8 BOM, CRLF line endings, English ASCII headers.
+- **Numbers:** amounts use a decimal comma with 2 decimals, a leading `-` for negatives, and no thousands separator.
+- **Cell content:** every cell is a verbatim Z-1 field, except the `rate_pct` rendering. The provisional flag and the content version are META rows, and a non-v1 or non-provisional input is refused.
+- **Formula injection:** text cells starting with `= + - @` TAB, CR or `'` get a `'` prefix; one leading `'` is stripped on decode.
+- **Range variant (Z-3):** one `computeZReportCore` per business date, sequential, each in its own snapshot.
+  - The span is at most 184 days inclusive, so a half-year VAT period fits.
+  - Empty days are kept.
+  - Any day's error fails the whole range.
+  - Iteration uses UTC calendar dates.
+
+Advisor: S5-15 (does a bookkeeper export move the U15/§ 19 reading? default no) and S5-16 (is a day summary an acceptable voucher, or must it carry a Z number or first/last `nr`? default: company, register and date only).
+**Because:**
+- `;` with a decimal comma plus a BOM is what Danish Excel opens correctly with a double-click. CRLF and RFC 4180 keep it machine-parseable. A typed single table survives any CSV importer.
+- Prefixing formula characters is the standard defence against CSV injection, and the pointers are free text at the DB level (`tax.ts:90`).
+- Separate per-day snapshots are harmless, because each day checks itself and nothing sums across days.
+**Alternative not taken:**
+- `,` with a decimal point: Danish Excel mis-columns it.
+- Several CSV files, or JSON: not a string a bookkeeper opens.
+- Danish headers: they would need a translation decision. English is logged as a usability assumption for KR2.3.
+- A 92-day cap: it would not cover a half-year VAT period.
+- One snapshot across the range: it would mean re-implementing Z-1's transaction handling.
+**Reversal cost:** low. This is an in-process string with no persisted files and no consumer yet; `contentVersion` marks a format change.
+**Confidence:** medium-high on the format. Medium on bookkeeper usability (English codes, unvalidated with a real bookkeeper, KR2.3).

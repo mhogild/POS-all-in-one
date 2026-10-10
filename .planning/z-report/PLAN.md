@@ -231,3 +231,18 @@ Use a scratch script on PGlite (`migratedDb`) with test-only data, writing only 
 - VAT `key` is the `vatCode` **pointer** to a `vatCodeDetail` row. It is never a `standardVatCode`.
 - `rate_pct` is display text rendered from `rateBasisPoints`, not SAF-T `vatPerc`.
 - No `1xxxx` value appears in code or output. `RETURN_KIND` carries `correctionKind`, never an 11xxx `predefinedBasicID`.
+
+### 10.10 Review amendments (2026-10-10, independent product-manager check: READY-WITH-AMENDMENTS — binding; win over §10.1–10.9)
+- **ZB-1 (J-61).** `Z_RANGE_MAX_DAYS = 184`, so a half-year VAT period fits (skat.dk "Frister for moms": turnover under DKK 5 mio. reports half-yearly). AC-Z.18 tests 184 days (ok) and 185 days (refused). Date iteration uses UTC calendar arithmetic only (`setUTCDate(d+1)`, as `acceptBusinessDate` does at `z-report.ts:156-158`), never ms. AC-Z.17 adds a span across 2026-10-25 (DST end) and one across a February month end.
+- **ZB-2 (J-59).** A text cell (`key`) gets a `'` prefix when its first character is `= + - @`, TAB, CR, **or `'`**. Decode rule, stated in §10.4: one leading `'` is stripped. AC-Z.13 asserts that `'=x`, `=x` and `x` each round-trip to their original value.
+- **ZB-3 (AC-Z.11).** Every amount cell matches `^-?(0|[1-9]\d*),\d{2}$` or is empty. Every count cell matches `^\d+$` or is empty. Asserted over the whole golden output.
+- **ZB-4 (J-57).** Signed renderer: `v < 0n ? '-' + mag(-v) : mag(v)`, which avoids `-0`. `rate_pct` reuses `vatPercFromBasisPoints` (`tax.ts:382`).
+- **ZB-5 (AC-Z.16).** The S-4 import check also refuses the tokens `import(` and `require(` in `src/reports/**`.
+- **ZB-6 (SPEC usability assumption).** Stated as assumptions for KR2.3 to test:
+  - the headers are English;
+  - the record and side codes are English (`SALES`, `NET`, …);
+  - Excel shows pointer cells that look numeric as numbers and drops their leading zeros on display.
+- **ZB-7 (J-56).** META rows have all 11 columns, with `side`, `currency` and the amount cells empty. Importers filter on `record <> 'META'`. Documented in the column spec.
+- **ZB-8 (J-60).** Every cell is a verbatim Z-1 field **except** `rate_pct` (a rendering) and the ZB-2 `'` prefix. Refusing a non-provisional report is a runtime/version guard; the test needs a cast because `provisional` is a literal type. Z-3: a `needs-a-root-driver` refusal passes through **unwrapped**.
+- **ZB-9 (§10.7 step 5).** The verifier compares the **NET** VAT rows' `amount_incl` per currency against TOTAL·NET `amount_incl`.
+- **ZB-10.** §10.9 and §10.7 steps 3–4 are **superseded** because they repeat §10.4 and AC-Z.11. Ignore them.
