@@ -4967,3 +4967,19 @@ question unasked until item 4 ends. Removing review rounds entirely — the gate
 **Alternative not taken:** Waiting for item 5's login before wiring the till (the question's stated alternative).
 **Reversal cost:** Low — one unit; nothing persists outside memory.
 **Confidence:** High (human decision).
+
+## D-422 · U-K1 deviations from the PLAN §3 stub, and the order-level line cap handed to U-K3a
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · build U-K1 · **Source:** U-K1 code review (PASS-with-fixes), finding 3
+**Decided:** (1) `JOURNAL_LINES_MAX = 999` lives in `src/checkout/pricing.ts`, not the frozen `types.ts`; only the
+`ORDER_LINES_MAX` comment in `types.ts` changed (the "journal lines ≤ 999" claim corrected — no such core limit
+exists). (2) An empty `LineChange` throws a plain `TypeError` (caller bug; U-K5b must validate request bodies before
+calling). (3) Negative price/delta is refused as the frozen `INVALID_SELECTION` (PLAN binding fix), not `TypeError`;
+`TypeError` stays only inside `exclusiveAtLineLevel`, which no request reaches. (4) Caps: `snapshotLine` refuses a
+single line over the journal-line cap; `toFinaliseLines` checks both caps; the frozen signatures cannot see the
+order at `snapshotLine`/`applyChange`, so **U-K3a's order service must check both caps on the candidate order**
+(e.g. `orderTotals([...lines, next])`) before it commits an add or change.
+**Because:** the frozen signatures are kept; a 500 at the HTTP edge for bad catalogue data would be worse than a
+Danish refusal; the cap requirement was unmeetable where the PLAN put it.
+**Alternative not taken:** new frozen error codes for caller bugs (contract churn for developer errors).
+**Reversal cost:** Low. **Confidence:** High.
