@@ -28,10 +28,28 @@ import { standardMismatch } from './product';
 
 const tileLabel = (p: { name: string; shortLabel: string | null }): string => p.shortLabel ?? p.name;
 
+/**
+ * U-C8 (D-389 #3): `basePriceInclMinor` already includes every default option's tillæg (AC-32). Name
+ * the priced ones next to the price, "40,00 kr (med Havre +5,00 kr)", so the owner is not left
+ * wondering why it is not the 35,00 they typed. Read from the same `defaultOptionIds` the till-view sums;
+ * a free default adds nothing and is not named. `''` when no default is priced.
+ */
+export function pricedDefaults(product: TillProduct): string {
+  const parts: string[] = [];
+  for (const group of product.modifierGroups) {
+    for (const id of group.defaultOptionIds) {
+      const option = group.options.find((o) => o.optionId === id);
+      if (option !== undefined && option.deltaInclMinor !== 0n) parts.push(`${option.name} ${T.plus(option.deltaInclMinor)}`);
+    }
+  }
+  return parts.length === 0 ? '' : T.previewPriceIncludes(parts.join(', '));
+}
+
 function tile(product: TillProduct): SafeHtml {
+  const included = pricedDefaults(product);
   return html`<li><a class="tile${product.available ? '' : ' is-unavailable'}" href="#vare-${product.productId}">
 <span class="tile-label">${tileLabel(product)}</span>
-<span class="tile-price">${formatDanishPrice(product.basePriceInclMinor)}</span>
+<span class="tile-price">${formatDanishPrice(product.basePriceInclMinor)}${included === '' ? '' : html` <span class="tile-included">${included}</span>`}</span>
 ${product.available ? '' : html`<span class="tile-status">${T.previewUnavailable}</span>`}
 </a></li>`;
 }
@@ -62,6 +80,7 @@ ${chipText(group.presentation, o.name, o.shortLabel)}${group.presentation === 'r
 }
 
 function panel(product: TillProduct, stored: ProductDetail | undefined): SafeHtml {
+  const included = pricedDefaults(product);
   const defaultVariant = product.variants.find((v) => v.variantId === product.defaultVariantId) ?? product.variants[0];
   return html`<article class="till-panel${product.available ? '' : ' is-unavailable'}" id="vare-${product.productId}" aria-labelledby="vare-${product.productId}-navn">
 <div class="till-panel-head">
@@ -71,7 +90,9 @@ function panel(product: TillProduct, stored: ProductDetail | undefined): SafeHtm
 <p class="till-panel-meta">
 ${product.shortLabel === null ? '' : html`<span>${T.previewButtonLabel(product.shortLabel)}</span>`}
 <span class="till-price">${formatDanishPrice(product.basePriceInclMinor)}</span>
-${product.axes.length === 0 && product.modifierGroups.length === 0 ? '' : html`<span class="muted">${T.previewBaseNote}</span>`}
+${included !== ''
+    ? html`<span class="till-included">${included}</span>`
+    : product.axes.length === 0 && product.modifierGroups.length === 0 ? '' : html`<span class="muted">${T.previewBaseNote}</span>`}
 ${defaultVariant === undefined ? '' : html`<span>${vatLabelDa(defaultVariant.vatCode)}</span>`}
 ${product.available ? '' : html`<span class="badge">${T.previewUnavailable}</span>`}
 </p>

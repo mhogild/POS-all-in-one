@@ -17,6 +17,7 @@ import {
   categoryIdByName,
   getOk,
   idFromLocation,
+  postForm,
   postOk,
   previewPanel,
   previewTile,
@@ -57,13 +58,22 @@ describe('KR1.3 tasks through the real admin (DISCOVERY §8)', () => {
 
     // 3. Tilvalg section → "Opret en ny tilvalgsgruppe": Mælk, "Vælg præcis én", three options.
     expect(productPage).toContain('Opret en ny tilvalgsgruppe');
-    const attached = await postOk(port, '/tilvalgsgruppe/opret', {
+    const typed = {
       productId: chaiId,
       name: 'Mælk',
       preset: 'one',
       optionName: ['Sødmælk', 'Havre', 'Soja', '', '', ''],
       optionDelta: ['', '5', '5,00', '', '', ''],
-    });
+    };
+    // U-C8 (D-389 #1): Café Prøve already HAS a Mælk. The form comes back (nothing created) saying
+    // so, with "Brug den eksisterende" — which posts the same form to the attach route — and
+    // "Opret alligevel". She uses the existing one: the verifier's two-identical-Mælk case is gone.
+    const warned = await postForm(port, '/tilvalgsgruppe/opret', typed);
+    expect(warned.status).toBe(400);
+    expect(warned.body).toContain('Der findes allerede en tilvalgsgruppe ved navn Mælk — brug den, eller opret alligevel.');
+    const seedMaelk = /formaction="\/vare\/tilvalgsgruppe\/tilknyt" formnovalidate name="groupId" value="([0-9a-f-]{36})">Brug den eksisterende</.exec(warned.body)?.[1];
+    expect(seedMaelk, 'the "use it" button names the existing Mælk').toBeDefined();
+    const attached = await postOk(port, '/vare/tilvalgsgruppe/tilknyt', { ...typed, groupId: seedMaelk! });
     expect(attached).toBe(`/vare?id=${chaiId}&besked=tilknyttet`);
 
     // Success key, on the admin: right category, 42,00, Moms 25 %, group 1/1 with 0/5/5.
@@ -107,10 +117,10 @@ describe('KR1.3 tasks through the real admin (DISCOVERY §8)', () => {
     expect(textOf(previewTile(preview, cappuccinoId))).toContain('40,00 kr');
     expect(textOf(previewPanel(preview, cappuccinoId))).toContain('40,00 kr');
 
-    // The success key's group really is 1/1 with exactly 0/5/5. The seed has its own reusable Mælk
-    // too (T1's card does not forbid reusing it); both must read the same.
+    // The success key's group really is 1/1 with exactly 0/5/5. Since U-C8 T1 reuses the seed's Mælk
+    // (the duplicate warning), so there is ONE Mælk, and it reads exactly that.
     const groups = (await listModifierGroups(admin.db, admin.companyId)).filter((g) => g.name === 'Mælk');
-    expect(groups).toHaveLength(2);
+    expect(groups).toHaveLength(1);
     for (const g of groups) {
       expect(g.rule).toEqual({ min: 1, max: 1 });
       expect(g.options.map((o) => [o.name, o.deltaInclMinor])).toEqual([['Sødmælk', 0n], ['Havre', 500n], ['Soja', 500n]]);
@@ -119,9 +129,16 @@ describe('KR1.3 tasks through the real admin (DISCOVERY §8)', () => {
 
   it('T4 · "Tilføj en T-shirt i S, M, L og farverne sort og hvid, 199 kr." — 6 variants, 6 article ids, visible', async () => {
     // A shop has no clothes category: "Ny kategori" on the start page.
-    expect(await postOk(port, '/kategori/opret', { name: 'Tøj' })).toBe('/');
+    // U-C8 (D-389 #4): she lands on the new category's page, told it was created, one click from
+    // "Ny vare i Tøj".
+    const made = await postOk(port, '/kategori/opret', { name: 'Tøj' });
+    expect(made).toMatch(/^\/kategori\?id=[0-9a-f-]{36}&besked=kategori$/);
+    const categoryPage = await getOk(port, made);
+    expect(categoryPage).toContain('Kategorien er oprettet.');
     const overview = await getOk(port, '/');
     const toj = categoryIdByName(overview, 'Tøj');
+    expect(made).toContain(toj);
+    expect(categoryPage).toContain(`href="/vare/ny?kategori=${toj}"`);
 
     const created = await postOk(port, '/vare/opret', { name: 'T-shirt', categoryId: toj, price: '199', vatCode: '1' });
     const tshirt = idFromLocation(created);
@@ -131,6 +148,9 @@ describe('KR1.3 tasks through the real admin (DISCOVERY §8)', () => {
     await postOk(port, '/akse/opret', { productId: tshirt, name: 'Størrelse', value: ['S', 'M', 'L', '', '', ''] });
     const second = await getOk(port, `/vare?id=${tshirt}`);
     expect(second).toContain('Tilføj endnu en egenskab');
+    // U-C8 (D-389 #2): the 2nd-axis form is OPEN, not folded behind a <details> summary.
+    expect(second).not.toMatch(/<summary>Tilføj endnu en egenskab<\/summary>/);
+    expect(second).toMatch(/<h3 id="sec-ny-egenskab">Tilføj endnu en egenskab<\/h3><form method="post" action="\/akse\/opret"/);
     const final = await postOk(port, '/akse/opret', { productId: tshirt, name: 'Farve', value: ['Sort', 'Hvid', '', '', '', ''] });
 
     const page = await getOk(port, final);

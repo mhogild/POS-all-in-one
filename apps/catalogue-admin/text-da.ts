@@ -156,6 +156,8 @@ export const T = Object.freeze({
   groupsIntro: 'En tilvalgsgruppe, fx Mælk, kan bruges på mange varer. Ændrer du den her, ændres den på alle varerne.',
   noGroupsYet: 'Ingen tilvalgsgrupper endnu.',
   usedOn: (count: number): string => (count === 1 ? 'Bruges på 1 vare' : `Bruges på ${count} varer`),
+  /** The same count inside a line, e.g. the attach dropdown (U-C8). */
+  usedOnInline: (count: number): string => (count === 1 ? 'bruges på 1 vare' : `bruges på ${count} varer`),
   usedOnList: 'Bruges på',
   usedOnNone: 'Bruges ikke på nogen vare i kassen.',
   archivedGroups: 'Arkiverede tilvalgsgrupper',
@@ -186,6 +188,14 @@ export const T = Object.freeze({
   optionDeltaHint: 'I kroner. Tomt felt betyder gratis. Gælder fra næste salg.',
   createGroup: 'Opret tilvalgsgruppe',
   createGroupAndAttach: 'Opret og tilføj til varen',
+  // A new group whose name an active group already has (U-C8, D-389 #1): warn, offer both ways.
+  duplicateGroup: (name: string): string => `Der findes allerede en tilvalgsgruppe ved navn ${name} — brug den, eller opret alligevel.`,
+  /** What the existing group holds, so the owner sees what "Brug den eksisterende" would add (review F2). */
+  duplicateContents: (rule: string, options: string): string => (options === '' ? `Den eksisterende: ${rule}.` : `Den eksisterende: ${rule} · ${options}.`),
+  useExistingGroup: 'Brug den eksisterende',
+  openExistingGroup: 'Åbn den eksisterende',
+  duplicateAlreadyOnProduct: 'Den er allerede på varen.',
+  createAnyway: 'Opret alligevel',
   groupDetails: 'Gruppen',
   saveGroup: 'Gem gruppen',
   removalReadOnly: 'Fravalgsgruppe: står som "Uden …" på bonen og koster ikke noget. Det kan ikke ændres.',
@@ -233,6 +243,7 @@ export const T = Object.freeze({
   // ── Confirmation messages after a save (PRG: `?besked=<key>`) ──────────────────────────────────
   flash: Object.freeze({
     oprettet: 'Varen er oprettet.',
+    kategori: 'Kategorien er oprettet.',
     gemt: 'Ændringen er gemt.',
     pris: 'Prisen er gemt. Den gælder fra næste salg.',
     varianter: 'Varianterne er oprettet med den hidtidige pris. Ret priserne herunder, hvis de skal være forskellige.',
@@ -258,6 +269,8 @@ export const T = Object.freeze({
   previewCloseItem: 'Luk',
   previewNoChoices: 'Ingen valg: varen sælges direkte.',
   previewBaseNote: 'Med standardvalgene',
+  /** After a price that includes priced default choices (AC-32; U-C8): "(med Havre +5,00 kr)". */
+  previewPriceIncludes: (choices: string): string => `(med ${choices})`,
 } as const);
 
 export type FlashKey = keyof typeof T.flash;

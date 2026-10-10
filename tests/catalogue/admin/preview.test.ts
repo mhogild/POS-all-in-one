@@ -97,7 +97,9 @@ describe('AC-35 · what the preview shows', () => {
     panel = textOf(previewPanel(await getOk(port, '/forhaandsvisning'), latte));
     expect(panel).toContain('Havre +5,00 kr Standard');
     expect(panel).not.toContain('Sødmælk gratis Standard');
-    expect(panel).toContain('45,00 kr Med standardvalgene'); // 40 + Havre 5
+    // 40 + Havre 5; since U-C8 (D-389 #3) the priced default is named next to the price.
+    expect(panel).toContain('45,00 kr (med Havre +5,00 kr)');
+    expect(textOf(previewTile(await getOk(port, '/forhaandsvisning'), latte))).toBe('Caffè latte 45,00 kr (med Havre +5,00 kr)');
   });
 
   it('a removal group shows "Uden …" chips with no price', async () => {

@@ -258,6 +258,30 @@ export async function createGroupWrite({ deps, form, query }: HandlerContext): P
     if (delta !== undefined) options.push({ name: row.name, deltaInclMinor: delta });
   }
 
+  // U-C8 (D-389 #1): a name an ACTIVE group already has (normalised, case-insensitive) is not created
+  // silently. The form comes back (400, nothing written) with "use it, or create anyway"; the
+  // "Opret alligevel" button confirms exactly this name. Admin-only: the service still allows it.
+  if (!errors.any && rule.ok) {
+    const wanted = normaliseName(field(form, 'name'), GROUP_NAME_MAX);
+    if (field(form, 'opretAlligevel').toLowerCase() !== wanted.toLowerCase()) {
+      const active = await listModifierGroups(deps.db, deps.companyId);
+      const dup = active.find((g) => g.archivedAt === null && g.name.toLowerCase() === wanted.toLowerCase());
+      if (dup !== undefined) {
+        const attached = productId !== '' && ((await usage(deps)).get(dup.id) ?? []).some((p) => p.productId === productId.toLowerCase());
+        const state: FormState = { ...errors.state(formId, values), duplicate: {
+            id: dup.id,
+            name: dup.name,
+            ruleText: ruleTextOf(dup),
+            optionsText: optionSummary(dup.presentation, dup.options.filter((o) => o.archivedAt === null)),
+            confirmName: wanted,
+            attached,
+          },
+        };
+        return invalid(productId === '' ? await renderGroups(deps, query, state) : await renderProduct(deps, productId, query, state));
+      }
+    }
+  }
+
   let created: GroupDetail | undefined;
   if (!errors.any && rule.ok) {
     created = await errors.attempt(
