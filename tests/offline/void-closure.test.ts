@@ -94,7 +94,10 @@ const voids = (reg: string, from: number, to: number, h: number): Step[] =>
 const HONEST: readonly Step[] = [...sales(A, 1, 5, 8), ...sales(B, 6, 7, 9), [A, 11, 'sale', at(10, 0)], ...voids(B, 8, 10, 11)];
 /** AC-SP5.5 falsifier: the same, but B leaves 10 unvoided. */
 const HOLED: readonly Step[] = HONEST.filter(([reg, nr]) => !(reg === B && nr === 10));
-/** AC-SP5.6: the till REWINDS its unsynced chain and signs voids 6–7 where it sold, then 8–10 as before. */
+/**
+ * AC-SP5.6: the END STATE of a rewind. Nothing here rewinds: B signs voids at 6–10 from the start, which is the
+ * chain a till would hold after discarding its unsynced sales 6–7 and re-signing those numbers as voids.
+ */
 const REWOUND: readonly Step[] = HONEST.map(([reg, nr, kind, when]) => (reg === B ? [reg, nr, 'void', when] as const : [reg, nr, kind, when] as const));
 
 /** TEST-ONLY scripted allocator: a queue of the script's numbers. */
@@ -360,12 +363,12 @@ describe.skipIf(ON_PG)(`SP-5 — closing a register's unused numbers with signed
 
   it('S5-5 dependency (CHARACTERISATION): with includeVoided:false the closed range is a hole again — NR_NOT_CONTINUOUS', async () => {
     await expect(exportSaft(honest.db, FULL, MASTER, WITHOUT_VOIDED)).rejects.toMatchObject({
-      name: 'SaftExportError', rule: 'NR_NOT_CONTINUOUS',
+      name: 'SaftExportError', rule: 'NR_NOT_CONTINUOUS', subject: 'nr 7 → 11',
     });
   });
 
-  it('AC-SP5.6 (CHARACTERISATION of D-326\'s residual, not a pass): a till that rewinds and voids 6–7 where it sold is NOT detected', async () => {
-    // Everything we own is green on the rewound store, exactly as on the honest one.
+  it('AC-SP5.6 (CHARACTERISATION of D-326\'s residual, not a pass): the end state of a rewind (voids at 6–7 where it sold) is NOT detected', async () => {
+    // Everything we own is green on the rewound-end-state store, exactly as on the honest one.
     const b = await chainOf(rewound.db, B);
     expect([nrs(b.links), b.intact, walkSegment(b.segmentId, b.seed, b.links).intact, increasing(nrs(b.links))]).toEqual([[6, 7, 8, 9, 10], true, true, true]);
     expect(perRegister(rewoundXml)).toEqual(perRegister(honestXml));
@@ -400,7 +403,7 @@ describe.runIf(!ON_PG && mode.kind === 'run')(`SP-5 — gate B (v1.0.9) [${LEG}]
     expect(report.findings.filter((f) => f.check === 'Signature check' && f.status !== 'OK')).toEqual([]);
   }, 300_000);
 
-  it('AC-SP5.6 (CHARACTERISATION, gate B): the rewound file passes v1.0.9 entirely', async () => {
+  it('AC-SP5.6 (CHARACTERISATION, gate B): the end state of a rewind passes v1.0.9 entirely', async () => {
     expect(gateBViolations(await gate('rewound', rewoundXml))).toEqual([]);
   }, 300_000);
 });
