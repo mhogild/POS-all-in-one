@@ -237,6 +237,35 @@ describe(`AC-16.17 — provenance and minimisation of articles [${LEG}]`, () => 
   });
 });
 
+describe(`AC-16.35 — ctLine/cashTransLineDescr is the name sold (P3-2, J-44/J-45) [${LEG}]`, () => {
+  it('each ctLine carries its stored description verbatim; the removal line reads "Uden …"; artDesc unchanged', async () => {
+    const rows = await journal.db.query<{ trans_id: string; nr: string; description: string | null }>(
+      `SELECT t.trans_id, l.nr, l.description
+         FROM transaction_line l JOIN journal_transaction t ON t.id = l.transaction_id
+        WHERE t.company_id = $1`,
+      [ID.company],
+    );
+    const sold = new Map(rows.map((r) => [`${r.trans_id}/${r.nr}`, r.description]));
+    const r = parseXml(xml);
+    let checked = 0;
+    for (const t of all(r, 'cashtransaction')) {
+      for (const l of t.children.filter((c) => c.name === 'ctLine')) {
+        const key = `${child(t, 'transID')!}/${child(l, 'nr')!}`;
+        expect(sold.has(key), key).toBe(true);
+        expect(child(l, 'cashTransLineDescr'), key).toBe(sold.get(key) ?? undefined);
+        checked += 1;
+      }
+    }
+    expect(checked).toBe(rows.length);
+    const descrs = all(r, 'cashTransLineDescr').map((n) => n.text);
+    expect(descrs).toEqual(expect.arrayContaining(['TEST-ONLY Kaffe', 'TEST-ONLY Havremælk', 'Uden TEST-ONLY Løg']));
+    const removal = all(r, 'ctLine').find((l) => child(l, 'artID') === need('removal'))!;
+    expect(child(removal, 'cashTransLineDescr')).toBe('Uden TEST-ONLY Løg');
+    const article = all(r, 'article').find((a) => child(a, 'artID') === need('removal'))!;
+    expect(child(article, 'artDesc')).toBe(catalogue.find((a) => a.artId === need('removal'))!.description);
+  });
+});
+
 // ── AC-16.17 — gate B (CI) ──────────────────────────────────────────────────────────────────────
 
 const mode = gateBMode();

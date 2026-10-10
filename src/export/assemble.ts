@@ -689,6 +689,8 @@ class Assembly {
       lineAmntIn: formatAmount(l.lineAmntInMinor),
       lineAmntEx: formatAmount(l.lineAmntExMinor),
       amntTp: l.amntTp,
+      // J-44: verbatim, never a fallback to artDesc/artID/lineID; NULL omits the element.
+      cashTransLineDescr: l.description ?? undefined,
       vat: {
         vatCode,
         vatPerc: derived.vatPerc,

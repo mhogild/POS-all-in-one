@@ -61,6 +61,7 @@ function line(over: Partial<SaftSourceLine> = {}): SaftSourceLine {
     lineAmntExMinor: 4000n,
     amntTp: 'C',
     taxRule: { schemaVersion: 1, label: 'Moms 25%', rateBasisPoints: '2500' },
+    description: null,
     ...over,
   };
 }
@@ -458,6 +459,40 @@ describe('assembleSaft — a complete snapshot with TEST-ONLY master data', () =
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 // Gaps — one test per code. Missing master data is a named gap, never a default.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+describe('assembleSaft — ctLine/cashTransLineDescr (P3-2, J-44)', () => {
+  const TRICKY = 'TEST-ONLY Rødgrød & "fløde" <stor>';
+  const ctLine = (description: string | null) => {
+    const t = tx('1', REGISTER_A, '0', { lines: [line({ description })] });
+    return doc(snapshot({ registers: [registerA([t])], events: [event()] }))
+      .company.locations[0].cashregisters[0].cashtransactions[0]!.ctLines[0]!;
+  };
+
+  it('AC-16.31: a stored description is emitted verbatim, unescaped in the document (the serializer escapes)', () => {
+    expect(ctLine(TRICKY).cashTransLineDescr).toBe(TRICKY);
+    expect(ctLine('Uden TEST-ONLY Løg').cashTransLineDescr).toBe('Uden TEST-ONLY Løg');
+  });
+
+  it('AC-16.32: NULL omits the element; no fallback to artDesc, artID or lineID', () => {
+    const l = ctLine(null);
+    expect(l.cashTransLineDescr).toBeUndefined();
+    expect(l.artID).toBe('COFFEE');
+    expect(l.lineID).toBe('L1');
+  });
+
+  it('AC-16.34: the description is in no signed field; the signed self-check passes either way', () => {
+    const fields = (description: string | null): CanonicalTransactionFields => {
+      const { signedMessage: _s, ...rest } = tx('1', REGISTER_A, '0', { lines: [line({ description })] });
+      return signedFields(rest, REGISTER_A, CVR);
+    };
+    expect(canonicalMessage(fields(TRICKY))).toBe(canonicalMessage(fields(null)));
+    expect(Object.values(fields(TRICKY)).map(String).join('|')).not.toContain('Rødgrød');
+    // The stored signed_message (made without any description) still reproduces with one present.
+    const t = tx('1', REGISTER_A, '0');
+    const withDescr = { ...t, lines: [line({ description: TRICKY })] };
+    expect(assemble(snapshot({ registers: [registerA([withDescr])], events: [event()] })).kind).toBe('document');
+  });
+});
 
 describe('assembleSaft — gaps (D-192: missing is a gap, never a default)', () => {
   it('F-4: company address and tax registration country', () => {
