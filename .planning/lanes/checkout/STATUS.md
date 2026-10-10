@@ -6,7 +6,8 @@
 - 2026-10-10 — lane opened. `npm ci` in own worktree (real `node_modules`, no junction — R-10).
 - SPEC PASS (223cbc2). PLAN PASS (fix passes 6236697, ba2732f). Decisions D-400…D-421 appended (D-421 = S-1 Q1 YES).
 - `main` 81f9eba (contract 1.13.0) merged into `lane/checkout`; unit branches merge it at their next commit point.
-- **U-K2** payment port (pure): review PASS-with-fixes (D-424 + nits) — fixes being applied on `lane/checkout-k2`.
+- **U-K2**: READY TO MERGE (below).
+- **U-K4a** till web UI order entry (on the fake): `lane/checkout-k4a` @ 15a6738 — **in review** (D-425: over size target, accepted).
 - **S-K1 spike + U-K3a** (pre-sale events, order session): coding on `lane/checkout-k3a` (= K1 + K2 merged, e212a78).
 - Next: S-K1 spike → U-K3a/U-K3b service, U-K4a/b till UI on fake, U-K5a signer + dev boot, U-K5b HTTP (unblocked by D-421), U-K6 schema.
 
@@ -14,10 +15,30 @@
 - **U-K1** pricing + line snapshot (pure) — `lane/checkout-k1` @ d1acfdd, merged to `main` 81f9eba (D-230, PG17-unproven).
 
 ## READY TO MERGE
-- —
+- **U-K2 — PaymentPort: cash with 50-øre round-down, manual card (pure)** · branch `lane/checkout-k2` @ **d07e1dd**
+  (U-K2 commits + a merge of `main` 81f9eba) · planning branch `lane/checkout` (D-413, D-423, D-424).
+  - Files: `src/checkout/payment.ts`, `tests/checkout/payment.test.ts`, `tests/checkout/payment.typecheck.ts` — new
+    only; no shared file, migration, contract or package change. Disjoint from U-K1 on `main`.
+  - Review: **PASS** (one round PASS-with-fixes → fix 133aa64 → diff-only pass PASS). One nit deferred to U-K3a (a test
+    for the `hasOwn` branch). Note: this head still has U-K2's local `PaymentError`; U-K3a replaces it with
+    `CheckoutError` (D-423) — integrate U-K2 first.
+  - Verify: **VERIFIED** on PGlite through the real till view + real `finaliseSale` + receipt: 47,25 → CASH 47,00 +
+    CASH_ROUNDING 0,25, change 3,00 display-only and found nowhere in any table/payload/receipt; exact 42,00 → one
+    leg; 0,49 → only the rounding leg, no "Kontant"; underpayment refused with no writes; manual card approved
+    (unrounded, no reference) and declined (no writes, no number consumed); smuggled `pan`/extra keys refused
+    without echoing values.
+  - Tests: `tests/checkout` 82/82 (with U-K1's), `tsc` clean, `lint:append-only` clean. **Full local suite not run**
+    (memory). CI: none (billing) → **R-4a, PG17-unproven**.
 
 ## For the driver
-- —
+- **Web tests are not in CI.** `apps/till/web` is its own package (D-416); CI runs only the root suite. Proposed CI step
+  (when billing returns): `npm ci --prefix apps/till/web && npm test --prefix apps/till/web` (vitest; Playwright stays
+  a local/verifier smoke). Shared `.github/workflows/*` — the driver's call.
+- **Lane `saft`:** the till writes `paymentType` pointers `CASH`, `CARD_MANUAL`, `CASH_ROUNDING` and `lineType`
+  `article` with no SAF-T code (D-413); the export needs `basics` rows mapping them (12xxx / 05). See PLAN §8.
+- Process note: for ~35 min three checkout coders waited on a machine-wide "any vitest running?" check I wrote, which
+  matched other lanes' runs; now scoped to `pos-worktrees\checkout-*`. If other lanes copy the one-process rule, scope
+  it the same way.
 
 ## BLOCKED — needs human
 
