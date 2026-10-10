@@ -3,8 +3,13 @@
 ## Now
 **Phase 3 units 1–3 merged (2026-10-10): `main` `c5054a5`, contract 1.12.0, D-228. PG17-unproven until CI returns (R-4a).** `lane/saft` fast-forwarded to `c5054a5`. Unit worktrees removed after a junction check found none.
 - **D-230 (driver, human direction: keep lanes developing). Next units, in order:**
-  - **P3-4 deferred nits** — **READY** (`edcf442`, see below).
-  - **Z-2 bookkeeper day-summary export core** (string only; writing or sending it is S-4) and **Z-3 range variant**: SPEC/PLAN addendum `255333a` (J-56…J-62, S5-15/16). Review READY-WITH-AMENDMENTS led to §10.10 ZB-1…ZB-10, which includes the 184-day cap; D-317 records the format (`accc4af`). **Z-2 coder building** (`lane/saft-z2`, off `c5054a5`). Z-3 starts from Z-2's head.
+  - **P3-4 deferred nits**: merged (`81f9eba`, 1.13.0).
+  - **Z-2 bookkeeper day-summary export core** (string only; writing or sending it is S-4) and **Z-3 range variant**: SPEC/PLAN addendum `255333a` (J-56…J-62, S5-15/16). Review READY-WITH-AMENDMENTS led to §10.10 ZB-1…ZB-10, which includes the 184-day cap; D-317 records the format (`accc4af`). **Z-2 READY** (`4dddf1c`, see below). **Z-3 READY** (`45585d2`, see below). Every D-230 unit is now READY or merged. Z-2 and Z-3 merged (`a122d3f`, 1.14.0). The next contract change is 1.15.0+.
+- **D-232 (driver, keep developing):**
+  - **P3-5 Z-3 nits**: **READY** (`5438925`, see below).
+  - **O-1 item 13 groundwork: offline numbering and signing.** RESEARCH and PLAN (`52b9c20`), with review amendments RA-1…RA-8 and the D-318 direction (`787b628`). **SP-1 READY** (`a94b41a`, see below; D-319 finding). **SP-2 (signature chain across an offline period) coder building** on `lane/saft-sp2`, on SP-1. SP-2 (signature chain across an offline period) and SP-3 (replay over interleaved data) follow. **No lease/sync build unit before B-saft-4 is answered.**
+  - **S-U-5** jumps the queue as soon as `staff`'s employee schema is on `main`.
+  - Still deferred: Z-2's token-ban widening (`eval`, `Function(`, `globalThis[...]`).
   - **S-U-5 (employee names):** picked up the moment `staff`'s employee schema is on `main` (the driver will say).
 - **SAF-T state, honestly:** the writer produces a gate-A/B-valid file **only with TEST-ONLY fixtures**. In production it still returns named gaps:
   - F-6 employees (S-U-5, item 5);
@@ -16,6 +21,8 @@
 - **Decisions:** D-300…D-316. The next free ID is D-317; the range ends at D-349.
 
 ## Done
+- **Z-2 bookkeeper day summary** (`lane/saft-z2` `4dddf1c`, D-317) and **Z-3 range variant** (`lane/saft-z3` `45585d2`): merged to `main` `a122d3f` as contract **1.14.0** (D-231, R-4a, **PG17-unproven**).
+- **P3-4 deferred nits**: `lane/saft-nits` `edcf442`, merged to `main` `81f9eba` as contract **1.13.0** (D-230, R-4a, PG17-unproven).
 - **Phase 3 (2026-10-10)**, all merged to `main` `c5054a5` as contract **1.12.0** (D-228, R-4a, **PG17-unproven**). Each unit had one review round, a diff-only fix pass, one verifier PASS, and local PGlite green; there was no real CI.
   - P3-1 `nr`-continuity refusal: `lane/saft-nr` `93a8c90`, D-313.
   - P3-2 `cashTransLineDescr`: `lane/saft-linedescr` `a85b52f`, D-315, D-316.
@@ -42,21 +49,41 @@
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
-- **P3-4 deferred nits** — branch `lane/saft-nits` head **`edcf442`** (pushed; 1 commit on `main` `c5054a5`; +27/−3).
-  - **What it changes** (D-230 direction; no new D-entry, review nits only):
-    - `nr-continuity.test.ts` asserts the cashtransaction `nr` extracted from the XML;
-    - adds a falsifier comment;
-    - Z-1 gains the error code `projection-value-malformed` (`signedFromText`), documented unversioned in CONTRACT.
-  - **CI: blocked by billing — local PGlite green on `edcf442`; no real CI.** **PG17-unproven** (R-4a).
-    - Coder: tsc 0, lint 0; z-report-core 19/0.
-    - Verifier: nr-continuity 5/0, gate B executed (local venv, not hash-checked).
-  - **Review:** `agent-team:code-reviewer` **APPROVE**, no findings.
-  - **Verify:** `agent-team:verifier` **PASS** 4/4.
-    - Gate B rejects nr 1,3.
-    - The new regex fails, where the old one passed, on XML whose line/payment `nr` contains 3.
-    - Real `computeZReportCore`: a malformed value (`'01'`, `'1.5'`) gives `projection-value-malformed`, and a tampered value gives `projection-disagrees-with-journal`.
-  - **Contract:** widens the `ZReportError` code union → **1.13.0+, numbered at merge**; the changelog entry is the driver's.
-  - **Merge:** touches `src/reports/z-report.ts`. The planned Z-2/Z-3 build on `main` and don't edit `z-report.ts`, except that Z-3 moves the date checks into `dates.ts`. Merge P3-4 first if possible.
+- **P3-5: Z-3 deferred nits (D-232)**: branch `lane/saft-p35`, head **`5438925`**, pushed. Unit commit `5c02fc7` and a clean merge of `main` `a122d3f`.
+  - **What it changes:**
+    - `ZReportError` and `ZReportErrorCode` move to a new `src/reports/errors.ts`. `z-report.ts` re-exports both, so the public surface is unchanged and the `dates.ts` ↔ `z-report.ts` cycle is gone.
+    - A new quoting-regression test in `tests/reports/z-range.test.ts`: on day 2 of a range, the keys `a;b`, `say "hi"` and `=1+1;"x"` must survive the join.
+  - **Contract:** no change and no version bump. CONTRACT does not name the defining file.
+  - **CI: blocked by billing. Local PGlite green on `5438925`; no real CI.** **PG17-unproven** (R-4a).
+    - Coder: tsc 0, lint 0, 91/91.
+    - Verifier: z-range 18/0.
+  - **Review:** `agent-team:code-reviewer` **APPROVE**, no blocking findings. Optional nits deferred:
+    - (3) list `'errors.ts'` in `reports-boundary.test.ts:75`'s `arrayContaining`. The directory scan already covers the file.
+    - (4) a CR/LF key in the join test. The lead judges this unneeded: the join cuts each later block at its first CRLF, which always ends the fixed header (column names, no CRLF). A CRLF inside a quoted cell can only come after that point.
+  - **Verify:** `agent-team:verifier` **PASS 4/4**.
+    - `instanceof ZReportError` (imported from `index.ts`) holds for refusals from all three modules.
+    - The import graph is acyclic.
+    - On real PGlite, `finaliseSale` accepted payment type `p;"q"` and vatCode `V;"1"`. The range CSV parses in Python as 22 rows × 11 cells, and the keys decode exactly.
+    - Not proven: PG17.
+
+- **SP-1 leased-`nr` simulator spike (item 13 groundwork, D-232, D-318)**: branch `lane/saft-sp1` head **`a94b41a`** (pushed). Three commits on `main` `a122d3f`: `741d681` SP-1a, `9df7264` SP-1b, `a94b41a` review fixes. **Tests only**: `tests/offline/{lease-sim.ts, lease-sim.test.ts, lease-export.test.ts}`. No `src/`, migration, route or contract change.
+  - The reuse/refill logic is simulator code only. It is not product behaviour, and the S-1 question B-saft-4 is still open.
+  - **CI: blocked by billing — local PGlite green on `a94b41a`; no real CI.** **PG17-unproven** (R-4a).
+    - Coder: tsc 0, lint 0, `tests/offline` 17/17.
+    - Gate B executed on all four exports. The local venv is not hash-checked.
+  - **Review:** `agent-team:code-reviewer` APPROVE-WITH-FIXES. A diff-only pass closed all 5 findings:
+    - the D-319 finding is pinned exactly: one `SIGNATURE_NOT_VERIFIED` on register A, nr 9;
+    - network and exit asserts added;
+    - the AC-SP1.4 falsifier is real;
+    - temp-dir housekeeping;
+    - the 1200 simulator runs are memoized.
+  - **Verify:** `agent-team:verifier` **PASS 5/5**, using its own 3-register scenario and harness.
+    - Simulator: no duplicates, the used numbers are exactly 1..16, and the LWM never decreases.
+    - Real `finaliseSale` → export: gates A and B clean.
+    - **D-319 reproduced independently:** the nr≤12 cut gives `SIGNATURE_NOT_VERIFIED` on A's nr 12; the prefix cut nr≤11 is clean.
+    - Date windows are refused `NR_NOT_CONTINUOUS`.
+  - **Leftover:** three old `%TEMP%/saft-sp1-*` dirs (test-only XML) from pre-fix runs. The lead's delete was refused by permissions, so they are left for the human. The tests now clean up after themselves.
+  - **Merge:** standalone, tests only. SP-2 (`lane/saft-sp2`) builds on this branch.
 
 ## For the driver
 - **When CI returns (B-saft-3):** re-run CI on `main` and confirm on the Postgres leg as `pos_app`: `migration-saft-event-type` (0008 refusal + 23502), `end-to-end-catalogue-articles` (incl. D-312's removal option), and gate B on all three files. Until then S-U-6-on-`main` is PG17-unproven, not passed.
@@ -89,6 +116,22 @@
   (articles) and the human's supplier name land. The XSD requires ≥1 employee and ≥1 article.
 
 ## BLOCKED — needs human
+### B-saft-4 · S-1 — may an offline till hand unused receipt numbers back for reuse? (needed before any lease/sync build unit, not now)
+**What we want to do:** let a till that works offline take a block of receipt numbers in advance, while it is online. Every sale in a company must carry the next number in one unbroken series, so the till pre-books a range, e.g. 1001–1100. When it reconnects, any numbers it didn't use (say 1061–1100) go back to the server and are given to the next till first. That keeps the company's series free of holes, which Skattestyrelsen's checker requires.
+**Why it's a security question:** a returned number is trusted to have never been used. A dishonest operator, or a tampered till, could ring up sales 1061–1080 offline, delete them before syncing, and report "unused from 1061". The numbers would be reissued and the series would look perfect. The deleted sales leave no hole, and Skattestyrelsen's checker would not notice: it catches a sale removed from the *middle* of a till's signature chain, but not a *shortened end* (RA-1).
+**What we are NOT doing:** building any of it. Right now we only build a simulator in tests (spike SP-1) that proves the numbering arithmetic works. No real till behaviour, no schema, no sync.
+**If we choose wrong:** skimming offline cash sales becomes undetectable. That is the exact fraud the Danish cash-register rules exist to stop, and our system would be the tool for it.
+**The real alternatives:**
+- **(a) Reuse, with guards.** The till must sign a "return statement" that ties the returned range to its last signature and its sale count. The server only reissues numbers its own records show were leased. Z-report totals are cross-checked. This keeps the series tidy, but the trust rests on the till's key.
+- **(b) No reuse.** At sync, the till uses up its unused numbers as signed void transactions in its own chain. Nothing is ever returned, so nothing can be hidden. The cost is a block of void receipts, and the advisor must confirm that's acceptable (S5-25).
+- **(c) Single-register shops only, for now.** The till owns the whole counter, so no lease is needed. Multi-register offline waits.
+**New evidence (spike SP-1, D-319):** reuse also breaks exporting a period by receipt number. When a reused number lands later in a till's chain, cutting the export at a number drops the middle of that chain. Skattestyrelsen's checker then reports a signature failure. Option (a) would therefore need extra machinery for period exports; (b) and (c) keep each till's numbers in order and pass.
+**Stronger evidence (spike SP-2, D-320):** we tested the fraud end to end. A till hid its last offline sales and reported their numbers as unused, and the numbers were reused. **Nothing in the system detects it today**: not our checks, not our export, not Skattestyrelsen's checker. Option (a) is only safe if all three guards are built new. Option (b) needs none of them.
+**Precisely (D-321):** the fraud needs a till that deliberately rewinds its own signature chain. It can do that because it holds its own signing key. An honest till that merely held sales back would be caught at its next sync. So any guard under (a) has to tie what the till *reports* to what it *signed*.
+**Recommendation:** (b), with (c) as the first shipped step. No returned number ever needs to be trusted. If the advisor rejects void blocks (S5-25), fall back to (a) with all three guards.
+**On yes (b + c):** the lease/sync build units are designed with tail-voiding and start after spikes SP-1…SP-3. **On (a):** we design the signed return statement and the server lease ledger first. **On no / later:** spikes continue; no lease/sync build unit starts.
+**Kept moving meanwhile:** spike SP-1 (simulator, tests only), and spikes SP-2 and SP-3 after it.
+
 ### B-saft-3 · S-3 — GitHub Actions won't start: account billing
 **What happened:** CI run `37983008870` (`lane/saft-su6` @ `3860458`, 2026-10-09 19:50Z) never started. GitHub's annotation: *"The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings."*
 **Why it's yours:** it is money on your GitHub account (payment method or Actions spending limit) — S-3. The team does not touch billing or settings.
@@ -125,6 +168,17 @@ zero-rated — acceptable?), S5-7 (does a zero-total sale need a `payment` eleme
 - S5-12: Are payment and VAT totals gross sales or net of returns? Which figure is "gross revenue excluding returns"?
 - S5-13: Is our `void_transaction` the authority's "non-completed cash sale"? How does a voided correction count? Does training win over void when a row is both?
 - S5-14: Does a Z cover the calendar day, or the period since the previous Z for a register trading past midnight?
+
+Offline numbering (item 13, D-318, `.planning/offline-numbering/`):
+- S5-17: may the `nr` series run out of time order across registers?
+- S5-18: is a leased but unused range a gap?
+- S5-19: may an export period be bounded by `nr` rather than by date?
+- S5-20: may a register number in its own series?
+- S5-21: may a series restart daily?
+- S5-22: may a sale taken offline be finalised (numbered and signed) at sync?
+- S5-23: whose certificate must an offline till sign with?
+- S5-24: is D-186's detection-only control enough while a till holds the record?
+- S5-25: may a till close a lease by consuming its unused numbers as signed void transactions?
 
 Bookkeeper export (D-317):
 - S5-15: does a bookkeeper export move the U15 / § 19 reading? Default: no.
