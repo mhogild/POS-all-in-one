@@ -5197,3 +5197,28 @@ This does not decide the S-1 question (B-saft-4), which stays with the human. It
 **Alternative not taken:** dropping `nr`-bounded windows and keeping date windows, which fail whenever a lease spans the boundary (RA-4). Or windows that keep whole chains, which no longer bound by period.
 **Reversal cost:** none. This records an invariant; nothing is built.
 **Confidence:** high on the mechanism, which was shown by gate B on a real file. The legal side is still S5-19 / S5-25.
+
+## D-320 · Spike finding: with number refill, a truncated offline tail is undetectable by anything in the system today
+**Date:** 2026-10-10 · **Phase:** spike SP-2 (lane `saft`, item 13 groundwork) · **Source:** SP-2 `lane/saft-sp2` `fde5f58`, `tests/offline/chain-offline.test.ts` AC-SP2.3a–f; v1.0.9 gate B
+**Found:**
+- **Setup.** Two tills offline at once, each finalising through the real `finaliseSale`. Sync is `replayEvents` onto a server DB.
+- **The scenario.** A till withholds its last offline sales (nr 6–7) and reports them as unused. The numbers are refilled to another register.
+- **Not detected by:** `walkSegment`, `replayEvents`, `exportSaft`, or v1.0.9 gate B.
+- **Before refill,** it is indistinguishable from an honest return: `NR_NOT_CONTINUOUS` / `NOT_CONTINOUS_NUMBERING` either way.
+- **D-319's chain-order check** flags the *receiving* register, not the truncating one.
+- **The only detection** is if the till later re-sends the tail: `UNIQUE (company_id, nr)` refuses it.
+- **What does work:**
+  - Mid-chain deletion is detected, both by `walkSegment` orphans and by gate B `SIGNATURE_NOT_VERIFIED`.
+  - Offline chains stay intact and independent per register.
+  - Signatures made on the till and on the server are byte-identical.
+
+**Decided:**
+- This is recorded as evidence on B-saft-4 (S-1, the human's decision). Under option (a), reuse with guards, *every* guard has to come from new mechanism: a till-signed return statement bound to the chain tip and sale count, a server lease ledger, and a Z cross-check. Nothing existing catches the fraud.
+- Option (b) has no such dependency. It consumes the unused tail as signed voids and never refills.
+- The lead's recommendation on B-saft-4 is unchanged: (b), with (c) first.
+- Nothing is built.
+
+**Because:** this is the purpose of SP-2: show what detects tail truncation today.
+**Alternative not taken:** building a mitigation in the spike. That would pre-empt the human's S-1 decision.
+**Reversal cost:** none. This is a record only.
+**Confidence:** high. It is shown end to end on real finalise, replay and export paths with gate B.
