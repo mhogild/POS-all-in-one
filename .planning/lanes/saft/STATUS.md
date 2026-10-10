@@ -2,9 +2,9 @@
 
 ## Now
 **Running (2026-10-10).** `lane/saft` has merged `main` `d24d289` (batch-4; P3-5 is in it). The next contract change is 1.16.0+.
-1. **S-U-5 employee names: READY** (`11ab8ef`, see below). F-6 closes.
+1. **S-U-5 employee names: READY** (now `fbc0157`: `11ab8ef` + a merge of `main` `66f48b5`, with disjoint files and no conflict; see below). F-6 closes.
 2. **SP-2 offline chain spike: READY** (`a14d922`, see below).
-3. **SP-3: READY** (now `7da027c`: `68d4a4c` + merge of `main` `2187b95`, see below).
+3. **SP-3: READY** (now `7da027c`: `68d4a4c` + a merge of `main`. The merge message says `2187b95`, but the commit actually merged `66f48b5`, which already includes SP-1/SP-2. See below.).
 4. **SP-5 void closure: READY** (`ea6b8fe`, D-328).
 5. **SP-6 single-register offline: READY** (`1652ef6`, D-329).
 6. **Next: U-O1a**, structural sync-ingest verification (D-330). **U-O1b** (signature trust) waits on **B-saft-5**. **U-O2**, till-owned CVR mode, is required before (c) ships.
