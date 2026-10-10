@@ -4958,3 +4958,12 @@ question unasked until item 4 ends. Removing review rounds entirely — the gate
 **Alternative not taken:** Snapshot the address into payload v2 now.
 **Reversal cost:** Low-medium: additive payload field later; receipts issued before then lack it
 **Confidence:** Medium
+
+## D-421 · S-1 Q1 answered YES: the till's local server may record sales under S-1-A conditions until item 5
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · build · **Source:** the human's answer to STATUS S-1 Q1, relayed by the driver 2026-10-10
+**Decided:** U-K5b may expose the checkout service's sale actions over HTTP on the till's local server, under exactly the S-1-A conditions (D-168): 127.0.0.1 hard-coded; origin guard; strict security headers/CSP; no correction, refund, void or discount routes (D-107); in-memory DB only; a throwaway in-memory dev key (PLAN U-K5a conditions 1–9); never deployed or tunnelled. Valid until item 5 adds authentication. Any widening (LAN/tablet access, a stored DB, another bind address) is a **new** S-1 question. U-K5b still gets a dedicated security review and a real-browser smoke (D-388) before READY. S-5 Q2–Q4 and S-3 Q5 move to the advisor/human list; the interims (D-402, D-420, D-406, D-409) stand.
+**Because:** The human approved it (S-1 stops for the human; this records the answer).
+**Alternative not taken:** Waiting for item 5's login before wiring the till (the question's stated alternative).
+**Reversal cost:** Low — one unit; nothing persists outside memory.
+**Confidence:** High (human decision).

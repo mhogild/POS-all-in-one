@@ -4,8 +4,10 @@
 
 ## Now
 - 2026-10-10 — lane opened. `npm ci` in own worktree (real `node_modules`, no junction — R-10).
-- SPEC: reviewed PASS (after fixes, 223cbc2). PLAN: reviewed PASS-with-fixes; fixes in 6236697, diff check running.
-- **U-K1** (pricing + line snapshot, pure) coding on `lane/checkout-k1` (reviewer cleared it to start before the PLAN fixes).
+- SPEC PASS (223cbc2). PLAN PASS (fix passes 6236697, ba2732f). Decisions D-400…D-421 appended (D-421 = S-1 Q1 YES).
+- **U-K1** pricing (pure): built, `lane/checkout-k1` @ c6477d3, 34/34 targeted + tsc clean — **in review**.
+- **U-K2** payment port (pure): coding on `lane/checkout-k2`.
+- Next: S-K1 spike → U-K3a/U-K3b service, U-K4a/b till UI on fake, U-K5a signer + dev boot, U-K5b HTTP (unblocked by D-421), U-K6 schema.
 
 ## Done
 - —
@@ -18,62 +20,12 @@
 
 ## BLOCKED — needs human
 
-### S-1 · Q1 — APPROVAL NEEDED — Let the till's browser screen record real sales through a local-only connection
+### ~~S-1 · Q1~~ — ANSWERED YES (human, 2026-10-10, via driver) → D-421
+Till local server may record sales under S-1-A conditions (127.0.0.1 hard-coded, origin guard, strict headers,
+no correction/refund/void/discount routes, in-memory DB, throwaway in-memory dev key, never deploy/tunnel) until
+item 5 adds authentication. Any widening is a new question. Full question text: PLAN §4.
 
-**Trigger:** S-1, network exposure of an unauthenticated write path. The till screen runs in a browser and
-needs to send "add this item" and "finish this sale (cash/card)" to the part of the program that numbers,
-signs and permanently records sales. Even on the same computer, that is a network connection, and nobody
-logs in until item 5 exists.
-
-**What we want to do.** Run the till exactly like the catalogue admin you approved on 2026-10-01 (S-1-A):
-a small local server that only listens on this computer's own address (127.0.0.1, hard-coded, not
-configurable), serves the till screen, and accepts sale actions only from that same screen (other web
-pages are refused by an origin check, strict browser security headers, no cross-site access). The sales
-it records live in an in-memory database that is wiped when the program stops, and they are signed with a
-throwaway development key generated in memory at start-up, never written to disk and never a real
-certificate.
-
-**Why we want to do it.** Item 4's goal is that a staff member rings up an order, takes cash or a
-manually-confirmed card payment, and gets a compliant receipt, and the proof (a real-browser test) needs
-the screen to reach the sale recorder. The same pattern is already approved and working for the admin;
-reusing its exact checks means no new security design.
-
-**What we are NOT doing.** No deployment, tunnel, LAN or tablet access, and no public URL. No login, PIN or
-employee choice (item 5 will add those, and that design comes to you separately). No refunds, voids,
-corrections or discounts reachable from the screen or the server; the server's list of addresses is
-fixed and tested to exclude them. No card numbers or card data are ever entered: "card" means staff tick
-"the separate terminal approved it". No real money, customers, terminal or payment provider. Nothing
-persists after the program stops.
-
-**If this is wrong.** A program running on this same computer, or a web page that slipped past the
-origin check, could add items to the open order, clear it, finish a sale, or read the receipts of this
-run. In this development till, the worst outcome is a numbered, signed fake sale in a journal that lives
-only in memory and is gone when the program stops. It is signed with a throwaway key, not a real
-certificate. No other machine, no real money, no real customer and no lasting record can be reached. The
-lasting cost of a wrong yes is the pattern itself: the same unauthenticated design must not carry over
-into a till that keeps its data. It is replaced when item 5 adds login, and widening it (another
-address, LAN access or a stored database) would come back to you as a new question.
-
-**The alternative.** Wait for item 5 (PIN/authority) or item 12 (desktop app shell) before wiring the
-screen at all. Item 4 would then end with the checkout proven only in automated tests and a screen that
-runs on fake data, and the first real-browser test of a sale moves to after item 5.
-
-**Our recommendation:** Yes, with the same conditions as S-1-A (127.0.0.1 only, origin guard, security
-headers, no correction routes, no deploy/tunnel), until item 5 adds authentication. Moderately strong:
-the residual risk is local-only and lands in data that is wiped on restart.
-
-**What happens next if you say yes, and if you say no.** Yes: unit U-K5b is reviewed (including a
-dedicated security review), smoke-tested in a real browser, and merged. Item 4 can then meet its last
-acceptance criterion and close. No: U-K5b stays unmerged, and everything else is merged on its own (the
-checkout service, payment, the screen against its fake, and the signing adapter). Item 4 does **not**
-close: the real-browser sale test (AC-11) is recorded as not met, and that test waits for item 5's login,
-to be re-asked then.
-
-**Meanwhile:** the checkout service, the payment step (cash and manual card), the full till screen
-against a built-in fake, and the signing adapter are all being built and reviewed. The server code is
-also being written and tested now, but only on temporary listeners that the automated tests open on
-127.0.0.1 with a random port and close again at once. Nothing stays running, and no browser is pointed
-at it until you answer. Only connecting the screen to the real sale recorder waits for this.
+**On the advisor/human list (interims stand, nothing in the lane waits):**
 
 ### S-5 · Q2 — cash rounding: is rounding down only enough, and what VAT does a round-up carry?
 - **What we do now:** a cash total is rounded **down** to the nearest 50 øre; the forgiven øre are recorded as a
