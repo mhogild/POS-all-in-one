@@ -228,7 +228,10 @@ export async function buildSignedJournal(options: {
   return { db, sales: [a1, b1, a2, b2], correction, cancellation };
 }
 
-export type Hazard = 'card-without-ref' | 'line-without-qnt' | 'zero-total-no-tender' | 'duplicate-card-ref';
+export type Hazard =
+  | 'card-without-ref' | 'line-without-qnt' | 'zero-total-no-tender' | 'duplicate-card-ref'
+  /** P3-1 (AC-16.27, A6): nr 1 sale, nr 2 TRAINING sale, nr 3 sale — a hole once training is filtered out. */
+  | 'training-sale-mid';
 
 /** A one-register journal holding one v1.0.9 value-check hazard, through the public API (J-13). */
 export async function buildHazardJournal(hazard: Hazard): Promise<DbDriver> {
@@ -275,6 +278,11 @@ export async function buildHazardJournal(hazard: Hazard): Promise<DbDriver> {
     case 'duplicate-card-ref':
       await sell(db, oneCoffee('e4', ID.register, at, [cardTender('1', 12_500n, true, 'TEST-ONLY-REF-SAME')]));
       await sell(db, oneCoffee('e5', ID.register, '2026-06-01T08:10:00.000Z', [cardTender('1', 12_500n, true, 'TEST-ONLY-REF-SAME')]));
+      break;
+    case 'training-sale-mid':
+      await sell(db, oneCoffee('e6', ID.register, at, [cash('1', 12_500n, true)]));
+      await sell(db, { ...oneCoffee('e7', ID.register, '2026-06-01T08:10:00.000Z', [cash('1', 12_500n, true)]), trainingId: true });
+      await sell(db, oneCoffee('e8', ID.register, '2026-06-01T08:20:00.000Z', [cash('1', 12_500n, true)]));
       break;
   }
   return db;
