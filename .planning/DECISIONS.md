@@ -4802,3 +4802,18 @@ Training and voided rows are excluded from takings and shown on their own lines 
 - A single count that hides the split.
 **Reversal cost:** cheap. This is an in-process report with no persisted format; the projections are untouched.
 **Confidence:** high on the shape. The statutory meaning is open (advisor).
+
+## D-315 · P3-2 emits `cashTransLineDescr` verbatim; doc-type field follows XSD naming; end-to-end export baselines move at P3-2's merge
+**Date:** 2026-10-10 · **Phase:** build (lane `saft` phase 3, P3-2) · **Source:** P3-2 coder deviations 1–2; P3-2 review findings 1 and 3; PLAN §6.4 J-44, A2, A8
+**Decided:**
+1. **Field naming.** The source seam `SaftSourceLine.description` is a required `string | null`, as A8 asked. The output document type `SaftDocCtLine.cashTransLineDescr` is a required `string | undefined`, named after the XSD element like every other doc-type property. `undefined` means the element is omitted, because the serializer refuses a null leaf by design.
+2. **Escaping proof.** Escaping is proven at the serializer level. Line descriptions with special characters (`&`, `<`, `"`, CR) also go through gates A and B in the real-DB end-to-end test (review finding 3).
+3. **Baselines.** A2's byte-identity baseline holds for P3-1. **It moves at P3-2's merge**: the three end-to-end exports gain `cashTransLineDescr` because their fixtures carry descriptions. AC-16.32's byte-identity holds only for NULL-description lines.
+**Because:**
+- The doc types mirror the XSD, so renaming one field would make it the odd one out.
+- Escaping is one generic function. Gate acceptance of its output is still worth one real check.
+- The fixtures carrying descriptions is the point of the unit.
+**Alternative not taken:**
+- `description: string | null` on the doc type, which would need a null-tolerant serializer.
+- Stripping descriptions from the fixtures to keep the old hashes, which would hide the change.
+**Reversal cost:** low. **Confidence:** high.
