@@ -5310,3 +5310,95 @@ O-4's PGlite-till question) ending in in-process spike units — any reading of 
 open half of O-4, and nothing else is unblocked for that lane.
 **Alternative not taken:** leaving saft idle until S-U-5.
 **Reversal cost:** cheap. **Confidence:** medium-high.
+## D-318 · Offline numbering direction (item 13 groundwork): one plain-digit `nr` series per CVR, leased blocks for multi-register, till-side signing, `nr`-bounded export windows — spikes only until the S-1 reuse question and S5-17…25 are answered
+**Date:** 2026-10-10 · **Phase:** research + plan (lane `saft`, D-232 O-1) · **Source:** `.planning/offline-numbering/RESEARCH.md` + `PLAN.md` J-63…J-70, review amendments RA-1…RA-8
+**Decided:**
+- **Direction for spikes.**
+  - Keep one plain-digit `nr` series per CVR. No format, schema or signed-message change (J-63).
+  - Single-register companies come first, with a till-owned counter (J-64).
+  - Multi-register companies use leased `nr` blocks (J-65).
+  - Each till signs at finalisation on its own per-register chain, with one writer per register (J-66).
+  - Export windows are bounded by `nr`, conditional on S5-19; period close is not decided (J-67, RA-7).
+  - The server verifies chain and signatures on sync (J-68).
+  - A dead till's unused block is never reissued; the export refuses past it (J-69).
+- **What gets built now.** Only in-process, tests-only spikes SP-1…SP-4, through the existing `NumberAllocator` port with no `src/` change (J-70, RA-6).
+- **Gated on a human decision.** No lease/sync **build** unit starts before the human answers the S-1 question on reusing returned numbers (STATUS BLOCKED). Mitigations on the table:
+  - till-signed return statements;
+  - reissue only from the server's lease record;
+  - Z cross-check;
+  - consuming the tail as signed voids (S5-25).
+- **Advisor questions.** S5-17…S5-25 go to the advisor.
+**Because:**
+- A single CVR series is the only scheme v1.0.9 checks strictly. Its dash fallback masks holes (RA-2).
+- Per-register signing is already how the chain works.
+- Date-bounded windows fail only when a lease spans the boundary (RA-4), so `nr` bounds remove the residual case.
+- Spikes retire the feasibility risk cheaply, before any schema or security commitment.
+**Alternative not taken:**
+- Per-register dash series: v1.0.9 masks holes (RA-2) and collisions are possible.
+- Numbering deferred to sync: it changes the signed message and breaks till-side signing.
+- Daily restart: legality is S5-21, and it conflicts with J-15.
+**Reversal cost:** low now, because these are documents and test-only spikes. It becomes high once a lease schema or sync protocol ships, which is why that waits for the S-1 answer.
+**Confidence:** medium. Feasibility will be shown by the spikes. Legality rests on S5-17…25.
+
+## D-319 · Spike finding: an `nr`-bounded export window is valid only if `nr` increases along each register's signature chain — refilling returned numbers breaks that
+**Date:** 2026-10-10 · **Phase:** spike SP-1 (lane `saft`, item 13 groundwork) · **Source:** SP-1 `lane/saft-sp1` `9df7264`, `tests/offline/lease-export.test.ts`; v1.0.9 gate B
+**Found:**
+- **The scenario.** Register A's chain held `nr` 1–5, 16–20, then refilled 9, 10. A window cut at the low-water mark (LWM) 13 keeps 1–5, 9 and 10, and drops 16–20 from the *middle* of A's chain.
+- **What v1.0.9 reports:** `SIGNATURE_NOT_VERIFIED`.
+- **What passed:** a window that keeps a chain prefix of every register (LWM 8).
+- **The general rule.** v1.0.9 starts each register's chain check at the first signature in the file (RA-1). So an `nr` window passes only when, for every register, the kept transactions form a **prefix of its chain**. Refilled (reused) numbers put lower `nr`s later in a chain, which breaks that.
+
+**Decided:** add a design invariant for any future lease/sync unit, at the technical level:
+- **Within one register, `nr` must strictly increase along its signature chain.**
+- J-67's `nr`-bounded window is valid only under this invariant.
+- Refill of returned numbers (J-65's "returned numbers are handed out first") violates it unless refills go only to a register whose chain has not yet passed them, which no general scheme guarantees.
+
+This does not decide the S-1 question (B-saft-4), which stays with the human. It records a new cost of option (a) and adds weight to option (b), consuming the unused tail as signed voids, which keeps `nr` monotonic per register.
+**Because:** this is spike evidence, the purpose of SP-1.
+**Alternative not taken:** dropping `nr`-bounded windows and keeping date windows, which fail whenever a lease spans the boundary (RA-4). Or windows that keep whole chains, which no longer bound by period.
+**Reversal cost:** none. This records an invariant; nothing is built.
+**Confidence:** high on the mechanism, which was shown by gate B on a real file. The legal side is still S5-19 / S5-25.
+
+## D-320 · Spike finding: with number refill, a truncated offline tail is undetectable by anything in the system today
+**Date:** 2026-10-10 · **Phase:** spike SP-2 (lane `saft`, item 13 groundwork) · **Source:** SP-2 `lane/saft-sp2` `fde5f58`, `tests/offline/chain-offline.test.ts` AC-SP2.3a–f; v1.0.9 gate B
+**Found:**
+- **Setup.** Two tills offline at once, each finalising through the real `finaliseSale`. Sync is `replayEvents` onto a server DB.
+- **The scenario.** A till withholds its last offline sales (nr 6–7) and reports them as unused. The numbers are refilled to another register.
+- **Not detected by:** `walkSegment`, `replayEvents`, `exportSaft`, or v1.0.9 gate B.
+- **Before refill,** it is indistinguishable from an honest return: `NR_NOT_CONTINUOUS` / `NOT_CONTINOUS_NUMBERING` either way.
+- **D-319's chain-order check** flags the *receiving* register, not the truncating one.
+- **The only detection** is if the till later re-sends the tail: `UNIQUE (company_id, nr)` refuses it.
+- **What does work:**
+  - Mid-chain deletion is detected, both by `walkSegment` orphans and by gate B `SIGNATURE_NOT_VERIFIED`.
+  - Offline chains stay intact and independent per register.
+  - Signatures made on the till and on the server are byte-identical.
+
+**Decided:**
+- This is recorded as evidence on B-saft-4 (S-1, the human's decision). Under option (a), reuse with guards, *every* guard has to come from new mechanism: a till-signed return statement bound to the chain tip and sale count, a server lease ledger, and a Z cross-check. Nothing existing catches the fraud.
+- Option (b) has no such dependency. It consumes the unused tail as signed voids and never refills.
+- The lead's recommendation on B-saft-4 is unchanged: (b), with (c) first.
+- Nothing is built.
+
+**Because:** this is the purpose of SP-2: show what detects tail truncation today.
+**Alternative not taken:** building a mitigation in the spike. That would pre-empt the human's S-1 decision.
+**Reversal cost:** none. This is a record only.
+**Confidence:** high. It is shown end to end on real finalise, replay and export paths with gate B.
+
+## D-321 · Corrections to D-320 (SP-2 review) and the SP-2 AC numbering
+**Date:** 2026-10-10 · **Phase:** spike SP-2 review (lane `saft`) · **Source:** SP-2 code review on `fde5f58` (findings 1, 2, 3, 5)
+**Decided:** D-320 is corrected as follows. D-320 itself stays unedited, because the log is append-only.
+1. **Precondition.** The truncated tail goes undetected **when the till rewinds its own chain tip**, which it can do because it holds its signing key (S-2), **or when the server signs that register's later sales**. In the spike, A's next online sale was signed by the server, chained onto the server's tip at nr 5.
+   - Under J-66 an *honest* till that merely withheld 6–7 would chain its next sale onto nr 7. That sale would surface as an `orphan` at its next sync.
+   - The fraud therefore needs a till that deliberately rewinds its chain. That is exactly what a key on the till permits.
+   - This sharpens B-saft-4 rather than weakening it: the guard has to bind what the till *reports* to what it *signed*.
+2. **Late detectors.** There are two:
+   - `UNIQUE (company_id, nr)` (`journal_transaction_company_id_nr_key`) refuses a re-sent tail after a refill.
+   - Without a refill, the chain-fork index (`journal_transaction_chain_fork_idx`) refuses it.
+   - Both fire only if the hidden sales are ever sent.
+3. **"Byte-identical signatures" means** that sync copied the till's signatures unchanged. It does not mean the server would independently produce the same signature.
+4. **AC numbering.** SP-2's tests are named AC-SP2.1 (chain intact across offline), AC-SP2.2 (mid-chain deletion falsifier), AC-SP2.3a–f (tail-truncation blind spot) and AC-SP2.4 (independent per-register chains).
+   - They map to PLAN's S-2 ACs, renamed SP-2 by RA-5.
+   - PLAN S-2's own falsifier ("two writers → fork refused or reported") is added as a test in the review-fix commit.
+**Because:** the S-1 evidence going to the human must state its preconditions exactly.
+**Reversal cost:** none. This changes the record only.
+**Confidence:** high.
