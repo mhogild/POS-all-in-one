@@ -5,8 +5,9 @@
 ## Now
 - 2026-10-10 — lane opened. `npm ci` in own worktree (real `node_modules`, no junction — R-10).
 - SPEC PASS (223cbc2). PLAN PASS (fix passes 6236697, ba2732f). Decisions D-400…D-421 appended (D-421 = S-1 Q1 YES).
-- **U-K1** pricing (pure): built, `lane/checkout-k1` @ c6477d3, 34/34 targeted + tsc clean — **in review**.
-- **U-K2** payment port (pure): coding on `lane/checkout-k2`.
+- **U-K1** pricing (pure): `lane/checkout-k1` @ d1acfdd — review **PASS** (one round + fix pass); **verifier running** (end-to-end through `finaliseSale` on PGlite).
+- **U-K2** payment port (pure): `lane/checkout-k2` @ 7de0650, 40/40 targeted + tsc — **in review**.
+- **S-K1 spike + U-K3a** (pre-sale events, order session): coding on `lane/checkout-k3a` (= K1 + K2 merged, e212a78).
 - Next: S-K1 spike → U-K3a/U-K3b service, U-K4a/b till UI on fake, U-K5a signer + dev boot, U-K5b HTTP (unblocked by D-421), U-K6 schema.
 
 ## Done

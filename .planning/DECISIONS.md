@@ -4983,3 +4983,11 @@ order at `snapshotLine`/`applyChange`, so **U-K3a's order service must check bot
 Danish refusal; the cap requirement was unmeetable where the PLAN put it.
 **Alternative not taken:** new frozen error codes for caller bugs (contract churn for developer errors).
 **Reversal cost:** Low. **Confidence:** High.
+
+## D-423 · U-K2's local `PaymentError` is replaced by U-K1's `CheckoutError` in U-K3a
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · build U-K2/U-K3a · **Source:** U-K2 coder report (deviation from PLAN §3)
+**Decided:** U-K2 shipped a local `PaymentError` (codes `INVALID_TENDER`, `CASH_GIVEN_TOO_LITTLE`, both members of `CheckoutErrorCode`) because its coder read R-7 as forbidding a build on U-K1's unmerged branch. R-7 forbids building on *another lane's* branch; a lane's own unit heads are allowed (`_COMMON.md` Build bias). U-K3a, built on the merge of both unit heads, swaps it for `CheckoutError` in a small separate commit. U-K2's own branch keeps `PaymentError`; integration takes U-K3a's version.
+**Because:** one error type at the service/HTTP boundary; no rework of U-K2 in review.
+**Alternative not taken:** sending U-K2 back to rebuild on U-K1 (a second review round for a 10-line change).
+**Reversal cost:** Low. **Confidence:** High.
