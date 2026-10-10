@@ -5402,3 +5402,21 @@ This does not decide the S-1 question (B-saft-4), which stays with the human. It
 **Because:** the S-1 evidence going to the human must state its preconditions exactly.
 **Reversal cost:** none. This changes the record only.
 **Confidence:** high.
+
+## D-233 · Batch-4: checkout U-K2 + U-K4a, staff U-A1, saft P3-5; till web tests join CI when billing returns
+**Date:** 2026-10-10 · **Phase:** integration (R-5, D-213, R-4a) · **Source:** checkout, staff, saft READY entries
+**Decided:** Integrate four READY units in one batch: `lane/checkout-k2` @ `d07e1dd` (`src/checkout/payment.ts` + tests),
+`lane/checkout-k4a` @ `9e9ee8e` (`apps/till/**` only — new package `apps/till/web`, own lockfile), `lane/staff-ua1` @
+`26adf4f` (new `src/staff/` PIN module + tests + a timing-spike tool; nothing imports it) and `lane/saft-p35` @ `5438925`
+(`src/reports` refactor: `ZReportError` moved to `errors.ts`, re-exported unchanged). Their file sets are disjoint and
+none touches a migration, the contract, root package files or CI — so this satisfies D-213 as written. Each unit has its
+in-lane review (diff-only fix passes) and verifier pass. Local gate on the integration head; **PG17-unproven**.
+**Also decided:** `apps/till/web`'s tests (vitest) are not run by CI, which runs only the root suite. Adding the lane's
+proposed step (`npm ci --prefix apps/till/web && npm test --prefix apps/till/web`) to `.github/workflows/` waits until
+billing returns, so the change can be proven by a real run rather than merged blind; until then the driver runs the web
+tests locally at each integration that touches `apps/till/`.
+**§1 note:** U-A1 is security-relevant code (PIN hashing) under the human's S-1 approval (D-229): it adds no caller,
+route or schema; production pepper custody stays S-2. U-K4a binds nothing to the network (an in-browser fake).
+**Because:** D-213 batching for disjoint units; a CI change should be proven by CI.
+**Alternative not taken:** editing the workflow now — it could not run, so it would be an unproven change to the gate.
+**Reversal cost:** cheap. **Confidence:** medium-high.
