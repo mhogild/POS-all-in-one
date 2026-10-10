@@ -23,7 +23,8 @@
  * Excel shows a numeric-looking pointer cell as a number and drops its leading zeros on display.
  */
 import { vatPercFromBasisPoints } from '../core/tax';
-import { ZReportError, type SignedMinorUnits, type ZReportCore } from './z-report';
+import { ZReportError } from './errors';
+import type { SignedMinorUnits, ZReportCore } from './z-report';
 
 export const Z_SUMMARY_FORMAT = 'pos-z-day-summary/1';
 
