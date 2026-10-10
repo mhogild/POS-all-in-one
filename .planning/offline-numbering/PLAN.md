@@ -105,3 +105,35 @@ Not verified, and the spike will show: whether `read.ts`'s snapshot chain order 
   - J-64 also rests on S-2 (a signing key on the till) and S5-23.
   - J-67 is limited to **export** bounds and is **conditional on S5-19**. Period close is not decided here, because Z-reports are per register per day.
 - **RA-8: gate B and size.** Gate B needs `PYTHON_V109=<venv>/Scripts/python.exe`, the interpreter, not the folder. If SP-1 grows past ~600 lines, split it into **SP-1a** (AC-SP1.1–5, the pure simulator) and **SP-1b** (AC-SP1.6–8, the real `finaliseSale` → export path).
+
+## 7. Addendum after B-saft-4 (2026-10-11, D-326): spikes and the first unit for (b) + (c)
+
+The human chose **(b) + (c)**: no number reuse, a till voids its unused numbers in its own chain at sync, and single-register offline ships first. J-65's return/refill part is superseded (D-326); its corrections-from-top part stands. Under (c) there is no lease, so nothing needs voiding; (b) matters once multi-register leases come. The order below proves (b) cheaply now, then builds what (c) needs on the server.
+
+### SP-5 (spike, tests only): closing a range with signed voids
+Under (b), a register that holds unused numbers `k..m` finalises one void transaction per number, in order, on its own chain. Location `tests/offline/void-closure.test.ts`; same rules as §2 (no `src/` change, TEST-ONLY scripted allocator per J-70/RA-6).
+- **AC-SP5.1** Two registers; register B holds 6–10 and uses 6–7. B then finalises voids 8, 9 and 10 through the real `finaliseSale` with `voidTransaction = true`. The spike records **the minimum content a void needs** (lines, amounts, tender) to pass finalise. If finalise refuses an empty void, the spike says so and records the smallest accepted shape. It does not change `src/`.
+- **AC-SP5.2** The export of the whole span is gate-A valid and gate-B (v1.0.9) clean: no `NOT_CONTINOUS_NUMBERING` and no signature finding. Without `PYTHON_V109`, gate B is **unproven**.
+- **AC-SP5.3** `walkSegment` over B's segment shows one unbroken chain 6→10 with `nr` increasing (D-319).
+- **AC-SP5.4** The Z-report core for B's day counts 8–10 as voided, separately from sales, with zero takings; the bookkeeper summary shows the same.
+- **AC-SP5.5 (falsifier)** Leave 10 unvoided: the export refuses `NR_NOT_CONTINUOUS`, and gate B reports the hole.
+- **AC-SP5.6 (residual, D-326)** A till that rewinds and voids 6–7 where it sold is **not** detected. The test pins this as a characterisation, not as a pass.
+
+### SP-6 (spike, tests only): single-register offline across a day boundary
+One register owns its CVR's counter (J-64). The till is a second in-process PGlite. It finalises offline from 23:30 on day D until 00:30 on D+1 (Copenhagen), then syncs to the server with `replayEvents`.
+- **AC-SP6.1** After sync, the server's export of D and of D+1 is gate-A/B clean, and `nr` is contiguous across the boundary.
+- **AC-SP6.2** A Z-report core computed on the server for D **before** the sync differs from the one computed **after** it. The spike records the difference. This is the evidence that a till-owned CVR's day must not be closed on the server before the till has synced; the rule itself is decided in U-O2, not here.
+- **AC-SP6.3** The server finalising for that register while the till is offline is refused at sync (D-322's segment constraint). This repeats SP-2 on a single register.
+
+### U-O1 (build unit, `src/`): sync ingest verification (J-68)
+`verifySyncBatch(db, batch)`: an in-process function, with no route, no caller and no contract change beyond its export. It runs on a batch **before** `replayEvents` and refuses the whole batch if any of these hold:
+- the chain fails `walkSegment` (fork, orphan) or a signature fails `verifyAgainstCertificate`;
+- `nr` is not strictly increasing along a register's chain (D-319);
+- a correction's `nr` is below the CVR's high-water mark at ingest (J-65, D-323/D-324: refuse at ingest what a rebuild refuses).
+
+The refusal has a code per rule and no personal data in the message. ACs and the design come from tech-lead at the unit's start. The unit needs the SP-5 and SP-6 findings first. It is S-1-relevant (it hardens a fraud control), so the reviewer is told to treat it as a §1 surface. Exposing it through any route stays out of scope.
+
+### Later, not planned here
+- **U-O2:** till-owned CVR mode (a flag; the server refuses to allocate for that CVR; the day-close rule from AC-SP6.2). Needs a migration and a contract bump.
+- **Multi-register leases with void closure:** the D-325 ledger, plus J-69.
+- **S-2:** the signing key on a real till (item 9).

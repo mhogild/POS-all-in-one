@@ -5475,3 +5475,21 @@ This is further evidence on B-saft-4. Refilling reused numbers is what makes the
 **Alternative not taken:** forbidding rebuilds while leases are outstanding. That is operationally fragile.
 **Reversal cost:** none; this is a record only.
 **Confidence:** high. The verifier observed it on the real `replayCompany`.
+
+## D-326 · B-saft-4 answered by the human (S-1): no offline number reuse; tail voided at sync; single-register offline first
+**Date:** 2026-10-11 · **Phase:** item 13 groundwork (lane `saft`) · **Source:** the human's answer to B-saft-4, relayed by the driver (driver logs D-235)
+**Decided (the human's, S-1):** options **(b) + (c)**.
+- **No offline number reuse.** A till never returns unused numbers, and the server never reissues them.
+- **At sync, a till burns its unused numbers as signed void transactions in its own chain** (`voidTransaction = true`), so the per-CVR series has no hole and nothing is handed back.
+- **Single-register offline ships first** (J-64): the till owns the CVR's counter and no lease exists.
+- **If the advisor rejects void blocks (S5-25), the question returns to the human.** The team does not fall back to (a) on its own.
+**What this changes in the offline PLAN (lead's reading, recorded here):**
+- J-65's "return and fill-before-advance" is **superseded**: multi-register (later) leases without return; unused lease numbers are consumed as voids. J-65's corrections-from-top-and-online-only part stands (D-323/D-324).
+- J-69 stands: a dead till's lease cannot be voided by anyone else (one writer per chain, J-66), so it is recorded as abandoned and the export refuses past it (S5-18).
+- D-325's lease ledger is needed only once multi-register leases exist; single-register (c) has no lease. The rebuild rule becomes: a rebuilt server must not allocate for a till-owned CVR at all.
+- D-319 (`nr` monotonic per chain) holds by construction under (b): the till voids its own tail, in order, on its own chain.
+**Residual risk, stated plainly:** (b) closes the *reuse* path, where the system itself made hidden sales invisible (D-320). It does not stop a till that holds its own signing key from rewriting its *unsynced* offline chain, for example signing a void where a sale was made. That is the same limit as never ringing a sale up (D-186, key custody S-2). The difference is that the void block is a visible, auditable artefact in the export and the Z-report.
+**Next (lane lead's, under the build bias):** a PLAN addendum (`.planning/offline-numbering/PLAN.md` §7) with spikes designed for (b)+(c): **SP-5** tail-void closure against real finalise → export → gates A/B and the Z-report; **SP-6** single-register offline till → server sync with the J-68 ingest check. Build units follow the spikes.
+**Because:** this is the human's S-1 decision; the lead's recommendation was (b) with (c) first.
+**Alternative not taken:** (a) reuse with three new guards (D-320).
+**Reversal cost:** low today; nothing is built. **Confidence:** high that this records the decision; medium on the PLAN consequences (S5-25, S5-18 open).
