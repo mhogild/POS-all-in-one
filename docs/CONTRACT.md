@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.12.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.13.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -206,7 +206,58 @@ no real SAF-T file can be produced before item 16's schema units and the S-5 ans
   `tsc` before it fails `23502`. `SaftSourceEvent.saftEventType` in `src/export/` is unchanged
   (`string | null`, a frozen seam type); the export's NULL guard stays, fail-closed.
 
-**Changed in 1.12.0** (item 5, staff & authority, build unit S-U1a — migration `0009`; plan
+**Changed in 1.12.0** (item 16, SAF-T writer, build unit P3-1; plan
+`.planning/saft-export/PLAN.md` §6.4, decisions J-40…J-43 and §6.4.6; a public-type
+widening). **`SaftRefusalRule` gains `NR_NOT_CONTINUOUS`.** No schema, grant or event-core change.
+- **The rule.** After scope filtering (`includeTraining`/`includeVoided`) and the reader's window cut, the
+  `cashtransaction/nr` values of the **whole file**, across all registers, must be distinct and, sorted,
+  step by exactly 1 (v1.0.9 `NOT_CONTINOUS_NUMBERING`); the first need not be 1. Otherwise `exportSaft`
+  rejects with `SaftExportError` `NR_NOT_CONTINUOUS`, subject `nr <a> → <b>` (the first hole; the message
+  counts the missing values), `nr <v> appears more than once`, `nr <v> is not a decimal counter value` (not
+  `^[1-9][0-9]*$`, the `0002` CHECK pattern), or `nr <v> exceeds 2^53-1` (v1.0.9 compares floats). Stricter
+  than v1.0.9: no dash fallback. Line and payment `nr` are not checked.
+- **Ordering.** It runs right after the transactions are mapped: before the event pointer check (so a
+  filtered sale's event is `NR_NOT_CONTINUOUS`, no longer `DANGLING_POINTER`), before the structural
+  refusals and before the gap return (a holey export with gaps is refused, not returned as gaps).
+- **Who sees it.** Default scope on an online, single-counter journal never trips it. A non-default scope
+  around a training or voided sale, or a date window cutting an nr/date inversion (an offline till; two
+  registers near midnight), does.
+- **The full `SaftRefusalRule` union** (pinned in `tests/export/contract.test.ts`): `NEGATIVE_AMOUNT`,
+  `NEGATIVE_VAT_PERC`, `NEGATIVE_QNT`, `CURRENCY_NOT_DKK_EUR`, `MIXED_CURRENCY`, `BASIC_ID_COLLISION`,
+  `VAT_CODE_AMBIGUOUS`, `DANGLING_POINTER`, `EMPTY_ELEMENT`, `LENGTH_EXCEEDED`, `SIGNED_MESSAGE_MISMATCH`,
+  `UNKNOWN_STANDARD_VAT_RATE`, `DUPLICATE_PAYMENT_REF`, `NR_NOT_CONTINUOUS`.
+
+**Also in 1.12.0** (item 16, SAF-T writer, build unit P3-2 — no migration; plan
+`.planning/saft-export/PLAN.md` §6.4, decisions J-44…J-47, amendments A8/A10). **⚠️ Widens two frozen
+U-2a seam types** in `src/export/types.ts`; the only callers that build them by hand are tests.
+- **New element: `ctLine/cashTransLineDescr`** (XSD v1.0.4 `String9999`, 0..1). It is
+  `transaction_line.description` **verbatim**, escaped only by the serializer. A NULL description
+  **omits** the element: there is no fallback to `artDesc`, `artID` or `lineID` (§3.6). Its XSD place is
+  after `lineAmntInAccID` and before `lineDate`; in what the writer emits, that is after `amntTp` and
+  before `vat`. It is **not** one of the 11 signed fields, so the signature does not cover it.
+- **`SaftSourceLine.description: string | null`** — required, read by `readLines` from
+  `transaction_line.description`.
+- **`SaftDocCtLine.cashTransLineDescr: string | undefined`** — required, so that every hand-built line has
+  to state it. It is `undefined` rather than `null` because the serializer refuses a null leaf, by design.
+- A line without a description produces the same bytes as before. A line with one gains the element, so
+  every end-to-end export whose fixture stores descriptions changes.
+
+**Also in 1.12.0** (item 7 groundwork, lane `saft` unit Z-1 — no migration, no route, no UI;
+`.planning/z-report/SPEC.md` + `PLAN.md`, J-48…J-55, ZA-1…ZA-6; D-314 answers D-110). **New public module
+`src/reports`**: `computeZReportCore(db: DbDriver, query: ZReportQuery): Promise<ZReportCore>` and its types
+(`ZReportQuery`, `ZReportCore`, `ZTotals`, `ZTender`, `ZVatRate`, `ZSideBucket`, `SignedMinorUnits`, …) and
+`ZReportError` with codes `invalid-business-date`, `invalid-id`, `projection-disagrees-with-journal`,
+`needs-a-root-driver`.
+- **⚠️ Not a statutory Z-report** (J-54): it journals nothing (no 13009), resets nothing, keeps no grand totals, emits no `eventReport`, and
+  labels no figure "gross revenue" (ZA-3).
+  Every result carries `provisional: true` until the Danish advisor answers S5-11…S5-14.
+- One `(companyId, cashRegisterId, businessDate)`; `SELECT`s only, inside a `REPEATABLE READ, READ ONLY`
+  transaction it owns, so it takes a **root** `DbDriver` (the `recordCorrection` rule, §7.14).
+- Source is the journal; the projections are a cross-check. Sales (`C`) and returns (`D`, by `correctionKind`)
+  are counted separately; `transaction_count` is unchanged (D-314). Training and voided rows are excluded from
+  takings and reported on their own; a row that is both is reported under training only (J-49, S5-13).
+
+**Changed in 1.13.0** (item 5, staff & authority, build unit S-U1a — migration `0009`; plan
 `.planning/staff-authority/PLAN.md` §2; decisions D-450…D-455, D-463, D-464. Version and migration number
 are assigned at merge, LANES R-2). **⚠️ Breaking for anything that inserts into `employee`** without the
 two names — today tests only; nothing under `src/` writes `employee`.
@@ -237,7 +288,7 @@ two names — today tests only; nothing under `src/` writes `employee`.
 `db/migrations/0003_journal_immutability.sql` · `db/migrations/0004_role_grants.sql` ·
 `db/migrations/0006_saft_master_data.sql` (the `company` column and SAF-T master data, 1.10.0) ·
 `db/migrations/0008_journal_event_saft_event_type_not_null.sql` (`saft_event_type` NOT NULL, 1.11.0) ·
-`db/migrations/0009_employee_master_data.sql` (`employee` names, role, deactivation; column-level grant; 1.12.0) ·
+`db/migrations/0009_employee_master_data.sql` (`employee` names, role, deactivation; column-level grant; 1.13.0) ·
 `db/provision.ts` · `src/db/port.ts` · `src/db/role-check.ts`.
 
 > **What this document is.** The frozen agreement that units U-1 through U-6 build against, in
@@ -320,7 +371,7 @@ adds no table. Its own header states each change and why; the columns it introdu
 | `company` | `cvr` (8 digits), name; **`0006`**: `tax_registration_country` (nullable, no default — SAF-T `taxRegistrationCountry`, 1.10.0) | J-03, AC-4 |
 | `location` | company, name | E-04, C5, AC-4 |
 | `cash_register` | company, location, **`register_id`** *and* **`system_serial_number`** — two distinct identifiers | **J-06 (a) and (b)**, AC-4 |
-| `employee` | company, `emp_id`; **`0009`**: `first_name`, `sur_name` (NOT NULL, no default), `role` (`staff` \| `manager`, default `staff`, a label only), `deactivated_at` (one-way); `id`, `company_id`, `emp_id`, `created_at`, `name` immutable (trigger; on Postgres also by privilege); `created_at` is the SAF-T entry instant (1.12.0) | J-07, AC-4 |
+| `employee` | company, `emp_id`; **`0009`**: `first_name`, `sur_name` (NOT NULL, no default), `role` (`staff` \| `manager`, default `staff`, a label only), `deactivated_at` (one-way); `id`, `company_id`, `emp_id`, `created_at`, `name` immutable (trigger; on Postgres also by privilege); `created_at` is the SAF-T entry instant (1.13.0) | J-07, AC-4 |
 | `signing_key` | company, register, `key_version`, `certificate_pem`, valid_from/to | R-6, AC-9, AC-11 |
 | `chain_segment` | company, register, signing key, `seed_signature`, opened/closed | AC-11 — keeps **U16** open |
 | `consecutive_number_counter` | `company_id` **PK**, `next_value` | AC-5, P-D6 |
@@ -460,9 +511,11 @@ This is the position, written here rather than left implicit in a renderer fallb
 **not** a third fallback: a uuid-ish line id is not a summary of anything, and a receipt that
 printed one would satisfy nobody reading R-03.
 
-The column is nullable and bounded at 255 characters. That bound is **storage, not SAF-T** — `ctLine`
-has no `description` element at any published version, so no XSD type governs it. It exists for the
-receipt and for J-02.
+The column is nullable and bounded at 255 characters. It exists for the receipt, for J-02, and for SAF-T
+`ctLine/cashTransLineDescr` (`String9999`, so 255 always fits). **Superseded:** the claim that `ctLine` has no
+description element, made here and in `0002`'s comment "ctLine has no description element", was wrong.
+XSD v1.0.4 has `cashTransLineDescr`, and the export now emits it when the description is present (P3-2, J-46).
+The migration is immutable and stays as written.
 
 ### 3.7 `journal_transaction.receipt_renderer_version` — the digest's version (`0002` §8)
 
