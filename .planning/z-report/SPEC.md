@@ -71,3 +71,27 @@ new projection, any route, IPC or CLI. Corrections stay unexposed (the S-1 tripw
   reading, and that is S-5. Four advisor questions go out (S5-11…S5-14), and the build stands on the as-built
   reading meanwhile. The function is read-only, writes nothing and exposes nothing, so no `ESCALATION.md` §1 case
   arises.
+
+## Addendum (Z-2/Z-3) — bookkeeper day summary, in-process string (D-230; PLAN §10, J-56…J-62)
+**Consumer:** the café's **bookkeeper** (bogholder/revisor), through the owner. They import or open the summary to post a day's takings. Today no code path hands it over: writing it to disk or sending it is **S-4**, so the product returns a string only.
+**KR:** **KR2.3** — 0 blocking findings from one Danish revisor reviewing a scripted day's receipts, Z-report and **bookkeeper export** (`.planning/STRATEGY.md:176`); `PROJECT.md` §7 criterion 3 ("exports in a form a bookkeeper accepts", `:168-170`); ROADMAP item 7 "bookkeeper export" (`ROADMAP.md:52`). It is a **commercial** artifact, and its shape is ours. It is not SAF-T and discharges nothing statutory (FIELD-CONTRACT E-08 `:148`; `RESEARCH.md:273-279`).
+**In scope:** a pure `formatZDaySummary(report)` over `computeZReportCore`'s output (Z-2). `computeZReportRange` plus `formatZRangeSummary` produce one report per business date over an inclusive span of ≤ 92 days (Z-3). Both are flagged provisional, like Z-1.
+**Out of scope:** disk, download, e-mail, HTTP, IPC, CLI and UI (S-4 / no route). Danish column labels. A generation timestamp. Any figure Z-1 does not compute: no VAT on totals, no incl on VAT rows, no first/last `nr`, no Z number (J-54). Ledger account mapping and posting suggestions ("not an ERP", `PROJECT.md:89-91`; U15). Location roll-up. SAF-T. Any change to Z-1's figures.
+
+**Acceptance criteria (each falsifiable):**
+- **AC-Z.10** *Golden.* A hand-built `ZReportCore` literal (DKK at 25 % and 12.5 %; cash and card; one partial refund; one training row; one voided row; a negative net tender) serialises to a checked-in expected string, **byte for byte**. *Falsifier:* any byte differs.
+- **AC-Z.11** *Framing.* The string starts with U+FEFF. Every line ends in CRLF, the last one included, and no bare LF occurs outside a quoted cell. Line 1 is exactly the PLAN §10.4 header. Every line has 11 cells. *Falsifier:* any of these fails.
+- **AC-Z.12** *Fidelity.* For the AC-Z.2 and AC-Z.3 DB days, every amount and count cell parses back (`,`→ nothing, `BigInt`) to the Z-1 field it maps to (§10.4), and a negative net renders with a leading `-`. *Falsifier:* any cell ≠ its field.
+- **AC-Z.13** *Injection and quoting.* Test each `paymentType` / `vatCode` among `=1+1`, `+1`, `-1`, `@x`, a TAB-led value, `a;b`, `a"b` and a value containing LF. Each comes back with a `'` prefix where it starts with a trigger character, and is quoted where it contains `;`, `"`, CR or LF. Line and cell counts are unchanged. *Falsifier:* an unprefixed trigger, or an extra line or cell.
+- **AC-Z.14** *Provisional.* Every report block opens with the META rows `format=pos-z-day-summary/1`, `provisional=true`, `content_version=1` and `company_id=…`. A report whose `contentVersion !== 1` or `provisional !== true` is refused with `unsupported-content-version`. *Falsifier:* a META row is missing, or such a report serialises.
+- **AC-Z.15** *Determinism.* The same report gives an identical string twice. An empty day gives the header plus 4 META rows. The output contains no clock-derived text. *Falsifier:* a diff between calls, or a timestamp.
+- **AC-Z.16** *S-4.* Every import in `src/reports/**` is on the allow-list (PLAN §10.6). The tokens `fetch`, `XMLHttpRequest`, `WebSocket` and `process.stdout` do not appear. The checker is shown **RED** on a planted `import 'node:fs'`. *Falsifier:* a disallowed import passes.
+- **AC-Z.17** *(Z-3)* A 3-day span whose middle day is empty returns 3 days in date order, the middle one empty. `formatZRangeSummary` has exactly one header. The string for a 1-day range equals `formatZDaySummary` of that day. *Falsifier:* a day is omitted or reordered, the header repeats, or the strings differ.
+- **AC-Z.18** *(Z-3)* `from > to`, a span of 93 days, and `2026-02-30` are refused before any query runs (spy driver): the first two with `invalid-date-range`, the last with `invalid-business-date`. A 92-day span is accepted. *Falsifier:* a query runs, or a wrong code comes back.
+- **AC-Z.19** *(Z-3)* A J-51 refusal on any day fails the whole range with `projection-disagrees-with-journal`, and no partial result comes back. *Falsifier:* a range returns with a day missing.
+
+**Four risks:**
+- **Value.** Medium-low and **assumed**. No owner or bookkeeper has been asked (STRATEGY I8; KR3.2 unmeasured, `:192`). KR3.2's rule may re-scope item 7's export, but this unit is cheap and in-process, and KR2.3's revisor review is the real test.
+- **Usability.** Assumed. The `;` and decimal comma choice and the BOM target Excel-DK (J-57/J-58), and that is unverified. The format is versioned, so changing it is cheap.
+- **Feasibility.** High: a pure function over a merged type, plus N calls to a merged function.
+- **Viability.** The format is ours (E-08). Two readings go to the advisor, **S5-15** and **S5-16** (PLAN §10.2), and the build stands on the stated defaults. No §1 case arises, because nothing is written, sent or exposed.
