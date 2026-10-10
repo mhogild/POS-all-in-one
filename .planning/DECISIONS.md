@@ -5531,3 +5531,47 @@ This is further evidence on B-saft-4. Refilling reused numbers is what makes the
 **Because:** this is the evidence (b) needed before any build unit.
 **Alternative not taken:** shipping the placeholder line as the design. It would invent a receipt line that S5-25 may reject.
 **Reversal cost:** none; this is a record. **Confidence:** high, end to end on real paths, with an independent verifier probe.
+
+## D-329 · SP-6 finding: single-register offline across midnight exports cleanly; a late sync changes the server's earlier-day Z; the server can still number a till-owned register; the realistic two-writer refusal is the duplicate-`nr` key
+**Date:** 2026-10-11 · **Phase:** spike SP-6 (lane `saft`, item 13 groundwork) · **Source:** `lane/saft-sp6` `1652ef6`, `tests/offline/single-register-offline.test.ts`. Review: APPROVE-WITH-FIXES, with 3 nits fixed and this entry being finding 3. Verifier: PASS, with its own probe (PGlite; PG17-unproven).
+**Found:**
+- **Across midnight.** The till sells offline from 23:30 on D (2026-06-10 CEST) to 00:30 on D+1, then syncs.
+  - The server's D file holds nr 1–6 and its D+1 file holds 7–10. Both are gate-A/B clean.
+  - 00:00 local lands in D+1, in the database and in the XML alike.
+- **A late sync changes the earlier day.** The server's Z-report core for D reads 3 sales / 375,00 before the sync and 6 / 750,00 after it. After the sync, the server's Z equals the till's.
+- **The server can still number a till-owned register.**
+  - Replay moves the server's counter on: 4, then 10, then 11.
+  - In the verifier's probe, a server-side `finaliseSale` for the till-owned register **succeeded** and took nr 11.
+- **Two writers on one register.**
+  - With the server's real counter, the server's second sale takes nr 4. The till's sync is then refused by `journal_transaction_company_id_nr_key`. That is the order on PGlite; on PG17 it is unproven.
+  - D-322's segment constraint (`journal_transaction_chain_segment_id_previous_signature_key`) is the refusal only when the nr differs. The spike forced nr 100 to show it.
+  - Either way the refusal is atomic.
+- **A one-day file starts mid-chain and still passes v1.0.9** (RA-1). Only our own chain walk checks the link from 6 to 7.
+**Decided:**
+- **U-O1** treats both constraint refusals, the duplicate-`nr` key and the segment key, as a two-writer fork. It never matches on one constraint name only.
+- **U-O2 (till-owned CVR mode) is now required, not optional, before single-register offline ships.** It must:
+  - make the server refuse to allocate for a till-owned register;
+  - forbid closing a till-owned day on the server until the till has synced past that day's end. AC-SP6.2 is the evidence.
+- **Nothing is built in this entry.**
+**Because:** these are the facts (c) needs before its build units.
+**Alternative not taken:** relying on the sync-time constraint refusal alone. It loses the server's sale or the till's batch after the fact, instead of preventing the clash.
+**Reversal cost:** none; this is a record. **Confidence:** high on PGlite. Constraint order on PG17 is unproven.
+
+## D-330 · U-O1 is split: U-O1a (structural ingest rules, buildable now) and U-O1b (signature trust, after B-saft-5); orphans are refused because sync is in order per register (RA-14)
+**Date:** 2026-10-11 · **Phase:** item 13 groundwork planning (lane `saft`) · **Source:** RA-14, RA-15, D-328, D-329
+**Decided:**
+- **U-O1a: `verifySyncBatch`, structural rules only.** It is an in-process function with no route, no caller and no schema change. It refuses the whole batch if any of these hold:
+  - **(1)** per register, the batch's first transaction does not chain onto the server's current tip for that register's segment (or its seed), or any later transaction does not chain onto the one before it. **Sync is in order per register.** An orphan is therefore refused, not tolerated (RA-14).
+  - **(2)** `nr` is not strictly increasing along a register's chain (D-319).
+  - **(3)** a correction's `nr` is at or below its original's (RA-13, the same rule replay applies).
+  - **(4)** an `nr` is already held on the server (the two-writer fork, D-329). This check is made before insert, so the refusal does not depend on which constraint fires first.
+  - Each rule has its own refusal code, and no message carries personal data.
+- **U-O1b: signature verification against a trusted per-register certificate.** It waits for **B-saft-5** (S-1/S-2: where the trusted certificate comes from, RA-15). U-O1a does not verify signatures, and it says so in its doc comment.
+- **U-O2: till-owned CVR mode** is required before (c) ships (D-329). It is planned after U-O1a, and needs a migration and a contract bump.
+**Why in order (RA-14):**
+- Under (c) the till is the only writer and holds its own chain, so it can always send it in order.
+- Refusing orphans gives the simplest invariant: the server's chain is always walkable, with no pending state.
+- A partial or out-of-order upload is retried by the till from the server's tip.
+**Alternative not taken:** tolerating orphans until they resolve. That needs server-side pending state and a timeout, which is exactly the place a truncated tail hides.
+**Reversal cost:** low. Nothing calls U-O1a yet, so relaxing it to tolerate orphans later is additive.
+**Confidence:** medium-high.

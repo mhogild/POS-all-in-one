@@ -5,10 +5,12 @@
 1. **S-U-5 employee names: READY** (`11ab8ef`, see below). F-6 closes.
 2. **SP-2 offline chain spike: READY** (`a14d922`, see below).
 3. **SP-3: READY** (now `7da027c`: `68d4a4c` + merge of `main` `2187b95`, see below).
-4. **SP-5 void closure: READY** (`ea6b8fe`, D-328). **SP-6 single-register offline:** reviewed, fixes in (`1652ef6`), verifier running.
-5. Spikes SP-1…SP-3 are done. **B-saft-4 answered 2026-10-11 (D-326): (b)+(c).** Next: PLAN §7 addendum — spikes SP-5 (void closure) and SP-6 (single-register offline across midnight), then build unit U-O1 (sync ingest verification, J-68). Invariants: D-319, D-323/D-324, D-325 (multi-register only).
+4. **SP-5 void closure: READY** (`ea6b8fe`, D-328).
+5. **SP-6 single-register offline: READY** (`1652ef6`, D-329).
+6. **Next: U-O1a**, structural sync-ingest verification (D-330). **U-O1b** (signature trust) waits on **B-saft-5**. **U-O2**, till-owned CVR mode, is required before (c) ships.
+7. Spikes SP-1…SP-3 are done. **B-saft-4 answered 2026-10-11 (D-326): (b)+(c).** Next: PLAN §7 addendum — spikes SP-5 (void closure) and SP-6 (single-register offline across midnight), then build unit U-O1 (sync ingest verification, J-68). Invariants: D-319, D-323/D-324, D-325 (multi-register only).
 - **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. Once S-U-5 merges, production still returns only two gaps: `PAYMENT_PREDEFINED` (advisor, D-304) and `SOFTWARE_COMPANY_NAME` (the human).
-- **Decisions:** D-300…D-328 used. Next free is D-329.
+- **Decisions:** D-300…D-330 used. Next free is D-331.
 - **Offline (b)+(c) rests on two advisor answers:** S5-25 (void blocks) and S5-5 (voided transactions exported). **U-O1 will need a human S-2/S-1 answer at its start:** which certificate a register is trusted to sign with (RA-15). It is not raised yet; it gets raised when U-O1 starts.
 
 ## Done
@@ -120,6 +122,15 @@
   - **Depends on:** S5-5 (voided transactions exported) and S5-25 (void blocks acceptable). The void line is a TEST-ONLY placeholder.
   - **Residual, characterised:** the end state of a rewind (D-326) passes everything, and shows only in the Z-report.
 
+- **SP-6 single-register offline across midnight (item 13 groundwork, D-326/D-329)**: branch `lane/saft-sp6` head **`1652ef6`** (pushed). Built on `lane/saft-sp3` `7da027c`, with `57e5a0f` (spike) and `1652ef6` (review nits). **Tests only:** `tests/offline/single-register-offline.test.ts`. No `src/`, migration, route or contract change.
+  - **Review:** APPROVE-WITH-FIXES; 3 nits fixed, and the logging finding is D-329. **Verifier:** PASS, using its own probe. It checked that 00:00 local lands in D+1 in the database and in the XML, and gate B ran. **PG17-unproven**; the Postgres leg skips by design, and constraint order on PG17 is unproven.
+  - **Shows:**
+    - a clean export across midnight;
+    - a late sync changes the server's Z-report for the earlier day;
+    - **the server can still number a till-owned register** (verifier: a server `finaliseSale` took nr 11), so U-O2 is required;
+    - the realistic two-writer refusal is the duplicate-`nr` key.
+  - **SP-5 and SP-6 both build on SP-3** and are independent of each other. Integrate them after SP-3, in either order.
+
 ## For the driver
 - **Onboarding gate (S-3, from S-U-5 J-76/SA-7):** before a real deployment registers real staff, staff names will flow into SAF-T exports. The S-3 check owed under D-196 must happen then, together with D-462 (GDPR erasure versus bogføringsloven retention of names in exported files, S-5). Proposed as a RUN.md / ROADMAP gate on going live. Nothing real flows today; tests use TEST-ONLY data only.
 - **When CI returns (B-saft-3):** re-run CI on `main` and confirm on the Postgres leg as `pos_app`: `migration-saft-event-type` (0008 refusal + 23502), `end-to-end-catalogue-articles` (incl. D-312's removal option), and gate B on all three files. Until then S-U-6-on-`main` is PG17-unproven, not passed.
@@ -152,6 +163,19 @@
   (articles) and the human's supplier name land. The XSD requires ≥1 employee and ≥1 article.
 
 ## BLOCKED — needs human
+### B-saft-5 · S-1/S-2 — which certificate is a till trusted to sign its offline sales with? (needed before U-O1b, not before U-O1a)
+**What we want to do:** when a till syncs its offline sales, the server checks that every sale is signed with a certificate the server trusts **for that register**. Then a forged chain is refused at the door.
+**Why it's yours:** today the check uses the certificate stored on each row by whoever wrote the row (`dev-key-driver.ts:122-133`). A tampered till could sign invented sales with a certificate it made itself, and the check would pass. Choosing what the server trusts is key custody and authentication: S-2/S-1.
+**What we are NOT doing:** building U-O1b, or choosing a certificate source. U-O1a (order, numbering and correction rules, no signatures) goes ahead, because it adds checks and no trust.
+**If we choose wrong:** too loose, and a forged offline chain is accepted as genuine. Too strict, or tied to a source we can't operate, and honest tills can't sync.
+**The real alternatives:**
+- **(A) Per-register pinning.** When a till is set up, its certificate is registered on the server, by an owner action under item 5's authority. Sync accepts only that certificate, or a successor a pinned one signed.
+- **(B) Company certificate.** All tills sign with one company OCES3/VOCES certificate. The server trusts only that one. Every till then holds the company key, so the key-on-till question (S-2, item 9) gets bigger.
+- **(C) Issuer trust.** Any certificate from a trusted issuer (e.g. the OCES3 CA) whose subject names the company. Simpler to run, but any certificate the company holds would be accepted for any register.
+**Recommendation:** **(A)**. It ties each chain to one known device, and revoking one till doesn't touch the others. It does depend on item 5's owner authority for the registration step.
+**On yes (A):** U-O1b is designed with a per-register trusted-certificate record, and the record's write path is gated by item 5. **On (B) or (C):** U-O1b checks against that trust root instead. **On later:** U-O1a ships alone, and U-O1b waits.
+**Kept moving meanwhile:** U-O1a, and the U-O2 planning.
+
 ### B-saft-4 · S-1 — may an offline till hand unused receipt numbers back for reuse? — **ANSWERED 2026-10-11 (D-326; driver D-235)**
 **The human's answer: (b) + (c).** No offline number reuse; at sync a till burns its unused numbers as signed voids in its own chain; single-register offline ships first. If the advisor rejects void blocks (S5-25), it comes back to the human. Residual risk (D-326): a till holding its own key can still rewrite its unsynced chain (e.g. a void where a sale was) — the D-186 limit, now visible as a void block. The original question follows for the record.
 **What we want to do:** let a till that works offline take a block of receipt numbers in advance, while it is online. Every sale in a company must carry the next number in one unbroken series, so the till pre-books a range, e.g. 1001–1100. When it reconnects, any numbers it didn't use (say 1061–1100) go back to the server and are given to the next till first. That keeps the company's series free of holes, which Skattestyrelsen's checker requires.
