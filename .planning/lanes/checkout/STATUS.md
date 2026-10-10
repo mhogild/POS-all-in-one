@@ -4,7 +4,7 @@
 
 ## Now
 - SPEC PASS (223cbc2). PLAN PASS (6236697, ba2732f). Decisions D-400…D-426. S-1 Q1 answered YES (D-421).
-- `main` 81f9eba (contract 1.13.0) merged into `lane/checkout` and the open unit branches.
+- `main` a122d3f (contract 1.14.0) merged into `lane/checkout`, `-k2`, `-k4a`; active unit branches merge it at their next commit.
 - **U-K2**: READY TO MERGE (below).
 - **U-K4a**: READY TO MERGE (below). Deferred to U-K4b (reviewed there): S4 remainder (edit-while-busy can leave the
   sheet open → duplicate add), reduced-motion nit, three verifier nits (edit-mode toast wording, edit header unit
@@ -19,8 +19,8 @@
 - **U-K1** pricing + line snapshot (pure) — `lane/checkout-k1` @ d1acfdd, merged to `main` 81f9eba (D-230, PG17-unproven).
 
 ## READY TO MERGE
-- **U-K2 — PaymentPort: cash with 50-øre round-down, manual card (pure)** · branch `lane/checkout-k2` @ **d07e1dd**
-  (U-K2 commits + a merge of `main` 81f9eba) · planning branch `lane/checkout` (D-413, D-423, D-424).
+- **U-K2 — PaymentPort: cash with 50-øre round-down, manual card (pure)** · branch `lane/checkout-k2` @ **2061261**
+  (U-K2 commits + merges of `main` 81f9eba and a122d3f; reviewed/verified head d07e1dd) · planning branch `lane/checkout` (D-413, D-423, D-424).
   - Files: `src/checkout/payment.ts`, `tests/checkout/payment.test.ts`, `tests/checkout/payment.typecheck.ts` — new
     only; no shared file, migration, contract or package change. Disjoint from U-K1 on `main`.
   - Review: **PASS** (one round PASS-with-fixes → fix 133aa64 → diff-only pass PASS). One nit deferred to U-K3a (a test
@@ -33,8 +33,8 @@
     without echoing values.
   - Tests: `tests/checkout` 82/82 (with U-K1's), `tsc` clean, `lint:append-only` clean. **Full local suite not run**
     (memory). CI: none (billing) → **R-4a, PG17-unproven**.
-- **U-K4a — till web UI, order entry, on the in-browser fake** · branch `lane/checkout-k4a` @ **9e9ee8e** (base U-K1
-  d1acfdd + merge of `main` 81f9eba) · planning branch `lane/checkout` (D-416, D-425, D-426).
+- **U-K4a — till web UI, order entry, on the in-browser fake** · branch `lane/checkout-k4a` @ **9bc1845** (base U-K1
+  d1acfdd + merges of `main` 81f9eba and a122d3f; reviewed/verified head 9e9ee8e) · planning branch `lane/checkout` (D-416, D-425, D-426).
   - Files: `apps/till/**` only (new package `apps/till/web` with its own lockfile; `apps/till/shared/api.ts` = the
     frozen `TillApi` contract). ~1 050 new source + ~410 test/e2e lines, ~850 lines CSS copied from the prototype, a
     generated 1 600-line till-view fixture (D-425). No root package/lockfile/tsconfig change. Disjoint from U-K2.
