@@ -267,7 +267,7 @@ no UI, no file; `.planning/z-report/SPEC.md` § Addendum AC-Z.10…16, PLAN §10
   `company_id`) open every block. A text cell starting with `= + - @`, TAB, CR or `'` gets a `'` prefix.
 - A report that is not `provisional: true, contentVersion: 1` is refused (`unsupported-content-version`).
 
-**Pending — numbered at merge (1.13.0+)** (item 7 groundwork, lane `saft` unit Z-3 — no migration, no route,
+**Pending — numbered at merge (1.14.0+)** (item 7 groundwork, lane `saft` unit Z-3 — no migration, no route,
 no UI, no file; `.planning/z-report/SPEC.md` § Addendum AC-Z.17…19, PLAN §10 J-61, ZB-1, ZB-8; D-317).
 `src/reports` adds `computeZReportRange(db: DbDriver, q: ZReportRangeQuery): Promise<ZReportRange>`,
 `formatZRangeSummary(range: ZReportRange): string`, `Z_RANGE_MAX_DAYS` (`184`) and the two types;
