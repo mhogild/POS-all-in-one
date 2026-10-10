@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.13.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.14.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -247,7 +247,8 @@ U-2a seam types** in `src/export/types.ts`; the only callers that build them by 
 `src/reports`**: `computeZReportCore(db: DbDriver, query: ZReportQuery): Promise<ZReportCore>` and its types
 (`ZReportQuery`, `ZReportCore`, `ZTotals`, `ZTender`, `ZVatRate`, `ZSideBucket`, `SignedMinorUnits`, …) and
 `ZReportError` with codes `invalid-business-date`, `invalid-id`, `projection-disagrees-with-journal`,
-`needs-a-root-driver` — and, since **1.13.0**, `projection-value-malformed` (see below).
+`needs-a-root-driver` — and, since **1.13.0**, `projection-value-malformed`; since **1.14.0**, `unsupported-content-version` and
+`invalid-date-range` (see below).
 - **⚠️ Not a statutory Z-report** (J-54): it journals nothing (no 13009), resets nothing, keeps no grand totals, emits no `eventReport`, and
   labels no figure "gross revenue" (ZA-3).
   Every result carries `provisional: true` until the Danish advisor answers S5-11…S5-14.
@@ -260,6 +261,28 @@ U-2a seam types** in `src/export/types.ts`; the only callers that build them by 
 **Changed in 1.13.0** (lane `saft` unit P3-4, review nits only — no migration, no behaviour change on valid data).
 `ZReportErrorCode` gains **`projection-value-malformed`**: a projection figure that is not canonical integer text.
 It was formerly reported as `projection-disagrees-with-journal`; that code now means only a real disagreement.
+
+**Changed in 1.14.0** (item 7 groundwork, lane `saft` unit Z-2 — no migration, no route,
+no UI, no file; `.planning/z-report/SPEC.md` § Addendum AC-Z.10…16, PLAN §10, J-56…J-60, ZB-1…ZB-10; D-317).
+`src/reports` adds `formatZDaySummary(report: ZReportCore): string` (pure, synchronous), `Z_SUMMARY_FORMAT`
+(`'pos-z-day-summary/1'`) and `Z_SUMMARY_COLUMNS`; `ZReportErrorCode` gains `unsupported-content-version`.
+- **Provisional, commercial, not SAF-T** (E-08). It returns a string; writing or sending it is S-4.
+- Format: U+FEFF, `;`, RFC 4180 quoting, CRLF after every record; 11 columns (PLAN §10.4); decimal-comma
+  amounts with 2 decimals and a leading `-`; four META rows (`format`, `provisional`, `content_version`,
+  `company_id`) open every block. A text cell starting with `= + - @`, TAB, CR or `'` gets a `'` prefix.
+- A report that is not `provisional: true, contentVersion: 1` is refused (`unsupported-content-version`).
+
+**Also in 1.14.0** (item 7 groundwork, lane `saft` unit Z-3 — no migration, no route,
+no UI, no file; `.planning/z-report/SPEC.md` § Addendum AC-Z.17…19, PLAN §10 J-61, ZB-1, ZB-8; D-317).
+`src/reports` adds `computeZReportRange(db: DbDriver, q: ZReportRangeQuery): Promise<ZReportRange>`,
+`formatZRangeSummary(range: ZReportRange): string`, `Z_RANGE_MAX_DAYS` (`184`) and the two types;
+`ZReportErrorCode` gains `invalid-date-range`.
+- One `computeZReportCore` per business date, sequential, each in its own snapshot; `fromDate…toDate`
+  inclusive, ascending, empty days kept; dates step in UTC calendar arithmetic.
+- `fromDate > toDate` or a span over 184 days is refused with `invalid-date-range` before any query; a bad
+  date or id with the Z-1 codes. Any day's error (incl. `needs-a-root-driver`) fails the range, unwrapped.
+- The summary has one header, then each day's block (its own META rows); a 1-day range equals
+  `formatZDaySummary` of that day. Provisional, commercial, not SAF-T; writing or sending it is S-4.
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
