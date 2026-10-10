@@ -1,18 +1,27 @@
 # STATUS — lane `saft`
 
 ## Now
-**Phase 3 running (2026-10-10, BRIEF-PHASE3, D-227 build bias; outage mode R-4a — CI blocked by billing).**
-`main` `ae2360f` merged into `lane/saft` (`07df0ef`). PLAN §6.4 (`482fa1c`, J-40…J-47) + plan-check amendments §6.4.6 A1–A10 (`e6c3a36`, D-313).
-- **P3-1 `nr`-continuity refusal** — **READY** (`93a8c90`, see below).
-- **P3-2 `cashTransLineDescr`** — **READY** (`a85b52f`, see below).
-- **Phase-3 units 1–3 all READY (2026-10-10).** Unit 4 (S-U-5) waits for `staff`'s employee schema on `main`; the lane idles until then or until the driver asks for merge-time work.
-- **Deferred nits (later unit):** P3-1 review nits 3 (`nr-continuity.test.ts:123` regex) and 4 (falsifier note); Z-1 nit on the `signedFromText` error code name; the Z-1 CONTRACT.md API entry if the driver wants it before merge.
-- **Z-1 Z-report core (item 7 groundwork)** (`lane/saft-z1`) — SPEC+PLAN `1db437f`, review READY-WITH-AMENDMENTS → §9 ZA-1…ZA-6 (`9239d0a`); D-314 answers D-110; **READY** (`0788545`, see below). New advisor questions S5-11…S5-14 (`.planning/z-report/PLAN.md`) — to be added to B-saft-1.
-- **S-U-5** — waits for lane `staff`'s employee schema on `main`.
-- **SAF-T state, honestly:** the writer produces a gate-A/B-valid file **only with TEST-ONLY fixtures**. In production it still returns named gaps: F-6 employees (S-U-5/item 5), `PAYMENT_PREDEFINED` (advisor, D-304), `SOFTWARE_COMPANY_NAME` (the human). Not GA-ready.
-- Decisions: D-300…D-312 so far; phase 3 continues at D-313 (range ends D-349).
+**Phase 3 units 1–3 merged (2026-10-10): `main` `c5054a5`, contract 1.12.0, D-228. PG17-unproven until CI returns (R-4a).** `lane/saft` fast-forwarded to `c5054a5`. Unit worktrees removed after a junction check found none.
+- **Next: unit 4, S-U-5 (employee names).** It waits for lane `staff`'s employee schema on `main`, with an S-3 check before real names flow. The lane is idle until then (driver: "idle is fine").
+- **Deferred nits, for a later unit:**
+  - P3-1 review nit 3: the `nr-continuity.test.ts` regex also matches line/payment `<nr>`.
+  - P3-1 review nit 4: a note that the falsifier uses 1→3.
+  - Z-1: the `signedFromText` error-code name.
+  - Any contract change from now on is 1.13.0+, numbered at merge.
+- **SAF-T state, honestly:** the writer produces a gate-A/B-valid file **only with TEST-ONLY fixtures**. In production it still returns named gaps:
+  - F-6 employees (S-U-5, item 5);
+  - `PAYMENT_PREDEFINED` (advisor, D-304);
+  - `SOFTWARE_COMPANY_NAME` (the human).
+
+  It now also refuses any `nr` hole (`NR_NOT_CONTINUOUS`). It is not GA-ready.
+- **Z-report core:** in-process and provisional until S5-11…S5-14 are answered. No UI and no file format (item 7 proper).
+- **Decisions:** D-300…D-316. The next free ID is D-317; the range ends at D-349.
 
 ## Done
+- **Phase 3 (2026-10-10)**, all merged to `main` `c5054a5` as contract **1.12.0** (D-228, R-4a, **PG17-unproven**). Each unit had one review round, a diff-only fix pass, one verifier PASS, and local PGlite green; there was no real CI.
+  - P3-1 `nr`-continuity refusal: `lane/saft-nr` `93a8c90`, D-313.
+  - P3-2 `cashTransLineDescr`: `lane/saft-linedescr` `a85b52f`, D-315, D-316.
+  - Z-1 Z-report core: `lane/saft-z1` `0788545`, D-314, which answers D-110.
 - **S-U-6** (phase 2) — `lane/saft-su6`, READY head `d020921` (CI `37979733861` green both legs, the last real CI); tip `3860458` local PGlite: tests/db 180 passed / 6 skipped, tests/export 457 passed / 9 skipped (2026-10-09). Merged to `main` `2e71032` under outage mode — **combination PG17-unproven** (D-224/D-225). D-310…D-312.
 - **A-U-1** (phase 2) — `lane/saft-au1` `04d3ad1` (CI `37227260769`); merged to `main` `e08a66d` (integration CI `37228344528`). D-309.
 - **S-U-A** (phase 2) — `lane/saft-sua` `7e4ed6f` (CI `37219321096`); merged to `main` `29caa5b` (integration CI `37221356821`). D-301…D-308.
@@ -35,55 +44,7 @@
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
-- **P3-1 `nr`-continuity refusal** — branch `lane/saft-nr` head **`93a8c90`** (pushed; one commit on `main` `ae2360f`). Decisions/PLAN on `lane/saft` (PLAN §6.4 + §6.4.6, D-313; this head of `lane/saft` carries them).
-  - **CI: blocked by billing — local PGlite green on `93a8c90`; no real CI on this head.** **PG17-unproven** (R-4a, D-224).
-    - Coder: tsc 0, lint 0; assemble + contract 110 passed; nr-continuity 5/0; the three end-to-end files 41/0, with gate B executed in a local Windows venv.
-    - Verifier: nr-continuity + end-to-end 24 passed / 0 skipped, gate B executed (`networkAttempts=[]`).
-  - **Review:** `agent-team:code-reviewer` **APPROVE**, 1 round. Deferred nits:
-    - (3) `nr-continuity.test.ts:123` regex also matches line/payment `<nr>`;
-    - (4) a one-line note that the falsifier uses 1→3, not 1,2,4.
-    - Nit 5 fixed on `lane/saft` (`6b59b53`).
-  - **Verify:** `agent-team:verifier` **PASS**, all 4 steps:
-    - Default scope → gates A + B pass.
-    - `includeTraining:false` → `NR_NOT_CONTINUOUS` `nr 1 → 3`.
-    - Bypassed hole → gate B `NOT_CONTINOUS_NUMBERING`. AC-16.25's gate-B leg is now proven locally.
-    - AC-16.29: normalised sha256 of the 3 end-to-end exports is identical at `ae2360f` and `93a8c90`. Normalised = signature, certificateData, catalogue artIDs.
-  - **Not proven:** PG17; a hash-checked gate-B install (the lock pins manylinux wheels); a real OCES3 certificate.
-  - **Contract:** widens `SaftRefusalRule` with `NR_NOT_CONTINUOUS` plus an exhaustive pin. Proposed **1.12.0**, numbered at merge.
-  - **Merge note:** `lane/saft-linedescr` (P3-2) conflicts with this unit only in `docs/CONTRACT.md` (both append a changelog block). Keep both, P3-1's first.
-
-- **P3-2 `ctLine/cashTransLineDescr`** — branch `lane/saft-linedescr` head **`a85b52f`** (pushed; 2 commits on `main` `ae2360f`: `89d5717` + review fixes). PLAN §6.4 J-44…J-47 + A2/A8/A10, D-315 and D-316 (correction) on `lane/saft`.
-  - **CI: blocked by billing — local PGlite green on `a85b52f`; no real CI on this head.** **PG17-unproven** (R-4a).
-    - Coder: tsc 0, lint 0; assemble 76/0, xml 180/0, read 28/0, contract 22/0; e2e 19/0, e2e-db-master 13/0, e2e-catalogue 10/0. Gate B executed (local Windows venv).
-  - **Review:** `agent-team:code-reviewer` APPROVE-WITH-FIXES → diff-only pass: findings 2–4 **CLOSED**; finding 1 → D-315.
-  - **Verify:** `agent-team:verifier` **PASS**.
-    - Real-DB catalogue path: every line's `cashTransLineDescr` equals the stored sold description (multiset match, 12 lines).
-    - `&`/`"`/`<` are escaped on the wire. 'Uden …' carries through. A NULL line has no element and no artDesc fallback.
-    - Order is `amntTp, cashTransLineDescr, vat`. `artDesc` is the current name, so it differs from the sold text after a rename.
-    - Gate A is valid; gate B passes with `networkAttempts=[]` (only allow-listed certificate rows are non-OK). Targeted files 190/0.
-  - **Not proven:** PG17; a hash-checked gate-B install; a real certificate; CR `&#13;` end-to-end, which the sale path makes unreachable (`render.ts:743`, D-316).
-  - **Contract:** widens the frozen U-2a seam types (`SaftSourceLine.description`, `SaftDocCtLine.cashTransLineDescr`) and adds the new emitted element. Version numbered at merge; proposed together with P3-1 or the next minor.
-  - **Merge:**
-    - With P3-1, the only conflict is `docs/CONTRACT.md` (keep both changelog blocks, P3-1 first). `types.ts` and `assemble.ts` merge cleanly per `git merge-tree`, but `tsc` on the merged head is unproven until it is built.
-    - **The 3 end-to-end export baselines move** (fixtures carry descriptions, D-315).
-
-- **Z-1 Z-report core (item 7 groundwork)** — branch `lane/saft-z1` head **`0788545`** (pushed; 2 commits on `main` `ae2360f`: `1e1420e` + review fixes). SPEC/PLAN `.planning/z-report/` (J-48…J-55, §9 ZA-1…ZA-6), D-314 (answers D-110) on `lane/saft`.
-  - **Files:** `src/reports/z-report.ts`, `src/reports/index.ts`, `tests/reports/z-report-core.test.ts`. No migration, no route, no UI. `recordCorrection` is called from tests only (D-107).
-  - **CI: blocked by billing. Local PGlite green on `0788545`; no real CI on this head.** **PG17-unproven** (R-4a).
-    - Coder: tsc 0, lint 0; z-report-core 18/0; import-boundary 42/0.
-  - **Review:** `agent-team:code-reviewer`, APPROVE-WITH-FIXES, then diff-only pass: all 6 findings **CLOSED**.
-    - Fixed: 1 major (company-isolation test), 2 minor (line `amnt_tp`; signed net type), 3 nits.
-  - **Verify:** `agent-team:verifier` **PASS**, 12/12, on its own PGlite script through `finaliseSale`/`recordCorrection`.
-    - Counts, totals, tenders and VAT per rate all match the hand computation.
-    - Training and voided rows are separate. Other register, other date and wrong company are excluded.
-    - All four refusals fire.
-  - **Not proven / known limits:**
-    - PG17.
-    - Wrong-company isolation is proven by a foreign-id query, not by seeding a second company. The register uuid also separates companies.
-    - The `needs-a-root-driver` refusal only detects a transaction *handle*. A root driver with a transaction open elsewhere is not detected (documented; same pattern as `recordCorrection`).
-  - **Contract:** new public reports API. CONTRACT.md entry and version (proposed next minor) are numbered at merge, by the driver or a follow-up doc unit.
-  - **Content flagged `provisional: true`:** advisor questions S5-11…S5-14 open (see B-saft-1).
-  - **Merge:** no files are shared with P3-1/P3-2.
+None. Phase-3 units P3-1, P3-2 and Z-1 merged → `main` `c5054a5` (1.12.0, D-228).
 
 ## For the driver
 - **When CI returns (B-saft-3):** re-run CI on `main` and confirm on the Postgres leg as `pos_app`: `migration-saft-event-type` (0008 refusal + 23502), `end-to-end-catalogue-articles` (incl. D-312's removal option), and gate B on all three files. Until then S-U-6-on-`main` is PG17-unproven, not passed.
