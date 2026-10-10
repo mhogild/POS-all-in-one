@@ -327,7 +327,7 @@ function fullTransaction(): SaftDocCashTransaction {
         lineAmntIn: formatAmount(12500n),
         lineAmntEx: formatAmount(10000n),
         amntTp: 'C',
-        cashTransLineDescr: 'TEST-ONLY Rødgrød & "fløde" <stor>',
+        cashTransLineDescr: 'TEST-ONLY Rødgrød & "fløde" <stor>\r2 stk',
         vat: {
           vatCode: 'VAT2500',
           vatPerc: '25.000',
@@ -682,9 +682,10 @@ describe('serializeSaft — ctLine/cashTransLineDescr (P3-2, AC-16.31/16.33)', (
     return tx.children.filter((c) => c.name === 'ctLine');
   };
 
-  it('is escaped on the wire and round-trips æ ø & " <', () => {
-    expect(xml).toContain('<cashTransLineDescr>TEST-ONLY Rødgrød &amp; &quot;fløde&quot; &lt;stor&gt;</cashTransLineDescr>');
-    expect(lines()[0]!.children.find((c) => c.name === 'cashTransLineDescr')?.text).toBe('TEST-ONLY Rødgrød & "fløde" <stor>');
+  it('is escaped on the wire and round-trips æ ø & " < and CR (as &#13;, J-9)', () => {
+    expect(xml).toContain('<cashTransLineDescr>TEST-ONLY Rødgrød &amp; &quot;fløde&quot; &lt;stor&gt;&#13;2 stk</cashTransLineDescr>');
+    expect(xml).not.toContain('\r');
+    expect(lines()[0]!.children.find((c) => c.name === 'cashTransLineDescr')?.text).toBe('TEST-ONLY Rødgrød & "fløde" <stor>\r2 stk');
   });
 
   it('sits after amntTp and before vat (XSD: before lineDate); an undefined one is not written', () => {

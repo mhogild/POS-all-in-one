@@ -143,14 +143,16 @@ beforeAll(async () => {
       occurredAt: new Date('2026-06-01T11:30:00.000Z'),
       lines: [
         { nr: '1', lineId: 'L1', lineType: 'article', description: 'TEST-ONLY Kaffe', lineAmntInMinor: 12_500n as MinorUnits, lineAmntExMinor: 10_000n as MinorUnits, qnt: '1.000000', artId: need('coffee'), taxRule: STANDARD_RATE },
-        { nr: '2', lineId: 'L2', lineType: 'article', description: 'TEST-ONLY Havremælk', lineAmntInMinor: 500n as MinorUnits, lineAmntExMinor: 400n as MinorUnits, qnt: '1.000000', artId: need('option'), taxRule: STANDARD_RATE },
+        { nr: '2', lineId: 'L2', lineType: 'article', description: 'TEST-ONLY Havremælk & "fløde" <stor>', lineAmntInMinor: 500n as MinorUnits, lineAmntExMinor: 400n as MinorUnits, qnt: '1.000000', artId: need('option'), taxRule: STANDARD_RATE },
         // D-312: a removal option on the sold coffee, unpriced, as the till's receipt line reads it.
         { nr: '3', lineId: 'L3', lineType: 'article', description: 'Uden TEST-ONLY Løg', lineAmntInMinor: 0n as MinorUnits, lineAmntExMinor: 0n as MinorUnits, qnt: '1.000000', artId: need('removal'), taxRule: STANDARD_RATE },
+        // P3-2: a line stored with NO description → no cashTransLineDescr, and no fallback.
+        { nr: '4', lineId: 'L4', lineType: 'article', lineAmntInMinor: 7_500n as MinorUnits, lineAmntExMinor: 6_000n as MinorUnits, qnt: '1.000000', artId: need('bun'), taxRule: STANDARD_RATE },
       ],
-      transAmntInMinor: 13_000n as MinorUnits,
-      transAmntExMinor: 10_400n as MinorUnits,
+      transAmntInMinor: 20_500n as MinorUnits,
+      transAmntExMinor: 16_400n as MinorUnits,
       payments: [
-        { nr: '1', paymentType: asPaymentType('101'), saftPredefinedBasicId: '12001', amountMinor: 13_000n as MinorUnits, empId: '1002', label: 'Kontant' },
+        { nr: '1', paymentType: asPaymentType('101'), saftPredefinedBasicId: '12001', amountMinor: 20_500n as MinorUnits, empId: '1002', label: 'Kontant' },
       ],
     }),
   );
@@ -258,7 +260,13 @@ describe(`AC-16.35 — ctLine/cashTransLineDescr is the name sold (P3-2, J-44/J-
     }
     expect(checked).toBe(rows.length);
     const descrs = all(r, 'cashTransLineDescr').map((n) => n.text);
-    expect(descrs).toEqual(expect.arrayContaining(['TEST-ONLY Kaffe', 'TEST-ONLY Havremælk', 'Uden TEST-ONLY Løg']));
+    expect(descrs).toEqual(expect.arrayContaining(['TEST-ONLY Kaffe', 'TEST-ONLY Havremælk & "fløde" <stor>', 'Uden TEST-ONLY Løg']));
+    expect(xml).toContain('<cashTransLineDescr>TEST-ONLY Havremælk &amp; &quot;fløde&quot; &lt;stor&gt;</cashTransLineDescr>');
+    expect(rows.filter((row) => row.description === null).length).toBeGreaterThan(0);
+    // The NULL-description line (sale d1, nr 4): no element at all, never a fallback.
+    const d1 = all(r, 'cashtransaction').find((t) => t.children.some((l) => l.name === 'ctLine' && child(l, 'lineID') === 'L4'))!;
+    const bare = d1.children.find((l) => l.name === 'ctLine' && child(l, 'lineID') === 'L4')!;
+    expect(bare.children.map((c) => c.name)).not.toContain('cashTransLineDescr');
     const removal = all(r, 'ctLine').find((l) => child(l, 'artID') === need('removal'))!;
     expect(child(removal, 'cashTransLineDescr')).toBe('Uden TEST-ONLY Løg');
     const article = all(r, 'article').find((a) => child(a, 'artID') === need('removal'))!;
