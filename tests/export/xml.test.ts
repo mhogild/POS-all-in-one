@@ -327,6 +327,7 @@ function fullTransaction(): SaftDocCashTransaction {
         lineAmntIn: formatAmount(12500n),
         lineAmntEx: formatAmount(10000n),
         amntTp: 'C',
+        cashTransLineDescr: 'TEST-ONLY Rødgrød & "fløde" <stor>\r2 stk',
         vat: {
           vatCode: 'VAT2500',
           vatPerc: '25.000',
@@ -343,6 +344,7 @@ function fullTransaction(): SaftDocCashTransaction {
         lineAmntIn: formatAmount(0n),
         lineAmntEx: formatAmount(0n),
         amntTp: 'D',
+        cashTransLineDescr: undefined,
         vat: { vatCode: 'VAT0', vatAmnt: formatAmount(0n) },
       },
     ],
@@ -668,6 +670,43 @@ describe('serializeSaft — a fully populated TEST-ONLY document', () => {
 
   it('is deterministic', () => {
     expect(serialize(fullDoc())).toBe(xml);
+  });
+});
+
+describe('serializeSaft — ctLine/cashTransLineDescr (P3-2, AC-16.31/16.33)', () => {
+  const xml = serialize(fullDoc());
+  const lines = () => {
+    const tx = at(parseXml(xml).children, 0).children
+      .find((c) => c.name === 'company')!.children.find((c) => c.name === 'location')!
+      .children.find((c) => c.name === 'cashregister')!.children.find((c) => c.name === 'cashtransaction')!;
+    return tx.children.filter((c) => c.name === 'ctLine');
+  };
+
+  it('is escaped on the wire and round-trips æ ø & " < and CR (as &#13;, J-9)', () => {
+    expect(xml).toContain('<cashTransLineDescr>TEST-ONLY Rødgrød &amp; &quot;fløde&quot; &lt;stor&gt;&#13;2 stk</cashTransLineDescr>');
+    expect(xml).not.toContain('\r');
+    expect(lines()[0]!.children.find((c) => c.name === 'cashTransLineDescr')?.text).toBe('TEST-ONLY Rødgrød & "fløde" <stor>\r2 stk');
+  });
+
+  it('sits after amntTp and before vat (XSD: before lineDate); an undefined one is not written', () => {
+    const [first, second] = lines();
+    const names = first!.children.map((c) => c.name);
+    expect(names.slice(names.indexOf('amntTp'), names.indexOf('amntTp') + 3)).toEqual(['amntTp', 'cashTransLineDescr', 'vat']);
+    expect(second!.children.map((c) => c.name)).not.toContain('cashTransLineDescr');
+  });
+
+  it('AC-16.32: without it, the bytes are the same document minus exactly that one element line', () => {
+    const without = serialize(variant((d) => { d.company.locations[0].cashregisters[0].cashtransactions[0].ctLines[0].cashTransLineDescr = undefined; }));
+    // The first occurrence is transaction [0]'s line [0], the one cleared above.
+    const minusOne = xml.replace(/^ *<cashTransLineDescr>[^\n]*\n/m, '');
+    expect(minusOne).not.toBe(xml);
+    expect(without).toBe(minusOne);
+  });
+
+  it('is String9999: 9999 characters pass, 10000 are LENGTH_EXCEEDED', () => {
+    const set = (v: string) => variant((d) => { d.company.locations[0].cashregisters[0].cashtransactions[0].ctLines[0].cashTransLineDescr = v; });
+    expect(() => serialize(set('æ'.repeat(9999)))).not.toThrow();
+    expectRefusal(() => serialize(set('æ'.repeat(10000))), 'LENGTH_EXCEEDED');
   });
 });
 
