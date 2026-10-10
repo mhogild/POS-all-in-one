@@ -15,7 +15,7 @@ export function acceptId(value: unknown, field: string): string {
   return value.toLowerCase();
 }
 
-export function acceptBusinessDate(value: unknown): string {
+export function acceptBusinessDate(value: unknown, field = 'businessDate'): string {
   const match = typeof value === 'string' ? ISO_DATE.exec(value) : null;
   if (match !== null) {
     const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
@@ -25,5 +25,5 @@ export function acceptBusinessDate(value: unknown): string {
       return value as string;
     }
   }
-  throw new ZReportError('invalid-business-date', 'businessDate is not a real YYYY-MM-DD calendar date.');
+  throw new ZReportError('invalid-business-date', `${field} is not a real YYYY-MM-DD calendar date.`);
 }

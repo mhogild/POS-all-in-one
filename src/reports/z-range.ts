@@ -61,8 +61,8 @@ function businessDates(fromDate: string, toDate: string): string[] {
 export async function computeZReportRange(db: DbDriver, query: ZReportRangeQuery): Promise<ZReportRange> {
   const companyId = acceptId(query?.companyId, 'companyId');
   const cashRegisterId = acceptId(query?.cashRegisterId, 'cashRegisterId');
-  const fromDate = acceptBusinessDate(query?.fromDate);
-  const toDate = acceptBusinessDate(query?.toDate);
+  const fromDate = acceptBusinessDate(query?.fromDate, 'fromDate');
+  const toDate = acceptBusinessDate(query?.toDate, 'toDate');
   const dates = businessDates(fromDate, toDate);
   const days: ZReportCore[] = [];
   for (const businessDate of dates) {
@@ -80,7 +80,7 @@ export function formatZRangeSummary(range: ZReportRange): string {
   if ((range.provisional as unknown) !== true || (range.contentVersion as unknown) !== 1) {
     throw new ZReportError('unsupported-content-version', 'a range renders only when provisional, contentVersion 1.');
   }
-  if (range.days.length === 0) return `﻿${Z_SUMMARY_COLUMNS.join(';')}\r\n`; // header only
+  if (range.days.length === 0) return `\uFEFF${Z_SUMMARY_COLUMNS.join(';')}\r\n`; // header only
   return range.days
     .map((day, i) => {
       const block = formatZDaySummary(day);

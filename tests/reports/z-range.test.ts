@@ -61,12 +61,12 @@ describe('computeZReportRange / formatZRangeSummary', () => {
     }
 
     const csv = formatZRangeSummary(range);
-    expect(csv.startsWith(`﻿${HEADER}\r\n`)).toBe(true);
+    expect(csv.startsWith(`\uFEFF${HEADER}\r\n`)).toBe(true);
     expect(csv.split(HEADER)).toHaveLength(2); // exactly one header
-    expect(csv.split('﻿')).toHaveLength(2); // exactly one BOM
+    expect(csv.split('\uFEFF')).toHaveLength(2); // exactly one BOM
     expect(csv.match(/^META;[^;]*;[^;]*;;;format=/gm)).toHaveLength(3); // every day opens its own block
-    const bodies = range.days.map((d) => formatZDaySummary(d).slice(`﻿${HEADER}\r\n`.length));
-    expect(csv).toBe(`﻿${HEADER}\r\n${bodies.join('')}`);
+    const bodies = range.days.map((d) => formatZDaySummary(d).slice(`\uFEFF${HEADER}\r\n`.length));
+    expect(csv).toBe(`\uFEFF${HEADER}\r\n${bodies.join('')}`);
 
     const one = await computeZReportRange(db, Q('2026-06-01', '2026-06-01'));
     expect(one.days).toHaveLength(1);
@@ -106,6 +106,17 @@ describe('computeZReportRange / formatZRangeSummary', () => {
     const error = await computeZReportRange(spy.db, Q(from, to)).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ZReportError);
     expect(error).toMatchObject({ code });
+    expect(spy.queries()).toBe(0);
+  });
+
+  it('AC-Z.18: a bad bound names the field it came from; Z-1 still says businessDate', async () => {
+    const spy = emptyDriver();
+    await expect(computeZReportRange(spy.db, Q('2026-02-30', '2026-03-02')))
+      .rejects.toThrow('z-report: fromDate is not a real YYYY-MM-DD calendar date. [invalid-business-date]');
+    await expect(computeZReportRange(spy.db, Q('2026-02-01', '2026-02-30')))
+      .rejects.toThrow('z-report: toDate is not a real YYYY-MM-DD calendar date. [invalid-business-date]');
+    await expect(computeZReportCore(spy.db, { ...Q('', ''), businessDate: '2026-02-30' }))
+      .rejects.toThrow('z-report: businessDate is not a real YYYY-MM-DD calendar date. [invalid-business-date]');
     expect(spy.queries()).toBe(0);
   });
 
