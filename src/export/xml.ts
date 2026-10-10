@@ -45,7 +45,7 @@ export const SAFT_NAMESPACE = 'urn:StandardAuditFile-Taxation-CashRegister:DK';
 /** The XSD simple types the writer emits — the `type` attribute exactly as the XSD spells it. */
 export type SaftLeafType =
   | 'IdentificationString36'
-  | 'String9' | 'String20' | 'String50' | 'String100' | 'String999'
+  | 'String9' | 'String20' | 'String50' | 'String100' | 'String999' | 'String9999'
   | 'Countrycode' | 'Currencycode' | 'Debitcredittype' | 'Flag'
   | 'Amount2decimals' | 'Amount6decimals' | 'Decimal8' | 'Nonnegativeinteger3'
   | 'xsd:date' | 'xsd:time' | 'xsd:string';
@@ -123,6 +123,8 @@ const CT_LINE = group('ctLine', 'ctLines', '0..U', [
   leaf('lineAmntIn', 'Amount2decimals'),
   leaf('lineAmntEx', 'Amount2decimals'),
   leaf('amntTp', 'Debitcredittype'),
+  // XSD:919, after lineAmntInAccID and before lineDate (neither modelled), so before vat (A10, J-44).
+  opt('cashTransLineDescr', 'String9999'),
   // ctLine/vat — XSD:926-948. vatCode is always emitted (stricter than XSD; AC-16.6, D-208).
   group('vat', 'vat', '0..1', [
     leaf('vatCode', 'String20'),
@@ -282,6 +284,7 @@ const MAX_LENGTH: Partial<Record<SaftLeafType, number>> = {
   String50: 50,
   String100: 100,
   String999: 999,
+  String9999: 9999,
 };
 
 /** XSD `totalDigits` / `fractionDigits` per decimal type. */

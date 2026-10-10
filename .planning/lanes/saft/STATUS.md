@@ -1,13 +1,19 @@
 # STATUS — lane `saft`
 
 ## Now
-**Phase 2 at exit: S-U-6 READY (`0008`, below); S-U-A and A-U-1 merged. CI is blocked by GitHub billing (B-saft-3).** After S-U-6 lands, only S-U-5 (employee names, item 5) remains → lane stops at phase-2 exit.
-- **A-U-1** articles adapter — **merged** (`main` `e08a66d`) — `lane/saft-au1` off `origin/main` `29caa5b`; PLAN §6.2, D-309. No schema, no contract bump. Integrates first.
-- **S-U-6** `saft_event_type` NOT NULL — **READY at `d020921`** (below) — `lane/saft-su6` off `origin/main` `29caa5b`; PLAN §6.3, D-310. Migration `0007`, contract 1.11.0. Integrates alone, after A-U-1.
-- Unit branches carry no `.planning/` edits (R-9); own `npm ci` per worktree (R-10); one local test process at a time via a shared `mkdir` lock.
-- Left queued: **S-U-5** employee names (item 5). Dropped: S-U-4 (D-301).
+**Phase 3 running (2026-10-10, BRIEF-PHASE3, D-227 build bias; outage mode R-4a — CI blocked by billing).**
+`main` `ae2360f` merged into `lane/saft` (`07df0ef`). PLAN §6.4 (`482fa1c`, J-40…J-47) + plan-check amendments §6.4.6 A1–A10 (`e6c3a36`, D-313).
+- **P3-1 `nr`-continuity refusal** — **READY** (`93a8c90`, see below).
+- **P3-2 `cashTransLineDescr`** — **READY** (`a85b52f`, see below).
+- **Phase-3 units 1–3 all READY (2026-10-10).** Unit 4 (S-U-5) waits for `staff`'s employee schema on `main`; the lane idles until then or until the driver asks for merge-time work.
+- **Deferred nits (later unit):** P3-1 review nits 3 (`nr-continuity.test.ts:123` regex) and 4 (falsifier note); Z-1 nit on the `signedFromText` error code name; the Z-1 CONTRACT.md API entry if the driver wants it before merge.
+- **Z-1 Z-report core (item 7 groundwork)** (`lane/saft-z1`) — SPEC+PLAN `1db437f`, review READY-WITH-AMENDMENTS → §9 ZA-1…ZA-6 (`9239d0a`); D-314 answers D-110; **READY** (`0788545`, see below). New advisor questions S5-11…S5-14 (`.planning/z-report/PLAN.md`) — to be added to B-saft-1.
+- **S-U-5** — waits for lane `staff`'s employee schema on `main`.
+- **SAF-T state, honestly:** the writer produces a gate-A/B-valid file **only with TEST-ONLY fixtures**. In production it still returns named gaps: F-6 employees (S-U-5/item 5), `PAYMENT_PREDEFINED` (advisor, D-304), `SOFTWARE_COMPANY_NAME` (the human). Not GA-ready.
+- Decisions: D-300…D-312 so far; phase 3 continues at D-313 (range ends D-349).
 
 ## Done
+- **S-U-6** (phase 2) — `lane/saft-su6`, READY head `d020921` (CI `37979733861` green both legs, the last real CI); tip `3860458` local PGlite: tests/db 180 passed / 6 skipped, tests/export 457 passed / 9 skipped (2026-10-09). Merged to `main` `2e71032` under outage mode — **combination PG17-unproven** (D-224/D-225). D-310…D-312.
 - **A-U-1** (phase 2) — `lane/saft-au1` `04d3ad1` (CI `37227260769`); merged to `main` `e08a66d` (integration CI `37228344528`). D-309.
 - **S-U-A** (phase 2) — `lane/saft-sua` `7e4ed6f` (CI `37219321096`); merged to `main` `29caa5b` (integration CI `37221356821`). D-301…D-308.
 - **Landed on `main` `7a7f948` (batch-2):** U-1 harness (`ecd7462`) + U-2a export stub (`c9ac595`). Merged `main` into `lane/saft` and `lane/saft-u2d` (`1bee1ab`: tsc clean, `tests/export/` 283 passed / 3 skipped locally, PGlite).
@@ -29,17 +35,58 @@
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
-- **S-U-6 · `journal_event.saft_event_type` NOT NULL — migration `0008_journal_event_saft_event_type_not_null.sql`, contract 1.11.0** — **integrates alone**. Also carries D-312 (removal-option `artDesc = 'Uden <name>'`: doc + E2E test, no catalogue change).
-  - Unit branch **`lane/saft-su6`**, READY head **`d020921`** (contains `main` `765d6b3` = U-C7; renumbered `0007`→`0008` in-lane). No `.planning/` edits of its own (R-9).
-  - Planning head: **`lane/saft`** at the commit carrying this line (PLAN §6.3, D-310, D-311, D-312).
-  - CI **`37979733861`** on `d020921`: success — PGlite 86/86 files; **Postgres 17 as `pos_app` 86/86**; `migration-saft-event-type` 11/11 and `end-to-end-catalogue-articles` 9/9 on both legs; gate B EXECUTED on both legs on all three files (E2E, DB-master-data, catalogue-articles), `violations=0`, `networkAttempts=[]`.
-  - **Branch tip `3860458`** = `d020921` + a conflict-free merge of `main` `5de7743` (U-C6) that changes nothing under `db/`, `docs/`, `src/{export,journal,contract}`, `tests/{db,export,compliance}`. Its CI run `37983008870` **never started — GitHub billing (B-saft-3)** — so `3860458` is **unproven**; integrate from `d020921` (your integrate branch merges `main` anyway) or from the tip once CI runs.
-  - Review: r1 APPROVE-WITH-NITS → r2 APPROVE (`35a6fb4`) → r3 APPROVE (merge `f8c1901`) → **r4 APPROVE on `d020921`** (merge of U-C7, renumber — migration body byte-identical, all `0008` sites, `8n` counts — and D-312's test, which sells a real removal option through catalogue's services).
-  - Verify: **PASS** on `e2bbfd9` (PGlite: fresh + clean-upgrade migrate; dirty upgrade refused, row untouched, nothing backfilled; NULL insert → 23502; omitted field fails tsc; export → gate A valid). Later deltas (test lexer, ERD comma, merges of `main`, renumber, D-312 test + doc) are review-approved and CI-green, not re-smoke-tested.
-  - Local note: ~21 `tests/catalogue` files hit the 300 s cap on this loaded machine and ran only in CI (green above).
-  - **Real-database note (S-4, D-310):** a deployed DB holding a NULL `saft_event_type` makes this migration refuse; filling it would rewrite journal data — that stops for the human.
+- **P3-1 `nr`-continuity refusal** — branch `lane/saft-nr` head **`93a8c90`** (pushed; one commit on `main` `ae2360f`). Decisions/PLAN on `lane/saft` (PLAN §6.4 + §6.4.6, D-313; this head of `lane/saft` carries them).
+  - **CI: blocked by billing — local PGlite green on `93a8c90`; no real CI on this head.** **PG17-unproven** (R-4a, D-224).
+    - Coder: tsc 0, lint 0; assemble + contract 110 passed; nr-continuity 5/0; the three end-to-end files 41/0, with gate B executed in a local Windows venv.
+    - Verifier: nr-continuity + end-to-end 24 passed / 0 skipped, gate B executed (`networkAttempts=[]`).
+  - **Review:** `agent-team:code-reviewer` **APPROVE**, 1 round. Deferred nits:
+    - (3) `nr-continuity.test.ts:123` regex also matches line/payment `<nr>`;
+    - (4) a one-line note that the falsifier uses 1→3, not 1,2,4.
+    - Nit 5 fixed on `lane/saft` (`6b59b53`).
+  - **Verify:** `agent-team:verifier` **PASS**, all 4 steps:
+    - Default scope → gates A + B pass.
+    - `includeTraining:false` → `NR_NOT_CONTINUOUS` `nr 1 → 3`.
+    - Bypassed hole → gate B `NOT_CONTINOUS_NUMBERING`. AC-16.25's gate-B leg is now proven locally.
+    - AC-16.29: normalised sha256 of the 3 end-to-end exports is identical at `ae2360f` and `93a8c90`. Normalised = signature, certificateData, catalogue artIDs.
+  - **Not proven:** PG17; a hash-checked gate-B install (the lock pins manylinux wheels); a real OCES3 certificate.
+  - **Contract:** widens `SaftRefusalRule` with `NR_NOT_CONTINUOUS` plus an exhaustive pin. Proposed **1.12.0**, numbered at merge.
+  - **Merge note:** `lane/saft-linedescr` (P3-2) conflicts with this unit only in `docs/CONTRACT.md` (both append a changelog block). Keep both, P3-1's first.
+
+- **P3-2 `ctLine/cashTransLineDescr`** — branch `lane/saft-linedescr` head **`a85b52f`** (pushed; 2 commits on `main` `ae2360f`: `89d5717` + review fixes). PLAN §6.4 J-44…J-47 + A2/A8/A10, D-315 and D-316 (correction) on `lane/saft`.
+  - **CI: blocked by billing — local PGlite green on `a85b52f`; no real CI on this head.** **PG17-unproven** (R-4a).
+    - Coder: tsc 0, lint 0; assemble 76/0, xml 180/0, read 28/0, contract 22/0; e2e 19/0, e2e-db-master 13/0, e2e-catalogue 10/0. Gate B executed (local Windows venv).
+  - **Review:** `agent-team:code-reviewer` APPROVE-WITH-FIXES → diff-only pass: findings 2–4 **CLOSED**; finding 1 → D-315.
+  - **Verify:** `agent-team:verifier` **PASS**.
+    - Real-DB catalogue path: every line's `cashTransLineDescr` equals the stored sold description (multiset match, 12 lines).
+    - `&`/`"`/`<` are escaped on the wire. 'Uden …' carries through. A NULL line has no element and no artDesc fallback.
+    - Order is `amntTp, cashTransLineDescr, vat`. `artDesc` is the current name, so it differs from the sold text after a rename.
+    - Gate A is valid; gate B passes with `networkAttempts=[]` (only allow-listed certificate rows are non-OK). Targeted files 190/0.
+  - **Not proven:** PG17; a hash-checked gate-B install; a real certificate; CR `&#13;` end-to-end, which the sale path makes unreachable (`render.ts:743`, D-316).
+  - **Contract:** widens the frozen U-2a seam types (`SaftSourceLine.description`, `SaftDocCtLine.cashTransLineDescr`) and adds the new emitted element. Version numbered at merge; proposed together with P3-1 or the next minor.
+  - **Merge:**
+    - With P3-1, the only conflict is `docs/CONTRACT.md` (keep both changelog blocks, P3-1 first). `types.ts` and `assemble.ts` merge cleanly per `git merge-tree`, but `tsc` on the merged head is unproven until it is built.
+    - **The 3 end-to-end export baselines move** (fixtures carry descriptions, D-315).
+
+- **Z-1 Z-report core (item 7 groundwork)** — branch `lane/saft-z1` head **`0788545`** (pushed; 2 commits on `main` `ae2360f`: `1e1420e` + review fixes). SPEC/PLAN `.planning/z-report/` (J-48…J-55, §9 ZA-1…ZA-6), D-314 (answers D-110) on `lane/saft`.
+  - **Files:** `src/reports/z-report.ts`, `src/reports/index.ts`, `tests/reports/z-report-core.test.ts`. No migration, no route, no UI. `recordCorrection` is called from tests only (D-107).
+  - **CI: blocked by billing. Local PGlite green on `0788545`; no real CI on this head.** **PG17-unproven** (R-4a).
+    - Coder: tsc 0, lint 0; z-report-core 18/0; import-boundary 42/0.
+  - **Review:** `agent-team:code-reviewer`, APPROVE-WITH-FIXES, then diff-only pass: all 6 findings **CLOSED**.
+    - Fixed: 1 major (company-isolation test), 2 minor (line `amnt_tp`; signed net type), 3 nits.
+  - **Verify:** `agent-team:verifier` **PASS**, 12/12, on its own PGlite script through `finaliseSale`/`recordCorrection`.
+    - Counts, totals, tenders and VAT per rate all match the hand computation.
+    - Training and voided rows are separate. Other register, other date and wrong company are excluded.
+    - All four refusals fire.
+  - **Not proven / known limits:**
+    - PG17.
+    - Wrong-company isolation is proven by a foreign-id query, not by seeding a second company. The register uuid also separates companies.
+    - The `needs-a-root-driver` refusal only detects a transaction *handle*. A root driver with a transaction open elsewhere is not detected (documented; same pattern as `recordCorrection`).
+  - **Contract:** new public reports API. CONTRACT.md entry and version (proposed next minor) are numbered at merge, by the driver or a follow-up doc unit.
+  - **Content flagged `provisional: true`:** advisor questions S5-11…S5-14 open (see B-saft-1).
+  - **Merge:** no files are shared with P3-1/P3-2.
 
 ## For the driver
+- **When CI returns (B-saft-3):** re-run CI on `main` and confirm on the Postgres leg as `pos_app`: `migration-saft-event-type` (0008 refusal + 23502), `end-to-end-catalogue-articles` (incl. D-312's removal option), and gate B on all three files. Until then S-U-6-on-`main` is PG17-unproven, not passed.
 - **At S-U-A's integration:** `CLAUDE.md` *Current state* still says "Contract **v1.9.0**, migrations through `0005`" — becomes 1.10.0 / `0006` (or the renumbered file). Review nit 3.
 - **Phase 2 — S-U-A (when READY) integrates alone:** migration `0006_saft_master_data` (renumber if catalogue takes 0006 first; renumber sites in PLAN §6.1.5) and a **contract bump to 1.10.0** — `company` is a CONTRACT §3 table, and `SaftMasterData.company.taxRegistrationCountry` becomes optional (J-22) and `productionMasterData` takes the export window (J-26). Both are contract widenings.
 - **Proposed ROADMAP/RUN entry (J-15, reviewer condition):** "SAF-T: a `nr`-continuity refusal (whole-CVR, v1.0.9 `variables_value_test.py:233-291`) must land before item 13 (offline tills) or before any non-default export scope is exposed."
@@ -100,7 +147,13 @@ S5-1 (sale→11001; corrections→11009 vs 11013/11006), S5-2 (event mapping; a 
 code), S5-3 (may events with no operator use a "system" employee? default: no — they are reported as
 gaps), S5-4 (is v1.5.3 or v2.0 of the technical description in force — D-112), S5-5 (one export =
 whole CVR incl. training and voided sales?), S5-6 (`standardVatCode` `0` covers both exempt and
-zero-rated — acceptable?), S5-7 (does a zero-total sale need a `payment` element? today gap `NO_PAYMENT`, J-14), S5-8 (with training/voided excluded, a filtered sale's finalised event blocks the export — J-11). S5-9 (phase 2, J-21: re-exporting an old window shows the company/location address that is current *today*, not the one valid then — acceptable, or must address history be kept?). S5-10 (phase 2, D-309: an article's `artDesc` is its *current* catalogue description, not the name at sale time — acceptable? Since catalogue U-C7/D-379 a removal option exports as `'Uden <name>'`, the same text as the receipt — D-312).
+zero-rated — acceptable?), S5-7 (does a zero-total sale need a `payment` element? today gap `NO_PAYMENT`, J-14), S5-8 (with training/voided excluded, a filtered sale's finalised event blocks the export — J-11). S5-9 (phase 2, J-21: re-exporting an old window shows the company/location address that is current *today*, not the one valid then — acceptable, or must address history be kept?). S5-10 (phase 2, D-309: an article's `artDesc` is its *current* catalogue description, not the name at sale time — acceptable? Since catalogue U-C7/D-379 a removal option exports as `'Uden <name>'`, the same text as the receipt — D-312). **Phase 3 — Z-report (item 7 groundwork, D-314; content flagged provisional until answered):**
+- S5-11: Does a Z's "receipts issued" count (`reportReceiptNum`) include return and correction receipts? Is a full cancellation (storno) a return, a void, or a correction? Under § 64 nr. 5, does the transaction count include corrections (D-110)?
+- S5-12: Are payment and VAT totals gross sales or net of returns? Which figure is "gross revenue excluding returns"?
+- S5-13: Is our `void_transaction` the authority's "non-completed cash sale"? How does a voided correction count? Does training win over void when a row is both?
+- S5-14: Does a Z cover the calendar day, or the period since the previous Z for a register trading past midnight?
+
+Phase 3 SAF-T: if a period export is refused because a date window cut between two registers near midnight (D-313), is choosing period boundaries by `nr` acceptable? That is item 13's question, noted here only.
 **On yes:** nothing changes until the advisor answers; then we edit the table. **On no:** tell us
 which reading to use instead.
 **Kept moving meanwhile:** harness and writer build against the injected table.
