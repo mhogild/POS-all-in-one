@@ -9,7 +9,9 @@
  *   - SELECT-only, through `appendOnly(db)`; passes `lint:append-only`. Migration 0003's triggers
  *     refuse journal DML anyway; the guard makes a mistake here fail before it reaches them.
  *   - **Never SELECTs `employee.name`** (PII, `0001_event_core.sql:71`; D-196, D-201). Employees are
- *     `emp_id` only. `tests/export/read.test.ts` asserts the key set and reads every statement.
+ *     `emp_id` only here. `tests/export/read.test.ts` asserts the key set and reads every statement.
+ *     The names (`first_name`/`sur_name`) and entry instant are master data, read separately by
+ *     `productionMasterData` through `./employees.ts` (S-U-5, PLAN §6.5 J-71, SA-3).
  *   - `trans_date` / `trans_time` are read as stored text (`::text`) — they are signed bytes and are
  *     never round-tripped through a JS `Date`.
  *   - Amounts stay `bigint` minor units.

@@ -12,17 +12,21 @@
  * | `accounting_period` overlapping the window    | `periods`                                     | zero rows   |
  * | `saft_basic` (basic types 05 / 12)            | `basicDesc.lineType` / `basicDesc.paymentType`| zero rows   |
  * | `listArticles` (catalogue barrel)             | `articles` (artID → article)                  | zero rows   |
+ * | `employee` (`0009`, via `./employees`)         | `employees` (empID → employee)                | zero rows   |
  *
- * Everything else stays ABSENT and `assembleSaft` reports it as a named gap: `employees` (F-6, item 5),
- * `vatDesc` (optional element). There are **no defaults**
+ * Everything else stays ABSENT and `assembleSaft` reports it as a named gap: `vatDesc` (optional element).
+ * A referenced `empID` with no row here is still gap F-6 (fail-closed). There are **no defaults**
  * here (D-192): a value invented here would reach Skattestyrelsen as a fact. An optional XSD child
  * whose column is NULL is omitted, never `''`.
  *
  * - `software` is passed through exactly as the caller gave it. `softwareCompanyName` is the human's
  *   fact (D-195): when the caller has none it stays absent, and becomes gap `SOFTWARE_COMPANY_NAME`.
- * - **The employee table is never read** (PII, `0001_event_core.sql:71`; D-196, D-201), and nothing
- *   here derives a `firstName`/`surName`. `employees` stays absent, so F-6 is reported.
- *   `tests/export/production-gaps.test.ts` spies every SQL text this function issues.
+ * - **Employees (S-U-5, PLAN §6.5 J-71…J-77 / SA-1…SA-6)** come from `readSaftEmployees`
+ *   (`./employees.ts`): ONE narrow SELECT of `emp_id`, `first_name`, `sur_name`, `created_at` — never
+ *   `role`, `deactivated_at` or `name` (PII minimisation, D-196; `name` is deprecated, D-454). Names
+ *   are verbatim, never derived; deactivated employees are included (J-75); only referenced ones reach
+ *   the file (the assembler, D-196). `tests/export/production-gaps.test.ts` and
+ *   `production-employees.test.ts` spy every SQL text this function issues (AC-16.42).
  * - The company query confirms that the company exists, so a mistyped id fails here by name rather
  *   than yielding master data for nobody.
  * - The fiscal year is the ONE declared row whose `[start_date, end_date]` contains the whole request
@@ -33,6 +37,8 @@
  *   (J-21; advisor question S5-9).
  * - It opens no transaction of its own: master data is read outside `exportSaft`'s `REPEATABLE READ`
  *   (residue, negligible for operator-entered data, PLAN §6.1.3).
+ *   An employee inserted between this read and the snapshot is a referenced `empID` with no detail:
+ *   gap F-6, fail-closed (SA-1).
  *
  * - Articles (A-U-1, PLAN §6.2 J-28…J-33 / D-309) come from the catalogue's PUBLIC barrel
  *   (`listArticles(appendOnly(db), companyId)`); this directory holds no catalogue SQL of its own. The map
@@ -51,6 +57,7 @@ import { listArticles, type ArticleRow } from '../catalogue';
 import { copenhagenRendering } from '../core/finalise';
 import type { Db } from '../db/port';
 import { appendOnly } from '../journal/append-only';
+import { readSaftEmployees } from './employees';
 import type {
   SaftAddress,
   SaftArticle,
@@ -192,6 +199,9 @@ export async function productionMasterData(
   // Through the catalogue's own reader (J-28): every article, archived and superseded included (J-29).
   const articles = toSaftArticles(await listArticles(read, companyId));
 
+  // Every employee of the company, deactivated included (J-75); the assembler emits the referenced ones.
+  const employees = await readSaftEmployees(read, companyId);
+
   // ── compose: every field present only when the DB holds it ──────────────────────────────────────
   const country = companyRow.tax_registration_country;
   const company =
@@ -237,6 +247,7 @@ export async function productionMasterData(
     ...(periods.length > 0 ? { periods } : {}),
     ...(company !== undefined ? { company } : {}),
     ...(locationAddresses.size > 0 ? { locationAddresses } : {}),
+    ...(employees.size > 0 ? { employees } : {}),
     ...(articles.size > 0 ? { articles } : {}),
     ...(basicRows.length > 0 ? { basicDesc: { lineType, paymentType } } : {}),
   };
