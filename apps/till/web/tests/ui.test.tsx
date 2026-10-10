@@ -94,11 +94,11 @@ describe('basket', () => {
     expect(total()).toBe('0,00 kr');
   });
 
-  it('has no tender, void, refund, discount or employee control (U-K4b / D-107 / item 5)', async () => {
+  it('has no void, refund, discount or employee control (D-107 / item 5)', async () => {
     await mount();
     await tap(tile('Cola'));
     const labels = screen.getAllByRole('button').map((b) => `${b.textContent} ${b.getAttribute('aria-label') ?? ''}`);
-    expect(labels.filter((l) => /annull|refus|retur|rabat|void|medarbejder|log ind|kort|kontant/i.test(l))).toEqual([]);
+    expect(labels.filter((l) => /annull|refus|retur|rabat|void|medarbejder|log ind/i.test(l))).toEqual([]);
   });
 
   it('S4: a commit that lands after Annullér does not close the sheet opened since', async () => {

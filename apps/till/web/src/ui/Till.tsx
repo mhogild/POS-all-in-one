@@ -2,12 +2,14 @@
 // and the basket. Layout and classes are the prototype's (D-408); every price shown for the order
 // comes from TillApi. Tender, finalise, the locked state and the receipt are U-K4b.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ApiErrorDto, OrderDto, TillApi, TillProductDto, TillViewDto } from '../../../shared/api';
+import type { ApiErrorDto, OrderDto, TenderDto, TillApi, TillProductDto, TillViewDto } from '../../../shared/api';
 import { COPY } from '../copy';
 import { Basket } from './Basket';
+import { FinalBlock, FinalHead, Receipt } from './Final';
 import { breakable, categoryStyle, formatKr } from './parts';
 import { Sheet } from './Sheet';
 import * as S from './sheet-model';
+import { NO_TENDER, TenderPanel, type TenderState } from './Tender';
 
 const TOAST_MS = 2500;
 type Toast = { text: string; nonce: number };
@@ -30,6 +32,8 @@ export function Till({ api }: { api: TillApi }) {
     return () => window.clearTimeout(h);
   }, [shake]);
   const [busy, setBusy] = useState(false);
+  const [tender, setTender] = useState<TenderState>(NO_TENDER);
+  const [paidWith, setPaidWith] = useState<'cash' | 'card' | null>(null);
   const inFlight = useRef(false); // the synchronous guard; `busy` is its rendered twin
   const opener = useRef<HTMLElement | null>(null);
   const nonce = useRef(0);
@@ -63,20 +67,38 @@ export function Till({ api }: { api: TillApi }) {
 
   const say = (text: string) => setToast({ text, nonce: ++nonce.current });
 
-  /** One API call at a time; a refusal is shown as the service's own Danish text. */
-  const run = async (fn: () => Promise<OrderDto>): Promise<boolean> => {
-    if (inFlight.current) return false;
+  /** One API call at a time (AC-7: a double tap sends one). A refusal shows the service's own Danish text. */
+  const call = async <T,>(fn: () => Promise<T>, refusal = (e: ApiErrorDto) => e.messageDa): Promise<T | null> => {
+    if (inFlight.current) return null;
     inFlight.current = true;
     setBusy(true);
     try {
-      setOrder(await fn());
-      return true;
+      return await fn();
     } catch (e) {
-      say(isApiError(e) ? e.messageDa : COPY.genericError);
-      return false;
+      say(isApiError(e) ? refusal(e) : COPY.genericError);
+      return null;
     } finally {
       inFlight.current = false;
       setBusy(false);
+    }
+  };
+  const run = async (fn: () => Promise<OrderDto>): Promise<boolean> => {
+    const o = await call(fn);
+    if (o) setOrder(o);
+    return o !== null;
+  };
+
+  const finalise = async (t: TenderDto) => {
+    // R-6: a refusal after the terminal approved the card leaves money taken and no sale; say so.
+    const r = await call(() => api.finalise(t), (e) => (e.code === 'FINALISE_REFUSED' && t.method === 'card-manual' ? COPY.finaliseRefusedCard : e.messageDa));
+    if (!r) return;
+    setOrder(r.order);
+    if (r.status === 'declined') {
+      say(r.reasonDa);
+      setTender((cur) => ({ ...cur, approved: false }));
+    } else {
+      setPaidWith(t.method === 'cash' ? 'cash' : 'card');
+      setTender(NO_TENDER);
     }
   };
 
@@ -107,7 +129,9 @@ export function Till({ api }: { api: TillApi }) {
   const { view } = load;
   const products = new Map(view.categories.flatMap((c) => c.products.map((p) => [p.productId, p] as const)));
   const catIndex = new Map(view.categories.map((c, i) => [c.categoryId, i]));
+  const sale = order.status === 'finalised' ? order.sale : null; // D-a12: locked until "Næste ordre"
   const tapTile = (p: TillProductDto, el: HTMLElement) => {
+    if (sale) return say(COPY.toastFinalisedGrid);
     if (sheetOpen) return blocked();
     if (p.available && (p.axes.length > 0 || p.modifierGroups.length > 0)) {
       opener.current = el;
@@ -119,6 +143,7 @@ export function Till({ api }: { api: TillApi }) {
   };
 
   const tapLine = (orderLineId: string, el: HTMLElement) => {
+    if (sale) return say(COPY.toastLockedLine(sale.nr));
     if (sheetOpen) return blocked();
     const line = order.lines.find((l) => l.orderLineId === orderLineId);
     const p = line && products.get(line.productId);
@@ -130,12 +155,12 @@ export function Till({ api }: { api: TillApi }) {
   };
 
   return (
-    <div className="till">
+    <div className={`till${sale ? ' final' : ''}`}>
       <header className="topbar">
         <h1 className="brand-name">{COPY.tillName}</h1>
       </header>
       <main className="till-main">
-        <nav className={`tabs${sheetOpen ? ' locked' : ''}`} aria-label={COPY.categories}>
+        <nav className={`tabs${sheetOpen || sale ? ' locked' : ''}`} aria-label={COPY.categories}>
           {view.categories.map((c, i) => (
             <button
               key={c.categoryId}
@@ -143,22 +168,22 @@ export function Till({ api }: { api: TillApi }) {
               className={`tab${i === cat ? ' on' : ''}`}
               style={categoryStyle(i)}
               aria-pressed={i === cat}
-              aria-disabled={sheetOpen}
-              onClick={() => (sheetOpen ? blocked() : setCat(i))}
+              aria-disabled={sheetOpen || sale !== null}
+              onClick={() => (sale ? say(COPY.toastFinalisedGrid) : sheetOpen ? blocked() : setCat(i))}
             >
               {c.shortLabel ?? c.name}
             </button>
           ))}
         </nav>
 
-        <section className={`grid${sheetOpen ? ' locked' : ''}`} aria-label={COPY.products}>
+        <section className={`grid${sheetOpen || sale ? ' locked' : ''}`} aria-label={COPY.products}>
           {(view.categories[cat]?.products ?? []).map((p) => (
             <button
               key={p.productId}
               type="button"
               className="tile"
               style={categoryStyle(cat)}
-              aria-disabled={sheetOpen || !p.available}
+              aria-disabled={sheetOpen || sale !== null || !p.available}
               data-testid="tile"
               onClick={(e) => tapTile(p, e.currentTarget)}
             >
@@ -169,7 +194,9 @@ export function Till({ api }: { api: TillApi }) {
         </section>
 
         <section className="column" aria-label={COPY.options}>
-          {sheet ? (
+          {sale ? (
+            <Receipt text={sale.receiptText} />
+          ) : sheet ? (
             <Sheet
               product={products.get(sheet.productId)!}
               state={sheet}
@@ -204,7 +231,38 @@ export function Till({ api }: { api: TillApi }) {
           )}
         </section>
 
-        <Basket order={order} sheet={sheet} catIndex={catIndex} products={products} onLine={tapLine} onClear={() => (sheetOpen ? blocked() : void run(() => api.clear()))} />
+        <Basket
+          order={order}
+          sheet={sheet}
+          catIndex={catIndex}
+          products={products}
+          head={sale ? <FinalHead sale={sale} /> : null}
+          onLine={tapLine}
+          onClear={() => (sheetOpen ? blocked() : void run(() => api.clear()))}
+        >
+          {sale ? (
+            <FinalBlock
+              sale={sale}
+              paidWith={paidWith}
+              busy={busy}
+              onNext={async () => {
+                if (await run(() => api.next())) setPaidWith(null);
+              }}
+            />
+          ) : (
+            <TenderPanel
+              total={order.totalIncl}
+              empty={order.lines.length === 0}
+              blocked={sheetOpen}
+              busy={busy}
+              state={tender}
+              onChange={setTender}
+              onBlocked={blocked}
+              onFinalise={(t) => void finalise(t)}
+              onDeclined={() => void finalise({ method: 'card-manual', confirmation: 'declined' })}
+            />
+          )}
+        </Basket>
       </main>
 
       {toast ? (

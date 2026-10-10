@@ -900,3 +900,139 @@ button.tile:active {
 .btn.primary[aria-disabled='true'] {
   background: var(--ink-3);
 }
+
+/* ── U-K4b: the locked head, copied from the prototype (D-408) ─────────────────────────────── */
+.basket-head.final {
+  justify-content: flex-start;
+  gap: 10px;
+  background: var(--final);
+  color: #fff;
+  border-bottom-color: var(--final);
+  animation: slide-in 140ms ease-out;
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateY(-8px);
+    opacity: 0.6;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+.final-no {
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.chip-registered {
+  margin-left: auto;
+  margin-right: 8px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1.5px solid #fff;
+}
+
+/* ── (till) U-K4b: tender detail, the locked state's receipt column ────────────────────────── */
+.tenders.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.tender-detail {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.amount-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 16px;
+  font-weight: 700;
+  padding: 0 6px;
+}
+
+.amount-row.sub {
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.cash-entry {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: end;
+}
+
+.btn.secondary.on {
+  background: var(--select);
+  border-color: var(--select);
+  color: #fff;
+}
+
+.given {
+  display: grid;
+  gap: 2px;
+  font-size: 15px;
+  color: var(--ink-2);
+}
+
+.given input {
+  min-height: 48px;
+  min-width: 0;
+  padding: 0 10px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink);
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.given input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.confirm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.confirm input {
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+
+/* Locked: the column widens to hold the 40-column receipt. */
+.till.final {
+  --col: 336px;
+}
+
+.receipt-text {
+  margin: 0;
+  padding: 8px 10px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ink);
+  user-select: text;
+  -webkit-user-select: text;
+}

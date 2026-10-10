@@ -25,6 +25,31 @@ export const COPY = {
   maxHint: (n: number) => ` · maks. ${n}`, // (proto)
   toastSheetOpen: 'Tryk Tilføj eller Annullér først.', // (proto) FINDINGS must-fix 2
 
+  // Tender and the locked state (U-K4b). Prototype strings unmarked; (plan) = PLAN §3 U-K4b verbatim.
+  cash: 'Kontant',
+  card: 'Kort',
+  paymentLabel: 'Betaling', // (proto) aria group label
+  commitEmpty: 'Afslut salg',
+  commitNoTender: 'Vælg betaling',
+  commitReady: (total: string) => `Afslut salg · ${total}`,
+  permanenceHint: 'Når salget er afsluttet, kan det ikke ændres.',
+  exact: 'Præcist', // (plan)
+  given: 'Modtaget', // (plan)
+  rounding: 'Afrunding', // U-K2's CASH_ROUNDING label
+  payable: 'Til betaling', // (till)
+  change: 'Byttepenge', // (till)
+  cardApproved: 'Terminalen har godkendt betalingen', // (plan)
+  cardDeclined: 'Kort afvist', // (plan)
+  finaliseRefusedCard: 'Salget er ikke gennemført. Tilbagefør betalingen på terminalen, eller prøv igen.', // (plan)
+  saleNo: (nr: string) => `Salg nr. ${nr}`,
+  registeredChip: 'Registreret',
+  paidWith: (label: string) => `Betalt: ${label}`,
+  lockedTitle: 'Registreret — kan ikke ændres.',
+  nextOrder: 'Næste ordre',
+  toastFinalisedGrid: 'Salget er afsluttet. Tryk “Næste ordre” for at starte en ny.',
+  toastLockedLine: (nr: string) => `Salg nr. ${nr} er registreret og kan ikke ændres.`,
+  receipt: 'Kvittering', // (till)
+
   loading: 'Henter menuen …', // (till)
   loadFailed: 'Menuen kunne ikke hentes.', // (till)
   retry: 'Prøv igen', // (till)
