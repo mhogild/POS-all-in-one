@@ -2,10 +2,10 @@
 
 ## Now
 **Phase 3 running (2026-10-10, BRIEF-PHASE3, D-227 build bias; outage mode R-4a — CI blocked by billing).**
-`main` `ae2360f` merged into `lane/saft` (`07df0ef`). PLAN §6.4 (`482fa1c`, J-40…J-47, AC-16.25…16.35) — independent plan check running.
+`main` `ae2360f` merged into `lane/saft` (`07df0ef`). PLAN §6.4 (`482fa1c`, J-40…J-47) + plan-check amendments §6.4.6 A1–A10 (`e6c3a36`, D-313).
 - **P3-1 `nr`-continuity refusal** (`lane/saft-nr`, off `origin/main`) — coder building.
-- **P3-2 `cashTransLineDescr`** (`lane/saft-linedescr`) — starts after the plan check.
-- **Z-report core (item 7 groundwork)** — SPEC/PLAN being written in `.planning/z-report/` (decides D-110).
+- **P3-2 `cashTransLineDescr`** (`lane/saft-linedescr`, off `origin/main`) — coder building.
+- **Z-1 Z-report core (item 7 groundwork)** (`lane/saft-z1`) — SPEC+PLAN `1db437f`, review READY-WITH-AMENDMENTS → §9 ZA-1…ZA-6 (`9239d0a`); D-314 answers D-110; coder building. New advisor questions S5-11…S5-14 (`.planning/z-report/PLAN.md`) — to be added to B-saft-1.
 - **S-U-5** — waits for lane `staff`'s employee schema on `main`.
 - **SAF-T state, honestly:** the writer produces a gate-A/B-valid file **only with TEST-ONLY fixtures**. In production it still returns named gaps: F-6 employees (S-U-5/item 5), `PAYMENT_PREDEFINED` (advisor, D-304), `SOFTWARE_COMPANY_NAME` (the human). Not GA-ready.
 - Decisions: D-300…D-312 so far; phase 3 continues at D-313 (range ends D-349).
