@@ -5148,3 +5148,33 @@ system — the human's own action is the right channel.
 **Alternative not taken:** (2) relaunching lanes with wider flags — the committed ask rules override them, and it would
 be the same bypass by another route.
 **Reversal cost:** cheap. **Confidence:** high.
+
+## D-318 · Offline numbering direction (item 13 groundwork): one plain-digit `nr` series per CVR, leased blocks for multi-register, till-side signing, `nr`-bounded export windows — spikes only until the S-1 reuse question and S5-17…25 are answered
+**Date:** 2026-10-10 · **Phase:** research + plan (lane `saft`, D-232 O-1) · **Source:** `.planning/offline-numbering/RESEARCH.md` + `PLAN.md` J-63…J-70, review amendments RA-1…RA-8
+**Decided:**
+- **Direction for spikes.**
+  - Keep one plain-digit `nr` series per CVR. No format, schema or signed-message change (J-63).
+  - Single-register companies come first, with a till-owned counter (J-64).
+  - Multi-register companies use leased `nr` blocks (J-65).
+  - Each till signs at finalisation on its own per-register chain, with one writer per register (J-66).
+  - Export windows are bounded by `nr`, conditional on S5-19; period close is not decided (J-67, RA-7).
+  - The server verifies chain and signatures on sync (J-68).
+  - A dead till's unused block is never reissued; the export refuses past it (J-69).
+- **What gets built now.** Only in-process, tests-only spikes SP-1…SP-4, through the existing `NumberAllocator` port with no `src/` change (J-70, RA-6).
+- **Gated on a human decision.** No lease/sync **build** unit starts before the human answers the S-1 question on reusing returned numbers (STATUS BLOCKED). Mitigations on the table:
+  - till-signed return statements;
+  - reissue only from the server's lease record;
+  - Z cross-check;
+  - consuming the tail as signed voids (S5-25).
+- **Advisor questions.** S5-17…S5-25 go to the advisor.
+**Because:**
+- A single CVR series is the only scheme v1.0.9 checks strictly. Its dash fallback masks holes (RA-2).
+- Per-register signing is already how the chain works.
+- Date-bounded windows fail only when a lease spans the boundary (RA-4), so `nr` bounds remove the residual case.
+- Spikes retire the feasibility risk cheaply, before any schema or security commitment.
+**Alternative not taken:**
+- Per-register dash series: v1.0.9 masks holes (RA-2) and collisions are possible.
+- Numbering deferred to sync: it changes the signed message and breaks till-side signing.
+- Daily restart: legality is S5-21, and it conflicts with J-15.
+**Reversal cost:** low now, because these are documents and test-only spikes. It becomes high once a lease schema or sync protocol ships, which is why that waits for the S-1 answer.
+**Confidence:** medium. Feasibility will be shown by the spikes. Legality rests on S5-17…25.

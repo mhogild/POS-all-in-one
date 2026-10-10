@@ -88,3 +88,20 @@ The verdict is PASS only if steps 2–4 ran. Without the venv the verdict is "ga
 | Chain walk and certificate verify | `signing/chain.ts` `walkSegment`; `signing/dev-key-driver.ts:128` |
 
 Not verified, and the spike will show: whether `read.ts`'s snapshot chain order holds when a register's `nr` is non-monotonic (AC-S1.6 exercises it), and whether `replay` accepts a stream finalised on another PGlite (S-2).
+
+## Review amendments (2026-10-10, independent tech-lead check: READY-WITH-AMENDMENTS — binding; they override anything above)
+- **RA-1 (RESEARCH V6, §6): how v1.0.9 checks signatures.** v1.0.9 groups transactions per register in file order (`main.py:638-652`). It **never verifies the first signature of each register in the file**: it takes it as the starting point (`validate_signature.py:54,63,99-101`). The retry with "0" only changes which error is reported (`:87-91`). So v1.0.9 detects a deletion from the middle of a chain. It does **not** detect a truncated tail, or a window that starts mid-chain.
+- **RA-2 (V4, D2): the dash fallback.** The fallback passes whenever the suffix ranges join into one unbroken run. Example: registers 1–100 and 50–60 pass, and holes in the second are masked. A fixed-width prefix avoids collisions only if it has no leading zero: `001-12` and `011-2` both become 112 (`variables_value_test.py:430-432`). `nr_previous_check` (`:389-395`) is reset per register (`main.py:641`), but it is used only by the uncalled V5.
+- **RA-3 (§6, stop (a)): mitigations for number reuse.** Listed for the human's decision:
+  - J-68's ingest chain check catches only a middle deletion (RA-1).
+  - **A till-signed return statement** binds the returned range to the till's chain-tip signature and sale count.
+  - Returned numbers are reissued only from the **server's own lease record**.
+  - Cross-check against Z-report totals.
+  - **Alternative:** the till consumes its unused tail as **signed void transactions** in its own chain, so no reuse is needed. That raises new **S5-25**: is a block of signed voids an acceptable way to close a lease?
+- **RA-4 (D1): the trilemma, narrowed.** A date window fails only when a lease is outstanding across a window boundary. If leases are returned or consumed at day close, whole-day windows pass. The residual case is a till offline across midnight. This is added as a D1 variant, and the word "routinely" is dropped.
+- **RA-5: spike names.** The spikes are renamed **SP-1…SP-4** so they don't collide with the stop codes S-1, S-2 and S-5.
+- **RA-6 (J-70): the port, confirmed.** The port is `NumberAllocator` (`src/numbering/port.ts:42-56`), injected as `FinaliseDeps.allocator` (`finalise.ts:742`) via `deps(overrides)` (`tests/core/finalise-fixture.ts:123`). Values are branded with `asConsecutiveNumber` (`types.ts:55`). No `src/` change is needed. `allocate` gets no event id, so the scripted allocator is a **queue**. **New AC-SP1.8:** after each scenario the queue is empty, no finalisation threw, and the row count equals the allocated count. AC-SP1.6 seeds a third register and the TEST-ONLY master data and mapping, as `tests/export/nr-continuity.test.ts` does, because production `exportSaft` returns only gaps.
+- **RA-7: S-5 discipline.**
+  - J-64 also rests on S-2 (a signing key on the till) and S5-23.
+  - J-67 is limited to **export** bounds and is **conditional on S5-19**. Period close is not decided here, because Z-reports are per register per day.
+- **RA-8: gate B and size.** Gate B needs `PYTHON_V109=<venv>/Scripts/python.exe`, the interpreter, not the folder. If SP-1 grows past ~600 lines, split it into **SP-1a** (AC-SP1.1–5, the pure simulator) and **SP-1b** (AC-SP1.6–8, the real `finaliseSale` → export path).
