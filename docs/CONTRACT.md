@@ -267,6 +267,18 @@ no UI, no file; `.planning/z-report/SPEC.md` § Addendum AC-Z.10…16, PLAN §10
   `company_id`) open every block. A text cell starting with `= + - @`, TAB, CR or `'` gets a `'` prefix.
 - A report that is not `provisional: true, contentVersion: 1` is refused (`unsupported-content-version`).
 
+**Pending — numbered at merge (1.13.0+)** (item 7 groundwork, lane `saft` unit Z-3 — no migration, no route,
+no UI, no file; `.planning/z-report/SPEC.md` § Addendum AC-Z.17…19, PLAN §10 J-61, ZB-1, ZB-8; D-317).
+`src/reports` adds `computeZReportRange(db: DbDriver, q: ZReportRangeQuery): Promise<ZReportRange>`,
+`formatZRangeSummary(range: ZReportRange): string`, `Z_RANGE_MAX_DAYS` (`184`) and the two types;
+`ZReportErrorCode` gains `invalid-date-range`.
+- One `computeZReportCore` per business date, sequential, each in its own snapshot; `fromDate…toDate`
+  inclusive, ascending, empty days kept; dates step in UTC calendar arithmetic.
+- `fromDate > toDate` or a span over 184 days is refused with `invalid-date-range` before any query; a bad
+  date or id with the Z-1 codes. Any day's error (incl. `needs-a-root-driver`) fails the range, unwrapped.
+- The summary has one header, then each day's block (its own META rows); a 1-day range equals
+  `formatZDaySummary` of that day. Provisional, commercial, not SAF-T; writing or sending it is S-4.
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·
