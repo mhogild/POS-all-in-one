@@ -7,7 +7,7 @@
   - **Z-2 bookkeeper day-summary export core** (string only; writing or sending it is S-4) and **Z-3 range variant**: SPEC/PLAN addendum `255333a` (J-56…J-62, S5-15/16). Review READY-WITH-AMENDMENTS led to §10.10 ZB-1…ZB-10, which includes the 184-day cap; D-317 records the format (`accc4af`). **Z-2 READY** (`4dddf1c`, see below). **Z-3 READY** (`45585d2`, see below). Every D-230 unit is now READY or merged. Z-2 and Z-3 merged (`a122d3f`, 1.14.0). The next contract change is 1.15.0+.
 - **D-232 (driver, keep developing):**
   - **P3-5 Z-3 nits**: **READY** (`5438925`, see below).
-  - **O-1 item 13 groundwork: offline numbering and signing.** RESEARCH and PLAN are being written in `.planning/offline-numbering/`. They end in spike units, and spike 1 is built after one review. Covers U7, D-186 and O-4's PGlite-till question; S-5 readings go to the advisor list (S5-17 onward).
+  - **O-1 item 13 groundwork: offline numbering and signing.** RESEARCH and PLAN (`52b9c20`), with review amendments RA-1…RA-8 and the D-318 direction (`787b628`). **Spike SP-1 (lease simulator, tests only) coder building** on `lane/saft-sp1`. SP-2 (signature chain across an offline period) and SP-3 (replay over interleaved data) follow. **No lease/sync build unit before B-saft-4 is answered.**
   - **S-U-5** jumps the queue as soon as `staff`'s employee schema is on `main`.
   - Still deferred: Z-2's token-ban widening (`eval`, `Function(`, `globalThis[...]`).
   - **S-U-5 (employee names):** picked up the moment `staff`'s employee schema is on `main` (the driver will say).
@@ -97,6 +97,19 @@
   (articles) and the human's supplier name land. The XSD requires ≥1 employee and ≥1 article.
 
 ## BLOCKED — needs human
+### B-saft-4 · S-1 — may an offline till hand unused receipt numbers back for reuse? (needed before any lease/sync build unit, not now)
+**What we want to do:** let a till that works offline take a block of receipt numbers in advance, while it is online. Every sale in a company must carry the next number in one unbroken series, so the till pre-books a range, e.g. 1001–1100. When it reconnects, any numbers it didn't use (say 1061–1100) go back to the server and are given to the next till first. That keeps the company's series free of holes, which Skattestyrelsen's checker requires.
+**Why it's a security question:** a returned number is trusted to have never been used. A dishonest operator, or a tampered till, could ring up sales 1061–1080 offline, delete them before syncing, and report "unused from 1061". The numbers would be reissued and the series would look perfect. The deleted sales leave no hole, and Skattestyrelsen's checker would not notice: it catches a sale removed from the *middle* of a till's signature chain, but not a *shortened end* (RA-1).
+**What we are NOT doing:** building any of it. Right now we only build a simulator in tests (spike SP-1) that proves the numbering arithmetic works. No real till behaviour, no schema, no sync.
+**If we choose wrong:** skimming offline cash sales becomes undetectable. That is the exact fraud the Danish cash-register rules exist to stop, and our system would be the tool for it.
+**The real alternatives:**
+- **(a) Reuse, with guards.** The till must sign a "return statement" that ties the returned range to its last signature and its sale count. The server only reissues numbers its own records show were leased. Z-report totals are cross-checked. This keeps the series tidy, but the trust rests on the till's key.
+- **(b) No reuse.** At sync, the till uses up its unused numbers as signed void transactions in its own chain. Nothing is ever returned, so nothing can be hidden. The cost is a block of void receipts, and the advisor must confirm that's acceptable (S5-25).
+- **(c) Single-register shops only, for now.** The till owns the whole counter, so no lease is needed. Multi-register offline waits.
+**Recommendation:** (b), with (c) as the first shipped step. No returned number ever needs to be trusted. If the advisor rejects void blocks (S5-25), fall back to (a) with all three guards.
+**On yes (b + c):** the lease/sync build units are designed with tail-voiding and start after spikes SP-1…SP-3. **On (a):** we design the signed return statement and the server lease ledger first. **On no / later:** spikes continue; no lease/sync build unit starts.
+**Kept moving meanwhile:** spike SP-1 (simulator, tests only), and spikes SP-2 and SP-3 after it.
+
 ### B-saft-3 · S-3 — GitHub Actions won't start: account billing
 **What happened:** CI run `37983008870` (`lane/saft-su6` @ `3860458`, 2026-10-09 19:50Z) never started. GitHub's annotation: *"The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings."*
 **Why it's yours:** it is money on your GitHub account (payment method or Actions spending limit) — S-3. The team does not touch billing or settings.
@@ -133,6 +146,17 @@ zero-rated — acceptable?), S5-7 (does a zero-total sale need a `payment` eleme
 - S5-12: Are payment and VAT totals gross sales or net of returns? Which figure is "gross revenue excluding returns"?
 - S5-13: Is our `void_transaction` the authority's "non-completed cash sale"? How does a voided correction count? Does training win over void when a row is both?
 - S5-14: Does a Z cover the calendar day, or the period since the previous Z for a register trading past midnight?
+
+Offline numbering (item 13, D-318, `.planning/offline-numbering/`):
+- S5-17: may the `nr` series run out of time order across registers?
+- S5-18: is a leased but unused range a gap?
+- S5-19: may an export period be bounded by `nr` rather than by date?
+- S5-20: may a register number in its own series?
+- S5-21: may a series restart daily?
+- S5-22: may a sale taken offline be finalised (numbered and signed) at sync?
+- S5-23: whose certificate must an offline till sign with?
+- S5-24: is D-186's detection-only control enough while a till holds the record?
+- S5-25: may a till close a lease by consuming its unused numbers as signed void transactions?
 
 Bookkeeper export (D-317):
 - S5-15: does a bookkeeper export move the U15 / § 19 reading? Default: no.
