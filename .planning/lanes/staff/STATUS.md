@@ -5,7 +5,6 @@
 ## Now
 - **S-U1a** (employee columns `0009`, grants, immutability trigger, R-2 drag): coder building on
   `lane/staff-u1a` (off `origin/main` `ae2360f`).
-- **U-A1** (PIN hashing module, no schema — D-479): coder building on `lane/staff-ua1`.
 - Next, pipelined from S-U1a's head: **S-U1b** (`src/staff` in-process API) and **S-U2** (sale attribution
   required + validated in the finalise path).
 - Step 3 **approved by the human (D-467)** — building U-A1…U-A7 (AUTH-DESIGN §8), each with a
@@ -19,7 +18,17 @@
 - `bb4ff88` + wording nits: AUTH-DESIGN fixed for review B1–B2, S1–S6; fix pass READY-FOR-HUMAN.
 
 ## READY TO MERGE
-_none yet_
+- **U-A1 — PIN hashing module** (no schema, no contract change; new files only: `src/staff/pin.ts`, `pepper.ts`,
+  `index.ts`, `tests/staff/pin.test.ts`, `tools/staff/pin-timing-spike.ts`). Branch `lane/staff-ua1`, head
+  **`26adf4f`** (includes `origin/main` `c5054a5`). Decisions on `lane/staff` (D-467…D-484), head `see below`.
+  - Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS** (one test-comment nit deferred).
+  - Verify: **VERIFIED** — real-module smoke (hash/verify, row swap, cross-company, wrong pepper, policy,
+    tampered params refused in ≤0.1 ms, 64-char cap, no PIN in 18 errors, prod refuses dev pepper; verify
+    ≈127 ms vs dummy ≈124 ms on a dev laptop).
+  - CI: **none (D-224 outage)** — R-4a: local `tests/staff/pin.test.ts` 31/31 + `npm run typecheck` clean (coder,
+    reviewer, verifier each ran it). Full suite not run (new files only, nothing imports them). PG17 n/a (no SQL).
+  - Disjoint from every other open unit; batchable (D-213). Till-hardware timing still unmeasured.
+  - Note: S-U1b will add exports to `src/staff/index.ts` — it builds on main after U-A1 merges, or merges it in.
 
 ## For the driver
 - **CLAUDE.md `staff` row is stale** — proposed: "item 5 — staff & authority | S-1 PIN/authority design
