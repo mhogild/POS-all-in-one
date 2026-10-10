@@ -4757,8 +4757,8 @@ largely done by the prototype and RECONCILE-PROTO §9, so it compresses to one S
 the human as **one S-1 question** before any of that code is written — item 5 is auth and crypto in substance.
 Give `saft` phase 3: the J-15 `nr`-continuity refusal, `cashTransLineDescr`, and an in-process Z-report core
 (item 7 groundwork, deciding D-110), then S-U-5 when `staff`'s employee schema lands. Add a **build bias** to
-`_COMMON.md`: units pipelined so a coder is always building, one review round as the norm (re-review only logic/
-security fixes), one verifier pass per READY head, short merged planning artifacts, small units. R-4's gates
+`_COMMON.md`: units pipelined so a coder is always building, one review round as the norm (every fix diff still
+gets a short diff-only review; full re-review only for logic/security fixes), one verifier pass per READY head, short merged planning artifacts, small units. R-4's gates
 themselves are unchanged — every unit still gets independent review, a real verifier pass and (when billing
 returns) CI.
 **Because:** The lanes spent most of their time in repeated review rounds and re-verification of heads that only

@@ -32,11 +32,14 @@ You are a **lane lead**: a Claude session running in your own Herdr worktree wor
 Gates stay (R-4); their *cost* comes down. Most of the lane's time goes to code that lands.
 - **Pipeline the units.** While unit N is in review/verify/CI, a coder is already building unit N+1 from
   `origin/main` (or from N's head when it depends on it). Never sit idle waiting for a gate.
-- **One review round is the norm.** The reviewer reports findings once; the coder fixes them; re-review
-  only the fix diff, and only for logic/security findings. Nits are fixed without re-review, or deferred
-  to a later unit and listed in STATUS. A second full re-review is an exception you name in STATUS.
-- **One verifier pass per unit**, on the head you mark READY (a later `main` merge with no file overlap
-  does not need a new pass). The verifier smoke-tests the real thing; it does not re-read tests.
+- **One review round is the norm.** The reviewer reports findings once; the coder fixes them. The fix diff
+  **always** gets a reviewer pass, but a short one: diff-only, confirming each finding is closed and nothing
+  else changed. A full re-review only when a fix changes logic or security behaviour. Nits may instead be
+  deferred to a later unit (which reviews them) and listed in STATUS. A second full re-review is an exception
+  you name in STATUS.
+- **One verifier pass per unit**, on the head you mark READY. A later `main` merge needs no new pass when
+  it shares no files with the unit **and** changes no module, contract or projection the unit calls (state
+  which in STATUS — D-223's lesson); otherwise re-run only the affected smoke step. The verifier smoke-tests the real thing; it does not re-read tests.
 - **Planning artifacts are short.** Where inputs exist, merge discovery+spec into one SPEC and
   research+plan into one PLAN; one reviewer check each. Units are small (≈ a day of coder work,
   one concern, ≤ ~600 changed lines) so review is fast.

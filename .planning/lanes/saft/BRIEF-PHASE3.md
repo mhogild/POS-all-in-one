@@ -11,7 +11,8 @@ D-313…D-349.
 2. **`ctLine/cashTransLineDescr`** from `transaction_line.description` where present (J-15 note).
 3. **Item 7 groundwork — Z-report core, in-process only** (`src/reports/**`, `tests/reports/**`, artifacts
    in `.planning/z-report/`): takings by tender and by VAT rate, transaction counts, from 2b's projections.
-   Decide D-110 (does a correction count in `transaction_count`?) and log it. No UI, no shift/cash-drawer
+   Decide D-110 (does a correction count in `transaction_count`?) and log it. If a Danish rule dictates what
+   the Z-report counts, that reading is S-5: put it on the advisor list and build on the as-built +1. No UI, no shift/cash-drawer
    attribution (needs item 5), no bookkeeper file format yet. Short SPEC/PLAN, one review each.
 4. **S-U-5 employees** once lane `staff`'s employee schema is on `main` (the driver will tell you).
 

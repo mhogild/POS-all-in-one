@@ -35,6 +35,8 @@ Target: first build unit coding within the lane's first working session.
   format; recommend the catalogue-admin pattern the human approved as S-1-A: 127.0.0.1 bind, Origin
   guard, CSP, no deploy/tunnel) and keep building everything else meanwhile.
 - Never deploy or tunnel anything. No real participants or customers (S-3).
+- **Employee attribution** on a sale is lane `staff`'s in-process parameter; until item 5's S-1 design is
+  approved, no till UI chooses or sets the employee and nothing presents it as authenticated.
 - A new reading of a Danish receipt or VAT rule is **S-5**: write the question, build on recorded readings.
 
 ## Exit

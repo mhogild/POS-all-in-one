@@ -148,8 +148,9 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 - Contract **v1.11.0**, migrations through `0008`. Lanes' merges each go through review + CI (local PGlite + PG17-unproven under R-4a) on an
   `integrate/*` branch; `main` only fast-forwards.
 - **Committed rule: lane sessions need human clicks for every `git push`** (D-210). On *this machine* the human
-  removed the approval prompts, push included, on 2026-10-09 (D-223; skip-worktree, not committed — other machines
-  still ask). The lane launch flags still deny pushing `main`, force-push and rebase.
+  relaxed the approval prompts on 2026-10-09 (D-223; skip-worktree, not committed — other machines still ask). The
+  lane launch flags still deny any push naming `main`, refspecs and force-push; never rebasing a pushed branch is a
+  written rule (`_COMMON.md`).
 - **A browser-facing surface needs a real-browser smoke before READY** (D-388): curl with a hand-set `Origin`
   passed while every real browser got 403.
 
