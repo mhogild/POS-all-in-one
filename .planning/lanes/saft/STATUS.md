@@ -4,7 +4,9 @@
 **Phase 3 running (2026-10-10, BRIEF-PHASE3, D-227 build bias; outage mode R-4a — CI blocked by billing).**
 `main` `ae2360f` merged into `lane/saft` (`07df0ef`). PLAN §6.4 (`482fa1c`, J-40…J-47) + plan-check amendments §6.4.6 A1–A10 (`e6c3a36`, D-313).
 - **P3-1 `nr`-continuity refusal** — **READY** (`93a8c90`, see below).
-- **P3-2 `cashTransLineDescr`** (`lane/saft-linedescr` `a85b52f`) — review APPROVE (fixes closed, D-315); verifier running.
+- **P3-2 `cashTransLineDescr`** — **READY** (`a85b52f`, see below).
+- **Phase-3 units 1–3 all READY (2026-10-10).** Unit 4 (S-U-5) waits for `staff`'s employee schema on `main`; the lane idles until then or until the driver asks for merge-time work.
+- **Deferred nits (later unit):** P3-1 review nits 3 (`nr-continuity.test.ts:123` regex) and 4 (falsifier note); Z-1 nit on the `signedFromText` error code name; the Z-1 CONTRACT.md API entry if the driver wants it before merge.
 - **Z-1 Z-report core (item 7 groundwork)** (`lane/saft-z1`) — SPEC+PLAN `1db437f`, review READY-WITH-AMENDMENTS → §9 ZA-1…ZA-6 (`9239d0a`); D-314 answers D-110; **READY** (`0788545`, see below). New advisor questions S5-11…S5-14 (`.planning/z-report/PLAN.md`) — to be added to B-saft-1.
 - **S-U-5** — waits for lane `staff`'s employee schema on `main`.
 - **SAF-T state, honestly:** the writer produces a gate-A/B-valid file **only with TEST-ONLY fixtures**. In production it still returns named gaps: F-6 employees (S-U-5/item 5), `PAYMENT_PREDEFINED` (advisor, D-304), `SOFTWARE_COMPANY_NAME` (the human). Not GA-ready.
@@ -49,6 +51,21 @@
   - **Not proven:** PG17; a hash-checked gate-B install (the lock pins manylinux wheels); a real OCES3 certificate.
   - **Contract:** widens `SaftRefusalRule` with `NR_NOT_CONTINUOUS` plus an exhaustive pin. Proposed **1.12.0**, numbered at merge.
   - **Merge note:** `lane/saft-linedescr` (P3-2) conflicts with this unit only in `docs/CONTRACT.md` (both append a changelog block). Keep both, P3-1's first.
+
+- **P3-2 `ctLine/cashTransLineDescr`** — branch `lane/saft-linedescr` head **`a85b52f`** (pushed; 2 commits on `main` `ae2360f`: `89d5717` + review fixes). PLAN §6.4 J-44…J-47 + A2/A8/A10, D-315 and D-316 (correction) on `lane/saft`.
+  - **CI: blocked by billing — local PGlite green on `a85b52f`; no real CI on this head.** **PG17-unproven** (R-4a).
+    - Coder: tsc 0, lint 0; assemble 76/0, xml 180/0, read 28/0, contract 22/0; e2e 19/0, e2e-db-master 13/0, e2e-catalogue 10/0. Gate B executed (local Windows venv).
+  - **Review:** `agent-team:code-reviewer` APPROVE-WITH-FIXES → diff-only pass: findings 2–4 **CLOSED**; finding 1 → D-315.
+  - **Verify:** `agent-team:verifier` **PASS**.
+    - Real-DB catalogue path: every line's `cashTransLineDescr` equals the stored sold description (multiset match, 12 lines).
+    - `&`/`"`/`<` are escaped on the wire. 'Uden …' carries through. A NULL line has no element and no artDesc fallback.
+    - Order is `amntTp, cashTransLineDescr, vat`. `artDesc` is the current name, so it differs from the sold text after a rename.
+    - Gate A is valid; gate B passes with `networkAttempts=[]` (only allow-listed certificate rows are non-OK). Targeted files 190/0.
+  - **Not proven:** PG17; a hash-checked gate-B install; a real certificate; CR `&#13;` end-to-end, which the sale path makes unreachable (`render.ts:743`, D-316).
+  - **Contract:** widens the frozen U-2a seam types (`SaftSourceLine.description`, `SaftDocCtLine.cashTransLineDescr`) and adds the new emitted element. Version numbered at merge; proposed together with P3-1 or the next minor.
+  - **Merge:**
+    - With P3-1, the only conflict is `docs/CONTRACT.md` (keep both changelog blocks, P3-1 first). `types.ts` and `assemble.ts` merge cleanly per `git merge-tree`, but `tsc` on the merged head is unproven until it is built.
+    - **The 3 end-to-end export baselines move** (fixtures carry descriptions, D-315).
 
 - **Z-1 Z-report core (item 7 groundwork)** — branch `lane/saft-z1` head **`0788545`** (pushed; 2 commits on `main` `ae2360f`: `1e1420e` + review fixes). SPEC/PLAN `.planning/z-report/` (J-48…J-55, §9 ZA-1…ZA-6), D-314 (answers D-110) on `lane/saft`.
   - **Files:** `src/reports/z-report.ts`, `src/reports/index.ts`, `tests/reports/z-report-core.test.ts`. No migration, no route, no UI. `recordCorrection` is called from tests only (D-107).
