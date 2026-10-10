@@ -1,24 +1,19 @@
 # STATUS — lane `saft`
 
 ## Now
-**Phase 3 units 1–3 merged (2026-10-10): `main` `c5054a5`, contract 1.12.0, D-228. PG17-unproven until CI returns (R-4a).** `lane/saft` fast-forwarded to `c5054a5`. Unit worktrees removed after a junction check found none.
-- **D-230 (driver, human direction: keep lanes developing). Next units, in order:**
-  - **P3-4 deferred nits**: merged (`81f9eba`, 1.13.0).
-  - **Z-2 bookkeeper day-summary export core** (string only; writing or sending it is S-4) and **Z-3 range variant**: SPEC/PLAN addendum `255333a` (J-56…J-62, S5-15/16). Review READY-WITH-AMENDMENTS led to §10.10 ZB-1…ZB-10, which includes the 184-day cap; D-317 records the format (`accc4af`). **Z-2 READY** (`4dddf1c`, see below). **Z-3 READY** (`45585d2`, see below). Every D-230 unit is now READY or merged. Z-2 and Z-3 merged (`a122d3f`, 1.14.0). The next contract change is 1.15.0+.
-- **D-232 (driver, keep developing):**
-  - **P3-5 Z-3 nits**: **READY** (`5438925`, see below).
-  - **O-1 item 13 groundwork: offline numbering and signing.** RESEARCH and PLAN (`52b9c20`), with review amendments RA-1…RA-8 and the D-318 direction (`787b628`). **SP-1 READY** (`a94b41a`, see below; D-319 finding). **SP-2 (signature chain across an offline period) coder building** on `lane/saft-sp2`, on SP-1. SP-2 (signature chain across an offline period) and SP-3 (replay over interleaved data) follow. **No lease/sync build unit before B-saft-4 is answered.**
-  - **S-U-5** jumps the queue as soon as `staff`'s employee schema is on `main`.
-  - Still deferred: Z-2's token-ban widening (`eval`, `Function(`, `globalThis[...]`).
-  - **S-U-5 (employee names):** picked up the moment `staff`'s employee schema is on `main` (the driver will say).
-- **SAF-T state, honestly:** the writer produces a gate-A/B-valid file **only with TEST-ONLY fixtures**. In production it still returns named gaps:
-  - F-6 employees (S-U-5, item 5);
-  - `PAYMENT_PREDEFINED` (advisor, D-304);
-  - `SOFTWARE_COMPANY_NAME` (the human).
-
-  It now also refuses any `nr` hole (`NR_NOT_CONTINUOUS`). It is not GA-ready.
-- **Z-report core:** in-process and provisional until S5-11…S5-14 are answered. No UI and no file format (item 7 proper).
-- **Decisions:** D-300…D-316. The next free ID is D-317; the range ends at D-349.
+**Paused 2026-10-10: usage limit reached mid-run. Resume from this list.**
+`lane/saft` has merged `main` `b98f353` (staff S-U1a, `0009`, contract 1.15.0). The next contract change is 1.16.0+.
+1. **S-U-5 employee names: NEXT (driver: ahead of the offline work).** PLAN §6.5 (`5bbe63e`): J-71…J-77, AC-16.37…42, J-76 escalation screen (no stop). **Still to do:**
+   - one plan check;
+   - a coder on `lane/saft-su5` off `origin/main`;
+   - review, verifier, READY.
+   - Log S5-26 (employee names have no history) in B-saft-1, and log the J-76 onboarding S-3 gate for the driver.
+2. **SP-2 offline chain spike.** `lane/saft-sp2` head **`a14d922`**, not pushed. It is the review-fix commit on `fde5f58`, built on SP-1. **Still to do:** a diff-only pass on `fde5f58..a14d922`, one verifier pass, push, READY.
+   - **Correction to D-321 §2** (log as a new D-entry): without a refill, a re-sent tail (and a two-writer fork) is refused by `UNIQUE (chain_segment_id, previous_signature)` (`journal_transaction_chain_segment_id_previous_signature_key`), **not** by `journal_transaction_chain_fork_idx`. The fork index guards forks across segments and is never reached. Local run: `tests/offline` 30/30, gate B executed.
+3. **SP-3** (replay over interleaved synced data): not started. No lease/sync build unit before B-saft-4 is answered.
+- **READY, awaiting integration:** P3-5 (`5438925`), SP-1 (`a94b41a`). Merge `origin/main` `b98f353` into both before integration. Neither shares files with `0009`.
+- **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. Production still returns gaps F-6 (closes with S-U-5), `PAYMENT_PREDEFINED` and `SOFTWARE_COMPANY_NAME`.
+- Decisions D-300…D-321; next free is D-322 (range ends D-349).
 
 ## Done
 - **Z-2 bookkeeper day summary** (`lane/saft-z2` `4dddf1c`, D-317) and **Z-3 range variant** (`lane/saft-z3` `45585d2`): merged to `main` `a122d3f` as contract **1.14.0** (D-231, R-4a, **PG17-unproven**).
