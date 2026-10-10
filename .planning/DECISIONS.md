@@ -5178,3 +5178,22 @@ be the same bypass by another route.
 - Daily restart: legality is S5-21, and it conflicts with J-15.
 **Reversal cost:** low now, because these are documents and test-only spikes. It becomes high once a lease schema or sync protocol ships, which is why that waits for the S-1 answer.
 **Confidence:** medium. Feasibility will be shown by the spikes. Legality rests on S5-17…25.
+
+## D-319 · Spike finding: an `nr`-bounded export window is valid only if `nr` increases along each register's signature chain — refilling returned numbers breaks that
+**Date:** 2026-10-10 · **Phase:** spike SP-1 (lane `saft`, item 13 groundwork) · **Source:** SP-1 `lane/saft-sp1` `9df7264`, `tests/offline/lease-export.test.ts`; v1.0.9 gate B
+**Found:**
+- **The scenario.** Register A's chain held `nr` 1–5, 16–20, then refilled 9, 10. A window cut at the low-water mark (LWM) 13 keeps 1–5, 9 and 10, and drops 16–20 from the *middle* of A's chain.
+- **What v1.0.9 reports:** `SIGNATURE_NOT_VERIFIED`.
+- **What passed:** a window that keeps a chain prefix of every register (LWM 8).
+- **The general rule.** v1.0.9 starts each register's chain check at the first signature in the file (RA-1). So an `nr` window passes only when, for every register, the kept transactions form a **prefix of its chain**. Refilled (reused) numbers put lower `nr`s later in a chain, which breaks that.
+
+**Decided:** add a design invariant for any future lease/sync unit, at the technical level:
+- **Within one register, `nr` must strictly increase along its signature chain.**
+- J-67's `nr`-bounded window is valid only under this invariant.
+- Refill of returned numbers (J-65's "returned numbers are handed out first") violates it unless refills go only to a register whose chain has not yet passed them, which no general scheme guarantees.
+
+This does not decide the S-1 question (B-saft-4), which stays with the human. It records a new cost of option (a) and adds weight to option (b), consuming the unused tail as signed voids, which keeps `nr` monotonic per register.
+**Because:** this is spike evidence, the purpose of SP-1.
+**Alternative not taken:** dropping `nr`-bounded windows and keeping date windows, which fail whenever a lease spans the boundary (RA-4). Or windows that keep whole chains, which no longer bound by period.
+**Reversal cost:** none. This records an invariant; nothing is built.
+**Confidence:** high on the mechanism, which was shown by gate B on a real file. The legal side is still S5-19 / S5-25.
