@@ -3,9 +3,6 @@
 **Lane:** item 5, staff & authority · **Branch:** `lane/staff` (off `main` `ae2360f`) · **D-range:** D-450…D-499
 
 ## Now
-- **S-U1a** (employee columns `0009`, grants, immutability trigger, contract **1.14.0**): built, `lane/staff-u1a`
-  head `1a79695` (includes main `81f9eba`); local PGlite full suite green at `4d61b8a`, db+compliance at `1a79695`.
-  **In review.**
 - **S-U2** (attribution required + validated in finalise) building on `lane/staff-u2` from S-U1a's head.
 - **S-U1b** (`src/staff` employee API) building on `lane/staff-u1b` from S-U1a's head + U-A1.
 - Next: U-A2 (credential table + 4 event types + SAF-T mapping + locks), stacked after S-U1a.
@@ -20,6 +17,18 @@
 - `bb4ff88` + wording nits: AUTH-DESIGN fixed for review B1–B2, S1–S6; fix pass READY-FOR-HUMAN.
 
 ## READY TO MERGE
+- **S-U1a — employee master data** (migration **`0009`**, contract **1.14.0** — both numbered at merge, R-2).
+  Branch `lane/staff-u1a`, head **`1a79695`** (includes `origin/main` `81f9eba`). Decisions on `lane/staff`
+  (D-450…D-466, D-485…D-488). **Touches migrations + contract → integrates alone.**
+  - Review: **PASS** (no blockers/should-fix). Nits deferred: role-separation 7d deactivates the shared employee
+    (S-U2 handles it), a redundant assertion, two test temp dirs not cleaned up.
+  - Verify: **VERIFIED on PGlite** — real driver + `migrate()`: 0009 applied, CHECK refusals 23514/23502,
+    trigger refuses emp_id/created_at/company_id/name and moving/clearing `deactivated_at` (P0001), re-stamp
+    no-op, re-migrate no-op, a DB already holding employees refuses 0009 and rolls back whole, persists across
+    reopen (file-backed).
+  - CI: **none (D-224)** — R-4a: full `npx vitest run` green at `4d61b8a` (94 files, 2299 passed, 50 PG-only
+    skipped); after the `81f9eba` merge `tests/db` + `tests/compliance` + `tests/journal` green and typecheck
+    clean (coder, reviewer). **PG17-unproven:** AC-3 column-level grant refusals (42501) and the D-464 guard.
 - **U-A1 — PIN hashing module** (no schema, no contract change; new files only: `src/staff/pin.ts`, `pepper.ts`,
   `index.ts`, `tests/staff/pin.test.ts`, `tools/staff/pin-timing-spike.ts`). Branch `lane/staff-ua1`, head
   **`26adf4f`** (includes `origin/main` `c5054a5`). Decisions on `lane/staff` (D-467…D-484), head `14f71cc`.
@@ -48,7 +57,8 @@
      logged-in user.
   3. After S-U1a merges, every `INSERT INTO employee` needs `first_name, sur_name` (NOT NULL) — synthetic
      names only.
-- **Lane `saft`:** S-U-5 can build on S-U1a's columns once it merges (I'll flag READY here).
+- **Lane `saft`: S-U1a is READY** — S-U-5 (export reads `first_name`, `sur_name`, `created_at` → `dateOfEntry`/
+  `timeOfEntry` in Europe/Copenhagen, D-450) can build once it merges. F-6 stays open until then.
 - S-U1a touches migrations + contract version → integrates alone (R-5).
 - **S-5 questions for the human / Danish advisor** (not blocking the lane; built minimum = record, never
   delete): (1) does journalling staff sign-in/out and approvals need employee notice under GDPR art. 88 /
