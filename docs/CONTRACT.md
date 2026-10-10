@@ -247,7 +247,8 @@ U-2a seam types** in `src/export/types.ts`; the only callers that build them by 
 `src/reports`**: `computeZReportCore(db: DbDriver, query: ZReportQuery): Promise<ZReportCore>` and its types
 (`ZReportQuery`, `ZReportCore`, `ZTotals`, `ZTender`, `ZVatRate`, `ZSideBucket`, `SignedMinorUnits`, …) and
 `ZReportError` with codes `invalid-business-date`, `invalid-id`, `projection-disagrees-with-journal`,
-`needs-a-root-driver` — and, since **1.13.0**, `projection-value-malformed` (see below).
+`needs-a-root-driver` — and, since **1.13.0**, `projection-value-malformed`; since **1.14.0**, `unsupported-content-version` and
+`invalid-date-range` (see below).
 - **⚠️ Not a statutory Z-report** (J-54): it journals nothing (no 13009), resets nothing, keeps no grand totals, emits no `eventReport`, and
   labels no figure "gross revenue" (ZA-3).
   Every result carries `provisional: true` until the Danish advisor answers S5-11…S5-14.
