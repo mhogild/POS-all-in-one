@@ -4770,6 +4770,98 @@ question unasked until item 4 ends. Removing review rounds entirely — the gate
 **Reversal cost:** cheap — briefs and a doc section.
 **Confidence:** medium-high (risk: a single review round lets more nits through; deferred nits are listed in STATUS).
 
+## D-450 · Staff S-U1: SAF-T `dateOfEntry`/`timeOfEntry` render `employee.created_at`; no new date columns
+- **Decision:** the SAF-T employee entry date/time is the Copenhagen rendering of `employee.created_at` (registration in this POS), as articles do (J-30). **Why:** a second timestamp would only drift. **Alternative:** `date_of_entry`/`time_of_entry` columns, or the HR hire date. **Reversal cost:** low (add a column). **Confidence:** medium-high — an advisor may read "entry" as hire date; on the S-5 list.
+
+## D-451 · Staff S-U1: `first_name`/`sur_name` NOT NULL without default; `0009` refuses a DB already holding employees
+- **Decision:** both names mandatory, no backfill; a DB with employee rows fails the migration. **Why:** a mandatory SAF-T element cannot come from a nullable column, a backfilled name is fabricated, and no real deployment holds employees (S-3, D-196). **Alternative:** nullable plus a §5.2 register entry; placeholder backfill. **Reversal cost:** medium. **Confidence:** high.
+
+## D-452 · Staff S-U1: `role` is `staff` | `manager`, default `staff`; `manager` grants nothing until step 3
+- **Why:** the minimum the S-1 design gates on; least privilege by default. **Alternative:** a role table or more roles. **Reversal cost:** low. **Confidence:** high.
+
+## D-453 · Staff S-U1: deactivation is `deactivated_at`; no delete path, no reactivation yet
+- **Why:** attributed rows are FK-pinned, bookkeeping retention applies, GDPR erasure is S-5 (D-462). **Alternative:** boolean `active`; hard delete of never-attributed rows. **Reversal cost:** low. **Confidence:** high.
+
+## D-454 · Staff S-U1: `employee.name` (0001) kept, deprecated — never written, not UPDATE-able
+- **Why:** dropping it drags tests/ERD for nothing; splitting a name into first/sur is guesswork. **Alternative:** drop or migrate it. **Reversal cost:** low. **Confidence:** high.
+
+## D-455 · Staff S-U1: `pos_app` UPDATE on `employee` narrowed to `(first_name, sur_name, role, deactivated_at)`
+- **Why:** `emp_id` is signed and keyed on by projections; `created_at` is the SAF-T entry instant. **Alternative:** keep table-level UPDATE. **Reversal cost:** low. **Confidence:** high. Note: `role` stays UPDATE-able by the till's own login — step 3 must gate role changes (AUTH-DESIGN review B2) and must not trust `role` alone.
+
+## D-456 · Staff S-U1: `emp_id` is caller-supplied (the owner's staff number), unique per company, immutable, never reused
+- **Why:** meaningful to staff and on receipts; fixtures already use it; UNIQUE covers deactivated rows. **Alternative:** system-minted like `art_id`. **Reversal cost:** medium after real data. **Confidence:** medium.
+
+## D-457 · Staff: split step 1 into S-U1a (schema) and S-U1b (in-process API)
+- **Why:** saft S-U-5 can start on the columns as soon as S-U1a merges; each unit stays ≤ ~600 lines. **Alternative:** one unit. **Reversal cost:** none. **Confidence:** high.
+
+## D-458 · Staff S-U2: `employeeId` becomes required on `finaliseSale`/`recordCorrection`; checked at I-5
+- **Decision:** after idempotency (I-4), before allocation: employee exists in the company, is active, and its `emp_id` equals the signed `empId`. Attribution is caller-asserted, never presented as authenticated (step 3). **Why:** "every sale attributed" (item 5); refusals burn no number; a retry of a recorded sale never re-judges history. **Alternative:** optional + validate-if-present; derive `empId` from `employeeId` (changes the signed-input shape at ~114 call sites). **Reversal cost:** low-medium. **Confidence:** high.
+
+## D-459 · Staff S-U2: no DB constraint making `journal_event.employee_id` NOT NULL for sales; F-7 stays open
+- **Why:** system events have no operator (F-7 is item 16/7's call); the app-level requirement covers sales; touching a journal table's constraints is heavier than the benefit. **Alternative:** a CHECK on `journal_event`. **Reversal cost:** low. **Confidence:** medium.
+
+## D-460 · Staff S-U2: tender `empId`s are not validated in this item
+- **Why:** keeps S-U2 small; the export's `DANGLING_POINTER` already refuses an unknown `empID`. **Alternative:** validate every tender. **Reversal cost:** low. **Confidence:** medium.
+
+## D-461 · Staff S-U2: no row lock on the employee during finalise
+- **Why:** `FOR SHARE` needs UPDATE privilege; a sale racing a deactivation is harmless. **Alternative:** `SELECT … FOR SHARE`. **Reversal cost:** low. **Confidence:** high.
+
+## D-462 · Staff: retention/erasure of former employees' names is an S-5 question — built minimum is "never delete"
+- **Decision:** not decided; written for the human/advisor (GDPR erasure vs bogføringsloven retention of records that name the employee via SAF-T). **Reversal cost:** n/a. **Confidence:** n/a.
+
+## D-463 · Staff S-U1a: an `ENABLE ALWAYS` trigger keeps `emp_id`/`created_at`/`company_id`/`name` immutable and `deactivated_at` one-way
+- **Why:** plan review F2 — column grants protect only on Postgres; on a PGlite till (single superuser, D-186) only a trigger refuses, and the grant alone let `pos_app` clear or move `deactivated_at`. Wording keeps the qualifier: bypassable by a PGlite superuser. **Alternative:** state the gap only. **Reversal cost:** low (drop trigger). **Confidence:** high.
+
+## D-464 · Staff S-U1a: `0009`'s grants block refuses when `pos_owner` exists but `pos_app` does not
+- **Why:** plan review F5; matches `0005`:206, fail-closed. **Reversal cost:** none. **Confidence:** high.
+
+## D-465 · Staff S-U2: "active" is judged at commit time, not at `occurredAt`
+- **Decision:** a sale whose commit happens after the employee was deactivated is refused (`employee-deactivated`), even if captured before. **Why:** on a till the sale commits locally at capture (PGlite), so the offline window is tiny in practice; judging at `occurredAt` would trust a client-supplied instant, letting a deactivated employee back-date. A retry of an already-recorded sale still succeeds (I-4 runs first). **Alternative:** compare `deactivated_at > occurredAt`. **Reversal cost:** low (one predicate). **Confidence:** medium — revisit when item 13's offline sync exists.
+
+## D-466 · Staff S-U2: `employee-required` is raised before the generic uuid assertion; the ingress test's code changes deliberately
+- **Why:** plan review nit — a missing `employeeId` must name its own refusal. **Reversal cost:** none. **Confidence:** high.
+
+## D-467 · HUMAN APPROVED (S-1, 2026-10-10): the PIN & manager-authority design, as written in AUTH-DESIGN.md §0
+- **Decision (the human's, relayed by the driver):** **yes, as designed** — including the 60 s sticky operator and
+  recorded (flagged) self-approval. Build U-A1…U-A7 per AUTH-DESIGN §8, each with a security-focused review and a
+  verifier; **U-A4 (closes D-107) merges only with or after U-A5**. Production pepper/key custody remains **S-2**,
+  asked before any deployment. Design rows logged as D-468…D-478. **Reversal cost:** per the rows below.
+
+## D-468 · Auth: select-employee-then-PIN; PINs are not unique
+- **Why:** no collision oracle, per-person limits, no typo cross-login. **Alternative:** PIN identifies the employee. **Reversal cost:** low. **Confidence:** high.
+
+## D-469 · Auth: PIN hash = scrypt(N=2^15, r=8, p=1, maxmem 64 MiB) over HMAC(HKDF(pepper, company), PIN); params stored per row
+- **Why:** the out-of-DB pepper is the real control for 4–6 digits; ~81 ms keeps the till responsive; built into Node, no native deps; lazy upgrade to Argon2id later. **Alternative:** Argon2id now (engines floor 24.0); N=2^17; PBKDF2. **Reversal cost:** low. **Confidence:** high on pepper, medium on params (U-A1 spike measures till hardware).
+
+## D-470 · Auth: staff PINs 4–6 digits, managers exactly 6, trivial-pattern blocklist, no expiry
+- **Why:** speed vs money-out risk. **Alternative:** uniform 4 or 6. **Reversal cost:** low. **Confidence:** medium.
+
+## D-471 · Auth: escalating time locks every 5 consecutive failures (1/5/15/30 min cap), manager can clear, no permanent lock; per-register throttle; counters server-side under row lock; every lock journalled
+- **Why:** a permanent lock let any staff member lock out every manager (review B1); residual ≈100 guesses/employee/night stated to the human. **Alternative:** permanent lock after 10; fixed 60 s. **Reversal cost:** low. **Confidence:** medium (numbers).
+
+## D-472 · Auth: sticky operator, 60 s idle default (setting 15–300 s), register-bound, token in page memory
+- **Why:** KR1.1 speed vs C6 attribution; human-approved. **Alternative:** PIN per sale; long sessions. **Reversal cost:** low. **Confidence:** medium.
+
+## D-473 · Auth: one-use, 60 s, event-bound `AuthorityGrant`, never a bearer; fail-closed at `recordTransaction` for every non-SALE kind
+- **Decision:** combined request by default; a 256-bit CSPRNG token in a single-use server registry only when approval precedes the write; consumed by new step A-1 after I-4 and `allocate`; approval journalled with `event_id = grantId`; the service looks up a recorded `eventId` (`findRecordedTransaction`) before asking again. **Why:** atomic with the refund, idempotent retries including after restart, durable single use. **Alternative:** grant in a separate transaction; `grantId` as token; approver column on `journal_transaction`. **Reversal cost:** medium (frozen order + contract). **Confidence:** high.
+
+## D-474 · Auth: self-approval allowed and flagged in the journal (human-approved)
+- **Why:** lone-manager cafés. **Alternative:** forbid. **Reversal cost:** low (setting). **Confidence:** medium.
+
+## D-475 · Auth: four new journal event types (SAF-T 13003, 13004, 13999 ×2 with distinct `basics` rows) in one migration, SAF-T mapping shipped in the same unit (U-A2); failed attempts not journalled; locks, role changes and deactivation journalled
+- **Why:** SAF-T has one `empID` per event; `saft_event_type` NOT NULL (0008) — unmapped types would break export. **Alternative:** columns on existing events; mapping as a follow-up. **Reversal cost:** medium (journal history is append-only). **Confidence:** high.
+
+## D-476 · Auth: first manager / recovery via a local CLI only; host access is the root of trust
+- **Why:** no unauthenticated network path to the first credential. **Alternative:** set the first PIN in the localhost admin (unauthenticated, D-168). **Reversal cost:** low. **Confidence:** high.
+
+## D-477 · Auth: the authentication boundary is the service layer (`OperatorContext`); `src/core` keeps plain `employeeId` and enforces only the grant
+- **Why:** replay and tests need plain ids; money-out is the S-1 surface. **Alternative:** core requires an operator context everywhere. **Reversal cost:** medium. **Confidence:** medium.
+
+## D-478 · Auth: role change and deactivation gated by `staff.manage` (U-A5); S-U1b's setters are ungated only until U-A5; U-A4 never merges before U-A5
+- **Why:** otherwise a staff member promotes themselves, then approves refunds (review B2). Until then `role = manager` grants nothing. **Alternative:** gate in S-U1b now (no grant exists yet). **Reversal cost:** low. **Confidence:** high.
+
+## D-479 · Auth U-A1 ships without schema; `employee_credential` moves into U-A2's migration
+- **Decision:** U-A1 = `PepperPort`, `src/staff/pin.ts` (policy, HKDF, HMAC→scrypt, timingSafeEqual, dummy verify, per-row params, encoded hash format) + tests + the scrypt timing spike, **no migration**. The `employee_credential` table (+ grants, `PRIVILEGE_MATRIX`) joins U-A2's event-type migration, built stacked on S-U1a's head after S-U1a is READY. **Why:** R-2 allows one open schema-touching branch per lane and S-U1a (`0009`) holds it; this keeps U-A1 building now. **Alternative:** stack a second migration branch on S-U1a now. **Reversal cost:** none. **Confidence:** high.
 ## D-313 · SAF-T exports refuse any `nr` hole (`NR_NOT_CONTINUOUS`), knowing a date-window export can be refused by a midnight race between online registers
 **Date:** 2026-10-10 · **Phase:** plan (lane `saft` phase 3, P3-1) · **Source:** BRIEF-PHASE3 unit 1; PLAN §6.4 J-40…J-43, plan-check amendments A1/A3/A4/A5
 **Decided:**
@@ -4858,6 +4950,21 @@ separate question), real employee data (S-3, test data only), or the design's §
 force until U-A4 lands, and U-A4 only after U-A5.
 **Because:** recorded so the lanes' and the driver's records agree; the lanes log the same answer in their ranges.
 **Reversal cost:** n/a (human decision). **Confidence:** n/a.
+
+## D-480 · U-A1: HMAC input is `employeeId ‖ 0x00 ‖ pin` (per AUTH-DESIGN §1.1); employeeId may not contain NUL
+- **Why:** binds a hash to its employee so rows cannot be swapped between employees; the NUL refusal makes the encoding unambiguous. **Alternative:** HMAC over the PIN alone. **Reversal cost:** low before real credentials exist. **Confidence:** high.
+
+## D-481 · U-A1: the dev/test pepper reads no file or env var — keys are caller-supplied — and refuses `NODE_ENV=production` at construction and on every call
+- **Why:** production pepper custody is S-2 (D-467); inventing a location would be deciding it. **Alternative:** a default key-file path. **Reversal cost:** none. **Confidence:** high.
+
+## D-482 · U-A1: a credential naming a pepper version this process does not hold throws `PepperVersionUnavailableError`; it never counts as a wrong PIN
+- **Why:** a misconfigured server must not burn employees' attempts or lock them out. **Alternative:** treat as a failed verify. **Reversal cost:** low. **Confidence:** high.
+
+## D-483 · U-A1: PIN blocklist is a deterministic pattern check (all-same, runs, repeated 2/3-digit units, doubled pairs, keypad lines) plus a small explicit list — not only `1212/2580/0000`
+- **Why:** review should-fix 1 — the design's "…" meant a short list; 6-digit manager PINs like `121212`, `123123`, `112233` must be refused. **Alternative:** the literal three items. **Reversal cost:** low (existing PINs stay valid until reset). **Confidence:** medium-high.
+
+## D-484 · U-A1: stored scrypt params are bounded on decode — log2N 14…20, r ≤ 32, p ≤ 4, total cost within maxmem — out-of-range rows are corrupt credentials, not wrong PINs; PIN input capped at 64 characters before any crypto
+- **Why:** review should-fix 2 and nits — a tampered row must not buy a 32× CPU cost or a downgrade; very long inputs stopped at the boundary. **Alternative:** maxmem only. **Reversal cost:** low. **Confidence:** high.
 ## D-400 · Item 4 discovery verdict
 
 **Date:** 2026-10-10 · **Phase:** lane checkout · SPEC (item 4) · **Source:** `.planning/checkout/SPEC.md` (reviewed; drafted by the lane's product-manager/tech-lead, adopted by the lane lead)
@@ -5132,6 +5239,17 @@ here) and, with CI blocked (D-224), the batching rules' stated reason — CI att
 **Alternative not taken:** Two separate integrations; leaving saft idle.
 **Reversal cost:** cheap. **Confidence:** medium-high.
 
+## D-485 · S-U1a: `migration-0002.test.ts`'s employee-seeding case migrates up to, not through, the employee migration
+- **Why:** PLAN check (b) was false — that test seeds an employee on a `0001`-only DB, which `0009` refuses by design (D-451). The test keeps proving `0002` on its own; its seed writes the names only when the columns exist. **Alternative:** drop the case. **Reversal cost:** none. **Confidence:** high.
+
+## D-486 · S-U1a: trigger-inventory tests (migrate, db-immutability, role-separation) name `employee_immutable_columns` explicitly
+- **Why:** an allow-list of known triggers; any other new trigger still fails them. **Reversal cost:** none. **Confidence:** high.
+
+## D-487 · S-U1a: SAFT-SUFFICIENCY §5.1 register may be empty — guard becomes "register rows equal implemented probes"
+- **Why:** F-6's probe was the last §5.1 row; F-6 itself stays open (cited from §6.1 row 11) until saft S-U-5 reads the columns. `allowEmpty` applies to that register only. **Reversal cost:** none. **Confidence:** high.
+
+## D-488 · S-U1a: EXECUTE on the employee trigger function is revoked from PUBLIC
+- **Why:** nothing should call it directly; least privilege. **Reversal cost:** none. **Confidence:** high.
 ## D-231 · saft Z-2 + Z-3 integrate as 1.14.0; lane approval prompts stay the human's
 **Date:** 2026-10-10 · **Phase:** integration (R-5, R-4a) + process · **Source:** saft READY entries; the human's
 request "approve it for me"
