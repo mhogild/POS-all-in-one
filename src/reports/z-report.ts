@@ -20,6 +20,7 @@ import type { CorrectionKind, MinorUnits } from '../contract/types';
 import type { DbDriver } from '../db/port';
 import { minorUnitsFromText } from '../core/money';
 import { assertTaxRuleV1 } from '../core/tax';
+import { acceptBusinessDate, acceptId } from './dates';
 
 export interface ZReportQuery {
   readonly companyId: string;
@@ -126,7 +127,9 @@ export type ZReportErrorCode =
   /** ZA-5: handed a transaction handle instead of a root driver. */
   | 'needs-a-root-driver'
   /** Z-2 (J-60): a report that is not `provisional: true, contentVersion: 1` is not serialised. */
-  | 'unsupported-content-version';
+  | 'unsupported-content-version'
+  /** Z-3 (J-61, ZB-1): `fromDate > toDate`, or an inclusive span over `Z_RANGE_MAX_DAYS`. */
+  | 'invalid-date-range';
 
 export class ZReportError extends Error {
   constructor(
@@ -142,29 +145,7 @@ export class ZReportError extends Error {
 // Ingress — refused before any query (AC-Z.9, ZA-6)
 // ---------------------------------------------------------------------------
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-function acceptId(value: unknown, field: string): string {
-  if (typeof value !== 'string' || !UUID.test(value)) {
-    throw new ZReportError('invalid-id', `${field} is not a uuid.`);
-  }
-  // Postgres returns the canonical lowercase form; compare in that form.
-  return value.toLowerCase();
-}
-
-function acceptBusinessDate(value: unknown): string {
-  const match = typeof value === 'string' ? ISO_DATE.exec(value) : null;
-  if (match !== null) {
-    const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-    const date = new Date(0);
-    date.setUTCFullYear(year, month - 1, day);
-    if (year >= 1 && date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day) {
-      return value as string;
-    }
-  }
-  throw new ZReportError('invalid-business-date', 'businessDate is not a real YYYY-MM-DD calendar date.');
-}
+// `acceptId` and `acceptBusinessDate` live in `./dates` (Z-3, PLAN §10.3), unchanged.
 
 // ---------------------------------------------------------------------------
 // Queries — every one a SELECT; amounts and counts travel as text (never a JS number)
