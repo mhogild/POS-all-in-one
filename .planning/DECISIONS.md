@@ -4731,3 +4731,19 @@ two file-disjoint, individually proven units.
 **Alternative not taken:** Holding the merge until memory or CI allows a full run.
 **Reversal cost:** cheap — revert one merge.
 **Confidence:** medium-high.
+
+## D-226 · catalogue U-C8 integrates under outage mode; item 3 recorded closed for build; next is item 4
+**Date:** 2026-10-10 · **Phase:** integration (R-5) + checkpoint · **Source:** catalogue READY entry and final checkpoint proposal
+**Decided:** Integrate `lane/catalogue-u-c8` @ `d682a23` alone (admin surface) under R-4a: no real CI has run on any
+U-C8 commit; the merge rides a local typecheck + lint + targeted PGlite gate on the integration head and is marked
+**PG17-unproven** (it touches no SQL, grants, `src/` or contract). Review APPROVE-WITH-NITS (no S-1); verified in
+real Chrome (D-388's lesson applied). Apply the lane's final checkpoint edits to the driver files: item 3 is
+**closed for build** — every unit on `main`, 35/35 ACs met (9 with notes), SUMMARY written — with **KR1.3
+unmeasured** (the human's real-owner session, S-3). The ROADMAP ▶ moves to **item 4 (checkout)**. Recorded the
+D-388 lesson in CLAUDE.md as a standing gate.
+**Because:** The build work is done and proven to the standard available; the outcome measure is honestly marked
+unmeasured rather than blocking the record. Item 4 is the next roadmap item and its hand-off exists.
+**Alternative not taken:** Keeping item 3 open until KR1.3 is measured — it would stall the roadmap on a session
+only the human can run; the item's outcome stays visibly unproven instead.
+**Reversal cost:** cheap — the KR1.3 session can reopen item 3 if owners fail it.
+**Confidence:** medium-high.

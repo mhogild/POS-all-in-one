@@ -22,8 +22,9 @@ Milestone 1 exits). **Postgres (CI today; any future server deployment):** the a
 SAF-T export file** can be produced (roadmap item 16); only a **development certificate** has ever
 signed anything; and nothing may expose refunds to a caller until staff authority (item 5) exists.
 
-**Next:** a checkout UI prototype (human direction, 2026-09-15), then item 3 (menu & catalogue
-admin). See `ROADMAP.md` → "▶ You are here" and `.planning/event-core-sale-contract/SUMMARY.md`.
+**Next:** item 4 (checkout). The checkout UI prototype (`apps/checkout-proto`) and item 3, menu & catalogue
+(`apps/catalogue-admin` — `npm run admin`, 127.0.0.1 only, in-memory data, no login until item 5), are built.
+See `ROADMAP.md` → "▶ You are here" and `.planning/menu-catalogue/SUMMARY.md`.
 
 ⚠️ **One question travels to launch and is the human's:** whether **bogføringsloven § 19**'s
 pre-market notification duty for suppliers of digital bookkeeping systems reaches a POS (U15). It is

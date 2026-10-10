@@ -91,7 +91,7 @@ Anything in PROJECT.md §4 (non-goals) stays off this roadmap until PROJECT.md i
 
 ```mermaid
 flowchart LR
-    M1_1["✅ 1 · Compliance<br/>research (R1 retired)"]:::done --> M1_2A["✅ 2a · Confirmation pass<br/>approved 2026-08-27"]:::done --> M1_9["✅ 9 · Vendor regime<br/>yes, we may sell it"]:::done --> M1_2B["✅ 2b · Event core (R2 retired)<br/>V-1…V-8 pass · 2026-09-30"]:::done --> PROTO["▶ Checkout UI prototype<br/>human direction 2026-09-15"]:::here --> M1_3["3 · Menu admin"] --> M1_4["⭐ 4 · Checkout"]
+    M1_1["✅ 1 · Compliance<br/>research (R1 retired)"]:::done --> M1_2A["✅ 2a · Confirmation pass<br/>approved 2026-08-27"]:::done --> M1_9["✅ 9 · Vendor regime<br/>yes, we may sell it"]:::done --> M1_2B["✅ 2b · Event core (R2 retired)<br/>V-1…V-8 pass · 2026-09-30"]:::done --> PROTO["✅ Checkout UI prototype<br/>UQ-1/UQ-2 open"]:::done --> M1_3["✅ 3 · Menu admin<br/>build closed · KR1.3 unmeasured"]:::done --> M1_4["▶ ⭐ 4 · Checkout"]:::here
     M1_4 --> M1_5["5 · Staff PIN"] --> M1_6["6 · Tabs & splits"] --> M1_7["7 · Day-end"] --> M1_8["8 · Kitchen<br/>(cut-line)"]
     M1_8 --> EXIT{{"M1 exit<br/>+ O-4 closed"}}:::risk
     EXIT --> M2["M2 · Real payments<br/>10–12 · 16 SAF-T writer"] --> M3["M3 · Offline-first<br/>13"] --> M4["M4 · Multi-store<br/>14–15"]
@@ -106,8 +106,8 @@ flowchart LR
 ### ▶ You are here
 
 **Milestone 1 — work runs in four parallel lanes since 2026-10-01 (`.planning/LANES.md`, D-113).**
-Item 3: all build units merged (U-C1…U-C5, incl. the localhost-only admin page) — acceptance + SUMMARY pending; KR1.3 (owner self-service) still needs real owners · Checkout UI prototype built and merged — **UQ-1/UQ-2 still open** (heuristic findings only; participant sessions are the human's) · item 3 building ·
-O-4 units 1–2 merged — Postgres app role refused journal DML by privilege, but owner/superuser can still bypass and PGlite tills rely on a temporary control; **O-4 still open** · item 16 writer + first schema unit (`0006`) merged — still named gaps only, no real SAF-T file yet; articles adapter also merged (remaining: S-U-6 `saft_event_type` NOT NULL, employees via item 5, the S-5 advisor answers, the supplier's legal name). **Before item 13 or any non-default export scope:** a whole-CVR `nr`-continuity refusal must land (saft J-15). Live state:
+**Item 3 closed for build** — U-C1…U-C8 on `main`, 35/35 ACs met (9 with notes), `.planning/menu-catalogue/SUMMARY.md`; **KR1.3 (owner self-service) unmeasured** — a real-owner session is the human's · **next: item 4 (checkout) can open** (hand-off: RECONCILE-PROTO §9 + item-3 SUMMARY §6) · Checkout UI prototype built and merged — **UQ-1/UQ-2 still open** (heuristic findings only; participant sessions are the human's) ·
+O-4 units 1–2 merged — Postgres app role refused journal DML by privilege, but owner/superuser can still bypass and PGlite tills rely on a temporary control; **O-4 still open** · item 16 writer + first schema unit (`0006`) merged — still named gaps only, no real SAF-T file yet; articles adapter and S-U-6 `saft_event_type` NOT NULL (`0008`) also merged (remaining: employees via item 5, the S-5 advisor answers, the supplier's legal name). **Before item 13 or any non-default export scope:** a whole-CVR `nr`-continuity refusal must land (saft J-15). Live state:
 `.planning/RUN.md`. *The 2b-era text below is kept as the record of how we got here.*
 
 Item 2b built the event core — the project's first application code — and phase verification

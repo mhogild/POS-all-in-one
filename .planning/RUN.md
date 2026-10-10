@@ -9,9 +9,9 @@
 | Lane | Scope | Branch / worktree | Brief | State |
 |---|---|---|---|---|
 | `proto` | checkout UI prototype (human direction 2026-09-15) | `lane/proto` · `../pos-worktrees/lane-proto` | `.planning/lanes/proto/BRIEF.md` | lane closed 2026-10-04 (workspace removed; U-P1 on `main`; UQ-1/UQ-2 still open) |
-| `catalogue` | item 3 — menu & catalogue | `lane/catalogue` · `../pos-worktrees/lane-catalogue` | `.planning/lanes/catalogue/BRIEF.md` | running |
+| `catalogue` | item 3 — menu & catalogue | `lane/catalogue` · `../pos-worktrees/lane-catalogue` | `.planning/lanes/catalogue/BRIEF.md` | at BRIEF exit 2026-10-09 — item 3 closed for build (SUMMARY), KR1.3 unmeasured; U-C8 integrating |
 | `o4` | O-4 — DB-level journal immutability | `lane/o4` · `../pos-worktrees/lane-o4` | `.planning/lanes/o4/BRIEF.md` | lane closed 2026-10-04 (workspace removed; units 1–2 on `main`) — **O-4 itself still OPEN** |
-| `saft` | item 16 — SAF-T writer | `lane/saft` · `../pos-worktrees/lane-saft` | `.planning/lanes/saft/BRIEF.md` | relaunched 2026-10-04 (workspace wB) for schema units — building `0006_saft_master_data` |
+| `saft` | item 16 — SAF-T writer | `lane/saft` · `../pos-worktrees/lane-saft` | `.planning/lanes/saft/BRIEF.md` | at phase-2 exit 2026-10-09 — S-U-A, A-U-1, S-U-6 on `main`; S-U-5 waits on item 5 |
 
 ## Merge queue
 | # | Lane · unit | Lane head | Integrated as | CI | State |
@@ -29,8 +29,10 @@
 | 11 | catalogue · U-C7 presentation fields (alone: migration `0007`) | `d46982e` (CI `37226832570`) | `integrate/catalogue-4` | `37972330630` ✅ | merged → `main` `765d6b3` |
 | 12 | catalogue · U-C6 owner UI + till preview + D-388 admin fix (alone: admin surface) | `b3c3872` (CI `37978023162`) | `integrate/catalogue-5` | `37981098564` ✅ | merged → `main` `5de7743` |
 | 13 | saft · S-U-6 `saft_event_type` NOT NULL (alone: migration `0008` + contract 1.11.0) | `d020921` (CI `37979733861` ✅, pre-outage) | `integrate/saft-su6` | **blocked (billing)**; local typecheck + lint ✅; local full suite **killed by low memory — not run** | merged — **combination unproven** (each unit CI-green on both legs alone; file-disjoint) |
+| 14 | catalogue · U-C8 admin polish (alone: admin surface; no `src/`, SQL or contract) | `d682a23` (no real CI — outage) | `integrate/catalogue-6` | **blocked (billing)** — local PGlite gate | integrating — **PG17-unproven** (admin runs on in-memory PGlite; touches no SQL or grants) |
 
 ## Log
+- 2026-10-10 — saft S-U-6 merged (`2e71032`, combination unproven). Both lanes at BRIEF exit. Integrating catalogue U-C8 under R-4a; item 3 closed for build (KR1.3 unmeasured); next is item 4.
 - 2026-10-09 — U-C6 merged (`5de7743`). **GitHub Actions blocked by a billing failure from ~19:50Z** — human told (S-3). Outage mode R-4a / D-224: local PGlite gate, PG17-unproven marking, CI re-run on `main` when billing returns.
 - 2026-10-09 — Login lapse stalled all sessions ~5 days (no work lost). U-C7 merged (`765d6b3`). Human relaxed prompts locally (skip-worktree settings in the three lead checkouts; not committed). Integrating U-C6, which fixes a defect on `main`: every real-browser admin POST was 403 since U-C5 (D-388).
 - 2026-10-04 — saft A-U-1 merged (`e08a66d`). Human previewed the prototype and admin locally. Integrating catalogue U-C7 as `0007`; saft S-U-6 moves to `0008` (told).

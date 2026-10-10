@@ -1,7 +1,7 @@
 # Architecture — POS-all-in-one
 
-> **Status: part built, part target.** The **event core is built** (item 2b, 2026-09-30) and is
-> drawn from the code in **"As built"** below. The *Component view* and *Critical path* further down
+> **Status: part built, part target.** The **event core is built** (item 2b, 2026-09-30) and so is the
+> **catalogue** (item 3, 2026-10-09); both are drawn from the code in the **"As built"** sections below. The *Component view* and *Critical path* further down
 > are still the Level-1 target for the product around it — client, API, staff identity, payments,
 > devices, exports — none of which exists yet. **A stale diagram is a bug** — see the
 > `agent-team:diagrams` skill.
@@ -431,7 +431,7 @@ on concurrency (open question 2 below) and the largest known threat to offline-f
 
 **Decided and built (PLAN P-D1…P-D10, CONTRACT §9):** TypeScript on **Node 24 LTS**, npm, Vitest;
 **Postgres 17** as the store, with **PGlite** for local and in-process tests behind one `Db` port;
-plain numbered SQL migrations (`0001`, `0002`) with a checksumming runner, no ORM; CI runs the whole
+plain numbered SQL migrations (`0001`…`0008` today) with a checksumming runner, no ORM; CI runs the whole
 suite on both drivers on every push. The rows below for client, API and desktop shell are still
 **candidates**, as first proposed.
 
@@ -525,5 +525,5 @@ Re-scored at checkpoint 2026-08-22 against item 2a's confirmations, and again at
 
 > **The ERD is `docs/ERD.md`.** It was item 2b's deliverable (U-6), drawn from the frozen event
 > contract, and is machine-checked against every migration in `db/migrations/` (currently `0001`
-> and `0002`) by `tests/compliance/field-contract.test.ts`. This note used to say no ERD existed,
+> through `0008`) by `tests/compliance/field-contract.test.ts`. This note used to say no ERD existed,
 > which was true before 2b.
