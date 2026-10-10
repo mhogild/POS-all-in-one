@@ -149,3 +149,16 @@ The refusal has a code per rule and no personal data in the message. ACs and the
 
 ### §7 update after SP-5/SP-6 (D-328…D-330)
 U-O1 is split. **U-O1a** covers the structural ingest rules (1)–(4) of D-330: in-order chaining onto the server tip, `nr` strictly increasing per chain, correction `nr` > original `nr`, and no `nr` already held on the server. It does no signature verification. **U-O1b** covers signature trust and waits on B-saft-5. **U-O2**, till-owned CVR mode, is now required before (c) ships (D-329): the server refuses to allocate for that register, and a till-owned day is not closed on the server before the till has synced past it.
+
+### U-O1a acceptance criteria (D-330)
+`src/sync/verify-batch.ts` (new) exports `verifySyncBatch(db, batch)`. It is read-only against the server DB, and it runs **before** `replayEvents`. On a valid batch it returns `ok`. Otherwise it throws or returns one typed refusal with a code and a non-PII subject (register id and `nr` only).
+- **AC-O1a.1** An honest in-order batch, such as SP-6's offline 4–9 chaining onto the server tip at 3, is accepted. `replayEvents` then applies it unchanged.
+- **AC-O1a.2 `SYNC_NOT_ON_TIP`** The batch's first transaction for a register does not chain onto the server's current tip or seed. This covers an orphan, a split upload sent out of order, and a rewind onto an older signature.
+- **AC-O1a.3 `SYNC_CHAIN_BROKEN`** Within the batch, a transaction does not chain onto the one before it.
+- **AC-O1a.4 `SYNC_NR_NOT_INCREASING`** `nr` does not strictly increase along a register's chain (D-319).
+- **AC-O1a.5 `SYNC_CORRECTION_BELOW_ORIGINAL`** A correction's `nr` is at or below its original's. This is the rule replay applies (RA-13): a correction above its original but below the server high-water mark is **accepted**.
+- **AC-O1a.6 `SYNC_NR_TAKEN`** An `nr` in the batch is already held on the server. This is SP-6's two-writer case with the real counter, refused before insert.
+- **AC-O1a.7** Refusal is whole-batch, and the server DB is byte-for-byte unchanged (row counts and counter).
+- **AC-O1a.8** No signature is verified. The doc comment says so and names U-O1b and B-saft-5.
+- **AC-O1a.9** Agreement with rebuild: for every refused fixture that `replayCompany` would also refuse, the two refuse. Every accepted fixture rebuilds to the same projections (J-68).
+No route, no caller, no migration. Tests at `tests/sync/verify-batch.test.ts`, with PGlite, plus the Postgres leg where the suite runs it.
