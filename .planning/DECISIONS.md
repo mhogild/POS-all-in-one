@@ -5482,3 +5482,15 @@ to the human (fallback (a) needs a till-signed return statement, a server lease 
 **Note:** the question as put named only the till-rewind precondition; the server-signing precondition (D-321) also
 depends on reuse, so the answer closes both.
 **Reversal cost:** n/a (human decision). **Confidence:** n/a.
+
+## D-489 · S-U1b: `updateEmployee`/`deactivateEmployee` keep the frozen PLAN §3 signatures; U-A5 adds the `staff.manage` grant as a trailing parameter
+- **Why:** adding an empty options object now would change the frozen contract for nothing; both functions carry "ungated until U-A5 — never expose through a route" doc comments (D-478, D-107). **Alternative:** options object now. **Reversal cost:** low. **Confidence:** high.
+
+## D-490 · S-U1b: `listEmployees` orders by `emp_id COLLATE "C"`
+- **Why:** byte order is identical on PGlite and Postgres regardless of database locale. **Reversal cost:** none. **Confidence:** high.
+
+## D-491 · S-U1b: a malformed id is refused as `invalid-uuid`; listing an unknown company returns an empty list
+- **Why:** shape errors are caller bugs; an empty list for an unknown company leaks nothing about tenants. **Reversal cost:** none. **Confidence:** high.
+
+## D-492 · S-U1b: names refuse lone surrogates and `empId` refuses NUL before reaching the database
+- **Why:** Postgres cannot store NUL, and lone surrogates make invalid XML in the SAF-T export. **Reversal cost:** none. **Confidence:** high.
