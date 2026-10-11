@@ -5698,3 +5698,11 @@ gate on the integration head; **PG17-unproven**.
 **Because:** U-K6 changes `finaliseSale` ingress; these files are its regression net, but a cap below their normal footprint on `main` cannot prove anything.
 **Alternative not taken:** blocking U-K6 until the leak is fixed (not this lane's file); calling them passed (they never ran).
 **Reversal cost:** Low. **Confidence:** Medium.
+
+## D-436 · U-K5a calls: boot `empId`, a second dev-only importer of `tests/`, and the HTTP edge's error mapping
+
+**Date:** 2026-10-11 · **Phase:** lane checkout · build U-K5a · **Source:** U-K5a coder report
+**Decided:** (1) The dev boot sets `empId = 'TEST-FIXTURE'` (D-405), not the `'1'` PLAN §3 U-K5a wrote — the PLAN is stale on this point. (2) `apps/till/web/scripts/gen-till-view.ts` (U-K4a's dev-only fixture generator, never shipped) may import from `tests/` alongside `apps/till/server/dev-key.ts`; the scan allows exactly these two and asserts nothing under `src/` imports `tests/` or `apps/`. Amends D-418's "only non-test importer". (3) Signing errors reach `CheckoutService.finalise` callers as raw `SigningKey*Error` (the service wraps only `FinaliseError`/`MoneyError`); they carry no key material but do carry company/register UUIDs. **U-K5b's HTTP edge maps every non-`CheckoutError` to a generic `ApiErrorDto`** (code + Danish text only, no message/cause/stack) and logs nothing key-related — an acceptance test there.
+**Because:** fixture attribution must not look real; the fixture generator is tooling; error hygiene belongs at the one place errors leave the process.
+**Alternative not taken:** wrapping signing errors in the service (touches U-K3b's reviewed file for an edge concern).
+**Reversal cost:** Low. **Confidence:** High.
