@@ -16,13 +16,12 @@ exact next step:
    worktree `checkout-k3b`. Carry: review nit — assert `sale.started.saleEventId` equals the finalised sale's
    `eventId`; D-422 caps; tender pointers render as "Kontant (CASH)" on the receipt (existing renderer) — decide
    whether the label should drop the pointer.
-3. **U-K4b** (tender/locked/receipt UI on the fake, `lane/checkout-k4b`, worktree `checkout-k4b`): review
-   PASS-with-fixes (D-428, D-429); **fixes 1,3–9 were being applied by the coder at restart time — check
-   `git log origin/lane/checkout-k4b` for a fix commit after fb6fbe8.** If present: diff-only review of it, then one
-   real-browser verifier pass (D-388) → READY. If absent: re-send the fixes (list in D-429 + this review: TEST-FIXTURE
-   clerk; seam gated by `VITE_TILL_TEST_SEAM`; focus to "Næste ordre" on lock and to first tile after; one persistent
-   live region announcing lock + change; "Kort afvist" honours `blocked`; comment display-only re-sum; heading
-   "SIGNATUR"; header note on missing Trans-id/transType rows).
+3. **U-K4b** (tender/locked/receipt UI on the fake, `lane/checkout-k4b` @ **3844666**, worktree `checkout-k4b`):
+   review PASS-with-fixes (D-428, D-429); **fixes 1,3–9 landed in 3844666** (fb6fbe8..3844666; web vitest 37/37,
+   Playwright 10/10 both viewports, web + root tsc clean). **Next: diff-only review of fb6fbe8..3844666** (confirm
+   TEST-FIXTURE clerk, `VITE_TILL_TEST_SEAM` gating + build test, focus on lock/next, persistent live region,
+   "Kort afvist" honours `blocked`, comments, "SIGNATUR") → **one real-browser verifier pass** (D-388: cash with
+   rounding + change, manual card approve/decline, locked state, receipt, axe, both viewports) → READY.
 4. **U-K6** (artGroupID/ppu, payload v2, migration **0010**, contract **1.16.0**; `lane/checkout-k6` @ **33bd18e**,
    worktree `checkout-k6`): review PASS-with-fixes (D-430). **Next: send fixes** — (1) `ppu-mismatch` in
    `acceptRecordedLine` (bigint micros, require qnt when ppu set, CONTRACT + test); (2) `schema-version-mismatch` in
