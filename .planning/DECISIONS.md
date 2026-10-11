@@ -5494,3 +5494,12 @@ depends on reuse, so the answer closes both.
 
 ## D-492 · S-U1b: names refuse lone surrogates and `empId` refuses NUL before reaching the database
 - **Why:** Postgres cannot store NUL, and lone surrogates make invalid XML in the SAF-T export. **Reversal cost:** none. **Confidence:** high.
+
+## D-493 · U-A2 splits into U-A2a (schema: `employee_credential` + 4 event types + SAF-T mapping/`basics` rows) and U-A2b (`verifyPin` service with escalating locks + lock/unlock events)
+- **Why:** one concern per unit, each ≤ ~600 lines; U-A2a is the lane's one schema branch and integrates alone (R-2). **Alternative:** one U-A2. **Reversal cost:** none. **Confidence:** high.
+
+## D-494 · U-A2a edits saft-owned `src/export/mapping-defaults.ts` minimally (four event-type mappings) and says so to the driver
+- **Why:** `saft_event_type` is NOT NULL (`0008`) — the four new types cannot be written, let alone exported, without a mapping, so the mapping is a merge dependency of U-A2a (AUTH-DESIGN review S5). It is a shared-file change serialized at merge (R-2 spirit), flagged in STATUS for lane `saft`. **Alternative:** ask saft to land it first (blocks U-A2a on another lane). **Reversal cost:** low. **Confidence:** medium-high.
+
+## D-495 · S-U1b review fixes: pos_app PG-leg case for the setters; name CHECK errors mapped (no DB `detail` with PII escapes); names also refuse Unicode Cf (bidi/zero-width); a patch with any unknown key is refused
+- **Why:** review should-fix 1–2 and nits — PII must not leak via error detail; Cf characters can spoof a printed name on a receipt/SAF-T file. **Reversal cost:** low. **Confidence:** high.
