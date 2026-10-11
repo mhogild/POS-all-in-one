@@ -3,59 +3,19 @@
 **Item 4 — order entry & checkout.** Branch `lane/checkout` off `main` `ae2360f`. Decision IDs D-400…D-449.
 
 ## Now
-- `main` 17ac581 (batch-6) in `lane/checkout` and every open unit branch. Decisions D-400…D-433.
-- **U-K3b** (finalise/next/receipt) @ `2eac18c`: review **PASS** (round PASS-with-fixes → fixes → logic re-review PASS;
-  D-431, D-434) → **verifier running**. U-K5b brief must include D-434 (B): RECEIPT_MISSING / ORDER_LOCKED-on-finalise /
-  FINALISE_REFUSED-after-tender → "registreret, kvittering ikke tilgængelig, tryk Næste ordre", change carried from tender.
+- `main` 17ac581 (batch-6) is in `lane/checkout` and every open unit branch. Decisions D-400…D-434.
+- **READY TO MERGE:** U-K3b (`2eac18c`) and U-K4b (`edb55e4`) — details below; file sets disjoint (src/checkout + tests
+  vs apps/till), so they can share a batch (D-213).
 - **U-K5a** (signer adapter + dev boot): coding on `lane/checkout-k5a` (from U-K3b 2eac18c); PLAN stop conditions 1–9
   are acceptance tests; dedicated security review after.
-- **U-K6** @ `33c90e0` (renumbered **§7.16 / contract 1.17.0**, batch-6 merged, migration stays 0010): passes in
-  ~45 files (checkout, export ×17, receipt, compliance, acceptance/replay, db/migrate, role-separation, part of core),
-  **10 core files unproven** (killed by my too-low 1.5 GB cap) — re-running under D-433 (3 GB cap, ≥ 3.5 GB free).
-  Then diff review of 42dd08b..33c90e0 → verifier → READY (integrates alone).
-- **U-K4b**: READY TO MERGE (below). Deferred polish (→ U-K5b): during the 700 ms guard "Næste ordre" uses the generic
-  aria-disabled grey (~1.4:1, WCAG-exempt for inactive controls) — give the guard its own reduced-emphasis primary style.
-- **U-K3b**: review PASS-with-fixes (D-431) → fixes in progress (RECEIPT_MISSING locks; replay total check;
-  version-aware reprint; transitive name scan) → diff review → verifier.
-- **U-K6**: merging batch-6, renumbering to §7.16 / 1.17.0, then per-file test runs.
-- **U-K3a**: merged to `main` (batch-6, its section = CONTRACT **§7.15**, contract 1.16.0).
-- **U-K3b** (finalise/receipt/AC-7): **built**, `lane/checkout-k3b` @ **490fb36** (from U-K3a head; worktree
-  `checkout-k3b`; +647/−21). `service.ts` finalise/next/receipt + tests finalise 10, receipt 3, boundary 12 (AC-10 AST +
-  transitive scan of src/checkout + apps/till, planted-import cases), session 25; all tests/checkout files, import-boundary
-  42, journal lint 12, correction-refusals 32, tsc, lint — per file, `--maxWorkers=1`, PGlite only. Covers AC-1, 2, 3, 5,
-  6, 7, 9, 10 + the `saleEventId` = sale eventId nit. Coder calls to rule on in review: `next()` on an open order →
-  ORDER_NOT_FINALISED; `receipt()` for another company → `undefined`; finalise checks register tenancy only and reads no
-  catalogue data; RECEIPT_MISSING untested; receipt still prints "Kontant (CASH)" (renderer untouched — decide in
-  review whether the label should drop the pointer; a renderer change is shared `src/receipt`).
-  **Next (after restart): code review → one verifier pass (real PGlite: order → cash/card finalise → receipt; double
-  finalise; decline; catalogue change → identical bytes) → READY** (after U-K3a integrates).
-- **U-K4b** (tender/locked/receipt UI on fake) @ bb9a46e: fix-pass review **PASS**; real-browser verifier **NOT VERIFIED**
-  (gate failure 1/3, R-8). Defect: a double-tap / double-click on "Afslut salg" (80–600 ms, touch and mouse, both
-  viewports) lands the 2nd tap on "Næste ordre", which renders where the commit button was (1024: commit y≈650–722,
-  next y≈677–749) and takes focus → the locked state, change ("Byttepenge") and receipt are skipped; one sale is used,
-  but the cashier never sees the change, and D-403 means it is stored nowhere. Breaks SPEC "change shown" + D-a12.
-  Everything else PASSED (cash 53,00/given 60 → change 7,00; card approve/decline, no text inputs; rounding 47,25 →
-  47,00 + 0,25, change 3,00; 0,25 → rounding-only receipt; no void wording; axe 0 everywhere; no scroll; no console
-  errors; loopback only; default build has no seam).
-  **Next (after restart): fix** — ignore activation of "Næste ordre" for ~600–800 ms after it mounts (and/or place it
-  away from the commit button's hit area), with a Playwright regression test that double-taps at 80/250/600 ms via
-  `touchscreen.tap` and asserts the locked state + change remain; → diff-only review → re-run only the double-tap +
-  locked-state smoke steps in a real browser (verifier) → READY.
-- **U-K6** (artGroupID/ppu, payload v2, migration 0010, contract 1.16.0): review fixes **landed at `f6ec2bf`**
-  (42dd08b..f6ec2bf: `ppu-mismatch` via shared `amount6Micros`, 10^10 factor; `schema-version-mismatch` in replay +
-  I-4 read-back; §7.x → **§7.15** (main's last is §7.14); ERD 1.16.0; "numerically equal"; 18-digit cap for qnt/ppu,
-  incl. correction qnt). **Tests UNPROVEN beyond `tests/core/payload-v2.test.ts` 11/11 + tsc + lint** — the per-file
-  runs did not complete (memory incident). **Next (after restart): per-file runs, `--maxWorkers=1`, one at a time:**
-  tests/core/{finalise,events,finalise-ingress,finalise-idempotency,correction,correction-replay,correction-refusals}
-  + replay test(s), tests/acceptance/replay.test.ts, tests/db/{migrate,role-separation}.test.ts, then tests/receipt,
-  tests/compliance, tests/checkout, tests/catalogue file by file (abort and report any file > 1.5 GB — leak check)
-  → diff-only review of 42dd08b..f6ec2bf → verifier → READY, integrates **alone** (§7.15 vs U-K3a's §7.x: see For
-  the driver).
-- **RESUME ORDER after restart:** (1) U-K4b double-tap fix → diff review → re-run double-tap + locked smoke;
-  (2) U-K6: merge `origin/main` (once batch-6 is pushed), renumber its section **§7.15 → §7.16** and its contract bump **1.16.0 → 1.17.0** (U-K3a took both at batch-6), migration stays 0010 unless main took it; then per-file test runs → diff review → verifier; (3) U-K3b review → verifier; (4) then U-K5a signer + dev boot
-  (PLAN conditions 1–9, dedicated security review) → U-K5b HTTP (D-421; delete the `__TILL_FIXTURE__` seam; HTTP-retry
-  dedup for line_added) → item-4 SUMMARY. Memory: tests per file, `--maxWorkers=1`, one lane test process at a time
-  (check pattern `pos-worktrees.checkout-`).
+- **U-K6** @ `33c90e0` (§7.16 / contract 1.17.0, migration 0010; batch-6 merged): ~45 test files pass; **10 core files
+  unproven** (killed by my too-low 1.5 GB cap) — re-running under D-433 (3 GB cap, ≥ 3.5 GB free). Then diff review of
+  42dd08b..33c90e0 → verifier → READY (integrates alone).
+- **Then U-K5b** (HTTP wiring on 127.0.0.1, D-421). Its brief must carry: D-434 (B) UI handling of RECEIPT_MISSING /
+  ORDER_LOCKED-on-finalise / FINALISE_REFUSED-after-tender; delete the `__TILL_FIXTURE__` seam (D-429); HTTP-retry dedup
+  for `line_added`; the guard-window style polish (own reduced-emphasis primary style instead of the generic grey).
+  Then item-4 SUMMARY.
+- Memory: tests per file, `--maxWorkers=1`, D-433 gate (no other checkout test process + ≥ 3.5 GB free; 3 GB cap).
 
 ## Done
 - **U-K3a** order session + pre-final events — `lane/checkout-k3a` @ 5b77ab2 → `main` 17ac581 (batch-6, D-236; CONTRACT §7.15; PG17-unproven).
@@ -65,6 +25,22 @@
   run by the driver at integration until CI returns).
 
 ## READY TO MERGE
+- **U-K3b — checkout service: finalise, next, receipt, AC-10 boundary scan** · branch `lane/checkout-k3b` @ **2eac18c**
+  (U-K3a base, now on `main`, + merge of `main` 17ac581 + fixes) · planning branch `lane/checkout` (D-403, D-405, D-412,
+  D-424, D-427, D-431, D-434).
+  - Files: `src/checkout/service.ts` (finalise/next/receipt; `recorded` lock; replay total check; version-aware reprint);
+    new `tests/checkout/{finalise,receipt,receipt-version,boundary}.test.ts`, `tests/checkout/checkout-fixture.ts`;
+    `session.test.ts` (placeholder test removed). No src/core, render.ts, migration, contract or package change.
+  - Review: **PASS** — round PASS-with-fixes (D-431) → fixes 2eac18c → logic re-review PASS-with-fixes (logging only, D-434).
+  - Verify: **VERIFIED** on PGlite through the real service: 4-line SALE (emp TEST-FIXTURE, training false) matches the
+    order; given/change nowhere in any table or receipt; saleEventId = sale eventId, started_at = sale.started; 22,25 →
+    CASH 22,00 + CASH_ROUNDING 0,25; card decline byte-identical journal + counter, approve → next nr; sequential and
+    `Promise.all` double finalise → one sale, port called once; ORDER_LOCKED / ORDER_NOT_FINALISED; reprint identical,
+    other company → undefined; AC-2 bytes + digest identical after rename/price/delta/VAT changes, verifyStoredReceipt
+    intact; AC-9 fields present.
+  - Tests (per file, `--maxWorkers=1`): finalise 13, receipt-version 1, receipt 3, session 25, boundary 13, ids 3,
+    payment 47, pricing 29, purity 4, spike 5, import-boundary 42, journal lint 12; tsc + lint clean. correction-refusals
+    not run (known ~3.6 GB, untouched). CI: none → **R-4a, PG17-unproven**.
 - **U-K4b — till web UI: tender panel, locked state, receipt, on the in-browser fake** · branch `lane/checkout-k4b` @
   **edb55e4** (U-K4a base + U-K2 + fixes + merges of `main` up to 17ac581) · planning branch `lane/checkout` (D-424,
   D-425, D-428, D-429, D-432).
