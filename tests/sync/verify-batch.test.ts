@@ -164,239 +164,298 @@ class RebuildProbe {
     }
   }
 }
-const agreement: { fixture: string; verify: string; rebuild: string }[] = [];
 
-/**
- * AC-O1a.1/.9 for an accepted fixture: verified read-only on a copy of `server`, then applied by
- * `replayEvents`, then the copy is rebuilt from its own journal (`replayCompany`) into an empty store and
- * the projections, counts and counter agree (J-68: ingest and rebuild agree).
- */
-async function acceptApplyRebuild(fixture: string, server: Db, events: readonly JournalEventRow[]): Promise<DbDriver> {
+/** AC-O1a.1: verified read-only on a copy of `server`, then applied unchanged by `replayEvents`. */
+async function acceptAndApply(server: Db, events: readonly JournalEventRow[]): Promise<DbDriver> {
   const live = await copyOf(server);
   const p = probe(live);
-  const verdict = await verifySyncBatch(p.db, batchOf(events));
-  expect(verdict.kind).toBe('ok');
+  expect((await verifySyncBatch(p.db, batchOf(events))).kind).toBe('ok');
   expect(allSelects(p.sql)).toBe(true);
   const applied = await replayEvents(live, ID.company, events);
   expect(applied.eventsAppended).toBe(events.length); // applied unchanged, all of it
-  const rebuilt = await storeLike(live);
-  await replayCompany(live, rebuilt, ID.company);
-  const [l, r] = [await state(live), await state(rebuilt)];
-  expect(r).toEqual(l);
-  agreement.push({ fixture, verify: 'ok', rebuild: 'ok' });
   return live;
 }
 
-// ---- the worlds ----------------------------------------------------------------------------------------
+/**
+ * AC-O1a.9 for an accepted fixture: applied as above, then the copy is rebuilt from its own journal
+ * (`replayCompany`) into an empty store and the projections, counts and counter agree (J-68).
+ */
+async function acceptApplyRebuild(server: Db, events: readonly JournalEventRow[]): Promise<void> {
+  const live = await acceptAndApply(server, events);
+  const rebuilt = await storeLike(live);
+  await replayCompany(live, rebuilt, ID.company);
+  expect(await state(rebuilt)).toEqual(await state(live));
+}
 
-/** W1, register A (B provisioned, unused until AC-O1a.6): online 1–3 synced; the till offline sells 4–9. */
-const W1 = {} as {
-  server: DbDriver; honest: JournalEventRow[]; rewind: JournalEventRow[]; forkTen: JournalEventRow[];
-  twoWriter: DbDriver; otherRegisterTook4: DbDriver; probe: RebuildProbe;
-};
-/** W2, register A: nr order along the chain (D-319). */
-const W2 = {} as { server: DbDriver; outOfOrder: JournalEventRow[]; gapped: JournalEventRow[]; tipServer: DbDriver; belowTip: JournalEventRow[]; probe: RebuildProbe };
-/** W3, registers A and B: corrections (RA-13). Server holds A:1, B:2, A:3, A:6 (4–5 are B's offline numbers). */
-const W3 = {} as { server: DbDriver; aboveOriginal: JournalEventRow[]; belowServerOriginal: JournalEventRow[]; belowBatchOriginal: JournalEventRow[]; probe: RebuildProbe };
+// ---- forging links (verify-only fixtures: the verifier checks shape, never signatures — AC-O1a.8) --------
+
+const FORGED = 0xe;
+/** A copy of `base` as a new transaction: its own event id, and the given nr / segment / chain link. */
+function forge(base: JournalEventRow, o: { id: number; nr: number; segment: string; prev: string; sig: string }): JournalEventRow {
+  const id = String(idOf(FORGED, o.id));
+  const payload = base.payload as Record<string, unknown>;
+  return { ...base, event_id: id, payload: { ...payload, eventId: id, transactionId: id, transId: id, nr: String(o.nr), chainSegmentId: o.segment, previousSignature: o.prev, signature: o.sig } };
+}
+const segmentOf = (e: JournalEventRow): string => (e.payload as { chainSegmentId: string }).chainSegmentId;
+const UUID = (n: number): string => `018f7b00-0004-7000-8000-0000000ee${n.toString(16).padStart(3, '0')}`;
+/** TEST-ONLY master data: close `closeId` (if given) and open a re-seeded segment for `reg`. */
+async function reseed(db: Db, reg: string, keyId: string, newId: string, seed: string, closeId?: string): Promise<void> {
+  if (closeId !== undefined) await db.query('UPDATE chain_segment SET closed_at = $2 WHERE id = $1', [closeId, new Date('2026-06-01T09:00:00Z')]);
+  await db.query(
+    `INSERT INTO chain_segment (id, company_id, cash_register_id, signing_key_id, seed_signature, opened_at)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [newId, ID.company, reg, keyId, seed, new Date('2026-06-01T09:00:01Z')],
+  );
+}
+
+// ---- the worlds and the fixtures -----------------------------------------------------------------------
+
+interface Fixture {
+  readonly server: DbDriver;
+  readonly events: readonly JournalEventRow[];
+  readonly expected: SyncRefusalCode | 'ok';
+  readonly subject?: { cashRegisterId: string; nr: string };
+  /** Rebuilt in AC-O1a.9: real, unforged transactions over unaltered master data. */
+  readonly probe?: RebuildProbe;
+}
+const F: Record<string, Fixture> = {};
+/** W1, register A (B provisioned): online 1–3 synced; the till offline sells 4–9. */
+let honest: JournalEventRow[] = [];
+let w1: DbDriver;
 
 beforeAll(async () => {
   if (ON_PG) return;
+  const onA = (nr: number): { cashRegisterId: string; nr: string } => ({ cashRegisterId: A, nr: String(nr) });
 
   // -- W1 ---------------------------------------------------------------------------------------------
   const till1 = await migratedDb({ withSecondRegister: true });
   await sell(till1, A, 0x1, 1);
-  W1.server = await storeLike(till1);
+  w1 = await storeLike(till1);
   await sell(till1, A, 0x1, 2);
-  await sync(W1.server, till1);
-  const tillOld = await copyOf(W1.server); // a till that will rewind onto nr 2's signature
+  await sync(w1, till1);
+  const tillOld = await copyOf(w1); // a till that will rewind onto nr 2's signature
   await sell(till1, A, 0x1, 3);
-  await sync(W1.server, till1);
-  const tillFork = await copyOf(W1.server); // a second writer chaining onto the same tip
+  await sync(w1, till1);
+  const tillFork = await copyOf(w1); // a second writer chaining onto the same tip
   for (let nr = 4; nr <= 9; nr += 1) await sell(till1, A, 0x1, nr);
   await sell(tillOld, A, 0x2, 4);
   await sell(tillFork, A, 0x3, 10);
-  W1.honest = await delta(till1, W1.server);
-  W1.rewind = await delta(tillOld, W1.server);
-  W1.forkTen = await delta(tillFork, W1.server);
+  honest = await delta(till1, w1);
+  const rewind = await delta(tillOld, w1);
+  const forkTen = await delta(tillFork, w1);
+  const p1 = new RebuildProbe(w1);
+  const nr4 = honest.find((e) => nrOf(e) === 4)!;
+  F['honest'] = { server: w1, events: honest, expected: 'ok', probe: p1 };
+  F['orphan'] = { server: w1, events: honest.filter((e) => nrOf(e) !== 4), expected: 'SYNC_NOT_ON_TIP', subject: onA(5), probe: p1 };
+  F['splitLateFirst'] = { server: w1, events: honest.filter((e) => nrOf(e) >= 7), expected: 'SYNC_NOT_ON_TIP', subject: onA(7), probe: p1 };
+  F['rewind'] = { server: w1, events: rewind, expected: 'SYNC_NOT_ON_TIP', subject: onA(4), probe: p1 };
+  F['gap'] = { server: w1, events: honest.filter((e) => nrOf(e) !== 6), expected: 'SYNC_CHAIN_BROKEN', subject: onA(7), probe: p1 };
+  F['forkInBatch'] = { server: w1, events: [nr4, ...forkTen], expected: 'SYNC_CHAIN_BROKEN', subject: onA(10), probe: p1 };
+  F['duplicateEvent'] = { server: w1, events: [...honest, nr4], expected: 'SYNC_CHAIN_BROKEN', subject: onA(4), probe: p1 };
   // SP-6's two-writer with the REAL counter: the server sells for A while the till is offline -> nr 4.
-  W1.twoWriter = await copyOf(W1.server);
-  expect((await sell(W1.twoWriter, A, 0x4, undefined, 4)).nr).toBe('4');
+  const twoWriter = await copyOf(w1);
+  expect((await sell(twoWriter, A, 0x4, undefined, 4)).nr).toBe('4');
+  F['twoWriter'] = { server: twoWriter, events: honest, expected: 'SYNC_NR_TAKEN', subject: onA(4), probe: p1 };
   // The same number taken on ANOTHER register, so the chain rules cannot be what refuses.
-  W1.otherRegisterTook4 = await copyOf(W1.server);
-  expect((await sell(W1.otherRegisterTook4, B, 0x5, undefined, 4)).nr).toBe('4');
-  W1.probe = new RebuildProbe(W1.server);
+  const otherTook4 = await copyOf(w1);
+  expect((await sell(otherTook4, B, 0x5, undefined, 4)).nr).toBe('4');
+  F['takenOnB'] = { server: otherTook4, events: honest, expected: 'SYNC_NR_TAKEN', subject: onA(4), probe: p1 };
+  // Decision (5), the lead's: a re-send of an applied batch.
+  const applied = await copyOf(w1);
+  await replayEvents(applied, ID.company, honest);
+  F['alreadyApplied'] = { server: applied, events: honest, expected: 'SYNC_ALREADY_APPLIED', subject: onA(4), probe: p1 };
+  // Applied links (5–9) plus one real collision (the rewind's nr 4 against the server's 4): the collision wins.
+  F['appliedButTaken'] = { server: applied, events: [...honest.filter((e) => nrOf(e) !== 4), ...rewind], expected: 'SYNC_NR_TAKEN', subject: onA(4) };
 
-  // -- W2 ---------------------------------------------------------------------------------------------
+  // -- F-1: segments ---------------------------------------------------------------------------------
+  const s1 = segmentOf(nr4);
+  const closed = await copyOf(w1);
+  await reseed(closed, A, ID.signingKey, UUID(1), 'SEED-S2', s1);
+  const onS2 = (nr: number): JournalEventRow => forge(nr4, { id: 0x10 + nr, nr, segment: UUID(1), prev: 'SEED-S2', sig: `SIG-S2-${String(nr)}` });
+  F['closedTip'] = { server: closed, events: honest, expected: 'SYNC_NOT_ON_TIP', subject: onA(4) };
+  F['closedAndOpen'] = { server: closed, events: [nr4, onS2(10)], expected: 'SYNC_NOT_ON_TIP', subject: onA(4) };
+  F['openReseeded'] = { server: closed, events: [onS2(10)], expected: 'ok' };
+  const twoOpen = await copyOf(w1);
+  await reseed(twoOpen, A, ID.signingKey, UUID(2), 'SEED-S3'); // S1 left open: two open segments
+  F['twoOpenSegments'] = { server: twoOpen, events: honest, expected: 'SYNC_NOT_ON_TIP', subject: onA(4) };
+
+  // -- F-2: the other fail-closed paths --------------------------------------------------------------
+  F['unknownSegment'] = { server: w1, events: [forge(nr4, { id: 0x40, nr: 4, segment: UUID(3), prev: '0', sig: 'SIG-U' })], expected: 'SYNC_NOT_ON_TIP', subject: onA(4) };
+  const foreign = await copyOf(w1);
+  const OTHER = { company: UUID(4), location: UUID(5), register: UUID(6), key: UUID(7), segment: UUID(8) };
+  const pem = (await foreign.query<{ certificate_pem: string }>('SELECT certificate_pem FROM signing_key WHERE id = $1', [ID.signingKey]))[0]!.certificate_pem;
+  await foreign.query('INSERT INTO company (id, cvr, name) VALUES ($1, $2, $3)', [OTHER.company, '87654321', 'Anden Cafe']);
+  await foreign.query('INSERT INTO location (id, company_id, name) VALUES ($1, $2, $3)', [OTHER.location, OTHER.company, 'Vesterbro']);
+  await foreign.query('INSERT INTO cash_register (id, company_id, location_id, register_id, system_serial_number) VALUES ($1, $2, $3, $4, $5)', [OTHER.register, OTHER.company, OTHER.location, '876.54321-A', 'SN-9001']);
+  await foreign.query('INSERT INTO signing_key (id, company_id, cash_register_id, key_version, certificate_pem, valid_from) VALUES ($1, $2, $3, $4, $5, $6)', [OTHER.key, OTHER.company, OTHER.register, 'dev-1', pem, new Date('2024-01-01T00:00:00Z')]);
+  await foreign.query('INSERT INTO chain_segment (id, company_id, cash_register_id, signing_key_id, seed_signature, opened_at) VALUES ($1, $2, $3, $4, $5, $6)', [OTHER.segment, OTHER.company, OTHER.register, OTHER.key, '0', new Date('2026-06-01T09:00:00Z')]);
+  F['foreignSegment'] = { server: foreign, events: [forge(nr4, { id: 0x41, nr: 4, segment: OTHER.segment, prev: '0', sig: 'SIG-F' })], expected: 'SYNC_NOT_ON_TIP', subject: onA(4) };
+  F['registerMismatch'] = { server: w1, events: honest.map((e) => (e === nr4 ? { ...e, cash_register_id: B } : e)), expected: 'SYNC_NOT_ON_TIP', subject: { cashRegisterId: B, nr: '4' } };
+  const multiTip = await copyOf(w1);
+  await replayEvents(multiTip, ID.company, honest.filter((e) => nrOf(e) === 5)); // replay accepts an orphan (D-323)
+  F['multiTipServer'] = { server: multiTip, events: [nr4], expected: 'SYNC_NOT_ON_TIP', subject: onA(4) };
+
+  // -- W2: nr order along the chain (D-319) -----------------------------------------------------------
   const till2 = await migratedDb();
   await sell(till2, A, 0x6, 1);
-  W2.server = await storeLike(till2);
+  const w2 = await storeLike(till2);
   await sell(till2, A, 0x6, 2);
   await sell(till2, A, 0x6, 3);
-  await sync(W2.server, till2);
-  const tillX = await copyOf(W2.server);
+  await sync(w2, till2);
+  const tillX = await copyOf(w2);
   for (const nr of [4, 6, 5]) await sell(tillX, A, 0x7, nr);
-  const tillY = await copyOf(W2.server);
+  const tillY = await copyOf(w2);
   for (const nr of [4, 6, 8]) await sell(tillY, A, 0x8, nr);
-  W2.outOfOrder = await delta(tillX, W2.server);
-  W2.gapped = await delta(tillY, W2.server);
+  const p2 = new RebuildProbe(w2);
+  F['outOfOrder'] = { server: w2, events: await delta(tillX, w2), expected: 'SYNC_NR_NOT_INCREASING', subject: onA(5), probe: p2 };
+  F['gapped'] = { server: w2, events: await delta(tillY, w2), expected: 'ok', probe: p2 };
   // The tip link itself: the server's tip is nr 5; the till then sells nr 4 onto it.
   const till3 = await migratedDb();
   await sell(till3, A, 0x9, 1);
-  W2.tipServer = await storeLike(till3);
+  const tipServer = await storeLike(till3);
   await sell(till3, A, 0x9, 5);
-  await sync(W2.tipServer, till3);
+  await sync(tipServer, till3);
   await sell(till3, A, 0x9, 4);
-  W2.belowTip = await delta(till3, W2.tipServer);
-  W2.probe = new RebuildProbe(W2.server);
+  const belowTip = await delta(till3, tipServer);
+  F['belowTip'] = { server: tipServer, events: belowTip, expected: 'SYNC_NR_NOT_INCREASING', subject: onA(4), probe: new RebuildProbe(tipServer) };
+  // F-1: a re-seeded segment's first link takes a free nr (4) below the register's high-water mark (5).
+  const reseeded = await copyOf(tipServer);
+  await reseed(reseeded, A, ID.signingKey, UUID(9), 'SEED-R', segmentOf(belowTip[0]!));
+  const onR = (nr: number): JournalEventRow => forge(belowTip[0]!, { id: 0x30 + nr, nr, segment: UUID(9), prev: 'SEED-R', sig: `SIG-R-${String(nr)}` });
+  F['reseededBelowHwm'] = { server: reseeded, events: [onR(4)], expected: 'SYNC_NR_NOT_INCREASING', subject: onA(4) };
+  F['reseededAboveHwm'] = { server: reseeded, events: [onR(6)], expected: 'ok' };
 
-  // -- W3 ---------------------------------------------------------------------------------------------
+  // -- W3: corrections (RA-13). Server holds A:1, B:2, A:3, A:6 (4–5 are B's offline numbers). ---------
   const till4 = await migratedDb({ withSecondRegister: true });
   await sell(till4, A, 0xa, 1);
   await sell(till4, B, 0xa, 2);
-  W3.server = await storeLike(till4);
+  const w3 = await storeLike(till4);
   const a3 = await sell(till4, A, 0xa, 3);
   const a6 = await sell(till4, A, 0xa, 6);
-  await sync(W3.server, till4);
-  const c1 = await copyOf(W3.server);
+  await sync(w3, till4);
+  const c1 = await copyOf(w3);
   await cancel(c1, B, 0xb, 4, a3); // above its original (3), below the server's high-water mark (6)
-  W3.aboveOriginal = await delta(c1, W3.server);
-  const c2 = await copyOf(W3.server);
+  const c2 = await copyOf(w3);
   await cancel(c2, B, 0xc, 4, a6); // 4 <= 6, original on the server
-  W3.belowServerOriginal = await delta(c2, W3.server);
-  const c3 = await copyOf(W3.server);
+  const c3 = await copyOf(w3);
   const a8 = await sell(c3, A, 0xd, 8);
   await cancel(c3, B, 0xd, 5, a8); // 5 <= 8, original in the same batch
-  W3.belowBatchOriginal = await delta(c3, W3.server);
-  W3.probe = new RebuildProbe(W3.server);
+  const p3 = new RebuildProbe(w3);
+  F['aboveOriginal'] = { server: w3, events: await delta(c1, w3), expected: 'ok', probe: p3 };
+  F['belowServerOriginal'] = { server: w3, events: await delta(c2, w3), expected: 'SYNC_CORRECTION_BELOW_ORIGINAL', subject: { cashRegisterId: B, nr: '4' }, probe: p3 };
+  F['belowBatchOriginal'] = { server: w3, events: await delta(c3, w3), expected: 'SYNC_CORRECTION_BELOW_ORIGINAL', subject: { cashRegisterId: B, nr: '5' }, probe: p3 };
 }, 300_000);
 
 afterAll(async () => {
-  if (agreement.length > 0) say('AC-O1a.9 agreement table:\n' + agreement.map((a) => `  ${a.fixture}: verify=${a.verify} | rebuild=${a.rebuild}`).join('\n'));
   await closeAll();
 });
 
 if (ON_PG) process.stderr.write(`\n[U-O1a ${LEG}] *** SKIPPED on the Postgres leg: needs several coexisting stores; freshTestDb resets one shared DB. PG17-UNPROVEN. ***\n\n`);
 
-/** A refused fixture: AC-O1a.7 on it, and its rebuild verdict recorded for AC-O1a.9. */
-async function refusedFixture(
-  fixture: string, server: Db, probe: RebuildProbe, events: readonly JournalEventRow[],
-  code: SyncRefusalCode, subject: { cashRegisterId: string; nr: string },
-): Promise<string> {
-  await expectRefused(server, events, code, subject);
-  const rebuild = await probe.rebuild(server, events);
-  agreement.push({ fixture, verify: code, rebuild: rebuild === 'ok' ? 'ok' : rebuild.slice(0, 140) });
-  return rebuild;
+/** AC-O1a.7 on a refused fixture; a read-only accept on an accepted one. */
+async function check(name: string): Promise<void> {
+  const f = F[name];
+  if (f === undefined) throw new Error(`no fixture ${name}`);
+  if (f.expected === 'ok') {
+    const p = probe(f.server);
+    expect((await verifySyncBatch(p.db, batchOf(f.events))).kind).toBe('ok');
+    expect(allSelects(p.sql)).toBe(true);
+    return;
+  }
+  await expectRefused(f.server, f.events, f.expected, f.subject!);
 }
 
 describe.skipIf(ON_PG)(`U-O1a — verifySyncBatch [${LEG}]`, () => {
   it('fixtures are what they claim (nrs in each upload)', () => {
-    expect(W1.honest.map(nrOf)).toEqual([4, 5, 6, 7, 8, 9]);
-    expect(W1.rewind.map(nrOf)).toEqual([4]);
-    expect(W1.forkTen.map(nrOf)).toEqual([10]);
-    expect(W2.outOfOrder.map(nrOf).sort()).toEqual([4, 5, 6]);
-    expect(W2.belowTip.map(nrOf)).toEqual([4]);
-    expect(W3.aboveOriginal.map(nrOf)).toEqual([4]);
-    expect(W3.belowBatchOriginal.map(nrOf).sort()).toEqual([5, 8]);
+    expect(honest.map(nrOf)).toEqual([4, 5, 6, 7, 8, 9]);
+    expect(F['rewind']!.events.map(nrOf)).toEqual([4]);
+    expect(F['outOfOrder']!.events.map(nrOf).sort()).toEqual([4, 5, 6]);
+    expect(F['belowTip']!.events.map(nrOf)).toEqual([4]);
+    expect(F['aboveOriginal']!.events.map(nrOf)).toEqual([4]);
+    expect(F['belowBatchOriginal']!.events.map(nrOf).sort()).toEqual([5, 8]);
   });
 
   it('AC-O1a.1: the honest in-order batch (SP-6: offline 4–9 onto the tip at 3) is accepted, and replay applies it unchanged', async () => {
-    const live = await acceptApplyRebuild('AC-O1a.1 honest 4–9', W1.server, W1.honest);
+    const live = await acceptAndApply(w1, honest);
     const walk = await walkChain(live, ID.company, A);
     expect(walk.intact).toBe(true);
     expect(walk.segments[0]!.links.map((l) => Number(l.nr))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     // Wire order does not matter: the chain is followed by signature.
-    expect((await verifySyncBatch(W1.server, batchOf([...W1.honest].reverse()))).kind).toBe('ok');
+    expect((await verifySyncBatch(w1, batchOf([...honest].reverse()))).kind).toBe('ok');
   });
 
   describe('AC-O1a.2 SYNC_NOT_ON_TIP', () => {
-    it('falsifier: an orphan (the batch omits its first link, 4)', async () => {
-      await refusedFixture('AC-O1a.2 orphan 5–9', W1.server, W1.probe, W1.honest.filter((e) => nrOf(e) !== 4), 'SYNC_NOT_ON_TIP', { cashRegisterId: A, nr: '5' });
-    });
-    it('falsifier: a split upload sent out of order (7–9 before 4–6)', async () => {
-      await refusedFixture('AC-O1a.2 split, 7–9 first', W1.server, W1.probe, W1.honest.filter((e) => nrOf(e) >= 7), 'SYNC_NOT_ON_TIP', { cashRegisterId: A, nr: '7' });
-    });
-    it('falsifier: a rewind onto an older server signature (nr 4 chained onto nr 2)', async () => {
-      const rebuild = await refusedFixture('AC-O1a.2 rewind onto 2', W1.server, W1.probe, W1.rewind, 'SYNC_NOT_ON_TIP', { cashRegisterId: A, nr: '4' });
-      expect(rebuild).toMatch(/previous_signature|chain/); // the rebuild refuses it too (segment fork key)
-    });
+    it('falsifier: an orphan (the batch omits its first link, 4)', () => check('orphan'));
+    it('falsifier: a split upload sent out of order (7–9 before 4–6)', () => check('splitLateFirst'));
+    it('falsifier: a rewind onto an older server signature (nr 4 chained onto nr 2)', () => check('rewind'));
     it('accepted neighbour: the same split sent in order (4–6, then 7–9) is accepted batch by batch', async () => {
-      const live = await copyOf(W1.server);
-      for (const part of [W1.honest.filter((e) => nrOf(e) <= 6), W1.honest.filter((e) => nrOf(e) >= 7)]) {
+      const live = await copyOf(w1);
+      for (const part of [honest.filter((e) => nrOf(e) <= 6), honest.filter((e) => nrOf(e) >= 7)]) {
         expect((await verifySyncBatch(live, batchOf(part))).kind).toBe('ok');
         await replayEvents(live, ID.company, part);
       }
       expect((await walkChain(live, ID.company, A)).intact).toBe(true);
-      expect(await state(live)).toEqual(await state(await acceptApplyRebuild('AC-O1a.2 split in order (as one)', W1.server, W1.honest)));
+    });
+    describe('F-1: only the register\'s single open segment may be extended', () => {
+      it('falsifier: extending a closed segment\'s tip', () => check('closedTip'));
+      it('falsifier: extending a closed and an open segment in one batch', () => check('closedAndOpen'));
+      it('falsifier: the register has two open segments', () => check('twoOpenSegments'));
+      it('accepted neighbour: extending the open re-seeded segment from its seed', () => check('openReseeded'));
+    });
+    describe('F-2: the fail-closed paths', () => {
+      it('falsifier: a segment the server does not know', () => check('unknownSegment'));
+      it('falsifier: a segment of another company', () => check('foreignSegment'));
+      it('falsifier: an event naming another register than its segment\'s', () => check('registerMismatch'));
+      it('falsifier: a server segment with two tips (an orphan replay accepted, D-323)', () => check('multiTipServer'));
     });
   });
 
   describe('AC-O1a.3 SYNC_CHAIN_BROKEN', () => {
-    it('falsifier: a gap inside the batch (4, 5, 7, 8, 9 — 7 chains onto a signature nobody sent)', async () => {
-      await refusedFixture('AC-O1a.3 gap at 6', W1.server, W1.probe, W1.honest.filter((e) => nrOf(e) !== 6), 'SYNC_CHAIN_BROKEN', { cashRegisterId: A, nr: '7' });
-    });
-    it('falsifier: a fork inside the batch (two writers\' links both claim the tip)', async () => {
-      const rebuild = await refusedFixture('AC-O1a.3 in-batch fork 4 / 10', W1.server, W1.probe, [W1.honest.find((e) => nrOf(e) === 4)!, ...W1.forkTen], 'SYNC_CHAIN_BROKEN', { cashRegisterId: A, nr: '10' });
-      expect(rebuild).toMatch(/previous_signature|chain/);
-    });
-    it('accepted neighbour: the unbroken 4–9 (AC-O1a.1)', async () => {
-      expect((await verifySyncBatch(W1.server, batchOf(W1.honest))).kind).toBe('ok');
-    });
+    it('falsifier: a gap inside the batch (4, 5, 7, 8, 9 — 7 chains onto a signature nobody sent)', () => check('gap'));
+    it('falsifier: a fork inside the batch (two writers\' links both claim the tip)', () => check('forkInBatch'));
+    it('falsifier (F-2): the same event twice in one batch', () => check('duplicateEvent'));
+    it('accepted neighbour: the unbroken 4–9', () => check('honest'));
   });
 
   describe('AC-O1a.4 SYNC_NR_NOT_INCREASING (D-319)', () => {
-    it('falsifier: nr 4 → 6 → 5 along the chain', async () => {
-      await refusedFixture('AC-O1a.4 4→6→5', W2.server, W2.probe, W2.outOfOrder, 'SYNC_NR_NOT_INCREASING', { cashRegisterId: A, nr: '5' });
-    });
-    it('falsifier: the first link is below the server tip\'s nr (tip 5, batch 4)', async () => {
-      await refusedFixture('AC-O1a.4 below tip', W2.tipServer, new RebuildProbe(W2.tipServer), W2.belowTip, 'SYNC_NR_NOT_INCREASING', { cashRegisterId: A, nr: '4' });
-    });
-    it('accepted neighbour: 4 → 6 → 8, increasing with gaps (gaps per register are normal)', async () => {
-      await acceptApplyRebuild('AC-O1a.4 4→6→8', W2.server, W2.gapped);
-    });
+    it('falsifier: nr 4 → 6 → 5 along the chain', () => check('outOfOrder'));
+    it('falsifier: the first link is below the server tip\'s nr (tip 5, batch 4)', () => check('belowTip'));
+    it('falsifier (F-1): a re-seeded segment\'s first link takes a free nr (4) below the register\'s high-water mark (5)', () => check('reseededBelowHwm'));
+    it('accepted neighbour: 4 → 6 → 8, increasing with gaps', () => check('gapped'));
+    it('accepted neighbour (F-1): the re-seeded segment\'s first link above the high-water mark (6)', () => check('reseededAboveHwm'));
   });
 
   describe('AC-O1a.5 SYNC_CORRECTION_BELOW_ORIGINAL (RA-13)', () => {
-    it('falsifier: a correction (B, nr 4) of an original on the server with a higher nr (A, 6)', async () => {
-      const rebuild = await refusedFixture('AC-O1a.5 below server original', W3.server, W3.probe, W3.belowServerOriginal, 'SYNC_CORRECTION_BELOW_ORIGINAL', { cashRegisterId: B, nr: '4' });
-      expect(rebuild).toMatch(/correction-precedes-its-original/);
-    });
-    it('falsifier: a correction (B, nr 5) of an original in the same batch (A, 8)', async () => {
-      const rebuild = await refusedFixture('AC-O1a.5 below batch original', W3.server, W3.probe, W3.belowBatchOriginal, 'SYNC_CORRECTION_BELOW_ORIGINAL', { cashRegisterId: B, nr: '5' });
-      expect(rebuild).toMatch(/correction-precedes-its-original/);
-    });
+    it('falsifier: a correction (B, nr 4) of an original on the server with a higher nr (A, 6)', () => check('belowServerOriginal'));
+    it('falsifier: a correction (B, nr 5) of an original in the same batch (A, 8)', () => check('belowBatchOriginal'));
     it('accepted neighbour: a correction above its original (4 > 3) but below the server high-water mark (6) is ACCEPTED', async () => {
-      const max = await W3.server.query<{ m: string }>('SELECT max(nr::bigint)::text AS m FROM journal_transaction');
+      const max = await F['aboveOriginal']!.server.query<{ m: string }>('SELECT max(nr::bigint)::text AS m FROM journal_transaction');
       expect(max[0]!.m).toBe('6');
-      await acceptApplyRebuild('AC-O1a.5 above original, below HWM', W3.server, W3.aboveOriginal);
+      await check('aboveOriginal');
     });
   });
 
-  describe('AC-O1a.6 SYNC_NR_TAKEN (D-329)', () => {
-    it('falsifier: SP-6\'s two-writer with the real counter — the server sold nr 4 for A while the till was offline', async () => {
-      const rebuild = await refusedFixture('AC-O1a.6 two-writer, real counter', W1.twoWriter, W1.probe, W1.honest, 'SYNC_NR_TAKEN', { cashRegisterId: A, nr: '4' });
-      expect(rebuild).toMatch(/duplicate-nr-in-stream/);
-    });
-    it('falsifier: nr 4 taken on another register (B), so A\'s chain is still on its tip', async () => {
-      const rebuild = await refusedFixture('AC-O1a.6 taken on B', W1.otherRegisterTook4, W1.probe, W1.honest, 'SYNC_NR_TAKEN', { cashRegisterId: A, nr: '4' });
-      expect(rebuild).toMatch(/duplicate-nr-in-stream/);
-    });
-    it('accepted neighbour: the same batch on the server that took nothing (AC-O1a.1)', async () => {
-      expect((await verifySyncBatch(W1.server, batchOf(W1.honest))).kind).toBe('ok');
-    });
+  describe('AC-O1a.6 SYNC_NR_TAKEN (D-329) and SYNC_ALREADY_APPLIED', () => {
+    it('falsifier: SP-6\'s two-writer with the real counter — the server sold nr 4 for A while the till was offline', () => check('twoWriter'));
+    it('falsifier: nr 4 taken on another register (B), so A\'s chain is still on its tip', () => check('takenOnB'));
+    it('a re-send of an applied batch is SYNC_ALREADY_APPLIED (same event_id and signature), still thrown', () => check('alreadyApplied'));
+    it('a batch whose collisions are not all itself stays SYNC_NR_TAKEN', () => check('appliedButTaken'));
+    it('accepted neighbour: the same batch on the server that took nothing', () => check('honest'));
   });
 
-  it('AC-O1a.7: an empty batch is accepted and reads nothing it need not', async () => {
-    expect(await verifySyncBatch(W1.server, batchOf([]))).toEqual({ kind: 'ok', transactions: 0, segments: 0 });
+  it('AC-O1a.7: an empty batch is accepted and issues no statement at all', async () => {
+    const p = probe(w1);
+    expect(await verifySyncBatch(p.db, batchOf([]))).toEqual({ kind: 'ok', transactions: 0, segments: 0 });
+    expect(p.sql.length).toBe(0);
   });
 
   describe('AC-O1a.8: no signature is verified', () => {
     it('a batch whose last signature is garbage is still ACCEPTED (shape only; U-O1b verifies)', async () => {
-      const last = W1.honest.find((e) => nrOf(e) === 9)!;
+      const last = honest.find((e) => nrOf(e) === 9)!;
       const payload = last.payload as { signature: string };
       const flipped = (payload.signature[0] === 'A' ? 'B' : 'A') + payload.signature.slice(1);
       const forged = { ...last, payload: { ...payload, signature: flipped } } as JournalEventRow;
-      const events = W1.honest.map((e) => (e === last ? forged : e));
-      expect((await verifySyncBatch(W1.server, batchOf(events))).kind).toBe('ok');
+      expect((await verifySyncBatch(w1, batchOf(honest.map((e) => (e === last ? forged : e))))).kind).toBe('ok');
     });
     it('the module says so, names U-O1b and B-saft-5, and imports nothing from signing', async () => {
       const source = await readFile(resolve(import.meta.dirname, '../../src/sync/verify-batch.ts'), 'utf8');
@@ -404,6 +463,7 @@ describe.skipIf(ON_PG)(`U-O1a — verifySyncBatch [${LEG}]`, () => {
       expect(head).toMatch(/DOES NOT VERIFY SIGNATURES/);
       expect(head).toMatch(/U-O1b/);
       expect(head).toMatch(/B-saft-5/);
+      expect(head).toMatch(/same database transaction as the replay/);
       const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
       for (const forbidden of [/from '\.\.\/signing\//, /verifyAgainstCertificate/, /walkSegment/, /\b(INSERT|UPDATE|DELETE|TRUNCATE)\b/, /recordCorrection/]) {
         expect(code, String(forbidden)).not.toMatch(forbidden);
@@ -411,13 +471,35 @@ describe.skipIf(ON_PG)(`U-O1a — verifySyncBatch [${LEG}]`, () => {
     });
   });
 
-  it('AC-O1a.9: every refused fixture the rebuild also refuses is refused by both; every accepted fixture rebuilds identically', () => {
-    // Accepted fixtures were rebuilt and compared inside acceptApplyRebuild. Here, the implication in the
-    // other direction: nothing the rebuild refuses was accepted by the verifier.
-    expect(agreement.length).toBeGreaterThanOrEqual(13);
-    for (const row of agreement) {
-      if (row.rebuild !== 'ok') expect(row.verify, row.fixture).not.toBe('ok');
+  it('AC-O1a.9: every rebuildable fixture — refused where the rebuild refuses, and every accepted one rebuilds identically', async () => {
+    // Self-contained (F-4): both verdicts are computed here, whatever ran before.
+    const rows: string[] = [];
+    let stricter = 0;
+    for (const [name, f] of Object.entries(F)) {
+      if (f.probe === undefined) continue;
+      const verify = await verifySyncBatch(f.server, batchOf(f.events)).then(
+        () => 'ok',
+        (e: unknown) => (e instanceof SyncBatchRefusedError ? e.code : `threw: ${String(e)}`),
+      );
+      expect(verify, name).toBe(f.expected);
+      if (verify === 'ok') {
+        await acceptApplyRebuild(f.server, f.events);
+        rows.push(`${name}: verify=ok | applied, rebuilt, identical`);
+        continue;
+      }
+      const rebuild = await f.probe.rebuild(f.server, f.events);
+      if (rebuild === 'ok') stricter += 1;
+      rows.push(`${name}: verify=${verify} | rebuild=${rebuild}`);
     }
-    say(`${String(agreement.filter((a) => a.verify !== 'ok' && a.rebuild === 'ok').length)} refused fixture(s) the rebuild alone would accept (the verifier is stricter on chain shape and nr order, by design)`);
-  });
+    say(`AC-O1a.9 agreement (${String(rows.length)} fixtures; ${String(stricter)} refused only by the verifier — stricter on chain shape and nr order, by design):\n  ${rows.map((r) => r.slice(0, 160)).join('\n  ')}`);
+    expect(rows.length).toBe(16);
+    // The rebuild-refused fixtures are pinned by their own reasons, so a change on either side shows here.
+    for (const [name, pattern] of [
+      ['rewind', /previous_signature_key/], ['forkInBatch', /previous_signature_key/], ['duplicateEvent', /duplicate-event-in-stream/],
+      ['twoWriter', /duplicate-nr-in-stream/], ['takenOnB', /duplicate-nr-in-stream/], ['alreadyApplied', /duplicate-event-in-stream/],
+      ['belowServerOriginal', /correction-precedes-its-original/], ['belowBatchOriginal', /correction-precedes-its-original/],
+    ] as const) {
+      expect(rows.find((r) => r.startsWith(`${name}:`)), name).toMatch(pattern);
+    }
+  }, 300_000);
 });

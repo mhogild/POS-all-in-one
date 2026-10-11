@@ -26,21 +26,29 @@
  * ---------------------------------------------------------------------------
  *
  *  1. **`SYNC_NR_TAKEN`** (D-330 (4), D-329): an `nr` in the batch is already held on the server, for this
- *     company. Checked before insert, so the refusal does not depend on which unique constraint would fire
- *     first (the duplicate-`nr` key or the segment key). Checked first because it is the two-writer fork,
- *     the most specific diagnosis when the server has also moved the register's tip.
+ *     company, by a different transaction. Checked before insert, so the refusal does not depend on which
+ *     unique constraint would fire first (the duplicate-`nr` key or the segment key). Checked first because
+ *     it is the two-writer fork, the most specific diagnosis when the server has also moved the tip.
+ *     **`SYNC_ALREADY_APPLIED`**: every taken `nr` is held by the SAME transaction — identical `event_id` and
+ *     signature — so the batch (or its head) was applied before: a re-send after a lost acknowledgement. Still
+ *     thrown, so it fails closed; a future caller may treat it as an acknowledgement. Any other collision in
+ *     the batch wins, as `SYNC_NR_TAKEN`.
  *  2. **`SYNC_NOT_ON_TIP`** (D-330 (1), RA-14): per chain segment, the batch's first link does not chain onto
  *     the server's current tip for that segment (or its seed when the server holds none). This covers an
  *     orphan, a split upload sent out of order, and a rewind onto an older signature. Sync is **in order per
  *     register**: an orphan is refused, not held pending (D-330). Also refused under this code, fail-closed:
  *     a segment the server does not know, a segment of another company or another register than the event
- *     names, and a server segment whose own chain has no single tip.
+ *     names, a server segment whose own chain has no single tip, and **any link onto a segment that is not
+ *     the register's single open segment** (`closed_at` set, or the register has zero or several open ones —
+ *     the states `finaliseSale` itself refuses; U16).
  *  3. **`SYNC_CHAIN_BROKEN`** (D-330 (1)): within the batch, a link does not chain onto the one before it —
- *     a gap inside the batch, or two batch links claiming the same predecessor (a fork inside the batch).
+ *     a gap inside the batch, or two batch links claiming the same predecessor (a fork inside the batch —
+ *     which is also how the same event sent twice in one batch is refused).
  *     A link that is unreached and names the seed or a server-held signature as its predecessor is a fork
  *     against the server and is reported as `SYNC_NOT_ON_TIP` instead.
  *  4. **`SYNC_NR_NOT_INCREASING`** (D-330 (2), D-319): `nr` does not strictly increase along the chain,
- *     starting from the server's tip `nr` (when the tip is a transaction, not the seed).
+ *     starting from the register's highest `nr` on the server **across all its segments** — so the first link
+ *     of a re-seeded segment must still exceed everything the register numbered before.
  *  5. **`SYNC_CORRECTION_BELOW_ORIGINAL`** (D-330 (3), RA-13): a correction's `nr` is at or below its
  *     original's — the original read from the batch or from the server. This is exactly the rule replay
  *     applies (`correction-precedes-its-original`, `replay.ts` `assertCorrectionsResolve`). A correction
@@ -55,14 +63,16 @@
  *  WHAT IT DOES NOT DO
  * ---------------------------------------------------------------------------
  *
- *  - It does not repeat `replayEvents`' own refusals (another company's event, a duplicate event or `nr`
- *    inside the batch, master data missing, receipt mismatch, a correction whose original is nowhere). It
+ *  - It does not repeat `replayEvents`' own refusals (another company's event, a duplicate `nr` across
+ *    registers inside the batch, master data missing, receipt mismatch, a correction whose original is
+ *    nowhere). It
  *    runs **before** replay, never **instead of** it. A malformed payload throws the payload validator's own
  *    error (`assertTransactionPayloadV1`), as replay would.
  *  - It is not atomic with the replay that follows: it reads, returns, and `replayEvents` opens its own
  *    transaction. A concurrent writer in between is still refused by the journal's unique constraints, but
- *    under a constraint name rather than one of these codes.
- *  - It treats a re-sent, already-applied batch as `SYNC_NR_TAKEN`: there is no idempotent re-sync here.
+ *    under a constraint name rather than one of these codes. **A future caller must run this verification
+ *    inside the same database transaction as the replay** (TOCTOU); nothing calls it today.
+ *  - It does not apply an already-applied batch idempotently: that is `SYNC_ALREADY_APPLIED`, thrown.
  *  - Its refusal carries the cash register id and `nr` only — no employee, amount, line or event content.
  */
 import type { Db } from '../db/port';
@@ -89,7 +99,8 @@ export type SyncRefusalCode =
   | 'SYNC_CHAIN_BROKEN'
   | 'SYNC_NR_NOT_INCREASING'
   | 'SYNC_CORRECTION_BELOW_ORIGINAL'
-  | 'SYNC_NR_TAKEN';
+  | 'SYNC_NR_TAKEN'
+  | 'SYNC_ALREADY_APPLIED';
 
 /**
  * What a refusal names: the register and the `nr` of the batch transaction it refused on. Nothing else, so
@@ -127,6 +138,7 @@ export interface SyncBatchAccepted {
 // ---------------------------------------------------------------------------
 
 interface BatchLink {
+  readonly eventId: string;
   readonly cashRegisterId: string | null;
   readonly payload: TransactionPayloadV1;
 }
@@ -147,6 +159,7 @@ function readLinks(events: readonly JournalEventRow[]): BatchLink[] {
   for (const event of events) {
     if (!TRANSACTION_BEARING_EVENT_TYPES.includes(event.event_type)) continue;
     links.push({
+      eventId: event.event_id,
       cashRegisterId: event.cash_register_id,
       payload: assertTransactionPayloadV1(event.payload, `event ${event.event_id} payload`),
     });
@@ -167,6 +180,15 @@ interface SegmentRow {
   readonly company_id: string;
   readonly cash_register_id: string;
   readonly seed_signature: string;
+  readonly closed_at: Date | null;
+}
+
+/** What the register looks like on the server, across ALL its segments (F-1). */
+interface RegisterOnServer {
+  /** How many of its segments are open. Exactly one may be extended. */
+  readonly openSegments: number;
+  /** Its highest `nr` on the server, any segment; `undefined` when it has none. */
+  readonly maxNr: string | undefined;
 }
 
 interface ServerLinkRow {
@@ -176,19 +198,56 @@ interface ServerLinkRow {
   readonly previous_signature: string;
 }
 
-async function readTakenNrs(db: Db, companyId: string, nrs: readonly string[]): Promise<Set<string>> {
-  if (nrs.length === 0) return new Set();
-  const rows = await db.query<{ nr: string }>(
-    `SELECT nr FROM journal_transaction WHERE company_id = $1 AND nr IN (${placeholders(nrs.length, 1)})`,
+interface TakenRow {
+  readonly nr: string;
+  readonly event_id: string;
+  readonly signature: string;
+}
+
+async function readTakenNrs(db: Db, companyId: string, nrs: readonly string[]): Promise<Map<string, TakenRow>> {
+  if (nrs.length === 0) return new Map();
+  const rows = await db.query<TakenRow>(
+    `SELECT nr, event_id, signature FROM journal_transaction
+      WHERE company_id = $1 AND nr IN (${placeholders(nrs.length, 1)})`,
     [companyId, ...nrs],
   );
-  return new Set(rows.map((r) => r.nr));
+  return new Map(rows.map((r) => [r.nr, r]));
+}
+
+async function readRegisters(
+  db: Db,
+  companyId: string,
+  registerIds: readonly string[],
+): Promise<Map<string, RegisterOnServer>> {
+  if (registerIds.length === 0) return new Map();
+  const ids = placeholders(registerIds.length, 1);
+  const open = await db.query<{ cash_register_id: string; n: string }>(
+    `SELECT cash_register_id, count(*)::text AS n FROM chain_segment
+      WHERE company_id = $1 AND cash_register_id IN (${ids}) AND closed_at IS NULL
+      GROUP BY cash_register_id`,
+    [companyId, ...registerIds],
+  );
+  // Numeric max with the SQL reads' own rule (`compareNr`: length, then "C" collation); nr is text.
+  const max = await db.query<{ cash_register_id: string; nr: string }>(
+    `SELECT DISTINCT ON (cash_register_id) cash_register_id, nr FROM journal_transaction
+      WHERE company_id = $1 AND cash_register_id IN (${ids})
+      ORDER BY cash_register_id, char_length(nr) DESC, nr COLLATE "C" DESC`,
+    [companyId, ...registerIds],
+  );
+  const out = new Map<string, RegisterOnServer>();
+  for (const id of registerIds) {
+    out.set(id, {
+      openSegments: Number(open.find((r) => r.cash_register_id === id)?.n ?? '0'),
+      maxNr: max.find((r) => r.cash_register_id === id)?.nr,
+    });
+  }
+  return out;
 }
 
 async function readSegments(db: Db, ids: readonly string[]): Promise<Map<string, SegmentRow>> {
   if (ids.length === 0) return new Map();
   const rows = await db.query<SegmentRow>(
-    `SELECT id, company_id, cash_register_id, seed_signature
+    `SELECT id, company_id, cash_register_id, seed_signature, closed_at
        FROM chain_segment WHERE id IN (${placeholders(ids.length)})`,
     [...ids],
   );
@@ -225,12 +284,12 @@ async function readOriginalNrs(
 function serverTip(
   seed: string,
   rows: readonly ServerLinkRow[],
-): { readonly signature: string; readonly nr: string | undefined } | undefined {
-  if (rows.length === 0) return { signature: seed, nr: undefined };
+): string | undefined {
+  if (rows.length === 0) return seed;
   const claimed = new Set(rows.map((r) => r.previous_signature));
   const tips = rows.filter((r) => !claimed.has(r.signature));
   if (tips.length !== 1) return undefined; // the server's own chain is forked or cyclic: no tip to extend
-  return { signature: tips[0]!.signature, nr: tips[0]!.nr };
+  return tips[0]!.signature;
 }
 
 /**
@@ -239,6 +298,7 @@ function serverTip(
 function checkSegment(
   companyId: string,
   segment: SegmentRow | undefined,
+  register: RegisterOnServer | undefined,
   serverRows: readonly ServerLinkRow[],
   links: readonly BatchLink[],
 ): void {
@@ -251,9 +311,13 @@ function checkSegment(
   for (const link of sorted) {
     if (link.cashRegisterId !== seg.cash_register_id) refuse('SYNC_NOT_ON_TIP', link);
   }
+  // F-1: only the register's single open segment may be extended (the states finaliseSale refuses, U16).
+  if (seg.closed_at !== null || register === undefined || register.openSegments !== 1) {
+    refuse('SYNC_NOT_ON_TIP', first);
+  }
   const tip = serverTip(seg.seed_signature, serverRows);
   if (tip === undefined) refuse('SYNC_NOT_ON_TIP', first);
-  const { signature: tipSignature, nr: tipNr } = tip!;
+  const tipSignature = tip!;
 
   const batchSignatures = new Set(sorted.map((l) => l.payload.signature));
   const serverSignatures = new Set<string>([seg.seed_signature, ...serverRows.map((r) => r.signature)]);
@@ -295,8 +359,9 @@ function checkSegment(
     );
   }
 
-  // -- Rule 4 (D-319): nr strictly increases along the chain, from the server's tip. -----------------------
-  let previousNr = tipNr;
+  // -- Rule 4 (D-319): nr strictly increases along the chain, from the register's highest nr on the server
+  //    across ALL its segments (F-1) — a re-seeded segment's first link must still exceed it. ----------------
+  let previousNr = register!.maxNr;
   for (const link of ordered) {
     if (previousNr !== undefined && compareNr(link.payload.nr, previousNr) <= 0) {
       refuse('SYNC_NR_NOT_INCREASING', link);
@@ -319,11 +384,20 @@ export async function verifySyncBatch(db: Db, batch: SyncBatch): Promise<SyncBat
   const links = readLinks(batch.events);
   if (links.length === 0) return { kind: 'ok', transactions: 0, segments: 0 };
 
-  // -- Rule 1: no nr already held on the server (D-329). -------------------------------------------------
+  // -- Rule 1: no nr already held on the server (D-329). A collision with a different transaction is
+  //    SYNC_NR_TAKEN and wins; a batch whose every collision is itself (same event_id and signature) was
+  //    applied before: SYNC_ALREADY_APPLIED, still thrown.
   const taken = await readTakenNrs(db, batch.companyId, links.map((l) => l.payload.nr));
-  for (const link of [...links].sort(byNr)) {
-    if (taken.has(link.payload.nr)) refuse('SYNC_NR_TAKEN', link);
+  const sortedLinks = [...links].sort(byNr);
+  let alreadyApplied: BatchLink | undefined;
+  for (const link of sortedLinks) {
+    const held = taken.get(link.payload.nr);
+    if (held === undefined) continue;
+    const same = held.event_id === link.eventId && held.signature === link.payload.signature;
+    if (!same) refuse('SYNC_NR_TAKEN', link);
+    alreadyApplied ??= link;
   }
+  if (alreadyApplied !== undefined) refuse('SYNC_ALREADY_APPLIED', alreadyApplied);
 
   // -- Rules 2–4, per chain segment, segments in order of their lowest batch nr. ----------------------------
   const bySegment = new Map<string, BatchLink[]>();
@@ -334,12 +408,18 @@ export async function verifySyncBatch(db: Db, batch: SyncBatch): Promise<SyncBat
   }
   const segmentIds = [...bySegment.keys()];
   const segments = await readSegments(db, segmentIds);
+  const registers = await readRegisters(
+    db,
+    batch.companyId,
+    [...new Set([...segments.values()].map((s) => s.cash_register_id))],
+  );
   const serverRows = await readServerLinks(db, segmentIds);
   const lowest = (id: string): BatchLink => [...bySegment.get(id)!].sort(byNr)[0]!;
   for (const id of [...segmentIds].sort((a, b) => byNr(lowest(a), lowest(b)))) {
     checkSegment(
       batch.companyId,
       segments.get(id),
+      registers.get(segments.get(id)?.cash_register_id ?? ''),
       serverRows.filter((r) => r.chain_segment_id === id),
       bySegment.get(id)!,
     );
