@@ -4,7 +4,8 @@
 
 ## Now
 - `main` 17ac581 (batch-6) merged into `lane/checkout` and `-k3b` (76b0ab4); `-k4b`/`-k6` merge it at their next commit.
-- **U-K4b**: double-tap fix in progress (frontend) → diff review → re-run double-tap + locked smoke.
+- **U-K4b**: READY TO MERGE (below). Deferred polish (→ U-K5b): during the 700 ms guard "Næste ordre" uses the generic
+  aria-disabled grey (~1.4:1, WCAG-exempt for inactive controls) — give the guard its own reduced-emphasis primary style.
 - **U-K3b**: review PASS-with-fixes (D-431) → fixes in progress (RECEIPT_MISSING locks; replay total check;
   version-aware reprint; transitive name scan) → diff review → verifier.
 - **U-K6**: merging batch-6, renumbering to §7.16 / 1.17.0, then per-file test runs.
@@ -55,7 +56,21 @@
   run by the driver at integration until CI returns).
 
 ## READY TO MERGE
-- —
+- **U-K4b — till web UI: tender panel, locked state, receipt, on the in-browser fake** · branch `lane/checkout-k4b` @
+  **edb55e4** (U-K4a base + U-K2 + fixes + merges of `main` up to 17ac581) · planning branch `lane/checkout` (D-424,
+  D-425, D-428, D-429, D-432).
+  - Files: `apps/till/**` only (new Tender.tsx, Final.tsx, api/receipt.ts; fake finalise/next/receipt on the real U-K2
+    port; first commit e7722f5 closes U-K4a's deferred S4 remainder). `fs.allow` widened by two exact files (D-428).
+  - Review: **PASS** — round 1 PASS-with-fixes → fixes 3844666 → diff pass PASS; verifier-driven fix d1aa1b0 (D-432,
+    700 ms guard on "Næste ordre") → diff pass PASS.
+  - Verify: round 1 **NOT VERIFIED** (double-tap on "Afslut salg" skipped the locked state; gate failure 1/3) — everything
+    else passed then (cash 53,00/given 60 → change 7,00; card approve/decline with no text inputs; 47,25 → 47,00 +
+    0,25 rounding; 0,25 → rounding-only receipt; no void wording; axe 0; no scroll; loopback only; default build
+    without the test seam). Re-verify after the fix: **VERIFIED** — 16/16 double activations (touch 80/250/600 ms,
+    mouse, dblclick, Enter×2, both viewports) keep locked state + change + receipt + live text + focus, one sale each;
+    single tap after the window → new order, focus first tile; card regression OK; axe 0; no console errors.
+  - Tests: web vitest (tender 12, ui 10, + fake/build/config), Playwright tender 8 + order-entry 4, web + root tsc clean.
+    **Web tests not in CI** (driver runs them at integration). No DB code.
 
 ## For the driver
 - **Possible leak in an existing test:** `tests/core/correction-refusals.test.ts` (not touched by this lane) peaks at
