@@ -35,6 +35,17 @@
   PG17-unproven (D-224). D-485…D-488.
 
 ## Pending decisions — to be logged the moment a new D-range arrives (U-A3 cannot go READY before)
+**U-A3 gate state** (`lane/staff-ua3` head **`34fd404`**, stacked on U-A2b `00f477a`, no migration, a "U-A3"
+paragraph under CONTRACT 1.17.0):
+- Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS on code**. Nit deferred: no test for the
+  "context from another registry" refusal.
+- Verify: **VERIFIED on PGlite** (sign-in/out events without token/PIN; register binding; switch; idle; role_changed and
+  deactivated end every register's session; forged context refused; empId from the DB; no token, digest or PIN in 94
+  columns).
+- Local: `session.test.ts` 20/20 in 65 s run alone by the lane lead; typecheck clean. The reviewer's one slow run
+  with 2 failures was memory thrash. `tests/staff` 65/65 (coder). PG17-unproven.
+- **Only missing piece: decision IDs.** It goes READY the moment (a)–(j) below are logged.
+
 U-A3 (`lane/staff-ua3`) judgement calls, accepted by the lane lead and checked by review:
 - (a) tokens are looked up in a Map keyed by SHA-256(token); the raw token is never stored
 - (b) sign-in uses two transactions (PIN check, then sign-outs plus `signed_in`); the session is registered only after commit
@@ -42,7 +53,9 @@ U-A3 (`lane/staff-ua3`) judgement calls, accepted by the lane lead and checked b
 - (d) idle is checked lazily; idle sign-outs are written at the next activity or sweep, timestamped at the idle instant
 - (e) the idle setting is per company and kept in memory. Values outside 15–300 s are **refused (`invalid-input`), not clamped**; refusing is the safer, explicit behaviour (verifier step 5)
 - (f) sign-ins are serialised per register; a sign-in racing a deactivation is refused and journalled
-- (g) `attributionFrom` refuses an ended context
+- (g) `attributionFrom(registry, ctx, expected)` refuses ended, idle (and ends it), look-alike, other-registry and
+  company/register-mismatched contexts
+- (j) a token presented on the wrong register ends its session, journalled `signed_out` reason `locked`
 - (h) the test clock is set in the registry factory and is not in the barrel
 - (i) **`role_changed` added as a sign-out reason.** It is additive to the human-approved §5 payload and consistent
   with §3; not a §1 stop.
