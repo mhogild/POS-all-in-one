@@ -85,6 +85,11 @@
   - Disjoint from other open units' non-`.planning` files (batchable, D-213).
 
 ## For the driver
+- **Settings slip, already reverted:** `ed2b86f` accidentally committed the human's local `.claude/settings.json`
+  edit (the removed `git push` ask rule) via `git commit -a`. `0bdf497` reverts it, so the net diff of the two is
+  zero and `lane/staff` carries no settings change. The local file is back to skip-worktree. When integrating
+  `lane/staff`, confirm `git diff origin/main -- .claude/settings.json` is empty. From now on the lane lead stages
+  files explicitly.
 - **Decision IDs:** D-450…D-499 are used up through D-498. Please assign a second range.
 - **Lane `saft`:** U-A2a (`lane/staff-ua2`) edits your `src/export/mapping-defaults.ts` (four auth event types
   → 13003/13004/13999×2 with distinct `basics` rows, D-494). `docs/SAFT-SUFFICIENCY.md` §7 does not list them yet.
