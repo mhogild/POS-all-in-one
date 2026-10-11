@@ -36,6 +36,9 @@ export function Till({ api }: { api: TillApi }) {
   const [paidWith, setPaidWith] = useState<'cash' | 'card' | null>(null);
   const inFlight = useRef(false); // the synchronous guard; `busy` is its rendered twin
   const opener = useRef<HTMLElement | null>(null);
+  const nextRef = useRef<HTMLButtonElement | null>(null);
+  const gridRef = useRef<HTMLElement | null>(null);
+  const wasLocked = useRef(false);
   const nonce = useRef(0);
 
   // Review S5: when the sheet closes, focus returns to the tile or line that opened it (if still there).
@@ -46,6 +49,18 @@ export function Till({ api }: { api: TillApi }) {
     opener.current = null;
     if (el?.isConnected) el.focus();
   }, [sheetOpen]);
+
+  // Review 4: on lock, focus goes to "Næste ordre"; after it, to the first tile.
+  const saleNr = order?.status === 'finalised' ? (order.sale?.nr ?? null) : null;
+  useEffect(() => {
+    if (saleNr !== null) {
+      wasLocked.current = true;
+      nextRef.current?.focus();
+    } else if (wasLocked.current) {
+      wasLocked.current = false;
+      gridRef.current?.querySelector<HTMLElement>('[data-testid="tile"]')?.focus();
+    }
+  }, [saleNr]);
 
   const fetchAll = useCallback(() => {
     setLoad({ kind: 'loading' });
@@ -176,7 +191,7 @@ export function Till({ api }: { api: TillApi }) {
           ))}
         </nav>
 
-        <section className={`grid${sheetOpen || sale ? ' locked' : ''}`} aria-label={COPY.products}>
+        <section ref={gridRef} className={`grid${sheetOpen || sale ? ' locked' : ''}`} aria-label={COPY.products}>
           {(view.categories[cat]?.products ?? []).map((p) => (
             <button
               key={p.productId}
@@ -245,6 +260,7 @@ export function Till({ api }: { api: TillApi }) {
               sale={sale}
               paidWith={paidWith}
               busy={busy}
+              nextRef={nextRef}
               onNext={async () => {
                 if (await run(() => api.next())) setPaidWith(null);
               }}
@@ -265,6 +281,10 @@ export function Till({ api }: { api: TillApi }) {
         </Basket>
       </main>
 
+      {/* Review 5: one persistent live region, so the lock is announced the moment it happens. */}
+      <div className="sr-only" role="status" aria-live="polite" data-testid="live">
+        {sale ? `${COPY.lockedTitle}${sale.change !== null ? ` ${COPY.change} ${formatKr(sale.change)}` : ''}` : ''}
+      </div>
       {toast ? (
         <div className="toast" role="status" key={toast.nonce}>
           {toast.text}

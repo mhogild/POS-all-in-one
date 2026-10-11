@@ -147,6 +147,44 @@ describe('the locked state', () => {
     expect(id('commit').textContent).toBe('Afslut salg');
   });
 
+  it('review 4: focus moves to Næste ordre on lock, and to the first tile after it', async () => {
+    await sold();
+    expect(document.activeElement).toBe(id('next'));
+    await tap(id('next'));
+    expect(document.activeElement).toBe(screen.getAllByTestId('tile')[0]);
+  });
+
+  it('review 5: one persistent live region announces the lock, with the change for cash', async () => {
+    await mount();
+    const live = id('live');
+    expect(live.getAttribute('aria-live')).toBe('polite');
+    expect(live.textContent).toBe('');
+    await tap(tile('Kage'));
+    await tap(id('tender-cash'));
+    await type(id('cash-given'), '50');
+    await tap(id('commit'));
+    expect(id('live')).toBe(live); // the same node, never remounted
+    expect(live.textContent).toBe('Registreret — kan ikke ændres. Byttepenge 23,00 kr');
+    await tap(id('next'));
+    expect(live.textContent).toBe('');
+    await tap(tile('Cola'));
+    await tap(id('tender-card'));
+    await tap(id('card-approved'));
+    await tap(id('commit'));
+    expect(live.textContent).toBe('Registreret — kan ikke ændres.'); // card: no change
+  });
+
+  it('review 6: "Kort afvist" is blocked while the sheet is open', async () => {
+    await mount();
+    await tap(tile('Cola'));
+    await tap(id('tender-card'));
+    await tap(tile('Latte')); // opens the sheet
+    expect(disabled(id('card-declined'))).toBe(true);
+    await tap(id('card-declined'));
+    expect(toast()).toBe('Tryk Tilføj eller Annullér først.');
+    expect(screen.getByTestId('sheet')).toBeTruthy();
+  });
+
   it('D-425: no void, refund, return or discount wording in the locked state or the tender panel', async () => {
     const bad = /annull|refus|retur|rabat|void/i;
     const scan = (root: Element) =>

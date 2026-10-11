@@ -99,7 +99,7 @@ export function TenderPanel({ total, empty, blocked, busy, state: t, onChange, o
             <input type="checkbox" checked={t.approved} data-testid="card-approved" onChange={(e) => onChange({ ...t, approved: e.target.checked })} />
             <span>{COPY.cardApproved}</span>
           </label>
-          <button type="button" className="btn secondary" aria-disabled={busy || empty} data-testid="card-declined" onClick={() => !busy && !empty && onDeclined()}>
+          <button type="button" className="btn secondary" aria-disabled={blocked || busy || empty} data-testid="card-declined" onClick={() => (blocked ? onBlocked() : !busy && !empty && onDeclined())}>
             {COPY.cardDeclined}
           </button>
         </div>

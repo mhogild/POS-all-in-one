@@ -60,6 +60,18 @@ describe('fake TillApi', () => {
     expect(SEED_SELLER).toEqual(SEED_COMPANY);
   });
 
+  it('D-429: the fake receipt names a test clerk, keeps Kasse 1, and claims no OCES3 signature', async () => {
+    const api = createFakeTillApi(TEST_VIEW);
+    await api.addLine({ productId: 'p-cola', variantId: 'v-cola', optionIds: [], quantity: 1 });
+    const text = (await api.finalise({ method: 'cash' })).order.sale!.receiptText;
+    const lines = text.split('\n');
+    expect(lines).toContain(`${'Ekspedient'.padEnd(12)}TEST-FIXTURE`);
+    expect(lines).toContain(`${'Kasse'.padEnd(12)}1`);
+    expect(lines).toContain('SIGNATUR');
+    expect(text).not.toMatch(/OCES3|Trans-id|Trans-type/);
+    expect(Math.max(...lines.map((l) => [...l].length))).toBeLessThanOrEqual(40);
+  });
+
   it('AC-7: concurrent finalise calls make one sale; a later call replays it, whatever its tender', async () => {
     const api = createFakeTillApi(TEST_VIEW);
     await api.addLine({ productId: 'p-kage', variantId: 'v-kage', optionIds: [], quantity: 1 });

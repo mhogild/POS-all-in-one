@@ -1,6 +1,8 @@
 // The FAKE's receipt: a plain rendering of the fake sale in the same layout as src/receipt/render.ts
 // (40 columns, seller, banner, fields, VARER, totals, MOMS, BETALING, signature heading). The real
 // receipt comes from the service in U-K5b; this one is unsigned and says so.
+// Known difference from render.ts: no "Trans-id" / "Trans-type" rows (render.ts:1323-1324); the fake
+// journals nothing, so it has no transId and no transType to show.
 import type { FinaliseLineInput } from '../../../../../src/core/finalise';
 import type { TenderLeg } from '../../../../../src/checkout/payment';
 
@@ -29,7 +31,9 @@ export function renderFakeReceipt({ seller, nr, at, lines, legs }: FakeReceiptIn
   const cph = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Copenhagen', ...o }).format(at);
   const out = [HEAVY, centre(seller.name), centre(`CVR ${seller.cvr}`), HEAVY, centre('** SALG **'), LIGHT];
   out.push(field('Dato', cph({ dateStyle: 'short' })), field('Tid', cph({ timeStyle: 'medium' })), field('Bon-nr.', nr));
-  out.push(field('Kasse', '1'), field('Ekspedient', '1'), field('Valuta', 'DKK'), LIGHT, 'VARER');
+  out.push(field('Kasse', '1'), field('Ekspedient', 'TEST-FIXTURE'), field('Valuta', 'DKK'), LIGHT, 'VARER');
+  // Display-only re-sums (as D-426's previewUnit): the real receipt takes its totals from the SIGNED header,
+  // and the VAT groups from the journal lines. The fake has neither, so it adds up toFinaliseLines' output.
   let inSum = 0n;
   let exSum = 0n;
   const vat = new Map<string, { base: bigint; vat: bigint }>();
@@ -48,6 +52,6 @@ export function renderFakeReceipt({ seller, nr, at, lines, legs }: FakeReceiptIn
   for (const [label, g] of vat) out.push(label, row('  Grundlag', amount(g.base)), row('  Moms', amount(g.vat)));
   out.push(LIGHT, 'BETALING');
   for (const leg of legs) out.push(row(`${leg.label} (${String(leg.paymentType)})`, amount(leg.amountMinor)));
-  out.push(LIGHT, 'DIGITAL SIGNATUR (OCES3)', '(testkasse - ikke signeret)', HEAVY); // (till) the fake signs nothing
+  out.push(LIGHT, 'SIGNATUR', '(testkasse - ikke signeret)', HEAVY); // (till) the fake signs nothing
   return `${out.join('\n')}\n`;
 }
