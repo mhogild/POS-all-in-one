@@ -8,12 +8,16 @@
  * production composition: `productionMasterData` → `exportSaft` with the pending-advisor mapping and NO
  * supplier name.
  *
- * Expected end state with the full seed (AC-16.12): exactly CAT ×2, F-6 ×1, PAYMENT_PREDEFINED ×2
- * (owner `advisor`), SOFTWARE_COMPANY_NAME ×1 — the gaps no S-U-A table can close.
+ * Expected end state with the full seed (AC-16.12): exactly CAT ×2, PAYMENT_PREDEFINED ×2
+ * (owner `advisor`), SOFTWARE_COMPANY_NAME ×1 — the gaps no S-U-A table can close. F-6 ×1 left this list
+ * with S-U-5 (PLAN §6.5, SA-3): the journal's employee `1002` has TEST-ONLY names in `employee` (`0009`),
+ * which `productionMasterData` now reads; `withoutEmployees` checks that read and strips it so the
+ * S-U-A expectations stay as they were.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { Db } from '../../src/db/port';
+import { EMPLOYEE_MASTER_SQL } from '../../src/export/employees';
 import { PENDING_ADVISOR_MAPPING } from '../../src/export/mapping-defaults';
 import { productionMasterData } from '../../src/export/production-master-data';
 import type { SaftGap, SaftMasterData, SaftSoftwareIdentity } from '../../src/export/types';
@@ -51,7 +55,6 @@ const gap = (code: SaftGap['code'], element: string, subject: string, owner: Saf
 const FULL_SEED_GAPS: readonly SaftGap[] = [
   gap('CAT', 'company/articles/article', 'artID BUN', 'catalogue'),
   gap('CAT', 'company/articles/article', 'artID COFFEE', 'catalogue'),
-  gap('F-6', 'company/employees/employee', 'empID 1002', 'item-5'),
   gap('PAYMENT_PREDEFINED', 'company/basics/basic/predefinedBasicID', 'paymentType 101', 'advisor'),
   gap('PAYMENT_PREDEFINED', 'company/basics/basic/predefinedBasicID', 'paymentType 201', 'advisor'),
   gap('SOFTWARE_COMPANY_NAME', 'header/softwareCompanyName', company, 'human'),
@@ -73,6 +76,15 @@ function spy(db: Db, log: string[]): Db {
 
 let journal: SignedJournal;
 const sqlLog: string[] = [];
+
+/** S-U-5: asserts the journal's one TEST-ONLY employee was read from `employee`, and returns the rest. */
+function withoutEmployees(master: SaftMasterData): Omit<SaftMasterData, 'employees'> {
+  const { employees, ...rest } = master;
+  expect([...(employees?.values() ?? [])].map((e) => [e.empID, e.firstName, e.surName])).toEqual([
+    ['1002', 'Test', 'Medarbejder-1002'],
+  ]);
+  return rest;
+}
 
 async function gapsWith(seed: DbMasterSeed): Promise<readonly SaftGap[]> {
   await clearDbMasterData(journal.db);
@@ -98,21 +110,21 @@ afterAll(async () => {
 
 describe(`AC-16.11 — no master-data rows: no defaults [${LEG}]`, () => {
   it('returns exactly { software }', async () => {
-    const master = await productionMasterData(journal.db, REQUEST, SOFTWARE);
+    const master = withoutEmployees(await productionMasterData(journal.db, REQUEST, SOFTWARE));
     expect(master).toEqual({ software: SOFTWARE });
     expect(Object.keys(master)).toEqual(['software']);
   });
 });
 
 describe(`AC-16.12 — full DB seed: only the gaps S-U-A cannot close remain [${LEG}]`, () => {
-  it('gap list is exactly CAT ×2, F-6 ×1, PAYMENT_PREDEFINED ×2 (advisor), SOFTWARE_COMPANY_NAME ×1', async () => {
+  it('gap list is exactly CAT ×2, PAYMENT_PREDEFINED ×2 (advisor), SOFTWARE_COMPANY_NAME ×1 (F-6 closed, S-U-5)', async () => {
     expect(await gapsWith(FULL_DB_SEED)).toEqual(FULL_SEED_GAPS);
   });
 
   it('maps every row as stored: optional children present only when non-NULL, archived rows excluded, deterministic order', async () => {
     await seedDbMasterData(journal.db, FULL_DB_SEED);
-    const master = await productionMasterData(journal.db, REQUEST, SOFTWARE);
-    const expected: SaftMasterData = {
+    const master = withoutEmployees(await productionMasterData(journal.db, REQUEST, SOFTWARE));
+    const expected: Omit<SaftMasterData, 'employees'> = {
       software: SOFTWARE,
       fiscalYear: { fiscalYear: DB_FISCAL_YEAR.fiscalYear, startDate: DB_FISCAL_YEAR.startDate, endDate: DB_FISCAL_YEAR.endDate },
       periods: [
@@ -285,20 +297,22 @@ describe(`AC-16.12 — partial seeds: each missing fact is its own gap, and only
     const owner = ownerFor(journal.db);
     await owner.query('INSERT INTO company (id, cvr, name) VALUES ($1, $2, $3)', [other, '87650000', 'TEST-ONLY DB-Anden ApS']);
     await seedDbMasterData(journal.db, { ...FULL_DB_SEED, locationAddresses: new Map() }, other);
-    expect(await productionMasterData(journal.db, REQUEST, SOFTWARE)).toEqual({ software: SOFTWARE });
+    expect(withoutEmployees(await productionMasterData(journal.db, REQUEST, SOFTWARE))).toEqual({ software: SOFTWARE });
     await clearDbMasterData(journal.db);
     await owner.query('DELETE FROM company WHERE id = $1', [other]);
   });
 });
 
 describe(`AC-16.14 — hygiene [${LEG}]`, () => {
-  // J-32 (A-U-1, D-309): `name` only in a statement naming a catalogue table (listArticles); employee never.
-  it('productionMasterData SQL never names the employee table; a name column only in catalogue SQL (D-196, D-201, J-32)', async () => {
+  // J-32 (A-U-1, D-309): `name` only in a statement naming a catalogue table (listArticles).
+  // SA-3 (S-U-5): "employee never" is replaced by AC-16.42 — the employee table only through the one
+  // four-column statement.
+  it('productionMasterData SQL names employee only in the four-column reader; a name column only in catalogue SQL (D-196, J-32, AC-16.42)', async () => {
     await seedDbMasterData(journal.db, FULL_DB_SEED);
     await productionMasterData(spy(journal.db, sqlLog), REQUEST, SOFTWARE);
     expect(sqlLog.length).toBeGreaterThanOrEqual(6);
     for (const sql of sqlLog) {
-      expect(sql).not.toMatch(/\bemployee\b/i);
+      if (/\bemployee\b/i.test(sql)) expect(sql).toBe(EMPLOYEE_MASTER_SQL);
       if (/\bname\b/i.test(sql)) expect(sql).toMatch(/\bcatalogue_[a-z_]+\b/);
     }
   });

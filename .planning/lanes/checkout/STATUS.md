@@ -3,57 +3,80 @@
 **Item 4 — order entry & checkout.** Branch `lane/checkout` off `main` `ae2360f`. Decision IDs D-400…D-449.
 
 ## Now
-- SPEC PASS (223cbc2). PLAN PASS (6236697, ba2732f). Decisions D-400…D-426. S-1 Q1 answered YES (D-421).
-- `main` 81f9eba (contract 1.13.0) merged into `lane/checkout` and the open unit branches.
-- **U-K2**: READY TO MERGE (below).
-- **U-K4a**: READY TO MERGE (below). Deferred to U-K4b (reviewed there): S4 remainder (edit-while-busy can leave the
-  sheet open → duplicate add), reduced-motion nit, three verifier nits (edit-mode toast wording, edit header unit
-  price, dimmed-tab contrast).
-- **S-K1 spike: PASS** (pre-final events replay byte-identically; export emits 13999 basics, no refusal; NULL
-  employee → existing gap F-7). **U-K3a** order session + events: review PASS-with-fixes (D-427) — fixes being applied.
-- **U-K4b** tender/locked/receipt UI (fake): coding on `lane/checkout-k4b` (from U-K4a head).
-- **U-K6** artGroupID/ppu, payload v2, migration 0009 (shared; integrates alone): coding on `lane/checkout-k6`.
-- Next: U-K3b (finalise/receipt) after U-K3a review → U-K5a signer + dev boot → U-K5b HTTP (D-421).
+- 2026-10-11 — resumed after the driver's restart (human's local settings). `main` 66f48b5 merged into `lane/checkout`,
+  `-k3a` (5b77ab2), `-k4b` (bb9a46e), `-k6` (42dd08b); it adds only `tests/offline/**` + `CLAUDE.md`, so no re-pass of
+  any gate. Decisions D-400…D-430.
+- **U-K3a**: READY TO MERGE (below).
+- **U-K3b** (finalise/receipt/AC-7) : **coding** on `lane/checkout-k3b` (from U-K3a head, worktree `checkout-k3b`).
+- **U-K4b** (tender/locked/receipt UI on fake) @ bb9a46e: fix-pass review **PASS**; real-browser verifier **NOT VERIFIED**
+  (gate failure 1/3, R-8). Defect: a double-tap / double-click on "Afslut salg" (80–600 ms, touch and mouse, both
+  viewports) lands the 2nd tap on "Næste ordre", which renders where the commit button was (1024: commit y≈650–722,
+  next y≈677–749) and takes focus → the locked state, change ("Byttepenge") and receipt are skipped; one sale is used,
+  but the cashier never sees the change, and D-403 means it is stored nowhere. Breaks SPEC "change shown" + D-a12.
+  Everything else PASSED (cash 53,00/given 60 → change 7,00; card approve/decline, no text inputs; rounding 47,25 →
+  47,00 + 0,25, change 3,00; 0,25 → rounding-only receipt; no void wording; axe 0 everywhere; no scroll; no console
+  errors; loopback only; default build has no seam).
+  **Next (after restart): fix** — ignore activation of "Næste ordre" for ~600–800 ms after it mounts (and/or place it
+  away from the commit button's hit area), with a Playwright regression test that double-taps at 80/250/600 ms via
+  `touchscreen.tap` and asserts the locked state + change remain; → diff-only review → re-run only the double-tap +
+  locked-state smoke steps in a real browser (verifier) → READY.
+- **U-K6** (artGroupID/ppu, payload v2, migration 0010, contract 1.16.0): review fixes **landed at `f6ec2bf`**
+  (42dd08b..f6ec2bf: `ppu-mismatch` via shared `amount6Micros`, 10^10 factor; `schema-version-mismatch` in replay +
+  I-4 read-back; §7.x → **§7.15** (main's last is §7.14); ERD 1.16.0; "numerically equal"; 18-digit cap for qnt/ppu,
+  incl. correction qnt). **Tests UNPROVEN beyond `tests/core/payload-v2.test.ts` 11/11 + tsc + lint** — the per-file
+  runs did not complete (memory incident). **Next (after restart): per-file runs, `--maxWorkers=1`, one at a time:**
+  tests/core/{finalise,events,finalise-ingress,finalise-idempotency,correction,correction-replay,correction-refusals}
+  + replay test(s), tests/acceptance/replay.test.ts, tests/db/{migrate,role-separation}.test.ts, then tests/receipt,
+  tests/compliance, tests/checkout, tests/catalogue file by file (abort and report any file > 1.5 GB — leak check)
+  → diff-only review of 42dd08b..f6ec2bf → verifier → READY, integrates **alone** (§7.15 vs U-K3a's §7.x: see For
+  the driver).
+- Next: U-K5a signer + dev boot (after U-K3b) → U-K5b HTTP (D-421) → item-4 SUMMARY.
 
 ## Done
-- **U-K1** pricing + line snapshot (pure) — `lane/checkout-k1` @ d1acfdd, merged to `main` 81f9eba (D-230, PG17-unproven).
+- **U-K1** pricing + line snapshot (pure) — `lane/checkout-k1` @ d1acfdd → `main` 81f9eba (D-230, PG17-unproven).
+- **U-K2** payment port (pure) — `lane/checkout-k2` @ 2061261 → `main` d24d289 (batch-4, D-233, PG17-unproven).
+- **U-K4a** till web UI, order entry on the fake — `lane/checkout-k4a` @ 9bc1845 → `main` d24d289 (batch-4; web tests
+  run by the driver at integration until CI returns).
 
 ## READY TO MERGE
-- **U-K2 — PaymentPort: cash with 50-øre round-down, manual card (pure)** · branch `lane/checkout-k2` @ **d07e1dd**
-  (U-K2 commits + a merge of `main` 81f9eba) · planning branch `lane/checkout` (D-413, D-423, D-424).
-  - Files: `src/checkout/payment.ts`, `tests/checkout/payment.test.ts`, `tests/checkout/payment.typecheck.ts` — new
-    only; no shared file, migration, contract or package change. Disjoint from U-K1 on `main`.
-  - Review: **PASS** (one round PASS-with-fixes → fix 133aa64 → diff-only pass PASS). One nit deferred to U-K3a (a test
-    for the `hasOwn` branch). Note: this head still has U-K2's local `PaymentError`; U-K3a replaces it with
-    `CheckoutError` (D-423) — integrate U-K2 first.
-  - Verify: **VERIFIED** on PGlite through the real till view + real `finaliseSale` + receipt: 47,25 → CASH 47,00 +
-    CASH_ROUNDING 0,25, change 3,00 display-only and found nowhere in any table/payload/receipt; exact 42,00 → one
-    leg; 0,49 → only the rounding leg, no "Kontant"; underpayment refused with no writes; manual card approved
-    (unrounded, no reference) and declined (no writes, no number consumed); smuggled `pan`/extra keys refused
-    without echoing values.
-  - Tests: `tests/checkout` 82/82 (with U-K1's), `tsc` clean, `lint:append-only` clean. **Full local suite not run**
-    (memory). CI: none (billing) → **R-4a, PG17-unproven**.
-- **U-K4a — till web UI, order entry, on the in-browser fake** · branch `lane/checkout-k4a` @ **9e9ee8e** (base U-K1
-  d1acfdd + merge of `main` 81f9eba) · planning branch `lane/checkout` (D-416, D-425, D-426).
-  - Files: `apps/till/**` only (new package `apps/till/web` with its own lockfile; `apps/till/shared/api.ts` = the
-    frozen `TillApi` contract). ~1 050 new source + ~410 test/e2e lines, ~850 lines CSS copied from the prototype, a
-    generated 1 600-line till-view fixture (D-425). No root package/lockfile/tsconfig change. Disjoint from U-K2.
-  - Review: **PASS** (one round PASS-with-fixes → fixes 15a6738..9e9ee8e → diff pass PASS; one should-fix remainder
-    deferred to U-K4b, named above).
-  - Verify: **VERIFIED** in real Chromium on the built page (127.0.0.1, 1180×820 + 1024×768): CSP `script-src 'self'`,
-    no console errors, no off-host requests; Caffè latte Stor + Havre = 53,00 → qty 2 = 106,00; remove/clear; blocked
-    taps give toast + pulse and change nothing; keyboard open/Escape restores focus; no inputs/void/employee/card
-    controls; axe 0 violations (all severities) in empty/sheet/basket at both viewports; no page scroll.
-  - Tests: web vitest 16/16, web tsc + root tsc clean, Playwright 4/4 (coder). **Web tests are not in CI** (own
-    package — see For the driver) → unproven in CI; no DB code, so PG17 is not relevant.
-- **Web tests are not in CI.** `apps/till/web` is its own package (D-416); CI runs only the root suite. Proposed CI step
-  (when billing returns): `npm ci --prefix apps/till/web && npm test --prefix apps/till/web` (vitest; Playwright stays
-  a local/verifier smoke). Shared `.github/workflows/*` — the driver's call.
+- **U-K3a — checkout order session + pre-finalisation events (S-K1 spike)** · branch `lane/checkout-k3a` @ **5b77ab2**
+  (reviewed head 418085a + merge of `main` 66f48b5 = tests/offline + CLAUDE.md only) · planning branch `lane/checkout`
+  (D-406, D-411, D-412, D-415, D-422, D-423, D-424, D-427).
+  - Files: new `src/checkout/{events,service,index}.ts`, `tests/checkout/{session,spike-prefinal-events}.test.ts`;
+    `src/checkout/payment.ts` + its test (D-423: `PaymentError` → `CheckoutError`, deleted outright); **shared:
+    `docs/CONTRACT.md` new "§7.x Pre-finalisation event payloads v1" (number at merge; no version bump)**. No migration,
+    `src/core`, package or tsconfig change.
+  - Review: **PASS** (round PASS-with-fixes → fixes 61eae98 → diff pass PASS; rulings D-427).
+  - Verify: **VERIFIED** on PGlite through the real service: started{orderId,saleEventId(UUIDv7)} + line_added (full
+    snapshot, 20-option line) with `employee_id` NULL and no employee row created; update/remove not journalled;
+    clear → discontinued {count, total} / never-started clear writes nothing; emptied-then-cleared → count 0; caps
+    (61st line; 1 008 > 999 journal lines; cap on update) refused with no writes; injected 2nd-transaction failure →
+    order unchanged, retry writes one started; TENANT_MISMATCH with no writes; finalise/next/receipt not implemented;
+    168-event stream replays byte-identically into an empty store.
+  - Tests: tests/checkout 114/114, import-boundary 42/42, journal/lint 12/12, correction-refusals 32/32, db/migrate
+    29/29, tsc + lint clean. Full local suite not run (memory). CI: none → **R-4a, PG17-unproven**.
+
+## For the driver
+- **CONTRACT § collision inside this lane:** U-K3a (READY, "§7.x Pre-finalisation event payloads v1") and U-K6 (in
+  progress, its new § provisionally written as §7.15) both add a §7 section. Whichever integrates first takes §7.15;
+  the other is renumbered at merge (R-2). Suggested order: U-K3a now, U-K6 later and alone.
+- **Web tests (`apps/till/web`) are not in CI** — driver runs them at integration until billing returns (d24d289).
+  Proposed CI step when it does: `npm ci --prefix apps/till/web && npm test --prefix apps/till/web` (vitest;
+  Playwright stays a local/verifier smoke). Shared `.github/workflows/*` — the driver's call.
 - **Lane `saft`:** the till writes `paymentType` pointers `CASH`, `CARD_MANUAL`, `CASH_ROUNDING` and `lineType`
   `article` with no SAF-T code (D-413); the export needs `basics` rows mapping them (12xxx / 05). See PLAN §8.
+- **Lane `saft` (from U-K6):** emit `ctLine/artGroupID` + `ppu` from the new `transaction_line` columns and the
+  basics type-04 rows `artGroupID` points at; correction lines carry NULL for both (D-430 (8)); re-check D-414's
+  inclusive `ppu` reading when emitting.
+- **U-K6 will integrate alone** (migration 0010 + contract 1.16.0 as of `main` d24d289; renumber at merge if main moves).
+- **Resource incident 2026-10-11 (driver note):** U-K6's `vitest run tests/core` reached ~3.5 GB and the machine fell to
+  0.7 GB free; I killed it (free back to ~1.9 GB). Also found: my lane-scoped "is a checkout test running?" check
+  missed vitest worker processes (their command lines use forward slashes), so U-K3b's and U-K6's runs overlapped.
+  Now: tests per file, `--maxWorkers=1`, check pattern `pos-worktrees.checkout-`. Whether `tests/core` leaks (e.g.
+  PGlite instances not closed) is an open question — the coder reports any single file > 1.5 GB.
 - Process note: for ~35 min three checkout coders waited on a machine-wide "any vitest running?" check I wrote, which
-  matched other lanes' runs; now scoped to `pos-worktrees\checkout-*`. If other lanes copy the one-process rule, scope
-  it the same way.
+  matched other lanes' runs; now scoped to `pos-worktrees\checkout-*`. If other lanes copy the one-process rule,
+  scope it the same way.
 
 ## BLOCKED — needs human
 
