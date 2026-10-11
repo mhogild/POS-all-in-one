@@ -3,7 +3,7 @@
 **Lane:** item 5, staff & authority · **Branch:** `lane/staff` · **D-range:** D-450…D-499 (used through **D-498**; **only D-499 left — driver: please assign a second range**) · **main last merged:** `66f48b5`
 
 ## Now — resume here after restart
-1. **S-U2** (sale attribution, `lane/staff-u2`) — built by its coder at `247d6b2` (full suite green there). The
+1. ~~S-U2~~ READY (below). Old note: **S-U2** (sale attribution, `lane/staff-u2`) — built by its coder at `247d6b2` (full suite green there). The
    lane lead merged `origin/main` `d24d289` and split its contract change into its own **"Changed in 1.16.0"**
    entry (`CONTRACT_VERSION = '1.16.0'`); typecheck clean after the merge; pushed head **`f70fcb0`**. **The full suite after the
    merge was started but its result was not captured before the restart — re-run it (`npx vitest run`, one process).** **Next:** one review (security rubric — attribution sits on the D-107 boundary) that
@@ -35,6 +35,23 @@
   PG17-unproven (D-224). D-485…D-488.
 
 ## READY TO MERGE
+- **S-U2 — sale attribution in the finalise path** (no migration; contract **1.17.0** at the time of writing — numbered
+  at merge; **touches the contract → integrates alone**). Branch `lane/staff-u2`, head **`166497d`** (includes
+  `origin/main` `17ac581`). Decisions on `lane/staff`: D-458…D-466.
+  - Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS** (fixes: AC-12 replay-after-deactivation
+    test; 1.15.0 history line restored; renumber to 1.17.0 consistent, no § collision with checkout's §7.15).
+  - Verify: **VERIFIED on PGlite** at `166497d` — the verifier's own scenarios on real `migrate()`: valid sale
+    attributed; `employee-required` / `employee-not-found` (cross-company is identical to unknown) /
+    `employee-deactivated` / `emp-id-mismatch` (names neither value) each refused with **no number burnt**; retry
+    after deactivation replays nr=1; `recordCorrection` gets the same checks; journal replay into a fresh DB succeeds
+    after deactivation.
+  - CI: **none (D-224)**. R-4a: targeted runs — finalise/correction/attribution/order/ingress files, `replay.test`,
+    `export/read.test`, `tests/checkout` 114/114, `migrate.test`, and typecheck all clean. `tests/core` as a
+    folder had one 60 s `beforeEach` timeout under memory pressure (`correction.test.ts`); passes 10/10 alone.
+    **Full suite not re-run after the merges (memory; driver's wide gate).** PG17-unproven: role-separation 7d's
+    dedicated deactivated row.
+  - **Breaking (intended):** `employeeId` is required on `finaliseSale`/`recordCorrection`. Main's checkout code
+    still typechecks; **checkout U-K3b must narrow `employeeId` to non-null** (see For the driver).
 - **S-U1b — in-process employee API** (`src/staff/employees.ts`, `errors.ts`, barrel additions; `tests/staff/*`;
   no migration, **no contract change**). Branch `lane/staff-u1b`, head **`7dc6cd1`** (includes `origin/main`
   `17ac581`). Decisions on `lane/staff`: D-489…D-492, D-495.
@@ -49,8 +66,6 @@
   - Disjoint from other open units' non-`.planning` files (batchable, D-213).
 
 ## For the driver
-- **D-237 acknowledged:** no `git push` from this lane from now on; branches are committed locally only. (U-A2a's
-  `lane/staff-ua2` was pushed once before the rule reached its coder.)
 - **Decision IDs:** D-450…D-499 are used up through D-498. Please assign a second range.
 - **Lane `saft`:** U-A2a (`lane/staff-ua2`) edits your `src/export/mapping-defaults.ts` (four auth event types
   → 13003/13004/13999×2 with distinct `basics` rows, D-494). `docs/SAFT-SUFFICIENCY.md` §7 does not list them yet.
