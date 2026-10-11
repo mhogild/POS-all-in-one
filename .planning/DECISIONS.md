@@ -5643,3 +5643,18 @@ depends on reuse, so the answer closes both.
 - Leaving the cross-segment check to U-O1b. It is structural and needs no trust decision.
 - Idempotent "ok" on a re-send. That would return success on a path a later caller might not expect, so it was rejected as less fail-closed.
 **Reversal cost:** low; nothing calls the function. **Confidence:** high.
+
+## D-236 · Batch-6: checkout U-K3a + saft S-U-5 + SP-3 as one contract bump, 1.16.0
+**Date:** 2026-10-11 · **Phase:** integration (R-5, R-4a) · **Source:** checkout and saft READY entries
+**Decided:** Integrate `lane/checkout-k3a` @ `5b77ab2` (order session, pre-finalisation events; CONTRACT §7.x),
+`lane/saft-su5` @ `11ab8ef` (employee names in the SAF-T export, closing gap F-6) and `lane/saft-sp3` @ `68d4a4c`
+(tests only) together. Both contract-touching units take one version, **1.16.0**; the driver numbered U-K3a's section
+**§7.15** (updating the `events.ts` comment that pointed at §7.x) and added the changelog line. This **deviates from
+D-213** (contract-touching units integrate alone), as D-228/D-230 did: the units come from different lanes but share
+no file except CONTRACT.md, where their texts are in different sections; with CI blocked the batching rules' stated
+reason (CI attribution) does not apply. Each unit was reviewed (diff-only fix passes) and verified in-lane; S-U-5's
+review recorded no §1 finding (no PII in logs or errors; names are TEST-ONLY until the S-3 check, D-196/D-462). Local
+gate on the integration head; **PG17-unproven**.
+**Because:** one integration cycle for three ready units; the contract texts are independent.
+**Alternative not taken:** two contract minors in two integrations.
+**Reversal cost:** cheap. **Confidence:** medium-high.
