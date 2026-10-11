@@ -132,7 +132,12 @@ describe.skipIf(ON_PG)(`U-O1a — verifySyncBatch [${LEG}]`, () => {
   describe('AC-O1a.6 SYNC_NR_TAKEN (D-329) and SYNC_ALREADY_APPLIED', () => {
     it('falsifier: SP-6\'s two-writer with the real counter — the server sold nr 4 for A while the till was offline', () => check('twoWriter'));
     it('falsifier: nr 4 taken on another register (B), so A\'s chain is still on its tip', () => check('takenOnB'));
-    it('a re-send of an applied batch is SYNC_ALREADY_APPLIED (same event_id and signature), still thrown', () => check('alreadyApplied'));
+    it('a full re-send of an applied batch is SYNC_ALREADY_APPLIED (same event_id and signature), still thrown', () => check('alreadyApplied'));
+    it('F-a: the applied batch plus a new tail (4–9 applied, then 4–10) is SYNC_NR_TAKEN, never ALREADY_APPLIED', async () => {
+      expect(F['appliedPlusNewTail']!.events.map(nrOf)).toEqual([4, 5, 6, 7, 8, 9, 10]);
+      await check('appliedPlusNewTail');
+    });
+    it('F-a accepted neighbour: the new tail alone (10), re-sent from the server tip, is accepted', () => check('newTailOnly'));
     it('a batch whose collisions are not all itself stays SYNC_NR_TAKEN', () => check('appliedButTaken'));
     it('accepted neighbour: the same batch on the server that took nothing', () => check('honest'));
   });

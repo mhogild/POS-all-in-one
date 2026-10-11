@@ -29,10 +29,12 @@
  *     company, by a different transaction. Checked before insert, so the refusal does not depend on which
  *     unique constraint would fire first (the duplicate-`nr` key or the segment key). Checked first because
  *     it is the two-writer fork, the most specific diagnosis when the server has also moved the tip.
- *     **`SYNC_ALREADY_APPLIED`**: every taken `nr` is held by the SAME transaction — identical `event_id` and
- *     signature — so the batch (or its head) was applied before: a re-send after a lost acknowledgement. Still
- *     thrown, so it fails closed; a future caller may treat it as an acknowledgement. Any other collision in
- *     the batch wins, as `SYNC_NR_TAKEN`.
+ *     **`SYNC_ALREADY_APPLIED`**: **the whole batch is already applied** — every event in it is on the server,
+ *     and every transaction is held under its own `nr` with an identical `event_id` and signature: a re-send
+ *     after a lost acknowledgement. Still thrown, so it fails closed; **it is safe to treat as an
+ *     acknowledgement**, because nothing in the batch is new. A partial overlap (some events applied, some
+ *     new) is `SYNC_NR_TAKEN`: the till must re-send from the server's tip. Treating a partial overlap as an
+ *     acknowledgement would silently drop its new tail.
  *  2. **`SYNC_NOT_ON_TIP`** (D-330 (1), RA-14): per chain segment, the batch's first link does not chain onto
  *     the server's current tip for that segment (or its seed when the server holds none). This covers an
  *     orphan, a split upload sent out of order, and a rewind onto an older signature. Sync is **in order per
@@ -72,7 +74,8 @@
  *    transaction. A concurrent writer in between is still refused by the journal's unique constraints, but
  *    under a constraint name rather than one of these codes. **A future caller must run this verification
  *    inside the same database transaction as the replay** (TOCTOU); nothing calls it today.
- *  - It does not apply an already-applied batch idempotently: that is `SYNC_ALREADY_APPLIED`, thrown.
+ *  - It does not apply an already-applied batch idempotently: that is `SYNC_ALREADY_APPLIED`, thrown, and
+ *    only when the whole batch is already applied.
  *  - Its refusal carries the cash register id and `nr` only — no employee, amount, line or event content.
  */
 import type { Db } from '../db/port';
@@ -212,6 +215,20 @@ async function readTakenNrs(db: Db, companyId: string, nrs: readonly string[]): 
     [companyId, ...nrs],
   );
   return new Map(rows.map((r) => [r.nr, r]));
+}
+
+async function readEventIdsPresent(
+  db: Db,
+  companyId: string,
+  eventIds: readonly string[],
+): Promise<Set<string>> {
+  const unique = [...new Set(eventIds)];
+  if (unique.length === 0) return new Set();
+  const rows = await db.query<{ event_id: string }>(
+    `SELECT event_id FROM journal_event WHERE company_id = $1 AND event_id IN (${placeholders(unique.length, 1)})`,
+    [companyId, ...unique],
+  );
+  return new Set(rows.map((r) => r.event_id));
 }
 
 async function readRegisters(
@@ -385,19 +402,29 @@ export async function verifySyncBatch(db: Db, batch: SyncBatch): Promise<SyncBat
   if (links.length === 0) return { kind: 'ok', transactions: 0, segments: 0 };
 
   // -- Rule 1: no nr already held on the server (D-329). A collision with a different transaction is
-  //    SYNC_NR_TAKEN and wins; a batch whose every collision is itself (same event_id and signature) was
-  //    applied before: SYNC_ALREADY_APPLIED, still thrown.
+  //    SYNC_NR_TAKEN. SYNC_ALREADY_APPLIED only when the WHOLE batch is already applied (every transaction
+  //    held identically, every other event present); any partial overlap is SYNC_NR_TAKEN, so a caller that
+  //    treats ALREADY_APPLIED as an acknowledgement can never drop a new tail.
   const taken = await readTakenNrs(db, batch.companyId, links.map((l) => l.payload.nr));
   const sortedLinks = [...links].sort(byNr);
-  let alreadyApplied: BatchLink | undefined;
+  let firstApplied: BatchLink | undefined;
+  let anyNew = false;
   for (const link of sortedLinks) {
     const held = taken.get(link.payload.nr);
-    if (held === undefined) continue;
+    if (held === undefined) {
+      anyNew = true;
+      continue;
+    }
     const same = held.event_id === link.eventId && held.signature === link.payload.signature;
     if (!same) refuse('SYNC_NR_TAKEN', link);
-    alreadyApplied ??= link;
+    firstApplied ??= link;
   }
-  if (alreadyApplied !== undefined) refuse('SYNC_ALREADY_APPLIED', alreadyApplied);
+  if (firstApplied !== undefined) {
+    if (anyNew) refuse('SYNC_NR_TAKEN', firstApplied);
+    const present = await readEventIdsPresent(db, batch.companyId, batch.events.map((e) => e.event_id));
+    if (batch.events.some((e) => !present.has(e.event_id))) refuse('SYNC_NR_TAKEN', firstApplied);
+    refuse('SYNC_ALREADY_APPLIED', firstApplied);
+  }
 
   // -- Rules 2–4, per chain segment, segments in order of their lowest batch nr. ----------------------------
   const bySegment = new Map<string, BatchLink[]>();

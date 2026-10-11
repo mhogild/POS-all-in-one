@@ -255,6 +255,12 @@ export async function buildFixtures(options: { readonly withVerifyOnly: boolean 
   const applied = await copyOf(w1);
   await replayEvents(applied, ID.company, honest);
   F['alreadyApplied'] = { server: applied, events: honest, expected: 'SYNC_ALREADY_APPLIED', subject: onA(4), probe: p1 };
+  // Verifier finding F-a: the applied batch PLUS a genuinely new tail (nr 10, chained onto 9) must not read as
+  // an acknowledgement, or nr 10 would be dropped. The new tail alone, from the server's tip, is accepted.
+  await sell(till1, A, 0x1, 10);
+  const tail10 = await delta(till1, applied);
+  F['appliedPlusNewTail'] = { server: applied, events: [...honest, ...tail10], expected: 'SYNC_NR_TAKEN', subject: onA(4), probe: p1 };
+  F['newTailOnly'] = { server: applied, events: tail10, expected: 'ok', probe: p1 };
   // Applied links (5–9) plus one real collision (the rewind's nr 4 against the server's 4): the collision wins.
   F['appliedButTaken'] = { server: applied, events: [...honest.filter((e) => nrOf(e) !== 4), ...rewind], expected: 'SYNC_NR_TAKEN', subject: onA(4) };
 

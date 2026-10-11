@@ -55,11 +55,12 @@ describe.skipIf(ON_PG)(`U-O1a — verifySyncBatch agrees with rebuild [${LEG}]`,
       rows.push(`${name}: verify=${verify} | rebuild=${rebuild}`);
     }
     say(`AC-O1a.9 agreement (${String(rows.length)} fixtures; ${String(stricter)} refused only by the verifier — stricter on chain shape and nr order, by design):\n  ${rows.map((r) => r.slice(0, 160)).join('\n  ')}`);
-    expect(rows.length).toBe(16);
+    expect(rows.length).toBe(18);
     // The rebuild-refused fixtures are pinned by their own reasons, so a change on either side shows here.
     for (const [name, pattern] of [
       ['rewind', /previous_signature_key/], ['forkInBatch', /previous_signature_key/], ['duplicateEvent', /duplicate-event-in-stream/],
       ['twoWriter', /duplicate-nr-in-stream/], ['takenOnB', /duplicate-nr-in-stream/], ['alreadyApplied', /duplicate-event-in-stream/],
+      ['appliedPlusNewTail', /duplicate-event-in-stream/],
       ['belowServerOriginal', /correction-precedes-its-original/], ['belowBatchOriginal', /correction-precedes-its-original/],
     ] as const) {
       expect(rows.find((r) => r.startsWith(`${name}:`)), name).toMatch(pattern);
