@@ -5658,3 +5658,11 @@ gate on the integration head; **PG17-unproven**.
 **Because:** one integration cycle for three ready units; the contract texts are independent.
 **Alternative not taken:** two contract minors in two integrations.
 **Reversal cost:** cheap. **Confidence:** medium-high.
+
+## D-431 · U-K3b review rulings: finalise edge cases, `next`/`receipt` semantics, receipt tender label unchanged
+
+**Date:** 2026-10-11 · **Phase:** lane checkout · build U-K3b · **Source:** U-K3b code review (PASS-with-fixes)
+**Decided:** (1) `next()` on an open order refuses with `ORDER_NOT_FINALISED` — only `clear` discontinues a started order, so `next` must not drop one without a journal entry. (2) `receipt()` for another company's sale returns `undefined` — a deliberate tenancy refusal that reveals nothing about whether the transaction exists. (3) `finalise` checks register tenancy only and reads no catalogue data: lines were snapshotted at `addLine` (AC-2 proves issued bytes are stable). (4) Review fixes: on `RECEIPT_MISSING` the order is marked recorded so `clear`/`addLine` refuse with `ORDER_LOCKED`; when core reports `replayed` on the first local attempt, the stored payload's total/line count must match the order or `finalise` refuses with `FINALISE_REFUSED` and locks, and reported totals come from the payload; reprints read the receipt at the renderer version the sale was issued with (`receipt_renderer_version`), not the current one; the AC-10 boundary scan applies its name check to every file reached transitively (re-exports). (5) The receipt keeps printing the tender label with its pointer ("Kontant (CASH)"): the shared renderer prints `paymentType` deliberately because auditors and SAF-T match on it (`render.ts:1267-1273`). A label-only receipt would be its own unit — `paymentBlock` change + `RENDERER_VERSION` bump to v3 + a D-entry, after fix (4)'s version-aware reprint lands. (6) `tests/checkout/checkout-fixture.ts` (a shared test helper outside the PLAN file list) is accepted.
+**Because:** these are the cases where a replayed or half-failed finalise could show the cashier figures that are not the recorded sale, or a renderer bump would orphan every issued receipt.
+**Alternative not taken:** changing the receipt tender label now (touches a shared renderer and every future digest for cosmetic gain).
+**Reversal cost:** Low. **Confidence:** High.
