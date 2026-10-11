@@ -12,12 +12,12 @@ import { describe, expect, it } from 'vitest';
 
 import { asEventId } from '../../src/contract/types';
 import { assertTendersBalanceHeader } from '../../src/core/money';
+import { CheckoutError } from '../../src/checkout/errors';
 import {
   cashPort,
   manualCardPort,
   parseTenderRequest,
   PAYMENT_TYPE,
-  PaymentError,
   roundCashDueDown,
   toFinalisePayments,
   type TenderContext,
@@ -84,7 +84,7 @@ describe('AC-5 · cash', () => {
   it('a refused amount is not echoed and carries no cause', async () => {
     const err = await cashPort().tender({ method: 'cash', givenMinor: 987654 as unknown as bigint }, ctx(100n))
       .then(() => undefined, (e: unknown) => e);
-    if (!(err instanceof PaymentError)) throw new Error('expected a PaymentError');
+    if (!(err instanceof CheckoutError)) throw new Error('expected a CheckoutError');
     expect(err.message).not.toContain('987654');
     expect(err.cause).toBeUndefined();
   });
@@ -104,7 +104,7 @@ describe('AC-5 · cash', () => {
 
   it('given < payable is refused with CASH_GIVEN_TOO_LITTLE', async () => {
     const attempt = cashPort().tender({ method: 'cash', givenMinor: 4699n }, ctx(4725n));
-    await expect(attempt).rejects.toBeInstanceOf(PaymentError);
+    await expect(attempt).rejects.toBeInstanceOf(CheckoutError);
     await expect(cashPort().tender({ method: 'cash', givenMinor: 4699n }, ctx(4725n)))
       .rejects.toMatchObject({ code: 'CASH_GIVEN_TOO_LITTLE' });
   });
@@ -180,6 +180,8 @@ describe('parseTenderRequest (strict)', () => {
     ['a class instance', new (class Tender { method = 'cash'; })()],
     ['a null-prototype object', Object.assign(Object.create(null) as object, { method: 'cash' })],
     ['an inherited givenMinor', Object.assign(Object.create({ givenMinor: 1n }) as object, { method: 'cash' })],
+    // Reaches the Object.hasOwn branch: a plain object whose OWN givenMinor is undefined is not "omitted".
+    ['an own givenMinor: undefined', { method: 'cash', givenMinor: undefined }],
     ['an unknown method', { method: 'card' }],
     ['pan on card', { method: 'card-manual', confirmation: 'approved', pan: '4111111111111111' }],
     ['cardNumber on card', { method: 'card-manual', confirmation: 'approved', cardNumber: '4111' }],
@@ -194,8 +196,8 @@ describe('parseTenderRequest (strict)', () => {
     ['a string given', { method: 'cash', givenMinor: '5000' }],
     ['a negative given', { method: 'cash', givenMinor: -1n }],
   ])('refuses %s with INVALID_TENDER', (_name, value) => {
-    expect(() => parseTenderRequest(value)).toThrow(PaymentError);
-    try { parseTenderRequest(value); } catch (e) { expect((e as PaymentError).code).toBe('INVALID_TENDER'); }
+    expect(() => parseTenderRequest(value)).toThrow(CheckoutError);
+    try { parseTenderRequest(value); } catch (e) { expect((e as CheckoutError).code).toBe('INVALID_TENDER'); }
   });
 });
 
@@ -212,7 +214,8 @@ describe('toFinalisePayments', () => {
   });
 
   it('refuses an empty tender list', () => {
-    expect(() => toFinalisePayments([], 'E1')).toThrow(PaymentError);
+    expect(() => toFinalisePayments([], 'E1')).toThrow(CheckoutError);
+    expect(() => toFinalisePayments([], 'E1')).toThrow(expect.objectContaining({ code: 'INVALID_TENDER' }));
   });
 });
 
