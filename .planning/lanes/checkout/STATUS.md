@@ -3,9 +3,11 @@
 **Item 4 — order entry & checkout.** Branch `lane/checkout` off `main` `ae2360f`. Decision IDs D-400…D-449.
 
 ## Now
-- 2026-10-11 — resumed after the second driver restart. origin/main still 66f48b5 (batch-6 not yet pushed); all open
-  branches already contain it; worktrees clean. Running: (1) U-K4b double-tap fix (frontend), (2) U-K3b code review,
-  (3) U-K6 renumber §7.16 / 1.17.0 + per-file test runs. Test runs serialize (one lane process, per file, 1 worker).
+- `main` 17ac581 (batch-6) merged into `lane/checkout` and `-k3b` (76b0ab4); `-k4b`/`-k6` merge it at their next commit.
+- **U-K4b**: double-tap fix in progress (frontend) → diff review → re-run double-tap + locked smoke.
+- **U-K3b**: review PASS-with-fixes (D-431) → fixes in progress (RECEIPT_MISSING locks; replay total check;
+  version-aware reprint; transitive name scan) → diff review → verifier.
+- **U-K6**: merging batch-6, renumbering to §7.16 / 1.17.0, then per-file test runs.
 - **U-K3a**: merged to `main` (batch-6, its section = CONTRACT **§7.15**, contract 1.16.0).
 - **U-K3b** (finalise/receipt/AC-7): **built**, `lane/checkout-k3b` @ **490fb36** (from U-K3a head; worktree
   `checkout-k3b`; +647/−21). `service.ts` finalise/next/receipt + tests finalise 10, receipt 3, boundary 12 (AC-10 AST +
@@ -46,7 +48,7 @@
   (check pattern `pos-worktrees.checkout-`).
 
 ## Done
-- **U-K3a** order session + pre-final events — `lane/checkout-k3a` @ 5b77ab2 → `main` via batch-6 (per driver; not yet on origin/main at 66f48b5 when recorded; CONTRACT §7.15; PG17-unproven).
+- **U-K3a** order session + pre-final events — `lane/checkout-k3a` @ 5b77ab2 → `main` 17ac581 (batch-6, D-236; CONTRACT §7.15; PG17-unproven).
 - **U-K1** pricing + line snapshot (pure) — `lane/checkout-k1` @ d1acfdd → `main` 81f9eba (D-230, PG17-unproven).
 - **U-K2** payment port (pure) — `lane/checkout-k2` @ 2061261 → `main` d24d289 (batch-4, D-233, PG17-unproven).
 - **U-K4a** till web UI, order entry on the fake — `lane/checkout-k4a` @ 9bc1845 → `main` d24d289 (batch-4; web tests
