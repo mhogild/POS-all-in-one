@@ -6,7 +6,7 @@
 - 2026-10-11 — resumed after the driver's restart (human's local settings). `main` 66f48b5 merged into `lane/checkout`,
   `-k3a` (5b77ab2), `-k4b` (bb9a46e), `-k6` (42dd08b); it adds only `tests/offline/**` + `CLAUDE.md`, so no re-pass of
   any gate. Decisions D-400…D-430.
-- **U-K3a**: READY TO MERGE (below).
+- **U-K3a**: merged to `main` (batch-6, its section = CONTRACT **§7.15**, contract 1.16.0).
 - **U-K3b** (finalise/receipt/AC-7): **built**, `lane/checkout-k3b` @ **490fb36** (from U-K3a head; worktree
   `checkout-k3b`; +647/−21). `service.ts` finalise/next/receipt + tests finalise 10, receipt 3, boundary 12 (AC-10 AST +
   transitive scan of src/checkout + apps/till, planted-import cases), session 25; all tests/checkout files, import-boundary
@@ -40,42 +40,26 @@
   → diff-only review of 42dd08b..f6ec2bf → verifier → READY, integrates **alone** (§7.15 vs U-K3a's §7.x: see For
   the driver).
 - **RESUME ORDER after restart:** (1) U-K4b double-tap fix → diff review → re-run double-tap + locked smoke;
-  (2) U-K6 per-file test runs → diff review → verifier; (3) U-K3b review → verifier; (4) then U-K5a signer + dev boot
+  (2) U-K6: merge `origin/main` (66f48b5), renumber its section **§7.15 → §7.16** and its contract bump **1.16.0 → 1.17.0** (U-K3a took both at batch-6), migration stays 0010 unless main took it; then per-file test runs → diff review → verifier; (3) U-K3b review → verifier; (4) then U-K5a signer + dev boot
   (PLAN conditions 1–9, dedicated security review) → U-K5b HTTP (D-421; delete the `__TILL_FIXTURE__` seam; HTTP-retry
   dedup for line_added) → item-4 SUMMARY. Memory: tests per file, `--maxWorkers=1`, one lane test process at a time
   (check pattern `pos-worktrees.checkout-`).
 
 ## Done
+- **U-K3a** order session + pre-final events — `lane/checkout-k3a` @ 5b77ab2 → `main` 66f48b5 (batch-6; CONTRACT §7.15; PG17-unproven).
 - **U-K1** pricing + line snapshot (pure) — `lane/checkout-k1` @ d1acfdd → `main` 81f9eba (D-230, PG17-unproven).
 - **U-K2** payment port (pure) — `lane/checkout-k2` @ 2061261 → `main` d24d289 (batch-4, D-233, PG17-unproven).
 - **U-K4a** till web UI, order entry on the fake — `lane/checkout-k4a` @ 9bc1845 → `main` d24d289 (batch-4; web tests
   run by the driver at integration until CI returns).
 
 ## READY TO MERGE
-- **U-K3a — checkout order session + pre-finalisation events (S-K1 spike)** · branch `lane/checkout-k3a` @ **5b77ab2**
-  (reviewed head 418085a + merge of `main` 66f48b5 = tests/offline + CLAUDE.md only) · planning branch `lane/checkout`
-  (D-406, D-411, D-412, D-415, D-422, D-423, D-424, D-427).
-  - Files: new `src/checkout/{events,service,index}.ts`, `tests/checkout/{session,spike-prefinal-events}.test.ts`;
-    `src/checkout/payment.ts` + its test (D-423: `PaymentError` → `CheckoutError`, deleted outright); **shared:
-    `docs/CONTRACT.md` new "§7.x Pre-finalisation event payloads v1" (number at merge; no version bump)**. No migration,
-    `src/core`, package or tsconfig change.
-  - Review: **PASS** (round PASS-with-fixes → fixes 61eae98 → diff pass PASS; rulings D-427).
-  - Verify: **VERIFIED** on PGlite through the real service: started{orderId,saleEventId(UUIDv7)} + line_added (full
-    snapshot, 20-option line) with `employee_id` NULL and no employee row created; update/remove not journalled;
-    clear → discontinued {count, total} / never-started clear writes nothing; emptied-then-cleared → count 0; caps
-    (61st line; 1 008 > 999 journal lines; cap on update) refused with no writes; injected 2nd-transaction failure →
-    order unchanged, retry writes one started; TENANT_MISMATCH with no writes; finalise/next/receipt not implemented;
-    168-event stream replays byte-identically into an empty store.
-  - Tests: tests/checkout 114/114, import-boundary 42/42, journal/lint 12/12, correction-refusals 32/32, db/migrate
-    29/29, tsc + lint clean. Full local suite not run (memory). CI: none → **R-4a, PG17-unproven**.
+- —
 
 ## For the driver
 - **Possible leak in an existing test:** `tests/core/correction-refusals.test.ts` (not touched by this lane) peaks at
   ~3.6 GB when run alone with `--maxWorkers=1` (U-K3b coder, 2026-10-11); `tests/core` as a directory reached ~3.5 GB.
   Likely PGlite instances not closed between tests. Worth a look before the machine runs several lanes' suites at once.
-- **CONTRACT § collision inside this lane:** U-K3a (READY, "§7.x Pre-finalisation event payloads v1") and U-K6 (in
-  progress, its new § provisionally written as §7.15) both add a §7 section. Whichever integrates first takes §7.15;
-  the other is renumbered at merge (R-2). Suggested order: U-K3a now, U-K6 later and alone.
+- ~~CONTRACT § collision~~ resolved: U-K3a took §7.15 at batch-6; U-K6 renumbers to §7.16 / contract 1.17.0.
 - **Web tests (`apps/till/web`) are not in CI** — driver runs them at integration until billing returns (d24d289).
   Proposed CI step when it does: `npm ci --prefix apps/till/web && npm test --prefix apps/till/web` (vitest;
   Playwright stays a local/verifier smoke). Shared `.github/workflows/*` — the driver's call.
