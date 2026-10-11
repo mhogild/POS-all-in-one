@@ -40,13 +40,13 @@
   → diff-only review of 42dd08b..f6ec2bf → verifier → READY, integrates **alone** (§7.15 vs U-K3a's §7.x: see For
   the driver).
 - **RESUME ORDER after restart:** (1) U-K4b double-tap fix → diff review → re-run double-tap + locked smoke;
-  (2) U-K6: merge `origin/main` (66f48b5), renumber its section **§7.15 → §7.16** and its contract bump **1.16.0 → 1.17.0** (U-K3a took both at batch-6), migration stays 0010 unless main took it; then per-file test runs → diff review → verifier; (3) U-K3b review → verifier; (4) then U-K5a signer + dev boot
+  (2) U-K6: merge `origin/main` (once batch-6 is pushed), renumber its section **§7.15 → §7.16** and its contract bump **1.16.0 → 1.17.0** (U-K3a took both at batch-6), migration stays 0010 unless main took it; then per-file test runs → diff review → verifier; (3) U-K3b review → verifier; (4) then U-K5a signer + dev boot
   (PLAN conditions 1–9, dedicated security review) → U-K5b HTTP (D-421; delete the `__TILL_FIXTURE__` seam; HTTP-retry
   dedup for line_added) → item-4 SUMMARY. Memory: tests per file, `--maxWorkers=1`, one lane test process at a time
   (check pattern `pos-worktrees.checkout-`).
 
 ## Done
-- **U-K3a** order session + pre-final events — `lane/checkout-k3a` @ 5b77ab2 → `main` 66f48b5 (batch-6; CONTRACT §7.15; PG17-unproven).
+- **U-K3a** order session + pre-final events — `lane/checkout-k3a` @ 5b77ab2 → `main` via batch-6 (per driver; not yet on origin/main at 66f48b5 when recorded; CONTRACT §7.15; PG17-unproven).
 - **U-K1** pricing + line snapshot (pure) — `lane/checkout-k1` @ d1acfdd → `main` 81f9eba (D-230, PG17-unproven).
 - **U-K2** payment port (pure) — `lane/checkout-k2` @ 2061261 → `main` d24d289 (batch-4, D-233, PG17-unproven).
 - **U-K4a** till web UI, order entry on the fake — `lane/checkout-k4a` @ 9bc1845 → `main` d24d289 (batch-4; web tests
