@@ -34,6 +34,24 @@
 - **S-U1a employee master data — merged to main as migration `0009`, contract 1.15.0 (`b98f353`, D-232).**
   PG17-unproven (D-224). D-485…D-488.
 
+## Pending decisions — to be logged the moment a new D-range arrives (U-A3 cannot go READY before)
+U-A3 (`lane/staff-ua3`) judgement calls, accepted by the lane lead and checked by review:
+- (a) tokens are looked up in a Map keyed by SHA-256(token); the raw token is never stored
+- (b) sign-in uses two transactions (PIN check, then sign-outs plus `signed_in`); the session is registered only after commit
+- (c) sessions end in memory first; their events are queued and retried
+- (d) idle is checked lazily; idle sign-outs are written at the next activity or sweep, timestamped at the idle instant
+- (e) the idle setting is per company, kept in memory, and clamped to 15–300 s
+- (f) sign-ins are serialised per register; a sign-in racing a deactivation is refused and journalled
+- (g) `attributionFrom` refuses an ended context
+- (h) the test clock is set in the registry factory and is not in the barrel
+- (i) **`role_changed` added as a sign-out reason.** It is additive to the human-approved §5 payload and consistent
+  with §3; not a §1 stop.
+- **Gates recorded by the review:**
+  - U-A7 (transport) must wire a `sweepOperatorSessions` timer.
+  - Exposing the idle setting needs a `staff.manage` gate and a settings table. Until then it reverts to 60 s on restart.
+- **S-5 addition for the advisor:** idle sign-outs (13004) queued at shutdown are lost. Does a gap in log-out events
+  matter for SAF-T completeness?
+
 ## READY TO MERGE
 - **U-A2b — `verifyEmployeePin` with escalating locks + lock/unlock events** (`src/staff/pin-attempts.ts`, a small
   `pin.ts` addition, barrel; `tests/staff/pin-attempts.test.ts`; a "U-A2b" paragraph under the 1.17.0 CONTRACT entry,
