@@ -5484,6 +5484,120 @@ This is further evidence on B-saft-4. Refilling reused numbers is what makes the
 **Because:** the S-1 evidence going to the human must not be inflated.
 **Reversal cost:** none. **Confidence:** high.
 
+## D-325 · Spike finding: a rebuild resets the `nr` counter below any outstanding lease — a lease unit needs a server-side lease ledger
+**Date:** 2026-10-10 · **Phase:** spike SP-3 verify (lane `saft`, item 13 groundwork) · **Source:** SP-3 verifier pass on `lane/saft-sp3` `68d4a4c`
+**Found:**
+- **The setup.** A lease of 14–16 was outstanding.
+- **What sync did.** A re-sync kept `consecutive_number_counter` at 17, because of `GREATEST`.
+- **What rebuild did.** Rebuilding the server from its journal (`replayCompany` into an empty store) set the counter to `max(nr)+1` = 14. The rebuilt server would therefore re-issue numbers that a till still holds, giving duplicate `nr`s once that till syncs.
+**Decided:** this becomes a design invariant for any future lease/sync build unit. Nothing is built now.
+- Outstanding leases are **server state that a rebuild must preserve**: a lease ledger outside the derived projections, or leases recorded as journal events so that a replay reproduces them.
+- The counter after a rebuild must be `max(max(nr), highest leased) + 1`.
+- This joins J-65 (top-numbered corrections), J-68 (ingest refuses what rebuild refuses) and D-319 (`nr` monotonic per chain) as invariants for that unit.
+**Because:** AC-2 (rebuild from the journal) and leasing interact. A counter that is derived purely from the journal cannot know about numbers that were granted but not yet used.
+**Alternative not taken:** forbidding rebuilds while leases are outstanding. That is operationally fragile.
+**Reversal cost:** none; this is a record only.
+**Confidence:** high. The verifier observed it on the real `replayCompany`.
+
+## D-326 · B-saft-4 answered by the human (S-1): no offline number reuse; tail voided at sync; single-register offline first
+**Date:** 2026-10-11 · **Phase:** item 13 groundwork (lane `saft`) · **Source:** the human's answer to B-saft-4, relayed by the driver (driver logs D-235)
+**Decided (the human's, S-1):** options **(b) + (c)**.
+- **No offline number reuse.** A till never returns unused numbers, and the server never reissues them.
+- **At sync, a till burns its unused numbers as signed void transactions in its own chain** (`voidTransaction = true`), so the per-CVR series has no hole and nothing is handed back.
+- **Single-register offline ships first** (J-64): the till owns the CVR's counter and no lease exists.
+- **If the advisor rejects void blocks (S5-25), the question returns to the human.** The team does not fall back to (a) on its own.
+**What this changes in the offline PLAN (lead's reading, recorded here):**
+- J-65's "return and fill-before-advance" is **superseded**: multi-register (later) leases without return; unused lease numbers are consumed as voids. J-65's corrections-from-top-and-online-only part stands (D-323/D-324).
+- J-69 stands: a dead till's lease cannot be voided by anyone else (one writer per chain, J-66), so it is recorded as abandoned and the export refuses past it (S5-18).
+- D-325's lease ledger is needed only once multi-register leases exist; single-register (c) has no lease. The rebuild rule becomes: a rebuilt server must not allocate for a till-owned CVR at all.
+- D-319 (`nr` monotonic per chain) holds by construction under (b): the till voids its own tail, in order, on its own chain.
+**Residual risk, stated plainly:** (b) closes the *reuse* path, where the system itself made hidden sales invisible (D-320). It does not stop a till that holds its own signing key from rewriting its *unsynced* offline chain, for example signing a void where a sale was made. That is the same limit as never ringing a sale up (D-186, key custody S-2). The difference is that the void block is a visible, auditable artefact in the export and the Z-report.
+**Next (lane lead's, under the build bias):** a PLAN addendum (`.planning/offline-numbering/PLAN.md` §7) with spikes designed for (b)+(c): **SP-5** tail-void closure against real finalise → export → gates A/B and the Z-report; **SP-6** single-register offline till → server sync with the J-68 ingest check. Build units follow the spikes.
+**Because:** this is the human's S-1 decision; the lead's recommendation was (b) with (c) first.
+**Alternative not taken:** (a) reuse with three new guards (D-320).
+**Reversal cost:** low today; nothing is built. **Confidence:** high that this records the decision; medium on the PLAN consequences (S5-25, S5-18 open).
+
+## D-327 · Offline PLAN §7 review amendments; D-326 qualified (void block visible only while voided transactions are exported, S5-5)
+**Date:** 2026-10-11 · **Phase:** item 13 groundwork plan review (lane `saft`) · **Source:** independent tech-lead check of PLAN §7: READY-WITH-AMENDMENTS
+**Decided:** RA-9…RA-15 are appended to `.planning/offline-numbering/PLAN.md` §7 as binding. In short:
+- **The SP-5 void.** It uses a TEST-ONLY placeholder line, because `finaliseSale` has no void kind (RA-9).
+- **The SP-5 export.** It sets `includeVoided` explicitly (RA-10).
+- **The SP-5 Z assertion.** It asserts that totals are unchanged and checks `voided.count` (RA-12).
+- **U-O1's correction rule.** It becomes "correction `nr` > original `nr`", the same rule as rebuild (RA-13). The earlier high-water-mark rule was wrong.
+- **U-O1 orphans.** U-O1 must choose a rule for them (RA-14).
+- **U-O1 certificate trust.** Binding each register to a trusted certificate is an escalation (S-2/S-1) at U-O1's start (RA-15).
+**D-326 is qualified.** The log is append-only, so D-326 itself is not edited.
+- "The void block is a visible, auditable artefact in the export" holds only while voided transactions are exported. That is `includeVoided`, which defaults to true and is open as **S5-5**.
+- **(b) therefore depends on S5-5 as well as S5-25.** If either is answered against void closure, the question returns to the human.
+**Because:** the review showed the earlier text was wrong about the code in three places.
+**Reversal cost:** none; this changes plan text only. **Confidence:** high.
+
+## D-328 · SP-5 finding: signed-void closure keeps the series whole and passes v1.0.9; it needs a placeholder article and depends on S5-5; the rewind residual shows only in the Z-report
+**Date:** 2026-10-11 · **Phase:** spike SP-5 (lane `saft`, item 13 groundwork) · **Source:** `lane/saft-sp5` `ea6b8fe`, `tests/offline/void-closure.test.ts`; review APPROVE plus 2 nits fixed; verifier PASS with its own probe (PGlite; PG17-unproven)
+**Found:**
+- **Void closure works.** Register B holds 6–10, sells 6–7 and closes 8–10 as voided transactions through the real `finaliseSale`. The result:
+  - The export is nr 1..11 contiguous, XSD-valid and v1.0.9-clean, with no network attempts.
+  - B's chain is intact, and `nr` increases along it (D-319).
+  - The Z-report's totals, tenders and VAT are unchanged; `voided.count` = 3 and the voided net is 0.
+- **Falsifiers:**
+  - Leaving 10 unvoided gives `NR_NOT_CONTINUOUS` (`nr 9 → 11`), and v1.0.9 reports the hole too.
+  - `includeVoided: false` gives `NR_NOT_CONTINUOUS` (`nr 7 → 11`). **Void closure depends on S5-5.**
+- **The void's shape:**
+  - `finaliseSale` refuses an empty void (`no-lines`) before it allocates a number.
+  - A void line without `artId` finalises, but the export then gaps on `ctLine/artID`.
+  - So the smallest shape that exports is a voided SALE with one 0-amount line on a real article. The spike's version is a **TEST-ONLY placeholder, not the design**.
+- **The residual (D-326), confirmed.** Take the end state of a rewind: voids at 6–10 where the till actually sold 6–7. It passes every check we own and v1.0.9. The only trace is B's Z-report: no takings, and 5 voids instead of 3. Nothing compares the two today.
+**Decided:**
+- A future void-closure build unit gets **its own transaction kind**, plus either a decided placeholder article or an assembler rule for void lines. What a closing void must contain is part of S5-25.
+- A **Z-report vs void-block cross-check** is recorded as a candidate detector for the residual. It is not planned; the lead decides it with the multi-register work.
+- Nothing is built now.
+**Because:** this is the evidence (b) needed before any build unit.
+**Alternative not taken:** shipping the placeholder line as the design. It would invent a receipt line that S5-25 may reject.
+**Reversal cost:** none; this is a record. **Confidence:** high, end to end on real paths, with an independent verifier probe.
+
+## D-329 · SP-6 finding: single-register offline across midnight exports cleanly; a late sync changes the server's earlier-day Z; the server can still number a till-owned register; the realistic two-writer refusal is the duplicate-`nr` key
+**Date:** 2026-10-11 · **Phase:** spike SP-6 (lane `saft`, item 13 groundwork) · **Source:** `lane/saft-sp6` `1652ef6`, `tests/offline/single-register-offline.test.ts`. Review: APPROVE-WITH-FIXES, with 3 nits fixed and this entry being finding 3. Verifier: PASS, with its own probe (PGlite; PG17-unproven).
+**Found:**
+- **Across midnight.** The till sells offline from 23:30 on D (2026-06-10 CEST) to 00:30 on D+1, then syncs.
+  - The server's D file holds nr 1–6 and its D+1 file holds 7–10. Both are gate-A/B clean.
+  - 00:00 local lands in D+1, in the database and in the XML alike.
+- **A late sync changes the earlier day.** The server's Z-report core for D reads 3 sales / 375,00 before the sync and 6 / 750,00 after it. After the sync, the server's Z equals the till's.
+- **The server can still number a till-owned register.**
+  - Replay moves the server's counter on: 4, then 10, then 11.
+  - In the verifier's probe, a server-side `finaliseSale` for the till-owned register **succeeded** and took nr 11.
+- **Two writers on one register.**
+  - With the server's real counter, the server's second sale takes nr 4. The till's sync is then refused by `journal_transaction_company_id_nr_key`. That is the order on PGlite; on PG17 it is unproven.
+  - D-322's segment constraint (`journal_transaction_chain_segment_id_previous_signature_key`) is the refusal only when the nr differs. The spike forced nr 100 to show it.
+  - Either way the refusal is atomic.
+- **A one-day file starts mid-chain and still passes v1.0.9** (RA-1). Only our own chain walk checks the link from 6 to 7.
+**Decided:**
+- **U-O1** treats both constraint refusals, the duplicate-`nr` key and the segment key, as a two-writer fork. It never matches on one constraint name only.
+- **U-O2 (till-owned CVR mode) is now required, not optional, before single-register offline ships.** It must:
+  - make the server refuse to allocate for a till-owned register;
+  - forbid closing a till-owned day on the server until the till has synced past that day's end. AC-SP6.2 is the evidence.
+- **Nothing is built in this entry.**
+**Because:** these are the facts (c) needs before its build units.
+**Alternative not taken:** relying on the sync-time constraint refusal alone. It loses the server's sale or the till's batch after the fact, instead of preventing the clash.
+**Reversal cost:** none; this is a record. **Confidence:** high on PGlite. Constraint order on PG17 is unproven.
+
+## D-330 · U-O1 is split: U-O1a (structural ingest rules, buildable now) and U-O1b (signature trust, after B-saft-5); orphans are refused because sync is in order per register (RA-14)
+**Date:** 2026-10-11 · **Phase:** item 13 groundwork planning (lane `saft`) · **Source:** RA-14, RA-15, D-328, D-329
+**Decided:**
+- **U-O1a: `verifySyncBatch`, structural rules only.** It is an in-process function with no route, no caller and no schema change. It refuses the whole batch if any of these hold:
+  - **(1)** per register, the batch's first transaction does not chain onto the server's current tip for that register's segment (or its seed), or any later transaction does not chain onto the one before it. **Sync is in order per register.** An orphan is therefore refused, not tolerated (RA-14).
+  - **(2)** `nr` is not strictly increasing along a register's chain (D-319).
+  - **(3)** a correction's `nr` is at or below its original's (RA-13, the same rule replay applies).
+  - **(4)** an `nr` is already held on the server (the two-writer fork, D-329). This check is made before insert, so the refusal does not depend on which constraint fires first.
+  - Each rule has its own refusal code, and no message carries personal data.
+- **U-O1b: signature verification against a trusted per-register certificate.** It waits for **B-saft-5** (S-1/S-2: where the trusted certificate comes from, RA-15). U-O1a does not verify signatures, and it says so in its doc comment.
+- **U-O2: till-owned CVR mode** is required before (c) ships (D-329). It is planned after U-O1a, and needs a migration and a contract bump.
+**Why in order (RA-14):**
+- Under (c) the till is the only writer and holds its own chain, so it can always send it in order.
+- Refusing orphans gives the simplest invariant: the server's chain is always walkable, with no pending state.
+- A partial or out-of-order upload is retried by the till from the server's tip.
+**Alternative not taken:** tolerating orphans until they resolve. That needs server-side pending state and a timeout, which is exactly the place a truncated tail hides.
+**Reversal cost:** low. Nothing calls U-O1a yet, so relaxing it to tolerate orphans later is additive.
+**Confidence:** medium-high.
 ## D-234 · saft spikes SP-1 + SP-2 integrate (tests only); the offline tamper blind spot goes to the human as S-1
 **Date:** 2026-10-10 · **Phase:** integration (R-5, R-4a) + escalation · **Source:** saft READY entries; D-318…D-321; B-saft-4
 **Decided:** Integrate `lane/saft-sp1` @ `a94b41a` and `lane/saft-sp2` @ `a14d922` (SP-2 is built on SP-1): four files under
@@ -5505,3 +5619,42 @@ to the human (fallback (a) needs a till-signed return statement, a server lease 
 **Note:** the question as put named only the till-rewind precondition; the server-signing precondition (D-321) also
 depends on reuse, so the answer closes both.
 **Reversal cost:** n/a (human decision). **Confidence:** n/a.
+
+## D-331 · U-O1a design calls; review F-1: a batch could fork the chain across segments; a re-sent batch gets its own code
+**Date:** 2026-10-11 · **Phase:** build U-O1a (lane `saft`, item 13) · **Source:** `lane/saft-uo1a` `be4c784`. Code review: REQUEST-CHANGES (F-1 HIGH, F-2 MEDIUM, F-3/F-4/F-5 LOW).
+**Decided (the coder's calls, endorsed by the review and the lead):**
+1. **Refusals are thrown** (`SyncBatchRefusedError {code, subject: {cashRegisterId, nr}}`), not returned. If a caller forgets to check, replay still doesn't run.
+2. **Check order:** NR_TAKEN → NOT_ON_TIP → CHAIN_BROKEN → NR_NOT_INCREASING → CORRECTION_BELOW_ORIGINAL. NR_TAKEN goes first so a two-writer clash is reported as such.
+3. **The chain is followed by signature link from the server's tip**, which is the seed or the single unreferenced server row. Array order doesn't matter.
+4. **Fail closed** on an unknown or foreign segment, a register mismatch, or a server segment with several tips. All of these are SYNC_NOT_ON_TIP; no new code.
+6. **Replay's own refusals are not repeated.** `verifySyncBatch` runs before `replayEvents`, never instead of it.
+**Corrected by the lead after review:**
+- **(7) is wrong as built: F-1.** Rule (2) of D-330 is "along a **register's** chain", not per segment. Two things were missed:
+  - **Closed segments.** The verifier ignored `chain_segment.closed_at`, and replay doesn't check it either; only `finalise.ts:1366` does. So a batch could extend a closed segment's tip and fork the register's chain.
+  - **Re-seeded segments.** A re-seeded segment's first link could take any free `nr` below the register's high-water mark.
+
+  The fix: refuse any link onto a segment other than the register's single open one, and start the `nr` check at the register's server maximum across all its segments.
+- **(5) is refined.** A re-sent, already-applied event, with identical `event_id` and signature, gets its own code, **`SYNC_ALREADY_APPLIED`**. It is still thrown, so it still fails closed, and a future caller can treat it as an acknowledgement.
+  - Any other `nr` collision stays `SYNC_NR_TAKEN`.
+  - Without the split, a till retrying after a lost acknowledgement would look like a two-writer fork.
+- **The gap between check and replay** is acceptable while nothing calls this function. A future caller must run verify inside the same DB transaction as replay. The module comment and the CONTRACT entry say so.
+**Because:** F-1 is a real bypass of the fraud control U-O1a exists for.
+**Alternative not taken:**
+- Leaving the cross-segment check to U-O1b. It is structural and needs no trust decision.
+- Idempotent "ok" on a re-send. That would return success on a path a later caller might not expect, so it was rejected as less fail-closed.
+**Reversal cost:** low; nothing calls the function. **Confidence:** high.
+
+## D-236 · Batch-6: checkout U-K3a + saft S-U-5 + SP-3 as one contract bump, 1.16.0
+**Date:** 2026-10-11 · **Phase:** integration (R-5, R-4a) · **Source:** checkout and saft READY entries
+**Decided:** Integrate `lane/checkout-k3a` @ `5b77ab2` (order session, pre-finalisation events; CONTRACT §7.x),
+`lane/saft-su5` @ `11ab8ef` (employee names in the SAF-T export, closing gap F-6) and `lane/saft-sp3` @ `68d4a4c`
+(tests only) together. Both contract-touching units take one version, **1.16.0**; the driver numbered U-K3a's section
+**§7.15** (updating the `events.ts` comment that pointed at §7.x) and added the changelog line. This **deviates from
+D-213** (contract-touching units integrate alone), as D-228/D-230 did: the units come from different lanes but share
+no file except CONTRACT.md, where their texts are in different sections; with CI blocked the batching rules' stated
+reason (CI attribution) does not apply. Each unit was reviewed (diff-only fix passes) and verified in-lane; S-U-5's
+review recorded no §1 finding (no PII in logs or errors; names are TEST-ONLY until the S-3 check, D-196/D-462). Local
+gate on the integration head; **PG17-unproven**.
+**Because:** one integration cycle for three ready units; the contract texts are independent.
+**Alternative not taken:** two contract minors in two integrations.
+**Reversal cost:** cheap. **Confidence:** medium-high.

@@ -2,11 +2,16 @@
 
 ## Now
 **Running (2026-10-10).** `lane/saft` has merged `main` `d24d289` (batch-4; P3-5 is in it). The next contract change is 1.16.0+.
-1. **S-U-5 employee names: in build.** PLAN §6.5 (`5bbe63e`, J-71…J-77, AC-16.37…42). The plan check and the coder (`lane/saft-su5`, off `d24d289`) are running in parallel.
+1. **S-U-5 employee names: READY** (now `fbc0157`: `11ab8ef` + a merge of `main` `66f48b5`, with disjoint files and no conflict; see below). F-6 closes.
 2. **SP-2 offline chain spike: READY** (`a14d922`, see below).
-3. **SP-3** (replay over interleaved synced data): built at `969f178` (unpushed), **in review**. D-323 finding. No lease/sync build unit before B-saft-4 is answered.
-- **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. Production still returns gaps F-6 (S-U-5 closes it), `PAYMENT_PREDEFINED` and `SOFTWARE_COMPANY_NAME`.
-- **Decisions:** D-300…D-322 used. Next free is D-323.
+3. **SP-3: READY** (now `7da027c`: `68d4a4c` + a merge of `main`. The merge message says `2187b95`, but the commit actually merged `66f48b5`, which already includes SP-1/SP-2. See below.).
+4. **SP-5 void closure: READY** (`ea6b8fe`, D-328).
+5. **SP-6 single-register offline: READY** (`1652ef6`, D-329).
+6. **U-O1a** (structural sync-ingest verification, D-330/D-331): built (`be4c784`). Review: REQUEST-CHANGES, F-1 cross-segment fork; fix pass running. **U-O1b** (signature trust) waits on **B-saft-5**. **U-O2**, till-owned CVR mode, is required before (c) ships.
+7. Spikes SP-1…SP-3 are done. **B-saft-4 answered 2026-10-11 (D-326): (b)+(c).** Next: PLAN §7 addendum — spikes SP-5 (void closure) and SP-6 (single-register offline across midnight), then build unit U-O1 (sync ingest verification, J-68). Invariants: D-319, D-323/D-324, D-325 (multi-register only).
+- **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. Once S-U-5 merges, production still returns only two gaps: `PAYMENT_PREDEFINED` (advisor, D-304) and `SOFTWARE_COMPANY_NAME` (the human).
+- **Decisions:** D-300…D-331 used. Next free is D-332.
+- **Offline (b)+(c) rests on two advisor answers:** S5-25 (void blocks) and S5-5 (voided transactions exported). **U-O1 will need a human S-2/S-1 answer at its start:** which certificate a register is trusted to sign with (RA-15). It is not raised yet; it gets raised when U-O1 starts.
 
 ## Done
 - **P3-5 Z-3 nits** (`lane/saft-p35` `5438925`): merged to `main` `d24d289` (batch-4).
@@ -38,6 +43,37 @@
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
+- **S-U-5: employee names in the SAF-T export (closes F-6)**. Branch `lane/saft-su5` head **`11ab8ef`** (pushed). Two commits on `main` `2187b95`: `6fb8732` (unit) and `11ab8ef` (review fixes). Planning record: PLAN §6.5 plus §6.5.6 SA-1…SA-7 on `lane/saft`; J-76 escalation screen (S-3: no stop, TEST-ONLY data).
+  - **Files:**
+    - new `src/export/employees.ts`, a narrow reader: `emp_id, first_name, sur_name, created_at WHERE company_id = $1`;
+    - `production-master-data.ts`, `read.ts`, `types.ts` (comments);
+    - `tests/export/production-employees.test.ts` (new);
+    - `production-gaps`, `production-master-data` and `end-to-end-db-master` tests;
+    - shared fixture `tests/core/finalise-fixture.ts`, where employee 1002 gets a fixed `created_at`;
+    - `docs/CONTRACT.md` and `docs/SAFT-SUFFICIENCY.md`.
+  - **CI: blocked by billing. Local PGlite green on `11ab8ef`; no real CI.** **PG17-unproven** (R-4a).
+    - Coder: tsc 0, lint 0; `tests/export` 509 passed / 1 skipped (pre-existing); `tests/db` 201/6; `tests/core` 167/6.
+    - Gate B executed in all four end-to-end files: 0 violations, no network.
+  - **Review:** `agent-team:code-reviewer` APPROVE-WITH-FIXES, **no §1 finding**:
+    - no PII in any log or error path;
+    - the replaced guard spy is stricter (exactly one statement, four columns);
+    - minimisation falsifier is real.
+
+    A diff-only pass then marked findings 1, 2 and 5 CLOSED: fixed fixture date, SA-1…SA-7 references, and an SA-1 race test giving exactly F-6.
+  - **Verify:** `agent-team:verifier` **PASS** on its own fresh-DB script (5 employees, 2 companies):
+    - exactly 3 referenced employees exported, including the deactivated one;
+    - names verbatim and escaped;
+    - CEST entry instant `2026-04-01 00:00:30`;
+    - the unreferenced and other-company employees are absent from the XML (grep 0);
+    - no `employeeRole`, no F-6;
+    - gates A and B clean;
+    - the captured SQL is exactly the four-column, company-filtered SELECT.
+
+    **Not proven:** PG17. The non-BMP 50-character boundary is covered by tests only, not by the verifier pass.
+  - **⚠️ Contract (review finding 3):** the CONTRACT entry is "numbered at merge (1.16.0+)" and `CONTRACT_VERSION` stays `'1.15.0'`. **The driver must set the CONTRACT header and `src/contract/types.ts` `CONTRACT_VERSION` together at integration.**
+  - **SAF-T effect:** production now emits employees, so F-6 closes. The remaining production gaps are `PAYMENT_PREDEFINED` (advisor) and `SOFTWARE_COMPANY_NAME` (the human).
+  - **Onboarding gate (S-3):** see *For the driver*.
+
 - **SP-1 leased-`nr` simulator spike (item 13 groundwork, D-232, D-318)**: branch `lane/saft-sp1` head **`a94b41a`** (pushed). Three commits on `main` `a122d3f`: `741d681` SP-1a, `9df7264` SP-1b, `a94b41a` review fixes. **Tests only**: `tests/offline/{lease-sim.ts, lease-sim.test.ts, lease-export.test.ts}`. No `src/`, migration, route or contract change.
   - The reuse/refill logic is simulator code only. It is not product behaviour, and the S-1 question B-saft-4 is still open.
   - **CI: blocked by billing — local PGlite green on `a94b41a`; no real CI.** **PG17-unproven** (R-4a).
@@ -67,6 +103,33 @@
     - Two writers are refused by `journal_transaction_chain_segment_id_previous_signature_key`, with row counts unchanged.
     - D-320 and D-322 hold as written, amended by D-321.
   - **Merge:** carries SP-1. Merge SP-1 then SP-2, or SP-2 alone.
+
+- **SP-3 replay over interleaved synced data (item 13 groundwork, D-318)**: branch `lane/saft-sp3` head **`68d4a4c`** (pushed). Built on SP-2 `a14d922`, with commits `969f178` (spike) and `68d4a4c` (review fixes). **Tests only:** `tests/offline/replay-interleaved.test.ts`. No `src/`, migration, route or contract change, and no lease/sync protocol.
+  - **CI: blocked by billing. Local PGlite is green on `68d4a4c`, with no real CI. PG17 is unproven** (R-4a), and the file skips loudly on the PG leg. Coder: `tests/offline` 40/40, gate B executed; tsc 0, lint 0.
+  - **Review:** `agent-team:code-reviewer` APPROVE-WITH-FIXES. It corrected the lead's D-323 overstatement (D-324). A diff-only pass then closed all 5 findings.
+    - **Deferred low:** `journalState` omits `transaction_line.description` as a content column. Receipt bytes are compared, and they contain each line's description, so the risk is covered indirectly.
+  - **Verify:** `agent-team:verifier` **PASS 5/5**, using its own scenario.
+    - Synced servers, in two orders, and an all-online server give identical `projectionDump`, deep-equal Z-reports and byte-equal XML (52,214 B, nr 1–13).
+    - Rebuild leaves both unchanged. The counter behaves as `GREATEST` during sync and `max+1` after a rebuild.
+    - The D-324 hazard is reproduced with a lease number and no refill: sync accepts it, rebuild refuses it.
+    - Gates A and B are clean.
+    - **New finding D-325:** a rebuild resets the counter below outstanding leases.
+  - **Merge:** carries SP-1 and SP-2. Merge them in order, or SP-3 alone.
+
+- **SP-5 void closure (item 13 groundwork, D-326/D-328)**: branch `lane/saft-sp5` head **`ea6b8fe`** (pushed). Built on `lane/saft-sp3` `7da027c`, with `d65b30e` (spike) and `ea6b8fe` (review nits). **Tests only:** `tests/offline/void-closure.test.ts`. No `src/`, migration, route or contract change.
+  - **Review:** APPROVE, with 2 nits fixed diff-only. **Verifier:** PASS, using its own probe and reading the rendered XML; gate B ran. **PG17-unproven** (R-4a).
+  - **Shows:** voids close an unused range with no hole, v1.0.9 stays clean, and the Z-report counts the voids separately. Spec AC-SP5.4's "zero takings" means **the voids add zero takings**; B's day still takes 250,00 from its two sales.
+  - **Depends on:** S5-5 (voided transactions exported) and S5-25 (void blocks acceptable). The void line is a TEST-ONLY placeholder.
+  - **Residual, characterised:** the end state of a rewind (D-326) passes everything, and shows only in the Z-report.
+
+- **SP-6 single-register offline across midnight (item 13 groundwork, D-326/D-329)**: branch `lane/saft-sp6` head **`1652ef6`** (pushed). Built on `lane/saft-sp3` `7da027c`, with `57e5a0f` (spike) and `1652ef6` (review nits). **Tests only:** `tests/offline/single-register-offline.test.ts`. No `src/`, migration, route or contract change.
+  - **Review:** APPROVE-WITH-FIXES; 3 nits fixed, and the logging finding is D-329. **Verifier:** PASS, using its own probe. It checked that 00:00 local lands in D+1 in the database and in the XML, and gate B ran. **PG17-unproven**; the Postgres leg skips by design, and constraint order on PG17 is unproven.
+  - **Shows:**
+    - a clean export across midnight;
+    - a late sync changes the server's Z-report for the earlier day;
+    - **the server can still number a till-owned register** (verifier: a server `finaliseSale` took nr 11), so U-O2 is required;
+    - the realistic two-writer refusal is the duplicate-`nr` key.
+  - **SP-5 and SP-6 both build on SP-3** and are independent of each other. Integrate them after SP-3, in either order.
 
 ## For the driver
 - **Onboarding gate (S-3, from S-U-5 J-76/SA-7):** before a real deployment registers real staff, staff names will flow into SAF-T exports. The S-3 check owed under D-196 must happen then, together with D-462 (GDPR erasure versus bogføringsloven retention of names in exported files, S-5). Proposed as a RUN.md / ROADMAP gate on going live. Nothing real flows today; tests use TEST-ONLY data only.
@@ -100,18 +163,32 @@
   (articles) and the human's supplier name land. The XSD requires ≥1 employee and ≥1 article.
 
 ## BLOCKED — needs human
-### B-saft-4 · S-1 — may an offline till hand unused receipt numbers back for reuse? (needed before any lease/sync build unit, not now)
+### B-saft-5 · S-1/S-2 — which certificate is a till trusted to sign its offline sales with? (needed before U-O1b, not before U-O1a)
+**What we want to do:** when a till syncs its offline sales, the server checks that every sale is signed with a certificate the server trusts **for that register**. Then a forged chain is refused at the door.
+**Why it's yours:** today the check uses the certificate stored on each row by whoever wrote the row (`dev-key-driver.ts:122-133`). A tampered till could sign invented sales with a certificate it made itself, and the check would pass. Choosing what the server trusts is key custody and authentication: S-2/S-1.
+**What we are NOT doing:** building U-O1b, or choosing a certificate source. U-O1a (order, numbering and correction rules, no signatures) goes ahead, because it adds checks and no trust.
+**If we choose wrong:** too loose, and a forged offline chain is accepted as genuine. Too strict, or tied to a source we can't operate, and honest tills can't sync.
+**The real alternatives:**
+- **(A) Per-register pinning.** When a till is set up, its certificate is registered on the server, by an owner action under item 5's authority. Sync accepts only that certificate, or a successor a pinned one signed.
+- **(B) Company certificate.** All tills sign with one company OCES3/VOCES certificate. The server trusts only that one. Every till then holds the company key, so the key-on-till question (S-2, item 9) gets bigger.
+- **(C) Issuer trust.** Any certificate from a trusted issuer (e.g. the OCES3 CA) whose subject names the company. Simpler to run, but any certificate the company holds would be accepted for any register.
+**Recommendation:** **(A)**. It ties each chain to one known device, and revoking one till doesn't touch the others. It does depend on item 5's owner authority for the registration step.
+**On yes (A):** U-O1b is designed with a per-register trusted-certificate record, and the record's write path is gated by item 5. **On (B) or (C):** U-O1b checks against that trust root instead. **On later:** U-O1a ships alone, and U-O1b waits.
+**Kept moving meanwhile:** U-O1a, and the U-O2 planning.
+
+### B-saft-4 · S-1 — may an offline till hand unused receipt numbers back for reuse? — **ANSWERED 2026-10-11 (D-326; driver D-235)**
+**The human's answer: (b) + (c).** No offline number reuse; at sync a till burns its unused numbers as signed voids in its own chain; single-register offline ships first. If the advisor rejects void blocks (S5-25), it comes back to the human. Residual risk (D-326): a till holding its own key can still rewrite its unsynced chain (e.g. a void where a sale was) — the D-186 limit, now visible as a void block. The original question follows for the record.
 **What we want to do:** let a till that works offline take a block of receipt numbers in advance, while it is online. Every sale in a company must carry the next number in one unbroken series, so the till pre-books a range, e.g. 1001–1100. When it reconnects, any numbers it didn't use (say 1061–1100) go back to the server and are given to the next till first. That keeps the company's series free of holes, which Skattestyrelsen's checker requires.
 **Why it's a security question:** a returned number is trusted to have never been used. A dishonest operator, or a tampered till, could ring up sales 1061–1080 offline, delete them before syncing, and report "unused from 1061". The numbers would be reissued and the series would look perfect. The deleted sales leave no hole, and Skattestyrelsen's checker would not notice: it catches a sale removed from the *middle* of a till's signature chain, but not a *shortened end* (RA-1).
 **What we are NOT doing:** building any of it. Right now we only build a simulator in tests (spike SP-1) that proves the numbering arithmetic works. No real till behaviour, no schema, no sync.
 **If we choose wrong:** skimming offline cash sales becomes undetectable. That is the exact fraud the Danish cash-register rules exist to stop, and our system would be the tool for it.
 **The real alternatives:**
 - **(a) Reuse, with guards.** The till must sign a "return statement" that ties the returned range to its last signature and its sale count. The server only reissues numbers its own records show were leased. Z-report totals are cross-checked. This keeps the series tidy, but the trust rests on the till's key.
-- **(b) No reuse.** At sync, the till uses up its unused numbers as signed void transactions in its own chain. Nothing is ever returned, so nothing can be hidden. The cost is a block of void receipts, and the advisor must confirm that's acceptable (S5-25).
+- **(b) No reuse.** At sync, the till uses up its unused numbers as signed void transactions in its own chain. Nothing is ever returned, so no returned number has to be trusted. The cost is a block of void receipts, and the advisor must confirm that's acceptable (S5-25).
 - **(c) Single-register shops only, for now.** The till owns the whole counter, so no lease is needed. Multi-register offline waits.
 **New evidence (spike SP-1, D-319):** reuse also breaks exporting a period by receipt number. When a reused number lands later in a till's chain, cutting the export at a number drops the middle of that chain. Skattestyrelsen's checker then reports a signature failure. Option (a) would therefore need extra machinery for period exports; (b) and (c) keep each till's numbers in order and pass.
 **Stronger evidence (spike SP-2, D-320):** we tested the fraud end to end. A till hid its last offline sales and reported their numbers as unused, and the numbers were reused. **Nothing in the system detects it today**: not our checks, not our export, not Skattestyrelsen's checker. Option (a) is only safe if all three guards are built new. Option (b) needs none of them.
-**Precisely (D-321):** the fraud needs a till that deliberately rewinds its own signature chain. It can do that because it holds its own signing key. An honest till that merely held sales back would be caught at its next sync. So any guard under (a) has to tie what the till *reports* to what it *signed*.
+**Precisely (D-321):** the tail goes undetected when the till deliberately rewinds its own signature chain (it can, because it holds its own signing key), **or when the server signs that register's later sales** — in the spike, the register's next online sale was signed by the server onto the server's tip. **Only under J-66** (one writer per register, the till signs its own chain) would an honest till that merely held sales back be caught at its next sync, as an orphan. So any guard under (a) has to tie what the till *reports* to what it *signed*.
 **Recommendation:** (b), with (c) as the first shipped step. No returned number ever needs to be trusted. If the advisor rejects void blocks (S5-25), fall back to (a) with all three guards.
 **On yes (b + c):** the lease/sync build units are designed with tail-voiding and start after spikes SP-1…SP-3. **On (a):** we design the signed return statement and the server lease ledger first. **On no / later:** spikes continue; no lease/sync build unit starts.
 **Kept moving meanwhile:** spike SP-1 (simulator, tests only), and spikes SP-2 and SP-3 after it.
