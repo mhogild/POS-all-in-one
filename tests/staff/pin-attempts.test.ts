@@ -16,7 +16,7 @@ import {
   PepperVersionUnavailableError,
   type PepperPort,
 } from '../../src/staff';
-import { clearLock, lockMinutesFor, StaffAuthError, verifyEmployeePin } from '../../src/staff/pin-attempts';
+import { clearLock, clearLockAt, lockMinutesFor, StaffAuthError, verifyEmployeePin, verifyEmployeePinAt } from '../../src/staff/pin-attempts';
 import { closeTestHandles, freshTestDb, type TestHandles } from '../support/db-handles';
 
 const ID = {
@@ -83,7 +83,7 @@ async function events(): Promise<{ employee_id: string; cash_register_id: string
 }
 
 const attempt = (employeeId: string, pin: string, now: Date = NOW, registerId: string = ID.register) =>
-  verifyEmployeePin(app, { companyId: ID.company, employeeId, pin, registerId, pepper, now });
+  verifyEmployeePinAt(app, { companyId: ID.company, employeeId, pin, registerId, pepper, now });
 
 beforeEach(async () => {
   h = await freshTestDb();
@@ -187,7 +187,7 @@ describe('verifyEmployeePin', () => {
     expect((await credential(ID.gone)).failed_count).toBe(0);
     expect((await credential(ID.mustSet)).failed_count).toBe(0);
     // Another company's employee id is "unknown" here (tenant-scoped lookups).
-    expect(await verifyEmployeePin(app, { companyId: ID.otherCompany, employeeId: ID.staff, pin: PIN, registerId: ID.otherRegister, pepper, now: NOW }))
+    expect(await verifyEmployeePinAt(app, { companyId: ID.otherCompany, employeeId: ID.staff, pin: PIN, registerId: ID.otherRegister, pepper, now: NOW }))
       .toEqual({ ok: false, reason: 'rejected' });
     expect(await events()).toHaveLength(0);
   });
@@ -195,7 +195,7 @@ describe('verifyEmployeePin', () => {
   it('a pepper version this process lacks throws and never counts (D-482)', async () => {
     const other = countingPepper(new Map([[2, KEY2]]), 2);
     await h.owner.query('UPDATE employee_credential SET failed_count = 4 WHERE employee_id = $1', [ID.staff]);
-    await expect(verifyEmployeePin(app, { companyId: ID.company, employeeId: ID.staff, pin: WRONG, registerId: ID.register, pepper: other, now: NOW }))
+    await expect(verifyEmployeePinAt(app, { companyId: ID.company, employeeId: ID.staff, pin: WRONG, registerId: ID.register, pepper: other, now: NOW }))
       .rejects.toThrow(PepperVersionUnavailableError);
     expect(await credential(ID.staff)).toMatchObject({ failed_count: 4, locked_until: null });
   });
@@ -224,8 +224,10 @@ describe('verifyEmployeePin', () => {
   it('concurrent wrong attempts cannot skip a lock (row lock, §2.3)', async () => {
     // From 3: whatever the interleaving, exactly attempts 4 and 5 are counted, 5 locks, the rest are
     // refused as locked. Without the row lock, four readers of "3" would each write 4 and never lock.
-    // On PGlite transactions are serialised by the driver, so this proves the outcome, not the lock;
-    // the Postgres leg runs it with real concurrency.
+    // On PGlite transactions are serialised by the driver, so this proves the outcome, not the lock.
+    // On the Postgres leg the app handle is a `pg.Pool` (src/db/postgres.ts `createPostgresDriver`; each
+    // `transaction()` checks out its own client; tests/support/db-handles.ts `freshTestDb` opens it via
+    // `createDb(DATABASE_URL)`), so the four attempts run on separate connections and contend on `FOR UPDATE`.
     await h.owner.query('UPDATE employee_credential SET failed_count = 3 WHERE employee_id = $1', [ID.staff]);
     const results = await Promise.all([1, 2, 3, 4].map(() => attempt(ID.staff, WRONG)));
     expect(results.filter((r) => !r.ok && r.reason === 'locked')).toHaveLength(3);
@@ -240,14 +242,14 @@ describe('clearLock (manager primitive; staff.manage gate is U-A5)', () => {
   });
 
   it('clears count and lock and journals `unlocked` with the manager as the event employee', async () => {
-    expect(await clearLock(app, { companyId: ID.company, employeeId: ID.staff, by: ID.manager, now: NOW })).toEqual({ cleared: true });
+    expect(await clearLockAt(app, { companyId: ID.company, employeeId: ID.staff, by: ID.manager, now: NOW })).toEqual({ cleared: true });
     expect(await credential(ID.staff)).toMatchObject({ failed_count: 0, locked_until: null });
     expect(await events()).toEqual([{
       employee_id: ID.manager, cash_register_id: null, event_type: 'staff.account_changed',
       saft_event_type: 'staff.account_changed', payload: { change: 'unlocked', subjectEmployeeId: ID.staff },
     }]);
     expect(await attempt(ID.staff, PIN)).toEqual({ ok: true });
-    expect(await clearLock(app, { companyId: ID.company, employeeId: ID.staff, by: ID.manager, now: NOW })).toEqual({ cleared: false });
+    expect(await clearLockAt(app, { companyId: ID.company, employeeId: ID.staff, by: ID.manager, now: NOW })).toEqual({ cleared: false });
     expect(await events()).toHaveLength(1);
   });
 
@@ -266,7 +268,7 @@ describe('journal events carry no PIN material (AUTH-DESIGN §5)', () => {
   it('lock and unlock payloads hold only the closed key set — no PIN, hash, salt, credential or length', async () => {
     await h.owner.query('UPDATE employee_credential SET failed_count = 4 WHERE employee_id = $1', [ID.staff]);
     await attempt(ID.staff, WRONG);
-    await clearLock(app, { companyId: ID.company, employeeId: ID.staff, by: ID.manager, now: NOW });
+    await clearLockAt(app, { companyId: ID.company, employeeId: ID.staff, by: ID.manager, now: NOW });
     const all = await events();
     expect(all.map((e) => e.payload['change'])).toEqual(['locked', 'unlocked']);
     const stored = enrolled.get(ID.staff)!;
@@ -277,5 +279,14 @@ describe('journal events carry no PIN material (AUTH-DESIGN §5)', () => {
       for (const key of Object.keys(e.payload)) expect(['change', 'subjectEmployeeId', 'lockMinutes']).toContain(key);
       expect(JSON.stringify(e.payload)).not.toMatch(/pin|hash|length|verifier|salt/i);
     }
+  });
+});
+
+describe('the clock is server-owned (review fix 1)', () => {
+  it('the exported functions take no `now`; a smuggled one is ignored', async () => {
+    await h.owner.query("UPDATE employee_credential SET failed_count = 5, locked_until = '2999-01-01T00:00:00Z' WHERE employee_id = $1", [ID.staff]);
+    const smuggled = { companyId: ID.company, employeeId: ID.staff, pin: PIN, registerId: ID.register, pepper, now: new Date('3000-01-01T00:00:00Z') };
+    expect(await verifyEmployeePin(app, smuggled)).toMatchObject({ ok: false, reason: 'locked' });
+    expect(await clearLock(app, { companyId: ID.company, employeeId: ID.staff, by: ID.manager })).toEqual({ cleared: true });
   });
 });

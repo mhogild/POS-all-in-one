@@ -69,7 +69,6 @@ export interface VerifyEmployeePinInput {
   /** The `cash_register.id` the attempt was made at; must belong to `companyId`. */
   readonly registerId: string;
   readonly pepper: PepperPort;
-  readonly now?: Date;
 }
 
 export interface ClearLockInput {
@@ -78,7 +77,6 @@ export interface ClearLockInput {
   readonly employeeId: string;
   /** The manager clearing it; the event's `employee_id`. Must not be the subject. */
   readonly by: string;
-  readonly now?: Date;
 }
 
 export type StaffAuthErrorCode =
@@ -103,10 +101,13 @@ function assertUuid(value: unknown, field: string): asserts value is string {
   if (typeof value !== 'string' || !UUID.test(value)) throw new StaffAuthError('invalid-input', `${field} is not a uuid`);
 }
 
-function resolveNow(now: Date | undefined): Date {
-  const value = now ?? new Date();
-  if (!(value instanceof Date) || Number.isNaN(value.getTime())) throw new StaffAuthError('invalid-input', 'now is not a valid Date');
-  return value;
+/**
+ * `now` IS SERVER-OWNED. The exported functions take no clock: a caller-supplied `now` (a request, a till
+ * clock) could place every attempt after `locked_until` and skip every lock. Only the `…At` variants take
+ * one, and they are for tests — not in the barrel, never reachable from a route, IPC, UI or CLI.
+ */
+function assertNow(now: unknown): asserts now is Date {
+  if (!(now instanceof Date) || Number.isNaN(now.getTime())) throw new StaffAuthError('invalid-input', 'now is not a valid Date');
 }
 
 interface CredentialRow {
@@ -165,11 +166,16 @@ async function appendAccountChanged(
  * `PinCredentialFormatError` and `PepperVersionUnavailableError` through — none of them counts.
  */
 export async function verifyEmployeePin(db: Db, input: VerifyEmployeePinInput): Promise<EmployeePinResult> {
-  const { companyId, employeeId, registerId, pin, pepper } = input;
+  return verifyEmployeePinAt(db, { ...input, now: new Date() });
+}
+
+/** @internal TESTS ONLY — `verifyEmployeePin` with an explicit clock. Not in the barrel; see `assertNow`. */
+export async function verifyEmployeePinAt(db: Db, input: VerifyEmployeePinInput & { readonly now: Date }): Promise<EmployeePinResult> {
+  const { companyId, employeeId, registerId, pin, pepper, now } = input;
   assertUuid(companyId, 'companyId');
   assertUuid(employeeId, 'employeeId');
   assertUuid(registerId, 'registerId');
-  const now = resolveNow(input.now);
+  assertNow(now);
 
   const registers = await db.query<{ location_id: string }>(
     'SELECT location_id FROM cash_register WHERE id = $1 AND company_id = $2',
@@ -249,11 +255,16 @@ export async function verifyEmployeePin(db: Db, input: VerifyEmployeePinInput): 
  * no route, IPC, UI or CLI may call it, and the barrel does not export it.
  */
 export async function clearLock(db: Db, input: ClearLockInput): Promise<{ readonly cleared: boolean }> {
-  const { companyId, employeeId, by } = input;
+  return clearLockAt(db, { ...input, now: new Date() });
+}
+
+/** @internal TESTS ONLY — `clearLock` with an explicit clock (it only stamps the event). */
+export async function clearLockAt(db: Db, input: ClearLockInput & { readonly now: Date }): Promise<{ readonly cleared: boolean }> {
+  const { companyId, employeeId, by, now } = input;
   assertUuid(companyId, 'companyId');
   assertUuid(employeeId, 'employeeId');
   assertUuid(by, 'by');
-  const now = resolveNow(input.now);
+  assertNow(now);
   if (by.toLowerCase() === employeeId.toLowerCase()) throw new StaffAuthError('self-clear', 'a manager cannot clear their own lock');
 
   return db.transaction(async (tx) => {

@@ -373,6 +373,8 @@ the subject, `cash_register_id` = the register, payload v1 `{ change: 'locked', 
 `clearLock` (internal, not in the barrel, ungated until U-A5) appends `{ change: 'unlocked', subjectEmployeeId }`
 with the clearing manager as `employee_id`. `saft_event_type` = `'staff.account_changed'`;
 `saft_predefined_basic_id` NULL. No PIN material in any payload. Per-register throttle (§2.2): not built.
+**`now` is server-owned; never from a request or a till clock** — the exported functions take no clock (`new Date()`
+on the server); the `…At` variants that take one are test-only and not in the barrel.
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
