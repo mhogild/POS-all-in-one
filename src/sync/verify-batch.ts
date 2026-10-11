@@ -29,12 +29,16 @@
  *     company, by a different transaction. Checked before insert, so the refusal does not depend on which
  *     unique constraint would fire first (the duplicate-`nr` key or the segment key). Checked first because
  *     it is the two-writer fork, the most specific diagnosis when the server has also moved the tip.
- *     **`SYNC_ALREADY_APPLIED`**: **the whole batch is already applied** — every event in it is on the server,
- *     and every transaction is held under its own `nr` with an identical `event_id` and signature: a re-send
- *     after a lost acknowledgement. Still thrown, so it fails closed; **it is safe to treat as an
- *     acknowledgement**, because nothing in the batch is new. A partial overlap (some events applied, some
- *     new) is `SYNC_NR_TAKEN`: the till must re-send from the server's tip. Treating a partial overlap as an
- *     acknowledgement would silently drop its new tail.
+ *     **`SYNC_ALREADY_APPLIED`**: **the whole batch is already applied** — every event in it, transaction or
+ *     not, is on the server and IDENTICAL there (`event_type`, `payload` by jsonb equality, `occurred_at`,
+ *     `cash_register_id`), and every transaction is held under its own `nr` with an identical `event_id` and
+ *     signature: a re-send after a lost acknowledgement. Still thrown, so it fails closed; **it is safe to
+ *     treat as an acknowledgement**, because nothing in the batch is new or different. Anything short of that
+ *     in a batch whose transactions collide — a new transaction, a new or altered non-transaction event, a
+ *     transaction whose content differs under the same signature — is `SYNC_NR_TAKEN` (subject: the lowest
+ *     colliding `nr`): the till must re-send from the server's tip. Treating a partial overlap as an
+ *     acknowledgement would silently drop its new tail; replay's `ON CONFLICT DO NOTHING` would silently keep
+ *     the server's version of an altered event.
  *  2. **`SYNC_NOT_ON_TIP`** (D-330 (1), RA-14): per chain segment, the batch's first link does not chain onto
  *     the server's current tip for that segment (or its seed when the server holds none). This covers an
  *     orphan, a split upload sent out of order, and a rewind onto an older signature. Sync is **in order per
@@ -215,6 +219,45 @@ async function readTakenNrs(db: Db, companyId: string, nrs: readonly string[]): 
     [companyId, ...nrs],
   );
   return new Map(rows.map((r) => [r.nr, r]));
+}
+
+interface EventSameness {
+  readonly event_id: string;
+  /** The server's row equals the batch's on event_type, payload (jsonb), occurred_at and cash_register_id. */
+  readonly same: boolean;
+}
+
+/**
+ * For each batch event already on the server (company-scoped), whether the server's row is identical in
+ * content. `payload` is compared as `jsonb` — the form the journal stores (`repository.ts` `append` writes
+ * `$n::jsonb` from `JSON.stringify`) — so key order cannot make two equal payloads differ.
+ */
+async function readEventSameness(
+  db: Db,
+  companyId: string,
+  events: readonly JournalEventRow[],
+): Promise<Map<string, boolean>> {
+  if (events.length === 0) return new Map();
+  const params: unknown[] = [companyId];
+  const rows = events.map((e) => {
+    const base = params.length;
+    params.push(e.event_id, e.event_type, JSON.stringify(e.payload ?? null), e.occurred_at, e.cash_register_id);
+    const n = (i: number): string => `$${String(base + i)}`;
+    return `(${n(1)}::uuid, ${n(2)}::text, ${n(3)}::jsonb, ${n(4)}::timestamptz, ${n(5)}::uuid)`;
+  });
+  const found = await db.query<EventSameness>(
+    `SELECT e.event_id,
+            (e.event_type::text = v.event_type
+             AND e.payload = v.payload
+             AND e.occurred_at = v.occurred_at
+             AND e.cash_register_id IS NOT DISTINCT FROM v.cash_register_id) AS same
+       FROM journal_event e
+       JOIN (VALUES ${rows.join(', ')}) AS v (event_id, event_type, payload, occurred_at, cash_register_id)
+         ON e.event_id = v.event_id
+      WHERE e.company_id = $1`,
+    params,
+  );
+  return new Map(found.map((r) => [r.event_id, r.same]));
 }
 
 async function readEventIdsPresent(
@@ -420,9 +463,16 @@ export async function verifySyncBatch(db: Db, batch: SyncBatch): Promise<SyncBat
     firstApplied ??= link;
   }
   if (firstApplied !== undefined) {
+    // Three guards, deliberately non-overlapping so each is proven on its own: (i) a transaction the server
+    // does not hold; (ii) a NON-transaction event the server does not hold; (iii) any present event, of
+    // either kind, whose content differs. Each refuses SYNC_NR_TAKEN at the lowest colliding nr.
     if (anyNew) refuse('SYNC_NR_TAKEN', firstApplied);
-    const present = await readEventIdsPresent(db, batch.companyId, batch.events.map((e) => e.event_id));
-    if (batch.events.some((e) => !present.has(e.event_id))) refuse('SYNC_NR_TAKEN', firstApplied);
+    const linkEvents = new Set(links.map((l) => l.eventId));
+    const others = batch.events.filter((e) => !linkEvents.has(e.event_id));
+    const present = await readEventIdsPresent(db, batch.companyId, others.map((e) => e.event_id));
+    if (others.some((e) => !present.has(e.event_id))) refuse('SYNC_NR_TAKEN', firstApplied);
+    const sameness = await readEventSameness(db, batch.companyId, batch.events);
+    if (batch.events.some((e) => sameness.get(e.event_id) === false)) refuse('SYNC_NR_TAKEN', firstApplied);
     refuse('SYNC_ALREADY_APPLIED', firstApplied);
   }
 

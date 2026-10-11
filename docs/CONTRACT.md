@@ -321,10 +321,11 @@ Promise<SyncBatchAccepted>`, `SyncBatch` (`{ companyId, events: readonly Journal
   `SYNC_NR_NOT_INCREASING` or `SYNC_CORRECTION_BELOW_ORIGINAL`, checked in that order. Sync is in order per
   register: an orphan is refused. Only the register's single open chain segment may be extended, and `nr` must
   exceed the register's highest `nr` on the server across all its segments.
-- `SYNC_ALREADY_APPLIED`: the whole batch is already applied — every event is on the server, each transaction
-  under its own `nr` with an identical `event_id` and signature; safe to treat as an acknowledgement. Still
-  thrown. A partial overlap (some applied, some new) and any other collision are `SYNC_NR_TAKEN`: the till
-  re-sends from the server's tip.
+- `SYNC_ALREADY_APPLIED`: the whole batch is already applied — every event, transaction or not, is on the
+  server and identical there (`event_type`, `payload` by jsonb equality, `occurred_at`, `cash_register_id`),
+  each transaction under its own `nr` with an identical `event_id` and signature; safe to treat as an
+  acknowledgement. Still thrown. A partial overlap (some applied, some new), an altered event, and any other
+  collision are `SYNC_NR_TAKEN`: the till re-sends from the server's tip.
 - **⚠️ It verifies no signature** and trusts no certificate: that is U-O1b, waiting on B-saft-5 (S-1/S-2).
 - Not atomic with the replay that follows: **a future caller must run it inside the same database
   transaction as the replay** (TOCTOU). Nothing calls it today.

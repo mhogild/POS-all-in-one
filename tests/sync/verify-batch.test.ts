@@ -137,6 +137,12 @@ describe.skipIf(ON_PG)(`U-O1a — verifySyncBatch [${LEG}]`, () => {
       expect(F['appliedPlusNewTail']!.events.map(nrOf)).toEqual([4, 5, 6, 7, 8, 9, 10]);
       await check('appliedPlusNewTail');
     });
+    describe('ALREADY_APPLIED needs every event identical, not only present', () => {
+      it('accepted-as-applied neighbour: the applied batch with its identical non-transaction event', () => check('appliedWithEvent'));
+      it('(a) the applied batch plus one NEW non-transaction event is SYNC_NR_TAKEN', () => check('appliedPlusNewEvent'));
+      it('(b) the applied batch with a non-transaction event’s payload altered (same event_id) is SYNC_NR_TAKEN', () => check('appliedEventAltered'));
+      it('(c) a transaction with the same signature but an altered payload is SYNC_NR_TAKEN', () => check('appliedTxAltered'));
+    });
     it('F-a accepted neighbour: the new tail alone (10), re-sent from the server tip, is accepted', () => check('newTailOnly'));
     it('a batch whose collisions are not all itself stays SYNC_NR_TAKEN', () => check('appliedButTaken'));
     it('accepted neighbour: the same batch on the server that took nothing', () => check('honest'));

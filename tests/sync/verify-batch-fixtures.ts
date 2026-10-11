@@ -12,7 +12,7 @@ import { finaliseSale, type FinalisationResult } from '../../src/core/finalise';
 import { projectionDump } from '../../src/core/projections';
 import { readReplayStream, replayCompany, replayEvents } from '../../src/core/replay';
 import type { Db, DbDriver } from '../../src/db/port';
-import type { JournalEventRow } from '../../src/journal/repository';
+import { append, type JournalEventRow } from '../../src/journal/repository';
 import type { CounterNumberAllocator } from '../../src/numbering/counter-allocator';
 import {
   SyncBatchRefusedError,
@@ -261,6 +261,24 @@ export async function buildFixtures(options: { readonly withVerifyOnly: boolean 
   const tail10 = await delta(till1, applied);
   F['appliedPlusNewTail'] = { server: applied, events: [...honest, ...tail10], expected: 'SYNC_NR_TAKEN', subject: onA(4), probe: p1 };
   F['newTailOnly'] = { server: applied, events: tail10, expected: 'ok', probe: p1 };
+  // Review (1)/(2): ALREADY_APPLIED needs every event IDENTICAL on the server, not just present. One
+  // TEST-ONLY non-transaction event (`sale.started`) is appended to a copy of the applied server.
+  const withEvent = await copyOf(applied);
+  const startedId = idOf(0xf, 1);
+  await append(withEvent, {
+    eventId: startedId, companyId: ID.company, cashRegisterId: A, eventType: 'sale.started', occurredAt: at(20),
+    payload: { note: 'TEST-ONLY non-transaction event' }, schemaVersion: 1, saftEventType: 'sale.started',
+  });
+  const started = (await stream(withEvent)).find((e) => e.event_id === String(startedId))!;
+  F['appliedWithEvent'] = { server: withEvent, events: [...honest, started], expected: 'SYNC_ALREADY_APPLIED', subject: onA(4) };
+  // (a) the applied batch plus one NEW non-transaction event (not on `applied`).
+  F['appliedPlusNewEvent'] = { server: applied, events: [...honest, started], expected: 'SYNC_NR_TAKEN', subject: onA(4) };
+  // (b) re-sent with that non-transaction event's payload altered (same event_id).
+  F['appliedEventAltered'] = { server: withEvent, events: [...honest, { ...started, payload: { note: 'ALTERED' } }], expected: 'SYNC_NR_TAKEN', subject: onA(4) };
+  // (c) a transaction with the same signature but an altered payload (an unsigned field: the receipt digest).
+  const nine = honest.find((e) => nrOf(e) === 9)!;
+  const nineAltered = { ...nine, payload: { ...(nine.payload as Record<string, unknown>), receiptDigest: 'f'.repeat(64) } } as JournalEventRow;
+  F['appliedTxAltered'] = { server: applied, events: honest.map((e) => (e === nine ? nineAltered : e)), expected: 'SYNC_NR_TAKEN', subject: onA(4) };
   // Applied links (5–9) plus one real collision (the rewind's nr 4 against the server's 4): the collision wins.
   F['appliedButTaken'] = { server: applied, events: [...honest.filter((e) => nrOf(e) !== 4), ...rewind], expected: 'SYNC_NR_TAKEN', subject: onA(4) };
 
