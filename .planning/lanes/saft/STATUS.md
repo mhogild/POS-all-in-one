@@ -1,26 +1,15 @@
 # STATUS — lane `saft`
 
 ## Now
-**Phase 3 units 1–3 merged (2026-10-10): `main` `c5054a5`, contract 1.12.0, D-228. PG17-unproven until CI returns (R-4a).** `lane/saft` fast-forwarded to `c5054a5`. Unit worktrees removed after a junction check found none.
-- **D-230 (driver, human direction: keep lanes developing). Next units, in order:**
-  - **P3-4 deferred nits**: merged (`81f9eba`, 1.13.0).
-  - **Z-2 bookkeeper day-summary export core** (string only; writing or sending it is S-4) and **Z-3 range variant**: SPEC/PLAN addendum `255333a` (J-56…J-62, S5-15/16). Review READY-WITH-AMENDMENTS led to §10.10 ZB-1…ZB-10, which includes the 184-day cap; D-317 records the format (`accc4af`). **Z-2 READY** (`4dddf1c`, see below). **Z-3 READY** (`45585d2`, see below). Every D-230 unit is now READY or merged. Z-2 and Z-3 merged (`a122d3f`, 1.14.0). The next contract change is 1.15.0+.
-- **D-232 (driver, keep developing):**
-  - **P3-5 Z-3 nits**: **READY** (`5438925`, see below).
-  - **O-1 item 13 groundwork: offline numbering and signing.** RESEARCH and PLAN (`52b9c20`), with review amendments RA-1…RA-8 and the D-318 direction (`787b628`). **SP-1 READY** (`a94b41a`, see below; D-319 finding). **SP-2 (signature chain across an offline period) coder building** on `lane/saft-sp2`, on SP-1. SP-2 (signature chain across an offline period) and SP-3 (replay over interleaved data) follow. **No lease/sync build unit before B-saft-4 is answered.**
-  - **S-U-5** jumps the queue as soon as `staff`'s employee schema is on `main`.
-  - Still deferred: Z-2's token-ban widening (`eval`, `Function(`, `globalThis[...]`).
-  - **S-U-5 (employee names):** picked up the moment `staff`'s employee schema is on `main` (the driver will say).
-- **SAF-T state, honestly:** the writer produces a gate-A/B-valid file **only with TEST-ONLY fixtures**. In production it still returns named gaps:
-  - F-6 employees (S-U-5, item 5);
-  - `PAYMENT_PREDEFINED` (advisor, D-304);
-  - `SOFTWARE_COMPANY_NAME` (the human).
-
-  It now also refuses any `nr` hole (`NR_NOT_CONTINUOUS`). It is not GA-ready.
-- **Z-report core:** in-process and provisional until S5-11…S5-14 are answered. No UI and no file format (item 7 proper).
-- **Decisions:** D-300…D-316. The next free ID is D-317; the range ends at D-349.
+**Running (2026-10-10).** `lane/saft` has merged `main` `d24d289` (batch-4; P3-5 is in it). The next contract change is 1.16.0+.
+1. **S-U-5 employee names: in build.** PLAN §6.5 (`5bbe63e`, J-71…J-77, AC-16.37…42). The plan check and the coder (`lane/saft-su5`, off `d24d289`) are running in parallel.
+2. **SP-2 offline chain spike: READY** (`a14d922`, see below).
+3. **SP-3** (replay over interleaved synced data): built at `969f178` (unpushed), **in review**. D-323 finding. No lease/sync build unit before B-saft-4 is answered.
+- **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. Production still returns gaps F-6 (S-U-5 closes it), `PAYMENT_PREDEFINED` and `SOFTWARE_COMPANY_NAME`.
+- **Decisions:** D-300…D-322 used. Next free is D-323.
 
 ## Done
+- **P3-5 Z-3 nits** (`lane/saft-p35` `5438925`): merged to `main` `d24d289` (batch-4).
 - **Z-2 bookkeeper day summary** (`lane/saft-z2` `4dddf1c`, D-317) and **Z-3 range variant** (`lane/saft-z3` `45585d2`): merged to `main` `a122d3f` as contract **1.14.0** (D-231, R-4a, **PG17-unproven**).
 - **P3-4 deferred nits**: `lane/saft-nits` `edcf442`, merged to `main` `81f9eba` as contract **1.13.0** (D-230, R-4a, PG17-unproven).
 - **Phase 3 (2026-10-10)**, all merged to `main` `c5054a5` as contract **1.12.0** (D-228, R-4a, **PG17-unproven**). Each unit had one review round, a diff-only fix pass, one verifier PASS, and local PGlite green; there was no real CI.
@@ -49,23 +38,6 @@
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
-- **P3-5: Z-3 deferred nits (D-232)**: branch `lane/saft-p35`, head **`5438925`**, pushed. Unit commit `5c02fc7` and a clean merge of `main` `a122d3f`.
-  - **What it changes:**
-    - `ZReportError` and `ZReportErrorCode` move to a new `src/reports/errors.ts`. `z-report.ts` re-exports both, so the public surface is unchanged and the `dates.ts` ↔ `z-report.ts` cycle is gone.
-    - A new quoting-regression test in `tests/reports/z-range.test.ts`: on day 2 of a range, the keys `a;b`, `say "hi"` and `=1+1;"x"` must survive the join.
-  - **Contract:** no change and no version bump. CONTRACT does not name the defining file.
-  - **CI: blocked by billing. Local PGlite green on `5438925`; no real CI.** **PG17-unproven** (R-4a).
-    - Coder: tsc 0, lint 0, 91/91.
-    - Verifier: z-range 18/0.
-  - **Review:** `agent-team:code-reviewer` **APPROVE**, no blocking findings. Optional nits deferred:
-    - (3) list `'errors.ts'` in `reports-boundary.test.ts:75`'s `arrayContaining`. The directory scan already covers the file.
-    - (4) a CR/LF key in the join test. The lead judges this unneeded: the join cuts each later block at its first CRLF, which always ends the fixed header (column names, no CRLF). A CRLF inside a quoted cell can only come after that point.
-  - **Verify:** `agent-team:verifier` **PASS 4/4**.
-    - `instanceof ZReportError` (imported from `index.ts`) holds for refusals from all three modules.
-    - The import graph is acyclic.
-    - On real PGlite, `finaliseSale` accepted payment type `p;"q"` and vatCode `V;"1"`. The range CSV parses in Python as 22 rows × 11 cells, and the keys decode exactly.
-    - Not proven: PG17.
-
 - **SP-1 leased-`nr` simulator spike (item 13 groundwork, D-232, D-318)**: branch `lane/saft-sp1` head **`a94b41a`** (pushed). Three commits on `main` `a122d3f`: `741d681` SP-1a, `9df7264` SP-1b, `a94b41a` review fixes. **Tests only**: `tests/offline/{lease-sim.ts, lease-sim.test.ts, lease-export.test.ts}`. No `src/`, migration, route or contract change.
   - The reuse/refill logic is simulator code only. It is not product behaviour, and the S-1 question B-saft-4 is still open.
   - **CI: blocked by billing — local PGlite green on `a94b41a`; no real CI.** **PG17-unproven** (R-4a).
@@ -85,7 +57,19 @@
   - **Leftover:** three old `%TEMP%/saft-sp1-*` dirs (test-only XML) from pre-fix runs. The lead's delete was refused by permissions, so they are left for the human. The tests now clean up after themselves.
   - **Merge:** standalone, tests only. SP-2 (`lane/saft-sp2`) builds on this branch.
 
+- **SP-2 offline signature-chain spike (item 13 groundwork, D-318)**: branch `lane/saft-sp2`, head **`a14d922`** (pushed). Built on SP-1 `a94b41a`: `fde5f58` is the spike, `a14d922` the review fixes. **Tests only:** `tests/offline/chain-offline.test.ts`. No `src/`, migration, route or contract change, and no B-saft-4 mitigation.
+  - **CI is blocked by billing.** Local PGlite is green on `a14d922`; there is no real CI. **PG17-unproven** (R-4a). The file **skips loudly on the Postgres leg** because `freshTestDb` shares one DB there. Coder: `tests/offline` 30/30, tsc 0, lint 0, gate B executed.
+  - **Review:** `agent-team:code-reviewer` APPROVE-WITH-FIXES. It confirmed D-320's core claim and corrected its preconditions (D-321). A diff-only pass then closed fixes 2–4: constraint names pinned, the two-writer fork falsifier added, and a comment fixed. That pass found the per-segment constraint (D-322).
+  - **Verify:** `agent-team:verifier` **PASS 5/5**, using its own script with server and till DBs, real `finaliseSale`, and `replayEvents` as the sync.
+    - An honest offline period keeps an intact chain, and gate B is clean.
+    - A mid-chain deletion is detected by the walker, by export refusal, and by gate B `SIGNATURE_NOT_VERIFIED`. Replay itself accepts it.
+    - Tail truncation plus refill is detected by nothing. A re-sent tail is refused by `journal_transaction_company_id_nr_key`, with row counts unchanged (5→5).
+    - Two writers are refused by `journal_transaction_chain_segment_id_previous_signature_key`, with row counts unchanged.
+    - D-320 and D-322 hold as written, amended by D-321.
+  - **Merge:** carries SP-1. Merge SP-1 then SP-2, or SP-2 alone.
+
 ## For the driver
+- **Onboarding gate (S-3, from S-U-5 J-76/SA-7):** before a real deployment registers real staff, staff names will flow into SAF-T exports. The S-3 check owed under D-196 must happen then, together with D-462 (GDPR erasure versus bogføringsloven retention of names in exported files, S-5). Proposed as a RUN.md / ROADMAP gate on going live. Nothing real flows today; tests use TEST-ONLY data only.
 - **When CI returns (B-saft-3):** re-run CI on `main` and confirm on the Postgres leg as `pos_app`: `migration-saft-event-type` (0008 refusal + 23502), `end-to-end-catalogue-articles` (incl. D-312's removal option), and gate B on all three files. Until then S-U-6-on-`main` is PG17-unproven, not passed.
 - **At S-U-A's integration:** `CLAUDE.md` *Current state* still says "Contract **v1.9.0**, migrations through `0005`" — becomes 1.10.0 / `0006` (or the renumbered file). Review nit 3.
 - **Phase 2 — S-U-A (when READY) integrates alone:** migration `0006_saft_master_data` (renumber if catalogue takes 0006 first; renumber sites in PLAN §6.1.5) and a **contract bump to 1.10.0** — `company` is a CONTRACT §3 table, and `SaftMasterData.company.taxRegistrationCountry` becomes optional (J-22) and `productionMasterData` takes the export window (J-26). Both are contract widenings.
@@ -168,6 +152,9 @@ zero-rated — acceptable?), S5-7 (does a zero-total sale need a `payment` eleme
 - S5-12: Are payment and VAT totals gross sales or net of returns? Which figure is "gross revenue excluding returns"?
 - S5-13: Is our `void_transaction` the authority's "non-completed cash sale"? How does a voided correction count? Does training win over void when a row is both?
 - S5-14: Does a Z cover the calendar day, or the period since the previous Z for a register trading past midnight?
+
+Employee data in the export (S-U-5, PLAN §6.5):
+- S5-26: names have no history, so re-exporting an old period shows today's name. Is that acceptable? Also: is the SAF-T employee `dateOfEntry` the hire date, or the date the person was registered in this POS? D-450 chose registration; this is an open reading. A consequence: an employee's registration can postdate their own attributed sales. The sale check (D-458 I-5) does not compare `created_at` with the till-supplied `occurredAt`, so a skewed or queued till clock can produce this. Skattestyrelsen's checker accepts it.
 
 Offline numbering (item 13, D-318, `.planning/offline-numbering/`):
 - S5-17: may the `nr` series run out of time order across registers?
