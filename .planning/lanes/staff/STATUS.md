@@ -52,6 +52,14 @@ _none open_. S-U2 and S-U1b are built and waiting for their gates (see Now).
   - **Do not** pick the employee in a till UI, take it from a request body, or default it. Until U-A3's operator
     context exists, attribution comes from tests and fixtures only and is never shown as a logged-in user.
   - Main's checkout code typechecks against the required field on S-U2's branch.
+  - **From the S-U2 security review — for lane checkout's open branches `lane/checkout-k3a`/`k3b`:**
+    `src/checkout/service.ts:65,229` passes a **nullable `employeeId` taken from config**. That fails typecheck
+    once S-U2 merges, which is the intended break. When fixing it: (a) **no default, config fallback or "first
+    employee"**. Use an explicit in-process parameter until U-A3's operator context exists (D-107/D-477).
+    (b) Their own tenancy check at `service.ts:157-161` (`SELECT company_id FROM employee WHERE id::text = $1`,
+    with no company filter, and a message saying "not an employee of company X") reveals that an employee exists
+    in another company. Drop it, since S-U2's I-5 check already refuses cross-company employees with a no-hint
+    `employee-not-found`, or filter on `company_id` and match that behaviour.
 - **Lane `saft`:** S-U1a is on main, so S-U-5 (the employee export: `first_name`, `sur_name`, and `created_at` as
   `dateOfEntry`/`timeOfEntry` in Europe/Copenhagen, D-450) can build now. U-A2 will need a SAF-T mapping for
   four new event types; I'll coordinate it through this file.
