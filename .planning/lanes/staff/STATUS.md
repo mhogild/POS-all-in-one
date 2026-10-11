@@ -64,8 +64,9 @@ next free **D-489**) · **main last merged:** `66f48b5`
     context exists, attribution comes from tests and fixtures only and is never shown as a logged-in user.
   - Main's checkout code typechecks against the required field on S-U2's branch.
   - **From the S-U2 security review — for lane checkout's open branches `lane/checkout-k3a`/`k3b`:**
-    `src/checkout/service.ts:65,229` passes a **nullable `employeeId` taken from config**. That fails typecheck
-    once S-U2 merges, which is the intended break. When fixing it: (a) **no default, config fallback or "first
+    `src/checkout/service.ts:65,229` passes a **nullable `employeeId` taken from config**. On main (`17ac581`) it reaches only journal `append`
+    (nullable), so main still typechecks with S-U2. **U-K3b, which adds the `finaliseSale` call, must narrow it
+    to non-null** — S-U2 (1.17.0 at merge) requires it. When fixing it: (a) **no default, config fallback or "first
     employee"**. Use an explicit in-process parameter until U-A3's operator context exists (D-107/D-477).
     (b) Their own tenancy check at `service.ts:157-161` (`SELECT company_id FROM employee WHERE id::text = $1`,
     with no company filter, and a message saying "not an employee of company X") reveals that an employee exists
