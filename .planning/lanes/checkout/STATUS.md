@@ -6,17 +6,17 @@
 - `main` 17ac581 (batch-6) is in `lane/checkout` and every open unit branch. Decisions D-400…D-434.
 - **READY TO MERGE:** U-K3b (`2eac18c`) and U-K4b (`edb55e4`) — details below; file sets disjoint (src/checkout + tests
   vs apps/till), so they can share a batch (D-213).
-- **U-K5a** (signer adapter + dev boot): coding on `lane/checkout-k5a` (from U-K3b 2eac18c); PLAN stop conditions 1–9
-  are acceptance tests; dedicated security review after.
+- **U-K5a** (signer adapter + dev boot) @ `2a7856f`: built (signer 7, till-boot 15, conditions 1–9 each with a proving
+  test; D-436) → **dedicated security review running** → verifier.
+- **U-K5b** (HTTP wiring, D-421): **coding** on `lane/checkout-k5b` (from U-K5a + merge of U-K4b); brief carries D-421
+  S-1-A conditions, D-417 guard import, D-429 seam deletion, D-434 (B), D-436 (3) error mapping, line_added retry dedup,
+  guard-window style; real-browser smoke mandatory (D-388).
 - **U-K6** @ `33c90e0` (§7.16 / contract 1.17.0, migration 0010; batch-6 merged): review **PASS** (round PASS-with-fixes
   → fixes f6ec2bf + renumber af14dc6 + merge → fix pass PASS; D-430) → **VERIFIED** → READY TO MERGE (below). Tests: ~45 files pass incl.
   core/{payload-v2,finalise-order,events,correction-kind-brand,correction-projections,correction-replay,…}; five heavy
   files (core/finalise, finalise-ingress, finalise-signing-key, correction, offline/replay-interleaved) **unproven** —
   pre-existing memory growth (main's finalise.test.ts > 4 GB, D-435); one high-cap attempt queued for when ≥ 7 GB free.
-- **Then U-K5b** (HTTP wiring on 127.0.0.1, D-421). Its brief must carry: D-434 (B) UI handling of RECEIPT_MISSING /
-  ORDER_LOCKED-on-finalise / FINALISE_REFUSED-after-tender; delete the `__TILL_FIXTURE__` seam (D-429); HTTP-retry dedup
-  for `line_added`; the guard-window style polish (own reduced-emphasis primary style instead of the generic grey).
-  Then item-4 SUMMARY.
+- Then the item-4 SUMMARY (`.planning/checkout/SUMMARY.md`) once U-K5b is READY.
 - Memory: tests per file, `--maxWorkers=1`, D-433 gate (no other checkout test process + ≥ 3.5 GB free; 3 GB cap).
 
 ## Done
