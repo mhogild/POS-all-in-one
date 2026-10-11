@@ -309,6 +309,18 @@ two names — today tests only; nothing under `src/` writes `employee`.
   S-U1b; the export's reader is lane saft S-U-5, so SAF-T export gap F-6 stays). No route, UI or CLI.
   `finaliseSale` is unchanged (attribution checks are S-U2).
 
+**Numbered at merge (1.16.0+)** (item 13 groundwork, lane `saft` unit U-O1a — no migration, no route, no
+caller, no UI; `.planning/offline-numbering/PLAN.md` § "U-O1a acceptance criteria", RA-13, RA-14; D-330).
+**New public module `src/sync`** (`src/sync/verify-batch.ts`): `verifySyncBatch(db: Db, batch: SyncBatch):
+Promise<SyncBatchAccepted>`, `SyncBatch` (`{ companyId, events: readonly JournalEventRow[] }` — exactly what
+`replayEvents` consumes; no new wire format), `SyncBatchAccepted`, `SyncRefusalCode`, `SyncRefusalSubject` and
+`SyncBatchRefusedError` (thrown; `code`, `subject: { cashRegisterId, nr }` — no personal data).
+- A read-only pre-check (SELECTs only) run **before** `replayEvents`, never instead of it. It refuses the whole
+  batch with `SYNC_NR_TAKEN`, `SYNC_NOT_ON_TIP`, `SYNC_CHAIN_BROKEN`, `SYNC_NR_NOT_INCREASING` or
+  `SYNC_CORRECTION_BELOW_ORIGINAL`, checked in that order. Sync is in order per register: an orphan is refused.
+- **⚠️ It verifies no signature** and trusts no certificate: that is U-O1b, waiting on B-saft-5 (S-1/S-2).
+- Not atomic with the replay that follows. A re-sent, already-applied batch is refused (`SYNC_NR_TAKEN`).
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·
