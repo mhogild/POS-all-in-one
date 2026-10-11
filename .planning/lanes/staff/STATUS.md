@@ -40,7 +40,7 @@ U-A3 (`lane/staff-ua3`) judgement calls, accepted by the lane lead and checked b
 - (b) sign-in uses two transactions (PIN check, then sign-outs plus `signed_in`); the session is registered only after commit
 - (c) sessions end in memory first; their events are queued and retried
 - (d) idle is checked lazily; idle sign-outs are written at the next activity or sweep, timestamped at the idle instant
-- (e) the idle setting is per company, kept in memory, and clamped to 15–300 s
+- (e) the idle setting is per company and kept in memory. Values outside 15–300 s are **refused (`invalid-input`), not clamped**; refusing is the safer, explicit behaviour (verifier step 5)
 - (f) sign-ins are serialised per register; a sign-in racing a deactivation is refused and journalled
 - (g) `attributionFrom` refuses an ended context
 - (h) the test clock is set in the registry factory and is not in the barrel
