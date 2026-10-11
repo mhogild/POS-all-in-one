@@ -1,12 +1,18 @@
 /**
  * The checkout service — item 4. The contract is FROZEN (PLAN §3, U-K3a lands it whole); this file holds
- * U-K3a's half: the order session up to tender. `finalise`, `next` and `receipt` are U-K3b's and throw
- * `not implemented` until it fills them.
+ * U-K3a's half (the order session up to tender) and U-K3b's (`finalise`, `next`, `receipt`).
  *
  * - **One open order per register, in memory, server-side (D-411).** The UI holds no price it could
  *   submit; the price and tax rule are snapshotted at `addLine` (SPEC §3.2) and never re-read.
  * - **Ids at creation (D-412).** An order mints `orderId` and the sale's `eventId` and `transId` (UUID
- *   v7) when it is created; every finalise attempt for it will reuse them.
+ *   v7) when it is created; every finalise attempt for it reuses them, so a retry replays through 2b's
+ *   idempotency and a declined tender leaves them free (no number drawn).
+ * - **Finalise (PLAN U-K3b).** Tender through the `PaymentPort`; only an approved tender reaches
+ *   `finaliseSale`, with the lines and the instant of `sale.started` snapshotted on the order — the
+ *   catalogue is never re-read. `empId` is the process-config fixture and `trainingId` is false (D-405).
+ * - **The locked state (F3).** Once finalised, the mutators throw `ORDER_LOCKED` and `finalise` returns
+ *   the stored outcome with `replayed: true`, ignoring its tender: never a second sale. Only `next`
+ *   leaves it.
  * - **Journalling (SPEC D-406, PLAN D-415).** The first add of an order writes `sale.started`, every add
  *   writes `sale.line_added` (the full snapshot), and `clear` on a started order writes
  *   `sale.discontinued`. `updateLine` and `removeLine` write nothing. Each event is its own
@@ -22,10 +28,13 @@
  */
 import { getTillView } from '../catalogue/till-view';
 import type { TillView } from '../catalogue/types';
-import { asEventId, asTransId, type EventId, type EventType, type TransId } from '../contract/types';
-import type { FinaliseDeps } from '../core/finalise';
+import { asEventId, asTransId, type CurrencyCode, type EventId, type EventType, type TransId } from '../contract/types';
+import { FinaliseError, finaliseSale, type FinaliseDeps, type FinalisationResult } from '../core/finalise';
+import { MoneyError, minorUnitsFromText } from '../core/money';
 import type { Db, DbDriver } from '../db/port';
 import { append } from '../journal/repository';
+import { receiptText } from '../receipt/render';
+import { readRenderedReceipt } from '../receipt/store';
 import { CheckoutError } from './errors';
 import {
   PREFINAL_EVENT_SCHEMA_VERSION,
@@ -35,8 +44,17 @@ import {
   saleStartedV1,
 } from './events';
 import { uuidv7 } from './ids';
-import type { CashTender, ManualCardTender, PaymentPort, TenderRequest } from './payment';
-import { applyChange, orderTotals, snapshotLine } from './pricing';
+import {
+  PAYMENT_TYPE,
+  parseTenderRequest,
+  toFinalisePayments,
+  type CashTender,
+  type ManualCardTender,
+  type PaymentPort,
+  type TenderRequest,
+  type TenderResult,
+} from './payment';
+import { applyChange, orderTotals, snapshotLine, toFinaliseLines } from './pricing';
 import type { AddLineRequest, LineChange, OrderLine, OrderState, OrderTotals, SaleResult } from './types';
 
 export interface TillContext {
@@ -66,7 +84,7 @@ export interface CheckoutService {
   clear(): Promise<OrderState>;                             // sale.discontinued if sale.started was written; new order
   finalise(tender: TenderRequest): Promise<FinaliseOutcome>;
   next(): Promise<OrderState>;                              // leaves 'finalised' (D-a12); new empty order
-  receipt(transactionId: string): Promise<string | undefined>; // stored bytes at RENDERER_VERSION, reprint
+  receipt(transactionId: string): Promise<string | undefined>; // stored bytes at the issued renderer version, reprint
 }
 
 /** The order as the service holds it: the frozen `OrderState` plus the sale ids minted with it (D-412). */
@@ -78,15 +96,27 @@ interface Order {
   totals: OrderTotals;
   startedAt: Date | null;            // set once sale.started is in the journal
   sale: SaleResult | null;
+  /**
+   * The journal holds this order's sale, but the service could not report it (D-431 (4)): the issued
+   * receipt is missing, or a replay's stored payload disagrees with the order. The order is locked
+   * (`ORDER_LOCKED` on every mutator, `clear` and `finalise`) so it can never be discontinued or tendered
+   * again; only `next` leaves it.
+   */
+  recorded: boolean;
 }
 
 const DA = {
   locked: 'Ordren er betalt. Start en ny ordre.',
   unknownLine: 'Linjen findes ikke (længere) på ordren.',
   tenant: 'Kassen er sat forkert op. Kontakt ejeren.',
+  empty: 'Ordren er tom. Tilføj en vare først.',
+  notFinalised: 'Ordren er ikke betalt endnu.',
+  refused: 'Salget kunne ikke afsluttes. Prøv igen, eller kontakt ejeren.',
+  receiptMissing: 'Salget er gemt, men kvitteringen mangler. Kontakt ejeren.',
 } as const;
 
 const ZERO: OrderTotals = { inclMinor: 0n, exMinor: 0n };
+const DKK = 'DKK' as 'DKK' & CurrencyCode;   // the till sells in kroner only (PLAN U-K3b step 5)
 
 export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): CheckoutService {
   const newId = deps.newId ?? ((): string => uuidv7());
@@ -94,7 +124,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     const saleId = newId();
     return {
       orderId: newId(), saleEventId: asEventId(saleId), saleTransId: asTransId(saleId),
-      lines: [], totals: ZERO, startedAt: null, sale: null,
+      lines: [], totals: ZERO, startedAt: null, sale: null, recorded: false,
     };
   };
   let order = fresh();
@@ -118,6 +148,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
 
   function assertOpen(): void {
     if (order.sale !== null) throw new CheckoutError('ORDER_LOCKED', DA.locked, `order ${order.orderId} is finalised`);
+    if (order.recorded) throw new CheckoutError('ORDER_LOCKED', DA.locked, `order ${order.orderId} is recorded in the journal`);
   }
 
   async function assertTenancy(): Promise<void> {
@@ -175,8 +206,102 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     return i;
   }
 
-  const notImplemented = (method: string): Promise<never> =>
-    Promise.reject(new Error(`CheckoutService.${method}: not implemented (U-K3b)`));
+  /** The tender, through the port for its method. Throws `INVALID_TENDER` on a malformed request. */
+  function tender(request: TenderRequest): Promise<TenderResult> {
+    const parsed = parseTenderRequest(request);
+    const context = { dueInclMinor: order.totals.inclMinor, currency: DKK, saleEventId: order.saleEventId };
+    return parsed.method === 'cash'
+      ? deps.payments.cash.tender(parsed, context)
+      : deps.payments['card-manual'].tender(parsed, context);
+  }
+
+  async function finaliseOrder(request: TenderRequest): Promise<FinaliseOutcome> {
+    // F3: a finalised order answers with what is stored. The tender is ignored; no port is called.
+    if (order.sale !== null) {
+      return { status: 'finalised', order: state({ ...order, sale: { ...order.sale, replayed: true } }) };
+    }
+    // A recorded order whose sale could not be reported is never tendered again: a retry would charge
+    // the port a second time for a sale the journal already holds (D-431 (4)).
+    if (order.recorded) {
+      throw new CheckoutError('ORDER_LOCKED', DA.locked, `order ${order.orderId} is recorded in the journal`);
+    }
+    if (order.lines.length === 0 || order.startedAt === null) {
+      throw new CheckoutError('EMPTY_ORDER', DA.empty, `order ${order.orderId} has no lines`);
+    }
+    await assertTenancy();
+    const result = await tender(request);
+    if (result.status === 'declined') return { status: 'declined', reasonDa: result.reasonDa, order: state(order) };
+
+    const lines = toFinaliseLines(order.lines);
+    let finalised: FinalisationResult;
+    try {
+      finalised = await finaliseSale(deps.db, deps.finalise, {
+        eventId: order.saleEventId,              // D-412: the same ids on every attempt
+        transId: order.saleTransId,
+        companyId: ctx.companyId,
+        cashRegisterId: ctx.cashRegisterId,
+        employeeId: ctx.employeeId,
+        empId: ctx.empId,                        // D-405: process config, never a UI
+        occurredAt: deps.clock(),
+        currency: DKK,
+        transAmntInMinor: order.totals.inclMinor,
+        transAmntExMinor: order.totals.exMinor,
+        trainingId: false,
+        voidTransaction: false,
+        startedAt: order.startedAt,
+        lines,
+        payments: toFinalisePayments(result.legs, ctx.empId),
+      });
+    } catch (e) {
+      if (e instanceof FinaliseError || e instanceof MoneyError) {
+        throw new CheckoutError('FINALISE_REFUSED', DA.refused, `order ${order.orderId}: ${e.message}`, { cause: e });
+      }
+      throw e;
+    }
+    // From here the journal holds the sale: whatever is thrown, the order is locked (D-431 (4)).
+    order.recorded = true;
+    // The order's sale was never reported locally, so a replay here means core found this event id
+    // already recorded. Its stored payload must be this order, or the cashier would be shown figures
+    // that are not the recorded sale.
+    const storedInclMinor = minorUnitsFromText(finalised.payload.transAmntInMinor, 'payload.transAmntInMinor');
+    if (finalised.replayed
+      && (storedInclMinor !== order.totals.inclMinor || finalised.payload.lines.length !== lines.length)) {
+      throw new CheckoutError('FINALISE_REFUSED', DA.refused,
+        `order ${order.orderId}: transaction ${finalised.transactionId} is recorded with ${finalised.payload.transAmntInMinor} `
+        + `minor units over ${finalised.payload.lines.length} lines, but the order holds ${order.totals.inclMinor} over ${lines.length}`);
+    }
+    if (finalised.receipt === undefined) {
+      throw new CheckoutError('RECEIPT_MISSING', DA.receiptMissing, `transaction ${finalised.transactionId} has no receipt at the issued version`);
+    }
+    const rounding = result.legs.find((l) => l.paymentType === PAYMENT_TYPE.cashRounding.paymentType);
+    const sale: SaleResult = {
+      transactionId: finalised.transactionId,
+      eventId: finalised.eventId,
+      transId: finalised.transId,
+      nr: finalised.nr,
+      totalInclMinor: storedInclMinor,       // the recorded figure, also on a replay (D-431 (4))
+      cashRoundingMinor: rounding?.amountMinor ?? null,
+      changeMinor: result.changeMinor,         // D-403: for the screen; on no leg, in no row
+      receiptText: receiptText(finalised.receipt.bytes),
+      receiptDigest: finalised.receipt.digest,
+      replayed: finalised.replayed,
+    };
+    order.sale = sale;
+    return { status: 'finalised', order: state(order) };
+  }
+
+  /**
+   * The stored document at the renderer version the sale was issued with (as core reads it on a
+   * replay), for this company only; never re-rendered, so a renderer bump orphans no receipt (D-431 (4)).
+   */
+  async function storedReceipt(transactionId: string): Promise<string | undefined> {
+    const owners = await deps.db.query<{ company_id: string; receipt_renderer_version: string | null }>(
+      'SELECT company_id, receipt_renderer_version FROM journal_transaction WHERE id::text = $1', [transactionId]);
+    const owner = owners[0];
+    if (owner?.company_id !== ctx.companyId || owner.receipt_renderer_version === null) return undefined;
+    const stored = await readRenderedReceipt(deps.db, transactionId, owner.receipt_renderer_version);
+    return stored === undefined ? undefined : receiptText(stored.bytes);
+  }
 
   return {
     view: () => serial(tillView),
@@ -231,8 +356,16 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       return state(order);
     }),
 
-    finalise: () => notImplemented('finalise'),
-    next: () => notImplemented('next'),
-    receipt: () => notImplemented('receipt'),
+    finalise: (request) => serial(() => finaliseOrder(request)),
+
+    next: () => serial(() => {
+      if (order.sale === null && !order.recorded) {
+        return Promise.reject(new CheckoutError('ORDER_NOT_FINALISED', DA.notFinalised, `order ${order.orderId} is not finalised`));
+      }
+      order = fresh();
+      return Promise.resolve(state(order));
+    }),
+
+    receipt: (transactionId) => serial(() => storedReceipt(transactionId)),
   };
 }
