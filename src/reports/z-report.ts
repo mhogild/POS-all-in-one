@@ -20,6 +20,8 @@ import type { CorrectionKind, MinorUnits } from '../contract/types';
 import type { DbDriver } from '../db/port';
 import { minorUnitsFromText } from '../core/money';
 import { assertTaxRuleV1 } from '../core/tax';
+import { acceptBusinessDate, acceptId } from './dates';
+import { ZReportError } from './errors';
 
 export interface ZReportQuery {
   readonly companyId: string;
@@ -117,52 +119,13 @@ export interface ZReportCore {
   readonly voided: readonly ZSideBucket[];
 }
 
-export type ZReportErrorCode =
-  | 'invalid-business-date'
-  | 'invalid-id'
-  | 'projection-disagrees-with-journal'
-  /** A projection figure is not canonical integer text (a malformed value, not a disagreement). */
-  | 'projection-value-malformed'
-  /** ZA-5: handed a transaction handle instead of a root driver. */
-  | 'needs-a-root-driver';
-
-export class ZReportError extends Error {
-  constructor(
-    readonly code: ZReportErrorCode,
-    detail: string,
-  ) {
-    super(`z-report: ${detail} [${code}]`);
-    this.name = 'ZReportError';
-  }
-}
+export { ZReportError, type ZReportErrorCode } from './errors';
 
 // ---------------------------------------------------------------------------
 // Ingress — refused before any query (AC-Z.9, ZA-6)
 // ---------------------------------------------------------------------------
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-function acceptId(value: unknown, field: string): string {
-  if (typeof value !== 'string' || !UUID.test(value)) {
-    throw new ZReportError('invalid-id', `${field} is not a uuid.`);
-  }
-  // Postgres returns the canonical lowercase form; compare in that form.
-  return value.toLowerCase();
-}
-
-function acceptBusinessDate(value: unknown): string {
-  const match = typeof value === 'string' ? ISO_DATE.exec(value) : null;
-  if (match !== null) {
-    const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-    const date = new Date(0);
-    date.setUTCFullYear(year, month - 1, day);
-    if (year >= 1 && date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day) {
-      return value as string;
-    }
-  }
-  throw new ZReportError('invalid-business-date', 'businessDate is not a real YYYY-MM-DD calendar date.');
-}
+// `acceptId` and `acceptBusinessDate` live in `./dates` (Z-3, PLAN §10.3), unchanged.
 
 // ---------------------------------------------------------------------------
 // Queries — every one a SELECT; amounts and counts travel as text (never a JS number)

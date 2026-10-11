@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.14.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.15.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -247,7 +247,8 @@ U-2a seam types** in `src/export/types.ts`; the only callers that build them by 
 `src/reports`**: `computeZReportCore(db: DbDriver, query: ZReportQuery): Promise<ZReportCore>` and its types
 (`ZReportQuery`, `ZReportCore`, `ZTotals`, `ZTender`, `ZVatRate`, `ZSideBucket`, `SignedMinorUnits`, …) and
 `ZReportError` with codes `invalid-business-date`, `invalid-id`, `projection-disagrees-with-journal`,
-`needs-a-root-driver` — and, since **1.13.0**, `projection-value-malformed` (see below).
+`needs-a-root-driver` — and, since **1.13.0**, `projection-value-malformed`; since **1.14.0**, `unsupported-content-version` and
+`invalid-date-range` (see below).
 - **⚠️ Not a statutory Z-report** (J-54): it journals nothing (no 13009), resets nothing, keeps no grand totals, emits no `eventReport`, and
   labels no figure "gross revenue" (ZA-3).
   Every result carries `provisional: true` until the Danish advisor answers S5-11…S5-14.
@@ -261,7 +262,29 @@ U-2a seam types** in `src/export/types.ts`; the only callers that build them by 
 `ZReportErrorCode` gains **`projection-value-malformed`**: a projection figure that is not canonical integer text.
 It was formerly reported as `projection-disagrees-with-journal`; that code now means only a real disagreement.
 
-**Changed in 1.14.0** (item 5, staff & authority, build unit S-U1a — migration `0009`; plan
+**Changed in 1.14.0** (item 7 groundwork, lane `saft` unit Z-2 — no migration, no route,
+no UI, no file; `.planning/z-report/SPEC.md` § Addendum AC-Z.10…16, PLAN §10, J-56…J-60, ZB-1…ZB-10; D-317).
+`src/reports` adds `formatZDaySummary(report: ZReportCore): string` (pure, synchronous), `Z_SUMMARY_FORMAT`
+(`'pos-z-day-summary/1'`) and `Z_SUMMARY_COLUMNS`; `ZReportErrorCode` gains `unsupported-content-version`.
+- **Provisional, commercial, not SAF-T** (E-08). It returns a string; writing or sending it is S-4.
+- Format: U+FEFF, `;`, RFC 4180 quoting, CRLF after every record; 11 columns (PLAN §10.4); decimal-comma
+  amounts with 2 decimals and a leading `-`; four META rows (`format`, `provisional`, `content_version`,
+  `company_id`) open every block. A text cell starting with `= + - @`, TAB, CR or `'` gets a `'` prefix.
+- A report that is not `provisional: true, contentVersion: 1` is refused (`unsupported-content-version`).
+
+**Also in 1.14.0** (item 7 groundwork, lane `saft` unit Z-3 — no migration, no route,
+no UI, no file; `.planning/z-report/SPEC.md` § Addendum AC-Z.17…19, PLAN §10 J-61, ZB-1, ZB-8; D-317).
+`src/reports` adds `computeZReportRange(db: DbDriver, q: ZReportRangeQuery): Promise<ZReportRange>`,
+`formatZRangeSummary(range: ZReportRange): string`, `Z_RANGE_MAX_DAYS` (`184`) and the two types;
+`ZReportErrorCode` gains `invalid-date-range`.
+- One `computeZReportCore` per business date, sequential, each in its own snapshot; `fromDate…toDate`
+  inclusive, ascending, empty days kept; dates step in UTC calendar arithmetic.
+- `fromDate > toDate` or a span over 184 days is refused with `invalid-date-range` before any query; a bad
+  date or id with the Z-1 codes. Any day's error (incl. `needs-a-root-driver`) fails the range, unwrapped.
+- The summary has one header, then each day's block (its own META rows); a 1-day range equals
+  `formatZDaySummary` of that day. Provisional, commercial, not SAF-T; writing or sending it is S-4.
+
+**Changed in 1.15.0** (item 5, staff & authority, build unit S-U1a — migration `0009`; plan
 `.planning/staff-authority/PLAN.md` §2; decisions D-450…D-455, D-463, D-464. Version and migration number
 are assigned at merge, LANES R-2). **⚠️ Breaking for anything that inserts into `employee`** without the
 two names — today tests only; nothing under `src/` writes `employee`.
@@ -307,7 +330,7 @@ two names — today tests only; nothing under `src/` writes `employee`.
 `db/migrations/0003_journal_immutability.sql` · `db/migrations/0004_role_grants.sql` ·
 `db/migrations/0006_saft_master_data.sql` (the `company` column and SAF-T master data, 1.10.0) ·
 `db/migrations/0008_journal_event_saft_event_type_not_null.sql` (`saft_event_type` NOT NULL, 1.11.0) ·
-`db/migrations/0009_employee_master_data.sql` (`employee` names, role, deactivation; column-level grant; 1.14.0) ·
+`db/migrations/0009_employee_master_data.sql` (`employee` names, role, deactivation; column-level grant; 1.15.0) ·
 `db/provision.ts` · `src/db/port.ts` · `src/db/role-check.ts`.
 
 > **What this document is.** The frozen agreement that units U-1 through U-6 build against, in
@@ -390,7 +413,7 @@ adds no table. Its own header states each change and why; the columns it introdu
 | `company` | `cvr` (8 digits), name; **`0006`**: `tax_registration_country` (nullable, no default — SAF-T `taxRegistrationCountry`, 1.10.0) | J-03, AC-4 |
 | `location` | company, name | E-04, C5, AC-4 |
 | `cash_register` | company, location, **`register_id`** *and* **`system_serial_number`** — two distinct identifiers | **J-06 (a) and (b)**, AC-4 |
-| `employee` | company, `emp_id`; **`0009`**: `first_name`, `sur_name` (NOT NULL, no default), `role` (`staff` \| `manager`, default `staff`, a label only), `deactivated_at` (one-way); `id`, `company_id`, `emp_id`, `created_at`, `name` immutable (trigger; on Postgres also by privilege); `created_at` is the SAF-T entry instant (1.14.0) | J-07, AC-4 |
+| `employee` | company, `emp_id`; **`0009`**: `first_name`, `sur_name` (NOT NULL, no default), `role` (`staff` \| `manager`, default `staff`, a label only), `deactivated_at` (one-way); `id`, `company_id`, `emp_id`, `created_at`, `name` immutable (trigger; on Postgres also by privilege); `created_at` is the SAF-T entry instant (1.15.0) | J-07, AC-4 |
 | `signing_key` | company, register, `key_version`, `certificate_pem`, valid_from/to | R-6, AC-9, AC-11 |
 | `chain_segment` | company, register, signing key, `seed_signature`, opened/closed | AC-11 — keeps **U16** open |
 | `consecutive_number_counter` | `company_id` **PK**, `next_value` | AC-5, P-D6 |
