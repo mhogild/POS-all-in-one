@@ -142,10 +142,12 @@ afterAll(async () => {
 
 describe(`AC-16.13 — the composition takes only employees, articles and the software name from the fixture [${LEG}]`, () => {
   it('every other master-data field is the DB read, unchanged', async () => {
-    const fromDb = await productionMasterData(journal.db, REQUEST, FIXTURE.software);
+    // S-U-5: the DB now supplies employees too (the journal's `1002`); the overlay replaces them, so this
+    // file's XML is unchanged. The DB employee path under gates A and B is production-employees.test.ts.
+    const { employees: dbEmployees, ...fromDb } = await productionMasterData(journal.db, REQUEST, FIXTURE.software);
     const { employees: _e, articles: _a, ...rest } = master;
     expect(rest).toEqual(fromDb);
-    expect(fromDb).not.toHaveProperty('employees');
+    expect([...(dbEmployees?.keys() ?? [])]).toEqual(['1002']);
     expect(fromDb).not.toHaveProperty('articles');
     expect(fromDb).not.toHaveProperty('vatDesc');
   });
