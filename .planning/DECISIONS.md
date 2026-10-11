@@ -5682,3 +5682,11 @@ gate on the integration head; **PG17-unproven**.
 **Because:** a cap below a file's normal footprint turns "unproven" into the default; free memory is the actual constraint the driver flagged.
 **Alternative not taken:** directory runs (3.5 GB, starved other lanes); skipping the core files (U-K6 changes `src/core`).
 **Reversal cost:** Low. **Confidence:** Medium-high.
+
+## D-434 · `next()` may leave a recorded order; UI handling of "recorded, receipt unavailable"; post-commit retry gap for item 10
+
+**Date:** 2026-10-11 · **Phase:** lane checkout · build U-K3b · **Source:** U-K3b fix re-review (findings A–C)
+**Decided:** (A) Amends D-431 (1): `next()` refuses an *open* order (`ORDER_NOT_FINALISED`) but **may** leave an order marked `recorded` (RECEIPT_MISSING after `finaliseSale` committed). It writes nothing — the journal already holds the transaction that closes `sale.started`; without this the register would be stuck. (B) The frozen `OrderState` is not changed: a recorded order without a receipt still reports `status:'open', sale:null`. The till UI (U-K5b, wiring) treats `RECEIPT_MISSING`, `ORDER_LOCKED` on finalise, and `FINALISE_REFUSED` after a tender as "Salget er registreret — kvittering ikke tilgængelig — tryk Næste ordre", and carries the cash change from its own tender call so it is still shown. (C) Known gap, not fixed in item 4: if `finaliseSale` throws a non-Finalise error after its commit (e.g. connection drop), `recorded` stays false and a retry calls the payment port again. The journal is safe (ids reused, D-412) and the manual card port has no side effect, but item 10's real terminal port must make the tender idempotent (pass `saleEventId` as the terminal's idempotency key, or query the journal before charging).
+**Because:** a stuck register is worse than an in-memory reset after a recorded sale; changing a frozen contract for a receipt-read failure is not worth it; the double-charge risk only exists with a real terminal.
+**Alternative not taken:** a new `recorded` order status in `TillApi` (contract change across U-K4a/b/U-K5b).
+**Reversal cost:** Low. **Confidence:** Medium-high.

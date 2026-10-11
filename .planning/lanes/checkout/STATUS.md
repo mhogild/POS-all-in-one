@@ -4,8 +4,9 @@
 
 ## Now
 - `main` 17ac581 (batch-6) in `lane/checkout` and every open unit branch. Decisions D-400…D-433.
-- **U-K3b** (finalise/next/receipt): review fixes landed `2eac18c` (D-431) → logic-focused re-review of the fix diff
-  running → then one verifier pass.
+- **U-K3b** (finalise/next/receipt) @ `2eac18c`: review **PASS** (round PASS-with-fixes → fixes → logic re-review PASS;
+  D-431, D-434) → **verifier running**. U-K5b brief must include D-434 (B): RECEIPT_MISSING / ORDER_LOCKED-on-finalise /
+  FINALISE_REFUSED-after-tender → "registreret, kvittering ikke tilgængelig, tryk Næste ordre", change carried from tender.
 - **U-K5a** (signer adapter + dev boot): coding on `lane/checkout-k5a` (from U-K3b 2eac18c); PLAN stop conditions 1–9
   are acceptance tests; dedicated security review after.
 - **U-K6** @ `33c90e0` (renumbered **§7.16 / contract 1.17.0**, batch-6 merged, migration stays 0010): passes in
@@ -81,6 +82,9 @@
     **Web tests not in CI** (driver runs them at integration). No DB code.
 
 ## For the driver
+- **Item 10 (card terminal) must know D-434 (C):** a post-commit non-Finalise error leaves the order unrecorded and a
+  retry calls the payment port again; harmless for the manual card port, a double-charge risk for a real terminal —
+  make that port idempotent on `saleEventId`. Propose a BACKLOG line for item 10.
 - **Possible leak in an existing test:** `tests/core/correction-refusals.test.ts` (not touched by this lane) peaks at
   ~3.6 GB when run alone with `--maxWorkers=1` (U-K3b coder, 2026-10-11); `tests/core` as a directory reached ~3.5 GB.
   Likely PGlite instances not closed between tests. Worth a look before the machine runs several lanes' suites at once.
