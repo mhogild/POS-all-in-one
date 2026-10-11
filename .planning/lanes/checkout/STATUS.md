@@ -7,7 +7,16 @@
   `-k3a` (5b77ab2), `-k4b` (bb9a46e), `-k6` (42dd08b); it adds only `tests/offline/**` + `CLAUDE.md`, so no re-pass of
   any gate. Decisions D-400…D-430.
 - **U-K3a**: READY TO MERGE (below).
-- **U-K3b** (finalise/receipt/AC-7) : **coding** on `lane/checkout-k3b` (from U-K3a head, worktree `checkout-k3b`).
+- **U-K3b** (finalise/receipt/AC-7): **built**, `lane/checkout-k3b` @ **490fb36** (from U-K3a head; worktree
+  `checkout-k3b`; +647/−21). `service.ts` finalise/next/receipt + tests finalise 10, receipt 3, boundary 12 (AC-10 AST +
+  transitive scan of src/checkout + apps/till, planted-import cases), session 25; all tests/checkout files, import-boundary
+  42, journal lint 12, correction-refusals 32, tsc, lint — per file, `--maxWorkers=1`, PGlite only. Covers AC-1, 2, 3, 5,
+  6, 7, 9, 10 + the `saleEventId` = sale eventId nit. Coder calls to rule on in review: `next()` on an open order →
+  ORDER_NOT_FINALISED; `receipt()` for another company → `undefined`; finalise checks register tenancy only and reads no
+  catalogue data; RECEIPT_MISSING untested; receipt still prints "Kontant (CASH)" (renderer untouched — decide in
+  review whether the label should drop the pointer; a renderer change is shared `src/receipt`).
+  **Next (after restart): code review → one verifier pass (real PGlite: order → cash/card finalise → receipt; double
+  finalise; decline; catalogue change → identical bytes) → READY** (after U-K3a integrates).
 - **U-K4b** (tender/locked/receipt UI on fake) @ bb9a46e: fix-pass review **PASS**; real-browser verifier **NOT VERIFIED**
   (gate failure 1/3, R-8). Defect: a double-tap / double-click on "Afslut salg" (80–600 ms, touch and mouse, both
   viewports) lands the 2nd tap on "Næste ordre", which renders where the commit button was (1024: commit y≈650–722,
@@ -30,7 +39,11 @@
   tests/compliance, tests/checkout, tests/catalogue file by file (abort and report any file > 1.5 GB — leak check)
   → diff-only review of 42dd08b..f6ec2bf → verifier → READY, integrates **alone** (§7.15 vs U-K3a's §7.x: see For
   the driver).
-- Next: U-K5a signer + dev boot (after U-K3b) → U-K5b HTTP (D-421) → item-4 SUMMARY.
+- **RESUME ORDER after restart:** (1) U-K4b double-tap fix → diff review → re-run double-tap + locked smoke;
+  (2) U-K6 per-file test runs → diff review → verifier; (3) U-K3b review → verifier; (4) then U-K5a signer + dev boot
+  (PLAN conditions 1–9, dedicated security review) → U-K5b HTTP (D-421; delete the `__TILL_FIXTURE__` seam; HTTP-retry
+  dedup for line_added) → item-4 SUMMARY. Memory: tests per file, `--maxWorkers=1`, one lane test process at a time
+  (check pattern `pos-worktrees.checkout-`).
 
 ## Done
 - **U-K1** pricing + line snapshot (pure) — `lane/checkout-k1` @ d1acfdd → `main` 81f9eba (D-230, PG17-unproven).
@@ -57,6 +70,9 @@
     29/29, tsc + lint clean. Full local suite not run (memory). CI: none → **R-4a, PG17-unproven**.
 
 ## For the driver
+- **Possible leak in an existing test:** `tests/core/correction-refusals.test.ts` (not touched by this lane) peaks at
+  ~3.6 GB when run alone with `--maxWorkers=1` (U-K3b coder, 2026-10-11); `tests/core` as a directory reached ~3.5 GB.
+  Likely PGlite instances not closed between tests. Worth a look before the machine runs several lanes' suites at once.
 - **CONTRACT § collision inside this lane:** U-K3a (READY, "§7.x Pre-finalisation event payloads v1") and U-K6 (in
   progress, its new § provisionally written as §7.15) both add a §7 section. Whichever integrates first takes §7.15;
   the other is renumbered at merge (R-2). Suggested order: U-K3a now, U-K6 later and alone.
