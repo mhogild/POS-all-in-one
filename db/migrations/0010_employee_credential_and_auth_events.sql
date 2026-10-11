@@ -34,8 +34,14 @@
 --    a peppered scrypt verifier that cannot be checked or attacked without the pepper, which never enters
 --    the database (AUTH-DESIGN §1.2). KDF name, parameters, salt and pepper version travel inside it, so a
 --    parameter raise or pepper rotation is a lazy re-enrol, never a migration. PIN LENGTH IS NOT STORED
---    (§1.3: it would tell an attacker the search space). The CHECK below is a shape guard only; decoding
---    and bounds are `decodePinCredential`'s (D-484).
+--    (§1.3: it would tell an attacker the search space).
+--    THE SHAPE CHECK (`employee_credential_pin_credential_shape_chk`) IS THE ONLY DATABASE-SIDE GUARD AGAINST
+--    NON-ENCODED CONTENT in this column: nothing else in the database stops a writer storing a plaintext PIN
+--    or any other string here. It anchors the WHOLE encoded structure `encodePinCredential` emits
+--    (`$pos-pin$v<n>$<kdf>$<k>=<n>,…$pv=<n>$<salt base64>$<verifier base64>`, same base64 alphabet and padding
+--    as `src/staff/pin.ts`), with the version, KDF and parameter segments kept generic so a later Argon2id
+--    lazy upgrade still fits. It cannot tell a real verifier from well-formed garbage; decoding, parameter
+--    bounds and salt/verifier lengths are `decodePinCredential`'s (D-484).
 --  * THE LOCK COLUMNS (AUTH-DESIGN §2.1, D-471). `failed_count` is the CONSECUTIVE failure count (reset to
 --    0 on success or by a manager's clear). The lock tier is DERIVED from it — the k-th block of five
 --    failures locks for 1, 5, 15, then 30 minutes for every further block — so it has no column of its
@@ -60,8 +66,10 @@ CREATE TABLE IF NOT EXISTS employee_credential (
     employee_id       uuid        PRIMARY KEY,
     company_id        uuid        NOT NULL,
     pin_credential    text        CONSTRAINT employee_credential_pin_credential_shape_chk
-                                  CHECK (char_length(pin_credential) BETWEEN 10 AND 512
-                                         AND left(pin_credential, 9) = '$pos-pin$'),
+                                  CHECK (char_length(pin_credential) <= 512
+                                         AND pin_credential ~ ('^[$]pos-pin[$]v[0-9]+[$][a-z0-9]+[$]'
+                                             || '[a-z0-9]+=[0-9]+(,[a-z0-9]+=[0-9]+)*[$]pv=[1-9][0-9]{0,8}[$]'
+                                             || '[A-Za-z0-9+/]+={0,2}[$][A-Za-z0-9+/]+={0,2}$')),
     failed_count      integer     NOT NULL DEFAULT 0
                                   CONSTRAINT employee_credential_failed_count_chk CHECK (failed_count >= 0),
     locked_until      timestamptz,
@@ -112,7 +120,8 @@ ALTER TABLE journal_event
         'staff.account_changed'
     ));
 
--- §4 · privileges for `pos_app` (AUTH-DESIGN §1.3: SELECT, INSERT, UPDATE, DELETE), in the shape of
+-- §4 · privileges for `pos_app` (AUTH-DESIGN §1.3: SELECT, INSERT, UPDATE, DELETE; UPDATE narrowed at review to
+-- every column except the key `employee_id` and the tenant key `company_id`), in the shape of
 -- `0005`/`0009`'s block. Conditional on the roles existing (roles are created by `npm run provision`, never
 -- by a migration). Fail-closed: `0004` grants no default table privileges, so without this block the table
 -- is unreachable for `pos_app`; and the block RAISES when `pos_owner` exists but `pos_app` does not (D-464).
@@ -130,6 +139,8 @@ BEGIN
     END IF;
 
     REVOKE ALL ON employee_credential FROM pos_app;
-    GRANT SELECT, INSERT, UPDATE, DELETE ON employee_credential TO pos_app;
+    GRANT SELECT, INSERT, DELETE ON employee_credential TO pos_app;
+    GRANT UPDATE (pin_credential, failed_count, locked_until, set_at, must_set, setup_expires_at)
+        ON employee_credential TO pos_app;
 END
 $grants$;

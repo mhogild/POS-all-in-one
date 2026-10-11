@@ -113,9 +113,13 @@ const PRIVILEGE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   saft_basic: { table: ['SELECT'] },
   // Item 5 U-A2a, `0010_employee_credential_and_auth_events.sql`'s grants block (AUTH-DESIGN §1.3): the PIN
   // credential and lock counters are MUTABLE STATE, not a journal table — pos_app holds SELECT, INSERT,
-  // UPDATE, DELETE (a reset clears the credential, a deactivation deletes it, §6.1). Never TRUNCATE,
-  // REFERENCES or TRIGGER. 7c and 7d (employee_credential) prove both halves.
-  employee_credential: { table: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'] },
+  // DELETE (a deactivation deletes the row, §6.1) and column-level UPDATE of everything but the key
+  // employee_id and the tenant key company_id (review fix). Never TRUNCATE, REFERENCES or TRIGGER.
+  // 7c and 7d (employee_credential) prove both halves.
+  employee_credential: {
+    table: ['SELECT', 'INSERT', 'DELETE'],
+    updateColumns: ['pin_credential', 'failed_count', 'locked_until', 'set_at', 'must_set', 'setup_expires_at'],
+  },
 };
 
 /** S-U-A's SELECT-only master-data tables (AC-16.10). */
@@ -384,8 +388,10 @@ describe(`AC-O4-7 — role separation (${LEG_TITLE})`, () => {
       "UPDATE schema_migrations SET checksum = 'x'",
       'TRUNCATE proj_tender_totals',
       'DELETE FROM consecutive_number_counter',
-      // Item 5 U-A2a: DELETE is granted on employee_credential, TRUNCATE is not.
+      // Item 5 U-A2a: DELETE is granted on employee_credential, TRUNCATE is not; neither key is UPDATE-able.
       'TRUNCATE employee_credential',
+      "UPDATE employee_credential SET employee_id = '018f6a00-0000-7000-8000-0000000000ee'",
+      "UPDATE employee_credential SET company_id = '018f6a00-0000-7000-8000-0000000000ef'",
     ];
     for (const sql of attempts) {
       it(sql, async () => {
