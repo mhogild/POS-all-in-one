@@ -1,6 +1,6 @@
 // The locked state (D-a12): it holds until "Næste ordre". The receipt is the service's receiptText in a
 // <pre>. There is no void, refund, discount or correction control here, not even a disabled one (D-107).
-import type { RefObject } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import type { SaleDto } from '../../../shared/api';
 import { COPY } from '../copy';
 import { formatKr } from './parts';
@@ -26,6 +26,11 @@ export function FinalHead({ sale }: { sale: SaleDto }) {
   );
 }
 
+// Verifier (double tap): "Næste ordre" mounts where "Afslut salg" was, so the second tap of a double tap
+// (or a key repeat) landed on it and skipped the change and the receipt. It ignores activation for this
+// long after it mounts. aria-disabled, not disabled, so focus still lands on it on lock (review 4).
+export const NEXT_GUARD_MS = 700;
+
 export function FinalBlock({ sale, paidWith, busy, nextRef, onNext }: {
   sale: SaleDto;
   paidWith: 'cash' | 'card' | null;
@@ -33,6 +38,12 @@ export function FinalBlock({ sale, paidWith, busy, nextRef, onNext }: {
   nextRef: RefObject<HTMLButtonElement | null>;
   onNext(): void;
 }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    const h = window.setTimeout(() => setArmed(true), NEXT_GUARD_MS);
+    return () => window.clearTimeout(h);
+  }, []);
+  const inert = busy || !armed;
   return (
     <div className="final-block" data-testid="final-block">
       {paidWith ? <p className="paid">{COPY.paidWith(paidWith === 'cash' ? COPY.cash : COPY.card)}</p> : null}
@@ -51,7 +62,7 @@ export function FinalBlock({ sale, paidWith, busy, nextRef, onNext }: {
       <div className="locked-msg" data-testid="locked-msg">
         <strong>{COPY.lockedTitle}</strong>
       </div>
-      <button type="button" className="btn primary xl" ref={nextRef} aria-disabled={busy} data-testid="next" onClick={() => !busy && onNext()}>
+      <button type="button" className="btn primary xl" ref={nextRef} aria-disabled={inert} data-testid="next" onClick={() => !inert && onNext()}>
         {COPY.nextOrder}
       </button>
     </div>

@@ -84,6 +84,68 @@ for (const vp of VIEWPORTS) {
     expect(problems).toEqual([]);
   });
 
+  // Verifier (double tap): "Næste ordre" renders where "Afslut salg" was. The second tap of a double tap,
+  // touch or mouse, or a second Enter, must not skip the locked state, the change or the receipt (D-a12,
+  // D-403), and must not use up a sale number (AC-7).
+  test(`a double tap on Afslut keeps the locked state, the change and the receipt @ ${vp.width}x${vp.height}`, async ({ page }) => {
+    const problems = await open(page, vp, true);
+    const rounds: { name: string; second(x: number, y: number): Promise<void> }[] = [
+      ...[80, 250, 600].map((ms) => ({
+        name: `touch ${ms} ms`,
+        async second(x: number, y: number) {
+          await page.touchscreen.tap(x, y);
+          await page.waitForTimeout(ms);
+          await page.touchscreen.tap(x, y);
+        },
+      })),
+      ...[80, 250, 600].map((ms) => ({
+        name: `mouse ${ms} ms`,
+        async second(x: number, y: number) {
+          await page.mouse.click(x, y);
+          await page.waitForTimeout(ms);
+          await page.mouse.click(x, y);
+        },
+      })),
+      { name: 'mouse dblclick', second: (x: number, y: number) => page.mouse.dblclick(x, y) },
+      {
+        name: 'keyboard Enter twice',
+        async second() {
+          await page.getByTestId('commit').focus();
+          await page.keyboard.press('Enter');
+          await page.waitForTimeout(80);
+          await page.keyboard.press('Enter');
+        },
+      },
+    ];
+    let nr = 0;
+    for (const round of rounds) {
+      nr += 1;
+      await tile(page, 'Kage').click();
+      await page.getByTestId('tender-cash').click();
+      await page.getByTestId('cash-given').fill('50');
+      await expect(page.getByTestId('commit')).toHaveText('Afslut salg · 27,00 kr');
+      const box = (await page.getByTestId('commit').boundingBox())!;
+      await round.second(box.x + box.width / 2, box.y + box.height / 2);
+      await page.waitForTimeout(900); // past the guard window: whatever the second tap did has happened
+      await expect(page.getByTestId('final-head'), round.name).toContainText(`Salg nr. ${nr}`);
+      await expect(page.getByTestId('locked-msg'), round.name).toBeVisible();
+      await expect(page.getByTestId('change'), round.name).toHaveText('23,00 kr');
+      await expect(page.getByTestId('receipt'), round.name).toBeVisible();
+      await expect(page.getByTestId('live'), round.name).toHaveText('Registreret — kan ikke ændres. Byttepenge 23,00 kr');
+      await expect(page.getByTestId('next'), round.name).toBeFocused();
+      await page.getByTestId('next').click();
+      await expect(page.getByTestId('final-head'), round.name).toHaveCount(0);
+      await expect(page.getByTestId('tile').first(), round.name).toBeFocused();
+    }
+    // One more sale shows each round used exactly one number.
+    await tile(page, 'Kage').click();
+    await page.getByTestId('tender-cash').click();
+    await page.getByTestId('cash-exact').click();
+    await page.getByTestId('commit').click();
+    await expect(page.getByTestId('final-head')).toContainText(`Salg nr. ${nr + 1}`);
+    expect(problems).toEqual([]);
+  });
+
   test(`manual card: nothing to type a card into, decline, then approve @ ${vp.width}x${vp.height}`, async ({ page }) => {
     const problems = await open(page, vp);
     await tile(page, 'Espresso').click();

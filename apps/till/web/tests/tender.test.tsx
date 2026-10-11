@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it } from 'vitest';
 import type { TillApi } from '../../shared/api';
 import { createFakeTillApi } from '../src/api/fake';
+import { NEXT_GUARD_MS } from '../src/ui/Final';
 import { Till } from '../src/ui/Till';
 import { TEST_VIEW } from './view';
 
@@ -19,6 +20,8 @@ const id = (t: string) => screen.getByTestId(t);
 const tile = (name: string) => screen.getAllByTestId('tile').find((t) => t.textContent?.includes(name))!;
 const toast = () => document.querySelector('.toast')?.textContent;
 const disabled = (el: Element) => el.getAttribute('aria-disabled') === 'true';
+// "Næste ordre" ignores activation for NEXT_GUARD_MS after it mounts (verifier: double tap).
+const armed = async () => act(() => new Promise((r) => setTimeout(r, NEXT_GUARD_MS + 50)));
 const type = async (el: Element, value: string) => act(async () => void fireEvent.change(el, { target: { value } }));
 
 describe('tender', () => {
@@ -111,6 +114,7 @@ describe('tender', () => {
     await tap(id('commit'));
     await act(() => new Promise((r) => setTimeout(r, 500)));
     expect(id('final-head').textContent).toContain('Salg nr. 1');
+    await armed();
     await tap(id('next'));
     await act(() => new Promise((r) => setTimeout(r, 400)));
     await tap(tile('Cola'));
@@ -141,6 +145,7 @@ describe('the locked state', () => {
     expect(screen.getAllByTestId('basket-line')).toHaveLength(1);
     expect(screen.queryByTestId('sheet')).toBeNull();
     expect(id('locked-msg').textContent).toBe('Registreret — kan ikke ændres.');
+    await armed();
     await tap(id('next'));
     expect(screen.queryByTestId('basket-line')).toBeNull();
     expect(disabled(id('commit'))).toBe(true);
@@ -150,7 +155,28 @@ describe('the locked state', () => {
   it('review 4: focus moves to Næste ordre on lock, and to the first tile after it', async () => {
     await sold();
     expect(document.activeElement).toBe(id('next'));
+    await armed();
     await tap(id('next'));
+    expect(document.activeElement).toBe(screen.getAllByTestId('tile')[0]);
+  });
+
+  it('verifier: Næste ordre ignores activation for a guard window after it mounts', async () => {
+    await sold();
+    const next = id('next');
+    expect(document.activeElement).toBe(next); // focus still lands on it (review 4)
+    expect(disabled(next)).toBe(true);
+    expect(next.hasAttribute('disabled')).toBe(false); // aria-disabled, so it stays focusable
+    expect(id('live').textContent).toContain('Registreret — kan ikke ændres.'); // lock announced
+    await tap(next); // the second tap of a double tap on Afslut lands here (Enter/Space click too: e2e)
+    await act(() => new Promise((r) => setTimeout(r, NEXT_GUARD_MS - 300)));
+    await tap(next);
+    expect(id('final-head').textContent).toContain('Salg nr. 1');
+    expect(screen.getAllByTestId('basket-line')).toHaveLength(1);
+    expect(id('receipt')).toBeTruthy();
+    await act(() => new Promise((r) => setTimeout(r, 350)));
+    expect(disabled(next)).toBe(false);
+    await tap(next);
+    expect(screen.queryByTestId('final-head')).toBeNull();
     expect(document.activeElement).toBe(screen.getAllByTestId('tile')[0]);
   });
 
@@ -165,6 +191,7 @@ describe('the locked state', () => {
     await tap(id('commit'));
     expect(id('live')).toBe(live); // the same node, never remounted
     expect(live.textContent).toBe('Registreret — kan ikke ændres. Byttepenge 23,00 kr');
+    await armed();
     await tap(id('next'));
     expect(live.textContent).toBe('');
     await tap(tile('Cola'));
