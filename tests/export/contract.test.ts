@@ -77,6 +77,15 @@ describe('S-5 mapping — PENDING_ADVISOR_MAPPING (D-194, D-200)', () => {
     expect(PENDING_ADVISOR_MAPPING.scope).toEqual({ includeTraining: true, includeVoided: true });
   });
 
+  it('item 5 (AUTH-DESIGN §5, D-475): 13003 sign-in, 13004 sign-out, 13999 for approval and account change, with distinct descriptions', () => {
+    const ev = PENDING_ADVISOR_MAPPING.eventType;
+    expect(ev['staff.signed_in']?.predefinedBasicID).toBe('13003');
+    expect(ev['staff.signed_out']?.predefinedBasicID).toBe('13004');
+    expect(ev['authority.approved']?.predefinedBasicID).toBe('13999');
+    expect(ev['staff.account_changed']?.predefinedBasicID).toBe('13999');
+    expect(ev['authority.approved']?.basicDesc).not.toBe(ev['staff.account_changed']?.basicDesc);
+  });
+
   it('void.recorded maps to 13999, not 13028 (D-200)', () => {
     expect(PENDING_ADVISOR_MAPPING.eventType['void.recorded']?.predefinedBasicID).toBe('13999');
   });

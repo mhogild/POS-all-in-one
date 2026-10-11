@@ -111,6 +111,11 @@ const PRIVILEGE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   fiscal_year: { table: ['SELECT'] },
   location_address: { table: ['SELECT'] },
   saft_basic: { table: ['SELECT'] },
+  // Item 5 U-A2a, `0010_employee_credential_and_auth_events.sql`'s grants block (AUTH-DESIGN §1.3): the PIN
+  // credential and lock counters are MUTABLE STATE, not a journal table — pos_app holds SELECT, INSERT,
+  // UPDATE, DELETE (a reset clears the credential, a deactivation deletes it, §6.1). Never TRUNCATE,
+  // REFERENCES or TRIGGER. 7c and 7d (employee_credential) prove both halves.
+  employee_credential: { table: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'] },
 };
 
 /** S-U-A's SELECT-only master-data tables (AC-16.10). */
@@ -379,6 +384,8 @@ describe(`AC-O4-7 — role separation (${LEG_TITLE})`, () => {
       "UPDATE schema_migrations SET checksum = 'x'",
       'TRUNCATE proj_tender_totals',
       'DELETE FROM consecutive_number_counter',
+      // Item 5 U-A2a: DELETE is granted on employee_credential, TRUNCATE is not.
+      'TRUNCATE employee_credential',
     ];
     for (const sql of attempts) {
       it(sql, async () => {
@@ -573,6 +580,31 @@ describe(`AC-O4-7 — role separation (${LEG_TITLE})`, () => {
       expect(row).toEqual({ first_name: 'Test', sur_name: 'Medarbejder-Omdøbt', role: 'manager', deactivated: true });
     });
 
+    it('employee_credential: INSERT, SELECT, UPDATE of the lock counters, DELETE (item 5 U-A2a grant)', async () => {
+      // A SYNTHETIC encoded credential in the U-A1 shape: zero salt, 0xAB verifier, derived from no PIN.
+      const credential = `$pos-pin$v1$scrypt$ln=15,r=8,p=1,len=32$pv=1$${Buffer.alloc(16).toString('base64')}$${Buffer.alloc(32, 0xab).toString('base64')}`;
+      await expectLegitimate('employee_credential INSERT', () =>
+        leg.app.query(
+          `INSERT INTO employee_credential (employee_id, company_id, pin_credential, set_at, must_set)
+           VALUES ($1, $2, $3, now(), false)`,
+          [ID.employee, ID.company, credential],
+        ),
+      );
+      const [locked] = await expectLegitimate('employee_credential UPDATE (lock)', () =>
+        leg.app.query<{ failed_count: number; locked: boolean }>(
+          `UPDATE employee_credential SET failed_count = 5, locked_until = now() + interval '1 minute'
+            WHERE employee_id = $1 RETURNING failed_count, locked_until IS NOT NULL AS locked`,
+          [ID.employee],
+        ),
+      );
+      expect(locked).toEqual({ failed_count: 5, locked: true });
+      expect(
+        await expectLegitimate('employee_credential DELETE', () =>
+          leg.app.query('DELETE FROM employee_credential WHERE employee_id = $1 RETURNING employee_id', [ID.employee]),
+        ),
+      ).toHaveLength(1);
+    });
+
     it('a projection upsert, then DELETE FROM proj_tender_totals', async () => {
       const upsert = `INSERT INTO proj_tender_totals
              (company_id, cash_register_id, business_date, payment_type, currency, total_minor, payment_count)
@@ -590,7 +622,7 @@ describe(`AC-O4-7 — role separation (${LEG_TITLE})`, () => {
       const [row] = await expectLegitimate('schema_migrations read', () =>
         leg.app.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations'),
       );
-      expect(row?.n).toBe(9n);
+      expect(row?.n).toBe(10n);
     });
 
     it('the journal is still exactly the seeded graph', async () => {
