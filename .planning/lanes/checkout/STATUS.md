@@ -3,7 +3,15 @@
 **Item 4 — order entry & checkout.** Branch `lane/checkout` off `main` `ae2360f`. Decision IDs D-400…D-449.
 
 ## Now
-- `main` 17ac581 (batch-6) merged into `lane/checkout` and `-k3b` (76b0ab4); `-k4b`/`-k6` merge it at their next commit.
+- `main` 17ac581 (batch-6) in `lane/checkout` and every open unit branch. Decisions D-400…D-433.
+- **U-K3b** (finalise/next/receipt): review fixes landed `2eac18c` (D-431) → logic-focused re-review of the fix diff
+  running → then one verifier pass.
+- **U-K5a** (signer adapter + dev boot): coding on `lane/checkout-k5a` (from U-K3b 2eac18c); PLAN stop conditions 1–9
+  are acceptance tests; dedicated security review after.
+- **U-K6** @ `33c90e0` (renumbered **§7.16 / contract 1.17.0**, batch-6 merged, migration stays 0010): passes in
+  ~45 files (checkout, export ×17, receipt, compliance, acceptance/replay, db/migrate, role-separation, part of core),
+  **10 core files unproven** (killed by my too-low 1.5 GB cap) — re-running under D-433 (3 GB cap, ≥ 3.5 GB free).
+  Then diff review of 42dd08b..33c90e0 → verifier → READY (integrates alone).
 - **U-K4b**: READY TO MERGE (below). Deferred polish (→ U-K5b): during the 700 ms guard "Næste ordre" uses the generic
   aria-disabled grey (~1.4:1, WCAG-exempt for inactive controls) — give the guard its own reduced-emphasis primary style.
 - **U-K3b**: review PASS-with-fixes (D-431) → fixes in progress (RECEIPT_MISSING locks; replay total check;
