@@ -5620,6 +5620,26 @@ to the human (fallback (a) needs a till-signed return statement, a server lease 
 depends on reuse, so the answer closes both.
 **Reversal cost:** n/a (human decision). **Confidence:** n/a.
 
+## D-489 · S-U1b: `updateEmployee`/`deactivateEmployee` keep the frozen PLAN §3 signatures; U-A5 adds the `staff.manage` grant as a trailing parameter
+- **Why:** adding an empty options object now would change the frozen contract for nothing; both functions carry "ungated until U-A5 — never expose through a route" doc comments (D-478, D-107). **Alternative:** options object now. **Reversal cost:** low. **Confidence:** high.
+
+## D-490 · S-U1b: `listEmployees` orders by `emp_id COLLATE "C"`
+- **Why:** byte order is identical on PGlite and Postgres regardless of database locale. **Reversal cost:** none. **Confidence:** high.
+
+## D-491 · S-U1b: a malformed id is refused as `invalid-uuid`; listing an unknown company returns an empty list
+- **Why:** shape errors are caller bugs; an empty list for an unknown company leaks nothing about tenants. **Reversal cost:** none. **Confidence:** high.
+
+## D-492 · S-U1b: names refuse lone surrogates and `empId` refuses NUL before reaching the database
+- **Why:** Postgres cannot store NUL, and lone surrogates make invalid XML in the SAF-T export. **Reversal cost:** none. **Confidence:** high.
+
+## D-493 · U-A2 splits into U-A2a (schema: `employee_credential` + 4 event types + SAF-T mapping/`basics` rows) and U-A2b (`verifyPin` service with escalating locks + lock/unlock events)
+- **Why:** one concern per unit, each ≤ ~600 lines; U-A2a is the lane's one schema branch and integrates alone (R-2). **Alternative:** one U-A2. **Reversal cost:** none. **Confidence:** high.
+
+## D-494 · U-A2a edits saft-owned `src/export/mapping-defaults.ts` minimally (four event-type mappings) and says so to the driver
+- **Why:** `saft_event_type` is NOT NULL (`0008`) — the four new types cannot be written, let alone exported, without a mapping, so the mapping is a merge dependency of U-A2a (AUTH-DESIGN review S5). It is a shared-file change serialized at merge (R-2 spirit), flagged in STATUS for lane `saft`. **Alternative:** ask saft to land it first (blocks U-A2a on another lane). **Reversal cost:** low. **Confidence:** medium-high.
+
+## D-495 · S-U1b review fixes: pos_app PG-leg case for the setters; name CHECK errors mapped (no DB `detail` with PII escapes); names also refuse Unicode Cf (bidi/zero-width); a patch with any unknown key is refused
+- **Why:** review should-fix 1–2 and nits — PII must not leak via error detail; Cf characters can spoof a printed name on a receipt/SAF-T file. **Reversal cost:** low. **Confidence:** high.
 ## D-331 · U-O1a design calls; review F-1: a batch could fork the chain across segments; a re-sent batch gets its own code
 **Date:** 2026-10-11 · **Phase:** build U-O1a (lane `saft`, item 13) · **Source:** `lane/saft-uo1a` `be4c784`. Code review: REQUEST-CHANGES (F-1 HIGH, F-2 MEDIUM, F-3/F-4/F-5 LOW).
 **Decided (the coder's calls, endorsed by the review and the lead):**
@@ -5728,3 +5748,33 @@ The honest batch was accepted and replayed with the chain intact. Every call iss
 - **A till that drops its own unsent tail** and goes on numbering is structurally honest. Only signature trust (U-O1b, B-saft-5) and the D-326 residual cover it.
 **Also recorded (the coder's point):** the closed and re-seeded segment fixtures are forged in tests: segment rows are written directly, with made-up signatures. No real path reaches those states today. They work only because U-O1a checks shape, not signatures. U-O1b must give them real signatures.
 **Reversal cost:** low. **Confidence:** high.
+## D-496 · U-A2a: `employee_credential` stores one encoded `pin_credential` (U-A1 format) and derives the lock tier from `failed_count` (no lock-level column); CHECKs bind the states
+- **Decision:** one self-describing encoded column instead of AUTH-DESIGN §1.3's separate algorithm/params/salt columns; lock tier = f(`failed_count`); CHECKs: `must_set = false` ⇒ credential present; `set_at` NULL ⇔ credential NULL; `locked_until` non-NULL ⇒ `failed_count ≥ 5`; a setup window only while `must_set`. U-A2b must clear `locked_until` whenever it resets the count. **Why:** the encoding already carries params (D-484 validates on decode); one source of truth for the tier cannot drift. **Alternative:** §1.3's columns + a lock-level column. **Reversal cost:** low before real credentials. **Confidence:** medium-high (subject to U-A2a review).
+
+## D-497 · U-A2a: credential FK is tenant-keyed — `(company_id, employee_id) → employee (company_id, id)` via a new unique index; `pos_app` gets exactly the design's grant
+- **Why:** a credential row can never point at another company's employee; grants per AUTH-DESIGN §1.3 (the service updates counters and credentials). **Alternative:** FK on `employee(id)` only. **Reversal cost:** low. **Confidence:** medium-high (grant scope under review).
+
+## D-498 · U-A2a: new SAF-T event codes live only in `mapping-defaults.ts` (+ their `basics` rows); `SAFT_PREDEFINED_BASIC_ID` (U10-ratified) is unchanged
+- **Why:** do not reopen a ratified table; the pointer rule is satisfied through `basics` rows. `docs/SAFT-SUFFICIENCY.md` §7 does not list the new types — flagged for lane saft. **Reversal cost:** low. **Confidence:** medium.
+
+## D-499 · U-A2b: PIN verification service rules — what counts, what is generic, what is server-owned, what is deferred
+- **Decision (several judgement calls of one unit, logged together because the D-range ends here):**
+  (a) a credential with `must_set = true`, a deactivated employee, an unknown employee and no credential all get the
+  equal-cost dummy verify, the same generic rejection, and are **not counted**;
+  (b) the register is validated **before** the transaction, so a bad register id cannot make the lock-event write fail
+  and roll back the count (which would give unlimited guesses);
+  (c) `clearLock` refuses self-clear and anyone not an active manager, is a no-op without an event when nothing is
+  locked, and is **not exported** until U-A5 gates it with `staff.manage` (D-478) — its `role === 'manager'` check is
+  a placeholder, not authority;
+  (d) the attempt that sets a lock returns `locked`. **Accepted residual:** after ~5 attempts a caller can tell whether
+  an employee has a usable PIN (and that one is mid-setup) — the design's locks (D-467/D-471) make this inherent;
+  identity is not secret; we do not fake locks;
+  (e) lock/unlock events carry `saft_predefined_basic_id` NULL (D-498);
+  (f) `rehashVerifiedPin` re-hashes after a successful match **without** a policy check — a PIN that verified is the
+  employee's current PIN, and refusing to rehash would strand old-parameter credentials;
+  (g) `now` is **server-owned**: the exported `verifyEmployeePin` takes no clock; a test-only internal takes `now`;
+  (h) the §2.2 per-register throttle is **deferred to its own unit and is a gate**: no route, IPC or UI may expose
+  `verifyEmployeePin` until it lands (alongside D-107's gates).
+- **Why:** review of U-A2b (security rubric) plus the coder's calls; (b) and (g) close real free-guess paths.
+  **Alternative:** count unusable-credential attempts (leaks existence faster); validate register inside the tx.
+  **Reversal cost:** low. **Confidence:** high, except (d) medium (residual accepted, not eliminated).
