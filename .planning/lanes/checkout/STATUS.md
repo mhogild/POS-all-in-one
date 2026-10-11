@@ -8,7 +8,18 @@
   any gate. Decisions D-400…D-430.
 - **U-K3a**: READY TO MERGE (below).
 - **U-K3b** (finalise/receipt/AC-7) : **coding** on `lane/checkout-k3b` (from U-K3a head, worktree `checkout-k3b`).
-- **U-K4b** (tender/locked/receipt UI on fake) @ bb9a46e: fix pass review **PASS** — **real-browser verifier running**.
+- **U-K4b** (tender/locked/receipt UI on fake) @ bb9a46e: fix-pass review **PASS**; real-browser verifier **NOT VERIFIED**
+  (gate failure 1/3, R-8). Defect: a double-tap / double-click on "Afslut salg" (80–600 ms, touch and mouse, both
+  viewports) lands the 2nd tap on "Næste ordre", which renders where the commit button was (1024: commit y≈650–722,
+  next y≈677–749) and takes focus → the locked state, change ("Byttepenge") and receipt are skipped; one sale is used,
+  but the cashier never sees the change, and D-403 means it is stored nowhere. Breaks SPEC "change shown" + D-a12.
+  Everything else PASSED (cash 53,00/given 60 → change 7,00; card approve/decline, no text inputs; rounding 47,25 →
+  47,00 + 0,25, change 3,00; 0,25 → rounding-only receipt; no void wording; axe 0 everywhere; no scroll; no console
+  errors; loopback only; default build has no seam).
+  **Next (after restart): fix** — ignore activation of "Næste ordre" for ~600–800 ms after it mounts (and/or place it
+  away from the commit button's hit area), with a Playwright regression test that double-taps at 80/250/600 ms via
+  `touchscreen.tap` and asserts the locked state + change remain; → diff-only review → re-run only the double-tap +
+  locked-state smoke steps in a real browser (verifier) → READY.
 - **U-K6** (artGroupID/ppu, payload v2, migration 0010, contract 1.16.0) @ 42dd08b: **review fixes being applied**
   (D-430: ppu-mismatch, schema-version-mismatch, stale § pins → §7.15, 18-digit cap).
 - Next: U-K5a signer + dev boot (after U-K3b) → U-K5b HTTP (D-421) → item-4 SUMMARY.
