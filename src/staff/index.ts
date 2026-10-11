@@ -38,3 +38,16 @@ export {
   type PepperKey,
   type PepperPort,
 } from './pepper';
+// U-A2b: PIN attempts and escalating locks. `clearLock` is deliberately NOT exported until U-A5 adds
+// its `staff.manage` gate (D-478); `rehashVerifiedPin` is internal to `verifyEmployeePin`.
+export {
+  ACCOUNT_CHANGED_SCHEMA_VERSION,
+  FAILURES_PER_LOCK,
+  LOCK_MINUTES,
+  StaffAuthError,
+  lockMinutesFor,
+  verifyEmployeePin,
+  type EmployeePinResult,
+  type StaffAuthErrorCode,
+  type VerifyEmployeePinInput,
+} from './pin-attempts';
