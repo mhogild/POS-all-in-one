@@ -116,6 +116,9 @@ export interface SaftMasterData {
   // `company_address` (0006); absent when the column is NULL — never defaulted.
   readonly company?: { readonly taxRegistrationCountry?: string; readonly streetAddresses: readonly SaftAddress[] };
   readonly locationAddresses?: ReadonlyMap<string /* location.id */, readonly SaftAddress[]>;
+  // S-U-5 (PLAN §6.5 J-71…J-77): `productionMasterData` fills it from `employee` (`0009`): emp_id,
+  // first_name, sur_name verbatim; dateOfEntry/timeOfEntry = Copenhagen rendering of created_at (D-450).
+  // Never `employeeRoles` (J-74). Absent when the company has no employee; a referenced empID missing → F-6.
   readonly employees?: ReadonlyMap<string /* empID */, SaftEmployeeDetail>;
   readonly articles?: ReadonlyMap<string /* artID */, SaftArticle>;
   readonly basicDesc?: {
@@ -145,9 +148,11 @@ export interface SaftSourceLocation {
 }
 
 /**
- * `employee` row — **`emp_id` ONLY** (D-196, D-201). `employee.name` is PII
- * (`0001_event_core.sql:71`) and is never SELECTed, carried or split. U-2b's test asserts this
- * record has exactly the key set `{ empId }`.
+ * `employee` row in the SNAPSHOT — **`emp_id` ONLY** (D-196, D-201): the snapshot resolves pointers;
+ * it carries no names. `employee.name` (`0001_event_core.sql:71`, deprecated D-454) is never SELECTed,
+ * carried or split. U-2b's test asserts this record has exactly the key set `{ empId }`. The SAF-T
+ * names and entry instant (`first_name`, `sur_name`, `created_at`, `0009`) are master data:
+ * `SaftMasterData.employees`, read by `productionMasterData` (S-U-5, PLAN §6.5 J-71).
  */
 export interface SaftSourceEmployee {
   readonly empId: string;       // employee.emp_id
