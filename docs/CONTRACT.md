@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.15.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.16.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -307,9 +307,10 @@ two names — today tests only; nothing under `src/` writes `employee`.
   `pos_app` does not (fail-closed). The trigger function has EXECUTE for no one.
 - **Not in this version.** No `src/` code reads or writes the new columns (the in-process staff API is
   S-U1b; the export's reader is lane saft S-U-5, so SAF-T export gap F-6 stays). No route, UI or CLI.
-  `finaliseSale` is unchanged by S-U1a (attribution checks are S-U2, below).
-- **S-U2 — sale attribution in the finalise path** (plan §4, decisions D-458…D-461, D-465, D-466; no
-  migration). **⚠️ Breaking at the type level for every caller of `finaliseSale` and `recordCorrection`:**
+  `finaliseSale` is unchanged by S-U1a (attribution checks are S-U2, 1.16.0).
+
+**Changed in 1.16.0** (item 5, staff & authority, build unit S-U2 — sale attribution in the finalise path;
+plan §4, decisions D-458…D-461, D-465, D-466; no migration; version assigned at merge, LANES R-2). **⚠️ Breaking at the type level for every caller of `finaliseSale` and `recordCorrection`:**
   `employeeId` (`employee.id`, a uuid) is now **required** (`readonly employeeId: string`, was
   `?: string | null`). A missing or null value is refused at ingress as **`employee-required`**, before the
   uuid-shape check and before any connection is used. Inside the transaction, in I-5 — after the idempotency
@@ -903,7 +904,7 @@ event stream** (P-D4) and are rebuilt synchronously inside that transaction.
 > finalise without a renderer. `rendered_receipt` rows are appended after `journal_transaction`,
 > inside the same transaction, because of the foreign key.
 
-> **1.14.0 (S-U2): one READ added before `allocate`, no step moved.** The pre-allocation checks (I-5)
+> **1.16.0 (S-U2): one READ added before `allocate`, no step moved.** The pre-allocation checks (I-5)
 > now include the attributed employee's row (§7.8 *Attribution*), read after the idempotency pre-check
 > and the register lookup. No write moved and no numbered step changed; a refusal there burns no number.
 
@@ -1083,7 +1084,7 @@ export async function finaliseSale(
 database: amounts, the VAT cross-check (§7.11), the tax rules, the `nr` sequences, the Flags, the
 signed-field rules on `transId` and `empId` (§6.4), the `uuid` shape of `eventId`, `companyId`,
 `cashRegisterId` and `employeeId` (a missing or null `employeeId` is `employee-required`, raised
-before the uuid check — 1.14.0, S-U2) — and **two exact reconciliations**:
+before the uuid check — 1.16.0, S-U2) — and **two exact reconciliations**:
 
 * **Σ tenders = the header's inclusive amount** (§7 R-8), exactly. Cash rounding needs care here;
   see the note below.
@@ -1128,7 +1129,7 @@ A refusal here costs no connection, no lock and no number.
 
 **Inside the one transaction**, in order: the **idempotency pre-check** on `event_id` (no
 allocation, no signing — a client retry must not burn a number) → the company and register lookup,
-which validates `registerId` and `companyIdent` → the **attributed employee** check (1.14.0, S-U2;
+which validates `registerId` and `companyIdent` → the **attributed employee** check (1.16.0, S-U2;
 below) → **allocate** → the chain segment and its tip →
 **format** → **sign** → **render** → append the event → append the journal row **carrying the
 digest and the renderer version** → append lines and tenders → append `rendered_receipt` →
@@ -1182,7 +1183,7 @@ persisted; the row is append-only and cannot be re-signed.
 > `currentKeyId` and `byId`. Both extras read **public** material only; `src/core` constructs none
 > of it and holds no key-loading path.
 
-#### Attribution (added in 1.14.0, S-U2) — refusals and the limitation
+#### Attribution (added in 1.16.0, S-U2) — refusals and the limitation
 
 `employeeId` is required on `finaliseSale` and `recordCorrection`. Every refusal below is a
 `FinaliseError` and **burns no number**: the first is raised at ingress, the other three inside the
