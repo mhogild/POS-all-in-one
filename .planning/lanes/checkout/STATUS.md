@@ -8,9 +8,11 @@
   vs apps/till), so they can share a batch (D-213).
 - **U-K5a** (signer adapter + dev boot): coding on `lane/checkout-k5a` (from U-K3b 2eac18c); PLAN stop conditions 1–9
   are acceptance tests; dedicated security review after.
-- **U-K6** @ `33c90e0` (§7.16 / contract 1.17.0, migration 0010; batch-6 merged): ~45 test files pass; **10 core files
-  unproven** (killed by my too-low 1.5 GB cap) — re-running under D-433 (3 GB cap, ≥ 3.5 GB free). Then diff review of
-  42dd08b..33c90e0 → verifier → READY (integrates alone).
+- **U-K6** @ `33c90e0` (§7.16 / contract 1.17.0, migration 0010; batch-6 merged): review **PASS** (round PASS-with-fixes
+  → fixes f6ec2bf + renumber af14dc6 + merge → fix pass PASS; D-430) → **verifier running**. Tests: ~45 files pass incl.
+  core/{payload-v2,finalise-order,events,correction-kind-brand,correction-projections,correction-replay,…}; five heavy
+  files (core/finalise, finalise-ingress, finalise-signing-key, correction, offline/replay-interleaved) **unproven** —
+  pre-existing memory growth (main's finalise.test.ts > 4 GB, D-435); one high-cap attempt queued for when ≥ 7 GB free.
 - **Then U-K5b** (HTTP wiring on 127.0.0.1, D-421). Its brief must carry: D-434 (B) UI handling of RECEIPT_MISSING /
   ORDER_LOCKED-on-finalise / FINALISE_REFUSED-after-tender; delete the `__TILL_FIXTURE__` seam (D-429); HTTP-retry dedup
   for `line_added`; the guard-window style polish (own reduced-emphasis primary style instead of the generic grey).
