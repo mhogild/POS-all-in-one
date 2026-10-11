@@ -142,6 +142,7 @@ describe.skipIf(ON_PG)(`U-O1a — verifySyncBatch [${LEG}]`, () => {
       it('(a) the applied batch plus one NEW non-transaction event is SYNC_NR_TAKEN', () => check('appliedPlusNewEvent'));
       it('(b) the applied batch with a non-transaction event’s payload altered (same event_id) is SYNC_NR_TAKEN', () => check('appliedEventAltered'));
       it('(d) the same non-transaction event with only employee_id altered is SYNC_NR_TAKEN', () => check('appliedEventEmployeeAltered'));
+      it('(e) a transaction event re-sent with saft_event_type null is SYNC_NR_TAKEN (SQL NULL fails closed)', () => check('appliedNullSaftEventType'));
       it('(c) a transaction with the same signature but an altered payload is SYNC_NR_TAKEN', () => check('appliedTxAltered'));
     });
     it('F-a accepted neighbour: the new tail alone (10), re-sent from the server tip, is accepted', () => check('newTailOnly'));

@@ -255,16 +255,16 @@ async function readEventSameness(
   });
   const found = await db.query<EventSameness>(
     `SELECT e.event_id,
-            (e.event_type::text = v.event_type
-             AND e.payload = v.payload
-             AND e.occurred_at = v.occurred_at
+            (e.event_type::text IS NOT DISTINCT FROM v.event_type
+             AND e.payload IS NOT DISTINCT FROM v.payload
+             AND e.occurred_at IS NOT DISTINCT FROM v.occurred_at
              AND e.cash_register_id IS NOT DISTINCT FROM v.cash_register_id
-             AND e.company_id = v.company_id
+             AND e.company_id IS NOT DISTINCT FROM v.company_id
              AND e.location_id IS NOT DISTINCT FROM v.location_id
              AND e.employee_id IS NOT DISTINCT FROM v.employee_id
-             AND e.schema_version = v.schema_version
+             AND e.schema_version IS NOT DISTINCT FROM v.schema_version
              AND e.saft_predefined_basic_id IS NOT DISTINCT FROM v.saft_predefined_basic_id
-             AND e.saft_event_type = v.saft_event_type) AS same
+             AND e.saft_event_type IS NOT DISTINCT FROM v.saft_event_type) AS same
        FROM journal_event e
        JOIN (VALUES ${rows.join(', ')}) AS v (event_id, event_type, payload, occurred_at, cash_register_id,
              company_id, location_id, employee_id, schema_version, saft_predefined_basic_id, saft_event_type)
@@ -487,7 +487,9 @@ export async function verifySyncBatch(db: Db, batch: SyncBatch): Promise<SyncBat
     const present = await readEventIdsPresent(db, batch.companyId, others.map((e) => e.event_id));
     if (others.some((e) => !present.has(e.event_id))) refuse('SYNC_NR_TAKEN', firstApplied);
     const sameness = await readEventSameness(db, batch.companyId, batch.events);
-    if (batch.events.some((e) => sameness.get(e.event_id) === false)) refuse('SYNC_NR_TAKEN', firstApplied);
+    // `!== true`, never `=== false`: a missing row or a SQL NULL fails CLOSED (every comparison above is
+    // also null-safe, `IS NOT DISTINCT FROM`, so a NULL on either side compares as a difference).
+    if (batch.events.some((e) => sameness.get(e.event_id) !== true)) refuse('SYNC_NR_TAKEN', firstApplied);
     refuse('SYNC_ALREADY_APPLIED', firstApplied);
   }
 
