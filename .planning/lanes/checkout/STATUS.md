@@ -20,8 +20,16 @@
   away from the commit button's hit area), with a Playwright regression test that double-taps at 80/250/600 ms via
   `touchscreen.tap` and asserts the locked state + change remain; → diff-only review → re-run only the double-tap +
   locked-state smoke steps in a real browser (verifier) → READY.
-- **U-K6** (artGroupID/ppu, payload v2, migration 0010, contract 1.16.0) @ 42dd08b: **review fixes being applied**
-  (D-430: ppu-mismatch, schema-version-mismatch, stale § pins → §7.15, 18-digit cap).
+- **U-K6** (artGroupID/ppu, payload v2, migration 0010, contract 1.16.0): review fixes **landed at `f6ec2bf`**
+  (42dd08b..f6ec2bf: `ppu-mismatch` via shared `amount6Micros`, 10^10 factor; `schema-version-mismatch` in replay +
+  I-4 read-back; §7.x → **§7.15** (main's last is §7.14); ERD 1.16.0; "numerically equal"; 18-digit cap for qnt/ppu,
+  incl. correction qnt). **Tests UNPROVEN beyond `tests/core/payload-v2.test.ts` 11/11 + tsc + lint** — the per-file
+  runs did not complete (memory incident). **Next (after restart): per-file runs, `--maxWorkers=1`, one at a time:**
+  tests/core/{finalise,events,finalise-ingress,finalise-idempotency,correction,correction-replay,correction-refusals}
+  + replay test(s), tests/acceptance/replay.test.ts, tests/db/{migrate,role-separation}.test.ts, then tests/receipt,
+  tests/compliance, tests/checkout, tests/catalogue file by file (abort and report any file > 1.5 GB — leak check)
+  → diff-only review of 42dd08b..f6ec2bf → verifier → READY, integrates **alone** (§7.15 vs U-K3a's §7.x: see For
+  the driver).
 - Next: U-K5a signer + dev boot (after U-K3b) → U-K5b HTTP (D-421) → item-4 SUMMARY.
 
 ## Done
