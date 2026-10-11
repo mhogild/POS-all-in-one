@@ -5687,3 +5687,25 @@ gate on the integration head; **PG17-unproven**.
 
 ## D-498 · U-A2a: new SAF-T event codes live only in `mapping-defaults.ts` (+ their `basics` rows); `SAFT_PREDEFINED_BASIC_ID` (U10-ratified) is unchanged
 - **Why:** do not reopen a ratified table; the pointer rule is satisfied through `basics` rows. `docs/SAFT-SUFFICIENCY.md` §7 does not list the new types — flagged for lane saft. **Reversal cost:** low. **Confidence:** medium.
+
+## D-499 · U-A2b: PIN verification service rules — what counts, what is generic, what is server-owned, what is deferred
+- **Decision (several judgement calls of one unit, logged together because the D-range ends here):**
+  (a) a credential with `must_set = true`, a deactivated employee, an unknown employee and no credential all get the
+  equal-cost dummy verify, the same generic rejection, and are **not counted**;
+  (b) the register is validated **before** the transaction, so a bad register id cannot make the lock-event write fail
+  and roll back the count (which would give unlimited guesses);
+  (c) `clearLock` refuses self-clear and anyone not an active manager, is a no-op without an event when nothing is
+  locked, and is **not exported** until U-A5 gates it with `staff.manage` (D-478) — its `role === 'manager'` check is
+  a placeholder, not authority;
+  (d) the attempt that sets a lock returns `locked`. **Accepted residual:** after ~5 attempts a caller can tell whether
+  an employee has a usable PIN (and that one is mid-setup) — the design's locks (D-467/D-471) make this inherent;
+  identity is not secret; we do not fake locks;
+  (e) lock/unlock events carry `saft_predefined_basic_id` NULL (D-498);
+  (f) `rehashVerifiedPin` re-hashes after a successful match **without** a policy check — a PIN that verified is the
+  employee's current PIN, and refusing to rehash would strand old-parameter credentials;
+  (g) `now` is **server-owned**: the exported `verifyEmployeePin` takes no clock; a test-only internal takes `now`;
+  (h) the §2.2 per-register throttle is **deferred to its own unit and is a gate**: no route, IPC or UI may expose
+  `verifyEmployeePin` until it lands (alongside D-107's gates).
+- **Why:** review of U-A2b (security rubric) plus the coder's calls; (b) and (g) close real free-guess paths.
+  **Alternative:** count unusable-credential attempts (leaks existence faster); validate register inside the tx.
+  **Reversal cost:** low. **Confidence:** high, except (d) medium (residual accepted, not eliminated).
