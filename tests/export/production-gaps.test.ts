@@ -25,6 +25,11 @@
  * A-U-1 (PLAN §6.2.5 item 4, D-309): `productionMasterData` now also reads the catalogue's articles. This
  * file's journal carries `BUN`/`COFFEE`, which are not catalogue ids, so the expected set is UNCHANGED
  * (CAT ×2 stays). Only the SQL spy changed (J-32).
+ *
+ * S-U-5 (PLAN §6.5, SA-3): `productionMasterData` now reads `employee` (`0009`). The journal's one
+ * employee (`1002`, TEST-ONLY `Test`/`Medarbejder-1002`, `tests/core/finalise-fixture.ts`) has names, so
+ * **F-6 leaves this list on purpose**, and the old "never touches the employee table" spy is replaced
+ * by AC-16.42's column check: the one employee statement selects exactly the four SAF-T columns.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,6 +38,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { Db } from '../../src/db/port';
 import { PENDING_ADVISOR_MAPPING } from '../../src/export/mapping-defaults';
+import { EMPLOYEE_MASTER_SQL } from '../../src/export/employees';
 import { productionMasterData } from '../../src/export/production-master-data';
 import type { SaftExportResult, SaftGap, SaftSoftwareIdentity } from '../../src/export/types';
 import { exportSaft } from '../../src/export/write';
@@ -42,13 +48,12 @@ import { buildSignedJournal, LOCATION_B, REQUEST, type SignedJournal } from './f
 /** The caller's software identity WITHOUT a company name: the supplier's legal name is the human's fact (D-195). */
 const SOFTWARE: SaftSoftwareIdentity = { softwareDesc: 'POS-all-in-one', softwareVersion: '0.0.0' };
 
-/** AC-16.4's codes plus PAYMENT_PREDEFINED (J-4). */
+/** AC-16.4's codes plus PAYMENT_PREDEFINED (J-4), minus F-6 (closed by S-U-5). */
 const EXPECTED_CODES = [
   'BASIC_DESC',
   'CAT',
   'F-4',
   'F-5',
-  'F-6',
   'FISCAL_YEAR',
   'PAYMENT_PREDEFINED',
   'PERIODS',
@@ -66,7 +71,6 @@ const EXPECTED_GAPS: readonly SaftGap[] = [
   { code: 'F-4', element: 'auditfile/company/taxRegistrationCountry', subject: company, owner: 'saft-schema' },
   { code: 'F-5', element: 'auditfile/company/location/streetAddress', subject: `location ${ID.location}`, owner: 'saft-schema' },
   { code: 'F-5', element: 'auditfile/company/location/streetAddress', subject: `location ${LOCATION_B.id}`, owner: 'saft-schema' },
-  { code: 'F-6', element: 'auditfile/company/employees/employee', subject: 'empID 1002', owner: 'item-5' },
   { code: 'FISCAL_YEAR', element: 'auditfile/header/fiscalYear', subject: company, owner: 'saft-schema' },
   { code: 'PAYMENT_PREDEFINED', element: 'auditfile/company/basics/basic/predefinedBasicID', subject: 'paymentType 101', owner: 'advisor' },
   { code: 'PAYMENT_PREDEFINED', element: 'auditfile/company/basics/basic/predefinedBasicID', subject: 'paymentType 201', owner: 'advisor' },
@@ -121,18 +125,27 @@ describe(`AC-16.4 — production composition returns named gaps, never XML [${LE
 });
 
 describe(`productionMasterData — no defaults, no names [${LEG}]`, () => {
-  it('AC-16.11: with no master-data rows it supplies the software identity as given and nothing else', async () => {
-    const master = await productionMasterData(journal.db, REQUEST, SOFTWARE);
-    expect(master).toEqual({ software: SOFTWARE });
-    expect(master.software).not.toHaveProperty('softwareCompanyName');
+  it('AC-16.11: with no master-data rows it supplies the software identity as given, plus the employees (S-U-5)', async () => {
+    const { employees, ...rest } = await productionMasterData(journal.db, REQUEST, SOFTWARE);
+    expect(rest).toEqual({ software: SOFTWARE });
+    expect(rest.software).not.toHaveProperty('softwareCompanyName');
+    expect([...(employees?.values() ?? [])].map((e) => [e.empID, e.firstName, e.surName])).toEqual([
+      ['1002', 'Test', 'Medarbejder-1002'],
+    ]);
   });
 
   // J-32 (A-U-1, PLAN §6.2.2 / D-309): narrowed, not dropped. The rule's intent is "employee.name is
   // never read". Catalogue product names are business master data, read through the catalogue's own
   // `listArticles`, so `name` is allowed in a statement that names a catalogue table, and only there.
-  it('(a) never touches the employee table, so employee.name is never read (D-196, D-201)', () => {
+  // SA-3 (S-U-5): replaces "(a) never touches the employee table". The table is now read, by ONE statement
+  // that selects exactly emp_id, first_name, sur_name, created_at — never role, deactivated_at or name.
+  it('(a) AC-16.42: the only employee statement selects the four SAF-T columns, never role/deactivated_at/name', () => {
     expect(productionSql.length).toBeGreaterThan(0);
-    for (const sql of productionSql) expect(sql).not.toMatch(/\bemployee\b/i);
+    const touching = productionSql.filter((sql) => /\bemployee\b/i.test(sql));
+    expect(touching).toEqual([EMPLOYEE_MASTER_SQL]);
+    const [columns] = /^SELECT (.+?) FROM employee WHERE company_id = \$1 /.exec(EMPLOYEE_MASTER_SQL)?.slice(1) ?? [];
+    expect(columns?.split(', ')).toEqual(['emp_id', 'first_name', 'sur_name', 'created_at']);
+    expect(EMPLOYEE_MASTER_SQL).not.toMatch(/\brole\b|\bdeactivated_at\b|\bname\b|\*/i);
   });
 
   it('(b) a name column is read only by a statement that names a catalogue table', () => {

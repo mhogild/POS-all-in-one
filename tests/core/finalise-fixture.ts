@@ -52,6 +52,8 @@ export const REGISTER_ID = '123.45678-A';
 export const REGISTER_ID_B = '123.45678-B';
 export const SELLER_NAME = 'Café Nordstjernen';
 export const LOCATION_NAME = 'Nørrebro';
+/** `employee.created_at` of `1002` — fixed, before every test window (S-U-5 review). */
+export const EMPLOYEE_CREATED_AT = '2026-05-01T08:00:00Z';
 export const KEY_VERSION = 'dev-1';
 export const DKK = 'DKK' as CurrencyCode;
 
@@ -153,11 +155,13 @@ export async function seed(db: Db, options: SeedOptions = {}): Promise<void> {
      VALUES ($1, $2, $3, $4, $5)`,
     [ID.register, ID.company, ID.location, REGISTER_ID, 'SN-0001'],
   );
-  await db.query(`INSERT INTO employee (id, company_id, emp_id, first_name, sur_name) VALUES ($1, $2, $3, 'Test', 'Medarbejder-' || $3::text)`, [
-    ID.employee,
-    ID.company,
-    '1002',
-  ]);
+  // A FIXED entry instant (SAF-T dateOfEntry/timeOfEntry, D-450) before every test window, so an export
+  // that emits this employee is byte-stable across runs (item 16 S-U-5 review). Copenhagen: 2026-05-01 10:00:00.
+  await db.query(
+    `INSERT INTO employee (id, company_id, emp_id, first_name, sur_name, created_at)
+     VALUES ($1, $2, $3, 'Test', 'Medarbejder-' || $3::text, $4)`,
+    [ID.employee, ID.company, '1002', EMPLOYEE_CREATED_AT],
+  );
   if (options.withSecondRegister === true) {
     await db.query(
       `INSERT INTO cash_register (id, company_id, location_id, register_id, system_serial_number)
