@@ -8,7 +8,9 @@
  *   2. No identifier, and no string-keyed element access, is `recordCorrection`, `recordTransaction`
  *      (the kind-taking entry corrections use) or `claimCorrectionKindIssuer`. That holds even through a
  *      namespace import of `src/core/finalise`, which the service legitimately loads for `finaliseSale`.
- *   3. Transitively: following relative imports from those files never loads `src/core/correction*`.
+ *   3. Transitively: following relative imports from those files never loads `src/core/correction*`, and
+ *      rule 2's name check holds in every file so reached (re-exports included, D-431 (4)) — except
+ *      `src/core/finalise.ts`, which defines `recordTransaction`.
  * The DOM scan (U-K4b) and the route table (U-K5b) are the other two legs of AC-10.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -23,6 +25,7 @@ const SOURCE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const SKIP = new Set(['node_modules', 'dist', '.git', 'test-results', 'playwright-report']);
 const FORBIDDEN_NAMES = new Set(['recordCorrection', 'recordTransaction', 'claimCorrectionKindIssuer']);
 const isCorrectionModule = (path: string): boolean => /(?:^|\/)src\/core\/correction[^/]*$/.test(path);
+const DEFINES_THE_NAMES = 'src/core/finalise.ts';
 
 const posix = (path: string): string => relative(ROOT, path).split('\\').join('/');
 
@@ -93,7 +96,7 @@ function violations(entries: readonly string[], read: (p: string) => string, exi
     }
     for (const name of names) out.push({ file: posix(file), why: `names ${name}` });
   }
-  // Rule 3: the transitive closure over relative imports.
+  // Rule 3: the transitive closure over relative imports, with rule 2's name check on every file reached.
   const seen = new Map<string, string>(entries.map((e) => [e, posix(e)]));
   const queue = [...entries];
   while (queue.length > 0) {
@@ -102,8 +105,15 @@ function violations(entries: readonly string[], read: (p: string) => string, exi
       const target = resolveRelative(file, spec, exists);
       if (target === undefined || seen.has(target)) continue;
       seen.set(target, `${seen.get(file)!} -> ${posix(target)}`);
-      if (isCorrectionModule(posix(target))) out.push({ file: posix(target), why: `reached via ${seen.get(target)!}` });
-      else queue.push(target);
+      if (isCorrectionModule(posix(target))) {
+        out.push({ file: posix(target), why: `reached via ${seen.get(target)!}` });
+        continue;
+      }
+      queue.push(target);
+      if (posix(target) === DEFINES_THE_NAMES) continue;
+      for (const name of scan(target, read(target)).names) {
+        out.push({ file: posix(target), why: `names ${name}, reached via ${seen.get(target)!}` });
+      }
     }
   }
   return out;
@@ -155,6 +165,18 @@ describe('U-K3b · AC-10 D-107 boundary: src/checkout and apps/till', () => {
     expect(found).toEqual([{
       file: 'src/core/correction.ts',
       why: 'reached via apps/till/shared/planted.ts -> src/format/planted-hop.ts -> src/core/correction.ts',
+    }]);
+  });
+
+  it('planted: a re-export renaming recordTransaction in a file outside the scope, used as rt from src/checkout, is RED', () => {
+    const found = planted({
+      'src/checkout/planted.ts': `import { rt } from '../format/hop';
+export const x = rt;`,
+      'src/format/hop.ts': `export { recordTransaction as rt } from '../core/finalise';`,
+    }, ['src/checkout/planted.ts']);
+    expect(found).toEqual([{
+      file: 'src/format/hop.ts',
+      why: 'names recordTransaction, reached via src/checkout/planted.ts -> src/format/hop.ts',
     }]);
   });
 

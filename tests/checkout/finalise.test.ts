@@ -7,7 +7,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createCategory } from '../../src/catalogue/categories';
 import { createProduct } from '../../src/catalogue/products';
 import { assertSaleStartedV1 } from '../../src/checkout/events';
+import { uuidv7 } from '../../src/checkout/ids';
 import { FinaliseError } from '../../src/core/finalise';
+import type { Db, DbDriver } from '../../src/db/port';
 import { closeAll, deps, ID, LEG } from '../core/finalise-fixture';
 import { count, countingPorts, harness, refusal, type Harness } from './checkout-fixture';
 
@@ -165,6 +167,9 @@ describe(`U-K3b · AC-7 idempotent finalise and the locked state (F3) [${LEG}]`,
     expect(s.current()).toEqual(opened);
     const retry = await s.finalise(CARD);
     expect(retry.order.sale!.replayed).toBe(false);
+    const [started] = await h.db.query<{ payload: unknown }>(
+      `SELECT payload FROM journal_event WHERE event_type = 'sale.started' AND payload->>'orderId' = $1`, [opened.orderId]);
+    expect(String(retry.order.sale!.eventId)).toBe(assertSaleStartedV1(started!.payload).saleEventId);
     expect(await sales(opened.orderId)).toBe(1);
   });
 
@@ -189,5 +194,95 @@ describe(`U-K3b · AC-7 idempotent finalise and the locked state (F3) [${LEG}]`,
     const again = await s.finalise(CARD);
     expect(again.order.sale!.eventId).not.toBe(done.order.sale!.eventId);
     expect(BigInt(again.order.sale!.nr)).toBeGreaterThan(BigInt(done.order.sale!.nr));
+  });
+});
+
+/** `newId` whose first id (the sale id of the first order) is `saleId`; every later id is fresh. */
+const mintingSale = (saleId: string): (() => string) => {
+  let first = true;
+  return () => { if (first) { first = false; return saleId; } return uuidv7(); };
+};
+
+/** The driver with every `rendered_receipt` read answering empty — the D-86 'missing-issued-receipt' state. */
+function hidingReceipts(db: DbDriver): DbDriver {
+  const wrap = (d: Db): Db => ({
+    query<T>(sql: string, params?: unknown[]): Promise<T[]> {
+      return /FROM\s+rendered_receipt/i.test(sql) ? Promise.resolve([]) : d.query<T>(sql, params);
+    },
+    transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T> { return d.transaction((tx) => fn(wrap(tx))); },
+  });
+  return { ...wrap(db), close: () => db.close() };
+}
+
+describe(`U-K3b · a sale the journal holds but the service cannot report locks the order (D-431 (4)) [${LEG}]`, () => {
+  const discontinued = (orderId: string): Promise<number> => count(h.db,
+    `journal_event WHERE event_type = 'sale.discontinued' AND payload->>'orderId' = $1`, [orderId]);
+
+  it('RECEIPT_MISSING: the order is locked — clear/addLine/finalise refuse ORDER_LOCKED, no sale.discontinued; next leaves it', async () => {
+    const saleId = uuidv7();
+    const first = h.service({ newId: mintingSale(saleId) });
+    await first.addLine(h.line('Croissant'));
+    const recorded = await first.finalise(CARD);
+    expect(String(recorded.order.sale!.eventId)).toBe(saleId);
+
+    const ports = countingPorts();
+    const second = h.service({ newId: mintingSale(saleId), db: hidingReceipts(h.db), payments: ports.payments });
+    const open = await second.addLine(h.line('Croissant'));
+    const transactions = await count(h.db, 'journal_transaction');
+    await refusal(second.finalise(CARD), 'RECEIPT_MISSING');
+    expect(await count(h.db, 'journal_transaction')).toBe(transactions);
+
+    await refusal(second.clear(), 'ORDER_LOCKED');
+    await refusal(second.addLine(h.line('Croissant')), 'ORDER_LOCKED');
+    await refusal(second.updateLine(open.lines[0]!.orderLineId, { quantity: 2 }), 'ORDER_LOCKED');
+    await refusal(second.removeLine(open.lines[0]!.orderLineId), 'ORDER_LOCKED');
+    await refusal(second.finalise(CARD), 'ORDER_LOCKED');
+    expect(ports.calls).toEqual(['card-manual']);        // the locked order is never tendered again
+    expect(await discontinued(open.orderId)).toBe(0);
+    expect(second.current().lines).toEqual(open.lines);
+
+    const fresh = await second.next();
+    expect(fresh).toMatchObject({ status: 'open', lines: [], startedAt: null, sale: null });
+    expect(fresh.orderId).not.toBe(open.orderId);
+    expect(await discontinued(open.orderId)).toBe(0);
+  });
+
+  it('a replay on the first attempt whose stored payload is not this order: FINALISE_REFUSED and locked', async () => {
+    const saleId = uuidv7();
+    const first = h.service({ newId: mintingSale(saleId) });
+    await first.addLine(h.line('Croissant'));
+    const recorded = await first.finalise(CARD);
+
+    const second = h.service({ newId: mintingSale(saleId) });
+    const open = await second.addLine(h.line('Cappuccino', ['Havre'], 2));
+    expect(open.totals.inclMinor).not.toBe(recorded.order.sale!.totalInclMinor);
+    const transactions = await count(h.db, 'journal_transaction');
+    const e = await refusal(second.finalise(CARD), 'FINALISE_REFUSED');
+    expect(e.message).toContain(recorded.order.sale!.transactionId);
+    expect(await count(h.db, 'journal_transaction')).toBe(transactions);
+    expect(second.current().sale).toBeNull();
+
+    await refusal(second.clear(), 'ORDER_LOCKED');
+    await refusal(second.addLine(h.line('Croissant')), 'ORDER_LOCKED');
+    await refusal(second.finalise(CARD), 'ORDER_LOCKED');
+    expect(await discontinued(open.orderId)).toBe(0);
+  });
+
+  it('a replay on the first attempt that matches: the sale is reported with the stored total, replayed: true', async () => {
+    const saleId = uuidv7();
+    const first = h.service({ newId: mintingSale(saleId) });
+    await first.addLine(h.line('Croissant'));
+    const recorded = await first.finalise(CARD);
+
+    const second = h.service({ newId: mintingSale(saleId) });
+    await second.addLine(h.line('Croissant'));
+    const replay = await second.finalise(CARD);
+    expect(replay.order.sale).toMatchObject({
+      transactionId: recorded.order.sale!.transactionId,
+      nr: recorded.order.sale!.nr,
+      totalInclMinor: recorded.order.sale!.totalInclMinor,
+      receiptDigest: recorded.order.sale!.receiptDigest,
+      replayed: true,
+    });
   });
 });
