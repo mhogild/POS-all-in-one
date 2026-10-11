@@ -17,8 +17,7 @@
    - (2) `listEmployees` uses `ORDER BY emp_id COLLATE "C"`.
    - (3) a malformed id gives `invalid-uuid`; an unknown company lists empty.
    - (4) names refuse lone surrogates; `empId` refuses NUL.
-3. ~~U-A2~~ split (D-493): U-A2a READY (below); **U-A2b** (`verifyPin` + escalating locks) building on
-   `lane/staff-ua2b` from `34db916`. Old note: **U-A2** (not started) — off the latest `origin/main`:
+3. ~~U-A2~~ split (D-493): U-A2a and U-A2b READY (below). Old note: **U-A2** (not started) — off the latest `origin/main`:
    - the `employee_credential` table + grants + `PRIVILEGE_MATRIX` (moved here by D-479)
    - the 4 new event types, with their SAF-T mapping and two distinct 13999 `basics` rows (coordinate with `saft`)
    - `verifyPin` with escalating locks (D-471), and the lock/unlock events
@@ -36,6 +35,21 @@
   PG17-unproven (D-224). D-485…D-488.
 
 ## READY TO MERGE
+- **U-A2b — `verifyEmployeePin` with escalating locks + lock/unlock events** (`src/staff/pin-attempts.ts`, a small
+  `pin.ts` addition, barrel; `tests/staff/pin-attempts.test.ts`; a "U-A2b" paragraph under the 1.17.0 CONTRACT entry,
+  **no extra bump**, no migration). Branch `lane/staff-ua2b`, head **`00f477a`**. **Stacked on U-A2a**
+  (`lane/staff-ua2` `15869f9`) — **integrate after U-A2a, or together with it.** Decisions: D-471, D-482, D-496, D-499.
+  - Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS** (`now` is server-owned — exported functions take
+    no clock; the decisions logged as D-499; the concurrency claim cited: PG leg = `pg.Pool`).
+  - Verify: **VERIFIED on PGlite** at `00f477a`: correct → ok; the 5th wrong → `locked` (+1 min), then 5/15/30/30 min;
+    a locked attempt refused in ~7 ms without scrypt and not counted; success resets count + lock; unknown /
+    deactivated / must_set → the same `rejected`, equal cost (~200 ms vs ~200 ms wrong PIN), not counted; unknown
+    register refused before counting (10× → nothing); unavailable pepper throws, not counted; a passed `now` ignored;
+    lock events carry `saft_event_type`, no PIN/hash/length; no PIN in 94 text/json/bytea columns.
+  - CI: **none (D-224)**. R-4a: `tests/staff` 45/45 + typecheck + append-only lint. **PG17-unproven:** real
+    concurrency (`FOR UPDATE` across two tills).
+  - **Gate (D-499 h):** the §2.2 per-register throttle is not built; no route/IPC/UI may expose `verifyEmployeePin`
+    until it is. `clearLock` is not exported until U-A5.
 - **U-A2a — `employee_credential` table + 4 auth journal event types + SAF-T mapping** (migration **`0010`**, contract
   **1.17.0** — both numbered at merge; S-U2 also writes 1.17.0, so whichever integrates second renumbers. **Touches
   migrations + contract → integrates alone.**) Branch `lane/staff-ua2`, head **`15869f9`** (includes `origin/main`
