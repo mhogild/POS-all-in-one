@@ -23,6 +23,7 @@ import { EVENT_TYPES } from '../../src/contract/types';
 import { TRANSACTION_BEARING_EVENT_TYPES } from '../../src/core/replay';
 import { createDb, type Db } from '../../src/db/port';
 import { PENDING_ADVISOR_MAPPING } from '../../src/export/mapping-defaults';
+import { createDevTestPepperPort, encodePinCredential, hashNewPin } from '../../src/staff';
 import { closeTestHandles, freshTestDb, IS_POSTGRES_LEG, openTestHandles } from '../support/db-handles';
 import { resetPublicSchema } from '../support/reset-schema';
 
@@ -224,6 +225,26 @@ describe(`§1.3 — the employee_credential table [${LEG}]`, () => {
     expect(left).toEqual([{ employee_id: ID.employee2 }]);
   });
 
+  it('accepts a real hashNewPin output (dev/test pepper) encoded by encodePinCredential, and an Argon2id-shaped future form', async () => {
+    const { app } = await freshTestDb();
+    await seed(app);
+    const pepper = createDevTestPepperPort({
+      keys: new Map([[1, Buffer.alloc(32, 0x5a)]]),
+      currentVersion: 1,
+      env: { NODE_ENV: 'test' } as NodeJS.ProcessEnv,
+    });
+    // A synthetic PIN for a synthetic employee; only its encoded verifier reaches the database.
+    const result = await hashNewPin({ pin: '3719', confirmation: '3719', role: 'staff', companyId: ID.company, employeeId: ID.employee }, pepper);
+    if (!result.ok) throw new Error(`enrolment refused: ${result.refusal}`);
+    const encoded = encodePinCredential(result.credential);
+    expect(encoded).not.toContain('3719');
+    await insertCredential(app, { pinCredential: encoded });
+    const lazyUpgrade = `$pos-pin$v2$argon2id$m=19456,t=2,p=1,len=32$pv=2$${Buffer.alloc(16, 2).toString('base64')}$${Buffer.alloc(32, 3).toString('base64')}`;
+    await insertCredential(app, { employeeId: ID.employee2, pinCredential: lazyUpgrade });
+    const rows = await app.query<{ pin_credential: string }>('SELECT pin_credential FROM employee_credential ORDER BY employee_id');
+    expect(rows.map((r) => r.pin_credential)).toEqual([encoded, lazyUpgrade]);
+  });
+
   it('refuses every shape the design rules out (23514), and a missing, foreign or duplicate employee (23503/23505)', async () => {
     const { app } = await freshTestDb();
     await seed(app);
@@ -231,6 +252,13 @@ describe(`§1.3 — the employee_credential table [${LEG}]`, () => {
       ['23514', 'a credential not in the U-A1 encoded form', { pinCredential: '1234' }],
       ['23514', 'a bare scrypt hash without the $pos-pin$ prefix', { pinCredential: `$scrypt$${'A'.repeat(40)}` }],
       ['23514', 'an empty credential', { pinCredential: '' }],
+      ['23514', 'a plaintext PIN behind the prefix', { pinCredential: '$pos-pin$1234' }],
+      ['23514', 'a plaintext PIN in the verifier slot', { pinCredential: SYNTHETIC_CREDENTIAL.replace(/[^$]+$/, '1234!') }],
+      ['23514', 'a missing verifier segment', { pinCredential: SYNTHETIC_CREDENTIAL.replace(/[$][^$]+$/, '') }],
+      ['23514', 'a trailing extra segment', { pinCredential: `${SYNTHETIC_CREDENTIAL}$AAAA` }],
+      ['23514', 'pepper version 0', { pinCredential: SYNTHETIC_CREDENTIAL.replace('$pv=1$', '$pv=0$') }],
+      ['23514', 'a newline inside', { pinCredential: `${SYNTHETIC_CREDENTIAL}
+` }],
       ['23514', 'an over-long credential', { pinCredential: `$pos-pin$${'A'.repeat(600)}` }],
       ['23514', 'a negative failure count', { failedCount: -1 }],
       ['23514', 'a credential without set_at', { setAt: null }],

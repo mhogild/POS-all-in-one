@@ -354,13 +354,14 @@ compiled or inserted before breaks.
 - **Schema (`0010` §1, §2).** New table `employee_credential` (§3): `employee_id` **PK**, `company_id`, both
   NOT NULL, `(company_id, employee_id)` → `employee (company_id, id)` (new unique index
   `employee_company_id_id_key`; a cross-tenant row is `23503`); `pin_credential` (nullable; the U-A1 encoded
-  form from `encodePinCredential` and nothing else — CHECK: 10..512 characters, prefix `$pos-pin$`);
+  form from `encodePinCredential` and nothing else — a CHECK anchors the whole encoded structure, ≤ 512
+  characters; it is the only database-side guard against non-encoded content);
   `failed_count` (`integer NOT NULL DEFAULT 0`, ≥ 0, consecutive failures); `locked_until` (only when
   `failed_count` ≥ 5); `set_at` (NULL exactly when `pin_credential` is); `must_set` (`boolean NOT NULL DEFAULT
   true`; `false` requires a credential); `setup_expires_at` (only while `must_set`). The lock tier is derived from
   `failed_count` (D-471); no permanent-lock flag, no PIN length. Mutable state, **not** a journal table.
-- **Grants (`0010` §4).** `pos_app`: `SELECT, INSERT, UPDATE, DELETE` on `employee_credential`; nothing else
-  changes. Fail-closed like `0009` (raises when `pos_owner` exists but `pos_app` does not).
+- **Grants (`0010` §4).** `pos_app`: `SELECT, INSERT, DELETE` and column-level `UPDATE` of every column except
+  `employee_id` and `company_id` on `employee_credential`; nothing else changes. Fail-closed like `0009` (raises when `pos_owner` exists but `pos_app` does not).
 - **Not in this version.** No `verifyPin`, no lock arithmetic, no row-lock discipline (U-A2b); no code under
   `src/` reads or writes `employee_credential`; no route, UI or CLI.
 
@@ -455,7 +456,7 @@ adds no table. Its own header states each change and why; the columns it introdu
 | `location` | company, name | E-04, C5, AC-4 |
 | `cash_register` | company, location, **`register_id`** *and* **`system_serial_number`** — two distinct identifiers | **J-06 (a) and (b)**, AC-4 |
 | `employee` | company, `emp_id`; **`0009`**: `first_name`, `sur_name` (NOT NULL, no default), `role` (`staff` \| `manager`, default `staff`, a label only), `deactivated_at` (one-way); `id`, `company_id`, `emp_id`, `created_at`, `name` immutable (trigger; on Postgres also by privilege); `created_at` is the SAF-T entry instant (1.15.0) | J-07, AC-4 |
-| `employee_credential` | **`0010`**: `employee_id` **PK** (tenant-keyed FK to `employee`), `company_id`, `pin_credential` (U-A1 encoded form only), `failed_count`, `locked_until`, `set_at`, `must_set`, `setup_expires_at`; mutable state, not journalled; `pos_app` SELECT, INSERT, UPDATE, DELETE (1.17.0) | item 5 AUTH-DESIGN §1.3, §2 |
+| `employee_credential` | **`0010`**: `employee_id` **PK** (tenant-keyed FK to `employee`), `company_id`, `pin_credential` (U-A1 encoded form only), `failed_count`, `locked_until`, `set_at`, `must_set`, `setup_expires_at`; mutable state, not journalled; `pos_app` SELECT, INSERT, DELETE, UPDATE of all but the two keys (1.17.0) | item 5 AUTH-DESIGN §1.3, §2 |
 | `signing_key` | company, register, `key_version`, `certificate_pem`, valid_from/to | R-6, AC-9, AC-11 |
 | `chain_segment` | company, register, signing key, `seed_signature`, opened/closed | AC-11 — keeps **U16** open |
 | `consecutive_number_counter` | `company_id` **PK**, `next_value` | AC-5, P-D6 |

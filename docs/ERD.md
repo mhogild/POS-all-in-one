@@ -423,7 +423,8 @@ U-A1 encoded, peppered scrypt verifier (KDF, parameters, salt and pepper version
 is never in the database. The lock columns hold the consecutive failure count and the end of the current lock;
 the tier is derived from the count. `(company_id, employee_id)` references `employee (company_id, id)` through
 a new unique index `employee_company_id_id_key`, so a cross-tenant credential is refused. `pos_app` holds
-`SELECT, INSERT, UPDATE, DELETE` on it (a reset clears the credential, a deactivation deletes it). The same
+`SELECT, INSERT, DELETE` and column-level `UPDATE` of all but `employee_id`/`company_id` on it (a reset clears
+the credential, a deactivation deletes it). The same
 migration replaces `journal_event`'s event-type CHECK (ten types) with `journal_event_event_type_chk`
 (fourteen); no journal row or trigger changes.
 
