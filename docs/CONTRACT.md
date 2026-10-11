@@ -307,7 +307,7 @@ two names — today tests only; nothing under `src/` writes `employee`.
   `pos_app` does not (fail-closed). The trigger function has EXECUTE for no one.
 - **Not in this version.** No `src/` code reads or writes the new columns (the in-process staff API is
   S-U1b; the export's reader is lane saft S-U-5, so SAF-T export gap F-6 stays). No route, UI or CLI.
-  `finaliseSale` is unchanged by S-U1a (attribution checks are S-U2, 1.16.0).
+  `finaliseSale` is unchanged (attribution checks are S-U2).
 
 **Changed in 1.16.0** (item 5, staff & authority, build unit S-U2 — sale attribution in the finalise path;
 plan §4, decisions D-458…D-461, D-465, D-466; no migration; version assigned at merge, LANES R-2). **⚠️ Breaking at the type level for every caller of `finaliseSale` and `recordCorrection`:**

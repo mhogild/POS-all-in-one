@@ -14,9 +14,13 @@
  */
 import { afterAll, describe, expect, it } from 'vitest';
 
+import { migrate } from '../../db/migrate';
 import { finaliseSale, FinaliseError } from '../../src/core/finalise';
+import { readReplayStream, replayEvents } from '../../src/core/replay';
 import type { Db, DbDriver } from '../../src/db/port';
 import { aFullCancellation, correct, sell } from './correction-fixture';
+import { ownerFor } from '../support/db-handles';
+import { resetPublicSchema } from '../support/reset-schema';
 import { aSale, closeAll, deps, eventId, ID, LEG, migratedDb } from './finalise-fixture';
 
 afterAll(closeAll);
@@ -203,6 +207,53 @@ describe(`S-U2 · attribution in the finalise path (${LEG})`, () => {
     expect(retry.nr).toBe(first.nr);
     expect(retry.transactionId).toBe(first.transactionId);
     expect(await nextValue(db)).toBe(2n);
+  });
+
+  it('journal replay still reproduces a sale whose employee was deactivated afterwards (AC-12)', async () => {
+    // History is not re-judged: replay checks only that the employee ROW exists (§7.13,
+    // `assertMasterData`), never its active status.
+    const db = await migratedDb();
+    const recorded = await finaliseSale(db, deps(), aSale({ eventId: eventId('c1') }));
+    await deactivate(db, ID.employee);
+
+    const events = await readReplayStream(db, ID.company);
+    const masterTables = ['company', 'location', 'cash_register', 'employee', 'signing_key', 'chain_segment'];
+    const master = new Map<string, Record<string, unknown>[]>();
+    for (const table of masterTables) {
+      master.set(table, await db.query<Record<string, unknown>>(`SELECT * FROM ${table}`));
+    }
+
+    // An empty store, master data provisioned identically (§7 R-6) — the employee still deactivated.
+    await resetPublicSchema(ownerFor(db));
+    await migrate(ownerFor(db));
+    for (const table of masterTables) {
+      for (const row of master.get(table) ?? []) {
+        const keys = Object.keys(row);
+        await db.query(
+          `INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map((_, i) => `$${String(i + 1)}`).join(', ')})`,
+          keys.map((key) => row[key]),
+        );
+      }
+    }
+    const deactivated = await db.query<{ deactivated_at: unknown }>(
+      'SELECT deactivated_at FROM employee WHERE id = $1',
+      [ID.employee],
+    );
+    expect(deactivated[0]?.deactivated_at).not.toBeNull();
+    expect(await transactionCount(db)).toBe(0);
+
+    const result = await replayEvents(db, ID.company, events);
+    expect(result.eventsAppended).toBe(1);
+    expect(result.transactions).toHaveLength(1);
+    expect(result.transactions[0]?.inserted).toBe(true);
+    expect(result.transactions[0]?.transactionId).toBe(recorded.transactionId);
+    expect(result.transactions[0]?.nr).toBe(String(recorded.nr));
+    expect(await transactionCount(db)).toBe(1);
+    const rows = await db.query<{ employee_id: string }>(
+      'SELECT employee_id FROM journal_event WHERE event_id = $1',
+      [eventId('c1')],
+    );
+    expect(rows).toEqual([{ employee_id: ID.employee }]);
   });
 
   it('a correction by a deactivated employee is refused the same way, burning no number', async () => {
