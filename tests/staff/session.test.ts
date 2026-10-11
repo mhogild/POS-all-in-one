@@ -62,6 +62,7 @@ const sessionEvents = (): Promise<EventRow[]> =>
     `SELECT event_id, employee_id, cash_register_id, location_id, event_type, saft_event_type, saft_predefined_basic_id, occurred_at, payload
        FROM journal_event WHERE event_type IN ('staff.signed_in', 'staff.signed_out') ORDER BY occurred_at, event_id`,
   );
+const AT = { companyId: ID.company, cashRegisterId: ID.register } as const;
 const brief = (rows: EventRow[]) => rows.map((r) => [r.event_type, r.employee_id, r.event_type === 'staff.signed_out' ? r.payload.reason : r.payload.cashRegisterId]);
 
 beforeEach(async () => {
@@ -106,7 +107,7 @@ describe('signIn (§3, §5)', () => {
     expect(Buffer.from(token, 'base64url')).toHaveLength(32);
     expect(isOperatorContext(context)).toBe(true);
     expect(context).toMatchObject({ companyId: ID.company, cashRegisterId: ID.register, employeeId: ID.anna, empId: '4001', role: 'staff' });
-    expect(attributionFrom(context)).toEqual({ employeeId: ID.anna, empId: '4001' });
+    expect(attributionFrom(registry, context, AT)).toEqual({ employeeId: ID.anna, empId: '4001' });
 
     const [event, ...rest] = await sessionEvents();
     expect(rest).toEqual([]);
@@ -136,7 +137,7 @@ describe('signIn (§3, §5)', () => {
     advance(5);
     await signedIn(ID.bo);
     expect(resolveOperator(registry, { token: anna.token, cashRegisterId: ID.register })).toEqual({ ok: false, reason: 'unknown-token' });
-    expect(() => attributionFrom(anna.context)).toThrow(/session-ended/);
+    expect(() => attributionFrom(registry, anna.context, AT)).toThrow(/session-ended/);
     expect(resolveOperator(registry, { token: annaElsewhere.token, cashRegisterId: ID.register2 }).ok).toBe(true);
     expect(brief(await sessionEvents())).toEqual([
       ['staff.signed_in', ID.anna, ID.register],
@@ -148,9 +149,8 @@ describe('signIn (§3, §5)', () => {
 });
 
 describe('resolveOperator (§3, D-472)', () => {
-  it('refuses another register, an unknown token and a malformed one, without touching the session', async () => {
+  it('refuses an unknown token and a malformed one, without touching the session', async () => {
     const { token, context } = await signedIn(ID.anna);
-    expect(resolveOperator(registry, { token, cashRegisterId: ID.register2 })).toEqual({ ok: false, reason: 'wrong-register' });
     expect(resolveOperator(registry, { token: 'A'.repeat(43), cashRegisterId: ID.register })).toEqual({ ok: false, reason: 'unknown-token' });
     for (const bad of [undefined, 42, '', token + '=', token.slice(1)]) {
       expect(resolveOperator(registry, { token: bad, cashRegisterId: ID.register })).toEqual({ ok: false, reason: 'unknown-token' });
@@ -167,7 +167,7 @@ describe('resolveOperator (§3, D-472)', () => {
     advance(60);
     expect(resolveOperator(registry, { token, cashRegisterId: ID.register })).toEqual({ ok: false, reason: 'idle' });
     expect(resolveOperator(registry, { token, cashRegisterId: ID.register })).toEqual({ ok: false, reason: 'unknown-token' });
-    expect(() => attributionFrom(context)).toThrow(/session-ended/);
+    expect(() => attributionFrom(registry, context, AT)).toThrow(/session-ended/);
 
     advance(30);
     await sweepOperatorSessions(app, registry);
@@ -177,12 +177,13 @@ describe('resolveOperator (§3, D-472)', () => {
     expect(new Date(out.occurred_at).toISOString()).toBe(new Date(T0.getTime() + 178_000).toISOString());
   });
 
-  it('a wrong-register attempt does not refresh the idle clock', async () => {
-    const { token } = await signedIn(ID.anna);
-    advance(50);
-    resolveOperator(registry, { token, cashRegisterId: ID.register2 });
-    advance(10);
-    expect(resolveOperator(registry, { token, cashRegisterId: ID.register })).toEqual({ ok: false, reason: 'idle' });
+  it('a token presented at another register is refused AND its session ends, journalled locked', async () => {
+    const { token, context } = await signedIn(ID.anna);
+    expect(resolveOperator(registry, { token, cashRegisterId: ID.register2 })).toEqual({ ok: false, reason: 'wrong-register' });
+    expect(resolveOperator(registry, { token, cashRegisterId: ID.register })).toEqual({ ok: false, reason: 'unknown-token' });
+    expect(() => attributionFrom(registry, context, AT)).toThrow(/session-ended/);
+    await sweepOperatorSessions(app, registry);
+    expect(brief(await sessionEvents())).toEqual([['staff.signed_in', ID.anna, ID.register], ['staff.signed_out', ID.anna, 'locked']]);
   });
 
   it('uses the company idle setting, whole seconds 15–300 only', async () => {
@@ -205,7 +206,6 @@ describe('resolveOperator (§3, D-472)', () => {
 describe('signOut and endSessionsForEmployee', () => {
   it('the lock button ends the session and journals locked', async () => {
     const { token } = await signedIn(ID.anna);
-    expect((await signOut(app, registry, { token, cashRegisterId: ID.register2 })).ok).toBe(false);
     expect((await signOut(app, registry, { token, cashRegisterId: ID.register })).ok).toBe(true);
     expect(resolveOperator(registry, { token, cashRegisterId: ID.register })).toEqual({ ok: false, reason: 'unknown-token' });
     expect(brief(await sessionEvents())).toEqual([['staff.signed_in', ID.anna, ID.register], ['staff.signed_out', ID.anna, 'locked']]);
@@ -241,12 +241,59 @@ describe('signOut and endSessionsForEmployee', () => {
   });
 });
 
+describe('attributionFrom on a held context (review fix)', () => {
+  it('refuses once the idle deadline passes on the registry clock, ending the session and queuing idle', async () => {
+    const { token, context } = await signedIn(ID.anna);
+    advance(59);
+    expect(attributionFrom(registry, context, AT)).toEqual({ employeeId: ID.anna, empId: '4001' });
+    advance(1); // attributionFrom does not refresh the clock: 60 s since sign-in
+    expect(() => attributionFrom(registry, context, AT)).toThrow(/session-ended/);
+    expect(resolveOperator(registry, { token, cashRegisterId: ID.register })).toEqual({ ok: false, reason: 'unknown-token' });
+    await sweepOperatorSessions(app, registry);
+    expect(brief(await sessionEvents())).toEqual([['staff.signed_in', ID.anna, ID.register], ['staff.signed_out', ID.anna, 'idle']]);
+  });
+
+  it('refuses a context for another company or register', async () => {
+    const { context } = await signedIn(ID.anna);
+    expect(() => attributionFrom(registry, context, { companyId: ID.company, cashRegisterId: ID.register2 })).toThrow(/context-mismatch/);
+    expect(() => attributionFrom(registry, context, { companyId: '018f7c00-00b3-7000-8000-0000000000ee', cashRegisterId: ID.register })).toThrow(/context-mismatch/);
+    expect(attributionFrom(registry, context, { companyId: ID.company.toUpperCase(), cashRegisterId: ID.register })).toEqual({ employeeId: ID.anna, empId: '4001' });
+  });
+});
+
+describe('deactivation races', () => {
+  it('an employee deactivated between PIN verify and the session SELECT gets no session and no session event', async () => {
+    // No production seam: a Db wrapper deactivates the employee (owner handle) right after verifyEmployeePin's
+    // transaction commits, i.e. before signIn's next query — the employee/register SELECT.
+    let verified = false;
+    const racing: Db = {
+      query: async (sql, params) => {
+        if (verified) {
+          verified = false;
+          await h.owner.query("UPDATE employee SET deactivated_at = '2026-10-11T09:59:00Z' WHERE id = $1", [ID.anna]);
+        }
+        return app.query(sql, params);
+      },
+      transaction: async (fn) => {
+        const result = await app.transaction(fn);
+        verified = true;
+        return result;
+      },
+    };
+    expect(await signIn(racing, registry, { companyId: ID.company, cashRegisterId: ID.register, employeeId: ID.anna, pin: PIN, pepper })).toEqual({ ok: false, reason: 'rejected' });
+    expect(verified).toBe(false); // the wrapper fired
+    expect(await sessionEvents()).toEqual([]);
+  });
+});
+
 describe('the brand and the secrets', () => {
   it('attributionFrom refuses a look-alike context; a look-alike registry has no state', async () => {
     const real = (await signedIn(ID.anna)).context;
     const fake = { ...real } as OperatorContext;
     expect(isOperatorContext(fake)).toBe(false);
-    expect(() => attributionFrom(fake)).toThrow(/not-an-operator-context/);
+    expect(() => attributionFrom(registry, fake, AT)).toThrow(/not-an-operator-context/);
+    const otherRegistry = createOperatorSessionRegistryWithClock(() => clock);
+    expect(() => attributionFrom(otherRegistry, real, AT)).toThrow(/not-an-operator-context/);
     const fakeRegistry = { setIdleTimeoutSeconds: () => {}, idleTimeoutSeconds: () => 60 };
     expect(() => resolveOperator(fakeRegistry, { token: 'x', cashRegisterId: ID.register })).toThrow(/invalid-input/);
   });
@@ -262,7 +309,7 @@ describe('the brand and the secrets', () => {
     await signOut(app, registry, { token: second.token, cashRegisterId: ID.register2 });
     const errors: string[] = [];
     try { await signIn(app, registry, { companyId: 'nope', cashRegisterId: ID.register, employeeId: ID.anna, pin: PIN, pepper }); } catch (e) { errors.push(String(e)); }
-    try { attributionFrom({ token } as unknown as OperatorContext); } catch (e) { errors.push(String(e)); }
+    try { attributionFrom(registry, { token } as unknown as OperatorContext, AT); } catch (e) { errors.push(String(e)); }
     const rows = await h.owner.query<{ payload: unknown }>('SELECT payload FROM journal_event');
     const haystack = JSON.stringify(rows) + errors.join('\n');
     expect(errors).toHaveLength(2);

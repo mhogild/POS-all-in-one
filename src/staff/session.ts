@@ -71,7 +71,12 @@ export interface OperatorContext {
   readonly [operatorContextBrand]: true;
 }
 
-export type OperatorSessionErrorCode = 'invalid-input' | 'not-an-operator-context' | 'session-ended' | 'journal-not-written';
+export type OperatorSessionErrorCode =
+  | 'invalid-input'
+  | 'not-an-operator-context'
+  | 'session-ended'
+  | 'context-mismatch'
+  | 'journal-not-written';
 
 /** A refusal of the CALL. Messages name codes and ids only — never a token, digest or PIN. */
 export class OperatorSessionError extends Error {
@@ -115,6 +120,8 @@ interface RegistryState {
 
 const minted = new WeakSet<object>();
 const ended = new WeakSet<object>();
+/** context → its session; `attributionFrom` re-checks liveness and idle through it. */
+const sessionOf = new WeakMap<object, { readonly state: RegistryState; readonly session: Session }>();
 const states = new WeakMap<object, RegistryState>();
 
 /** A new, empty registry on the server clock. One per process; a restart starts empty. */
@@ -308,6 +315,7 @@ export async function signIn(db: Db, registry: OperatorSessionRegistry, input: S
       await flush(db, state);
       return { ok: false, reason: 'rejected' } as const;
     }
+    sessionOf.set(context, { state, session });
     state.byKey.set(session.key, session);
     state.byRegister.set(cashRegisterId, session.key);
     return { ok: true, token, context } as const;
@@ -335,14 +343,19 @@ function find(state: RegistryState, input: ResolveOperatorInput): Session | { re
     return { ok: false, reason: 'idle' };
   }
   const register = typeof input.cashRegisterId === 'string' ? input.cashRegisterId.toLowerCase() : undefined;
-  if (register !== session.context.cashRegisterId) return { ok: false, reason: 'wrong-register' };
+  if (register !== session.context.cashRegisterId) {
+    // A token seen at another register has left its page: treat it as compromised and end the session.
+    // Journalled as `locked` (the closed §5 set has no better fit; review fix, U-A3).
+    endSession(state, session, 'locked', state.now());
+    return { ok: false, reason: 'wrong-register' };
+  }
   return session;
 }
 
 /**
  * The till's token + its register → the operator, or a refusal. Checks, in order: token shape and lookup
- * (`unknown-token`), idle on the server clock (`idle` — the session ends here), register (`wrong-register`,
- * the session is untouched). Success refreshes `lastActivityAt`. Writes nothing; an idle end is journalled
+ * (`unknown-token`), idle on the server clock (`idle` — the session ends here), register (`wrong-register` —
+ * the session ENDS too, journalled `locked`). Success refreshes `lastActivityAt`. Writes nothing; an idle end is journalled
  * by the next flush (see the file header).
  */
 export function resolveOperator(registry: OperatorSessionRegistry, input: ResolveOperatorInput): OperatorResolution {
@@ -403,12 +416,34 @@ export function isOperatorContext(value: unknown): value is OperatorContext {
 }
 
 /**
- * The checkout lane's hook (§3, D-477): the attribution a till-facing service passes to `src/core`.
- * Refuses a look-alike (`not-an-operator-context`) and a context whose session has ended (`session-ended`).
- * `empId` is the employee row's, read at sign-in — never a value the client sent.
+ * The checkout lane's hook (§3, D-477): the attribution a till-facing service passes to `src/core`. Safe to call
+ * on a context held across awaits. Refuses, by throwing `OperatorSessionError`:
+ *   - `not-an-operator-context`: a look-alike, or a context minted by another registry;
+ *   - `session-ended`: the session has ended (switch, lock, deactivation, role change), or its idle deadline
+ *     has passed on the registry clock — then it is ended here and its `idle` sign-out queued;
+ *   - `context-mismatch`: its company or register is not the `expected` one.
+ * Does not refresh `lastActivityAt` (only `resolveOperator` does). `empId` is the employee row's, read at
+ * sign-in — never a value the client sent.
  */
-export function attributionFrom(context: OperatorContext): { readonly employeeId: string; readonly empId: string } {
-  if (!isOperatorContext(context)) throw new OperatorSessionError('not-an-operator-context', 'attribution needs a context minted by signIn');
-  if (ended.has(context)) throw new OperatorSessionError('session-ended', `operator session of ${context.employeeId} has ended`);
+export function attributionFrom(
+  registry: OperatorSessionRegistry,
+  context: OperatorContext,
+  expected: { readonly companyId: string; readonly cashRegisterId: string },
+): { readonly employeeId: string; readonly empId: string } {
+  const state = stateOf(registry);
+  const owned = isOperatorContext(context) ? sessionOf.get(context) : undefined;
+  if (owned === undefined || owned.state !== state) {
+    throw new OperatorSessionError('not-an-operator-context', 'attribution needs a context minted by signIn on this registry');
+  }
+  const { session } = owned;
+  if (ended.has(context) || state.byKey.get(session.key) !== session) throw new OperatorSessionError('session-ended', `operator session of ${context.employeeId} has ended`);
+  const deadline = deadlineOf(state, session);
+  if (state.now().getTime() >= deadline) {
+    endSession(state, session, 'idle', new Date(deadline));
+    throw new OperatorSessionError('session-ended', `operator session of ${context.employeeId} has gone idle`);
+  }
+  if (uuid(expected.companyId, 'companyId') !== context.companyId || uuid(expected.cashRegisterId, 'cashRegisterId') !== context.cashRegisterId) {
+    throw new OperatorSessionError('context-mismatch', 'operator context is for another company or register');
+  }
   return { employeeId: context.employeeId, empId: context.empId };
 }

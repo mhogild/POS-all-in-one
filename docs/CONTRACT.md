@@ -388,8 +388,12 @@ no event). **`staff.signed_out` reason set (payload v1, closed):** `idle` · `sw
 Events: `employee_id` = the operator, `cash_register_id`/`location_id` = the register's, payload v1
 `{ cashRegisterId }` / `{ reason }`, `saft_event_type` = the type name, `saft_predefined_basic_id` NULL, UUID v7.
 Idle ends are journalled lazily (next sign-in/out/sweep) with `occurred_at` = the moment the session went idle.
-`attributionFrom(ctx)` → `{ employeeId, empId }` (`empId` from the employee row at sign-in) is the hook for
-till-facing services; `src/core` keeps plain ids (D-477). No route, IPC, UI or CLI: `signIn` stays unexposed until
+A token presented at another register is refused (`wrong-register`) **and ends that session**, journalled `locked`.
+`attributionFrom(registry, ctx, { companyId, cashRegisterId })` → `{ employeeId, empId }` is the hook for till-facing
+services, safe on a held context: it throws `not-an-operator-context` (look-alike, or minted by another registry),
+`session-ended` (ended, or past its idle deadline on the registry clock — then ended there and its `idle` sign-out
+queued) or `context-mismatch` (company or register differs from the expected); it does not refresh the idle clock;
+`empId` is the employee row's at sign-in, never the client's; `src/core` keeps plain ids (D-477). No route, IPC, UI or CLI: `signIn` stays unexposed until
 the §2.2 throttle lands (D-499 h).
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
