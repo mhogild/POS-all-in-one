@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.15.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.16.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -167,7 +167,8 @@ rather than joining (and changing the mode of) the caller's transaction. Its par
 `src/export/`; everything else there is internal. Production composition today returns gaps only:
 no real SAF-T file can be produced before item 16's schema units and the S-5 answers land (D-109).
 `productionMasterData` also reads the company's catalogue articles through the catalogue barrel's
-`listArticles` (item 16 A-U-1, D-309), so the export depends on `src/catalogue/`.
+`listArticles` (item 16 A-U-1, D-309), so the export depends on `src/catalogue/`. It also reads the company's employees
+(`emp_id`, `first_name`, `sur_name`, `created_at` only) from `employee` (lane saft S-U-5; see the entry below).
 
 **Changed in 1.10.0** (item 16, SAF-T writer, build unit S-U-A — migration `0006`; plan
 `.planning/saft-export/PLAN.md` §6.1; decisions D-302…D-306). **⚠️ Breaking for callers of
@@ -308,6 +309,30 @@ two names — today tests only; nothing under `src/` writes `employee`.
 - **Not in this version.** No `src/` code reads or writes the new columns (the in-process staff API is
   S-U1b; the export's reader is lane saft S-U-5, so SAF-T export gap F-6 stays). No route, UI or CLI.
   `finaliseSale` is unchanged (attribution checks are S-U2).
+
+**Changed in 1.16.0** (item 16, SAF-T writer, lane saft unit S-U-5 — no
+migration, no signature change; plan `.planning/saft-export/PLAN.md` §6.5, J-71…J-77 and amendments SA-1…SA-7).
+**Behaviour change, not breaking:** `productionMasterData` now returns `employees` when the company has any.
+- **What it reads.** One SELECT of `emp_id`, `first_name`, `sur_name` and `created_at` from `employee` (§3),
+  scoped to the export's company, through `appendOnly`. It never selects `role`, `deactivated_at` or the
+  deprecated `name`. `pos_app` already holds SELECT on `employee` (`0004`), so no grant changes.
+- **What it emits.** `firstName`/`surName` are copied verbatim (no trim, no split, no fallback).
+  `dateOfEntry`/`timeOfEntry` are `created_at` rendered in Europe/Copenhagen (D-450), the same path as the
+  signed `transDate`. **No `employeeRole` is emitted** (J-74). Deactivated employees are included, because the
+  file must resolve every `empID` (J-75). Names have no history, so re-exporting an old window shows the
+  current name (advisor question S5-26).
+- **Which employees reach the file.** Only the ones referenced in the window (D-196, unchanged). The others are
+  in memory for one export but never in the XML.
+- **Gap F-6** is no longer reported for a referenced employee that has a row. It still fails closed for an
+  `empID` with no detail, for example an employee inserted between the master read and the snapshot. The
+  master data is read outside `exportSaft`'s `REPEATABLE READ` (SA-1).
+- **Personal data.** Employee names in a file are personal data. Before a real deployment onboards real
+  staff, the S-3 check (D-196) and D-462's retention/erasure question (S-5) must be answered (J-76). Until
+  then only TEST-ONLY data flows.
+
+**Also in 1.16.0** (item 4, lane checkout unit U-K3a, D-415 — no migration, no `src/core` change). New **§7.15
+Pre-finalisation event payloads v1**: the till's first production writers of `sale.started`, `sale.line_added` and
+`sale.discontinued`, each payload pinned by a strict assert in `src/checkout/events.ts`.
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
@@ -1540,7 +1565,7 @@ correction) while not counting it could over-refund an original permanently.
 > (manager PIN). Until item 5 lands, `recordCorrection` must not be exposed through any route —
 > doing so is an ESCALATION S-1 stop (D-107).
 
-### 7.x Pre-finalisation event payloads v1 (§ number assigned at merge, R-2; item 4, U-K3a, D-415)
+### 7.15 Pre-finalisation event payloads v1 (added in 1.16.0; item 4, U-K3a, D-415)
 
 The till's first production writers of three admitted event types (§4), pinned in
 `src/checkout/events.ts` with one strict assert per type (unknown key, missing key, or a number where text
@@ -1561,7 +1586,7 @@ discontinued order that id is never used for a sale (`clear` mints fresh ids). R
 `journal_transaction.started_at` NULL (§7.13) until a core change reads it (D-427). `journal_event.employee_id`
 is NULL until lane staff lands; each event is then SAF-T gap F-7 (COMPLIANCE-MAP J-07), pinned by the
 spike's hand-off test. Proven through replay and the SAF-T read path by spike S-K1
-(`tests/checkout/spike-prefinal-events.test.ts`). Contract-version bump: the driver's ruling at merge.
+(`tests/checkout/spike-prefinal-events.test.ts`). Contract version: 1.16.0 (driver, D-236).
 
 
 ---
