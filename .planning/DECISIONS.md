@@ -5416,7 +5416,7 @@ proposed step (`npm ci --prefix apps/till/web && npm test --prefix apps/till/web
 billing returns, so the change can be proven by a real run rather than merged blind; until then the driver runs the web
 tests locally at each integration that touches `apps/till/`.
 **§1 note:** U-A1 is security-relevant code (PIN hashing) under the human's S-1 approval (D-229): it adds no caller,
-route or schema; production pepper custody stays S-2. U-K4a binds nothing to the network (an in-browser fake).
+route or schema; production pepper custody stays S-2. U-K4a binds only 127.0.0.1 dev/preview servers (strictPort); no API or sale-write server (an in-browser fake).
 **Because:** D-213 batching for disjoint units; a CI change should be proven by CI.
 **Alternative not taken:** editing the workflow now — it could not run, so it would be an unproven change to the gate.
 **Reversal cost:** cheap. **Confidence:** medium-high.
@@ -5444,3 +5444,64 @@ route or schema; production pepper custody stays S-2. U-K4a binds nothing to the
 **Because:** the review established v2 changes nothing signed; enforcing the permanent field's arithmetic in core, not only in pricing, matches how every other line amount is guarded.
 **Alternative not taken:** a v2 only for sale lines (two writers to keep in step); leaving `ppu` arithmetic to callers.
 **Reversal cost:** Medium once real sales exist (payload rows are permanent); low now. **Confidence:** Medium-high (`ppu` inclusive reading stays D-414, medium-low; re-check when lane `saft` emits it).
+## D-322 · Correction to D-321 §2: the late detector without refill is the per-segment chain constraint, not the fork index
+**Date:** 2026-10-10 · **Phase:** spike SP-2 review fixes (lane `saft`) · **Source:** SP-2 `lane/saft-sp2` `a14d922`, `tests/offline/chain-offline.test.ts`
+**Decided:** D-321 §2 is corrected; D-321 itself stays unedited, since the log is append-only.
+- **Without a refill:** a re-sent tail is refused by `UNIQUE (chain_segment_id, previous_signature)` (`journal_transaction_chain_segment_id_previous_signature_key`). A two-writer fork is refused by the same constraint: the server finalises for register A while till A is offline, then the till syncs. The sync rolls back and the server chain stays intact.
+- **The fork index:** `journal_transaction_chain_fork_idx` guards forks *across* segments and is never reached in these cases.
+- **With a refill:** a re-sent tail is still refused by `UNIQUE (company_id, nr)`.
+- **What is unchanged:** both detectors fire only if the hidden sales are ever sent. D-320/D-321's conclusion stands.
+**Because:** the record must name the constraint that actually fires.
+**Reversal cost:** none. **Confidence:** high, because the tests assert the constraint names.
+
+## D-323 · Spike finding: sync accepts what a rebuild refuses — a correction numbered below its original; corrections must take top numbers, and the server needs an ingest check (J-68)
+**Date:** 2026-10-10 · **Phase:** spike SP-3 (lane `saft`, item 13 groundwork) · **Source:** SP-3 `lane/saft-sp3` `969f178`, `tests/offline/replay-interleaved.test.ts`
+**Found:**
+- **AC-2 holds for honest offline data.** Out-of-order sync onto the server, with batches reversed or split and successors arriving first, gives byte-identical projections, journal, Z-reports and export XML. Each of these matches an all-online run of the same sales, and every sync order gives the same result.
+- **The counter.** Sync never lowers it (`GREATEST`). A rebuild sets it to `max(nr)+1`.
+- **Chain arrival.** Replay accepts a chain successor before its predecessor. The chain shows orphans until the predecessor arrives, and nothing on ingest checks this: J-68 is not built.
+- **Hazard: a correction numbered below its original.** This is reachable when numbers are reused. Example: correction nr 9 for original nr 11. `recordCorrection` accepts it, and so does a two-batch sync. A **rebuild refuses it** (`correction-precedes-its-original`). A server that accepted it by sync could then not be rebuilt from its own journal, which breaks AC-2.
+**Decided:** these are design invariants for any future lease/sync build unit. Nothing is built now.
+1. **Corrections are numbered from the top** (J-65), never from a lease or refill.
+2. **The server's sync ingest (J-68) must refuse** anything a rebuild would refuse: correction-before-original, plus chain orphans that are not later resolved. In other words, ingest and rebuild must agree.
+
+This is further evidence on B-saft-4. Refilling reused numbers is what makes the hazard reachable.
+**Because:** this is spike evidence. A journal that cannot be replayed defeats AC-2, the integrity guarantee item 2b built.
+**Alternative not taken:** making rebuild accept it. That would weaken AC-2's ordering rule.
+**Reversal cost:** none; this is a record only.
+**Confidence:** high. It is shown on real `recordCorrection`, `replayEvents` and rebuild.
+
+## D-324 · Correction to D-323: the correction-below-original hazard needs any non-top correction number (lease or refill) — evidence for J-65/J-68, not for B-saft-4
+**Date:** 2026-10-10 · **Phase:** spike SP-3 review (lane `saft`) · **Source:** SP-3 code review on `969f178`, finding 1
+**Decided:** D-323 is corrected here and not edited, because the log is append-only.
+- **What triggers the hazard.** It arises whenever a correction takes **any number that is not from the top of the series**. A correction drawn from an outstanding lease does it with no refill at all. Example: B holds 8–10, C sells 11, and B corrects 11 using 9.
+- **What the spike showed.** The test scripted the number directly, with no refill.
+- **So D-323 overstated it in two places.** "Reachable when numbers are reused" is wrong, and so is "refilling is what makes the hazard reachable … evidence on B-saft-4".
+- **What it is evidence for.** It supports **J-65** (corrections numbered from the top only) and **J-68** (sync ingest must refuse what a rebuild refuses). It is **not** evidence on the S-1 reuse question.
+- **What stands from D-323.** Its two invariants are unchanged.
+- **Separately,** offline corrections are already blocked by D-107 until manager authority exists.
+- **STATUS.** B-saft-4's "third finding" line, which the lead added under D-323, is removed.
+**Because:** the S-1 evidence going to the human must not be inflated.
+**Reversal cost:** none. **Confidence:** high.
+
+## D-234 · saft spikes SP-1 + SP-2 integrate (tests only); the offline tamper blind spot goes to the human as S-1
+**Date:** 2026-10-10 · **Phase:** integration (R-5, R-4a) + escalation · **Source:** saft READY entries; D-318…D-321; B-saft-4
+**Decided:** Integrate `lane/saft-sp1` @ `a94b41a` and `lane/saft-sp2` @ `a14d922` (SP-2 is built on SP-1): four files under
+`tests/offline/`, no product code, migration or contract — each reviewed (diff-only fix passes) and verifier-PASS in-lane.
+Local gate on the integration head; **PG17-unproven** (SP-2 skips on the PG leg by design). The spikes' finding is
+load-bearing and is recorded in CLAUDE.md: with number reuse, a till's last offline sales can be hidden undetectably — when the
+till rewinds its own chain or when the server signs that register's later sales (D-320 as corrected by D-321). The lane's S-1 question B-saft-4 (may an offline till return unused
+numbers for reuse?) is relayed to the human; no lease/sync build unit starts before the answer.
+**Because:** the spikes are evidence for a human S-1 decision, and evidence belongs on `main` where the decision is read.
+**Alternative not taken:** holding the spikes until the answer.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-235 · Human answers saft B-saft-4 (S-1, 2026-10-11): no offline number reuse; single-register offline first
+**Date:** 2026-10-11 · **Phase:** escalation (S-1) · **Source:** the human, via the driver's question
+**Decided (human):** option **(b) + (c)** — an offline till never returns unused receipt numbers: at sync it consumes
+them as signed void transactions in its own chain, so nothing returned has to be trusted; single-register offline (the
+till owns the counter, no lease) ships first. If the Danish advisor rejects void blocks (S5-25), the question returns
+to the human (fallback (a) needs a till-signed return statement, a server lease ledger and Z cross-checks).
+**Note:** the question as put named only the till-rewind precondition; the server-signing precondition (D-321) also
+depends on reuse, so the answer closes both.
+**Reversal cost:** n/a (human decision). **Confidence:** n/a.
