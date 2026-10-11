@@ -30,9 +30,11 @@
  *     unique constraint would fire first (the duplicate-`nr` key or the segment key). Checked first because
  *     it is the two-writer fork, the most specific diagnosis when the server has also moved the tip.
  *     **`SYNC_ALREADY_APPLIED`**: **the whole batch is already applied** — every event in it, transaction or
- *     not, is on the server and IDENTICAL there (`event_type`, `payload` by jsonb equality, `occurred_at`,
- *     `cash_register_id`), and every transaction is held under its own `nr` with an identical `event_id` and
- *     signature: a re-send after a lost acknowledgement. Still thrown, so it fails closed; **it is safe to
+ *     not, is on the server and IDENTICAL there in every stored column the batch row carries — `company_id`,
+ *     `location_id`, `cash_register_id`, `employee_id`, `event_type`, `occurred_at`, `payload` (jsonb
+ *     equality), `schema_version`, `saft_predefined_basic_id`, `saft_event_type` — except `recorded_at`, the
+ *     server's own receipt stamp (replay writes `now()`; no caller may supply it, `repository.ts`) — and every
+ *     transaction is held under its own `nr` with an identical `event_id` and signature: a re-send after a lost acknowledgement. Still thrown, so it fails closed; **it is safe to
  *     treat as an acknowledgement**, because nothing in the batch is new or different. Anything short of that
  *     in a batch whose transactions collide — a new transaction, a new or altered non-transaction event, a
  *     transaction whose content differs under the same signature — is `SYNC_NR_TAKEN` (subject: the lowest
@@ -223,7 +225,7 @@ async function readTakenNrs(db: Db, companyId: string, nrs: readonly string[]): 
 
 interface EventSameness {
   readonly event_id: string;
-  /** The server's row equals the batch's on event_type, payload (jsonb), occurred_at and cash_register_id. */
+  /** The server's row equals the batch's on every stored column but `recorded_at` (see the module head). */
   readonly same: boolean;
 }
 
@@ -241,18 +243,31 @@ async function readEventSameness(
   const params: unknown[] = [companyId];
   const rows = events.map((e) => {
     const base = params.length;
-    params.push(e.event_id, e.event_type, JSON.stringify(e.payload ?? null), e.occurred_at, e.cash_register_id);
+    params.push(
+      e.event_id, e.event_type, JSON.stringify(e.payload ?? null), e.occurred_at, e.cash_register_id,
+      e.company_id, e.location_id, e.employee_id, e.schema_version, e.saft_predefined_basic_id, e.saft_event_type,
+    );
     const n = (i: number): string => `$${String(base + i)}`;
-    return `(${n(1)}::uuid, ${n(2)}::text, ${n(3)}::jsonb, ${n(4)}::timestamptz, ${n(5)}::uuid)`;
+    return (
+      `(${n(1)}::uuid, ${n(2)}::text, ${n(3)}::jsonb, ${n(4)}::timestamptz, ${n(5)}::uuid, ` +
+      `${n(6)}::uuid, ${n(7)}::uuid, ${n(8)}::uuid, ${n(9)}::integer, ${n(10)}::text, ${n(11)}::text)`
+    );
   });
   const found = await db.query<EventSameness>(
     `SELECT e.event_id,
             (e.event_type::text = v.event_type
              AND e.payload = v.payload
              AND e.occurred_at = v.occurred_at
-             AND e.cash_register_id IS NOT DISTINCT FROM v.cash_register_id) AS same
+             AND e.cash_register_id IS NOT DISTINCT FROM v.cash_register_id
+             AND e.company_id = v.company_id
+             AND e.location_id IS NOT DISTINCT FROM v.location_id
+             AND e.employee_id IS NOT DISTINCT FROM v.employee_id
+             AND e.schema_version = v.schema_version
+             AND e.saft_predefined_basic_id IS NOT DISTINCT FROM v.saft_predefined_basic_id
+             AND e.saft_event_type = v.saft_event_type) AS same
        FROM journal_event e
-       JOIN (VALUES ${rows.join(', ')}) AS v (event_id, event_type, payload, occurred_at, cash_register_id)
+       JOIN (VALUES ${rows.join(', ')}) AS v (event_id, event_type, payload, occurred_at, cash_register_id,
+             company_id, location_id, employee_id, schema_version, saft_predefined_basic_id, saft_event_type)
          ON e.event_id = v.event_id
       WHERE e.company_id = $1`,
     params,

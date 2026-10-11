@@ -275,6 +275,8 @@ export async function buildFixtures(options: { readonly withVerifyOnly: boolean 
   F['appliedPlusNewEvent'] = { server: applied, events: [...honest, started], expected: 'SYNC_NR_TAKEN', subject: onA(4) };
   // (b) re-sent with that non-transaction event's payload altered (same event_id).
   F['appliedEventAltered'] = { server: withEvent, events: [...honest, { ...started, payload: { note: 'ALTERED' } }], expected: 'SYNC_NR_TAKEN', subject: onA(4) };
+  // (d) the same non-transaction event with only employee_id altered (to NULL; the column is nullable).
+  F['appliedEventEmployeeAltered'] = { server: withEvent, events: [...honest, { ...started, employee_id: started.employee_id === null ? ID.employee : null }], expected: 'SYNC_NR_TAKEN', subject: onA(4) };
   // (c) a transaction with the same signature but an altered payload (an unsigned field: the receipt digest).
   const nine = honest.find((e) => nrOf(e) === 9)!;
   const nineAltered = { ...nine, payload: { ...(nine.payload as Record<string, unknown>), receiptDigest: 'f'.repeat(64) } } as JournalEventRow;

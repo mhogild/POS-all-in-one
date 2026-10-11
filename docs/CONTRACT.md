@@ -322,7 +322,9 @@ Promise<SyncBatchAccepted>`, `SyncBatch` (`{ companyId, events: readonly Journal
   register: an orphan is refused. Only the register's single open chain segment may be extended, and `nr` must
   exceed the register's highest `nr` on the server across all its segments.
 - `SYNC_ALREADY_APPLIED`: the whole batch is already applied — every event, transaction or not, is on the
-  server and identical there (`event_type`, `payload` by jsonb equality, `occurred_at`, `cash_register_id`),
+  server and identical there in every stored column but `recorded_at` (the server's own stamp): `company_id`,
+  `location_id`, `cash_register_id`, `employee_id`, `event_type`, `occurred_at`, `payload` (jsonb equality),
+  `schema_version`, `saft_predefined_basic_id`, `saft_event_type`;
   each transaction under its own `nr` with an identical `event_id` and signature; safe to treat as an
   acknowledgement. Still thrown. A partial overlap (some applied, some new), an altered event, and any other
   collision are `SYNC_NR_TAKEN`: the till re-sends from the server's tip.
