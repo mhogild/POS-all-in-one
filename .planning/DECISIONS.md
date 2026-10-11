@@ -5690,3 +5690,11 @@ gate on the integration head; **PG17-unproven**.
 **Because:** a stuck register is worse than an in-memory reset after a recorded sale; changing a frozen contract for a receipt-read failure is not worth it; the double-charge risk only exists with a real terminal.
 **Alternative not taken:** a new `recorded` order status in `TillApi` (contract change across U-K4a/b/U-K5b).
 **Reversal cost:** Low. **Confidence:** Medium-high.
+
+## D-435 · Heavy core test files: pre-existing memory growth on `main`; U-K6 runs them once with a high cap when the machine is quiet
+
+**Date:** 2026-10-11 · **Phase:** lane checkout · build U-K6 · **Source:** U-K6 D-433 re-run + lane-lead baseline on `main`
+**Decided:** Baseline: `tests/core/finalise.test.ts` on `main`'s code (the `lane/checkout` worktree, = main 17ac581 + planning docs) passed 4 GB private memory (worker ~4.1 GB) before being killed — the growth is pre-existing, not caused by U-K6 (on U-K6 the same file was at ~2.9 GB when cut at 3 GB). Five U-K6-relevant files (core/finalise, finalise-ingress, finalise-signing-key, correction, offline/replay-interleaved) are run once more on `lane/checkout-k6`, one at a time, only when free memory ≥ 7 GB and no checkout test runs, with a 5.5 GB worker cap. Whatever cannot complete stays **unproven** and is named on the READY line; the driver's integration gate (or CI when billing returns) is then where they run. The memory growth itself goes to the driver as a pre-existing defect (likely PGlite instances not closed per test).
+**Because:** U-K6 changes `finaliseSale` ingress; these files are its regression net, but a cap below their normal footprint on `main` cannot prove anything.
+**Alternative not taken:** blocking U-K6 until the leak is fixed (not this lane's file); calling them passed (they never ran).
+**Reversal cost:** Low. **Confidence:** Medium.

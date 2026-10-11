@@ -61,7 +61,11 @@
 - **Item 10 (card terminal) must know D-434 (C):** a post-commit non-Finalise error leaves the order unrecorded and a
   retry calls the payment port again; harmless for the manual card port, a double-charge risk for a real terminal —
   make that port idempotent on `saleEventId`. Propose a BACKLOG line for item 10.
-- **Possible leak in an existing test:** `tests/core/correction-refusals.test.ts` (not touched by this lane) peaks at
+- **Pre-existing test memory growth (D-435):** `tests/core/finalise.test.ts` on `main`'s own code exceeds 4 GB private
+  memory when run alone with `--maxWorkers=1` (lane-lead baseline, 2026-10-11); finalise-ingress, finalise-signing-key,
+  correction, offline/replay-interleaved behave the same (~2.9–3.1 GB at a 3 GB cut). Memory climbs through each file —
+  probably PGlite instances not closed between tests. These files can't run on this machine while other lanes test.
+  Earlier note: `tests/core/correction-refusals.test.ts` (not touched by this lane) peaks at
   ~3.6 GB when run alone with `--maxWorkers=1` (U-K3b coder, 2026-10-11); `tests/core` as a directory reached ~3.5 GB.
   Likely PGlite instances not closed between tests. Worth a look before the machine runs several lanes' suites at once.
 - ~~CONTRACT § collision~~ resolved: U-K3a took §7.15 at batch-6; U-K6 renumbers to §7.16 / contract 1.17.0.
