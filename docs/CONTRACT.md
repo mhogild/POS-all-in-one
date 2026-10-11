@@ -310,7 +310,7 @@ two names — today tests only; nothing under `src/` writes `employee`.
   `finaliseSale` is unchanged (attribution checks are S-U2).
 
 **Changed in 1.16.0** (item 4, lane `checkout` unit U-K6 — migration **`0010`**, payload **version 2**;
-`.planning/checkout/PLAN.md` §3 U-K6, SPEC AC-13; D-161, D-407, D-414). Full text: **§7.x (number at merge)**.
+`.planning/checkout/PLAN.md` §3 U-K6, SPEC AC-13; D-161, D-407, D-414). Full text: **§7.15**.
 - **Schema (`0010`).** `transaction_line.art_group_id` (`text`, nullable, `CHECK ~ '^G[0-9a-f]{32}$'`, SAF-T
   `ctLine/artGroupID`, a pointer to `basics` type 04) and `transaction_line.ppu` (`numeric(24,6)`, nullable,
   `CHECK >= 0`, SAF-T `ctLine/ppu`). No backfill: every line written before `0010` keeps NULL. Grants unchanged
@@ -323,7 +323,11 @@ two names — today tests only; nothing under `src/` writes `employee`.
   was 1) and `TransactionPayloadCoreV1.schemaVersion` is the literal `1`.
 - **`src/core/finalise.ts`.** `FinaliseLineInput` gains optional `artGroupId` and `ppu` (`string | null`);
   a malformed value is refused at I-2 (`art-group-id-shape`, or `quantity-shape` for `ppu`) before a number
-  is drawn. `FinalisationResult.payload` is a `TransactionPayload` (v2 when written by this call; on the I-4
+  is drawn. `quantity-shape` now also refuses a `qnt` or `ppu` with more than 18 digits before the point
+  (`numeric(24,6)`'s limit). New code **`ppu-mismatch`**: a stated `ppu` without a `qnt`, or one where
+  `ppu × qnt ≠ lineAmntIn` exactly (bigint micros, DKK minor unit 1/100; D-430). New code
+  **`schema-version-mismatch`** (`FinaliseError` on the I-4 retry read-back, `ReplayError` in replay):
+  a `journal_event` row whose `schema_version` differs from its payload's `schemaVersion`. `FinalisationResult.payload` is a `TransactionPayload` (v2 when written by this call; on the I-4
   retry path, whatever version the journal holds). `AcceptedLine` gains `artGroupId` and `ppu`.
 - **`src/journal/repository.ts`.** `TransactionLineInput` gains optional `artGroupId`, `ppu`;
   `TransactionLineRow` gains `art_group_id`, `ppu`.
@@ -427,7 +431,7 @@ adds no table. Its own header states each change and why; the columns it introdu
 | `consecutive_number_counter` | `company_id` **PK**, `next_value` | AC-5, P-D6 |
 | `journal_event` | `event_id` **PK**, dimensions, `event_type`, `occurred_at`, `recorded_at`, `payload`, `schema_version`, the two SAF-T code columns; **`0008`**: `saft_event_type` **NOT NULL** (1.11.0) | AC-1, AC-2, J-01 |
 | `journal_transaction` | `event_id` (**§3.4**), the transaction, and its whole signature trail; **`0002`**: `saft_predefined_basic_id` (the `basicType` 11 companion to `trans_type`), `receipt_renderer_version` (**§3.7**), `training_id` retyped to `boolean NOT NULL`, and a length bound on `trans_type` | AC-3, AC-5, AC-6, AC-8, AC-13, AC-15, J-04, J-05, J-08–J-11, J-17 |
-| `transaction_line` | line amounts, `amnt_tp`, `art_id`, `qnt`, **`tax_rule` as applied, on the line**; **`0002`**: `description` (**§3.5–§3.6**); **`0010`**: `art_group_id`, `ppu` (nullable — SAF-T `artGroupID`/`ppu`, 1.16.0, §7.x) | AC-3, C7, R-10, R-03, J-02, `ctLine` |
+| `transaction_line` | line amounts, `amnt_tp`, `art_id`, `qnt`, **`tax_rule` as applied, on the line**; **`0002`**: `description` (**§3.5–§3.6**); **`0010`**: `art_group_id`, `ppu` (nullable — SAF-T `artGroupID`/`ppu`, 1.16.0, §7.15) | AC-3, C7, R-10, R-03, J-02, `ctLine` |
 | `transaction_payment` | `payment_type` (a **pointer**, not a code — §4.2), `saft_predefined_basic_id`, `amount_minor`, `emp_id`, `cur_code`, `exch_rt`, `digital_payment_ref`; **`0002`**: `nr` + `UNIQUE (transaction_id, nr)` — the replay conflict key | J-18, J-21, X-04, AC-2 |
 | `rendered_receipt` | `bytes`, `content_type`, `renderer_version` | AC-15, D3, T-05 |
 | `proj_register_day_totals`, `proj_tender_totals`, `proj_seller_totals` | **derived only** | AC-2, J-21, J-25 |
@@ -1051,7 +1055,7 @@ receipt's VAT silently (F-A).
 > 2**, never an edit to version 1 — the events carrying version 1 are append-only and must keep
 > meaning what they meant in year five. Same rule as `tax_rule` v1, for the same reason.
 >
-> **Version 2 exists since 1.16.0** (U-K6, **§7.x (number at merge)**): version 1 plus two optional line
+> **Version 2 exists since 1.16.0** (U-K6, **§7.15**): version 1 plus two optional line
 > keys. Version 1 is still read, validated and replayed unchanged; it is no longer written.
 
 **U-4b's own narrowing, stated as one.** Line and tender `nr` must be exactly `'1'…'n'` — canonical,
@@ -1566,7 +1570,7 @@ correction) while not counting it could over-refund an original permanently.
 > (manager PIN). Until item 5 lands, `recordCorrection` must not be exposed through any route —
 > doing so is an ESCALATION S-1 stop (D-107).
 
-### 7.x (number at merge) The `sale.finalised` payload — **version 2** (added in 1.16.0, U-K6) — AC-13
+### 7.15 The `sale.finalised` payload — **version 2** (added in 1.16.0, U-K6) — AC-13
 
 Version 2 is §7.7's version 1 **plus exactly two OPTIONAL keys on each line**, and nothing else:
 
@@ -1577,8 +1581,15 @@ Version 2 is §7.7's version 1 **plus exactly two OPTIONAL keys on each line**, 
 
 - **Written:** `finaliseSale` and `recordTransaction` write version 2 (`journal_event.schema_version = 2`),
   with each key present only when the caller stated it — §7.7's one spelling of absence holds. Each value is
-  written to its `0010` column from the **validated payload**, so payload and column cannot disagree.
+  written to its `0010` column from the **validated payload**, so payload and column are numerically equal.
   A correction's lines state neither key today (U-4d is untouched), so `0010`'s columns are NULL on them.
+- **Refused at I-2, before a number is drawn** (D-430): `ppu` stated without `qnt`, or
+  `ppu × qnt ≠ lineAmntIn` exactly — **`ppu-mismatch`**. Checked in bigint micros:
+  `micros(ppu) × micros(qnt) = lineAmntInMinor × 10^10` (`ppu` in major units, DKK minor unit 1/100). A `qnt`
+  or `ppu` with more than 18 digits before the point is `quantity-shape` (`numeric(24,6)` holds 18).
+- **Version agreement** (D-430): replay (`ReplayError`) and the I-4 retry read-back (`FinaliseError`) refuse
+  a row whose `journal_event.schema_version` is not its payload's `schemaVersion` —
+  **`schema-version-mismatch`**.
 - **Read:** `assertTransactionPayload` reads versions 1 and 2; replay (§7.13) reads both and writes a v1
   line's two columns as NULL. Version 1 **refuses** both new keys (it is closed); version 2 refuses any third.
   `assertTransactionPayloadV1` reads version 1 only.

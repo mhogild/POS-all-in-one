@@ -287,6 +287,16 @@ function prepare(companyId: string, events: readonly JournalEventRow[]): Prepare
     // Either version (U-K6): a stream written before payload v2 holds v1 events, and they replay
     // unchanged — v1 lines simply carry no `artGroupId`/`ppu`, so `0010`'s columns stay NULL.
     const payload = assertTransactionPayload(event.payload, `event ${event.event_id} payload`);
+    if (payload.schemaVersion !== event.schema_version) {
+      // D-430 (6): the row's version and the payload's are written together and must agree. A row
+      // labelled one version over a payload of another is not something this store writes, and
+      // replaying it would put the disagreement into a second store verbatim.
+      throw new ReplayError(
+        'schema-version-mismatch',
+        `event ${event.event_id} has journal_event.schema_version ${String(event.schema_version)} ` +
+          `but its payload says schemaVersion ${String(payload.schemaVersion)}.`,
+      );
+    }
     if (payload.eventId !== event.event_id) {
       throw new ReplayError(
         'payload-names-another-event',

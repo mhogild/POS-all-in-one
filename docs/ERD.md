@@ -247,7 +247,7 @@ is M 1..1). The migration refuses a journal that already holds a NULL there and 
 no foreign key. It adds two **nullable** columns to `transaction_line`, with no backfill: `art_group_id`
 (`CHECK ~ '^G[0-9a-f]{32}$'`, mirroring `catalogue_category.art_group_id`; SAF-T `ctLine/artGroupID`, a pointer
 to a `basics` type 04 row, D-161) and `ppu` (`numeric(24,6)`, `CHECK >= 0`; SAF-T `ctLine/ppu`, the
-VAT-inclusive unit price as sold, D-414). Payload version 2 carries both (`docs/CONTRACT.md` 1.15.0). Grants are
+VAT-inclusive unit price as sold, D-414). Payload version 2 carries both (`docs/CONTRACT.md` 1.16.0). Grants are
 table-level, so `0004` needed no change. Proved in `tests/core/payload-v2.test.ts`.
 
 ---

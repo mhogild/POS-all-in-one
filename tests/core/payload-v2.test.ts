@@ -35,11 +35,12 @@ import {
 import { FinaliseError, finaliseSale, type FinaliseSaleInput } from '../../src/core/finalise';
 import { projectionDump } from '../../src/core/projections';
 import { receiptSourceFromPayload } from '../../src/core/receipt-source';
-import { readReplayStream, replayEvents } from '../../src/core/replay';
+import { readReplayStream, ReplayError, replayEvents } from '../../src/core/replay';
 import type { Db, DbDriver } from '../../src/db/port';
 import { readTransactionLines, type JournalEventRow } from '../../src/journal/repository';
 import { RENDERER_VERSION, render } from '../../src/receipt/render';
 import { closeTestHandles, freshTestDb } from '../support/db-handles';
+import { asOwnerWithJournalTriggersDisabled } from '../support/journal-tamper';
 import { aSale, closeAll, deps, eventId, ID, LEG, migratedDb, STANDARD_RATE } from './finalise-fixture';
 
 afterAll(async () => {
@@ -153,6 +154,97 @@ describe(`U-K6 · payload v2 (${LEG})`, () => {
     const rows = await db.query<{ n: bigint }>('SELECT count(*) AS n FROM journal_event');
     expect(rows[0]?.n).toBe(0n);
     expect((await finaliseSale(db, deps(), base)).nr).toBe('1');
+  });
+
+  it('ppu-times-qnt-is-held-exactly-in-core (D-430)', async () => {
+    const db = await migratedDb();
+    const base = aV2Sale();
+    const withLine0 = (patch: Record<string, unknown>): FinaliseSaleInput => ({
+      ...base,
+      lines: [{ ...base.lines[0]!, ...patch }, base.lines[1]!],
+    });
+
+    // One øre off: 50,005 kr × 2 = 100,01 kr against a line of 100,00 kr.
+    await expect(finaliseSale(db, deps(), withLine0({ ppu: '50.005000' }))).rejects.toMatchObject({
+      name: 'FinaliseError',
+      code: 'ppu-mismatch',
+    });
+    // A whole-øre ppu one øre off, the other way: 49,99 kr × 2 = 99,98 kr.
+    await expect(finaliseSale(db, deps(), withLine0({ ppu: '49.990000' }))).rejects.toMatchObject({
+      code: 'ppu-mismatch',
+    });
+    // A stated ppu with no qnt has nothing to multiply.
+    await expect(finaliseSale(db, deps(), withLine0({ qnt: null }))).rejects.toMatchObject({
+      code: 'ppu-mismatch',
+    });
+    // Nothing was journalled, and no number was burnt.
+    const rows = await db.query<{ n: bigint }>('SELECT count(*) AS n FROM journal_event');
+    expect(rows[0]?.n).toBe(0n);
+
+    // The constant: 200 kr × 0,5 = 100,00 kr = 10 000 øre (major × 10^12 micros² = minor × 10^10).
+    const half = await finaliseSale(db, deps(), withLine0({ qnt: '0.5', ppu: '200' }));
+    expect(half.nr).toBe('1');
+    // ppu without the six-decimal padding is the same number, and the shared parser says so.
+    expect(await lineColumns(db, half.transactionId)).toEqual([
+      ['1', GROUP, '200.000000'],
+      ['2', null, '12.500000'],
+    ]);
+  });
+
+  it('ingress-caps-qnt-and-ppu-at-18-integer-digits (numeric(24,6))', async () => {
+    const db = await migratedDb();
+    const base = aV2Sale();
+    const withLine0 = (patch: Record<string, unknown>): FinaliseSaleInput => ({
+      ...base,
+      lines: [{ ...base.lines[0]!, ...patch }, base.lines[1]!],
+    });
+    const nineteen = '1'.repeat(19);
+    for (const patch of [{ qnt: nineteen }, { ppu: nineteen }, { ppu: `${nineteen}.5` }]) {
+      await expect(finaliseSale(db, deps(), withLine0(patch)), JSON.stringify(patch)).rejects.toMatchObject({
+        name: 'FinaliseError',
+        code: 'quantity-shape',
+      });
+    }
+    // Eighteen digits is the column's own limit, so it passes the shape check (and then fails the
+    // arithmetic, which is the next gate) — the cap is not tighter than the column.
+    await expect(finaliseSale(db, deps(), withLine0({ qnt: '1'.repeat(18) }))).rejects.toMatchObject({
+      code: 'ppu-mismatch',
+    });
+    const rows = await db.query<{ n: bigint }>('SELECT count(*) AS n FROM journal_event');
+    expect(rows[0]?.n).toBe(0n);
+    expect((await finaliseSale(db, deps(), base)).nr).toBe('1');
+  });
+
+  it('the I-4 read-back refuses a row whose schema_version is not its payload’s (D-430)', async () => {
+    const db = await migratedDb();
+    const sale = aV2Sale();
+    const first = await finaliseSale(db, deps(), sale);
+    // A retry before the tamper is the recorded one…
+    expect((await finaliseSale(db, deps(), sale)).replayed).toBe(true);
+
+    await asOwnerWithJournalTriggersDisabled(db, 'journal_event', (owner) =>
+      owner.query('UPDATE journal_event SET schema_version = 1 WHERE event_id = $1', [first.eventId]),
+    );
+    // …and after it, the disagreement is refused rather than handed back as `replayed: true`.
+    await expect(finaliseSale(db, deps(), sale)).rejects.toMatchObject({
+      name: 'FinaliseError',
+      code: 'schema-version-mismatch',
+    });
+  });
+
+  it('replay refuses a row whose schema_version is not its payload’s (D-430)', async () => {
+    const db = await migratedDb();
+    await finaliseSale(db, deps(), aV2Sale());
+    const recorded = await readReplayStream(db, ID.company);
+    // A v2 payload under a row labelled 1 — the relabelling the AC-13 test below does, done halfway.
+    const stream = recorded.map((event) => ({ ...event, schema_version: 1 }));
+
+    const { app: target } = await freshTestDb();
+    const refused = replayEvents(target, ID.company, stream);
+    await expect(refused).rejects.toBeInstanceOf(ReplayError);
+    await expect(refused).rejects.toMatchObject({ code: 'schema-version-mismatch' });
+    const rows = await target.query<{ n: bigint }>('SELECT count(*) AS n FROM journal_event');
+    expect(rows[0]?.n).toBe(0n);
   });
 
   it('the-validator-closes-v1-and-admits-exactly-two-keys-in-v2', async () => {

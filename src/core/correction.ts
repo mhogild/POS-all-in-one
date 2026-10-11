@@ -90,6 +90,7 @@ import type { Db, DbDriver } from '../db/port';
 import { readTransactionById, readTransactionLines } from '../journal/repository';
 import {
   acceptRecordedLine,
+  amount6Micros,
   assertUuid,
   claimCorrectionKindIssuer,
   QUANTITY_TEXT,
@@ -739,8 +740,7 @@ function quantityMicros(text: string): bigint {
       `is ${JSON.stringify(text)}; expected Amount6decimals.`,
     );
   }
-  const [whole, fraction = ''] = text.split('.');
-  return BigInt(whole!) * 1_000_000n + BigInt(fraction.padEnd(6, '0'));
+  return amount6Micros(text);
 }
 
 function formatMicros(micros: bigint): string {
