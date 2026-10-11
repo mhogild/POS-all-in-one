@@ -3,9 +3,9 @@
 **Item 4 — order entry & checkout.** Branch `lane/checkout` off `main` `ae2360f`. Decision IDs D-400…D-449.
 
 ## Now
-- 2026-10-11 — resumed after the driver's restart (human's local settings). `main` 66f48b5 merged into `lane/checkout`,
-  `-k3a` (5b77ab2), `-k4b` (bb9a46e), `-k6` (42dd08b); it adds only `tests/offline/**` + `CLAUDE.md`, so no re-pass of
-  any gate. Decisions D-400…D-430.
+- 2026-10-11 — resumed after the second driver restart. origin/main still 66f48b5 (batch-6 not yet pushed); all open
+  branches already contain it; worktrees clean. Running: (1) U-K4b double-tap fix (frontend), (2) U-K3b code review,
+  (3) U-K6 renumber §7.16 / 1.17.0 + per-file test runs. Test runs serialize (one lane process, per file, 1 worker).
 - **U-K3a**: merged to `main` (batch-6, its section = CONTRACT **§7.15**, contract 1.16.0).
 - **U-K3b** (finalise/receipt/AC-7): **built**, `lane/checkout-k3b` @ **490fb36** (from U-K3a head; worktree
   `checkout-k3b`; +647/−21). `service.ts` finalise/next/receipt + tests finalise 10, receipt 3, boundary 12 (AC-10 AST +
