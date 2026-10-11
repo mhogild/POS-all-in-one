@@ -167,7 +167,8 @@ rather than joining (and changing the mode of) the caller's transaction. Its par
 `src/export/`; everything else there is internal. Production composition today returns gaps only:
 no real SAF-T file can be produced before item 16's schema units and the S-5 answers land (D-109).
 `productionMasterData` also reads the company's catalogue articles through the catalogue barrel's
-`listArticles` (item 16 A-U-1, D-309), so the export depends on `src/catalogue/`.
+`listArticles` (item 16 A-U-1, D-309), so the export depends on `src/catalogue/`. It also reads the company's employees
+(`emp_id`, `first_name`, `sur_name`, `created_at` only) from `employee` (lane saft S-U-5; see the entry below).
 
 **Changed in 1.10.0** (item 16, SAF-T writer, build unit S-U-A — migration `0006`; plan
 `.planning/saft-export/PLAN.md` §6.1; decisions D-302…D-306). **⚠️ Breaking for callers of
@@ -308,6 +309,30 @@ two names — today tests only; nothing under `src/` writes `employee`.
 - **Not in this version.** No `src/` code reads or writes the new columns (the in-process staff API is
   S-U1b; the export's reader is lane saft S-U-5, so SAF-T export gap F-6 stays). No route, UI or CLI.
   `finaliseSale` is unchanged (attribution checks are S-U2).
+
+**Changed in 1.16.0** (item 16, SAF-T writer, lane saft unit S-U-5 — no
+migration, no signature change; plan `.planning/saft-export/PLAN.md` §6.5, J-71…J-77 and amendments SA-1…SA-7).
+**Behaviour change, not breaking:** `productionMasterData` now returns `employees` when the company has any.
+- **What it reads.** One SELECT of `emp_id`, `first_name`, `sur_name` and `created_at` from `employee` (§3),
+  scoped to the export's company, through `appendOnly`. It never selects `role`, `deactivated_at` or the
+  deprecated `name`. `pos_app` already holds SELECT on `employee` (`0004`), so no grant changes.
+- **What it emits.** `firstName`/`surName` are copied verbatim (no trim, no split, no fallback).
+  `dateOfEntry`/`timeOfEntry` are `created_at` rendered in Europe/Copenhagen (D-450), the same path as the
+  signed `transDate`. **No `employeeRole` is emitted** (J-74). Deactivated employees are included, because the
+  file must resolve every `empID` (J-75). Names have no history, so re-exporting an old window shows the
+  current name (advisor question S5-26).
+- **Which employees reach the file.** Only the ones referenced in the window (D-196, unchanged). The others are
+  in memory for one export but never in the XML.
+- **Gap F-6** is no longer reported for a referenced employee that has a row. It still fails closed for an
+  `empID` with no detail, for example an employee inserted between the master read and the snapshot. The
+  master data is read outside `exportSaft`'s `REPEATABLE READ` (SA-1).
+- **Personal data.** Employee names in a file are personal data. Before a real deployment onboards real
+  staff, the S-3 check (D-196) and D-462's retention/erasure question (S-5) must be answered (J-76). Until
+  then only TEST-ONLY data flows.
+
+**Also in 1.16.0** (item 4, lane checkout unit U-K3a, D-415 — no migration, no `src/core` change). New **§7.15
+Pre-finalisation event payloads v1**: the till's first production writers of `sale.started`, `sale.line_added` and
+`sale.discontinued`, each payload pinned by a strict assert in `src/checkout/events.ts`.
 
 **Changed in 1.17.0** (item 4, lane `checkout` unit U-K6 — migration **`0010`**, payload **version 2**;
 `.planning/checkout/PLAN.md` §3 U-K6, SPEC AC-13; D-161, D-407, D-414). Full text: **§7.16**.
@@ -1569,6 +1594,29 @@ correction) while not counting it could over-refund an original permanently.
 > with a `Db` and `FinaliseDeps` asks it to, within §7 R-11. Who may refund is **ROADMAP item 5**
 > (manager PIN). Until item 5 lands, `recordCorrection` must not be exposed through any route —
 > doing so is an ESCALATION S-1 stop (D-107).
+
+### 7.15 Pre-finalisation event payloads v1 (added in 1.16.0; item 4, U-K3a, D-415)
+
+The till's first production writers of three admitted event types (§4), pinned in
+`src/checkout/events.ts` with one strict assert per type (unknown key, missing key, or a number where text
+is required is refused). Every row: `schemaVersion` 1, `saft_event_type` = the event type verbatim,
+`saft_predefined_basic_id` NULL (item 16 maps the pointer to 13999), each event in its own transaction
+through `append`. Amounts are canonical base-10 **text** of minor units; `qnt` is `<q>.000000`.
+
+| Event | Written when | Payload |
+|---|---|---|
+| `sale.started` | the first `addLine` of an order | `{ orderId, saleEventId }` (the sale's `eventId`, = its `transId`, D-412) |
+| `sale.line_added` | every `addLine` | `orderId`, `orderLineId`, `productId`, `variantId`, `artId`, `description`, `qnt`, `unitPriceInclMinor`, `lineAmntInMinor`, `lineAmntExMinor`, `taxRule` (TaxRuleV1, verbatim: the rule the line is finalised with), `options[]` of `{ optionId, artId, description, deltaInclMinor, lineAmntInMinor, lineAmntExMinor }` (option lines reuse `taxRule`, D-157) |
+| `sale.discontinued` | `clear` on an order whose `sale.started` is in the journal | `{ orderId, orderLineCount (integer), totalInclMinor }` |
+
+`sale.line_added` carries the **full** snapshot (review F10): the events are permanent, so the journal is a
+superset of what a later edit leaves on the sale (J-02). Line updates and removals are **not** journalled
+(SPEC D-406, until SPEC Q4 is answered). `sale.started` names the sale's `eventId` (= `transId`); for a
+discontinued order that id is never used for a sale (`clear` mints fresh ids). Replay still writes
+`journal_transaction.started_at` NULL (§7.13) until a core change reads it (D-427). `journal_event.employee_id`
+is NULL until lane staff lands; each event is then SAF-T gap F-7 (COMPLIANCE-MAP J-07), pinned by the
+spike's hand-off test. Proven through replay and the SAF-T read path by spike S-K1
+(`tests/checkout/spike-prefinal-events.test.ts`). Contract version: 1.16.0 (driver, D-236).
 
 ### 7.16 The `sale.finalised` payload — **version 2** (added in 1.17.0, U-K6) — AC-13
 
