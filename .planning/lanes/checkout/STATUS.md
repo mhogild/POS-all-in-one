@@ -9,7 +9,7 @@
 - **U-K5a** (signer adapter + dev boot): coding on `lane/checkout-k5a` (from U-K3b 2eac18c); PLAN stop conditions 1–9
   are acceptance tests; dedicated security review after.
 - **U-K6** @ `33c90e0` (§7.16 / contract 1.17.0, migration 0010; batch-6 merged): review **PASS** (round PASS-with-fixes
-  → fixes f6ec2bf + renumber af14dc6 + merge → fix pass PASS; D-430) → **verifier running**. Tests: ~45 files pass incl.
+  → fixes f6ec2bf + renumber af14dc6 + merge → fix pass PASS; D-430) → **VERIFIED** → READY TO MERGE (below). Tests: ~45 files pass incl.
   core/{payload-v2,finalise-order,events,correction-kind-brand,correction-projections,correction-replay,…}; five heavy
   files (core/finalise, finalise-ingress, finalise-signing-key, correction, offline/replay-interleaved) **unproven** —
   pre-existing memory growth (main's finalise.test.ts > 4 GB, D-435); one high-cap attempt queued for when ≥ 7 GB free.
@@ -27,6 +27,29 @@
   run by the driver at integration until CI returns).
 
 ## READY TO MERGE
+- **U-K6 — `artGroupID` + `ppu` on `transaction_line`, sale payload v2 · INTEGRATES ALONE (migration + contract)** · branch
+  `lane/checkout-k6` @ **33c90e0** (merges `main` 17ac581) · planning branch `lane/checkout` (D-161, D-407, D-414, D-430,
+  D-433, D-435).
+  - Shared files: migration **0010**_transaction_line_art_group_ppu.sql (main ends at 0009); contract **1.17.0**, CONTRACT
+    **§7.16** (after U-K3a's §7.15) + changelog; `src/core/{events,finalise,replay,receipt-source,correction}.ts`,
+    `src/journal/repository.ts`, `src/contract/types.ts`, `docs/ERD.md`, `docs/SAFT-SUFFICIENCY.md` (ctLine rows 4/10),
+    `tests/db/{migrate,role-separation}.test.ts` (count 10); lane file `src/checkout/pricing.ts` (+`ppuText`). Renumber
+    at merge if main moved (R-2).
+  - Review: **PASS** — round PASS-with-fixes (ppu-mismatch, schema-version-mismatch, pins, 18-digit cap) → fixes f6ec2bf +
+    renumber af14dc6 + merge 33c90e0 → fix pass PASS.
+  - Verify: **VERIFIED** on PGlite: 0001…0010 migrate; new nullable columns + CHECKs; pos_app SELECT/INSERT only on
+    transaction_line; real sale → payload + schema_version 2, variant lines carry the product's art group, `ppu × qnt =
+    lineAmntIn` exactly on every line (option line: its delta, no art group — as PLAN intends), columns = payload;
+    receipt intact and byte-identical to the v1 rendering (RENDERER_VERSION unchanged); ppu-mismatch / ppu-without-qnt /
+    19-digit / bad art group refused before a number is drawn (counter + all tables unchanged); mixed v1/v2 + correction
+    stream replays byte-identically; v2 payload under schema_version 1 → schema-version-mismatch; correction writes v2
+    with NULL columns. (Finalise driven via `finaliseSale` directly — this branch predates U-K3b's service finalise.)
+  - Tests (per file, `--maxWorkers=1`): ~45 files pass (core payload-v2 11, finalise-order 10, events 8, correction-*
+    15, finalise-idempotency/-concurrency/-time; acceptance/replay 35; db/migrate 29, role-separation 109; checkout all;
+    export ×17; receipt ×4; compliance field-contract 75, saft-sufficiency 63). **Unproven: core/finalise,
+    finalise-ingress, finalise-signing-key, correction, offline/replay-interleaved** — pre-existing memory growth (main's
+    own finalise.test.ts > 4 GB, D-435); one high-cap attempt pending. **Driver: please run these five on a quiet
+    machine at integration.** tsc + lint clean. CI: none → **R-4a, PG17-unproven** (grants unproven on real Postgres).
 - **U-K3b — checkout service: finalise, next, receipt, AC-10 boundary scan** · branch `lane/checkout-k3b` @ **2eac18c**
   (U-K3a base, now on `main`, + merge of `main` 17ac581 + fixes) · planning branch `lane/checkout` (D-403, D-405, D-412,
   D-424, D-427, D-431, D-434).
