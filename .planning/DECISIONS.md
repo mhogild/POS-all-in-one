@@ -5596,3 +5596,27 @@ to the human (fallback (a) needs a till-signed return statement, a server lease 
 **Note:** the question as put named only the till-rewind precondition; the server-signing precondition (D-321) also
 depends on reuse, so the answer closes both.
 **Reversal cost:** n/a (human decision). **Confidence:** n/a.
+
+## D-331 · U-O1a design calls; review F-1: a batch could fork the chain across segments; a re-sent batch gets its own code
+**Date:** 2026-10-11 · **Phase:** build U-O1a (lane `saft`, item 13) · **Source:** `lane/saft-uo1a` `be4c784`. Code review: REQUEST-CHANGES (F-1 HIGH, F-2 MEDIUM, F-3/F-4/F-5 LOW).
+**Decided (the coder's calls, endorsed by the review and the lead):**
+1. **Refusals are thrown** (`SyncBatchRefusedError {code, subject: {cashRegisterId, nr}}`), not returned. If a caller forgets to check, replay still doesn't run.
+2. **Check order:** NR_TAKEN → NOT_ON_TIP → CHAIN_BROKEN → NR_NOT_INCREASING → CORRECTION_BELOW_ORIGINAL. NR_TAKEN goes first so a two-writer clash is reported as such.
+3. **The chain is followed by signature link from the server's tip**, which is the seed or the single unreferenced server row. Array order doesn't matter.
+4. **Fail closed** on an unknown or foreign segment, a register mismatch, or a server segment with several tips. All of these are SYNC_NOT_ON_TIP; no new code.
+6. **Replay's own refusals are not repeated.** `verifySyncBatch` runs before `replayEvents`, never instead of it.
+**Corrected by the lead after review:**
+- **(7) is wrong as built: F-1.** Rule (2) of D-330 is "along a **register's** chain", not per segment. Two things were missed:
+  - **Closed segments.** The verifier ignored `chain_segment.closed_at`, and replay doesn't check it either; only `finalise.ts:1366` does. So a batch could extend a closed segment's tip and fork the register's chain.
+  - **Re-seeded segments.** A re-seeded segment's first link could take any free `nr` below the register's high-water mark.
+
+  The fix: refuse any link onto a segment other than the register's single open one, and start the `nr` check at the register's server maximum across all its segments.
+- **(5) is refined.** A re-sent, already-applied event, with identical `event_id` and signature, gets its own code, **`SYNC_ALREADY_APPLIED`**. It is still thrown, so it still fails closed, and a future caller can treat it as an acknowledgement.
+  - Any other `nr` collision stays `SYNC_NR_TAKEN`.
+  - Without the split, a till retrying after a lost acknowledgement would look like a two-writer fork.
+- **The gap between check and replay** is acceptable while nothing calls this function. A future caller must run verify inside the same DB transaction as replay. The module comment and the CONTRACT entry say so.
+**Because:** F-1 is a real bypass of the fraud control U-O1a exists for.
+**Alternative not taken:**
+- Leaving the cross-segment check to U-O1b. It is structural and needs no trust decision.
+- Idempotent "ok" on a re-send. That would return success on a path a later caller might not expect, so it was rejected as less fail-closed.
+**Reversal cost:** low; nothing calls the function. **Confidence:** high.

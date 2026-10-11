@@ -7,10 +7,10 @@
 3. **SP-3: READY** (now `7da027c`: `68d4a4c` + a merge of `main`. The merge message says `2187b95`, but the commit actually merged `66f48b5`, which already includes SP-1/SP-2. See below.).
 4. **SP-5 void closure: READY** (`ea6b8fe`, D-328).
 5. **SP-6 single-register offline: READY** (`1652ef6`, D-329).
-6. **Next: U-O1a**, structural sync-ingest verification (D-330). **U-O1b** (signature trust) waits on **B-saft-5**. **U-O2**, till-owned CVR mode, is required before (c) ships.
+6. **U-O1a** (structural sync-ingest verification, D-330/D-331): built (`be4c784`). Review: REQUEST-CHANGES, F-1 cross-segment fork; fix pass running. **U-O1b** (signature trust) waits on **B-saft-5**. **U-O2**, till-owned CVR mode, is required before (c) ships.
 7. Spikes SP-1…SP-3 are done. **B-saft-4 answered 2026-10-11 (D-326): (b)+(c).** Next: PLAN §7 addendum — spikes SP-5 (void closure) and SP-6 (single-register offline across midnight), then build unit U-O1 (sync ingest verification, J-68). Invariants: D-319, D-323/D-324, D-325 (multi-register only).
 - **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. Once S-U-5 merges, production still returns only two gaps: `PAYMENT_PREDEFINED` (advisor, D-304) and `SOFTWARE_COMPANY_NAME` (the human).
-- **Decisions:** D-300…D-330 used. Next free is D-331.
+- **Decisions:** D-300…D-331 used. Next free is D-332.
 - **Offline (b)+(c) rests on two advisor answers:** S5-25 (void blocks) and S5-5 (voided transactions exported). **U-O1 will need a human S-2/S-1 answer at its start:** which certificate a register is trusted to sign with (RA-15). It is not raised yet; it gets raised when U-O1 starts.
 
 ## Done
