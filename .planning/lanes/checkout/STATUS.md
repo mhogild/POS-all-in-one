@@ -2,35 +2,17 @@
 
 **Item 4 — order entry & checkout.** Branch `lane/checkout` off `main` `ae2360f`. Decision IDs D-400…D-449.
 
-## Now — RESUME HERE (session restart requested by the driver, 2026-10-11)
-`main` d24d289 is merged into `lane/checkout`, `-k3a`, `-k4b`, `-k6`. Decisions D-400…D-430. Per-unit state and the
-exact next step:
-
-1. **U-K3a** (order session + pre-final events, `lane/checkout-k3a` @ **418085a**, worktree `checkout-k3a`):
-   review **PASS** (round PASS-with-fixes → fixes 61eae98 → diff pass PASS; rulings D-427). Tests 114/114
-   tests/checkout, tsc, lint. **Next: one verifier pass** (real PGlite smoke: build an order through the service,
-   check sale.started{orderId,saleEventId}/line_added/discontinued rows, caps, partial-failure, clear semantics, no
-   fixture employee) → then READY TO MERGE. Integrates after U-K2 (already on main). Touches docs/CONTRACT.md (§7.x
-   placeholder → number at merge).
-2. **U-K3b** (finalise/receipt/boundary scan/AC-7, PLAN §3): **not started.** Build from U-K3a's head in a new
-   worktree `checkout-k3b`. Carry: review nit — assert `sale.started.saleEventId` equals the finalised sale's
-   `eventId`; D-422 caps; tender pointers render as "Kontant (CASH)" on the receipt (existing renderer) — decide
-   whether the label should drop the pointer.
-3. **U-K4b** (tender/locked/receipt UI on the fake, `lane/checkout-k4b` @ **3844666**, worktree `checkout-k4b`):
-   review PASS-with-fixes (D-428, D-429); **fixes 1,3–9 landed in 3844666** (fb6fbe8..3844666; web vitest 37/37,
-   Playwright 10/10 both viewports, web + root tsc clean). **Next: diff-only review of fb6fbe8..3844666** (confirm
-   TEST-FIXTURE clerk, `VITE_TILL_TEST_SEAM` gating + build test, focus on lock/next, persistent live region,
-   "Kort afvist" honours `blocked`, comments, "SIGNATUR") → **one real-browser verifier pass** (D-388: cash with
-   rounding + change, manual card approve/decline, locked state, receipt, axe, both viewports) → READY.
-4. **U-K6** (artGroupID/ppu, payload v2, migration **0010**, contract **1.16.0**; `lane/checkout-k6` @ **33bd18e**,
-   worktree `checkout-k6`): review PASS-with-fixes (D-430). **Next: send fixes** — (1) `ppu-mismatch` in
-   `acceptRecordedLine` (bigint micros, require qnt when ppu set, CONTRACT + test); (2) `schema-version-mismatch` in
-   replay `prepare` + I-4 read-back + test; (4) stale pins: ERD 0010 note "1.15.0"→"1.16.0", CONTRACT :313/:1054/:1569
-   "§7.x"→**§7.15**; nits: ppu wording "numerically equal" (or require 6 decimals at ingress), cap integer part at 18
-   digits for ppu and qnt. Then diff-only review → verifier (v1/v2 replay + a real sale's ppu/artGroupID rows) →
-   READY, integrates **alone**.
-5. Then: U-K5a (signer + dev boot; PLAN conditions 1–9; dedicated security review) → U-K5b (HTTP, D-421; also delete
-   the `__TILL_FIXTURE__` seam; HTTP-retry dedup for line_added) → item-4 SUMMARY.
+## Now
+- 2026-10-11 — resumed after the driver's restart (human's local settings). `main` 66f48b5 merged into `lane/checkout`,
+  `-k3a` (5b77ab2), `-k4b` (bb9a46e), `-k6` (42dd08b); it adds only `tests/offline/**` + `CLAUDE.md`, so no re-pass of
+  any gate. Decisions D-400…D-430.
+- **U-K3a** (order session + pre-final events) @ 5b77ab2: review PASS — **verifier running**.
+- **U-K3b** (finalise/receipt/AC-7) : **coding** on `lane/checkout-k3b` (from U-K3a head, worktree `checkout-k3b`).
+- **U-K4b** (tender/locked/receipt UI on fake) @ bb9a46e: fixes 3844666 — **diff-only review running**, then one
+  real-browser verifier pass.
+- **U-K6** (artGroupID/ppu, payload v2, migration 0010, contract 1.16.0) @ 42dd08b: **review fixes being applied**
+  (D-430: ppu-mismatch, schema-version-mismatch, stale § pins → §7.15, 18-digit cap).
+- Next: U-K5a signer + dev boot (after U-K3b) → U-K5b HTTP (D-421) → item-4 SUMMARY.
 
 ## Done
 - **U-K1** pricing + line snapshot (pure) — `lane/checkout-k1` @ d1acfdd → `main` 81f9eba (D-230, PG17-unproven).
