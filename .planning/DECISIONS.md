@@ -5658,3 +5658,26 @@ gate on the integration head; **PG17-unproven**.
 **Because:** one integration cycle for three ready units; the contract texts are independent.
 **Alternative not taken:** two contract minors in two integrations.
 **Reversal cost:** cheap. **Confidence:** medium-high.
+
+## D-332 · U-O1a verifier PASS; F-a: `SYNC_ALREADY_APPLIED` narrowed to "the whole batch is already applied"; two residuals left to replay and U-O1b; fixtures forged in tests
+**Date:** 2026-10-11 · **Phase:** build U-O1a verify (lane `saft`) · **Source:** verifier on `lane/saft-uo1a` `66cd694`. It ran its own adversarial probe on real `finaliseSale`/`replayEvents` stores (PGlite; PG17-unproven).
+**Found:** the verifier refused every attack it tried:
+- a rewind;
+- a truncated tail;
+- a closed segment, alone or mixed with a valid link;
+- a re-seed below the high-water mark;
+- one honest and one dishonest register in a single batch;
+- a correction against another register's higher original;
+- a tampered re-send.
+
+The honest batch was accepted and replayed with the chain intact. Every call issued only SELECTs and opened no transaction.
+**F-a.** A re-send of an applied batch **plus a new tail** was refused whole as `SYNC_ALREADY_APPLIED`. A caller treating that code as an acknowledgement would silently drop the new sale.
+**Decided:**
+- **`SYNC_ALREADY_APPLIED` only when every event in the batch is already on the server** (identical `event_id` and signature). Then a caller may treat it as an acknowledgement.
+- **A partial overlap is `SYNC_NR_TAKEN`.** The till then re-sends from the server tip.
+- This lands as a fix commit, not a new unit.
+**Residuals, accepted and recorded:**
+- **A duplicate `nr` across two registers in one batch** passes the verifier. Replay refuses it ("claimed by both"). This is D-331 (6): replay's own refusals are not repeated.
+- **A till that drops its own unsent tail** and goes on numbering is structurally honest. Only signature trust (U-O1b, B-saft-5) and the D-326 residual cover it.
+**Also recorded (the coder's point):** the closed and re-seeded segment fixtures are forged in tests: segment rows are written directly, with made-up signatures. No real path reaches those states today. They work only because U-O1a checks shape, not signatures. U-O1b must give them real signatures.
+**Reversal cost:** low. **Confidence:** high.

@@ -7,13 +7,15 @@
 3. **U-O1a**, structural sync-ingest verification (D-330/D-331), on `lane/saft-uo1a`:
    - `be4c784`, then `beccead` (fixes F-1…F-4 and `SYNC_ALREADY_APPLIED`).
    - The test file is being split, because one run took 298 s against the 300 s cap.
-   - Still to do: merge `main` (its CONTRACT entry is renumbered 1.17.0+), then the verifier.
+   - `6430e26` split the tests. `66cd694` merged `main` `17ac581`; the CONTRACT entry is renumbered 1.17.0+.
+   - **Verifier: PASS**, with an adversarial probe (D-332).
+   - Fix F-a (`SYNC_ALREADY_APPLIED` means the whole batch is already applied) is in progress, then READY.
 4. **U-O1b** (signature trust) waits on **B-saft-5** (raised, below).
 5. **U-O2**, till-owned CVR mode, is required before (c) ships (D-329). It comes next after U-O1a.
 - **D-237 (driver, 2026-10-11): this lane no longer runs `git push`.** It commits only, and the driver reads local `lane/*` branches from the shared `.git`. Branch heads below are local commits. Git runs only from this worktree; subagents work in their own.
 - **Merged since the last update:** S-U-5 (F-6 closed), SP-1, SP-2 and SP-3. B-saft-4 was answered (b)+(c) (D-326).
 - **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. With S-U-5 merged, production returns only two gaps: `PAYMENT_PREDEFINED` (advisor, D-304) and `SOFTWARE_COMPANY_NAME` (the human).
-- **Decisions:** D-300…D-331 used. Next free is D-332.
+- **Decisions:** D-300…D-332 used. Next free is D-333.
 - **Offline (b)+(c) rests on two advisor answers:** S5-25 (void blocks) and S5-5 (voided transactions exported). **U-O1b needs B-saft-5** (S-1/S-2): which certificate a register is trusted to sign with (RA-15). It is raised below.
 
 ## Done
