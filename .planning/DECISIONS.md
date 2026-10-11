@@ -5678,3 +5678,12 @@ gate on the integration head; **PG17-unproven**.
 **Because:** one integration cycle for three ready units; the contract texts are independent.
 **Alternative not taken:** two contract minors in two integrations.
 **Reversal cost:** cheap. **Confidence:** medium-high.
+
+## D-496 · U-A2a: `employee_credential` stores one encoded `pin_credential` (U-A1 format) and derives the lock tier from `failed_count` (no lock-level column); CHECKs bind the states
+- **Decision:** one self-describing encoded column instead of AUTH-DESIGN §1.3's separate algorithm/params/salt columns; lock tier = f(`failed_count`); CHECKs: `must_set = false` ⇒ credential present; `set_at` NULL ⇔ credential NULL; `locked_until` non-NULL ⇒ `failed_count ≥ 5`; a setup window only while `must_set`. U-A2b must clear `locked_until` whenever it resets the count. **Why:** the encoding already carries params (D-484 validates on decode); one source of truth for the tier cannot drift. **Alternative:** §1.3's columns + a lock-level column. **Reversal cost:** low before real credentials. **Confidence:** medium-high (subject to U-A2a review).
+
+## D-497 · U-A2a: credential FK is tenant-keyed — `(company_id, employee_id) → employee (company_id, id)` via a new unique index; `pos_app` gets exactly the design's grant
+- **Why:** a credential row can never point at another company's employee; grants per AUTH-DESIGN §1.3 (the service updates counters and credentials). **Alternative:** FK on `employee(id)` only. **Reversal cost:** low. **Confidence:** medium-high (grant scope under review).
+
+## D-498 · U-A2a: new SAF-T event codes live only in `mapping-defaults.ts` (+ their `basics` rows); `SAFT_PREDEFINED_BASIC_ID` (U10-ratified) is unchanged
+- **Why:** do not reopen a ratified table; the pointer rule is satisfied through `basics` rows. `docs/SAFT-SUFFICIENCY.md` §7 does not list the new types — flagged for lane saft. **Reversal cost:** low. **Confidence:** medium.

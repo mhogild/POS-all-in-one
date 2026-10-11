@@ -1,7 +1,6 @@
 # Lane `staff` — STATUS
 
-**Lane:** item 5, staff & authority · **Branch:** `lane/staff` · **D-range:** D-450…D-499 (used through **D-488**;
-next free **D-489**) · **main last merged:** `66f48b5`
+**Lane:** item 5, staff & authority · **Branch:** `lane/staff` · **D-range:** D-450…D-499 (used through **D-498**; **only D-499 left — driver: please assign a second range**) · **main last merged:** `66f48b5`
 
 ## Now — resume here after restart
 1. **S-U2** (sale attribution, `lane/staff-u2`) — built by its coder at `247d6b2` (full suite green there). The
@@ -50,6 +49,11 @@ next free **D-489**) · **main last merged:** `66f48b5`
   - Disjoint from other open units' non-`.planning` files (batchable, D-213).
 
 ## For the driver
+- **D-237 acknowledged:** no `git push` from this lane from now on; branches are committed locally only. (U-A2a's
+  `lane/staff-ua2` was pushed once before the rule reached its coder.)
+- **Decision IDs:** D-450…D-499 are used up through D-498. Please assign a second range.
+- **Lane `saft`:** U-A2a (`lane/staff-ua2`) edits your `src/export/mapping-defaults.ts` (four auth event types
+  → 13003/13004/13999×2 with distinct `basics` rows, D-494). `docs/SAFT-SUFFICIENCY.md` §7 does not list them yet.
 - **CLAUDE.md's `staff` row is stale.** Proposed text: "item 5 — staff & authority | S-1 PIN/authority design
   **approved by the human 2026-10-10 (D-467)**; on main: employee master data (`0009`, 1.15.0) + PIN hashing
   module (U-A1); building S-U2 attribution, S-U1b staff API, then U-A2…U-A7; U-A4 (closes D-107) merges only
