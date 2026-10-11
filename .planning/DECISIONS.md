@@ -5421,6 +5421,29 @@ route or schema; production pepper custody stays S-2. U-K4a binds only 127.0.0.1
 **Alternative not taken:** editing the workflow now — it could not run, so it would be an unproven change to the gate.
 **Reversal cost:** cheap. **Confidence:** medium-high.
 
+## D-428 · U-K4b widens the till dev server's `fs.allow` by two exact files
+
+**Date:** 2026-10-10 · **Phase:** lane checkout · build U-K4b · **Source:** U-K4b coder escalation (amends PLAN F8)
+**Decided:** `apps/till/web/vite.config.ts` `FS_ALLOW` gains exactly `src/contract/types.ts` and `src/core/money.ts` (files, not folders), because U-K2's `payment.ts` imports `asPaymentType` and two money checks from them at runtime. Both files have no runtime imports of their own. The five-entry list is pinned by `tests/config.test.ts`. The fake's test seam `window.__TILL_FIXTURE__` (inject a hand-built till view in the browser smoke; seed prices are whole kroner, so cash rounding can't otherwise appear) is accepted pending review of how it is gated; it disappears with the fake in U-K5b.
+**Because:** the fake must use the real payment port (D-411's spirit); the dev server binds loopback only and serves no secrets; file-level entries keep the widening minimal.
+**Alternative not taken:** allowing `src/core` and `src/contract` as folders; copying the helpers into the web package.
+**Reversal cost:** Low. **Confidence:** High.
+
+## D-429 · U-K4b review rulings: fake receipt clerk, test seam gated at build time, `fs.allow` widening outlives the fake
+
+**Date:** 2026-10-11 · **Phase:** lane checkout · build U-K4b · **Source:** U-K4b code review, findings 1–3, 8
+**Decided:** (1) The fake receipt prints `Ekspedient: TEST-FIXTURE` (D-405), never a realistic clerk id; pinned by a test. (2) The `window.__TILL_FIXTURE__` test seam is compiled in only when the e2e build sets `VITE_TILL_TEST_SEAM=1`; a test asserts the default build does not contain the string. It is deleted with the fake in U-K5b (added to U-K5b's acceptance). (3) Supplements D-428: the two-file `fs.allow` widening is not temporary — `Tender.tsx` imports `roundCashDueDown` into the real UI, so it stays after U-K5b. (4) The fake receipt's signature block is headed "SIGNATUR" (not "DIGITAL SIGNATUR (OCES3)") over its unsigned marker, so nothing imitates a real OCES signature.
+**Because:** D-405 forbids anything that reads as real attribution; a seam that only tests need should not ship; the decision record must say the widening is permanent.
+**Alternative not taken:** leaving the seam ungated with a removal note only.
+**Reversal cost:** Low. **Confidence:** High.
+
+## D-430 · U-K6 calls: payload v2 written globally; validators split by version; `ppu × qnt` enforced in core; row/payload version checked on replay
+
+**Date:** 2026-10-11 · **Phase:** lane checkout · build U-K6 · **Source:** U-K6 coder report + code review (PASS-with-fixes)
+**Decided:** (1) From migration `0010` (contract 1.16.0, numbered at merge), `finaliseSale` writes transaction payload **v2** for every transaction, including correction lines, which carry neither new key (`correction.ts` unchanged). The signed message (11 fields) and `RENDERER_VERSION` are unchanged, so v1 sales still verify and v1/v2 receipts are byte-identical. (2) `assertTransactionPayload(Core)V1` are narrowed to v1-only; new either-version validators are used by finalise and replay. (3) New ingress code `art-group-id-shape`; a malformed `ppu` reuses `quantity-shape` (as `exchRt` does). (4) `ppu` is Amount6decimals text in DKK major units (minor unit 1/100; DKK-only, stated in code). (5) Review fix, to land before integration: core refuses `ppu × qnt ≠ lineAmntIn` exactly (bigint micros) with new documented code `ppu-mismatch` — `ppu` is unsigned but permanent. (6) Review fix: replay and the I-4 read-back refuse a row whose `journal_event.schema_version` differs from its payload's version (`schema-version-mismatch`). (7) The v1 replay fixture is a v2 payload relabelled to v1, not bytes captured before U-K6 — accepted, stated. (8) Correction lines get NULL `art_group_id`/`ppu` (XSD 0..1) — an export-mapping gap for lane `saft`.
+**Because:** the review established v2 changes nothing signed; enforcing the permanent field's arithmetic in core, not only in pricing, matches how every other line amount is guarded.
+**Alternative not taken:** a v2 only for sale lines (two writers to keep in step); leaving `ppu` arithmetic to callers.
+**Reversal cost:** Medium once real sales exist (payload rows are permanent); low now. **Confidence:** Medium-high (`ppu` inclusive reading stays D-414, medium-low; re-check when lane `saft` emits it).
 ## D-322 · Correction to D-321 §2: the late detector without refill is the per-segment chain constraint, not the fork index
 **Date:** 2026-10-10 · **Phase:** spike SP-2 review fixes (lane `saft`) · **Source:** SP-2 `lane/saft-sp2` `a14d922`, `tests/offline/chain-offline.test.ts`
 **Decided:** D-321 §2 is corrected; D-321 itself stays unedited, since the log is append-only.
