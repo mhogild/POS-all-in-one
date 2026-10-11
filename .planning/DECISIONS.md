@@ -5666,3 +5666,11 @@ gate on the integration head; **PG17-unproven**.
 **Because:** these are the cases where a replayed or half-failed finalise could show the cashier figures that are not the recorded sale, or a renderer bump would orphan every issued receipt.
 **Alternative not taken:** changing the receipt tender label now (touches a shared renderer and every future digest for cosmetic gain).
 **Reversal cost:** Low. **Confidence:** High.
+
+## D-432 · "Næste ordre" ignores activation for 700 ms after the sale locks
+
+**Date:** 2026-10-11 · **Phase:** lane checkout · build U-K4b · **Source:** U-K4b verifier (NOT VERIFIED: double-tap on "Afslut salg" skipped the locked state)
+**Decided:** After a sale locks, "Næste ordre" ignores activation for 700 ms (`NEXT_GUARD_MS`), shown via `aria-disabled` (not `disabled`) so focus still lands on it. During the window it carries the disabled style. The button is not moved. Regression e2e: touch taps at 80/250/600 ms, mouse clicks, a dblclick and a doubled Enter at both viewports, each asserting one sale, the locked state, change and receipt.
+**Because:** a guard covers touch, mouse and key repeat at any viewport; moving the button fixes only one layout. Losing the change display costs the cashier the one figure D-403 keeps nowhere else.
+**Alternative not taken:** relocating the button away from the commit button's hit area.
+**Reversal cost:** Low. **Confidence:** Medium-high (700 ms is a heuristic; real-barista sessions — S-3 Q5 — may tune it).
