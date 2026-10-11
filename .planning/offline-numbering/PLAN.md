@@ -105,3 +105,60 @@ Not verified, and the spike will show: whether `read.ts`'s snapshot chain order 
   - J-64 also rests on S-2 (a signing key on the till) and S5-23.
   - J-67 is limited to **export** bounds and is **conditional on S5-19**. Period close is not decided here, because Z-reports are per register per day.
 - **RA-8: gate B and size.** Gate B needs `PYTHON_V109=<venv>/Scripts/python.exe`, the interpreter, not the folder. If SP-1 grows past ~600 lines, split it into **SP-1a** (AC-SP1.1–5, the pure simulator) and **SP-1b** (AC-SP1.6–8, the real `finaliseSale` → export path).
+
+## 7. Addendum after B-saft-4 (2026-10-11, D-326): spikes and the first unit for (b) + (c)
+
+The human chose **(b) + (c)**: no number reuse, a till voids its unused numbers in its own chain at sync, and single-register offline ships first. J-65's return/refill part is superseded (D-326); its corrections-from-top part stands. Under (c) there is no lease, so nothing needs voiding; (b) matters once multi-register leases come. The order below proves (b) cheaply now, then builds what (c) needs on the server.
+
+### SP-5 (spike, tests only): closing a range with signed voids
+Under (b), a register that holds unused numbers `k..m` finalises one void transaction per number, in order, on its own chain. Location `tests/offline/void-closure.test.ts`; same rules as §2 (no `src/` change, TEST-ONLY scripted allocator per J-70/RA-6).
+- **AC-SP5.1** Two registers; register B holds 6–10 and uses 6–7. B then finalises voids 8, 9 and 10 through the real `finaliseSale` with `voidTransaction = true`. The spike records **the minimum content a void needs** (lines, amounts, tender) to pass finalise. If finalise refuses an empty void, the spike says so and records the smallest accepted shape. It does not change `src/`.
+- **AC-SP5.2** The export of the whole span is gate-A valid and gate-B (v1.0.9) clean: no `NOT_CONTINOUS_NUMBERING` and no signature finding. Without `PYTHON_V109`, gate B is **unproven**.
+- **AC-SP5.3** `walkSegment` over B's segment shows one unbroken chain 6→10 with `nr` increasing (D-319).
+- **AC-SP5.4** The Z-report core for B's day counts 8–10 as voided, separately from sales, with zero takings; the bookkeeper summary shows the same.
+- **AC-SP5.5 (falsifier)** Leave 10 unvoided: the export refuses `NR_NOT_CONTINUOUS`, and gate B reports the hole.
+- **AC-SP5.6 (residual, D-326)** A till that rewinds and voids 6–7 where it sold is **not** detected. The test pins this as a characterisation, not as a pass.
+
+### SP-6 (spike, tests only): single-register offline across a day boundary
+One register owns its CVR's counter (J-64). The till is a second in-process PGlite. It finalises offline from 23:30 on day D until 00:30 on D+1 (Copenhagen), then syncs to the server with `replayEvents`.
+- **AC-SP6.1** After sync, the server's export of D and of D+1 is gate-A/B clean, and `nr` is contiguous across the boundary.
+- **AC-SP6.2** A Z-report core computed on the server for D **before** the sync differs from the one computed **after** it. The spike records the difference. This is the evidence that a till-owned CVR's day must not be closed on the server before the till has synced; the rule itself is decided in U-O2, not here.
+- **AC-SP6.3** The server finalising for that register while the till is offline is refused at sync (D-322's segment constraint). This repeats SP-2 on a single register.
+
+### U-O1 (build unit, `src/`): sync ingest verification (J-68)
+`verifySyncBatch(db, batch)`: an in-process function, with no route, no caller and no contract change beyond its export. It runs on a batch **before** `replayEvents` and refuses the whole batch if any of these hold:
+- the chain fails `walkSegment` (fork, orphan) or a signature fails `verifyAgainstCertificate`;
+- `nr` is not strictly increasing along a register's chain (D-319);
+- a correction's `nr` is below the CVR's high-water mark at ingest (J-65, D-323/D-324: refuse at ingest what a rebuild refuses).
+
+The refusal has a code per rule and no personal data in the message. ACs and the design come from tech-lead at the unit's start. The unit needs the SP-5 and SP-6 findings first. It is S-1-relevant (it hardens a fraud control), so the reviewer is told to treat it as a §1 surface. Exposing it through any route stays out of scope.
+
+### Later, not planned here
+- **U-O2:** till-owned CVR mode (a flag; the server refuses to allocate for that CVR; the day-close rule from AC-SP6.2). Needs a migration and a contract bump.
+- **Multi-register leases with void closure:** the D-325 ledger, plus J-69.
+- **S-2:** the signing key on a real till (item 9).
+
+### Review amendments to §7 (2026-10-11, independent tech-lead check: READY-WITH-AMENDMENTS — binding; D-327)
+- **RA-9 (AC-SP5.1).** `finaliseSale` refuses an empty line list (`no-lines`, `finalise.ts:1181`) and has no void kind (SALE / FULL_CANCELLATION / PARTIAL_REFUND, `:161`). A closing void in the spike is a voided SALE with one placeholder line, amount 0 tried first, labelled **TEST-ONLY placeholder**. The real void-closure shape needs its own transaction kind in a later unit, and its content is part of S5-25.
+- **RA-10 (AC-SP5.2/5.5).** The export drops voided transactions unless `scope.includeVoided` (`assemble.ts:374`); the default is true but tagged **S5-5** (`mapping-defaults.ts:23,63`). The spike sets it explicitly. **(b) depends on S5-5 as well as S5-25**: if S5-5 is answered "exclude voided", void closure leaves holes.
+- **RA-11 (S5-25).** Gates A/B passing shows a valid file, not that the advisor accepts a void block. S5-25 stays open; a rejection returns to the human (D-326).
+- **RA-12 (AC-SP5.4).** The Z-report keeps voids out of totals and counts them in a separate `voided` group with its own net (`z-report.ts:226-234`). Assert unchanged totals and `voided.count = 3`; record `voided.net` as observed.
+- **RA-13 (U-O1, replaces the high-water-mark rule).** Ingest must refuse exactly what a rebuild refuses: a correction whose `nr` is **at or below its original's** (`replay.ts:476-487`). A rule against the server's high-water mark would refuse honest late batches (D-323).
+- **RA-14 (U-O1, orphans).** Replay accepts a later transaction before the one it chains onto (D-323). U-O1 decides and logs one of two rules: sync in order per register, chaining onto the server's current tip, or orphans tolerated until they resolve. "Refuse on any orphan" is not acceptable as written.
+- **RA-15 (U-O1, certificate trust — a stop).** `verifyAgainstCertificate` checks against the certificate on the row itself (`dev-key-driver.ts:122-133`), so a till could sign a forged chain with its own self-made certificate. U-O1 must bind each register to a trusted certificate. **Where that trust comes from is S-2/S-1**: it is escalated to the human when U-O1 starts, not decided by the unit.
+
+### §7 update after SP-5/SP-6 (D-328…D-330)
+U-O1 is split. **U-O1a** covers the structural ingest rules (1)–(4) of D-330: in-order chaining onto the server tip, `nr` strictly increasing per chain, correction `nr` > original `nr`, and no `nr` already held on the server. It does no signature verification. **U-O1b** covers signature trust and waits on B-saft-5. **U-O2**, till-owned CVR mode, is now required before (c) ships (D-329): the server refuses to allocate for that register, and a till-owned day is not closed on the server before the till has synced past it.
+
+### U-O1a acceptance criteria (D-330)
+`src/sync/verify-batch.ts` (new) exports `verifySyncBatch(db, batch)`. It is read-only against the server DB, and it runs **before** `replayEvents`. On a valid batch it returns `ok`. Otherwise it throws or returns one typed refusal with a code and a non-PII subject (register id and `nr` only).
+- **AC-O1a.1** An honest in-order batch, such as SP-6's offline 4–9 chaining onto the server tip at 3, is accepted. `replayEvents` then applies it unchanged.
+- **AC-O1a.2 `SYNC_NOT_ON_TIP`** The batch's first transaction for a register does not chain onto the server's current tip or seed. This covers an orphan, a split upload sent out of order, and a rewind onto an older signature.
+- **AC-O1a.3 `SYNC_CHAIN_BROKEN`** Within the batch, a transaction does not chain onto the one before it.
+- **AC-O1a.4 `SYNC_NR_NOT_INCREASING`** `nr` does not strictly increase along a register's chain (D-319).
+- **AC-O1a.5 `SYNC_CORRECTION_BELOW_ORIGINAL`** A correction's `nr` is at or below its original's. This is the rule replay applies (RA-13): a correction above its original but below the server high-water mark is **accepted**.
+- **AC-O1a.6 `SYNC_NR_TAKEN`** An `nr` in the batch is already held on the server. This is SP-6's two-writer case with the real counter, refused before insert.
+- **AC-O1a.7** Refusal is whole-batch, and the server DB is byte-for-byte unchanged (row counts and counter).
+- **AC-O1a.8** No signature is verified. The doc comment says so and names U-O1b and B-saft-5.
+- **AC-O1a.9** Agreement with rebuild: for every refused fixture that `replayCompany` would also refuse, the two refuse. Every accepted fixture rebuilds to the same projections (J-68).
+No route, no caller, no migration. Tests at `tests/sync/verify-batch.test.ts`, with PGlite, plus the Postgres leg where the suite runs it.

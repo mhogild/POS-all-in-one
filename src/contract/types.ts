@@ -130,7 +130,7 @@ export interface EventTime {
  *
  * `report.z_generated` is logged BEFORE the counter reset (J-19), not after.
  *
- * The last four are item 5's audit events (AUTH-DESIGN §5, D-475; contract 1.16.0, migration
+ * The last four are item 5's audit events (AUTH-DESIGN §5, D-475; contract 1.17.0, migration
  * `…_employee_credential_and_auth_events`). They carry no transaction and replay materialises
  * nothing from them (they are not in `TRANSACTION_BEARING_EVENT_TYPES`). Their payloads never
  * carry PIN material. Nothing writes them yet: the writers are U-A2b (lock/unlock), U-A3
@@ -318,4 +318,4 @@ export const AUTHORITY_PINS = {
  * The version of `docs/CONTRACT.md` this file corresponds to. Both move together or neither does,
  * and `tests/db/migrate.test.ts` asserts that mechanically rather than trusting the sentence.
  */
-export const CONTRACT_VERSION = '1.16.0';
+export const CONTRACT_VERSION = '1.17.0';

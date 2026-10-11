@@ -11,7 +11,7 @@ behaviour and no migration, so no table or column changed · **re-checked agains
 **re-checked against v1.11.0 (S-U-6)** (2026-10-04) — migration `0008` makes `journal_event.saft_event_type`
 NOT NULL; no table or column added · **re-checked against the employee master-data migration (item 5,
 S-U1a; contract bump numbered at merge)** (2026-10-10) — `0009` adds four `employee` columns, drawn in §3 ·
-**re-checked against the employee-credential migration (item 5, U-A2a; contract 1.16.0, numbered at merge)**
+**re-checked against the employee-credential migration (item 5, U-A2a; contract 1.17.0, numbered at merge)**
 (2026-10-11) — `0010` adds the `employee_credential` table, drawn in §3, and widens `journal_event`'s
 event-type CHECK to fourteen ·
 **checked against:** the schema `db/migrations/0001_event_core.sql`,
