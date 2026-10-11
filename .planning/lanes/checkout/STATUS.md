@@ -6,10 +6,9 @@
 - 2026-10-11 — resumed after the driver's restart (human's local settings). `main` 66f48b5 merged into `lane/checkout`,
   `-k3a` (5b77ab2), `-k4b` (bb9a46e), `-k6` (42dd08b); it adds only `tests/offline/**` + `CLAUDE.md`, so no re-pass of
   any gate. Decisions D-400…D-430.
-- **U-K3a** (order session + pre-final events) @ 5b77ab2: review PASS — **verifier running**.
+- **U-K3a**: READY TO MERGE (below).
 - **U-K3b** (finalise/receipt/AC-7) : **coding** on `lane/checkout-k3b` (from U-K3a head, worktree `checkout-k3b`).
-- **U-K4b** (tender/locked/receipt UI on fake) @ bb9a46e: fixes 3844666 — **diff-only review running**, then one
-  real-browser verifier pass.
+- **U-K4b** (tender/locked/receipt UI on fake) @ bb9a46e: fix pass review **PASS** — **real-browser verifier running**.
 - **U-K6** (artGroupID/ppu, payload v2, migration 0010, contract 1.16.0) @ 42dd08b: **review fixes being applied**
   (D-430: ppu-mismatch, schema-version-mismatch, stale § pins → §7.15, 18-digit cap).
 - Next: U-K5a signer + dev boot (after U-K3b) → U-K5b HTTP (D-421) → item-4 SUMMARY.
@@ -21,9 +20,27 @@
   run by the driver at integration until CI returns).
 
 ## READY TO MERGE
-- —
+- **U-K3a — checkout order session + pre-finalisation events (S-K1 spike)** · branch `lane/checkout-k3a` @ **5b77ab2**
+  (reviewed head 418085a + merge of `main` 66f48b5 = tests/offline + CLAUDE.md only) · planning branch `lane/checkout`
+  (D-406, D-411, D-412, D-415, D-422, D-423, D-424, D-427).
+  - Files: new `src/checkout/{events,service,index}.ts`, `tests/checkout/{session,spike-prefinal-events}.test.ts`;
+    `src/checkout/payment.ts` + its test (D-423: `PaymentError` → `CheckoutError`, deleted outright); **shared:
+    `docs/CONTRACT.md` new "§7.x Pre-finalisation event payloads v1" (number at merge; no version bump)**. No migration,
+    `src/core`, package or tsconfig change.
+  - Review: **PASS** (round PASS-with-fixes → fixes 61eae98 → diff pass PASS; rulings D-427).
+  - Verify: **VERIFIED** on PGlite through the real service: started{orderId,saleEventId(UUIDv7)} + line_added (full
+    snapshot, 20-option line) with `employee_id` NULL and no employee row created; update/remove not journalled;
+    clear → discontinued {count, total} / never-started clear writes nothing; emptied-then-cleared → count 0; caps
+    (61st line; 1 008 > 999 journal lines; cap on update) refused with no writes; injected 2nd-transaction failure →
+    order unchanged, retry writes one started; TENANT_MISMATCH with no writes; finalise/next/receipt not implemented;
+    168-event stream replays byte-identically into an empty store.
+  - Tests: tests/checkout 114/114, import-boundary 42/42, journal/lint 12/12, correction-refusals 32/32, db/migrate
+    29/29, tsc + lint clean. Full local suite not run (memory). CI: none → **R-4a, PG17-unproven**.
 
 ## For the driver
+- **CONTRACT § collision inside this lane:** U-K3a (READY, "§7.x Pre-finalisation event payloads v1") and U-K6 (in
+  progress, its new § provisionally written as §7.15) both add a §7 section. Whichever integrates first takes §7.15;
+  the other is renumbered at merge (R-2). Suggested order: U-K3a now, U-K6 later and alone.
 - **Web tests (`apps/till/web`) are not in CI** — driver runs them at integration until billing returns (d24d289).
   Proposed CI step when it does: `npm ci --prefix apps/till/web && npm test --prefix apps/till/web` (vitest;
   Playwright stays a local/verifier smoke). Shared `.github/workflows/*` — the driver's call.
