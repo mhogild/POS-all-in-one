@@ -607,7 +607,7 @@ export interface FinaliseLineInput {
   /** THE RULE AS APPLIED (AC-3). Validated by `src/core/tax.ts`; must carry a `label` (O-6). */
   readonly taxRule: unknown;
   /**
-   * SAF-T `ctLine/artGroupID` (payload v2, contract 1.16.0, D-161): a POINTER to a `basics` row of
+   * SAF-T `ctLine/artGroupID` (payload v2, contract 1.17.0, D-161): a POINTER to a `basics` row of
    * `basicType` 04 — `'G'` + 32 lowercase hex, the category's `art_group_id`. Optional; `null` and
    * absent both mean "none", and the payload then carries no key.
    */

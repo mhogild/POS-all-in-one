@@ -54,7 +54,7 @@ import { assertTaxRuleV1, type TaxRuleV1 } from './tax';
  * The two are deliberately the same number: a reader holding only the row can tell which validator
  * to run without parsing the `jsonb` first.
  *
- * **Version 2** (item 4, U-K6, contract 1.16.0; D-161, D-414) is version 1 plus two OPTIONAL keys per
+ * **Version 2** (item 4, U-K6, contract 1.17.0; D-161, D-414) is version 1 plus two OPTIONAL keys per
  * line, `artGroupId` and `ppu`. Nothing else differs. Version 1 is still READ: every event written
  * before it validates and replays unchanged ({@link assertTransactionPayload}), and a version-1
  * payload carrying either new key is refused, because version 1 is closed.

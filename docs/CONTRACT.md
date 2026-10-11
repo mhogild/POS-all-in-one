@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.16.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.17.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -309,8 +309,8 @@ two names — today tests only; nothing under `src/` writes `employee`.
   S-U1b; the export's reader is lane saft S-U-5, so SAF-T export gap F-6 stays). No route, UI or CLI.
   `finaliseSale` is unchanged (attribution checks are S-U2).
 
-**Changed in 1.16.0** (item 4, lane `checkout` unit U-K6 — migration **`0010`**, payload **version 2**;
-`.planning/checkout/PLAN.md` §3 U-K6, SPEC AC-13; D-161, D-407, D-414). Full text: **§7.15**.
+**Changed in 1.17.0** (item 4, lane `checkout` unit U-K6 — migration **`0010`**, payload **version 2**;
+`.planning/checkout/PLAN.md` §3 U-K6, SPEC AC-13; D-161, D-407, D-414). Full text: **§7.16**.
 - **Schema (`0010`).** `transaction_line.art_group_id` (`text`, nullable, `CHECK ~ '^G[0-9a-f]{32}$'`, SAF-T
   `ctLine/artGroupID`, a pointer to `basics` type 04) and `transaction_line.ppu` (`numeric(24,6)`, nullable,
   `CHECK >= 0`, SAF-T `ctLine/ppu`). No backfill: every line written before `0010` keeps NULL. Grants unchanged
@@ -342,7 +342,7 @@ two names — today tests only; nothing under `src/` writes `employee`.
 `db/migrations/0006_saft_master_data.sql` (the `company` column and SAF-T master data, 1.10.0) ·
 `db/migrations/0008_journal_event_saft_event_type_not_null.sql` (`saft_event_type` NOT NULL, 1.11.0) ·
 `db/migrations/0009_employee_master_data.sql` (`employee` names, role, deactivation; column-level grant; 1.15.0) ·
-`db/migrations/0010_transaction_line_art_group_ppu.sql` (`art_group_id`, `ppu` on the line, 1.16.0) ·
+`db/migrations/0010_transaction_line_art_group_ppu.sql` (`art_group_id`, `ppu` on the line, 1.17.0) ·
 `db/provision.ts` · `src/db/port.ts` · `src/db/role-check.ts`.
 
 > **What this document is.** The frozen agreement that units U-1 through U-6 build against, in
@@ -431,7 +431,7 @@ adds no table. Its own header states each change and why; the columns it introdu
 | `consecutive_number_counter` | `company_id` **PK**, `next_value` | AC-5, P-D6 |
 | `journal_event` | `event_id` **PK**, dimensions, `event_type`, `occurred_at`, `recorded_at`, `payload`, `schema_version`, the two SAF-T code columns; **`0008`**: `saft_event_type` **NOT NULL** (1.11.0) | AC-1, AC-2, J-01 |
 | `journal_transaction` | `event_id` (**§3.4**), the transaction, and its whole signature trail; **`0002`**: `saft_predefined_basic_id` (the `basicType` 11 companion to `trans_type`), `receipt_renderer_version` (**§3.7**), `training_id` retyped to `boolean NOT NULL`, and a length bound on `trans_type` | AC-3, AC-5, AC-6, AC-8, AC-13, AC-15, J-04, J-05, J-08–J-11, J-17 |
-| `transaction_line` | line amounts, `amnt_tp`, `art_id`, `qnt`, **`tax_rule` as applied, on the line**; **`0002`**: `description` (**§3.5–§3.6**); **`0010`**: `art_group_id`, `ppu` (nullable — SAF-T `artGroupID`/`ppu`, 1.16.0, §7.15) | AC-3, C7, R-10, R-03, J-02, `ctLine` |
+| `transaction_line` | line amounts, `amnt_tp`, `art_id`, `qnt`, **`tax_rule` as applied, on the line**; **`0002`**: `description` (**§3.5–§3.6**); **`0010`**: `art_group_id`, `ppu` (nullable — SAF-T `artGroupID`/`ppu`, 1.17.0, §7.16) | AC-3, C7, R-10, R-03, J-02, `ctLine` |
 | `transaction_payment` | `payment_type` (a **pointer**, not a code — §4.2), `saft_predefined_basic_id`, `amount_minor`, `emp_id`, `cur_code`, `exch_rt`, `digital_payment_ref`; **`0002`**: `nr` + `UNIQUE (transaction_id, nr)` — the replay conflict key | J-18, J-21, X-04, AC-2 |
 | `rendered_receipt` | `bytes`, `content_type`, `renderer_version` | AC-15, D3, T-05 |
 | `proj_register_day_totals`, `proj_tender_totals`, `proj_seller_totals` | **derived only** | AC-2, J-21, J-25 |
@@ -1055,7 +1055,7 @@ receipt's VAT silently (F-A).
 > 2**, never an edit to version 1 — the events carrying version 1 are append-only and must keep
 > meaning what they meant in year five. Same rule as `tax_rule` v1, for the same reason.
 >
-> **Version 2 exists since 1.16.0** (U-K6, **§7.15**): version 1 plus two optional line
+> **Version 2 exists since 1.17.0** (U-K6, **§7.16**): version 1 plus two optional line
 > keys. Version 1 is still read, validated and replayed unchanged; it is no longer written.
 
 **U-4b's own narrowing, stated as one.** Line and tender `nr` must be exactly `'1'…'n'` — canonical,
@@ -1570,7 +1570,7 @@ correction) while not counting it could over-refund an original permanently.
 > (manager PIN). Until item 5 lands, `recordCorrection` must not be exposed through any route —
 > doing so is an ESCALATION S-1 stop (D-107).
 
-### 7.15 The `sale.finalised` payload — **version 2** (added in 1.16.0, U-K6) — AC-13
+### 7.16 The `sale.finalised` payload — **version 2** (added in 1.17.0, U-K6) — AC-13
 
 Version 2 is §7.7's version 1 **plus exactly two OPTIONAL keys on each line**, and nothing else:
 

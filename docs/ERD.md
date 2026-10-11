@@ -11,7 +11,7 @@ behaviour and no migration, so no table or column changed · **re-checked agains
 **re-checked against v1.11.0 (S-U-6)** (2026-10-04) — migration `0008` makes `journal_event.saft_event_type`
 NOT NULL; no table or column added · **re-checked against the employee master-data migration (item 5,
 S-U1a; contract bump numbered at merge)** (2026-10-10) — `0009` adds four `employee` columns, drawn in §3 ·
-**re-checked against v1.16.0 (U-K6)** (2026-10-10) — migration `0010`
+**re-checked against v1.17.0 (U-K6)** (2026-10-10) — migration `0010`
 adds `transaction_line.art_group_id` and `transaction_line.ppu`, drawn in §2; no table added ·
 **checked against:** the schema `db/migrations/0001_event_core.sql`,
 `db/migrations/0002_saft_and_replay_corrections.sql`, `db/migrations/0003_journal_immutability.sql`,
@@ -247,7 +247,7 @@ is M 1..1). The migration refuses a journal that already holds a NULL there and 
 no foreign key. It adds two **nullable** columns to `transaction_line`, with no backfill: `art_group_id`
 (`CHECK ~ '^G[0-9a-f]{32}$'`, mirroring `catalogue_category.art_group_id`; SAF-T `ctLine/artGroupID`, a pointer
 to a `basics` type 04 row, D-161) and `ppu` (`numeric(24,6)`, `CHECK >= 0`; SAF-T `ctLine/ppu`, the
-VAT-inclusive unit price as sold, D-414). Payload version 2 carries both (`docs/CONTRACT.md` 1.16.0). Grants are
+VAT-inclusive unit price as sold, D-414). Payload version 2 carries both (`docs/CONTRACT.md` 1.17.0). Grants are
 table-level, so `0004` needed no change. Proved in `tests/core/payload-v2.test.ts`.
 
 ---
