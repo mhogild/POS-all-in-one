@@ -10,6 +10,7 @@ import type { OrderLineDto, TillModifierGroupDto, TillProductDto, TillVariantDto
 
 export interface SheetState {
   readonly mode: 'add' | 'edit';
+  readonly openId: number;                       // which opening this is; edits keep it, a new open changes it
   readonly productId: string;
   readonly orderLineId: string | null;
   readonly axisValueIds: readonly string[];      // one per axis, in axis order
@@ -74,7 +75,7 @@ export function openForAdd(product: TillProductDto): SheetState {
   for (const g of product.modifierGroups) {
     picked[g.groupId] = g.defaultOptionIds.filter((id) => g.options.some((o) => o.optionId === id && o.available));
   }
-  return { mode: 'add', productId: product.productId, orderLineId: null, axisValueIds: variant?.axisValueIds ?? [], picked, quantity: 1 };
+  return { mode: 'add', openId: 0, productId: product.productId, orderLineId: null, axisValueIds: variant?.axisValueIds ?? [], picked, quantity: 1 };
 }
 
 export function openForEdit(product: TillProductDto, line: OrderLineDto): SheetState {
@@ -82,7 +83,7 @@ export function openForEdit(product: TillProductDto, line: OrderLineDto): SheetS
   const picked: Record<string, string[]> = {};
   for (const g of product.modifierGroups) picked[g.groupId] = inOptionOrder(g, line.optionIds);
   return {
-    mode: 'edit', productId: product.productId, orderLineId: line.orderLineId,
+    mode: 'edit', openId: 0, productId: product.productId, orderLineId: line.orderLineId,
     axisValueIds: variant?.axisValueIds ?? [], picked, quantity: line.quantity,
   };
 }
