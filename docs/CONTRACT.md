@@ -376,6 +376,20 @@ with the clearing manager as `employee_id`. `saft_event_type` = `'staff.account_
 **`now` is server-owned; never from a request or a till clock** — the exported functions take no clock (`new Date()`
 on the server); the `…At` variants that take one are test-only and not in the barrel.
 
+**U-A3** (same version, no schema change; `src/staff/session.ts`, AUTH-DESIGN §3, §5, D-472, D-477). The first
+writer of `staff.signed_in` and `staff.signed_out`. `signIn` (after `verifyEmployeePin`) mints an `OperatorContext`
+(WeakSet-branded; only this module mints it) and a 256-bit `randomBytes(32)` base64url token, registered in an
+in-process `OperatorSessionRegistry` keyed by SHA-256(token) — the token itself is never stored, journalled or put in
+an error. Sessions are register-bound; they end on idle (server clock, default 60 s, per-company 15–300 s), another
+employee signing in on the register (`switched`, written in the same transaction as the new `staff.signed_in`),
+`signOut` (`locked`), `endSessionsForEmployee` (`deactivated`), or server restart (registry empty, no event).
+Events: `employee_id` = the operator, `cash_register_id`/`location_id` = the register's, payload v1
+`{ cashRegisterId }` / `{ reason }`, `saft_event_type` = the type name, `saft_predefined_basic_id` NULL, UUID v7.
+Idle ends are journalled lazily (next sign-in/out/sweep) with `occurred_at` = the moment the session went idle.
+`attributionFrom(ctx)` → `{ employeeId, empId }` (`empId` from the employee row at sign-in) is the hook for
+till-facing services; `src/core` keeps plain ids (D-477). No route, IPC, UI or CLI: `signIn` stays unexposed until
+the §2.2 throttle lands (D-499 h).
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·
