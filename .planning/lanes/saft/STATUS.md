@@ -12,7 +12,7 @@
    - Fix F-a (`SYNC_ALREADY_APPLIED` means the whole batch is already applied) is in progress, then READY.
 4. **U-O1b** (signature trust) waits on **B-saft-5** (raised, below).
 5. **U-O2**, till-owned CVR mode, is required before (c) ships (D-329). It comes next after U-O1a.
-- **D-237 (driver, 2026-10-11): this lane no longer runs `git push`.** It commits only, and the driver reads local `lane/*` branches from the shared `.git`. Branch heads below are local commits. Git runs only from this worktree; subagents work in their own.
+- **D-237 (driver, 2026-10-11):** the no-push rule was **retracted**, so the lane commits and pushes as before. Two rules still stand: git runs only from this worktree (subagents work in their own), and `npm ci` is preferred over `npm install`.
 - **Merged since the last update:** S-U-5 (F-6 closed), SP-1, SP-2 and SP-3. B-saft-4 was answered (b)+(c) (D-326).
 - **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. With S-U-5 merged, production returns only two gaps: `PAYMENT_PREDEFINED` (advisor, D-304) and `SOFTWARE_COMPANY_NAME` (the human).
 - **Decisions:** D-300…D-332 used. Next free is D-333.
