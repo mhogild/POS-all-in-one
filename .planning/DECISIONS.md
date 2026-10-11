@@ -5428,3 +5428,11 @@ route or schema; production pepper custody stays S-2. U-K4a binds nothing to the
 **Because:** the fake must use the real payment port (D-411's spirit); the dev server binds loopback only and serves no secrets; file-level entries keep the widening minimal.
 **Alternative not taken:** allowing `src/core` and `src/contract` as folders; copying the helpers into the web package.
 **Reversal cost:** Low. **Confidence:** High.
+
+## D-429 · U-K4b review rulings: fake receipt clerk, test seam gated at build time, `fs.allow` widening outlives the fake
+
+**Date:** 2026-10-11 · **Phase:** lane checkout · build U-K4b · **Source:** U-K4b code review, findings 1–3, 8
+**Decided:** (1) The fake receipt prints `Ekspedient: TEST-FIXTURE` (D-405), never a realistic clerk id; pinned by a test. (2) The `window.__TILL_FIXTURE__` test seam is compiled in only when the e2e build sets `VITE_TILL_TEST_SEAM=1`; a test asserts the default build does not contain the string. It is deleted with the fake in U-K5b (added to U-K5b's acceptance). (3) Supplements D-428: the two-file `fs.allow` widening is not temporary — `Tender.tsx` imports `roundCashDueDown` into the real UI, so it stays after U-K5b. (4) The fake receipt's signature block is headed "SIGNATUR" (not "DIGITAL SIGNATUR (OCES3)") over its unsigned marker, so nothing imitates a real OCES signature.
+**Because:** D-405 forbids anything that reads as real attribution; a seam that only tests need should not ship; the decision record must say the widening is permanent.
+**Alternative not taken:** leaving the seam ungated with a removal note only.
+**Reversal cost:** Low. **Confidence:** High.
