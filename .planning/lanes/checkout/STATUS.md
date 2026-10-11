@@ -61,6 +61,11 @@
   basics type-04 rows `artGroupID` points at; correction lines carry NULL for both (D-430 (8)); re-check D-414's
   inclusive `ppu` reading when emitting.
 - **U-K6 will integrate alone** (migration 0010 + contract 1.16.0 as of `main` d24d289; renumber at merge if main moves).
+- **Resource incident 2026-10-11 (driver note):** U-K6's `vitest run tests/core` reached ~3.5 GB and the machine fell to
+  0.7 GB free; I killed it (free back to ~1.9 GB). Also found: my lane-scoped "is a checkout test running?" check
+  missed vitest worker processes (their command lines use forward slashes), so U-K3b's and U-K6's runs overlapped.
+  Now: tests per file, `--maxWorkers=1`, check pattern `pos-worktrees.checkout-`. Whether `tests/core` leaks (e.g.
+  PGlite instances not closed) is an open question — the coder reports any single file > 1.5 GB.
 - Process note: for ~35 min three checkout coders waited on a machine-wide "any vitest running?" check I wrote, which
   matched other lanes' runs; now scoped to `pos-worktrees\checkout-*`. If other lanes copy the one-process rule,
   scope it the same way.
