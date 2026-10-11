@@ -10,7 +10,7 @@ next free **D-489**) · **main last merged:** `66f48b5`
    merge was started but its result was not captured before the restart — re-run it (`npx vitest run`, one process).** **Next:** one review (security rubric — attribution sits on the D-107 boundary) that
    includes the lead's merge/renumber edits → verifier (PLAN §4 smoke on a real PGlite DB) → READY. Check that
    S-U2 handled `tests/db/role-separation.test.ts` 7d, which deactivates the shared employee (S-U1a review nit 1).
-2. **S-U1b** (employee API, `lane/staff-u1b`, head **`b13926d`**, includes main `d24d289`) — built; `tests/staff`
+2. ~~S-U1b~~ READY (below). Old note: **S-U1b** (employee API, `lane/staff-u1b`, head **`b13926d`**, includes main `d24d289`) — built; `tests/staff`
    83/83 + typecheck clean after the merge. **Next:** review → verifier → READY. Log the coder's proposed decisions
    as D-489…D-492:
    - (1) keep the frozen `updateEmployee`/`deactivateEmployee` signatures; U-A5 adds the grant as a trailing
@@ -36,7 +36,18 @@ next free **D-489**) · **main last merged:** `66f48b5`
   PG17-unproven (D-224). D-485…D-488.
 
 ## READY TO MERGE
-_none open_. S-U2 and S-U1b are built and waiting for their gates (see Now).
+- **S-U1b — in-process employee API** (`src/staff/employees.ts`, `errors.ts`, barrel additions; `tests/staff/*`;
+  no migration, **no contract change**). Branch `lane/staff-u1b`, head **`7dc6cd1`** (includes `origin/main`
+  `17ac581`). Decisions on `lane/staff`: D-489…D-492, D-495.
+  - Review: PASS-WITH-FIXES → fix-diff pass **PASS** (fixes: a pos_app PG-leg case, no DB `detail`/PII in
+    errors, Unicode Cf refused, unknown patch keys refused). Nit deferred: connection errors read "SQLSTATE
+    unknown"; the mapped name message always says "1..50".
+  - Verify: **VERIFIED on PGlite** at `5e1a1da` (real `migrate()` + barrel: tenant isolation, no-hint
+    cross-company, validation before the DB, emp_id uniqueness per company, one-way deactivation, forced DB errors
+    carry no PII). The `17ac581` merge touches no file the unit calls (only checkout/export/offline); no re-run.
+  - CI: **none (D-224)**. R-4a: `tests/staff` 94 passed + 1 skipped, typecheck clean after the merge.
+    **PG17-unproven:** the pos_app case `tests/staff/employees-pos-app.test.ts` (skipped on PGlite).
+  - Disjoint from other open units' non-`.planning` files (batchable, D-213).
 
 ## For the driver
 - **CLAUDE.md's `staff` row is stale.** Proposed text: "item 5 — staff & authority | S-1 PIN/authority design
