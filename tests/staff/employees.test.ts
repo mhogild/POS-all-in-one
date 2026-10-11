@@ -27,6 +27,7 @@ import {
   type StaffErrorCode,
   type UpdateEmployeeInput,
 } from '../../src/staff';
+import { mapConstraintError } from '../../src/staff/employees';
 import { closeTestHandles, freshTestDb } from '../support/db-handles';
 import { SYNTHETIC, syntheticOfLength } from './support/synthetic';
 
@@ -131,6 +132,12 @@ describe('AC-5 createEmployee', () => {
     ['DEL', `${SYNTHETIC.first}\u007F`],
     ['C1 (NEL)', `${SYNTHETIC.first}\u0085`],
     ['lone surrogate', `${SYNTHETIC.first}\uD800`],
+    ['RLO bidi override U+202E (Cf)', `${SYNTHETIC.first}‮x`],
+    ['LRI bidi isolate U+2066 (Cf)', `⁦${SYNTHETIC.first}`],
+    ['zero-width space U+200B (Cf)', `${SYNTHETIC.first}​x`],
+    ['zero-width joiner U+200D (Cf)', `${SYNTHETIC.first}‍x`],
+    ['BOM U+FEFF (Cf)', `﻿${SYNTHETIC.first}`],
+    ['soft hyphen U+00AD (Cf)', `${SYNTHETIC.first}­x`],
     ['not a string', 42 as unknown as string],
   ])('refuses a name that is %s (name-invalid), writing nothing', async (_label, bad) => {
     const db = await setup();
@@ -226,6 +233,20 @@ describe('AC-6 updateEmployee', () => {
     expect(await getEmployee(db, A, e.id)).toEqual(e);
   });
 
+  it('a patch with any unknown key is refused whole, even beside valid keys (D-495)', async () => {
+    const db = await setup();
+    const e = await createEmployee(db, input());
+    for (const extra of [{ empId: '9999' }, { companyId: B }, { deactivatedAt: null }, { firstname: SYNTHETIC.first3 }]) {
+      const mixed = { firstName: SYNTHETIC.first2, role: 'manager', ...extra } as unknown as UpdateEmployeeInput;
+      const err = await refusal(updateEmployee(db, A, e.id, mixed));
+      expect(err.code).toBe('empty-patch');
+      expect(err.field).toBe('patch');
+      expect(err.message).toContain(Object.keys(extra)[0]!);
+      expect(err.message).not.toContain(SYNTHETIC.first3);
+    }
+    expect(await getEmployee(db, A, e.id)).toEqual(e);
+  });
+
   it('refuses a deactivated employee (employee-deactivated)', async () => {
     const db = await setup();
     const e = await createEmployee(db, input());
@@ -307,6 +328,72 @@ describe('AC-8 tenant isolation', () => {
     expect((await listEmployees(db, B)).map((e) => e.empId)).toEqual(['1']);
     expect(await listEmployees(db, UNKNOWN_COMPANY)).toEqual([]);
     await expectCode(listEmployees(db, 'bad'), 'invalid-uuid', 'companyId');
+  });
+});
+
+describe('D-495 no PII through DB errors', () => {
+  const synthetic = (code: string, constraint: string): Error =>
+    Object.assign(new Error(`new row for relation "employee" violates check constraint "${constraint}" (${SYNTHETIC.first})`), {
+      code,
+      constraint,
+      severity: 'ERROR',
+      table: 'employee',
+      detail: `Failing row contains (x, ${SYNTHETIC.first}, ${SYNTHETIC.sur}, staff).`,
+      where: `SQL statement with ${SYNTHETIC.sur2}`,
+      cause: { detail: SYNTHETIC.first2 },
+    });
+
+  function expectNoNames(err: Error): void {
+    const everything = [
+      err.message,
+      String(err.stack),
+      JSON.stringify(err),
+      JSON.stringify(err, Object.getOwnPropertyNames(err)),
+    ].join('\n');
+    for (const name of [SYNTHETIC.first, SYNTHETIC.sur, SYNTHETIC.sur2, SYNTHETIC.first2]) {
+      expect(everything).not.toContain(name);
+    }
+    expect((err as { cause?: unknown }).cause).toBeUndefined();
+    expect((err as { detail?: unknown }).detail).toBeUndefined();
+    expect((err as { where?: unknown }).where).toBeUndefined();
+  }
+
+  it('the 0009 name CHECKs carry the constraint names the mapper expects', async () => {
+    const db = await setup();
+    for (const [column, len, constraint] of [
+      ['first_name', FIRST_NAME_MAX + 1, 'employee_first_name_check'],
+      ['sur_name', SUR_NAME_MAX + 1, 'employee_sur_name_check'],
+    ] as const) {
+      const other = column === 'first_name' ? 'sur_name' : 'first_name';
+      const error = await db
+        .query(`INSERT INTO employee (id, company_id, emp_id, ${column}, ${other}) VALUES ($1, $2, $3, $4, $5)`, [
+          UNKNOWN_EMPLOYEE, A, '1', syntheticOfLength(len), SYNTHETIC.sur,
+        ])
+        .then(() => undefined, (e: unknown) => e as { code?: unknown; constraint?: unknown });
+      expect(error).toMatchObject({ code: '23514', constraint });
+    }
+  });
+
+  it.each([
+    ['employee_first_name_check', 'firstName'],
+    ['employee_sur_name_check', 'surName'],
+  ])('a %s violation is name-invalid on %s, without the row', (constraint, field) => {
+    const err = mapConstraintError(synthetic('23514', constraint));
+    expect(err).toBeInstanceOf(StaffError);
+    expect((err as StaffError).code).toBe('name-invalid');
+    expect((err as StaffError).field).toBe(field);
+    expectNoNames(err);
+  });
+
+  it('any other DB error is wrapped: SQLSTATE and constraint only, no message, detail, where, row or cause', () => {
+    const err = mapConstraintError(synthetic('23514', 'employee_role_check'));
+    expect(err).not.toBeInstanceOf(StaffError);
+    expect(err.message).toBe('employee write failed: SQLSTATE 23514, constraint employee_role_check');
+    expectNoNames(err);
+    const bare = mapConstraintError(Object.assign(new Error(SYNTHETIC.first), { code: 'XX000' }));
+    expect(bare.message).toBe('employee write failed: SQLSTATE XX000, constraint none');
+    expectNoNames(bare);
+    expect(mapConstraintError(SYNTHETIC.first).message).not.toContain(SYNTHETIC.first);
   });
 });
 

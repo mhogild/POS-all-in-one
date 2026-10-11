@@ -17,7 +17,11 @@
  *    exactly as given: it is signed into every sale, so it is never normalised.
  *  * NAMES are NFC-normalised and trimmed, then refused if empty, longer than SAF-T's String50 /
  *    String100 (counted in code points, as Postgres `char_length` counts), or if they hold a C0/C1
- *    control character or a lone surrogate. The DB CHECKs on length stay as the backstop.
+ *    control character, a lone surrogate or a Cf format character. The DB CHECKs on length stay as
+ *    the backstop, and a violation of one is mapped to `name-invalid`.
+ *  * NO PII THROUGH ERRORS (D-495). A DB failure never escapes with the driver's error attached: its
+ *    `detail` ("Failing row contains …"), `where` and message can hold a name. Known constraints map to
+ *    a `StaffError`; anything else becomes a fresh `Error` carrying only SQLSTATE and constraint name.
  *  * Every statement is single-row, so there is no explicit transaction (PLAN §3.1).
  *
  * In-process only: no route, HTTP, IPC, CLI or UI reaches this file (AC-9).
@@ -60,8 +64,14 @@ export const SUR_NAME_MAX = 100;
 
 const ROLES: readonly EmployeeRole[] = ['staff', 'manager'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** C0 (U+0000–U+001F), DEL and C1 (U+007F–U+009F), and lone surrogates (never valid UTF-8). */
-const FORBIDDEN_IN_NAME = /[\p{Cc}\p{Cs}]/u;
+/**
+ * C0 (U+0000–U+001F), DEL and C1 (U+007F–U+009F); lone surrogates (never valid UTF-8); and invisible
+ * format characters, Unicode category Cf (bidi overrides such as U+202E, zero-width U+200B/U+200D, the
+ * BOM, soft hyphen), which can make a printed name on a receipt or in a SAF-T file read as another (D-495).
+ */
+const FORBIDDEN_IN_NAME = /[\p{Cc}\p{Cs}\p{Cf}]/u;
+/** The only keys an `UpdateEmployeeInput` may carry; any other key refuses the whole patch (D-495). */
+const PATCH_KEYS: ReadonlySet<string> = new Set(['firstName', 'surName', 'role']);
 
 const COLUMNS = 'id, company_id, emp_id, first_name, sur_name, role, created_at, deactivated_at';
 
@@ -102,17 +112,15 @@ export async function createEmployee(db: Db, input: CreateEmployeeInput): Promis
   const firstName = normaliseName(input.firstName, FIRST_NAME_MAX, 'firstName');
   const surName = normaliseName(input.surName, SUR_NAME_MAX, 'surName');
   const role = input.role === undefined ? 'staff' : assertRole(input.role);
-  try {
-    const rows = await db.query<EmployeeDbRow>(
+  const rows = await guarded(() =>
+    db.query<EmployeeDbRow>(
       `INSERT INTO employee (id, company_id, emp_id, first_name, sur_name, role)
        VALUES ($1, $2, $3, $4, $5, $6)
        RETURNING ${COLUMNS}`,
       [randomUUID(), input.companyId, empId, firstName, surName, role],
-    );
-    return toEmployee(single(rows));
-  } catch (error) {
-    throw mapConstraintError(error);
-  }
+    ),
+  );
+  return toEmployee(single(rows));
 }
 
 /**
@@ -136,6 +144,12 @@ export async function updateEmployee(
   if (patch === null || typeof patch !== 'object') {
     throw new StaffError('empty-patch', 'patch', 'patch must be an object');
   }
+  // StaffErrorCode is frozen (PLAN §3.1) and has no unknown-key code, so an unknown key is refused as
+  // `empty-patch` on `patch`, the code a patch of only unknown keys already got. Keys only, no values.
+  const unknown = Object.keys(patch).filter((key) => !PATCH_KEYS.has(key));
+  if (unknown.length > 0) {
+    throw new StaffError('empty-patch', 'patch', `unknown key(s) ${unknown.join(', ')}; only firstName, surName, role`);
+  }
   const params: unknown[] = [id, companyId];
   const sets: string[] = [];
   const set = (column: string, value: string): void => {
@@ -149,11 +163,13 @@ export async function updateEmployee(
     throw new StaffError('empty-patch', 'patch', 'no firstName, surName or role to change');
   }
 
-  const rows = await db.query<EmployeeDbRow>(
-    `UPDATE employee SET ${sets.join(', ')}
-      WHERE id = $1 AND company_id = $2 AND deactivated_at IS NULL
-      RETURNING ${COLUMNS}`,
-    params,
+  const rows = await guarded(() =>
+    db.query<EmployeeDbRow>(
+      `UPDATE employee SET ${sets.join(', ')}
+        WHERE id = $1 AND company_id = $2 AND deactivated_at IS NULL
+        RETURNING ${COLUMNS}`,
+      params,
+    ),
   );
   const updated = rows[0];
   if (updated !== undefined) return toEmployee(updated);
@@ -178,10 +194,12 @@ export async function updateEmployee(
 export async function deactivateEmployee(db: Db, companyId: string, id: string): Promise<Employee> {
   assertUuid(companyId, 'companyId');
   assertUuid(id, 'id');
-  await db.query(
-    `UPDATE employee SET deactivated_at = now()
-      WHERE id = $1 AND company_id = $2 AND deactivated_at IS NULL`,
-    [id, companyId],
+  await guarded(() =>
+    db.query(
+      `UPDATE employee SET deactivated_at = now()
+        WHERE id = $1 AND company_id = $2 AND deactivated_at IS NULL`,
+      [id, companyId],
+    ),
   );
   const current = await getEmployee(db, companyId, id);
   if (current === null) throw new StaffError('employee-not-found', 'id', 'no such employee in this company');
@@ -246,7 +264,7 @@ export function normaliseName(value: unknown, maxLen: number, field: string): st
     throw new StaffError(
       'name-invalid',
       field,
-      `U+${point.toString(16).toUpperCase().padStart(4, '0')} at index ${forbidden.index} is a control character`,
+      `U+${point.toString(16).toUpperCase().padStart(4, '0')} at index ${forbidden.index} is a control or format character`,
     );
   }
   const name = nfc.trim();
@@ -262,16 +280,36 @@ function single<T>(rows: readonly T[]): T {
   return row;
 }
 
+/** Runs one write, so that a DB failure leaves through `mapConstraintError` and never raw. */
+async function guarded<T>(statement: () => Promise<T>): Promise<T> {
+  try {
+    return await statement();
+  } catch (error) {
+    throw mapConstraintError(error);
+  }
+}
+
 /**
- * Maps the INSERT's constraint violations to staff codes by SQLSTATE AND constraint name (both drivers
- * surface `constraint`). Anything else is rethrown unchanged: an unmapped failure is a bug to see, not
- * one to relabel.
+ * Maps a write's constraint violations to staff codes by SQLSTATE AND constraint name (both drivers
+ * surface `constraint`). Anything else becomes a NEW `Error` carrying only the SQLSTATE and constraint
+ * name: never the driver's message, `detail` ("Failing row contains …", which holds the names), `where`,
+ * row data or the original as `cause` (D-495). An unmapped failure is still a bug to see, not one to
+ * relabel; the SQLSTATE and constraint are what it takes to find it.
+ *
+ * @internal Exported for the unit tests only; not re-exported from the barrel.
  */
-function mapConstraintError(error: unknown): unknown {
-  if (error === null || typeof error !== 'object') return error;
-  const { code, constraint } = error as { code?: unknown; constraint?: unknown };
+export function mapConstraintError(error: unknown): Error {
+  const { code, constraint } =
+    error !== null && typeof error === 'object' ? (error as { code?: unknown; constraint?: unknown }) : {};
   if (code === '23514' && (constraint === 'employee_emp_id_field_safe_chk' || constraint === 'employee_emp_id_check')) {
     return new StaffError('emp-id-invalid', 'empId', `refused by ${constraint}: 1..36 characters, no edge whitespace, no ; CR LF`);
+  }
+  // 0009's inline CHECKs, Postgres-default-named: char_length 1..50 / 1..100 (code points).
+  if (code === '23514' && constraint === 'employee_first_name_check') {
+    return new StaffError('name-invalid', 'firstName', `refused by ${constraint}: 1..${FIRST_NAME_MAX} characters`);
+  }
+  if (code === '23514' && constraint === 'employee_sur_name_check') {
+    return new StaffError('name-invalid', 'surName', `refused by ${constraint}: 1..${SUR_NAME_MAX} characters`);
   }
   if (code === '23505' && constraint === 'employee_company_id_emp_id_key') {
     return new StaffError('emp-id-taken', 'empId', 'this empId is already used in this company (deactivated employees included)');
@@ -279,5 +317,9 @@ function mapConstraintError(error: unknown): unknown {
   if (code === '23503' && constraint === 'employee_company_id_fkey') {
     return new StaffError('company-not-found', 'companyId', 'no such company');
   }
-  return error;
+  const sqlstate = typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code) ? code : 'unknown';
+  const name = typeof constraint === 'string' && /^[a-z0-9_]{1,63}$/.test(constraint) ? constraint : 'none';
+  const wrapped = new Error(`employee write failed: SQLSTATE ${sqlstate}, constraint ${name}`);
+  wrapped.name = 'EmployeeDbError';
+  return wrapped;
 }
