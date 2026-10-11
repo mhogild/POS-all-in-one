@@ -6,7 +6,7 @@
  * ("Ryd ordre" on an order that was started). Line updates and removals are NOT journalled (D-406,
  * until SPEC Q4 is answered). `schemaVersion` 1; `saftEventType` = the event type verbatim;
  * `saftPredefinedBasicId` null (item 16 maps the pointer to 13999). Contract doc: CONTRACT §7.15
- * "Pre-finalisation event payloads v1" (number assigned at merge, R-2).
+ * "Pre-finalisation event payloads v1".
  *
  * Amounts are canonical base-10 TEXT, never JSON numbers: a `jsonb` number is a float to every reader
  * that is not Postgres. `sale.line_added` carries the FULL line snapshot (review F10): the events are
