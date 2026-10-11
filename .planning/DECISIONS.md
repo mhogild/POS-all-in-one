@@ -5674,3 +5674,11 @@ gate on the integration head; **PG17-unproven**.
 **Because:** a guard covers touch, mouse and key repeat at any viewport; moving the button fixes only one layout. Losing the change display costs the cashier the one figure D-403 keeps nowhere else.
 **Alternative not taken:** relocating the button away from the commit button's hit area.
 **Reversal cost:** Low. **Confidence:** Medium-high (700 ms is a heuristic; real-barista sessions — S-3 Q5 — may tune it).
+
+## D-433 · Test-memory gate: per-file cap 3 GB, start only with ≥ 3.5 GB free, baseline on main for leak checks
+
+**Date:** 2026-10-11 · **Phase:** lane checkout · build U-K6 · **Source:** U-K6 per-file run (10 core files killed at the lane's 1.5 GB cap; machine at 0.5–0.7 GB free during other lanes' runs)
+**Decided:** Lane test runs: one file at a time, `--maxWorkers=1`; start a file only when this lane has no other test process **and** the machine has ≥ 3.5 GB free physical memory (other lanes' runs are invisible to the lane-scoped check, free memory is not); kill a file above **3 GB** and report it. For a suspected leak, compare against the same file's peak on `main` before blaming the unit. The earlier 1.5 GB cap is withdrawn — the core finalise/correction files peak ~1.6–1.8 GB even on branches without U-K6 (staff-ua2's `finalise.test.ts` 1.76 GB WS / 2.7 GB private).
+**Because:** a cap below a file's normal footprint turns "unproven" into the default; free memory is the actual constraint the driver flagged.
+**Alternative not taken:** directory runs (3.5 GB, starved other lanes); skipping the core files (U-K6 changes `src/core`).
+**Reversal cost:** Low. **Confidence:** Medium-high.
