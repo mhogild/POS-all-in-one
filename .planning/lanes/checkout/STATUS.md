@@ -2,17 +2,36 @@
 
 **Item 4 — order entry & checkout.** Branch `lane/checkout` off `main` `ae2360f`. Decision IDs D-400…D-449.
 
-## Now
-- `main` d24d289 (batch-4: U-K2 + U-K4a merged) merged into `lane/checkout`, `-k3a`, `-k4b`. Decisions D-400…D-429.
-- **2026-10-10 ~14:30–15:00: two coders (U-K3a, U-K6) were killed by an account rate limit (HTTP 429, "session
-  limit"); both had committed. Resumed after the reset.**
-- **U-K3a** order session + events: review fixes (D-427) at 61eae98, head 418085a (114/114 tests/checkout, tsc, lint)
-  — diff-only review pass running. Then the same coder builds **U-K3b** (finalise/receipt).
-- **U-K4b** tender/locked/receipt UI (fake): `lane/checkout-k4b` @ fb6fbe8 — review PASS-with-fixes (D-429) — fixes
-  being applied. Carries the deferred U-K4a S4 remainder (e7722f5, confirmed closed by review). F8 widened (D-428).
-- **U-K6** artGroupID/ppu, payload v2 (shared; integrates alone): `lane/checkout-k6` @ ca7a34f — conflicts with main
-  (staff took migration 0009 + contract 1.15.0) → coder renumbering to **0010 / 1.16.0**.
-- Next: U-K3b → U-K5a signer + dev boot → U-K5b HTTP (D-421).
+## Now — RESUME HERE (session restart requested by the driver, 2026-10-11)
+`main` d24d289 is merged into `lane/checkout`, `-k3a`, `-k4b`, `-k6`. Decisions D-400…D-430. Per-unit state and the
+exact next step:
+
+1. **U-K3a** (order session + pre-final events, `lane/checkout-k3a` @ **418085a**, worktree `checkout-k3a`):
+   review **PASS** (round PASS-with-fixes → fixes 61eae98 → diff pass PASS; rulings D-427). Tests 114/114
+   tests/checkout, tsc, lint. **Next: one verifier pass** (real PGlite smoke: build an order through the service,
+   check sale.started{orderId,saleEventId}/line_added/discontinued rows, caps, partial-failure, clear semantics, no
+   fixture employee) → then READY TO MERGE. Integrates after U-K2 (already on main). Touches docs/CONTRACT.md (§7.x
+   placeholder → number at merge).
+2. **U-K3b** (finalise/receipt/boundary scan/AC-7, PLAN §3): **not started.** Build from U-K3a's head in a new
+   worktree `checkout-k3b`. Carry: review nit — assert `sale.started.saleEventId` equals the finalised sale's
+   `eventId`; D-422 caps; tender pointers render as "Kontant (CASH)" on the receipt (existing renderer) — decide
+   whether the label should drop the pointer.
+3. **U-K4b** (tender/locked/receipt UI on the fake, `lane/checkout-k4b`, worktree `checkout-k4b`): review
+   PASS-with-fixes (D-428, D-429); **fixes 1,3–9 were being applied by the coder at restart time — check
+   `git log origin/lane/checkout-k4b` for a fix commit after fb6fbe8.** If present: diff-only review of it, then one
+   real-browser verifier pass (D-388) → READY. If absent: re-send the fixes (list in D-429 + this review: TEST-FIXTURE
+   clerk; seam gated by `VITE_TILL_TEST_SEAM`; focus to "Næste ordre" on lock and to first tile after; one persistent
+   live region announcing lock + change; "Kort afvist" honours `blocked`; comment display-only re-sum; heading
+   "SIGNATUR"; header note on missing Trans-id/transType rows).
+4. **U-K6** (artGroupID/ppu, payload v2, migration **0010**, contract **1.16.0**; `lane/checkout-k6` @ **33bd18e**,
+   worktree `checkout-k6`): review PASS-with-fixes (D-430). **Next: send fixes** — (1) `ppu-mismatch` in
+   `acceptRecordedLine` (bigint micros, require qnt when ppu set, CONTRACT + test); (2) `schema-version-mismatch` in
+   replay `prepare` + I-4 read-back + test; (4) stale pins: ERD 0010 note "1.15.0"→"1.16.0", CONTRACT :313/:1054/:1569
+   "§7.x"→**§7.15**; nits: ppu wording "numerically equal" (or require 6 decimals at ingress), cap integer part at 18
+   digits for ppu and qnt. Then diff-only review → verifier (v1/v2 replay + a real sale's ppu/artGroupID rows) →
+   READY, integrates **alone**.
+5. Then: U-K5a (signer + dev boot; PLAN conditions 1–9; dedicated security review) → U-K5b (HTTP, D-421; also delete
+   the `__TILL_FIXTURE__` seam; HTTP-retry dedup for line_added) → item-4 SUMMARY.
 
 ## Done
 - **U-K1** pricing + line snapshot (pure) — `lane/checkout-k1` @ d1acfdd → `main` 81f9eba (D-230, PG17-unproven).
@@ -29,6 +48,9 @@
   Playwright stays a local/verifier smoke). Shared `.github/workflows/*` — the driver's call.
 - **Lane `saft`:** the till writes `paymentType` pointers `CASH`, `CARD_MANUAL`, `CASH_ROUNDING` and `lineType`
   `article` with no SAF-T code (D-413); the export needs `basics` rows mapping them (12xxx / 05). See PLAN §8.
+- **Lane `saft` (from U-K6):** emit `ctLine/artGroupID` + `ppu` from the new `transaction_line` columns and the
+  basics type-04 rows `artGroupID` points at; correction lines carry NULL for both (D-430 (8)); re-check D-414's
+  inclusive `ppu` reading when emitting.
 - **U-K6 will integrate alone** (migration 0010 + contract 1.16.0 as of `main` d24d289; renumber at merge if main moves).
 - Process note: for ~35 min three checkout coders waited on a machine-wide "any vitest running?" check I wrote, which
   matched other lanes' runs; now scoped to `pos-worktrees\checkout-*`. If other lanes copy the one-process rule,
