@@ -67,6 +67,7 @@ export {
   signIn,
   signOut,
   sweepOperatorSessions,
+  type EmployeeSessionEndReason,
   type OperatorContext,
   type OperatorRefusal,
   type OperatorResolution,

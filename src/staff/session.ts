@@ -52,8 +52,10 @@ const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type OperatorRole = 'staff' | 'manager';
-/** §5 payload v1 — a closed set. */
-export type SignedOutReason = 'idle' | 'switched' | 'locked' | 'deactivated';
+/** §5 payload v1 — a closed set. `role_changed` added by U-A3 (coordinator decision; 1.17.0 unmerged). */
+export type SignedOutReason = 'idle' | 'switched' | 'locked' | 'deactivated' | 'role_changed';
+/** The reasons `endSessionsForEmployee` accepts. */
+export type EmployeeSessionEndReason = Extract<SignedOutReason, 'deactivated' | 'role_changed'>;
 
 declare const operatorContextBrand: unique symbol;
 
@@ -365,18 +367,20 @@ export async function signOut(db: Db, registry: OperatorSessionRegistry, input: 
 }
 
 /**
- * Ends every session of `employeeId` on every register and journals each (§3: deactivation ends sessions).
- * U-A5 calls this after its own commit. A sign-in of this employee still in flight is refused at its step 5.
- * `reason` is restricted to `deactivated`: §5's payload v1 has no value for a role change (see the U-A3 report).
+ * Ends every session of `employeeId` on every register and journals each with `reason` (§3: deactivation and
+ * role change end sessions). U-A5 calls this after its own commit. A sign-in of this employee still in flight is
+ * refused at its step 5.
  */
 export async function endSessionsForEmployee(
   db: Db,
   registry: OperatorSessionRegistry,
-  input: { readonly employeeId: string; readonly reason: 'deactivated' },
+  input: { readonly employeeId: string; readonly reason: EmployeeSessionEndReason },
 ): Promise<{ readonly ended: number }> {
   const state = stateOf(registry);
   const employeeId = uuid(input.employeeId, 'employeeId');
-  if (input.reason !== 'deactivated') throw new OperatorSessionError('invalid-input', 'reason must be deactivated');
+  if (input.reason !== 'deactivated' && input.reason !== 'role_changed') {
+    throw new OperatorSessionError('invalid-input', 'reason must be deactivated or role_changed');
+  }
   state.revocations.set(employeeId, { epoch: (state.revocations.get(employeeId)?.epoch ?? 0) + 1, reason: input.reason });
   expireIdle(state);
   const at = state.now();

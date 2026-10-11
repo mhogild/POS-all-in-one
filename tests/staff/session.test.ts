@@ -227,8 +227,17 @@ describe('signOut and endSessionsForEmployee', () => {
     expect(brief(await sessionEvents())).toEqual([['staff.signed_in', ID.anna, ID.register], ['staff.signed_out', ID.anna, 'deactivated']]);
   });
 
-  it('refuses a reason outside the deactivated case', async () => {
-    await expect(endSessionsForEmployee(app, registry, { employeeId: ID.anna, reason: 'locked' as 'deactivated' })).rejects.toThrow(/invalid-input/);
+  it('a role change ends the sessions and journals role_changed', async () => {
+    const { token } = await signedIn(ID.anna);
+    expect(await endSessionsForEmployee(app, registry, { employeeId: ID.anna, reason: 'role_changed' })).toEqual({ ended: 1 });
+    expect(resolveOperator(registry, { token, cashRegisterId: ID.register })).toEqual({ ok: false, reason: 'unknown-token' });
+    expect(brief(await sessionEvents())).toEqual([['staff.signed_in', ID.anna, ID.register], ['staff.signed_out', ID.anna, 'role_changed']]);
+  });
+
+  it('refuses a reason other than deactivated or role_changed', async () => {
+    for (const bad of ['locked', 'idle', 'switched', 'other']) {
+      await expect(endSessionsForEmployee(app, registry, { employeeId: ID.anna, reason: bad as 'deactivated' })).rejects.toThrow(/invalid-input/);
+    }
   });
 });
 

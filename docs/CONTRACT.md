@@ -382,7 +382,9 @@ writer of `staff.signed_in` and `staff.signed_out`. `signIn` (after `verifyEmplo
 in-process `OperatorSessionRegistry` keyed by SHA-256(token) — the token itself is never stored, journalled or put in
 an error. Sessions are register-bound; they end on idle (server clock, default 60 s, per-company 15–300 s), another
 employee signing in on the register (`switched`, written in the same transaction as the new `staff.signed_in`),
-`signOut` (`locked`), `endSessionsForEmployee` (`deactivated`), or server restart (registry empty, no event).
+`signOut` (`locked`), `endSessionsForEmployee` (`deactivated` or `role_changed`), or server restart (registry empty,
+no event). **`staff.signed_out` reason set (payload v1, closed):** `idle` · `switched` · `locked` · `deactivated` ·
+`role_changed` — `role_changed` is added to AUTH-DESIGN §5's four by U-A3 (coordinator decision, before 1.17.0 merged).
 Events: `employee_id` = the operator, `cash_register_id`/`location_id` = the register's, payload v1
 `{ cashRegisterId }` / `{ reason }`, `saft_event_type` = the type name, `saft_predefined_basic_id` NULL, UUID v7.
 Idle ends are journalled lazily (next sign-in/out/sweep) with `occurred_at` = the moment the session went idle.
