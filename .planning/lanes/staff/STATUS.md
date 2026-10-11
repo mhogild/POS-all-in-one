@@ -17,7 +17,8 @@
    - (2) `listEmployees` uses `ORDER BY emp_id COLLATE "C"`.
    - (3) a malformed id gives `invalid-uuid`; an unknown company lists empty.
    - (4) names refuse lone surrogates; `empId` refuses NUL.
-3. **U-A2** (not started) — off the latest `origin/main`:
+3. ~~U-A2~~ split (D-493): U-A2a READY (below); **U-A2b** (`verifyPin` + escalating locks) building on
+   `lane/staff-ua2b` from `34db916`. Old note: **U-A2** (not started) — off the latest `origin/main`:
    - the `employee_credential` table + grants + `PRIVILEGE_MATRIX` (moved here by D-479)
    - the 4 new event types, with their SAF-T mapping and two distinct 13999 `basics` rows (coordinate with `saft`)
    - `verifyPin` with escalating locks (D-471), and the lock/unlock events
@@ -35,6 +36,24 @@
   PG17-unproven (D-224). D-485…D-488.
 
 ## READY TO MERGE
+- **U-A2a — `employee_credential` table + 4 auth journal event types + SAF-T mapping** (migration **`0010`**, contract
+  **1.17.0** — both numbered at merge; S-U2 also writes 1.17.0, so whichever integrates second renumbers. **Touches
+  migrations + contract → integrates alone.**) Branch `lane/staff-ua2`, head **`15869f9`** (includes `origin/main`
+  `17ac581`). Decisions on `lane/staff`: D-467…D-479, D-493, D-494, D-496…D-498.
+  - **Outside the lane's own files:** `src/export/mapping-defaults.ts` (lane saft's, six lines, D-494).
+  - Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS** (full-structure regex CHECK on
+    `pin_credential`; column-level UPDATE excluding `employee_id`/`company_id`; header comment). Residual, stated
+    in the migration: a PIN dressed in the full encoded shape still passes the CHECK — the application is the guard.
+  - Verify: **VERIFIED on PGlite** at `15869f9` — real `migrate()`: a real `hashNewPin` credential accepted;
+    `$pos-pin$1234`/empty/garbage/plaintext refused (23514); tenant FK 23503; state CHECKs hold; the four new
+    types are appended via the real `append()`, an unknown type is refused, a missing `saft_event_type` is refused;
+    real `readSaftSnapshot`+`assembleSaft` maps them to 13003, 13004 and two distinct 13999 `basics` rows with
+    unique basicIDs; no PIN in any of 271 columns; persists across a file-backed reopen.
+  - CI: **none (D-224)**. R-4a: `tests/db` 215 passed + 6 skipped, `tests/compliance`, `tests/export` 502,
+    `tests/journal` 423 at `34db916`; after the fixes, employee-credential 13, role-separation 113 + 6 skipped,
+    migrate 29, assemble 91, contract 24, field-contract 75, typecheck clean. **PG17-unproven:** the pos_app
+    grants block (skipped on PGlite) and the D-464 guard. One unexplained run: `tests/core/finalise.test.ts` had
+    2 timeouts right after `tests/db` under memory pressure, and passed 20/20 alone (the diff doesn't touch it).
 - **S-U2 — sale attribution in the finalise path** (no migration; contract **1.17.0** at the time of writing — numbered
   at merge; **touches the contract → integrates alone**). Branch `lane/staff-u2`, head **`166497d`** (includes
   `origin/main` `17ac581`). Decisions on `lane/staff`: D-458…D-466.
