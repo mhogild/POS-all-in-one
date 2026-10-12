@@ -86,7 +86,7 @@ describe('U-K5b source scans', () => {
     expect(listens.map((c) => c.arguments[1]?.getText(sf))).toEqual(['LISTEN_HOST']);
   });
 
-  it('D-437 (10): main.ts says it is a dev entry point and nothing else imports startTill', () => {
+  it('D-437 (10): main.ts declares itself a dev entry point, not a production one', () => {
     expect(readFileSync(`${ROOT}apps/till/server/main.ts`, 'utf8')).toMatch(/DEV entry point[\s\S]*NOT a production entry point/);
   });
 });
