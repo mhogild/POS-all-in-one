@@ -89,8 +89,8 @@ combined-request service path; the approval-token registry; `findRecordedTransac
 - **U-A2b — `verifyEmployeePin` with escalating locks + lock/unlock events** (`src/staff/pin-attempts.ts`, a small
   `pin.ts` addition, barrel; `tests/staff/pin-attempts.test.ts`; a "U-A2b" paragraph under the 1.17.0 CONTRACT entry,
   **no extra bump**, no migration). Branch `lane/staff-ua2b`, head **`63e47c9`** (merges U-A2a
-  `b2dea2a`; the lane lead resolved a `src/staff/index.ts` barrel conflict as the union of both export blocks, with a short
-  review pending; `pin-attempts` 14/14 + typecheck clean after it). **Stacked on U-A2a**
+  `b2dea2a`; the lane lead resolved a `src/staff/index.ts` barrel conflict as the union of both export blocks, short
+  review **PASS**; `pin-attempts` 14/14 + typecheck clean after it). **Stacked on U-A2a**
   (`lane/staff-ua2` `15869f9`) — **integrate after U-A2a, or together with it.** Decisions: D-471, D-482, D-496, D-499.
   - Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS** (`now` is server-owned — exported functions take
     no clock; the decisions logged as D-499; the concurrency claim cited: PG leg = `pg.Pool`).
