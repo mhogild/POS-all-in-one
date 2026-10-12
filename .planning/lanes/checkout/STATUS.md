@@ -87,7 +87,8 @@
 - **Lane `saft` (from U-K6):** emit `ctLine/artGroupID` + `ppu` from the new `transaction_line` columns and the
   basics type-04 rows `artGroupID` points at; correction lines carry NULL for both (D-430 (8)); re-check D-414's
   inclusive `ppu` reading when emitting.
-- **U-K6 will integrate alone** (migration 0010 + contract 1.16.0 as of `main` d24d289; renumber at merge if main moves).
+- **U-K6 will integrate alone**, after staff U-A2a+U-A2b and S-U2 (driver order): migration **0011**, contract **1.18.0**, next
+  free CONTRACT §7 number — renumber at merge, or tell the lane and it will renumber on its branch.
 - **Resource incident 2026-10-11 (driver note):** U-K6's `vitest run tests/core` reached ~3.5 GB and the machine fell to
   0.7 GB free; I killed it (free back to ~1.9 GB). Also found: my lane-scoped "is a checkout test running?" check
   missed vitest worker processes (their command lines use forward slashes), so U-K3b's and U-K6's runs overlapped.
