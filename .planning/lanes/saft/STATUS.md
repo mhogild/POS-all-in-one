@@ -4,18 +4,13 @@
 **Running (2026-10-11).** `lane/saft` is at `main` `17ac581` (batch-6: S-U-5 and SP-3 merged, contract 1.16.0, D-236). The next contract change is 1.17.0+.
 1. **SP-5 void closure: READY** (`9d6116b` = `ea6b8fe` + a merge of `main` `17ac581`; D-328).
 2. **SP-6 single-register offline: READY** (`886b1bd` = `1652ef6` + a merge of `main` `17ac581`; D-329). SP-5 and SP-6 are independent; integrate them in either order.
-3. **U-O1a**, structural sync-ingest verification (D-330/D-331), on `lane/saft-uo1a`:
-   - `be4c784`, then `beccead` (fixes F-1…F-4 and `SYNC_ALREADY_APPLIED`).
-   - The test file is being split, because one run took 298 s against the 300 s cap.
-   - `6430e26` split the tests. `66cd694` merged `main` `17ac581`; the CONTRACT entry is renumbered 1.17.0+.
-   - **Verifier: PASS**, with an adversarial probe (D-332).
-   - Fix F-a (`SYNC_ALREADY_APPLIED` means the whole batch is already applied) is in progress, then READY.
+3. **U-O1a**, structural sync-ingest verification: **READY** (`840349c`; D-330…D-333; see below).
 4. **U-O1b** (signature trust) waits on **B-saft-5** (raised, below).
 5. **U-O2**, till-owned CVR mode, is required before (c) ships (D-329). It comes next after U-O1a.
 - **D-237 (driver, 2026-10-11):** the no-push rule was **retracted**, so the lane commits and pushes as before. Two rules still stand: git runs only from this worktree (subagents work in their own), and `npm ci` is preferred over `npm install`.
 - **Merged since the last update:** S-U-5 (F-6 closed), SP-1, SP-2 and SP-3. B-saft-4 was answered (b)+(c) (D-326).
 - **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. With S-U-5 merged, production returns only two gaps: `PAYMENT_PREDEFINED` (advisor, D-304) and `SOFTWARE_COMPANY_NAME` (the human).
-- **Decisions:** D-300…D-332 used. Next free is D-333.
+- **Decisions:** D-300…D-333 used. Next free is D-334.
 - **Offline (b)+(c) rests on two advisor answers:** S5-25 (void blocks) and S5-5 (voided transactions exported). **U-O1b needs B-saft-5** (S-1/S-2): which certificate a register is trusted to sign with (RA-15). It is raised below.
 
 ## Done
@@ -135,6 +130,24 @@
     - **the server can still number a till-owned register** (verifier: a server `finaliseSale` took nr 11), so U-O2 is required;
     - the realistic two-writer refusal is the duplicate-`nr` key.
   - **SP-5 and SP-6 both build on SP-3** and are independent of each other. Integrate them after SP-3, in either order.
+
+- **U-O1a, structural sync-ingest verification (item 13, D-330…D-333)**: branch `lane/saft-uo1a` head **`840349c`** (pushed). It is based on `main` `66f48b5`, with `main` `17ac581` merged in at `66cd694`.
+  - **What it is:** a new public module `src/sync/verify-batch.ts`, `verifySyncBatch(db, {companyId, events})`.
+    - It is a read-only pre-check (SELECTs only, no transaction) that runs before `replayEvents`.
+    - It throws `SyncBatchRefusedError` with one of `SYNC_NR_TAKEN`, `SYNC_ALREADY_APPLIED`, `SYNC_NOT_ON_TIP`, `SYNC_CHAIN_BROKEN`, `SYNC_NR_NOT_INCREASING` or `SYNC_CORRECTION_BELOW_ORIGINAL`.
+    - The subject carries only the register id and `nr`.
+  - **Not built here:** no route, no caller, no migration, and **no signature verification** (that is U-O1b, waiting on B-saft-5).
+  - **Tests:** `tests/sync/verify-batch.test.ts` (42) and `verify-batch-rebuild.test.ts` (1, the AC-O1a.9 agreement with `replayCompany`), plus the helper `verify-batch-fixtures.ts`. The tests were split for the 300 s cap: about 120 s and 150 s.
+  - **Gates:**
+    - Review: REQUEST-CHANGES (F-1: a cross-segment fork). Fixed, then three diff-only rounds (F-a, content identity, a NULL fail-open), ending in **APPROVE**.
+    - **Verifier: PASS.** Its adversarial probe tried 8 attack families on real stores and all were refused; the honest batch replayed intact.
+    - The mutation checks went red on every rule. `tsc` and `lint:append-only` exit 0.
+    - **PG17-unproven:** both files skip loudly on the Postgres leg (the dual-store setup), and the new identity query has run on PGlite only.
+  - **⚠️ Contract:** `docs/CONTRACT.md` has an entry "**Numbered at merge (1.17.0+)**". `CONTRACT_VERSION` is untouched at `1.16.0`. The driver sets the header and `src/contract/types.ts` together.
+  - **For a future caller (CONTRACT says so):**
+    - run the check inside the same transaction as the replay;
+    - `SYNC_ALREADY_APPLIED` is safe to treat as an acknowledgement;
+    - `ok` on a batch with no transactions proves nothing (D-333).
 
 ## For the driver
 - **Onboarding gate (S-3, from S-U-5 J-76/SA-7):** before a real deployment registers real staff, staff names will flow into SAF-T exports. The S-3 check owed under D-196 must happen then, together with D-462 (GDPR erasure versus bogføringsloven retention of names in exported files, S-5). Proposed as a RUN.md / ROADMAP gate on going live. Nothing real flows today; tests use TEST-ONLY data only.

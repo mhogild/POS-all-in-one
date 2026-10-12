@@ -5681,3 +5681,19 @@ The honest batch was accepted and replayed with the chain intact. Every call iss
 - **A till that drops its own unsent tail** and goes on numbering is structurally honest. Only signature trust (U-O1b, B-saft-5) and the D-326 residual cover it.
 **Also recorded (the coder's point):** the closed and re-seeded segment fixtures are forged in tests: segment rows are written directly, with made-up signatures. No real path reaches those states today. They work only because U-O1a checks shape, not signatures. U-O1b must give them real signatures.
 **Reversal cost:** low. **Confidence:** high.
+
+## D-333 · U-O1a READY: what "already applied" means, the fail-open NULL that was found and closed, and the residuals
+**Date:** 2026-10-12 · **Phase:** build U-O1a fix passes (lane `saft`) · **Source:** `lane/saft-uo1a` `fcf7d29` → `f90aec2` → `c59ac11` → `840349c`. The diff-only review ended in APPROVE.
+**Decided:**
+- **Identity.** `SYNC_ALREADY_APPLIED` requires *every* event in the batch to be on the server and identical on every stored column, except `recorded_at`. The server stamps that column with `now()`, so a till's copy never matches it. For transactions the signature must match too.
+  - `payload` is compared by jsonb equality.
+  - All comparisons use `IS NOT DISTINCT FROM`, and the guard is `!== true`. A NULL or missing result is therefore a difference, and the code fails closed.
+  - Any other overlap is `SYNC_NR_TAKEN`. That includes an altered non-transaction event.
+- **The fail-open the review found.** `=` against a batch value that was NULL yielded NULL, and the old `=== false` guard treated NULL as a match. It is closed twice over. Each fix alone keeps the tests green; with both reverted, fixture (e) fails. The reviewer ran that check: 1 failed / 41.
+**Residuals, accepted:**
+- **A batch with no transaction events returns `ok` unchecked.** Replay's `ON CONFLICT DO NOTHING` keeps the server's version of any altered non-transaction event, so no fiscal record changes. The future caller must not treat `ok` on such a batch as proof of anything. Refusing it would need a refusal subject without an `nr`, which is a contract shape change; it is not made now.
+- **Fail closed, but noted:**
+  - a genuine re-send whose `occurred_at` lost microsecond precision gets `NR_TAKEN`;
+  - a batch of more than ~5,900 events exceeds the bind-parameter limit and throws.
+- **Guards (i)/(ii) overlap with (iii).** They can no longer each be mutation-proven on their own. What they refuse is unchanged.
+**Reversal cost:** low; nothing calls the function. **Confidence:** high on PGlite. The new query (casts, `JOIN (VALUES …)`) is PG17-unproven.
