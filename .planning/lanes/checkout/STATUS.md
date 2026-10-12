@@ -18,7 +18,7 @@
   → fixes f6ec2bf + renumber af14dc6 + merge → fix pass PASS; D-430) → **VERIFIED** → READY TO MERGE (below). Tests: ~45 files pass incl.
   core/{payload-v2,finalise-order,events,correction-kind-brand,correction-projections,correction-replay,…}; five heavy
   files (core/finalise, finalise-ingress, finalise-signing-key, correction, offline/replay-interleaved) **unproven** —
-  pre-existing memory growth (main's finalise.test.ts > 4 GB, D-435); one high-cap attempt queued for when ≥ 7 GB free.
+  pre-existing memory growth (main's finalise.test.ts > 4 GB, D-435); left to the driver at integration (D-439).
 - Then the item-4 SUMMARY (`.planning/checkout/SUMMARY.md`) once U-K5b is READY.
 - Memory: tests per file, `--maxWorkers=1`, one checkout test process at a time; gate per file (**D-438**): light files
   (tests/checkout/**, till web) at ≥ 2 GB free / 1.5 GB cap, heavy core files at ≥ 7 GB / 5.5 GB cap (D-435).
@@ -57,8 +57,8 @@
     15, finalise-idempotency/-concurrency/-time; acceptance/replay 35; db/migrate 29, role-separation 109; checkout all;
     export ×17; receipt ×4; compliance field-contract 75, saft-sufficiency 63). **Unproven: core/finalise,
     finalise-ingress, finalise-signing-key, correction, offline/replay-interleaved** — pre-existing memory growth (main's
-    own finalise.test.ts > 4 GB, D-435); one high-cap attempt pending. **Driver: please run these five on a quiet
-    machine at integration.** tsc + lint clean. CI: none → **R-4a, PG17-unproven** (grants unproven on real Postgres).
+    own finalise.test.ts > 4 GB, D-435). **Human decision D-439: the driver runs these five at integration** (the lane's
+    high-cap attempt is cancelled). tsc + lint clean. CI: none → **R-4a, PG17-unproven** (grants unproven on real Postgres).
 - **U-K3b — checkout service: finalise, next, receipt, AC-10 boundary scan** · branch `lane/checkout-k3b` @ **2eac18c**
   (U-K3a base, now on `main`, + merge of `main` 17ac581 + fixes) · planning branch `lane/checkout` (D-403, D-405, D-412,
   D-424, D-427, D-431, D-434).

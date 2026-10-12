@@ -5722,3 +5722,11 @@ gate on the integration head; **PG17-unproven**.
 **Because:** a uniform gate sized for the heaviest file stopped all lane testing for half a day; the light files never exceeded ~1 GB.
 **Alternative not taken:** dropping the gate (the driver's memory incident); waiting for other lanes to go idle.
 **Reversal cost:** Low. **Confidence:** Medium-high.
+
+## D-439 · U-K6's five memory-heavy test files are left to the driver's integration run (human direction)
+
+**Date:** 2026-10-12 · **Phase:** lane checkout · build U-K6 · **Source:** human, 2026-10-12 ("leave the heavy files to the driver")
+**Decided:** The lane does not run `tests/core/{finalise,finalise-ingress,finalise-signing-key,correction}.test.ts` or `tests/offline/replay-interleaved.test.ts` for U-K6; the queued high-cap attempt (D-435) is cancelled. U-K6 stays READY with these five named as **unproven**; the driver runs them at integration (or CI when billing returns). Their memory growth is pre-existing (main's own `finalise.test.ts` > 4 GB).
+**Because:** the human chose it over pausing other lanes; running them on a busy machine risks starving other lanes' jobs (the driver's memory incident).
+**Alternative not taken:** a quiet-machine run by the lane (needs other lanes paused).
+**Reversal cost:** Low. **Confidence:** High (human decision).
