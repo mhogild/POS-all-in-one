@@ -123,8 +123,14 @@ combined-request service path; the approval-token registry; `findRecordedTransac
     grants block (skipped on PGlite) and the D-464 guard. One unexplained run: `tests/core/finalise.test.ts` had
     2 timeouts right after `tests/db` under memory pressure, and passed 20/20 alone (the diff doesn't touch it).
 - **S-U2 — sale attribution in the finalise path** (no migration; contract **1.17.0** at the time of writing — numbered
-  at merge; **touches the contract → integrates alone**). Branch `lane/staff-u2`, head **`166497d`** (includes
-  `origin/main` `17ac581`). Decisions on `lane/staff`: D-458…D-466.
+  at merge; **touches the contract → integrates alone**). Branch `lane/staff-u2`, head **`e896bc4`** (includes
+  `origin/main` **`61beeb2`**). **Since `166497d`:** main's checkout U-K3b now calls `finaliseSale` with a nullable
+  `employeeId`. S-U2's branch refuses a null employee in `src/checkout/service.ts` with `FINALISE_REFUSED` **before
+  `assertTenancy`/`tender`** (no money moves, never defaulted), and checkout's test fixture now attributes the employee
+  `migratedDb` already seeds. **This edits lane checkout's file (R-7); please tell them.** Security pass **PASS**; the
+  verifier re-ran the checkout path: **VERIFIED** (attributed sale has `employee_id` set; null employee refused with
+  zero port calls, unchanged counter and transactions). `tests/checkout` 144/144, finalise-attribution 9/9, typecheck
+  and append-only lint clean. Decisions on `lane/staff`: D-458…D-466.
   - Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS** (fixes: AC-12 replay-after-deactivation
     test; 1.15.0 history line restored; renumber to 1.17.0 consistent, no § collision with checkout's §7.15).
   - Verify: **VERIFIED on PGlite** at `166497d` — the verifier's own scenarios on real `migrate()`: valid sale
@@ -138,7 +144,7 @@ combined-request service path; the approval-token registry; `findRecordedTransac
     **Full suite not re-run after the merges (memory; driver's wide gate).** PG17-unproven: role-separation 7d's
     dedicated deactivated row.
   - **Breaking (intended):** `employeeId` is required on `finaliseSale`/`recordCorrection`. Main's checkout code
-    still typechecks; **checkout U-K3b must narrow `employeeId` to non-null** (see For the driver).
+    still typechecks; the checkout narrowing is done on this branch (above).
 - **S-U1b — in-process employee API** (`src/staff/employees.ts`, `errors.ts`, barrel additions; `tests/staff/*`;
   no migration, **no contract change**). Branch `lane/staff-u1b`, head **`7dc6cd1`** (includes `origin/main`
   `17ac581`). Decisions on `lane/staff`: D-489…D-492, D-495.
