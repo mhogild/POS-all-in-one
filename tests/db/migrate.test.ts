@@ -62,6 +62,7 @@ const EXPECTED_TABLES = [
   'company_address',
   'consecutive_number_counter',
   'employee',
+  'employee_credential',
   'fiscal_year',
   'journal_event',
   'journal_transaction',
@@ -97,6 +98,8 @@ const LATER_MIGRATION_TABLES: ReadonlySet<string> = new Set([
   'fiscal_year',
   'location_address',
   'saft_basic',
+  // the employee-credential migration (item 5, U-A2a; numbered at merge)
+  'employee_credential',
 ]);
 
 async function tableNames(db: Db): Promise<string[]> {
@@ -254,6 +257,7 @@ describe('0001_event_core', () => {
       { version: '0007_catalogue_presentation', skipped: false },
       { version: '0008_journal_event_saft_event_type_not_null', skipped: false },
       { version: '0009_employee_master_data', skipped: false },
+      { version: '0010_employee_credential_and_auth_events', skipped: false },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
   });
@@ -272,10 +276,11 @@ describe('0001_event_core', () => {
       { version: '0007_catalogue_presentation', skipped: true },
       { version: '0008_journal_event_saft_event_type_not_null', skipped: true },
       { version: '0009_employee_master_data', skipped: true },
+      { version: '0010_employee_credential_and_auth_events', skipped: true },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
     const recorded = await db.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations');
-    expect(recorded[0]?.n).toBe(9n);
+    expect(recorded[0]?.n).toBe(10n);
   });
 
   it('is idempotent as raw SQL too — applying the file twice by hand is safe', async () => {
@@ -392,7 +397,7 @@ describe('the Db port behaves the same on either driver', () => {
 });
 
 describe('the frozen contract is enforced by the database, not only by convention', () => {
-  it('accepts every one of the ten event types of §4.3, by real insert', async () => {
+  it('accepts every one of the fourteen event types (§4.3 plus the four of AUTH-DESIGN §5), by real insert', async () => {
     const db = await migratedDb();
     await seed(db);
 
@@ -405,11 +410,12 @@ describe('the frozen contract is enforced by the database, not only by conventio
     expect(rows[0]?.n).toBe(BigInt(EVENT_TYPES.length));
   });
 
-  it('rejects an event type outside the ten, by real insert', async () => {
+  it('rejects an event type outside the fourteen, by real insert', async () => {
     const db = await migratedDb();
     await seed(db);
 
-    await expectRejectedBy('journal_event_event_type_check', () =>
+    // Since item 5 U-A2a the CHECK is the explicitly named `_chk` that replaced 0001's inline one.
+    await expectRejectedBy('journal_event_event_type_chk', () =>
       insertEvent(db, '018f5f6e-0000-7000-8000-0000000001ff', 'sale.invented'),
     );
   });

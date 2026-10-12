@@ -121,14 +121,20 @@ export interface EventTime {
 }
 
 // ---------------------------------------------------------------------------
-// §4.3 — the ten event types, and the two SAF-T fields PLAN.md §4.3 conflated.
+// §4.3 — the fourteen event types, and the two SAF-T fields PLAN.md §4.3 conflated.
 // ---------------------------------------------------------------------------
 
 /**
- * The ten event types. `sale.discontinued` is the one RESEARCH §6 names as most likely to be
+ * The fourteen event types. `sale.discontinued` is the one RESEARCH §6 names as most likely to be
  * missed (J-01 + J-05) — it is here because an abandoned sale is itself a recordable event.
  *
  * `report.z_generated` is logged BEFORE the counter reset (J-19), not after.
+ *
+ * The last four are item 5's audit events (AUTH-DESIGN §5, D-475; contract 1.17.0, migration
+ * `…_employee_credential_and_auth_events`). They carry no transaction and replay materialises
+ * nothing from them (they are not in `TRANSACTION_BEARING_EVENT_TYPES`). Their payloads never
+ * carry PIN material. Nothing writes them yet: the writers are U-A2b (lock/unlock), U-A3
+ * (sign-in/out), U-A4 (approval) and U-A5 (account changes).
  */
 export const EVENT_TYPES = [
   'sale.started',
@@ -141,6 +147,10 @@ export const EVENT_TYPES = [
   'report.z_generated',
   'system.clock_adjusted',
   'training.registration',
+  'staff.signed_in',
+  'staff.signed_out',
+  'authority.approved',
+  'staff.account_changed',
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];
@@ -172,6 +182,9 @@ export const SAFT_PREDEFINED_BASIC_ID: Readonly<Partial<Record<EventType, readon
   // 13017 training receipt · 13023 training mode on · 13024 training mode off. Which one applies
   // depends on what the registration records, so all three are the legitimate range (J-17).
   'training.registration': ['13017', '13023', '13024'],
+  // Item 5's four audit event types (AUTH-DESIGN §5) are deliberately NOT added to this U10-ratified
+  // table: their codes (13003, 13004, 13999 ×2) live in `src/export/mapping-defaults.ts`, the S-5
+  // mapping the export reads, `pendingAdvisor` like every other row there (U-A2a).
 };
 
 /**
@@ -305,4 +318,4 @@ export const AUTHORITY_PINS = {
  * The version of `docs/CONTRACT.md` this file corresponds to. Both move together or neither does,
  * and `tests/db/migrate.test.ts` asserts that mechanically rather than trusting the sentence.
  */
-export const CONTRACT_VERSION = '1.16.0';
+export const CONTRACT_VERSION = '1.17.0';
