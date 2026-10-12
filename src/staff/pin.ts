@@ -401,6 +401,31 @@ export async function hashNewPin(input: NewPinInput, pepper: PepperPort): Promis
   };
 }
 
+/**
+ * Re-enrols a PIN that `verifyPin` has JUST accepted (lazy upgrade, `needsRehash`): the construction
+ * at the current parameters under the pepper's current version, with a fresh salt. No policy check —
+ * the policy governs choosing a PIN, not keeping one, so a PIN set under an older policy still
+ * upgrades. Only `verifyEmployeePin` (U-A2b) calls this, after a successful match.
+ */
+export async function rehashVerifiedPin(
+  input: { readonly pin: string; readonly companyId: string; readonly employeeId: string },
+  pepper: PepperPort,
+): Promise<PinCredential> {
+  assertPinInput(input.pin, 'pin');
+  assertIdentifier(input.companyId, 'companyId');
+  assertIdentifier(input.employeeId, 'employeeId');
+  const { version, key } = pepper.current();
+  const salt = randomBytes(SALT_BYTES);
+  const params = CURRENT_SCRYPT_PARAMS;
+  let verifier: Buffer;
+  try {
+    verifier = await derive(key, input.companyId, input.employeeId, input.pin, salt, params);
+  } finally {
+    key.fill(0);
+  }
+  return { scheme: PIN_SCHEME_VERSION, kdf: 'scrypt', params: { ...params }, pepperVersion: version, salt, verifier };
+}
+
 /** Dummy salt and verifier for the no-credential path. Random per process; never matches. */
 let dummy: { salt: Buffer; verifier: Buffer } | undefined;
 function dummyMaterial(): { salt: Buffer; verifier: Buffer } {

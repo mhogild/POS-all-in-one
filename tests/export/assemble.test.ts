@@ -375,6 +375,38 @@ describe('assembleSaft — a complete snapshot with TEST-ONLY master data', () =
     ]);
   });
 
+  it('item 5 U-A2a (AUTH-DESIGN §5): the four audit event types export complete, each with its own basics row; the two 13999 types get two DISTINCT rows', () => {
+    const audit = [
+      ['ev-in', 'staff.signed_in'],
+      ['ev-out', 'staff.signed_out'],
+      ['ev-approve', 'authority.approved'],
+      ['ev-account', 'staff.account_changed'],
+    ] as const;
+    const snap = snapshot({
+      events: [
+        ...snapshot().events,
+        ...audit.map(([eventId, type]) => event({ eventId, eventType: type, saftEventType: type, transId: null })),
+      ],
+    });
+    const d = doc(snap); // a document, not gaps: every new type is mapped and needs no transID or eventReport
+    const rows13 = d.company.basics.filter((b) => b.basicType === '13');
+    const byId = new Map(rows13.map((b) => [b.basicID, b]));
+    expect(byId.get('staff.signed_in')).toEqual({ basicType: '13', basicID: 'staff.signed_in', predefinedBasicID: '13003', basicDesc: 'Employee signed in' });
+    expect(byId.get('staff.signed_out')).toEqual({ basicType: '13', basicID: 'staff.signed_out', predefinedBasicID: '13004', basicDesc: 'Employee signed out' });
+    expect(byId.get('authority.approved')).toEqual({ basicType: '13', basicID: 'authority.approved', predefinedBasicID: '13999', basicDesc: 'Manager approval' });
+    expect(byId.get('staff.account_changed')).toEqual({ basicType: '13', basicID: 'staff.account_changed', predefinedBasicID: '13999', basicDesc: 'Staff account changed' });
+    // basicID is unique across ALL types (v1.0.9 resolves by basicID alone), and the pointer is never the code.
+    const allIds = d.company.basics.map((b) => b.basicID);
+    expect(new Set(allIds).size).toBe(allIds.length);
+    for (const [, type] of audit) expect(type).not.toMatch(/^1[0-9]{4}$/);
+    // Each event's eventType element holds its own pointer, which resolves to exactly one basics row.
+    const exported = d.company.locations.flatMap((l) => l.cashregisters.flatMap((r) => r.events)).map((e) => e.eventType);
+    for (const [, type] of audit) {
+      expect(exported).toContain(type);
+      expect(rows13.filter((b) => b.basicID === type)).toHaveLength(1);
+    }
+  });
+
   it('AC-16.6: pointer elements never hold a Code-list value, and each resolves in the same document', () => {
     const d = doc();
     const basicIds = new Set(d.company.basics.map((b) => b.basicID));
