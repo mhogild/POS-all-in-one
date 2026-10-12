@@ -19,7 +19,11 @@
   files (core/finalise, finalise-ingress, finalise-signing-key, correction, offline/replay-interleaved) **unproven** —
   pre-existing memory growth (main's finalise.test.ts > 4 GB, D-435); one high-cap attempt queued for when ≥ 7 GB free.
 - Then the item-4 SUMMARY (`.planning/checkout/SUMMARY.md`) once U-K5b is READY.
-- Memory: tests per file, `--maxWorkers=1`, D-433 gate (no other checkout test process + ≥ 3.5 GB free; 3 GB cap).
+- Memory: tests per file, `--maxWorkers=1`, one checkout test process at a time; gate per file (**D-438**): light files
+  (tests/checkout/**, till web) at ≥ 2 GB free / 1.5 GB cap, heavy core files at ≥ 7 GB / 5.5 GB cap (D-435).
+- **Stall 2026-10-11 → 10-12 (~13 h):** U-K5a's fix agent and U-K5b's coder both waited on D-433's 3.5 GB free-memory
+  gate, which never opened (machine ~2.8 GB free while other lanes ran); no lane test ran in that window. Fixed by
+  D-438; both agents resumed 2026-10-12 ~20:40. U-K5b's server half is committed (`d819b09`, tests not yet run).
 
 ## Done
 - **U-K3a** order session + pre-final events — `lane/checkout-k3a` @ 5b77ab2 → `main` 17ac581 (batch-6, D-236; CONTRACT §7.15; PG17-unproven).
