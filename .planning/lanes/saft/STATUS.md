@@ -1,8 +1,8 @@
 # STATUS — lane `saft`
 
 ## Now
-**Running (2026-10-11).** `lane/saft` is at `main` `17ac581` (batch-6: S-U-5 and SP-3 merged, contract 1.16.0, D-236). The next contract change is 1.17.0+.
-1. **SP-5 void closure: READY** (`9d6116b` = `ea6b8fe` + a merge of `main` `17ac581`; D-328).
+**Running (2026-10-12).** `lane/saft` has merged `main` `61beeb2` (batch-7: SP-5 merged). The driver's queue is staff U-A2 (`0010`, 1.17.0), then checkout U-K6 (`0011`). So the saft contract entries are numbered **1.18.0+** at merge, and U-O2's migration is provisional `0012`.
+1. **SP-5:** merged in batch-7 (`61beeb2`).
 2. **SP-6 single-register offline: READY** (`886b1bd` = `1652ef6` + a merge of `main` `17ac581`; D-329). SP-5 and SP-6 are independent; integrate them in either order.
 3. **U-O1a**, structural sync-ingest verification: **READY** (`840349c`; D-330…D-333; see below).
 4. **U-O1b** (signature trust) waits on **B-saft-5** (raised, below).
@@ -10,6 +10,7 @@
 - **D-237 (driver, 2026-10-11):** the no-push rule was **retracted**, so the lane commits and pushes as before. Two rules still stand: git runs only from this worktree (subagents work in their own), and `npm ci` is preferred over `npm install`.
 - **Merged since the last update:** S-U-5 (F-6 closed), SP-1, SP-2 and SP-3. B-saft-4 was answered (b)+(c) (D-326).
 - **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. With S-U-5 merged, production returns only two gaps: `PAYMENT_PREDEFINED` (advisor, D-304) and `SOFTWARE_COMPANY_NAME` (the human).
+- **Deferred nit (driver, 2026-10-12):** the comment at `src/export/employees.ts:19-20` ("the src/staff barrel exports only PIN and pepper") is stale now that S-U1b has merged. It goes into the next saft unit that touches `src/export`.
 - **Decisions:** D-300…D-334 used. Next free is D-335.
 - **Offline (b)+(c) rests on two advisor answers:** S5-25 (void blocks) and S5-5 (voided transactions exported). **U-O1b needs B-saft-5** (S-1/S-2): which certificate a register is trusted to sign with (RA-15). It is raised below.
 
