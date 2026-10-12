@@ -1,7 +1,7 @@
 # STATUS — lane `saft`
 
 ## Now
-**Running (2026-10-12).** `lane/saft` has merged `main` `61beeb2` (batch-7: SP-5 merged). The driver's queue is staff U-A2 (`0010`, 1.17.0), then checkout U-K6 (`0011`). So the saft contract entries are numbered **1.18.0+** at merge, and U-O2's migration is provisional `0012`.
+**Running (2026-10-12).** `lane/saft` has merged `main` `d6fb948`: staff U-A2, migration `0010`, contract 1.17.0 (D-238). The saft contract entries are numbered **1.18.0+** at merge. U-O2's migration is provisional `0012`, because checkout U-K6 is queued for `0011`.
 1. **SP-5:** merged in batch-7 (`61beeb2`).
 2. **SP-6 single-register offline: READY** (`a937f56` = `1652ef6` + merges of `main` up to `61beeb2`; D-329). SP-5 and SP-6 are independent; integrate them in either order.
 3. **U-O1a**, structural sync-ingest verification: **READY** (`e679c5b` = `840349c` + a merge of `main` `61beeb2`, no conflict; D-330…D-333; see below). Its CONTRACT heading still reads "1.17.0+". Staff takes 1.17.0, so the driver numbers U-O1a 1.18.0+ at merge.
