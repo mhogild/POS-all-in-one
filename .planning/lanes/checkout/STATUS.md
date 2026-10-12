@@ -6,9 +6,8 @@
 - `main` 17ac581 (batch-6) is in `lane/checkout` and every open unit branch. Decisions D-400…D-434.
 - **READY TO MERGE:** U-K3b (`2eac18c`) and U-K4b (`edb55e4`) — details below; file sets disjoint (src/checkout + tests
   vs apps/till), so they can share a batch (D-213).
-- **U-K5a** (signer adapter + dev boot) @ `2a7856f`: dedicated security review **PASS-with-fixes, no STOP** (D-437:
-  NODE_ENV allowlist, dev-key reads NODE_ENV itself, alias/namespace-proof AST check, wider `process` scan, dev-cert
-  lifetime note) → fixes being applied → diff check → verifier.
+- **U-K5a** (signer adapter + dev boot) @ `2d5881b`: security review PASS-with-fixes (no STOP) → D-437 fixes landed
+  (signer 11, till-boot 26, boundary 13; tsc, lint) → **security-focused diff check running** → verifier.
 - **U-K5b** (HTTP wiring, D-421) on `lane/checkout-k5b`: U-K4b merged (fa08e57, not yet pushed); coder **resumed after a
   stall** (watchdog, 2026-10-12). Merges U-K5a's fixed head when ready. Brief: D-421 S-1-A, D-417, D-429 seam deletion,
   D-434 (B), D-436 (3), D-437 (10) (main.ts is a dev entry; no production reuse of bootTill), line_added retry dedup,
@@ -22,7 +21,9 @@
 - Memory: tests per file, `--maxWorkers=1`, one checkout test process at a time; gate per file (**D-438**): light files
   (tests/checkout/**, till web) at ≥ 2 GB free / 1.5 GB cap, heavy core files at ≥ 7 GB / 5.5 GB cap (D-435).
 - **Stall 2026-10-11 → 10-12 (~13 h):** U-K5a's fix agent and U-K5b's coder both waited on D-433's 3.5 GB free-memory
-  gate, which never opened (machine ~2.8 GB free while other lanes ran); no lane test ran in that window. Fixed by
+  gate, which never opened (machine ~2.8 GB free while other lanes ran; **root cause found by the U-K5a agent: its gate
+  script parsed Windows' comma-decimal free memory ("3,02") as an integer, so it effectively required ≥ 4 GB**); no
+  lane test ran in that window. Gate scripts must parse the locale decimal (or use FreePhysicalMemory in KB as an integer). Fixed by
   D-438; both agents resumed 2026-10-12 ~20:40. U-K5b's server half is committed (`d819b09`, tests not yet run).
 
 ## Done
