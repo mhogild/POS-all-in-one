@@ -6,10 +6,8 @@
 - `main` 17ac581 (batch-6) is in `lane/checkout` and every open unit branch. Decisions D-400…D-434.
 - **READY TO MERGE:** U-K3b (`2eac18c`) and U-K4b (`edb55e4`) — details below; file sets disjoint (src/checkout + tests
   vs apps/till), so they can share a batch (D-213).
-- **U-K5a** (signer adapter + dev boot) @ `2d5881b`: security review PASS-with-fixes (no STOP) → D-437 fixes landed
-  (signer 11, till-boot 26, boundary 13; tsc, lint) → security fix-pass **PASS** (no STOP) → **verifier running**.
-  Deferred hardening (LOW, needs deliberate evasion): `process` scan misses `globalThis['process']`, `require('process')`,
-  `Reflect.get(globalThis,'process')`; condition-5 AST misses a local alias (`const S = DbSigningKeyStore`).
+- **U-K5a**: READY TO MERGE (below; after U-K3b). Deferred LOW hardening: `process` scan misses `globalThis['process']`,
+  `require('process')`, `Reflect.get(globalThis,'process')`; condition-5 AST misses a local alias of DbSigningKeyStore.
 - **U-K5b** (HTTP wiring, D-421) on `lane/checkout-k5b`: U-K4b merged (fa08e57, not yet pushed); coder **resumed after a
   stall** (watchdog, 2026-10-12). Merges U-K5a's fixed head when ready. Brief: D-421 S-1-A, D-417, D-429 seam deletion,
   D-434 (B), D-436 (3), D-437 (10) (main.ts is a dev entry; no production reuse of bootTill), line_added retry dedup,
@@ -38,6 +36,24 @@
   run by the driver at integration until CI returns).
 
 ## READY TO MERGE
+- **U-K5a — first shipped `FinalisationSigner` adapter + the till's in-process dev boot** · branch `lane/checkout-k5a` @
+  **2d5881b** (on top of U-K3b 2eac18c — **integrate after U-K3b**) · planning branch `lane/checkout` (D-418, D-421,
+  D-436, D-437).
+  - Files: `src/checkout/signer.ts`, `apps/till/server/{boot,dev-key}.ts`, `tests/checkout/{signer,till-boot}.test.ts`;
+    **shared: root `tsconfig.json` include** (+apps/till/server, apps/till/shared, apps/till/web/scripts — typecheck only).
+    `src/signing/**` and `tests/signing/**` unedited.
+  - Review: **dedicated security review PASS** — round PASS-with-fixes, **no STOP** (key in memory only, no fallback, signer
+    bound to tx per D-102, no key material in errors, dev cert imitates no issuer) → fixes 2d5881b (D-437: NODE_ENV
+    allowlist, own NODE_ENV read, alias/namespace-proof AST, wider `process` scan) → security fix pass PASS. Deferred LOW
+    hardening listed under Now.
+  - Verify: **VERIFIED** in a fresh process (tsx): boot with NODE_ENV unset and an unreachable DATABASE_URL → cash + card
+    sales finalise, both signatures verify against the dev cert, chain intact, reprints byte-equal; cert self-signed,
+    "DEV – not for production", CVR 12345678, RSA-3072, ~25 h window, no OCES/VOCES/Trust2408/Nets/MitID; signing_key has
+    no private key; JSON/inspect of the till + service and a forced signing failure contain no "PRIVATE KEY"/PEM; no new
+    .pem/.key or PGlite data dir anywhere; production/Production/" production "/prod/staging refused by boot and keygen,
+    development/test/TEST/unset accepted; no TCP/server handles after boot + sales.
+  - Tests (per file, `--maxWorkers=1`): signer 11, till-boot 26, checkout boundary 13; tsc + lint clean. CI: none →
+    **R-4a, PG17-unproven**.
 - **U-K6 — `artGroupID` + `ppu` on `transaction_line`, sale payload v2 · INTEGRATES ALONE (migration + contract)** · branch
   `lane/checkout-k6` @ **33c90e0** (merges `main` 17ac581) · planning branch `lane/checkout` (D-161, D-407, D-414, D-430,
   D-433, D-435).
