@@ -38,29 +38,30 @@ const tile = (page: Page, name: string) => page.getByTestId('tile').filter({ has
 for (const vp of VIEWPORTS) {
   test(`cash: change, the locked state and the receipt @ ${vp.width}x${vp.height}`, async ({ page }) => {
     const problems = await open(page, vp);
-    await tile(page, 'Kanelsnegl').click();
+    await page.locator('.tab', { hasText: 'Kage' }).click();
+    await tile(page, 'Cookie').click();
     await expect(page.getByTestId('commit')).toHaveText('Vælg betaling');
     await expect(page.getByTestId('commit')).toHaveAttribute('aria-disabled', 'true');
     await expect(page.locator('.tender[aria-pressed="true"]')).toHaveCount(0); // D-a11
     await page.getByTestId('tender-cash').click();
-    await expect(page.getByTestId('payable')).toHaveText('32,00 kr');
+    await expect(page.getByTestId('payable')).toHaveText('22,00 kr');
     await page.getByTestId('cash-given').fill('50');
-    await expect(page.getByTestId('commit')).toHaveText('Afslut salg · 32,00 kr');
+    await expect(page.getByTestId('commit')).toHaveText('Afslut salg · 22,00 kr');
     await checks(page, 'cash panel');
     await page.screenshot({ path: `e2e-screens/cash-${vp.width}.png` });
     await page.getByTestId('commit').click();
 
     const nr = await saleNr(page);
-    await expect(page.getByTestId('change')).toHaveText('18,00 kr');
+    await expect(page.getByTestId('change')).toHaveText('28,00 kr');
     const receipt = (await page.getByTestId('receipt').textContent()) ?? '';
-    expect(receipt).toMatch(/Kontant \(CASH\) +32,00/);
+    expect(receipt).toMatch(/Kontant \(CASH\) +22,00/);
     expect(receipt).not.toContain('CASH_ROUNDING');
     expect(receipt).not.toContain('50,00');
     const fits = await page.getByTestId('receipt').evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
     expect(fits, 'the 40-column receipt fits its column').toBe(true);
 
     // D-a12: nothing changes until "Næste ordre"; each blocked tap says why.
-    await tile(page, 'Cola').click({ force: true });
+    await tile(page, 'Brownie').click({ force: true });
     await expect(page.locator('.toast')).toHaveText('Salget er afsluttet. Tryk “Næste ordre” for at starte en ny.');
     await page.getByTestId('basket-line').click();
     await expect(page.locator('.toast')).toHaveText(`Salg nr. ${nr} er registreret og kan ikke ændres.`);
@@ -112,10 +113,11 @@ for (const vp of VIEWPORTS) {
     ];
     let nr = 0;
     for (const round of rounds) {
-      await tile(page, 'Kanelsnegl').click();
+      await page.locator('.tab', { hasText: 'Kage' }).click();
+    await tile(page, 'Cookie').click();
       await page.getByTestId('tender-cash').click();
       await page.getByTestId('cash-given').fill('50');
-      await expect(page.getByTestId('commit')).toHaveText('Afslut salg · 32,00 kr');
+      await expect(page.getByTestId('commit')).toHaveText('Afslut salg · 22,00 kr');
       const box = (await page.getByTestId('commit').boundingBox())!;
       await round.second(box.x + box.width / 2, box.y + box.height / 2);
       await page.waitForTimeout(900); // past the guard window: whatever the second tap did has happened
@@ -124,16 +126,17 @@ for (const vp of VIEWPORTS) {
       if (nr !== 0) expect(got, `${round.name}: one number per sale`).toBe(nr + 1);
       nr = got;
       await expect(page.getByTestId('locked-msg'), round.name).toBeVisible();
-      await expect(page.getByTestId('change'), round.name).toHaveText('18,00 kr');
+      await expect(page.getByTestId('change'), round.name).toHaveText('28,00 kr');
       await expect(page.getByTestId('receipt'), round.name).toBeVisible();
-      await expect(page.getByTestId('live'), round.name).toHaveText('Registreret — kan ikke ændres. Byttepenge 18,00 kr');
+      await expect(page.getByTestId('live'), round.name).toHaveText('Registreret — kan ikke ændres. Byttepenge 28,00 kr');
       await expect(page.getByTestId('next'), round.name).toBeFocused();
       await page.getByTestId('next').click();
       await expect(page.getByTestId('final-head'), round.name).toHaveCount(0);
       await expect(page.getByTestId('tile').first(), round.name).toBeFocused();
     }
     // One more sale shows each round used exactly one number.
-    await tile(page, 'Kanelsnegl').click();
+    await page.locator('.tab', { hasText: 'Kage' }).click();
+    await tile(page, 'Cookie').click();
     await page.getByTestId('tender-cash').click();
     await page.getByTestId('cash-exact').click();
     await page.getByTestId('commit').click();
