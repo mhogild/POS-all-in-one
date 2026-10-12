@@ -8,8 +8,8 @@ import { CSP, FS_ALLOW, HOST } from '../vite.config';
 const read = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 
 describe('vite config (F8, D-416)', () => {
-  it('server.fs.allow is exactly the web root, src/checkout and src/catalogue', () => {
-    expect(FS_ALLOW).toEqual(['.', '../../../src/checkout', '../../../src/catalogue']);
+  it("server.fs.allow is exactly the web root, src/checkout, src/catalogue and payment.ts's two leaf files", () => {
+    expect(FS_ALLOW).toEqual(['.', '../../../src/checkout', '../../../src/catalogue', '../../../src/contract/types.ts', '../../../src/core/money.ts']);
     expect(read('vite.config.ts')).toMatch(/fs: \{ strict: true, allow: FS_ALLOW \}/);
   });
 
