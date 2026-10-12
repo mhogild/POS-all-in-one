@@ -4,7 +4,10 @@
 
 ## Now
 - `main` 61beeb2 (batch-7: U-K3b + U-K4b) merged into `lane/checkout`; unit branches merge it next. Decisions D-400…D-440.
-- **READY TO MERGE:** U-K5a (`2d5881b`; its base U-K3b is now on main) and U-K6 (`33c90e0`; driver's order: after staff
+- **READY TO MERGE:** U-K5a (`2d5881b`; its base U-K3b is now on main) and U-K6 (`33c90e0` reviewed/verified; `b09c982`
+  after merging main 61beeb2 — batch-7 touched none of U-K6's files, but U-K3b's service now calls U-K6's finaliseSale, so
+  tests/checkout finalise/receipt/session are being re-run on b09c982; payload-v2 timed out 2/11 at 30 s under load
+  (1.1 GB free, 3.4 GB peak) → one re-run with a 120 s timeout at ≥ 5 GB free; driver's order: after staff
   U-A2a+U-A2b (0010 / 1.17.0) and S-U2 → U-K6 becomes **migration 0011 / contract 1.18.0 / CONTRACT §7.x next free**,
   renumbered at merge or by the lane on request; its 5 heavy core files are the driver's to run, D-439).
 - **U-K5b** (HTTP wiring, D-421) @ `fbd80eb`: built — server.test 15, scan.test 7, web http 7 + tender/ui/fake/config/build,
