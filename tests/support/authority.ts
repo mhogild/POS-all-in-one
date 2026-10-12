@@ -65,7 +65,7 @@ export async function ensureCredential(db: Db, companyId: string, employeeId: st
 }
 
 /** The synthetic manager (idempotent). Created only in databases that need an approval. */
-export async function ensureManager(db: Db, companyId: string, manager = FIXTURE_MANAGER): Promise<void> {
+export async function ensureManager(db: Db, companyId: string, manager: { readonly id: string; readonly empId: string } = FIXTURE_MANAGER): Promise<void> {
   await db.query(
     `INSERT INTO employee (id, company_id, emp_id, first_name, sur_name, role, created_at)
      VALUES ($1, $2, $3, 'Test', 'Leder', 'manager', '2026-05-01T08:00:00Z') ON CONFLICT (id) DO NOTHING`,

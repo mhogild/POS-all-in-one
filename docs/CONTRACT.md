@@ -396,6 +396,26 @@ queued) or `context-mismatch` (company or register differs from the expected); i
 `empId` is the employee row's at sign-in, never the client's; `src/core` keeps plain ids (D-477). No route, IPC, UI or CLI: `signIn` stays unexposed until
 the §2.2 throttle lands (D-499 h).
 
+**U-A4a** (same version, no schema change; `src/core/authority.ts`, `src/staff/authority.ts`, `src/core/finalise.ts`,
+AUTH-DESIGN §4, D-473, D-474, D-477, D-478). The first writer of `authority.approved`, and the end of the D-107
+tripwire. `authoriseAction(db, { pepper, sessions }, { companyId, cashRegisterId, approverEmployeeId, pin, action,
+forEventId, requestedBy, bind })` checks `requestedBy` with `attributionFrom` (before any PIN attempt), the PIN with
+`verifyEmployeePin`, then the approver is active with role `manager`; it returns `{ ok: true, grant }` or
+`rejected` / `locked` / `not-a-manager`. The `AuthorityGrant` is frozen and branded in a `src/core` registry whose
+one-shot issuer `src/staff/authority.ts` claims (`src/core` imports nothing from `src/staff`): `grantId` (UUID v7),
+`companyId`, `cashRegisterId`, `action` (closed: `correction.full_cancellation` · `correction.partial_refund` ·
+`sale.void` · `sale.discount` (reserved) · `staff.manage`), `forEventId`, `bind`, `approverEmployeeId`,
+`requestedByEmployeeId`, `selfApproved`, `issuedAt`, `expiresAt` (= issuedAt + 60 s, server clock). `FinaliseSaleInput`
+and `RecordCorrectionInput` gain `authority?`. **Required** for every non-`SALE` kind (refused at `recordTransaction`'s
+entry, before a connection) and for a `SALE` with `voidTransaction: true`; **refused** on a plain `SALE`. Refusal codes:
+`authority-required`, `authority-grant-not-issued`, `authority-mismatch` (`field` = `authority.<action|companyId|
+cashRegisterId|forEventId|bind|requestedByEmployeeId>`; bind is `{ correctsTransactionId }` for a correction, `{}` for a
+void), `authority-grant-expired`, `authority-approver-revoked`, `authority-grant-already-used`. Expiry is checked at A-1,
+after I-4, so a retry replays without spending or refusing. Approval event: `employee_id` = approver, `occurred_at` =
+`issuedAt`, payload v1 `{ action, forEventId, requestedByEmployeeId, selfApproved, bind }`, `saft_event_type`
+`'authority.approved'`, `saft_predefined_basic_id` NULL. It rolls back with a refused write. No PIN in any result,
+error or event. Not here (U-A4b): the service layer, the approval-token registry, `findRecordedTransaction`.
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·
@@ -1198,10 +1218,12 @@ A refusal here costs no connection, no lock and no number.
 
 **Inside the one transaction**, in order: the **idempotency pre-check** on `event_id` (no
 allocation, no signing — a client retry must not burn a number) → the company and register lookup,
-which validates `registerId` and `companyIdent` → **allocate** → the chain segment and its tip →
-**format** → **sign** → **render** → append the event → append the journal row **carrying the
-digest and the renderer version** → append lines and tenders → append `rendered_receipt` →
-project.
+which validates `registerId` and `companyIdent` → **allocate** → (a correction: the F-4 re-read and
+`resolveBody`) → **A-1** (U-A4a, only when a grant is carried: not expired on `deps.now()`, approver
+re-read `FOR SHARE` and still an active manager, append `authority.approved` with `event_id = grantId`)
+→ the chain segment and its tip → **format** → **sign** → **render** → append the event → append the
+journal row **carrying the digest and the renderer version** → append lines and tenders → append
+`rendered_receipt` → project. A plain `SALE` issues no A-1 statement.
 
 **The two placements, and why neither reorders a numbered step:**
 
@@ -1625,10 +1647,12 @@ prior correction marked void **still consumes cap** — the deliberately conserv
 as open rather than decided, because counting it can only under-refund (recoverable by a further
 correction) while not counting it could over-refund an original permanently.
 
-> ⚠️ **No authority check on who may issue a refund.** `recordCorrection` records whatever a caller
-> with a `Db` and `FinaliseDeps` asks it to, within §7 R-11. Who may refund is **ROADMAP item 5**
-> (manager PIN). Until item 5 lands, `recordCorrection` must not be exposed through any route —
-> doing so is an ESCALATION S-1 stop (D-107).
+> ⚠️ **A correction requires an `AuthorityGrant`** (U-A4a, AUTH-DESIGN §4.3; replaces the D-107
+> tripwire text). `recordCorrection` refuses without one (`authority-required`), and the grant must be
+> genuine, bound to this event, company, register, original and requester, unexpired, from a still-active
+> manager and unspent (step A-1). **No route, IPC, UI or CLI may expose corrections until U-A5 is merged
+> (D-478)** — until then a staff member could promote themselves through the ungated S-U1b setter and
+> then approve refunds. Exposing one earlier is an ESCALATION S-1 stop.
 
 ### 7.15 Pre-finalisation event payloads v1 (added in 1.16.0; item 4, U-K3a, D-415)
 

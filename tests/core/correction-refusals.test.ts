@@ -44,6 +44,7 @@ import {
   cashRefund,
   closeAll,
   correct,
+  correctionGrant,
   deps,
   DKK,
   eventId,
@@ -52,6 +53,7 @@ import {
   sell,
   STANDARD_RATE,
 } from './correction-fixture';
+import { ensureManager, grantFor } from '../support/authority';
 
 let db: DbDriver;
 
@@ -289,15 +291,31 @@ describe('refused inside the transaction, and no number is burnt', () => {
       ],
     );
 
-    await expect(
-      correct(
-        db,
-        aFullCancellation(sale, eventId('d5'), {
-          companyId: otherCompany,
-          cashRegisterId: '018f7b00-0004-7000-8000-0000000009c3',
-        }),
-      ),
-    ).rejects.toThrow(/corrects-transaction-of-another-company/);
+    // U-A4a: the other company's own requester and manager, so a genuine grant reaches the policy check.
+    const otherStaff = '018f7b00-0004-7000-8000-0000000009c4';
+    const otherManager = { id: '018f7b00-0004-7000-8000-0000000009c5', empId: '9002' };
+    await db.query(
+      `INSERT INTO employee (id, company_id, emp_id, first_name, sur_name) VALUES ($1, $2, '1002', 'Test', 'Anden')`,
+      [otherStaff, otherCompany],
+    );
+    await ensureManager(db, otherCompany, otherManager);
+    const crossTenant = aFullCancellation(sale, eventId('d5'), {
+      companyId: otherCompany,
+      cashRegisterId: '018f7b00-0004-7000-8000-0000000009c3',
+      employeeId: otherStaff,
+    });
+    const authority = await grantFor(db, {
+      companyId: otherCompany,
+      cashRegisterId: crossTenant.cashRegisterId,
+      requesterEmployeeId: otherStaff,
+      approverEmployeeId: otherManager.id,
+      action: 'correction.full_cancellation',
+      forEventId: crossTenant.eventId,
+      bind: { correctsTransactionId: crossTenant.correctsTransactionId },
+    });
+    await expect(recordCorrection(db, deps(), { ...crossTenant, authority })).rejects.toThrow(
+      /corrects-transaction-of-another-company/,
+    );
     // The other company's own series is untouched, and nothing about our row leaked into the error.
     expect(await series()).toEqual(['1']);
   });
@@ -712,8 +730,11 @@ describe('D-105 — the advertised refusals and the tests agree', () => {
 
   it('a-correction-with-a-non-uuid-target-is-refused-before-the-transaction-opens', async () => {
     const sale = await sell(db, aTwoLineSale({ eventId: eventId('fa') }));
+    // A grant for the real target: `authoriseAction` itself refuses a non-uuid bind, so this proves the
+    // correction's own ingress refusal fires (before the gate, before the transaction).
+    const authority = await correctionGrant(db, aFullCancellation(sale, eventId('fb')));
     await expect(
-      correct(db, aFullCancellation(sale, eventId('fb'), { correctsTransactionId: 'not-a-uuid' })),
+      recordCorrection(db, deps(), { ...aFullCancellation(sale, eventId('fb'), { correctsTransactionId: 'not-a-uuid' }), authority }),
     ).rejects.toThrow(/not-a-uuid/);
     // Uppercase is accepted and lowercased, so a till minting uppercase uuids can still correct
     // (D-100 #1's lesson: the stored form is canonical lowercase and every comparison here is `!==`).

@@ -91,7 +91,7 @@ describe('U-A4a · the module boundary (D-477)', () => {
     }
     const claimers: string[] = [];
     for (const file of await walk('src')) {
-      if ((await readFile(file, 'utf8')).includes('claimAuthorityGrantIssuer()')) claimers.push(file.replace(/\\/g, '/'));
+      if (/(?<!function )claimAuthorityGrantIssuer\(\)/.test(await readFile(file, 'utf8'))) claimers.push(file.replace(/\\/g, '/'));
     }
     expect(claimers).toEqual(['src/staff/authority.ts']);
   });

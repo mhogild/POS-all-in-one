@@ -100,6 +100,7 @@ import {
   signerFor,
   STANDARD_RATE,
 } from '../core/finalise-fixture';
+import { grantFor } from '../support/authority';
 import { ownerFor } from '../support/db-handles';
 import { resetPublicSchema } from '../support/reset-schema';
 
@@ -892,7 +893,20 @@ interface Recording {
 
 async function recordStream(db: DbDriver): Promise<Recording> {
   for (const spec of SALES) {
-    await finaliseSale(db, deps(), saleInput(spec));
+    const input = saleInput(spec);
+    // U-A4a: the void needs a genuine `sale.void` grant (it adds `staff.signed_in` + `authority.approved`
+    // to the stream — two more events that bear no transaction).
+    const authority = input.voidTransaction
+      ? await grantFor(db, {
+          companyId: input.companyId,
+          cashRegisterId: input.cashRegisterId,
+          requesterEmployeeId: input.employeeId ?? ID.employee,
+          action: 'sale.void',
+          forEventId: input.eventId,
+          bind: {},
+        })
+      : undefined;
+    await finaliseSale(db, deps(), authority === undefined ? input : { ...input, authority });
   }
 
   // Two events that bear NO transaction. Pass 1 must replay them; pass 2 must ignore them. Without
@@ -1034,7 +1048,8 @@ describe(`AC-2 · replay (${LEG})`, () => {
     expect(afterFirst.dumpRows).toEqual(EXPECTED_PROJECTION);
     // The record itself replayed too, row for row on all five protected tables.
     expect(afterFirst.counts).toEqual(recording.incremental.counts);
-    expect(afterFirst.counts['journal_event']).toBe('11');
+    // 13 = 9 transactions + 2 non-transaction events + the void's `staff.signed_in` and `authority.approved` (U-A4a).
+    expect(afterFirst.counts['journal_event']).toBe('13');
     expect(afterFirst.counts['journal_transaction']).toBe('9');
   });
 
@@ -1340,7 +1355,7 @@ describe(`AC-2 · replay (${LEG})`, () => {
     // 9 receipts — and every literal is cross-checked against the STREAM below (not against the
     // store's row counts, which by this point also hold O-29's sale), so neither this comment nor
     // these literals can drift from `SALES` without a test going red.
-    expect(count(/^INSERT INTO journal_event/i)).toBe(11);
+    expect(count(/^INSERT INTO journal_event/i)).toBe(13); // U-A4a: + signed_in + authority.approved
     expect(count(/^INSERT INTO journal_transaction/i)).toBe(9);
     expect(count(/^INSERT INTO transaction_line/i)).toBe(10);
     expect(count(/^INSERT INTO transaction_payment/i)).toBe(12);
@@ -1356,7 +1371,8 @@ describe(`AC-2 · replay (${LEG})`, () => {
       TRANSACTION_BEARING_EVENT_TYPES.includes(event.event_type),
     );
     const payloads = bearing.map((event) => assertTransactionPayloadV1(event.payload));
-    expect(recording.events.length).toBe(11);
+    expect(recording.events.length).toBe(13);
+    expect(recording.events.filter((event) => event.event_type === 'authority.approved')).toHaveLength(1);
     expect(bearing.length).toBe(9);
     expect(payloads.reduce((n, payload) => n + payload.lines.length, 0)).toBe(10);
     expect(payloads.reduce((n, payload) => n + payload.payments.length, 0)).toBe(12);
