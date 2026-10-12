@@ -362,8 +362,8 @@ compiled or inserted before breaks.
   `failed_count` (D-471); no permanent-lock flag, no PIN length. Mutable state, **not** a journal table.
 - **Grants (`0010` §4).** `pos_app`: `SELECT, INSERT, DELETE` and column-level `UPDATE` of every column except
   `employee_id` and `company_id` on `employee_credential`; nothing else changes. Fail-closed like `0009` (raises when `pos_owner` exists but `pos_app` does not).
-- **Not in this version.** No `verifyPin`, no lock arithmetic, no row-lock discipline (U-A2b); no code under
-  `src/` reads or writes `employee_credential`; no route, UI or CLI.
+- **Not in U-A2a itself** (U-A2b, below, adds them in the same 1.17.0). No `verifyPin`, no lock arithmetic, no
+  row-lock discipline; no code under `src/` reads or writes `employee_credential`. No route, UI or CLI in either unit.
 
 **U-A2b** (same version, no schema change; `src/staff/pin-attempts.ts`, AUTH-DESIGN §2, D-471, D-496). The first
 writer of `employee_credential` and of `staff.account_changed`. `verifyEmployeePin` locks the credential row
