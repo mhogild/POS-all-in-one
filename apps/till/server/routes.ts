@@ -76,7 +76,7 @@ function empty(body: unknown): void {
 function id(params: Readonly<Record<string, string>>, name: string): string {
   const v = params[name];
   if (v === undefined || !ID.test(v)) throw new RequestError(404, 'NOT_FOUND');
-  return v;
+  return v.toLowerCase(); // ids are stored and compared as lower-case uuid text
 }
 
 /** PLAN §3 U-K5b, verbatim. `GET /` and `GET /assets/*` are the static site (`static.ts`). */

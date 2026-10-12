@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Server } from 'node:http';
 import { pathToFileURL } from 'node:url';
 
 import { bootTill, type TillInstance } from '../../../apps/till/server/boot';
@@ -36,6 +37,7 @@ export interface TestTill {
   readonly port: number;
   readonly till: TillInstance;
   readonly site: StaticSite;
+  readonly server: Server;
   close(): Promise<void>;
 }
 
@@ -46,7 +48,7 @@ export async function startTestTill(): Promise<TestTill> {
   const server = createTillServer(till, site);
   const { port } = await listen(server, 0);
   return {
-    port, till, site,
+    port, till, site, server,
     close: async () => {
       await new Promise<void>((resolve) => {
         server.close(() => resolve());

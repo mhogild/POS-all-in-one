@@ -41,7 +41,9 @@ import { loadSite, type StaticSite } from './static';
 /** S-1-A (D-421). A literal, never computed, never read from the environment. */
 export const LISTEN_HOST = '127.0.0.1';
 export const BODY_MAX_BYTES = 16 * 1024;
-const IDEMPOTENCY_MAX = 256;
+export const IDEMPOTENCY_MAX = 256;
+export const HEADERS_TIMEOUT_MS = 10_000;
+export const REQUEST_TIMEOUT_MS = 30_000;
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9-]{16,64}$/;
 const JSON_TYPE = 'application/json; charset=utf-8';
 
@@ -120,16 +122,29 @@ function isJson(req: IncomingMessage): boolean {
   return type !== undefined && /^application\/json\s*(;\s*charset=utf-8\s*)?$/i.test(type);
 }
 
-/** One answer per idempotency key, first come; bounded, oldest evicted. */
+/**
+ * One answer per idempotency key, first come; bounded. Only SETTLED entries are evicted (oldest first), so
+ * a retry can always join a request still in flight. (The service is serialised, so in-flight entries
+ * are few; the map can exceed the bound only while more than IDEMPOTENCY_MAX requests are in flight.)
+ */
 class IdempotencyCache {
-  private readonly entries = new Map<string, { fingerprint: string; reply: Promise<Reply> }>();
+  private readonly entries = new Map<string, { fingerprint: string; reply: Promise<Reply>; settled: boolean }>();
   run(key: string, fingerprint: string, fn: () => Promise<Reply>): Promise<Reply> {
     const seen = this.entries.get(key);
     if (seen !== undefined) return seen.fingerprint === fingerprint ? seen.reply : Promise.resolve(fail(409, 'IDEMPOTENCY_KEY_REUSED'));
-    const r = fn();
-    this.entries.set(key, { fingerprint, reply: r });
-    if (this.entries.size > IDEMPOTENCY_MAX) this.entries.delete(this.entries.keys().next().value!);
-    return r;
+    const entry = { fingerprint, reply: fn(), settled: false };
+    this.entries.set(key, entry);
+    void entry.reply.finally(() => {
+      entry.settled = true;
+      this.evict();
+    });
+    return entry.reply;
+  }
+  private evict(): void {
+    for (const [k, e] of this.entries) {
+      if (this.entries.size <= IDEMPOTENCY_MAX) return;
+      if (e.settled) this.entries.delete(k);
+    }
   }
 }
 
@@ -200,6 +215,8 @@ export function createTillServer(till: TillInstance, site: StaticSite): Server {
     });
   });
   server.on('clientError', onClientError);
+  server.headersTimeout = HEADERS_TIMEOUT_MS;
+  server.requestTimeout = REQUEST_TIMEOUT_MS;
   return server;
 }
 
@@ -223,7 +240,7 @@ export function listen(server: Server, port: number): Promise<{ port: number }> 
 
 export interface RunningTill { readonly port: number; readonly till: TillInstance; close(): Promise<void> }
 
-/** The production path: the in-memory dev boot, the built web app, 127.0.0.1. Nothing else. */
+/** The dev path (D-437 (10)): the in-memory dev boot, the built web app, 127.0.0.1. Nothing else; no production entry may reuse it. */
 export async function startTill(port: number): Promise<RunningTill> {
   const site = loadSite();
   const till = await bootTill();

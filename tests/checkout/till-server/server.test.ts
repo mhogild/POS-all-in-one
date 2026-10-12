@@ -9,7 +9,7 @@ import { request as httpRequest } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { BODY_MAX_BYTES, LISTEN_HOST, ROUTE_TABLE } from '../../../apps/till/server/server';
+import { BODY_MAX_BYTES, HEADERS_TIMEOUT_MS, LISTEN_HOST, REQUEST_TIMEOUT_MS, ROUTE_TABLE } from '../../../apps/till/server/server';
 import { CSP, SECURITY_HEADERS } from '../../../apps/till/server/headers';
 import { loadSite } from '../../../apps/till/server/static';
 import { SigningKeyUnusableError } from '../../../src/signing/port';
@@ -44,6 +44,12 @@ describe('S-1-A: bind, guard, headers', () => {
       const err = await raw(t.port, { path: '/api/order', host, headers: { host: `127.0.0.1:${t.port}` } }).then(() => null, (e: NodeJS.ErrnoException) => e);
       expect(err?.code, `connect via ${host}`).toMatch(/ECONNREFUSED|EADDRNOTAVAIL|ENETUNREACH|EHOSTUNREACH|EINVAL/);
     }
+  });
+
+  it('slow clients are cut off: explicit header and request timeouts (review nit 5)', () => {
+    expect([HEADERS_TIMEOUT_MS, REQUEST_TIMEOUT_MS]).toEqual([10_000, 30_000]);
+    expect(t.server.headersTimeout).toBe(HEADERS_TIMEOUT_MS);
+    expect(t.server.requestTimeout).toBe(REQUEST_TIMEOUT_MS);
   });
 
   it('the CSP is PLAN §3 U-K5b verbatim', () => {
@@ -164,6 +170,8 @@ describe('the API', () => {
     expect(Number(stored[0]!.n)).toBe(1);
     const receipt = await get(t.port, `/api/receipts/${sa.transactionId}`);
     expect(receipt.json).toEqual({ transactionId: sa.transactionId, receiptText: sa.receiptText });
+    const upper = await get(t.port, `/api/receipts/${sa.transactionId.toUpperCase()}`); // review nit 3
+    expect(upper.json).toEqual({ transactionId: sa.transactionId, receiptText: sa.receiptText });
     expect((await get(t.port, `/api/receipts/${randomUUID()}`)).status).toBe(404);
     const next = await post(t.port, '/api/order/next');
     expect((next.json as { status: string; lines: unknown[] }).status).toBe('open');
