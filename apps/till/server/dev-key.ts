@@ -17,12 +17,23 @@ import { DN, generateDevKeyPair, type DevKeyPair } from '../../../tests/signing/
 export const DEV_CERT_MARKER = 'DEV – not for production';
 
 /**
- * A fresh dev key pair for one boot. `nodeEnv` is the value `boot.ts` read once; production is refused
- * here as well as there, so this cannot be called around the boot's check.
+ * The dev-only environments (D-437 (2)): an ALLOWLIST. `NODE_ENV` trimmed and lower-cased must be
+ * `development`, `test` or unset; anything else (`production`, `Production`, `prod`, a typo) is refused.
  */
-export function generateTillDevKey(nodeEnv: string | undefined, now: Date): DevKeyPair {
-  if (nodeEnv === 'production') {
-    throw new Error('the till dev key is refused under NODE_ENV=production; there is no production key path here');
+export function isDevEnvironment(nodeEnv: string | undefined): boolean {
+  if (nodeEnv === undefined) return true;
+  const v = nodeEnv.trim().toLowerCase();
+  return v === 'development' || v === 'test';
+}
+
+/**
+ * A fresh dev key pair for one boot. It reads `NODE_ENV` itself (D-437 (1)) and refuses outside the dev
+ * allowlist, so no caller can talk it past the check by passing a value.
+ */
+export function generateTillDevKey(now: Date): DevKeyPair {
+  const nodeEnv = process.env['NODE_ENV'];
+  if (!isDevEnvironment(nodeEnv)) {
+    throw new Error(`the till dev key runs only when NODE_ENV is development, test or unset; got ${JSON.stringify(nodeEnv)}`);
   }
   return generateDevKeyPair({
     subject: [
