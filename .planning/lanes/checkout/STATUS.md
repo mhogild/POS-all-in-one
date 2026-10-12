@@ -9,7 +9,8 @@
   renumbered at merge or by the lane on request; its 5 heavy core files are the driver's to run, D-439).
 - **U-K5b** (HTTP wiring, D-421) @ `fbd80eb`: built — server.test 15, scan.test 7, web http 7 + tender/ui/fake/config/build,
   root + web tsc, lint; coder's real-browser smoke on 127.0.0.1 passed (cash + card through HTTP to the journal, foreign
-  origin refused 403) → **dedicated security review running** → then one verifier pass (D-388) → READY. D-440 recorded.
+  origin refused 403) → dedicated security review **PASS** (no STOP / blocker / should-fix; every D-421 condition holds)
+  → nits + main merge being applied → short fix check → one real-browser verifier pass (D-388) → READY. D-440 recorded.
 - Then the item-4 SUMMARY (`.planning/checkout/SUMMARY.md`).
 - Memory: tests per file, `--maxWorkers=1`, one checkout test process at a time; gate per file (**D-438**): light files
   at ≥ 2 GB free / 1.5 GB cap, heavy core files at ≥ 7 GB / 5.5 GB cap (D-435). Kill only PIDs you started, never by
