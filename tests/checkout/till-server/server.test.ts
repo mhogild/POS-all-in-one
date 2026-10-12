@@ -1,0 +1,248 @@
+/**
+ * U-K5b — the till's HTTP server (PLAN §3 U-K5b; D-421 S-1-A; D-417; D-436 (3); U-K3a review nit 6).
+ *
+ * Every listener here is the real server over a real `bootTill()`, on 127.0.0.1 port 0, opened and closed
+ * inside this process. The browser-level proof (D-388) is the separate Playwright smoke.
+ */
+import { randomUUID } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
+import { networkInterfaces } from 'node:os';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { BODY_MAX_BYTES, LISTEN_HOST, ROUTE_TABLE } from '../../../apps/till/server/server';
+import { CSP, SECURITY_HEADERS } from '../../../apps/till/server/headers';
+import { loadSite } from '../../../apps/till/server/static';
+import { SigningKeyUnusableError } from '../../../src/signing/port';
+import { events, fakeDist, get, JS_BODY, journalRows, own, post, raw, simpleLine, startTestTill, type Res, type TestTill } from './helpers';
+
+const PLAN_ROUTES = [
+  'GET /', 'GET /assets/*',
+  'GET /api/view', 'GET /api/order',
+  'POST /api/order/lines', 'POST /api/order/lines/:id/update', 'POST /api/order/lines/:id/remove',
+  'POST /api/order/clear', 'POST /api/order/finalise', 'POST /api/order/next',
+  'GET /api/receipts/:transactionId',
+];
+const POSTS = ['/api/order/lines', `/api/order/lines/${randomUUID()}/update`, `/api/order/lines/${randomUUID()}/remove`,
+  '/api/order/clear', '/api/order/finalise', '/api/order/next'];
+
+function expectSecurityHeaders(r: Res): void {
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) expect(r.headers[name.toLowerCase()], name).toBe(value);
+  expect(Object.keys(r.headers).filter((h) => h.startsWith('access-control-'))).toEqual([]);
+}
+
+let t: TestTill;
+beforeAll(async () => { t = await startTestTill(); });
+afterAll(async () => { await t.close(); });
+afterEach(() => { vi.restoreAllMocks(); });
+
+describe('S-1-A: bind, guard, headers', () => {
+  it('binds 127.0.0.1 and nothing else: the literal, the bound address, and no answer on any other interface', async () => {
+    expect(LISTEN_HOST).toBe('127.0.0.1');
+    const others = Object.values(networkInterfaces()).flat()
+      .filter((i) => i !== undefined && !i.internal).map((i) => i!.address);
+    for (const host of ['::1', ...others]) {
+      const err = await raw(t.port, { path: '/api/order', host, headers: { host: `127.0.0.1:${t.port}` } }).then(() => null, (e: NodeJS.ErrnoException) => e);
+      expect(err?.code, `connect via ${host}`).toMatch(/ECONNREFUSED|EADDRNOTAVAIL|ENETUNREACH|EHOSTUNREACH|EINVAL/);
+    }
+  });
+
+  it('the CSP is PLAN §3 U-K5b verbatim', () => {
+    expect(CSP).toBe("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'");
+  });
+
+  it('guard matrix: foreign, null, missing or other-spelling Origin, and a non-loopback Host, are 403 on every POST — and nothing is written', async () => {
+    const before = await journalRows(t.till);
+    const p = t.port;
+    const variants: Record<string, string | undefined>[] = [
+      { origin: 'http://evil.example' }, { origin: 'null' }, { origin: undefined },
+      { origin: `http://localhost:${p}` }, { origin: `https://127.0.0.1:${p}` }, { origin: `http://127.0.0.1:${p + 1}` },
+      { host: `evil.example:${p}`, origin: `http://evil.example:${p}` }, { host: `192.168.1.10:${p}`, origin: `http://192.168.1.10:${p}` },
+    ];
+    for (const path of POSTS) {
+      for (const v of variants) {
+        const r = await post(p, path, path.endsWith('lines') ? await simpleLine(p) : {}, v);
+        expect(r.status, `${path} ${JSON.stringify(v)}`).toBe(403);
+        expect(r.json).toEqual({ code: 'FORBIDDEN', messageDa: 'Adgang nægtet.' });
+        expectSecurityHeaders(r);
+      }
+    }
+    const rebound = await raw(p, { path: '/api/order', headers: { host: `evil.example:${p}` } });
+    expect(rebound.status).toBe(403);
+    expect(await journalRows(t.till)).toBe(before);
+  });
+
+  it('security headers on every kind of response, and never a CORS header', async () => {
+    const p = t.port;
+    const responses = [
+      await get(p, '/'), await get(p, '/assets/index-abc.js'), await get(p, '/api/view'), await get(p, '/api/order'),
+      await get(p, '/nope'), await raw(p, { method: 'DELETE', path: '/api/order', headers: own(p) }),
+      await post(p, '/api/order/clear', {}, { 'content-type': 'text/plain' }),
+      await post(p, '/api/order/clear', { x: 'y'.repeat(BODY_MAX_BYTES) }),
+      await post(p, '/api/order/clear', { unknown: 1 }),
+      await post(p, '/api/order/clear', {}, { origin: 'http://evil.example' }),
+      await raw(p, { method: 'OPTIONS', path: '/api/order/lines', headers: { ...own(p), 'access-control-request-method': 'POST' } }),
+    ];
+    expect(responses.map((r) => r.status)).toEqual([200, 200, 200, 200, 404, 405, 415, 413, 400, 403, 405]);
+    responses.forEach(expectSecurityHeaders);
+  });
+});
+
+describe('the route table (AC-10, D-107)', () => {
+  it('is exactly PLAN §3 U-K5b’s list, and no path names a correction, void, refund or discount', () => {
+    expect([...ROUTE_TABLE].sort()).toEqual([...PLAN_ROUTES].sort());
+    for (const r of ROUTE_TABLE) expect(r).not.toMatch(/correct|void|refund|discount|annul|retur|rabat/i);
+  });
+
+  it('post-sale paths are not answered, whatever the method', async () => {
+    for (const path of ['/api/order/void', '/api/order/refund', '/api/order/discount', '/api/corrections', '/api/order/correct',
+      `/api/receipts/${randomUUID()}/void`, '/api/sales/1/refund']) {
+      expect((await post(t.port, path)).status, path).toBe(404);
+      expect((await get(t.port, path)).status, path).toBe(404);
+    }
+  });
+
+  it('static: only "/" and the manifest’s /assets files; no traversal, no other dist file', async () => {
+    expect([...t.site.keys()].sort()).toEqual(['/', '/assets/index-abc.css', '/assets/index-abc.js']);
+    expect((await get(t.port, '/assets/index-abc.js')).text).toBe(JS_BODY);
+    for (const path of ['/secret.txt', '/index.html', '/.vite/manifest.json', '/assets/../secret.txt', '/assets/%2e%2e/secret.txt', '/assets/index-abc.js/']) {
+      expect((await get(t.port, path)).status, path).toBe(404);
+    }
+  });
+
+  it('a manifest naming anything but a plain assets/ file refuses to load', () => {
+    for (const bad of ['../secret.txt', 'assets/../../x.js', '/etc/passwd', 'secret.txt', 'assets/x.exe']) {
+      const d = fakeDist({ 'index.html': { file: bad } });
+      try {
+        expect(() => loadSite(d.url), bad).toThrow();
+      } finally {
+        d.remove();
+      }
+    }
+  });
+});
+
+describe('the API', () => {
+  it('GET never writes: the journal row count is unchanged after every GET route', async () => {
+    const before = await journalRows(t.till);
+    for (const path of ['/', '/assets/index-abc.js', '/api/view', '/api/order', `/api/receipts/${randomUUID()}`]) await get(t.port, path);
+    expect(await journalRows(t.till)).toBe(before);
+  });
+
+  it('strict bodies: wrong Content-Type 415, over 16 KiB 413, unknown key / bad JSON / no idempotency key 400', async () => {
+    const p = t.port;
+    const line = await simpleLine(p);
+    expect((await post(p, '/api/order/lines', line, { 'content-type': undefined })).status).toBe(415);
+    expect((await post(p, '/api/order/lines', line, { 'content-type': 'application/x-www-form-urlencoded' })).status).toBe(415);
+    expect((await post(p, '/api/order/lines', { ...line, pad: 'x'.repeat(BODY_MAX_BYTES) })).status).toBe(413);
+    expect((await post(p, '/api/order/lines', { ...line, price: '1' })).status).toBe(400);
+    expect((await post(p, '/api/order/lines', { ...line, quantity: '1' })).status).toBe(400);
+    expect((await post(p, '/api/order/lines', line, { 'idempotency-key': undefined })).status).toBe(400);
+    expect((await raw(p, { method: 'POST', path: '/api/order/lines', body: '{', headers: { ...own(p), 'content-type': 'application/json', 'idempotency-key': randomUUID() } })).status).toBe(400);
+    expect((await post(p, `/api/order/lines/${randomUUID()}/update`, {})).status).toBe(400);
+    expect((await post(p, '/api/order/lines/not-an-id/remove', {})).status).toBe(404);
+  });
+
+  it('a card body with a `pan` key is a 400, and the value appears in no log line', async () => {
+    const logs: string[] = [];
+    for (const m of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, m).mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(' ')); });
+    const PAN = '4111111111111111';
+    await post(t.port, '/api/order/lines', await simpleLine(t.port));
+    const r = await post(t.port, '/api/order/finalise', { method: 'card-manual', confirmation: 'approved', pan: PAN });
+    expect(r.status).toBe(400);
+    expect(r.text).not.toContain(PAN);
+    expect(logs.join('\n')).not.toContain(PAN);
+    expect((await post(t.port, '/api/order/clear')).status).toBe(200);
+  });
+
+  it('a double POST of finalise gives one nr; the receipt route serves the stored receipt; next starts a new order', async () => {
+    await post(t.port, '/api/order/lines', await simpleLine(t.port));
+    const [a, b] = await Promise.all([post(t.port, '/api/order/finalise', { method: 'cash' }), post(t.port, '/api/order/finalise', { method: 'cash' })]);
+    const sa = (a.json as { order: { sale: { nr: string; transactionId: string; receiptText: string } } }).order.sale;
+    const sb = (b.json as { order: { sale: { nr: string } } }).order.sale;
+    expect(sa.nr).toBe(sb.nr);
+    const stored = await t.till.db.query<{ n: bigint }>('SELECT count(*) AS n FROM journal_transaction WHERE nr::text = $1', [sa.nr]);
+    expect(Number(stored[0]!.n)).toBe(1);
+    const receipt = await get(t.port, `/api/receipts/${sa.transactionId}`);
+    expect(receipt.json).toEqual({ transactionId: sa.transactionId, receiptText: sa.receiptText });
+    expect((await get(t.port, `/api/receipts/${randomUUID()}`)).status).toBe(404);
+    const next = await post(t.port, '/api/order/next');
+    expect((next.json as { status: string; lines: unknown[] }).status).toBe('open');
+  });
+});
+
+describe('U-K3a nit 6: a retried add after a lost response journals ONE sale.line_added', () => {
+  it('same key sent twice (sequential, concurrent, and after the first response was abandoned) → one line, one event', async () => {
+    const line = await simpleLine(t.port);
+    const base = await events(t.till, 'sale.line_added');
+    const key = randomUUID();
+    const first = await post(t.port, '/api/order/lines', line, { 'idempotency-key': key });
+    const again = await post(t.port, '/api/order/lines', line, { 'idempotency-key': key });
+    expect(again.text).toBe(first.text);
+    expect(await events(t.till, 'sale.line_added')).toBe(base + 1);
+
+    const key2 = randomUUID();
+    await Promise.all([1, 2, 3].map(() => post(t.port, '/api/order/lines', line, { 'idempotency-key': key2 })));
+    expect(await events(t.till, 'sale.line_added')).toBe(base + 2);
+
+    // The lost response: the client sends, then drops the connection without reading the answer, and retries.
+    const key3 = randomUUID();
+    const body = JSON.stringify(line);
+    await new Promise<void>((resolve) => {
+      const req = httpRequest({ host: '127.0.0.1', port: t.port, method: 'POST', path: '/api/order/lines', setHost: false,
+        headers: { ...own(t.port), 'content-type': 'application/json', 'idempotency-key': key3, 'content-length': String(Buffer.byteLength(body)) } });
+      req.on('error', () => resolve());
+      req.on('response', (res) => { res.destroy(); resolve(); });
+      req.end(body, () => setTimeout(() => { req.destroy(); resolve(); }, 5));
+    });
+    const retried = await post(t.port, '/api/order/lines', line, { 'idempotency-key': key3 });
+    expect(retried.status).toBe(200);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await events(t.till, 'sale.line_added')).toBe(base + 3);
+    expect((retried.json as { lines: unknown[] }).lines).toHaveLength(3);
+    expect(((await get(t.port, '/api/order')).json as { lines: unknown[] }).lines).toHaveLength(3);
+
+    const reused = await post(t.port, '/api/order/clear', {}, { 'idempotency-key': key });
+    expect(reused.status).toBe(409);
+    expect(await events(t.till, 'sale.line_added')).toBe(base + 3);
+    expect((await post(t.port, '/api/order/clear')).status).toBe(200);
+  });
+});
+
+describe('D-436 (3): a non-CheckoutError leaves as a generic DTO, with nothing leaked or logged', () => {
+  it('a forced signing failure carrying key text answers { code: INTERNAL, messageDa } only', async () => {
+    const PEM = '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----';
+    const logs: string[] = [];
+    for (const m of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, m).mockImplementation((...a: unknown[]) => { logs.push(a.map((x) => (x instanceof Error ? `${x.message} ${x.stack}` : String(x))).join(' ')); });
+    const planted = new SigningKeyUnusableError('dev-ephemeral-1', `company ${t.till.ctx.companyId} ${PEM}`);
+    (planted as Error & { cause?: unknown }).cause = new Error(PEM);
+    vi.spyOn(t.till.service, 'finalise').mockRejectedValue(planted);
+    await post(t.port, '/api/order/lines', await simpleLine(t.port));
+    const r = await post(t.port, '/api/order/finalise', { method: 'cash' });
+    expect(r.status).toBe(500);
+    expect(r.json).toEqual({ code: 'INTERNAL', messageDa: 'Der skete en fejl. Prøv igen.' });
+    expectSecurityHeaders(r);
+    for (const s of [r.text, logs.join('\n')]) {
+      expect(s).not.toMatch(/PRIVATE KEY|MIIEvQ|dev-ephemeral|unusable|stack|at /);
+      expect(s).not.toContain(t.till.ctx.companyId);
+    }
+    expect(logs.join('\n')).toBe('till-server: internal error (SigningKeyUnusableError)');
+    vi.restoreAllMocks();
+    expect((await post(t.port, '/api/order/clear')).status).toBe(200);
+  });
+
+  it('a REAL signing failure (the dev key row expired before the sale) is generic too, and records no sale', async () => {
+    const own2 = await startTestTill();
+    try {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      await post(own2.port, '/api/order/lines', await simpleLine(own2.port));
+      await own2.till.db.query("UPDATE signing_key SET valid_to = valid_from + interval '1 millisecond'");
+      const r = await post(own2.port, '/api/order/finalise', { method: 'cash' });
+      expect(r.status).toBe(500);
+      expect(r.json).toEqual({ code: 'INTERNAL', messageDa: 'Der skete en fejl. Prøv igen.' });
+      expect(r.text).not.toMatch(/PRIVATE KEY|signing|key/i);
+      expect(Number((await own2.till.db.query<{ n: bigint }>('SELECT count(*) AS n FROM journal_transaction'))[0]!.n)).toBe(0);
+    } finally {
+      await own2.close();
+    }
+  });
+});

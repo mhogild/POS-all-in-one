@@ -1,0 +1,120 @@
+/**
+ * U-K5b test support: a real `bootTill()` behind the real server on 127.0.0.1, port 0, opened and closed
+ * inside the test process (PLAN §3 U-K5b), plus a raw HTTP client that controls every header (Host,
+ * Origin, Content-Type) so the guard can be exercised exactly.
+ */
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { bootTill, type TillInstance } from '../../../apps/till/server/boot';
+import { createTillServer, listen } from '../../../apps/till/server/server';
+import { loadSite, type StaticSite } from '../../../apps/till/server/static';
+import { JOURNAL_TABLES } from '../../../src/journal/append-only';
+
+export const JS_BODY = 'console.log("till");';
+
+/** A minimal built app on disk: index.html, a manifest and one asset (the real dist is not built in CI). */
+export function fakeDist(manifest?: unknown): { url: URL; remove(): void } {
+  const dir = mkdtempSync(join(tmpdir(), 'till-dist-'));
+  mkdirSync(join(dir, '.vite'));
+  mkdirSync(join(dir, 'assets'));
+  writeFileSync(join(dir, 'index.html'), '<!doctype html><title>Kasse 1</title><script type="module" src="/assets/index-abc.js"></script>');
+  writeFileSync(join(dir, 'assets', 'index-abc.js'), JS_BODY);
+  writeFileSync(join(dir, 'assets', 'index-abc.css'), 'body{}');
+  writeFileSync(join(dir, '.vite', 'manifest.json'), JSON.stringify(manifest ?? {
+    'index.html': { file: 'assets/index-abc.js', css: ['assets/index-abc.css'], isEntry: true },
+  }));
+  writeFileSync(join(dir, 'secret.txt'), 'NOT-SERVED');
+  return { url: pathToFileURL(`${dir}/`), remove: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+export interface TestTill {
+  readonly port: number;
+  readonly till: TillInstance;
+  readonly site: StaticSite;
+  close(): Promise<void>;
+}
+
+export async function startTestTill(): Promise<TestTill> {
+  const dist = fakeDist();
+  const site = loadSite(dist.url);
+  const till = await bootTill();
+  const server = createTillServer(till, site);
+  const { port } = await listen(server, 0);
+  return {
+    port, till, site,
+    close: async () => {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
+      await till.close();
+      dist.remove();
+    },
+  };
+}
+
+export interface Res { status: number; headers: IncomingHttpHeaders; text: string; json: unknown }
+
+export interface Req {
+  method?: string;
+  path: string;
+  headers?: Record<string, string | undefined>;
+  body?: string;
+  host?: string; // the address to connect to (default 127.0.0.1)
+}
+
+/** Raw request. Header values set to `undefined` are omitted (e.g. to send no Origin). */
+export function raw(port: number, r: Req): Promise<Res> {
+  return new Promise((resolve, reject) => {
+    const headers: Record<string, string> = {};
+    for (const [k, v] of Object.entries(r.headers ?? {})) if (v !== undefined) headers[k] = v;
+    if (r.body !== undefined) headers['content-length'] = String(Buffer.byteLength(r.body));
+    const req = httpRequest({ host: r.host ?? '127.0.0.1', port, method: r.method ?? 'GET', path: r.path, headers, setHost: false }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let json: unknown = undefined;
+        try { json = JSON.parse(text); } catch { /* not JSON */ }
+        resolve({ status: res.statusCode ?? 0, headers: res.headers, text, json });
+      });
+    });
+    req.on('error', reject);
+    if (r.body !== undefined) req.write(r.body);
+    req.end();
+  });
+}
+
+/** Same-origin headers, as the till's own page sends them. */
+export const own = (port: number): Record<string, string> => ({ host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}` });
+
+export const get = (port: number, path: string): Promise<Res> => raw(port, { path, headers: { host: `127.0.0.1:${port}` } });
+
+export function post(port: number, path: string, body: unknown = {}, extra: Record<string, string | undefined> = {}): Promise<Res> {
+  return raw(port, {
+    method: 'POST', path, body: JSON.stringify(body),
+    headers: { ...own(port), 'content-type': 'application/json', 'idempotency-key': randomUUID(), ...extra },
+  });
+}
+
+export async function journalRows(till: TillInstance): Promise<number> {
+  let n = 0;
+  for (const t of JOURNAL_TABLES) n += Number((await till.db.query<{ n: bigint }>(`SELECT count(*) AS n FROM ${t}`))[0]!.n);
+  return n;
+}
+
+export async function events(till: TillInstance, type: string): Promise<number> {
+  return Number((await till.db.query<{ n: bigint }>('SELECT count(*) AS n FROM journal_event WHERE event_type = $1', [type]))[0]!.n);
+}
+
+/** The first product that needs no modifier choice, as an add-line body. */
+export async function simpleLine(port: number): Promise<{ productId: string; variantId: string; optionIds: string[]; quantity: number }> {
+  const view = (await get(port, '/api/view')).json as { categories: { products: { productId: string; defaultVariantId: string; available: boolean; modifierGroups: { required: boolean }[] }[] }[] };
+  const p = view.categories.flatMap((c) => c.products).find((x) => x.available && x.modifierGroups.every((g) => !g.required))!;
+  return { productId: p.productId, variantId: p.defaultVariantId, optionIds: [], quantity: 1 };
+}
