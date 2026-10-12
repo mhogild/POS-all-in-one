@@ -1,6 +1,6 @@
 # Lane `staff` — STATUS
 
-**Lane:** item 5, staff & authority · **Branch:** `lane/staff` · **D-range:** D-450…D-499 (used through **D-498**; **only D-499 left — driver: please assign a second range**) · **main last merged:** `66f48b5`
+**Lane:** item 5, staff & authority · **Branch:** `lane/staff` · **D-range:** D-450…D-499 (exhausted) · **second range D-500…D-549** (used through D-510) · **main last merged:** `66f48b5`
 
 ## Now — resume here after restart
 1. ~~S-U2~~ READY (below). Old note: **S-U2** (sale attribution, `lane/staff-u2`) — built by its coder at `247d6b2` (full suite green there). The
@@ -34,7 +34,7 @@
 - **S-U1a employee master data — merged to main as migration `0009`, contract 1.15.0 (`b98f353`, D-232).**
   PG17-unproven (D-224). D-485…D-488.
 
-## Pending decisions — to be logged the moment a new D-range arrives (U-A3 cannot go READY before)
+## Decisions formerly pending — now logged as D-500…D-509 (U-A3 → READY)
 **U-A3 gate state** (`lane/staff-ua3` head **`34fd404`**, stacked on U-A2b `00f477a`, no migration, a "U-A3"
 paragraph under CONTRACT 1.17.0):
 - Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS on code**. Nit deferred: no test for the
@@ -44,7 +44,7 @@ paragraph under CONTRACT 1.17.0):
   columns).
 - Local: `session.test.ts` 20/20 in 65 s run alone by the lane lead; typecheck clean. The reviewer's one slow run
   with 2 failures was memory thrash. `tests/staff` 65/65 (coder). PG17-unproven.
-- **Only missing piece: decision IDs.** It goes READY the moment (a)–(j) below are logged.
+- Decisions logged: **D-500…D-504**. **U-A3 is READY TO MERGE** (stacked on U-A2b; integrate after it).
 
 U-A3 (`lane/staff-ua3`) judgement calls, accepted by the lane lead and checked by review:
 - (a) tokens are looked up in a Map keyed by SHA-256(token); the raw token is never stored
@@ -122,7 +122,7 @@ combined-request service path; the approval-token registry; `findRecordedTransac
     migrate 29, assemble 91, contract 24, field-contract 75, typecheck clean. **PG17-unproven:** the pos_app
     grants block (skipped on PGlite) and the D-464 guard. One unexplained run: `tests/core/finalise.test.ts` had
     2 timeouts right after `tests/db` under memory pressure, and passed 20/20 alone (the diff doesn't touch it).
-- **S-U2 — sale attribution in the finalise path** (no migration; contract **1.17.0** at the time of writing — numbered
+- **S-U2 — sale attribution in the finalise path** (no migration; contract **1.18.0** per the driver — numbered
   at merge; **touches the contract → integrates alone**). Branch `lane/staff-u2`, head **`e896bc4`** (includes
   `origin/main` **`61beeb2`**). **Since `166497d`:** main's checkout U-K3b now calls `finaliseSale` with a nullable
   `employeeId`. S-U2's branch refuses a null employee in `src/checkout/service.ts` with `FINALISE_REFUSED` **before
@@ -169,7 +169,6 @@ combined-request service path; the approval-token registry; `findRecordedTransac
   zero and `lane/staff` carries no settings change. The local file is back to skip-worktree. When integrating
   `lane/staff`, confirm `git diff origin/main -- .claude/settings.json` is empty. From now on the lane lead stages
   files explicitly.
-- **Decision IDs:** D-450…D-499 are used up through D-498. Please assign a second range.
 - **Lane `saft`:** U-A2a (`lane/staff-ua2`) edits your `src/export/mapping-defaults.ts` (four auth event types
   → 13003/13004/13999×2 with distinct `basics` rows, D-494). `docs/SAFT-SUFFICIENCY.md` §7 does not list them yet.
 - **CLAUDE.md's `staff` row is stale.** Proposed text: "item 5 — staff & authority | S-1 PIN/authority design
