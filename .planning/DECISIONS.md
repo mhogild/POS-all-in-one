@@ -5697,3 +5697,29 @@ The honest batch was accepted and replayed with the chain intact. Every call iss
   - a batch of more than ~5,900 events exceeds the bind-parameter limit and throws.
 - **Guards (i)/(ii) overlap with (iii).** They can no longer each be mutation-proven on their own. What they refuse is unchanged.
 **Reversal cost:** low; nothing calls the function. **Confidence:** high on PGlite. The new query (casts, `JOIN (VALUES …)`) is PG17-unproven.
+
+## D-334 · U-O2 till-owned mode: ownership per CVR in a history table; allocation refused; the server Z waits for sync; clock-back stopped at the source
+**Date:** 2026-10-12 · **Phase:** item 13 U-O2 plan (lane `saft`) · **Source:** PLAN §8 (tech-lead draft) and its independent review (READY-WITH-AMENDMENTS, RA-16…RA-23)
+**Decided:**
+- **Ownership is per CVR, not per register.** The `nr` counter is one row per company (`counter-allocator.ts:10,51-54`).
+  - Claiming a multi-register CVR is allowed. Its other registers simply stop numbering on the server, which fails closed. This is wider than J-64's "single-register CVRs" and is accepted.
+- **Storage.**
+  - A new `cvr_till_ownership` history table, migration `0010` (provisional, numbered at merge), with at most one active owner.
+  - DELETE and TRUNCATE triggers; a one-way `released_at`; SELECT-only for `pos_app`; a `PRIVILEGE_MATRIX` entry.
+  - It is not a `cash_register` column, because `pos_app` holds table-level UPDATE on that table.
+- **Claim and release** are in-process functions with **no caller**. They take the counter lock. On Postgres they run under the owner login only.
+- **Refusals.**
+  - **Allocation:** the server refuses to allocate for an owned CVR (`cvr-till-owned`). The ownership is read in its own statement after the lock (RA-17). The `NumberAllocator` port is unchanged.
+  - **Z-report:** the server Z for a day D refuses `day-not-synced` until the till has synced a transaction dated after D, or ownership was released after D. Dates are Copenhagen dates. The range report marks such days instead of throwing (RA-20).
+  - **Sync:** a sync is refused `SYNC_DATE_BEFORE_TIP` against the register's highest server `trans_date` (RA-18), and `SYNC_NOT_TILL_OWNER` after the already-applied check (RA-22).
+  - **Rebuild:** the rebuild refuses when the ownership history differs between source and target (RA-21).
+- **Clock-back (RA-19, lead's call).** On an owned CVR, `finaliseSale` refuses a `trans_date` earlier than the register's latest. Without that, an honest till whose clock went back would sign links that can never sync, and it would be wedged for good.
+  - **Alternative not taken:** a residual plus an operational recovery. That loses sales in the field.
+  - **Cost:** a till with a wrong clock stops selling until the clock is fixed. That is visible at the counter, and S5-27 covers it.
+- **Residual:** a till clock set forward closes day D early. It is logged and characterised.
+**Stops:** none before the build. Before **exposure**:
+- **S-1:** who claims and releases; release cannot prove the till has stopped; no corrections while owned; the verify→replay gap across a release.
+- **S-2:** the owner login.
+- **S-5:** S5-27.
+**Sequencing:** U-O2 builds on `lane/saft-uo1a` `840349c`, because it amends `verifySyncBatch`. The contract delta is numbered at merge (1.17.0+).
+**Reversal cost:** medium, because the migration is the costly part to reverse. **Confidence:** medium-high. RA-19 is medium.

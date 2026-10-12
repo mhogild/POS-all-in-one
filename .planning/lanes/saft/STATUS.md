@@ -6,11 +6,11 @@
 2. **SP-6 single-register offline: READY** (`886b1bd` = `1652ef6` + a merge of `main` `17ac581`; D-329). SP-5 and SP-6 are independent; integrate them in either order.
 3. **U-O1a**, structural sync-ingest verification: **READY** (`840349c`; D-330…D-333; see below).
 4. **U-O1b** (signature trust) waits on **B-saft-5** (raised, below).
-5. **U-O2**, till-owned CVR mode, is required before (c) ships (D-329). It comes next after U-O1a.
+5. **U-O2**, till-owned CVR mode: planned (PLAN §8, RA-16…RA-23, D-334), with the review READY-WITH-AMENDMENTS. It is building on `lane/saft-uo2`, from `lane/saft-uo1a`. There is no stop before the build; the stops before exposure are listed in D-334.
 - **D-237 (driver, 2026-10-11):** the no-push rule was **retracted**, so the lane commits and pushes as before. Two rules still stand: git runs only from this worktree (subagents work in their own), and `npm ci` is preferred over `npm install`.
 - **Merged since the last update:** S-U-5 (F-6 closed), SP-1, SP-2 and SP-3. B-saft-4 was answered (b)+(c) (D-326).
 - **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. With S-U-5 merged, production returns only two gaps: `PAYMENT_PREDEFINED` (advisor, D-304) and `SOFTWARE_COMPANY_NAME` (the human).
-- **Decisions:** D-300…D-333 used. Next free is D-334.
+- **Decisions:** D-300…D-334 used. Next free is D-335.
 - **Offline (b)+(c) rests on two advisor answers:** S5-25 (void blocks) and S5-5 (voided transactions exported). **U-O1b needs B-saft-5** (S-1/S-2): which certificate a register is trusted to sign with (RA-15). It is raised below.
 
 ## Done

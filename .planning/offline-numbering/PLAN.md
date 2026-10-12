@@ -214,3 +214,22 @@ Tests: `tests/numbering/till-ownership.test.ts`, plus extensions to `tests/sync/
 - **S-2:** the till's signing key (item 9) and U-O1b's certificate trust (B-saft-5) still gate shipping (c). This unit does not touch them.
 - **S-3, S-4, S-6:** none. No real data is used, and nothing is sent.
 - **S-5:** a new advisor question, **S5-27**: is it acceptable that a Z waits for the next day's sync, and that a batch whose clock went backwards is refused? S5-23/S5-24 (the single-register basis, D-186) are unchanged. No reading of Danish law is made here.
+
+### Review amendments to §8 (2026-10-12, independent review: READY-WITH-AMENDMENTS — binding; D-334)
+- **RA-16:** a `BEFORE TRUNCATE` statement trigger on `cvr_till_ownership`. AC-O2.4 gains TRUNCATE and a falsifier for it.
+- **RA-17 (§8.1.5):** the ownership read is its own statement, issued **after** the counter's `FOR UPDATE` returns. It is never joined into the lock statement, whose snapshot predates the lock wait.
+- **RA-18:** `SYNC_DATE_BEFORE_TIP` compares against the register's **highest server `trans_date` across all segments**, not the segment tip, so a key rotation cannot reset it.
+- **RA-19 (the clock-back wedge, lead's call):** non-decreasing `trans_date` is enforced **at the source**. On a till-owned CVR, `finaliseSale` refuses `trans-date-before-register-tip` when the new `trans_date` is earlier than the register's latest. The till then stops at the sale, visibly, instead of signing links that can never sync.
+  - The sync rule stays as a backstop.
+  - A till clock set **forward** closes D early. That is logged as a residual, with a characterisation test.
+- **RA-20:** the ownership overlap with D is computed in **Copenhagen dates**. The single-day `computeZReportCore` throws `day-not-synced`. `computeZReportRange` does **not** throw for the whole range: it marks each uncovered day `not-synced` and reports the covered days, so a range that includes today stays usable.
+- **RA-21 (§8.1.10):** the rebuild precondition compares the **whole ownership history**, not only the active row.
+- **RA-22:** `SYNC_NOT_TILL_OWNER` is checked **after** `SYNC_ALREADY_APPLIED`, so a retry after release is still acknowledged. The verify→replay gap across a release is an exposure condition (S-1). Today only `UNIQUE (company_id, nr)` closes it.
+- **RA-23:** references fixed:
+  - `trans_date` is at `0001_event_core.sql:223`;
+  - the Z tests are in `tests/reports/z-report-core.test.ts`;
+  - release compares against the CVR's highest `nr`.
+- **Stops before exposure (not before build):**
+  - **S-1:** who may claim or release; release cannot prove the till stopped selling; no corrections while a CVR is owned; the verify→replay gap.
+  - **S-2:** claim/release on Postgres needs the owner login.
+  - **S-5:** S5-27.
