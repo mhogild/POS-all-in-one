@@ -162,3 +162,55 @@ U-O1 is split. **U-O1a** covers the structural ingest rules (1)–(4) of D-330: 
 - **AC-O1a.8** No signature is verified. The doc comment says so and names U-O1b and B-saft-5.
 - **AC-O1a.9** Agreement with rebuild: for every refused fixture that `replayCompany` would also refuse, the two refuse. Every accepted fixture rebuilds to the same projections (J-68).
 No route, no caller, no migration. Tests at `tests/sync/verify-batch.test.ts`, with PGlite, plus the Postgres leg where the suite runs it.
+
+## 8. U-O2 plan (D-334)
+
+Till-owned CVR mode for (c), single-register first (D-326, D-329, D-330). Builds on U-O1a (`lane/saft-uo1a` `840349c`; it amends `src/sync/verify-batch.ts`), so it starts after U-O1a merges or branches from its head. In-process only: **no route, no caller, no CLI, no UI.**
+
+### 8.1 Design calls (the lead logs these as D-334)
+1. **Ownership is per CVR, not per register.** The counter is per company (AC-5, `counter-allocator.ts`), so a server sale on *any* register of the CVR collides with the till's offline numbers. The row names the one owning register; the server refuses to allocate for the whole CVR. Not a `cash_register` column: 0004 gives `pos_app` table-level UPDATE on `cash_register`, so a column there would be writable by every app path.
+2. **Table `cvr_till_ownership`**, migration `0010_cvr_till_ownership.sql` (**provisional; renumbered to the next free number at merge**; lane `staff` may take 0010). Columns: `company_id`, `cash_register_id`, `owned_from timestamptz NOT NULL`, `released_at timestamptz NULL CHECK (released_at > owned_from)`. PK `(company_id, owned_from)`; composite FK `(cash_register_id, company_id)` → `cash_register (id, company_id)` (the migration adds that UNIQUE); partial unique index `(company_id) WHERE released_at IS NULL` (at most one active owner). An `ENABLE ALWAYS` trigger refuses DELETE and any UPDATE except `released_at` NULL → value, once. History is kept, never deleted.
+3. **Grants:** `pos_app` gets **SELECT only** (a 0009-shaped conditional block: notice when `pos_owner` is absent, exception when `pos_owner` exists without `pos_app`). `PRIVILEGE_MATRIX` gains `cvr_till_ownership: { table: ['SELECT'] }`. On Postgres the app role therefore cannot set or clear ownership at all; only the owner login can. On the PGlite till there is a single superuser and only the trigger protects the table (the D-186 caveat, as for O-4).
+4. **Setting or clearing ownership is an authority act, so it is an S-1 tripwire (flagged).** `src/numbering/till-ownership.ts` exports `claimTillOwnership(db, {companyId, cashRegisterId})`, `releaseTillOwnership(db, {companyId, cashRegisterId, finalNr})` and the reader `activeTillOwner(tx, companyId)`. **No caller.** Both writers take a root driver, open their own transaction and take the counter row lock (`ENSURE` + `FOR UPDATE`, the allocator's SQL), so they serialise with allocation. They throw `TillOwnershipError` with one of three codes: `OWNERSHIP_ALREADY_HELD` (claim while an owner is active), `OWNERSHIP_NOT_HELD` (release by a non-owner) and `OWNERSHIP_TILL_NOT_SYNCED` (release unless the register's highest server `nr` = `finalNr` and `next_value` = `finalNr + 1`). On Postgres they need the owner handle (pos_app lacks INSERT/UPDATE), so today only credential custody can run them. **Exposing either one through any route, IPC, CLI or UI before item 5's authority model lands is an ESCALATION S-1 stop (D-107-style, logged in D-334).** Release cannot prove the till has *stopped* selling; that residual is part of the same S-1 question.
+5. **Allocation refusal.** The authoritative check is in `createCounterAllocator().allocate`, **after** it holds the counter lock. An active `cvr_till_ownership` row for `companyId` throws `AllocationRefusedError { code: 'cvr-till-owned' }` (new, in `src/numbering`). The port is **not widened**: `allocate(tx, companyId)` already has what it needs, which resolves J-70. `finaliseSale` rethrows it as `FinaliseError('cvr-till-owned', 'companyId', …)`. The transaction rolls back, so no number is consumed. This covers `recordCorrection` too (one finalisation path): **while a CVR is till-owned, no correction can be made on the server**, and offline corrections stay blocked by D-107. This is accepted for (c) and stated in the contract.
+6. **Server state only.** The row lives on the server. A till's own store never holds one for itself; if it did, the till's own allocator would refuse, which fails closed.
+7. **"Synced past day D" is derived from the journal, with no new state.** Day D of the owning register is covered when either of these holds:
+   - the server holds a transaction of that register with `trans_date > D`;
+   - the ownership period was released on a later Copenhagen date than D (release requires a full sync, call 4).
+
+   `trans_date` is the signed Copenhagen business date (`0001`:433), so no timezone maths is needed. To make coverage final, `verifySyncBatch` gains **`SYNC_DATE_BEFORE_TIP`**: `trans_date` must not decrease along a register's chain (the server tip, then the batch). An honest till whose clock steps back over midnight is refused. That is a fail-closed residual, and it is logged.
+8. **The Z rule binds the Z core.** `computeZReportCore` reads the ownership periods that overlap D, inside its REPEATABLE READ snapshot. If the queried register was the till owner on D and D is not covered, it throws `ZReportError('day-not-synced')`, a new member of `ZReportErrorCode`. `computeZReportRange` and the day summary inherit the rule. Consequence: an owned register's Z for D is unavailable until its first synced sale of a later day, so a closed Sunday delays Saturday's Z. The real fix, a day-close produced by the till, belongs to item 7's statutory Z.
+9. **Sync only for the owner.** `verifySyncBatch` gains **`SYNC_NOT_TILL_OWNER`**, checked first: every transaction's register must be its CVR's active till owner. Today that means sync is refused for any CVR not in (c). The lease ledger (D-325) replaces this rule for multi-register.
+10. **Rebuild.** Ownership is server state outside the journal (D-325, the "ledger" option). Coverage (call 7) and the ingest rules are derived from the journal, so they rebuild. Before replaying, `replayCompany(source, target)` compares the active `cvr_till_ownership` row of `companyId` in both stores, and throws `ReplayError` with code `till-ownership-mismatch` when they differ. It never copies the row, because copying would be a write path (call 4). After a rebuild the counter is `max(nr) + 1`, which is correct under (c) because no lease exists.
+11. **Contract delta, numbered at merge (1.17.0+):**
+    - the table and its grants;
+    - `src/numbering/till-ownership.ts`: the functions, `TillOwnershipError` and its 3 codes, marked NO CALLER / S-1;
+    - `AllocationRefusedError`;
+    - `FinaliseError` code `cvr-till-owned`;
+    - `ZReportErrorCode` `day-not-synced`;
+    - `SyncRefusalCode` `SYNC_NOT_TILL_OWNER` and `SYNC_DATE_BEFORE_TIP`, plus the new check order;
+    - `ReplayError` code `till-ownership-mismatch`.
+
+### 8.2 Acceptance criteria
+Tests: `tests/numbering/till-ownership.test.ts`, plus extensions to `tests/sync/verify-batch.test.ts`, `tests/reports/z-report.test.ts` and `tests/db/role-separation.test.ts`. They run on PGlite, plus the PG leg where the suite runs it.
+- **AC-O2.1** With an active owner, `finaliseSale` on **any** register of that CVR throws `cvr-till-owned`, and the counter and row counts are unchanged. *Falsifier:* drop the allocator check. SP-6's verifier probe (a server sale takes nr 11) must reappear and the test go red.
+- **AC-O2.2** A claim racing a finalisation: either the sale commits first and the claim then holds, or the claim commits first and the sale is refused. A sale is never numbered after the claim committed. *Falsifier:* remove the lock from claim; a two-connection test interleaves them. This runs on the PG leg only (PGlite has one connection), so the AC is **PG17-unproven** while CI is blocked.
+- **AC-O2.3** Claim twice → `OWNERSHIP_ALREADY_HELD`. Release by another register → `OWNERSHIP_NOT_HELD`. Release with `finalNr` ≠ the server's highest `nr` → `OWNERSHIP_TILL_NOT_SYNCED`. After a valid release, `finaliseSale` allocates `finalNr + 1`. *Falsifier:* one fixture reaches each code; skipping the sync precondition lets a fixture release early.
+- **AC-O2.4** Immutability on PGlite: the trigger refuses an UPDATE of any column but `released_at`, a second `released_at` update, and a DELETE. *Falsifier:* disable the trigger in the test; all three succeed.
+- **AC-O2.5** Grants (PG leg): `pos_app` can SELECT `cvr_till_ownership` but cannot INSERT, UPDATE or DELETE it, and the matrix test lists the table. *Falsifier:* omit the matrix entry; `role-separation` goes red (the fail-closed rule).
+- **AC-O2.6** The Z rule, on SP-6's fixture (an owned register, offline from 23:30 on D to 00:30 on D+1). Before the sync, `computeZReportCore(D)` throws `day-not-synced`. After it, Z(D) equals the till's Z (D-329). A register of a CVR that is not till-owned is unaffected. *Falsifier:* remove the rule; the pre-sync call returns SP-6's 3 sales / 375,00.
+- **AC-O2.7** Coverage is final: once a D+1 transaction is on the server, a batch carrying a D transaction is refused `SYNC_DATE_BEFORE_TIP`, and Z(D) is unchanged. *Falsifier:* drop the ingest rule; `replayEvents` accepts the D row and Z(D) changes.
+- **AC-O2.8** `verifySyncBatch` refuses `SYNC_NOT_TILL_OWNER` for a batch on a CVR that is not till-owned, or from a register that is not the owner. SP-6's honest batch from the owner is accepted, and AC-O1a.1 stays green. *Falsifier:* each U-O1a fixture fails on this code unless it is re-seeded with an owner.
+- **AC-O2.9** Rebuild: `replayCompany` into an empty store with the same ownership row reproduces the projections (AC-2), and the target still refuses `cvr-till-owned`. Into a store without the row, it throws `till-ownership-mismatch` and writes nothing. *Falsifier:* remove the comparison; the rebuilt server allocates (the D-325 hazard).
+- **AC-O2.10** No caller: `grep` finds no import of `till-ownership` outside `src/numbering` and tests, and no route, IPC or CLI file changes. The reviewer treats the diff as a §1 surface.
+
+### 8.3 Stops this unit touches
+- **S-1 (fires, flagged):**
+  - any write path for ownership beyond the no-caller functions;
+  - release's "the till has stopped" residual;
+  - no corrections while a CVR is owned (the D-107 interplay).
+
+  The unit is built as a migration plus no-caller functions, and the tripwire goes into CLAUDE.md and the contract.
+- **S-2:** the till's signing key (item 9) and U-O1b's certificate trust (B-saft-5) still gate shipping (c). This unit does not touch them.
+- **S-3, S-4, S-6:** none. No real data is used, and nothing is sent.
+- **S-5:** a new advisor question, **S5-27**: is it acceptable that a Z waits for the next day's sync, and that a batch whose clock went backwards is refused? S5-23/S5-24 (the single-register basis, D-186) are unchanged. No reading of Danish law is made here.

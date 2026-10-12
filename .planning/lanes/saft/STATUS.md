@@ -250,6 +250,7 @@ zero-rated — acceptable?), S5-7 (does a zero-total sale need a `payment` eleme
 
 Employee data in the export (S-U-5, PLAN §6.5):
 - S5-26: names have no history, so re-exporting an old period shows today's name. Is that acceptable? Also: is the SAF-T employee `dateOfEntry` the hire date, or the date the person was registered in this POS? D-450 chose registration; this is an open reading. A consequence: an employee's registration can postdate their own attributed sales. The sale check (D-458 I-5) does not compare `created_at` with the till-supplied `occurredAt`, so a skewed or queued till clock can produce this. Skattestyrelsen's checker accepts it.
+- S5-27: in till-owned mode (U-O2), the server's Z-report for a day waits until the till has synced past that day, so a shop closed on Sunday delays Saturday's Z. Is that acceptable? Also: an honest till whose clock goes back over midnight is refused at sync (`SYNC_DATE_BEFORE_TIP`). Is that acceptable?
 
 Offline numbering (item 13, D-318, `.planning/offline-numbering/`):
 - S5-17: may the `nr` series run out of time order across registers?
