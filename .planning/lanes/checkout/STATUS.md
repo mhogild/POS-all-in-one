@@ -6,10 +6,12 @@
 - `main` 17ac581 (batch-6) is in `lane/checkout` and every open unit branch. Decisions D-400…D-434.
 - **READY TO MERGE:** U-K3b (`2eac18c`) and U-K4b (`edb55e4`) — details below; file sets disjoint (src/checkout + tests
   vs apps/till), so they can share a batch (D-213).
-- **U-K5a** (signer adapter + dev boot) @ `2a7856f`: built (signer 7, till-boot 15, conditions 1–9 each with a proving
-  test; D-436) → **dedicated security review running** → verifier.
-- **U-K5b** (HTTP wiring, D-421): **coding** on `lane/checkout-k5b` (from U-K5a + merge of U-K4b); brief carries D-421
-  S-1-A conditions, D-417 guard import, D-429 seam deletion, D-434 (B), D-436 (3) error mapping, line_added retry dedup,
+- **U-K5a** (signer adapter + dev boot) @ `2a7856f`: dedicated security review **PASS-with-fixes, no STOP** (D-437:
+  NODE_ENV allowlist, dev-key reads NODE_ENV itself, alias/namespace-proof AST check, wider `process` scan, dev-cert
+  lifetime note) → fixes being applied → diff check → verifier.
+- **U-K5b** (HTTP wiring, D-421) on `lane/checkout-k5b`: U-K4b merged (fa08e57, not yet pushed); coder **resumed after a
+  stall** (watchdog, 2026-10-12). Merges U-K5a's fixed head when ready. Brief: D-421 S-1-A, D-417, D-429 seam deletion,
+  D-434 (B), D-436 (3), D-437 (10) (main.ts is a dev entry; no production reuse of bootTill), line_added retry dedup,
   guard-window style; real-browser smoke mandatory (D-388).
 - **U-K6** @ `33c90e0` (§7.16 / contract 1.17.0, migration 0010; batch-6 merged): review **PASS** (round PASS-with-fixes
   → fixes f6ec2bf + renumber af14dc6 + merge → fix pass PASS; D-430) → **VERIFIED** → READY TO MERGE (below). Tests: ~45 files pass incl.
