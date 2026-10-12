@@ -35,14 +35,27 @@
   PG17-unproven (D-224). D-485…D-488.
 
 ## Pending decisions — to be logged the moment a new D-range arrives (U-A3 cannot go READY before)
+**U-A3 gate state** (`lane/staff-ua3` head **`34fd404`**, stacked on U-A2b `00f477a`, no migration, a "U-A3"
+paragraph under CONTRACT 1.17.0):
+- Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS on code**. Nit deferred: no test for the
+  "context from another registry" refusal.
+- Verify: **VERIFIED on PGlite** (sign-in/out events without token/PIN; register binding; switch; idle; role_changed and
+  deactivated end every register's session; forged context refused; empId from the DB; no token, digest or PIN in 94
+  columns).
+- Local: `session.test.ts` 20/20 in 65 s run alone by the lane lead; typecheck clean. The reviewer's one slow run
+  with 2 failures was memory thrash. `tests/staff` 65/65 (coder). PG17-unproven.
+- **Only missing piece: decision IDs.** It goes READY the moment (a)–(j) below are logged.
+
 U-A3 (`lane/staff-ua3`) judgement calls, accepted by the lane lead and checked by review:
 - (a) tokens are looked up in a Map keyed by SHA-256(token); the raw token is never stored
 - (b) sign-in uses two transactions (PIN check, then sign-outs plus `signed_in`); the session is registered only after commit
 - (c) sessions end in memory first; their events are queued and retried
 - (d) idle is checked lazily; idle sign-outs are written at the next activity or sweep, timestamped at the idle instant
-- (e) the idle setting is per company, kept in memory, and clamped to 15–300 s
+- (e) the idle setting is per company and kept in memory. Values outside 15–300 s are **refused (`invalid-input`), not clamped**; refusing is the safer, explicit behaviour (verifier step 5)
 - (f) sign-ins are serialised per register; a sign-in racing a deactivation is refused and journalled
-- (g) `attributionFrom` refuses an ended context
+- (g) `attributionFrom(registry, ctx, expected)` refuses ended, idle (and ends it), look-alike, other-registry and
+  company/register-mismatched contexts
+- (j) a token presented on the wrong register ends its session, journalled `signed_out` reason `locked`
 - (h) the test clock is set in the registry factory and is not in the barrel
 - (i) **`role_changed` added as a sign-out reason.** It is additive to the human-approved §5 payload and consistent
   with §3; not a §1 stop.
@@ -51,6 +64,26 @@ U-A3 (`lane/staff-ua3`) judgement calls, accepted by the lane lead and checked b
   - Exposing the idle setting needs a `staff.manage` gate and a settings table. Until then it reverts to 60 s on restart.
 - **S-5 addition for the advisor:** idle sign-outs (13004) queued at shutdown are lost. Does a gap in log-out events
   matter for SAF-T completeness?
+
+**U-A4a** (`lane/staff-ua4`, stacked on U-A3; manager `AuthorityGrant` + core gate — **closes D-107 in code, but
+merges only with or after U-A5, D-478**). Built at `321ebd9`. Fixture/test fallout is being fixed (offline replay,
+reports, export: corrections now need real grants). Then review, then verify. Pending decisions, accepted by the lane
+lead and still to be reviewed:
+- (a) core holds the grant brand and a one-shot issuer that `src/staff` claims (F-2 pattern); core checks against a
+  private snapshot taken at issue, never the grant's own fields
+- (b) a single `authority-mismatch` code, with `field` naming the failed binding
+- (c) a grant passed with a plain sale is refused, not ignored
+- (d) `bind` is `{ correctsTransactionId }` for corrections and `{}` for voids
+- (e) A-1 runs after `resolveBody`, so a correction refused by policy writes nothing
+- (f) the approver is re-read `FOR SHARE`
+- (g) the approval's `occurred_at` is the grant's `issuedAt`
+- (h) `requestedBy` is checked before the PIN, so a dead context costs no attempt
+- (i) authorise results are `rejected` / `locked` / `not-a-manager`
+- (j) `already-used` is reachable only by a void race's loser at A-1
+- (k) test grants go through real `signIn` + `authoriseActionAt`; `src/` has no forging path
+
+**Moved to U-A4b:** the cross-check that every correction has an `authority.approved` event (§5); the
+combined-request service path; the approval-token registry; `findRecordedTransaction`.
 
 ## READY TO MERGE
 - **U-A2b — `verifyEmployeePin` with escalating locks + lock/unlock events** (`src/staff/pin-attempts.ts`, a small
@@ -117,6 +150,11 @@ U-A3 (`lane/staff-ua3`) judgement calls, accepted by the lane lead and checked b
   - Disjoint from other open units' non-`.planning` files (batchable, D-213).
 
 ## For the driver
+- **Memory (2026-10-12):** 0.7 GB free of 15.6. None of the ~20 node processes (4.6 GB) is this lane's; the large
+  ones are `checkout-k5b` (vitest/playwright/tsx), `saft-uo2` (vitest) and the main repo's dev servers
+  (catalogue-admin, checkout-proto vite). U-A4a's fixture run (`tests/offline/replay-interleaved.test.ts`) was
+  killed for low memory. I'm holding staff test runs until memory frees; meanwhile the U-A4a security review
+  reads code without running tests.
 - **Settings slip, already reverted:** `ed2b86f` accidentally committed the human's local `.claude/settings.json`
   edit (the removed `git push` ask rule) via `git commit -a`. `0bdf497` reverts it, so the net diff of the two is
   zero and `lane/staff` carries no settings change. The local file is back to skip-worktree. When integrating

@@ -11,6 +11,9 @@ behaviour and no migration, so no table or column changed · **re-checked agains
 **re-checked against v1.11.0 (S-U-6)** (2026-10-04) — migration `0008` makes `journal_event.saft_event_type`
 NOT NULL; no table or column added · **re-checked against the employee master-data migration (item 5,
 S-U1a; contract bump numbered at merge)** (2026-10-10) — `0009` adds four `employee` columns, drawn in §3 ·
+**re-checked against the employee-credential migration (item 5, U-A2a; contract 1.17.0, numbered at merge)**
+(2026-10-11) — `0010` adds the `employee_credential` table, drawn in §3, and widens `journal_event`'s
+event-type CHECK to fourteen ·
 **checked against:** the schema `db/migrations/0001_event_core.sql`,
 `db/migrations/0002_saft_and_replay_corrections.sql`, `db/migrations/0003_journal_immutability.sql`,
 `db/migrations/0004_role_grants.sql` (neither adds a table or column),
@@ -21,7 +24,10 @@ in §7) and
 `db/migrations/0008_journal_event_saft_event_type_not_null.sql` (item 16, build unit S-U-6; one `SET NOT
 NULL`, noted on `journal_event` below) and
 `db/migrations/0009_employee_master_data.sql` (item 5, build unit S-U1a; four `employee` columns, one
-trigger, a column-level UPDATE grant; drawn in §3) build together, as they actually stand.
+trigger, a column-level UPDATE grant; drawn in §3) and
+`db/migrations/0010_employee_credential_and_auth_events.sql` (item 5, build unit U-A2a; the
+`employee_credential` table, drawn in §3, and the event-type CHECK widened to fourteen types) build together,
+as they actually stand.
 
 > **This file is machine-checked.** `tests/compliance/field-contract.test.ts` parses **every**
 > migration, applies each later `ALTER TABLE` to the tables `0001` creates, and asserts:
@@ -39,9 +45,10 @@ trigger, a column-level UPDATE grant; drawn in §3) build together, as they actu
 
 ## 1. The whole schema, relationships only
 
-**31 tables.** Twenty-seven are joined by foreign keys: the twelve of the event core and the five SAF-T
-master-data tables of item 16 (`0006`, attributes in §3) drawn here, and the ten `catalogue_*` tables of
-item 3, which this diagram leaves out and §7 draws on their own. The three
+**32 tables.** Twenty-eight are joined by foreign keys: the twelve of the event core, the five SAF-T
+master-data tables of item 16 (`0006`, attributes in §3) and item 5's `employee_credential` (`0010`,
+attributes in §3) drawn here, and the ten `catalogue_*` tables of item 3, which this diagram leaves out
+and §7 draws on their own. The three
 `proj_*` projections have **no foreign keys at all**, deliberately — they are derived, rebuilt rather than edited, and nothing may be read
 from them that cannot be recomputed from the journal (P-D4). `schema_migrations` is runner
 bookkeeping and stands alone. *(The count is asserted by the test against the parsed migration, so
@@ -53,6 +60,7 @@ erDiagram
     COMPANY                     ||--o{ CASH_REGISTER              : "owns"
     LOCATION                    ||--o{ CASH_REGISTER              : "houses"
     COMPANY                     ||--o{ EMPLOYEE                   : "employs"
+    EMPLOYEE                    ||--o| EMPLOYEE_CREDENTIAL        : "holds at most one PIN credential"
     COMPANY                     ||--|| CONSECUTIVE_NUMBER_COUNTER : "one counter per CVR"
 
     COMPANY                     ||--o{ COMPANY_ADDRESS            : "is addressed at"
@@ -113,7 +121,7 @@ erDiagram
         uuid        location_id              FK "nullable"
         uuid        cash_register_id         FK "nullable"
         uuid        employee_id              FK "nullable"
-        text        event_type                  "CHECK: the ten types of CONTRACT §4"
+        text        event_type                  "CHECK: the fourteen types of CONTRACT §4 (ten until 0010)"
         timestamptz occurred_at                 "UTC instant. THE TRUTH. Never ordered by"
         timestamptz recorded_at                 "default now()"
         jsonb       payload                     ""
@@ -377,6 +385,17 @@ erDiagram
 
     COMPANY       ||--o{ COMPANY_ADDRESS            : "company_id"
     LOCATION      ||--o{ LOCATION_ADDRESS           : "(company_id, location_id)"
+    EMPLOYEE_CREDENTIAL {
+        uuid        employee_id      PK "FK (company_id, employee_id) to employee (company_id, id) - tenant-keyed. One row per employee at most"
+        uuid        company_id       FK "NOT NULL"
+        text        pin_credential      "the U-A1 encoded form only ($pos-pin$v1$scrypt$...$pv=..$salt$verifier). Peppered; nullable. The ONLY PIN material in the schema. No PIN length stored"
+        integer     failed_count        "NOT NULL DEFAULT 0. CONSECUTIVE failures; the lock tier (1/5/15/30 min) is derived from it (D-471)"
+        timestamptz locked_until        "nullable. Only when failed_count >= 5. No permanent lock"
+        timestamptz set_at              "NULL exactly when pin_credential is NULL"
+        boolean     must_set            "NOT NULL DEFAULT true. false requires a credential"
+        timestamptz setup_expires_at    "nullable. The self-set window after a reset; only while must_set"
+    }
+
     COMPANY       ||--o{ FISCAL_YEAR                : "company_id"
     COMPANY       ||--o{ ACCOUNTING_PERIOD          : "company_id"
     COMPANY       ||--o{ SAFT_BASIC                 : "company_id"
@@ -395,6 +414,19 @@ deprecated `name`, and any change to a non-NULL `deactivated_at` (D-463). `pos_a
 is column-level: `first_name`, `sur_name`, `role`, `deactivated_at` only (D-455). On Postgres the identity
 columns are therefore refused to `pos_app` by privilege; on a PGlite till by the trigger only, which the
 single superuser can drop (D-186). No relationship moves.
+
+**The employee credential (item 5, build unit U-A2a).** `db/migrations/0010_employee_credential_and_auth_events.sql`
+adds `employee_credential` (AUTH-DESIGN §1.3, §2): **mutable state, not a journal table** — no trigger, not
+one of D-15's five protected tables; the journal events of AUTH-DESIGN §5 are the history. It is separate from
+`employee` so a SAF-T or employee read never selects credential material. `pin_credential` holds only the
+U-A1 encoded, peppered scrypt verifier (KDF, parameters, salt and pepper version travel inside it); the pepper
+is never in the database. The lock columns hold the consecutive failure count and the end of the current lock;
+the tier is derived from the count. `(company_id, employee_id)` references `employee (company_id, id)` through
+a new unique index `employee_company_id_id_key`, so a cross-tenant credential is refused. `pos_app` holds
+`SELECT, INSERT, DELETE` and column-level `UPDATE` of all but `employee_id`/`company_id` on it (a reset clears
+the credential, a deactivation deletes it). The same
+migration replaces `journal_event`'s event-type CHECK (ten types) with `journal_event_event_type_chk`
+(fourteen); no journal row or trigger changes.
 
 **The SAF-T master data (item 16, build unit S-U-A).** `db/migrations/0006_saft_master_data.sql` adds
 one nullable column, `company.tax_registration_country`, and five tables: `company_address`,
@@ -467,6 +499,7 @@ create, and no others.
 | `location` | `company/location` | E-04, C5, AC-4 |
 | `cash_register` | `location/cashregister` (`registerID`) | **J-06 (a) + (b)**, AC-4 |
 | `employee` | `company/employees/employee` (`empID`) | J-07, AC-4 |
+| `employee_credential` | — (mutable credential and lock state; never exported) | item 5 AUTH-DESIGN §1.3, §2; D-471, D-479 |
 | `signing_key` | `cashtransaction/keyVersion`, `certificateData` | R-6, AC-9, AC-11, J-12, J-13 |
 | `chain_segment` | — (internal; keeps **U16** open) | AC-11 |
 | `consecutive_number_counter` | — (internal; produces `cashtransaction/nr`) | AC-5, J-04, P-D6 |
@@ -731,6 +764,9 @@ table, column or relationship moved, the count stays at 31 and the diagram pin a
 `db/migrations/0009_employee_master_data.sql` (item 5, build unit S-U1a, lane `staff`, 2026-10-10; numbered at
 merge, LANES R-2): four `employee` columns drawn in §3's `EMPLOYEE` block with the immutability annotations,
 §3's employee paragraph and §6's F-6 bullet rewritten; no table or relationship moved, the count stays at 31
-and the diagram pin at five. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
+and the diagram pin at five. Brought up to `db/migrations/0010_employee_credential_and_auth_events.sql`
+(item 5, build unit U-A2a, lane `staff`, 2026-10-11; numbered at merge, LANES R-2): `employee_credential`
+drawn in §3 and listed in §5, one relationship line in §1, §1's count moved from 31 to 32, `journal_event.event_type`'s
+note moved to fourteen types; the diagram pin stays at five. SAF-T element names read directly from **`SAF-T.xsd` v1.0.4**
 (`tools/authority/saf-t.zip`, read 2026-09-05) and **technical description v1.5.3** (March 2025,
 `tools/authority/technical-description-v153.pdf`, read 2026-09-05 with `pdftotext -raw`).
