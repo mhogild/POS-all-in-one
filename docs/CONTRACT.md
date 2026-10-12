@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.16.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.17.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -334,6 +334,37 @@ migration, no signature change; plan `.planning/saft-export/PLAN.md` §6.5, J-71
 Pre-finalisation event payloads v1**: the till's first production writers of `sale.started`, `sale.line_added` and
 `sale.discontinued`, each payload pinned by a strict assert in `src/checkout/events.ts`.
 
+**Changed in 1.17.0** (item 5, staff & authority, build unit U-A2a — migration `0010`; design
+`.planning/staff-authority/AUTH-DESIGN.md` §1.3, §2, §5, human-approved S-1 design D-467; decisions D-471, D-475,
+D-479, D-493, D-494. Version and migration number are assigned at merge, LANES R-2). Additive: nothing that
+compiled or inserted before breaks.
+- **Event types (`0010` §3, §4).** Four new journal event types, fourteen in all: `staff.signed_in`,
+  `staff.signed_out`, `authority.approved`, `staff.account_changed`. `journal_event`'s event-type CHECK (`0001`'s
+  inline `journal_event_event_type_check`) is replaced by `journal_event_event_type_chk` listing the fourteen;
+  `EVENT_TYPES` in `src/contract/types.ts` moves with it. **No writer exists yet** — U-A2b (lock/unlock),
+  U-A3 (sign-in/out), U-A4 (approval), U-A5 (account changes) — and their payloads never carry PIN material
+  (AUTH-DESIGN §5). They carry no transaction: replay materialises nothing from them
+  (`TRANSACTION_BEARING_EVENT_TYPES` is unchanged).
+- **SAF-T mapping (`src/export/mapping-defaults.ts`, lane saft's file, D-494).** `saft_event_type` is the
+  event-type name, as for the other ten (the pointer, never the code). `PENDING_ADVISOR_MAPPING.eventType` gains
+  `staff.signed_in` → **13003** (Employee log in), `staff.signed_out` → **13004** (Employee log out),
+  `authority.approved` → **13999** and `staff.account_changed` → **13999** (Øvrige), each `pendingAdvisor`. Each
+  pointer is its own `basics` row, so the two 13999 types export as **two distinct `basics` rows** (`basicID`
+  unique across types). The U10-ratified `SAFT_PREDEFINED_BASIC_ID` table is unchanged.
+- **Schema (`0010` §1, §2).** New table `employee_credential` (§3): `employee_id` **PK**, `company_id`, both
+  NOT NULL, `(company_id, employee_id)` → `employee (company_id, id)` (new unique index
+  `employee_company_id_id_key`; a cross-tenant row is `23503`); `pin_credential` (nullable; the U-A1 encoded
+  form from `encodePinCredential` and nothing else — a CHECK anchors the whole encoded structure, ≤ 512
+  characters; it is the only database-side guard against non-encoded content);
+  `failed_count` (`integer NOT NULL DEFAULT 0`, ≥ 0, consecutive failures); `locked_until` (only when
+  `failed_count` ≥ 5); `set_at` (NULL exactly when `pin_credential` is); `must_set` (`boolean NOT NULL DEFAULT
+  true`; `false` requires a credential); `setup_expires_at` (only while `must_set`). The lock tier is derived from
+  `failed_count` (D-471); no permanent-lock flag, no PIN length. Mutable state, **not** a journal table.
+- **Grants (`0010` §4).** `pos_app`: `SELECT, INSERT, DELETE` and column-level `UPDATE` of every column except
+  `employee_id` and `company_id` on `employee_credential`; nothing else changes. Fail-closed like `0009` (raises when `pos_owner` exists but `pos_app` does not).
+- **Not in this version.** No `verifyPin`, no lock arithmetic, no row-lock discipline (U-A2b); no code under
+  `src/` reads or writes `employee_credential`; no route, UI or CLI.
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·
@@ -341,6 +372,7 @@ Pre-finalisation event payloads v1**: the till's first production writers of `sa
 `db/migrations/0006_saft_master_data.sql` (the `company` column and SAF-T master data, 1.10.0) ·
 `db/migrations/0008_journal_event_saft_event_type_not_null.sql` (`saft_event_type` NOT NULL, 1.11.0) ·
 `db/migrations/0009_employee_master_data.sql` (`employee` names, role, deactivation; column-level grant; 1.15.0) ·
+`db/migrations/0010_employee_credential_and_auth_events.sql` (`employee_credential`; fourteen event types; 1.17.0) ·
 `db/provision.ts` · `src/db/port.ts` · `src/db/role-check.ts`.
 
 > **What this document is.** The frozen agreement that units U-1 through U-6 build against, in
@@ -424,6 +456,7 @@ adds no table. Its own header states each change and why; the columns it introdu
 | `location` | company, name | E-04, C5, AC-4 |
 | `cash_register` | company, location, **`register_id`** *and* **`system_serial_number`** — two distinct identifiers | **J-06 (a) and (b)**, AC-4 |
 | `employee` | company, `emp_id`; **`0009`**: `first_name`, `sur_name` (NOT NULL, no default), `role` (`staff` \| `manager`, default `staff`, a label only), `deactivated_at` (one-way); `id`, `company_id`, `emp_id`, `created_at`, `name` immutable (trigger; on Postgres also by privilege); `created_at` is the SAF-T entry instant (1.15.0) | J-07, AC-4 |
+| `employee_credential` | **`0010`**: `employee_id` **PK** (tenant-keyed FK to `employee`), `company_id`, `pin_credential` (U-A1 encoded form only), `failed_count`, `locked_until`, `set_at`, `must_set`, `setup_expires_at`; mutable state, not journalled; `pos_app` SELECT, INSERT, DELETE, UPDATE of all but the two keys (1.17.0) | item 5 AUTH-DESIGN §1.3, §2 |
 | `signing_key` | company, register, `key_version`, `certificate_pem`, valid_from/to | R-6, AC-9, AC-11 |
 | `chain_segment` | company, register, signing key, `seed_signature`, opened/closed | AC-11 — keeps **U16** open |
 | `consecutive_number_counter` | `company_id` **PK**, `next_value` | AC-5, P-D6 |
@@ -602,16 +635,17 @@ got its answer.
 
 ---
 
-## 4. The ten event types
+## 4. The fourteen event types
 
 `sale.started` · `sale.line_added` · **`sale.discontinued`** · `sale.finalised` ·
 `correction.recorded` · `void.recorded` · `report.x_generated` (J-20) · `report.z_generated`
 (J-19, logged **before** the counter reset) · `system.clock_adjusted` (J-22) ·
-`training.registration` (J-17).
+`training.registration` (J-17) · since 1.17.0 (`0010`, item 5 AUTH-DESIGN §5): `staff.signed_in` ·
+`staff.signed_out` · `authority.approved` · `staff.account_changed`.
 
 `sale.discontinued` is the row `RESEARCH.md` §6 names as most likely to be missed (J-01 + J-05): an
 abandoned sale is itself a recordable event. The list is a `CHECK` constraint on `journal_event` and
-a `const` in `src/contract/types.ts`; adding an eleventh type is a migration, on purpose.
+a `const` in `src/contract/types.ts`; adding a type is a migration, on purpose (ten until 1.17.0).
 
 ### 4.1 `predefinedBasicID` and `eventType` are two different SAF-T fields
 

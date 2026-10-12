@@ -55,6 +55,12 @@ export const PENDING_ADVISOR_MAPPING: SaftCodeMapping = Object.freeze({
     'system.clock_adjusted': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'System clock adjusted' }),
     // One pointer value carries one code; 13023/13024 would need distinct event types.
     'training.registration': Object.freeze({ predefinedBasicID: '13017', basicDesc: 'Training registration' }),
+    // Item 5, lane staff U-A2a (AUTH-DESIGN §5, D-475, D-494): the four audit event types. Each key is
+    // its own `basics` row, so the two 13999 types get two DISTINCT rows (basicID is unique across types).
+    'staff.signed_in': Object.freeze({ predefinedBasicID: '13003', basicDesc: 'Employee signed in' }),
+    'staff.signed_out': Object.freeze({ predefinedBasicID: '13004', basicDesc: 'Employee signed out' }),
+    'authority.approved': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Manager approval' }),
+    'staff.account_changed': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Staff account changed' }),
   }),
   // S5-6. Code list v1.3.0 §3: 25 % → '1', 0 % → '0'. Any other rate → UNKNOWN_STANDARD_VAT_RATE.
   standardVatCode: Object.freeze({ '2500': '1', '0': '0' }),
