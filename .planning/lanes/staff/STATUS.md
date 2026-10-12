@@ -1,74 +1,164 @@
 # Lane `staff` — STATUS
 
-**Lane:** item 5, staff & authority · **Branch:** `lane/staff` (off `main` `ae2360f`) · **D-range:** D-450…D-499
+**Lane:** item 5, staff & authority · **Branch:** `lane/staff` · **D-range:** D-450…D-499 (used through **D-498**; **only D-499 left — driver: please assign a second range**) · **main last merged:** `66f48b5`
 
-## Now
-- **S-U2** (attribution required + validated in finalise) building on `lane/staff-u2` from S-U1a's head.
-- **S-U1b** (`src/staff` employee API) building on `lane/staff-u1b` from S-U1a's head + U-A1.
-- Next: U-A2 (credential table + 4 event types + SAF-T mapping + locks), stacked after S-U1a.
-- Step 3 **approved by the human (D-467)** — building U-A1…U-A7 (AUTH-DESIGN §8), each with a
-  security-rubric review + verifier. **U-A4 (closes D-107) merges only with/after U-A5.** No route to
-  `recordCorrection`/voids/refunds/discounts until U-A4+U-A5 are merged (D-107 boundary still stands).
+## Now — resume here after restart
+1. ~~S-U2~~ READY (below). Old note: **S-U2** (sale attribution, `lane/staff-u2`) — built by its coder at `247d6b2` (full suite green there). The
+   lane lead merged `origin/main` `d24d289` and split its contract change into its own **"Changed in 1.16.0"**
+   entry (`CONTRACT_VERSION = '1.16.0'`); typecheck clean after the merge; pushed head **`f70fcb0`**. **The full suite after the
+   merge was started but its result was not captured before the restart — re-run it (`npx vitest run`, one process).** **Next:** one review (security rubric — attribution sits on the D-107 boundary) that
+   includes the lead's merge/renumber edits → verifier (PLAN §4 smoke on a real PGlite DB) → READY. Check that
+   S-U2 handled `tests/db/role-separation.test.ts` 7d, which deactivates the shared employee (S-U1a review nit 1).
+2. ~~S-U1b~~ READY (below). Old note: **S-U1b** (employee API, `lane/staff-u1b`, head **`b13926d`**, includes main `d24d289`) — built; `tests/staff`
+   83/83 + typecheck clean after the merge. **Next:** review → verifier → READY. Log the coder's proposed decisions
+   as D-489…D-492:
+   - (1) keep the frozen `updateEmployee`/`deactivateEmployee` signatures; U-A5 adds the grant as a trailing
+     parameter; both carry "ungated until U-A5" doc comments.
+   - (2) `listEmployees` uses `ORDER BY emp_id COLLATE "C"`.
+   - (3) a malformed id gives `invalid-uuid`; an unknown company lists empty.
+   - (4) names refuse lone surrogates; `empId` refuses NUL.
+3. ~~U-A2~~ split (D-493): U-A2a and U-A2b READY (below). Old note: **U-A2** (not started) — off the latest `origin/main`:
+   - the `employee_credential` table + grants + `PRIVILEGE_MATRIX` (moved here by D-479)
+   - the 4 new event types, with their SAF-T mapping and two distinct 13999 `basics` rows (coordinate with `saft`)
+   - `verifyPin` with escalating locks (D-471), and the lock/unlock events
+
+   It is the lane's only schema branch; S-U2 and S-U1b have no migration. Then U-A3…U-A7 per AUTH-DESIGN §8.
+   **U-A4 merges only with or after U-A5.**
 
 ## Done
-- 2026-10-10 lane opened; `npm ci` in worktree (no junction, R-10).
-- `fa810bc` SPEC + PLAN (steps 1–2) + AUTH-DESIGN draft. Plan review: PASS-WITH-FIXES, no blockers.
-- `7774eba` plan amendments (D-463…D-466) + decisions D-450…D-466 logged.
-- `bb4ff88` + wording nits: AUTH-DESIGN fixed for review B1–B2, S1–S6; fix pass READY-FOR-HUMAN.
+- 2026-10-10 lane opened; `npm ci` per worktree (no junction, R-10).
+- SPEC + PLAN (steps 1–2): plan review PASS-WITH-FIXES, amended; D-450…D-466 logged.
+- AUTH-DESIGN (S-1): review → fixes → READY-FOR-HUMAN. **The human approved it 2026-10-10 (D-467)**; the
+  design rows are logged as D-468…D-478; D-479 moved the credential table into U-A2.
+- **U-A1 PIN hashing module — merged to main in batch-4 (`d24d289`, D-233).** D-480…D-484.
+- **S-U1a employee master data — merged to main as migration `0009`, contract 1.15.0 (`b98f353`, D-232).**
+  PG17-unproven (D-224). D-485…D-488.
+
+## Pending decisions — to be logged the moment a new D-range arrives (U-A3 cannot go READY before)
+U-A3 (`lane/staff-ua3`) judgement calls, accepted by the lane lead and checked by review:
+- (a) tokens are looked up in a Map keyed by SHA-256(token); the raw token is never stored
+- (b) sign-in uses two transactions (PIN check, then sign-outs plus `signed_in`); the session is registered only after commit
+- (c) sessions end in memory first; their events are queued and retried
+- (d) idle is checked lazily; idle sign-outs are written at the next activity or sweep, timestamped at the idle instant
+- (e) the idle setting is per company, kept in memory, and clamped to 15–300 s
+- (f) sign-ins are serialised per register; a sign-in racing a deactivation is refused and journalled
+- (g) `attributionFrom` refuses an ended context
+- (h) the test clock is set in the registry factory and is not in the barrel
+- (i) **`role_changed` added as a sign-out reason.** It is additive to the human-approved §5 payload and consistent
+  with §3; not a §1 stop.
+- **Gates recorded by the review:**
+  - U-A7 (transport) must wire a `sweepOperatorSessions` timer.
+  - Exposing the idle setting needs a `staff.manage` gate and a settings table. Until then it reverts to 60 s on restart.
+- **S-5 addition for the advisor:** idle sign-outs (13004) queued at shutdown are lost. Does a gap in log-out events
+  matter for SAF-T completeness?
 
 ## READY TO MERGE
-- **S-U1a — employee master data** (migration **`0009`**, contract **1.14.0** — both numbered at merge, R-2).
-  Branch `lane/staff-u1a`, head **`1a79695`** (includes `origin/main` `81f9eba`). Decisions on `lane/staff`
-  (D-450…D-466, D-485…D-488). **Touches migrations + contract → integrates alone.**
-  - Review: **PASS** (no blockers/should-fix). Nits deferred: role-separation 7d deactivates the shared employee
-    (S-U2 handles it), a redundant assertion, two test temp dirs not cleaned up.
-  - Verify: **VERIFIED on PGlite** — real driver + `migrate()`: 0009 applied, CHECK refusals 23514/23502,
-    trigger refuses emp_id/created_at/company_id/name and moving/clearing `deactivated_at` (P0001), re-stamp
-    no-op, re-migrate no-op, a DB already holding employees refuses 0009 and rolls back whole, persists across
-    reopen (file-backed).
-  - CI: **none (D-224)** — R-4a: full `npx vitest run` green at `4d61b8a` (94 files, 2299 passed, 50 PG-only
-    skipped); after the `81f9eba` merge `tests/db` + `tests/compliance` + `tests/journal` green and typecheck
-    clean (coder, reviewer). **PG17-unproven:** AC-3 column-level grant refusals (42501) and the D-464 guard.
-- **U-A1 — PIN hashing module** (no schema, no contract change; new files only: `src/staff/pin.ts`, `pepper.ts`,
-  `index.ts`, `tests/staff/pin.test.ts`, `tools/staff/pin-timing-spike.ts`). Branch `lane/staff-ua1`, head
-  **`26adf4f`** (includes `origin/main` `c5054a5`). Decisions on `lane/staff` (D-467…D-484), head `14f71cc`.
-  - Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS** (one test-comment nit deferred).
-  - Verify: **VERIFIED** — real-module smoke (hash/verify, row swap, cross-company, wrong pepper, policy,
-    tampered params refused in ≤0.1 ms, 64-char cap, no PIN in 18 errors, prod refuses dev pepper; verify
-    ≈127 ms vs dummy ≈124 ms on a dev laptop).
-  - CI: **none (D-224 outage)** — R-4a: local `tests/staff/pin.test.ts` 31/31 + `npm run typecheck` clean (coder,
-    reviewer, verifier each ran it). Full suite not run (new files only, nothing imports them). PG17 n/a (no SQL).
-  - Disjoint from every other open unit; batchable (D-213). Till-hardware timing still unmeasured.
-  - Note: S-U1b will add exports to `src/staff/index.ts` — it builds on main after U-A1 merges, or merges it in.
+- **U-A2b — `verifyEmployeePin` with escalating locks + lock/unlock events** (`src/staff/pin-attempts.ts`, a small
+  `pin.ts` addition, barrel; `tests/staff/pin-attempts.test.ts`; a "U-A2b" paragraph under the 1.17.0 CONTRACT entry,
+  **no extra bump**, no migration). Branch `lane/staff-ua2b`, head **`00f477a`**. **Stacked on U-A2a**
+  (`lane/staff-ua2` `15869f9`) — **integrate after U-A2a, or together with it.** Decisions: D-471, D-482, D-496, D-499.
+  - Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS** (`now` is server-owned — exported functions take
+    no clock; the decisions logged as D-499; the concurrency claim cited: PG leg = `pg.Pool`).
+  - Verify: **VERIFIED on PGlite** at `00f477a`: correct → ok; the 5th wrong → `locked` (+1 min), then 5/15/30/30 min;
+    a locked attempt refused in ~7 ms without scrypt and not counted; success resets count + lock; unknown /
+    deactivated / must_set → the same `rejected`, equal cost (~200 ms vs ~200 ms wrong PIN), not counted; unknown
+    register refused before counting (10× → nothing); unavailable pepper throws, not counted; a passed `now` ignored;
+    lock events carry `saft_event_type`, no PIN/hash/length; no PIN in 94 text/json/bytea columns.
+  - CI: **none (D-224)**. R-4a: `tests/staff` 45/45 + typecheck + append-only lint. **PG17-unproven:** real
+    concurrency (`FOR UPDATE` across two tills).
+  - **Gate (D-499 h):** the §2.2 per-register throttle is not built; no route/IPC/UI may expose `verifyEmployeePin`
+    until it is. `clearLock` is not exported until U-A5.
+- **U-A2a — `employee_credential` table + 4 auth journal event types + SAF-T mapping** (migration **`0010`**, contract
+  **1.17.0** — both numbered at merge; S-U2 also writes 1.17.0, so whichever integrates second renumbers. **Touches
+  migrations + contract → integrates alone.**) Branch `lane/staff-ua2`, head **`15869f9`** (includes `origin/main`
+  `17ac581`). Decisions on `lane/staff`: D-467…D-479, D-493, D-494, D-496…D-498.
+  - **Outside the lane's own files:** `src/export/mapping-defaults.ts` (lane saft's, six lines, D-494).
+  - Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS** (full-structure regex CHECK on
+    `pin_credential`; column-level UPDATE excluding `employee_id`/`company_id`; header comment). Residual, stated
+    in the migration: a PIN dressed in the full encoded shape still passes the CHECK — the application is the guard.
+  - Verify: **VERIFIED on PGlite** at `15869f9` — real `migrate()`: a real `hashNewPin` credential accepted;
+    `$pos-pin$1234`/empty/garbage/plaintext refused (23514); tenant FK 23503; state CHECKs hold; the four new
+    types are appended via the real `append()`, an unknown type is refused, a missing `saft_event_type` is refused;
+    real `readSaftSnapshot`+`assembleSaft` maps them to 13003, 13004 and two distinct 13999 `basics` rows with
+    unique basicIDs; no PIN in any of 271 columns; persists across a file-backed reopen.
+  - CI: **none (D-224)**. R-4a: `tests/db` 215 passed + 6 skipped, `tests/compliance`, `tests/export` 502,
+    `tests/journal` 423 at `34db916`; after the fixes, employee-credential 13, role-separation 113 + 6 skipped,
+    migrate 29, assemble 91, contract 24, field-contract 75, typecheck clean. **PG17-unproven:** the pos_app
+    grants block (skipped on PGlite) and the D-464 guard. One unexplained run: `tests/core/finalise.test.ts` had
+    2 timeouts right after `tests/db` under memory pressure, and passed 20/20 alone (the diff doesn't touch it).
+- **S-U2 — sale attribution in the finalise path** (no migration; contract **1.17.0** at the time of writing — numbered
+  at merge; **touches the contract → integrates alone**). Branch `lane/staff-u2`, head **`166497d`** (includes
+  `origin/main` `17ac581`). Decisions on `lane/staff`: D-458…D-466.
+  - Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS** (fixes: AC-12 replay-after-deactivation
+    test; 1.15.0 history line restored; renumber to 1.17.0 consistent, no § collision with checkout's §7.15).
+  - Verify: **VERIFIED on PGlite** at `166497d` — the verifier's own scenarios on real `migrate()`: valid sale
+    attributed; `employee-required` / `employee-not-found` (cross-company is identical to unknown) /
+    `employee-deactivated` / `emp-id-mismatch` (names neither value) each refused with **no number burnt**; retry
+    after deactivation replays nr=1; `recordCorrection` gets the same checks; journal replay into a fresh DB succeeds
+    after deactivation.
+  - CI: **none (D-224)**. R-4a: targeted runs — finalise/correction/attribution/order/ingress files, `replay.test`,
+    `export/read.test`, `tests/checkout` 114/114, `migrate.test`, and typecheck all clean. `tests/core` as a
+    folder had one 60 s `beforeEach` timeout under memory pressure (`correction.test.ts`); passes 10/10 alone.
+    **Full suite not re-run after the merges (memory; driver's wide gate).** PG17-unproven: role-separation 7d's
+    dedicated deactivated row.
+  - **Breaking (intended):** `employeeId` is required on `finaliseSale`/`recordCorrection`. Main's checkout code
+    still typechecks; **checkout U-K3b must narrow `employeeId` to non-null** (see For the driver).
+- **S-U1b — in-process employee API** (`src/staff/employees.ts`, `errors.ts`, barrel additions; `tests/staff/*`;
+  no migration, **no contract change**). Branch `lane/staff-u1b`, head **`7dc6cd1`** (includes `origin/main`
+  `17ac581`). Decisions on `lane/staff`: D-489…D-492, D-495.
+  - Review: PASS-WITH-FIXES → fix-diff pass **PASS** (fixes: a pos_app PG-leg case, no DB `detail`/PII in
+    errors, Unicode Cf refused, unknown patch keys refused). Nit deferred: connection errors read "SQLSTATE
+    unknown"; the mapped name message always says "1..50".
+  - Verify: **VERIFIED on PGlite** at `5e1a1da` (real `migrate()` + barrel: tenant isolation, no-hint
+    cross-company, validation before the DB, emp_id uniqueness per company, one-way deactivation, forced DB errors
+    carry no PII). The `17ac581` merge touches no file the unit calls (only checkout/export/offline); no re-run.
+  - CI: **none (D-224)**. R-4a: `tests/staff` 94 passed + 1 skipped, typecheck clean after the merge.
+    **PG17-unproven:** the pos_app case `tests/staff/employees-pos-app.test.ts` (skipped on PGlite).
+  - Disjoint from other open units' non-`.planning` files (batchable, D-213).
 
 ## For the driver
-- **CLAUDE.md `staff` row is stale** — proposed: "item 5 — staff & authority | S-1 PIN/authority design
-  **approved by the human 2026-10-10 (D-467)**; building S-U1a/S-U1b/S-U2 (employee data, attribution) and
-  U-A1…U-A7 (PIN & manager authority); U-A4 (closes D-107) merges only with/after U-A5; pepper custody S-2".
-- `lane/staff` merged `origin/main` `c5054a5` (`1addb12`). Open unit branches merge it at their next safe point.
-- **Relay to lane `checkout`** (PLAN §6), effective once S-U2 merges:
-  1. `finaliseSale` **requires** `employeeId` (an `employee.id`) and an `empId` equal to that employee's
-     `emp_id`; the employee must be active and in the same company, else refusal `employee-required` /
-     `employee-not-found` / `employee-deactivated` / `emp-id-mismatch`, before a number is drawn.
-  2. Give the checkout service an explicit in-process `employeeId` parameter; resolve `empId` via
-     `getEmployee(db, companyId, employeeId)` from `src/staff` (S-U1b) or take both from the caller.
-     **Do not** pick the employee in a till UI, a request body, or a "first employee" default — until the
-     step-3 S-1 design is approved, attribution comes from tests/fixtures only and is never shown as a
-     logged-in user.
-  3. After S-U1a merges, every `INSERT INTO employee` needs `first_name, sur_name` (NOT NULL) — synthetic
-     names only.
-- **Lane `saft`: S-U1a is READY** — S-U-5 (export reads `first_name`, `sur_name`, `created_at` → `dateOfEntry`/
-  `timeOfEntry` in Europe/Copenhagen, D-450) can build once it merges. F-6 stays open until then.
-- S-U1a touches migrations + contract version → integrates alone (R-5).
-- **S-5 questions for the human / Danish advisor** (not blocking the lane; built minimum = record, never
-  delete): (1) does journalling staff sign-in/out and approvals need employee notice under GDPR art. 88 /
-  Danish practice? (2) retention of a former employee's name and entry date — bogføringsloven 5 years vs
-  GDPR minimisation (D-462); (3) do SAF-T Cash Register rules / BEK 1435/2023 *require* recording log-in/out
-  (13003/13004) or void/refund approval? Also: is SAF-T `dateOfEntry` the POS registration date (our
-  reading, D-450) or the hire date? Details: `.planning/staff-authority/AUTH-DESIGN.md` §9. Suggest adding
-  them to the advisor list next to U15.
+- **Settings slip, already reverted:** `ed2b86f` accidentally committed the human's local `.claude/settings.json`
+  edit (the removed `git push` ask rule) via `git commit -a`. `0bdf497` reverts it, so the net diff of the two is
+  zero and `lane/staff` carries no settings change. The local file is back to skip-worktree. When integrating
+  `lane/staff`, confirm `git diff origin/main -- .claude/settings.json` is empty. From now on the lane lead stages
+  files explicitly.
+- **Decision IDs:** D-450…D-499 are used up through D-498. Please assign a second range.
+- **Lane `saft`:** U-A2a (`lane/staff-ua2`) edits your `src/export/mapping-defaults.ts` (four auth event types
+  → 13003/13004/13999×2 with distinct `basics` rows, D-494). `docs/SAFT-SUFFICIENCY.md` §7 does not list them yet.
+- **CLAUDE.md's `staff` row is stale.** Proposed text: "item 5 — staff & authority | S-1 PIN/authority design
+  **approved by the human 2026-10-10 (D-467)**; on main: employee master data (`0009`, 1.15.0) + PIN hashing
+  module (U-A1); building S-U2 attribution, S-U1b staff API, then U-A2…U-A7; U-A4 (closes D-107) merges only
+  with/after U-A5; pepper custody is S-2".
+- **Relay to lane `checkout`** — this takes effect once S-U2 merges (numbered 1.16.0 at merge):
+  - `finaliseSale` and `recordCorrection` **require** `employeeId` (an `employee.id`), plus an `empId` equal to
+    that employee's `emp_id`.
+  - The employee must be active and belong to the same company. Otherwise the sale is refused before a number is
+    drawn, with one of `employee-required`, `employee-not-found`, `employee-deactivated` or `emp-id-mismatch`.
+  - Pass an explicit in-process `employeeId`, and resolve `empId` with `getEmployee` from `src/staff` (S-U1b).
+  - **Do not** pick the employee in a till UI, take it from a request body, or default it. Until U-A3's operator
+    context exists, attribution comes from tests and fixtures only and is never shown as a logged-in user.
+  - Main's checkout code typechecks against the required field on S-U2's branch.
+  - **From the S-U2 security review — for lane checkout's open branches `lane/checkout-k3a`/`k3b`:**
+    `src/checkout/service.ts:65,229` passes a **nullable `employeeId` taken from config**. On main (`17ac581`) it reaches only journal `append`
+    (nullable), so main still typechecks with S-U2. **U-K3b, which adds the `finaliseSale` call, must narrow it
+    to non-null** — S-U2 (1.17.0 at merge) requires it. When fixing it: (a) **no default, config fallback or "first
+    employee"**. Use an explicit in-process parameter until U-A3's operator context exists (D-107/D-477).
+    (b) Their own tenancy check at `service.ts:157-161` (`SELECT company_id FROM employee WHERE id::text = $1`,
+    with no company filter, and a message saying "not an employee of company X") reveals that an employee exists
+    in another company. Drop it, since S-U2's I-5 check already refuses cross-company employees with a no-hint
+    `employee-not-found`, or filter on `company_id` and match that behaviour.
+- **Lane `saft`:** S-U1a is on main, so S-U-5 (the employee export: `first_name`, `sur_name`, and `created_at` as
+  `dateOfEntry`/`timeOfEntry` in Europe/Copenhagen, D-450) can build now. U-A2 will need a SAF-T mapping for
+  four new event types; I'll coordinate it through this file.
+- **S-5 questions for the human / Danish advisor** — not blocking; meanwhile we record everything and delete
+  nothing:
+  1. Does journalling staff sign-in/out and approvals need an employee notice (GDPR art. 88 / Danish practice)?
+  2. How long must a former employee's data be kept: bogføringsloven's 5 years vs GDPR minimisation (D-462)?
+  3. Do the SAF-T Cash Register rules or BEK 1435/2023 *require* recording log-in/out or approvals?
+  4. Is SAF-T `dateOfEntry` the POS registration date (D-450) or the hire date?
+
+  Details are in AUTH-DESIGN §9.
 
 ## BLOCKED — needs human
-_none._ The S-1 PIN & authority question was **answered YES by the human on 2026-10-10** (relayed by the
-driver; D-467): as designed, including the 60 s sticky operator and flagged self-approval. Production pepper/key
-custody stays **S-2**, asked before any deployment.
+_none._ S-1 PIN & authority was **answered YES on 2026-10-10 (D-467)**. Production pepper/key custody remains
+**S-2**, to be asked before any deployment.
