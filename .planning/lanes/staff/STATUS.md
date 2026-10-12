@@ -65,6 +65,26 @@ U-A3 (`lane/staff-ua3`) judgement calls, accepted by the lane lead and checked b
 - **S-5 addition for the advisor:** idle sign-outs (13004) queued at shutdown are lost. Does a gap in log-out events
   matter for SAF-T completeness?
 
+**U-A4a** (`lane/staff-ua4`, stacked on U-A3; manager `AuthorityGrant` + core gate — **closes D-107 in code, but
+merges only with or after U-A5, D-478**). Built at `321ebd9`. Fixture/test fallout is being fixed (offline replay,
+reports, export: corrections now need real grants). Then review, then verify. Pending decisions, accepted by the lane
+lead and still to be reviewed:
+- (a) core holds the grant brand and a one-shot issuer that `src/staff` claims (F-2 pattern); core checks against a
+  private snapshot taken at issue, never the grant's own fields
+- (b) a single `authority-mismatch` code, with `field` naming the failed binding
+- (c) a grant passed with a plain sale is refused, not ignored
+- (d) `bind` is `{ correctsTransactionId }` for corrections and `{}` for voids
+- (e) A-1 runs after `resolveBody`, so a correction refused by policy writes nothing
+- (f) the approver is re-read `FOR SHARE`
+- (g) the approval's `occurred_at` is the grant's `issuedAt`
+- (h) `requestedBy` is checked before the PIN, so a dead context costs no attempt
+- (i) authorise results are `rejected` / `locked` / `not-a-manager`
+- (j) `already-used` is reachable only by a void race's loser at A-1
+- (k) test grants go through real `signIn` + `authoriseActionAt`; `src/` has no forging path
+
+**Moved to U-A4b:** the cross-check that every correction has an `authority.approved` event (§5); the
+combined-request service path; the approval-token registry; `findRecordedTransaction`.
+
 ## READY TO MERGE
 - **U-A2b — `verifyEmployeePin` with escalating locks + lock/unlock events** (`src/staff/pin-attempts.ts`, a small
   `pin.ts` addition, barrel; `tests/staff/pin-attempts.test.ts`; a "U-A2b" paragraph under the 1.17.0 CONTRACT entry,
