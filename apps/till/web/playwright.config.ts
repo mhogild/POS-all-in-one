@@ -16,7 +16,9 @@ export default defineConfig({
   use: { baseURL: BASE_URL, hasTouch: true, trace: 'retain-on-failure' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1180, height: 820 }, hasTouch: true } }],
   webServer: {
-    command: `npx vite build && npx vite preview --port ${PORT}`,
+    // The e2e build carries the fixture seam (D-429) and goes to its own folder, never to dist/.
+    command: `npx vite build --outDir dist-e2e --emptyOutDir && npx vite preview --outDir dist-e2e --port ${PORT}`,
+    env: { VITE_TILL_TEST_SEAM: '1' },
     url: BASE_URL,
     reuseExistingServer: false,
     timeout: 120_000,

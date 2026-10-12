@@ -43,9 +43,11 @@ const latte = product('p-latte', 'Latte', [variant('p-latte', 'v-latte', 'Latte'
 ]);
 
 const cola = product('p-cola', 'Cola', [variant('p-cola', 'v-cola', 'Cola', 2800n)]);
+// An øre price, so a cash sale has something to round (D-402).
+const kage = product('p-kage', 'Kage', [variant('p-kage', 'v-kage', 'Kage', 2725n)]);
 
 export const TEST_VIEW: TillView = {
   companyId: 'c-1',
   currency: 'DKK',
-  categories: [{ categoryId: CAT, artGroupId: 'G1', name: 'Drikke', shortLabel: null, products: [iste, latte, cola] }],
+  categories: [{ categoryId: CAT, artGroupId: 'G1', name: 'Drikke', shortLabel: null, products: [iste, latte, cola, kage] }],
 };
