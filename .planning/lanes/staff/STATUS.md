@@ -88,7 +88,9 @@ combined-request service path; the approval-token registry; `findRecordedTransac
 ## READY TO MERGE
 - **U-A2b — `verifyEmployeePin` with escalating locks + lock/unlock events** (`src/staff/pin-attempts.ts`, a small
   `pin.ts` addition, barrel; `tests/staff/pin-attempts.test.ts`; a "U-A2b" paragraph under the 1.17.0 CONTRACT entry,
-  **no extra bump**, no migration). Branch `lane/staff-ua2b`, head **`00f477a`**. **Stacked on U-A2a**
+  **no extra bump**, no migration). Branch `lane/staff-ua2b`, head **`63e47c9`** (merges U-A2a
+  `b2dea2a`; the lane lead resolved a `src/staff/index.ts` barrel conflict as the union of both export blocks, with a short
+  review pending; `pin-attempts` 14/14 + typecheck clean after it). **Stacked on U-A2a**
   (`lane/staff-ua2` `15869f9`) — **integrate after U-A2a, or together with it.** Decisions: D-471, D-482, D-496, D-499.
   - Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS** (`now` is server-owned — exported functions take
     no clock; the decisions logged as D-499; the concurrency claim cited: PG leg = `pg.Pool`).
@@ -103,8 +105,9 @@ combined-request service path; the approval-token registry; `findRecordedTransac
     until it is. `clearLock` is not exported until U-A5.
 - **U-A2a — `employee_credential` table + 4 auth journal event types + SAF-T mapping** (migration **`0010`**, contract
   **1.17.0** — both numbered at merge; S-U2 also writes 1.17.0, so whichever integrates second renumbers. **Touches
-  migrations + contract → integrates alone.**) Branch `lane/staff-ua2`, head **`15869f9`** (includes `origin/main`
-  `17ac581`). Decisions on `lane/staff`: D-467…D-479, D-493, D-494, D-496…D-498.
+  migrations + contract → integrates alone.**) Branch `lane/staff-ua2`, head **`b2dea2a`** (includes `origin/main` **`61beeb2`**; the merge was clean.
+  Batch-7 touched only checkout/till and S-U1b's `src/staff` files, none of which U-A2a calls, so the verify pass
+  carries over). Decisions on `lane/staff`: D-467…D-479, D-493, D-494, D-496…D-498.
   - **Outside the lane's own files:** `src/export/mapping-defaults.ts` (lane saft's, six lines, D-494).
   - Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS** (full-structure regex CHECK on
     `pin_credential`; column-level UPDATE excluding `employee_id`/`company_id`; header comment). Residual, stated
