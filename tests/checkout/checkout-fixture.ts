@@ -19,14 +19,16 @@ export const CTX: TillContext = {
   companyId: ID.company,
   locationId: ID.location,
   cashRegisterId: ID.register,
-  empId: 'TEST-FIXTURE',           // D-405
-  employeeId: null,
+  // S-U2: finaliseSale requires an attributed employee. This is the synthetic employee `migratedDb` seeds
+  // (`Test Medarbejder-1002`, tests/core/finalise-fixture.ts); empId must equal its emp_id (emp-id-mismatch).
+  empId: '1002',                   // D-405
+  employeeId: ID.employee,
 };
 
 export interface Harness {
   readonly db: DbDriver;
   view: TillView;
-  service(overrides?: Partial<CheckoutDeps>): CheckoutService;
+  service(overrides?: Partial<CheckoutDeps>, ctx?: TillContext): CheckoutService;
   line(name: string, options?: readonly string[], quantity?: number, variant?: number): AddLineRequest;
   /** Every row of the five journal tables plus the counter: the "nothing written" witness. */
   snapshot(): Promise<string>;
@@ -52,8 +54,8 @@ export async function harness(): Promise<Harness> {
   const h: Harness = {
     db,
     view: undefined as unknown as TillView,
-    service: (overrides = {}) => createCheckoutService(
-      { db, finalise: deps(), clock, payments: { cash: cashPort(), 'card-manual': manualCardPort() }, ...overrides }, CTX),
+    service: (overrides = {}, ctx = CTX) => createCheckoutService(
+      { db, finalise: deps(), clock, payments: { cash: cashPort(), 'card-manual': manualCardPort() }, ...overrides }, ctx),
     line(name, options = [], quantity = 1, variant = 0) {
       const p: TillProduct | undefined = h.view.categories.flatMap((c) => c.products).find((x) => x.name === name);
       if (p === undefined) throw new Error(`no product ${name}`);
