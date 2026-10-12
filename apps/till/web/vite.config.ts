@@ -31,7 +31,7 @@ export default defineConfig({
   plugins: [react(), csp()],
   server: { host: HOST, port: DEV_PORT, strictPort: true, fs: { strict: true, allow: FS_ALLOW } },
   preview: { host: HOST, port: PREVIEW_PORT, strictPort: true },
-  build: { sourcemap: false },
+  build: { sourcemap: false, manifest: true }, // U-K5b: the server's static allow-list is the manifest
   test: {
     include: ['tests/**/*.test.{ts,tsx}'],
     environment: 'jsdom',
