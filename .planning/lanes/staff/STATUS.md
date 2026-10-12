@@ -150,6 +150,11 @@ combined-request service path; the approval-token registry; `findRecordedTransac
   - Disjoint from other open units' non-`.planning` files (batchable, D-213).
 
 ## For the driver
+- **Memory (2026-10-12):** 0.7 GB free of 15.6. None of the ~20 node processes (4.6 GB) is this lane's; the large
+  ones are `checkout-k5b` (vitest/playwright/tsx), `saft-uo2` (vitest) and the main repo's dev servers
+  (catalogue-admin, checkout-proto vite). U-A4a's fixture run (`tests/offline/replay-interleaved.test.ts`) was
+  killed for low memory. I'm holding staff test runs until memory frees; meanwhile the U-A4a security review
+  reads code without running tests.
 - **Settings slip, already reverted:** `ed2b86f` accidentally committed the human's local `.claude/settings.json`
   edit (the removed `git push` ask rule) via `git commit -a`. `0bdf497` reverts it, so the net diff of the two is
   zero and `lane/staff` carries no settings change. The local file is back to skip-worktree. When integrating
