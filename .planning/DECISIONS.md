@@ -5799,3 +5799,19 @@ commits were already public on `origin/lane/staff`; removing them would need a h
 The human is told.
 **Because:** D-213 batching for disjoint units; migration and core-contract units stay alone.
 **Reversal cost:** cheap. **Confidence:** medium-high.
+
+## D-238 · staff U-A2a + U-A2b integrate alone as migration `0010`, contract 1.17.0
+**Date:** 2026-10-12 · **Phase:** integration (R-5, R-2, R-4a) · **Source:** staff READY entries
+**Decided:** Integrate `lane/staff-ua2` @ `15869f9` (U-A2a: `employee_credential`, four auth journal event types, their SAF-T
+mapping — including six lines in lane saft's `src/export/mapping-defaults.ts`, D-494) with the stacked
+`lane/staff-ua2b` @ `00f477a` (U-A2b: `verifyEmployeePin`, escalating locks, lock/unlock events; a paragraph under the same
+1.17.0 entry) as migration **`0010`** and contract **1.17.0** — first READY takes the numbers; staff S-U2, which also
+wrote 1.17.0, renumbers when it integrates next. The driver resolved one conflict: `src/staff/index.ts`, where S-U1b
+(already on `main`) and U-A2b each appended an export block; both kept. **§1:** this is the PIN/authority code the human
+approved (D-229). Both units had a security-rubric review with a diff-only fix pass and a verifier pass in-lane. Stated
+residuals: a PIN dressed in the full encoded credential shape passes the DB CHECK (the application is the guard), and
+**no route, IPC or UI may expose `verifyEmployeePin` until the per-register throttle (AUTH-DESIGN §2.2) is built**
+(D-499); `clearLock` stays unexported until U-A5. Local gate on the integration head; **PG17-unproven** (pos_app grants,
+the D-464 guard, `FOR UPDATE` concurrency).
+**Because:** migration + contract units integrate alone (D-213); the stacked unit has no separate migration.
+**Reversal cost:** medium (a migration). **Confidence:** medium-high.
