@@ -5714,3 +5714,11 @@ gate on the integration head; **PG17-unproven**.
 **Because:** a denylist or a caller-supplied environment is not a guard once U-K5b puts the boot behind a port; scans that miss aliases prove less than they claim.
 **Alternative not taken:** keeping the parameter with a corrected comment (weaker; the reviewer offered it as the minimum).
 **Reversal cost:** Low. **Confidence:** High.
+
+## D-438 · Test-memory gate scaled to the file (amends D-433): light files start at ≥ 2 GB free
+
+**Date:** 2026-10-12 · **Phase:** lane checkout · build · **Source:** U-K5a fix agent and U-K5b coder blocked ~13 h on D-433's 3.5 GB free-memory gate (machine at ~2.8 GB free while other lanes run)
+**Decided:** The free-memory start condition depends on the file. **Light files** — `tests/checkout/**`, `tests/catalogue/import-boundary.test.ts`, `tests/journal/lint.test.ts`, `apps/till/web` vitest/Playwright, and any single new smoke file — start when ≥ **2 GB** is free, cap the worker at 1.5 GB. **Heavy files** — `tests/core/{finalise,finalise-ingress,finalise-signing-key,correction,correction-refusals}.test.ts`, `tests/offline/replay-interleaved.test.ts` and anything else seen above 2 GB — keep D-435's ≥ 7 GB / 5.5 GB cap. Still one checkout-lane test process at a time, per file, `--maxWorkers=1`. An agent that waits more than 30 min on the gate reports instead of waiting silently.
+**Because:** a uniform gate sized for the heaviest file stopped all lane testing for half a day; the light files never exceeded ~1 GB.
+**Alternative not taken:** dropping the gate (the driver's memory incident); waiting for other lanes to go idle.
+**Reversal cost:** Low. **Confidence:** Medium-high.
