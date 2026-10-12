@@ -5823,3 +5823,11 @@ commits were already public on `origin/lane/staff`; removing them would need a h
 The human is told.
 **Because:** D-213 batching for disjoint units; migration and core-contract units stay alone.
 **Reversal cost:** cheap. **Confidence:** medium-high.
+
+## D-440 · Till UI: FINALISE_REFUSED keeps "not completed"; only RECEIPT_MISSING and ORDER_LOCKED-on-finalise show "registered" (amends D-434 (B))
+
+**Date:** 2026-10-12 · **Phase:** lane checkout · build U-K5b · **Source:** U-K5b coder deviation, accepted by the lane lead
+**Decided:** The till UI shows "Salget er registreret — kvittering ikke tilgængelig — tryk Næste ordre" (with the cash change carried from its own tender call) for `RECEIPT_MISSING` and for `ORDER_LOCKED` on finalise only. `FINALISE_REFUSED` keeps R-6's "not completed" copy, because it is thrown both before the commit (nothing recorded) and after it (the replay-mismatch check, D-431 (4)), and the UI cannot tell which. If the sale did commit, the next finalise attempt answers `ORDER_LOCKED`, which then shows the registered state.
+**Because:** telling a cashier an unrecorded sale is registered is worse than one extra tap; the recorded case still converges to the right screen.
+**Alternative not taken:** D-434 (B)'s literal reading (treat FINALISE_REFUSED-after-tender as registered).
+**Reversal cost:** Low (one line in Till.tsx). **Confidence:** High.

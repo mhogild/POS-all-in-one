@@ -3,32 +3,21 @@
 **Item 4 — order entry & checkout.** Branch `lane/checkout` off `main` `ae2360f`. Decision IDs D-400…D-449.
 
 ## Now
-- `main` 17ac581 (batch-6) is in `lane/checkout` and every open unit branch. Decisions D-400…D-434.
-- **READY TO MERGE:** U-K3b (`2eac18c`) and U-K4b (`edb55e4`) — details below; file sets disjoint (src/checkout + tests
-  vs apps/till), so they can share a batch (D-213).
-- **U-K5a**: READY TO MERGE (below; after U-K3b). Deferred LOW hardening: `process` scan misses `globalThis['process']`,
-  `require('process')`, `Reflect.get(globalThis,'process')`; condition-5 AST misses a local alias of DbSigningKeyStore.
-- **U-K5b** (HTTP wiring, D-421) on `lane/checkout-k5b`: U-K4b merged (fa08e57, not yet pushed); coder **resumed after a
-  stall** (watchdog, 2026-10-12). Merges U-K5a's fixed head when ready. Brief: D-421 S-1-A, D-417, D-429 seam deletion,
-  D-434 (B), D-436 (3), D-437 (10) (main.ts is a dev entry; no production reuse of bootTill), line_added retry dedup,
-  guard-window style; real-browser smoke mandatory (D-388).
-- **U-K6** @ `33c90e0` (§7.16 / contract 1.17.0, migration 0010; batch-6 merged): review **PASS** (round PASS-with-fixes
-  → fixes f6ec2bf + renumber af14dc6 + merge → fix pass PASS; D-430) → **VERIFIED** → READY TO MERGE (below). Tests: ~45 files pass incl.
-  core/{payload-v2,finalise-order,events,correction-kind-brand,correction-projections,correction-replay,…}; five heavy
-  files (core/finalise, finalise-ingress, finalise-signing-key, correction, offline/replay-interleaved) **unproven** —
-  pre-existing memory growth (main's finalise.test.ts > 4 GB, D-435); left to the driver at integration (D-439).
-- Process note (2026-10-12): the U-K6 agent's cleanup killed two `bash.exe` processes by command-line pattern, possibly
-  another agent's shells. Rule for every lane agent: kill only PIDs you started and recorded, never by pattern.
-- Then the item-4 SUMMARY (`.planning/checkout/SUMMARY.md`) once U-K5b is READY.
+- `main` 61beeb2 (batch-7: U-K3b + U-K4b) merged into `lane/checkout`; unit branches merge it next. Decisions D-400…D-440.
+- **READY TO MERGE:** U-K5a (`2d5881b`; its base U-K3b is now on main) and U-K6 (`33c90e0`; driver's order: after staff
+  U-A2a+U-A2b (0010 / 1.17.0) and S-U2 → U-K6 becomes **migration 0011 / contract 1.18.0 / CONTRACT §7.x next free**,
+  renumbered at merge or by the lane on request; its 5 heavy core files are the driver's to run, D-439).
+- **U-K5b** (HTTP wiring, D-421) @ `fbd80eb`: built — server.test 15, scan.test 7, web http 7 + tender/ui/fake/config/build,
+  root + web tsc, lint; coder's real-browser smoke on 127.0.0.1 passed (cash + card through HTTP to the journal, foreign
+  origin refused 403) → **dedicated security review running** → then one verifier pass (D-388) → READY. D-440 recorded.
+- Then the item-4 SUMMARY (`.planning/checkout/SUMMARY.md`).
 - Memory: tests per file, `--maxWorkers=1`, one checkout test process at a time; gate per file (**D-438**): light files
-  (tests/checkout/**, till web) at ≥ 2 GB free / 1.5 GB cap, heavy core files at ≥ 7 GB / 5.5 GB cap (D-435).
-- **Stall 2026-10-11 → 10-12 (~13 h):** U-K5a's fix agent and U-K5b's coder both waited on D-433's 3.5 GB free-memory
-  gate, which never opened (machine ~2.8 GB free while other lanes ran; **root cause found by the U-K5a agent: its gate
-  script parsed Windows' comma-decimal free memory ("3,02") as an integer, so it effectively required ≥ 4 GB**); no
-  lane test ran in that window. Gate scripts must parse the locale decimal (or use FreePhysicalMemory in KB as an integer). Fixed by
-  D-438; both agents resumed 2026-10-12 ~20:40. U-K5b's server half is committed (`d819b09`, tests not yet run).
+  at ≥ 2 GB free / 1.5 GB cap, heavy core files at ≥ 7 GB / 5.5 GB cap (D-435). Kill only PIDs you started, never by
+  pattern.
 
 ## Done
+- **U-K3b** checkout service finalise/next/receipt (`2eac18c`) and **U-K4b** till tender/locked/receipt UI (`edb55e4`) → `main`
+  61beeb2 (batch-7, D-237; PG17-unproven).
 - **U-K3a** order session + pre-final events — `lane/checkout-k3a` @ 5b77ab2 → `main` 17ac581 (batch-6, D-236; CONTRACT §7.15; PG17-unproven).
 - **U-K1** pricing + line snapshot (pure) — `lane/checkout-k1` @ d1acfdd → `main` 81f9eba (D-230, PG17-unproven).
 - **U-K2** payment port (pure) — `lane/checkout-k2` @ 2061261 → `main` d24d289 (batch-4, D-233, PG17-unproven).
@@ -77,37 +66,6 @@
     finalise-ingress, finalise-signing-key, correction, offline/replay-interleaved** — pre-existing memory growth (main's
     own finalise.test.ts > 4 GB, D-435). **Human decision D-439: the driver runs these five at integration** (the lane's
     high-cap attempt is cancelled). tsc + lint clean. CI: none → **R-4a, PG17-unproven** (grants unproven on real Postgres).
-- **U-K3b — checkout service: finalise, next, receipt, AC-10 boundary scan** · branch `lane/checkout-k3b` @ **2eac18c**
-  (U-K3a base, now on `main`, + merge of `main` 17ac581 + fixes) · planning branch `lane/checkout` (D-403, D-405, D-412,
-  D-424, D-427, D-431, D-434).
-  - Files: `src/checkout/service.ts` (finalise/next/receipt; `recorded` lock; replay total check; version-aware reprint);
-    new `tests/checkout/{finalise,receipt,receipt-version,boundary}.test.ts`, `tests/checkout/checkout-fixture.ts`;
-    `session.test.ts` (placeholder test removed). No src/core, render.ts, migration, contract or package change.
-  - Review: **PASS** — round PASS-with-fixes (D-431) → fixes 2eac18c → logic re-review PASS-with-fixes (logging only, D-434).
-  - Verify: **VERIFIED** on PGlite through the real service: 4-line SALE (emp TEST-FIXTURE, training false) matches the
-    order; given/change nowhere in any table or receipt; saleEventId = sale eventId, started_at = sale.started; 22,25 →
-    CASH 22,00 + CASH_ROUNDING 0,25; card decline byte-identical journal + counter, approve → next nr; sequential and
-    `Promise.all` double finalise → one sale, port called once; ORDER_LOCKED / ORDER_NOT_FINALISED; reprint identical,
-    other company → undefined; AC-2 bytes + digest identical after rename/price/delta/VAT changes, verifyStoredReceipt
-    intact; AC-9 fields present.
-  - Tests (per file, `--maxWorkers=1`): finalise 13, receipt-version 1, receipt 3, session 25, boundary 13, ids 3,
-    payment 47, pricing 29, purity 4, spike 5, import-boundary 42, journal lint 12; tsc + lint clean. correction-refusals
-    not run (known ~3.6 GB, untouched). CI: none → **R-4a, PG17-unproven**.
-- **U-K4b — till web UI: tender panel, locked state, receipt, on the in-browser fake** · branch `lane/checkout-k4b` @
-  **edb55e4** (U-K4a base + U-K2 + fixes + merges of `main` up to 17ac581) · planning branch `lane/checkout` (D-424,
-  D-425, D-428, D-429, D-432).
-  - Files: `apps/till/**` only (new Tender.tsx, Final.tsx, api/receipt.ts; fake finalise/next/receipt on the real U-K2
-    port; first commit e7722f5 closes U-K4a's deferred S4 remainder). `fs.allow` widened by two exact files (D-428).
-  - Review: **PASS** — round 1 PASS-with-fixes → fixes 3844666 → diff pass PASS; verifier-driven fix d1aa1b0 (D-432,
-    700 ms guard on "Næste ordre") → diff pass PASS.
-  - Verify: round 1 **NOT VERIFIED** (double-tap on "Afslut salg" skipped the locked state; gate failure 1/3) — everything
-    else passed then (cash 53,00/given 60 → change 7,00; card approve/decline with no text inputs; 47,25 → 47,00 +
-    0,25 rounding; 0,25 → rounding-only receipt; no void wording; axe 0; no scroll; loopback only; default build
-    without the test seam). Re-verify after the fix: **VERIFIED** — 16/16 double activations (touch 80/250/600 ms,
-    mouse, dblclick, Enter×2, both viewports) keep locked state + change + receipt + live text + focus, one sale each;
-    single tap after the window → new order, focus first tile; card regression OK; axe 0; no console errors.
-  - Tests: web vitest (tender 12, ui 10, + fake/build/config), Playwright tender 8 + order-entry 4, web + root tsc clean.
-    **Web tests not in CI** (driver runs them at integration). No DB code.
 
 ## For the driver
 - **Item 10 (card terminal) must know D-434 (C):** a post-commit non-Finalise error leaves the order unrecorded and a
