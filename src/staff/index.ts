@@ -1,6 +1,6 @@
 /**
  * `src/staff` barrel. Named exports only; each unit adds its own lines (U-A1: PIN + pepper; S-U1b:
- * employees + errors).
+ * employees + errors; U-A2b: PIN attempts + locks).
  */
 export {
   CURRENT_SCRYPT_PARAMS,
@@ -55,3 +55,16 @@ export {
   type UpdateEmployeeInput,
 } from './employees';
 export { StaffError, type StaffErrorCode } from './errors';
+// U-A2b: PIN attempts and escalating locks. `clearLock` is deliberately NOT exported until U-A5 adds
+// its `staff.manage` gate (D-478); `rehashVerifiedPin` is internal to `verifyEmployeePin`.
+export {
+  ACCOUNT_CHANGED_SCHEMA_VERSION,
+  FAILURES_PER_LOCK,
+  LOCK_MINUTES,
+  StaffAuthError,
+  lockMinutesFor,
+  verifyEmployeePin,
+  type EmployeePinResult,
+  type StaffAuthErrorCode,
+  type VerifyEmployeePinInput,
+} from './pin-attempts';

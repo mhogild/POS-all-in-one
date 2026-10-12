@@ -365,6 +365,17 @@ compiled or inserted before breaks.
 - **Not in this version.** No `verifyPin`, no lock arithmetic, no row-lock discipline (U-A2b); no code under
   `src/` reads or writes `employee_credential`; no route, UI or CLI.
 
+**U-A2b** (same version, no schema change; `src/staff/pin-attempts.ts`, AUTH-DESIGN §2, D-471, D-496). The first
+writer of `employee_credential` and of `staff.account_changed`. `verifyEmployeePin` locks the credential row
+`FOR UPDATE`, refuses a locked attempt without scrypt and without counting, and on every 5th consecutive failure
+sets `locked_until` (1/5/15/30 min) and appends `staff.account_changed` in the same transaction — `employee_id` =
+the subject, `cash_register_id` = the register, payload v1 `{ change: 'locked', subjectEmployeeId, lockMinutes }`.
+`clearLock` (internal, not in the barrel, ungated until U-A5) appends `{ change: 'unlocked', subjectEmployeeId }`
+with the clearing manager as `employee_id`. `saft_event_type` = `'staff.account_changed'`;
+`saft_predefined_basic_id` NULL. No PIN material in any payload. Per-register throttle (§2.2): not built.
+**`now` is server-owned; never from a request or a till clock** — the exported functions take no clock (`new Date()`
+on the server); the `…At` variants that take one are test-only and not in the barrel.
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·
