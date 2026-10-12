@@ -6,12 +6,12 @@
 2. **SP-6 single-register offline: READY** (`a937f56` = `1652ef6` + merges of `main` up to `61beeb2`; D-329). SP-5 and SP-6 are independent; integrate them in either order.
 3. **U-O1a**, structural sync-ingest verification: **READY** (`e679c5b` = `840349c` + a merge of `main` `61beeb2`, no conflict; D-330…D-333; see below). Its CONTRACT heading still reads "1.17.0+". Staff takes 1.17.0, so the driver numbers U-O1a 1.18.0+ at merge.
 4. **U-O1b** (signature trust) waits on **B-saft-5** (raised, below).
-5. **U-O2**, till-owned CVR mode: planned (PLAN §8, RA-16…RA-23, D-334), with the review READY-WITH-AMENDMENTS. It is building on `lane/saft-uo2`, from `lane/saft-uo1a`. There is no stop before the build; the stops before exposure are listed in D-334.
+5. **U-O2**, till-owned CVR mode: **built** (`510f0d9`, D-335). Typecheck and lint are clean, and 7 targeted test files are green. Others timed out or crashed under machine load, so **the test gate is incomplete**. Next: merge `main` `d6fb948`, then review and a full targeted rerun on a quiet machine, then the verifier.
 - **D-237 (driver, 2026-10-11):** the no-push rule was **retracted**, so the lane commits and pushes as before. Two rules still stand: git runs only from this worktree (subagents work in their own), and `npm ci` is preferred over `npm install`.
 - **Merged since the last update:** S-U-5 (F-6 closed), SP-1, SP-2 and SP-3. B-saft-4 was answered (b)+(c) (D-326).
 - **SAF-T state, honestly:** gate-A/B-valid only with TEST-ONLY fixtures. With S-U-5 merged, production returns only two gaps: `PAYMENT_PREDEFINED` (advisor, D-304) and `SOFTWARE_COMPANY_NAME` (the human).
 - **Deferred nit (driver, 2026-10-12):** the comment at `src/export/employees.ts:19-20` ("the src/staff barrel exports only PIN and pepper") is stale now that S-U1b has merged. It goes into the next saft unit that touches `src/export`.
-- **Decisions:** D-300…D-334 used. Next free is D-335.
+- **Decisions:** D-300…D-335 used. Next free is D-336.
 - **Offline (b)+(c) rests on two advisor answers:** S5-25 (void blocks) and S5-5 (voided transactions exported). **U-O1b needs B-saft-5** (S-1/S-2): which certificate a register is trusted to sign with (RA-15). It is raised below.
 
 ## Done
@@ -180,6 +180,8 @@
   catalogue article adapter. Tell this lane when catalogue's migration lands.
 - **Item 16 will close as "done except named external gaps"** until item 5 (employees), `catalogue`
   (articles) and the human's supplier name land. The XSD requires ≥1 employee and ≥1 article.
+
+- **For the driver (U-O2):** PLAN §8.3 asks for a CLAUDE.md tripwire line next to D-107: *exposing `claimTillOwnership`/`releaseTillOwnership` through any route, IPC, CLI or UI before item 5's authority model lands is an S-1 stop.* CLAUDE.md is driver-owned, so this lane has not edited it.
 
 ## BLOCKED — needs human
 ### B-saft-5 · S-1/S-2 — which certificate is a till trusted to sign its offline sales with? (needed before U-O1b, not before U-O1a)

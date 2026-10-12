@@ -5857,3 +5857,28 @@ residuals: a PIN dressed in the full encoded credential shape passes the DB CHEC
 the D-464 guard, `FOR UPDATE` concurrency).
 **Because:** migration + contract units integrate alone (D-213); the stacked unit has no separate migration.
 **Reversal cost:** medium (a migration). **Confidence:** medium-high.
+
+## D-335 · U-O2 built (`510f0d9`): the coder's calls, the plan-vs-code gaps, and where RA-19 binds
+**Date:** 2026-10-12 · **Phase:** build U-O2 (lane `saft`, item 13) · **Source:** `lane/saft-uo2` `510f0d9`, coder report. Not yet reviewed. **The test gate is incomplete**: several targeted files timed out or crashed under machine load.
+**The coder's calls, endorsed:**
+1. `owned_from` and `released_at` come from the DB's `now()`, with no injected clock, so a claim cannot be backdated. Tests insert dated periods directly, as the superuser and test-only.
+2. `lockCounterRow` is exported, so claim, release and the allocator share one lock path. The ownership read is a separate statement after the lock (RA-17).
+3. The Z rule:
+   - Day D is not synced when an overlapping period has no release after D **and** the register has no transaction dated after D.
+   - Zero rows means not owned.
+   - Checks use `!== true`, so they fail closed.
+4. `ZReportRange` gains `notSynced: string[]`. The summary writes one `META;…;not_synced=true` row for each such day.
+5. `SYNC_NOT_TILL_OWNER` refuses at the lowest-`nr` link that is not the owner's. `SYNC_DATE_BEFORE_TIP` is checked per segment, against the register's highest `trans_date`.
+6. The rebuild compares `(register, owned_from µs, released_at µs)` before replay. Release updates by `(company, register, released_at IS NULL)`, because a JS `Date` loses µs.
+7. Two U-O1a fixtures now refuse `SYNC_NOT_TILL_OWNER` first. Their intent is kept by new fixtures; the rebuild agreement table is unchanged (18).
+8. The composite FK target is `cash_register_id_company_id_key`, as an idempotent unique index. The trigger inventories in `migrate.test.ts` and `db-immutability.test.ts` gain the new triggers.
+**Plan-vs-code gap: RA-19 versus §8.1 call 6. The lead's call follows.**
+- On the server, `cvr-till-owned` always fires first. So RA-19's clock-back refusal can only bind on the **till's own store**, and that store must know its CVR is owned.
+- **Decided:** at provisioning, the till store **mirrors its CVR's ownership row**. RA-19 is enforced there by the future till-side allocator unit.
+- Until then, RA-19 is exercised with a scripted allocator, and is recorded as built but **not yet reachable in production**. §8.1 call 6 ("a till store never holds an ownership row") is superseded.
+- **Alternative not taken:** a separate till mode flag. That would be a second source of truth for the same fact.
+**Rule 5's "original in the same batch" half is unreachable through an honest batch** now that rule 1b refuses two-register batches first. It stays as defence in depth, with a forged test.
+**Not done, and owned by others:**
+- the CLAUDE.md tripwire line for claim/release. That is the driver's file; it is flagged in STATUS for the driver.
+- `docs/ERD.md` is not updated. It goes in the fix pass.
+**Confidence:** medium-high. **Reversal cost:** medium, because of the migration.
