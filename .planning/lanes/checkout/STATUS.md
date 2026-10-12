@@ -19,6 +19,8 @@
   core/{payload-v2,finalise-order,events,correction-kind-brand,correction-projections,correction-replay,…}; five heavy
   files (core/finalise, finalise-ingress, finalise-signing-key, correction, offline/replay-interleaved) **unproven** —
   pre-existing memory growth (main's finalise.test.ts > 4 GB, D-435); left to the driver at integration (D-439).
+- Process note (2026-10-12): the U-K6 agent's cleanup killed two `bash.exe` processes by command-line pattern, possibly
+  another agent's shells. Rule for every lane agent: kill only PIDs you started and recorded, never by pattern.
 - Then the item-4 SUMMARY (`.planning/checkout/SUMMARY.md`) once U-K5b is READY.
 - Memory: tests per file, `--maxWorkers=1`, one checkout test process at a time; gate per file (**D-438**): light files
   (tests/checkout/**, till web) at ≥ 2 GB free / 1.5 GB cap, heavy core files at ≥ 7 GB / 5.5 GB cap (D-435).
