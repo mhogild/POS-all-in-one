@@ -3,8 +3,8 @@
 ## Now
 **Running (2026-10-12).** `lane/saft` has merged `main` `61beeb2` (batch-7: SP-5 merged). The driver's queue is staff U-A2 (`0010`, 1.17.0), then checkout U-K6 (`0011`). So the saft contract entries are numbered **1.18.0+** at merge, and U-O2's migration is provisional `0012`.
 1. **SP-5:** merged in batch-7 (`61beeb2`).
-2. **SP-6 single-register offline: READY** (`886b1bd` = `1652ef6` + a merge of `main` `17ac581`; D-329). SP-5 and SP-6 are independent; integrate them in either order.
-3. **U-O1a**, structural sync-ingest verification: **READY** (`840349c`; D-330…D-333; see below).
+2. **SP-6 single-register offline: READY** (`a937f56` = `1652ef6` + merges of `main` up to `61beeb2`; D-329). SP-5 and SP-6 are independent; integrate them in either order.
+3. **U-O1a**, structural sync-ingest verification: **READY** (`e679c5b` = `840349c` + a merge of `main` `61beeb2`, no conflict; D-330…D-333; see below). Its CONTRACT heading still reads "1.17.0+". Staff takes 1.17.0, so the driver numbers U-O1a 1.18.0+ at merge.
 4. **U-O1b** (signature trust) waits on **B-saft-5** (raised, below).
 5. **U-O2**, till-owned CVR mode: planned (PLAN §8, RA-16…RA-23, D-334), with the review READY-WITH-AMENDMENTS. It is building on `lane/saft-uo2`, from `lane/saft-uo1a`. There is no stop before the build; the stops before exposure are listed in D-334.
 - **D-237 (driver, 2026-10-11):** the no-push rule was **retracted**, so the lane commits and pushes as before. Two rules still stand: git runs only from this worktree (subagents work in their own), and `npm ci` is preferred over `npm install`.
