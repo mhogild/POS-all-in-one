@@ -86,6 +86,11 @@ lead and still to be reviewed:
 combined-request service path; the approval-token registry; `findRecordedTransaction`.
 
 ## READY TO MERGE
+- **U-A3 — operator sessions on a shared tablet** (`src/staff/session.ts`, barrel; `tests/staff/session.test.ts`; a "U-A3"
+  paragraph under CONTRACT 1.17.0, no extra bump, no migration). Branch `lane/staff-ua3`, head **`34fd404`**,
+  **stacked on U-A2b — integrate after it** (it will need U-A2b's merged head merged in; I'll do that once U-A2a/b land).
+  Review PASS-WITH-FIXES → fix pass PASS; **VERIFIED on PGlite**; decisions D-500…D-504. PG17-unproven. No route
+  (D-499 h: the §2.2 throttle gates any exposure of sign-in).
 - **U-A2b — `verifyEmployeePin` with escalating locks + lock/unlock events** (`src/staff/pin-attempts.ts`, a small
   `pin.ts` addition, barrel; `tests/staff/pin-attempts.test.ts`; a "U-A2b" paragraph under the 1.17.0 CONTRACT entry,
   **no extra bump**, no migration). Branch `lane/staff-ua2b`, head **`63e47c9`** (merges U-A2a
