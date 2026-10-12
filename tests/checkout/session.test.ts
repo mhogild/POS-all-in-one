@@ -306,12 +306,4 @@ describe('U-K3a · payload asserts are strict (D-415)', () => {
     expect(() => assertSaleDiscontinuedV1({ orderId: 'o', orderLineCount: 1, totalInclMinor: '1', x: 1 })).toThrow(TypeError);
   });
 });
-
-describe('U-K3a · U-K3b\'s half is not here yet', () => {
-  it('finalise, next and receipt reject as not implemented', async () => {
-    const s = service();
-    await expect(s.finalise({ method: 'cash' })).rejects.toThrow(/not implemented/);
-    await expect(s.next()).rejects.toThrow(/not implemented/);
-    await expect(s.receipt(uuid())).rejects.toThrow(/not implemented/);
-  });
-});
+// U-K3b filled finalise, next and receipt: tests/checkout/finalise.test.ts and receipt.test.ts.

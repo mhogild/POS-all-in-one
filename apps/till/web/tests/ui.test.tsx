@@ -63,6 +63,16 @@ describe('Variant A sheet', () => {
     expect(chip('Karamel').className).toContain('shake');
   });
 
+  it('verifier: the edit sheet blocks with "Gem" wording and shows the line amount', async () => {
+    await mount();
+    await tap(tile('Cola'));
+    await tap(screen.getByTestId('basket-line'));
+    await tap(screen.getByTestId('qty-inc'));
+    expect(screen.getByTestId('sheet-price').textContent).toBe('56,00 kr'); // 2 × 28,00, as the line will read
+    await tap(tile('Iste'));
+    expect(document.querySelector('.toast')?.textContent).toBe('Tryk Gem eller Annullér først.');
+  });
+
   it('a tap blocked by the open sheet pulses the sheet buttons and says why (must-fix 2)', async () => {
     await mount();
     await tap(tile('Iste'));
@@ -94,11 +104,11 @@ describe('basket', () => {
     expect(total()).toBe('0,00 kr');
   });
 
-  it('has no tender, void, refund, discount or employee control (U-K4b / D-107 / item 5)', async () => {
+  it('has no void, refund, discount or employee control (D-107 / item 5)', async () => {
     await mount();
     await tap(tile('Cola'));
     const labels = screen.getAllByRole('button').map((b) => `${b.textContent} ${b.getAttribute('aria-label') ?? ''}`);
-    expect(labels.filter((l) => /annull|refus|retur|rabat|void|medarbejder|log ind|kort|kontant/i.test(l))).toEqual([]);
+    expect(labels.filter((l) => /annull|refus|retur|rabat|void|medarbejder|log ind/i.test(l))).toEqual([]);
   });
 
   it('S4: a commit that lands after Annullér does not close the sheet opened since', async () => {
@@ -126,5 +136,19 @@ describe('basket', () => {
     await tap(screen.getByTestId('basket-line'));
     await tap(sheet().getByRole('button', { name: 'Annullér' }));
     expect(document.activeElement).toBe(screen.getByTestId('basket-line'));
+  });
+
+  it('S4: an edit during an in-flight add is ignored; the sheet closes and no duplicate is posted', async () => {
+    await mount(600);
+    await tap(tile('Latte'));
+    await tap(chip('Havre'));
+    await tap(sheet().getByTestId('sheet-add'));
+    await tap(chip('Shot')); // busy: ignored
+    await tap(screen.getByTestId('qty-inc')); // busy: ignored
+    await tap(sheet().getByTestId('sheet-add')); // busy: ignored
+    await act(() => new Promise((r) => setTimeout(r, 900)));
+    expect(screen.queryByTestId('sheet')).toBeNull();
+    expect(screen.getAllByTestId('basket-line')).toHaveLength(1);
+    expect(total()).toBe('45,00 kr');
   });
 });

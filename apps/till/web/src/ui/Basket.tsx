@@ -1,18 +1,22 @@
 // The basket: lines (tap to edit), "Ryd ordre" and the total. Moved out of Till.tsx unchanged (review N3).
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type { OrderDto, TillProductDto } from '../../../shared/api';
 import { COPY } from '../copy';
+import { LockIcon } from './Final';
 import { categoryStyle, formatKr } from './parts';
 import type { SheetState } from './sheet-model';
 
-export function Basket({ order, sheet, catIndex, products, onLine, onClear }: {
+export function Basket({ order, sheet, catIndex, products, head, onLine, onClear, children }: {
   order: OrderDto;
   sheet: SheetState | null;
   catIndex: Map<string, number>;
   products: Map<string, TillProductDto>;
   onLine(id: string, opener: HTMLElement): void;
+  head: ReactNode; // the locked head (U-K4b), or null for the building head
   onClear(): void;
+  children: ReactNode; // the tender panel, or the locked block
 }) {
+  const locked = head !== null;
   const listRef = useRef<HTMLOListElement>(null);
   const count = order.lines.length;
   useEffect(() => {
@@ -21,13 +25,15 @@ export function Basket({ order, sheet, catIndex, products, onLine, onClear }: {
   }, [count]);
 
   return (
-    <aside className="basket" aria-label={COPY.basket}>
-      <div className="basket-head">
-        <span className="basket-title">{COPY.newOrder}</span>
-        <button type="button" className="btn-text" aria-disabled={sheet !== null || count === 0} data-testid="clear" onClick={onClear}>
-          {COPY.clearOrder}
-        </button>
-      </div>
+    <aside className={`basket${locked ? ' is-final' : ''}`} aria-label={COPY.basket}>
+      {head ?? (
+        <div className="basket-head">
+          <span className="basket-title">{COPY.newOrder}</span>
+          <button type="button" className="btn-text" aria-disabled={sheet !== null || count === 0} data-testid="clear" onClick={onClear}>
+            {COPY.clearOrder}
+          </button>
+        </div>
+      )}
       <ol className="lines" ref={listRef} aria-label={COPY.lines}>
         {count === 0 ? <li className="lines-empty">{COPY.emptyBasket}</li> : null}
         {order.lines.map((l) => {
@@ -37,7 +43,7 @@ export function Basket({ order, sheet, catIndex, products, onLine, onClear }: {
             <li key={l.orderLineId}>
               <button
                 type="button"
-                className={`line${sheet?.orderLineId === l.orderLineId ? ' selected' : ''}`}
+                className={`line${sheet?.orderLineId === l.orderLineId ? ' selected' : ''}${locked ? ' locked' : ''}`}
                 style={categoryStyle(p ? (catIndex.get(p.categoryId) ?? 0) : 0)}
                 data-testid="basket-line"
                 onClick={(e) => onLine(l.orderLineId, e.currentTarget)}
@@ -49,7 +55,10 @@ export function Basket({ order, sheet, catIndex, products, onLine, onClear }: {
                   </span>
                   {detail ? <span className="line-detail">{detail}</span> : null}
                 </span>
-                <span className="line-total num">{formatKr(l.lineTotalIncl)}</span>
+                <span className="line-total num">
+                  {locked ? <LockIcon size={13} /> : null}
+                  {formatKr(l.lineTotalIncl)}
+                </span>
               </button>
             </li>
           );
@@ -61,6 +70,7 @@ export function Basket({ order, sheet, catIndex, products, onLine, onClear }: {
           {formatKr(order.totalIncl)}
         </span>
       </div>
+      {children}
     </aside>
   );
 }
