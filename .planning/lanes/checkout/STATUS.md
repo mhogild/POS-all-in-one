@@ -7,7 +7,9 @@
 - **READY TO MERGE:** U-K3b (`2eac18c`) and U-K4b (`edb55e4`) — details below; file sets disjoint (src/checkout + tests
   vs apps/till), so they can share a batch (D-213).
 - **U-K5a** (signer adapter + dev boot) @ `2d5881b`: security review PASS-with-fixes (no STOP) → D-437 fixes landed
-  (signer 11, till-boot 26, boundary 13; tsc, lint) → **security-focused diff check running** → verifier.
+  (signer 11, till-boot 26, boundary 13; tsc, lint) → security fix-pass **PASS** (no STOP) → **verifier running**.
+  Deferred hardening (LOW, needs deliberate evasion): `process` scan misses `globalThis['process']`, `require('process')`,
+  `Reflect.get(globalThis,'process')`; condition-5 AST misses a local alias (`const S = DbSigningKeyStore`).
 - **U-K5b** (HTTP wiring, D-421) on `lane/checkout-k5b`: U-K4b merged (fa08e57, not yet pushed); coder **resumed after a
   stall** (watchdog, 2026-10-12). Merges U-K5a's fixed head when ready. Brief: D-421 S-1-A, D-417, D-429 seam deletion,
   D-434 (B), D-436 (3), D-437 (10) (main.ts is a dev entry; no production reuse of bootTill), line_added retry dedup,
