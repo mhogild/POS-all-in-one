@@ -1,0 +1,186 @@
+/**
+ * U-K3b — AC-10 (part), D-107: the checkout cannot reach a correction, a void or a refund. Modelled on
+ * `tests/catalogue/import-boundary.test.ts` (the D-107 scan; R-1 parse with the TypeScript AST).
+ *
+ * For every source file under `src/checkout/` and `apps/till/` (node_modules and build output excluded):
+ *   1. No module specifier (static, dynamic, `require`, `export … from`, `import(…)` types) names
+ *      `src/core/correction*`.
+ *   2. No identifier, and no string-keyed element access, is `recordCorrection`, `recordTransaction`
+ *      (the kind-taking entry corrections use) or `claimCorrectionKindIssuer`. That holds even through a
+ *      namespace import of `src/core/finalise`, which the service legitimately loads for `finaliseSale`.
+ *   3. Transitively: following relative imports from those files never loads `src/core/correction*`, and
+ *      rule 2's name check holds in every file so reached (re-exports included, D-431 (4)) — except
+ *      `src/core/finalise.ts`, which defines `recordTransaction`.
+ * The DOM scan (U-K4b) and the route table (U-K5b) are the other two legs of AC-10.
+ */
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import { describe, expect, it } from 'vitest';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const SCOPES = ['src/checkout', 'apps/till'] as const;
+const SOURCE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+const SKIP = new Set(['node_modules', 'dist', '.git', 'test-results', 'playwright-report']);
+const FORBIDDEN_NAMES = new Set(['recordCorrection', 'recordTransaction', 'claimCorrectionKindIssuer']);
+const isCorrectionModule = (path: string): boolean => /(?:^|\/)src\/core\/correction[^/]*$/.test(path);
+const DEFINES_THE_NAMES = 'src/core/finalise.ts';
+
+const posix = (path: string): string => relative(ROOT, path).split('\\').join('/');
+
+function walk(dir: string, out: string[] = []): string[] {
+  if (!existsSync(dir)) return out;
+  for (const name of readdirSync(dir)) {
+    if (SKIP.has(name)) continue;
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) walk(path, out);
+    else if (SOURCE.test(name) && !name.endsWith('.d.ts')) out.push(path);
+  }
+  return out;
+}
+
+function parse(file: string, source: string): ts.SourceFile {
+  const kind = file.endsWith('.tsx') ? ts.ScriptKind.TSX : /\.(?:js|mjs|cjs)$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
+  return ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
+}
+
+/** Module specifiers and forbidden names in one file, from the AST (comments and strings are not code). */
+function scan(file: string, source: string): { specs: string[]; names: string[] } {
+  const specs: string[] = [];
+  const names: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier !== undefined
+      && ts.isStringLiteral(node.moduleSpecifier)) specs.push(node.moduleSpecifier.text);
+    else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)
+      && ts.isStringLiteral(node.moduleReference.expression)) specs.push(node.moduleReference.expression.text);
+    else if (ts.isCallExpression(node) && node.arguments[0] !== undefined && ts.isStringLiteralLike(node.arguments[0])
+      && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) {
+      specs.push(node.arguments[0].text);
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
+      specs.push(node.argument.literal.text);
+    }
+    if (ts.isIdentifier(node) && FORBIDDEN_NAMES.has(node.text)) names.push(node.text);
+    if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)
+      && FORBIDDEN_NAMES.has(node.argumentExpression.text)) names.push(node.argumentExpression.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(parse(file, source));
+  return { specs, names };
+}
+
+/** A relative specifier to a file on disk (TS resolution: `.js` -> `.ts`, extensionless, `index`). */
+function resolveRelative(from: string, spec: string, exists: (p: string) => boolean): string | undefined {
+  if (!spec.startsWith('.')) return undefined;
+  const base = resolve(dirname(from), spec);
+  const stem = base.replace(/\.(?:js|jsx|mjs|cjs)$/, '');
+  for (const c of [base, `${stem}.ts`, `${stem}.tsx`, `${stem}.mts`, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts'), join(base, 'index.tsx')]) {
+    if (exists(c)) return c;
+  }
+  return undefined;
+}
+
+const isFile = (p: string): boolean => existsSync(p) && statSync(p).isFile();
+
+interface Violation { readonly file: string; readonly why: string }
+
+function violations(entries: readonly string[], read: (p: string) => string, exists: (p: string) => boolean): Violation[] {
+  const out: Violation[] = [];
+  for (const file of entries) {
+    const { specs, names } = scan(file, read(file));
+    for (const spec of specs) {
+      const target = resolveRelative(file, spec, exists);
+      if ((target !== undefined && isCorrectionModule(posix(target))) || /core\/correction/.test(spec)) {
+        out.push({ file: posix(file), why: `imports ${spec}` });
+      }
+    }
+    for (const name of names) out.push({ file: posix(file), why: `names ${name}` });
+  }
+  // Rule 3: the transitive closure over relative imports, with rule 2's name check on every file reached.
+  const seen = new Map<string, string>(entries.map((e) => [e, posix(e)]));
+  const queue = [...entries];
+  while (queue.length > 0) {
+    const file = queue.shift()!;
+    for (const spec of scan(file, read(file)).specs) {
+      const target = resolveRelative(file, spec, exists);
+      if (target === undefined || seen.has(target)) continue;
+      seen.set(target, `${seen.get(file)!} -> ${posix(target)}`);
+      if (isCorrectionModule(posix(target))) {
+        out.push({ file: posix(target), why: `reached via ${seen.get(target)!}` });
+        continue;
+      }
+      queue.push(target);
+      if (posix(target) === DEFINES_THE_NAMES) continue;
+      for (const name of scan(target, read(target)).names) {
+        out.push({ file: posix(target), why: `names ${name}, reached via ${seen.get(target)!}` });
+      }
+    }
+  }
+  return out;
+}
+
+const realEntries = (): string[] => SCOPES.flatMap((s) => walk(join(ROOT, s)));
+const disk = (p: string): string => readFileSync(p, 'utf8');
+
+/** A virtual tree on top of the real one: planted files win. */
+function planted(files: Record<string, string>, entries: readonly string[] = Object.keys(files)): Violation[] {
+  const virtual = new Map(Object.entries(files).map(([k, v]) => [join(ROOT, k), v]));
+  const read = (p: string): string => virtual.get(p) ?? disk(p);
+  const exists = (p: string): boolean => virtual.has(p) || isFile(p);
+  return violations(entries.map((e) => join(ROOT, e)), read, exists);
+}
+
+describe('U-K3b · AC-10 D-107 boundary: src/checkout and apps/till', () => {
+  it('the real tree has no violation', () => {
+    expect(violations(realEntries(), disk, isFile)).toEqual([]);
+  });
+
+  it('the scan sees the tree: the service is in scope, and it does reach src/core/finalise', () => {
+    const files = realEntries().map(posix);
+    expect(files).toContain('src/checkout/service.ts');
+    expect(files.some((f) => f.startsWith('apps/till/'))).toBe(true);
+    expect(scan('service.ts', disk(join(ROOT, 'src/checkout/service.ts'))).specs).toContain('../core/finalise');
+    // ...and src/core/correction.ts exists, so the rule is not vacuously true.
+    expect(isFile(join(ROOT, 'src/core/correction.ts'))).toBe(true);
+  });
+
+  it.each([
+    ['a direct import', `import { recordCorrection } from '../core/correction';`],
+    ['a type-only import', `import type { CorrectionInput } from '../core/correction';`],
+    ['a dynamic import', `export const c = () => import('../core/correction');`],
+    ['a re-export', `export * from '../core/correction';`],
+    ['claimCorrectionKindIssuer from finalise', `import { claimCorrectionKindIssuer } from '../core/finalise';`],
+    ['recordTransaction through a namespace', `import * as f from '../core/finalise'; export const r = f.recordTransaction;`],
+    ['a string-keyed access', `import * as f from '../core/finalise'; export const r = f['recordTransaction'];`],
+    ['a renamed binding', `import { recordCorrection as fix } from '../core/correction'; export { fix };`],
+  ])('planted in src/checkout: %s is RED', (_label, source) => {
+    expect(planted({ 'src/checkout/planted.ts': source }).length).toBeGreaterThan(0);
+  });
+
+  it('planted in apps/till: a hop through an innocent file outside the scope to src/core/correction is RED (transitive)', () => {
+    const found = planted({
+      'apps/till/shared/planted.ts': `import { helper } from '../../../src/format/planted-hop';\nexport const x = helper;`,
+      'src/format/planted-hop.ts': `export * from '../core/correction';\nexport const helper = 1;`,
+    }, ['apps/till/shared/planted.ts']);
+    expect(found).toEqual([{
+      file: 'src/core/correction.ts',
+      why: 'reached via apps/till/shared/planted.ts -> src/format/planted-hop.ts -> src/core/correction.ts',
+    }]);
+  });
+
+  it('planted: a re-export renaming recordTransaction in a file outside the scope, used as rt from src/checkout, is RED', () => {
+    const found = planted({
+      'src/checkout/planted.ts': `import { rt } from '../format/hop';
+export const x = rt;`,
+      'src/format/hop.ts': `export { recordTransaction as rt } from '../core/finalise';`,
+    }, ['src/checkout/planted.ts']);
+    expect(found).toEqual([{
+      file: 'src/format/hop.ts',
+      why: 'names recordTransaction, reached via src/checkout/planted.ts -> src/format/hop.ts',
+    }]);
+  });
+
+  it('comments and strings are not code: naming it in prose stays green', () => {
+    expect(planted({ 'src/checkout/planted.ts': `// recordCorrection is unreachable (D-107)\nexport const s = 'recordCorrection';` })).toEqual([]);
+  });
+});

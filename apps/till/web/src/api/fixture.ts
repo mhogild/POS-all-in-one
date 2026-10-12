@@ -12,3 +12,6 @@ export function reviveTillView(json: unknown): TillView {
 }
 
 export const SEED_VIEW: TillView = reviveTillView(raw);
+
+/** The seed's seller: src/catalogue/seed.ts SEED_COMPANY (not bundleable: seed.ts reaches the DB). Pinned by a test. */
+export const SEED_SELLER = { name: 'Café Prøve', cvr: '12345678' } as const;

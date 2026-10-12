@@ -1,5 +1,6 @@
 /**
- * `src/staff` barrel. Named exports only; each unit adds its own lines (U-A1: PIN + pepper).
+ * `src/staff` barrel. Named exports only; each unit adds its own lines (U-A1: PIN + pepper; S-U1b:
+ * employees + errors).
  */
 export {
   CURRENT_SCRYPT_PARAMS,
@@ -51,3 +52,20 @@ export {
   type StaffAuthErrorCode,
   type VerifyEmployeePinInput,
 } from './pin-attempts';
+
+// S-U1b: the in-process employee API (PLAN §3.1). `updateEmployee`/`deactivateEmployee` are ungated
+// until U-A5 and must never be exposed through a route (D-107, D-478).
+export {
+  FIRST_NAME_MAX,
+  SUR_NAME_MAX,
+  createEmployee,
+  deactivateEmployee,
+  getEmployee,
+  listEmployees,
+  updateEmployee,
+  type CreateEmployeeInput,
+  type Employee,
+  type EmployeeRole,
+  type UpdateEmployeeInput,
+} from './employees';
+export { StaffError, type StaffErrorCode } from './errors';
