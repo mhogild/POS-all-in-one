@@ -28,11 +28,45 @@ import { verifyAgainstCertificate } from '../../src/signing/dev-key-driver';
 import { InMemoryPrivateKeyProvider, type PrivateKeyProvider } from '../../src/signing/key-store';
 import { generateDevKeyPair, DN } from '../signing/helpers/dev-certificates';
 import {
-  aSale, closeAll, deps, FIXED_NOW, ID, installSigningKey, LEG, migratedDb, otherDevKey, privateKeys,
+  aSale, closeAll, deps, devKey, FIXED_NOW, ID, installSigningKey, LEG, migratedDb, otherDevKey, privateKeys,
 } from '../core/finalise-fixture';
 import { count, harness } from './checkout-fixture';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+
+/** Every `new DbSigningKeyStore(...)`, by name. */
+function newStores(source: ts.SourceFile): ts.NewExpression[] {
+  const stores: ts.NewExpression[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'DbSigningKeyStore') stores.push(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return stores;
+}
+
+/** D-437 (3): no alias, no namespace import of key-store, and exactly one construction. */
+function storeFindings(source: ts.SourceFile): string[] {
+  const out: string[] = [];
+  for (const st of source.statements) {
+    if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier)) continue;
+    const bindings = st.importClause?.namedBindings;
+    if (bindings === undefined) continue;
+    if (ts.isNamespaceImport(bindings) && /signing\/key-store$/.test(st.moduleSpecifier.text)) {
+      out.push(`namespace import of ${st.moduleSpecifier.text}`);
+    }
+    if (ts.isNamedImports(bindings)) {
+      for (const el of bindings.elements) {
+        if (el.propertyName !== undefined && (el.propertyName.text === 'DbSigningKeyStore' || el.name.text === 'DbSigningKeyStore')) {
+          out.push(`aliased import ${el.propertyName.text} as ${el.name.text}`);
+        }
+      }
+    }
+  }
+  const count = newStores(source).length;
+  if (count !== 1) out.push(`${count} constructions of DbSigningKeyStore, expected exactly 1`);
+  return out;
+}
 const SIGNER = 'src/checkout/signer.ts';
 
 afterAll(closeAll);
@@ -83,16 +117,10 @@ describe('U-K5a · finalisationSignerFor', () => {
     console.log(`[U-K5a ${LEG}] the shipped adapter recorded the key installed inside the finalisation transaction`);
   });
 
-  it('condition 5: exactly one DbSigningKeyStore, constructed from the factory parameter tx only (AST)', () => {
+  it('condition 5: exactly one DbSigningKeyStore, imported by its own name, constructed from the factory parameter tx only (AST)', () => {
     const source = ts.createSourceFile(SIGNER, readFileSync(`${ROOT}${SIGNER}`, 'utf8'), ts.ScriptTarget.Latest, true);
-    const stores: ts.NewExpression[] = [];
-    const visit = (node: ts.Node): void => {
-      if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'DbSigningKeyStore') stores.push(node);
-      ts.forEachChild(node, visit);
-    };
-    visit(source);
-    expect(stores).toHaveLength(1);
-    const store = stores[0]!;
+    expect(storeFindings(source)).toEqual([]);
+    const store = newStores(source)[0]!;
     const first = store.arguments?.[0];
     expect(first !== undefined && ts.isIdentifier(first) && first.text === 'tx').toBe(true);
     // ...and that `tx` is the parameter of the arrow returned by the factory, not some outer binding.
@@ -104,6 +132,15 @@ describe('U-K5a · finalisationSignerFor', () => {
     expect(factory?.name?.text).toBe('finalisationSignerFor');
     expect(factory!.parameters.map((p) => [p.name.getText(), p.initializer === undefined, p.questionToken === undefined]))
       .toEqual([['privateKeys', true, true], ['clock', true, true]]);
+  });
+
+  it.each([
+    ['an aliased import', `import { DbSigningKeyStore as S } from '../signing/key-store'; export const f = (tx: Db) => new S(tx);`],
+    ['a namespace import', `import * as ks from '../signing/key-store'; export const f = (tx: Db) => new ks.DbSigningKeyStore(tx);`],
+    ['two stores', `import { DbSigningKeyStore } from '../signing/key-store'; export const f = (tx: Db) => [new DbSigningKeyStore(tx), new DbSigningKeyStore(tx)];`],
+    ['no store', `import { DbSigningKeyStore } from '../signing/key-store'; export type T = DbSigningKeyStore;`],
+  ])('condition 5 planted: %s is RED', (_label, code) => {
+    expect(storeFindings(ts.createSourceFile('planted.ts', code, ts.ScriptTarget.Latest, true)).length).toBeGreaterThan(0);
   });
 
   it('condition 5: src/signing/** is unedited on this branch', () => {
@@ -133,7 +170,8 @@ describe('U-K5a · finalisationSignerFor', () => {
     const cases: Array<[string, () => string | undefined, string]> = [
       ['a key that does not match the certificate', () => stranger.privateKeyPem, stranger.privateKeyPem],
       ['an unreadable key PEM', () => '-----BEGIN PRIVATE KEY-----\nTUlTU0lORy1LRVk=\n-----END PRIVATE KEY-----\n', 'TUlTU0lORy1LRVk='],
-      ['no key at all', () => undefined, stranger.privateKeyPem],
+      // The secret probed for is the REAL key: the one the harness installed and its certificate matches.
+      ['no key at all', () => undefined, devKey().privateKeyPem],
     ];
 
     it.each(cases)('%s', async (_label, pem, secret) => {

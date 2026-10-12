@@ -14,7 +14,7 @@ import ts from 'typescript';
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import { bootTill, TILL_KEY_VERSION, type TillInstance } from '../../apps/till/server/boot';
-import { DEV_CERT_MARKER, generateTillDevKey } from '../../apps/till/server/dev-key';
+import { DEV_CERT_MARKER, generateTillDevKey, isDevEnvironment } from '../../apps/till/server/dev-key';
 import { SEED_COMPANY } from '../../src/catalogue/seed';
 import type { createPGliteDriver } from '../../src/db/pglite';
 import { walkChain } from '../../src/signing/chain';
@@ -57,6 +57,8 @@ const FORBIDDEN_IDENT = /^(?:createDb|dataDir|DATABASE_URL|envPrivateKeyProvider
 const FORBIDDEN_SPEC = /^(?:(?:node:)?(?:fs|fs\/promises|http|https|http2|net|tls|dgram|process)|pg|pg\/.*)$|db\/postgres/;
 const FORBIDDEN_LITERAL = /DATABASE_URL|dataDir|POS_SIGNING_KEY|\bv?oces3?\b|\.(?:pem|key|p12|pfx|crt|cer)$/i;
 const LISTENER_IDENT = /^(?:listen|createServer|http|net)$/;
+/** The files allowed exactly one `process.env['NODE_ENV']` read each (D-437 (1)). */
+const NODE_ENV_READERS = new Set(['apps/till/server/boot.ts', 'apps/till/server/dev-key.ts']);
 
 interface Finding { readonly file: string; readonly what: string }
 
@@ -73,16 +75,21 @@ function scanSource(file: string, source: string, listener: boolean): Finding[] 
     if (ts.isIdentifier(node) && FORBIDDEN_IDENT.test(node.text)) out.push({ file: f, what: `names ${node.text}` });
     if (listener && ts.isIdentifier(node) && LISTENER_IDENT.test(node.text)) out.push({ file: f, what: `listener ${node.text}` });
     if (ts.isStringLiteralLike(node) && FORBIDDEN_LITERAL.test(node.text)) out.push({ file: f, what: `literal ${JSON.stringify(node.text)}` });
-    if (ts.isPropertyAccessExpression(node) && node.name.text === 'env' && ts.isIdentifier(node.expression) && node.expression.text === 'process') {
-      envReads += 1;
-      const p = node.parent;
-      const isNodeEnv = ts.isElementAccessExpression(p) && ts.isStringLiteralLike(p.argumentExpression) && p.argumentExpression.text === 'NODE_ENV';
-      if (f !== 'apps/till/server/boot.ts' || !isNodeEnv) out.push({ file: f, what: 'reads process.env' });
+    // D-437 (4): ANY `process` identifier is a finding unless it is exactly `process.env['NODE_ENV']` in a
+    // file allowed one such read. Covers `globalThis.process.env`, `const { env } = process`, `process['env']`.
+    if (ts.isIdentifier(node) && node.text === 'process') {
+      const access = node.parent;
+      const read = access.parent;
+      const isNodeEnvRead = ts.isPropertyAccessExpression(access) && access.expression === node && access.name.text === 'env'
+        && read !== undefined && ts.isElementAccessExpression(read) && read.expression === access
+        && ts.isStringLiteralLike(read.argumentExpression) && read.argumentExpression.text === 'NODE_ENV';
+      if (isNodeEnvRead && NODE_ENV_READERS.has(f)) envReads += 1;
+      else out.push({ file: f, what: `names process (${access.getText().slice(0, 40)})` });
     }
     ts.forEachChild(node, visit);
   };
   visit(ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true));
-  if (f === 'apps/till/server/boot.ts' && envReads !== 1) out.push({ file: f, what: `process.env read ${envReads} times, expected exactly once (NODE_ENV)` });
+  if (NODE_ENV_READERS.has(f) && envReads !== 1) out.push({ file: f, what: `NODE_ENV read ${envReads} times, expected exactly once` });
   return out;
 }
 
@@ -105,6 +112,10 @@ describe('U-K5a · source scans', () => {
     ['createDb', `import { createDb } from '../../../src/db/port'; export const d = createDb;`],
     ['a listener', `import { createServer } from 'node:http'; createServer().listen(0);`],
     ['an OCES file', `export const cert = 'C:/keys/voces3.p12';`],
+    ['globalThis.process.env', `export const a = process.env['NODE_ENV']; export const b = globalThis.process.env['KEY'];`],
+    ['destructured env', `export const a = process.env['NODE_ENV']; const { env } = process; export const b = env['KEY'];`],
+    ['an element-access env', `export const a = process.env['NODE_ENV']; export const b = process['env']['KEY'];`],
+    ['no NODE_ENV read at all', `export const a = 1;`],
   ])('planted in boot.ts: %s is RED', (_label, source) => {
     expect(scanSource(join(ROOT, 'apps/till/server/boot.ts'), source, true).length).toBeGreaterThan(0);
   });
@@ -224,16 +235,25 @@ describe('U-K5a · bootTill', () => {
     }
   });
 
-  it('NODE_ENV=production is refused, by the boot and by the dev-key generator', async () => {
-    vi.stubEnv('NODE_ENV', 'production');
-    await expect(bootTill()).rejects.toThrow(/production/);
-    expect(() => generateTillDevKey('production', new Date())).toThrow(/production/);
+  it.each(['production', 'Production', 'prod', ' production', 'staging', '', 'PRODUCTION '])(
+    'NODE_ENV=%j is refused, by the boot and by the dev-key generator (allowlist, D-437 (2))', async (value) => {
+      vi.stubEnv('NODE_ENV', value);
+      await expect(bootTill()).rejects.toThrow(/development, test or unset/);
+      expect(() => generateTillDevKey(new Date())).toThrow(/development, test or unset/);
+    });
+
+  it('the allowlist: development, test (trimmed, any case) and unset are accepted; nothing else', () => {
+    for (const ok of [undefined, 'development', 'test', ' Test ', 'DEVELOPMENT']) expect(isDevEnvironment(ok)).toBe(true);
+    for (const no of ['production', 'Production', 'prod', ' production', 'dev', 'testing', '']) expect(isDevEnvironment(no)).toBe(false);
+    vi.stubEnv('NODE_ENV', ' Development ');
+    expect(generateTillDevKey(new Date()).privateKeyPem).toMatch(/PRIVATE KEY/);
   });
 
   it('condition 8: if the dev key cannot be generated, the boot fails (no fallback key)', async () => {
     vi.resetModules();
     vi.doMock('../../apps/till/server/dev-key', () => ({
       DEV_CERT_MARKER,
+      isDevEnvironment,
       generateTillDevKey: () => { throw new Error('keygen failed (planted)'); },
     }));
     try {

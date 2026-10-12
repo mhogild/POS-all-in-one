@@ -8,9 +8,10 @@
  *   -> an ephemeral dev key pair + certificate, in memory (`dev-key.ts`) -> its `signing_key` row
  *   -> `InMemoryPrivateKeyProvider` -> `createCheckoutService(…, { empId: 'TEST-FIXTURE', employeeId: null })`.
  *
- * It reads NO database URL and NO key variable. The one environment read is `NODE_ENV`, once, and
- * `production` is refused: this boot has no production key, no stored database and no fallback. If the
- * key cannot be generated, the boot fails. Everything dies with the process.
+ * It reads NO database URL and NO key variable. The one environment read is `NODE_ENV`, once, and only
+ * `development`, `test` or unset are accepted (D-437 (2); `dev-key.ts` re-checks on its own read). This
+ * boot has no production key, no stored database and no fallback. If the key cannot be generated, the
+ * boot fails. Everything dies with the process.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -23,7 +24,7 @@ import { createPGliteDriver } from '../../../src/db/pglite';
 import type { DbDriver } from '../../../src/db/port';
 import { createCounterAllocator } from '../../../src/numbering/counter-allocator';
 import { InMemoryPrivateKeyProvider } from '../../../src/signing/key-store';
-import { generateTillDevKey } from './dev-key';
+import { generateTillDevKey, isDevEnvironment } from './dev-key';
 
 export interface TillInstance {
   readonly service: CheckoutService;
@@ -38,8 +39,8 @@ export const TILL_KEY_VERSION = 'dev-ephemeral-1';
 
 export async function bootTill(): Promise<TillInstance> {
   const nodeEnv = process.env['NODE_ENV'];
-  if (nodeEnv === 'production') {
-    throw new Error('bootTill refuses NODE_ENV=production: it is an in-memory dev till with a throwaway key');
+  if (!isDevEnvironment(nodeEnv)) {
+    throw new Error(`bootTill runs only when NODE_ENV is development, test or unset (an in-memory dev till with a throwaway key); got ${JSON.stringify(nodeEnv)}`);
   }
   const clock = (): Date => new Date();
   const db = await createPGliteDriver();
@@ -62,8 +63,11 @@ export async function bootTill(): Promise<TillInstance> {
     await seedCafeProve(db, ctx.companyId);
 
     // The public half goes into signing_key; the private half only into this process's memory.
+    // The dev certificate lives 24 h (dev-key.ts) and NOTHING checks its notAfter: signing and verifying
+    // read only the key, and valid_to stays NULL like every existing key row. Dev only (D-437 (5)); a
+    // till running past a day keeps signing with an expired dev certificate.
     const issuedAt = clock();
-    const key = generateTillDevKey(nodeEnv, issuedAt);
+    const key = generateTillDevKey(issuedAt);
     await db.query(
       `INSERT INTO signing_key (id, company_id, cash_register_id, key_version, certificate_pem, valid_from, valid_to)
        VALUES ($1, $2, $3, $4, $5, $6, NULL)`,
