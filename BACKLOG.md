@@ -116,3 +116,8 @@ also the natural place to make item 5's S-1 tripwire structural (no route may im
 - Gate B (PYTHON_V109 v1.0.9 checker) never run for X-1: needs the Python venv.
 - `basicDesc` is now never absent once any category exists (harmless; relevant when reading gap output).
 - `lane/saft` commit 510f0d9 (U-O2) is not in the repo; origin/lane/saft head is 8a10fa3 — check whether U-O2 content exists under another hash before treating it as lost.
+
+## B-batch-10 (review nits, 2026-10-28)
+- Checkout: share one constant for the 18-integer-digit bound between `src/core/events.ts` (PPU_MAX_INTEGER_DIGITS) and `src/core/finalise.ts` (AMOUNT6_MAX_INTEGER_DIGITS); D-442 bundles three unrelated changes.
+- Staff U-A5b must: refuse non-TTY/network use of bootstrap/recover in the CLI wrapper; a concurrent staff->manager role change is not covered by the bootstrap row lock (setters are ungated until U-A5b); FOR UPDATE serialisation and pos_app privileges argued, not run on PG17.
+- Not run for batch-10: tests/db employee-credential/employee-master-data/migration-*/role-separation, other tests/core files.
