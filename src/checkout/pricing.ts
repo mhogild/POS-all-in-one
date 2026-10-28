@@ -9,6 +9,8 @@
  *   2. `toFinaliseLines` / `orderTotals`: lines -> exact `FinaliseLineInput[]` (D-419): the variant's
  *      line, then one line per chosen option (D-160, a zero delta included), each with the variant's
  *      rule (D-157). Amounts are multiplied first and rounded once, per journal line (CONTRACT §7.11).
+ *      Each line also carries payload v2's `ppu` (U-K6, D-414: the VAT-inclusive unit price as sold,
+ *      the option's delta on an option line) and, on the variant line only, `artGroupId` (D-161).
  *
  * Selection semantics (review F1):
  *   * `optionIds` is the EXACT selection. Defaults are never injected here; the UI pre-ticks them.
@@ -185,8 +187,14 @@ export function toFinaliseLines(lines: readonly OrderLine[]): FinaliseLineInput[
   for (const line of lines) {
     const q = BigInt(assertQuantity(line.quantity));
     const qnt = `${line.quantity}.000000`;
-    const push = (artId: string, description: string, inclMinor: MinorUnits): void => {
+    const push = (
+      artId: string,
+      description: string,
+      unitInclMinor: MinorUnits,
+      artGroupId: string | null,
+    ): void => {
       const nr = String(out.length + 1);
+      const inclMinor = unitInclMinor * q;
       out.push({
         nr,
         lineId: `L${nr}`,
@@ -197,12 +205,32 @@ export function toFinaliseLines(lines: readonly OrderLine[]): FinaliseLineInput[
         qnt,
         artId,
         taxRule: line.taxRule,
+        artGroupId,
+        ppu: ppuText(unitInclMinor),
       });
     };
-    push(line.artId, line.description, line.unitPriceInclMinor * q);
-    for (const option of line.options) push(option.artId, option.description, option.deltaInclMinor * q);
+    // D-161: the category's pointer goes on the variant line. An option line gets none: an option is
+    // not in a category, and the catalogue gives it no group to point at (PLAN §3 U-K6).
+    push(line.artId, line.description, line.unitPriceInclMinor, line.artGroupId);
+    for (const option of line.options) push(option.artId, option.description, option.deltaInclMinor, null);
   }
   return out;
+}
+
+/**
+ * Minor units (øre) -> SAF-T `Amount6decimals` TEXT in major units: 4500n -> `'45.000000'` (D-414).
+ *
+ * Exact integer arithmetic, never a float (C7). The till sells DKK only, whose minor unit is 1/100;
+ * that is the same assumption `orderTotals` and the receipt make. Six decimals always, so the text is
+ * the one `numeric(24,6)` reads back and the payload and the column agree byte for byte.
+ */
+export function ppuText(unitInclMinor: MinorUnits): string {
+  if (!isMagnitude(unitInclMinor)) {
+    throw new TypeError(`unitInclMinor must be a non-negative bigint (minor units), got ${String(unitInclMinor)}`);
+  }
+  const major = unitInclMinor / 100n;
+  const cents = (unitInclMinor % 100n).toString().padStart(2, '0');
+  return `${major.toString()}.${cents}0000`;
 }
 
 export function orderTotals(lines: readonly OrderLine[]): OrderTotals {

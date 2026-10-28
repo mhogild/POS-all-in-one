@@ -8,7 +8,7 @@ import { renameModifierOption, setOptionDelta } from '../../src/catalogue/modifi
 import { setVariantPrice, setVariantVatOverride, updateProduct } from '../../src/catalogue/products';
 import { getTillView } from '../../src/catalogue/till-view';
 import { createCheckoutService } from '../../src/checkout/service';
-import { assertTransactionPayloadV1 } from '../../src/core/events';
+import { assertTransactionPayload } from '../../src/core/events';
 import { receiptSourceFromPayload } from '../../src/core/receipt-source';
 import { receiptDigest, receiptText, render, RENDERER_VERSION } from '../../src/receipt/render';
 import { readRenderedReceipt, verifyStoredReceipt } from '../../src/receipt/store';
@@ -67,7 +67,7 @@ describe(`U-K3b · receipt [${LEG}]`, () => {
     expect(moved.variants[0]!.description).not.toBe('Cappuccino');
 
     const [event] = await h.db.query<{ payload: unknown }>('SELECT payload FROM journal_event WHERE event_id = $1', [sale.eventId]);
-    const rerendered = render(receiptSourceFromPayload(assertTransactionPayloadV1(event!.payload)));
+    const rerendered = render(receiptSourceFromPayload(assertTransactionPayload(event!.payload)));
     expect(Buffer.from(rerendered.bytes).equals(Buffer.from(issued.bytes))).toBe(true);
     expect(rerendered.digest).toBe(sale.receiptDigest);
     expect((await verifyStoredReceipt(h.db, sale.transactionId)).status).toBe('intact');

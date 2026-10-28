@@ -92,7 +92,7 @@ export interface ProjectionOwner {
   readonly cashRegisterId: string;
 }
 
-/** The payload fields this module reads. A structural subset of `TransactionPayloadV1`. */
+/** The payload fields this module reads. A structural subset of `TransactionPayload` (either version). */
 export interface ProjectionPayloadView {
   readonly transDate: string;
   readonly currency: string;

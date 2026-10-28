@@ -58,9 +58,9 @@
  * Everything a transaction needs is read from `journal_event.payload` and nothing is read from a
  * `company` / `location` / `cash_register` join: those rows are mutable, and a receipt re-derived
  * from them changes its bytes the day a café renames its shop (O-32). Every payload is passed
- * through `assertTransactionPayloadV1` **before the transaction opens**, so a stream this module
- * cannot account for costs no connection and no lock, and an unknown key is refused rather than
- * carried (version 1 is closed).
+ * through `assertTransactionPayload` (version 1 or 2, U-K6) **before the transaction opens**, so a
+ * stream this module cannot account for costs no connection and no lock, and an unknown key is
+ * refused rather than carried (each version is closed).
  *
  * ⚠️ **What is WRITTEN is the payload verbatim, not the validator's output.** The validator builds a
  * fresh object with its own key order; `jsonb` normalises key order anyway, so the two are
@@ -129,7 +129,7 @@ import {
 } from '../journal/repository';
 import { compareNr, RENDERER_VERSION, render } from '../receipt/render';
 import { appendRenderedReceipt } from '../receipt/store';
-import { assertTransactionPayloadV1, type TransactionPayloadV1 } from './events';
+import { assertTransactionPayload, type TransactionPayload } from './events';
 import { projectionSubjectFromPayload, projectTransaction } from './projections';
 import { receiptSourceFromPayload } from './receipt-source';
 
@@ -248,7 +248,7 @@ export interface ReplayResult {
 
 interface PreparedTransaction {
   readonly event: JournalEventRow;
-  readonly payload: TransactionPayloadV1;
+  readonly payload: TransactionPayload;
 }
 
 /**
@@ -284,7 +284,19 @@ function prepare(companyId: string, events: readonly JournalEventRow[]): Prepare
 
     if (!TRANSACTION_BEARING_EVENT_TYPES.includes(event.event_type)) continue;
 
-    const payload = assertTransactionPayloadV1(event.payload, `event ${event.event_id} payload`);
+    // Either version (U-K6): a stream written before payload v2 holds v1 events, and they replay
+    // unchanged — v1 lines simply carry no `artGroupId`/`ppu`, so `0011`'s columns stay NULL.
+    const payload = assertTransactionPayload(event.payload, `event ${event.event_id} payload`);
+    if (payload.schemaVersion !== event.schema_version) {
+      // D-430 (6): the row's version and the payload's are written together and must agree. A row
+      // labelled one version over a payload of another is not something this store writes, and
+      // replaying it would put the disagreement into a second store verbatim.
+      throw new ReplayError(
+        'schema-version-mismatch',
+        `event ${event.event_id} has journal_event.schema_version ${String(event.schema_version)} ` +
+          `but its payload says schemaVersion ${String(payload.schemaVersion)}.`,
+      );
+    }
     if (payload.eventId !== event.event_id) {
       throw new ReplayError(
         'payload-names-another-event',
@@ -708,6 +720,9 @@ export async function replayEvents(
           description: line.description ?? null,
           qnt: line.qnt ?? null,
           taxRule: line.taxRule,
+          // `0011` (U-K6), from the payload exactly as finalisation wrote them. NULL for a v1 line.
+          artGroupId: ('artGroupId' in line ? line.artGroupId : undefined) ?? null,
+          ppu: ('ppu' in line ? line.ppu : undefined) ?? null,
         });
       }
 

@@ -178,13 +178,13 @@ mandatory when the transaction relates to articles, optional only when `predefin
 | 1 | `nr` | `IdentificationString36` | M | `1..1` | `transaction_line.nr` |
 | 2 | `lineID` | `IdentificationString36` | M | `1..1` | `transaction_line.line_id` |
 | 3 | `lineType` | `IdentificationString36` | M | `1..1` | `transaction_line.line_type` — pointer into `basicType` 05, which has **no** predefined domain |
-| 4 | `artGroupID` | `IdentificationString36` | O | `0..1` | GAP — not on the line yet. Source: `catalogue_category.art_group_id` (item 3, catalogue U-C1), a pointer to a `basics` type 04 row (D-161); lands on `transaction_line` → **item 4** |
+| 4 | `artGroupID` | `IdentificationString36` | O | `0..1` | `transaction_line.art_group_id` (`0011`, item 4 U-K6) — snapshotted from `catalogue_category.art_group_id`, a pointer to a basics type 04 row (D-161); NULL on option lines and before `0011`. Not yet emitted by the writer (lane saft) |
 | 5 | `artID` | `IdentificationString36` | **(M)** | `0..1` | `transaction_line.art_id` |
 | 6 | `qnt` | `Amount6decimals` | **(M)** | `0..1` | `transaction_line.qnt` |
 | 7 | `lineAmntIn` | `Amount2decimals` | M | `1..1` | `transaction_line.line_amnt_in_minor` |
 | 8 | `lineAmntEx` | `Amount2decimals` | M | `1..1` | `transaction_line.line_amnt_ex_minor` |
 | 9 | `amntTp` | `Debitcredittype` | M | `1..1` | `transaction_line.amnt_tp` |
-| 10 | `ppu` | `Amount6decimals` | O | `0..1` | GAP — not on the line yet. Source: the till view's variant unit price, from `catalogue_variant_price` (item 3, catalogue U-C1); lands on `transaction_line` → **item 4** (D-161) |
+| 10 | `ppu` | `Amount6decimals` | O | `0..1` | `transaction_line.ppu` (`0011`, item 4 U-K6) — the VAT-inclusive unit price as sold (D-414): the variant's unit price, or an option's delta; NULL before `0011`. Not yet emitted by the writer (lane saft) |
 | 11 | `costPrice` | `Amount2decimals` | O | `0..1` | GAP — cost price; deferred → item 15 |
 | 12 | `costID` | `IdentificationString36` | O | `0..1` | GAP — cost accounting; deferred → unscheduled |
 | 13 | `costObjID` | `IdentificationString36` | O | `0..1` | GAP — cost accounting; deferred → unscheduled |
