@@ -68,3 +68,31 @@ export {
   type StaffAuthErrorCode,
   type VerifyEmployeePinInput,
 } from './pin-attempts';
+// U-A3: operator sessions (AUTH-DESIGN §3). `createOperatorSessionRegistryWithClock` is test-only and NOT
+// exported (D-499 g). No route, IPC, UI or CLI may expose `signIn` before the §2.2 throttle (D-499 h).
+export {
+  DEFAULT_IDLE_SECONDS,
+  MAX_IDLE_SECONDS,
+  MIN_IDLE_SECONDS,
+  OperatorSessionError,
+  SESSION_EVENT_SCHEMA_VERSION,
+  attributionFrom,
+  createOperatorSessionRegistry,
+  endSessionsForEmployee,
+  isOperatorContext,
+  resolveOperator,
+  signIn,
+  signOut,
+  sweepOperatorSessions,
+  type EmployeeSessionEndReason,
+  type OperatorContext,
+  type OperatorRefusal,
+  type OperatorResolution,
+  type OperatorRole,
+  type OperatorSessionErrorCode,
+  type OperatorSessionRegistry,
+  type ResolveOperatorInput,
+  type SignInInput,
+  type SignInResult,
+  type SignedOutReason,
+} from './session';

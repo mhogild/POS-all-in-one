@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.20.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.21.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -433,6 +433,30 @@ plan §4, decisions D-458…D-461, D-465, D-466; no migration; version assigned 
 >   category even if it has no `saft_basic` row. `Article.artGroupID` is still never set (J-31).
 > - **Behaviour change a caller can see:** an export of a window that holds v2 lines now contains
 >   `artGroupID`/`ppu` and type 04 `basics` rows. Nothing else in the file moves.
+
+**Changed in 1.21.0** (item 5, staff & authority, build unit U-A3 — operator sessions; version assigned at integration, LANES R-2;
+decisions D-500…D-504, D-515). **No migration.** The lane drafted this paragraph under 1.17.0, which had already shipped; it is
+moved here rather than edited into a released section. 1.17.0's text is unchanged. It adds the `staff.signed_in` /
+`staff.signed_out` writers (both event types exist since `0010`) and the `src/staff` session API.
+
+**U-A3** (no schema change; `src/staff/session.ts`, AUTH-DESIGN §3, §5, D-472, D-477). The first
+writer of `staff.signed_in` and `staff.signed_out`. `signIn` (after `verifyEmployeePin`) mints an `OperatorContext`
+(WeakSet-branded; only this module mints it) and a 256-bit `randomBytes(32)` base64url token, registered in an
+in-process `OperatorSessionRegistry` keyed by SHA-256(token) — the token itself is never stored, journalled or put in
+an error. Sessions are register-bound; they end on idle (server clock, default 60 s, per-company 15–300 s), another
+employee signing in on the register (`switched`, written in the same transaction as the new `staff.signed_in`),
+`signOut` (`locked`), `endSessionsForEmployee` (`deactivated` or `role_changed`), or server restart (registry empty,
+no event). **`staff.signed_out` reason set (payload v1, closed):** `idle` · `switched` · `locked` · `deactivated` ·
+`role_changed` — `role_changed` is added to AUTH-DESIGN §5's four by U-A3 (coordinator decision, D-504).
+Events: `employee_id` = the operator, `cash_register_id`/`location_id` = the register's, payload v1
+`{ cashRegisterId }` / `{ reason }`, `saft_event_type` = the type name, `saft_predefined_basic_id` NULL, UUID v7.
+Idle ends are journalled lazily (next sign-in/out/sweep) with `occurred_at` = the moment the session went idle.
+A token presented at another register is refused (`wrong-register`) **and ends that session**, journalled `locked`.
+`attributionFrom(registry, ctx, { companyId, cashRegisterId })` → `{ employeeId, empId }` is the hook for till-facing
+services, safe on a held context: it throws `not-an-operator-context` (look-alike, or minted by another registry),
+`session-ended` (ended, or past its idle deadline on the registry clock — then ended there and its `idle` sign-out
+queued) or `context-mismatch` (company or register differs from the expected); it does not refresh the idle clock;
+`empId` is the employee row's at sign-in, never the client's; `src/core` keeps plain ids (D-477). No route, IPC, UI or CLI: `signIn` stays unexposed until the §2.2 throttle lands (D-499 h).
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
