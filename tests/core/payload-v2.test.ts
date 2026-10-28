@@ -280,6 +280,15 @@ describe(`U-K6 · payload v2 (${LEG})`, () => {
         `${key}=${JSON.stringify(bad)}`,
       ).toThrow(PayloadError);
     }
+    // B-K6 (D-441): the payload validator holds `ppu` to the column's 18 integer digits too, so a
+    // hand-built event is refused on read rather than only at INSERT. 18 digits is the last accepted.
+    const withPpu = (ppu: string): unknown => ({ ...v2, lines: [{ ...line, ppu }, v2.lines[1]] });
+    const eighteen = '9'.repeat(18);
+    expect(() => assertTransactionPayload(withPpu(eighteen))).not.toThrow();
+    expect(() => assertTransactionPayload(withPpu(`${eighteen}.999999`))).not.toThrow();
+    for (const bad of [`1${eighteen}`, `1${eighteen}.5`, '1'.repeat(19)]) {
+      expect(() => assertTransactionPayload(withPpu(bad)), bad).toThrow(/at most 18 digits/);
+    }
   });
 
   it('v1-and-v2-render-the-same-bytes', async () => {

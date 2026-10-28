@@ -119,7 +119,7 @@ describe(`U-K3b · finalise [${LEG}]`, () => {
     const counter = await h.db.query('SELECT * FROM consecutive_number_counter ORDER BY 1');
     for (const tender of [CARD, { method: 'cash', givenMinor: 5000n }] as const) {
       const e = await refusal(s.finalise(tender), 'FINALISE_REFUSED');
-      expect(e.messageDa).toBe('Kassen er sat forkert op. Kontakt ejeren.');
+      expect(e.messageDa).toBe('Der er ingen medarbejder på kassen. Kontakt ejeren.'); // B-S-U2 F2: its own text, not the tenant one
     }
     expect(ports.calls).toEqual([]);
     expect(await count(h.db, 'journal_transaction')).toBe(transactions);
