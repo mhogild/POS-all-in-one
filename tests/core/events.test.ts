@@ -13,6 +13,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 
 import {
+  assertTransactionPayload,
   assertTransactionPayloadCoreV1,
   assertTransactionPayloadV1,
   PayloadError,
@@ -26,11 +27,17 @@ import { aSale, closeAll, deps, LEG, migratedDb } from './finalise-fixture';
 
 afterAll(closeAll);
 
-/** A real payload, straight out of the real finalisation path. Never hand-assembled. */
+/**
+ * A real payload, straight out of the real finalisation path. Never hand-assembled.
+ *
+ * Finalisation writes version 2 since U-K6. `aSale()`'s line states neither of v2's two new keys, so
+ * the v1 payload is the same object at `schemaVersion: 1` — and `assertTransactionPayloadV1` accepting
+ * it is the check that it is (v2's own tests live in `payload-v2.test.ts`).
+ */
 async function aPayload(): Promise<TransactionPayloadV1> {
   const db = await migratedDb();
   const result = await finaliseSale(db, deps(), aSale());
-  return result.payload;
+  return assertTransactionPayloadV1({ ...result.payload, schemaVersion: 1 });
 }
 
 describe(`U-4b · payload v1 (${LEG})`, () => {
@@ -58,7 +65,8 @@ describe(`U-4b · payload v1 (${LEG})`, () => {
     expect(() => assertTransactionPayloadV1({ ...payload, schemaVersion: 2 })).toThrow(
       /schemaVersion.*version 1 only/s,
     );
-    expect(TRANSACTION_PAYLOAD_SCHEMA_VERSION).toBe(1);
+    // …and version 1 is no longer what is WRITTEN (U-K6): it is read, and closed.
+    expect(TRANSACTION_PAYLOAD_SCHEMA_VERSION).toBe(2);
   });
 
   it('refuses-null-and-empty-string-as-an-absent-optional', async () => {
@@ -133,7 +141,7 @@ describe(`U-4b · payload v1 (${LEG})`, () => {
       'SELECT payload FROM journal_event WHERE event_id = $1',
       [result.eventId],
     );
-    const readBack = assertTransactionPayloadV1(rows[0]?.payload);
+    const readBack = assertTransactionPayload(rows[0]?.payload);
 
     expect(readBack).toEqual(result.payload);
     const rerendered = render(receiptSourceFromPayload(readBack));

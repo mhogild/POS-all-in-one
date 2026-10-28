@@ -104,13 +104,13 @@ import { chainTipSignature } from '../signing/chain';
 import { verifyAgainstCertificate } from '../signing/dev-key-driver';
 import type { SigningPort } from '../signing/port';
 import {
-  assertTransactionPayloadCoreV1,
-  assertTransactionPayloadV1,
+  assertTransactionPayload,
+  assertTransactionPayloadCore,
   TRANSACTION_PAYLOAD_SCHEMA_VERSION,
-  type FinalisedLineV1,
+  type FinalisedLineV2,
   type FinalisedPaymentV1,
-  type TransactionPayloadCoreV1,
-  type TransactionPayloadV1,
+  type TransactionPayload,
+  type TransactionPayloadCore,
 } from './events';
 import {
   assertMinorUnits,
@@ -606,6 +606,17 @@ export interface FinaliseLineInput {
   readonly artId?: string | null;
   /** THE RULE AS APPLIED (AC-3). Validated by `src/core/tax.ts`; must carry a `label` (O-6). */
   readonly taxRule: unknown;
+  /**
+   * SAF-T `ctLine/artGroupID` (payload v2, contract 1.19.0, D-161): a POINTER to a `basics` row of
+   * `basicType` 04 — `'G'` + 32 lowercase hex, the category's `art_group_id`. Optional; `null` and
+   * absent both mean "none", and the payload then carries no key.
+   */
+  readonly artGroupId?: string | null;
+  /**
+   * SAF-T `ctLine/ppu`, `Amount6decimals` as a STRING (payload v2, D-414): the VAT-INCLUSIVE unit price
+   * as sold. Never a number (C7). Optional, like `artGroupId`.
+   */
+  readonly ppu?: string | null;
 }
 
 /** One tender. Σ of these must equal the header's inclusive magnitude EXACTLY (§7 R-8). */
@@ -778,8 +789,11 @@ export interface FinalisationResult {
   readonly signedMessage: string;
   readonly signingKeyId: string;
   readonly chainSegmentId: string;
-  /** The payload as written to `journal_event.payload`, already validated (§7 R-3). */
-  readonly payload: TransactionPayloadV1;
+  /**
+   * The payload as written to `journal_event.payload`, already validated (§7 R-3). Version 2 when
+   * this call wrote it; on the retry path (I-4) it is whatever version the journal holds.
+   */
+  readonly payload: TransactionPayload;
   /**
    * The rendered document.
    *
@@ -813,6 +827,10 @@ export interface AcceptedLine {
   readonly qnt: string | undefined;
   readonly artId: string | undefined;
   readonly taxRule: TaxRuleV1;
+  /** Payload v2 (U-K6). `undefined` on a line that carries none, e.g. every correction line today. */
+  readonly artGroupId: string | undefined;
+  /** Payload v2 (U-K6). `Amount6decimals` text. `undefined` when the caller stated none. */
+  readonly ppu: string | undefined;
 }
 
 /** A tender that has passed I-2. Exported since U-4d for {@link ResolveBodyContext}. */
@@ -997,6 +1015,56 @@ function assertSequence(items: readonly { readonly nr: string }[], field: string
 export const QUANTITY_TEXT = /^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,6})?$/;
 
 /**
+ * `numeric(24,6)` holds at most 18 digits before the point. A longer integer part matches
+ * `QUANTITY_TEXT` but would be refused by Postgres only AFTER a number was drawn and the receipt
+ * rendered, so I-2 refuses it first (U-K6 review nit; `qnt` and `ppu`).
+ */
+const AMOUNT6_MAX_INTEGER_DIGITS = 18;
+
+/**
+ * `Amount6decimals` TEXT → an exact integer count of millionths. Never a float (C7).
+ *
+ * Shared by I-2's `ppu × qnt` check and `correction.ts`'s cumulative quantity cap. The caller has
+ * already held `text` to `QUANTITY_TEXT` and refused it under its own code; a text that does not
+ * match here is a programming error, not an input error.
+ */
+export function amount6Micros(text: string): bigint {
+  if (!QUANTITY_TEXT.test(text)) {
+    throw new TypeError(`amount6Micros: ${JSON.stringify(text)} is not Amount6decimals text`);
+  }
+  const [whole, fraction = ''] = text.split('.');
+  return BigInt(whole!) * 1_000_000n + BigInt(fraction.padEnd(6, '0'));
+}
+
+/**
+ * Minor units per major unit, times the 10^6 of each `Amount6decimals` factor, over the 10^6 a
+ * product carries twice: `ppu` (major, ×10^6) × `qnt` (×10^6) = major × 10^12 = minor × 10^10.
+ * DKK only (minor unit 1/100), the assumption `ppuText` in `src/checkout/pricing.ts` states.
+ */
+const PPU_QNT_MICROS_PER_MINOR = 10_000_000_000n;
+
+/** I-2 for an optional `Amount6decimals` line field: `QUANTITY_TEXT`, then the column's 18 digits. */
+function optionalAmount6(value: string | null | undefined, field: string, why: string): string | undefined {
+  const text = optionalBoundedText(value, field, 40);
+  if (text === undefined) return undefined;
+  if (!QUANTITY_TEXT.test(text)) {
+    throw new FinaliseError('quantity-shape', field, `is ${JSON.stringify(text)}; ${why}`);
+  }
+  if (text.split('.')[0]!.length > AMOUNT6_MAX_INTEGER_DIGITS) {
+    throw new FinaliseError(
+      'quantity-shape',
+      field,
+      `is ${JSON.stringify(text)}; numeric(24,6) holds at most ${String(AMOUNT6_MAX_INTEGER_DIGITS)} ` +
+        'digits before the point.',
+    );
+  }
+  return text;
+}
+
+/** `0011`'s CHECK on `transaction_line.art_group_id`, mirroring `0005`'s on the category (D-161). */
+const ART_GROUP_ID_TEXT = /^G[0-9a-f]{32}$/;
+
+/**
  * **I-2 for one line, in one direction.** Exported since U-4d.
  *
  * ⚠️ `expected` is the kind's `lineAmntTp` and there is exactly one per transaction: §7 R-9 refuses a
@@ -1032,14 +1100,47 @@ export function acceptRecordedLine(
   // D-96 finding 3.
   assertVatMatchesRate({ lineAmntInMinor, lineAmntExMinor }, taxRule.rateBasisPoints, at);
 
-  const qnt = optionalBoundedText(input.qnt, `${at}.qnt`, 40);
-  if (qnt !== undefined && !QUANTITY_TEXT.test(qnt)) {
+  const qnt = optionalAmount6(
+    input.qnt,
+    `${at}.qnt`,
+    'SAF-T Amount6decimals arrives as TEXT from numeric(24,6) and must never become a float.',
+  );
+
+  // Payload v2 (U-K6). Refused HERE, before a number is drawn, rather than by `0011`'s CHECKs after
+  // the receipt was rendered. Both mirror the column; neither is tightened beyond it.
+  const artGroupId = optionalBoundedText(input.artGroupId, `${at}.artGroupId`, 36);
+  if (artGroupId !== undefined && !ART_GROUP_ID_TEXT.test(artGroupId)) {
     throw new FinaliseError(
-      'quantity-shape',
-      `${at}.qnt`,
-      `is ${JSON.stringify(qnt)}; SAF-T Amount6decimals arrives as TEXT from numeric(24,6) and ` +
-        'must never become a float.',
+      'art-group-id-shape',
+      `${at}.artGroupId`,
+      `is ${JSON.stringify(artGroupId)}; expected 'G' + 32 lowercase hex, a pointer to a basics row ` +
+        'of basicType 04 (D-161).',
     );
+  }
+  const ppu = optionalAmount6(
+    input.ppu,
+    `${at}.ppu`,
+    'SAF-T Amount6decimals arrives as TEXT and must never become a float.',
+  );
+  // D-430 (5): `ppu` is unsigned but permanent, so its arithmetic is held in core like every other
+  // line amount — not left to the caller's pricing. Exact, in bigint micros (C7); DKK only (D-414).
+  if (ppu !== undefined) {
+    if (qnt === undefined) {
+      throw new FinaliseError(
+        'ppu-mismatch',
+        `${at}.qnt`,
+        `is absent, but ppu is ${JSON.stringify(ppu)}; lineAmntIn = ppu × qnt (D-414) needs a stated ` +
+          'quantity to hold.',
+      );
+    }
+    if (amount6Micros(ppu) * amount6Micros(qnt) !== lineAmntInMinor * PPU_QNT_MICROS_PER_MINOR) {
+      throw new FinaliseError(
+        'ppu-mismatch',
+        `${at}.ppu`,
+        `is ${JSON.stringify(ppu)} × qnt ${JSON.stringify(qnt)}, which is not lineAmntInMinor ` +
+          `${String(lineAmntInMinor)} øre exactly; ppu is the VAT-inclusive unit price as sold (D-414).`,
+      );
+    }
   }
 
   return {
@@ -1053,6 +1154,8 @@ export function acceptRecordedLine(
     qnt,
     artId: optionalBoundedText(input.artId, `${at}.artId`, 36),
     taxRule,
+    artGroupId,
+    ppu,
   };
 }
 
@@ -1630,6 +1733,24 @@ async function replayRecorded(
     existing.receipt_renderer_version === null
       ? undefined
       : await readRenderedReceipt(tx, existing.id, existing.receipt_renderer_version);
+  const recorded = (
+    await tx.query<{ payload: unknown; schema_version: number }>(
+      'SELECT payload, schema_version FROM journal_event WHERE event_id = $1',
+      [sale.eventId],
+    )
+  )[0];
+  const payload = assertTransactionPayload(recorded?.payload, 'payload');
+  if (payload.schemaVersion !== recorded?.schema_version) {
+    // D-430 (6): the same check replay's `prepare` makes — the row and its payload must agree on
+    // the version, or the retry would hand back a record the store cannot vouch for.
+    throw new FinaliseError(
+      'schema-version-mismatch',
+      'eventId',
+      `${sale.eventId} is recorded with journal_event.schema_version ` +
+        `${String(recorded?.schema_version)} but its payload says schemaVersion ` +
+        `${String(payload.schemaVersion)}.`,
+    );
+  }
   return {
     transactionId: existing.id,
     eventId: sale.eventId,
@@ -1643,13 +1764,7 @@ async function replayRecorded(
     signedMessage: existing.signed_message,
     signingKeyId: existing.signing_key_id,
     chainSegmentId: existing.chain_segment_id,
-    payload: assertTransactionPayloadV1(
-      (await tx.query<{ payload: unknown }>(
-        'SELECT payload FROM journal_event WHERE event_id = $1',
-        [sale.eventId],
-      ))[0]?.payload,
-      'payload',
-    ),
+    payload,
     receipt:
       stored === undefined || existing.receipt_digest === null
         ? undefined
@@ -1858,7 +1973,7 @@ async function finaliseInTransaction(
     }
 
     // -- 4. Render. Signed data that has NOT been inserted (D-14, D-46). ---------------------
-    const core: TransactionPayloadCoreV1 = assertTransactionPayloadCoreV1({
+    const core: TransactionPayloadCore = assertTransactionPayloadCore({
       schemaVersion: TRANSACTION_PAYLOAD_SCHEMA_VERSION,
       // `journal_transaction.id` IS the event id. Deterministic, so a replay writes the same key;
       // `journal_transaction.event_id` is UNIQUE anyway, and a random id here would be a
@@ -1902,7 +2017,7 @@ async function finaliseInTransaction(
         registerId: context.registerId,
       },
       lines: body.lines.map(
-        (line): FinalisedLineV1 => ({
+        (line): FinalisedLineV2 => ({
           nr: line.nr,
           lineId: line.lineId,
           lineType: line.lineType,
@@ -1913,6 +2028,9 @@ async function finaliseInTransaction(
           ...(line.qnt === undefined ? {} : { qnt: line.qnt }),
           ...(line.artId === undefined ? {} : { artId: line.artId }),
           taxRule: line.taxRule,
+          // Payload v2 (U-K6): present only when stated — one spelling of absence (§7.7).
+          ...(line.artGroupId === undefined ? {} : { artGroupId: line.artGroupId }),
+          ...(line.ppu === undefined ? {} : { ppu: line.ppu }),
         }),
       ),
       payments: sale.payments.map(
@@ -1936,7 +2054,7 @@ async function finaliseInTransaction(
 
     const rendered = render(receiptSourceFromPayload(core));
 
-    const payload = assertTransactionPayloadV1({
+    const payload = assertTransactionPayload({
       ...core,
       receiptDigest: rendered.digest,
       receiptRendererVersion: rendered.rendererVersion,
@@ -2016,6 +2134,10 @@ async function finaliseInTransaction(
         description: line.description ?? null,
         qnt: line.qnt ?? null,
         taxRule: line.taxRule,
+        // `0011` (U-K6). Read off the VALIDATED payload, like every other column here, so the
+        // columns and the payload cannot disagree. A v1 line has neither key and writes NULL.
+        artGroupId: ('artGroupId' in line ? line.artGroupId : undefined) ?? null,
+        ppu: ('ppu' in line ? line.ppu : undefined) ?? null,
       });
       assertInserted(result, 'transaction_line', `${payload.transactionId}/${line.nr}`);
     }

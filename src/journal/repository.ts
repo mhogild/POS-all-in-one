@@ -523,6 +523,18 @@ export interface TransactionLineInput {
   readonly qnt?: string | null;
   /** THE RULE AS APPLIED, ON THE LINE (AC-3, C7, R-10). Serialised to `jsonb`. */
   readonly taxRule: unknown;
+  /**
+   * SAF-T `ctLine/artGroupID` (migration `0011`, item 4 U-K6, D-161): a POINTER to a `basics` row of
+   * `basicType` 04 — the category's `art_group_id`, snapshotted when the line was priced. NULL on
+   * every line written before `0011` (payload v1) and on an option line.
+   */
+  readonly artGroupId?: string | null;
+  /**
+   * SAF-T `ctLine/ppu`, `Amount6decimals` as TEXT (migration `0011`, D-414): the VAT-INCLUSIVE unit
+   * price as sold, so `lineAmntIn = ppu × qnt`. A STRING, never a number — `numeric` must not become
+   * a float. NULL on every line written before `0011` (payload v1).
+   */
+  readonly ppu?: string | null;
 }
 
 export interface TransactionLineRow {
@@ -539,10 +551,14 @@ export interface TransactionLineRow {
   readonly description: string | null;
   readonly qnt: string | null;
   readonly tax_rule: unknown;
+  /** Added by migration `0011` (D-161). NULL before payload v2, and on an option line. */
+  readonly art_group_id: string | null;
+  /** Added by migration `0011` (D-414). `numeric(24,6)` read as a STRING. NULL before payload v2. */
+  readonly ppu: string | null;
 }
 
 const LINE_COLUMNS = `id, transaction_id, nr, line_id, line_type, line_amnt_in_minor,
-       line_amnt_ex_minor, amnt_tp, art_id, description, qnt, tax_rule`;
+       line_amnt_ex_minor, amnt_tp, art_id, description, qnt, tax_rule, art_group_id, ppu`;
 
 /**
  * Append one transaction line.
@@ -558,8 +574,8 @@ export async function appendTransactionLine(
   const rows = await db.query<{ id: string }>(
     `INSERT INTO transaction_line
          (id, transaction_id, nr, line_id, line_type, line_amnt_in_minor,
-          line_amnt_ex_minor, amnt_tp, art_id, description, qnt, tax_rule)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb)
+          line_amnt_ex_minor, amnt_tp, art_id, description, qnt, tax_rule, art_group_id, ppu)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14)
      ON CONFLICT (transaction_id, nr) DO NOTHING
      RETURNING id`,
     [
@@ -575,6 +591,8 @@ export async function appendTransactionLine(
       line.description ?? null,
       line.qnt ?? null,
       JSON.stringify(line.taxRule ?? null),
+      line.artGroupId ?? null,
+      line.ppu ?? null,
     ],
   );
   return { inserted: rows.length > 0 };

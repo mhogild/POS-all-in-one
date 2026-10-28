@@ -258,6 +258,7 @@ describe('0001_event_core', () => {
       { version: '0008_journal_event_saft_event_type_not_null', skipped: false },
       { version: '0009_employee_master_data', skipped: false },
       { version: '0010_employee_credential_and_auth_events', skipped: false },
+      { version: '0011_transaction_line_art_group_ppu', skipped: false },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
   });
@@ -277,10 +278,11 @@ describe('0001_event_core', () => {
       { version: '0008_journal_event_saft_event_type_not_null', skipped: true },
       { version: '0009_employee_master_data', skipped: true },
       { version: '0010_employee_credential_and_auth_events', skipped: true },
+      { version: '0011_transaction_line_art_group_ppu', skipped: true },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
     const recorded = await db.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations');
-    expect(recorded[0]?.n).toBe(10n);
+    expect(recorded[0]?.n).toBe(11n);
   });
 
   it('is idempotent as raw SQL too — applying the file twice by hand is safe', async () => {

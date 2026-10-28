@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import type { TillModifierGroup, TillOption, TillProduct, TillVariant, TillView } from '../../src/catalogue/types';
 import { CheckoutError, type CheckoutErrorCode } from '../../src/checkout/errors';
 import {
-  applyChange, exclusiveAtLineLevel, JOURNAL_LINES_MAX, orderTotals, snapshotLine, toFinaliseLines,
+  applyChange, exclusiveAtLineLevel, JOURNAL_LINES_MAX, orderTotals, ppuText, snapshotLine, toFinaliseLines,
 } from '../../src/checkout/pricing';
 import { ORDER_LINES_MAX, type AddLineRequest, type OrderLine } from '../../src/checkout/types';
 import { assertVatMatchesRate } from '../../src/core/finalise';
@@ -157,6 +157,34 @@ describe('D-419 line mechanics', () => {
     expect(out.slice(0, 4).every((l) => l.taxRule === MOMS25)).toBe(true); // D-157
     expect(out[4]!.taxRule).toBe(MOMS0);
     for (const l of out) assertVatMatchesRate(l, (l.taxRule as typeof MOMS25).rateBasisPoints, l.lineId);
+  });
+
+  it('U-K6: ppu is the VAT-inclusive unit price as sold (D-414), artGroupId on the variant line only (D-161)', () => {
+    const out = toFinaliseLines(lines);
+    expect(out.map((l) => [l.artId, l.artGroupId, l.ppu])).toEqual([
+      ['A-stor', GROUP_ID, '45.000000'],
+      ['A-o-havre', null, '5.000000'],
+      ['A-o-shot', null, '6.000000'],
+      ['A-o-sirup', null, '4.000000'],
+      ['A-avis', GROUP_ID, '40.000000'],
+    ]);
+    // lineAmntIn = ppu × qnt, EXACTLY, on every journal line: micro-units × micro-units = 10^12 scale,
+    // and lineAmntIn (øre) is 10^-2 of a major unit, so it scales by 10^10.
+    const micro = (text: string): bigint => {
+      const [whole = '', frac = ''] = text.split('.');
+      return BigInt(whole) * 1_000_000n + BigInt(frac.padEnd(6, '0'));
+    };
+    for (const l of out) expect(micro(l.ppu!) * micro(l.qnt!)).toBe(l.lineAmntInMinor * 10_000_000_000n);
+  });
+
+  it('U-K6: ppuText is exact six-decimal major-unit text, never a float', () => {
+    expect(ppuText(0n)).toBe('0.000000');
+    expect(ppuText(5n)).toBe('0.050000');
+    expect(ppuText(4500n)).toBe('45.000000');
+    expect(ppuText(12_345n)).toBe('123.450000');
+    expect(ppuText(9_007_199_254_740_993n)).toBe('90071992547409.930000');
+    expect(() => ppuText(-1n)).toThrow(TypeError);
+    expect(() => ppuText(4500 as unknown as bigint)).toThrow(TypeError);
   });
 
   it('orderTotals is Σ toFinaliseLines, exactly; an empty order is zero', () => {
