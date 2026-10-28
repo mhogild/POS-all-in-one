@@ -153,6 +153,22 @@ describe('AC-9 the src/staff import boundary', () => {
     expect(files.flatMap((f) => reachesStaff(f, readFileSync(f, 'utf8')))).toEqual([]);
   });
 
+  it('nothing under apps/ and not the src/staff barrel imports staff/bootstrap (D-512)', () => {
+    const reachesBootstrap = (file: string, source: string): string[] =>
+      importSpecifiers(source, file)
+        .map(({ spec }) => resolveSpec(file, spec))
+        .filter((t): t is string => t !== null && /^src\/staff\/bootstrap(?:\.ts)?$/.test(rel(t)))
+        .map((t) => `${rel(file)} -> ${rel(t)}`);
+    const appFiles = filesUnder('apps').filter((f) => !f.split(/[\\/]/).includes('node_modules'));
+    expect(appFiles.length).toBeGreaterThan(0);
+    expect(appFiles.flatMap((f) => reachesBootstrap(f, readFileSync(f, 'utf8')))).toEqual([]);
+    const barrel = join(REPO_ROOT, 'src/staff/index.ts');
+    expect(reachesBootstrap(barrel, readFileSync(barrel, 'utf8'))).toEqual([]);
+    // RED on planted sources
+    expect(reachesBootstrap(join(REPO_ROOT, 'apps/till/server/planted.ts'), "import { bootstrapAdmin } from '../../../src/staff/bootstrap';")).toHaveLength(1);
+    expect(reachesBootstrap(barrel, "export * from './bootstrap';")).toHaveLength(1);
+  });
+
   it('no DELETE FROM / TRUNCATE statement in src/staff (D-453)', () => {
     const hits = filesUnder('src/staff').flatMap((f) =>
       stringLiterals(readFileSync(f, 'utf8'), f).filter((s) => DESTRUCTIVE_SQL.test(s)).map((s) => `${rel(f)}: ${s}`),
