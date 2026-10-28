@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.19.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.20.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -418,9 +418,7 @@ plan §4, decisions D-458…D-461, D-465, D-466; no migration; version assigned 
   the two keys: `RENDERER_VERSION` is unchanged and a v1 and a v2 payload of the same sale render the same
   bytes. Corrections still write no `artGroupId`/`ppu` (their payload is v2 with neither key).
 
-> **UNNUMBERED, PENDING R-2 AT INTEGRATION — lane `saft` unit X-1 (D-336, D-337).** The driver assigns the
-> version (next minor on the then-current `main`, expected 1.20.0), and sets this header and
-> `src/contract/types.ts` `CONTRACT_VERSION` together. `CONTRACT_VERSION` is **not** touched by this unit.
+> **Changed in 1.20.0** — lane `saft` unit X-1 (D-336, D-337; version assigned at integration, LANES R-2).
 > **No migration.** Item 16, SAF-T writer: `ctLine/artGroupID` and `ctLine/ppu` from `0011`'s columns.
 > - **`src/export/types.ts`.** `SaftBasicType` gains `'04'`. `SaftSourceLine` gains optional
 >   `artGroupId` and `ppu` (`string | null`, absent = null). `SaftDocCtLine` gains optional `artGroupID` and
