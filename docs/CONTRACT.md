@@ -310,6 +310,28 @@ two names — today tests only; nothing under `src/` writes `employee`.
   S-U1b; the export's reader is lane saft S-U-5, so SAF-T export gap F-6 stays). No route, UI or CLI.
   `finaliseSale` is unchanged (attribution checks are S-U2).
 
+**Numbered at merge (1.17.0+)** (item 13 groundwork, lane `saft` unit U-O1a — no migration, no route, no
+caller, no UI; `.planning/offline-numbering/PLAN.md` § "U-O1a acceptance criteria", RA-13, RA-14; D-330).
+**New public module `src/sync`** (`src/sync/verify-batch.ts`): `verifySyncBatch(db: Db, batch: SyncBatch):
+Promise<SyncBatchAccepted>`, `SyncBatch` (`{ companyId, events: readonly JournalEventRow[] }` — exactly what
+`replayEvents` consumes; no new wire format), `SyncBatchAccepted`, `SyncRefusalCode`, `SyncRefusalSubject` and
+`SyncBatchRefusedError` (thrown; `code`, `subject: { cashRegisterId, nr }` — no personal data).
+- A read-only pre-check (SELECTs only) run **before** `replayEvents`, never instead of it. It refuses the whole
+  batch with `SYNC_NR_TAKEN` / `SYNC_ALREADY_APPLIED`, `SYNC_NOT_ON_TIP`, `SYNC_CHAIN_BROKEN`,
+  `SYNC_NR_NOT_INCREASING` or `SYNC_CORRECTION_BELOW_ORIGINAL`, checked in that order. Sync is in order per
+  register: an orphan is refused. Only the register's single open chain segment may be extended, and `nr` must
+  exceed the register's highest `nr` on the server across all its segments.
+- `SYNC_ALREADY_APPLIED`: the whole batch is already applied — every event, transaction or not, is on the
+  server and identical there in every stored column but `recorded_at` (the server's own stamp): `company_id`,
+  `location_id`, `cash_register_id`, `employee_id`, `event_type`, `occurred_at`, `payload` (jsonb equality),
+  `schema_version`, `saft_predefined_basic_id`, `saft_event_type`;
+  each transaction under its own `nr` with an identical `event_id` and signature; safe to treat as an
+  acknowledgement. Still thrown. A partial overlap (some applied, some new), an altered event, and any other
+  collision are `SYNC_NR_TAKEN`: the till re-sends from the server's tip.
+- **⚠️ It verifies no signature** and trusts no certificate: that is U-O1b, waiting on B-saft-5 (S-1/S-2).
+- Not atomic with the replay that follows: **a future caller must run it inside the same database
+  transaction as the replay** (TOCTOU). Nothing calls it today.
+
 **Changed in 1.16.0** (item 16, SAF-T writer, lane saft unit S-U-5 — no
 migration, no signature change; plan `.planning/saft-export/PLAN.md` §6.5, J-71…J-77 and amendments SA-1…SA-7).
 **Behaviour change, not breaking:** `productionMasterData` now returns `employees` when the company has any.
