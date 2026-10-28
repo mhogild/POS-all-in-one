@@ -89,3 +89,8 @@ limits the damage for the one symbol where it matters most, but only at runtime.
 **Sequencing note:** worth doing **before item 4** exposes the core to a second codebase layer; it is
 also the natural place to make item 5's S-1 tripwire structural (no route may import
 `recordCorrection` until manager-PIN auth lands — D-107).
+
+## B-S-U2 · review nits from the S-U2 integration (2026-10-28, low, not blocking)
+- F1: document in CONTRACT §7.8 *Attribution* that a replay (I-4) with a differing `employeeId`/`empId` returns the original attribution unchanged, and add a test for it.
+- F2: `src/checkout/service.ts` ~229 uses the tenant-mismatch Danish text for a missing employee; give it its own message.
+- F3 (info): order-session events still accept `ctx.employeeId === null`; finalise refuses before `tender()`.
