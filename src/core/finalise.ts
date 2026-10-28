@@ -630,8 +630,17 @@ export interface FinaliseSaleInput {
   readonly transId: TransId;
   readonly companyId: string;
   readonly cashRegisterId: string;
-  /** `employee.id`, for `journal_event.employee_id`. Distinct from the signed `empId`. */
-  readonly employeeId?: string | null;
+  /**
+   * `employee.id`, for `journal_event.employee_id`. Distinct from the signed `empId`. **Required
+   * since S-U2** (D-458): a missing or null value is refused at ingress as `employee-required`.
+   *
+   * At I-5 the row must exist in `companyId` (`employee-not-found`), be active at commit time
+   * (`employee-deactivated`, D-465) and carry `emp_id === empId` (`emp-id-mismatch`).
+   *
+   * ⚠️ **CALLER-ASSERTED, NOT AUTHENTICATED.** Nothing here proves the named employee is the person
+   * at the till; that is the step-3 PIN design's job. Never present this value as a logged-in user.
+   */
+  readonly employeeId: string;
   /** SAF-T `empID` — field 7 of the eleven signed fields. */
   readonly empId: string;
   /** The UTC instant, and the truth (§3.3). `transDate`/`transTime` are rendered from it, once. */
@@ -824,7 +833,7 @@ interface AcceptedTransaction {
   readonly transId: TransId;
   readonly companyId: string;
   readonly cashRegisterId: string;
-  readonly employeeId: string | null;
+  readonly employeeId: string;
   readonly empId: string;
   readonly occurredAt: Date;
   readonly transDate: string;
@@ -1136,6 +1145,21 @@ function assertBodyReconciles(
 }
 
 /**
+ * **S-U2 (AC-10, D-466).** A missing or null `employeeId` is its OWN refusal, raised before
+ * `assertUuid` would answer with the generic `not-a-string`. Every sale is attributed (item 5).
+ */
+function requiredEmployeeId(value: unknown): string {
+  if (value === null || value === undefined) {
+    throw new FinaliseError(
+      'employee-required',
+      'employeeId',
+      'is missing; every recorded transaction names the employee (`employee.id`) the caller asserts rang it up.',
+    );
+  }
+  return assertUuid(value, 'employeeId');
+}
+
+/**
  * **I-1 and I-2 together.** Everything that can be refused without touching the database is refused
  * here, so a refusal costs no consecutive number and writes no row.
  */
@@ -1244,10 +1268,7 @@ function accept(input: RecordTransactionInput, kind: TransactionKind): AcceptedT
     transId: transId as TransId,
     companyId: assertUuid(input.companyId, 'companyId'),
     cashRegisterId: assertUuid(input.cashRegisterId, 'cashRegisterId'),
-    employeeId:
-      input.employeeId === null || input.employeeId === undefined
-        ? null
-        : assertUuid(input.employeeId, 'employeeId'),
+    employeeId: requiredEmployeeId(input.employeeId),
     empId,
     occurredAt: input.occurredAt,
     transDate,
@@ -1322,6 +1343,54 @@ async function readRegisterContext(
     locationId: row.location_id,
     registerId: row.register_id,
   };
+}
+
+/**
+ * **S-U2 (AC-11, D-458, D-461, D-465).** The attributed employee, checked inside the transaction.
+ *
+ * * Scoped by `company_id` in the WHERE clause, so another company's employee is answered exactly
+ *   like a non-existent one: `employee-not-found`, with no hint that the id exists elsewhere.
+ * * Active is judged at COMMIT time (D-465): a non-NULL `deactivated_at` refuses, whatever
+ *   `occurredAt` says — a client-supplied instant must not let a deactivated employee back-date.
+ * * `emp_id` must equal the signed `empId`. The message names neither value.
+ * * No row lock (D-461): `FOR SHARE` would need UPDATE privilege, and a sale racing a deactivation
+ *   is benign.
+ *
+ * ⚠️ Plain SQL on purpose: `src/core` does not import `src/staff`. Attribution is caller-asserted,
+ * not authenticated, until the step-3 PIN design lands.
+ */
+async function assertEmployeeAttribution(
+  tx: Db,
+  companyId: string,
+  employeeId: string,
+  empId: string,
+): Promise<void> {
+  const rows = await tx.query<{ emp_id: string; deactivated_at: Date | null }>(
+    'SELECT emp_id, deactivated_at FROM employee WHERE id = $1 AND company_id = $2',
+    [employeeId, companyId],
+  );
+  const row = rows[0];
+  if (row === undefined) {
+    throw new FinaliseError(
+      'employee-not-found',
+      'employeeId',
+      `${employeeId} is not an employee of company ${companyId}.`,
+    );
+  }
+  if (row.deactivated_at !== null) {
+    throw new FinaliseError(
+      'employee-deactivated',
+      'employeeId',
+      `${employeeId} is deactivated; a deactivated employee cannot record a new transaction.`,
+    );
+  }
+  if (row.emp_id !== empId) {
+    throw new FinaliseError(
+      'emp-id-mismatch',
+      'empId',
+      "does not equal the attributed employee's emp_id.",
+    );
+  }
 }
 
 /**
@@ -1614,6 +1683,9 @@ async function finaliseInTransaction(
 
     // -- I-5. Company and register. Everything that can REFUSE still precedes allocation. -----
     const context = await readRegisterContext(tx, sale.companyId, sale.cashRegisterId);
+    // S-U2 (AC-11). One read, still before `allocate`, so a refusal burns no number. I-4 above
+    // already answered a retry of a recorded sale, so history is never re-judged (AC-12).
+    await assertEmployeeAttribution(tx, sale.companyId, sale.employeeId, sale.empId);
 
     // -- 1. Allocate. EXACTLY ONCE (O-4). Takes the per-CVR counter row lock. -----------------
     const nr = await deps.allocator.allocate(tx, sale.companyId);

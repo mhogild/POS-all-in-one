@@ -228,6 +228,11 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     if (order.lines.length === 0 || order.startedAt === null) {
       throw new CheckoutError('EMPTY_ORDER', DA.empty, `order ${order.orderId} has no lines`);
     }
+    // finaliseSale requires an attributed employee (staff S-U2). Refuse before any money moves; never default one.
+    const employeeId = ctx.employeeId;
+    if (employeeId === null) {
+      throw new CheckoutError('FINALISE_REFUSED', DA.tenant, `order ${order.orderId}: no attributed employee configured`);
+    }
     await assertTenancy();
     const result = await tender(request);
     if (result.status === 'declined') return { status: 'declined', reasonDa: result.reasonDa, order: state(order) };
@@ -240,7 +245,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
         transId: order.saleTransId,
         companyId: ctx.companyId,
         cashRegisterId: ctx.cashRegisterId,
-        employeeId: ctx.employeeId,
+        employeeId,
         empId: ctx.empId,                        // D-405: process config, never a UI
         occurredAt: deps.clock(),
         currency: DKK,

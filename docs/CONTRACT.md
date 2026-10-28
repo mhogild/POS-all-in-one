@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.17.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.18.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -375,6 +375,22 @@ with the clearing manager as `employee_id`. `saft_event_type` = `'staff.account_
 `saft_predefined_basic_id` NULL. No PIN material in any payload. Per-register throttle (§2.2): not built.
 **`now` is server-owned; never from a request or a till clock** — the exported functions take no clock (`new Date()`
 on the server); the `…At` variants that take one are test-only and not in the barrel.
+
+**Changed in 1.18.0** (item 5, staff & authority, build unit S-U2 — sale attribution in the finalise path;
+plan §4, decisions D-458…D-461, D-465, D-466; no migration; version assigned at merge, LANES R-2; U-K6 and saft entries will follow as 1.19.0+). **⚠️ Breaking at the type level for every caller of `finaliseSale` and `recordCorrection`:**
+  `employeeId` (`employee.id`, a uuid) is now **required** (`readonly employeeId: string`, was
+  `?: string | null`). A missing or null value is refused at ingress as **`employee-required`**, before the
+  uuid-shape check and before any connection is used. Inside the transaction, in I-5 — after the idempotency
+  pre-check and before `allocate`, so **a refusal burns no number** — one read
+  (`SELECT emp_id, deactivated_at FROM employee WHERE id = $1 AND company_id = $2`, no row lock, D-461)
+  refuses **`employee-not-found`** (no such row *in this company*; another company's employee is answered
+  identically), **`employee-deactivated`** (judged at commit time, not at `occurredAt`, D-465) and
+  **`emp-id-mismatch`** (the signed `empId` differs from the row's `emp_id`; the message names neither value).
+  A retry of an already-recorded `eventId` is answered at I-4 and **still replays after the employee is
+  deactivated**; journal replay (§7.13) does not re-check active status — history is not re-judged. Tender
+  `empId`s are **not** validated (D-460); the export's `DANGLING_POINTER` check stays the backstop. See
+  §7.8 *Attribution* for the limitation: **attribution is caller-asserted, not authenticated.** `src/core`
+  does not import `src/staff`; the check is SQL inside the transaction. No route, UI or CLI.
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
@@ -958,6 +974,10 @@ event stream** (P-D4) and are rebuilt synchronously inside that transaction.
 > finalise without a renderer. `rendered_receipt` rows are appended after `journal_transaction`,
 > inside the same transaction, because of the foreign key.
 
+> **1.18.0 (S-U2): one READ added before `allocate`, no step moved.** The pre-allocation checks (I-5)
+> now include the attributed employee's row (§7.8 *Attribution*), read after the idempotency pre-check
+> and the register lookup. No write moved and no numbered step changed; a refusal there burns no number.
+
 ### 7.5 Append-only (AC-1, J-14 stk. 2)
 
 No application code path may `UPDATE` or `DELETE` a journal row. `0001` contains no triggers, no
@@ -1133,7 +1153,8 @@ export async function finaliseSale(
 **Ingress, before the transaction opens.** NFC (§7.10), then every refusal that does not need the
 database: amounts, the VAT cross-check (§7.11), the tax rules, the `nr` sequences, the Flags, the
 signed-field rules on `transId` and `empId` (§6.4), the `uuid` shape of `eventId`, `companyId`,
-`cashRegisterId` and `employeeId` — and **two exact reconciliations**:
+`cashRegisterId` and `employeeId` (a missing or null `employeeId` is `employee-required`, raised
+before the uuid check — 1.18.0, S-U2) — and **two exact reconciliations**:
 
 * **Σ tenders = the header's inclusive amount** (§7 R-8), exactly. Cash rounding needs care here;
   see the note below.
@@ -1178,7 +1199,8 @@ A refusal here costs no connection, no lock and no number.
 
 **Inside the one transaction**, in order: the **idempotency pre-check** on `event_id` (no
 allocation, no signing — a client retry must not burn a number) → the company and register lookup,
-which validates `registerId` and `companyIdent` → **allocate** → the chain segment and its tip →
+which validates `registerId` and `companyIdent` → the **attributed employee** check (1.18.0, S-U2;
+below) → **allocate** → the chain segment and its tip →
 **format** → **sign** → **render** → append the event → append the journal row **carrying the
 digest and the renderer version** → append lines and tenders → append `rendered_receipt` →
 project.
@@ -1230,6 +1252,30 @@ persisted; the row is append-only and cannot be re-signed.
 > no such argument. `FinaliseDeps.signerFor` returns `FinalisationSigner`: `SigningPort` plus
 > `currentKeyId` and `byId`. Both extras read **public** material only; `src/core` constructs none
 > of it and holds no key-loading path.
+
+#### Attribution (added in 1.18.0, S-U2) — refusals and the limitation
+
+`employeeId` is required on `finaliseSale` and `recordCorrection`. Every refusal below is a
+`FinaliseError` and **burns no number**: the first is raised at ingress, the other three inside the
+transaction after the idempotency pre-check and before `allocate`.
+
+| `code` | `field` | When |
+|---|---|---|
+| `employee-required` | `employeeId` | `employeeId` is missing or null. Raised at ingress, before the uuid-shape check (`not-a-uuid`) and before any connection is used |
+| `employee-not-found` | `employeeId` | No `employee` row with this id **in `companyId`**. An id belonging to another company is answered identically — the refusal gives no hint that it exists elsewhere |
+| `employee-deactivated` | `employeeId` | The row's `deactivated_at` is set. Judged at **commit time**, not at the client-supplied `occurredAt` (D-465), so a deactivated employee cannot back-date |
+| `emp-id-mismatch` | `empId` | The signed `empId` is not the row's `emp_id`. The message names neither value |
+
+A retry of an already-recorded `eventId` is answered by the idempotency pre-check and **replays even
+after the employee is deactivated**; journal replay (§7.13) does not re-check active status. Tender
+`empId`s are not validated here (D-460) — the SAF-T export's `DANGLING_POINTER` check is the backstop.
+No row lock is taken on the employee (D-461); a sale racing a deactivation is benign.
+
+> ⚠️ **LIMITATION — attribution is caller-asserted, NOT authenticated.** These checks prove that the
+> `employeeId` a caller names exists in the company, is active and matches the signed `empId`. They
+> prove **nothing** about who is standing at the till: any caller with the in-process API can name any
+> active employee. Until the approved step-3 PIN/authority design lands, no caller may present this
+> value as a logged-in or verified user, and no UI may choose a default employee.
 
 ### 7.9 The `transType` vocabulary (added in 1.4.0, U-4b)
 

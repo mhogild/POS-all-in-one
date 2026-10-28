@@ -288,6 +288,14 @@ describe('refused inside the transaction, and no number is burnt', () => {
         'SN-9999',
       ],
     );
+    // S-U2: the other company's OWN employee, so the call passes the I-5 attribution check and
+    // reaches the tenant-isolation refusal this test is about (rather than `employee-not-found`).
+    const otherEmployee = '018f7b00-0004-7000-8000-0000000009c4';
+    const cancellation = aFullCancellation(sale, eventId('d5'));
+    await db.query(
+      `INSERT INTO employee (id, company_id, emp_id, first_name, sur_name) VALUES ($1, $2, $3, 'Test', 'Medarbejder-Anden')`,
+      [otherEmployee, otherCompany, cancellation.empId],
+    );
 
     await expect(
       correct(
@@ -295,6 +303,7 @@ describe('refused inside the transaction, and no number is burnt', () => {
         aFullCancellation(sale, eventId('d5'), {
           companyId: otherCompany,
           cashRegisterId: '018f7b00-0004-7000-8000-0000000009c3',
+          employeeId: otherEmployee,
         }),
       ),
     ).rejects.toThrow(/corrects-transaction-of-another-company/);

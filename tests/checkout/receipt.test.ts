@@ -43,7 +43,7 @@ describe(`U-K3b · receipt [${LEG}]`, () => {
     expect(text).toMatch(/MOMS\nMoms 25%\n {2}Grundlag\s+116,80\n {2}Moms\s+29,20/); // R-05
     expect(text).toMatch(/BETALING\nKontant \(CASH\)\s+146,00/);          // the tender (renderer prints label + pointer)
     expect(text).not.toContain('TRÆNING');
-    expect(rows).toContain('Ekspedient  TEST-FIXTURE');                       // D-405: a fixture, never a person
+    expect(rows).toContain(`Ekspedient  ${CTX.empId}`);                       // D-405: a fixture, never a person
   });
 
   it('AC-2: after rename, price and VAT-class changes, the re-rendered bytes and digest equal the issued ones', async () => {

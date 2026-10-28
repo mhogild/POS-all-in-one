@@ -63,6 +63,10 @@ function classify(sql: string): string {
   const text = sql.replace(/\s+/g, ' ').trim();
   if (/^SELECT .* FROM journal_transaction WHERE event_id/i.test(text)) return 'idempotency-precheck';
   if (/^SELECT .* FROM cash_register r/i.test(text)) return 'resolve-context';
+  // S-U2 (AC-11): the attribution read, folded into I-5. A READ only — no write moved.
+  if (/^SELECT emp_id, deactivated_at FROM employee WHERE id = \$1 AND company_id = \$2$/i.test(text)) {
+    return 'resolve-employee';
+  }
   if (/^SELECT .* FROM chain_segment WHERE company_id/i.test(text)) return 'resolve-segment';
   if (/^SELECT next_value FROM consecutive_number_counter/i.test(text)) return 'allocate-lock';
   if (/^INSERT INTO consecutive_number_counter/i.test(text)) return 'allocate-ensure-row';
@@ -200,6 +204,15 @@ describe(`U-4b · the frozen order (${LEG})`, () => {
     expect(at('appendTransactionPayment')).toBeLessThan(at('project(tender)'));
     // The idempotency pre-check runs BEFORE any number is drawn (O-27).
     expect(at('idempotency-precheck')).toBeLessThan(at('allocate'));
+    // S-U2 (AC-11, CONTRACT §7.4): the employee read is part of I-5 — after I-4, after the register
+    // context, and before `allocate` takes the counter lock, so a refusal burns no number. Checked
+    // with `>= 0` first: a `-1` would pass every `<` below while asserting nothing.
+    expect(at('resolve-employee')).toBeGreaterThanOrEqual(0);
+    expect(spy.calls.filter((call) => call === 'resolve-employee')).toHaveLength(1);
+    expect(at('idempotency-precheck')).toBeLessThan(at('resolve-employee'));
+    expect(at('resolve-context')).toBeLessThan(at('resolve-employee'));
+    expect(at('resolve-employee')).toBeLessThan(at('allocate-lock'));
+    expect(at('resolve-employee')).toBeLessThan(at('allocate'));
     // A register's FIRST segment reads no tip at all — `CHAIN_HEAD_SEED` is the predecessor by
     // definition (O-1) — so the placement of `chainTipSignature` is asserted in its own test below,
     // on the SECOND sale, where it actually runs.

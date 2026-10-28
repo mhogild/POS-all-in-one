@@ -586,6 +586,19 @@ const EXPECTED_PROJECTION: readonly { table: string; fields: Record<string, stri
   },
 ];
 
+/** The second employee's `employee.id` (`emp_id` `1003`), inserted by `setUp`. */
+const EMPLOYEE_1003 = '018f7b00-0004-7000-8000-000000000014';
+
+/**
+ * S-U2 (AC-11): `employeeId` must name the row whose `emp_id` equals the signed `empId`, so each
+ * spec's `empId` is mapped to its own row rather than inheriting `aSale()`'s `ID.employee` (`1002`).
+ */
+function employeeIdFor(empId: string): string {
+  if (empId === '1002') return ID.employee;
+  if (empId === '1003') return EMPLOYEE_1003;
+  throw new Error(`replay fixture: no employee row for empId ${empId}`);
+}
+
 function saleInput(spec: SaleSpec): Parameters<typeof finaliseSale>[2] {
   const id = eventId(spec.id);
   return {
@@ -593,6 +606,7 @@ function saleInput(spec: SaleSpec): Parameters<typeof finaliseSale>[2] {
     eventId: id,
     transId: asTransId(String(id)),
     cashRegisterId: spec.register,
+    employeeId: employeeIdFor(spec.empId),
     empId: spec.empId,
     occurredAt: new Date(spec.occurredAt),
     transAmntInMinor: spec.inMinor,
@@ -977,7 +991,7 @@ async function setUp(): Promise<void> {
   // A second employee, for `proj_seller_totals` to have more than one key. `empId` is the SAF-T
   // signed field and free text; the `employee` row is what `journal_event.employee_id` points at.
   await db.query(`INSERT INTO employee (id, company_id, emp_id, first_name, sur_name) VALUES ($1, $2, $3, 'Test', 'Medarbejder-' || $3::text)`, [
-    '018f7b00-0004-7000-8000-000000000014',
+    EMPLOYEE_1003,
     COMPANY,
     '1003',
   ]);
