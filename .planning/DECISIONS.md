@@ -5830,3 +5830,23 @@ the D-464 guard, `FOR UPDATE` concurrency).
 - Not taken: holding the merge until fonts are fixed. Reversal cost: low (revert one merge).
 - Unproven (stays so): the 5 cases with design/monospace fonts; spec assertions after the first failure; PG17. Confidence: medium-high.
 - Note: D-439 cites D-437, which does not exist in this file (reviewer observation).
+## D-336 · X-1: export `ctLine/artGroupID` and `ctLine/ppu` from `0011`'s columns; basics type 04 described by the category name (lane saft)
+**Date:** 2026-10-28 · **Phase:** build (lane `saft`, branch `lane/saft-next`, cut from `main` `bc85ccc`) · **Source:** CONTRACT §7.16 ("Not yet exported … is lane `saft`'s"), SAFT-SUFFICIENCY rows 4 and 10, D-161, D-414.
+**Why this unit.** U-O2 (`510f0d9`, D-335) is not on any remote and not in this repository's object store, so its gate cannot be finished from here; rebuilding a migration-bearing unit from a decision note would be a rewrite, not a gate. X-1 is the SAF-T half of U-K6 that `main` already asks for, needs no migration and no human decision.
+**Decided:**
+1. `SaftSourceLine` gains optional `artGroupId` / `ppu` (`string | null`; absent = null), so existing hand-built lines and fixtures still type-check; the reader (`readLines`) always sets them from `TransactionLineRow`, which already carried the columns.
+2. The writer emits `artGroupID` and `ppu` verbatim when stored. **XSD order differs from field order:** `artGroupID` precedes `artID`; `ppu` follows `amntTp` (XSD zip lines 883-898; gate A would refuse the other order, and a test pins it).
+3. A line's `art_group_id` is a POINTER to a `basics` row of type 04 (D-161). The assembler registers one row per distinct value through the existing `BasicsRegistry`, so `basicID` stays unique across types (`BASIC_ID_COLLISION` applies) and an unreferenced group emits no row.
+4. `basicDesc` for a type 04 row is the category's CURRENT name, through the catalogue's public `listCategories(…, { includeArchived: true })` (not new SQL in `src/export`). Archived categories are included because an old sale may name one. Names have no history, so a re-export shows today's name: the same open reading as S5-10 (advisor), not decided here.
+5. A group with no description is gap `BASIC_DESC` with owner `catalogue` (no new gap code, so `SaftGapCode` is unchanged). The pointer is never dropped to avoid the gap.
+6. A negative `ppu` is refused `NEGATIVE_AMOUNT` (no new refusal rule). `ppu × qnt = lineAmntIn` is NOT re-checked at export: finalisation already refuses a mismatch (`ppu-mismatch`, D-430), and the export reads the journal.
+7. `Article.artGroupID` stays unset (J-31 narrowed): an article's group might be referenced by no line and so have no `basics` row.
+8. `basicDesc` is now present when the company has a category even with no `saft_basic` row; its `lineType`/`paymentType` maps are then empty, which gaps exactly as an absent `basicDesc` did.
+9. **Contract:** an unnumbered block in `docs/CONTRACT.md`, "pending R-2 at integration". `CONTRACT_VERSION` is untouched; no migration; no ERD change (no schema change).
+**Not decided / not done:** whether the authority reads a VAT-inclusive `ppu` the same way (D-414, medium-low confidence, advisor); gate B (v1.0.9) did not run here (no venv). A static reading of v1.0.9 found only a parse of `ppu`/`artGroupID` on the line and no value check, but that is a reading, not a run.
+**Confidence:** high on ordering and pointer wiring (gate A runs); medium on the description source. **Reversal cost:** low (no schema).
+
+## D-337 · X-1 housekeeping: stale `employees.ts` comment fixed; numbering left for the driver (lane saft)
+**Date:** 2026-10-28 · **Phase:** build (lane `saft`) · **Source:** STATUS "Deferred nit (driver, 2026-10-12)".
+**Decided:** the comment at `src/export/employees.ts` that said "the `src/staff` barrel exports only PIN and pepper" is corrected (comment only; the reader still reads the table directly, to keep the four-column statement of AC-16.42). D-336 and D-337 are the next free ids in the lane's `saft` range per STATUS; unmerged `lane/saft` already uses D-334 and D-335, so the driver checks both branches for a clash at integration (R-5 step 3).
+**Confidence:** high. **Reversal cost:** none.

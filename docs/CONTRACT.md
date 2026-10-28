@@ -418,6 +418,24 @@ plan §4, decisions D-458…D-461, D-465, D-466; no migration; version assigned 
   the two keys: `RENDERER_VERSION` is unchanged and a v1 and a v2 payload of the same sale render the same
   bytes. Corrections still write no `artGroupId`/`ppu` (their payload is v2 with neither key).
 
+> **UNNUMBERED, PENDING R-2 AT INTEGRATION — lane `saft` unit X-1 (D-336, D-337).** The driver assigns the
+> version (next minor on the then-current `main`, expected 1.20.0), and sets this header and
+> `src/contract/types.ts` `CONTRACT_VERSION` together. `CONTRACT_VERSION` is **not** touched by this unit.
+> **No migration.** Item 16, SAF-T writer: `ctLine/artGroupID` and `ctLine/ppu` from `0011`'s columns.
+> - **`src/export/types.ts`.** `SaftBasicType` gains `'04'`. `SaftSourceLine` gains optional
+>   `artGroupId` and `ppu` (`string | null`, absent = null). `SaftDocCtLine` gains optional `artGroupID` and
+>   `ppu`. `SaftMasterData.basicDesc` gains an optional `artGroup` map (`art_group_id` → category name).
+>   `SaftGapCode` is unchanged: a group with no known description is `BASIC_DESC`, owner `catalogue`.
+> - **Writer.** A line with a stored `art_group_id` emits `artGroupID` and registers ONE basicType 04 `basic` row
+>   per distinct value, described by the category's current name; a stored `ppu` is emitted verbatim.
+>   `artGroupID` is written BEFORE `artID` and `ppu` AFTER `amntTp` (XSD order, not field order). A negative
+>   `ppu` is refused `NEGATIVE_AMOUNT`. A line with neither value serialises byte-for-byte as before.
+> - **`productionMasterData`.** Fills `basicDesc.artGroup` from the catalogue's public
+>   `listCategories(…, { includeArchived: true })`; `basicDesc` is now present when the company has a
+>   category even if it has no `saft_basic` row. `Article.artGroupID` is still never set (J-31).
+> - **Behaviour change a caller can see:** an export of a window that holds v2 lines now contains
+>   `artGroupID`/`ppu` and type 04 `basics` rows. Nothing else in the file moves.
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·
@@ -1734,8 +1752,9 @@ Version 2 is §7.7's version 1 **plus exactly two OPTIONAL keys on each line**, 
   `assertTransactionPayloadV1` reads version 1 only.
 - **Not on the receipt.** `receiptSourceFromPayload` never passes the two keys to `render`, so the same sale
   as v1 and as v2 renders the same bytes, and `RENDERER_VERSION` did not move (`tests/core/payload-v2.test.ts`).
-- **Not yet exported.** The SAF-T writer does not emit `artGroupID`/`ppu` from these columns yet; that
-  mapping (and the `basics` type 04 rows `artGroupID` points at) is lane `saft`'s (PLAN §3 U-K6).
+- **Exported by the SAF-T writer** (lane `saft` unit X-1, D-336; version assigned at merge, see the unnumbered
+  block in the header): `artGroupID` and `ppu` are written from these columns, with the `basics` type 04 rows
+  `artGroupID` points at.
 - **Not signed.** Neither key is one of the eleven signed fields (§6), so v2 changes no signature.
 - ⚠️ `ppu`'s inclusive reading is a **format choice** with medium-low confidence (D-414): v1.5.3 p.93 says
   only "Price per unit." Re-check if the advisor or the authority reads it as exclusive.

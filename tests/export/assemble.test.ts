@@ -25,6 +25,7 @@ import {
   type SaftSourceSnapshot,
   type SaftSourceTransaction,
 } from '../../src/export/types';
+import { serializeSaft } from '../../src/export/xml';
 import { canonicalMessage } from '../../src/format/canonical';
 import { buildTestOnlyMasterData, TEST_ONLY_MASTER_DATA } from './fixtures/TEST-ONLY-master-data';
 import { ID } from '../core/finalise-fixture';
@@ -1040,5 +1041,95 @@ describe('assembleSaft — NR_NOT_CONTINUOUS (J-40, J-41)', () => {
   it('A9: only cashtransaction/nr is checked — line and payment nr are not', () => {
     const t = tx('1', REGISTER_A, '0', { lines: [line({ nr: '7' })], payments: [payment({ nr: '9' })] });
     expect(assemble(snapshot({ registers: [registerA([t])], events: [event()] })).kind).toBe('document');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+// D-336 — ctLine/artGroupID (a pointer to basics type 04) and ctLine/ppu, from `0011`'s columns.
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+describe('D-336: ctLine artGroupID and ppu', () => {
+  const GROUP_A = `G${'a'.repeat(32)}`;
+  const GROUP_B = `G${'b'.repeat(32)}`;
+  const masterWithGroups = (): SaftMasterData =>
+    withMaster({
+      basicDesc: {
+        ...MASTER.basicDesc!,
+        artGroup: new Map([[GROUP_A, 'TEST-ONLY Varme drikke'], [GROUP_B, 'TEST-ONLY Brød']]),
+      },
+    });
+  const groupedSnapshot = (lines: readonly SaftSourceLine[]): SaftSourceSnapshot =>
+    snapshot({ registers: [registerA([tx('1', REGISTER_A, '0', { lines })]) ], events: [event()] });
+
+  it('a line with neither value is byte-for-byte as before: no artGroupID, no ppu, no type 04 row', () => {
+    const d = doc(groupedSnapshot([line()]), masterWithGroups());
+    const l = d.company.locations[0]!.cashregisters[0]!.cashtransactions[0]!.ctLines[0]!;
+    expect('artGroupID' in l).toBe(false);
+    expect('ppu' in l).toBe(false);
+    expect(d.company.basics.filter((b) => b.basicType === '04')).toEqual([]);
+  });
+
+  it('emits both on the line, verbatim, and one type 04 row per DISTINCT group (not per category)', () => {
+    const d = doc(
+      groupedSnapshot([
+        line({ nr: '1', lineId: 'L1', artGroupId: GROUP_A, ppu: '50.000000', qnt: '1.000000', lineAmntInMinor: 5000n }),
+        line({ nr: '2', lineId: 'L2', artGroupId: GROUP_A, ppu: '25.000000', qnt: '2.000000', lineAmntInMinor: 5000n, artId: 'COFFEE' }),
+      ]),
+      masterWithGroups(),
+    );
+    const [l1, l2] = d.company.locations[0]!.cashregisters[0]!.cashtransactions[0]!.ctLines;
+    expect(l1).toMatchObject({ artGroupID: GROUP_A, ppu: '50.000000' });
+    expect(l2).toMatchObject({ artGroupID: GROUP_A, ppu: '25.000000' });
+    expect(d.company.basics.filter((b) => b.basicType === '04')).toEqual([
+      { basicType: '04', basicID: GROUP_A, basicDesc: 'TEST-ONLY Varme drikke' },
+    ]);
+  });
+
+  it('a group no line in the window names gets no row, even though the master data knows it', () => {
+    const d = doc(groupedSnapshot([line({ artGroupId: GROUP_A })]), masterWithGroups());
+    expect(d.company.basics.map((b) => b.basicID)).not.toContain(GROUP_B);
+  });
+
+  it('a ppu alone (no group), and a group alone (no ppu), are each emitted independently', () => {
+    const d = doc(groupedSnapshot([line({ nr: '1', ppu: '50.000000' }), line({ nr: '2', lineId: 'L2', artGroupId: GROUP_B })]), masterWithGroups());
+    const [l1, l2] = d.company.locations[0]!.cashregisters[0]!.cashtransactions[0]!.ctLines;
+    expect(l1).toMatchObject({ ppu: '50.000000' });
+    expect('artGroupID' in l1!).toBe(false);
+    expect(l2).toMatchObject({ artGroupID: GROUP_B });
+    expect('ppu' in l2!).toBe(false);
+  });
+
+  it('null is the same as absent (the reader returns null for a v1 line)', () => {
+    const d = doc(groupedSnapshot([line({ artGroupId: null, ppu: null })]), masterWithGroups());
+    const l = d.company.locations[0]!.cashregisters[0]!.cashtransactions[0]!.ctLines[0]!;
+    expect('artGroupID' in l || 'ppu' in l).toBe(false);
+  });
+
+  it('a group with no known description is gap BASIC_DESC (owner catalogue), never a dropped pointer', () => {
+    const g = gapsOf('BASIC_DESC', gaps(groupedSnapshot([line({ artGroupId: GROUP_A })]), withMaster({})));
+    expect(g).toEqual([
+      { code: 'BASIC_DESC', element: 'auditfile/company/basics/basic/basicDesc', subject: `artGroupID ${GROUP_A}`, owner: 'catalogue' },
+    ]);
+  });
+
+  it('a group id that is also a different basic type is BASIC_ID_COLLISION (basicID is unique across types)', () => {
+    const clash = withMaster({
+      basicDesc: { ...MASTER.basicDesc!, lineType: new Map([[GROUP_A, 'clash']]), artGroup: new Map([[GROUP_A, 'g']]) },
+    });
+    const snap = groupedSnapshot([line({ lineType: GROUP_A, artGroupId: GROUP_A })]);
+    expectRefusal('BASIC_ID_COLLISION', () => assemble(snap, clash));
+  });
+
+  it('a negative ppu is refused NEGATIVE_AMOUNT (a unit price is a magnitude)', () => {
+    expectRefusal('NEGATIVE_AMOUNT', () => assemble(groupedSnapshot([line({ ppu: '-1.000000' })]), masterWithGroups()), /line nr 1$/);
+  });
+
+  it('the serializer writes artGroupID BEFORE artID and ppu AFTER amntTp (XSD order, not field order)', () => {
+    const d = doc(groupedSnapshot([line({ artGroupId: GROUP_A, ppu: '50.000000' })]), masterWithGroups());
+    let out = '';
+    serializeSaft(d, { write: (c) => { out += c; } });
+    const names = [...out.slice(out.indexOf('<ctLine>'), out.indexOf('</ctLine>')).matchAll(/^ {0,20}<([A-Za-z]+)>/gm)].map((m) => m[1]);
+    const lineNames = names.slice(1, names.indexOf('vat'));
+    expect(lineNames).toEqual(['nr', 'lineID', 'lineType', 'artGroupID', 'artID', 'qnt', 'lineAmntIn', 'lineAmntEx', 'amntTp', 'ppu']);
   });
 });

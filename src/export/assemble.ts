@@ -103,6 +103,7 @@ type AssembleResult =
 
 /** The only `basicType` values the writer emits, typed by the closed union (U-1 verify F2). */
 const BASIC_TYPE = {
+  artGroup: '04',
   lineType: '05',
   transType: '11',
   paymentType: '12',
@@ -497,6 +498,7 @@ class Assembly {
         for (const p of t.payments) check(this.basics.has(p.paymentType), `paymentType ${p.paymentType}`);
         for (const l of t.ctLines) {
           check(this.basics.has(l.lineType), `lineType ${l.lineType}`);
+          if (l.artGroupID !== undefined) check(this.basics.has(l.artGroupID), `artGroupID ${l.artGroupID}`);
           if (l.vat !== undefined) check(this.vatCodes.has(l.vat.vatCode), `vatCode ${l.vat.vatCode}`);
         }
       }
@@ -713,6 +715,11 @@ class Assembly {
     const bp = l.taxRule.rateBasisPoints;
     if (bp.trim().startsWith('-')) refuse('NEGATIVE_VAT_PERC', subject, `rateBasisPoints is ${bp}`);
     if (l.qnt !== null && l.qnt.trim().startsWith('-')) refuse('NEGATIVE_QNT', subject, `qnt is ${l.qnt}`);
+    const ppu = l.ppu ?? null;
+    const artGroupId = l.artGroupId ?? null;
+    if (ppu !== null && ppu.trim().startsWith('-')) {
+      refuse('NEGATIVE_AMOUNT', subject, `ppu is ${ppu}; a unit price is a magnitude (the sign is carried by amntTp)`);
+    }
 
     if (l.artId === null) {
       this.gaps.add('CAT', EL.ctLineArtID, subject, 'catalogue');
@@ -725,6 +732,17 @@ class Assembly {
     if (desc === undefined) this.gaps.add('BASIC_DESC', EL.basicDesc, `lineType ${l.lineType}`, 'saft-schema');
     this.basics.register({ basicType: BASIC_TYPE.lineType, basicID: l.lineType, predefinedBasicID: undefined, basicDesc: desc });
 
+    // D-336: a line's art group is a POINTER to a basicType 04 row, one per distinct value, described by
+    // the category name. No description known → gap BASIC_DESC (owner: catalogue); the pointer is never
+    // dropped to hide it, because the line DID name a group.
+    if (artGroupId !== null) {
+      const groupDesc = this.master.basicDesc?.artGroup?.get(artGroupId);
+      if (groupDesc === undefined) {
+        this.gaps.add('BASIC_DESC', EL.basicDesc, `artGroupID ${artGroupId}`, 'catalogue');
+      }
+      this.basics.register({ basicType: BASIC_TYPE.artGroup, basicID: artGroupId, predefinedBasicID: undefined, basicDesc: groupDesc });
+    }
+
     const vatCode = this.useVatCode(l.taxRule.vatCode ?? null, bp);
     const derived = deriveCtLineVat(l, subject); // O-21: bigint arithmetic, the one formatter
 
@@ -732,11 +750,13 @@ class Assembly {
       nr: l.nr,
       lineID: l.lineId,
       lineType: l.lineType,
+      ...(artGroupId !== null ? { artGroupID: artGroupId } : {}),
       ...(l.artId !== null ? { artID: l.artId } : {}),
       ...(l.qnt !== null ? { qnt: l.qnt } : {}),
       lineAmntIn: formatAmount(l.lineAmntInMinor),
       lineAmntEx: formatAmount(l.lineAmntExMinor),
       amntTp: l.amntTp,
+      ...(ppu !== null ? { ppu } : {}),
       // J-44: verbatim, never a fallback to artDesc/artID/lineID; NULL omits the element.
       cashTransLineDescr: l.description ?? undefined,
       vat: {
