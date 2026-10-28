@@ -16,8 +16,8 @@
  *   (code points) stays the backstop.
  * - `dateOfEntry`/`timeOfEntry` are `copenhagenRendering(created_at)` (J-73), never a UTC slice.
  *
- * SA-2: there is no staff in-process reader on `main` today (the `src/staff` barrel exports only PIN and
- * pepper), so this reads the table. A future switch to staff's `listEmployees` MUST pass
+ * SA-2: this reads the table directly, not through staff's in-process reader (S-U1b, now on `main`), so the
+ * column set stays the four-column minimisation of AC-16.42. A future switch to staff's `listEmployees` MUST pass
  * `includeDeactivated: true` (J-75), and AC-16.42 must be revisited then, because that reader returns
  * `role` and `deactivated_at`.
  */

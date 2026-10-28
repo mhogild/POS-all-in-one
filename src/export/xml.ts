@@ -118,11 +118,15 @@ const CT_LINE = group('ctLine', 'ctLines', '0..U', [
   leaf('nr', 'IdentificationString36'),
   leaf('lineID', 'IdentificationString36'),
   leaf('lineType', 'IdentificationString36'),
+  // XSD:883-888: artGroupID comes BEFORE artID (D-336) — the one place the XSD order is not the field order.
+  opt('artGroupID', 'IdentificationString36'),
   opt('artID', 'IdentificationString36'),
   opt('qnt', 'Amount6decimals', 'NEGATIVE_QNT'),
   leaf('lineAmntIn', 'Amount2decimals'),
   leaf('lineAmntEx', 'Amount2decimals'),
   leaf('amntTp', 'Debitcredittype'),
+  // XSD:898: ppu follows amntTp and precedes costPrice … cashTransLineDescr (none of which is modelled).
+  opt('ppu', 'Amount6decimals'),
   // XSD:919, after lineAmntInAccID and before lineDate (neither modelled), so before vat (A10, J-44).
   opt('cashTransLineDescr', 'String9999'),
   // ctLine/vat — XSD:926-948. vatCode is always emitted (stricter than XSD; AC-16.6, D-208).

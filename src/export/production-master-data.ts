@@ -48,12 +48,17 @@
  *   `listArticles` (names have no history, catalogue D-162/D-167): a re-export of an old window shows
  *   today's text (advisor question S5-10). For an option in a removal group that description is
  *   "Uden <name>" (`receiptNameFor`), the same text as the receipt line (D-312). `artGroupID`
- *   is never set: it would point at a basic row this writer does not emit (J-31).
+ *   is never set: an article whose group no line references would dangle (J-31).
+ *
+ * - Art groups (D-336) come from the catalogue's public `listCategories(…, { includeArchived: true })`:
+ *   `basicDesc.artGroup` maps every category's `art_group_id` to its CURRENT name (names have no
+ *   history, so a re-export shows today's name, the same advisor question as S5-10). The assembler
+ *   emits a basicType 04 row only for a group a line in the window names.
  *
  * ⚠️ BREAKING since contract 1.10.0 (J-26 / D-306): the second parameter is the request window, not a
  * `companyId` string — the fiscal year and periods depend on it.
  */
-import { listArticles, type ArticleRow } from '../catalogue';
+import { listArticles, listCategories, type ArticleRow } from '../catalogue';
 import { copenhagenRendering } from '../core/finalise';
 import type { Db } from '../db/port';
 import { appendOnly } from '../journal/append-only';
@@ -199,6 +204,9 @@ export async function productionMasterData(
   // Through the catalogue's own reader (J-28): every article, archived and superseded included (J-29).
   const articles = toSaftArticles(await listArticles(read, companyId));
 
+  // Every category, archived included (D-336): a line sold last year may name a since-archived group.
+  const categories = await listCategories(read, companyId, { includeArchived: true });
+
   // Every employee of the company, deactivated included (J-75); the assembler emits the referenced ones.
   const employees = await readSaftEmployees(read, companyId);
 
@@ -239,6 +247,9 @@ export async function productionMasterData(
     else throw new Error(`productionMasterData: saft_basic row of unexpected basic_type ${JSON.stringify(b.basic_type)}`);
   }
 
+  const artGroup = new Map<string, string>();
+  for (const c of categories) artGroup.set(c.artGroupId, c.name);
+
   return {
     software,
     ...(fy !== undefined
@@ -249,6 +260,8 @@ export async function productionMasterData(
     ...(locationAddresses.size > 0 ? { locationAddresses } : {}),
     ...(employees.size > 0 ? { employees } : {}),
     ...(articles.size > 0 ? { articles } : {}),
-    ...(basicRows.length > 0 ? { basicDesc: { lineType, paymentType } } : {}),
+    ...(basicRows.length > 0 || artGroup.size > 0
+      ? { basicDesc: { lineType, paymentType, ...(artGroup.size > 0 ? { artGroup } : {}) } }
+      : {}),
   };
 }

@@ -36,7 +36,7 @@ export type SaftGapCode =
   | 'FISCAL_YEAR'            // header fiscalYear/startDate/endDate
   | 'PERIODS'                // periods/period, or an exported date no period covers
   | 'SOFTWARE_COMPANY_NAME'  // header softwareCompanyName — the human's fact, never invented
-  | 'BASIC_DESC'             // basicDesc for basicType 05 (lineType) / 12 (paymentType)
+  | 'BASIC_DESC'             // basicDesc for basicType 04 (artGroupID) / 05 (lineType) / 12 (paymentType)
   | 'PAYMENT_PREDEFINED'     // transaction_payment.saft_predefined_basic_id NULL
   | 'PAYMENT_REF'            // a payment whose predefined code is in PAYMENT_REF_REQUIRED_CODES (§4.3) carries no paymentRefID (digital_payment_ref NULL); owner 'item-10' (J-13)
   | 'QNT_MISSING'            // a ctLine with NULL qnt under a transType code in QNT_REQUIRED_TRANS_CODES (§4.3), not a void transaction; owner 'catalogue' (J-13)
@@ -124,6 +124,12 @@ export interface SaftMasterData {
   readonly basicDesc?: {
     readonly lineType: ReadonlyMap<string /* line_type */, string>;
     readonly paymentType: ReadonlyMap<string /* payment_type */, string>;
+    /**
+     * basicType 04 rows (D-336): a category's `art_group_id` → its name, for EVERY
+     * category of the company (archived included, like articles). Optional: absent means no description
+     * known, and a line that names an art group then reports gap BASIC_DESC.
+     */
+    readonly artGroup?: ReadonlyMap<string /* art_group_id */, string>;
   };
   readonly vatDesc?: ReadonlyMap<string /* vatCode */, string>;   // optional element; absent → omitted
 }
@@ -170,6 +176,13 @@ export interface SaftSourceLine {
   readonly amntTp: AmountType;              // amnt_tp
   readonly taxRule: TaxRuleV1;              // tax_rule (jsonb NOT NULL), the rule as applied
   readonly description: string | null;      // description — the name sold, verbatim (J-44); NULL → no cashTransLineDescr
+  /**
+   * art_group_id (`0011`) — a POINTER to a basicType 04 row (D-161); NULL/absent → no `artGroupID`.
+   * Optional so a hand-built line that predates the field still type-checks; the reader always sets it.
+   */
+  readonly artGroupId?: string | null;
+  /** ppu (`0011`, D-414) — `numeric(24,6)` as text, the VAT-inclusive unit price as sold; NULL/absent → no `ppu`. */
+  readonly ppu?: string | null;
 }
 
 /** `transaction_payment` row. */
@@ -274,7 +287,7 @@ export interface SaftSourceSnapshot {
 // eventReport (item 7 — a report event is gap ITEM-7 instead); cashtransaction custSupID,
 // periodNumber, bookDate, bookTime, invoiceID, refID, desc, vat, savings, discount, raise,
 // rounding, receiptNum, receiptCopyNum, receiptProformaNum, receiptDeliveryNum; ctLine
-// artGroupID, ppu, costPrice, costID, costObjID, projID, empID, lineAmntInAccID,
+// costPrice, costID, costObjID, projID, empID, lineAmntInAccID,
 // cashTransLineDescr, lineDate, lineTime, savings, discount, raise; payment accID; the root's
 // ds:Signature and Id attribute.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -289,7 +302,7 @@ export type SaftFlag = 'true' | 'false';
 export type SaftCurrencyCode = 'DKK' | 'EUR';
 
 /** `basicType` values the writer emits (PLAN §4.3). Code-list values, not pointers. */
-export type SaftBasicType = '05' | '11' | '12' | '13';
+export type SaftBasicType = '04' | '05' | '11' | '12' | '13';
 
 /** auditfile/header — XSD:32-89. */
 export interface SaftDocHeader {
@@ -346,11 +359,13 @@ export interface SaftDocCtLine {
   readonly nr: string;                      // IdentificationString36
   readonly lineID: string;                  // IdentificationString36
   readonly lineType: string;                // IdentificationString36 — pointer into basics (05)
+  readonly artGroupID?: string;             // IdentificationString36, 0..1 — pointer into basics (04); XSD puts it BEFORE artID
   readonly artID?: string;                  // IdentificationString36 — (M) for the transType codes v1.0.9 lists (RESEARCH §2)
   readonly qnt?: string;                    // Amount6decimals — (M) likewise
   readonly lineAmntIn: string;              // Amount2decimals
   readonly lineAmntEx: string;              // Amount2decimals
   readonly amntTp: AmountType;              // Debitcredittype
+  readonly ppu?: string;                    // Amount6decimals, 0..1 — XSD puts it AFTER amntTp; VAT-inclusive (D-414)
   /**
    * String9999, 0..1 — `transaction_line.description` verbatim (J-44); `undefined` omits it. Required
    * so every hand-built line states it (A8); `undefined`, not `null`, because a null leaf is refused.

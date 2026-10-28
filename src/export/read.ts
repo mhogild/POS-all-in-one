@@ -259,6 +259,8 @@ async function readLines(q: Db, transactionId: string): Promise<SaftSourceLine[]
     amntTp: row.amnt_tp,
     taxRule: assertTaxRuleV1(row.tax_rule, `transaction_line ${row.id}.tax_rule`),
     description: row.description,
+    artGroupId: row.art_group_id,
+    ppu: row.ppu,
   }));
 }
 
