@@ -24,6 +24,6 @@
 
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "db/**/*.ts", "tests/**/*.ts", "tools/**/*.ts", "apps/catalogue-admin/**/*.ts", "vitest.config.ts"],
+  "include": ["src/**/*.ts", "db/**/*.ts", "tests/**/*.ts", "tools/**/*.ts", "apps/catalogue-admin/**/*.ts", "apps/till/server/**/*.ts", "apps/till/shared/**/*.ts", "apps/till/web/scripts/**/*.ts", "vitest.config.ts"],
   "exclude": ["node_modules", "dist"]
 }
