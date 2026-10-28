@@ -39,7 +39,9 @@ describe('S-1-A: bind, guard, headers', () => {
   it('binds 127.0.0.1 and nothing else: the literal, the bound address, and no answer on any other interface', async () => {
     expect(LISTEN_HOST).toBe('127.0.0.1');
     const others = Object.values(networkInterfaces()).flat()
-      .filter((i) => i !== undefined && !i.internal).map((i) => i!.address);
+      .filter((i) => i !== undefined && !i.internal).map((i) => i!.address)
+      // an unscoped fe80:: link-local address is dropped by the kernel on some hosts (ETIMEDOUT after ~2 min, integrator D-note): unreachable, not testable
+      .filter((a) => !a.toLowerCase().startsWith('fe80:'));
     for (const host of ['::1', ...others]) {
       const err = await raw(t.port, { path: '/api/order', host, headers: { host: `127.0.0.1:${t.port}` } }).then(() => null, (e: NodeJS.ErrnoException) => e);
       expect(err?.code, `connect via ${host}`).toMatch(/ECONNREFUSED|EADDRNOTAVAIL|ENETUNREACH|EHOSTUNREACH|EINVAL/);
