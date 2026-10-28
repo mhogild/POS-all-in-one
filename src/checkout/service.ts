@@ -109,6 +109,7 @@ const DA = {
   locked: 'Ordren er betalt. Start en ny ordre.',
   unknownLine: 'Linjen findes ikke (længere) på ordren.',
   tenant: 'Kassen er sat forkert op. Kontakt ejeren.',
+  noEmployee: 'Der er ingen medarbejder på kassen. Kontakt ejeren.',
   empty: 'Ordren er tom. Tilføj en vare først.',
   notFinalised: 'Ordren er ikke betalt endnu.',
   refused: 'Salget kunne ikke afsluttes. Prøv igen, eller kontakt ejeren.',
@@ -231,7 +232,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     // finaliseSale requires an attributed employee (staff S-U2). Refuse before any money moves; never default one.
     const employeeId = ctx.employeeId;
     if (employeeId === null) {
-      throw new CheckoutError('FINALISE_REFUSED', DA.tenant, `order ${order.orderId}: no attributed employee configured`);
+      throw new CheckoutError('FINALISE_REFUSED', DA.noEmployee, `order ${order.orderId}: no attributed employee configured`);
     }
     await assertTenancy();
     const result = await tender(request);

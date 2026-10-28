@@ -450,7 +450,7 @@ describe(`U-4b · finaliseSale (${LEG})`, () => {
       [result.eventId],
     );
     expect(assertTransactionPayload(stored[0]?.payload)).toEqual(payload);
-    // Payload version 2 since U-K6 (contract 1.14.0); the column and the payload agree.
+    // Payload version 2 since U-K6 (contract 1.19.0, migration 0011); the column and the payload agree.
     expect(stored[0]?.schema_version).toBe(2);
 
     // ⚠️ AND AGAIN WITH UPPERCASE IDS, which is what makes the two id assertions above

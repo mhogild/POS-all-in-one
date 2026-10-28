@@ -92,13 +92,13 @@ also the natural place to make item 5's S-1 tripwire structural (no route may im
 
 ## B-S-U2 · review nits from the S-U2 integration (2026-10-28, low, not blocking)
 - F1: document in CONTRACT §7.8 *Attribution* that a replay (I-4) with a differing `employeeId`/`empId` returns the original attribution unchanged, and add a test for it.
-- F2: `src/checkout/service.ts` ~229 uses the tenant-mismatch Danish text for a missing employee; give it its own message.
+- ~~DONE D-442~~ F2: `src/checkout/service.ts` ~229 uses the tenant-mismatch Danish text for a missing employee; give it its own message.
 - F3 (info): order-session events still accept `ctx.employeeId === null`; finalise refuses before `tender()`.
 
 ## B-K6 · review nits from the U-K6 integration (2026-10-28, low, not blocking)
-- tests/core/finalise.test.ts:453 comment says "contract 1.14.0"; should be 1.19.0.
-- Pin with an assertion that a real `recordCorrection` writes schema_version 2 with NULL art_group_id/ppu (CONTRACT §7.16 claim is true by construction but unpinned).
-- src/core/events.ts ~484: `ppu` validator uses QUANTITY_TEXT without the 18-digit cap (ingress closes it for finalise; replay of a malformed hand-built event would fail at INSERT).
+- ~~DONE D-442~~ tests/core/finalise.test.ts:453 comment says "contract 1.14.0"; should be 1.19.0.
+- ~~DONE D-442~~ Pin with an assertion that a real `recordCorrection` writes schema_version 2 with NULL art_group_id/ppu (CONTRACT §7.16 claim is true by construction but unpinned).
+- ~~DONE D-441 (ppu only; qnt not capped)~~ src/core/events.ts ~484: `ppu` validator uses QUANTITY_TEXT without the 18-digit cap (ingress closes it for finalise; replay of a malformed hand-built event would fail at INSERT).
 - S-5-shaped (advisor, with U15): `ppu` is VAT-inclusive (D-414); confirm the SAF-T export mapping before the saft lane exports it.
 
 ## B-batch-9 (review nits, 2026-10-28)
