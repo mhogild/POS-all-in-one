@@ -5815,3 +5815,7 @@ residuals: a PIN dressed in the full encoded credential shape passes the DB CHEC
 the D-464 guard, `FOR UPDATE` concurrency).
 **Because:** migration + contract units integrate alone (D-213); the stacked unit has no separate migration.
 **Reversal cost:** medium (a migration). **Confidence:** medium-high.
+
+## D-438 · Checkout U-K5a: the dev till boot seeds one synthetic employee to satisfy S-U2 (driver decision, batch-9 fix)
+**Decision:** `apps/till/server/boot.ts` creates ONE employee row ('Test' / 'Medarbejder – dev', `empId` `TEST-FIXTURE`, uuid minted by the existing `createEmployee`) in its own in-memory PGlite DB and sets `ctx.employeeId` to it, because contract 1.18.0 (S-U2) makes finalise refuse `employeeId: null`. No real person data. It sits after the existing `NODE_ENV` allowlist (production/prod/staging still refused), uses the existing S-U1b path (no new entry point), and `src/core`, migrations, contract, `src/staff` and S-U2's refusal are untouched. Tests: `tests/checkout/till-boot.test.ts`.
+**Because:** the boot's `employeeId: null` predates S-U2; the alternative (weakening the refusal) would let unattributed sales be signed. **Reversal cost:** low. **Confidence:** high.

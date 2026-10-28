@@ -6,7 +6,9 @@
  *   in-memory PGlite (`createPGliteDriver()`, which takes no arguments, so it cannot be given a dataDir)
  *   -> migrate -> company (Café Prøve, `SEED_COMPANY`) + location + cash_register -> `seedCafeProve`
  *   -> an ephemeral dev key pair + certificate, in memory (`dev-key.ts`) -> its `signing_key` row
- *   -> `InMemoryPrivateKeyProvider` -> `createCheckoutService(…, { empId: 'TEST-FIXTURE', employeeId: null })`.
+ *   -> `InMemoryPrivateKeyProvider` -> `createCheckoutService(…, { empId: 'TEST-FIXTURE', employeeId: <dev employee> })`.
+ * The dev employee (D-438) is ONE synthetic row, created through the existing `createEmployee` in this
+ * boot's own in-memory DB; S-U2's finalise refusal for an unattributed till is untouched.
  *
  * It reads NO database URL and NO key variable. The one environment read is `NODE_ENV`, once, and only
  * `development`, `test` or unset are accepted (D-437 (2); `dev-key.ts` re-checks on its own read). This
@@ -24,6 +26,7 @@ import { createPGliteDriver } from '../../../src/db/pglite';
 import type { DbDriver } from '../../../src/db/port';
 import { createCounterAllocator } from '../../../src/numbering/counter-allocator';
 import { InMemoryPrivateKeyProvider } from '../../../src/signing/key-store';
+import { createEmployee } from '../../../src/staff';
 import { generateTillDevKey, isDevEnvironment } from './dev-key';
 
 export interface TillInstance {
@@ -36,6 +39,9 @@ export interface TillInstance {
 export const TILL_LOCATION_NAME = 'Café Prøve (dev)';
 export const TILL_REGISTER_ID = 'DEV-TILL-1';
 export const TILL_KEY_VERSION = 'dev-ephemeral-1';
+/** D-438: the one synthetic dev employee. Not a person; exists only in this boot's in-memory DB. */
+export const DEV_EMPLOYEE_FIRST_NAME = 'Test';
+export const DEV_EMPLOYEE_SUR_NAME = 'Medarbejder – dev';
 
 export async function bootTill(): Promise<TillInstance> {
   const nodeEnv = process.env['NODE_ENV'];
@@ -46,7 +52,7 @@ export async function bootTill(): Promise<TillInstance> {
   const db = await createPGliteDriver();
   try {
     await migrate(db);
-    const ctx: TillContext = {
+    let ctx: TillContext = {
       companyId: randomUUID(),
       locationId: randomUUID(),
       cashRegisterId: randomUUID(),
@@ -61,6 +67,12 @@ export async function bootTill(): Promise<TillInstance> {
       [ctx.cashRegisterId, ctx.companyId, ctx.locationId, TILL_REGISTER_ID, 'DEV-SN-1'],
     );
     await seedCafeProve(db, ctx.companyId);
+    // D-438: S-U2 refuses to finalise without an attributed employee. Seed one synthetic row (dev boot
+    // only: the NODE_ENV allowlist above has already refused every other environment).
+    const devEmployee = await createEmployee(db, {
+      companyId: ctx.companyId, empId: ctx.empId, firstName: DEV_EMPLOYEE_FIRST_NAME, surName: DEV_EMPLOYEE_SUR_NAME,
+    });
+    ctx = { ...ctx, employeeId: devEmployee.id };
 
     // The public half goes into signing_key; the private half only into this process's memory.
     // The dev certificate lives 24 h (dev-key.ts) and NOTHING checks its notAfter: signing and verifying

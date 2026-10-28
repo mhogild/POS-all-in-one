@@ -16,6 +16,9 @@ import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { bootTill, TILL_KEY_VERSION, type TillInstance } from '../../apps/till/server/boot';
 import { DEV_CERT_MARKER, generateTillDevKey, isDevEnvironment } from '../../apps/till/server/dev-key';
 import { SEED_COMPANY } from '../../src/catalogue/seed';
+import { cashPort, manualCardPort } from '../../src/checkout/payment';
+import { createCheckoutService } from '../../src/checkout/service';
+import { createCounterAllocator } from '../../src/numbering/counter-allocator';
 import type { createPGliteDriver } from '../../src/db/pglite';
 import { walkChain } from '../../src/signing/chain';
 import { verifyAgainstCertificate } from '../../src/signing/dev-key-driver';
@@ -182,7 +185,9 @@ describe('U-K5a · bootTill', () => {
     let certificatePem: string;
     try {
       expect(till.ctx.empId).toBe('TEST-FIXTURE'); // D-405
-      expect(till.ctx.employeeId).toBeNull();
+      expect(till.ctx.employeeId).toMatch(/^[0-9a-f-]{36}$/); // D-438: the one synthetic dev employee
+      const emps = await till.db.query<{ id: string; emp_id: string; first_name: string; sur_name: string }>('SELECT id, emp_id, first_name, sur_name FROM employee');
+      expect(emps).toEqual([{ id: till.ctx.employeeId, emp_id: 'TEST-FIXTURE', first_name: 'Test', sur_name: 'Medarbejder – dev' }]);
       const sale = await oneCashSale(till);
       expect(await till.service.receipt(sale.transactionId)).toBe(sale.receiptText);
 
@@ -233,6 +238,30 @@ describe('U-K5a · bootTill', () => {
     } finally {
       await till.close();
     }
+  });
+
+  it('D-438: a service built without an employee still refuses to finalise (S-U2 is not weakened)', async () => {
+    const till = await bootTill();
+    try {
+      const view = await till.service.view();
+      const product = view.categories.flatMap((c) => c.products).find((p) => p.available && p.modifierGroups.every((g) => !g.required))!;
+      const bare = createCheckoutService(
+        { db: till.db, finalise: { allocator: createCounterAllocator(), signerFor: () => { throw new Error('unreachable'); }, now: () => new Date() },
+          clock: () => new Date(), payments: { cash: cashPort(), 'card-manual': manualCardPort() } },
+        { ...till.ctx, employeeId: null });
+      await bare.addLine({ productId: product.productId, variantId: product.defaultVariantId, optionIds: [], quantity: 1 });
+      await expect(bare.finalise({ method: 'cash' })).rejects.toThrow(/no attributed employee/);
+    } finally {
+      await till.close();
+    }
+  });
+
+  it('D-438: the dev employee is reachable only from the dev boot (refused environments seed nothing; only boot.ts names it)', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    await expect(bootTill()).rejects.toThrow(/development, test or unset/);
+    vi.unstubAllEnvs();
+    const users = [...walk(join(ROOT, 'src')), ...walk(join(ROOT, 'apps'))].filter((f) => /Medarbejder – dev|DEV_EMPLOYEE_/.test(readFileSync(f, 'utf8')));
+    expect(users.map(posix)).toEqual(['apps/till/server/boot.ts']);
   });
 
   it.each(['production', 'Production', 'prod', ' production', 'staging', '', 'PRODUCTION '])(
