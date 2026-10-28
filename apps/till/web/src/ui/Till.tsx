@@ -5,11 +5,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { ApiErrorDto, OrderDto, TenderDto, TillApi, TillProductDto, TillViewDto } from '../../../shared/api';
 import { COPY } from '../copy';
 import { Basket } from './Basket';
-import { FinalBlock, FinalHead, Receipt } from './Final';
+import { FinalBlock, FinalHead, Receipt, RecordedBlock } from './Final';
 import { breakable, categoryStyle, formatKr } from './parts';
 import { Sheet } from './Sheet';
 import * as S from './sheet-model';
 import { NO_TENDER, TenderPanel, type TenderState } from './Tender';
+import { roundCashDueDown } from '../../../../../src/checkout/payment';
 
 const TOAST_MS = 2500;
 type Toast = { text: string; nonce: number };
@@ -34,6 +35,8 @@ export function Till({ api }: { api: TillApi }) {
   const [busy, setBusy] = useState(false);
   const [tender, setTender] = useState<TenderState>(NO_TENDER);
   const [paidWith, setPaidWith] = useState<'cash' | 'card' | null>(null);
+  // D-434 (B): recorded in the journal, receipt not available; holds the change from our own tender.
+  const [recorded, setRecorded] = useState<{ change: string | null } | null>(null);
   const inFlight = useRef(false); // the synchronous guard; `busy` is its rendered twin
   const opener = useRef<HTMLElement | null>(null);
   const nextRef = useRef<HTMLButtonElement | null>(null);
@@ -62,6 +65,11 @@ export function Till({ api }: { api: TillApi }) {
     }
   }, [saleNr]);
 
+  const isRecorded = recorded !== null;
+  useEffect(() => {
+    if (isRecorded) nextRef.current?.focus();
+  }, [isRecorded]);
+
   const fetchAll = useCallback(() => {
     setLoad({ kind: 'loading' });
     Promise.all([api.view(), api.order()]).then(
@@ -82,15 +90,16 @@ export function Till({ api }: { api: TillApi }) {
 
   const say = (text: string) => setToast({ text, nonce: ++nonce.current });
 
-  /** One API call at a time (AC-7: a double tap sends one). A refusal shows the service's own Danish text. */
-  const call = async <T,>(fn: () => Promise<T>, refusal = (e: ApiErrorDto) => e.messageDa): Promise<T | null> => {
+  /** One API call at a time (AC-7: a double tap sends one). A refusal shows the service's own Danish text (null: no toast). */
+  const call = async <T,>(fn: () => Promise<T>, refusal = (e: ApiErrorDto): string | null => e.messageDa): Promise<T | null> => {
     if (inFlight.current) return null;
     inFlight.current = true;
     setBusy(true);
     try {
       return await fn();
     } catch (e) {
-      say(isApiError(e) ? refusal(e) : COPY.genericError);
+      const text = isApiError(e) ? refusal(e) : COPY.genericError;
+      if (text !== null) say(text);
       return null;
     } finally {
       inFlight.current = false;
@@ -105,7 +114,18 @@ export function Till({ api }: { api: TillApi }) {
 
   const finalise = async (t: TenderDto) => {
     // R-6: a refusal after the terminal approved the card leaves money taken and no sale; say so.
-    const r = await call(() => api.finalise(t), (e) => (e.code === 'FINALISE_REFUSED' && t.method === 'card-manual' ? COPY.finaliseRefusedCard : e.messageDa));
+    // D-434 (B): RECEIPT_MISSING, or ORDER_LOCKED on finalise, means the journal holds this sale but it
+    // cannot be shown. Lock the screen on "registered, receipt unavailable" with our own tender's change.
+    // FINALISE_REFUSED stays R-6's "not completed" (the core refused before committing, or a retry answers
+    // ORDER_LOCKED if it had committed); see the U-K5b hand-off.
+    const r = await call(() => api.finalise(t), (e) => {
+      if (e.code === 'RECEIPT_MISSING' || e.code === 'ORDER_LOCKED') {
+        setRecorded({ change: changeOf(t, order) });
+        setTender(NO_TENDER);
+        return null;
+      }
+      return e.code === 'FINALISE_REFUSED' && t.method === 'card-manual' ? COPY.finaliseRefusedCard : e.messageDa;
+    });
     if (!r) return;
     setOrder(r.order);
     if (r.status === 'declined') {
@@ -145,8 +165,9 @@ export function Till({ api }: { api: TillApi }) {
   const products = new Map(view.categories.flatMap((c) => c.products.map((p) => [p.productId, p] as const)));
   const catIndex = new Map(view.categories.map((c, i) => [c.categoryId, i]));
   const sale = order.status === 'finalised' ? order.sale : null; // D-a12: locked until "Næste ordre"
+  const locked = sale !== null || recorded !== null;
   const tapTile = (p: TillProductDto, el: HTMLElement) => {
-    if (sale) return say(COPY.toastFinalisedGrid);
+    if (locked) return say(COPY.toastFinalisedGrid);
     if (sheetOpen) return blocked();
     if (p.available && (p.axes.length > 0 || p.modifierGroups.length > 0)) {
       opener.current = el;
@@ -159,6 +180,7 @@ export function Till({ api }: { api: TillApi }) {
 
   const tapLine = (orderLineId: string, el: HTMLElement) => {
     if (sale) return say(COPY.toastLockedLine(sale.nr));
+    if (recorded) return say(COPY.toastFinalisedGrid);
     if (sheetOpen) return blocked();
     const line = order.lines.find((l) => l.orderLineId === orderLineId);
     const p = line && products.get(line.productId);
@@ -170,12 +192,12 @@ export function Till({ api }: { api: TillApi }) {
   };
 
   return (
-    <div className={`till${sale ? ' final' : ''}`}>
+    <div className={`till${locked ? ' final' : ''}`}>
       <header className="topbar">
         <h1 className="brand-name">{COPY.tillName}</h1>
       </header>
       <main className="till-main">
-        <nav className={`tabs${sheetOpen || sale ? ' locked' : ''}`} aria-label={COPY.categories}>
+        <nav className={`tabs${sheetOpen || locked ? ' locked' : ''}`} aria-label={COPY.categories}>
           {view.categories.map((c, i) => (
             <button
               key={c.categoryId}
@@ -183,22 +205,22 @@ export function Till({ api }: { api: TillApi }) {
               className={`tab${i === cat ? ' on' : ''}`}
               style={categoryStyle(i)}
               aria-pressed={i === cat}
-              aria-disabled={sheetOpen || sale !== null}
-              onClick={() => (sale ? say(COPY.toastFinalisedGrid) : sheetOpen ? blocked() : setCat(i))}
+              aria-disabled={sheetOpen || locked}
+              onClick={() => (locked ? say(COPY.toastFinalisedGrid) : sheetOpen ? blocked() : setCat(i))}
             >
               {c.shortLabel ?? c.name}
             </button>
           ))}
         </nav>
 
-        <section ref={gridRef} className={`grid${sheetOpen || sale ? ' locked' : ''}`} aria-label={COPY.products}>
+        <section ref={gridRef} className={`grid${sheetOpen || locked ? ' locked' : ''}`} aria-label={COPY.products}>
           {(view.categories[cat]?.products ?? []).map((p) => (
             <button
               key={p.productId}
               type="button"
               className="tile"
               style={categoryStyle(cat)}
-              aria-disabled={sheetOpen || sale !== null || !p.available}
+              aria-disabled={sheetOpen || locked || !p.available}
               data-testid="tile"
               onClick={(e) => tapTile(p, e.currentTarget)}
             >
@@ -253,9 +275,18 @@ export function Till({ api }: { api: TillApi }) {
           products={products}
           head={sale ? <FinalHead sale={sale} /> : null}
           onLine={tapLine}
-          onClear={() => (sheetOpen ? blocked() : void run(() => api.clear()))}
+          onClear={() => (sheetOpen ? blocked() : recorded ? say(COPY.toastFinalisedGrid) : void run(() => api.clear()))}
         >
-          {sale ? (
+          {recorded ? (
+            <RecordedBlock
+              change={recorded.change}
+              busy={busy}
+              nextRef={nextRef}
+              onNext={async () => {
+                if (await run(() => api.next())) setRecorded(null);
+              }}
+            />
+          ) : sale ? (
             <FinalBlock
               sale={sale}
               paidWith={paidWith}
@@ -292,6 +323,14 @@ export function Till({ api }: { api: TillApi }) {
       ) : null}
     </div>
   );
+}
+
+/** D-434 (B): the change the till's own tender implies (display only, D-403); null for card. */
+function changeOf(t: TenderDto, order: OrderDto | null): string | null {
+  if (t.method !== 'cash' || !order) return null;
+  if (t.given === undefined) return '0';
+  const change = BigInt(t.given) - roundCashDueDown(BigInt(order.totalIncl)).payableMinor;
+  return change >= 0n ? change.toString() : null;
 }
 
 /**

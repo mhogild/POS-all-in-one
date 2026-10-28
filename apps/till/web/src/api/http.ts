@@ -1,0 +1,51 @@
+// The till's HTTP client (U-K5b): TillApi over the local server on 127.0.0.1, same origin only.
+// Every mutating call carries ONE Idempotency-Key; when the response is lost (fetch rejects: the
+// request may or may not have reached the server) the call is re-sent with the SAME key, so the server
+// answers the retry from its cache and never journals a second sale.line_added (U-K3a review nit 6).
+// A rejected promise always carries an ApiErrorDto: the server's own { code, messageDa }, or a generic
+// Danish one. Nothing here can name an employee, a card number, or a post-sale action (D-107).
+import type { ApiErrorDto, FinaliseDto, OrderDto, TenderDto, TillApi, TillViewDto } from '../../../shared/api';
+import { COPY } from '../copy';
+
+const RETRIES = 2;
+const NETWORK: ApiErrorDto = { code: 'NETWORK', messageDa: COPY.genericError };
+
+function key(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+const isApiError = (v: unknown): v is ApiErrorDto =>
+  typeof v === 'object' && v !== null && typeof (v as ApiErrorDto).code === 'string' && typeof (v as ApiErrorDto).messageDa === 'string';
+
+export function createHttpTillApi(fetchImpl: typeof fetch = (...a) => fetch(...a)): TillApi {
+  async function send<T>(path: string, init: RequestInit): Promise<T> {
+    let res: Response | undefined;
+    for (let attempt = 0; res === undefined; attempt++) {
+      try {
+        res = await fetchImpl(path, { ...init, credentials: 'same-origin', cache: 'no-store' });
+      } catch {
+        if (attempt >= RETRIES) throw NETWORK; // the same key went out each time
+      }
+    }
+    const body: unknown = await res.json().catch(() => undefined);
+    if (res.ok) return body as T;
+    throw isApiError(body) ? { code: body.code, messageDa: body.messageDa } : NETWORK;
+  }
+  const get = <T,>(path: string) => send<T>(path, { method: 'GET' });
+  const post = <T,>(path: string, body: unknown = {}) =>
+    send<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key() }, body: JSON.stringify(body) });
+  const line = (id: string) => `/api/order/lines/${encodeURIComponent(id)}`;
+
+  return {
+    view: () => get<TillViewDto>('/api/view'),
+    order: () => get<OrderDto>('/api/order'),
+    addLine: (req) => post<OrderDto>('/api/order/lines', req),
+    updateLine: (id, change) => post<OrderDto>(`${line(id)}/update`, change),
+    removeLine: (id) => post<OrderDto>(`${line(id)}/remove`),
+    clear: () => post<OrderDto>('/api/order/clear'),
+    finalise: (tender: TenderDto) => post<FinaliseDto>('/api/order/finalise', tender),
+    next: () => post<OrderDto>('/api/order/next'),
+  };
+}

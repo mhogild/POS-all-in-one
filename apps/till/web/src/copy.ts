@@ -50,6 +50,7 @@ export const COPY = {
   toastFinalisedGrid: 'Salget er afsluttet. Tryk “Næste ordre” for at starte en ny.',
   toastLockedLine: (nr: string) => `Salg nr. ${nr} er registreret og kan ikke ændres.`,
   receipt: 'Kvittering', // (till)
+  recordedNoReceipt: 'Salget er registreret — kvittering ikke tilgængelig — tryk Næste ordre', // D-434 (B)
 
   loading: 'Henter menuen …', // (till)
   loadFailed: 'Menuen kunne ikke hentes.', // (till)

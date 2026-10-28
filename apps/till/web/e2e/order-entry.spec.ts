@@ -1,9 +1,9 @@
-// AC-12 (order-entry half), B against the in-browser fake, at 1180 × 820 and 1024 × 768:
+// AC-12 (order-entry half), B against the REAL till server (U-K5b re-run), at 1180 × 820 and 1024 × 768:
 // no tile label breaks mid-word, a tap blocked by the open sheet gives visible feedback, targets
 // >= 44 px, no page scroll, axe 0 violations. Checks adapted from apps/checkout-proto/e2e (D-408).
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { BASE_URL } from '../playwright.config';
+import { resetRegister, watch } from './support';
 
 const VIEWPORTS = [
   { width: 1180, height: 820 },
@@ -11,12 +11,10 @@ const VIEWPORTS = [
 ] as const;
 
 async function open(page: Page) {
-  const problems: string[] = [];
-  page.on('console', (m) => m.type() === 'error' && problems.push(`console: ${m.text()}`));
-  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
-  page.on('request', (r) => !r.url().startsWith(BASE_URL) && !r.url().startsWith('data:') && problems.push(`request: ${r.url()}`));
+  const problems = watch(page);
   await page.goto('/');
   await expect(page.getByTestId('tile').first()).toBeVisible();
+  await resetRegister(page);
   return problems;
 }
 

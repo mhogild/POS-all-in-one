@@ -1,0 +1,268 @@
+/**
+ * The till's local HTTP server — item 4, U-K5b. ⛔ S-1 surface: the first place sale writes are
+ * reachable over HTTP. Approved by the human ONLY under the S-1-A conditions (D-421, D-168):
+ *
+ *   * it binds `LISTEN_HOST`, a literal `127.0.0.1` that no variable, flag or config can change (only
+ *     the port can), and `listen` asserts the bound address;
+ *   * `guard()` — IMPORTED from the catalogue admin, never copied (D-417) — runs first on every request:
+ *     a loopback `Host` only, and a same-origin `Origin` on every write;
+ *   * `SECURITY_HEADERS` (strict CSP, nosniff, same-origin referrer, no CORS ever) on every response;
+ *   * the route table is the sale endpoints only — no correction, void, refund or discount (D-107);
+ *   * the data is `bootTill()`'s in-memory PGlite and its throwaway in-memory dev key (U-K5a, 1–9);
+ *   * it is never deployed or tunnelled. Widening ANY of this (LAN, another address, a stored DB) is a
+ *     new S-1 question for the human, not a change to make here.
+ *
+ * Per request, in order: guard (403) → static file or route (404/405) → for a POST: `Content-Type:
+ * application/json` (415), an `Idempotency-Key` (400), a body of at most 16 KiB (413), valid JSON (400)
+ * → the idempotency cache → the handler → JSON.
+ *
+ * IDEMPOTENCY (U-K3a review nit 6). The web client sends one key per mutating call and re-sends the
+ * same key when it retries after a lost response. The first request's outcome is kept (bounded, in
+ * memory) and a retry with that key gets the same answer without calling the service again, so a lost
+ * response can never journal a second `sale.line_added`. The same key with a different body is 409.
+ *
+ * ERRORS (D-436 (3)). A `CheckoutError` answers with its own code and Danish text. EVERYTHING else —
+ * a signing error, a DB error, a bug — answers with one generic `{ code: 'INTERNAL', messageDa }`: no
+ * message, no cause, no stack, no id. The log line names only the error's class, never its message, so
+ * nothing key-related (and no request body) is ever logged.
+ */
+import { createHash } from 'node:crypto';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { Duplex } from 'node:stream';
+
+import { CheckoutError, type CheckoutErrorCode } from '../../../src/checkout/errors';
+import { guard } from '../../catalogue-admin/guard';
+import type { ApiErrorDto } from '../shared/api';
+import { bootTill, type TillInstance } from './boot';
+import { SECURITY_HEADERS } from './headers';
+import { matchRoutes, RequestError, ROUTES } from './routes';
+import { loadSite, type StaticSite } from './static';
+
+/** S-1-A (D-421). A literal, never computed, never read from the environment. */
+export const LISTEN_HOST = '127.0.0.1';
+export const BODY_MAX_BYTES = 16 * 1024;
+export const IDEMPOTENCY_MAX = 256;
+export const HEADERS_TIMEOUT_MS = 10_000;
+export const REQUEST_TIMEOUT_MS = 30_000;
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9-]{16,64}$/;
+const JSON_TYPE = 'application/json; charset=utf-8';
+
+const DA: Readonly<Record<string, string>> = {
+  BAD_REQUEST: 'Forespørgslen kunne ikke læses.',
+  FORBIDDEN: 'Adgang nægtet.',
+  NOT_FOUND: 'Findes ikke.',
+  METHOD_NOT_ALLOWED: 'Den handling er ikke tilladt her.',
+  IDEMPOTENCY_KEY_REUSED: 'Forespørgslen kunne ikke gentages. Prøv igen.',
+  PAYLOAD_TOO_LARGE: 'Forespørgslen er for stor.',
+  UNSUPPORTED_MEDIA_TYPE: 'Forespørgslen har et format, der ikke understøttes.',
+  INTERNAL: 'Der skete en fejl. Prøv igen.',
+};
+
+/** HTTP status per CheckoutError code: a refusal of the request (400), a missing line (404), or the order's state (409). */
+const CHECKOUT_STATUS: Readonly<Partial<Record<CheckoutErrorCode, number>>> = {
+  UNKNOWN_ORDER_LINE: 404,
+  EMPTY_ORDER: 409, ORDER_LOCKED: 409, ORDER_NOT_FINALISED: 409,
+  TENANT_MISMATCH: 409, RECEIPT_MISSING: 409, FINALISE_REFUSED: 409,
+};
+
+interface Reply { readonly status: number; readonly body: unknown; readonly headers?: Readonly<Record<string, string>> }
+const fail = (status: number, code: string, headers?: Record<string, string>): Reply =>
+  ({ status, body: { code, messageDa: DA[code] ?? DA['INTERNAL']! } satisfies ApiErrorDto, ...(headers ? { headers } : {}) });
+
+/** D-436 (3): the one place an error leaves the process. Only a CheckoutError's own code and Danish text get out. */
+export function toErrorReply(error: unknown): Reply {
+  if (error instanceof RequestError) return fail(error.status, error.code);
+  if (error instanceof CheckoutError) {
+    return { status: CHECKOUT_STATUS[error.code] ?? 400, body: { code: error.code, messageDa: error.messageDa } satisfies ApiErrorDto };
+  }
+  const name = error instanceof Error && /^[A-Za-z]{1,64}$/.test(error.name) ? error.name : 'unknown';
+  console.error(`till-server: internal error (${name})`); // the class only: never a message, cause, stack or body
+  return fail(500, 'INTERNAL');
+}
+
+/** The request still has body bytes to come (a refusal must close the socket rather than drain them). */
+function bodyPending(req: IncomingMessage): boolean {
+  if (req.complete) return false;
+  const length = req.headers['content-length'];
+  return req.headers['transfer-encoding'] !== undefined || (length !== undefined && length !== '0');
+}
+
+function write(req: IncomingMessage, res: ServerResponse, status: number, headers: Readonly<Record<string, string>>, body: Buffer): void {
+  const close: Record<string, string> = bodyPending(req) ? { Connection: 'close' } : {};
+  res.writeHead(status, { ...SECURITY_HEADERS, ...headers, ...close, 'Content-Length': String(body.length) });
+  res.end(req.method === 'HEAD' ? undefined : body);
+}
+function reply(req: IncomingMessage, res: ServerResponse, r: Reply): void {
+  write(req, res, r.status, { 'Content-Type': JSON_TYPE, ...r.headers }, Buffer.from(JSON.stringify(r.body), 'utf8'));
+}
+
+/** At most BODY_MAX_BYTES, as text; `null` when it is larger. */
+function readBody(req: IncomingMessage): Promise<string | null> {
+  const declared = Number(req.headers['content-length'] ?? '0');
+  if (declared > BODY_MAX_BYTES) return Promise.resolve(null);
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > BODY_MAX_BYTES) {
+        req.removeAllListeners('data');
+        resolve(null);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+function isJson(req: IncomingMessage): boolean {
+  const type = req.headers['content-type'];
+  return type !== undefined && /^application\/json\s*(;\s*charset=utf-8\s*)?$/i.test(type);
+}
+
+/**
+ * One answer per idempotency key, first come; bounded. Only SETTLED entries are evicted (oldest first), so
+ * a retry can always join a request still in flight. (The service is serialised, so in-flight entries
+ * are few; the map can exceed the bound only while more than IDEMPOTENCY_MAX requests are in flight.)
+ */
+class IdempotencyCache {
+  private readonly entries = new Map<string, { fingerprint: string; reply: Promise<Reply>; settled: boolean }>();
+  run(key: string, fingerprint: string, fn: () => Promise<Reply>): Promise<Reply> {
+    const seen = this.entries.get(key);
+    if (seen !== undefined) return seen.fingerprint === fingerprint ? seen.reply : Promise.resolve(fail(409, 'IDEMPOTENCY_KEY_REUSED'));
+    const entry = { fingerprint, reply: fn(), settled: false };
+    this.entries.set(key, entry);
+    void entry.reply.finally(() => {
+      entry.settled = true;
+      this.evict();
+    });
+    return entry.reply;
+  }
+  private evict(): void {
+    for (const [k, e] of this.entries) {
+      if (this.entries.size <= IDEMPOTENCY_MAX) return;
+      if (e.settled) this.entries.delete(k);
+    }
+  }
+}
+
+async function handle(till: TillInstance, site: StaticSite, cache: IdempotencyCache, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const method = req.method ?? '';
+  if (!guard({ method, host: req.headers.host, origin: req.headers.origin, port: req.socket.localPort ?? 0 }).ok) {
+    reply(req, res, fail(403, 'FORBIDDEN'));
+    return;
+  }
+  const raw = req.url ?? '';
+  const path = raw.includes('?') ? raw.slice(0, raw.indexOf('?')) : raw;
+  const lookup = method === 'HEAD' ? 'GET' : method;
+
+  const file = lookup === 'GET' ? site.get(path) : undefined;
+  if (file !== undefined) {
+    write(req, res, 200, { 'Content-Type': file.contentType }, file.body);
+    return;
+  }
+  const candidates = matchRoutes(path);
+  const hit = candidates.find((c) => c.route.method === lookup);
+  if (hit === undefined) {
+    const allow = [...new Set(candidates.flatMap((c) => (c.route.method === 'GET' ? ['GET', 'HEAD'] : [c.route.method])))];
+    reply(req, res, allow.length === 0 ? fail(404, 'NOT_FOUND') : fail(405, 'METHOD_NOT_ALLOWED', { Allow: allow.join(', ') }));
+    return;
+  }
+  const run = (body: unknown): Promise<Reply> =>
+    hit.route.handler({ service: till.service, params: hit.params, body }).then((b) => ({ status: 200, body: b }), toErrorReply);
+
+  if (hit.route.method === 'GET') {
+    reply(req, res, await run(undefined));
+    return;
+  }
+  if (!isJson(req)) return reply(req, res, fail(415, 'UNSUPPORTED_MEDIA_TYPE'));
+  const key = req.headers['idempotency-key'];
+  if (typeof key !== 'string' || !IDEMPOTENCY_KEY.test(key)) return reply(req, res, fail(400, 'BAD_REQUEST'));
+  const text = await readBody(req);
+  if (text === null) return reply(req, res, fail(413, 'PAYLOAD_TOO_LARGE'));
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return reply(req, res, fail(400, 'BAD_REQUEST'));
+  }
+  const fingerprint = createHash('sha256').update(`${hit.route.method} ${path}\n${text}`).digest('hex');
+  reply(req, res, await cache.run(key, fingerprint, () => run(body)));
+}
+
+/** A request Node could not parse: one minimal answer with the security headers, then the socket goes. */
+function onClientError(error: Error & { code?: string }, socket: Duplex): void {
+  const inFlight = (socket as Duplex & { _httpMessage?: unknown })._httpMessage;
+  if (error.code === 'ECONNRESET' || !socket.writable || (inFlight !== undefined && inFlight !== null)) {
+    socket.destroy();
+    return;
+  }
+  const status = error.code === 'HPE_HEADER_OVERFLOW' ? '431 Request Header Fields Too Large'
+    : error.code === 'ERR_HTTP_REQUEST_TIMEOUT' ? '408 Request Timeout' : '400 Bad Request';
+  const lines = [`HTTP/1.1 ${status}`, ...Object.entries(SECURITY_HEADERS).map(([n, v]) => `${n}: ${v}`), 'Content-Length: 0', 'Connection: close', '', ''];
+  socket.end(lines.join('\r\n'), () => socket.destroy());
+}
+
+/** The server over a booted till. Exported for tests; `startTill` is the only production caller. */
+export function createTillServer(till: TillInstance, site: StaticSite): Server {
+  const cache = new IdempotencyCache();
+  const server = createServer((req, res) => {
+    handle(till, site, cache, req, res).catch((error: unknown) => {
+      if (res.headersSent) res.destroy();
+      else reply(req, res, toErrorReply(error));
+    });
+  });
+  server.on('clientError', onClientError);
+  server.headersTimeout = HEADERS_TIMEOUT_MS;
+  server.requestTimeout = REQUEST_TIMEOUT_MS;
+  return server;
+}
+
+/** Listens on `LISTEN_HOST` and nothing else; refuses to run if bound anywhere else. Port 0 = any free port. */
+export function listen(server: Server, port: number): Promise<{ port: number }> {
+  return new Promise((resolve, reject) => {
+    const failed = (error: Error): void => reject(error);
+    server.once('error', failed);
+    server.listen(port, LISTEN_HOST, () => {
+      server.off('error', failed);
+      const address = server.address();
+      if (address === null || typeof address === 'string' || address.address !== LISTEN_HOST) {
+        server.close();
+        reject(new Error(`till: expected to be bound to ${LISTEN_HOST}, got ${JSON.stringify(address)}`));
+        return;
+      }
+      resolve({ port: address.port });
+    });
+  });
+}
+
+export interface RunningTill { readonly port: number; readonly till: TillInstance; close(): Promise<void> }
+
+/** The dev path (D-437 (10)): the in-memory dev boot, the built web app, 127.0.0.1. Nothing else; no production entry may reuse it. */
+export async function startTill(port: number): Promise<RunningTill> {
+  const site = loadSite();
+  const till = await bootTill();
+  const server = createTillServer(till, site);
+  try {
+    const bound = await listen(server, port);
+    return {
+      port: bound.port,
+      till,
+      close: async () => {
+        await new Promise<void>((resolve) => {
+          server.close(() => resolve());
+          server.closeAllConnections();
+        });
+        await till.close();
+      },
+    };
+  } catch (error) {
+    await till.close();
+    throw error;
+  }
+}
+
+/** For review and tests: every method + path the server answers. */
+export const ROUTE_TABLE: readonly string[] = Object.freeze(['GET /', 'GET /assets/*', ...ROUTES.map((r) => `${r.method} ${r.path}`)]);

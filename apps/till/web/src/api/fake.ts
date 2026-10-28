@@ -7,45 +7,15 @@
 import type { TillView } from '../../../../../src/catalogue/types';
 import { CheckoutError } from '../../../../../src/checkout/errors';
 import { uuidv7 } from '../../../../../src/checkout/ids';
-import { cashPort, manualCardPort, parseTenderRequest, type TenderLeg, type TenderRequest, type TenderResult } from '../../../../../src/checkout/payment';
+import { cashPort, manualCardPort, type TenderLeg, type TenderResult } from '../../../../../src/checkout/payment';
 import { applyChange, orderTotals, snapshotLine, toFinaliseLines } from '../../../../../src/checkout/pricing';
 import type { EventId } from '../../../../../src/contract/types';
 import type { OrderLine } from '../../../../../src/checkout/types';
-import type { ApiErrorDto, FinaliseDto, OrderDto, OrderLineDto, SaleDto, TenderDto, TillApi, TillViewDto } from '../../../shared/api';
+import type { ApiErrorDto, FinaliseDto, OrderDto, SaleDto, TenderDto, TillApi } from '../../../shared/api';
+import { toLineDto, toTenderRequest, toViewDto } from '../../../shared/dto';
 import { COPY } from '../copy';
 import { SEED_SELLER } from './fixture';
 import { renderFakeReceipt } from './receipt';
-
-/** JSON-safe view: bigints as base-10 text, and a tax rule reduced to its label. */
-export function toViewDto(view: TillView): TillViewDto {
-  return JSON.parse(JSON.stringify(view, (key, value: unknown) => {
-    if (typeof value === 'bigint') return value.toString();
-    if (key === 'taxRule') return { label: (value as { label: string }).label };
-    return value;
-  })) as TillViewDto;
-}
-
-function toLineDto(line: OrderLine): OrderLineDto {
-  // One order line = its variant journal line plus one per option (D-160), priced exactly as at
-  // finalisation. lineTotalIncl is the whole order line, so Σ lineTotalIncl = the order total.
-  const [main, ...opts] = toFinaliseLines([line]);
-  const total = [main, ...opts].reduce((sum, l) => sum + (l?.lineAmntInMinor ?? 0n), 0n);
-  return {
-    orderLineId: line.orderLineId,
-    productId: line.productId,
-    variantId: line.variantId,
-    optionIds: line.options.map((o) => o.optionId),
-    quantity: line.quantity,
-    description: line.description,
-    unitPriceIncl: line.unitPriceInclMinor.toString(),
-    lineTotalIncl: total.toString(),
-    options: line.options.map((o, i) => ({
-      optionId: o.optionId,
-      description: o.description,
-      lineTotalIncl: (opts[i]?.lineAmntInMinor ?? 0n).toString(),
-    })),
-  };
-}
 
 const GENERIC: ApiErrorDto = { code: 'INTERNAL', messageDa: COPY.genericError };
 
@@ -55,18 +25,6 @@ function toApiError(err: unknown): ApiErrorDto {
     return { code: err.code, messageDa: err.messageDa };
   }
   return GENERIC; // never a stack or a developer detail
-}
-
-const ORE = /^(0|[1-9][0-9]*)$/;
-/** TenderDto -> U-K2's strict parse: `given` (øre text) becomes `givenMinor`; any other key is refused there. */
-function toTenderRequest(t: TenderDto): TenderRequest {
-  const { given, ...rest } = t as Record<string, unknown>;
-  const req: Record<string, unknown> = { ...rest };
-  if (given !== undefined) {
-    if (typeof given !== 'string' || !ORE.test(given)) throw new CheckoutError('INVALID_TENDER', 'Betalingen kunne ikke gennemføres.', 'given is not øre text');
-    req['givenMinor'] = BigInt(given);
-  }
-  return parseTenderRequest(req);
 }
 
 export interface FakeOptions {

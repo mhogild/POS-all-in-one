@@ -1,6 +1,6 @@
 // @vitest-environment node
-// D-429: the fixture seam (window.__TILL_FIXTURE__) exists only in a build made with
-// VITE_TILL_TEST_SEAM=1. The default build must carry no trace of it; the seam build proves the probe works.
+// D-429 / U-K5b: the fixture seam (window.__TILL_FIXTURE__) and the in-browser fake are deleted from the
+// production path. The build talks to the local server over HTTP and carries a manifest for its allow-list.
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,27 +16,22 @@ function files(dir: string): string[] {
   return readdirSync(dir).flatMap((f) => (statSync(join(dir, f)).isDirectory() ? files(join(dir, f)) : [join(dir, f)]));
 }
 
-async function builtText(seam: boolean): Promise<string> {
+async function builtFiles(): Promise<{ text: string; dir: string }> {
   const outDir = mkdtempSync(join(tmpdir(), 'till-build-'));
   dirs.push(outDir);
-  const saved = process.env['VITE_TILL_TEST_SEAM'];
-  if (seam) process.env['VITE_TILL_TEST_SEAM'] = '1';
-  else delete process.env['VITE_TILL_TEST_SEAM'];
-  try {
-    await build({ root: ROOT, configFile: join(ROOT, 'vite.config.ts'), logLevel: 'silent', build: { outDir, emptyOutDir: true } });
-  } finally {
-    if (saved === undefined) delete process.env['VITE_TILL_TEST_SEAM'];
-    else process.env['VITE_TILL_TEST_SEAM'] = saved;
-  }
-  return files(outDir).map((f) => readFileSync(f, 'utf8')).join('\n');
+  await build({ root: ROOT, configFile: join(ROOT, 'vite.config.ts'), logLevel: 'silent', build: { outDir, emptyOutDir: true } });
+  return { text: files(outDir).map((f) => readFileSync(f, 'utf8')).join('\n'), dir: outDir };
 }
 
-describe('build (D-429)', () => {
-  it('the default build does not contain the fixture seam', async () => {
-    expect(await builtText(false)).not.toContain('__TILL_FIXTURE__');
-  }, 120_000);
-
-  it('the e2e build does (so the probe above can see it)', async () => {
-    expect(await builtText(true)).toContain('__TILL_FIXTURE__');
+describe('build (D-429, U-K5b)', () => {
+  it('the production build carries neither the fixture seam nor the in-browser fake; it talks HTTP; it has a manifest', async () => {
+    const { text, dir } = await builtFiles();
+    expect(text).not.toContain('__TILL_FIXTURE__');
+    expect(text).not.toContain('VITE_TILL_TEST_SEAM');
+    expect(text).not.toContain('testkasse - ikke signeret'); // the fake receipt's marker (receipt.ts)
+    expect(text).not.toContain('TEST-FIXTURE');
+    expect(text).toContain('/api/order/finalise');
+    expect(text).toContain('Idempotency-Key');
+    expect(files(dir).some((f) => f.endsWith(join('.vite', 'manifest.json')))).toBe(true);
   }, 120_000);
 });

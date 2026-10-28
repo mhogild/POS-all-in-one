@@ -1042,3 +1042,11 @@ button.tile:active {
   user-select: text;
   -webkit-user-select: text;
 }
+
+/* D-432 polish (U-K5b): "Næste ordre" during its 700 ms arming window is the primary button at reduced
+   emphasis, not the generic grey disabled look, so it reads as "about to be ready", not "unavailable". */
+.btn.primary.xl.arming[aria-disabled='true'] {
+  background: var(--primary);
+  color: #fff;
+  opacity: 0.55;
+}

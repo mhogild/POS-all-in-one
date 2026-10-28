@@ -1,28 +1,22 @@
-// AC-12 (tender and locked half), AC-6 UI half (F4), D-402/D-403 cash, against the in-browser fake, at
-// 1180 × 820 and 1024 × 768: no tender preselected, cash rounding + change, card approve/decline, the
+// AC-12 (tender and locked half), AC-6 UI half (F4), D-403 cash, against the REAL till server (U-K5b), at
+// 1180 × 820 and 1024 × 768: no tender preselected, cash change (the seed has whole-kroner prices, so cash
+// rounding is proven in jsdom and the service tests, not here), card approve/decline, the
 // locked state until "Næste ordre", the receipt, axe 0, no page scroll, targets >= 44 px.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { BASE_URL } from '../playwright.config';
-import { TEST_VIEW } from '../tests/view';
+import { resetRegister, saleNr, watch } from './support';
 
 const VIEWPORTS = [
   { width: 1180, height: 820 },
   { width: 1024, height: 768 },
 ] as const;
 
-async function open(page: Page, vp: { width: number; height: number }, fixture = false) {
-  const problems: string[] = [];
-  page.on('console', (m) => m.type() === 'error' && problems.push(`console: ${m.text()}`));
-  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
-  page.on('request', (r) => !r.url().startsWith(BASE_URL) && !r.url().startsWith('data:') && problems.push(`request: ${r.url()}`));
+async function open(page: Page, vp: { width: number; height: number }) {
+  const problems = watch(page);
   await page.setViewportSize(vp);
-  if (fixture) {
-    const json = JSON.parse(JSON.stringify(TEST_VIEW, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v)));
-    await page.addInitScript((view) => ((window as { __TILL_FIXTURE__?: unknown }).__TILL_FIXTURE__ = view), json);
-  }
   await page.goto('/');
   await expect(page.getByTestId('tile').first()).toBeVisible();
+  await resetRegister(page);
   return problems;
 }
 
@@ -42,35 +36,35 @@ async function checks(page: Page, state: string) {
 const tile = (page: Page, name: string) => page.getByTestId('tile').filter({ hasText: name }).first();
 
 for (const vp of VIEWPORTS) {
-  test(`cash: rounding, change, the locked state and the receipt @ ${vp.width}x${vp.height}`, async ({ page }) => {
-    const problems = await open(page, vp, true);
-    await tile(page, 'Kage').click();
+  test(`cash: change, the locked state and the receipt @ ${vp.width}x${vp.height}`, async ({ page }) => {
+    const problems = await open(page, vp);
+    await page.locator('.tab', { hasText: 'Kage' }).click();
+    await tile(page, 'Cookie').click();
     await expect(page.getByTestId('commit')).toHaveText('Vælg betaling');
     await expect(page.getByTestId('commit')).toHaveAttribute('aria-disabled', 'true');
     await expect(page.locator('.tender[aria-pressed="true"]')).toHaveCount(0); // D-a11
     await page.getByTestId('tender-cash').click();
-    await expect(page.getByTestId('payable')).toHaveText('27,00 kr');
-    await expect(page.getByTestId('cash-panel')).toContainText('Afrunding');
+    await expect(page.getByTestId('payable')).toHaveText('22,00 kr');
     await page.getByTestId('cash-given').fill('50');
-    await expect(page.getByTestId('commit')).toHaveText('Afslut salg · 27,00 kr');
+    await expect(page.getByTestId('commit')).toHaveText('Afslut salg · 22,00 kr');
     await checks(page, 'cash panel');
     await page.screenshot({ path: `e2e-screens/cash-${vp.width}.png` });
     await page.getByTestId('commit').click();
 
-    await expect(page.getByTestId('final-head')).toContainText('Salg nr. 1');
-    await expect(page.getByTestId('change')).toHaveText('23,00 kr');
+    const nr = await saleNr(page);
+    await expect(page.getByTestId('change')).toHaveText('28,00 kr');
     const receipt = (await page.getByTestId('receipt').textContent()) ?? '';
-    expect(receipt).toMatch(/Kontant \(CASH\) +27,00/);
-    expect(receipt).toMatch(/Afrunding \(CASH_ROUNDING\) +0,25/);
+    expect(receipt).toMatch(/Kontant \(CASH\) +22,00/);
+    expect(receipt).not.toContain('CASH_ROUNDING');
     expect(receipt).not.toContain('50,00');
     const fits = await page.getByTestId('receipt').evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
     expect(fits, 'the 40-column receipt fits its column').toBe(true);
 
     // D-a12: nothing changes until "Næste ordre"; each blocked tap says why.
-    await tile(page, 'Cola').click({ force: true });
+    await tile(page, 'Brownie').click({ force: true });
     await expect(page.locator('.toast')).toHaveText('Salget er afsluttet. Tryk “Næste ordre” for at starte en ny.');
     await page.getByTestId('basket-line').click();
-    await expect(page.locator('.toast')).toHaveText('Salg nr. 1 er registreret og kan ikke ændres.');
+    await expect(page.locator('.toast')).toHaveText(`Salg nr. ${nr} er registreret og kan ikke ændres.`);
     await expect(page.getByTestId('basket-line')).toHaveCount(1);
     await expect(page.getByTestId('sheet')).toHaveCount(0);
     const words = await page.evaluate(() => document.body.innerText);
@@ -88,7 +82,7 @@ for (const vp of VIEWPORTS) {
   // touch or mouse, or a second Enter, must not skip the locked state, the change or the receipt (D-a12,
   // D-403), and must not use up a sale number (AC-7).
   test(`a double tap on Afslut keeps the locked state, the change and the receipt @ ${vp.width}x${vp.height}`, async ({ page }) => {
-    const problems = await open(page, vp, true);
+    const problems = await open(page, vp);
     const rounds: { name: string; second(x: number, y: number): Promise<void> }[] = [
       ...[80, 250, 600].map((ms) => ({
         name: `touch ${ms} ms`,
@@ -119,26 +113,30 @@ for (const vp of VIEWPORTS) {
     ];
     let nr = 0;
     for (const round of rounds) {
-      nr += 1;
-      await tile(page, 'Kage').click();
+      await page.locator('.tab', { hasText: 'Kage' }).click();
+    await tile(page, 'Cookie').click();
       await page.getByTestId('tender-cash').click();
       await page.getByTestId('cash-given').fill('50');
-      await expect(page.getByTestId('commit')).toHaveText('Afslut salg · 27,00 kr');
+      await expect(page.getByTestId('commit')).toHaveText('Afslut salg · 22,00 kr');
       const box = (await page.getByTestId('commit').boundingBox())!;
       await round.second(box.x + box.width / 2, box.y + box.height / 2);
       await page.waitForTimeout(900); // past the guard window: whatever the second tap did has happened
-      await expect(page.getByTestId('final-head'), round.name).toContainText(`Salg nr. ${nr}`);
+      await expect(page.getByTestId('final-head'), round.name).toBeVisible();
+      const got = await saleNr(page);
+      if (nr !== 0) expect(got, `${round.name}: one number per sale`).toBe(nr + 1);
+      nr = got;
       await expect(page.getByTestId('locked-msg'), round.name).toBeVisible();
-      await expect(page.getByTestId('change'), round.name).toHaveText('23,00 kr');
+      await expect(page.getByTestId('change'), round.name).toHaveText('28,00 kr');
       await expect(page.getByTestId('receipt'), round.name).toBeVisible();
-      await expect(page.getByTestId('live'), round.name).toHaveText('Registreret — kan ikke ændres. Byttepenge 23,00 kr');
+      await expect(page.getByTestId('live'), round.name).toHaveText('Registreret — kan ikke ændres. Byttepenge 28,00 kr');
       await expect(page.getByTestId('next'), round.name).toBeFocused();
       await page.getByTestId('next').click();
       await expect(page.getByTestId('final-head'), round.name).toHaveCount(0);
       await expect(page.getByTestId('tile').first(), round.name).toBeFocused();
     }
     // One more sale shows each round used exactly one number.
-    await tile(page, 'Kage').click();
+    await page.locator('.tab', { hasText: 'Kage' }).click();
+    await tile(page, 'Cookie').click();
     await page.getByTestId('tender-cash').click();
     await page.getByTestId('cash-exact').click();
     await page.getByTestId('commit').click();
@@ -165,7 +163,7 @@ for (const vp of VIEWPORTS) {
 
     await page.getByTestId('card-approved').check();
     await page.getByTestId('commit').click();
-    await expect(page.getByTestId('final-head')).toContainText('Salg nr. 1'); // the decline used no number
+    await expect(page.getByTestId('final-head')).toBeVisible(); // the decline used no number: service + server tests
     await expect(page.getByTestId('final-block')).toContainText('Betalt: Kort');
     await expect(page.getByTestId('change')).toHaveCount(0);
     await expect(page.getByTestId('receipt')).toContainText('CARD_MANUAL');

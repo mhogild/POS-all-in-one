@@ -31,6 +31,30 @@ export function FinalHead({ sale }: { sale: SaleDto }) {
 // long after it mounts. aria-disabled, not disabled, so focus still lands on it on lock (review 4).
 export const NEXT_GUARD_MS = 700;
 
+/** "Næste ordre", with the NEXT_GUARD_MS arming window (D-432) in its own reduced-emphasis style. */
+function NextButton({ busy, nextRef, onNext }: { busy: boolean; nextRef: RefObject<HTMLButtonElement | null>; onNext(): void }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    const h = window.setTimeout(() => setArmed(true), NEXT_GUARD_MS);
+    return () => window.clearTimeout(h);
+  }, []);
+  const inert = busy || !armed;
+  return (
+    <button type="button" className={`btn primary xl${armed ? '' : ' arming'}`} ref={nextRef} aria-disabled={inert} data-testid="next" onClick={() => !inert && onNext()}>
+      {COPY.nextOrder}
+    </button>
+  );
+}
+
+function ChangeRow({ change }: { change: string | null }) {
+  return change !== null ? (
+    <div className="amount-row">
+      <span>{COPY.change}</span>
+      <span className="num" data-testid="change">{formatKr(change)}</span>
+    </div>
+  ) : null;
+}
+
 export function FinalBlock({ sale, paidWith, busy, nextRef, onNext }: {
   sale: SaleDto;
   paidWith: 'cash' | 'card' | null;
@@ -38,12 +62,6 @@ export function FinalBlock({ sale, paidWith, busy, nextRef, onNext }: {
   nextRef: RefObject<HTMLButtonElement | null>;
   onNext(): void;
 }) {
-  const [armed, setArmed] = useState(false);
-  useEffect(() => {
-    const h = window.setTimeout(() => setArmed(true), NEXT_GUARD_MS);
-    return () => window.clearTimeout(h);
-  }, []);
-  const inert = busy || !armed;
   return (
     <div className="final-block" data-testid="final-block">
       {paidWith ? <p className="paid">{COPY.paidWith(paidWith === 'cash' ? COPY.cash : COPY.card)}</p> : null}
@@ -53,18 +71,32 @@ export function FinalBlock({ sale, paidWith, busy, nextRef, onNext }: {
           <span className="num">−{formatKr(sale.cashRounding)}</span>
         </div>
       ) : null}
-      {sale.change !== null ? (
-        <div className="amount-row">
-          <span>{COPY.change}</span>
-          <span className="num" data-testid="change">{formatKr(sale.change)}</span>
-        </div>
-      ) : null}
+      <ChangeRow change={sale.change} />
       <div className="locked-msg" data-testid="locked-msg">
         <strong>{COPY.lockedTitle}</strong>
       </div>
-      <button type="button" className="btn primary xl" ref={nextRef} aria-disabled={inert} data-testid="next" onClick={() => !inert && onNext()}>
-        {COPY.nextOrder}
-      </button>
+      <NextButton busy={busy} nextRef={nextRef} onNext={onNext} />
+    </div>
+  );
+}
+
+/**
+ * D-434 (B): the journal holds the sale but the till could not show it (RECEIPT_MISSING, or ORDER_LOCKED
+ * when finalising). The change comes from the till's own tender call, so the cashier still sees it.
+ */
+export function RecordedBlock({ change, busy, nextRef, onNext }: {
+  change: string | null;
+  busy: boolean;
+  nextRef: RefObject<HTMLButtonElement | null>;
+  onNext(): void;
+}) {
+  return (
+    <div className="final-block" data-testid="recorded-block">
+      <ChangeRow change={change} />
+      <div className="locked-msg" role="alert" data-testid="recorded-msg">
+        <strong>{COPY.recordedNoReceipt}</strong>
+      </div>
+      <NextButton busy={busy} nextRef={nextRef} onNext={onNext} />
     </div>
   );
 }
