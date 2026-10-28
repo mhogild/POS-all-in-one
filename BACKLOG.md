@@ -110,3 +110,9 @@ also the natural place to make item 5's S-1 tripwire structural (no route may im
 - Focus: a human double tap after the response lands on `locked-msg` and drops focus to body; optional fix: restore focus to `next` on tap of `.final-block`. Spec's "next focused" assumes the second tap beats the response.
 - `server.test.ts:44`: scoped fe80 probe instead of skipping. `server.ts:101`: explicit Content-Length validation. Comment that cached 4xx/5xx replies are replayed per Idempotency-Key. Raw parser-error replies lack Content-Type. Idempotency cache is memory-only. `apps/till/web` tests not in CI.
 - D-439 refers to D-437 which is missing from DECISIONS.md.
+
+## B-X1 (review nits, 2026-10-28)
+- `src/export/xml.ts:129,297`: a `ppu` with >14 integer digits surfaces as a bare TypeError (same as `qnt`/`lineAmnt`); pre-guard as SaftExportError.
+- Gate B (PYTHON_V109 v1.0.9 checker) never run for X-1: needs the Python venv.
+- `basicDesc` is now never absent once any category exists (harmless; relevant when reading gap output).
+- `lane/saft` commit 510f0d9 (U-O2) is not in the repo; origin/lane/saft head is 8a10fa3 — check whether U-O2 content exists under another hash before treating it as lost.
