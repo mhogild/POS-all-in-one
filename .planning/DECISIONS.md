@@ -5800,6 +5800,38 @@ The human is told.
 **Because:** D-213 batching for disjoint units; migration and core-contract units stay alone.
 **Reversal cost:** cheap. **Confidence:** medium-high.
 
+## D-500 · U-A3: operator session tokens — 256-bit CSPRNG, page memory only, looked up by SHA-256 digest; the raw token is never stored
+- **Why:** a digest-keyed Map gives constant-shape lookup and nothing usable if the registry is dumped (AUTH-DESIGN §3, D-472). **Alternative:** `timingSafeEqual` over stored raw tokens. **Reversal cost:** low. **Confidence:** high.
+
+## D-501 · U-A3: sign-in = PIN check (U-A2b's transaction), then one transaction for queued sign-outs + `signed_in`; the session is registered only after commit; ended sessions end in memory first and their events are queued and retried
+- **Why:** fail-closed — a failed journal write can neither create a session nor keep one alive. **Accepted residual:** queued sign-out events are lost on a crash or restart (as all in-memory sessions are). **Alternative:** a single transaction spanning PIN check and sign-in. **Reversal cost:** low. **Confidence:** medium-high.
+
+## D-502 · U-A3: idle is checked lazily (next activity or `sweepOperatorSessions`), timestamped at the idle instant; the idle setting is per company, in memory, and values outside 15–300 s are refused (not clamped)
+- **Gates:** U-A7 must run a sweep timer; exposing the idle setting needs a `staff.manage` gate and a settings table (until then it reverts to 60 s on restart). **S-5 addition:** whether a gap in 13004 log-out events matters for SAF-T completeness. **Reversal cost:** low. **Confidence:** medium.
+
+## D-503 · U-A3: sign-ins are serialised per register; a sign-in racing a deactivation is refused and journalled; `attributionFrom(registry, ctx, expected)` refuses ended, idle, look-alike, other-registry and mismatched contexts; a token presented on the wrong register ends its session (`signed_out` reason `locked`); the test clock lives in the registry factory, not the barrel
+- **Why:** U-A3 review should-fix 1 and nits — a held context must not outlive its session; a leaked token used elsewhere is treated as compromised. **Reversal cost:** low. **Confidence:** high.
+
+## D-504 · U-A3: `role_changed` added to the sign-out reason set (`idle`, `switched`, `locked`, `deactivated`, `role_changed`)
+- **Why:** a role change must end sessions (§3) and the journal must say why; reusing `deactivated` would record a falsehood. Additive to the human-approved §5 payload (D-467), made while 1.17.0 was unmerged — not a §1 stop. **Reversal cost:** low. **Confidence:** high.
+
+## D-505 · U-A4a: the grant brand lives in `src/core` with a one-shot issuer that `src/staff` claims (F-2 pattern); core checks a frozen private snapshot taken at issue, never the grant's own fields
+- **Why:** keeps `src/core` free of `src/staff` imports; a second claimer throws; if staff never loads, nothing can mint (fail-closed). Stated limit (as D-107 #8): guards against a second well-meaning caller, not hostile code in-process. **Reversal cost:** medium. **Confidence:** high.
+
+## D-506 · U-A4a: binding and refusal shape — one `authority-mismatch` code with `field` naming the failed binding; `bind` is `{ correctsTransactionId }` for corrections and `{}` for voids; a grant passed with a plain sale is refused, not ignored; `requestedBy` is checked before the PIN (a dead context costs no attempt); authorise results are `rejected` / `locked` / `not-a-manager`
+- **Reversal cost:** low. **Confidence:** high.
+
+## D-507 · U-A4a: step A-1 runs after I-4, `allocate` and `resolveBody`; the approver is re-read `FOR SHARE`; the approval's `occurred_at` is the grant's `issuedAt`; `authority-grant-already-used` is reachable only by a void race's loser; future-dated grants (`issuedAt > now + 5 s`) are refused
+- **Why:** a correction refused by policy writes nothing; revocation between approve and use wins; `FOR SHARE` is permitted for `pos_app` via its column-level UPDATE on `employee` (`0009`) — **PG17-unproven**; the future-date check closes the review's should-fix 1 (`authoriseActionAt` is module-exported). **Reversal cost:** medium (frozen order). **Confidence:** high.
+
+## D-508 · U-A4a: test grants are minted only through real `signIn` + `authoriseActionAt` (`tests/support/authority.ts`); `src/` has no forging seam, and a source scan keeps the `*At` clock variants confined to their own modules
+- **Reversal cost:** none. **Confidence:** high.
+
+## D-509 · U-A4 split: U-A4a = grant + core gate + A-1; U-A4b = combined-request service path, approval-token registry, `findRecordedTransaction`, and the correction-has-approval cross-check (§5). Until U-A4b, a retry after a server restart needs a new grant
+- **Gate (D-478):** U-A4a must not merge before U-A5 (role changes gated) — enforced by the merge queue, not code. **Reversal cost:** none. **Confidence:** high.
+
+## D-510 · S-U2: the lane lead edits lane checkout's `src/checkout/service.ts` to refuse a null employee (`FINALISE_REFUSED`) before `assertTenancy`/`tender`, and checkout's test fixture attributes the employee `migratedDb` already seeds
+- **Why:** main's U-K3b calls `finaliseSale` with a nullable `employeeId`, which S-U2 makes a type error; refusing before tender means no money moves; no employee is ever defaulted. A cross-lane edit (R-7) made because S-U2 cannot integrate otherwise — relayed to checkout via the driver. Checkout's own unfiltered tenancy check is left to them (relayed). **Reversal cost:** low. **Confidence:** high.
 ## D-238 · staff U-A2a + U-A2b integrate alone as migration `0010`, contract 1.17.0
 **Date:** 2026-10-12 · **Phase:** integration (R-5, R-2, R-4a) · **Source:** staff READY entries
 **Decided:** Integrate `lane/staff-ua2` @ `15869f9` (U-A2a: `employee_credential`, four auth journal event types, their SAF-T

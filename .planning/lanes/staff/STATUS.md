@@ -1,6 +1,6 @@
 # Lane `staff` — STATUS
 
-**Lane:** item 5, staff & authority · **Branch:** `lane/staff` · **D-range:** D-450…D-499 (used through **D-498**; **only D-499 left — driver: please assign a second range**) · **main last merged:** `66f48b5`
+**Lane:** item 5, staff & authority · **Branch:** `lane/staff` · **D-range:** D-450…D-499 (exhausted) · **second range D-500…D-549** (used through D-510) · **main last merged:** `66f48b5`
 
 ## Now — resume here after restart
 1. ~~S-U2~~ READY (below). Old note: **S-U2** (sale attribution, `lane/staff-u2`) — built by its coder at `247d6b2` (full suite green there). The
@@ -34,7 +34,7 @@
 - **S-U1a employee master data — merged to main as migration `0009`, contract 1.15.0 (`b98f353`, D-232).**
   PG17-unproven (D-224). D-485…D-488.
 
-## Pending decisions — to be logged the moment a new D-range arrives (U-A3 cannot go READY before)
+## Decisions formerly pending — now logged as D-500…D-509 (U-A3 → READY)
 **U-A3 gate state** (`lane/staff-ua3` head **`34fd404`**, stacked on U-A2b `00f477a`, no migration, a "U-A3"
 paragraph under CONTRACT 1.17.0):
 - Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS on code**. Nit deferred: no test for the
@@ -44,7 +44,7 @@ paragraph under CONTRACT 1.17.0):
   columns).
 - Local: `session.test.ts` 20/20 in 65 s run alone by the lane lead; typecheck clean. The reviewer's one slow run
   with 2 failures was memory thrash. `tests/staff` 65/65 (coder). PG17-unproven.
-- **Only missing piece: decision IDs.** It goes READY the moment (a)–(j) below are logged.
+- Decisions logged: **D-500…D-504**. **U-A3 is READY TO MERGE** (stacked on U-A2b; integrate after it).
 
 U-A3 (`lane/staff-ua3`) judgement calls, accepted by the lane lead and checked by review:
 - (a) tokens are looked up in a Map keyed by SHA-256(token); the raw token is never stored
@@ -86,9 +86,16 @@ lead and still to be reviewed:
 combined-request service path; the approval-token registry; `findRecordedTransaction`.
 
 ## READY TO MERGE
+- **U-A3 — operator sessions on a shared tablet** (`src/staff/session.ts`, barrel; `tests/staff/session.test.ts`; a "U-A3"
+  paragraph under CONTRACT 1.17.0, no extra bump, no migration). Branch `lane/staff-ua3`, head **`34fd404`**,
+  **stacked on U-A2b — integrate after it** (it will need U-A2b's merged head merged in; I'll do that once U-A2a/b land).
+  Review PASS-WITH-FIXES → fix pass PASS; **VERIFIED on PGlite**; decisions D-500…D-504. PG17-unproven. No route
+  (D-499 h: the §2.2 throttle gates any exposure of sign-in).
 - **U-A2b — `verifyEmployeePin` with escalating locks + lock/unlock events** (`src/staff/pin-attempts.ts`, a small
   `pin.ts` addition, barrel; `tests/staff/pin-attempts.test.ts`; a "U-A2b" paragraph under the 1.17.0 CONTRACT entry,
-  **no extra bump**, no migration). Branch `lane/staff-ua2b`, head **`00f477a`**. **Stacked on U-A2a**
+  **no extra bump**, no migration). Branch `lane/staff-ua2b`, head **`63e47c9`** (merges U-A2a
+  `b2dea2a`; the lane lead resolved a `src/staff/index.ts` barrel conflict as the union of both export blocks, short
+  review **PASS**; `pin-attempts` 14/14 + typecheck clean after it). **Stacked on U-A2a**
   (`lane/staff-ua2` `15869f9`) — **integrate after U-A2a, or together with it.** Decisions: D-471, D-482, D-496, D-499.
   - Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS** (`now` is server-owned — exported functions take
     no clock; the decisions logged as D-499; the concurrency claim cited: PG leg = `pg.Pool`).
@@ -103,8 +110,9 @@ combined-request service path; the approval-token registry; `findRecordedTransac
     until it is. `clearLock` is not exported until U-A5.
 - **U-A2a — `employee_credential` table + 4 auth journal event types + SAF-T mapping** (migration **`0010`**, contract
   **1.17.0** — both numbered at merge; S-U2 also writes 1.17.0, so whichever integrates second renumbers. **Touches
-  migrations + contract → integrates alone.**) Branch `lane/staff-ua2`, head **`15869f9`** (includes `origin/main`
-  `17ac581`). Decisions on `lane/staff`: D-467…D-479, D-493, D-494, D-496…D-498.
+  migrations + contract → integrates alone.**) Branch `lane/staff-ua2`, head **`b2dea2a`** (includes `origin/main` **`61beeb2`**; the merge was clean.
+  Batch-7 touched only checkout/till and S-U1b's `src/staff` files, none of which U-A2a calls, so the verify pass
+  carries over). Decisions on `lane/staff`: D-467…D-479, D-493, D-494, D-496…D-498.
   - **Outside the lane's own files:** `src/export/mapping-defaults.ts` (lane saft's, six lines, D-494).
   - Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS** (full-structure regex CHECK on
     `pin_credential`; column-level UPDATE excluding `employee_id`/`company_id`; header comment). Residual, stated
@@ -119,9 +127,15 @@ combined-request service path; the approval-token registry; `findRecordedTransac
     migrate 29, assemble 91, contract 24, field-contract 75, typecheck clean. **PG17-unproven:** the pos_app
     grants block (skipped on PGlite) and the D-464 guard. One unexplained run: `tests/core/finalise.test.ts` had
     2 timeouts right after `tests/db` under memory pressure, and passed 20/20 alone (the diff doesn't touch it).
-- **S-U2 — sale attribution in the finalise path** (no migration; contract **1.17.0** at the time of writing — numbered
-  at merge; **touches the contract → integrates alone**). Branch `lane/staff-u2`, head **`166497d`** (includes
-  `origin/main` `17ac581`). Decisions on `lane/staff`: D-458…D-466.
+- **S-U2 — sale attribution in the finalise path** (no migration; contract **1.18.0** per the driver — numbered
+  at merge; **touches the contract → integrates alone**). Branch `lane/staff-u2`, head **`e896bc4`** (includes
+  `origin/main` **`61beeb2`**). **Since `166497d`:** main's checkout U-K3b now calls `finaliseSale` with a nullable
+  `employeeId`. S-U2's branch refuses a null employee in `src/checkout/service.ts` with `FINALISE_REFUSED` **before
+  `assertTenancy`/`tender`** (no money moves, never defaulted), and checkout's test fixture now attributes the employee
+  `migratedDb` already seeds. **This edits lane checkout's file (R-7); please tell them.** Security pass **PASS**; the
+  verifier re-ran the checkout path: **VERIFIED** (attributed sale has `employee_id` set; null employee refused with
+  zero port calls, unchanged counter and transactions). `tests/checkout` 144/144, finalise-attribution 9/9, typecheck
+  and append-only lint clean. Decisions on `lane/staff`: D-458…D-466.
   - Review: security rubric, PASS-WITH-FIXES → fix-diff pass **PASS** (fixes: AC-12 replay-after-deactivation
     test; 1.15.0 history line restored; renumber to 1.17.0 consistent, no § collision with checkout's §7.15).
   - Verify: **VERIFIED on PGlite** at `166497d` — the verifier's own scenarios on real `migrate()`: valid sale
@@ -135,7 +149,7 @@ combined-request service path; the approval-token registry; `findRecordedTransac
     **Full suite not re-run after the merges (memory; driver's wide gate).** PG17-unproven: role-separation 7d's
     dedicated deactivated row.
   - **Breaking (intended):** `employeeId` is required on `finaliseSale`/`recordCorrection`. Main's checkout code
-    still typechecks; **checkout U-K3b must narrow `employeeId` to non-null** (see For the driver).
+    still typechecks; the checkout narrowing is done on this branch (above).
 - **S-U1b — in-process employee API** (`src/staff/employees.ts`, `errors.ts`, barrel additions; `tests/staff/*`;
   no migration, **no contract change**). Branch `lane/staff-u1b`, head **`7dc6cd1`** (includes `origin/main`
   `17ac581`). Decisions on `lane/staff`: D-489…D-492, D-495.
@@ -160,7 +174,6 @@ combined-request service path; the approval-token registry; `findRecordedTransac
   zero and `lane/staff` carries no settings change. The local file is back to skip-worktree. When integrating
   `lane/staff`, confirm `git diff origin/main -- .claude/settings.json` is empty. From now on the lane lead stages
   files explicitly.
-- **Decision IDs:** D-450…D-499 are used up through D-498. Please assign a second range.
 - **Lane `saft`:** U-A2a (`lane/staff-ua2`) edits your `src/export/mapping-defaults.ts` (four auth event types
   → 13003/13004/13999×2 with distinct `basics` rows, D-494). `docs/SAFT-SUFFICIENCY.md` §7 does not list them yet.
 - **CLAUDE.md's `staff` row is stale.** Proposed text: "item 5 — staff & authority | S-1 PIN/authority design
