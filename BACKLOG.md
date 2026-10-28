@@ -100,3 +100,7 @@ also the natural place to make item 5's S-1 tripwire structural (no route may im
 - Pin with an assertion that a real `recordCorrection` writes schema_version 2 with NULL art_group_id/ppu (CONTRACT §7.16 claim is true by construction but unpinned).
 - src/core/events.ts ~484: `ppu` validator uses QUANTITY_TEXT without the 18-digit cap (ingress closes it for finalise; replay of a malformed hand-built event would fail at INSERT).
 - S-5-shaped (advisor, with U15): `ppu` is VAT-inclusive (D-414); confirm the SAF-T export mapping before the saft lane exports it.
+
+## B-batch-9 (review nits, 2026-10-28)
+- `apps/till/server/dev-key.ts` loads a helper from `tests/`; move to a shared dev-only module.
+- The 24h dev-certificate expiry is not enforced by the signer.
