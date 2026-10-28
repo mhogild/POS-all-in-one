@@ -104,3 +104,9 @@ also the natural place to make item 5's S-1 tripwire structural (no route may im
 ## B-batch-9 (review nits, 2026-10-28)
 - `apps/till/server/dev-key.ts` loads a helper from `tests/`; move to a shared dev-only module.
 - The 24h dev-certificate expiry is not enforced by the signer.
+
+## B-K5b (review + verify nits, 2026-10-28)
+- Re-run the 5 failing e2e cases (Tilføj overflow, 40-col receipt fit x2, double-tap focus x2) with a monospace face and the design font; the same cases fail on base.
+- Focus: a human double tap after the response lands on `locked-msg` and drops focus to body; optional fix: restore focus to `next` on tap of `.final-block`. Spec's "next focused" assumes the second tap beats the response.
+- `server.test.ts:44`: scoped fe80 probe instead of skipping. `server.ts:101`: explicit Content-Length validation. Comment that cached 4xx/5xx replies are replayed per Idempotency-Key. Raw parser-error replies lack Content-Type. Idempotency cache is memory-only. `apps/till/web` tests not in CI.
+- D-439 refers to D-437 which is missing from DECISIONS.md.

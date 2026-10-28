@@ -5823,3 +5823,10 @@ the D-464 guard, `FOR UPDATE` concurrency).
 ## D-439 · Integrator: till-server bind test skips unscoped link-local IPv6 (integrate/checkout-k5b)
 **Decision:** `tests/checkout/till-server/server.test.ts` 'binds 127.0.0.1 and nothing else' now skips `fe80::` addresses when probing other interfaces. On this host an unscoped link-local connect is dropped by the kernel and times out (~135 s) instead of being refused, so the test failed on the environment, not on the server. The server is unchanged: `LISTEN_HOST` is still the literal `127.0.0.1`, `listen` still asserts the bound address, and `::1` plus every other non-internal address are still probed.
 **Because:** a failure here would otherwise block an unchanged, security-reviewed S-1-A surface. **Reversal cost:** trivial. **Confidence:** high.
+
+## D-440 — merge U-K5b with 5 browser e2e cases unproven (driver, 2026-10-28)
+- Decided: fast-forward `main` to integrate/checkout-k5b (89cff64) although 5/15 headless-Chromium cases fail.
+- Why: independent security review PASS (loopback-only, no recordCorrection/verifyEmployeePin route, Host/Origin/CSRF checks, no secrets); verifier found no defect in the HTTP path (24-case double-tap sweep: always one finalise request, one sale number); the same 5 assertions fail on base bc85ccc against the fake; overflow cases follow from DejaVu fallback fonts. AC-11 sale at both viewports and cross-origin refusal passed in a real browser (D-388 met for those flows).
+- Not taken: holding the merge until fonts are fixed. Reversal cost: low (revert one merge).
+- Unproven (stays so): the 5 cases with design/monospace fonts; spec assertions after the first failure; PG17. Confidence: medium-high.
+- Note: D-439 cites D-437, which does not exist in this file (reviewer observation).
