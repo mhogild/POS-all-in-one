@@ -121,3 +121,10 @@ also the natural place to make item 5's S-1 tripwire structural (no route may im
 - Checkout: share one constant for the 18-integer-digit bound between `src/core/events.ts` (PPU_MAX_INTEGER_DIGITS) and `src/core/finalise.ts` (AMOUNT6_MAX_INTEGER_DIGITS); D-442 bundles three unrelated changes.
 - Staff U-A5b must: refuse non-TTY/network use of bootstrap/recover in the CLI wrapper; a concurrent staff->manager role change is not covered by the bootstrap row lock (setters are ungated until U-A5b); FOR UPDATE serialisation and pos_app privileges argued, not run on PG17.
 - Not run for batch-10: tests/db employee-credential/employee-master-data/migration-*/role-separation, other tests/core files.
+
+## B-U-A3 (review, 2026-10-28)
+- N-1 (put in the U-A5b brief): guard test that nothing under apps/ or tools/ imports signIn, verifyEmployeePin, resolveOperator, signOut (D-499 is only a comment today; boot.ts already imports the barrel).
+- N-2: AUTH-DESIGN §5 lists four sign-out reasons; add `role_changed` (D-504).
+- N-3: D-505..D-510 describe U-A4a/S-U2 code not in this diff and sit before D-238 in DECISIONS.md rather than at the end.
+- N-4: `endSessionsForEmployee` keeps only the last revocation reason per employee.
+- U-A7 must wire a `sweepOperatorSessions` timer; idle setting is memory-only; idle sign-outs queued at shutdown are lost (S-5 note).
