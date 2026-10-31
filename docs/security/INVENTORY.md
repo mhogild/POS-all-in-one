@@ -62,3 +62,33 @@ Re-read against the code and the grants at every checkpoint; a drifted or missin
 | Identity / record | Can reach | Write path | Worst case | Owner |
 |---|---|---|---|---|
 | Per-register trusted-certificate pin | decides which offline uploads are accepted for one register | manager-approved (`AuthorityAction` to be added), journalled registration; **never** the sync path, never a plain `pos_app` INSERT reachable from sync | a dishonest manager pins a key they control (journalled, owner-visible) | U-O1b design (tech-lead + security-architect) |
+
+## 7. PROPOSED rows — items 6 and 7 (pending the human's S-1 answers, ask ids TBD; 2026-10-31)
+
+Nothing here is built. Each row becomes real only on the answer named, and moves into §2/§4 then. Asks:
+`.planning/open-tabs-split-bills/S1-ASK.md` (6-A, 6-B), `.planning/day-end-reporting/S1-ASKS.md` (7-B, 7-A).
+
+### 7.1 Authority actions (extensions of `AUTHORITY_ACTIONS`, `lane/staff-ua5b:src/core/authority.ts`)
+
+| Action (working name) | Can reach | Bind / `forEventId` | Abuse | Worst case | Protections | Pending |
+|---|---|---|---|---|---|---|
+| `order.line_void` | one value-lowering change, or one clear, on one open order | `{ orderId, orderLineId }` or `{ orderId }`; the change/discontinue event id | shoulder-surfed manager PIN; lone self-approval | a colleague's served line removed under a stolen approval | shape 1 only (no token); 60 s, single use, approval + change in one transaction (RESEARCH A5); `verifyEmployeePin` + U-A2c throttle; AC-27 cross-check | 6-A (A/B/C); none on D |
+| `order.close_unpaid` | finish one part-paid order with the remainder recorded unpaid; no money out | `{ orderId }`; the finalising sale's event id | phantom walk-out (AC-19) | an unrecorded payment written off with approval | shape 1; unpaid totals per seller/approver on every Z; never in expected cash | 6-B (A); booking mechanism also waits on S-5 |
+| `cash.variance_accept`, `report.z_generate` | a non-zero close; a Z | session id / register; the close or Z event id | as above | — | shape 1 | **only if** 7-B = B (or C, with a per-café limit) |
+
+### 7.2 Till server routes (`apps/till/server`, D-421 envelope, behind U-A7b's bearer)
+
+| Surface | Auth | Must never | Pending |
+|---|---|---|---|
+| open-order sale routes (park, resume, switch, split, take leg) | bearer | accept an employee id, a register or an amount override | 6-A |
+| line change / clear with manager approval | bearer + manager tile + PIN in the same body | issue an approval token; skip the throttle | 6-A |
+| drawer open, submit count, confirm close, X, Z | bearer (+ manager PIN if 7-B = B/C) | return expected cash before a count; accept `employeeId`/`expectedMinor`/`throughNr` | 7-A |
+| drawer state read, stored X/Z read | bearer | carry expected cash for an open session | 7-A |
+| day/range summary download (`pos-z-day-summary/1`) | bearer + role `manager` (server-side) | send anything anywhere (AC-Z.52); be served without `attachment` / `no-store` | 7-A (A only) |
+
+### 7.3 Host-side settings (till-server configuration; no route, no UI)
+
+| Setting | Effect | Abuse if routed | Owner |
+|---|---|---|---|
+| `requireDrawerSession` (per register) | refuses cash tenders with no open drawer (AC-Z.31, D-670) | a cashier turns it off and takes cash outside sessions | host OS user (AUTH-DESIGN §6.3 root of trust) |
+| standard float (per register, proposed D-667) | baseline for `floatDeviationMinor` | a cashier sets it to their under-declared float | host OS user |
