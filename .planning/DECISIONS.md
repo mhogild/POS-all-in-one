@@ -5950,3 +5950,43 @@ the D-464 guard, `FOR UPDATE` concurrency).
 **Because:** the autonomous skill says a missing precondition is reported once and the run proceeds in the mode it has; the team never edits PROJECT.md's pre-authorisations itself.
 **Alternative not taken:** stop until the human fills it in — a stall for a section that only widens what we may do.
 **Reversal cost:** none. **Confidence:** high.
+
+## D-570 · B-saft-5 is re-prepared for the human with seven corrections to the lane's 2026-10-11 draft
+**Date:** 2026-10-31 · **Phase:** escalation prep (security-architect, S-1/S-2) · **Would once have been:** a human gate (the wording of an S-1 ask)
+**Decided:** the ask sent to the human is `docs/security/S1-B-saft-5.md` (message ≤ 4 000 characters), not the lane's draft. Corrections: the stale line cite (`dev-key-driver.ts:128-139`, load-bearing call `chain.ts:169`); `pos_app` can already INSERT `signing_key` (`0004_role_grants.sql:34`); option B restated as one certificate per café, because the supplier-held certificate (item 9 FINDINGS §3.2) on every till violates V-10 §3.2 and makes a stolen tablet fleet-wide (V-10 §3.5); option C restated, because under the supplier model the certificate subject names us, not the café, and a café owner can order an OCES3 certificate for DKK 20; "owner action" corrected to a self-approvable `manager` action needing a new `AuthorityAction` (AUTH-DESIGN §4.1, §4.4; D-474), with U-A4/U-A5 not on `main`; what the question does not decide (S5-23, on-device custody S-2, transport S-1) and the D-326 residual are stated.
+**Because:** checked against `main` `d800c61`: `src/signing/{chain,dev-key-driver}.ts`, `apps/till/server/{boot,dev-key}.ts`, `src/core/replay.ts:17`, `tests/offline/*` (`MASTER_TABLES` copies the till's `signing_key`), `db/migrations/0004_role_grants.sql`, offline PLAN §7 RA-15, D-235, D-320/321, D-326…D-332, FINDINGS §3–§4/§7–§8, AUTH-DESIGN §4/§6.3. An S-1 ask the human answers must describe the code as it is.
+**Alternative not taken:** sending the lane's draft as written — the human would choose between options described inaccurately (B and C especially).
+**Reversal cost:** cheap (text, before sending).
+**Confidence:** high.
+
+## D-571 · Recommend B-saft-5 option A without the "successor signed by a pinned key" rotation rule
+**Date:** 2026-10-31 · **Phase:** escalation prep (security-architect) · **Would once have been:** a human gate
+**Decided:** the recommendation is A (per-register pinning), high confidence, with key change = a new manager-approved registration; the old pin stays for verifying history. The lane's "or a successor a pinned one signed" is dropped from the recommendation.
+**Because:** a successor rule lets a till whose key is compromised (A3) roll the trust forward with no human in the loop, for as long as it likes, which is the exact case pinning exists for. Rotation is rare (3-year certificates, V-12) and setup already needs a manager; re-registration costs one PIN entry. A is also the only option where a forged upload fails unless the attacker holds that till's own key, and it is independent of which certificate source the advisor names under S5-23 as long as each till has its own key.
+**Alternative not taken:** keep the successor rule — smoother rotation, but trust no longer requires a human after setup.
+**Reversal cost:** cheap now (nothing built); adding a successor rule later is additive.
+**Confidence:** high on A over B/C; medium on dropping the successor rule (would change if U16 requires an unbroken chain across key change that re-registration cannot express).
+
+## D-572 · `docs/security/` starts at v0, scoped to `main` `d800c61` plus what B-saft-5 needs
+**Date:** 2026-10-31 · **Phase:** checkpoint (security-architect) · **Would once have been:** a human gate (threat-model scope)
+**Decided:** `THREAT-MODEL.md` and `INVENTORY.md` describe only what is on `main`; unmerged work (`integrate/saft-uo1a`, `lane/staff-ua5b`, `lane/saft-next`) is named "not on `main`". Unknowns are written "unknown — to confirm"; nothing live (GitHub settings, any database) was inspected. The full dependency review is deferred to the next checkpoint.
+**Because:** a threat model that mixes branch state with `main` drifts at the first merge; the inventory rule is re-read against code and grants.
+**Alternative not taken:** a full-roadmap threat model now — larger, mostly speculative, and stale before the components exist.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-573 · `pos_app` INSERT on `signing_key` and the absence of any certificate-trust check are findings TM-F1/TM-F2, not a live S-1 stop
+**Date:** 2026-10-31 · **Phase:** checkpoint (security-architect) · **Would once have been:** a human gate (S-1 judgement)
+**Decided:** recorded in THREAT-MODEL §7 as high, latent findings that must be answered in U-O1b's design and before any server deployment; not raised to the human as a separate ask now.
+**Because:** no server deployment, sync endpoint or route that writes `signing_key` exists on `main`; the only writer is the dev till boot (`apps/till/server/boot.ts`) in an in-memory database. The open human question B-saft-5 already covers the till-side half, and its option A commits U-O1b to a pin record outside the upload path. Raising it separately now would be a second ask on the same decision (ESCALATION §4: never bundle, never duplicate).
+**Alternative not taken:** a separate S-1 now to narrow `pos_app`'s grant — a migration with nothing yet exposed to protect.
+**Reversal cost:** cheap — it becomes an S-1 the moment a server or sync route is planned.
+**Confidence:** medium-high — would change if any deployment of a server holding real sales is planned before U-O1b.
+
+## D-574 · The dev pepper's NODE_ENV denylist is a low finding (TM-F3), fixed in the production PepperPort unit
+**Date:** 2026-10-31 · **Phase:** checkpoint (security-architect) · **Would once have been:** a human gate
+**Decided:** `src/staff/pepper.ts:86` refuses only the exact string `production`; the till dev key uses an allowlist (`apps/till/server/dev-key.ts:24-28`). Logged as TM-F3; the unit that builds the production `PepperPort` switches the dev port to the same allowlist.
+**Because:** no production pepper port, deployment or real PIN exists, so nothing is exposed today; the fix is a few lines and belongs with the S-2 custody work.
+**Alternative not taken:** a fix unit now — cheap, but outside this role (security-architect writes documentation only).
+**Reversal cost:** cheap.
+**Confidence:** high.
