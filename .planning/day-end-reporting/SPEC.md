@@ -207,7 +207,7 @@ product-manager owns the wording and product-designer may refine it, not its mea
 
 | Key | Danish | Where |
 |---|---|---|
-| err.countStale | **Der er kommet kontanter i kassen siden optællingen. Tæl igen.** | confirm refused `count-stale` |
+| err.countStale | ~~Der er kommet kontanter i kassen siden optællingen. Tæl igen.~~ **Kassebeholdningen har ændret sig siden optællingen. Tæl igen.** (corrected 2026-10-31, D-768: a cash refund also makes a count stale, so the text must not say cash came in) | confirm refused `count-stale` |
 | err.countExhausted | **Der er talt 20 gange. Bekræft den seneste optælling.** | `count-attempts-exhausted` |
 | err.denominationSum | **Mønter og sedler giver ikke det indtastede beløb.** | `denomination-sum-mismatch` |
 | err.invalidDenomination | **Ukendt mønt eller seddel.** | `invalid-denomination` |
@@ -307,11 +307,18 @@ Common rules for every AC below:
   > included. If it differs from the last attempt's `expectedMinor` (cash moved during the count), the close is
   > refused `count-stale` (`err.countStale`) and the closer counts again. A sale that leaves expected cash unchanged
   > (card, training, void) does not make a count stale. `closedThroughNr` and `heldCashLegs[]` are taken at the
-  > confirm. A `submitCount` is refused `count-attempts-exhausted` (`err.countExhausted`) only when 20 attempts
-  > exist **and** the last one is not stale. While the last attempt is stale, one more attempt is always accepted,
-  > so a drawer can always close. Every accepted attempt is journalled. *Added falsifiers:* 20 attempts, then a cash
+  > confirm. A `submitCount` is refused `count-attempts-exhausted` (`err.countExhausted`) only when **at least**
+  > 20 attempts exist **and** the last one is not stale. While the last attempt is stale, one more attempt is
+  > always accepted, so a drawer can always close, and `countAttempts[]` may therefore hold **more than 20**
+  > entries. Every accepted attempt is journalled. **Residual, stated (livelock):** a register that keeps taking
+  > cash while the closer counts can keep making counts stale, so the close only completes once cash stops
+  > moving. Each extra attempt beyond 20 needs a real cash movement (sale or refund) between counts, so the list
+  > cannot grow without one. *(Corrected 2026-10-31, PLAN re-check: "only when 20 attempts" → "at least 20"; the
+  > >20 and livelock sentences added.)* *Added falsifiers:* 20 attempts, then a cash
   > sale, then a 21st count and a confirm → the close succeeds with 21 attempts; a card sale between count and
-  > confirm → the confirm succeeds; a 21st count with no change since the 20th → refused.
+  > confirm → the confirm succeeds; a 21st count with no change since the 20th → refused; *(added with the
+  > correction)* a cash refund between the 21st count and the confirm → `count-stale`, a 22nd count is accepted,
+  > and the journal shows 22 attempts.
   >
   > **Amendment 2026-10-31 (D-760, P-11, PLAN D-750): where attempts live.** Attempts are held by the till's drawer
   > service (one per till process) and journalled in `drawer.closed` at the confirm. An unconfirmed attempt is lost

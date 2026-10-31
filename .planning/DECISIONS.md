@@ -6805,7 +6805,7 @@ It is written before the period closes (J-19).
 
 ## D-718 · Item 6's cash tender legs fall under item 7's `requireDrawerSession`; with it off, a leg taken outside a session and finalised inside one is a stated limit
 **Date:** 2026-10-31 · **Phase:** spec amendment · **Would once have been:** a human gate
-**Decided:** an amendment under item 6's AC-18 carries D-670 and D-653. With the setting on, a cash `sale.tender_taken` is refused `DRAWER_NOT_OPEN` before anything is written. With it off, such a leg is counted in the finalising session (V1) *(for a leg taken outside every session; added 2026-10-31, D-765)* and never in `cashOutsideSessionsMinor`. ~~Under V2, the open's `carriedInCashLegs[]` snapshot also catches it, and item 7's PLAN states which rule applies.~~ *(Edited 2026-10-31, review M-1 and re-review M-a:)* Under item 7's V2 such a leg is likewise never in `cashOutsideSessionsMinor` and is counted exactly once: in the first session it is carried into (item 7 AC-Z.46-V2 amendment, D-731).
+**Decided:** an amendment under item 6's AC-18 carries D-670 and D-653. With the setting on, a cash `sale.tender_taken` is refused `DRAWER_NOT_OPEN` before anything is written. With it off, such a leg is counted in the finalising session (V1) and never in `cashOutsideSessionsMinor`. ~~Under V2, the open's `carriedInCashLegs[]` snapshot also catches it, and item 7's PLAN states which rule applies.~~ *(Edited 2026-10-31, review M-1 and re-review M-a:)* Under item 7's V2 such a leg is likewise never in `cashOutsideSessionsMinor` and is counted exactly once: in the first session it is carried into (item 7 AC-Z.46-V2 amendment, D-731).
 **Because:** D-653 told PLAN to carry this to item 6, and the SPEC is where the verifier will look. While writing it I noticed that D-653's sentence holds for V1 only. Under V2's D-672 formula, a leg on an order that is still open when the drawer opens is in `carriedInCashLegs[]` and is subtracted when it is finalised. I state this rather than copy D-653 unqualified.
 **Alternative not taken:** extending `cashOutsideSessionsMinor` to legs (D-653 rejected it: it needs leg-to-session placement).
 **Reversal cost:** cheap.
@@ -7093,7 +7093,7 @@ It is written before the period closes (J-19).
 **Date:** 2026-10-31 · **Phase:** spec amendment (second pass, item-7 PLAN list) · **Would once have been:** a human gate
 **Decided:**
 - AC-Z.24's "At most 20 attempts…" sentence is struck and replaced by D-748's rule. The confirm recomputes expected under the lock, leg terms included, and refuses `count-stale` only when that figure differs from the last attempt's.
-- `count-attempts-exhausted` applies only at 20 attempts with a non-stale last one. While the last attempt is stale, one more attempt is always accepted.
+- `count-attempts-exhausted` applies only at **at least** 20 attempts with a non-stale last one. While the last attempt is stale, one more attempt is always accepted, so `countAttempts[]` may exceed 20. The livelock residual is stated: a close completes only once cash stops moving, and each attempt past 20 needs a real cash movement. *(Edited 2026-10-31, PLAN re-check correction.)*
 - Every accepted attempt is journalled. Three falsifiers are added.
 - AC-Z.28's attempt shape becomes `{ countedMinor, denominations | null, expectedMinor, varianceMinor, throughNr, submittedBy }`. Leg entries in AC-Z.20/AC-Z.28 become `{ legEventId, saleEventId, amountMinor }`.
 - AC-Z.24 states where attempts live (the drawer service), and that a stored DB (item 13) must journal each one as it happens.
@@ -7130,9 +7130,9 @@ It is written before the period closes (J-19).
 **Alternative not taken:** stating the double report as intended (option one of D-735), which would make the figure misleading.
 **Reversal cost:** cheap before build. **Confidence:** high.
 
-## D-765 · Item 7 SPEC takes PLAN P-6: D-731's leg terms apply whenever the open-orders read returns legs, under V1 and V2 alike; item 6's AC-18/D-718 V1 clause is scoped to a leg taken outside every session
+## D-765 · Item 7 SPEC takes PLAN P-6: D-731's leg terms apply whenever the open-orders read returns legs, under V1 and V2 alike; P-6's second edit (item 6 AC-18 / D-718) is skipped because AC-18 already says it
 **Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate
-**Decided:** a dated bullet under AC-Z.46-V2's expected-cash rule. Item 6 AC-18's amendment and D-718 gain the qualifier inline (labelled).
+**Decided:** a dated bullet under AC-Z.46-V2's expected-cash rule. *(Edited 2026-10-31, PLAN re-check correction:)* P-6's second edit is **not** applied. D-718 is append-only now that `f47919b` is integrating (docs-6). Item 6 AC-18's amendment already scopes the V1 clause to "a cash leg taken outside any drawer session but finalised inside one" (since `706d058`, kept at `f47919b`). An inline qualifier I had added to both was reverted before this commit.
 **Because:** a drawer can close with orders still open under either Z rule. V1 refuses only the Z, not a drawer close. Under item 4 the read returns no legs, so the terms are 0 (PLAN D-709).
 **Alternative not taken:** V2-only terms, which would lose legs under V1 when a drawer closes mid-day. **Reversal cost:** cheap. **Confidence:** high.
 
@@ -7154,7 +7154,7 @@ It is written before the period closes (J-19).
 
 ## D-768 · Item 7 SPEC takes PLAN P-10: six Danish refusal strings (PLAN D-753's text, adopted as the product-manager's wording)
 **Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate (copy)
-**Decided:** a second §5.1 table with the following keys: `err.countStale`, `err.countExhausted`, `err.denominationSum`, `err.invalidDenomination`, `err.reasonNotApplicable` and `err.drawerState`. I read each against the existing strings' tone and kept the PLAN's text. Product-designer may refine the wording but not the meaning.
+**Decided:** *(edited 2026-10-31, PLAN re-check correction: `err.countStale` reads "Kassebeholdningen har ændret sig siden optællingen. Tæl igen.", because a cash refund also makes a count stale; the PLAN's first text, which said cash had come in, is struck in §5.1)* a second §5.1 table with the following keys: `err.countStale`, `err.countExhausted`, `err.denominationSum`, `err.invalidDenomination`, `err.reasonNotApplicable` and `err.drawerState`. I read each against the existing strings' tone and kept the PLAN's text. Product-designer may refine the wording but not the meaning.
 **Because:** AC-Z.49 requires every refusal to render in Danish, and these six codes had no string.
 **Alternative not taken:** none. **Reversal cost:** none. **Confidence:** medium-high (no Danish user has read them).
 
