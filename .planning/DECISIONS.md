@@ -6696,3 +6696,82 @@ It is written before the period closes (J-19).
 
 ## D-664 · The RUN.md "RESUME HERE" block (2026-10-31 ~19:35Z) is marked superseded in its first line and kept as history
 **Date:** 2026-10-31 · **Phase:** integration (docs-4, integrator) · **Would once have been:** nothing (record hygiene) · **Decided:** the session resumed after the limit reset, so rows 35/36 and the Queue are current. One superseded line goes under the heading and the block's text is left unchanged · **Reversal cost:** none · **Confidence:** high.
+
+## D-716 · Item 6: the manager grant and the removals list trigger on any change that lowers a line's inclusive amount, not only on quantity drops; the predicate for *which* lines stays the 6-A variants A–D
+**Date:** 2026-10-31 · **Phase:** spec amendment (items 6/7, product-manager) · **Would once have been:** a human gate
+**Decided:** AC-24, AC-25, AC-26 and AC-27 of `.planning/open-tabs-split-bills/SPEC.md` are amended inline (original wording struck or quoted). The trigger is now "any change that lowers `lineAmntIn` (fewer items, a cheaper option or variant, removal)". AC-24 lists every such `sale.line_changed` and gains amount-before and amount-after columns. AC-25 reads "increase" as any change that does not lower `lineAmntIn`. Which lines need the grant is written as the four 6-A variants (A recommended: another adder, or rung before the last park; B: all; C: the SPEC's original "not in the current session"; D: none). None is picked.
+**Because:** THREAT-MODEL §9.4 TM-F7 / T6-6. A colleague's line swapped to a cheaper variant at the same quantity lowered the value, yet was ungated and on no list, which made it a full bypass of the gate. The trigger is independent of the 6-A answer: every option from A to C gates by value, and under D the list still needs to show it. I checked the S1-ASK analysis ("Why value-based") and that 6-A's message text already says "lower means fewer items, a cheaper option or variant, or removing the line".
+**Alternative not taken:** waiting for PLAN to amend (D-669's original routing). That would leave the SPEC, which is the verifier's source, contradicting the message the human is answering.
+**Reversal cost:** cheap (SPEC text; nothing built).
+**Confidence:** high.
+
+## D-717 · Item 6's till routes are named in the SPEC as approved by any 6-A answer, merging only after U-A7b till sign-in; status "asked 2026-10-31, 6-A"
+**Date:** 2026-10-31 · **Phase:** spec amendment · **Would once have been:** a human gate
+**Decided:** §4.5 and AC-30 gain dated amendments that list the routes 6-A names: park, resume/switch, split, legs and finalise, and under A–C the change/clear route with a manager tile and PIN (shape 1). They carry the binding conditions: after U-A7b, bearer resolve, strict bodies, the route-table pin, the manager PIN through `verifyEmployeePin` and the U-A2c throttle (D-499), and a real-browser smoke (D-388). D-592's "no open-order route before the answer" stands.
+**Because:** the routes were in no ask until the security-architect added them to 6-A (D-665). The SPEC must say what the human is approving, so a reviewer can check a route PR against it.
+**Alternative not taken:** leaving the routes implicit under D-421's "sale actions". The PIN-carrying route has no precedent on the till, so an implicit reading would be an un-asked widening.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-718 · Item 6's cash tender legs fall under item 7's `requireDrawerSession`; with it off, a leg taken outside a session and finalised inside one is a stated limit
+**Date:** 2026-10-31 · **Phase:** spec amendment · **Would once have been:** a human gate
+**Decided:** an amendment under item 6's AC-18 carries D-670 and D-653. With the setting on, a cash `sale.tender_taken` is refused `DRAWER_NOT_OPEN` before anything is written. With it off, such a leg is counted in the finalising session (V1) and never in `cashOutsideSessionsMinor`. Under V2, the open's `carriedInCashLegs[]` snapshot also catches it, and item 7's PLAN states which rule applies.
+**Because:** D-653 told PLAN to carry this to item 6, and the SPEC is where the verifier will look. While writing it I noticed that D-653's sentence holds for V1 only. Under V2's D-672 formula, a leg on an order that is still open when the drawer opens is in `carriedInCashLegs[]` and is subtracted when it is finalised. I state this rather than copy D-653 unqualified.
+**Alternative not taken:** extending `cashOutsideSessionsMinor` to legs (D-653 rejected it: it needs leg-to-session placement).
+**Reversal cost:** cheap.
+**Confidence:** medium. The V2 interaction is my reading of D-672 and needs item 7 PLAN to confirm it.
+
+## D-719 · Item 7: `drawer.closed` payload v1 reserves `xReportsInSession[]`; the blind-count residual is stated honestly
+**Date:** 2026-10-31 · **Phase:** spec amendment · **Would once have been:** a human gate
+**Decided:** AC-Z.28 gains `xReportsInSession[]`: the event ids of every `report.x_generated` on the register after the session's open and before its close, in journal order. AC-Z.24, AC-Z.37, AC-Z.39 and §2.1 gain amendments. AC-Z.24 states the residual: AC-Z.24's promise holds for the figure itself, yet X (cash tenders + float) and a throwaway first count both reveal expected cash. Both are recorded (this list; `countAttempts[]`, D-671), not prevented.
+**Because:** THREAT-MODEL TM-F8 / AC-21, D-667. Hiding cash on the X would mean deciding § 64's X content, which is S-5, so the team records instead. Payload v1 is permanent, so the field must exist before it freezes. The record holds under every 7-B answer.
+**Alternative not taken:** refusing an X while a session is open (that conflicts with "X at any time", an S-5 reading), or recording only a count of X reports (that loses who ran them).
+**Reversal cost:** cheap before payload v1 merges; a v2 after.
+**Confidence:** high.
+
+## D-720 · Item 7: the standard float is till boot configuration beside `requireDrawerSession`; `drawer.opened` freezes `standardFloatMinor` and `floatDeviationMinor`; the X and Z flag any deviation
+**Date:** 2026-10-31 · **Phase:** spec amendment · **Would once have been:** a human gate
+**Decided:** the configuration is a checkout-service dep set by `apps/till/server/boot.ts`. It is per register by construction, defaults to `null`, must be a multiple of 50 øre, and needs no migration (the same shape as D-651). AC-Z.20 payload v1 gains `standardFloatMinor | null` (the value read at the open) and `floatDeviationMinor | null` (float − standard). AC-Z.37's `drawerSessions[]` carries both, and the X and Z screens show the new string `z.floatDeviation`. A deviation never refuses the open. §2.1 reports Σ |deviation| beside KR2.2(a).
+**Because:** THREAT-MODEL TM-F9 / AC-22. No control caught an under-declared float, which leaves variance 0. Freezing the standard in the open event means a later configuration change cannot rewrite what the Z says about past sessions. The brief named the D-651 storage, and the till DB is in-memory (D-421), so a column would persist nothing.
+**Alternative not taken:** a company-level setting (there is no settings table, and the till has one register), or refusing an open that deviates (that punishes a legitimate change of float and invites a wrong declaration).
+**Reversal cost:** cheap before payload v1 merges.
+**Confidence:** medium-high. Detection only, and it assumes a café keeps a standard float. With `null` it is silent, and the SPEC says so.
+
+## D-721 · Item 7: AC-Z.51's manager download moves from the catalogue admin to a manager-only route on the till server, pending 7-A (A vs B), after U-A6 sign-in semantics are proven and U-A7b is on `main`
+**Date:** 2026-10-31 · **Phase:** spec amendment · **Would once have been:** a human gate
+**Decided:** AC-Z.51, §4.1 item 5, US-4 and §7's table are amended inline, with the old text struck. The route enforces role `manager` server-side from the resolved `OperatorContext` (403/401, no figures), serves `text/csv` as an attachment with `no-store` and no CORS, and keeps the bytes rule unchanged. Status: asked 2026-10-31 as 7-A. Under B it waits for a later ask.
+**Because:** THREAT-MODEL TM-F10, D-668. I confirmed `apps/catalogue-admin/boot.ts` creates its own in-memory PGlite (header comment line 4, `createPGliteDriver()` at line 42). A download there is always empty, and a shared database is a new S-1 (D-168).
+**Alternative not taken:** keeping the admin surface with a shared or stored DB (a new S-1 nobody has asked).
+**Reversal cost:** cheap (nothing built).
+**Confidence:** high.
+
+## D-722 · Item 7: new AC-Z.54 makes `requireDrawerSession` and the standard float machine-only configuration; no route, IPC, UI or CLI reads or writes them
+**Date:** 2026-10-31 · **Phase:** spec amendment · **Would once have been:** a human gate
+**Decided:** a testable AC (route-table assertion plus a DTO field scan), not only a note, with a binding amendment under AC-Z.31 that records D-651 as research's storage answer. The AC count goes 34 → 35.
+**Because:** THREAT-MODEL TM-F11 / AC-24, and 7-A's condition 4. A writer for the setting would be a new permission that lets cash be taken outside sessions. An AC gives the verifier something to falsify. A note would not.
+**Alternative not taken:** a binding note only (cheaper, but untestable and easy to drop at PLAN).
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-723 · Item 7: R-4 and AC-Z.46's open-orders read are rewritten to research's D-652 rule and its two residuals
+**Date:** 2026-10-31 · **Phase:** spec amendment · **Would once have been:** a human gate
+**Decided:** amendments under AC-Z.46's read bullet and §9 R-4. The read uses item 6's object signature and counts only the register's latest started unfinished order, with no startup sweep and no exclusion. Two residuals are stated: (1) an orphan after a service-instance restart blocks until the next order's first line, which only tests can reach; (2) an all-lines-removed order blocks until the closer clears it, which production can reach. "No ghost order may block a Z" is quoted as replaced.
+**Because:** D-652's review amendment (L-1) required the SPEC to be amended before build. RESEARCH (`research/day-end` @ `0249f70`, §2 R-4, §3.7, §4.4) shows that the ghost cannot occur on the shipped till (F31) and that a sweep would write operator-less `sale.discontinued`.
+**Alternative not taken:** leaving the amendment to PLAN (the brief's routing in D-652). The SPEC is the verifier's source, and the item-7 PLAN is not on my branch.
+**Reversal cost:** none (item 6 replaces the body).
+**Confidence:** high.
+
+## D-724 · Both SPECs' S-1 tables carry the four sent asks (7-B, 7-A, 6-A, 6-B, 2026-10-31) with their recommended options; S-5 questions unchanged; amendments that pre-empt an answer declined
+**Date:** 2026-10-31 · **Phase:** spec amendment · **Would once have been:** a human gate
+**Decided:** item 6 §6 and item 7 §6.7/§6.8/§7/§9.1/§10.2 gain dated status entries. AC-Z.47 GA/GB stay variants, AC-26's predicate stays variants A–D, and AC-19's exit keeps its working name, with the ask's `order.close_unpaid` noted. S5-28…S5-38 stay open questions. **Declined:** (a) renaming AC-19's `order.tender_reversed` to `order.close_unpaid`, or writing 6-B's five properties into AC-19, because both pre-empt 6-B; (b) writing 7-A's seven binding conditions into AC-Z.50, because they apply only under A or B (they are referenced, not copied); (c) any PLAN.md edit, which the brief excludes. The item-6 PLAN's A-1…A-7 amendments are the driver's to reconcile.
+**Because:** the asks are out and unanswered. The SPEC must show their state without deciding them.
+**Alternative not taken:** none worth the name.
+**Reversal cost:** none.
+**Confidence:** high.
+
+## D-725 · Stale "null until lane staff lands" wording in checkout code and one test name goes to BACKLOG as a comment-only fix for the next unit touching those files
+**Date:** 2026-10-31 · **Phase:** spec amendment · **Would once have been:** nothing (hygiene)
+**Decided:** one line under BACKLOG B-4 "Code nits": `src/checkout/service.ts:65` (`TillContext.employeeId` comment) and the test name at `tests/checkout/spike-prefinal-events.test.ts:204`. Both repeat the wording that D-662's erratum corrected in CONTRACT §7.15.
+**Because:** this is a docs-only pass, and a code edit here would need its own review gate for a comment.
+**Alternative not taken:** editing the code now (it would put code into a docs branch).
+**Reversal cost:** none. **Confidence:** high.
