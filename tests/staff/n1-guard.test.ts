@@ -1,0 +1,250 @@
+/**
+ * U-A5b — the N-1 guard and the D-516 gate, as static checks (AUTH-DESIGN §7; D-499 h, D-512, D-516, D-517).
+ *
+ *   1. Nothing under `apps/` or `tools/` imports `signIn`, `verifyEmployeePin`, `resolveOperator`, `signOut`,
+ *      `bootstrap*`/`recoverManagerPin`, or the `staff.manage` lifecycle's PIN-guessing entry (`changeOwnPin`) — by
+ *      name, by namespace, by `export *`, by dynamic `import()`, or by `require`. A namespace, star or dynamic import of
+ *      anything in `src/staff` is itself a violation: it cannot be shown not to reach them. These are the functions
+ *      that guess, mint or set a PIN; no route, IPC, UI or CLI under those trees may reach them until the §2.2
+ *      per-register throttle exists (D-499 h) and a separate decision says so.
+ *   2. The bootstrap/recover import boundary stays: the ONLY importers of `src/staff/bootstrap` are `cli.ts` and tests;
+ *      nothing under `apps/` and not the barrel imports it (the S-U1b boundary test pins the same from the other side).
+ *   3. `recordCorrection` is not importable from `apps/` or `tools/` either (D-107 stands until a route's exposure is approved).
+ *   4. D-516: `deactivateEmployeeAt` and `changeEmployeeRoleAt` each call `endSessionsForEmployee` — the gate that lets
+ *      U-A5 merge. (The behavioural proof is `manage.test.ts`; this is the tripwire against deleting the call.)
+ *
+ * Specifiers and call expressions are read from the TypeScript AST, so comments and strings cannot fool the check.
+ * Each rule is shown RED on a planted source. Stated limit: a computed specifier (`import(name)`) is visible only as
+ * "dynamic import of something unresolvable"; code review covers the rest.
+ */
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import { describe, expect, it } from 'vitest';
+
+const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const SOURCE_EXT = /\.(?:ts|tsx|mts|cts|js|mjs|cjs)$/;
+
+/** Functions that guess, mint or set a PIN, or open a session, or write a correction. */
+const BANNED_NAMES = new Set([
+  'signIn',
+  'verifyEmployeePin',
+  'resolveOperator',
+  'signOut',
+  'bootstrap',
+  'bootstrapManagerPin',
+  'recoverManagerPin',
+  'recover',
+  'changeOwnPin',
+  'authoriseAction',
+  'recordCorrection',
+]);
+
+const rel = (abs: string): string => relative(REPO_ROOT, abs).split('\\').join('/');
+
+function filesUnder(dir: string): string[] {
+  const abs = join(REPO_ROOT, dir);
+  if (!existsSync(abs)) return [];
+  const out: string[] = [];
+  for (const name of readdirSync(abs)) {
+    if (name === 'node_modules') continue;
+    const path = join(abs, name);
+    if (statSync(path).isDirectory()) out.push(...filesUnder(rel(path)));
+    else if (SOURCE_EXT.test(name)) out.push(path);
+  }
+  return out;
+}
+
+function resolveSpec(fromFile: string, spec: string): string | null {
+  if (!spec.startsWith('.')) return null;
+  const base = resolve(dirname(fromFile), spec);
+  const stripped = base.replace(/\.(?:js|mjs|cjs)$/, '');
+  for (const candidate of [base, `${stripped}.ts`, `${stripped}.tsx`, `${stripped}.mts`, join(base, 'index.ts')]) {
+    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+  }
+  return base;
+}
+
+const intoStaffOrCorrection = (target: string | null): boolean =>
+  target !== null && (rel(target).startsWith('src/staff') || /^src\/core\/correction(?:\.ts)?$/.test(rel(target)) || /^src\/core\/index(?:\.ts)?$/.test(rel(target)) || rel(target) === 'src/core');
+
+/** Violations of rule 1 + 3 in one source. */
+function bannedImports(file: string, source: string): string[] {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const out: string[] = [];
+  const flag = (what: string, spec: string): void => void out.push(`${rel(file)}: ${what} from '${spec}'`);
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const spec = node.moduleSpecifier.text;
+      if (intoStaffOrCorrection(resolveSpec(file, spec))) {
+        const clause = node.importClause;
+        const bindings = clause?.namedBindings;
+        if (clause?.name !== undefined) flag('default import', spec);
+        if (bindings !== undefined && ts.isNamespaceImport(bindings)) flag('namespace import', spec);
+        if (bindings !== undefined && ts.isNamedImports(bindings)) {
+          for (const el of bindings.elements) {
+            const imported = (el.propertyName ?? el.name).text;
+            if (BANNED_NAMES.has(imported)) flag(`import of ${imported}`, spec);
+          }
+        }
+        if (clause === undefined) flag('side-effect import', spec);
+      }
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier !== undefined && ts.isStringLiteral(node.moduleSpecifier)) {
+      const spec = node.moduleSpecifier.text;
+      if (intoStaffOrCorrection(resolveSpec(file, spec))) {
+        if (node.exportClause === undefined || ts.isNamespaceExport(node.exportClause)) flag('export *', spec);
+        else for (const el of node.exportClause.elements) if (BANNED_NAMES.has((el.propertyName ?? el.name).text)) flag(`re-export of ${(el.propertyName ?? el.name).text}`, spec);
+      }
+    } else if (ts.isCallExpression(node)) {
+      const [first] = node.arguments;
+      const isImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
+      const isRequire = ts.isIdentifier(node.expression) && node.expression.text === 'require';
+      if (isImport || isRequire) {
+        if (first !== undefined && ts.isStringLiteralLike(first)) {
+          if (intoStaffOrCorrection(resolveSpec(file, first.text))) flag(isImport ? 'dynamic import' : 'require', first.text);
+        } else {
+          flag(isImport ? 'dynamic import of a computed specifier' : 'require of a computed specifier', '<computed>');
+        }
+      }
+    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && ts.isStringLiteral(node.moduleReference.expression)) {
+      const spec = node.moduleReference.expression.text;
+      if (intoStaffOrCorrection(resolveSpec(file, spec))) flag('import =', spec);
+    } else if (ts.isImportTypeNode(node)) {
+      // type-only: erased at runtime, harmless
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+/** Every file that imports `src/staff/bootstrap` (the cores), by resolved path. */
+function importersOfBootstrap(file: string, source: string): string[] {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const out: string[] = [];
+  const visit = (node: ts.Node): void => {
+    const spec =
+      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier !== undefined && ts.isStringLiteral(node.moduleSpecifier)
+        ? node.moduleSpecifier.text
+        : undefined;
+    if (spec !== undefined) {
+      const target = resolveSpec(file, spec);
+      if (target !== null && /^src\/staff\/bootstrap(?:\.ts)?$/.test(rel(target))) out.push(rel(file));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction entry points', () => {
+  const trees = ['apps', 'tools'];
+
+  it('scans real files in both trees', () => {
+    for (const tree of trees) expect(filesUnder(tree).length, tree).toBeGreaterThan(0);
+  });
+
+  it('no file under apps/ or tools/ imports a banned name from src/staff or src/core/correction', () => {
+    const violations = trees.flatMap((tree) => filesUnder(tree).flatMap((f) => bannedImports(f, readFileSync(f, 'utf8'))));
+    expect(violations).toEqual([]);
+  });
+
+  describe('each rule goes RED on a planted source', () => {
+    const planted = join(REPO_ROOT, 'apps/till/server/planted.ts');
+    it.each([
+      ["import { signIn } from '../../../src/staff';", 'import of signIn'],
+      ["import { verifyEmployeePin as v } from '../../../src/staff/pin-attempts';", 'import of verifyEmployeePin'],
+      ["import { resolveOperator, signOut } from '../../../src/staff/session';", 'import of resolveOperator'],
+      ["import { bootstrapManagerPin } from '../../../src/staff/bootstrap';", 'import of bootstrapManagerPin'],
+      ["import { recoverManagerPin } from '../../../src/staff/bootstrap';", 'import of recoverManagerPin'],
+      ["import { recordCorrection } from '../../../src/core/correction';", 'import of recordCorrection'],
+      ["import * as staff from '../../../src/staff';", 'namespace import'],
+      ["import staff from '../../../src/staff/session';", 'default import'],
+      ["export * from '../../../src/staff';", 'export *'],
+      ["export { signIn } from '../../../src/staff';", 're-export of signIn'],
+      ["const s = await import('../../../src/staff');", 'dynamic import'],
+      ["const s = require('../../../src/staff');", 'require'],
+      ["const s = await import(name);", 'computed specifier'],
+      ["import '../../../src/staff/session';", 'side-effect import'],
+    ])('%s', (source, needle) => {
+      const v = bannedImports(planted, source);
+      expect(v.length).toBeGreaterThan(0);
+      expect(v.join('\n')).toContain(needle);
+    });
+
+    it('allows an import of a harmless name, and a comment that mentions a banned one', () => {
+      expect(bannedImports(planted, "import { listEmployees } from '../../../src/staff';")).toEqual([]);
+      expect(bannedImports(planted, "// import { signIn } from '../../../src/staff';")).toEqual([]);
+    });
+  });
+});
+
+describe('the bootstrap/recover import boundary (D-512) stays', () => {
+  it('the only importers of src/staff/bootstrap under src/, apps/ and tools/ are cli.ts', () => {
+    const files = [...filesUnder('src'), ...filesUnder('apps'), ...filesUnder('tools'), ...filesUnder('db')];
+    const importers = files.flatMap((f) => importersOfBootstrap(f, readFileSync(f, 'utf8')));
+    expect(importers).toEqual(['src/staff/cli.ts']);
+  });
+
+  it('cli-main.ts is the only importer of cli.ts, and the barrel exports neither', () => {
+    const importersOfCli = filesUnder('src').filter((f) => /from '\.\/cli'/.test(readFileSync(f, 'utf8'))).map(rel);
+    expect(importersOfCli).toEqual(['src/staff/cli-main.ts']);
+    const barrel = readFileSync(join(REPO_ROOT, 'src/staff/index.ts'), 'utf8');
+    expect(barrel).not.toMatch(/from '\.\/(?:bootstrap|cli|cli-main)'/);
+  });
+
+  it('is RED on a planted importer', () => {
+    expect(importersOfBootstrap(join(REPO_ROOT, 'tools/staff/planted.ts'), "import { bootstrapManagerPin } from '../../src/staff/bootstrap';")).toHaveLength(1);
+    expect(importersOfBootstrap(join(REPO_ROOT, 'src/staff/index.ts'), "export * from './bootstrap';")).toHaveLength(1);
+  });
+});
+
+describe('D-516: every deactivation and role change ends the employee\'s sessions', () => {
+  const manage = join(REPO_ROOT, 'src/staff/manage.ts');
+  const sf = ts.createSourceFile(manage, readFileSync(manage, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+
+  /** Reason literals passed to endSessionsForEmployee inside the named function. */
+  function endSessionReasons(fnName: string): string[] {
+    const reasons: string[] = [];
+    let found = false;
+    const visitFn = (node: ts.Node): void => {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'endSessionsForEmployee') {
+        const arg = node.arguments[2];
+        if (arg !== undefined && ts.isObjectLiteralExpression(arg)) {
+          for (const p of arg.properties) {
+            if (ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === 'reason' && ts.isStringLiteralLike(p.initializer)) reasons.push(p.initializer.text);
+          }
+        }
+      }
+      ts.forEachChild(node, visitFn);
+    };
+    const find = (node: ts.Node): void => {
+      if (ts.isFunctionDeclaration(node) && node.name?.text === fnName) {
+        found = true;
+        visitFn(node);
+      }
+      ts.forEachChild(node, find);
+    };
+    find(sf);
+    expect(found, fnName).toBe(true);
+    return reasons;
+  }
+
+  it('deactivateEmployeeAt ends sessions with reason deactivated; changeEmployeeRoleAt with role_changed', () => {
+    expect(endSessionReasons('deactivateEmployeeAt')).toEqual(['deactivated']);
+    expect(endSessionReasons('changeEmployeeRoleAt')).toEqual(['role_changed']);
+  });
+
+  it('no other function in src/staff writes employee.role or employee.deactivated_at (the two setters are the only writers)', () => {
+    const writers = filesUnder('src')
+      .filter((f) => rel(f).startsWith('src/'))
+      .flatMap((f) => {
+        const text = readFileSync(f, 'utf8');
+        const hits: string[] = [];
+        if (/UPDATE\s+employee\s+SET[^`'"]*\b(?:role|deactivated_at)\b/i.test(text)) hits.push(rel(f));
+        return hits;
+      });
+    expect(writers).toEqual(['src/staff/manage.ts']);
+  });
+});

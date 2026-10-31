@@ -10,7 +10,7 @@
  *    only UPDATEs name the four columns `pos_app` holds UPDATE on (D-455): `first_name`, `sur_name`,
  *    `role`, `deactivated_at`. The deprecated `name` column (D-454) is never read or written.
  *  * ONE-WAY DEACTIVATION, NO DELETE (D-453). There is no DELETE statement in `src/staff` and no
- *    reactivation.
+ *    reactivation. (The deactivation itself is `manage.ts`'s since U-A5b.)
  *  * `empId` FIELD-SAFETY has one source of truth, the DB CHECKs (`employee_emp_id_check` for 1..36,
  *    `employee_emp_id_field_safe_chk` for edge whitespace and `;`/CR/LF). Both drivers surface the
  *    constraint name, so a violation is mapped by name, not re-implemented here. `empId` is stored
@@ -55,7 +55,7 @@ export interface CreateEmployeeInput {
 export interface UpdateEmployeeInput {
   readonly firstName?: string;
   readonly surName?: string;
-  readonly role?: EmployeeRole;
+  // No `role`: a role change is `changeEmployeeRole` in `manage.ts`, behind a `staff.manage` grant (D-517).
 }
 
 /** SAF-T `firstName` is String50, `surName` String100 (`src/export/xml.ts`); the 0009 CHECKs agree. */
@@ -124,14 +124,15 @@ export async function createEmployee(db: Db, input: CreateEmployeeInput): Promis
 }
 
 /**
- * Changes `firstName`, `surName` and/or `role` of an ACTIVE employee (AC-6) and returns the new record.
+ * Changes `firstName` and/or `surName` of an ACTIVE employee (AC-6) and returns the new record.
  * There is no parameter for `empId`, `companyId` or `createdAt`: they are immutable. A deactivated
  * employee is refused (`employee-deactivated`); a foreign or unknown one is `employee-not-found`.
  *
- * UNGATED UNTIL U-A5 (D-478). A role change is meant to need a `staff.manage` grant; until U-A5 adds
- * it, this function checks no authority at all. It MUST NOT be exposed through any route, HTTP, IPC,
- * CLI or UI (D-107, D-478): an exposed ungated role setter lets a staff member promote themselves. U-A5
- * adds the grant as a trailing parameter; existing in-process callers are then updated with it.
+ * U-A5b (D-478, D-517): a ROLE change is no longer possible here. `patch.role` is refused `authority-required`
+ * before anything is read or written; the only role setter is `changeEmployeeRole` in `manage.ts`, behind a
+ * `staff.manage` AuthorityGrant, which also ends the subject's operator sessions. Names stay ungated (AUTH-DESIGN
+ * §4.1 gates role, deactivation, PIN reset and lock clear; a name is not authority). In-process only: no route,
+ * HTTP, IPC, CLI or UI reaches this file (AC-9).
  */
 export async function updateEmployee(
   db: Db,
@@ -148,7 +149,10 @@ export async function updateEmployee(
   // `empty-patch` on `patch`, the code a patch of only unknown keys already got. Keys only, no values.
   const unknown = Object.keys(patch).filter((key) => !PATCH_KEYS.has(key));
   if (unknown.length > 0) {
-    throw new StaffError('empty-patch', 'patch', `unknown key(s) ${unknown.join(', ')}; only firstName, surName, role`);
+    throw new StaffError('empty-patch', 'patch', `unknown key(s) ${unknown.join(', ')}; only firstName, surName`);
+  }
+  if ((patch as { role?: unknown }).role !== undefined) {
+    throw new StaffError('authority-required', 'role', 'a role change needs a staff.manage grant: use changeEmployeeRole (manage.ts)');
   }
   const params: unknown[] = [id, companyId];
   const sets: string[] = [];
@@ -158,9 +162,8 @@ export async function updateEmployee(
   };
   if (patch.firstName !== undefined) set('first_name', normaliseName(patch.firstName, FIRST_NAME_MAX, 'firstName'));
   if (patch.surName !== undefined) set('sur_name', normaliseName(patch.surName, SUR_NAME_MAX, 'surName'));
-  if (patch.role !== undefined) set('role', assertRole(patch.role));
   if (sets.length === 0) {
-    throw new StaffError('empty-patch', 'patch', 'no firstName, surName or role to change');
+    throw new StaffError('empty-patch', 'patch', 'no firstName or surName to change');
   }
 
   const rows = await guarded(() =>
@@ -181,30 +184,8 @@ export async function updateEmployee(
   throw new StaffError('employee-not-found', 'id', 'no such employee in this company');
 }
 
-/**
- * Deactivates an employee (AC-7): stamps `deactivated_at` with the DB's `now()` ONCE. A repeat call is a
- * no-op that returns the record with its original stamp. One-way: nothing clears it (D-453, D-463), and
- * the row is never deleted. A foreign or unknown employee is `employee-not-found`.
- *
- * UNGATED UNTIL U-A5 (D-478). Deactivation is meant to need a `staff.manage` grant; until U-A5 adds it,
- * this function checks no authority at all. It MUST NOT be exposed through any route, HTTP, IPC, CLI or
- * UI (D-107, D-478). U-A5 adds the grant as a trailing parameter; existing in-process callers are then
- * updated with it.
- */
-export async function deactivateEmployee(db: Db, companyId: string, id: string): Promise<Employee> {
-  assertUuid(companyId, 'companyId');
-  assertUuid(id, 'id');
-  await guarded(() =>
-    db.query(
-      `UPDATE employee SET deactivated_at = now()
-        WHERE id = $1 AND company_id = $2 AND deactivated_at IS NULL`,
-      [id, companyId],
-    ),
-  );
-  const current = await getEmployee(db, companyId, id);
-  if (current === null) throw new StaffError('employee-not-found', 'id', 'no such employee in this company');
-  return current;
-}
+// `deactivateEmployee` moved to `manage.ts` in U-A5b: it needs a `staff.manage` grant and must end the
+// employee's operator sessions (D-516 merge-queue gate, D-517).
 
 /** The employee with this id in this company, or `null` — also for another company's employee (AC-8). */
 export async function getEmployee(db: Db, companyId: string, id: string): Promise<Employee | null> {

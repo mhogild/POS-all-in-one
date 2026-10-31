@@ -39,13 +39,12 @@ export {
   type PepperKey,
   type PepperPort,
 } from './pepper';
-// S-U1b: the in-process employee API (PLAN §3.1). `updateEmployee`/`deactivateEmployee` are ungated
-// until U-A5 and must never be exposed through a route (D-107, D-478).
+// S-U1b: the in-process employee API (PLAN §3.1). Since U-A5b `updateEmployee` cannot change a role (refused
+// `authority-required`) and deactivation lives in `manage.ts` behind a `staff.manage` grant (D-478, D-517).
 export {
   FIRST_NAME_MAX,
   SUR_NAME_MAX,
   createEmployee,
-  deactivateEmployee,
   getEmployee,
   listEmployees,
   updateEmployee,
@@ -55,8 +54,8 @@ export {
   type UpdateEmployeeInput,
 } from './employees';
 export { StaffError, type StaffErrorCode } from './errors';
-// U-A2b: PIN attempts and escalating locks. `clearLock` is deliberately NOT exported until U-A5 adds
-// its `staff.manage` gate (D-478); `rehashVerifiedPin` is internal to `verifyEmployeePin`.
+// U-A2b: PIN attempts and escalating locks. The manager's lock clear is `clearEmployeeLock` (manage.ts, below);
+// `rehashVerifiedPin` is internal to `verifyEmployeePin`.
 export {
   ACCOUNT_CHANGED_SCHEMA_VERSION,
   FAILURES_PER_LOCK,
@@ -97,7 +96,8 @@ export {
   type SignedOutReason,
 } from './session';
 // U-A4a: manager authorisation (AUTH-DESIGN §4). `authoriseActionAt` is test-only and NOT exported (D-499 g).
-// No route, IPC, UI or CLI may expose corrections before U-A5 is merged (D-478), nor this before §2.2 (D-499 h).
+// No route, IPC, UI or CLI may expose `authoriseAction` before §2.2 (D-499 h); a correction route additionally needs
+// its own exposure approval (AUTH-DESIGN §7). The D-107 code gate is closed by U-A4a + U-A5b together (D-478).
 export {
   authoriseAction,
   type AuthoriseActionDeps,
@@ -112,3 +112,23 @@ export {
   type AuthorityBind,
   type AuthorityGrant,
 } from '../core/authority';
+// U-A5b: the `staff.manage` lifecycle (AUTH-DESIGN §4.1, §6.1; D-478, D-516, D-517). The host-only PIN-setting cores
+// and their command wrapper are deliberately NOT exported here (D-512): they set a PIN with no authorisation.
+export {
+  PIN_SETUP_WINDOW_MS,
+  StaffManageError,
+  changeEmployeeRole,
+  changeOwnPin,
+  clearEmployeeLock,
+  deactivateEmployee,
+  setOwnPin,
+  startPinReset,
+  type ChangeOwnPinInput,
+  type ChangeOwnPinResult,
+  type ChangeRoleInput,
+  type ManageDeps,
+  type ManageInput,
+  type SetOwnPinInput,
+  type SetPinResult,
+  type StaffManageErrorCode,
+} from './manage';

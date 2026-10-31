@@ -1,5 +1,5 @@
 /**
- * U-A2b — `verifyEmployeePin` and `clearLock` (AUTH-DESIGN §2.1, §2.3, §5; D-471, D-482, D-496).
+ * U-A2b — `verifyEmployeePin` (the manager clear moved to `manage.ts`, U-A5b) (AUTH-DESIGN §2.1, §2.3, §5; D-471, D-482, D-496).
  *
  * Runs on whichever driver `DATABASE_URL` selects: PGlite locally, Postgres 17 in CI (service calls go
  * through the app handle, `pos_app` on the PG leg; fixtures through the owner handle).
@@ -16,7 +16,7 @@ import {
   PepperVersionUnavailableError,
   type PepperPort,
 } from '../../src/staff';
-import { clearLock, clearLockAt, lockMinutesFor, StaffAuthError, verifyEmployeePin, verifyEmployeePinAt } from '../../src/staff/pin-attempts';
+import { lockMinutesFor, StaffAuthError, verifyEmployeePin, verifyEmployeePinAt } from '../../src/staff/pin-attempts';
 import { closeTestHandles, freshTestDb, type TestHandles } from '../support/db-handles';
 
 const ID = {
@@ -236,41 +236,12 @@ describe('verifyEmployeePin', () => {
   });
 });
 
-describe('clearLock (manager primitive; staff.manage gate is U-A5)', () => {
-  beforeEach(async () => {
-    await h.owner.query("UPDATE employee_credential SET failed_count = 10, locked_until = '2026-10-11T10:05:00Z' WHERE employee_id = $1", [ID.staff]);
-  });
-
-  it('clears count and lock and journals `unlocked` with the manager as the event employee', async () => {
-    expect(await clearLockAt(app, { companyId: ID.company, employeeId: ID.staff, by: ID.manager, now: NOW })).toEqual({ cleared: true });
-    expect(await credential(ID.staff)).toMatchObject({ failed_count: 0, locked_until: null });
-    expect(await events()).toEqual([{
-      employee_id: ID.manager, cash_register_id: null, event_type: 'staff.account_changed',
-      saft_event_type: 'staff.account_changed', payload: { change: 'unlocked', subjectEmployeeId: ID.staff },
-    }]);
-    expect(await attempt(ID.staff, PIN)).toEqual({ ok: true });
-    expect(await clearLockAt(app, { companyId: ID.company, employeeId: ID.staff, by: ID.manager, now: NOW })).toEqual({ cleared: false });
-    expect(await events()).toHaveLength(1);
-  });
-
-  it('refuses self-clear, a non-manager, and a foreign subject; nothing changes', async () => {
-    await h.owner.query('UPDATE employee_credential SET failed_count = 5, locked_until = $2::timestamptz WHERE employee_id = $1', [ID.manager, '2026-10-11T10:01:00Z']);
-    await expect(clearLock(app, { companyId: ID.company, employeeId: ID.manager, by: ID.manager })).rejects.toMatchObject({ code: 'self-clear' });
-    await expect(clearLock(app, { companyId: ID.company, employeeId: ID.manager, by: ID.staff })).rejects.toMatchObject({ code: 'not-a-manager' });
-    await expect(clearLock(app, { companyId: ID.company, employeeId: ID.unknown, by: ID.manager })).rejects.toMatchObject({ code: 'unknown-employee' });
-    expect((await credential(ID.staff)).failed_count).toBe(10);
-    expect((await credential(ID.manager)).failed_count).toBe(5);
-    expect(await events()).toHaveLength(0);
-  });
-});
-
 describe('journal events carry no PIN material (AUTH-DESIGN §5)', () => {
-  it('lock and unlock payloads hold only the closed key set — no PIN, hash, salt, credential or length', async () => {
+  it('lock payload hold only the closed key set — no PIN, hash, salt, credential or length', async () => {
     await h.owner.query('UPDATE employee_credential SET failed_count = 4 WHERE employee_id = $1', [ID.staff]);
     await attempt(ID.staff, WRONG);
-    await clearLockAt(app, { companyId: ID.company, employeeId: ID.staff, by: ID.manager, now: NOW });
     const all = await events();
-    expect(all.map((e) => e.payload['change'])).toEqual(['locked', 'unlocked']);
+    expect(all.map((e) => e.payload['change'])).toEqual(['locked']);
     const stored = enrolled.get(ID.staff)!;
     const [, , , , , , salt, verifier] = stored.split('$');
     const rows = JSON.stringify(await h.owner.query('SELECT * FROM journal_event'));
@@ -287,6 +258,5 @@ describe('the clock is server-owned (review fix 1)', () => {
     await h.owner.query("UPDATE employee_credential SET failed_count = 5, locked_until = '2999-01-01T00:00:00Z' WHERE employee_id = $1", [ID.staff]);
     const smuggled = { companyId: ID.company, employeeId: ID.staff, pin: PIN, registerId: ID.register, pepper, now: new Date('3000-01-01T00:00:00Z') };
     expect(await verifyEmployeePin(app, smuggled)).toMatchObject({ ok: false, reason: 'locked' });
-    expect(await clearLock(app, { companyId: ID.company, employeeId: ID.staff, by: ID.manager })).toEqual({ cleared: true });
   });
 });

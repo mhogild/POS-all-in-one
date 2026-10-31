@@ -478,6 +478,34 @@ after I-4, so a retry replays without spending or refusing. Approval event: `emp
 `'authority.approved'`, `saft_predefined_basic_id` NULL. It rolls back with a refused write. No PIN in any result,
 error or event. Not here (U-A4b): the service layer, the approval-token registry, `findRecordedTransaction`.
 
+**U-A5b — UNNUMBERED, PENDING R-2 AT INTEGRATION** (no version claimed; no schema change; no migration; merges **together with U-A4a**,
+D-478; `src/staff/manage.ts`, `src/staff/cli.ts`, `src/staff/cli-main.ts`, AUTH-DESIGN §4.1, §6, D-516, D-517…D-522). The driver numbers this
+block when it integrates. Together with U-A4a it closes the D-107 tripwire **in code**; it opens no route, IPC, UI or CLI to
+`recordCorrection`, `authoriseAction`, `signIn` or `verifyEmployeePin`.
+- **`updateEmployee`** no longer changes a role: a patch carrying `role` is refused `StaffError` `authority-required` (field `role`) before
+  any read or write; `UpdateEmployeeInput` loses `role`. `StaffErrorCode` gains `authority-required` (additive). Names stay ungated.
+- **`deactivateEmployee`** moves to `manage.ts` and changes signature: `deactivateEmployee(db, { sessions }, { companyId, employeeId, eventId,
+  authority })`. **`changeEmployeeRole`**, **`startPinReset`**, **`clearEmployeeLock`**, **`setOwnPin`**, **`changeOwnPin`** are new
+  (barrel). The ungated `clearLock` of U-A2b is **removed**. Errors are `StaffManageError` (codes: `invalid-input`, `authority-required`,
+  `authority-grant-not-issued`, `authority-mismatch` (`field` = `authority.<action|companyId|forEventId|bind>`), `authority-grant-expired`,
+  `authority-approver-revoked`, `authority-grant-already-used`, `unknown-employee`, `employee-deactivated`, `role-unchanged`,
+  `last-manager`, `self-clear`, `no-pending-setup`, `setup-window-closed`, `journal-not-written`).
+- **The `staff.manage` grant** (action `staff.manage`; `forEventId` = the `staff.account_changed` event id the caller mints; `bind` exactly
+  `{ change, subjectEmployeeId }` plus `newRole` for `role_changed`; `change` ∈ `role_changed` · `deactivated` · `pin_reset_started` · `unlocked`)
+  is spent **in the same transaction as the change**: managers locked `FOR UPDATE` in id order → not expired on the server clock → approver
+  re-read, still an active manager → `authority.approved` appended with `event_id = grantId` (a second spend: `authority-grant-already-used`) →
+  the change → `staff.account_changed` (`event_id` = `forEventId`, `employee_id` = the approving manager, payload per §5; a promotion adds a
+  second `pin_reset_started`). A refusal rolls back the approval too. `clearEmployeeLock` with nothing to clear writes nothing and does not
+  spend the grant.
+- **Sessions (D-516).** Every deactivation and every role change calls `endSessionsForEmployee` after its commit (`deactivated` /
+  `role_changed`). `last-manager`: demoting or deactivating an active manager needs another active manager with a usable PIN.
+  Promotion drops any verifier and opens the 10-minute window; deactivation drops the verifier. Reactivation is not built (deactivation is one-way).
+- **PIN self-set / own change.** `setOwnPin` needs an open window (`no-pending-setup` / `setup-window-closed`); `changeOwnPin` needs a live
+  `OperatorContext` and the current PIN through `verifyEmployeePin` (counters apply). Neither is exposed to any route.
+- **Host CLI** (`npm run staff:bootstrap` → `src/staff/cli-main.ts`): TTY only, `DATABASE_URL` must name this machine, PIN read twice with no echo,
+  never in argv/stdout/errors; the pepper comes from the host's configured source, and **none is configured** (S-2 open), so the command
+  stops with `pepper-source-not-configured`. Not exported from the barrel; `src/staff/cli.ts` is the only importer of `src/staff/bootstrap`.
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·

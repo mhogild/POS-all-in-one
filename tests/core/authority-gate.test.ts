@@ -196,7 +196,7 @@ describe('U-A4a · ingress binding (no DB)', () => {
       ['companyId', { ...input, companyId: '018f7b00-0004-7000-8000-0000000000ee', authority: grant }],
       ['cashRegisterId', { ...input, cashRegisterId: ID.registerB, authority: grant }],
       ['requestedByEmployeeId', { ...input, employeeId: FIXTURE_MANAGER.id, authority: grant }],
-      ['requestedByEmployeeId', { ...input, employeeId: null, authority: grant }],
+      // (a null employee is refused earlier still, by S-U2's attribution check: `employee-required`.)
       ['bind', { ...aFullCancellation(other, eventId('b6')), authority: grant }],
       ['action', { ...aPartialRefund(sale, eventId('b6'), [{ lineId: 'L-BUN', inMinor: 7_500n, exMinor: 6_000n }]), authority: grant }],
     ];
@@ -279,7 +279,7 @@ describe('U-A4a · step A-1 (under the transaction)', () => {
 
   it('a void spends a sale.void grant; a self-approval is flagged in the payload (§4.4)', async () => {
     // The manager signed in on register B, requesting and approving their own void.
-    const input = aSale({ eventId: eventId('af'), voidTransaction: true, employeeId: FIXTURE_MANAGER.id, cashRegisterId: ID.registerB });
+    const input = aSale({ eventId: eventId('af'), voidTransaction: true, employeeId: FIXTURE_MANAGER.id, empId: FIXTURE_MANAGER.empId, cashRegisterId: ID.registerB });
     const grant = await grantFor(db, {
       companyId: ID.company, cashRegisterId: ID.registerB, requesterEmployeeId: FIXTURE_MANAGER.id,
       action: 'sale.void', forEventId: input.eventId, bind: {},
