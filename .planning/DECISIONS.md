@@ -6521,3 +6521,50 @@ It is written before the period closes (J-19).
 **Decided:** from the driver's phase-artefact pool: D-610…D-619 product-manager (item-6 SPEC, `spec/open-tabs`); D-620…D-624 retro (item-4 RETRO, used D-620); D-625…D-634 product-manager (item-7 SPEC, `spec/day-end`); D-635…D-639 product-manager (item-6 SPEC fix pass). D-556/D-557 = `origin/lane/checkout`'s D-439/D-440 renumbered at integration. The pool now runs to D-649; the driver extends it here before handing out D-650+.
 **Because:** D-555 requires a line here before any id ≥ D-600 is used; the integrator of docs-2 flagged D-610…D-619 as unlogged.
 **Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+## D-535 · U-A2c: the throttle is module-private process state hooked inside `verifyEmployeePinAt`
+**Date:** 2026-10-31 · **Phase:** build (coder, lane/staff-ua2c) · **Would once have been:** a human gate (S-1 implementation detail)
+**Decided:** `src/staff/register-throttle.ts` holds a module-level `Map` keyed `companyId:(registerId ?? 'back-office')` lower-cased, with the SA-1 reserve/settle machine verbatim; only `pin-attempts.ts` imports the functions, the barrel exports the four `REGISTER_THROTTLE_*` constants only, and a source-scan test keeps the test-only reset (and the size probe) out of `src/` and `apps/`.
+**Because:** PLAN-AUTH-UNITS §2.1 and §8 SA-1 (implementing the human-approved AUTH-DESIGN §2.2, so not a new S-1). D-499 (h) is NOT retired by this commit: it retires when ACs 3, 5 and 9 are green on the integrated head.
+**Alternative not taken:** a throttle object passed by callers (forgettable).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-536 · U-A2c: `registerId: null` is the back-office bucket; lock events then carry null register and location
+**Date:** 2026-10-31 · **Phase:** build · **Would once have been:** a human gate
+**Decided:** a null register is accepted by `verifyEmployeePin(At)` only (not `signIn`, which still throws `invalid-input`), after `SELECT 1 FROM company`; the `locked` event is written with `locationId`/`cashRegisterId` null.
+**Because:** PLAN §2.3 and §8 SA-1 (G-1); U-A6 needs a register-less surface. SA-4's SAF-T register-less-event gap stays the later unit's.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-537 · U-A2c: new `StaffAuthErrorCode` member `unknown-company`; PIN shape check precedes the throttle
+**Date:** 2026-10-31 · **Phase:** build · **Would once have been:** a human gate (contract surface)
+**Decided:** `unknown-company` is thrown for a null register whose company row is absent, creating no throttle entry; a PIN that is not a string of at most `MAX_PIN_INPUT_LENGTH` throws `PinInputError('pin')` before the throttle, so a malformed request never consumes a 2 s slot. Both are in the UNNUMBERED CONTRACT paragraph, pending R-2.
+**Because:** PLAN §8 SA-1 (D-595). **Reversal cost:** cheap. **Confidence:** high.
+
+## D-538 · U-A2c: outcome mapping for `settleAttempt`
+**Date:** 2026-10-31 · **Phase:** build · **Would once have been:** a human gate
+**Decided:** `ok: true` settles `succeeded`; `rejected` (wrong PIN or unusable credential) and `locked` (including the attempt that sets a lock) settle `failed`; any throw (pepper version missing, corrupt credential, DB error, journal-not-written) settles `faulted`. The `finally` defaults the outcome to `faulted`, so an unexpected path never counts.
+**Because:** PLAN §2.2/SA-1 "failures = rejected, locked, and the attempt that sets a lock; thrown attempts do not count". **Reversal cost:** cheap. **Confidence:** high.
+
+## D-539 · U-A2c: the clock used for the throttle is the attempt's own `now`
+**Date:** 2026-10-31 · **Phase:** build · **Would once have been:** a human gate
+**Decided:** reserve and settle both use the `now` of the attempt (server-owned in `verifyEmployeePin`; injected only via the test `…At` variant, D-499 g). `retryAfterMs` is `ceil(nextAllowedAt - now)` clamped to 1…2000. Unlike some plans, no wall-clock is read inside the throttle module.
+**Because:** keeps tests deterministic and the throttle on one clock with the lock logic. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-660 · U-A2c integrates before the peer's U-A4a/U-A5b and takes contract 1.23.0
+**Date:** 2026-10-31 · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (merge order across two sessions)
+**Decided:** U-A2c (`lane/staff-ua2c` @ e7278fe; review PASS, verifier VERIFIED-WITH-NOTES) is integrated now as **contract 1.23.0**, no migration. The peer session's staff U-A4a/U-A5b (still at coder re-test, `lane/staff-ua5b` @ c468f60 19:05Z) renumbers to 1.24.0 at its own integration per R-2 and adds the `throttled` member to `AuthoriseActionResult` (the type does not exist on `main`; its typecheck will force it).
+**Because:** a READY unit waiting on another session's unknown-length gate is a stall; U-A2c retires nothing on its own (D-499 (h) still in force until ACs 3/5/9 are green on the integrated head) and touches only `src/staff/{register-throttle,pin-attempts,pin,session,index}.ts`, tests and the CONTRACT paragraph.
+**Alternative not taken:** wait for the peer — no signal when it finishes; its coder's final report had not arrived.
+**Reversal cost:** cheap (the peer merges `main` and renumbers; one more CONTRACT changelog line). **Confidence:** high.
+
+## D-559 · Decision-id allocations, second addendum (D-555, D-558)
+**Date:** 2026-10-31 · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (shared numbering)
+**Decided:** D-640…D-644 tech-lead (item-6 RESEARCH, `research/open-tabs`); D-645…D-649 reserved for the item-6 PLAN. Pool extended: **D-650…D-699** is the driver's next phase-artefact pool; D-650…D-654 tech-lead (item-7 RESEARCH), D-655…D-659 item-7 PLAN, D-660…D-664 U-A2c integration/verify follow-ups, D-665…D-669 security-architect (D-592/D-605/route S-1 asks).
+**Because:** D-555 requires a line before any id in the pool is used; the docs-3 integrator flagged D-640…D-644.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-661 · D-582's CONTRACT-lines condition is met by supersession in "Changed in 1.23.0", not by editing the shipped lines
+**Date:** 2026-10-31 · **Phase:** integration (U-A2c, merge-queue row 35) · **Would once have been:** a human gate (reading a retirement condition)
+**Decided:** D-582 (and PLAN-AUTH-UNITS §2.6) retire D-499 (h) when, among other things, "the same diff rewrites … CONTRACT lines 375/459". The integrator left those lines (U-A2b in 1.17.0, U-A3 in 1.21.0) as released and the new "Changed in 1.23.0" section quotes both clauses and states what replaces them; that section also records D-499 (h)'s retirement. The condition is treated as met.
+**Because:** LANES R-2 and the 1.22.0 precedent keep shipped changelog sections frozen; line 459 is self-limiting ("until the §2.2 throttle lands") and line 375 is accurate history for 1.17.0. The test conditions (ACs 3, 5, 9 green on the integrated head) and the five comment rewrites were met literally.
+**Alternative not taken:** edit lines 375/459 in place as the lane did — rewrites released contract text.
+**Reversal cost:** cheap (a wording edit). **Confidence:** high.

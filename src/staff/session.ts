@@ -30,8 +30,10 @@
  * `staff.signed_out` (`idle`) is written at the next `signIn`/`signOut`/`endSessionsForEmployee`/
  * `sweepOperatorSessions`, with `occurred_at` = the instant it went idle, not the instant it was noticed.
  *
- * NOT HERE: the §2.2 per-register throttle — so no route, IPC, UI or CLI may expose `signIn` yet (D-499 h);
- * grants/approvals (U-A4); any transport.
+ * Throttled per register before any transaction or scrypt (`register-throttle.ts`, U-A2c).
+ * Exposure only through a reviewed route unit meeting PLAN-AUTH-UNITS §5. D-499 (h) retired 2026-10-31 at
+ * integration (merge-queue row 35, D-582): throttle ACs 3, 5 and 9 green on the integrated head; D-499 (a)–(g) stay in force.
+ * NOT HERE: grants/approvals (U-A4); any transport.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { asEventId } from '../contract/types';
