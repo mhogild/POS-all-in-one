@@ -85,7 +85,7 @@ Integrator, 2026-10-31 (row 40):
 - Item 7 SPEC **amended (row 40)**: the PM's P-1…P-12 pass (`spec/amend-item7-p` @ `01332a9`; D-760…D-769, D-759, D-790…D-792; D-764 closes D-735) is on `main`; still 35 ACs. The updated "Re-check at PLAN" list is in SPEC §10.2 (D-769 update). D-790 amends item 6 SPEC AC-18 with P-6's sentence (dated amendment + change-log entry on `.planning/open-tabs-split-bills/SPEC.md`). D-765's old skip rationale is struck with a dated integrator note (review R-1), text kept.
 - **U-D4 unblocked on the SPEC side** (the P-pass is on `main`); it still waits for U-D0's review and for S-R3/S-R4, plus the PLAN's U-D1/U-D1s, U-D2 and S-R1 PASS.
 - In review / running: U-D0 `lane/dayend-ud0` @ `fc56015` in review; S-R1 `lane/dayend-sr1` @ `46ff427` in review (PGlite PASS, run serialised; **PG race tests never run**); S-R3/S-R4 coder running (`lane/dayend-sr34`); post-merge review of `docs/security/ROUTE-CONFIRMATIONS.md` running (still review pending until it reports).
-- **Id pool:** D-759, D-790…D-792 PM (used, on `main` row 40). Free in D-750…D-799: D-770…D-772, D-793…D-799. **New pool D-800…D-849 opened for the driver**: D-800…D-804 docs-8/docs-9 integrators; D-805…D-809 route-confirmations fix; D-810…D-849 free. The docs-8 integrator took no id.
+- **Id pool:** D-759, D-790…D-792 PM (used, on `main` row 40). Free in D-750…D-799: D-770…D-772, D-793…D-799. **New pool D-800…D-849 opened for the driver** (per the driver's brief to the docs-8 integrator; no DECISIONS entry yet — driver to log the allocation): D-800…D-804 docs-8/docs-9 integrators; D-805…D-809 route-confirmations fix; D-810…D-849 free. The docs-8 integrator took no id.
 
 ## Lanes
 
