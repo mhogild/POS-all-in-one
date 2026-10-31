@@ -50,7 +50,8 @@ describe('AC-23 · read-only', () => {
   });
 
   it('the page holds no form, no post, no button, no input, no select, no textarea', async () => {
-    const body = await getOk(port, '/forhaandsvisning');
+    // U-A6: the one form on every authenticated page is the operator bar's "Log ud"; the preview adds none.
+    const body = (await getOk(port, '/forhaandsvisning')).replace(/<form method="post" action="\/log-ud" class="operator">[\s\S]*?<\/form>/, '');
     expect(body).not.toMatch(/<form|method="post"|<button|<input|<select|<textarea|formaction/i);
   });
 

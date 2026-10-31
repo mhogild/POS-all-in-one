@@ -22,7 +22,7 @@ import { createAdminServer, listen, LISTEN_HOST } from '../../../apps/catalogue-
 import { STATIC_PATHS } from '../../../apps/catalogue-admin/static';
 import type { Db } from '../../../src/db/port';
 import { SECURITY_HEADERS } from '../../../apps/catalogue-admin/headers';
-import { bootSignedIn, expectHardened, post, rawSocket, send } from './http';
+import { bootSignedIn, expectHardened, post, rawSocket, send, sessionCookieOf } from './http';
 
 let admin: AdminInstance;
 let port: number;
@@ -124,7 +124,7 @@ describe('AC-20 · the guard runs first, on every request', () => {
   });
 
   it('garbage pipelined after a valid request (response still in flight) closes that socket without a crash', async () => {
-    const valid = `GET / HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`;
+    const valid = `GET / HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nCookie: ${sessionCookieOf(port)}\r\n\r\n`;
     const res = await rawSocket(port, `${valid}GARBAGE\r\n\r\n`, 3000);
     expect(res.closed).toBe(true);
     // No raw 400 spliced into the in-flight response: whatever arrived, if anything, is the GET's own
@@ -277,7 +277,7 @@ describe('forms · 64 KiB cap, urlencoded only', () => {
       port,
       [
         'POST /kategori/opret HTTP/1.1',
-        `Host: 127.0.0.1:${port}`,
+        `Host: 127.0.0.1:${port}`, `Cookie: ${sessionCookieOf(port)}`,
         `Origin: http://127.0.0.1:${port}`,
         'Content-Type: application/x-www-form-urlencoded',
         `Content-Length: ${FORM_BODY_LIMIT_BYTES + 1}`,
@@ -299,7 +299,7 @@ describe('forms · 64 KiB cap, urlencoded only', () => {
       port,
       [
         'POST /kategori/opret HTTP/1.1',
-        `Host: 127.0.0.1:${port}`,
+        `Host: 127.0.0.1:${port}`, `Cookie: ${sessionCookieOf(port)}`,
         `Origin: http://127.0.0.1:${port}`,
         'Content-Type: application/x-www-form-urlencoded',
         'Transfer-Encoding: chunked',
@@ -340,7 +340,7 @@ describe('forms · 64 KiB cap, urlencoded only', () => {
 describe('unread bodies · the socket is closed, never drained', () => {
   const CRLF = String.fromCharCode(13, 10);
   const huge = (method: string, path: string, extra: string): string =>
-    [`${method} ${path} HTTP/1.1`, `Host: 127.0.0.1:${port}`, `${extra}Content-Length: 50000000`, '', 'name=x'].join(CRLF);
+    [`${method} ${path} HTTP/1.1`, `Host: 127.0.0.1:${port}`, `Cookie: ${sessionCookieOf(port)}`, `${extra}Content-Length: 50000000`, '', 'name=x'].join(CRLF);
   const form = `Content-Type: application/x-www-form-urlencoded${CRLF}`;
   const origin = (): string => `Origin: http://127.0.0.1:${port}${CRLF}`;
 
@@ -368,10 +368,10 @@ describe('unread bodies · the socket is closed, never drained', () => {
     // Raw sockets: node:http with `agent: false` would ask for Connection: close itself.
     const body = 'name=Keep-alive+kategori';
     const requests = [
-      [`GET / HTTP/1.1`, `Host: 127.0.0.1:${port}`, '', ''],
+      [`GET / HTTP/1.1`, `Host: 127.0.0.1:${port}`, `Cookie: ${sessionCookieOf(port)}`, '', ''],
       [
         'POST /kategori/opret HTTP/1.1',
-        `Host: 127.0.0.1:${port}`,
+        `Host: 127.0.0.1:${port}`, `Cookie: ${sessionCookieOf(port)}`,
         `Origin: http://127.0.0.1:${port}`,
         'Content-Type: application/x-www-form-urlencoded',
         `Content-Length: ${body.length}`,
@@ -391,13 +391,14 @@ describe('unread bodies · the socket is closed, never drained', () => {
 });
 
 describe('AC-20 · the security headers are pinned', () => {
-  it('SECURITY_HEADERS is exactly the four headers, with the tightened CSP', () => {
+  it('SECURITY_HEADERS is exactly the four headers plus no-store (U-A6), with the tightened CSP', () => {
     expect(SECURITY_HEADERS).toEqual({
       'Content-Security-Policy':
         "default-src 'self'; base-uri 'none'; script-src 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
       'X-Frame-Options': 'DENY',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'same-origin', // D-388: no-referrer makes browsers send Origin: null on form POSTs
+      'Cache-Control': 'no-store', // U-A6
     });
     expect(Object.isFrozen(SECURITY_HEADERS)).toBe(true);
   });
@@ -505,7 +506,7 @@ describe('AC-19 · source scan: the host is a literal, never configurable', () =
     expect(methodCalls).toBe(1);
   });
 
-  it('no admin file reads argv; process.env is read only as ADMIN_PORT, only in main.ts', () => {
+  it('no admin file reads argv; process.env is read only as ADMIN_PORT (main.ts, e2e-main.ts) and NODE_ENV (e2e-main.ts)', () => {
     const envReads: string[] = [];
     for (const file of files()) {
       each(ast(file), (n) => {
@@ -525,6 +526,7 @@ describe('AC-19 · source scan: the host is a literal, never configurable', () =
       });
       expect(readFileSync(join(DIR, file), 'utf8'), file).not.toMatch(/\bargv\b|\bparseArgs\b/);
     }
-    expect(envReads).toEqual(['main.ts:ADMIN_PORT']);
+    // U-A6: the test-only entry also reads NODE_ENV (to refuse anything but `test`) and ADMIN_PORT.
+    expect([...envReads].sort()).toEqual(['e2e-main.ts:ADMIN_PORT', 'e2e-main.ts:NODE_ENV', 'main.ts:ADMIN_PORT']);
   });
 });

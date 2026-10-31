@@ -13,7 +13,7 @@
  * empId `ADMIN-DEV`) and an in-memory dev pepper (which refuses `NODE_ENV=production`). The manager's PIN
  * is set through U-A5a's `bootstrapManagerPin` from whatever `obtainPin` hands over: `main.ts` reads it
  * from the TTY, `e2e-main.ts` passes a fixed synthetic test PIN. This module reads no PIN from the
- * environment, argv, a file or a default. Its manager, locks and sessions are its own and die with it.
+ * environment, the command line, a file or a default. Its manager, locks and sessions are its own and die with it.
  */
 import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';

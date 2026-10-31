@@ -18,6 +18,9 @@ export const TEST_MANAGER_PIN = '830516';
 /** A signed-in session cookie per admin port (U-A6): `send` attaches it unless the request is `anonymous`. */
 const SESSION_COOKIES = new Map<number, string>();
 
+/** The `name=value` session cookie of a `bootSignedIn` admin, for hand-written raw requests. */
+export const sessionCookieOf = (port: number): string => SESSION_COOKIES.get(port) ?? '';
+
 export async function managerId(admin: AdminInstance): Promise<string> {
   const rows = await admin.db.query<{ id: string }>('SELECT id FROM employee WHERE company_id = $1 AND emp_id = $2', [admin.companyId, ADMIN_DEV_EMP_ID]);
   return rows[0]!.id;
