@@ -106,7 +106,7 @@ entry** (supersede it with a new one). Union hides in-place edits instead of con
 checks every merge (R-5).
 
 **R-4 · Gates are unchanged and lane-run.** Definition of Ready before a unit builds; independent
-`agent-team:code-reviewer` on every diff; `agent-team:verifier` smoke test of the real artifact;
+`entelechy:code-reviewer` on every diff; `entelechy:verifier` smoke test of the real artifact;
 CI green on **both legs** for the exact head. A lane is **"READY TO MERGE"** only when all four hold
 — write that line in `STATUS.md` with the branch, head sha, CI run id and review/verify verdicts.
 
@@ -125,7 +125,7 @@ gate and marks the merge **PG17-unproven** until CI on `main` is green again.
    union kept the **same** entry twice (a lane's unit and planning branches appended it at different
    points): confirm the copies are identical, delete the later copy, and record it (D-217). Two
    *different* entries sharing an ID go back to the lane.
-4. **Independent `agent-team:code-reviewer` on the driver's own integration edits** (renumbering,
+4. **Independent `entelechy:code-reviewer` on the driver's own integration edits** (renumbering,
    conflict resolution) — reviewed like anyone's diff.
 5. Push `integrate/*`; CI green on both legs for that exact head.
 6. Fast-forward `main` to it (`git push origin integrate/<lane>-<n>:main` is a fast-forward, never

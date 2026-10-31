@@ -214,7 +214,7 @@ as a named skip; never drop it silently.
 ### 2.4 Definition of Done (unit)
 
 - **Locally, on PGlite:** `npm run check` (typecheck + full suite) and `npm run lint:append-only` are both green.
-- **Review:** an independent `agent-team:code-reviewer` reviews the diff. Its §1 tripwire has to clear that the unit
+- **Review:** an independent `entelechy:code-reviewer` reviews the diff. Its §1 tripwire has to clear that the unit
   changes **no** roles, grants, credentials or connection strings. Trigger DDL run by the existing owner is in
   scope for unit 1 per the BRIEF.
 - **CI:** the pushed head is green on **both** legs (PGlite + Postgres 17). This is the first time the triggers run
@@ -345,7 +345,7 @@ green on PG17. Before then, docs on the branch describe the branch.
 
 | # | Decision | Why | Alternative not taken | Reversal cost | Confidence |
 |---|---|---|---|---|---|
-| J-1 | The ACs are defined in this PLAN (§0) rather than a separate SPEC.md | O-4's intent is already ratified (SPEC §5, D-108, BRIEF); a spec phase would only restate it | Run `/agent-team:spec` first | cheap | high |
+| J-1 | The ACs are defined in this PLAN (§0) rather than a separate SPEC.md | O-4's intent is already ratified (SPEC §5, D-108, BRIEF); a spec phase would only restate it | Run `/entelechy:spec` first | cheap | high |
 | J-2 | SQLSTATE **`P0001`** with a frozen message prefix | `42501 insufficient_privilege` would claim a privilege check that did not happen. It would make a trigger refusal look the same as unit 2's real `REVOKE` refusals, so tests and logs could no longer tell which layer stopped the statement. `P0001` is PL/pgSQL's sanctioned user-raise class and was proven in the spike | `42501`; a custom 5-char code (collision risk with future PG classes, unknown to clients) | cheap before other code matches on it; moderate after | high |
 | J-3 | `SET search_path = pg_catalog` on the function | Standard hardening for trigger functions. The body references no objects, so it costs nothing | Leave the default search_path | trivial | high |
 | J-4 | Keep `db/migrations/*.sql` out of the text lint; the **inventory test** guards the produced state | A text rule would flag `0002`'s 34 legitimate `ALTER TABLE`s and `0003` itself. Checking the end state catches drop, disable and forgotten re-enable regardless of spelling | Add a narrow text check for `DISABLE TRIGGER` / `session_replication_role` in migrations | cheap (add later) | medium-high |
