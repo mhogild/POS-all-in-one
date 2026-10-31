@@ -7475,6 +7475,7 @@ It is written before the period closes (J-19).
 **Because:** U-D0's review (L-1, `review-dayend-ud0.md`) found the checks moved into U-D0 while the PLAN still assigned them to U-D4/U-D7a2, so their coders would have written a duplicate, possibly divergent, set. A pointer is the smallest fix and needs no code change.
 **Alternative not taken:** rewriting the two file lists (a larger in-place edit of a reviewed PLAN for the same effect); leaving it to the coders' briefs (lost if a brief omits it).
 **Reversal cost:** none (a note). **Confidence:** high.
+
 ## D-524 · U-A5b: the `staff.manage` lifecycle lives in `src/staff/manage.ts`; the grant is spent in the change's own transaction
 **Date:** 2026-10-31 · **Phase:** build (lane worker, `lane/staff-ua5b`; source AUTH-DESIGN §4.1, §6.1–6.2, §8 (U-A5); D-478; D-516 merge-queue gate; R-7) · **Would once have been:** an S-1-adjacent design call on how a manager's authority is spent *(reformatted 2026-10-31 at fix pass, content unchanged)*
 **Decided:** Role change, deactivation, PIN reset and lock clear take a `staff.manage` `AuthorityGrant` and spend it inside the same transaction as the change (managers locked `FOR UPDATE` in id order → expiry → approver still an active manager → `authority.approved` with `event_id = grantId` → change → one `staff.account_changed` whose `event_id` is the grant's `forEventId`). The spend is written in `manage.ts` rather than shared with `src/core/finalise.ts`'s A-1 because `src/core` must not import `src/staff` and `finalise.ts`'s copy needs `FinaliseDeps`; the two are small and test-pinned to the same event shape. Bind is `{ change, subjectEmployeeId }` (+ `newRole`), compared exactly. `updateEmployee` refuses `role` (`authority-required`, `StaffErrorCode` widened additively); `deactivateEmployee` moves to `manage.ts` with a new signature; the ungated `clearLock` of U-A2b is deleted rather than left as a footgun (its tests ported).
@@ -7483,7 +7484,6 @@ It is written before the period closes (J-19).
 **Reversal cost:** low.
 **Confidence:** high; the duplicated spend is medium (reviewer: compare against `spendAuthority`).
 
-
 ## D-525 · U-A5b: `src/staff` may import exactly one `src/core` file, `src/core/authority.ts`
 **Date:** 2026-10-31 · **Phase:** build (lane worker; source U-A4a merged into this branch; `tests/staff/import-boundary.test.ts`) · **Would once have been:** a module-boundary call *(reformatted 2026-10-31 at fix pass, content unchanged)*
 **Decided:** U-A4a made `src/staff/authority.ts` import the grant brand registry from `src/core/authority.ts`, which broke the S-U1b rule "src/staff reaches nothing under src/core". The boundary test now allows that one file and pins that it imports nothing at all (so no transitive path into `src/core` opens); `src/core` still imports nothing from `src/staff`.
@@ -7491,7 +7491,6 @@ It is written before the period closes (J-19).
 **Alternative not taken:** move the registry into a third shared module (a new import path for both sides; no gain over pinning one leaf file).
 **Reversal cost:** none (a test and one import).
 **Confidence:** high.
-
 
 ## D-526 · U-A5b: the host CLI lives in `src/staff/`, refuses non-TTY / remote database, and ships INERT until S-2
 **Date:** 2026-10-31 · **Phase:** build (lane worker; source AUTH-DESIGN §6.3; the task's N-1 rule: nothing under `apps/` or `tools/` imports `bootstrap`) · **Would once have been:** a secrets (S-2) question about where the pepper comes from *(reformatted 2026-10-31 at fix pass, content unchanged)*
@@ -7502,7 +7501,6 @@ It is written before the period closes (J-19).
 **Confidence:** high.
 **Residual:** an SSH shell on the host passes the TTY check; that is the §6.3 root of trust (OS access = DB + pepper access), not a new trust.
 
-
 ## D-527 · U-A5b: what this unit deliberately does not do
 **Date:** 2026-10-31 · **Phase:** build (lane worker) · **Would once have been:** a scope call *(reformatted 2026-10-31 at fix pass, content unchanged)*
 **Decided:** (a) **no reactivation** — deactivation is one-way by trigger (D-453/D-463) although §6.1 says "same gate"; (b) **creating an ordinary (`staff`) employee stays ungated** (§4.1 lists "create an employee" as `staff.manage`: open, for the lane lead). *Correction by independent review:* the first text said `createEmployee` could only create `staff`; it could take `role: 'manager'`. That path is closed by D-530; (c) **first/last name edits stay ungated** (a name is not authority); (d) **no HTTP/IPC/UI** and `verifyEmployeePin`, `signIn`, `changeOwnPin`, `authoriseAction` stay unexposed — the §2.2 per-register throttle (D-499 h) is still unbuilt *(that rationale is superseded by D-740: the throttle exists and (h) is retired; the no-exposure stance stands for other reasons)*; (e) a correction route additionally needs its own exposure approval (AUTH-DESIGN §7).
@@ -7511,7 +7509,6 @@ It is written before the period closes (J-19).
 **Reversal cost:** low for each.
 **Confidence:** high.
 
-
 ## D-528 · U-A5b: PIN-lifecycle judgement calls
 **Date:** 2026-10-31 · **Phase:** build (lane worker) · **Would once have been:** a small design call on the PIN lifecycle *(reformatted 2026-10-31 at fix pass, content unchanged)*
 **Decided:** promotion to manager drops any old verifier and opens the 10-minute window (journals `role_changed` then `pin_reset_started`); deactivation deletes the verifier (the credential row stays, FK); `last-manager` means "another active manager with a verifier and `must_set = false` remains"; `clearEmployeeLock` with nothing to clear writes nothing and does not spend the grant; a manager cannot clear their own lock (`self-clear`); `changeOwnPin` checks the NEW PIN's policy before verifying the current one (a bad new PIN costs no attempt) and takes the employee from the `OperatorContext`, never from a parameter; `setOwnPin` is authorised by the open window alone (anyone who can tap the tile inside 10 minutes — the approved design). Lock order is employee rows then credential row in every writer here.
@@ -7519,7 +7516,6 @@ It is written before the period closes (J-19).
 **Alternative not taken:** a manager-typed PIN for the employee (forbidden: a manager never handles another person's PIN).
 **Reversal cost:** low.
 **Confidence:** medium-high.
-
 
 ## D-529 · U-A5b: D-516's merge-queue gate is met by `endSessionsForEmployee` after commit
 **Date:** 2026-10-31 · **Phase:** build (lane worker) · **Would once have been:** a security-adjacent sequencing call on session revocation *(reformatted 2026-10-31 at fix pass, content unchanged)*
@@ -7530,7 +7526,6 @@ It is written before the period closes (J-19).
 **Confidence:** high.
 **Residual:** the window between commit and `endSessionsForEmployee` in the same process is a few statements wide.
 
-
 ## D-530 · U-A5b review fix: `createEmployee` refuses `role: 'manager'`; the host CLI has its own non-barrel creation path
 **Date:** 2026-10-31 · **Phase:** build (independent security review of `b2516b5`, finding 1, MEDIUM) · **Would once have been:** an S-1-adjacent permission call *(reformatted 2026-10-31 at fix pass, content unchanged)*
 **Decided:** a manager is authority, so no grant-free API may mint one. `createEmployee` throws `StaffError` `authority-required` (field `role`) for `role: 'manager'` before validation or any write. The CLI's `--create-manager` uses `createManagerOnHost` in `src/staff/host-create.ts`, not in the barrel; `cli.ts` is its only importer, pinned (with `bootstrap.ts`) by `n1-guard.test.ts` and `import-boundary.test.ts` for `src/`, `apps/`, `tools/` and `db/`, and both names are in the N-1 banned list. A promotion of an existing employee is `changeEmployeeRole` behind a `staff.manage` grant.
@@ -7538,7 +7533,6 @@ It is written before the period closes (J-19).
 **Alternative not taken:** gating it behind a grant (the host CLI has no operator or grant to present).
 **Reversal cost:** low.
 **Confidence:** high.
-
 
 ## D-531 · U-A5b review fix: one lock order everywhere — employee row, then credential row
 **Date:** 2026-10-31 · **Phase:** build (review finding 3) · **Would once have been:** a concurrency design call *(reformatted 2026-10-31 at fix pass, content unchanged)*
@@ -7548,7 +7542,6 @@ It is written before the period closes (J-19).
 **Reversal cost:** low.
 **Confidence:** medium.
 
-
 ## D-532 · U-A5b review fix: a session-end journal flush failing after COMMIT does not present as a failed change
 **Date:** 2026-10-31 · **Phase:** build (review finding 5) · **Would once have been:** a failure-semantics call *(reformatted 2026-10-31 at fix pass, content unchanged)*
 **Decided:** `endSessionsForEmployee` records the revocation in memory before it journals; `manage.ts` wraps it (`endSessionsAfterCommit`) and swallows a flush error, because the change is committed and the sessions are dead, and a retry would meet a spent grant. The `staff.signed_out` events stay queued and are written by the registry's next sign-in / sign-out / sweep. Tested with a database whose journal inserts fail after the commit. *Narrowed at the fix pass by D-738: a WIRING error (`OperatorSessionError`) is refused before the transaction and never swallowed; only the flush error is.*
@@ -7557,7 +7550,6 @@ It is written before the period closes (J-19).
 **Reversal cost:** low.
 **Confidence:** high.
 **Residual:** until that next flush the journal lacks the sign-out (the `deactivated`/`role_changed` account event is there).
-
 
 ## D-736 · Future-dated grants (> 5 s ahead of the server clock) ARE refused — implemented in both spends, so D-507's claim is now true
 **Date:** 2026-10-31 · **Phase:** build (coder, fix pass on `lane/staff-ua5b-fix`) · **Would once have been:** a question to the lane lead / driver
