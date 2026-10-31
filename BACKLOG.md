@@ -128,3 +128,30 @@ also the natural place to make item 5's S-1 tripwire structural (no route may im
 - N-3: D-505..D-510 describe U-A4a/S-U2 code not in this diff and sit before D-238 in DECISIONS.md rather than at the end.
 - N-4: `endSessionsForEmployee` keeps only the last revocation reason per employee.
 - U-A7 must wire a `sweepOperatorSessions` timer; idle setting is memory-only; idle sign-outs queued at shutdown are lost (S-5 note).
+
+## B-4 · item-4 follow-ups (consolidated at the item-4 checkpoint, 2026-10-31)
+
+One list for everything item 4 left behind. **B-K6, B-K5b, B-batch-9 and the checkout line of B-batch-10 above are kept unchanged**
+as the source entries (nothing deleted); this list points at them and adds what the checkpoint found. Struck-through items were done
+by D-441/D-442. Tracker boxes for the phases that own the bigger ones are in `ROADMAP.md` -> "You are here".
+
+**Proof gaps**
+- [ ] PG17: re-run all item-4 units (and `0011` grants/role-separation) when billing is fixed (D-224). Human's: money, S-3.
+- [ ] B-K5b: re-run the 5 failing e2e cases (Tilføj overflow, 40-col receipt fit x2, double-tap focus x2) with a monospace face and the design font; the same cases fail on base `bc85ccc`. Explain the double-tap focus case (focus drops to body when a human's second tap lands after the response; optional fix: restore focus to `next` on tap of `.final-block`).
+- [ ] AC-11 as written asks for O8 (qty 3, modifiers across 3 categories) as one of the two sales; the e2e rings O2 cash then a manual-card sale. Add O8.
+- [ ] Heavy core test files (`finalise`, `finalise-ingress`, `finalise-signing-key`, `correction`, `offline/replay-interleaved`) leak PGlite memory (D-435); find the unclosed instance, then run the full suite one directory at a time.
+- [ ] `apps/till/web` vitest in CI: `npm ci --prefix apps/till/web && npm test --prefix apps/till/web` (shared workflow: driver's call).
+
+**Code nits** (all low, none blocking)
+- [ ] B-batch-9: `apps/till/server/dev-key.ts` loads a helper from `tests/`; move to a shared dev-only module. The 24 h dev-certificate expiry is not enforced by the signer.
+- [ ] B-K5b: `server.test.ts:44` use a scoped fe80 probe instead of skipping (D-439); `server.ts:101` explicit Content-Length validation; comment that cached 4xx/5xx replies are replayed per Idempotency-Key; raw parser-error replies lack Content-Type; idempotency cache is memory-only.
+- [ ] B-batch-10: share one constant for the 18-integer-digit bound between `src/core/events.ts` (`PPU_MAX_INTEGER_DIGITS`) and `src/core/finalise.ts` (`AMOUNT6_MAX_INTEGER_DIGITS`). `qnt` is deliberately not capped (D-441).
+- [ ] B-S-U2 F1/F3: document in CONTRACT §7.8 that an I-4 replay with a differing `employeeId` returns the original attribution, with a test; order-session events still accept `ctx.employeeId === null`.
+- [ ] B-K6 (S-5-shaped, advisor with U15): `ppu` is VAT-inclusive (D-414); confirm the SAF-T mapping before relying on the export.
+- [ ] Record gap: D-437 and the lane's own D-438 are only on `origin/lane/checkout` (D-561).
+
+**Owed to other items**
+- Item 10: terminal port idempotent on `saleEventId` (D-434 (C)).
+- Item 16: `basics` rows for `CASH`, `CARD_MANUAL`, `CASH_ROUNDING`, `lineType` `article` (D-413).
+- Item 5: guard test that nothing under `apps/` imports `signIn`/`verifyEmployeePin`/`resolveOperator`/`signOut` (B-U-A3 N-1); real operator sign-in replaces the `TEST-FIXTURE` dev employee (D-438).
+- Items 6/7: open order persisted across restart (D-411); cash count from the journal (D-403).

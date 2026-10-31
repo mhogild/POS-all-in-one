@@ -5950,3 +5950,31 @@ the D-464 guard, `FOR UPDATE` concurrency).
 **Because:** the autonomous skill says a missing precondition is reported once and the run proceeds in the mode it has; the team never edits PROJECT.md's pre-authorisations itself.
 **Alternative not taken:** stop until the human fills it in — a stall for a section that only widens what we may do.
 **Reversal cost:** none. **Confidence:** high.
+
+## D-560 · Item 4 is "closed for build", not "done"; AC tally 11 met / 2 met with notes / 0 unmet
+**Date:** 2026-10-31 · **Phase:** checkpoint (item 4) · **Would once have been:** a human gate
+**Decided:** ROADMAP, CLAUDE.md and the SUMMARY call item 4 closed for build, the same status as item 3. AC-1…AC-10 and AC-13 are "met" on the gate records (local PGlite); AC-11 and AC-12 are "met with notes": AC-11's real-browser sale rang O2 cash then a manual-card sale, not O8, and AC-12 has 5 of 15 e2e cases unproven (D-440). The tally rests on the merge rows in RUN.md and the AC tags in the test files; no test was re-run for the checkpoint.
+**Because:** every unit is PG17-unproven (D-224), the real-browser smoke was partial, and KR1.1/KR1.2 are unmeasured; "done" would read as an outcome claim nobody has checked.
+**Alternative not taken:** mark AC-12 "unmet" (it passed against the fake and on the passing server legs; the failures are font- or focus-attributed) or "met" (it would hide 5 unproven assertions).
+**Reversal cost:** cheap (text). **Confidence:** medium — would change if the 5 cases are re-run with design fonts and pass or fail.
+
+## D-561 · Record gap: D-437 and the lane-local D-438 exist only on `origin/lane/checkout`; not renumbered or copied here
+**Date:** 2026-10-31 · **Phase:** checkpoint (item 4) · **Would once have been:** a human gate (numbering is shared state, R-9)
+**Decided:** `main`'s DECISIONS.md has no D-437 (U-K5a security-review rulings: env-guard allowlist, scan hardening, dev-cert lifetime; cited by D-439 and by code commit `2d5881b`), and its D-438 is the driver's dev-employee decision, while `origin/lane/checkout` carries a different D-438 ("test-memory gate scaled to the file, amends D-433"). Nothing was copied or renumbered at checkpoint (append-only; the lane branch is unmerged). The integrator, when it next merges `lane/checkout`'s planning branch, appends D-437 verbatim and gives the lane's D-438 a new id (e.g. D-438b), checking every pushed branch first.
+**Because:** copying text under an id that another entry already uses would make two D-438s; the SUMMARY and BACKLOG name the gap so nobody reads D-439's dangling reference as an error in the code.
+**Alternative not taken:** appending D-437 here now (safe by id, but it is the lane lead's text and unreviewed on this branch).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-562 · The five heavy core test files: recorded as unproven at U-K6's READY and as green on PGlite at later integration, both
+**Date:** 2026-10-31 · **Phase:** checkpoint (item 4) · **Would once have been:** a human gate
+**Decided:** SUMMARY §3 states that `core/finalise`, `finalise-ingress`, `finalise-signing-key`, `correction` and `offline/replay-interleaved` were unproven when the lane declared U-K6 READY (D-435), and also that RUN.md row 25 reports "`tests/core` every `*.test.ts`" green and the batch-10 log reports `finalise` 20, `finalise-ingress` 21, `correction` 10, all on PGlite. `finalise-signing-key` is not named in any later list, so it stays unconfirmed. The PGlite memory growth itself stays an open defect (BACKLOG B-4).
+**Because:** report faithfully — neither "unproven" nor "green" alone is what the records say.
+**Alternative not taken:** drop the caveat because the integrator ran them.
+**Reversal cost:** cheap. **Confidence:** medium (the rows are summaries; I did not see per-file output).
+
+## D-563 · CLAUDE.md states the contract and migration level seen on `main` at checkpoint (1.21.0 / `0011`)
+**Date:** 2026-10-31 · **Phase:** checkpoint (item 4) · **Would once have been:** a human gate
+**Decided:** the "Current state" line said "Contract v1.17.0, migrations through `0010`" and the lane table implied item 4 was open; both were stale. Now: contract 1.21.0 as seen on `main` `d800c61` on 2026-10-31 (item 4's own bumps were 1.16.0 and 1.19.0; 1.20.0 is saft X-1, 1.21.0 is staff U-A3), migrations through `0011`. If an integration moves it, the integrator updates that line.
+**Because:** `src/contract/types.ts` `CONTRACT_VERSION = '1.21.0'` and `db/migrations/0011_*` on `main`.
+**Alternative not taken:** leave the number out (a stale number is the failure; a dated one can be re-checked).
+**Reversal cost:** cheap. **Confidence:** high.
