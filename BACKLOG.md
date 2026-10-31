@@ -128,3 +128,6 @@ also the natural place to make item 5's S-1 tripwire structural (no route may im
 - N-3: D-505..D-510 describe U-A4a/S-U2 code not in this diff and sit before D-238 in DECISIONS.md rather than at the end.
 - N-4: `endSessionsForEmployee` keeps only the last revocation reason per employee.
 - U-A7 must wire a `sweepOperatorSessions` timer; idle setting is memory-only; idle sign-outs queued at shutdown are lost (S-5 note).
+
+## B-U-O1a (review nits, 2026-10-31)
+- `readEventSameness` binds one parameter per event, so a batch of roughly 5,900+ events would exceed Postgres' 65,535-parameter limit; chunk it (or use `= ANY($1)`) before U-O1b / a real caller sends large batches.

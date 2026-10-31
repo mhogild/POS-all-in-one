@@ -459,11 +459,10 @@ queued) or `context-mismatch` (company or register differs from the expected); i
 `empId` is the employee row's at sign-in, never the client's; `src/core` keeps plain ids (D-477). No route, IPC, UI or CLI: `signIn` stays unexposed until the §2.2 throttle lands (D-499 h).
 
 **Changed in 1.22.0** (item 13 groundwork, lane `saft` unit U-O1a — structural sync-ingest pre-check; version assigned at integration, LANES R-2;
-decision D-330, D-517). **No migration.** The lane drafted this paragraph under "1.17.0+", which had already shipped; it is
+decision D-330, D-523). **No migration.** The lane drafted this paragraph under "1.17.0+", which had already shipped; it is
 moved here rather than edited into a released section. It adds the `src/sync` module only.
 
 **U-O1a** (no migration, no route, no caller, no UI; `.planning/offline-numbering/PLAN.md` § "U-O1a acceptance criteria", RA-13, RA-14; D-330).
-caller, no UI; `.planning/offline-numbering/PLAN.md` § "U-O1a acceptance criteria", RA-13, RA-14; D-330).
 **New public module `src/sync`** (`src/sync/verify-batch.ts`): `verifySyncBatch(db: Db, batch: SyncBatch):
 Promise<SyncBatchAccepted>`, `SyncBatch` (`{ companyId, events: readonly JournalEventRow[] }` — exactly what
 `replayEvents` consumes; no new wire format), `SyncBatchAccepted`, `SyncRefusalCode`, `SyncRefusalSubject` and
@@ -481,7 +480,8 @@ Promise<SyncBatchAccepted>`, `SyncBatch` (`{ companyId, events: readonly Journal
   acknowledgement. Still thrown. A partial overlap (some applied, some new), an altered event, and any other
   collision are `SYNC_NR_TAKEN`: the till re-sends from the server's tip.
 - **⚠️ It verifies no signature** and trusts no certificate: that is U-O1b, waiting on B-saft-5 (S-1/S-2).
-- Reads payload version 1 and 2 (`assertTransactionPayload`), exactly what `replayEvents` accepts (D-517).
+- Known gaps, left to U-O1b / replay: on the no-overlap path, non-transaction events already on the server with altered content are not checked, and a batch with zero transaction events returns ok without a check.
+- Reads payload version 1 and 2 (`assertTransactionPayload`), exactly what `replayEvents` accepts (D-523).
 - Not atomic with the replay that follows: **a future caller must run it inside the same database
   transaction as the replay** (TOCTOU). Nothing calls it today.
 

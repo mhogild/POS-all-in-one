@@ -156,6 +156,20 @@ describe.skipIf(ON_PG)(`U-O1a — verifySyncBatch [${LEG}]`, () => {
     expect(p.sql.length).toBe(0);
   });
 
+  describe('F-3: payload schema versions (D-523)', () => {
+    const withVersion = (version: number): JournalEventRow[] =>
+      honest.map((e) => ({ ...e, payload: { ...(e.payload as object), schemaVersion: version } }) as JournalEventRow);
+    it('an unknown payload schemaVersion (3) is refused with the payload validator\'s error, not accepted', async () => {
+      await expect(verifySyncBatch(w1, batchOf(withVersion(3)))).rejects.toThrow(/schemaVersion/);
+    });
+    it('v1 and v2 parity: the same batch carrying version-1 payloads gets the same verdict as version 2', async () => {
+      const v2 = await verifySyncBatch(w1, batchOf(honest));
+      const v1 = await verifySyncBatch(w1, batchOf(withVersion(1)));
+      expect(v2.kind).toBe('ok');
+      expect(v1).toEqual(v2);
+    });
+  });
+
   describe('AC-O1a.8: no signature is verified', () => {
     it('a batch whose last signature is garbage is still ACCEPTED (shape only; U-O1b verifies)', async () => {
       const last = honest.find((e) => nrOf(e) === 9)!;
