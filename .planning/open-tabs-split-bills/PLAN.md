@@ -4,7 +4,10 @@
 @ `b396214` merged in: contract **1.23.0**, U-A2c on `main`, migrations through `0011`) · **Inputs (all reviewed PASS):**
 `SPEC.md` (AC-1…AC-34), `RESEARCH.md` (F/P/T/A/S facts, D-640…D-645), `DISCOVERY.md`, `HANDOFF.md` in this folder;
 item 7's SPEC `spec/day-end` @ `5ff1590` (D-673, AC-Z.31, AC-Z.46) and RESEARCH `research/day-end` @ `e78fa74`
-(D-650…D-654). · **Decisions:** D-646…D-649, D-675…D-684 (`.planning/DECISIONS.md`, appended on this branch).
+(D-650…D-654; reviewed head `0249f70`); the S-1 asks `security/s1-asks-items-6-7` @ `84f19d6` (6-A, 6-B, D-665, D-669);
+the PM's SPEC amendment pass `spec/amend-items-6-7` @ `706d058` (D-716 value-based trigger, D-717 routes inside 6-A, D-718 drawer legs).
+· **Decisions:** D-646…D-649, D-675…D-684; review fix pass D-708, D-709, D-712…D-715 (`.planning/DECISIONS.md`, appended on this branch).
+**Review:** PASS-WITH-FIXES on `59a41c0` (H-1…H-4, M-1…M-7, L-1…L-8), all applied in this revision; M-8 is the product-manager's (see §11).
 **Status:** asserted under ESCALATION §2. No approval gate. A reviewer checks it before build relies on it.
 **No code was changed and no test was run in this phase.**
 
@@ -20,9 +23,10 @@ item 7's SPEC `spec/day-end` @ `5ff1590` (D-673, AC-Z.31, AC-Z.46) and RESEARCH 
 | KR instrument named | PASS | The re-ring signature query (SPEC §2, D-638) and the removals query, files `src/reports/kr/re-ring-signature.ts` and `src/reports/kr/removals.ts` (D-644) → unit U-T6. |
 | Each integration risk has a completed real spike | **NOT YET, so it is scheduled first, not waved through** | The C3 rebuild (S-T1) and multi-leg crash safety (S-T2) are designed (RESEARCH §6) but not run. No dependent unit (U-T2 onward) is assignable before its spike passes. No third-party service is involved: the card terminal stays item 10's, and `PaymentPort` is reused unchanged. |
 
-**Verdict: the SPEC is READY for build of U-T0, S-T1, S-T2, U-T1 and U-T6. Every later unit carries its own DoR in §5.** D-591 still
-holds: item 6's build follows item 7's build, except for foundation units that touch neither `src/checkout/service.ts` nor
-a route. Those are U-T0, S-T1/S-T2, U-T1, U-T2, U-T6 and U-T7, and they may take a free slot.
+**Verdict: the SPEC is READY for build of U-T0 and the spikes S-T1/S-T2 now. Every later unit carries its own DoR in §5–§6.** D-591 still
+holds: item 6's build follows item 7's build, except for **foundation units**, which touch neither `src/checkout/service.ts` nor
+a route: U-T0, S-T1/S-T2, U-T1, U-T2, U-T6 and U-T7. D-591 does not block any of them, and they may take a free slot. Only
+U-T0 and the spikes are assignable today. U-T1, U-T2, U-T6 and U-T7 wait on their dependencies (the S-T1/S-T2 passes, U-T0/U-T1 on `main`), not on D-591.
 
 ---
 
@@ -106,21 +110,23 @@ carries a client-minted `partKey` beside the server-minted `saleEventId`. Frozen
 ## 3. Sequence, dependencies, concurrency
 
 ```
-U-T0 contract stub ─┬─► S-T1 rebuild spike ──► S-T2 crash spike ─────────────┐
-                    ├─► U-T1 migration (+ saft basics rows, U-T1s) ─┬─► U-T6 KR queries  (parallel)
-                    │                                               └─► U-T2 projection ◄┘ (needs S-T1 PASS)
+U-T0 contract stub (branch) ─► S-T1 rebuild spike ─► S-T2 crash spike ─► U-T0 integrated (final freeze, D-712)
+                    ├─► U-T1 migration (+ saft basics rows, U-T1s; needs S-T1 PASS) ─┬─► U-T6 KR queries  (parallel)
+                    │                                               └─► U-T2 projection (needs S-T1 PASS)
                     │                                                     └─► U-T7 S-T3 measure (quiet machine)
    [main: U-A7a, then item 7 AC-Z.31 + lockCompanyCounter] ──► U-T3a line edits ──► U-T3b many orders
-                                                                  └─► U-T4 tendering (needs S-T2 PASS) ──► U-T5 split by item [C]
-   [main: U-A4a(+U-A4b) + D-592 answer] ──► U-T8a order.line_void        [D-592 answer] ──► U-T8b stuck-order exit
+                                                                  └─► U-T4a legs ──► U-T4b closing finalise ──► U-T5 split by item [C]
+   [main: U-A4a + U-A4b + 6-A answer A–C] ──► U-T8a order.line_void ──► [+ U-A7c, U-T9] U-T8c manager-PIN route + dialog
+   [6-B answer] ──► U-T8b stuck-order exit
    [main: U-A7c] ──► U-T10a web open orders (fake) ──► U-T10b web Del regning (fake)
-   [main: U-A7b + D-592 answer + D-421 route answer + (V2 on main or U-T8b)] ──► U-T9 till routes
+   [main: U-A7b + the 6-A answer (D-665/D-717) + (V2 on main or U-T8b)] ──► U-T9 till routes
    [main: item 7 Z + drawer units] ──► U-T12 item-7 integration (V2 switch, AC-28, drawer gate on legs)
-   U-T9 + U-T10b + U-A7c (+ U-T8a) ──► U-T11 real-browser phase e2e (AC-31…AC-34)
+   U-T9 + U-T10b + U-A7c (+ U-T8c under 6-A ∈ {A,B,C}) ──► U-T11 real-browser phase e2e (AC-31…AC-34)
 ```
 
-- **Concurrency budget: ≤ 2 test-running units at once** (D-551; 9.4 GiB, 4 cores). Good pairs: S-T1 ∥ U-T1, S-T2 ∥ U-T6,
-  U-T2 ∥ U-T6, U-T10a ∥ U-T4. U-T7 runs **alone** on a quiet machine (D-435 rule).
+- **Concurrency budget: ≤ 2 test-running units at once** (D-551; 9.4 GiB, 4 cores). The foundation is a chain after D-712
+  (U-T0 branch → S-T1 → S-T2 → U-T0 merged → U-T1), so good pairs come later: U-T2 ∥ U-T6, U-T3a ∥ U-T6, U-T10a ∥ U-T4a, U-T10b ∥ U-T5.
+  U-T7 and U-T8a's `tests/core/authority-*` run go **alone** on a quiet machine (D-435 rule).
 - **`src/checkout/service.ts` has three writers in this order: U-A7a, then item 7's AC-Z.31 drawer check, then item 6's U-T3a**
   (item 7 RESEARCH §1.7, D-651). No item-6 unit edits `service.ts` before both are on `main`.
 - **Migrations:** item 7 takes `0012` (14 → 16 types, CHECK only). Item 6's U-T1 is written as `0013` (16 → 22). If item 6 merges first,
@@ -135,10 +141,11 @@ U-T0 contract stub ─┬─► S-T1 rebuild spike ──► S-T2 crash spike �
 **spec-ref:** SPEC §5, AC-20, AC-28, AC-29 (shapes only); RESEARCH D-641…D-643; D-649, D-675…D-678. **Size:** ≈ 380
 (≈ 280 code, ≈ 100 CONTRACT text). **Owner:** one coder. **Owned files:** `src/checkout/orders.ts` (new, types and constants
 only, pure), `src/checkout/events.ts` (payload types and strict asserts for the seven shapes; **no writer change**),
-`src/checkout/errors.ts` (new codes), `src/checkout/payment.ts` (`TenderContext.legId` and its doc comment only, D-643),
-`src/checkout/service.ts` (**one line**: pass `legId: null` at the existing port call; this is the only service edit before U-A7a,
-and it is trivially rebased), `src/checkout/open-orders.ts` (new: signatures that throw `not implemented`),
-`apps/till/shared/api.ts` (DTO types and `TillApi` additions, types only), `docs/CONTRACT.md` (§7.x draft),
+`src/checkout/errors.ts` (new codes), `src/checkout/payment.ts` (`TenderContext.legId?: string | null`, **optional**, and its doc
+comment only, D-643; optional, so the existing call in `service.ts` compiles unchanged and **U-T0 does not touch `service.ts`**, D-712),
+`src/checkout/open-orders.ts` (new: signatures that throw `not implemented`),
+`apps/till/shared/open-orders-api.ts` (**new file**: the `OpenOrdersApi` interface and its DTO types, types only; **`TillApi` and `api.ts`
+are not touched**, because U-A7b owns `api.ts` first, PLAN-AUTH-UNITS:401), `docs/CONTRACT.md` (§7.x draft),
 `tests/checkout/orders-contract.test.ts` (new: asserts that refuse unknown, missing and wrong-typed keys, and a type test that no leg shape can hold card data).
 
 **Frozen interface (the code transcribes this; a coder who needs a change escalates to tech-lead):**
@@ -155,6 +162,14 @@ export interface OpenLine extends OrderLine {                   // OrderLine = i
   readonly addedSeq: number;                                    // orderSeq of its sale.line_added
   readonly declaredQuantity: number;                            // Σ over declared, unsettled parts [C]; 0 without parts
 }
+// "Your own line" (D-708). The service keeps, per order and in memory only, `sessionSeqWatermark`: the order's `seq` at the moment
+// the current operator's session began on this register (the `staff.signed_in`, or the switch that made them the operator).
+// A line is in-session iff addedBy === operator.employeeId && addedSeq > sessionSeqWatermark. It is never compared by
+// occurred_at (D-641). After an A-1 rebuild there is no watermark, so no line is in-session: fail-closed, and tested.
+export function isOwnLine(line: OpenLine, order: OpenOrder, operatorEmployeeId: string, sessionSeqWatermark: number | null): boolean;
+//   = line.addedBy === operatorEmployeeId && sessionSeqWatermark !== null && line.addedSeq > sessionSeqWatermark
+//     && (order.lastParkedSeq === null || line.addedSeq > order.lastParkedSeq)
+export function lowersLineValue(before: MinorUnits, after: MinorUnits | null /* null = removal */): boolean;  // D-716 trigger
 export interface TakenLeg {
   readonly legEventId: EventId;                                 // the sale.tender_taken event id (item 7: carried/held legs)
   readonly legId: string;                                       // client-minted UUID v7, the idempotency key (D-643)
@@ -228,10 +243,10 @@ export function listOpenOrders(db: Db, q: RegisterQuery): Promise<OpenOrdersRead
 export function legPaymentLinks(db: Db, q: { companyId: string; saleEventId: EventId }): Promise<readonly LegPaymentLink[]>;
 export class OpenOrdersRebuildError extends Error { readonly code: 'V1_LINE_ON_OPEN_ORDER' | 'SEQ_GAP' | 'SEQ_DUPLICATE' | 'ORPHAN_EVENT' }
 
-// ── src/checkout/tendering.ts ── pure part frozen here (U-T4 implements)
+// ── src/checkout/tendering.ts ── pure part frozen here (U-T4a implements)
 export function evenShares(dueMinor: MinorUnits, ways: number): readonly MinorUnits[];   // AC-15
 
-// ── CheckoutService additions (U-A7a's shape + these; implemented by U-T3b/U-T4/U-T5) ──
+// ── CheckoutService additions (U-A7a's shape + these; implemented by U-T3b/U-T4a/U-T4b/U-T5) ──
 //   item 4's methods (current, addLine, updateLine, removeLine, clear, finalise, next) act on the ACTIVE order
 openOrders(): OpenOrdersRead;                                          // from memory; equals listOpenOrders after the rebuild
 newOrder(operator: OperatorContext): Promise<OpenOrderState>;          // AC-5: parks the active order if it has lines
@@ -245,7 +260,7 @@ takeLeg(req: TakeLegRequest, operator: OperatorContext): Promise<LegOutcome>;   
 | Type | Payload |
 |---|---|
 | `sale.line_added` **v2** | v1's fields + `artGroupId` + `options[].groupId` + `orderSeq` (D-641). The writer emits v2 only, from U-T3a on. |
-| `sale.line_changed` | `{ orderId, orderSeq, qntBefore, line: <the v2 line snapshot without orderId/orderSeq> }` |
+| `sale.line_changed` | `{ orderId, orderSeq, qntBefore, lineAmntInBeforeMinor, line: <the v2 line snapshot without orderId/orderSeq> }`. `lineAmntInBeforeMinor` lets AC-24's query (D-716: amount before/after) read a value drop from one row, with no snapshot replay (D-708). |
 | `sale.line_removed` | `{ orderId, orderSeq, orderLineId, description, qnt, lineAmntInMinor, lineAmntExMinor }` |
 | `sale.parked` | `{ orderId, orderSeq, label }` |
 | `sale.resumed` | `{ orderId, orderSeq }` |
@@ -257,10 +272,12 @@ takeLeg(req: TakeLegRequest, operator: OperatorContext): Promise<LegOutcome>;   
 `INVALID_PARTITION`, `AUTHORITY_REQUIRED`. The till DTO maps `AUTHORITY_REQUIRED` to the SPEC's `authority-required` code
 string, and the Danish strings are SPEC §4.6's.
 
-**TillApi additions (types only; the routes are U-T9's):** `openOrders(): Promise<OpenOrdersDto>`, `newOrder()`, `park(label?)`,
-`resume(orderId)`, `takeLeg(req: TakeLegDto): Promise<LegOutcomeDto>`, with `OpenOrderDto extends OrderDto` (label, parked, legs,
-parts, paid, remainingIncl) and `OpenOrderSummaryDto` (label, lineCount, openTotalIncl, takenIncl, startedAt ISO, `parkedByName`).
-`parkedByName` is the employee's display name, already shown on tiles (U-A7).
+**`OpenOrdersApi` (new file `apps/till/shared/open-orders-api.ts`, types only; a separate interface, not `TillApi` additions, D-712):**
+`openOrders(): Promise<OpenOrdersDto>`, `newOrder()`, `park(label?)`, `resume(orderId)`, `takeLeg(req: TakeLegDto): Promise<LegOutcomeDto>`, with
+`OpenOrderDto extends OrderDto` (label, parked, legs, parts, paid, remainingIncl) and `OpenOrderSummaryDto` (label, lineCount, openTotalIncl,
+takenIncl, startedAt ISO, `parkedByName`). `parkedByName` is the employee's display name, already shown on tiles (U-A7). U-T10a's fake implements
+it. U-T9 implements it in `http.ts` (`createHttpTillApi` returns `TillApi & OpenOrdersApi` only from U-T9 on). The web UI renders open-order
+controls **only when the api object implements `OpenOrdersApi`** (M-7, D-715).
 
 **CONTRACT §7.x draft (UNNUMBERED, PENDING R-2), carried in U-T0's diff:** the seven payload schemas above; the rule "**settled iff
 `journal_transaction.id = saleEventId`**" (F16); **payment numbering** (D-643 (4): taken legs ordered by `orderSeq` take `nr` `'1'…'k'`,
@@ -268,19 +285,23 @@ then the closing leg's port legs; each taken leg's `empId` is `employee.emp_id` 
 `legPaymentLinks` derivation from that rule; the `listOpenOrders` shape; the D-653 limit (§7, item-7 notes); and the
 **§7.15 erratum** (CONTRACT.md:1774-1775, "NULL until lane staff lands", stale since S-U2/D-438) unless the integrator has already applied it.
 
-**Provisional freeze (D-646):** U-T0 freezes these shapes **provisionally**. S-T1 and S-T2 exercise exactly these types and
-asserts. If either spike fails, tech-lead amends U-T0, logs it, and only then freezes. The freeze is final at S-T2's PASS.
+**Provisional freeze (D-646, sequencing corrected by D-712):** U-T0 is built on its own branch and **is not integrated into `main` until
+S-T2 passes**. S-T1 and S-T2 run on U-T0's branch and exercise exactly these types and asserts. If either spike fails, tech-lead
+amends U-T0 on that branch and logs it. The freeze is final at S-T2's PASS, and only then does U-T0 (with its CONTRACT text) enter the merge
+queue. No provisional contract text reaches `main`.
 
 **ACs covered:** AC-20 (shape half), AC-29 (assert half). **Tests:** `tests/checkout/orders-contract.test.ts`, plus the existing
 `tests/checkout/payment.typecheck.ts` extended for `legId`. **§1 check:** exposes nothing; it adds types, asserts and one null argument.
-No route, no IPC, no `recordCorrection` import. **Verifier smoke:** `tsc` on root and on `apps/till/web`; the new contract test green; the
-CONTRACT diff matches the table above line for line. **DoR:** `main` ≥ `b396214`. **READY.**
+No route, no IPC, no `recordCorrection` import. **Verifier smoke:** `tsc` on root and on `apps/till/web` (both untouched callers compile: `legId` is optional, `TillApi` is unchanged); the
+new contract test green; the CONTRACT diff matches the table above line for line. **DoR:** `main` ≥ `b396214`. **READY.** Merge: after S-T2 PASS.
 
 ---
 
 ## 5. Spikes (test-only, PGlite leg only, CHECK widened in their own test DB per D-645)
 
-### S-T1 · journal rebuild of open orders (C3). Size: ≈ 450 test lines, 1 day. **READY once U-T0 is on the plan branch or `main`.**
+### S-T1 · journal rebuild of open orders (C3). Size: ≈ 450 lines, **test-only**, so over the ~400 cap on purpose (no `src/` change). 1 day. **Runs on U-T0's branch.**
+**CHECK widening (D-645, L-5):** the spike re-creates the CHECK from `EVENT_TYPES` (whatever `main` carries: 14, or 16 once item 7's `0012`
+lands) **plus** the six candidates. It does not use a hard-coded list of 14.
 **spec-ref:** AC-6, AC-7, AC-28 (read half); RESEARCH §6 S-T1 (fixture, pass/fail criteria 1–5, verbatim). **File:**
 `tests/checkout/spike-open-orders-rebuild.test.ts`, plus `tests/checkout/spike-support/rebuild-prototype.ts` (the prototype
 U-T2 promotes). It imports U-T0's types and asserts and writes events through `append` with locally cast type names.
@@ -289,12 +310,12 @@ U-T2 promotes). It imports U-T0's types and asserts and writes events through `a
 `(transactionId, nr)` per D-643 (4) after the real `finaliseSale`. **Exit:** a PASS record with the deep-equal output, logged by
 tech-lead in DECISIONS, with the provisional shapes amended if needed. **DoR for dependents:** U-T2 may not start before this PASS.
 
-### S-T2 · crash safety across several payments. Size: ≈ 400 test lines, 1 day. **After S-T1** (it reuses the prototype).
+### S-T2 · crash safety across several payments. Size: ≈ 400 lines, test-only, 1 day. **After S-T1, on U-T0's branch** (it reuses the prototype; same CHECK rule).
 **spec-ref:** AC-12, AC-17, AC-18; RESEARCH §6 S-T2 (kill points K1–K5, invariant, rounding-only close, per-payment `empId`).
 **File:** `tests/checkout/spike-multi-leg-crash.test.ts`. **Addition (D-684):** each K2 leg write takes the company counter
 row `FOR UPDATE` first (prototyped in the test with the allocator's own lock statement, or item 7's `lockCompanyCounter` if it is
-on `main`), and the spike asserts that a K3 rollback leaves the counter unchanged with the leg still committed. **Exit:** a
-PASS record. That makes U-T0's freeze final (D-646). **DoR for dependents:** U-T4 may not start before this PASS.
+on `main`). The port call is made **before and outside** that transaction (D-714). The spike asserts that a K3 rollback leaves the counter unchanged with the leg still committed. **Exit:** a
+PASS record. That makes U-T0's freeze final and releases U-T0 to the merge queue (D-646, D-712). **DoR for dependents:** U-T4a may not start before this PASS.
 
 ---
 
@@ -313,17 +334,22 @@ renumber checklist in `0008`'s header, and `docs/CONTRACT.md` (event list).
 (`src/export/mapping-defaults.ts`), each on its **own `basics` row**, with the code **assigned by saft and never inferred**
 (no 13010/13011 until S5-31). It is committed on U-T1's branch before READY, because `src/export/assemble.ts:852-855` marks an
 unmapped type as a gap and `tests/export/contract.test.ts:97` requires mapping keys = `EVENT_TYPES`. **The item-6 coder writes no
-`1xxxx` value.** **Tests:** the pins above; a PG-leg migration test (PG17-unproven while billing is down, D-224); one
-replay test showing that the six types append and materialise nothing (F15). **No new relation**, so no grants block and no
+`1xxxx` value.** **Tests:** the pins above (existing `tests/db/*` pins extended in place); `tests/checkout/open-order-events-migration.test.ts` (new: the CHECK admits
+the six and refuses an unknown type, PGlite plus a PG leg that is PG17-unproven while billing is down, D-224); `tests/checkout/open-order-events-replay.test.ts`
+(new: the six types append on replay and materialise nothing, F15). Nothing goes under `tests/core/`. **No new relation**, so no grants block and no
 `PRIVILEGE_MATRIX` entry (D-644). **§1 check:** none; it widens a CHECK only. **Verifier smoke:** migrate a fresh PGlite, append one
 event of each new type through `append`, export it, and see six distinct `basics` rows with saft's codes and no `S5_MAPPING` gap
-for them. **DoR:** U-T0 on `main`; item 7's migration number known (it takes `0012`); saft lane assigned to U-T1s. **READY** (U-T1s is scheduled by the driver).
+for them. **DoR:** U-T0 on `main` (so after S-T2's PASS, D-712); **S-T1 PASS, including its clock-regression criterion**, so that if `orderSeq` is not enough, the
+column goes into this migration and not a second one (risk 10, M-1); item 7's migration number known (it takes `0012`); saft lane assigned to U-T1s.
+**READY after those** (U-T1s is scheduled by the driver).
 
 ### U-T2 · the open-orders projection. Size ≈ 380. Foundation; no `service.ts` edit.
 **spec-ref:** AC-6 (the rebuild), AC-7 (rebuild half), AC-28 (`listOpenOrders`, day boundary), item 7 H-3. **Files:**
 `src/checkout/open-orders.ts` (bodies: promote S-T1's prototype), `tests/checkout/open-orders.test.ts`. If item 7's interim
 `listOpenOrders` (D-652) is already on `main`, U-T2 replaces **only its body**, re-pointing item 7's import or moving the function
-here with a re-export, and keeps item 7's R-4 tests green or retires them with a note. **Rules:** apply per order **by `orderSeq`**,
+here with a re-export, and keeps item 7's R-4 tests green or retires them with a note. The projection removes D-652's residuals (`research/day-end` @ `0249f70`):
+an order whose lines were all removed is open but **not active** (no open line), so it does not block a V2 Z, and the orphan-after-restart case is
+rebuilt rather than guessed. **Rules:** apply per order **by `orderSeq`**,
 never by `occurred_at` (D-641). A gap or duplicate `orderSeq` raises `OpenOrdersRebuildError`. A v1 `line_added` on an open order raises
 `V1_LINE_ON_OPEN_ORDER`. Settled iff `journal_transaction.id = saleEventId` (F16). The rebuild reads `journal_event`, `journal_transaction`
 and `employee` only, never the catalogue. Read-only. **Tests:** S-T1's fixture as a permanent test (now on the real CHECK); day
@@ -338,10 +364,13 @@ allocation, `line_changed`/`line_removed` writers, v2 `line_added`), `src/checko
 now journal, D-406 reversed for open orders), `src/checkout/pricing.ts` (only if a snapshot helper must emit v2),
 `tests/checkout/line-edits.test.ts`, `tests/checkout/boundary.test.ts` (extend: no `recordCorrection`, void or `verifyEmployeePin` import
 anywhere under `src/checkout`). **Rules:** one event per transaction; memory changes only after commit; `employee_id` = the operator
-from `attributionFrom`, never NULL; a removal or reduction passes the **`OrderActionPolicy` seam first (D-647)**: the default policy
-**fails closed** with `AUTHORITY_REQUIRED` for any line that is not (added by this operator **and** in the current operator
-session **and** after the order was last parked). That is the intersection of D-592's and D-615's candidate predicates. No grant path
-exists until U-T8a. **ACs:** AC-2 in full; AC-26's refusal half (no grant, so nothing is written). **§1 check:** nothing new is exposed. Existing
+from `attributionFrom`, never NULL. **The `OrderActionPolicy` seam (D-647 as corrected by D-708)** fires on **any change that lowers the line's
+`lineAmntIn`** (quantity down, a cheaper option or variant, removal; `lowersLineValue`, D-716), and on a clear holding such a line. Its interim
+default **fails closed** with `AUTHORITY_REQUIRED` unless `isOwnLine` (U-T0) holds: added by this operator, in-session by the order-sequence
+watermark, and after the last park. That is tighter than 6-A's options A, C and D. For own in-session lines it equals item 4's shipped
+behaviour, so it is looser than option B there. Under B, U-T8a also gates own lines. No grant path exists until U-T8a, and none at the till until U-T8c.
+**Tests add:** a cheaper-variant swap and a cheaper-option swap on a colleague's line are refused (T6-6); the same swap on an own in-session line passes;
+after an A-1 rebuild no line is own (fail-closed); a switch sets a new watermark. **ACs:** AC-2 in full; AC-26's refusal half (no grant, so nothing is written). **§1 check:** nothing new is exposed. Existing
 routes (`/api/order/lines/:id/update|remove`) now journal more and refuse more. Both directions are narrower, and it is no permission model:
 the seam's default is the strictest reading pending S-1. The reviewer confirms that no grant-accepting path exists. **Verifier smoke:**
 in-process, two signed-in dev employees: A adds 3 lines, changes one quantity, removes one; B (after a switch) tries to remove A's line and is
@@ -356,33 +385,48 @@ construction `rebuildOpenOrders` for `ctx.cashRegisterId`), `apps/till/server/bo
 `tests/checkout/open-orders-session.test.ts`, `tests/checkout/open-orders-restart.test.ts`. **Rules:** one service per register (F1);
 `resume` of an order journalled on another register → `ORDER_NOT_ON_REGISTER`; two concurrent resumes → one wins, the other
 `ORDER_NOT_PARKED`; switching never writes `sale.discontinued`; `clear` ("Ryd ordre") writes `sale.discontinued` only for an order with
-open lines and no taken leg, its v1 payload counting the remaining open lines, and passes the same fail-closed policy seam (D-647).
+open lines and no taken leg, its v1 payload counting the remaining open lines, and passes the same fail-closed policy seam (D-647/D-708).
 **§1 check:** no new exposure (in-process only). Resume and finalise of another operator's order are ungated, as written to D-592's
 recommendation (AC-4, AC-25). If the answer gates them, U-T8a adds the grant through the same seam. **Verifier smoke:** in-process:
 A parks order 1 (label "1"), starts order 2, parks it ("2"), B resumes "1" and adds a line; the service is dropped and rebuilt over the same driver (A-1)
-and `openOrders()` deep-equals the pre-restart read; the journal holds zero `sale.discontinued`. **DoR:** U-T3a on `main`. **NOT READY** until then.
+and `openOrders()` deep-equals the pre-restart read; the journal holds zero `sale.discontinued`. **DoR:** U-T3a on `main`; **U-A7b on `main`** (it owns `apps/till/server/boot.ts` first). **NOT READY** until then.
 
-### U-T4 · tendering: legs, even split, by amount, the closing finalise. Size ≈ 400.
-**spec-ref:** AC-15, AC-16, AC-17 (as A-3), AC-18, AC-19 (the freeze), AC-20, AC-12 (order-level K2–K5), AC-6 (taken leg), AC-8,
-AC-21 (S2 end to end), AC-14's rule for a whole order. **Files:** `src/checkout/tendering.ts` (new: `evenShares`; `takeLeg` for `{kind:'order'}`;
-the closing leg → `finaliseSale` with taken legs first by `orderSeq`, per-leg `empId` from `employee.emp_id`, header `empId` = the finaliser),
-`src/checkout/payment.ts` (`toFinalisePayments` gains a per-leg `empId` variant; implementations unchanged),
-`src/checkout/service.ts` (`takeLeg`; item 4's `finalise` becomes "closing leg, amount remaining, `legId` null"),
-`tests/checkout/tendering.test.ts`, `tests/checkout/tendering-crash.test.ts` (S-T2's K2–K5 on the real code). **Rules:**
-- `legId` is checked against the projection **before** the port, and an existing sale (`journal_transaction.id = saleEventId`) is checked
-  **before** the port (D-643 (1), (3)).
-- A non-closing cash leg must be a multiple of 50 øre (`CASH_LEG_NOT_50`), and amount ≤ remaining (`LEG_EXCEEDS_DUE`).
-- Only the closing cash leg rounds (D-612).
-- **The `sale.tender_taken` transaction first takes the company counter row lock via item 7's `lockCompanyCounter(tx, companyId)`,
-  then appends (D-684, the same lock order as `finaliseSale` and item 7's Z/drawer writes, D-650).** No other item-6 event takes it.
-- **Cash legs pass item 7's `requireDrawerSession` check (AC-Z.31) before the port**, with the same `DRAWER_NOT_OPEN` refusal (D-681).
+### U-T4a · legs: take a non-closing leg, even split, by amount, the lock and the drawer check. Size ≈ 250.
+**Split point pre-declared (review L-2, D-714):** U-T4 is two units. U-T4a covers the legs, the lock and the drawer check. U-T4b covers the closing finalise,
+per-leg `empId` and the crash file.
+**spec-ref:** AC-15, AC-16, AC-18 (the non-closing half), AC-19 (the freeze), AC-20, AC-6 (taken leg), AC-12 (K2). **Files:** `src/checkout/tendering.ts` (new:
+`evenShares`; `takeLeg` for `{kind:'order'}` with a non-closing amount), `src/checkout/service.ts` (delegate `takeLeg`), `tests/checkout/tendering-legs.test.ts`.
+**Rules (in this order; D-714 resolves review M-6):**
+1. **Before the port, outside any transaction:** validate `legId` (UUID v7); return the current state if the projection already holds that
+   `legId` (no port call, D-643 (1)); return `replayed` if `journal_transaction.id = saleEventId` exists (D-643 (3)); for a cash leg with
+   `requireDrawerSession` on, refuse `DRAWER_NOT_OPEN` if no drawer session is open (D-681); check `CASH_LEG_NOT_50` and `LEG_EXCEEDS_DUE`.
+2. **Port call, outside any transaction and never holding the counter lock.** A manual-card confirmation must not stall the company's finalisations.
+3. **The leg transaction:** `lockCompanyCounter(tx, companyId)` (no increment, D-684), then **re-check under the lock**: the drawer session (cash), settled,
+   and `legId`. Then append `sale.tender_taken` and commit.
+4. **A re-check fails after the port approved:**
+   - `legId` already present: a concurrent retry won. Return its state and write nothing.
+   - Already settled: another closing call finalised the sale. Return `replayed`, write nothing, and surface "betalingen er allerede registreret" to staff.
+   - Drawer closed in between: refuse `DRAWER_NOT_OPEN` and write nothing. Staff hand the money back or re-take the leg after opening the drawer.
+
+   For a manual card this is item 4's known external-terminal gap (AC-12's note), and item 10's port is idempotent on `(saleEventId, legId)`.
+   On one till, `serial()` makes these branches unreachable. They exist for the server-correct shape, and each is tested with a fault-injecting driver.
 - While a leg is taken: line edits → `ORDER_TENDERING`, "Ryd ordre" → `TENDER_TAKEN`; park, resume and restart are allowed.
 
-**§1 check:** money path, but nothing new is exposed (in-process). `PaymentPort` is unchanged apart from the optional `legId` (D-643), and no card data exists
-(AC-20). The reviewer runs the security rubric on payments. **Verifier smoke:** in-process: 47,25 split evenly into 2, card then cash →
-journal: one `tender_taken` (CARD_MANUAL 2350), one sale with payments `1` CARD_MANUAL 2350 (empId A), `2` CASH 2350 and `3` CASH_ROUNDING 25
-(empId B), header empId B, one receipt listing all three; the 10,25 rounding-only close; a K4 retry shows the port count unchanged and `replayed: true`.
-**DoR:** U-T3b on `main`; S-T2 PASS; item 7's `lockCompanyCounter` and AC-Z.31 check on `main` (if AC-Z.31 is not, U-T12 wires the cash-leg check, D-681). **NOT READY** until then.
+**§1 check:** money path, nothing new exposed (in-process). `PaymentPort` is unchanged apart from the optional `legId` (D-643), and no card data exists (AC-20).
+Security-rubric review on payments. **Verifier smoke:** in-process: 47,25 split evenly into 2; take the card leg 23,50; the journal shows one `tender_taken`
+(CARD_MANUAL 2350, `employee_id` A); retry the same `legId` → the port spy count is unchanged; the order is parked, resumed by B and survives an A-1 rebuild
+with its leg. **DoR:** U-T3b on `main`; S-T2 PASS; **item 7's `lockCompanyCounter` on `main`**. *Conditional work item, not a precondition:* if item 7's AC-Z.31 check is
+on `main` when U-T4a starts, U-T4a wires the cash-leg drawer check; otherwise U-T12 does (D-681). **NOT READY** until those land.
+
+### U-T4b · the closing leg, payments, crash safety. Size ≈ 250.
+**spec-ref:** AC-17 (as A-3), AC-18 (closing half), AC-12 (K3–K5, order-level), AC-8, AC-21 (S2 end to end), AC-14's rule for a whole order, AC-7 (finalise after
+catalogue edits). **Files:** `src/checkout/tendering.ts` (the closing leg → `finaliseSale` with taken legs first by `orderSeq`, per-leg `empId` from `employee.emp_id`,
+header `empId` = the finaliser), `src/checkout/payment.ts` (`toFinalisePayments` gains a per-leg `empId` variant; implementations unchanged), `src/checkout/service.ts`
+(item 4's `finalise` becomes "closing leg, amount remaining, `legId` null"), `tests/checkout/tendering-close.test.ts`, `tests/checkout/tendering-crash.test.ts`
+(S-T2's K2–K5 on the real code). The closing leg follows the same before-port checks as U-T4a. `finaliseSale` takes the counter lock itself (step 1, allocate).
+Only the closing cash leg rounds (D-612). **§1 check:** as U-T4a. **Verifier smoke:** in-process: 47,25 split evenly into 2, card then cash → one sale with payments
+`1` CARD_MANUAL 2350 (empId A), `2` CASH 2350 and `3` CASH_ROUNDING 25 (empId B), header empId B, one receipt listing all three; the 10,25 rounding-only close; a K4
+retry shows the port count unchanged and `replayed: true`; `legPaymentLinks` maps the card leg to `(transactionId, '1')`. **DoR:** U-T4a on `main`. **NOT READY** until then.
 
 ### U-T5 [C] · split by item. Size ≈ 380. Cut whole under the shrink rule.
 **spec-ref:** AC-9…AC-14, AC-6 (paid part; declared part beside an undeclared sibling), AC-11, AC-15 (even split on a part), AC-19 (no re-partition
@@ -394,7 +438,7 @@ validation, whole-unit division, option lines follow their line (D-160), per-lin
 A line with any declared or paid quantity cannot be edited or removed (`PART_LOCKED`). An order-level taken leg refuses a split by item (`ORDER_TENDERING`, D-642 (5)).
 **§1 check:** none new (in-process; no correction path on a paid part, D-107). **Verifier smoke:** in-process S1: 5 lines incl. 3 × 9,99 split 1 + 1 + 1 into
 three parts paid cash / card / cash → three sales with consecutive `nr`, Σ `lineAmntIn` = order total, rounding per part per AC-14's fixture; the
-journal shows three `part_declared` and zero `discontinued`. **DoR:** U-T4 on `main`. **NOT READY** until then.
+journal shows three `part_declared` and zero `discontinued`. **DoR:** U-T4b on `main`. **NOT READY** until then.
 
 ### U-T6 · KR instrument: re-ring signature and removals queries. Size ≈ 300. Foundation, parallel.
 **spec-ref:** AC-23, AC-24; SPEC §2 (D-638). **Files:** `src/reports/kr/re-ring-signature.ts`, `src/reports/kr/removals.ts` (each exports
@@ -410,23 +454,44 @@ env flag, alone, on a quiet machine, D-435). **Pass:** `rebuildOpenOrders` < 2 s
 < 1 s. **On fail:** tech-lead inserts an index unit (an expression index on `(company_id, cash_register_id, (payload->>'orderId'))`) or a cache-table unit (grants + matrix)
 **before U-T9** (D-644's reversal). **DoR:** U-T2 and U-T6 on `main`. **READY after those.**
 
-### U-T8a · `order.line_void` grant (AC-26, AC-27). Size ≈ 350. **NOT READY.**
-**spec-ref:** AC-26, AC-27, AC-22's gated clear, and AC-4/AC-25 if the answer gates resume or finalise. **Files:** `src/core/authority.ts` / `src/staff/authority.ts`
-(append `order.line_void` to `AUTHORITY_ACTIONS` with bind `{orderId, orderLineId}`; lane staff's files, precedent D-510),
-`src/checkout/order-session.ts` (a policy that accepts a grant; **one transaction, two events**: `authority.approved` with `event_id = grantId`
-and `forEventId` = the removal's pre-minted id, plus `sale.line_removed`/`line_changed`, A5), `tests/checkout/line-void.test.ts`, the journal cross-check
-test (AC-27). **§1 check: YES, a permission model.** It is built only to the human's D-592 answer, with security-architect's design review before assignment and a
-security-rubric code review. **DoR:** the D-592 S-1 answer logged; U-A4a **and** U-A4b (the combined-request path, D-509) on `main`; U-T3b on `main`.
+### U-T8a · `order.line_void` grant, service side (AC-26, AC-27). Size ≈ 350. **NOT READY.**
+**spec-ref:** AC-26, AC-27, AC-22's gated clear (as amended by D-716), and the predicate the human picks in 6-A (A: another adder or rung before the last
+park; B: every lowering; C: not in the current session; D: no action is built and the removals list is the only control). **Files:** `src/core/authority.ts`
+(append `order.line_void` to `AUTHORITY_ACTIONS`; **this is a `src/core/` edit**, against the "core is not changed" claim in §1, so a shared-file change under LANES R-2;
+lane staff owns the file, precedent D-510), `src/staff/authority.ts` (bind shape `{orderId, orderLineId}` or `{orderId}` for a clear),
+`src/checkout/order-session.ts` (a policy that accepts a grant; **one transaction, two events**: `authority.approved` with `event_id = grantId` and `forEventId` = the
+change/removal/discontinue event's pre-minted id, plus that event, RESEARCH A5), `tests/checkout/line-void.test.ts`, `tests/checkout/line-void-crosscheck.test.ts`
+(AC-27: every value-lowering change on a foreign line has a matching `authority.approved`). **Existing core tests:** `tests/core/authority-gate.test.ts` and
+`tests/core/authority-fail-closed.test.ts` assert the closed action list, so U-T8a **edits them by one entry each and runs them alone on a quiet machine** (D-435, B-4).
+No new file goes under `tests/core/`. **§1 check: YES, a permission model.** It is built only to the human's 6-A answer, with security-architect's design review before
+assignment and a security-rubric code review. **DoR:** the 6-A answer logged and ∈ {A, B, C} (under D this unit is not built); U-A4a **and** U-A4b (the combined-request
+path, D-509) on `main`; U-T3b on `main`.
+
+### U-T8c · the manager-PIN line-change route and dialog at the till. Size ≈ 350. **NOT READY.** (Review H-4, D-713.)
+**What it is:** AC-26's grant has to reach the till, or a foreign-line change is refused there with no way through. U-T8c is the **`order.line_void`
+instance of U-A7d's combined-request shape** (PLAN-AUTH-UNITS §4.4): one route that carries the change plus the manager's tile and PIN (shape 1), and the
+dialog that collects them. **Relation to U-A7d (D-713):** U-A7d's precondition 4, a refund/void SPEC, exists because no SPEC defines what a correction takes.
+For `order.line_void`, item 6's AC-26 as amended by D-716/D-717 is that SPEC, so precondition 4 is met for this action only. U-A7d's correction and refund
+routes stay blocked as before, and U-T8c builds no correction path (D-107). If U-A7d lands first, U-T8c reuses its dialog. Otherwise U-T8c lands the
+dialog component and U-A7d reuses it. **Files:** `apps/till/server/routes.ts` (one route, POST `/api/order/lines/:id/change-with-approval` and the clear variant, both
+inside 6-A's wording per D-717), `apps/till/shared/open-orders-api.ts`, `apps/till/web/src/api/http.ts`, `apps/till/web/src/ui/ManagerApproval.tsx` (new),
+`tests/checkout/till-server/line-void-route.test.ts`, `apps/till/web/e2e/line-void.spec.ts`. **Binding conditions (6-A, D-717):** the manager PIN goes through
+`verifyEmployeePin` **and** the U-A2c per-register throttle, and a test drives the throttle to `throttled` through this route. Bearer resolve comes first, the body is strict,
+and the route-table pin is updated. Real-browser smoke (D-388). **§1 check:** inside 6-A's approval. security-architect confirms in writing that the route matches 6-A's
+"change-with-manager-PIN route" before READY (D-709). **DoR:** the 6-A answer ∈ {A, B, C}; U-A4a + U-A4b + **U-A7c** on `main`; U-T8a and U-T9 on `main`.
+**Until U-T8c is on `main`, the checkpoint states: "removing or lowering a colleague's line is refused at the till, with no grant path."**
 
 ### U-T8b · the stuck-order exit (AC-19's gated exit). Not sized. **NOT READY.**
-The shape (`order.tender_reversed` or a gated "close the remainder") is the D-592 answer's item 3. tech-lead plans it when the answer arrives.
-**DoR:** the D-592 answer; U-A4a/U-A4b on `main`; U-T4 on `main`. Under D-648, V2 makes the Z independent of this unit. The order itself
+The shape (`order.tender_reversed` or a gated "close the remainder") is message 6-B's answer (D-592 item 3). tech-lead plans it when the answer arrives.
+**DoR:** the 6-B answer; U-A4a/U-A4b on `main`; U-T4b on `main`. Under D-648, V2 makes the Z independent of this unit. The order itself
 still has no end without it.
 
-### U-T9 · till API and server routes. Size ≈ 400. **NOT READY (awaits S-1, twice).**
-**spec-ref:** AC-30 (route-table half), the server side of AC-31…AC-34. **Files:** `apps/till/shared/api.ts` + `dto.ts` (DTO parsers, strict),
-`apps/till/server/routes.ts`, `apps/till/server/server.ts` (status map for the new codes), `tests/checkout/till-server/*`. **Routes the UI units
-need, every one "await S-1" (D-421: each new till route is a new S-1; D-592: no open-order route before the answer; D-680):**
+### U-T9 · till API and server routes. Size ≈ 400. **NOT READY (awaits the 6-A answer).**
+**spec-ref:** AC-30 (route-table half), the server side of AC-31…AC-34. **Files:** `apps/till/shared/open-orders-api.ts` + a new
+`apps/till/shared/open-orders-dto.ts` (DTO parsers, strict), **`apps/till/web/src/api/http.ts`** (implements `OpenOrdersApi`, D-712),
+`apps/till/server/routes.ts`, `apps/till/server/server.ts` (status map for the new codes), `tests/checkout/till-server/open-orders-routes.test.ts`.
+**The routes the UI units need. Each is inside 6-A's approval ("any answer A–D also approves the till routes for this (park, resume, split, payments …)",
+D-665, D-717). D-709 supersedes D-680, so there is no separate D-421 ask:**
 
 | Method | Path | Service call |
 |---|---|---|
@@ -437,40 +502,49 @@ need, every one "await S-1" (D-421: each new till route is a new S-1; D-592: no 
 | POST | `/api/order/legs` | `takeLeg(req, op)` (body = `TakeLegDto`, strict; a `pan` or any unknown key → `INVALID_TENDER`) |
 
 Every route sits behind U-A7b's bearer middleware, the origin guard and the 127.0.0.1 literal. The existing `/api/order/*` routes keep their paths
-and act on the active order. The route-table test pins that no correction, void, `recordCorrection`, `verifyEmployeePin` or `order.line_void` route
-exists until U-T8a's own route is approved. **§1 check: YES, a new attack surface.** security-architect prepares **one** D-421 route-exposure ask for
-exactly this table, **separate from the D-592 ask** (never bundled, D-680), when U-T9 is next. **Verifier smoke:** a real-browser
-smoke (D-388): the web app on the real server parks, resumes and takes a leg with a real `Origin`. **DoR:** U-A7b on `main`; the D-592 answer; the D-421 route answer;
-U-T3b and U-T4 on `main` (and U-T5 for the part target); U-T7 PASS or its follow-up unit on `main`; **D-648: either V2 is on `main` (U-T12 or item 7's lane) or
-U-T8b is**. This is item 7's hand-off rule: no long-lived open orders on a till while the Z runs V1.
+and act on the active order. The route-table test pins that no correction, void, `recordCorrection` or `verifyEmployeePin` route exists, and no
+`order.line_void` route before U-T8c. **§1 check:** inside 6-A. **security-architect confirms in writing, not the human, that these five routes fall within
+6-A's wording** before U-T9 is READY. A separate D-421 ask is needed **only** if the table grows beyond what 6-A names (a new kind of route, or any change to the
+transport conditions). An answer of **D** triggers no separate ask: it still approves these routes, and only the PIN route is moot (D-709).
+**Verifier smoke:** a real-browser smoke (D-388): the web app on the real server parks, resumes and takes a leg with a real `Origin`. **DoR:** U-A7b on `main`;
+**the 6-A answer (any of A–D) logged**, plus security-architect's written route confirmation; U-T3b and U-T4b on `main` (and U-T5 for the part target); U-T7 PASS or its follow-up
+unit on `main`; **D-648: V2 on `main` (from whichever writer M-5's rule picks, U-T12) or U-T8b on `main`**. This is item 7's hand-off rule: no long-lived open
+orders on a till while the Z runs V1.
 
 ### U-T10a · till web: open orders, park, resume, switch (on the in-browser fake). Size ≈ 400.
 **spec-ref:** AC-31, AC-3 (display), AC-5 (UI), D-a10 (no confirm modal), ≥ 44 px targets, header label. **Files:** `apps/till/web/src/ui/OpenOrders.tsx`
-(new), `apps/till/web/src/ui/Till.tsx` (wire), `apps/till/web/src/api/fake.ts` (multi-order, implements the U-T0 `TillApi` additions),
-`apps/till/web/e2e/open-orders.spec.ts` (fake mode). Danish strings from SPEC §4.6. **§1 check:** none; it runs on the in-browser fake, with no route (D-592
-permits UI work on the fake). **Verifier smoke:** real browser at 1180 × 820 and 1024 × 768 on the fake: park → "Åbne ordrer" shows "Ordre 1" with line
-count, total, minutes and parker; "Genoptag" by touch; no modal. **DoR:** U-T0 on `main`; **U-A7c on `main`** (it owns `Till.tsx` and `fake.ts` first).
-**NOT READY** until U-A7c lands.
+(new), `apps/till/web/src/ui/Till.tsx` (wire), `apps/till/web/src/api/fake.ts` (multi-order; implements `OpenOrdersApi`),
+`apps/till/web/e2e/open-orders.spec.ts` (fake mode). Danish strings from SPEC §4.6. **Capability gate (D-715, review M-7):** every open-order control
+("Parkér", "Åbne ordrer", "Ny ordre" as a switch, the header label) renders **only when the api object implements `OpenOrdersApi`**. Until U-T9, only the fake does,
+so the real till screen is unchanged. An e2e case against the real server build asserts that none of these controls appear before U-T9. **Header label (L-7):** a
+resumed or once-parked active order shows "Ordre {label}". A never-parked active order shows "Ny ordre" (no number, D-675). **§1 check:** none; it runs on the in-browser
+fake, with no route (D-592 permits UI work on the fake). **Verifier smoke:** real browser at 1180 × 820 and 1024 × 768 on the fake: park → "Åbne ordrer" shows "Ordre 1" with line
+count, total, minutes and parker; "Genoptag" by touch; no modal; and against the real server build, no open-order control is visible. **DoR:** U-T0 on `main`; **U-A7c on `main`**
+(it owns `Till.tsx` and `fake.ts` first). **NOT READY** until U-A7c lands.
 
 ### U-T10b · till web: "Del regning" (even, by amount, by item [C]), "Betalt delvist", locked parts. Size ≈ 400.
 **spec-ref:** AC-32 [C], AC-33, AC-19 (UI: "Betalt delvist", no clear), AC-11 (locked "Betalt · nr …"), AC-16 ("Tilbage at betale"), D-a11 (no tender preselected
 on any leg), AC-20 (no reference field on any leg). **Files:** `apps/till/web/src/ui/Split.tsx` (new), `Tender.tsx` (the leg mode), `fake.ts` (legs and parts;
 `evenShares` imported from `src/checkout/tendering.ts`, which stays pure), `apps/till/web/e2e/split.spec.ts` (fake mode). The web client mints `legId`/`partKey` as UUID v7.
-**§1 check:** none (fake only). **Verifier smoke:** real browser, both viewports, on the fake: S2 (card then cash, one receipt with two payments + rounding) and [C] S1
-(three receipts; a tap on a paid part shows "Denne del er betalt og kan ikke ændres"). **DoR:** U-T10a on `main`; U-T4's `evenShares` on `main`.
+The same capability gate as U-T10a applies. **§1 check:** none (fake only). **Verifier smoke:** real browser, both viewports, on the fake: S2 (card then cash, one receipt with
+two payments + rounding) and [C] S1 (three receipts; a tap on a paid part shows "Denne del er betalt og kan ikke ændres"). **DoR:** U-T10a on `main`; U-T4a's `evenShares` on `main`.
 
 ### U-T11 · phase e2e on the real server (AC-31…AC-34). Size ≈ 200 (e2e only).
 **spec-ref:** AC-31, AC-32 [C], AC-33, **AC-34** (PROJECT §7 criterion 1, as worded: A signs in by PIN, takes an order, parks it; B signs in by PIN,
 resumes, adds a line, splits by item [C] or evenly under the shrink rule, and closes it, all by touch). **Files:** `apps/till/web/e2e/open-orders-server.spec.ts`.
 **§1 check:** none beyond U-T9. **Verifier:** runs it on the rendered artefact in a real browser (D-388), never on a re-read of tests. **DoR:** U-T9, U-T10b and U-A7c on `main`;
-U-T8a on `main` if AC-34's path touches a gated action under the answer.
+U-T8c on `main` if the 6-A answer is A–C and AC-34's path lowers a colleague's line (the scripted path does not).
 
 ### U-T12 · item-7 integration: V2, AC-28 both variants, drawer gate on legs. Size ≈ 250.
-**spec-ref:** AC-28 (A-5), item 7 AC-Z.46-V2, AC-Z.31 for legs, D-672 carried/held legs, H-3. **Files:** item 7's `generateZ` open-order check (switch V1 → V2:
+**spec-ref:** AC-28 (A-5), item 7 AC-Z.46-V2, AC-Z.31 for legs, D-672 carried/held legs, H-3. **Work:** item 7's `generateZ` open-order check (switch V1 → V2:
 refuse only `orders.some(o => o.active)`), item 7's drawer open/close snapshot (fill `carriedInCashLegs[]`/`heldCashLegs[]` from `listOpenOrders(...).orders[].legs`
-where `paymentType = 'CASH'`), `src/checkout/tendering.ts` (the AC-Z.31 cash-leg check, if U-T4 could not wire it), `tests/checkout/open-orders-z.test.ts`. If item 7's lane is still open,
-it may do the V2 switch itself. Either way the switch is logged under D-648. **§1 check:** none new. **Verifier smoke:** item 7's D-672 falsifier (3), run end to end: a 50,00 cash leg in session 1,
-Z lists the order, finalised in session 2 for 30,00 more → both variances 0. **DoR:** item 7's Z and drawer units on `main`; U-T2 and U-T4 on `main`.
+where `paymentType = 'CASH'`), the AC-Z.31 cash-leg check in `src/checkout/tendering.ts` (if U-T4a could not wire it), `tests/checkout/open-orders-z.test.ts`.
+**One writer, one branch (D-714, review M-5):** if item 7's lane is open when V2 is next, the V1 → V2 switch and the snapshot fill are an **item-7 unit on item 7's lane
+branch**. That unit retires AC-Z.46-V1's test in the same diff, and U-T12 shrinks to the item-6 side (the tendering check and `tests/checkout/open-orders-z.test.ts`). Otherwise
+U-T12 does all of it on item 6's lane branch. Its owned paths are then item 7's `generateZ` and drawer files (named from item 7's PLAN once it exists), and it retires
+AC-Z.46-V1 in the same diff. Either way D-648 is the logged choice, and U-T9's precondition points at whichever landed. **§1 check:** none new. **Verifier smoke:** item 7's D-672
+falsifier (3), run end to end: a 50,00 cash leg in session 1, Z lists the order, finalised in session 2 for 30,00 more → both variances 0. **DoR:** item 7's Z and drawer units on `main`;
+U-T2 and U-T4b on `main`.
 
 ---
 
@@ -483,11 +557,14 @@ Z lists the order, finalised in session 2 for 30,00 more → both variances 0. *
    interim "latest started unfinished order" cheaply, and under item 6 `orders[]` holds them all. U-T2 replaces item 7's interim body only.
 3. **H-3:** each leg exposes `legEventId` and `legId` while open (`orders[].legs`), and after finalisation `legPaymentLinks(db, {companyId, saleEventId})` gives the
    `transaction_payment` row `(transactionId, paymentNr)` it became, by the frozen D-643 numbering rule.
-4. **AC-Z.31:** item 6's cash `sale.tender_taken` legs fall under `requireDrawerSession` (U-T4, or U-T12, D-681).
+4. **AC-Z.31:** item 6's cash `sale.tender_taken` legs fall under `requireDrawerSession` (U-T4a, or U-T12, D-681; SPEC amendment D-718).
 5. **D-653 limit, stated:** with `requireDrawerSession` **off**, a cash leg taken outside any drawer session but finalised inside one is counted in the
    finalising session's expected cash and **never** in `cashOutsideSessionsMinor`. With it **on**, AC-Z.31 refuses such a leg, and the case cannot occur. CONTRACT §7.x (U-T0) states this.
+   D-718 qualifies it: the sentence holds under V1. Under V2, D-672's `carriedInCashLegs[]` snapshot catches a leg on an order still open at the drawer's open,
+   and item 7's PLAN confirms which rule applies.
 6. **Lock order (D-684, item 7 D-650):** `sale.tender_taken` takes `consecutive_number_counter` `FOR UPDATE` (via `lockCompanyCounter`) first, then appends, in the same order as
-   `finaliseSale` and the Z/drawer writes. So a Z's held-leg snapshot and a leg are totally ordered. `sale.started`, `line_added/changed/removed`, `parked`, `resumed` and
+   `finaliseSale` and the Z/drawer writes. So a Z's held-leg snapshot and a leg are totally ordered. The port call is never made under the lock, and the drawer, settled and
+   `legId` checks are repeated under it (U-T4a, D-714). `sale.started`, `line_added/changed/removed`, `parked`, `resumed` and
    `part_declared` **do not** take the lock. They move no money, and their only race with a Z is an order that becomes active just after the V2 check,
    which rolls into the next period. That is the specified behaviour.
 7. **Migration:** item 7 takes `0012` (CHECK only). Item 6 is `0013` (D-677). Each is separate.
@@ -495,40 +572,45 @@ Z lists the order, finalised in session 2 for 30,00 more → both variances 0. *
 
 ---
 
-## 8. AC → unit map (all 34 land; none deferred, eight are partly blocked)
+## 8. AC → unit map (all 34 land; none deferred, eight are partly blocked; SPEC as amended by A-1…A-7 and `spec/amend-items-6-7` D-716…D-718)
 
 | AC | Unit(s) | Blocked on |
 |---|---|---|
 | AC-1 | U-T3b (U-T2 read isolation) | U-A7a, AC-Z.31 |
 | AC-2 | U-T3a | U-A7a, AC-Z.31 |
 | AC-3 | U-T3b; display U-T10a | — |
-| AC-4 | U-T3b | the D-592 answer may move it (U-T8a) |
+| AC-4 | U-T3b | the 6-A answer may move it (U-T8a) |
 | AC-5 | U-T3b; UI U-T10a | — |
-| AC-6 (A-1) | S-T1 proof; U-T2; U-T3b (edits, park); U-T4 (taken leg); U-T5 [C] (paid and declared parts) | — |
-| AC-7 | S-T1; U-T2; U-T4 (finalise after catalogue edits) | — |
-| AC-8 | U-T3b, U-T4 | — |
+| AC-6 (A-1) | S-T1 proof; U-T2; U-T3b (edits, park); U-T4a (taken leg); U-T5 [C] (paid and declared parts) | — |
+| AC-7 | S-T1; U-T2; U-T4b (finalise after catalogue edits) | — |
+| AC-8 | U-T3b, U-T4b | — |
 | AC-9…AC-11 [C] | U-T5 (AC-11 UI: U-T10b) | — |
-| AC-12 [C] (A-2) | S-T2; U-T4 (K2–K5); U-T5 (K1) | — |
+| AC-12 [C] (A-2) | S-T2; U-T4a (K2); U-T4b (K3–K5); U-T5 (K1) | — |
 | AC-13, AC-14 [C] | U-T5 | — |
-| AC-15 | U-T4 (`evenShares`, order); U-T5 (on a part) | — |
-| AC-16 | U-T4; UI U-T10b | — |
-| AC-17 (A-3) | U-T4 | — |
-| AC-18 | U-T4 | — |
-| AC-19 | U-T4 (freeze); U-T5 (no re-partition); UI U-T10b; **exit U-T8b** | exit: the D-592 answer |
-| AC-20 | U-T0 (shape); U-T4; U-T10b (no reference field) | — |
-| AC-21 | U-T3b (park/resume/switch); U-T4 (S2, even, by amount); U-T5 (S1, by item) | — |
-| AC-22 | U-T3b (clear rule); U-T5 (after paid parts); gate U-T8a | the gate: the D-592 answer |
-| AC-23, AC-24 | U-T6 | — |
-| AC-25 | U-T3b/U-T4 (to the recommendation); re-checked in U-T8a | the D-592 answer may move it |
-| AC-26, AC-27 | **U-T8a**; fail-closed refusal half in U-T3a (D-647) | the D-592 answer; U-A4a/U-A4b |
+| AC-15 | U-T4a (`evenShares`, order); U-T5 (on a part) | — |
+| AC-16 | U-T4a; UI U-T10b | — |
+| AC-17 (A-3) | U-T4b | — |
+| AC-18 (+ D-718) | U-T4a (non-closing leg, drawer check); U-T4b (closing) | — |
+| AC-19 | U-T4a (freeze); U-T5 (no re-partition); UI U-T10b; **exit U-T8b** | exit: the 6-B answer |
+| AC-20 | U-T0 (shape); U-T4a; U-T10b (no reference field) | — |
+| AC-21 | U-T3b (park/resume/switch); U-T4b (S2, even, by amount); U-T5 (S1, by item) | — |
+| AC-22 | U-T3b (clear rule); U-T5 (after paid parts); gate U-T8a/U-T8c | the gate: the 6-A answer |
+| AC-23 | U-T6 | — |
+| AC-24 (as D-716: every value-lowering change, amount before/after) | U-T6, built value-based | — |
+| AC-25 (as D-716) | U-T3b/U-T4a (to the recommendation); re-checked in U-T8a | the 6-A answer may move it |
+| AC-26, AC-27 (as D-716) | **U-T8a** (service), **U-T8c** (till route and dialog); fail-closed refusal half in U-T3a (D-647/D-708) | the 6-A answer ∈ {A,B,C}; U-A4a/U-A4b; U-A7c for U-T8c |
 | AC-28 (A-4, A-5) | U-T2 (read, day boundary); U-T12 (Z variants) | item 7's Z units |
 | AC-29 | U-T0 (asserts); U-T1 + U-T1s (CHECK, `EVENT_TYPES`, mapping, `saft_event_type`) | lane saft's codes |
-| AC-30 | U-T3a (source scan); U-T9 (route table) | — |
-| AC-31 | U-T10a (fake); U-T11 (server) | U-A7c; U-T9's S-1s |
-| AC-32 [C], AC-33 | U-T10b (fake); U-T11 (server) | U-T9's S-1s |
-| AC-34 | U-T11 | U-A7c, U-T9 (two S-1 answers), maybe U-T8a |
+| AC-30 (+ D-717) | U-T3a (source scan); U-T9 and U-T8c (route table) | — |
+| AC-31 | U-T10a (fake); U-T11 (server) | U-A7c; the 6-A answer (U-T9) |
+| AC-32 [C], AC-33 | U-T10b (fake); U-T11 (server) | the 6-A answer (U-T9) |
+| AC-34 | U-T11 | U-A7c, U-T9 (the 6-A answer); U-T8c only if the path lowers a colleague's line |
 
-**Item 7 AC-Z.31 interplay limit (D-653):** recorded in note 5 of §7 and in CONTRACT §7.x. It is not an item-6 AC, so it is not marked met or unmet here.
+**Item 7 AC-Z.31 interplay limit (D-653, qualified by D-718):** with `requireDrawerSession` off, a cash leg taken outside a drawer session and finalised inside one
+is counted in the finalising session and never in `cashOutsideSessionsMinor` (under V1; under V2 the carried-in snapshot applies). It is recorded in note 5 of §7 and in CONTRACT §7.x.
+It is not an item-6 AC, so it is not marked met or unmet here.
+**A-8 (pending product-manager in the review) is now a reference, not new text:** AC-24…AC-27's value-based trigger is the PM's amendment **D-716**
+(`spec/amend-items-6-7` @ `706d058`). The routes are named in the SPEC as inside 6-A (**D-717**), and the drawer limit is **D-718**. The units above are built to the amended text.
 **Shrink rule (D-593/D-639, D-683):** cut means U-T5 is removed whole, along with U-T10b's by-item flow, AC-32, the part target in U-T0/U-T9, and S-T2's K1. U-T0 then
 freezes five event types, and U-T1/U-T1s carry five. The tally has not run, so the default is **build C and report value as unretired**.
 
@@ -536,27 +618,41 @@ freezes five event types, and U-T1/U-T1s carry five. The tally has not run, so t
 
 ## 9. Phase verification (Definition of Done for item 6)
 
-1. Every unit: independent code review (security rubric on U-T3a, U-T4, U-T8a, U-T9), a verifier smoke as listed, and a local PGlite gate. A PG leg
+1. Every unit: independent code review (security rubric on U-T3a, U-T4a, U-T4b, U-T8a, U-T8c, U-T9), a verifier smoke as listed, and a local PGlite gate. A PG leg
    is **PG17-unproven** while CI billing is down (D-224), and that is said in RUN.md, never reported as passed.
-2. The phase is "done" only when U-T11 passes on the rendered till in a real browser at both viewports (D-388). Until U-T9's two S-1 answers arrive, item 6
-   can at most be **"built in-process, not exposed"**.
+2. The phase is "done" only when U-T11 passes on the rendered till in a real browser at both viewports (D-388). Until the 6-A answer arrives (and U-T9 lands), item 6
+   can at most be **"built in-process, not exposed"**. **`apps/till/web` tests (U-T10a/U-T10b/U-T11, the fake-mode e2e) are not in CI**: the verifier runs them
+   locally and RUN.md says so.
 3. The checkpoint says plainly: C3 survives a real till restart only once a stored till DB exists (A-1). KR1.1/KR1.2 are unmeasured (S-3). Value is unretired.
    The S-5 defaults are unanswered. AC-34's "splits the bill" is a stretch under the shrink rule (D-593). SAF-T row 15 `refID` and row 29 are re-routed to unscheduled.
+   Until U-T8c is on `main` (6-A ∈ {A,B,C}): **removing or lowering a colleague's line is refused at the till with no grant path.**
 
 ---
 
 ## 10. Risks
 
-1. **Three writers on `service.ts`** (U-A7a → item 7 AC-Z.31 → U-T3a). Mitigation: a hard DoR. The modules are split out, so U-T4/U-T5 touch `service.ts`
+1. **Three writers on `service.ts`** (U-A7a → item 7 AC-Z.31 → U-T3a). Mitigation: a hard DoR, and U-T0 no longer touches it (D-712). The modules are split out, so U-T4a/U-T4b/U-T5 touch `service.ts`
    only for one-line delegations.
-2. **The D-592 S-1 answer moves ACs** (AC-4, AC-19, AC-22, AC-25, AC-26). Mitigation: the `OrderActionPolicy` seam (D-647) makes any answer a U-T8a change, not
-   a rework. The in-process default fails closed.
-3. **Two S-1 answers gate every route** (D-592 and the D-421 route ask). Item 6 can stall at "built, not exposed". The UI work proceeds on the fake meanwhile.
+2. **The 6-A / 6-B S-1 answers move ACs** (AC-4, AC-19, AC-22, AC-25, AC-26). Mitigation: the `OrderActionPolicy` seam (D-647/D-708) makes any answer a U-T8a change, not
+   a rework. The in-process default fails closed on any value-lowering change to a line that is not own and in-session. Under 6-A option B, own lines are gated too, in U-T8a.
+3. **One S-1 answer (6-A) gates every route** (D-709). Item 6 can stall at "built, not exposed". The UI work proceeds on the fake meanwhile, capability-gated so the real till is unchanged (D-715).
 4. **Item 7 still on V1** would make any open order block a Z. Mitigation: U-T9's DoR (D-648); U-T12 performs the switch if item 7's lane does not.
 5. **The C3 promise is test-only** until a stored till DB is approved (A-1, item 13).
 6. **PG17-unproven** (D-224): the CHECK migration, the rebuild queries and the counter lock on legs are exactly where PGlite and PG17 could diverge.
-7. **Memory (B-4/D-435):** no unit touches `tests/core/*`. U-T7 runs alone. Crash tests use one PGlite per file.
+7. **Memory (B-4/D-435):** only U-T8a touches `tests/core/*`: one entry each in `authority-gate`/`authority-fail-closed`, run alone on a quiet machine. U-T7 runs alone. Crash tests use one PGlite per file.
 8. **A frozen no-leg part after a K3 crash** (D-642, medium confidence) is a usability wart. S-T2 shows it concretely, and product-designer reviews it at U-T10b.
 9. **Lane saft availability** for U-T1s, a merge requirement. If saft is busy, U-T1 waits in the queue, but U-T2 and U-T6 can still build on U-T1's branch.
 10. **`orderSeq` vs a server sequence column** (D-641, medium). If S-T1's clock-regression case shows `orderSeq` is not enough, the migration grows a column (one migration, before U-T1 freezes).
-11. **Client-minted ids** (`legId`, `partKey`): a client never mints a fiscal id (`saleEventId` is server-side, D-676), so a forged key can at most collide with the client's own legs.
+11. **Browser-minted ids** (`legId`, `partKey`): the till web (browser) never mints a fiscal id. The till service mints `saleEventId`/`transId` (D-412, D-676 wording per D-715), so a forged key can at most collide with the browser's own legs.
+12. **The lock window on legs (D-714):** the port call runs outside the counter lock, and the re-checks under the lock can find, after a card approval, that the sale was settled or the drawer closed.
+    These branches are unreachable on one till (`serial()`) and tested by fault injection. On a manual card they fall into item 4's known external-terminal gap until item 10.
+
+---
+
+## 11. For the driver (not tech-lead's to act on)
+
+- **M-8 (product-manager):** A-1 changes AC-6's *product* claim from "survives a till-server restart" to "survives a service-instance rebuild". An open order, including a taken
+  cash leg, is lost on a real till restart until a stored till DB exists (item 13). product-manager should acknowledge this in a decision entry. D-669's value-based amendment is
+  done (D-716), so nothing else is pending there.
+- **Item 7's lane** needs to know D-648/D-714's one-writer rule for the V2 switch (U-T12).
+- **security-architect:** the written confirmation that U-T9's five routes and U-T8c's PIN route sit inside 6-A's wording (D-709), before those units are READY.
