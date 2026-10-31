@@ -69,7 +69,7 @@ export {
   type VerifyEmployeePinInput,
 } from './pin-attempts';
 // U-A2c: the per-register throttle's constants only. `reserveAttempt`, `settleAttempt` and
-// the test-only reset are internal and NOT exported (source-scan test, D-530).
+// the test-only reset are internal and NOT exported (source-scan test, D-535).
 export {
   REGISTER_THROTTLE_DELAY_MS,
   REGISTER_THROTTLE_DURATION_MS,

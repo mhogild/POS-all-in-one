@@ -24,10 +24,10 @@
  * carry no PIN, no hash, no credential and no PIN length (§5) — `tests/staff/pin-attempts.test.ts`
  * asserts that over every event this module writes.
  *
- * THE PER-REGISTER THROTTLE (§2.2, U-A2c, D-530) wraps all of the above, inside `verifyEmployeePinAt`:
+ * THE PER-REGISTER THROTTLE (§2.2, U-A2c, D-535) wraps all of the above, inside `verifyEmployeePinAt`:
  *   1. validate ids, `now`, and that the PIN is a string of at most MAX_PIN_INPUT_LENGTH (`PinInputError`);
  *   2. a non-null register must exist in the company (`unknown-register`); a null register (back-office,
- *      D-531) needs its company to exist (`unknown-company`) — neither creates a throttle entry;
+ *      D-536) needs its company to exist (`unknown-company`) — neither creates a throttle entry;
  *   3. `reserveAttempt` (register-throttle.ts): refused → `throttled`, with NO transaction, NO row lock,
  *      NO scrypt and NO pepper call;
  *   4. the transaction above, unchanged;
@@ -82,7 +82,7 @@ export interface VerifyEmployeePinInput {
   readonly pin: string;
   /**
    * The `cash_register.id` the attempt was made at; must belong to `companyId`. `null` = a back-office
-   * surface with no register (U-A6, D-531): one throttle bucket per company, lock events carry no
+   * surface with no register (U-A6, D-536): one throttle bucket per company, lock events carry no
    * register or location. The server's own id — never taken from a request.
    */
   readonly registerId: string | null;

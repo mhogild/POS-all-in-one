@@ -1,5 +1,5 @@
 /**
- * U-A2c — the per-register throttle state machine (PLAN-AUTH-UNITS §2, §8 SA-1; D-530). No database:
+ * U-A2c — the per-register throttle state machine (PLAN-AUTH-UNITS §2, §8 SA-1; D-535). No database:
  * the DB-backed acceptance criteria (ordering, burst, null register, unknown register) are in
  * `pin-attempts.test.ts`. Every value is synthetic.
  */

@@ -5955,30 +5955,30 @@ the D-464 guard, `FOR UPDATE` concurrency).
 **Alternative not taken:** stop until the human fills it in — a stall for a section that only widens what we may do.
 **Reversal cost:** none. **Confidence:** high.
 
-## D-530 · U-A2c: the throttle is module-private process state hooked inside `verifyEmployeePinAt`
+## D-535 · U-A2c: the throttle is module-private process state hooked inside `verifyEmployeePinAt`
 **Date:** 2026-10-31 · **Phase:** build (coder, lane/staff-ua2c) · **Would once have been:** a human gate (S-1 implementation detail)
 **Decided:** `src/staff/register-throttle.ts` holds a module-level `Map` keyed `companyId:(registerId ?? 'back-office')` lower-cased, with the SA-1 reserve/settle machine verbatim; only `pin-attempts.ts` imports the functions, the barrel exports the four `REGISTER_THROTTLE_*` constants only, and a source-scan test keeps the test-only reset (and the size probe) out of `src/` and `apps/`.
 **Because:** PLAN-AUTH-UNITS §2.1 and §8 SA-1 (implementing the human-approved AUTH-DESIGN §2.2, so not a new S-1). D-499 (h) is NOT retired by this commit: it retires when ACs 3, 5 and 9 are green on the integrated head.
 **Alternative not taken:** a throttle object passed by callers (forgettable).
 **Reversal cost:** cheap. **Confidence:** high.
 
-## D-531 · U-A2c: `registerId: null` is the back-office bucket; lock events then carry null register and location
+## D-536 · U-A2c: `registerId: null` is the back-office bucket; lock events then carry null register and location
 **Date:** 2026-10-31 · **Phase:** build · **Would once have been:** a human gate
 **Decided:** a null register is accepted by `verifyEmployeePin(At)` only (not `signIn`, which still throws `invalid-input`), after `SELECT 1 FROM company`; the `locked` event is written with `locationId`/`cashRegisterId` null.
 **Because:** PLAN §2.3 and §8 SA-1 (G-1); U-A6 needs a register-less surface. SA-4's SAF-T register-less-event gap stays the later unit's.
 **Reversal cost:** cheap. **Confidence:** high.
 
-## D-532 · U-A2c: new `StaffAuthErrorCode` member `unknown-company`; PIN shape check precedes the throttle
+## D-537 · U-A2c: new `StaffAuthErrorCode` member `unknown-company`; PIN shape check precedes the throttle
 **Date:** 2026-10-31 · **Phase:** build · **Would once have been:** a human gate (contract surface)
 **Decided:** `unknown-company` is thrown for a null register whose company row is absent, creating no throttle entry; a PIN that is not a string of at most `MAX_PIN_INPUT_LENGTH` throws `PinInputError('pin')` before the throttle, so a malformed request never consumes a 2 s slot. Both are in the UNNUMBERED CONTRACT paragraph, pending R-2.
 **Because:** PLAN §8 SA-1 (D-595). **Reversal cost:** cheap. **Confidence:** high.
 
-## D-533 · U-A2c: outcome mapping for `settleAttempt`
+## D-538 · U-A2c: outcome mapping for `settleAttempt`
 **Date:** 2026-10-31 · **Phase:** build · **Would once have been:** a human gate
 **Decided:** `ok: true` settles `succeeded`; `rejected` (wrong PIN or unusable credential) and `locked` (including the attempt that sets a lock) settle `failed`; any throw (pepper version missing, corrupt credential, DB error, journal-not-written) settles `faulted`. The `finally` defaults the outcome to `faulted`, so an unexpected path never counts.
 **Because:** PLAN §2.2/SA-1 "failures = rejected, locked, and the attempt that sets a lock; thrown attempts do not count". **Reversal cost:** cheap. **Confidence:** high.
 
-## D-534 · U-A2c: the clock used for the throttle is the attempt's own `now`
+## D-539 · U-A2c: the clock used for the throttle is the attempt's own `now`
 **Date:** 2026-10-31 · **Phase:** build · **Would once have been:** a human gate
 **Decided:** reserve and settle both use the `now` of the attempt (server-owned in `verifyEmployeePin`; injected only via the test `…At` variant, D-499 g). `retryAfterMs` is `ceil(nextAllowedAt - now)` clamped to 1…2000. Unlike some plans, no wall-clock is read inside the throttle module.
 **Because:** keeps tests deterministic and the throttle on one clock with the lock logic. **Reversal cost:** cheap. **Confidence:** high.

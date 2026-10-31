@@ -485,7 +485,7 @@ Promise<SyncBatchAccepted>`, `SyncBatch` (`{ companyId, events: readonly Journal
 - Not atomic with the replay that follows: **a future caller must run it inside the same database
   transaction as the replay** (TOCTOU). Nothing calls it today.
 
-**UNNUMBERED, PENDING R-2 AT INTEGRATION** (item 5, staff & authority, build unit U-A2c — no schema change; version assigned at integration, LANES R-2; D-530…D-534).
+**UNNUMBERED, PENDING R-2 AT INTEGRATION** (item 5, staff & authority, build unit U-A2c — no schema change; version assigned at integration, LANES R-2; D-535…D-539).
 **U-A2c — per-register PIN throttle (AUTH-DESIGN §2.2).** Every PIN attempt (`verifyEmployeePin`, hence `signIn` and
 `authoriseAction`) is throttled per register: once a register has ≥ 20 non-successful attempts in 10 minutes, for the
 next 10 minutes at most one attempt per 2 s is checked. Others get `{ ok: false, reason: 'throttled', retryAfterMs }`

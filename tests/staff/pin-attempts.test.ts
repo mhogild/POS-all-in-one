@@ -295,7 +295,7 @@ describe('the clock is server-owned (review fix 1)', () => {
   });
 });
 
-describe('per-register throttle through verifyEmployeePinAt (U-A2c, PLAN-AUTH-UNITS §2.4 + SA-1; D-530)', () => {
+describe('per-register throttle through verifyEmployeePinAt (U-A2c, PLAN-AUTH-UNITS §2.4 + SA-1; D-535)', () => {
   const at = (ms: number): Date => new Date(NOW.getTime() + ms);
   /** 19 sequential wrong attempts (unknown employee: cheap, rejected, counted), 1 ms apart. */
   async function nineteen(): Promise<void> {

@@ -1,5 +1,5 @@
 /**
- * Per-register PIN throttle — AUTH-DESIGN §2.2; build unit U-A2c (PLAN-AUTH-UNITS §2 and §8 SA-1; D-530).
+ * Per-register PIN throttle — AUTH-DESIGN §2.2; build unit U-A2c (PLAN-AUTH-UNITS §2 and §8 SA-1; D-535).
  *
  * MODULE-PRIVATE, PROCESS-WIDE, IN-MEMORY: not journalled, gone on restart. A caller cannot forget to
  * pass a throttle, so none can bypass it. Only `pin-attempts.ts` calls `reserveAttempt`/`settleAttempt`.
