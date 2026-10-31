@@ -14,7 +14,12 @@ import {
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const isBool = (v: unknown, f: string): Reason => (typeof v === 'boolean' ? null : `${f} must be a boolean`);
-const dateText = (v: unknown, f: string): Reason => (typeof v === 'string' && DATE_RE.test(v) ? null : `${f} must be YYYY-MM-DD`);
+function dateText(v: unknown, f: string): Reason {
+  if (typeof v !== 'string' || !DATE_RE.test(v)) return `${f} must be YYYY-MM-DD`;
+  const [y, m, d] = v.split('-').map(Number) as [number, number, number];
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? null : `${f} is not a real calendar date`;
+}
 
 function jsonSafe(v: unknown, f: string): Reason {
   if (typeof v === 'bigint') return `${f} holds a bigint (money is text on the wire)`;
@@ -53,6 +58,27 @@ const grandTotals = shape(['currency', ...FIG_KEYS], (r, f) =>
 const grandCheck = shape(['currency', 'ok', 'journal', 'carried'], (r, f) =>
   firstProblem(nonEmptyText(r['currency'], `${f}.currency`), isBool(r['ok'], `${f}.ok`), grandFigures(r['journal'], `${f}.journal`), grandFigures(r['carried'], `${f}.carried`)));
 
+/** TM-F8 / P-12 (D-777 (4), D-793): an open session carries no count figure at all; a closed one is internally consistent. */
+function sessionStateProblem(r: Record<string, unknown>, f: string): Reason {
+  const xs = r['xReportsInSession'] as unknown[];
+  if (r['closeEventId'] === null) {
+    for (const k of ['countedMinor', 'expectedMinor', 'varianceMinor', 'firstCountVarianceMinor', 'reasonCode', 'closedBy']) {
+      if (r[k] !== null) return `${f}.${k} must be null while the session is open (TM-F8)`;
+    }
+    if (r['countAttemptCount'] !== 0) return `${f}.countAttemptCount must be 0 while the session is open (TM-F8)`;
+    return xs.length > 0 ? `${f}.xReportsInSession must be [] while the session is open` : null;
+  }
+  for (const k of ['countedMinor', 'expectedMinor', 'varianceMinor', 'firstCountVarianceMinor', 'closedBy']) {
+    if (r[k] === null) return `${f}.${k} must be set once the session is closed`;
+  }
+  if ((r['countAttemptCount'] as number) < 1) return `${f}.countAttemptCount must be >= 1 once closed`;
+  if (BigInt(r['countedMinor'] as string) - BigInt(r['expectedMinor'] as string) !== BigInt(r['varianceMinor'] as string)) {
+    return `${f}.varianceMinor must equal countedMinor - expectedMinor`;
+  }
+  if ((r['varianceMinor'] === '0') !== (r['reasonCode'] === null)) return `${f}.reasonCode is null exactly when varianceMinor is 0`;
+  return null;
+}
+
 const session = shape(['sessionId', 'sessionSeq', 'openEventId', 'closeEventId', 'openedBy', 'closedBy', 'floatMinor', 'standardFloatMinor',
   'floatDeviationMinor', 'countedMinor', 'expectedMinor', 'varianceMinor', 'reasonCode', 'countAttemptCount', 'firstCountVarianceMinor',
   'xReportsInSession'], (r, f) => firstProblem(
@@ -64,10 +90,7 @@ const session = shape(['sessionId', 'sessionSeq', 'openEventId', 'closeEventId',
   r['reasonCode'] === null || (VARIANCE_REASON_CODES as readonly unknown[]).includes(r['reasonCode']) ? null : `${f}.reasonCode must be null or a closed-list code`,
   safeInt(r['countAttemptCount'], `${f}.countAttemptCount`, 0), nullable(r['firstCountVarianceMinor'], `${f}.firstCountVarianceMinor`, signedMinorText),
   arrayOf(r['xReportsInSession'], `${f}.xReportsInSession`, uuidText),
-  // TM-F8 / P-12: an open session (no close event) carries no count figure at all.
-  r['closeEventId'] === null && (r['countedMinor'] !== null || r['expectedMinor'] !== null || r['varianceMinor'] !== null)
-    ? `${f}: an open session must carry no counted/expected/variance figure (TM-F8)` : null,
-  r['closeEventId'] === null && (r['xReportsInSession'] as unknown[]).length > 0 ? `${f}.xReportsInSession must be [] while the session is open` : null,
+  sessionStateProblem(r, f),
 ));
 
 const ZERO_KEYS = ['receiptProformaCount', 'receiptProformaAmountMinor', 'discountCount', 'discountAmountMinor', 'receiptDeliveryCount', 'receiptDeliveryAmountMinor'] as const;

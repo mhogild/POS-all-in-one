@@ -165,6 +165,10 @@ describe('X/Z period payload v1 strict check', () => {
     expect(isZReportV1(mut(zReport(), { provisional: false }))).toBe(false);
     expect(isZReportV1(mut(zReport(), { zNumber: 2 }))).toBe(false);                      // zNumber === periodZNumber
     expect(isZReportV1(mut(zReport(), { transDates: ['31-10-2026'] }))).toBe(false);
+    expect(isZReportV1(mut(zReport(), { transDates: ['2026-99-99'] }))).toBe(false);
+    expect(isZReportV1(mut(zReport(), { transDates: ['2026-02-30'] }))).toBe(false);
+    expect(isZReportV1(mut(zReport(), { transDates: ['2028-02-29'] }))).toBe(true);
+    expect(isDrawerOpenedV1(mut(opened(), { sessionId: U(1).toUpperCase() }))).toBe(true);        // ids are case-insensitive
     expect(isZReportV1(mut(zReport(), { zeroByAbsence: { ...zReport().zeroByAbsence, discountCount: 1 } }))).toBe(false);
     expect(isXReportV1(mut(xReport(), { drawerSessionId: 'nope' }))).toBe(false);
     expect(isXReportV1(zReport())).toBe(false);
@@ -176,9 +180,19 @@ describe('X/Z period payload v1 strict check', () => {
     expect(isXReportV1(mut(xReport(), { drawerSessions: [{ ...s, expectedMinor: '106500' }] }))).toBe(false);
     expect(isXReportV1(mut(xReport(), { drawerSessions: [{ ...s, varianceMinor: '0' }] }))).toBe(false);
     expect(isXReportV1(mut(xReport(), { drawerSessions: [{ ...s, xReportsInSession: [U(9)] }] }))).toBe(false);
+    for (const patch of [{ firstCountVarianceMinor: '-2000' }, { reasonCode: 'OTHER' }, { closedBy: 'e2' }, { countAttemptCount: 3 }, { countedMinor: '1' }]) {
+      expect(isXReportV1(mut(xReport(), { drawerSessions: [{ ...s, ...patch }] })), JSON.stringify(patch)).toBe(false);
+    }
     const done = { ...s, closeEventId: U(3), closedBy: 'e1', countedMinor: '104500', expectedMinor: '106500', varianceMinor: '-2000',
       reasonCode: 'COUNT_ERROR', countAttemptCount: 1, firstCountVarianceMinor: '-2000', xReportsInSession: [U(9)] };
     expect(isZReportV1(mut(zReport(), { drawerSessions: [done] }))).toBe(true);
+    // a closed session is as consistent as drawer.closed (D-793)
+    expect(isZReportV1(mut(zReport(), { drawerSessions: [{ ...done, varianceMinor: '-999' }] }))).toBe(false);
+    expect(isZReportV1(mut(zReport(), { drawerSessions: [{ ...done, reasonCode: null }] }))).toBe(false);
+    expect(isZReportV1(mut(zReport(), { drawerSessions: [{ ...done, countAttemptCount: 0 }] }))).toBe(false);
+    expect(isZReportV1(mut(zReport(), { drawerSessions: [{ ...done, expectedMinor: null }] }))).toBe(false);
+    expect(isZReportV1(mut(zReport(), { drawerSessions: [{ ...done, closedBy: null }] }))).toBe(false);
+    expect(isZReportV1(mut(zReport(), { drawerSessions: [{ ...done, countedMinor: '106500', expectedMinor: '106500', varianceMinor: '0', reasonCode: null }] }))).toBe(true);
   });
 });
 

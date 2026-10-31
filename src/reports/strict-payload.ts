@@ -1,4 +1,7 @@
 /**
+ * Shared by src/drawer/payload-checks.ts too: reports is the pure lower layer, and moving this into src/drawer would need
+ * another entry in the AC-Z.16 allow-list for the period checks, so the unusual drawer -> reports direction stays (D-793).
+ *
  * Strict shape helpers for the day-end payloads (item 7, U-D0). Pure: no DB, no node.
  *
  * Each `check*` returns `null` when the value is fine, or a short reason naming the field. The payload is
@@ -9,7 +12,7 @@
 export const MINOR_TEXT_RE = /^(?:0|[1-9][0-9]*)$/;
 export const SIGNED_MINOR_TEXT_RE = /^(?:0|-?[1-9][0-9]*)$/;   // optional leading '-', never '-0'
 export const NR_TEXT_RE = /^[1-9][0-9]*$/;
-export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;   // case-insensitive, as src/reports/dates.ts
 
 export type Reason = string | null;
 

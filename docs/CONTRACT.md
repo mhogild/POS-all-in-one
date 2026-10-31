@@ -1845,7 +1845,7 @@ Version 2 is §7.7's version 1 **plus exactly two OPTIONAL keys on each line**, 
 > a `CONTRACT_VERSION` bump only when the integrator lands it (R-2). It changes **no released section** and no
 > `CONTRACT_VERSION`. The two new event-type names are **not** in `EVENT_TYPES` and not in the `journal_event` CHECK:
 > that is U-D1 with migration `0012` (an integrator may renumber it). Source of truth until then: PLAN
-> `.planning/day-end-reporting/PLAN.md` §2.2 (P-1…P-12) over SPEC `f47919b`. Types: `src/drawer/types.ts`,
+> `.planning/day-end-reporting/PLAN.md` §2.2 (P-1…P-12) over SPEC `01332a9` (the amended one; it supersedes `f47919b`). Types: `src/drawer/types.ts`,
 > `src/reports/period-types.ts`; strict checks: `src/drawer/payload-checks.ts`, `src/reports/period-payload-checks.ts`.
 
 Every row: `schemaVersion` 1, `saft_event_type` = the event type verbatim, `saft_predefined_basic_id` NULL (lane saft
