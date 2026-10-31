@@ -501,7 +501,8 @@ a null register with `invalid-input`). `StaffAuthErrorCode` gains `unknown-compa
 unknown register or company creates no throttle entry. A `pin` that is not a string of at most 64 characters throws
 `PinInputError` before the throttle. This replaces "Per-register throttle (§2.2): not built" (§ U-A2b), and D-499 (h)'s
 "signIn stays unexposed" clause (§ U-A3), with: "exposure only through a reviewed route unit meeting PLAN-AUTH-UNITS §5".
-D-499 (h) is retired only when throttle ACs 3, 5 and 9 are green on the integrated head.
+**D-499 (h) is retired** (2026-10-31, at integration, merge-queue row 35, D-582): throttle ACs 3 (ordering), 5 (burst)
+and 9 (unknown register/company) are green on the integrated head. The throttle exists; D-499 (a)–(g) stay in force.
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·

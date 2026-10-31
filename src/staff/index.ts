@@ -78,7 +78,7 @@ export {
 } from './register-throttle';
 // U-A3: operator sessions (AUTH-DESIGN §3). `createOperatorSessionRegistryWithClock` is test-only and NOT
 // exported (D-499 g). Throttled per register before any transaction or scrypt (`register-throttle.ts`, U-A2c).
-// Exposure only through a reviewed route unit meeting PLAN-AUTH-UNITS §5 (D-499 (h) retires when ACs 3, 5, 9 are green on the integrated head).
+// Exposure only through a reviewed route unit meeting PLAN-AUTH-UNITS §5 (D-499 (h) retired 2026-10-31, merge-queue row 35, D-582; D-499 (a)–(g) stay).
 export {
   DEFAULT_IDLE_SECONDS,
   MAX_IDLE_SECONDS,

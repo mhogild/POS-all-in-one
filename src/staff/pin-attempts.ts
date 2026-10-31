@@ -33,8 +33,8 @@
  *   4. the transaction above, unchanged;
  *   5. `settleAttempt` in a `finally`: failed (rejected or locked) / succeeded / faulted (it threw).
  * Throttled per register before any transaction or scrypt (`register-throttle.ts`, U-A2c). Exposure only
- * through a reviewed route unit meeting PLAN-AUTH-UNITS §5. (D-499 (h) retires only when the throttle ACs
- * 3, 5 and 9 are green on the integrated head — not before.)
+ * through a reviewed route unit meeting PLAN-AUTH-UNITS §5. D-499 (h) retired 2026-10-31 at integration
+ * (merge-queue row 35, D-582): throttle ACs 3, 5 and 9 green on the integrated head; D-499 (a)–(g) stay in force.
  *
  * NOT HERE: sessions (U-A3), the `staff.manage` gate (U-A5), any route, UI or CLI.
  */
