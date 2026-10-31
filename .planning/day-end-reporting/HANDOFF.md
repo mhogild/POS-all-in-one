@@ -9,7 +9,8 @@ of Ready). Decisions D-600…D-609. Advisor questions S5-34…S5-38.
    - **Open:** declare the float, with an optional denomination breakdown. Journal `drawer.opened`.
    - **Close:** the closer does a **blind count**, then sees *Forventet / Optalt / Difference*, and enters a
      reason code (plus optional text) when the variance ≠ 0. Journal `drawer.closed`, then the Z.
-   - No manager grant (D-605). Expected cash follows D-609.
+   - Whether drawer close, variance acceptance or Z generation need a manager grant is routed to
+     security-architect (S-1, §4). The recommendation is no grant (D-605). Expected cash follows D-609.
 2. **X-report** at any time and **Z-report** at close.
    - Both cover the period **since the previous Z on this register** (D-603).
    - Both are journalled as `report.x_generated` / `report.z_generated`. The Z payload v1 is a frozen figure
@@ -43,16 +44,23 @@ Offline Z (item 13; nothing here may foreclose it, so compute on the till, from 
   - A Z with an open order is refused.
   - A close with no open session is refused.
   - A second `drawer.opened` while a session is open is refused.
-- **Attribution.** Every new event has `employee_id` from an `OperatorContext` (U-A3). None is written
-  without one.
+- **Attribution.** Every new event has `employee_id` from an `OperatorContext` (U-A3 core). None is written
+  without one. At the till this needs U-A2c and U-A7 (§5); until then it can be tested in-process only.
 - **SAF-T mapping.** Each new event type has a `mapping-defaults` entry and its **own** `basics` row
   (13999). The export's eventType pointer validates.
 - **Real-browser smoke** of open → sell → X → close → Z (D-388).
 
 ## 4. Before Definition of Ready
 - **Security-architect:** do the new till routes (drawer open/close, X, Z) fall inside D-421's S-1-A scope
-  ("sale actions" on 127.0.0.1)? The default reading is yes: same bind, same guard, nothing reverses a sale,
-  no auth change. **If not, prepare one S-1 yes/no in §4 format before PLAN.**
+  ("sale actions" on 127.0.0.1)? D-421 covers only "the checkout service's sale actions" and calls any
+  widening a new S-1. Drawer, X and Z are new journal-writing routes, so treat this as **likely a new S-1**,
+  and prepare the yes/no in §4 format before PLAN unless security-architect finds them inside D-421's text.
+- **Security-architect, permission model (S-1, like D-592):** does closing the drawer, accepting a non-zero
+  variance or generating a Z need a manager `AuthorityGrant` (an `AuthorityAction` extension, AUTH-DESIGN
+  §4.1)? The recommendation on record is **no grant** (D-605): a lone non-manager closer at night, and the
+  journal names the closer and the reason. Against that, PROJECT §2 gives "close the day, count the drawer"
+  to the shift lead/manager. Prepare it before PLAN freezes. It can be bundled into one message with the
+  route question only if the human can answer each part separately (ESCALATION §4 "never bundle").
 - **RESEARCH:** re-read code-list §2.5 against `tools/authority/` for the open/close cash drawer
   `predefinedBasicID`s (U10). Until then map to `13999`. Never hard-code a mid-range ID from the PDF.
 - **Coordinate with lane saft:** the mapping and `basics` rows are a merge dependency (AUTH-DESIGN §5
@@ -67,4 +75,7 @@ Offline Z (item 13; nothing here may foreclose it, so compute on the till, from 
   `provisional`.
 - **The human (S-3):** the §5.1 closing-time test in 2 cafés, bundled with the KR3.1/KR3.2 conversations.
 - **CI billing (D-224):** every unit stays PG17-unproven until it is fixed.
-- **Sequencing:** item 7 build before item 6 (D-591, branch `discovery/open-tabs`).
+- **Item 5 at the till:** the per-register sign-in throttle (U-A2c, D-499 (h), in build) and the till PIN pad
+  (U-A7, planned). Till-side drawer/X/Z flows are blocked on both. The in-process core and tests are not.
+- **Sequencing:** item 7 build before item 6 (D-591, branch `discovery/open-tabs`). Unaffected by the item-5
+  blockers, because both items wait on the same two units.

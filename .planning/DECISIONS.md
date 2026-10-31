@@ -5994,10 +5994,10 @@ the D-464 guard, `FOR UPDATE` concurrency).
 **Reversal cost:** cheap before GA. **Expensive** after real data, because counts recorded as events cannot be re-signed retroactively as transactions.
 **Confidence:** medium-low. If S5-34 says "transaction", this flips.
 
-## D-605 · Blind count; the variance is recorded with the closer and a reason; no manager grant in Milestone 1
+## D-605 · Blind count; the variance is recorded with the closer and a reason; whether a manager grant is needed is routed to security-architect (recommendation: none)
 **Date:** 2026-10-31 · **Phase:** discovery (item 7) · **Would once have been:** a human gate
-**Decided:** The closer enters the count before seeing the expected figure. A variance ≠ 0 needs a reason code (optional text). Closing is never blocked by a variance. No new `AuthorityAction` is added.
-**Because:** Showing the expected figure first invites making the count match. A manager gate would stop a lone non-manager closer at night, while the journal already names who closed and why. Adding no authority action keeps item 7 outside AUTH-DESIGN's approved permission model, and independent of U-A4a, which is not on `main`.
+**Decided:** The closer enters the count before seeing the expected figure. A variance ≠ 0 needs a reason code (optional text). These two points are decided. **Whether drawer close, variance acceptance or Z generation need a manager `AuthorityGrant` is a permission-model question (S-1).** Security-architect prepares it before PLAN freezes, as with D-592. **The recommendation on record is no grant.**
+**Because:** Showing the expected figure first invites making the count match. A manager gate would stop a lone non-manager closer at night, while the journal already names who closed and why, and no grant keeps item 7 independent of U-A4a, which is not on `main`. But choosing not to extend the enum is still a choice inside AUTH-DESIGN's permission model (§4.1 expects item 7 to extend it, and PROJECT §2 gives "close the day, count the drawer" to the shift lead/manager). So it is routed, not decided. *(Revised 2026-10-31 after review F-1.)*
 **Alternative not taken:** Showing the expected figure first (option D); requiring a manager grant for a non-zero variance.
 **Reversal cost:** cheap. Adding a `cash.variance_accept` action later is an enum extension AUTH-DESIGN §4.1 anticipates.
 **Confidence:** medium. This is a usability assumption for the §5.2 two-arm test.
@@ -6028,8 +6028,8 @@ It is written before the period closes (J-19).
 
 ## D-608 · A signed-in manager may download the bookkeeper day/range string on the admin surface; D-317's "S-4" label is narrowed to sending
 **Date:** 2026-10-31 · **Phase:** discovery (item 7) · **Would once have been:** a human gate
-**Decided:** After U-A6 (admin behind manager sign-in) merges, the admin offers an owner-initiated download of `formatZDaySummary` / `formatZRangeSummary` output. Sending it to a bookkeeper or any third party (mail, API) stays **S-3** and is not built.
-**Because:** Under ESCALATION 3.0.0, S-4 is *irreversible* action and S-3 is sending to a person who is not the owner. A local download of the owner's own figures, at the owner's request, is neither. D-317's "writing or sending it is S-4" was a conservative label from before 3.0.0, and this narrows it for the owner-download case only. Gating on U-A6 keeps the figures off the unauthenticated surface (D-168).
+**Decided:** After U-A6 (admin behind manager sign-in) merges, the admin offers a download, initiated by a signed-in manager of the owner's company, of `formatZDaySummary` / `formatZRangeSummary` output. Sending it to a bookkeeper or any third party (mail, API) stays **S-3** and is not built.
+**Because:** Under ESCALATION 3.0.0, S-4 is *irreversible* action and S-3 is sending to a person who is not the owner. A local download of the company's own figures, initiated by a signed-in manager of the owner's company (U-A6), is neither: there is no third party, no PII (`pos-z-day-summary/1` rows are META/TOTAL/RETURN_KIND/TENDER/VAT/TRAINING/VOIDED, with no seller names), and it is reversible. D-317's "writing or sending it is S-4" was a conservative label from before 3.0.0, and this narrows it for the owner-download case only. Gating on U-A6 keeps the figures off the unauthenticated surface (D-168).
 **Alternative not taken:** Leaving the string with no way out. Then KR2.3's revisor review and `PROJECT.md` §7.3 have no export to judge.
 **Reversal cost:** cheap: remove one route.
 **Confidence:** medium. Security-architect should confirm at spec that the route sits inside the S-1-A/U-A6 envelope. If not, it is one S-1 question.

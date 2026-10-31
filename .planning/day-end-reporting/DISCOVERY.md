@@ -21,12 +21,14 @@ new formats. Details are in §8.
   - **KR2.2 "Day closes true"** (`:175`) is the primary KR. It has two halves. (a) **Unexplained variance (kr)**
     between the Z-report's cash total and the counted drawer. (b) The **øre difference** between the Z's VAT-rate
     totals and the same totals re-derived from lines. Half (b) is already built and tested as AC-Z.5 in
-    `src/reports/z-report.ts`. Half (a) has nothing behind it: no float, no count, no variance.
+    `src/reports/z-report.ts`: it reconciles the per-rate line figures (`transaction_line`) against the header
+    totals (`journal_transaction`) to the øre. VAT itself is never re-derived there (`z-report.ts:266`,
+    VAT = incl − excl). Half (a) has nothing behind it: no float, no count, no variance.
   - **KR2.1** (`:174`) needs "X and Z" inside its scripted day's verified stream. Today no X or Z is ever
     journalled.
   - **KR2.3** (`:176`) has a revisor review a scripted day's "receipts, Z-report and bookkeeper export". The
     export content exists (Z-2/Z-3, D-317). Nothing hands it to anyone.
-- **PROJECT.md §7 criterion 3** (`PROJECT.md:168-170`): "The day closes with a Z-report whose tender and
+- **PROJECT.md §7 criterion 3** (`PROJECT.md:169-170`): "The day closes with a Z-report whose tender and
   VAT-rate totals agree with a counted drawer, and exports in a form a bookkeeper accepts." This is a
   Milestone 1 exit criterion.
 - **O3 / KR3.2** (`STRATEGY.md:192`) is a **gate on this item, and it has not been met.** It says the
@@ -92,7 +94,7 @@ the narrowing rule in §8.
 | FIELD-CONTRACT **E-08** (`:148`) | The **statutory SAF-T export** and the **commercial bookkeeper export** are two distinct artifacts, and shipping the second discharges nothing | — (structural) |
 | The provisional core, `src/reports` (Z-1 D-314, Z-2/Z-3 D-317, `.planning/z-report/SPEC.md`) | §6.1 lists exactly what it already satisfies | merged, **PG17-unproven** (D-224) |
 | Item 4 hand-off (`git show f169819:.planning/checkout/SUMMARY.md` §6) | No shift or cash count. Cash given and change are **not persisted** (D-403), so drawer figures must come from journal tender totals. Cash is rounded down to 50 øre, and the difference goes in a separate `CASH_ROUNDING` tender (D-402). The core is not wired to the till | merged |
-| Item 5 (AUTH-DESIGN §3, `:228-251`; U-A3 merged, `4655d1f`) | Operator sessions end after **60 s idle**, so they are too short-lived to carry a shift. Every event can carry its operator (closes F-7 for new events). §4.1 anticipates item 7 extending `AuthorityAction` | merged (U-A3); U-A4a **not** on `main` |
+| Item 5 (AUTH-DESIGN §3, `:228-251`; U-A3 merged, `4655d1f`) | Operator sessions end after **60 s idle**, so they are too short-lived to carry a shift. Every event can carry its operator (closes F-7 for new events). §4.1 anticipates item 7 extending `AuthorityAction`. **At the till there is no signed-in operator yet:** no route, IPC, UI or CLI may expose `signIn` before the per-register throttle (D-499 (h), U-A2c in build), and the till PIN pad is U-A7 (planned) | core merged (U-A3); **till sign-in blocked** on U-A2c + U-A7; U-A4a **not** on `main` |
 | Item 6 discovery (`discovery/open-tabs` @ `ec9f961`, D-591, **S5-32**) | Sequences item 7 **before** item 6 and asks what a Z says about open orders | branch, not merged |
 
 ### 2.2 What we lack — said plainly
@@ -136,7 +138,7 @@ is called "Z". Z-2's `provisional=true` META row stays until the advisor answers
 
 ## 5. The four risks
 
-### 5.1 Value (product-manager): retired for the legal core, open for the export
+### 5.1 Value (product-manager): accepted for the legal core, open for the export
 - **Z, X, tender totals, float and drawer: accepted, not tested.** These are A-grade obligations (§2.1). The
   skill exempts a compliance obligation, and no owner can opt out of it. *Owner of the acceptance:*
   product-manager (D-600).
@@ -179,10 +181,15 @@ needed. **One unknown should be settled in RESEARCH, not built around:** the exa
   - New till routes (drawer open/close, X, Z) sit on the S-1-A local server. Whether they fall inside D-421's
     "sale actions" scope is for **security-architect at spec** (HANDOFF §4). If not, it is one prepared
     S-1 yes/no.
-  - No authority action is added (D-605), so nothing touches AUTH-DESIGN's approved permission model.
+  - Whether closing the drawer, accepting a non-zero variance or generating a Z needs a manager
+    `AuthorityGrant` is a **permission-model question (S-1)**, routed to security-architect before PLAN
+    freezes, like item 6's D-592. The recommendation on record is **no grant** (D-605): a lone closer at night,
+    and the journal names the closer and the reason. Note that PROJECT §2 gives "close the day, count the
+    cash drawer" to the shift lead/manager.
   - No PII is added beyond operator attribution, which is already approved.
 - **Owner download of the bookkeeper string:** decided in D-608. It is not a §1 case under ESCALATION 3.0.0
-  (the owner's own figures, owner-initiated, reversible), it goes only behind manager sign-in (U-A6), and any
+  (the company's own figures, initiated by a signed-in manager of the owner's company (U-A6), no third party,
+  no PII, reversible), and any
   **send** to a bookkeeper stays S-3.
 - **Cost to serve:** nothing new. The work is in-process, and the Z is computed on the till, so offline (C3)
   is not foreclosed.
@@ -202,7 +209,7 @@ needed. **One unknown should be settled in RESEARCH, not built around:** the exa
 | Requirement | Satisfied today? |
 |---|---|
 | Takings by tender, sales / returns / net (J-21, § 64 nr. 8) | ✅ `tenders[]` |
-| Takings by VAT rate (KR2.2 b, `reportCashSalesVat` shape) | ✅ `vatRates[]`, re-derivation check AC-Z.5 |
+| Takings by VAT rate (KR2.2 b, `reportCashSalesVat` shape) | ✅ `vatRates[]`, plus AC-Z.5's lines-versus-header reconciliation to the øre |
 | D-110: what the Z counts | ✅ **answered by D-314**: `salesCount`, `returnCount` by `correctionKind`, `journalTransactionCount` (= projection). D-601 confirms it for the statutory Z |
 | Training and void kept separate (`reportTrainingNum/Amnt`, `reportVoidTransNum/Amnt`) | ✅ `training[]`, `voided[]` |
 | Projection tamper cross-check | ✅ `projection-disagrees-with-journal` |
@@ -220,7 +227,7 @@ needed. **One unknown should be settled in RESEARCH, not built around:** the exa
 | Session state | "Is a drawer session open on this register?" is derived from the latest drawer event. **No new table** (so no `PRIVILEGE_MATRIX` row). If spec wants a projection for speed, it needs a grants block and a matrix entry | none, or one projection |
 | Z refused while an order is open (D-606) | The checkout service holds one in-memory open order per register (D-411). Z asks it first | code, checkout seam |
 | Routes and UI | Till: open drawer, X, close (count) → Z, in `apps/till/web`, Danish. Admin: download the day/range string after U-A6 (D-608) | code; S-1-A scope check (HANDOFF §4) |
-| Operator attribution | Every drawer and report event needs an operator (`event/empID` mandatory, F-7). **U-A3 is merged**, which is sufficient. U-A4a is not needed (no grant, D-605) | met |
+| Operator attribution | Every drawer and report event needs an operator (`event/empID` mandatory, F-7). **Core:** U-A3 merged. **Till: blocked** on the per-register throttle (D-499 (h), U-A2c) and U-A7 (till PIN pad). Until both are on `main`, drawer and report events can only be written in-process and in tests (checkout still takes `empId` from process config, D-405). U-A4a is not needed if no grant is required (D-605, pending security-architect). D-591's "item 7 before item 6" ordering is unaffected: both items wait on the same two units | **blocked** (till) |
 
 ### 6.3 What changes if the advisor answers differently
 - **S5-34 says a count must be `11007`/`11008` transactions.** Then a new `TransactionKind` without lines is
