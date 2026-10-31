@@ -2,7 +2,7 @@
 
 **Author:** tech-lead, 2026-10-31 · **Branch:** `research/open-tabs` (from `spec/open-tabs` @ `1b81d24`, with `main`
 @ `271366e` merged in, so it reflects current code) · **Input:** `SPEC.md` (AC-1…AC-34) in this folder ·
-**Decisions:** D-640…D-644 (`.planning/DECISIONS.md`) · **Status:** asserted under ESCALATION §2. A reviewer checks it
+**Decisions:** D-640…D-645 (`.planning/DECISIONS.md`; D-645 and the D-640/D-641 edits from the research review, 2026-10-31) · **Status:** asserted under ESCALATION §2. A reviewer checks it
 before PLAN relies on it.
 **Method:** read-only. Two `Explore` sweeps, plus direct reads of the files that carry the most weight. No code was
 changed and no tests were run. Paths are relative to the repo root, and line numbers are against this branch's head.
@@ -28,7 +28,7 @@ changed and no tests were run. Paths are relative to the repo root, and line num
 | F11 | `finaliseSale` takes **all tenders in one call**, in one DB transaction. Inside that transaction: an idempotency pre-check, then allocate `nr`, sign, render, append, lines, payments and projections. There is no partial-payment state in core. Σ tenders = header exactly, and Σ line incl/ex = header exactly. | `src/core/finalise.ts:13-16,1222-1248,1788-1800`; `src/core/money.ts:205-222`; `CONTRACT.md:1250-1302` |
 | F12 | **Idempotency on `eventId`:** a repeat returns the stored row with `replayed: true` and draws no number. For a SALE it does not compare the body; the checkout service checks the total and line count itself. **`nr` is allocated inside the transaction, so a failure before commit draws no number.** | `finalise.ts:1796-1797,1678-1780`; `service.ts:269-278` |
 | F13 | **Each payment's `empId` is free text (≤ 36 chars) and core does not check it.** Only the header's `employeeId`/`empId` pair is checked (exists, active, `emp_id` matches). So a different taker per payment needs **no core change**, only a different mapping in the service. `employee.emp_id` is immutable (D-463), so an `employee_id → emp_id` lookup at finalise time is stable. | `finalise.ts:623-635,1177,1458-1497,2153`; `db/migrations/0009_employee_master_data.sql:58-61,95` |
-| F14 | **A rounding-only close is accepted.** Core knows nothing about `CASH_ROUNDING`. It checks only Σ tenders = header, with `amount_minor >= 0`. The cash port already returns `[CASH_ROUNDING]` alone for a due under 50 øre (D-424). So SPEC AC-17's fallback `CASH_LEG_ZERO` is **not needed**. Example: 10,25 paid as card 10,00, then a closing cash leg → card 10,00 + rounding 0,25 balances. | `finalise.ts:1239-1247`; `src/checkout/payment.ts:104-114`; `DECISIONS.md` D-424 |
+| F14 | **A rounding-only close is accepted.** Core knows nothing about `CASH_ROUNDING`. It checks only Σ tenders = header, with `amount_minor >= 0`. The cash port already returns `[CASH_ROUNDING]` alone for a due under 50 øre (D-424). So SPEC AC-17's fallback `CASH_LEG_ZERO` is **not needed**: no such refusal exists, and the D-639 fallback lapses. **The PLAN drops that sentence from AC-17.** Example: 10,25 paid as card 10,00, then a closing cash leg → card 10,00 + rounding 0,25 balances. | `finalise.ts:1239-1247`; `src/checkout/payment.ts:104-114`; `DECISIONS.md` D-424 |
 | F15 | **Replay** re-appends every event verbatim (pass 1). It materialises only `TRANSACTION_BEARING_EVENT_TYPES = ['sale.finalised', 'correction.recorded']` (pass 2). `journal_transaction.started_at` replays as NULL (D-427). **Nothing reads pre-finalisation events back into an order**; the only readers are the writer, the export and one spike test. `BACKLOG.md:160` names "open order persisted across restart" as owed to items 6/7. | `src/core/replay.ts:38-51,89,214-217,594-635`; `tests/checkout/spike-prefinal-events.test.ts:180-204` |
 | F16 | An order or part is **settled** if and only if a `journal_transaction` with `id = saleEventId` exists (`journal_transaction.id` = the event id). | `CONTRACT.md:1316`; `finalise.ts:1796` |
 
@@ -47,9 +47,9 @@ columns and payloads: `orderId`, `saleEventId` (= `saleTransId`), `startedAt` (f
 | P3 | **Pins that move with a new type or migration:** `tests/db/employee-credential.test.ts:290` (`toHaveLength(14)`) and `:311-335` (one CHECK); `tests/db/migrate.test.ts:261,281,285` (applied lists, `toBe(11n)`); `tests/db/role-separation.test.ts:642`; `tests/export/contract.test.ts:97` (mapping keys = `EVENT_TYPES`). The renumber checklist is in the header of `0008`. The latest migration is `0011`, and **`0012` is free on every branch checked** (lanes saft-next, staff-ua2c, staff-ua5b, staff-next, spec/day-end, integrate/saft-uo1a). | listed paths; `git ls-tree` |
 | P4 | **No new relation is needed** if open orders are a pure projection (D-644). That means no grants block and no `PRIVILEGE_MATRIX` entry. If a cache table is ever added, it needs both, because the matrix is fail-closed. | `tests/db/role-separation.test.ts:49-53,263`; grants pattern `0010:130-146` |
 | P5 | `saft_event_type` is NOT NULL (`0008`). Every writer stores the **type name** as the pointer. The code lives on a `basics` row emitted per pointer from `PENDING_ADVISOR_MAPPING.eventType`, and an unmapped type is the gap `S5_MAPPING`. The three §7.15 types map to `13999` today, **each on its own row** (`basicID` is unique across types). | `src/export/mapping-defaults.ts:42-63`; `src/export/assemble.ts:844-869` |
-| P6 | **F-7:** pre-finalisation events are exported but marked incomplete when `employee_id` is NULL and no `systemEmpId` is set. The dev till writes a non-NULL `employee_id` (`tests/checkout/session.test.ts:260`), which contradicts the "NULL" wording still in D-427 (3) and CONTRACT §7.15 (`CONTRACT.md:1774-1775`). Item 6's types require `employee_id` (AC-29), so they add nothing to F-7. | `src/export/assemble.ts:875-878`; `src/export/types.ts:34` |
-| P7 | **Collision.** Item 7's SPEC adds `drawer.opened`/`drawer.closed` in its own migration (14 → 16, AC-Z.43, "next free number at READY"). Item 7 builds first (D-591). Item 6's migration then rebases onto 16 and lands at **22** with six new types. The two must never be merged into one migration across lanes. | `git show spec/day-end:.planning/day-end-reporting/SPEC.md` :353-357, :466-467 |
-| P8 | **Item 7's Z needs item 6's events.** Item 7's `eventReport` map shows `reportCorrLines` as gap **G-Z1**: "line changes and removals before finalisation are not journalled (D-406); item 6 adds them". `sale.line_changed`/`sale.line_removed` are its source. | `spec/day-end` SPEC :504 |
+| P6 | **F-7:** pre-finalisation events are exported but marked incomplete when `employee_id` is NULL and no `systemEmpId` is set. **The code is right; the docs are stale.** `service.ts:193` writes the D-438 dev employee, pinned by `tests/checkout/session.test.ts:260`. CONTRACT §7.15 (`CONTRACT.md:1774-1775`, "NULL until lane staff lands") has been stale since S-U2, and D-427 (3) was superseded by D-438. A CONTRACT erratum is queued for the integrator (§8). Item 6's types require `employee_id` (AC-29), so they add nothing to F-7. | `src/export/assemble.ts:875-878`; `src/export/types.ts:34` |
+| P7 | **Collision.** Item 7's SPEC (`spec/day-end` @ `5ff1590`) adds `drawer.opened`/`drawer.closed` in its own migration (14 → 16, AC-Z.43, "next free number at READY"). Item 7 builds first (D-591). Item 6's migration then rebases onto 16 and lands at **22** with six new types. The two must never be merged into one migration across lanes. | `git show 5ff1590:.planning/day-end-reporting/SPEC.md` :379-380, :530 |
+| P8 | **Item 7's Z needs item 6's events.** Item 7's `eventReport` map shows `reportCorrLines` as gap **G-Z1**: "line changes and removals before finalisation are not journalled (D-406); item 6 adds them". `sale.line_changed`/`sale.line_removed` are its source. | `5ff1590` SPEC :568 |
 
 **Migration size:** one file (`0012` or later), with the CHECK only and no table, plus five or six test pins, the
 `mapping-defaults` entries (lane saft owns the `basics` codes: a merge dependency, AC-29) and a minor CONTRACT bump.
@@ -68,7 +68,7 @@ columns and payloads: `orderId`, `saleEventId` (= `saleTransId`), `startedAt` (f
 | # | Fact | Where |
 |---|---|---|
 | A1 | `OperatorContext {companyId, cashRegisterId, employeeId, empId, role}` is branded. `resolveOperator` checks the token, idle and register, and refreshes activity. `attributionFrom(registry, ctx, expected)` returns `{employeeId, empId}` or throws `session-ended` / `context-mismatch`. Sessions are memory-only (a restart signs everyone out) and **one per register**: a second sign-in ends the first (`switched`). **Nothing in `src/checkout` calls `attributionFrom` yet.** | `src/staff/session.ts:1-35,63-72,361,428-452` |
-| A2 | The brief's "D-500 (g)" is **D-499 (g)** ("`now` is server-owned"). D-499 (h) is the throttle gate: no route, IPC, UI or CLI may expose `signIn`/`verifyEmployeePin` before U-A2c. | `DECISIONS.md:5775`; `session.ts:21,33` |
+| A2 | The rule the brief cites as the server-owned clock is **D-499 (g)** ("`now` is server-owned"). D-499 (h) is the throttle gate: no route, IPC, UI or CLI may expose `signIn`/`verifyEmployeePin` before U-A2c. | `DECISIONS.md:5775`; `session.ts:21,33` |
 | A3 | **Park and resume by another employee needs no new mechanism.** Each event takes `employee_id` from that call's `OperatorContext` (after U-A7a). Earlier `line_added` events keep their adder. The predicate "added in the current operator session" is decidable from the journal: the line's `line_added.employee_id` equals the operator, and the line was added after that operator's latest `staff.signed_in` on this register. The D-615 alternative, "added before the order was last parked", is also decidable from the journal using `orderSeq`. Which predicate applies is the S-1 answer, not ours. | derived from A1 and §1 |
 | A4 | `lane/staff-ua5b` @ `c468f60` (not on main): `AUTHORITY_ACTIONS` is a frozen closed list (`correction.full_cancellation`, `correction.partial_refund`, `sale.void`, `sale.discount` (reserved), `staff.manage`), and its comment reads "Items 6 and 7 extend it". `AuthorityGrant` carries `grantId` (which becomes the approval's `event_id`), `action`, `forEventId`, `bind`, the approver and requester, `selfApproved`, and a 60 s TTL. `acceptBind` needs a bind shape per action. | `git show lane/staff-ua5b:src/core/authority.ts:20-55`; `…:src/staff/authority.ts:60-110` |
 | A5 | **What `order.line_void` would need:** (1) append it to `AUTHORITY_ACTIONS`; (2) a bind shape, for example `{orderId, orderLineId}`; (3) **a new spend path outside `finaliseSale`**, because the core gate only maps the correction and void actions, following the `src/staff/manage.ts:154-187` pattern; (4) **one transaction holding two events**, `authority.approved` (`event_id = grantId`, `forEventId` = the removal's pre-minted event id) and `sale.line_removed`. Today `journal()` in the checkout service writes one event per transaction (F8), so this is new. | `lane/staff-ua5b`; `service.ts:186-202` |
@@ -86,7 +86,16 @@ columns and payloads: `orderId`, `saleEventId` (= `saleTransId`), `startedAt` (f
 ## 6. Spike designs (not executed)
 
 Both spikes are **test-only files** under `tests/checkout/`, not `tests/core/` (see the memory note in §7). Each uses
-one in-process PGlite (with the Postgres leg when `DATABASE_URL` is set) and closes it in `afterAll`. Each carries
+one in-process PGlite and closes it in `afterAll`.
+
+**How the spikes write event types that do not exist yet (D-645).** `journal_event_event_type_chk` admits only
+the 14 current types (`0010:89-122`). `JournalEventInput.eventType` is typed from `EVENT_TYPES`
+(`src/journal/repository.ts:69`). `pos_app` cannot alter the table on PG. So after `migrate`, each spike **drops and
+re-creates the CHECK in its own test DB** with the 20 candidate names. That is test-only DDL; on PGlite the test
+connection is the single superuser. The spike casts the candidate type names locally (`as EventType`) at its own
+`append` calls. **Each spike runs on the PGlite leg only and skips when `DATABASE_URL` is set** (precedent:
+`tests/sync/verify-batch-rebuild.test.ts:31-35`). The real CHECK and its PG17 proof belong to the build's migration
+unit. The spikes therefore do **not** wait for that unit. Each carries
 its candidate payload asserts and the rebuild prototype inside the test file. No `src/` change. "Restart" means
 D-640: drop the service instance and every in-memory structure, then construct a new one over the **same**
 `DbDriver`. A real process kill is impossible on an in-memory DB (F7).
@@ -171,8 +180,9 @@ index on `(company_id, cash_register_id, (payload->>'orderId'))`.
 4. **Item 7 interplay (D-606 vs AC-28).** Item 7 builds first with **V1 (refuse)** as its default (spec/day-end
    AC-Z.46-V1). Under V1, once item 6 ships, any parked order blocks that register's Z, and an AC-19 walked-out payer
    blocks it **indefinitely** until the S-1 exit exists. Item 7's "checkout seam" must be a **DB-level function
-   `(db, companyId, cashRegisterId)`**, not a call on the service instance (F1). Otherwise item 6 rewires it. The
-   driver should tell item 7's PLAN this before it freezes. `listOpenOrders` from S-T1 is the drop-in.
+   `(db, companyId, cashRegisterId)`**, not a call on the service instance (F1). **Item 7's SPEC already took this**
+   (`spec/day-end` @ `5ff1590`, SPEC :344, :411: "the open-orders read is DB-level, over the journal"). `listOpenOrders`
+   from S-T1 is the drop-in.
 5. **Waits:** U-A7a gates the service units' attribution. U-A2c + U-A7b + the D-592 answer gate every route and the
    browser ACs (AC-31…AC-34). U-A4a + the D-592 answer gate AC-26/AC-27 (`order.line_void`). Lane saft gates AC-29's
    `basics` codes (merge dependency). U-A5b gates U-A7a's merge (D-579).
@@ -194,7 +204,15 @@ index on `(company_id, cash_register_id, (payload->>'orderId'))`.
 - Per-part ids follow D-642; leg idempotency follows D-643.
 - The KR instrument files are `src/reports/kr/re-ring-signature.ts` and `src/reports/kr/removals.ts`, each with a
   `QUERY_VERSION` constant (D-644).
-- AC-6/AC-12's "restart" is a service-instance restart over the same driver (D-640).
+- AC-6/AC-12's "restart" is a service-instance restart over the same driver (D-640). **The PLAN amends SPEC AC-6/AC-12
+  (SPEC.md:162 "stop the server process", :190 "Kill the process"), or records this reading in its AC map, before
+  build.**
+- **The PLAN drops AC-17's `CASH_LEG_ZERO` sentence** (F14): a rounding-only close is accepted, so the D-639 fallback
+  lapses.
+- The spikes widen the event-type CHECK in their own test DB only, on the PGlite leg (D-645). They do not wait for the
+  migration unit.
+- **CONTRACT erratum, queued for the integrator:** §7.15 (`docs/CONTRACT.md:1774-1775`) still says pre-finalisation
+  `employee_id` is "NULL until lane staff lands". That is stale since S-U2 and D-438 (P6).
 
 ## 9. What nobody knows yet
 
