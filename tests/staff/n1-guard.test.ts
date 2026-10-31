@@ -5,8 +5,8 @@
  *      `bootstrap*`/`recoverManagerPin`, or the `staff.manage` lifecycle's PIN-guessing entry (`changeOwnPin`) — by
  *      name, by namespace, by `export *`, by dynamic `import()`, or by `require`. A namespace, star or dynamic import of
  *      anything in `src/staff` is itself a violation: it cannot be shown not to reach them. These are the functions
- *      that guess, mint or set a PIN; no route, IPC, UI or CLI under those trees may reach them until the §2.2
- *      per-register throttle exists (D-499 h) and a separate decision says so.
+ *      that guess, mint or set a PIN; no route, IPC, UI or CLI under those trees may reach them until a reviewed
+ *      route unit meets PLAN-AUTH-UNITS §5 and carves out a file-specific exception (D-499 (h) is retired, D-582).
  *   2. The bootstrap/recover import boundary stays: the ONLY importers of `src/staff/bootstrap` are `cli.ts` and tests;
  *      nothing under `apps/` and not the barrel imports it (the S-U1b boundary test pins the same from the other side).
  *   3. `recordCorrection` is not importable from `apps/` or `tools/` either (D-107 stands until a route's exposure is approved).
@@ -45,6 +45,20 @@ const BANNED_NAMES = new Set([
   'createManagerOnHost',
   'authoriseAction',
   'recordCorrection',
+  // D-739 (review H-1): the test-clock `…At` variants and the grant-free internals are as dangerous as their gated twins.
+  'verifyEmployeePinAt',
+  'authoriseActionAt',
+  'changeEmployeeRoleAt',
+  'deactivateEmployeeAt',
+  'startPinResetAt',
+  'setOwnPinAt',
+  'changeOwnPinAt',
+  'clearEmployeeLockAt',
+  'bootstrapManagerPinAt',
+  'recoverManagerPinAt',
+  'insertEmployee',
+  'lockCredentialRow',
+  'appendAccountChanged',
 ]);
 
 const rel = (abs: string): string => relative(REPO_ROOT, abs).split('\\').join('/');
@@ -173,6 +187,19 @@ describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction 
       ["import { createManagerOnHost } from '../../../src/staff/host-create';", 'import of createManagerOnHost'],
       ["import { changeOwnPin } from '../../../src/staff/manage';", 'import of changeOwnPin'],
       ["import { recordCorrection } from '../../../src/core/correction';", 'import of recordCorrection'],
+      ["import { verifyEmployeePinAt } from '../../../src/staff/pin-attempts';", 'import of verifyEmployeePinAt'],
+      ["import { authoriseActionAt } from '../../../src/staff/authority';", 'import of authoriseActionAt'],
+      ["import { changeEmployeeRoleAt } from '../../../src/staff/manage';", 'import of changeEmployeeRoleAt'],
+      ["import { deactivateEmployeeAt } from '../../../src/staff/manage';", 'import of deactivateEmployeeAt'],
+      ["import { startPinResetAt } from '../../../src/staff/manage';", 'import of startPinResetAt'],
+      ["import { setOwnPinAt } from '../../../src/staff/manage';", 'import of setOwnPinAt'],
+      ["import { changeOwnPinAt } from '../../../src/staff/manage';", 'import of changeOwnPinAt'],
+      ["import { clearEmployeeLockAt } from '../../../src/staff/manage';", 'import of clearEmployeeLockAt'],
+      ["import { bootstrapManagerPinAt } from '../../../src/staff/bootstrap';", 'import of bootstrapManagerPinAt'],
+      ["import { recoverManagerPinAt } from '../../../src/staff/bootstrap';", 'import of recoverManagerPinAt'],
+      ["import { insertEmployee } from '../../../src/staff/employees';", 'import of insertEmployee'],
+      ["import { lockCredentialRow } from '../../../src/staff/pin-attempts';", 'import of lockCredentialRow'],
+      ["import { appendAccountChanged } from '../../../src/staff/pin-attempts';", 'import of appendAccountChanged'],
       ["import * as staff from '../../../src/staff';", 'namespace import'],
       ["import staff from '../../../src/staff/session';", 'default import'],
       ["export * from '../../../src/staff';", 'export *'],
@@ -277,8 +304,8 @@ describe('lock order (D-531): employee row first, credential row second — pinn
     return text.slice(start, next === -1 ? undefined : next);
   };
 
-  it('verifyEmployeePinAt locks the employee (FOR NO KEY UPDATE) before the credential', () => {
-    const fn = body('src/staff/pin-attempts.ts', 'verifyEmployeePinAt');
+  it('attemptInTransaction (inside verifyEmployeePinAt) locks the employee (FOR NO KEY UPDATE) before the credential', () => {
+    const fn = body('src/staff/pin-attempts.ts', 'attemptInTransaction');
     const employee = fn.indexOf('readEmployeeLocked(');
     const credential = fn.indexOf('lockCredentialRow(');
     expect(employee).toBeGreaterThan(0);
@@ -298,4 +325,62 @@ describe('lock order (D-531): employee row first, credential row second — pinn
       if (credential !== Infinity) expect(subject).toBeLessThan(credential);
     },
   );
+});
+
+/**
+ * D-508 / D-739. The `…At` test-clock variants and the grant-free internals are confined to the modules that define or
+ * wrap them. Identifier nodes only (comments and strings do not count); `tests/` are exempt.
+ */
+describe('the …At clock variants and grant-free internals stay inside their modules (D-508)', () => {
+  const ALLOWED: Record<string, readonly string[]> = {
+    verifyEmployeePinAt: ['pin-attempts', 'manage', 'authority'],
+    authoriseActionAt: ['authority'],
+    changeEmployeeRoleAt: ['manage'],
+    deactivateEmployeeAt: ['manage'],
+    startPinResetAt: ['manage'],
+    setOwnPinAt: ['manage'],
+    changeOwnPinAt: ['manage'],
+    clearEmployeeLockAt: ['manage'],
+    bootstrapManagerPinAt: ['bootstrap'],
+    recoverManagerPinAt: ['bootstrap'],
+    insertEmployee: ['employees', 'host-create'],
+    lockCredentialRow: ['pin-attempts', 'manage'],
+    appendAccountChanged: ['pin-attempts', 'manage'],
+  };
+
+  const identifiersIn = (file: string, source: string): Set<string> => {
+    const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const found = new Set<string>();
+    const visit = (node: ts.Node): void => {
+      if (ts.isIdentifier(node)) found.add(node.text);
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+    return found;
+  };
+
+  /** Where each name appears as an identifier, by path relative to the repo. */
+  const usage = (names: readonly string[], files: string[]): Map<string, string[]> => {
+    const out = new Map<string, string[]>(names.map((n) => [n, []]));
+    for (const f of files) {
+      const ids = identifiersIn(f, readFileSync(f, 'utf8'));
+      for (const n of names) if (ids.has(n)) out.get(n)!.push(rel(f));
+    }
+    return out;
+  };
+
+  it.each(Object.keys(ALLOWED))('%s appears only in %s', (name) => {
+    const files = [...filesUnder('src'), ...filesUnder('apps'), ...filesUnder('tools'), ...filesUnder('db')];
+    const where = usage([name], files).get(name)!;
+    const expected = ALLOWED[name]!.map((m) => `src/staff/${m}.ts`);
+    expect(where.filter((f) => !expected.includes(f))).toEqual([]);
+    expect(where.length, `${name} is defined somewhere`).toBeGreaterThan(0);
+  });
+
+  it('goes RED on a planted use outside its modules', () => {
+    const planted = join(REPO_ROOT, 'src/staff/planted.ts');
+    const ids = identifiersIn(planted, "import { authoriseActionAt } from './authority'; authoriseActionAt;");
+    expect(ids.has('authoriseActionAt')).toBe(true);
+    expect(ALLOWED.authoriseActionAt!.map((m) => `src/staff/${m}.ts`)).not.toContain(rel(planted));
+  });
 });

@@ -849,8 +849,8 @@ export async function recordCorrection(
     throw new CorrectionError(
       'authority-required',
       'authority',
-      "a correction needs a manager's AuthorityGrant (AUTH-DESIGN §4.3). No route may expose " +
-        'corrections before U-A5 is merged (D-478).',
+      "a correction needs a manager's AuthorityGrant (AUTH-DESIGN §4.3). Exposing a " +
+        'correction through any route needs its own S-1 approval (U-A7d).',
     );
   }
   const kind: TransactionKind = issueKind({

@@ -18,37 +18,52 @@ class PepperSourceNotConfiguredError extends Error {
   }
 }
 
-/** Reads one line from the TTY without echo (raw mode); Ctrl-C aborts, backspace edits. Nothing is written back. */
+/** Characters that arrived after a line's Enter (a pasted "PIN⏎PIN⏎"); the next `readSecret` consumes them first. */
+let carry = '';
+
+/**
+ * Reads one line from the TTY without echo (raw mode); Ctrl-C and Ctrl-D abort, backspace edits, and bytes after the
+ * Enter stay for the next read. Nothing is written back.
+ */
 function readSecret(prompt: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const stdin = process.stdin;
     process.stdout.write(prompt);
     let line = '';
+    let settled = false;
     const finish = (): void => {
       stdin.setRawMode(false);
       stdin.pause();
       stdin.off('data', onData);
       process.stdout.write('\n');
     };
-    const onData = (chunk: Buffer): void => {
-      for (const ch of chunk.toString('utf8')) {
+    const consume = (text: string): void => {
+      const chars = [...text];
+      for (let i = 0; i < chars.length && !settled; i += 1) {
+        const ch = chars[i]!;
         if (ch === '\r' || ch === '\n') {
+          settled = true;
+          carry = chars.slice(i + 1).join('').replace(/^\n/, '');
           finish();
           resolve(line);
-          return;
-        }
-        if (ch === '\u0003') {
+        } else if (ch === '\u0003' || ch === '\u0004') {
+          settled = true;
+          carry = '';
           finish();
           reject(new Error('aborted'));
-          return;
-        }
-        if (ch === '\u007f' || ch === '\b') line = line.slice(0, -1);
+        } else if (ch === '\u007f' || ch === '\b') line = line.slice(0, -1);
         else line += ch;
       }
     };
+    const onData = (chunk: Buffer): void => consume(chunk.toString('utf8'));
     stdin.setRawMode(true);
     stdin.resume();
     stdin.on('data', onData);
+    if (carry !== '') {
+      const pending = carry;
+      carry = '';
+      consume(pending);
+    }
   });
 }
 

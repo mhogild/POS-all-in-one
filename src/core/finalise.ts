@@ -1624,8 +1624,10 @@ export async function recordTransaction(
         'R-11 and tenant isolation; a hand-built kind would skip both.',
     );
   }
-  // U-A4a (§4.3, review S4): FAIL CLOSED for every kind but SALE, before a connection is taken — so a
-  // future non-SALE kind cannot forget the gate. Genuineness and binding are checked in `recordOn`.
+  // U-A4a (§4.3, review S4): FAIL CLOSED for EVERY kind passed to `recordTransaction` (it is the entry for
+  // non-SALE kinds only; `finaliseSale` does not come through here), before a connection is taken — so a future kind
+  // cannot forget the gate. SALE passed here can never succeed: `authorityAtIngress` then refuses a grant on a plain
+  // SALE. Genuineness and binding are checked in `recordOn`.
   if ((input as Partial<RecordTransactionInput> | null)?.authority === undefined) {
     throw new FinaliseError(
       'authority-required',
@@ -2291,6 +2293,9 @@ function authorityAtIngress(
  * demotion waits for this commit); then single use — the approval is appended with `event_id = grantId`,
  * and an existing row means the grant was spent. Payload v1 per AUTH-DESIGN §5; `employee_id` = approver.
  */
+/** A grant `issuedAt` more than this ahead of the server clock is refused (D-507, D-736). */
+const AUTHORITY_CLOCK_SKEW_MS = 5_000;
+
 async function spendAuthority(
   tx: Db,
   deps: FinaliseDeps,
@@ -2300,6 +2305,10 @@ async function spendAuthority(
   const now = deps.now().getTime();
   if (!Number.isFinite(now) || now >= grant.expiresAtMs) {
     throw new FinaliseError('authority-grant-expired', 'authority', 'the grant has expired; the manager must approve again.');
+  }
+  // D-507 / D-736: a grant dated more than 5 s ahead of this server's clock was not issued by it.
+  if (grant.issuedAtMs > now + AUTHORITY_CLOCK_SKEW_MS) {
+    throw new FinaliseError('authority-grant-not-issued', 'authority', 'the grant is dated in the future; the manager must approve again.');
   }
   const [approver] = await tx.query<{ role: string; deactivated_at: unknown }>(
     'SELECT role, deactivated_at FROM employee WHERE id = $1 AND company_id = $2 FOR SHARE',

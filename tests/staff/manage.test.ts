@@ -34,6 +34,7 @@ import {
   type StaffManageErrorCode,
 } from '../../src/staff/manage';
 import { authoriseActionAt } from '../../src/staff/authority';
+import { reserveAttempt, resetRegisterThrottleForTests, settleAttempt, throttleKey } from '../../src/staff/register-throttle';
 import { AUTHORITY_PIN, FIXTURE_MANAGER, ensureCredential, ensureManager, fixturePepper, grantFor, operatorFor } from '../support/authority';
 import { closeTestHandles, freshTestDb, type TestHandles } from '../support/db-handles';
 
@@ -228,6 +229,16 @@ describe('the grant gate (every gated function)', () => {
     expect(approvals[0]).toMatchObject({ event_id: (good.grant as AuthorityGrant).grantId, employee_id: FIXTURE_MANAGER.id });
     // the same grant again: spent
     await expectCode(run[name]!(good.grant, good.eventId), 'authority-grant-already-used', 'authority');
+  });
+
+  it.each(Object.keys(run))('%s: refuses a grant dated more than 5 s in the future (D-507, D-736); 5 s is still accepted', async (name) => {
+    const spec = change[name]!;
+    const ahead = await manageGrant(spec.change, ID.staff, { newRole: spec.newRole, now: after(5_001) });
+    await expectCode(run[name]!(ahead.grant, ahead.eventId), 'authority-grant-not-issued', 'authority');
+    expect(await events()).toEqual([]);
+    const edge = await manageGrant(spec.change, ID.staff, { newRole: spec.newRole, now: after(5_000) });
+    await run[name]!(edge.grant, edge.eventId);
+    expect((await events()).filter((e) => e.event_type === 'authority.approved')).toHaveLength(1);
   });
 });
 
@@ -595,6 +606,73 @@ describe('no PIN material anywhere (AUTH-DESIGN §5)', () => {
     for (const needle of [NEW_PIN, AUTHORITY_PIN, SHORT_PIN, '$pos-pin', 'scrypt', salt!, verifier!]) expect(dump, needle).not.toContain(needle);
     for (const e of await events(['staff.account_changed'])) {
       for (const key of Object.keys(e.payload)) expect(['change', 'subjectEmployeeId', 'fromRole', 'toRole', 'lockMinutes']).toContain(key);
+    }
+  });
+});
+
+describe('a mis-wired session registry is refused before anything commits (D-738, review M-3)', () => {
+  it.each(['deactivate', 'role'] as const)('%s: `sessions: {}` is invalid-input and nothing is written', async (which) => {
+    const change = which === 'deactivate' ? 'deactivated' : 'role_changed';
+    const { grant, eventId } = await manageGrant(change, ID.staff, which === 'role' ? { newRole: 'manager' } : {});
+    const bad = { sessions: {} as unknown as OperatorSessionRegistry };
+    const before = await employeeRow(ID.staff);
+    const run = which === 'deactivate'
+      ? deactivateEmployeeAt(db, bad, { companyId: ID.company, employeeId: ID.staff, eventId, authority: grant, now: NOW })
+      : changeEmployeeRoleAt(db, bad, { companyId: ID.company, employeeId: ID.staff, newRole: 'manager', eventId, authority: grant, now: NOW });
+    await expectCode(run, 'invalid-input');
+    expect(await employeeRow(ID.staff)).toEqual(before);
+    expect(await events()).toEqual([]);
+    // the grant was not spent: the same grant works with a real registry
+    const deps = await sessionsDeps();
+    if (which === 'deactivate') await deactivateEmployeeAt(db, deps, { companyId: ID.company, employeeId: ID.staff, eventId, authority: grant, now: NOW });
+    else await changeEmployeeRoleAt(db, deps, { companyId: ID.company, employeeId: ID.staff, newRole: 'manager', eventId, authority: grant, now: NOW });
+    expect((await events()).filter((e) => e.event_type === 'authority.approved')).toHaveLength(1);
+  });
+});
+
+describe('a throttled register (U-A2c, D-660)', () => {
+  /** 20 failures within the window, then one more probe so the 2 s spacing applies to the next attempt. */
+  const saturate = (registerId: string): void => {
+    const key = throttleKey(ID.company, registerId);
+    for (let i = 0; i < 20; i += 1) {
+      const r = reserveAttempt(key, after(i));
+      if (!r.ok) throw new Error('unexpected throttle while saturating');
+      settleAttempt(r.ticket, 'failed', after(i));
+    }
+    const probe = reserveAttempt(key, after(100));
+    if (probe.ok) settleAttempt(probe.ticket, 'failed', after(100));
+  };
+
+  it('authoriseAction returns throttled, and mints no grant and writes nothing', async () => {
+    const { context, sessions } = await operatorFor(db, ID.company, ID.register, ID.requester);
+    resetRegisterThrottleForTests();
+    try {
+      saturate(ID.register);
+      const result = await authoriseActionAt(db, { pepper: fixturePepper, sessions }, {
+        companyId: ID.company, cashRegisterId: ID.register, approverEmployeeId: FIXTURE_MANAGER.id, pin: AUTHORITY_PIN,
+        action: 'staff.manage', forEventId: eid(), requestedBy: context, bind: { change: 'deactivated', subjectEmployeeId: ID.staff }, now: after(200),
+      });
+      expect(result).toMatchObject({ ok: false, reason: 'throttled' });
+      expect((result as { retryAfterMs: number }).retryAfterMs).toBeGreaterThan(0);
+      expect(await events()).toEqual([]);
+    } finally {
+      resetRegisterThrottleForTests();
+    }
+  });
+
+  it('changeOwnPin reports throttled, not a wrong PIN, and changes nothing', async () => {
+    const { context, sessions } = await operatorFor(db, ID.company, ID.register2, ID.staff);
+    resetRegisterThrottleForTests();
+    try {
+      saturate(ID.register2);
+      const result = await changeOwnPinAt(db, { sessions, pepper: fixturePepper }, {
+        requestedBy: context, companyId: ID.company, cashRegisterId: ID.register2, currentPin: AUTHORITY_PIN, pin: NEW_PIN, confirmation: NEW_PIN, now: after(200),
+      });
+      expect(result).toMatchObject({ ok: false, refusal: 'throttled' });
+      expect((await credentialRow(ID.staff))!.failed_count).toBe(0);
+      expect(await events(['staff.account_changed'])).toEqual([]);
+    } finally {
+      resetRegisterThrottleForTests();
     }
   });
 });

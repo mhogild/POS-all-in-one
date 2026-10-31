@@ -238,6 +238,15 @@ describe('U-A4a · step A-1 (under the transaction)', () => {
     await refusedWithNothingWritten(() => recordCorrection(db, deps(), { ...input, authority: stale }), /authority-grant-expired/);
   });
 
+  it('a grant dated more than 5 s ahead of the server clock is refused authority-grant-not-issued; 5 s is accepted (D-507, D-736)', async () => {
+    const sale = await sell(db, aTwoLineSale({ eventId: eventId('af') }));
+    const input = aFullCancellation(sale, eventId('bf'));
+    const ahead = await correctionGrant(db, input, new Date(FIXED_NOW.getTime() + 5_001));
+    await refusedWithNothingWritten(() => recordCorrection(db, deps(), { ...input, authority: ahead }), /authority-grant-not-issued/);
+    const edge = await correctionGrant(db, input, new Date(FIXED_NOW.getTime() + 5_000));
+    await recordCorrection(db, deps(), { ...input, authority: edge });
+  });
+
   it('a manager demoted, or deactivated, between mint and use is refused authority-approver-revoked', async () => {
     const { input, grant } = await cancellationWithGrant('aa', 'ba');
     await db.query("UPDATE employee SET role = 'staff' WHERE id = $1", [FIXTURE_MANAGER.id]);

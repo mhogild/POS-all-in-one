@@ -17,8 +17,9 @@
  *
  * NO PIN in any result, error or event. The clock is server-owned (D-499 g): `authoriseActionAt` takes
  * one and is for tests only — not in the barrel. NOT HERE (U-A4b): the service layer, the approval-token
- * registry, `findRecordedTransaction`. **No route, IPC, UI or CLI may expose corrections before U-A5 is
- * merged (D-478)**, nor `authoriseAction` before the §2.2 throttle (D-499 h).
+ * registry, `findRecordedTransaction`. **Exposing a correction or void through any route, IPC, UI or CLI needs its own S-1
+ * exposure approval (AUTH-DESIGN §7, U-A7d)**; `authoriseAction` is exposed only through a reviewed route unit meeting
+ * PLAN-AUTH-UNITS §5 (D-499 (h) is retired, D-582).
  */
 import { uuidv7 } from '../checkout/ids';
 import {
@@ -61,7 +62,8 @@ export type AuthoriseActionResult =
   | { readonly ok: true; readonly grant: AuthorityGrant }
   | { readonly ok: false; readonly reason: 'rejected' }
   | { readonly ok: false; readonly reason: 'locked'; readonly lockedUntil: Date }
-  | { readonly ok: false; readonly reason: 'not-a-manager' };
+  | { readonly ok: false; readonly reason: 'not-a-manager' }
+  | { readonly ok: false; readonly reason: 'throttled'; readonly retryAfterMs: number };
 
 function uuid(value: unknown, field: string): string {
   if (typeof value !== 'string' || !UUID.test(value)) throw new StaffAuthError('invalid-input', `${field} is not a uuid`);

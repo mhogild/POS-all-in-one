@@ -67,8 +67,17 @@ export {
   type StaffAuthErrorCode,
   type VerifyEmployeePinInput,
 } from './pin-attempts';
+// U-A2c: the per-register throttle's constants only. `reserveAttempt`, `settleAttempt` and
+// the test-only reset are internal and NOT exported (source-scan test, D-535).
+export {
+  REGISTER_THROTTLE_DELAY_MS,
+  REGISTER_THROTTLE_DURATION_MS,
+  REGISTER_THROTTLE_FAILURES,
+  REGISTER_THROTTLE_WINDOW_MS,
+} from './register-throttle';
 // U-A3: operator sessions (AUTH-DESIGN §3). `createOperatorSessionRegistryWithClock` is test-only and NOT
-// exported (D-499 g). No route, IPC, UI or CLI may expose `signIn` before the §2.2 throttle (D-499 h).
+// exported (D-499 g). Throttled per register before any transaction or scrypt (`register-throttle.ts`, U-A2c).
+// Exposure only through a reviewed route unit meeting PLAN-AUTH-UNITS §5 (D-499 (h) retired 2026-10-31, merge-queue row 35, D-582; D-499 (a)–(g) stay).
 export {
   DEFAULT_IDLE_SECONDS,
   MAX_IDLE_SECONDS,
@@ -96,7 +105,7 @@ export {
   type SignedOutReason,
 } from './session';
 // U-A4a: manager authorisation (AUTH-DESIGN §4). `authoriseActionAt` is test-only and NOT exported (D-499 g).
-// No route, IPC, UI or CLI may expose `authoriseAction` before §2.2 (D-499 h); a correction route additionally needs
+// `authoriseAction` is exposed only through a reviewed route unit meeting PLAN-AUTH-UNITS §5 (D-499 (h) retired, D-582); a correction route additionally needs
 // its own exposure approval (AUTH-DESIGN §7). The D-107 code gate is closed by U-A4a + U-A5b together (D-478).
 export {
   authoriseAction,

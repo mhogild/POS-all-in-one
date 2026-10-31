@@ -104,6 +104,8 @@ function toEmployee(row: EmployeeDbRow): Employee {
  * owner's staff number: unique per company, deactivated rows included, and never reused (D-456).
  */
 export async function createEmployee(db: Db, input: CreateEmployeeInput): Promise<Employee> {
+  // GATE: creating a `staff` employee is still ungated (AUTH-DESIGN §6.1 wants a `staff.manage` grant; PLAN-AUTH-UNITS §7.2).
+  // D-737: merge-queue gate — no route, IPC or UI (U-A6 included) may expose employee creation before it is grant-gated.
   // A manager is authority: no grant-free path may mint one. `role: 'manager'` is refused here (even before validation);
   // the host-only CLI uses `host-create.ts`, and a promotion is `changeEmployeeRole` behind a `staff.manage` grant.
   if ((input as { role?: unknown }).role === 'manager') {

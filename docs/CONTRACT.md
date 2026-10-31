@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.21.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.23.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -370,7 +370,7 @@ writer of `employee_credential` and of `staff.account_changed`. `verifyEmployeeP
 `FOR UPDATE`, refuses a locked attempt without scrypt and without counting, and on every 5th consecutive failure
 sets `locked_until` (1/5/15/30 min) and appends `staff.account_changed` in the same transaction — `employee_id` =
 the subject, `cash_register_id` = the register, payload v1 `{ change: 'locked', subjectEmployeeId, lockMinutes }`.
-`clearLock` (internal, not in the barrel, ungated until U-A5) appends `{ change: 'unlocked', subjectEmployeeId }`
+`clearLock` (internal, not in the barrel, ungated; **removed in the pending U-A5b block below, replaced by the grant-gated `clearEmployeeLock`**) appended `{ change: 'unlocked', subjectEmployeeId }`
 with the clearing manager as `employee_id`. `saft_event_type` = `'staff.account_changed'`;
 `saft_predefined_basic_id` NULL. No PIN material in any payload. Per-register throttle (§2.2): not built.
 **`now` is server-owned; never from a request or a till clock** — the exported functions take no clock (`new Date()`
@@ -458,12 +458,67 @@ services, safe on a held context: it throws `not-an-operator-context` (look-alik
 queued) or `context-mismatch` (company or register differs from the expected); it does not refresh the idle clock;
 `empId` is the employee row's at sign-in, never the client's; `src/core` keeps plain ids (D-477). No route, IPC, UI or CLI: `signIn` stays unexposed until the §2.2 throttle lands (D-499 h).
 
+**Changed in 1.22.0** (item 13 groundwork, lane `saft` unit U-O1a — structural sync-ingest pre-check; version assigned at integration, LANES R-2;
+decision D-330, D-523). **No migration.** The lane drafted this paragraph under "1.17.0+", which had already shipped; it is
+moved here rather than edited into a released section. It adds the `src/sync` module only.
+
+**U-O1a** (no migration, no route, no caller, no UI; `.planning/offline-numbering/PLAN.md` § "U-O1a acceptance criteria", RA-13, RA-14; D-330).
+**New public module `src/sync`** (`src/sync/verify-batch.ts`): `verifySyncBatch(db: Db, batch: SyncBatch):
+Promise<SyncBatchAccepted>`, `SyncBatch` (`{ companyId, events: readonly JournalEventRow[] }` — exactly what
+`replayEvents` consumes; no new wire format), `SyncBatchAccepted`, `SyncRefusalCode`, `SyncRefusalSubject` and
+`SyncBatchRefusedError` (thrown; `code`, `subject: { cashRegisterId, nr }` — no personal data).
+- A read-only pre-check (SELECTs only) run **before** `replayEvents`, never instead of it. It refuses the whole
+  batch with `SYNC_NR_TAKEN` / `SYNC_ALREADY_APPLIED`, `SYNC_NOT_ON_TIP`, `SYNC_CHAIN_BROKEN`,
+  `SYNC_NR_NOT_INCREASING` or `SYNC_CORRECTION_BELOW_ORIGINAL`, checked in that order. Sync is in order per
+  register: an orphan is refused. Only the register's single open chain segment may be extended, and `nr` must
+  exceed the register's highest `nr` on the server across all its segments.
+- `SYNC_ALREADY_APPLIED`: the whole batch is already applied — every event, transaction or not, is on the
+  server and identical there in every stored column but `recorded_at` (the server's own stamp): `company_id`,
+  `location_id`, `cash_register_id`, `employee_id`, `event_type`, `occurred_at`, `payload` (jsonb equality),
+  `schema_version`, `saft_predefined_basic_id`, `saft_event_type`;
+  each transaction under its own `nr` with an identical `event_id` and signature; safe to treat as an
+  acknowledgement. Still thrown. A partial overlap (some applied, some new), an altered event, and any other
+  collision are `SYNC_NR_TAKEN`: the till re-sends from the server's tip.
+- **⚠️ It verifies no signature** and trusts no certificate: that is U-O1b, waiting on B-saft-5 (S-1/S-2).
+- Known gaps, left to U-O1b / replay: on the no-overlap path, non-transaction events already on the server with altered content are not checked, and a batch with zero transaction events returns ok without a check.
+- Reads payload version 1 and 2 (`assertTransactionPayload`), exactly what `replayEvents` accepts (D-523).
+- Not atomic with the replay that follows: **a future caller must run it inside the same database
+  transaction as the replay** (TOCTOU). Nothing calls it today.
+
+**Changed in 1.23.0** (item 5, staff & authority, build unit U-A2c — per-register PIN throttle; version assigned at integration, LANES R-2;
+decisions D-535…D-539, D-660). **No migration.** The lane drafted this paragraph unnumbered; it is placed here and the
+shipped U-A2b (1.17.0) and U-A3 (1.21.0) text above is left as released — this section supersedes the two clauses it names (D-661).
+**U-A2c — per-register PIN throttle (AUTH-DESIGN §2.2).** Every PIN attempt is throttled per register —
+`verifyEmployeePinAt` (hence `verifyEmployeePin` and `signIn`) and every future caller (U-A4a's `authoriseAction`):
+once a register has ≥ 20 failed (rejected or locked) attempts in 10 minutes — thrown attempts do not count — for the
+next 10 minutes at most one attempt per 2 s is checked. Others get `{ ok: false, reason: 'throttled', retryAfterMs }`
+(integer ms, 1…2000) before any transaction, row lock, pepper call or scrypt, and are not counted. The state is in-memory,
+module-private, not journalled and reset on restart. New barrel exports (constants only; the functions stay internal):
+`REGISTER_THROTTLE_FAILURES` (20), `REGISTER_THROTTLE_WINDOW_MS` (600 000), `REGISTER_THROTTLE_DELAY_MS` (2 000),
+`REGISTER_THROTTLE_DURATION_MS` (600 000). `VerifyEmployeePinInput.registerId` may be `null` for a back-office
+surface with no register (one bucket per company; lock events then carry no register or location; `signIn` still refuses
+a null register with `invalid-input`). `StaffAuthErrorCode` gains `unknown-company` (null register, company absent); an
+unknown register or company creates no throttle entry. A `pin` that is not a string of at most 64 characters throws
+`PinInputError` before the throttle. This replaces "Per-register throttle (§2.2): not built" (§ U-A2b), and D-499 (h)'s
+"signIn stays unexposed" clause (§ U-A3), with: "exposure only through a reviewed route unit meeting PLAN-AUTH-UNITS §5".
+**D-499 (h) is retired** (2026-10-31, at integration, merge-queue row 35, D-582): throttle ACs 3 (ordering), 5 (burst)
+and 9 (unknown register/company) are green on the integrated head. The throttle exists; D-499 (a)–(g) stay in force.
+
+**Erratum 2026-10-31 (D-662) — wording only; no behaviour change, no version bump.** §7.15 said the three
+pre-finalisation events carry `journal_event.employee_id` "NULL until lane staff lands". That was stale. Since U-K3a,
+`journal()` in `src/checkout/service.ts` has written `TillContext.employeeId`. The column was NULL in practice only
+because the till boot passed `null`. Since 1.18.0 (S-U2), `finaliseSale` refuses a missing employee, so a till that
+finalises sets one; the dev boot seeds a synthetic employee for this (D-438; its supersession of D-427 (3) is recorded in D-662). NULL is
+still admitted by `TillContext` and is still gap F-7. The §7.15 sentence is corrected in place and cites this note.
+
+**UNNUMBERED, PENDING R-2 AT INTEGRATION (lane `staff-ua5b-fix`, units U-A4a + U-A5b).** The two blocks below are not in any released version. `CONTRACT_VERSION` is NOT bumped by this branch; the integrator assigns the next version (1.24.0 expected, D-660) and moves them under a "Changed in 1.24.0" heading.
+
 **U-A4a** (same version, no schema change; `src/core/authority.ts`, `src/staff/authority.ts`, `src/core/finalise.ts`,
 AUTH-DESIGN §4, D-473, D-474, D-477, D-478). The first writer of `authority.approved`, and the end of the D-107
 tripwire. `authoriseAction(db, { pepper, sessions }, { companyId, cashRegisterId, approverEmployeeId, pin, action,
 forEventId, requestedBy, bind })` checks `requestedBy` with `attributionFrom` (before any PIN attempt), the PIN with
 `verifyEmployeePin`, then the approver is active with role `manager`; it returns `{ ok: true, grant }` or
-`rejected` / `locked` / `not-a-manager`. The `AuthorityGrant` is frozen and branded in a `src/core` registry whose
+`rejected` / `locked` / `not-a-manager` / `throttled` (`retryAfterMs`; U-A2c, D-660; no grant is minted and nothing is written). The `AuthorityGrant` is frozen and branded in a `src/core` registry whose
 one-shot issuer `src/staff/authority.ts` claims (`src/core` imports nothing from `src/staff`): `grantId` (UUID v7),
 `companyId`, `cashRegisterId`, `action` (closed: `correction.full_cancellation` · `correction.partial_refund` ·
 `sale.void` · `sale.discount` (reserved) · `staff.manage`), `forEventId`, `bind`, `approverEmployeeId`,
@@ -472,14 +527,14 @@ and `RecordCorrectionInput` gain `authority?`. **Required** for every non-`SALE`
 entry, before a connection) and for a `SALE` with `voidTransaction: true`; **refused** on a plain `SALE`. Refusal codes:
 `authority-required`, `authority-grant-not-issued`, `authority-mismatch` (`field` = `authority.<action|companyId|
 cashRegisterId|forEventId|bind|requestedByEmployeeId>`; bind is `{ correctsTransactionId }` for a correction, `{}` for a
-void), `authority-grant-expired`, `authority-approver-revoked`, `authority-grant-already-used`. Expiry is checked at A-1,
+void), `authority-grant-expired`, `authority-approver-revoked`, `authority-grant-already-used`. A grant dated more than 5 s after the server clock is refused `authority-grant-not-issued` (D-736). Expiry is checked at A-1,
 after I-4, so a retry replays without spending or refusing. Approval event: `employee_id` = approver, `occurred_at` =
 `issuedAt`, payload v1 `{ action, forEventId, requestedByEmployeeId, selfApproved, bind }`, `saft_event_type`
 `'authority.approved'`, `saft_predefined_basic_id` NULL. It rolls back with a refused write. No PIN in any result,
 error or event. Not here (U-A4b): the service layer, the approval-token registry, `findRecordedTransaction`.
 
 **U-A5b — UNNUMBERED, PENDING R-2 AT INTEGRATION** (no version claimed; no schema change; no migration; merges **together with U-A4a**,
-D-478; `src/staff/manage.ts`, `src/staff/cli.ts`, `src/staff/cli-main.ts`, AUTH-DESIGN §4.1, §6, D-516, D-524…D-529). The driver numbers this
+D-478; `src/staff/manage.ts`, `src/staff/cli.ts`, `src/staff/cli-main.ts`, AUTH-DESIGN §4.1, §6, D-516, D-524…D-532). The driver numbers this
 block when it integrates. Together with U-A4a it closes the D-107 tripwire **in code**; it opens no route, IPC, UI or CLI to
 `recordCorrection`, `authoriseAction`, `signIn` or `verifyEmployeePin`.
 - **`updateEmployee`** no longer changes a role: a patch carrying `role` is refused `StaffError` `authority-required` (field `role`) before
@@ -497,11 +552,18 @@ block when it integrates. Together with U-A4a it closes the D-107 tripwire **in 
   the change → `staff.account_changed` (`event_id` = `forEventId`, `employee_id` = the approving manager, payload per §5; a promotion adds a
   second `pin_reset_started`). A refusal rolls back the approval too. `clearEmployeeLock` with nothing to clear writes nothing and does not
   spend the grant.
+- **`createEmployee`** refuses `role: 'manager'` (`StaffError` `authority-required`, field `role`; D-530); the host CLI creates a manager through the
+  non-barrel `createManagerOnHost`. Creating a `staff` employee stays ungated (D-737: no route may expose it before it is grant-gated).
+- **Future-dated and mis-wired (D-736, D-738).** A `staff.manage` grant dated more than 5 s ahead of the server clock is refused
+  `authority-grant-not-issued`. `deactivateEmployee` / `changeEmployeeRole` refuse a `deps.sessions` that is not a real registry (`invalid-input`)
+  before anything commits.
 - **Sessions (D-516).** Every deactivation and every role change calls `endSessionsForEmployee` after its commit (`deactivated` /
   `role_changed`). `last-manager`: demoting or deactivating an active manager needs another active manager with a usable PIN.
   Promotion drops any verifier and opens the 10-minute window; deactivation drops the verifier. Reactivation is not built (deactivation is one-way).
 - **PIN self-set / own change.** `setOwnPin` needs an open window (`no-pending-setup` / `setup-window-closed`); `changeOwnPin` needs a live
   `OperatorContext` and the current PIN through `verifyEmployeePin` (counters apply). Neither is exposed to any route.
+  `ChangeOwnPinResult` = `SetPinResult` | `{ ok: false, refusal: 'wrong_current_pin' }` | `{ ok: false, refusal: 'locked', lockedUntil }` |
+  `{ ok: false, refusal: 'throttled', retryAfterMs }` (a register throttle is not reported as a wrong PIN).
 - **Host CLI** (`npm run staff:bootstrap` → `src/staff/cli-main.ts`): TTY only, `DATABASE_URL` must name this machine, PIN read twice with no echo,
   never in argv/stdout/errors; the pepper comes from the host's configured source, and **none is configured** (S-2 open), so the command
   stops with `pepper-source-not-configured`. Not exported from the barrel; `src/staff/cli.ts` is the only importer of `src/staff/bootstrap`.
@@ -1774,9 +1836,9 @@ correction) while not counting it could over-refund an original permanently.
 > ⚠️ **A correction requires an `AuthorityGrant`** (U-A4a, AUTH-DESIGN §4.3; replaces the D-107
 > tripwire text). `recordCorrection` refuses without one (`authority-required`), and the grant must be
 > genuine, bound to this event, company, register, original and requester, unexpired, from a still-active
-> manager and unspent (step A-1). **No route, IPC, UI or CLI may expose corrections until U-A5 is merged
-> (D-478)** — until then a staff member could promote themselves through the ungated S-U1b setter and
-> then approve refunds. Exposing one earlier is an ESCALATION S-1 stop.
+> manager and unspent (step A-1). Exposing a correction or void through any
+> route, IPC, UI or CLI needs its own S-1 exposure approval (AUTH-DESIGN §7, U-A7d). Exposing one without it is an
+> ESCALATION S-1 stop.
 
 ### 7.15 Pre-finalisation event payloads v1 (added in 1.16.0; item 4, U-K3a, D-415)
 
@@ -1797,8 +1859,12 @@ superset of what a later edit leaves on the sale (J-02). Line updates and remova
 (SPEC D-406, until SPEC Q4 is answered). `sale.started` names the sale's `eventId` (= `transId`); for a
 discontinued order that id is never used for a sale (`clear` mints fresh ids). Replay still writes
 `journal_transaction.started_at` NULL (§7.13) until a core change reads it (D-427). `journal_event.employee_id`
-is NULL until lane staff lands; each event is then SAF-T gap F-7 (COMPLIANCE-MAP J-07), pinned by the
-spike's hand-off test. Proven through replay and the SAF-T read path by spike S-K1
+is the till's `TillContext.employeeId` (`journal()` in `src/checkout/service.ts`, written since U-K3a; pinned by
+`tests/checkout/session.test.ts`, "the till's own employee row is accepted and lands on journal_event.employee_id").
+The type still admits NULL for these three events, and an event written with NULL is SAF-T gap F-7 (COMPLIANCE-MAP
+J-07), pinned by the spike's hand-off test. Since 1.18.0 (S-U2) a till that finalises must set it, and the dev boot
+does (D-438). *(Erratum 2026-10-31, D-662 — see "Changed in 1.23.0". The 1.16.0 text read "is NULL until lane staff
+lands; each event is then SAF-T gap F-7".)* Proven through replay and the SAF-T read path by spike S-K1
 (`tests/checkout/spike-prefinal-events.test.ts`). Contract version: 1.16.0 (driver, D-236).
 
 ### 7.16 The `sale.finalised` payload — **version 2** (added in 1.19.0, U-K6) — AC-13

@@ -24,8 +24,10 @@
  * manager with a USABLE PIN (verifier present, `must_set` false) remains. All active managers are locked in `id`
  * order first, so two concurrent demotions serialise and the second sees the first.
  *
- * NOT DONE, ON PURPOSE: reactivation (deactivation is one-way by trigger, D-453/D-463) and gating `createEmployee`
- * (not asked of this unit; it creates a `staff` employee with no credential, so it grants nothing).
+ * NOT DONE, ON PURPOSE: reactivation (deactivation is one-way by trigger, D-453/D-463), and gating the creation of a
+ * `staff` employee (AUTH-DESIGN §6.1 wants a `staff.manage` grant; `createEmployee` refuses `manager` since D-530 but
+ * a `staff` row is still ungated). D-737 defers it with a merge-queue gate: no route may expose employee creation
+ * before it is gated.
  *
  * `setOwnPin` is the one function here WITHOUT a grant: the 10-minute window a manager's reset opens is its
  * authority (§6.1; anyone who can tap the tile inside the window can set that employee's PIN — accepted by the
@@ -36,8 +38,8 @@
  * the exported functions take none; the `…At` variants are for tests and are not in the barrel.
  *
  * **No route, IPC, UI or CLI may call anything here except the host-only CLI wrapper's bootstrap/recover (cli.ts,
- * which does not use this file at all).** `changeOwnPin` reaches `verifyEmployeePin`, so it stays unexposed until the
- * §2.2 per-register throttle exists (D-499 h).
+ * which does not use this file at all).** `changeOwnPin` reaches `verifyEmployeePin`; exposure only through a reviewed
+ * route unit meeting PLAN-AUTH-UNITS §5 (D-499 (h) is retired, D-582).
  */
 import { asEventId } from '../contract/types';
 import { uuidv7 } from '../checkout/ids';
@@ -48,7 +50,14 @@ import { getEmployee, type Employee, type EmployeeRole } from './employees';
 import type { PepperPort } from './pepper';
 import { encodePinCredential, hashNewPin, type PinPolicyRefusal } from './pin';
 import { appendAccountChanged, lockCredentialRow, verifyEmployeePinAt } from './pin-attempts';
-import { attributionFrom, endSessionsForEmployee, type OperatorContext, type OperatorSessionRegistry } from './session';
+import {
+  assertOperatorSessionRegistry,
+  attributionFrom,
+  endSessionsForEmployee,
+  OperatorSessionError,
+  type OperatorContext,
+  type OperatorSessionRegistry,
+} from './session';
 
 export type StaffManageErrorCode =
   | 'invalid-input'
@@ -154,6 +163,10 @@ async function registerFacts(tx: Db, grant: AuthorityGrantSnapshot): Promise<Reg
 async function spendInTx(tx: Db, now: Date, grant: AuthorityGrantSnapshot, register: RegisterFacts): Promise<void> {
   if (now.getTime() >= grant.expiresAtMs) {
     throw new StaffManageError('authority-grant-expired', 'the grant has expired; the manager must approve again', 'authority');
+  }
+  // D-507 / D-736: a grant dated more than 5 s ahead of this server's clock was not issued by it.
+  if (grant.issuedAtMs > now.getTime() + 5_000) {
+    throw new StaffManageError('authority-grant-not-issued', 'the grant is dated in the future', 'authority');
   }
   const [approver] = await tx.query<{ role: string; deactivated_at: unknown }>(
     'SELECT role, deactivated_at FROM employee WHERE id = $1 AND company_id = $2',
@@ -266,14 +279,31 @@ async function journalChange(tx: Db, actor: Actor, eventId: string | null, paylo
  * `staff.signed_out` events second. If that journal flush fails the change is already committed and the sessions are
  * already dead, so the failure must not present as a failed change (a retry would find a spent grant and an
  * already-changed employee). The flush error is swallowed here; the sign-out events stay queued in the registry and are
- * written by its next `signIn` / `signOut` / `endSessionsForEmployee` / `sweepOperatorSessions` (U-A3). Nothing else
- * can fail in this call: it touches no database before the revocation is recorded.
+ * written by its next `signIn` / `signOut` / `endSessionsForEmployee` / `sweepOperatorSessions` (U-A3).
+ *
+ * A WIRING error is the opposite case and is NOT swallowed (D-738, review M-3): the callers check the registry with
+ * `assertSessionsWired` BEFORE the transaction, so a `{}` as `sessions` is refused with nothing written; and any
+ * `OperatorSessionError` reaching this point is rethrown, because no session was ended and the caller must know.
  */
 async function endSessionsAfterCommit(db: Db, sessions: OperatorSessionRegistry, employeeId: string, reason: 'deactivated' | 'role_changed'): Promise<void> {
   try {
     await endSessionsForEmployee(db, sessions, { employeeId, reason });
-  } catch {
-    // intentionally empty: see above. No message is kept (it could carry driver detail).
+  } catch (error) {
+    if (error instanceof OperatorSessionError) throw error;
+    // Otherwise only the journal flush can have failed, after the revocation was recorded: see above.
+    // No message is kept (it could carry driver detail).
+  }
+}
+
+/** Refuses a `deps.sessions` that is not a real registry, before anything commits (D-738). */
+function assertSessionsWired(deps: ManageDeps): void {
+  try {
+    assertOperatorSessionRegistry((deps as { sessions?: unknown } | null)?.sessions);
+  } catch (error) {
+    if (error instanceof OperatorSessionError) {
+      throw new StaffManageError('invalid-input', 'deps.sessions is not an OperatorSessionRegistry; nothing was changed');
+    }
+    throw error;
   }
 }
 
@@ -300,6 +330,7 @@ export async function changeEmployeeRoleAt(db: Db, deps: ManageDeps, input: Chan
   const eventId = uuid(input.eventId, 'eventId');
   if (input.newRole !== 'staff' && input.newRole !== 'manager') throw new StaffManageError('invalid-input', 'newRole must be staff or manager');
   assertNow(input.now);
+  assertSessionsWired(deps);
   const grant = grantAtIngress(input.authority, { companyId, eventId, bind: expectedBind('role_changed', employeeId, input.newRole) });
   const { now, newRole } = input;
 
@@ -347,6 +378,7 @@ export async function deactivateEmployeeAt(db: Db, deps: ManageDeps, input: Mana
   const employeeId = uuid(input.employeeId, 'employeeId');
   const eventId = uuid(input.eventId, 'eventId');
   assertNow(input.now);
+  assertSessionsWired(deps);
   const grant = grantAtIngress(input.authority, { companyId, eventId, bind: expectedBind('deactivated', employeeId) });
   const { now } = input;
 
@@ -481,14 +513,15 @@ export interface ChangeOwnPinInput {
 export type ChangeOwnPinResult =
   | SetPinResult
   | { readonly ok: false; readonly refusal: 'wrong_current_pin' }
-  | { readonly ok: false; readonly refusal: 'locked'; readonly lockedUntil: Date };
+  | { readonly ok: false; readonly refusal: 'locked'; readonly lockedUntil: Date }
+  | { readonly ok: false; readonly refusal: 'throttled'; readonly retryAfterMs: number };
 
 /**
  * Own-PIN change (§6.1): the CURRENT PIN is verified through `verifyEmployeePin` (so counters and escalating locks
  * apply — a wrong current PIN counts like any wrong PIN), then the new PIN replaces it. The employee is the live
  * operator context's (`attributionFrom`, checked before any attempt is spent). The new PIN is checked for policy
  * BEFORE the current one is verified, so a bad new PIN costs no attempt. Journals `pin_set`.
- * Stays unexposed until the §2.2 throttle exists (D-499 h).
+ * Exposure only through a reviewed route unit meeting PLAN-AUTH-UNITS §5 (D-499 (h) is retired, D-582).
  */
 export async function changeOwnPin(db: Db, deps: ManageDeps & { readonly pepper: PepperPort }, input: ChangeOwnPinInput): Promise<ChangeOwnPinResult> {
   return changeOwnPinAt(db, deps, { ...input, now: new Date() });
@@ -518,7 +551,9 @@ export async function changeOwnPinAt(
 
   const verdict = await verifyEmployeePinAt(db, { companyId, employeeId, pin: input.currentPin, registerId: cashRegisterId, pepper: deps.pepper, now });
   if (!verdict.ok) {
-    return verdict.reason === 'locked' ? { ok: false, refusal: 'locked', lockedUntil: verdict.lockedUntil } : { ok: false, refusal: 'wrong_current_pin' };
+    if (verdict.reason === 'locked') return { ok: false, refusal: 'locked', lockedUntil: verdict.lockedUntil };
+    if (verdict.reason === 'throttled') return { ok: false, refusal: 'throttled', retryAfterMs: verdict.retryAfterMs };
+    return { ok: false, refusal: 'wrong_current_pin' };
   }
 
   await db.transaction(async (tx) => {
