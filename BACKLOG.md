@@ -150,7 +150,7 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - [ ] B-batch-10: share one constant for the 18-integer-digit bound between `src/core/events.ts` (`PPU_MAX_INTEGER_DIGITS`) and `src/core/finalise.ts` (`AMOUNT6_MAX_INTEGER_DIGITS`). `qnt` is deliberately not capped (D-441).
 - [ ] B-S-U2 F1/F3: document in CONTRACT §7.8 that an I-4 replay with a differing `employeeId` returns the original attribution, with a test; order-session events still accept `ctx.employeeId === null`.
 - [ ] B-K6 (S-5-shaped, advisor with U15): `ppu` is VAT-inclusive (D-414); confirm the SAF-T mapping before relying on the export.
-- [ ] Record gap: D-437 and the lane's own D-438 are only on `origin/lane/checkout` (D-561).
+- [x] Record gap: D-437 and the lane's own D-438 are only on `origin/lane/checkout` (D-561). Done at integration (RUN row 32): D-437 appended; the lane's D-438 is D-554.
 
 **Owed to other items**
 - Item 10: terminal port idempotent on `saleEventId` (D-434 (C)).

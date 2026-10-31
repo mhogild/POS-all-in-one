@@ -19,11 +19,29 @@ zip") has this repo as cwd. It is the human's; not a driver. Watch for commits i
 ### Where the last run (2026-10-25 → 10-31) stopped
 | Scope | Head | State | This run does |
 |---|---|---|---|
-| saft U-O1a | `integrate/saft-uo1a` @ `6b2f03f` | integrated with gates (row 31 on that branch), **not fast-forwarded**; behind `main` by 6 driver commits; D-517 clash (D-550) | integrator: merge `main`, renumber → D-523, review its edits, gate, ff |
+| saft U-O1a | `main` @ `12094fa` | merged `12094fa` (peer session), D-523, contract 1.22.0 | done |
 | staff U-A4a + U-A5b | `lane/staff-ua5b` @ `b2516b5` | built 2026-10-31 (coder); **no review or verify recorded**; contract text unnumbered; D-517…D-522 | code-reviewer (security rubric, D-107 closure) → verifier → integrator (1.23.0, D-524…D-529) |
-| checkout item 4 | all PLAN units U-K1…U-K6 on `main` | no SUMMARY, ROADMAP row not moved, U-K5b browser smoke PARTIAL (D-440) | `checkpoint` (solution-lead) → review → integrator |
-| saft U-O1b | — | blocked on **B-saft-5** (S-1/S-2) since 2026-10-11 — the ask was written in STATUS but **never sent** to the human | security-architect checks the ask → sent over Telegram; U-O2 proceeds meanwhile |
+| checkout item 4 | all PLAN units U-K1…U-K6 on `main` | checkpoint merged (this integration) | done (row 32) |
+| saft U-O1b | — | blocked on **B-saft-5** (S-1/S-2): sent, Telegram id 20 + erratum id 21, awaiting A/B/C/LATER | wait for the human's reply; U-O2 proceeds meanwhile |
 | staff U-A6/U-A7, saft U-O2 | — | not started | after the above |
+
+### Waiting on the human
+| Ask | Sent | Channel msg | Blocks | Reply vocabulary |
+|---|---|---|---|---|
+| **B-saft-5** — which certificate the server trusts for an offline till's uploads (S-1/S-2); prepared by security-architect (`docs/security/S1-B-saft-5.md` on `security/threat-model-v0`), recommendation A (per-register pinning) | 2026-10-31 ~18:55Z | Telegram id 20 | saft U-O1b only | A / B / C / LATER |
+| Precondition report — PROJECT.md has no "Pre-authorised" section (not an ask; the fix is the human's) | 2026-10-31 18:35Z | Telegram id 19 | nothing | — |
+
+### Log
+- 2026-10-31 18:43Z — Two drivers: the previous session was still integrating U-O1a and reviewing staff U-A4a/U-A5b. Split agreed one-way (D-553). Our integrator stood down (no changes); our duplicate staff review stopped. Running: item-4 checkpoint (solution-lead), docs/security v0 + B-saft-5 ask (security-architect), staff throttle/U-A6/U-A7 plan (tech-lead), item 6 discovery (product-manager).
+- 2026-10-31 ~18:55Z — item-4 checkpoint on `docs/checkout-checkpoint` @ `e67a291` (solution-lead; SUMMARY placed by the driver because the harness refused the subagent's Write) → in review. `security/threat-model-v0` @ `7ff54a5` (docs/security v0 + S1-B-saft-5) → in review. B-saft-5 sent. Found by security-architect, open: TM-F1/TM-F2 server-side certificate trust (pos_app may INSERT signing_key/chain_segment, 0004:34-37); on-device key + pepper custody (S-2 when built); key-compromise procedure (V-10 §3.1/§3.5) — before GA. TM-F3 latent: dev pepper refuses only exact `NODE_ENV=production` (`src/staff/pepper.ts:86`). D-437 missing on main (cited by D-439; present on origin/lane/checkout with a clashing D-438) → integrator appends D-437 and renumbers the lane's D-438 (D-561).
+
+### Queue
+Driver, 2026-10-31 ~19:15Z:
+- `discovery/open-tabs` @ af1628c — item 6 DISCOVERY: **PIVOTED** (counter "not paid in one go": split / park / pay later; full table-service tabs out; D-585…D-594; D-591 sequences item 7 before item 6; S5-27…S5-32 raised; one S-1 routed to security-architect, D-592). → independent review (reuse the checkpoint reviewer) → integrate. Then: item 7 discovery (PM), item 6 spec.
+- `docs/checkout-checkpoint` @ f169819 — re-review running.
+- `security/threat-model-v0` — fixes running (H-1, N-1…N-7).
+- `plan/staff-auth-units` @ 2870757 — security-architect DoR review running; then U-A2c coder (first test-running unit of this run — needs the peer's gate to be done).
+- Integration order once the peer has fast-forwarded U-O1a (and U-A4a/U-A5b): checkpoint → threat-model → staff plan → discovery (all docs; one integrator run, one review of its edits; D-437 append + lane D-438 renumber per D-561).
 
 ## Lanes
 

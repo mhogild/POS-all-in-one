@@ -14,11 +14,11 @@
 | U-K3b | finalise / next / receipt in the service, idempotent, AC-10 boundary scan | row 22, `61beeb2` |
 | U-K4b | Tender panel, locked state, receipt on screen, "Næste ordre" 700 ms guard (D-432) | row 22, `61beeb2` |
 | U-K6 | `artGroupID` + `ppu` on `transaction_line`, payload v2: **migration `0011`, CONTRACT §7.16, contract 1.19.0** (the lane built it as `0010`/1.17.0; the integrator renumbered) | row 25; integration commit `60a3f32`, driver record `361d915` |
-| U-K5a | `FinalisationSigner` adapter + in-memory dev boot with an ephemeral dev key; boot seeds a synthetic `TEST-FIXTURE` employee because of S-U2 (D-438) | row 26, `bc85ccc` |
+| U-K5a | `FinalisationSigner` adapter + in-memory dev boot with an ephemeral dev key; boot seeds a synthetic `TEST-FIXTURE` employee because of S-U2 (D-438) | row 26, driver record `bc85ccc` |
 | U-K5b | Local till HTTP server: 127.0.0.1 hard-coded, Host/Origin guard, strict headers, idempotency keys. **9 routes:** `GET /api/view`, `GET /api/order`, `GET /api/receipts/:transactionId`; `POST /api/order/lines`, `.../lines/:id/update`, `.../lines/:id/remove`, `.../clear`, `.../finalise`, `.../next`. No `recordCorrection` or `verifyEmployeePin` route. Human S-1 yes (D-229, D-421) | row 27, `89cff64` (D-440) |
 | cleanup | `ppu` 18-digit validator cap, pin that a real `recordCorrection` writes v2 with NULL `art_group_id`/`ppu`, own message for a missing employee (D-441, D-442) | row 29, `b23bc49` |
 
-`main` is at contract 1.21.0 and migration `0011`. Item 4's own bumps were 1.16.0 and 1.19.0; 1.20.0 (saft X-1) and 1.21.0 (staff U-A3) are not item 4's.
+`main` is at contract 1.21.0 and migration `0011` (at checkpoint; 1.22.0 after saft U-O1a, `12094fa`). Item 4's own bumps were 1.16.0 and 1.19.0; 1.20.0 (saft X-1) and 1.21.0 (staff U-A3) are not item 4's.
 
 ## 2. Acceptance criteria (SPEC §4)
 The verdicts come from the gate records and test tags; no test was re-run for the checkpoint. Every row is PG17-unproven.
@@ -63,7 +63,7 @@ D-400…D-442. Expensive-to-reverse or low-confidence:
 - **D-421 and D-229 local server under S-1-A** (human-approved; any widening is a new S-1).
 - **D-434 (C):** if `finaliseSale` throws a non-Finalise error after its commit, the sale is committed but the service's `recorded` flag stays false, so a retry calls the payment port again. (Case (A), a recorded order whose receipt read fails, is harmless: `next()` still works.) This is a double-charge risk for item 10's real terminal, which must be idempotent on `saleEventId`.
 - **D-440:** merged U-K5b with 5 e2e cases unproven.
-- **Record gap:** D-437 and the lane's own D-438 are only on `origin/lane/checkout` (D-561).
+- **Record gap:** D-437 and the lane's own D-438 are only on `origin/lane/checkout` (D-561). *Closed at integration (RUN row 32): D-437 appended verbatim to `main`; the lane's D-438 appended as D-554.*
 
 ## 6. Hand-off to items 5, 6, 7 and beyond
 **What checkout exposes.**

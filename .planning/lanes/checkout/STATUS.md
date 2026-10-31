@@ -163,4 +163,4 @@ Corrections to the entries above, from the driver's merge rows in `.planning/RUN
 contract 1.19.0** (not `0010`/1.17.0 as written under READY TO MERGE); U-K3a landed in batch-6 as contract 1.16.0.
 Still open and not this lane's to close: PG17 proof (billing, D-224), the 5 failing e2e cases (D-440), UQ-1/UQ-2 and the KR round
 (the human's, S-3), S-5 Q2/Q3/Q4. Follow-ups: `BACKLOG.md` -> *B-4*. Decisions D-437 and this lane's own D-438 (test-memory gate)
-exist only on `origin/lane/checkout` (see D-561).
+exist only on `origin/lane/checkout` (see D-561). *Integrator, RUN row 32: D-437 appended to `main`; the lane's D-438 is now D-554.*

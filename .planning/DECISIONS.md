@@ -6021,3 +6021,27 @@ the D-464 guard, `FOR UPDATE` concurrency).
 **Alternative not taken:** a fix unit now — cheap, but outside this role (security-architect writes documentation only).
 **Reversal cost:** cheap.
 **Confidence:** high.
+
+## D-553 · Two drivers found at run start; the peer session finishes its two in-flight units, this session drives everything else
+**Date:** 2026-10-31 · **Phase:** autonomous run (driver) · **Would once have been:** a human gate
+**Decided:** the previous driver (Sonnet session "Project continuation without approvals", Herdr w4, auto mode, up 3 days) was still live at 18:37Z: its integrator was fixing review items on `integrate/saft-uo1a` and its security review of staff U-A4a+U-A5b had returned PASS-WITH-FIXES (S-1: no) with the coder sent back. Our own integrator stood down on finding uncommitted edits appearing in the shared worktree; our duplicate reviewer was stopped. Split sent over the cross-session channel 18:43Z: the peer finishes U-O1a (D-523) and U-A4a/U-A5b (D-524…D-529, 1.23.0) through fast-forward, then stops; this session owns the item-4 checkpoint, docs/security, the staff next-unit plan, the B-saft-5 ask, item 6 discovery and every later integration. No commit to `main` from this session until the peer's fast-forward lands.
+**Because:** two integrators on one branch race on commits and on `main`; killing the peer's in-flight gate would lose a finished review and a coder's fix pass; the peer holds the context for those two units.
+**Alternative not taken:** stop the peer session — not ours to kill; or yield driving entirely — the human told this session to proceed.
+**Reversal cost:** cheap. **Confidence:** medium — depends on the peer reading the message; if it does not go idle after those two units, the human is told in the terminal and the digest.
+
+## D-437 · U-K5a security-review rulings: env-guard hardening, scan robustness, dev-cert lifetime, notes for custody and U-K5b
+
+**Date:** 2026-10-11 · **Phase:** lane checkout · build U-K5a · **Source:** U-K5a dedicated security review (PASS-with-fixes, no STOP)
+**Decided:** (1) `generateTillDevKey` reads `process.env['NODE_ENV']` itself (no `nodeEnv` parameter a caller could pass as `undefined`); the scan's single allowed `NODE_ENV` read widens to `dev-key.ts` + `boot.ts`. (2) The production refusal is an **allowlist**: the dev boot and the dev-key generator run only when `NODE_ENV` (trimmed, lower-cased) is `development`, `test`, or unset; anything else is refused. (3) The condition-5 AST check requires `DbSigningKeyStore` imported without alias and no namespace import of `key-store`, and counts exactly one `NewExpression` of it. (4) The `process.env` scan flags any `process` identifier outside the allowed `NODE_ENV` reads (covers `globalThis.process.env`, destructuring, `process['env']`). (5) The dev certificate's 24 h lifetime is documented at the boot (dev only; `valid_to` stays NULL like every existing key). (6) The condition-6 "no key at all" probe uses the boot's real PEM. (8) The root `tsconfig.json` include of `apps/till/web/scripts/**` (typecheck only, `noEmit`) is accepted, completing D-436 (2). Notes, not fixed here: (9) the private key is held as a PEM string, re-parsed per signature and not zeroable — a production-custody concern (D-56's open S-2) for `src/signing`'s `PrivateKeyProvider`; (10) `bootTill` always imports the test-helper certificate issuer via `dev-key.ts`, so no production entry point may reuse `bootTill` — carried into U-K5b's review.
+**Because:** a denylist or a caller-supplied environment is not a guard once U-K5b puts the boot behind a port; scans that miss aliases prove less than they claim.
+**Alternative not taken:** keeping the parameter with a corrected comment (weaker; the reviewer offered it as the minimum).
+**Reversal cost:** Low. **Confidence:** High.
+
+## D-554 · Test-memory gate scaled to the file (amends D-433): light files start at ≥ 2 GB free
+**Renumbered from the lane's D-438 at integration (D-561):** `origin/lane/checkout`'s D-438 clashes with `main`'s D-438 (dev till boot seeds a synthetic employee). Text below is the lane's, verbatim; only the id changed.
+
+**Date:** 2026-10-12 · **Phase:** lane checkout · build · **Source:** U-K5a fix agent and U-K5b coder blocked ~13 h on D-433's 3.5 GB free-memory gate (machine at ~2.8 GB free while other lanes run)
+**Decided:** The free-memory start condition depends on the file. **Light files** — `tests/checkout/**`, `tests/catalogue/import-boundary.test.ts`, `tests/journal/lint.test.ts`, `apps/till/web` vitest/Playwright, and any single new smoke file — start when ≥ **2 GB** is free, cap the worker at 1.5 GB. **Heavy files** — `tests/core/{finalise,finalise-ingress,finalise-signing-key,correction,correction-refusals}.test.ts`, `tests/offline/replay-interleaved.test.ts` and anything else seen above 2 GB — keep D-435's ≥ 7 GB / 5.5 GB cap. Still one checkout-lane test process at a time, per file, `--maxWorkers=1`. An agent that waits more than 30 min on the gate reports instead of waiting silently.
+**Because:** a uniform gate sized for the heaviest file stopped all lane testing for half a day; the light files never exceeded ~1 GB.
+**Alternative not taken:** dropping the gate (the driver's memory incident); waiting for other lanes to go idle.
+**Reversal cost:** Low. **Confidence:** Medium-high.
