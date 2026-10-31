@@ -6643,3 +6643,17 @@ It is written before the period closes (J-19).
 **Because:** D-651, D-670; flipping it earlier refuses every cash sale on the shipped till.
 **Alternative not taken:** a `cash_register` column (a migration in the 14→16→22 sequence that persists nothing on an in-memory DB, F28).
 **Reversal cost:** cheap. **Confidence:** high.
+
+## D-708 · D-718's reading of D-672 is confirmed as arithmetic; a cash leg taken outside any session is added to `cashOutsideSessionsMinor`
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate (cash-accounting rule)
+**Decided:** the PM's reading (SPEC @ `706d058`, D-718) is right: a cash leg taken with no session open, on an order still open at the next open, is in `carriedInCashLegs[]` and is subtracted when finalised in that session, so it contributes 0 there. D-653's "counted in the finalising session" holds only while the reader exposes no legs. Because that leg would then appear in no figure, AC-Z.33's `cashOutsideSessionsMinor` also adds Σ cash legs carried into a session of the period that are not in the previous session's (`sessionSeq − 1`) `heldCashLegs[]` (or any carried-in leg of the register's first session). No payload field changes. PLAN §2 A-8 gives the AC text and a falsifier for item 6's U-T12. D-707's open question (hide cash on the X?) is closed by the SPEC's D-719 (not hidden).
+**Because:** I checked D-672's formula term by term against the case: the base term counts the payment row, the carried-in term removes it, the held term does not apply. The previous session's held snapshot tells "carried from a session" apart from "taken outside one" using payloads already frozen.
+**Alternative not taken:** count the leg in the finalising session (overstates that drawer's expected cash by money it never received while counted), or leave it in no figure (a hole exactly where `requireDrawerSession` is off).
+**Reversal cost:** cheap (one term in U-D7a). **Confidence:** medium-high — only reachable with item 6's legs and the setting off.
+
+## D-709 · The D-672 leg terms apply whenever the open-orders reader returns legs, not only under Z variant V2; the standard float sits on the drawer service's deps
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate
+**Decided:** U-D4/U-D5 fill `carriedInCashLegs[]`/`heldCashLegs[]` from the reader regardless of V1/V2; under item 4's interim they are empty. `standardFloatMinor` is a `DrawerDeps` field (multiple of 50, validated at construction), set by `apps/till/server/boot.ts` beside `requireDrawerSession`; SPEC @ `706d058` D-720 says "a field on the checkout service's deps", which I correct because the drawer service is its only reader.
+**Because:** a drawer closes with orders open under V1 too, so legs move between drawers independently of what the Z refuses. Same machine-only semantics (AC-Z.54) in either place.
+**Alternative not taken:** tie the leg terms to V2 (V1-with-item-6 drawers would mis-state expected cash); put the float on `CheckoutDeps` (a second `service.ts` edit for a value checkout never reads).
+**Reversal cost:** cheap. **Confidence:** high.
