@@ -6377,3 +6377,16 @@ It is written before the period closes (J-19).
 **Date:** 2026-10-31 · **Phase:** build · **Would once have been:** a human gate
 **Decided:** reserve and settle both use the `now` of the attempt (server-owned in `verifyEmployeePin`; injected only via the test `…At` variant, D-499 g). `retryAfterMs` is `ceil(nextAllowedAt - now)` clamped to 1…2000. Unlike some plans, no wall-clock is read inside the throttle module.
 **Because:** keeps tests deterministic and the throttle on one clock with the lock logic. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-660 · U-A2c integrates before the peer's U-A4a/U-A5b and takes contract 1.23.0
+**Date:** 2026-10-31 · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (merge order across two sessions)
+**Decided:** U-A2c (`lane/staff-ua2c` @ e7278fe; review PASS, verifier VERIFIED-WITH-NOTES) is integrated now as **contract 1.23.0**, no migration. The peer session's staff U-A4a/U-A5b (still at coder re-test, `lane/staff-ua5b` @ c468f60 19:05Z) renumbers to 1.24.0 at its own integration per R-2 and adds the `throttled` member to `AuthoriseActionResult` (the type does not exist on `main`; its typecheck will force it).
+**Because:** a READY unit waiting on another session's unknown-length gate is a stall; U-A2c retires nothing on its own (D-499 (h) still in force until ACs 3/5/9 are green on the integrated head) and touches only `src/staff/{register-throttle,pin-attempts,pin,session,index}.ts`, tests and the CONTRACT paragraph.
+**Alternative not taken:** wait for the peer — no signal when it finishes; its coder's final report had not arrived.
+**Reversal cost:** cheap (the peer merges `main` and renumbers; one more CONTRACT changelog line). **Confidence:** high.
+
+## D-559 · Decision-id allocations, second addendum (D-555, D-558)
+**Date:** 2026-10-31 · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (shared numbering)
+**Decided:** D-640…D-644 tech-lead (item-6 RESEARCH, `research/open-tabs`); D-645…D-649 reserved for the item-6 PLAN. Pool extended: **D-650…D-699** is the driver's next phase-artefact pool; D-650…D-654 tech-lead (item-7 RESEARCH), D-655…D-659 item-7 PLAN, D-660…D-664 U-A2c integration/verify follow-ups, D-665…D-669 security-architect (D-592/D-605/route S-1 asks).
+**Because:** D-555 requires a line before any id in the pool is used; the docs-3 integrator flagged D-640…D-644.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.

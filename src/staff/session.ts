@@ -30,8 +30,8 @@
  * `staff.signed_out` (`idle`) is written at the next `signIn`/`signOut`/`endSessionsForEmployee`/
  * `sweepOperatorSessions`, with `occurred_at` = the instant it went idle, not the instant it was noticed.
  *
- * Throttled per register before any transaction or scrypt (`register-thr
- * ottle.ts`, U-A2c). Exposure only through a reviewed route unit meeting PLAN-AUTH-UNITS §5. (D-499 (h) retires only when throttle ACs 3, 5 and 9 are green on the integrated head.)
+ * Throttled per register before any transaction or scrypt (`register-throttle.ts`, U-A2c).
+ * Exposure only through a reviewed route unit meeting PLAN-AUTH-UNITS §5. (D-499 (h) retires only when throttle ACs 3, 5 and 9 are green on the integrated head.)
  * NOT HERE: grants/approvals (U-A4); any transport.
  */
 import { createHash, randomBytes } from 'node:crypto';
