@@ -286,9 +286,9 @@ describe(`§1.3 — the employee_credential table [${LEG}]`, () => {
 });
 
 describe(`§5 — the four audit event types in journal_event [${LEG}]`, () => {
-  it('EVENT_TYPES is the fourteen, ending in exactly the design\'s four names; none is transaction-bearing (replay materialises nothing)', () => {
-    expect(EVENT_TYPES).toHaveLength(14);
-    expect(EVENT_TYPES.slice(10)).toEqual([...AUTH_EVENT_TYPES]);
+  it('EVENT_TYPES is the sixteen (item 7 adds two after these); the design\'s four names sit at 10..13; none is transaction-bearing (replay materialises nothing)', () => {
+    expect(EVENT_TYPES).toHaveLength(16);
+    expect(EVENT_TYPES.slice(10, 14)).toEqual([...AUTH_EVENT_TYPES]);
     for (const type of AUTH_EVENT_TYPES) {
       expect(TRANSACTION_BEARING_EVENT_TYPES).not.toContain(type);
       expect(PENDING_ADVISOR_MAPPING.eventType[type], type).toBeDefined();
@@ -308,7 +308,7 @@ describe(`§5 — the four audit event types in journal_event [${LEG}]`, () => {
     expect(rows).toEqual(AUTH_EVENT_TYPES.map((t) => ({ event_type: t, saft_event_type: t })));
   });
 
-  it('an event type outside the fourteen is refused by journal_event_event_type_chk; 0001\'s inline CHECK is gone', async () => {
+  it('an event type outside the sixteen is refused by journal_event_event_type_chk; 0001\'s inline CHECK is gone', async () => {
     const { app, owner } = await freshTestDb();
     await seed(app);
     for (const invented of ['staff.pin_failed', 'staff.signed_in ', 'authority.denied']) {
