@@ -94,5 +94,5 @@ items 4 and 7.
 
 1. **Checkout UI prototype** — pulled forward from item 4's discovery by the human (2026-09-15); runs
    straight after this checkpoint, before item 3. Feeds KR1.1 / KR1.2 (`STRATEGY.md` §6).
-2. **Item 3 — menu & catalogue admin**, starting at `/agent-team:discovery`. 2b's waiver of discovery
+2. **Item 3 — menu & catalogue admin**, starting at `/medvind:discovery`. 2b's waiver of discovery
    and of a strategy trace does **not** extend to items 3, 4 or 6.

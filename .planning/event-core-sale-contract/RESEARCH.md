@@ -4,7 +4,7 @@
 **Written:** 2026-09-02 · **Status:** ⏳ awaiting human review
 **Input:** `.planning/event-core-sale-contract/SPEC.md` (⚠️ see §0) · the codebase (there is none) ·
 `FIELD-CONTRACT.md` (27 rows) · `CONFIRMATIONS.md` · `FINDINGS.md` · `docs/ARCHITECTURE.md` · `PROJECT.md`
-**Output consumed by:** `/agent-team:plan` — this document plus `SPEC.md` are its only two inputs.
+**Output consumed by:** `/medvind:plan` — this document plus `SPEC.md` are its only two inputs.
 
 > **What this document is.** Facts the plan may rest on, and the places where it may not.
 > It does not choose tables, types, module boundaries or a stack — that stays `/plan`'s call.
@@ -15,7 +15,7 @@
 ## 0. ⚠️ Two things the human must see before this is read as finished
 
 **1. `SPEC.md` is not approved.** Its own §7 leaves *"Spec approved — human"* unticked, and its closing
-line says: *"An unapproved spec does not proceed to `/agent-team:research`."* This project records
+line says: *"An unapproved spec does not proceed to `/medvind:research`."* This project records
 approvals as their own commit (`c16407c` item 1, `7099d05` item 2a); **no such commit exists for 2b** —
 the spec arrived in `5a20e11 wip: auto-save`. This research was run anyway because it was explicitly
 requested and because it is read-only and cheap to discard. **Nothing here should be treated as

@@ -1,6 +1,6 @@
 # OUTCOME — item 2b · Event core & sale contract
 
-**Appended at the item-2b checkpoint, 2026-09-30.** Per `/agent-team:checkpoint`: record whether it
+**Appended at the item-2b checkpoint, 2026-09-30.** Per `/medvind:checkpoint`: record whether it
 worked, not only what shipped.
 
 ## The key result
@@ -24,7 +24,7 @@ alone (ROADMAP, SPEC §0). The closest key result, mapped after the fact:
 - **Not "never instrumented".** The instrument exists and is vendored (`tools/authority/`), and 2b's
   phase harness runs it; only the input stream is missing.
 
-## Flag for `/agent-team:retro`
+## Flag for `/medvind:retro`
 
 **[RECURRING ≥2×] candidate — items closing with no key result.** Items **1, 2a, 9 and 2b** all closed
 without a prediction to check. For 1, 2a and 9 no strategy existed at all; for 2b the strategy

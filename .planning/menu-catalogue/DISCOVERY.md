@@ -5,7 +5,7 @@ tech-lead perspectives covered by the same subagent and labelled as such), lane 
 `lane/catalogue`. Input: `.planning/STRATEGY.md` (KR1.3, §0, §4, §7) + ROADMAP item 3.
 Decisions: **D-140…D-153** in `.planning/DECISIONS.md`.
 
-**Verdict (detail in §9): RESHAPED — proceed to `/agent-team:spec`.** The problem is real and blocks
+**Verdict (detail in §9): RESHAPED — proceed to `/medvind:spec`.** The problem is real and blocks
 item 4; the shape of what item 3 delivers changes: domain model first, the admin is a localhost-only
 instrument for KR1.3 rather than the shipping owner surface, and the scope is cut to the KR1.3 task.
 

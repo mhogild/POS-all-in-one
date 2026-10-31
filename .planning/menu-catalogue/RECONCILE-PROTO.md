@@ -503,9 +503,9 @@ Nothing else.
 - The AC-6 / AC-8 / AC-9 scans stay green; no new `DELETE`.
 
 **Gates:**
-- an independent `agent-team:code-reviewer` pass. It covers grants, so this counts as a
+- an independent `medvind:code-reviewer` pass. It covers grants, so this counts as a
   **permissions diff**, and the reviewer checks that the column list is the minimum;
-- then `agent-team:verifier`;
+- then `medvind:verifier`;
 - then CI on **both** legs, confirming `schema-0006` and `role-separation` executed on Postgres 17
   as `pos_app`.
 

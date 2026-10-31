@@ -7,7 +7,7 @@ You are a **lane lead**: a Claude session running in your own Herdr worktree wor
 - **You are the orchestrator for your lane.** Follow the agent-team doctrine: stop for security
   (ESCALATION.md S-1…S-6), decide everything else, log decisions in `.planning/DECISIONS.md` using
   **only your reserved D-range** (header format `## D-<n> · <title>`, append at end).
-- Run each pipeline phase through the agent-team skills (`/agent-team:discovery`, `spec`, `research`,
+- Run each pipeline phase through the agent-team skills (`/medvind:discovery`, `spec`, `research`,
   `plan`, `build`, `review`) — each phase in a **spawned subagent**, each coder/reviewer/verifier in
   **its own git worktree under `C:/Users/magnu/Documents/GitHub/pos-worktrees/`** named
   `<lane>-<unit>`. Never check out a branch in another lane's worktree or in the main repo.

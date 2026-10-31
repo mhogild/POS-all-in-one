@@ -7,7 +7,7 @@
 **Inputs:** `.planning/saft-export/RESEARCH.md` (the facts) · `.planning/lanes/saft/BRIEF.md` ·
 ROADMAP row 16 *Done when* · D-190 (no SPEC; this plan restates the acceptance criteria) ·
 `.planning/LANES.md` R-1…R-8. **Decisions written by this plan:** D-191…D-202.
-**Output consumed by:** `/agent-team:build` — one coder per unit, each in its own worktree.
+**Output consumed by:** `/medvind:build` — one coder per unit, each in its own worktree.
 
 > **What this plan can and cannot deliver.** ROADMAP *Done when* — "validates against XSD v1.0.4 …
 > every mandatory element from real data" — **cannot be reached inside this lane** (RESEARCH §0.1, R1).
@@ -586,7 +586,7 @@ independently (J-22); `company` absent still fires both. (b) `PAYMENT_PREDEFINED
 - **CI:** both legs green on the exact head; gate B **executed** on PGlite and Postgres 17 (`pos_app`);
   role-separation 7a/7c on the PG leg (the only place AC-16.10 is real — PGlite's SET ROLE simulation is
   partial, D-186). A green PGlite run alone is **unproven**.
-- **Review:** independent `agent-team:code-reviewer` — focus: DDL vs §6.1.2 line by line, grants block,
+- **Review:** independent `medvind:code-reviewer` — focus: DDL vs §6.1.2 line by line, grants block,
   no default anywhere, `assemble.ts` delta limited to §6.1.3, §1 tripwire (no write path, no route).
 - **Verifier smoke (real artifact):** fresh worktree, `npm ci`; a script (not the tests) that builds **two** signed
   journals: **J-null** = `buildSignedJournal({ paymentPredefined: false })` (NULL predefined, as production
@@ -707,7 +707,7 @@ It builds on S-U-A's `productionMasterData(db, req, software)` signature. No mig
 
 - **Local:** `npx tsc --noEmit`; `npx vitest run tests/export tests/catalogue tests/compliance` on PGlite; `npm run lint:append-only`.
 - **CI:** both legs green on the exact head (the PG leg runs `listArticles` as `pos_app`, whose catalogue `SELECT` grant is D-362's); gate B **executed**. A PGlite-only green is **unproven**.
-- **Review:** independent `agent-team:code-reviewer`. Focus: no `catalogue_` SQL in `src/export/`; import from the barrel only; no `artGroupID`; no default or invented date; the spy narrowed exactly per J-32; §1 tripwire (read-only, no route, no write path).
+- **Review:** independent `medvind:code-reviewer`. Focus: no `catalogue_` SQL in `src/export/`; import from the barrel only; no `artGroupID`; no default or invented date; the spy narrowed exactly per J-32; §1 tripwire (read-only, no route, no write path).
 - **Verifier smoke (real artifact):** fresh worktree, `npm ci`. A script (not the tests) creates a catalogue through the public services (`seedCafeProve` or `createProduct` + `addAxis` + `createModifierGroup`) for the fixture company, finalises ≥ 2 sales with variant and option lines plus one `GHOST` line, and seeds S-U-A master data via the owner. Then: (1) compose `productionMasterData` → `exportSaft` (with `PENDING_ADVISOR_MAPPING`) and print **its** `gaps` (gaps come from `exportSaft`/`assembleSaft`, not from `productionMasterData`); it must be `CAT GHOST` + F-6 + SOFTWARE_COMPANY_NAME + PAYMENT_PREDEFINED (as `paymentPredefined: false` writes). (2) Without `GHOST`, compose with TEST-ONLY employees/software → write the **kept** file. Open it, read `articles`: ids `V…`/`M…`, `artDesc` equal to the catalogue names, dates = Copenhagen creation dates, no `artGroupID`, no unsold article. (3) Gate A by a fresh invocation; gate B locally if the venv installs, else "gate B locally unproven — CI run `<id>`".
 
 #### 6.2.7 Definition of Ready — tech-lead verification
@@ -835,7 +835,7 @@ ALTER TABLE journal_event ALTER COLUMN saft_event_type SET NOT NULL;
 
 - **Local:** `npx tsc --noEmit`; `npx vitest run` (**full suite**, PGlite: the writer inventory is only proven whole-suite); `npm run lint:append-only`.
 - **CI:** both legs green on the exact head. On the PG leg, the migration runs as `pos_owner` and the app as `pos_app` (AC-16.19/16.21 are real only there for role semantics). Gate B **executed**. PGlite-only green is **unproven**.
-- **Review:** independent `agent-team:code-reviewer`. Focus: the migration is exactly §6.3.3 (two statements, forbidden-token list); no trigger or grant touched; no backfill anywhere, tests included (no `UPDATE journal_event` in any new test); the type narrowing; drag-along completeness; §1 tripwire (journal-table DDL, so confirm no immutability window).
+- **Review:** independent `medvind:code-reviewer`. Focus: the migration is exactly §6.3.3 (two statements, forbidden-token list); no trigger or grant touched; no backfill anywhere, tests included (no `UPDATE journal_event` in any new test); the type narrowing; drag-along completeness; §1 tripwire (journal-table DDL, so confirm no immutability window).
 - **Verifier smoke (real artifact):** fresh worktree, `npm ci`. Script, not the tests: (1) build a PGlite DB through `0006` from a temp dir, write one NULL event via the owner, run `migrate` → print the refusal text, and confirm the row is still NULL and `0007` unrecorded; (2) on a fresh DB, `migrate` → `\d`-equivalent query shows `is_nullable = NO`, both triggers `tgenabled = 'A'`; (3) finalise a sale and record a correction → `SELECT event_type, saft_event_type FROM journal_event` shows them equal, none NULL; (4) re-run the existing end-to-end export → gate A valid on the kept file; gate B via CI run `<id>`.
 
 #### 6.3.7 Definition of Ready — tech-lead verification
@@ -927,7 +927,7 @@ Source: BRIEF-PHASE3 units 1–2; residue J-15 (STATUS). Short plan under the bu
   - Run `npx tsc --noEmit` and `npm run lint:append-only`.
   - Run **targeted** `npx vitest run` on `tests/export/*` only, holding the lane lock `C:/Users/magnu/Documents/GitHub/pos-worktrees/.saft-test.lock`. Use `mkdir` to take it and `rmdir` to release it. Only one test process runs across the lane, with a 300 s cap.
   - A PGlite green is local only. Postgres 17 stays **unproven** until CI returns.
-- **Review.** One round by an independent `agent-team:code-reviewer`. Each fix diff gets a short diff-only pass (D-227).
+- **Review.** One round by an independent `medvind:code-reviewer`. Each fix diff gets a short diff-only pass (D-227).
 - **Verifier.** One pass on the READY head, run as a script and not as the tests.
   - P3-1: build the real DB fixture and export once with default scope, which gives XML. Export again with `includeTraining:false` around a training sale, which gives the printed refusal. Run gate B on the first export.
   - P3-2: export the catalogue-articles DB. Grep the XML for `cashTransLineDescr`, check that the names were the ones sold, and run gates A and B.

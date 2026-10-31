@@ -116,7 +116,7 @@ key result, and no `OUTCOME.md` can be written for it that would say anything tr
 **third consecutive opportunity** (1, 2a, 9) closed without a number it was meant to move.
 
 Per the checkpoint standard, that recurrence is raised with the human rather than logged again:
-**run `/agent-team:product-strategy` before Milestone 1 exits.** Items 3, 4 and 6 are where value
+**run `/medvind:product-strategy` before Milestone 1 exits.** Items 3, 4 and 6 are where value
 and usability are genuinely untested, and they are the ones a missing strategy will actually hurt.
 
 ## Where this leaves the project
@@ -125,6 +125,6 @@ Still **no application code**. The repository holds the Level-1 artifacts and th
 research passes. Milestone 1's last unretired business-viability risk is retired, with **U15**
 named as the residue that could still invalidate the milestone at GA rather than delay it.
 
-**Next:** the human reviews `FINDINGS.md`, then a **fresh session** for `/agent-team:spec` on item
+**Next:** the human reviews `FINDINGS.md`, then a **fresh session** for `/medvind:spec` on item
 **2b** — seeded with `PROJECT.md` (§5 C3, C5, C7; §6 R2), `docs/ARCHITECTURE.md`,
 `FIELD-CONTRACT.md` as revised (27 rows), `CONFIRMATIONS.md`, and this item's `FINDINGS.md` §7.

@@ -8,7 +8,7 @@ item, unaided.* Traces to **KR1.3** (owner self-service guardrail) in `.planning
 2b waiver has expired, so discovery is real: it may return *killed* or *reshaped*.
 
 ## Scope — the full pipeline
-`/agent-team:discovery` → `spec` → `research` → `plan` → `build` → `review`, artifacts in
+`/medvind:discovery` → `spec` → `research` → `plan` → `build` → `review`, artifacts in
 `.planning/menu-catalogue/`. Each phase in its own spawned subagent.
 - Build against contract **v1.6.0** and the 2b event core (`docs/CONTRACT.md`, `src/core/`,
   `docs/ARCHITECTURE.md` → *As built*). Catalogue state that affects a sale (price, VAT class) must be

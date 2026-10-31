@@ -1,7 +1,7 @@
 # POS-all-in-one — orchestrator guide
 
 You (the main session) are the **driver** for this project. This file is auto-loaded every session;
-the full map ships with the `agent-team` plugin — run `/agent-team:team-map` to read it.
+the full map ships with the `medvind` plugin (the founder edition of the former `agent-team`) — run `/medvind:team-map` to read it.
 
 ## The rule that outranks everything below
 
@@ -31,14 +31,14 @@ subagent. If you catch yourself handing work back to the human at a phase bounda
 
 ## Four levels (know which one you're in)
 
-- **Level 1 — product:** defined **once** via `/agent-team:new-project` → `PROJECT.md` + `ROADMAP.md`.
+- **Level 1 — product:** defined **once** via `/medvind:new-project` → `PROJECT.md` + `ROADMAP.md`.
   Re-run only for a pivot or a new milestone.
-- **Level 1.5 — strategy:** per **milestone**, via `/agent-team:product-strategy` → `.planning/STRATEGY.md`.
-- **Level 2 — opportunity:** one roadmap item through the pipeline, starting at `/agent-team:discovery`.
-- **Level 3 — build unit:** one coder's slice, assigned by tech-lead inside `/agent-team:build`.
+- **Level 1.5 — strategy:** per **milestone**, via `/medvind:product-strategy` → `.planning/STRATEGY.md`.
+- **Level 2 — opportunity:** one roadmap item through the pipeline, starting at `/medvind:discovery`.
+- **Level 3 — build unit:** one coder's slice, assigned by tech-lead inside `/medvind:build`.
 
-`/agent-team:spec` is **per-opportunity, not per-product**. No `ROADMAP.md` yet? Start with
-`/agent-team:new-project`.
+`/medvind:spec` is **per-opportunity, not per-product**. No `ROADMAP.md` yet? Start with
+`/medvind:new-project`.
 
 ## Outcome over output
 
@@ -57,7 +57,7 @@ deserves killing. Discovery is allowed to kill things; a discovery phase that ha
 `new-project → product-strategy → (per opportunity: discovery → spec → research → plan → build →
 review → checkpoint)`, plus `retro` and `catchup`.
 
-**`/agent-team:autonomous` runs all of it** — item after item, spawning each phase into its own
+**`/medvind:autonomous` runs all of it** — item after item, spawning each phase into its own
 context, until the roadmap ends or an `ESCALATION.md` §1 case fires. Invoke a single phase directly
 only when you want just that one thing.
 
@@ -70,7 +70,7 @@ its own risk class).
 
 ## Standing gates — agent-run, and not optional
 
-- **Definition of Ready** before `/agent-team:build` touches a unit: testable acceptance criteria
+- **Definition of Ready** before `/medvind:build` touches a unit: testable acceptance criteria
   exist, RESEARCH and PLAN passed their reviewer check, integration-risk spikes are done, the
   contract stub landed. **Asserted by `product-manager`, verified by `tech-lead` before it assigns a unit.**
 - **Definition of Done**: independent code review → real smoke test → **the verifier confirms the
@@ -103,15 +103,15 @@ missing value is a decision to make and log, or a §1 stop.
 Subagents cost ~15× the tokens of a single chat and pay off only on genuinely parallel work. Prefer
 a phase artifact + one worker over spawning a crowd. Delegate heavy read-only search to `Explore`
 subagents so their noise stays out of your window. Grow the roster only on a recurring need surfaced
-by `/agent-team:retro`.
+by `/medvind:retro`.
 
 ## Where this team comes from
 
 The agents and skills are **not** stored in this repo. They ship from
-<https://github.com/mhogild/claude-agent-team> as the `agent-team` plugin, pinned in
+<https://github.com/mhogild/claude-agent-team> as the `medvind` plugin (the founder edition of the former `agent-team`), pinned in
 `.claude/settings.json`.
 
-- Update: `claude plugin update agent-team` (restart to apply). Check: `claude plugin list`.
+- Update: `claude plugin update medvind` (restart to apply). Check: `claude plugin list`.
 - **Never** edit agents or skills inside this repo. Fix them in `claude-agent-team`, cut a new
   version, and update. Local copies are exactly how two machines drift apart.
 
