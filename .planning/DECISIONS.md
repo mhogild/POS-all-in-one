@@ -6828,3 +6828,23 @@ It is written before the period closes (J-19).
 **Because:** A first-count variance on an open session leaks expected cash before a confirm (TM-F8, P-12); the leaf guard stops a later import from making `src/reports` reach drawer behaviour through an allow-listed module.
 **Alternative not taken:** duplicating the reason-code list in `src/reports` (drift).
 **Reversal cost:** cheap now; no X/Z v1 payload is stored yet. **Confidence:** high.
+
+## D-815 · U-D1: `0012` is CHECK-only and adds only two names; the X/Z event types were already admitted
+**Date:** 2026-11-01. **Unit:** U-D1 (lane `dayend-ud1`). **Decided:** `0012_drawer_event_types.sql` drops `journal_event_event_type_check` and `_chk` (`IF EXISTS`) and re-adds `_chk` with sixteen names. `report.x_generated` and `report.z_generated` have been in the CHECK since `0001`, so the new names are `drawer.opened` and `drawer.closed` only (`EVENT_TYPES` 14 to 16). No table, grants block or `PRIVILEGE_MATRIX` row; triggers untouched.
+**Because:** PLAN U-D1 says so; the brief's "plus the X/Z report event types" is already true.
+**Reversal cost:** a later migration. **Confidence:** high.
+
+## D-816 · U-D1: `saft_event_type` = the type name, `saft_predefined_basic_id` NULL; no placeholder needed
+**Decided:** the column is NOT NULL (`0008`) and holds the pointer (the name), exactly as `0010`'s events. The helpers write NULL for the basic id. No `1xxxx` code anywhere in U-D1. `src/export/mapping-defaults.ts` and `tests/export/contract.test.ts` are lane saft's (U-D1s) and are NOT edited here; `tests/export/contract.test.ts:97` (mapping keys equal `EVENT_TYPES`) is expected RED on this branch until U-D1s, which is why the two merge in one integration (PLAN risk 2). **Confidence:** high.
+
+## D-817 · U-D1: the append helpers live in `src/journal/day-end-events.ts`, not under `src/reports` or `src/drawer`
+**Decided:** `appendDrawerOpened/Closed`, `appendXReport/ZReport` validate with U-D0's `*Problem` checks, require payload `cashRegisterId` = the row's register, then `append` in the caller's transaction, and throw `DayEndEventError` (`invalid-payload`, `register-mismatch`, `journal-not-written`) before any write. No locking, id minting or figures.
+**Because:** `src/reports` may not import the journal (D-776 allow-list, not widened). U-D4/U-D7b call these.
+**Alternative not taken:** helpers in `src/reports/day-end.ts` (would widen the allow-list). **Confidence:** high.
+
+## D-818 · U-D1: no signature-chain entry for the new events
+**Decided:** the sale signature chain covers transaction-bearing events only (`TRANSACTION_BEARING_EVENT_TYPES`, `journal_transaction`); `0010`'s events and `report.*` are outside it. The drawer events are likewise outside it, so "verifies in the chain" is tested as: row appended, no `journal_transaction` row, the sale chain untouched, journal still append-only (the owner's UPDATE is refused). Tamper-evidence of the drawer events beyond `0003`'s triggers is not claimed (cf. O-4 qualifiers). **Confidence:** medium-high.
+
+## D-819 · U-D1: released docs lists left to R-2; only the ERD/CONTRACT draft touched
+**Decided:** the brief forbids editing released CONTRACT sections, so §4 "The fourteen event types" and `:341-343` keep their text; the draft section gains the names-to-types table. `docs/ERD.md` names `0012` (the field-contract test requires it) and its event-type column note. `docs/COMPLIANCE-MAP.md:37` and `docs/SAFT-SUFFICIENCY.md:456` (PLAN lists them) are left: they say "ten types" already (stale since `0010`) and the latter is lane saft's. Integrator: fix §4 and these at R-2. The PLAN's `field-contract.test.ts:512-536` pin needed no change (it checks a subset); `employee-credential.test.ts` needed a `slice(10, 14)` edit.
+**Confidence:** high.
