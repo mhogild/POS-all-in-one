@@ -10,11 +10,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { bootAdmin, type AdminInstance } from '../../../apps/catalogue-admin/boot';
+import type { AdminInstance } from '../../../apps/catalogue-admin/boot';
 import { escapeHtml, html, isSafeHtml, layout } from '../../../apps/catalogue-admin/html';
 import { productUrl } from '../../../apps/catalogue-admin/routes';
 import { createProduct, listCategories } from '../../../src/catalogue/index';
-import { expectHardened, post, send } from './http';
+import { expectHardened, post, send, bootSignedIn } from './http';
 
 const ELEMENT_ATTACK = '<script>alert(1)</script>';
 const ATTRIBUTE_ATTACK = '" autofocus onfocus=alert(1) x="';
@@ -81,7 +81,7 @@ describe('end to end on the real pages', () => {
   let categoryId: string;
 
   beforeAll(async () => {
-    admin = await bootAdmin(0);
+    admin = await bootSignedIn();
     const [first] = await listCategories(admin.db, admin.companyId);
     categoryId = first!.id;
   });

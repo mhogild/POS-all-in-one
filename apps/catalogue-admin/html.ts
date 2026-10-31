@@ -93,3 +93,18 @@ ${body}
 </html>
 `;
 }
+
+/**
+ * The signed-in operator's bar (U-A6): their name and a "Log ud" form, inserted straight after the reset
+ * banner (the first `</p>` `layout` writes). Applied by `server.ts` to every authenticated page, so no page
+ * has to thread the operator through. The name is escaped like any interpolation.
+ */
+export function withOperatorBar(page: SafeHtml, operatorName: string): SafeHtml {
+  const text = page.toString();
+  const marker = '</p>\n';
+  const at = text.indexOf(marker);
+  if (at === -1) return page;
+  const bar = html`<form method="post" action="/log-ud" class="operator"><span>${T.signedInAs(operatorName)}</span> <button type="submit">${T.signOut}</button></form>
+`;
+  return new SafeHtml(text.slice(0, at + marker.length) + bar.toString() + text.slice(at + marker.length));
+}

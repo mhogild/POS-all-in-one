@@ -1,18 +1,22 @@
 /**
  * The admin HTTP server — item 3, build unit U-C5 (AC-19, AC-20, AC-21; D-163, D-167, D-168).
  *
- * UNAUTHENTICATED, AND ONLY ACCEPTABLE BECAUSE (D-168): it binds to `LISTEN_HOST`, a literal
- * `127.0.0.1` that no environment variable, flag or config can change (only the port is
- * configurable); it is never deployed or tunnelled; and `guard()` runs first on every request
- * (loopback Host only; same-origin Origin on every write; no CORS headers, ever). Weakening any of
- * those makes catalogue writes reachable beyond this machine, which is an S-1 stop.
+ * BEHIND A MANAGER SIGN-IN since U-A6 (D-168's "until item 5 adds auth" is met). The older conditions
+ * STAY as defence in depth: it binds to `LISTEN_HOST`, a literal `127.0.0.1` that no environment
+ * variable, flag or config can change (only the port is configurable); it is never deployed or
+ * tunnelled; and `guard()` runs first on every request (loopback Host only; same-origin Origin on
+ * every write; no CORS headers, ever). CSRF rests on that exact-Origin check, not on the cookie
+ * (cookies ignore ports, G-3). Weakening any of those, or serving beyond this machine, is an S-1 stop.
  *
  * Per request, in this order:
  *   1. `guard()` — 403 on a non-loopback Host, or on a write without a same-origin Origin.
- *   2. Static files, GET/HEAD only, by exact path from `static.ts`'s in-memory allow-list.
- *   3. `ROUTES` by exact method + path (HEAD is served as GET without a body). 404 / 405 otherwise.
- *   4. POST: urlencoded body, 64 KiB cap (`forms.ts`).
- *   5. The handler. A write must answer with a redirect (303, Post/Redirect/Get), or, when the owner's
+ *   2. Static files, GET/HEAD only, by exact path from `static.ts`'s in-memory allow-list (the CSS).
+ *   3. The sign-in surface: `GET /log-ind`, `POST /log-ind` (no session needed).
+ *   4. AUTH: the session cookie. No session: a read gets 303 `/log-ind`, anything else 401, BEFORE the
+ *      body is read and before routing (an unknown path reveals nothing). `POST /log-ud` ends the session.
+ *   5. `ROUTES` by exact method + path (HEAD is served as GET without a body). 404 / 405 otherwise.
+ *   6. POST: urlencoded body, 64 KiB cap (`forms.ts`).
+ *   7. The handler. A write must answer with a redirect (303, Post/Redirect/Get), or, when the owner's
  *      input is refused, with the form re-rendered as a 400 page (U-C6); a read with a 200 page.
  *
  * Errors: a `CatalogueError` renders its Danish `messageDa` (404 for `NOT_FOUND`, else 400). Anything
@@ -34,12 +38,16 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { Duplex } from 'node:stream';
 
 import { CatalogueError } from '../../src/catalogue/index';
+import { verifyEmployeePin } from '../../src/staff/index';
+import { endAdminSession, expiredSessionCookie, readAdminCookie, resolveAdminSession, sessionCookie, startAdminSession } from './auth';
 import { readForm } from './forms';
 import { guard } from './guard';
 import { SECURITY_HEADERS } from './headers';
-import { html, layout } from './html';
+import { html, layout, withOperatorBar, type SafeHtml } from './html';
+import { activeManagers, displayName, lockEndText, signInPage } from './pages/sign-in';
 import { ROUTES, type AdminDeps, type Route } from './routes';
 import { staticFile } from './static';
+import { T } from './text-da';
 
 export type { AdminDeps } from './routes';
 
@@ -47,6 +55,13 @@ export type { AdminDeps } from './routes';
 export const LISTEN_HOST = '127.0.0.1';
 
 const HTML_TYPE = 'text/html; charset=utf-8';
+const SIGN_IN_PATH = '/log-ind';
+const SIGN_OUT_PATH = '/log-ud';
+/** A sign-in body is two short fields; far below the 64 KiB form cap. */
+const SIGN_IN_BODY_LIMIT = 1024;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** SA-2: the PIN's public shape, checked before the core so a malformed request costs no scrypt, count or throttle slot. */
+const PIN_SHAPE = /^[0-9]{4,6}$/;
 
 /** The request still has body bytes to come: it declared a body (length > 0 or chunked) and it is not complete. */
 function bodyPending(req: IncomingMessage): boolean {
@@ -125,6 +140,32 @@ async function handle(deps: AdminDeps, req: IncomingMessage, res: ServerResponse
     }
   }
 
+  // The sign-in surface. A query string on the page is ignored entirely (no PIN in a URL, no `next=`).
+  if (path === SIGN_IN_PATH && lookupMethod === 'GET') {
+    send(req, res, 200, { 'Content-Type': HTML_TYPE }, (await signInPage(deps)).toString());
+    return;
+  }
+  if (path === SIGN_IN_PATH && method === 'POST') {
+    await handleSignIn(deps, req, res);
+    return;
+  }
+
+  // AUTH. After the guard, before static-or-route dispatch, and before any body is read.
+  const cookieHeader = req.headers.cookie;
+  const operator = resolveAdminSession(deps.sessions, cookieHeader);
+  if (path === SIGN_OUT_PATH && method === 'POST') {
+    endAdminSession(deps.sessions, cookieHeader);
+    send(req, res, 303, { Location: SIGN_IN_PATH, 'Set-Cookie': expiredSessionCookie(), 'Content-Type': HTML_TYPE }, '');
+    return;
+  }
+  if (operator === undefined) {
+    // A cookie that names no session (unknown, expired, duplicate, malformed) is cleared; the answer never says which.
+    const clear: Record<string, string> = readAdminCookie(cookieHeader).kind === 'absent' ? {} : { 'Set-Cookie': expiredSessionCookie() };
+    if (lookupMethod === 'GET') send(req, res, 303, { Location: SIGN_IN_PATH, 'Content-Type': HTML_TYPE, ...clear }, '');
+    else sendError(req, res, 401, T.notSignedIn, clear);
+    return;
+  }
+
   const route = findRoute(lookupMethod, path);
   if (route === undefined) {
     const methods = ROUTES.filter((r) => r.path === path).map((r) => r.method);
@@ -147,21 +188,80 @@ async function handle(deps: AdminDeps, req: IncomingMessage, res: ServerResponse
     form = parsed.form;
   }
 
-  const result = await route.handler({ deps, query, form });
+  const result = await route.handler({ deps, query, form, operator: { employeeId: operator.employeeId, displayName: operator.displayName } });
+  const withBar = (body: SafeHtml): string => withOperatorBar(body, operator.displayName).toString();
   if (route.kind === 'write') {
     if (result.type === 'redirect') {
       send(req, res, 303, { Location: result.location, 'Content-Type': HTML_TYPE }, '');
     } else if (result.status === 400) {
       // A refused write (U-C6): the form again, with the owner's input and the Danish error next to
       // the field. Nothing was saved by the refused step, so there is nothing to redirect to.
-      send(req, res, 400, { 'Content-Type': HTML_TYPE }, result.body.toString());
+      send(req, res, 400, { 'Content-Type': HTML_TYPE }, withBar(result.body));
     } else {
       throw new Error(`write route ${route.path} must redirect (PRG) or refuse with 400`);
     }
   } else {
     if (result.type !== 'page' || result.status === 400) throw new Error(`read route ${route.path} must render a 200 page`);
-    send(req, res, 200, { 'Content-Type': HTML_TYPE }, result.body.toString());
+    send(req, res, 200, { 'Content-Type': HTML_TYPE }, withBar(result.body));
   }
+}
+
+/**
+ * `POST /log-ind` (PLAN §3.2, §8 SA-2/SA-3). Strict body -> the employee must be an active manager (else the
+ * generic 401 WITHOUT a PIN check: no scrypt, no count) -> `verifyEmployeePin` with `registerId: null` ->
+ * re-read active + manager -> rotate (end any session the request's cookie names) and mint. One text for wrong,
+ * unknown, non-manager and deactivated. Nothing here logs or echoes the PIN, the employee id or the token.
+ */
+async function handleSignIn(deps: AdminDeps, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const parsed = await readForm(req, SIGN_IN_BODY_LIMIT);
+  if (!parsed.ok) {
+    sendError(req, res, parsed.status);
+    return;
+  }
+  const { form } = parsed;
+  const ids = form.getAll('employeeId');
+  const pins = form.getAll('pin');
+  const employeeId = ids[0];
+  const pin = pins[0];
+  if (
+    [...form.keys()].length !== 2 ||
+    ids.length !== 1 ||
+    pins.length !== 1 ||
+    employeeId === undefined ||
+    pin === undefined ||
+    !UUID.test(employeeId) ||
+    !PIN_SHAPE.test(pin)
+  ) {
+    sendError(req, res, 400);
+    return;
+  }
+
+  const refuse = async (status: 401 | 423 | 429, notice: string, extra: Record<string, string> = {}): Promise<void> => {
+    send(req, res, status, { 'Content-Type': HTML_TYPE, ...extra }, (await signInPage(deps, notice)).toString());
+  };
+
+  const manager = (await activeManagers(deps)).find((m) => m.id === employeeId);
+  if (manager === undefined) {
+    await refuse(401, T.signInRefused);
+    return;
+  }
+  const result = await verifyEmployeePin(deps.db, { companyId: deps.companyId, employeeId: manager.id, pin, registerId: null, pepper: deps.pepper });
+  if (!result.ok) {
+    if (result.reason === 'locked') await refuse(423, T.signInLocked(lockEndText(result.lockedUntil)));
+    else if (result.reason === 'throttled') {
+      const seconds = Math.max(1, Math.ceil(result.retryAfterMs / 1000));
+      await refuse(429, T.signInThrottled(seconds), { 'Retry-After': String(seconds) });
+    } else await refuse(401, T.signInRefused);
+    return;
+  }
+  const still = (await activeManagers(deps)).find((m) => m.id === manager.id);
+  if (still === undefined) {
+    await refuse(401, T.signInRefused);
+    return;
+  }
+  endAdminSession(deps.sessions, req.headers.cookie);
+  const token = startAdminSession(deps.sessions, { companyId: deps.companyId, employeeId: still.id, displayName: displayName(still) });
+  send(req, res, 303, { Location: '/', 'Set-Cookie': sessionCookie(token), 'Content-Type': HTML_TYPE }, '');
 }
 
 function onError(req: IncomingMessage, res: ServerResponse, error: unknown): void {
@@ -173,7 +273,8 @@ function onError(req: IncomingMessage, res: ServerResponse, error: unknown): voi
     sendError(req, res, error.code === 'NOT_FOUND' ? 404 : 400, error.messageDa);
     return;
   }
-  console.error('catalogue-admin: unhandled error', error);
+  // The class name only (D-436): a sign-in route sits behind this handler, and an error object can hold a PIN or a token.
+  console.error('catalogue-admin: unhandled error', error instanceof Error ? error.constructor.name : typeof error);
   sendError(req, res, 500);
 }
 

@@ -14,19 +14,21 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { bootAdmin, type AdminInstance } from '../../../apps/catalogue-admin/boot';
+import { type AdminInstance } from '../../../apps/catalogue-admin/boot';
+import { ADMIN_SESSION_COOKIE, createAdminSessions, startAdminSession } from '../../../apps/catalogue-admin/auth';
+import { createDevTestPepperPort, generateDevTestPepperKey } from '../../../src/staff/index';
 import { FORM_BODY_LIMIT_BYTES } from '../../../apps/catalogue-admin/forms';
 import { createAdminServer, listen, LISTEN_HOST } from '../../../apps/catalogue-admin/server';
 import { STATIC_PATHS } from '../../../apps/catalogue-admin/static';
 import type { Db } from '../../../src/db/port';
 import { SECURITY_HEADERS } from '../../../apps/catalogue-admin/headers';
-import { expectHardened, post, rawSocket, send } from './http';
+import { bootSignedIn, expectHardened, post, rawSocket, send } from './http';
 
 let admin: AdminInstance;
 let port: number;
 
 beforeAll(async () => {
-  admin = await bootAdmin(0);
+  admin = await bootSignedIn();
   port = admin.port;
 });
 
@@ -423,15 +425,20 @@ describe('errors · Danish, no stack trace, still hardened', () => {
       transaction: () => Promise.reject(new Error('boom SECRET-DETAIL')),
     };
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const server = createAdminServer({ db: failing, companyId: '00000000-0000-4000-8000-000000000001' });
+    const sessions = createAdminSessions();
+    const token = startAdminSession(sessions, { companyId: '00000000-0000-4000-8000-000000000001', employeeId: '00000000-0000-4000-8000-000000000002', displayName: 'Test' });
+    const pepper = createDevTestPepperPort({ keys: new Map([[1, generateDevTestPepperKey()]]), currentVersion: 1 });
+    const server = createAdminServer({ db: failing, companyId: '00000000-0000-4000-8000-000000000001', sessions, pepper });
     try {
       const bound = await listen(server, 0);
-      const res = await send({ port: bound.port });
+      const res = await send({ port: bound.port, headers: { Cookie: `${ADMIN_SESSION_COOKIE}=${token}` } });
       expect(res.status).toBe(500);
       expect(res.body).toContain('Der skete en fejl');
       expect(res.body).not.toMatch(/SECRET-DETAIL|boom|relation|\n\s+at |Error/);
       expectHardened(res);
       expect(quiet).toHaveBeenCalled();
+      // U-A6: the log line carries the error's class name only, never its message (a sign-in route sits behind this handler).
+      expect(JSON.stringify(quiet.mock.calls)).not.toMatch(/SECRET-DETAIL|boom/);
     } finally {
       quiet.mockRestore();
       await new Promise<void>((resolve) => server.close(() => resolve()));

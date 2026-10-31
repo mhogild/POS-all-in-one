@@ -8,7 +8,50 @@ import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import { createConnection } from 'node:net';
 import { expect } from 'vitest';
 
+import { bootAdmin, ADMIN_DEV_EMP_ID, type AdminInstance, type BootOptions } from '../../../apps/catalogue-admin/boot';
+import { ADMIN_SESSION_COOKIE } from '../../../apps/catalogue-admin/auth';
 import { SECURITY_HEADERS } from '../../../apps/catalogue-admin/headers';
+
+/** The fixture manager PIN of every test admin: synthetic, six digits, passes the policy. */
+export const TEST_MANAGER_PIN = '830516';
+
+/** A signed-in session cookie per admin port (U-A6): `send` attaches it unless the request is `anonymous`. */
+const SESSION_COOKIES = new Map<number, string>();
+
+export async function managerId(admin: AdminInstance): Promise<string> {
+  const rows = await admin.db.query<{ id: string }>('SELECT id FROM employee WHERE company_id = $1 AND emp_id = $2', [admin.companyId, ADMIN_DEV_EMP_ID]);
+  return rows[0]!.id;
+}
+
+/** The `name=value` of the session cookie in a `Set-Cookie` header. */
+export function cookiePair(setCookie: string | string[] | undefined): string {
+  const text = Array.isArray(setCookie) ? setCookie[0] : setCookie;
+  return (text ?? '').split(';')[0]!;
+}
+
+/**
+ * Boots a test admin (fixture PIN) and, unless `signIn: false`, signs in through the real `POST /log-ind`,
+ * so every later `send`/`post` on its port carries the session cookie. `close()` forgets it.
+ */
+export async function bootSignedIn(opts: Partial<BootOptions> & { readonly signIn?: boolean } = {}): Promise<AdminInstance> {
+  const { signIn = true, ...boot } = opts;
+  const admin = await bootAdmin(0, { obtainPin: async () => ({ pin: TEST_MANAGER_PIN, confirmation: TEST_MANAGER_PIN }), ...boot });
+  if (signIn) {
+    const res = await post(admin.port, '/log-ind', { employeeId: await managerId(admin), pin: TEST_MANAGER_PIN }, undefined, true);
+    if (res.status !== 303) throw new Error(`test sign-in failed: ${res.status}`);
+    const pair = cookiePair(res.headers['set-cookie']);
+    if (!pair.startsWith(`${ADMIN_SESSION_COOKIE}=`)) throw new Error('test sign-in set no cookie');
+    SESSION_COOKIES.set(admin.port, pair);
+  }
+  const close = admin.close.bind(admin);
+  return {
+    ...admin,
+    close: async () => {
+      SESSION_COOKIES.delete(admin.port);
+      await close();
+    },
+  };
+}
 
 export interface RawResponse {
   readonly status: number;
@@ -28,10 +71,14 @@ export interface RawRequest {
   /** Send the body as chunked transfer, without a Content-Length. */
   readonly chunked?: boolean;
   readonly headers?: Readonly<Record<string, string>>;
+  /** Do not attach the port's test session cookie (U-A6): the request is made by nobody. */
+  readonly anonymous?: boolean;
 }
 
 export function send(req: RawRequest): Promise<RawResponse> {
   const headers: Record<string, string> = { ...req.headers };
+  const session = SESSION_COOKIES.get(req.port);
+  if (req.anonymous !== true && session !== undefined && !Object.keys(headers).some((k) => k.toLowerCase() === 'cookie')) headers['Cookie'] = session;
   if (req.host !== null) headers['Host'] = req.host ?? `127.0.0.1:${req.port}`;
   if (req.origin !== undefined) headers['Origin'] = req.origin;
   if (req.contentType !== undefined) headers['Content-Type'] = req.contentType;
@@ -120,8 +167,9 @@ export function rawSocket(port: number, text: string, timeoutMs = 2000): Promise
 }
 
 /** A form POST from the admin's own origin. */
-export function post(port: number, path: string, form: Readonly<Record<string, string>>, host = `127.0.0.1:${port}`): Promise<RawResponse> {
+export function post(port: number, path: string, form: Readonly<Record<string, string>>, host = `127.0.0.1:${port}`, anonymous = false): Promise<RawResponse> {
   return send({
+    anonymous,
     port,
     method: 'POST',
     path,

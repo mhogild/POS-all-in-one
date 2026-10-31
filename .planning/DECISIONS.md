@@ -6397,3 +6397,36 @@ It is written before the period closes (J-19).
 **Because:** LANES R-2 and the 1.22.0 precedent keep shipped changelog sections frozen; line 459 is self-limiting ("until the §2.2 throttle lands") and line 375 is accurate history for 1.17.0. The test conditions (ACs 3, 5, 9 green on the integrated head) and the five comment rewrites were met literally.
 **Alternative not taken:** edit lines 375/459 in place as the lane did — rewrites released contract text.
 **Reversal cost:** cheap (a wording edit). **Confidence:** high.
+
+## D-685 · U-A6: `bootAdmin(port, { obtainPin })` — the PIN source is a callback owned by the entry point, with a bounded re-prompt
+**Date:** 2026-10-31 · **Phase:** build (U-A6, `lane/staff-ua6`; appended on the unit branch because this lane has no planning branch, R-9) · **Would once have been:** a human gate (a PIN-handling interface shape)
+**Decided:** `bootAdmin` takes `{ obtainPin(previousRefusal?) → { pin, confirmation }, pepper?, sessions? }`. It creates the synthetic manager (`ADMIN-DEV`, "Leder – dev") and a dev pepper, then calls U-A5a's `bootstrapManagerPin` until it accepts (at most 10 tries, then throws). `main.ts` supplies a no-echo TTY reader (twice); `e2e-main.ts` supplies a fixed code-labelled test PIN. `pepper` and `sessions` exist for tests only (a counting pepper; a test clock) and `main.ts` passes neither.
+**Because:** D-578 says the PIN never comes from argv, env, a file or a default, and "re-prompts on a policy refusal"; a callback keeps every PIN source in the two entry files, so `boot.ts` and a source-scan test can prove it reads none itself.
+**Alternative not taken:** `bootAdmin(port, { pin })` — would put the PIN in the boot's signature and force `main.ts` to loop around a full re-boot on a refusal.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-686 · U-A6: `e2e-main.ts` prints its fixed test PIN (`830516`) and refuses unless `NODE_ENV === 'test'`
+**Date:** 2026-10-31 · **Phase:** build (U-A6) · **Would once have been:** a human gate (a credential-shaped constant in the repo)
+**Decided:** the fixed PIN is a synthetic test fixture in the admin's throwaway in-memory database, with the same standing as the dev pepper key (ESCALATION S-2: "generating a dev-only key the code itself labels as such" is not a stop). The entry prints it on start so the verifier can type it in the browser smoke. No production entry imports `e2e-main.ts` (source-scan test).
+**Because:** PLAN §3.1 asks for exactly this; the verifier needs the PIN and has no other channel.
+**Alternative not taken:** a random PIN printed at start — equally disclosed, but not repeatable across a verifier's restarts.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-687 · U-A6: the sign-in surface is handled in `server.ts`, outside `ROUTES`; every unauthenticated non-read answers 401 whatever the path
+**Date:** 2026-10-31 · **Phase:** build (U-A6) · **Would once have been:** a human gate (an auth ordering choice)
+**Decided:** `GET/POST /log-ind` and `POST /log-ud` are three explicit branches in `handle()`, after `guard()` and the CSS, before auth/routing; `ROUTES` stays catalogue-only (its D-107 rules and `ALLOWED_FIRST_SEGMENTS` are untouched, and a test pins that it holds no `log-` path). With no session, any GET/HEAD gets 303 `/log-ind` and any other method 401, for unknown paths too, so a probe learns nothing about the route table. A request whose cookie names no session (unknown, expired, duplicate, malformed) gets the cookie expired in the same response, the same for every cause.
+**Because:** PLAN §3.6 asks that auth sit before static-or-route dispatch; putting the sign-in routes in `ROUTES` would make them need a session or an exemption flag on every route.
+**Alternative not taken:** an `auth: 'none'` flag on `Route`. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-688 · U-A6: `Cache-Control: no-store` joins `SECURITY_HEADERS`, and existing admin tests sign in through `bootSignedIn`
+**Date:** 2026-10-31 · **Phase:** build (U-A6) · **Would once have been:** a human gate (none; scope of test edits)
+**Decided:** the header is added to the one shared `SECURITY_HEADERS` object, so it is on every response including the CSS, redirects, error pages and the `clientError` reply (PLAN §3.2 "every response"; `expectHardened` now checks it everywhere). The seven existing admin test files that drove the unauthenticated server now boot through `tests/catalogue/admin/http.ts`'s `bootSignedIn()`, which signs in with the real `POST /log-ind` and makes `send` attach the cookie unless a request says `anonymous: true`. The `pages/` file list in `text-da.test.ts` gains `sign-in.ts`; the 500-page test builds a real session for its failing-DB server and also asserts the log line carries no message.
+**Because:** these tests prove catalogue behaviour, not auth; routing them through a real sign-in keeps them true without 500 lines of cookie plumbing.
+**Alternative not taken:** a test-only auth bypass in the server — would be an unauthenticated path to ship.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-689 · U-A6: the operator bar is spliced in by `withOperatorBar` (html.ts); a sign-in body must have exactly `employeeId` (uuid shape) and `pin`
+**Date:** 2026-10-31 · **Phase:** build (U-A6) · **Would once have been:** a human gate (none)
+**Decided:** the operator's name and "Log ud" form are inserted after the reset banner on every authenticated page by `server.ts`, through a function inside `html.ts` (the only module allowed to build `SafeHtml`; the name is escaped), instead of threading the operator through the eight page builders. At `POST /log-ind` a non-uuid `employeeId`, a missing or repeated key, an extra key, or a `pin` not matching `^[0-9]{4,6}$` is 400 before the manager lookup and the core (SA-2); a non-form content type keeps `readForm`'s 415; the body cap is 1 KiB.
+**Because:** minimal diff; a malformed id never reaches `assertUuid` inside the core (which would throw a 500).
+**Alternative not taken:** `page()` taking the operator in every handler. **Reversal cost:** cheap. **Confidence:** high.

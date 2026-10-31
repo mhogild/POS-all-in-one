@@ -8,7 +8,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { bootAdmin, type AdminInstance } from '../../../apps/catalogue-admin/boot';
+import type { AdminInstance } from '../../../apps/catalogue-admin/boot';
 import { ROUTES } from '../../../apps/catalogue-admin/routes';
 import {
   addAxis,
@@ -26,12 +26,13 @@ import {
   setProductShortLabel,
 } from '../../../src/catalogue/index';
 import { getOk, previewPanel, previewTile, textOf } from './pages-support';
+import { bootSignedIn } from './http';
 
 let admin: AdminInstance;
 let port: number;
 
 beforeAll(async () => {
-  admin = await bootAdmin(0);
+  admin = await bootSignedIn();
   port = admin.port;
 }, 90_000);
 

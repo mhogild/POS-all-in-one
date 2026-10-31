@@ -8,6 +8,12 @@
  *
  * The only configurable thing is the PORT (`ADMIN_PORT`, default 4317, read by `main.ts`). The host
  * is `server.ts`'s literal `LISTEN_HOST`.
+ *
+ * U-A6 (D-578, D-685): the same in-memory database also gets ONE synthetic manager ("Leder – dev",
+ * empId `ADMIN-DEV`) and an in-memory dev pepper (which refuses `NODE_ENV=production`). The manager's PIN
+ * is set through U-A5a's `bootstrapManagerPin` from whatever `obtainPin` hands over: `main.ts` reads it
+ * from the TTY, `e2e-main.ts` passes a fixed synthetic test PIN. This module reads no PIN from the
+ * environment, argv, a file or a default. Its manager, locks and sessions are its own and die with it.
  */
 import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
@@ -16,6 +22,9 @@ import { migrate } from '../../db/migrate';
 import { SEED_COMPANY, seedCafeProve } from '../../src/catalogue/index';
 import { createPGliteDriver } from '../../src/db/pglite';
 import type { DbDriver } from '../../src/db/port';
+import { createDevTestPepperPort, createEmployee, generateDevTestPepperKey, type PepperPort, type PinPolicyRefusal } from '../../src/staff/index';
+import { bootstrapManagerPin } from '../../src/staff/bootstrap';
+import { createAdminSessions, type AdminSessions } from './auth';
 import { createAdminServer, listen } from './server';
 
 export const DEFAULT_ADMIN_PORT = 4317;
@@ -37,15 +46,40 @@ export interface AdminInstance {
   close(): Promise<void>;
 }
 
+export interface BootOptions {
+  /**
+   * Hands over the manager's PIN and its confirmation. Called again, with the policy refusal, until the
+   * PIN is accepted (at most `MAX_PIN_ATTEMPTS` times).
+   */
+  readonly obtainPin: (previousRefusal?: PinPolicyRefusal) => Promise<{ readonly pin: string; readonly confirmation: string }>;
+  /** TESTS ONLY: a pepper port wrapping the dev one (e.g. a call counter). */
+  readonly pepper?: PepperPort;
+  /** TESTS ONLY: sessions on a test clock. */
+  readonly sessions?: AdminSessions;
+}
+
+export const ADMIN_DEV_EMP_ID = 'ADMIN-DEV';
+const MAX_PIN_ATTEMPTS = 10;
+
 /** Boots the admin on `127.0.0.1:<port>`. `port` 0 picks a free port (tests). */
-export async function bootAdmin(port: number): Promise<AdminInstance> {
+export async function bootAdmin(port: number, opts: BootOptions): Promise<AdminInstance> {
   const db = await createPGliteDriver();
   try {
     await migrate(db);
     const companyId = randomUUID();
     await db.query('INSERT INTO company (id, cvr, name) VALUES ($1, $2, $3)', [companyId, SEED_COMPANY.cvr, SEED_COMPANY.name]);
     await seedCafeProve(db, companyId);
-    const server = createAdminServer({ db, companyId });
+    const pepper = opts.pepper ?? createDevTestPepperPort({ keys: new Map([[1, generateDevTestPepperKey()]]), currentVersion: 1 });
+    const manager = await createEmployee(db, { companyId, empId: ADMIN_DEV_EMP_ID, firstName: 'Leder', surName: '– dev', role: 'manager' });
+    let refusal: PinPolicyRefusal | undefined;
+    for (let attempt = 1; ; attempt++) {
+      if (attempt > MAX_PIN_ATTEMPTS) throw new Error('catalogue-admin: no acceptable manager PIN was given');
+      const { pin, confirmation } = await opts.obtainPin(refusal);
+      const set = await bootstrapManagerPin(db, { companyId, employeeId: manager.id, pin, confirmation, pepper });
+      if (set.ok) break;
+      refusal = set.refusal;
+    }
+    const server = createAdminServer({ db, companyId, sessions: opts.sessions ?? createAdminSessions(), pepper });
     const bound = await listen(server, port);
     return {
       db,
