@@ -6,6 +6,8 @@ named below) · **Advisor questions:** S5-34…S5-38 (new at discovery), S5-11�
 **Amendment pass 2026-10-31** after the security-architect's threat-model read (THREAT-MODEL §9, TM-F8…TM-F11;
 S-1 asks 7-B/7-A) and item 7's RESEARCH (`research/day-end` @ `0249f70`, D-652): D-719…D-724, each dated inline
 beside the AC it changes; original wording kept struck or quoted. AC-Z.54 is new.
+**Third amendment pass 2026-10-31:** the security-architect's route confirmation for the manager download
+(`docs/security/ROUTE-CONFIRMATIONS.md` row 15, D-806, `security/route-confirmations-fix` @ `c314bf3`): D-810…D-812.
 **Second amendment pass 2026-10-31:** the item-7 PLAN's list P-1…P-12 (item-7 PLAN §2.2, `plan/day-end` @ ~~`19f7938`~~ `26c52f9`, cited per D-792), D-760…D-769, same
 discipline.
 **Inputs:** `DISCOVERY.md` (verdict **VALIDATED, NARROWED**, D-600) and `HANDOFF.md` in this folder;
@@ -172,7 +174,7 @@ is possible in-process (close + reopen) but gets no UI in M1.
 - **US-3, anyone checks takings mid-day.** As a signed-in operator I tap "X-rapport" and see takings so far since
   the last Z, by tender, VAT rate and seller, without closing anything.
 - **US-4, manager downloads the summary.** As a signed-in manager ~~on the admin page~~ **on the till (amended
-  2026-10-31, D-721)**, I pick a date or a date range
+  2026-10-31, D-721)**, I pick a date or a date range **for this till's register (amended 2026-10-31, D-811)**
   and download the bookkeeper day summary file, to send to my bookkeeper myself.
 - **US-5, bookkeeper reads it** (indirect). The bookkeeper opens the file in Excel-DK and posts the day's takings
   by VAT rate and tender. *Served only by the existing Z-2/Z-3 format (AC-Z.10…19); any change is KR3.2's.*
@@ -717,7 +719,7 @@ is never auto-closed.
 
 - **AC-Z.51 (V) [B] Download.** ~~On the admin surface, behind U-A6's manager sign-in,~~ **On the till server,
   behind till sign-in with role `manager` (amended, below),** a manager picks a date
-  (or a range ≤ 184 days, AC-Z.18) and a register, and gets a file whose bytes **equal**
+  (or a range ≤ 184 days, AC-Z.18) ~~and a register~~ *(struck 2026-10-31, D-810: the register is the till's own)*, and gets a file whose bytes **equal**
   `formatZDaySummary` / `formatZRangeSummary` for that input (AC-Z.10…19 unchanged). It is served as
   `text/csv; charset=utf-8` with `Content-Disposition: attachment`. An unauthenticated or staff-role request
   gets 401/403 and no figures. *Falsifier:* the bytes differ from the in-process string, or it is reachable
@@ -733,6 +735,29 @@ is never auto-closed.
   > not from the request) **and U-A7b till sign-in is on `main`**. **Status: asked 2026-10-31 as message 7-A,
   > option A (with the download) vs B (without it). Unanswered.** Under B this AC waits for a later ask. The
   > bytes rule and the falsifier above are unchanged.
+  >
+  > **Amendment 2026-10-31 (D-810, security-architect route confirmation row 15, D-806).** Was: *"a manager picks a
+  > date (or a range ≤ 184 days, AC-Z.18) and a register"*. Ask 7-A, as the human saw it, says "the server takes
+  > the employee, register, expected amount and period from its own state, never from the request". So the
+  > register is **the till's own `cashRegisterId`**, taken from server state. A request that names a register (any
+  > field, query parameter or path segment) is refused **400** with no figures. A download covering several
+  > registers is a new ask, not part of this AC. The date or range (ISO dates, ≤ 184 days per AC-Z.18, not in the
+  > future) is the only request input. It **only selects what is summarised**: it never sets a Z period bound
+  > (`throughNr`), never starts a Z, and writes nothing to the journal. The role check (`manager`, from the
+  > resolved `OperatorContext`) runs **before any query**. The bytes rule above holds with the register taken from
+  > the till. *Added falsifiers:* a request carrying `cashRegisterId` (even this till's own) → 400 and no query
+  > runs; a future date → refused before any query; the journal's event count is unchanged after a download; a
+  > download leaves the next Z's `fromNrExclusive` and `zNumber` unchanged. **Status unchanged:** this AC stays
+  > conditional on ask 25 (7-A). Under A it is inside the answer as narrowed here. Under B it is not covered and
+  > waits for its own ask. The route's path is named when U-D13 is assigned, and re-checked then (row 15).
+  >
+  > **Amendment 2026-10-31 (D-812), what "selects" means.** Row 15 says the date "selects which stored Zs are
+  > summarised". The file the bytes rule names is computed **per business date from the journal's transactions**
+  > (`formatZDaySummary`/`formatZRangeSummary` over `computeZReportCore`, `src/reports/z-range.ts:71`), not from
+  > stored `report.z_generated` payloads. This AC keeps the existing file (7-A: "the existing file, no new
+  > content"), so here the date selects **which business dates the existing summary covers**. Both readings keep
+  > every property row 15 binds: read-only, no Z, no period bound, register from the till. The wording difference
+  > goes back to the security-architect to confirm at U-D13's assignment.
 - **AC-Z.52 (T) No sending.** No code path mails, posts, uploads or schedules the string to anyone (S-3). The
   AC-Z.16 import check is extended to the download handler's module: `fetch`, `XMLHttpRequest`, `WebSocket`,
   SMTP and HTTP-client imports are refused. *Falsifier:* such an import passes.
@@ -949,6 +974,8 @@ S5-38 rather than given new numbers. The advisor-question owner numbers them.
 > AC-Z.46-V2 (D-765), AC-Z.50 (D-769) and AC-Z.54 (D-769). *Review fixes (D-759, D-791, D-792):* §2.1's leg
 > beside-figure, AC-Z.24's residual and falsifiers, AC-Z.33's last sentence, and AC-Z.37's `openingFloatMinor` /
 > `openCashBoxCount` / `drawerSessions[]`.
+> *Third pass (D-810…D-812):* AC-Z.51 (register from the till, 400 on a request register, read-only date selector,
+> new falsifiers) and US-4.
 
 ### 10.3 The human (S-3)
 - DISCOVERY §5.1's closing-time test in 2 cafés, bundled with KR3.1/KR3.2. Run on a **disposable** dataset (§2.1).
@@ -987,3 +1014,6 @@ installation" (P-4) · D-764 held-leg exclusion from `cashOutsideSessionsMinor`,
 terms under V1 and V2 (P-6) · D-766 standard float on the drawer service's deps (P-7) · D-767 no projection
 cross-check for `nr` periods; empty-period Z (P-8, P-9) · D-768 six refusal strings (P-10) · D-769 `GET
 /api/drawer` returns `{ open }`; confirmed-close figures readable, pending SA (P-12); re-check list.
+**Third amendment pass, 2026-10-31 (route confirmation row 15):** D-810 AC-Z.51's register comes from the till,
+400 if a request names one; the date or range is a read-only selector · D-811 US-4 wording and the re-check list ·
+D-812 "selects stored Zs" against the existing per-date file, back to the security-architect at U-D13.

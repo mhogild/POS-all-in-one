@@ -7196,3 +7196,29 @@ It is written before the period closes (J-19).
 - §5.1's `err.countStale` "Where" cell regains "(a cash sale or a cash refund since the count)".
 **Because:** the PLAN's list is the text to apply. "Sale or refund" missed item-6 legs, and the paraphrase dropped the closer's way out. Attempts are journalled only at the confirm (P-11), so the 22-attempt falsifier needs the confirm. The applied wording is @ `26c52f9`, not `19f7938`.
 **Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-810 · Item 7 AC-Z.51: the manager download takes the register from the till itself, never from the request (400 if a request names one); the date or range is a read-only selector
+**Date:** 2026-10-31 · **Phase:** spec amendment (third pass, route confirmation row 15) · **Would once have been:** a human gate
+**Decided:** in AC-Z.51, "and a register" is struck. A dated amendment states the following:
+- The register is the till's own `cashRegisterId`. A request naming one (any field, parameter or path segment) gets 400 with no figures.
+- A multi-register download is a new ask.
+- The date or range (ISO dates, ≤ 184 days, not in the future) never sets `throughNr`, never starts a Z and writes nothing.
+- The role check runs before any query.
+- Four falsifiers are added: a request register gives 400 with no query run, a future date is refused, the journal's event count is unchanged, and the next Z is unaffected.
+- The AC's status stays conditional on ask 25 (7-A): inside the answer under A, not covered under B.
+**Because:** security-architect D-806 (`ROUTE-CONFIRMATIONS.md` row 15, `c314bf3`). Ask 7-A told the human that the server takes the register "from its own state, never from the request". A coder following the SPEC's "and a register" would have built a request input the human was told does not exist.
+**Alternative not taken:** a register selector restricted to the till's own register (accepting a matching value). That is still a request input, which the ask excludes, and it invites a later widening.
+**Reversal cost:** cheap before U-D13 is built. **Confidence:** high on the register. Medium-high on the date reading, which is D-806's interpretation of "period".
+
+## D-811 · Item 7 US-4 names "this till's register"; AC-Z.51 joins the "Re-check at PLAN" list
+**Date:** 2026-10-31 · **Phase:** spec amendment (third pass) · **Would once have been:** nothing (consistency)
+**Decided:** US-4 gains "for this till's register" (dated). I searched the SPEC for any other place offering a register choice: no §5.1 string or other AC does. The re-check note lists AC-Z.51 and US-4.
+**Because:** the story must not promise what the route refuses.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-812 · AC-Z.51's date "selects which business dates the existing summary covers", not "which stored Zs"; the wording difference goes back to the security-architect at U-D13
+**Date:** 2026-10-31 · **Phase:** spec amendment (third pass) · **Would once have been:** a human gate (reading an S-1 confirmation)
+**Decided:** the SPEC states that the existing file is computed per business date from journal transactions. It is `formatZDaySummary`/`formatZRangeSummary` over `computeZReportCore`, which I checked at `src/reports/z-range.ts:71`, and it does not read stored `report.z_generated` payloads. So the date selects business dates. The bytes rule and 7-A's "the existing file, no new content" are kept. Every property row 15 binds holds under either reading: read-only, no Z, no period bound, and the register from the till. The security-architect confirms the wording at U-D13's assignment, when row 15 is re-checked anyway.
+**Because:** copying "stored Zs" into the SPEC would contradict its own bytes rule, so a coder would have to break one or the other. Changing the file to read stored Zs would be "new content" under 7-A, and it would also change the AC-Z.10…19 bytes.
+**Alternative not taken:** (a) adopting "stored Zs", which means a new summary built from Z payloads (outside 7-A's "existing file"); (b) holding the amendment until the security-architect answers, which would leave the register hole open in the SPEC meanwhile.
+**Reversal cost:** cheap (wording). **Confidence:** medium-high. If the security-architect meant stored Zs on purpose, U-D13 needs a decision on which file is served, and possibly a new ask.
