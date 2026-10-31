@@ -7089,12 +7089,6 @@ It is written before the period closes (J-19).
 **Because:** D-745 (and PLAN §11) asks for the pointer at the next integration, so lane staff reads the reasoning where its blocker lives.
 **Alternative not taken:** rewriting §4.4's preconditions. That would change lane staff's plan without its tech-lead, and the item 6 PLAN already carries the reasoning.
 **Reversal cost:** cheap (one line). **Confidence:** high.
-## D-661 · D-582's CONTRACT-lines condition is met by supersession in "Changed in 1.23.0", not by editing the shipped lines
-**Date:** 2026-10-31 · **Phase:** integration (U-A2c, merge-queue row 35) · **Would once have been:** a human gate (reading a retirement condition)
-**Decided:** D-582 (and PLAN-AUTH-UNITS §2.6) retire D-499 (h) when, among other things, "the same diff rewrites … CONTRACT lines 375/459". The integrator left those lines (U-A2b in 1.17.0, U-A3 in 1.21.0) as released and the new "Changed in 1.23.0" section quotes both clauses and states what replaces them; that section also records D-499 (h)'s retirement. The condition is treated as met.
-**Because:** LANES R-2 and the 1.22.0 precedent keep shipped changelog sections frozen; line 459 is self-limiting ("until the §2.2 throttle lands") and line 375 is accurate history for 1.17.0. The test conditions (ACs 3, 5, 9 green on the integrated head) and the five comment rewrites were met literally.
-**Alternative not taken:** edit lines 375/459 in place as the lane did — rewrites released contract text.
-**Reversal cost:** cheap (a wording edit). **Confidence:** high.
 
 ## D-655 · Item 7's open-orders read is item 6's object signature; item 7 consumes a structural view and injects the reader
 **Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate (cross-lane contract)
@@ -7184,20 +7178,6 @@ It is written before the period closes (J-19).
 **Alternative not taken:** hide cash tender figures on an X while a session is open.
 **Reversal cost:** cheap (a presentation rule). **Confidence:** medium.
 
-## D-710 · Grand totals: per currency, carried from the previous Z; the first Z from the register's first transaction; the cross-check never refuses
-**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate (S5-36 default applied)
-**Decided:** `grandTotals[]` and `grandTotalCheck[]` per currency (`{ currency, ok, journal, carried }`); the journal side recomputes over the register's included transactions with `nr ≤ throughNr`; on mismatch the carried values are reported and `verifyZSequence` flags `grand-total-mismatch`. Both appear on X and Z (same shape). On the shipped till they hold within one process lifetime (A-7).
-**Because:** applies D-629/S5-36's default; keeps X and Z one shape (AC-Z.39).
-**Alternative not taken:** grand totals only on the Z.
-**Reversal cost:** cheap before merge. **Confidence:** high.
-
-## D-711 · `requireDrawerSession` and `standardFloatMinor` are machine-only host options; only U-D12 may flip `requireDrawerSession` on
-**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate
-**Decided:** both are till-boot configuration, no migration, no route, IPC or UI reads or writes them (TM-F11, 7-A condition 4). `requireDrawerSession` defaults off and is set on only in U-D12's integration (with the till's open-drawer step) or later.
-**Because:** D-651, D-670; flipping it earlier refuses every cash sale on the shipped till.
-**Alternative not taken:** a `cash_register` column (a migration in the 14→16→22 sequence that persists nothing on an in-memory DB, F28).
-**Reversal cost:** cheap. **Confidence:** high.
-
 ## D-708 · D-718's reading of D-672 is confirmed as arithmetic; a cash leg taken outside any session is added to `cashOutsideSessionsMinor`
 **Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate (cash-accounting rule)
 **Decided:** the PM's reading (SPEC @ `706d058`, D-718) is right: a cash leg taken with no session open, on an order still open at the next open, is in `carriedInCashLegs[]` and is subtracted when finalised in that session, so it contributes 0 there. D-653's "counted in the finalising session" holds only while the reader exposes no legs. Because that leg would then appear in no figure, AC-Z.33's `cashOutsideSessionsMinor` also adds Σ cash legs carried into a session of the period that are not in the previous session's (`sessionSeq − 1`) `heldCashLegs[]` (or any carried-in leg of the register's first session). No payload field changes. PLAN §2 A-8 gives the AC text and a falsifier for item 6's U-T12. D-707's open question (hide cash on the X?) is closed by the SPEC's D-719 (not hidden).
@@ -7213,6 +7193,20 @@ It is written before the period closes (J-19).
 **Alternative not taken:** tie the leg terms to V2 (V1-with-item-6 drawers would mis-state expected cash); put the float on `CheckoutDeps` (a second `service.ts` edit for a value checkout never reads).
 **Reversal cost:** cheap. **Confidence:** high.
 *(Note 2026-10-31, review H-1:)* Id confirmed item 7's (D-741, logged at docs-6, renumbered item 6's to D-742/D-743). Stands under `f47919b` D-731 (review H-2).
+
+## D-710 · Grand totals: per currency, carried from the previous Z; the first Z from the register's first transaction; the cross-check never refuses
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate (S5-36 default applied)
+**Decided:** `grandTotals[]` and `grandTotalCheck[]` per currency (`{ currency, ok, journal, carried }`); the journal side recomputes over the register's included transactions with `nr ≤ throughNr`; on mismatch the carried values are reported and `verifyZSequence` flags `grand-total-mismatch`. Both appear on X and Z (same shape). On the shipped till they hold within one process lifetime (A-7).
+**Because:** applies D-629/S5-36's default; keeps X and Z one shape (AC-Z.39).
+**Alternative not taken:** grand totals only on the Z.
+**Reversal cost:** cheap before merge. **Confidence:** high.
+
+## D-711 · `requireDrawerSession` and `standardFloatMinor` are machine-only host options; only U-D12 may flip `requireDrawerSession` on
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate
+**Decided:** both are till-boot configuration, no migration, no route, IPC or UI reads or writes them (TM-F11, 7-A condition 4). `requireDrawerSession` defaults off and is set on only in U-D12's integration (with the till's open-drawer step) or later.
+**Because:** D-651, D-670; flipping it earlier refuses every cash sale on the shipped till.
+**Alternative not taken:** a `cash_register` column (a migration in the 14→16→22 sequence that persists nothing on an in-memory DB, F28).
+**Reversal cost:** cheap. **Confidence:** high.
 
 ## D-746 · Supersedes D-708: item 7 adopts the SPEC's D-731 (C*) for every cash leg; no leg term in `cashOutsideSessionsMinor`; a journal-only beside-figure for legs taken with no drawer open
 **Date:** 2026-10-31 · **Phase:** plan review fix (item 7, H-2) · **Would once have been:** a human gate (cash-accounting rule)
@@ -7236,6 +7230,7 @@ It is written before the period closes (J-19).
 **Reversal cost:** cheap before U-D5. **Confidence:** high.
 
 *(Note 2026-10-31, re-check nit 1:)* Residual stated: each attempt past 20 needs a real cash movement (a sale or a refund), so a register that keeps moving cash can keep the close open; the closer's way out is to take no cash for one count and confirm. The cap reads "at least 20 attempts", and `countAttempts[]` has no upper bound in the type or the strict check.
+
 ## D-749 · The drawer and report services are bound to the till's own register: `companyId`/`cashRegisterId` in their deps
 **Date:** 2026-10-31 · **Phase:** plan review fix (item 7, H-4) · **Would once have been:** a human gate (attribution path)
 **Decided:** `DrawerDeps` and `ReportServiceDeps` gain `companyId` and `cashRegisterId`, the till's boot context. Every method calls `attributionFrom(sessions, operator, { companyId: deps.companyId, cashRegisterId: deps.cashRegisterId })`. U-D4 and U-D7b test that a context minted for register B is refused `context-mismatch` by register A's service.
