@@ -6312,3 +6312,10 @@ It is written before the period closes (J-19).
 **Because:** D-402 rounds cash down to 50 øre and books the forgiven øre as a separate tender that never entered the drawer. Counting it would create a phantom shortfall on every rounded sale. The journal is the only source, by J-16/D-403.
 **Alternative not taken:** Including the rounding tender (a systematic false variance), or persisting cash given/change (payload v1 is closed; D-403).
 **Reversal cost:** cheap. **Confidence:** high on the rounding exclusion. Medium on scope: a café that takes petty cash from the drawer will show a variance until pay-outs exist, and the reason code covers that meanwhile.
+
+## D-555 · Decision-id sub-allocations handed out by the driver in this run
+**Date:** 2026-10-31 · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (shared numbering)
+**Decided:** within the driver's D-550…D-599 (D-550) the driver handed out: D-560…D-569 solution-lead (item-4 checkpoint, used D-560…D-563); D-570…D-574 security-architect (threat model v0); D-575…D-584 tech-lead (staff PLAN-AUTH-UNITS); D-585…D-594 product-manager (item-6 discovery); D-595…D-599 security-architect (staff plan DoR review). Beyond the range: **D-600…D-649 is a new phase-artefact pool** owned by the driver; D-600…D-609 product-manager (item-7 discovery). Lane `staff`: the peer session took D-524…D-532 for U-A4a/U-A5b at c468f60; the U-A2c coder was moved from D-530…D-534 to **D-535…D-539**; staff keeps D-540…D-549. Nothing else may take D-600+ without a line here.
+**Because:** phase subagents need ids before their artefact is integrated; sub-allocating from one driver pool avoids the three-way D-517 clash (D-550) recurring.
+**Alternative not taken:** let each agent take "next free" — that is how D-517 clashed three ways.
+**Reversal cost:** none. **Confidence:** high.
