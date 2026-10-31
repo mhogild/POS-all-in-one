@@ -245,6 +245,12 @@ rule (§4.7). "Operator" means the employee resolved from the request's `Operato
   > AC-Z.46-V2 amendment, D-731). *(Edited 2026-10-31, review M-1 and re-review M-a. Was: "the open's
   > `carriedInCashLegs[]` snapshot also catches such a leg; item 7's PLAN states which rule applies", then "the same
   > holds: only legs held at a previous close are subtracted".)* Tests: both settings, one cash leg each.
+  > **Amendment 2026-10-31 (D-790, item-7 PLAN P-6 @ `26c52f9`, D-765).** After "counted in the **finalising**
+  > session" above, read: **"(for a leg taken outside every session; a leg held at a previous close was already
+  > counted there, D-731)"**. Since D-765, D-731's leg terms apply under V1 as well as V2. A leg that is carried
+  > into session 1, held at its close and finalised in session 2 is therefore counted in session 1, and session 2
+  > nets it out. Read without this qualifier, the sentence above contradicted item 7 for that case. D-718 itself is
+  > append-only and is not edited.
 - **AC-19 (T) A taken leg freezes the money side.** While an order, or a declared part [C], has a taken leg: its
   lines cannot be changed or removed (`ORDER_TENDERING`), [C] its part cannot be re-partitioned, and "Ryd ordre"
   is refused (`TENDER_TAKEN`). It **can** be parked, resumed by another operator, and survive a restart (AC-6).
@@ -456,6 +462,7 @@ Research may choose another mechanism that meets AC-12.
   > **Re-check at PLAN (added 2026-10-31, D-735).** The amendment pass changed what these say, so the item-6 PLAN's
   > AC map (and its A-1…A-7 amendments) must be re-checked against them: AC-6 (note, D-733), AC-18 (D-718, D-731),
   > AC-24 (D-716, D-734), AC-25, AC-26 and AC-27 (D-716), and AC-30 (D-717).
+  > *Updated 2026-10-31 (D-790):* AC-18 again, for its P-6 amendment (the V1 clause and D-731).
 - **S-3:** the value tally (three columns plus one KR3.2 question) and the 15-minute usability block (S1, S2, S3,
   "a colleague resumes order 3") are the **human's** rounds (DISCOVERY §4.1–§4.2). They run on a disposable dataset
   (§2). Recruiting is S-3.
@@ -526,6 +533,8 @@ till routes are named in the 6-A ask, after U-A7b · D-718 cash legs fall under 
 the outside-session limit when it is off · D-724 S-1 status table (6-A, 6-B sent 2026-10-31).
 **Re-review fixes, 2026-10-31:** send time corrected to ~18:52Z (19:52 CET) · AC-18's V2 sentence (D-731) · D-735
 the "Re-check at PLAN" list.
+**Item-7 PLAN pass, 2026-10-31:** D-790 AC-18's V1 clause gets P-6's qualifier (a leg held at a previous close
+was already counted there, D-731).
 **Review fixes, 2026-10-31:** D-731 (item 7) V2 counts each cash leg once, so AC-18's V2 sentence is corrected ·
 D-732 ask ids 26/27 and the send time · D-733 the PLAN's A-1 restart narrowing accepted, with its product
 consequence · D-734 column renamed "foreign under the approved 6-A rule (y/n)".
