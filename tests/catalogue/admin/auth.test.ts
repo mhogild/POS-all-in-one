@@ -26,11 +26,11 @@ import { LISTEN_HOST } from '../../../apps/catalogue-admin/server';
 import {
   createDevTestPepperPort,
   createEmployee,
-  deactivateEmployee,
   generateDevTestPepperKey,
   type PepperPort,
 } from '../../../src/staff/index';
 import { recoverManagerPin } from '../../../src/staff/bootstrap';
+import { createManagerOnHost } from '../../../src/staff/host-create';
 import { bootSignedIn, cookiePair, expectHardened, managerId, post, rawSocket, send, TEST_MANAGER_PIN, type RawResponse } from './http';
 
 const ADMIN_DIR = fileURLToPath(new URL('../../../apps/catalogue-admin/', import.meta.url));
@@ -175,9 +175,10 @@ describe('AC 3, 4, 5 · sign-in, one refusal text, the lock', () => {
     managerUuid = await managerId(admin);
     const staff = await createEmployee(admin.db, { companyId: admin.companyId, empId: 'S1', firstName: 'Kasse', surName: 'Medarbejder', role: 'staff' });
     staffId = staff.id;
-    const second = await createEmployee(admin.db, { companyId: admin.companyId, empId: 'M2', firstName: 'Anden', surName: 'Leder', role: 'manager' });
+    const second = await createManagerOnHost(admin.db, { companyId: admin.companyId, empId: 'M2', firstName: 'Anden', surName: 'Leder' });
     expect((await recoverManagerPin(admin.db, { companyId: admin.companyId, employeeId: second.id, pin: '604273', confirmation: '604273', pepper: pepper.port })).ok).toBe(true);
-    await deactivateEmployee(admin.db, admin.companyId, second.id);
+    // U-A5b made `deactivateEmployee` grant-gated; this test's throwaway DB just needs the row deactivated.
+    await admin.db.query('UPDATE employee SET deactivated_at = now() WHERE id = $1', [second.id]);
     deactivatedManagerId = second.id;
   });
   afterAll(async () => {
@@ -575,7 +576,7 @@ describe('AC 11, 12, 13, 14 · no secret in logs, headers everywhere, bind, main
       const envReads = [...code.matchAll(/process\.env\b(?:\[\s*'([A-Z_]+)'\s*\])?/g)].map((m) => `${file}:${m[1] ?? '*'}`);
       for (const read of envReads) expect(['main.ts:ADMIN_PORT', 'e2e-main.ts:ADMIN_PORT', 'e2e-main.ts:NODE_ENV']).toContain(read);
       // The core that sets a manager PIN with no authorisation is imported by boot.ts only.
-      if (/bootstrapManagerPin|recoverManagerPin|bootstrap'/.test(code)) expect(file).toBe('boot.ts');
+      if (/bootstrapManagerPin|recoverManagerPin|createManagerOnHost|bootstrap'|host-create'/.test(code)) expect(file).toBe('boot.ts');
       expect(code, file).not.toMatch(/recordCorrection|clearLock|updateEmployee|deactivateEmployee|verifyEmployeePinAt|verifyPin\b|hashNewPin/);
       if (file !== 'auth.ts') expect(code, file).not.toMatch(/createAdminSessionsWithClock/);
       if (file !== 'e2e-main.ts') expect(code, file).not.toMatch(/e2e-main|E2E_MANAGER_PIN/);

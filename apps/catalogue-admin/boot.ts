@@ -26,8 +26,9 @@ import { migrate } from '../../db/migrate';
 import { SEED_COMPANY, seedCafeProve } from '../../src/catalogue/index';
 import { createPGliteDriver } from '../../src/db/pglite';
 import type { DbDriver } from '../../src/db/port';
-import { createDevTestPepperPort, createEmployee, generateDevTestPepperKey, type PepperPort, type PinPolicyRefusal } from '../../src/staff/index';
+import { createDevTestPepperPort, generateDevTestPepperKey, type PepperPort, type PinPolicyRefusal } from '../../src/staff/index';
 import { bootstrapManagerPin } from '../../src/staff/bootstrap';
+import { createManagerOnHost } from '../../src/staff/host-create';
 import { createAdminSessions, type AdminSessions } from './auth';
 import { createAdminServer, listen } from './server';
 
@@ -74,7 +75,10 @@ export async function bootAdmin(port: number, opts: BootOptions): Promise<AdminI
     await db.query('INSERT INTO company (id, cvr, name) VALUES ($1, $2, $3)', [companyId, SEED_COMPANY.cvr, SEED_COMPANY.name]);
     await seedCafeProve(db, companyId);
     const pepper = opts.pepper ?? createDevTestPepperPort({ keys: new Map([[1, generateDevTestPepperKey()]]), currentVersion: 1 });
-    const manager = await createEmployee(db, { companyId, empId: ADMIN_DEV_EMP_ID, firstName: 'Leder', surName: '– dev', role: 'manager' });
+    // D-796: `createEmployee` refuses role 'manager' since U-A5b (D-530). This boot is the host operator creating the first
+    // manager of its own throwaway DB (AUTH-DESIGN §6.3: whoever runs the process is the root of trust), so it uses the
+    // host-only creator; the PIN still comes only through `bootstrapManagerPin`. The dev pepper refuses NODE_ENV=production.
+    const manager = await createManagerOnHost(db, { companyId, empId: ADMIN_DEV_EMP_ID, firstName: 'Leder', surName: '– dev' });
     let refusal: PinPolicyRefusal | undefined;
     for (let attempt = 1; ; attempt++) {
       if (attempt > MAX_PIN_ATTEMPTS) throw new Error('catalogue-admin: no acceptable manager PIN was given');

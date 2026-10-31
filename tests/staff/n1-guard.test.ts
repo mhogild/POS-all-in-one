@@ -89,6 +89,16 @@ function resolveSpec(fromFile: string, spec: string): string | null {
 const intoStaffOrCorrection = (target: string | null): boolean =>
   target !== null && (rel(target).startsWith('src/staff') || /^src\/core\/correction(?:\.ts)?$/.test(rel(target)) || /^src\/core\/index(?:\.ts)?$/.test(rel(target)) || rel(target) === 'src/core');
 
+/**
+ * File-specific exceptions (D-796, U-A6 — the reviewed route unit rule 1 anticipates). EXACT file, EXACT names, nothing else:
+ * the admin's sign-in route verifies a manager PIN, and its host-side boot creates the dev manager and sets its PIN
+ * from the TTY (PLAN-AUTH-UNITS §3.1, D-578). A different file, or any other banned name in these files, still fails.
+ */
+const ALLOWED_IN_FILE: Readonly<Record<string, ReadonlySet<string>>> = {
+  'apps/catalogue-admin/server.ts': new Set(['verifyEmployeePin']),
+  'apps/catalogue-admin/boot.ts': new Set(['bootstrapManagerPin', 'createManagerOnHost']),
+};
+
 /** Violations of rule 1 + 3 in one source. */
 function bannedImports(file: string, source: string): string[] {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -105,7 +115,7 @@ function bannedImports(file: string, source: string): string[] {
         if (bindings !== undefined && ts.isNamedImports(bindings)) {
           for (const el of bindings.elements) {
             const imported = (el.propertyName ?? el.name).text;
-            if (BANNED_NAMES.has(imported)) flag(`import of ${imported}`, spec);
+            if (BANNED_NAMES.has(imported) && ALLOWED_IN_FILE[rel(file)]?.has(imported) !== true) flag(`import of ${imported}`, spec);
           }
         }
         if (clause === undefined) flag('side-effect import', spec);
@@ -214,6 +224,19 @@ describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction 
       expect(v.join('\n')).toContain(needle);
     });
 
+    it('the U-A6 exceptions are exact: right file + right name passes; any other name, or the same name elsewhere, fails', () => {
+      const server = join(REPO_ROOT, 'apps/catalogue-admin/server.ts');
+      const boot = join(REPO_ROOT, 'apps/catalogue-admin/boot.ts');
+      expect(bannedImports(server, "import { verifyEmployeePin } from '../../src/staff/index';")).toEqual([]);
+      expect(bannedImports(boot, "import { bootstrapManagerPin } from '../../src/staff/bootstrap';")).toEqual([]);
+      expect(bannedImports(boot, "import { createManagerOnHost } from '../../src/staff/host-create';")).toEqual([]);
+      expect(bannedImports(server, "import { bootstrapManagerPin } from '../../src/staff/bootstrap';")).toHaveLength(1);
+      expect(bannedImports(boot, "import { verifyEmployeePin } from '../../src/staff/index';")).toHaveLength(1);
+      expect(bannedImports(boot, "import { recoverManagerPin, clearEmployeeLock } from '../../src/staff/bootstrap';")).toHaveLength(2);
+      expect(bannedImports(join(REPO_ROOT, 'apps/catalogue-admin/main.ts'), "import { verifyEmployeePin } from '../../src/staff/index';")).toHaveLength(1);
+      expect(bannedImports(join(REPO_ROOT, 'apps/till/server/boot.ts'), "import { verifyEmployeePin } from '../../../src/staff/index';")).toHaveLength(1);
+    });
+
     it('allows an import of a harmless name, and a comment that mentions a banned one', () => {
       expect(bannedImports(planted, "import { listEmployees } from '../../../src/staff';")).toEqual([]);
       expect(bannedImports(planted, "// import { signIn } from '../../../src/staff';")).toEqual([]);
@@ -222,10 +245,10 @@ describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction 
 });
 
 describe('the bootstrap/recover import boundary (D-512) stays', () => {
-  it('the only importers of src/staff/bootstrap and src/staff/host-create under src/, apps/, tools/ and db/ are cli.ts', () => {
+  it('the only importers of src/staff/bootstrap and src/staff/host-create under src/, apps/, tools/ and db/ are cli.ts and the catalogue admin\'s host-side boot (D-796)', () => {
     const files = [...filesUnder('src'), ...filesUnder('apps'), ...filesUnder('tools'), ...filesUnder('db')];
     const importers = files.flatMap((f) => importersOfBootstrap(f, readFileSync(f, 'utf8')));
-    expect([...new Set(importers)]).toEqual(['src/staff/cli.ts']);
+    expect([...new Set(importers)].sort()).toEqual(['apps/catalogue-admin/boot.ts', 'src/staff/cli.ts']);
   });
 
   it('cli-main.ts is the only importer of cli.ts, and the barrel exports neither', () => {

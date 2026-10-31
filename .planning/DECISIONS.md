@@ -6944,3 +6944,10 @@ It is written before the period closes (J-19).
 **Alternative not taken:** leaving the reconciliation to the integrator (it would then touch security code without a scoped review).
 **Reversal cost:** low.
 **Confidence:** high.
+
+## D-796 · U-A6: the admin dev boot mints its manager with the host-only creator, and the N-1 guard gets two exact file exceptions
+**Date:** 2026-11-01 · **Phase:** build (U-A6, merge of `66c52d8` U-A4a/U-A5b onto `lane/staff-ua6`) · **Would once have been:** a human gate (a security tripwire test edited)
+**Decided:** `createEmployee(role:'manager')` now refuses `authority-required` (D-530). `apps/catalogue-admin/boot.ts` creates "Leder – dev" with `createManagerOnHost` (`src/staff/host-create.ts`, the host-operator path of AUTH-DESIGN §6.3) and still sets the PIN only through `bootstrapManagerPin`; the PIN still comes from the TTY (`main.ts`) or the fixed `NODE_ENV=test` entry (`e2e-main.ts`, `830516`). No new route, no env PIN. `tests/staff/n1-guard.test.ts` gains `ALLOWED_IN_FILE`: `apps/catalogue-admin/server.ts` may import `verifyEmployeePin`; `apps/catalogue-admin/boot.ts` may import `bootstrapManagerPin` and `createManagerOnHost`; nothing else, in those files or any other (tested both ways), and the bootstrap-importer boundary now lists `boot.ts` next to `cli.ts`. The INVENTORY row for the test PIN is fixed to the 5 columns of §2 (review N-5).
+**Because:** the guard's own header says a reviewed route unit "carves out a file-specific exception"; U-A6 is that unit (PLAN-AUTH-UNITS §3, D-582), reviewed PASS. The coordinator asked for the bootstrap core; the core only sets a PIN on an existing row, so the row needs the host creator, the narrowest sanctioned way to make one.
+**Alternative not taken:** a raw `INSERT INTO employee` in `boot.ts` (no guard exception for `host-create`, but it would route around D-530 with nothing naming it); widening the exceptions to a directory.
+**Reversal cost:** cheap. **Confidence:** high.
