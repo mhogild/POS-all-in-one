@@ -240,10 +240,11 @@ rule (§4.7). "Operator" means the employee resolved from the request's `Operato
   > card leg is unaffected. With the setting **off** (the default until the till can open a drawer, D-670), a cash
   > leg taken outside any drawer session but finalised inside one is counted in the **finalising** session (its
   > payment row carries that session's `nr`), and **never** in `cashOutsideSessionsMinor`. That is a stated limit
-  > (D-653), not a defect, and turning the setting on removes it. Under item 7's V2 the same holds: only legs
-  > held at a previous close are subtracted (item 7 AC-Z.46-V2 amendment, D-731). *(Edited 2026-10-31, review
-  > M-1. Was: "the open's `carriedInCashLegs[]` snapshot also catches such a leg; item 7's PLAN states which rule
-  > applies".)* Tests: both settings, one cash leg each.
+  > (D-653), not a defect, and turning the setting on removes it. Under item 7's V2 such a leg is likewise never
+  > in `cashOutsideSessionsMinor` and is counted exactly once: in the first session it is carried into (item 7
+  > AC-Z.46-V2 amendment, D-731). *(Edited 2026-10-31, review M-1 and re-review M-a. Was: "the open's
+  > `carriedInCashLegs[]` snapshot also catches such a leg; item 7's PLAN states which rule applies", then "the same
+  > holds: only legs held at a previous close are subtracted".)* Tests: both settings, one cash leg each.
 - **AC-19 (T) A taken leg freezes the money side.** While an order, or a declared part [C], has a taken leg: its
   lines cannot be changed or removed (`ORDER_TENDERING`), [C] its part cannot be re-partitioned, and "Ryd ordre"
   is refused (`TENDER_TAKEN`). It **can** be parked, resumed by another operator, and survive a restart (AC-6).
@@ -440,17 +441,21 @@ Research may choose another mechanism that meets AC-12.
   4. whether resuming or finalising another operator's order needs a grant (AC-4, AC-25 are written to *no*).
 
   > **Amendment 2026-10-31 (D-724): the ask has been sent.** The security-architect split the four contents into
-  > two messages (D-665). They went to the human on 2026-10-31 ~19:52Z (previously given here as about 20:05Z, corrected by D-732), after item
-  > 7's 7-B (id 24) and 7-A (id 25). The send is recorded in `.planning/RUN.md` "Waiting on the human" table (`integrate/docs-5`, row 37). Source:
+  > two messages (D-665). They went to the human on 2026-10-31 ~18:52Z (19:52 CET) (previously given here as about 20:05Z, corrected by D-732), after item
+  > 7's 7-B (id 24) and 7-A (id 25). The send is recorded in `.planning/RUN.md` lines 34–37 ("Waiting on the human" table; merged by docs-5, merge-queue row 37). Source:
   > `.planning/open-tabs-split-bills/S1-ASK.md` (`security/s1-asks-items-6-7`).
   >
   > | Ask | Ask id (Telegram) | Covers | Sent | Recommended | Status | ACs that wait |
   > |---|---|---|---|---|---|---|
-  > | **6-A** | 26 | contents 1, 2 and 4 (which value-lowering changes, "Ryd ordre", resume/finalise ungated) **plus item 6's till routes** | 2026-10-31 ~19:52Z | **A**: grant for a value-lowering change to a line added by a colleague or rung before the last park; "Ryd ordre" gated when such a line is open; resume, finalise and legs ungated (D-666) | asked, unanswered | AC-4, AC-22, AC-25, AC-26, AC-27, AC-30, AC-34; every item-6 route |
-  > | **6-B** | 27 | content 3 (exit for a part-paid order whose payer has gone) | 2026-10-31 ~19:52Z | **A**: a manager closes it with the rest recorded unpaid, no money moves; fallback **C** (no exit), never **B** (reverse the legs) (D-666) | asked, unanswered | AC-19's exit (working name `order.close_unpaid` in the ask; AC-19's `order.tender_reversed` stays a name only until the answer) |
+  > | **6-A** | 26 | contents 1, 2 and 4 (which value-lowering changes, "Ryd ordre", resume/finalise ungated) **plus item 6's till routes** | 2026-10-31 ~18:52Z (19:52 CET) | **A**: grant for a value-lowering change to a line added by a colleague or rung before the last park; "Ryd ordre" gated when such a line is open; resume, finalise and legs ungated (D-666) | asked, unanswered | AC-4, AC-22, AC-25, AC-26, AC-27, AC-30, AC-34; every item-6 route |
+  > | **6-B** | 27 | content 3 (exit for a part-paid order whose payer has gone) | 2026-10-31 ~18:52Z (19:52 CET) | **A**: a manager closes it with the rest recorded unpaid, no money moves; fallback **C** (no exit), never **B** (reverse the legs) (D-666) | asked, unanswered | AC-19's exit (working name `order.close_unpaid` in the ask; AC-19's `order.tender_reversed` stays a name only until the answer) |
   >
   > Nothing in this SPEC pre-empts either answer. The S-5 questions below (S5-28…S5-33 and the inherited ones)
   > are unchanged and still open.
+  >
+  > **Re-check at PLAN (added 2026-10-31, D-735).** The amendment pass changed what these say, so the item-6 PLAN's
+  > AC map (and its A-1…A-7 amendments) must be re-checked against them: AC-6 (note, D-733), AC-18 (D-718, D-731),
+  > AC-24 (D-716, D-734), AC-25, AC-26 and AC-27 (D-716), and AC-30 (D-717).
 - **S-3:** the value tally (three columns plus one KR3.2 question) and the 15-minute usability block (S1, S2, S3,
   "a colleague resumes order 3") are the **human's** rounds (DISCOVERY §4.1–§4.2). They run on a disposable dataset
   (§2). Recruiting is S-3.
@@ -519,6 +524,8 @@ S1 under the shrink rule, rounding-only closing leg (D-612).
 value-lowering change, not only quantity drops (TM-F7); the predicate stays the 6-A variants A–D · D-717 item 6's
 till routes are named in the 6-A ask, after U-A7b · D-718 cash legs fall under item 7's `requireDrawerSession`;
 the outside-session limit when it is off · D-724 S-1 status table (6-A, 6-B sent 2026-10-31).
+**Re-review fixes, 2026-10-31:** send time corrected to ~18:52Z (19:52 CET) · AC-18's V2 sentence (D-731) · D-735
+the "Re-check at PLAN" list.
 **Review fixes, 2026-10-31:** D-731 (item 7) V2 counts each cash leg once, so AC-18's V2 sentence is corrected ·
 D-732 ask ids 26/27 and the send time · D-733 the PLAN's A-1 restart narrowing accepted, with its product
 consequence · D-734 column renamed "foreign under the approved 6-A rule (y/n)".

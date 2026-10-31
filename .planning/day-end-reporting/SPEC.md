@@ -341,6 +341,14 @@ Common rules for every AC below:
   `(openedAfterNr, closedThroughNr]`. It is 0 whenever AC-Z.31 held throughout. It is non-zero for journals
   written before item 7, or by an in-process `recordCorrection` outside a session (D-107 leaves that unexposed).
   *Falsifier:* a legacy fixture day with cash sales and no sessions reports 0.
+  > **Open point for the PLAN, added 2026-10-31 (D-735, inherited from D-672, still present under D-731).** With
+  > `requireDrawerSession` off, a cash leg held at close 1 (so already in session 1's expected cash) whose order
+  > is then **finalised between sessions** puts a payment row with an `nr` in no session. AC-Z.33 as written
+  > counts that row in `cashOutsideSessionsMinor`, so the leg's cash is reported twice: once in session 1's
+  > expected cash, once as outside-session cash. The item-7 PLAN must either pin it with a falsifier (stating the
+  > double report as intended) or exclude from AC-Z.33 the part of such a payment row already banked as a held
+  > leg. It settles D-708 (legs in `cashOutsideSessionsMinor`) against D-731 (legs in expected cash) one way and
+  > logs which.
 
 ### 6.4 X and Z — the period, numbering and content
 
@@ -515,8 +523,10 @@ is never auto-closed.
     finalised in this session's `nr` range.
     Was: *"+ Σ `heldCashLegs` not in `carriedInCashLegs` … − Σ cash legs in `carriedInCashLegs` whose sale was
     finalised in this session's `nr` range"*. Each cash leg is therefore counted **exactly once**, in the first
-    session that either finalises it or holds it at a close. A leg taken outside every session is counted where it
-    is finalised, as under V1, so D-653's limit holds under both variants. No payload field changes: C\* is
+    session that either finalises it or holds it at a close. A leg taken outside every session is counted in the
+    first session it is carried into: where it is finalised if that session finalises it (as under V1), otherwise
+    as held at that session's close (falsifier 5). It is never in `cashOutsideSessionsMinor` and never lost.
+    *(Wording corrected 2026-10-31, re-review M-a; was "counted where it is finalised, as under V1".)* No payload field changes: C\* is
     derived from the previous `drawer.closed` in the journal and survives replay. (Correcting only the subtraction
     term, as the review proposed, still loses a leg that is carried in and held at the close; falsifier (5) pins
     that case.)
@@ -549,7 +559,7 @@ is never auto-closed.
   `confirmClose`/`generateZ` reserved, so GB is an addition (an enum extension AUTH-DESIGN §4.1 anticipates) and
   not a rewrite. **No route or UI** (§6.8) merges before security-architect's answer, and if the answer is GB,
   before U-A4 is on `main`.
-  > **Amendment 2026-10-31 (D-724, ask id added D-732), status only.** Asked as message **7-B** (Telegram ask id **24**) on 2026-10-31 ~19:52Z: options A (= GA,
+  > **Amendment 2026-10-31 (D-724, ask id added D-732), status only.** Asked as message **7-B** (Telegram ask id **24**) on 2026-10-31 ~18:52Z (19:52 CET): options A (= GA,
   > recommended, D-667), B (= GB) and C (a manager PIN only above a per-café limit, which would be a GB-shaped
   > variant with a threshold). **Unanswered.** Both variants stay as written. The two detection records the
   > message describes (`xReportsInSession[]`, the standard-float deviation) are built **under every answer**
@@ -557,7 +567,7 @@ is never auto-closed.
 
 ### 6.8 Routes and UI — **[B] blocked** on U-A2c + U-A7, and on the S-1 route answer (§10.2 Q-S1-A)
 
-> **Amendment 2026-10-31 (D-724, ask id added D-732), status.** Q-S1-A was asked as message **7-A** (Telegram ask id **25**) on 2026-10-31 ~19:52Z (recommended A: all
+> **Amendment 2026-10-31 (D-724, ask id added D-732), status.** Q-S1-A was asked as message **7-A** (Telegram ask id **25**) on 2026-10-31 ~18:52Z (19:52 CET) (recommended A: all
 > drawer, X and Z routes plus the manager download, D-668). Unanswered. If the answer is A or B, 7-A's seven
 > binding conditions (`.planning/day-end-reporting/S1-ASKS.md`, "Binding conditions for PLAN") become the
 > reviewer's checklist beside AC-Z.50 and AC-Z.54.
@@ -786,17 +796,23 @@ S5-38 rather than given new numbers. The advisor-question owner numbers them.
 
 > **Amendment 2026-10-31 (D-724).** Both questions were prepared by the security-architect
 > (`.planning/day-end-reporting/S1-ASKS.md` on `security/s1-asks-items-6-7`) and sent to the human on 2026-10-31
-> ~19:52Z, 7-B first (previously given here as about 20:05Z, corrected by D-732; the record is `.planning/RUN.md` "Waiting on the human" table (`integrate/docs-5`, row 37)). Check C was answered without a third message: the download does **not** sit inside U-A6's
+> ~18:52Z (19:52 CET), 7-B first (previously given here as about 20:05Z, corrected by D-732; the record is `.planning/RUN.md` lines 34–37 ("Waiting on the human" table; merged by docs-5, merge-queue row 37)). Check C was answered without a third message: the download does **not** sit inside U-A6's
 > envelope, and it moved into 7-A (D-668, D-721).
 >
 > | Ask | Ask id (Telegram) | SPEC name | Sent | Recommended | Status | ACs that wait |
 > |---|---|---|---|---|---|---|
-> | **7-B** | 24 | Q-S1-B, grant | 2026-10-31 ~19:52Z | **A**: no grant, plus the two detection records (D-667) | asked, unanswered | AC-Z.47 (GA/GB stay variants) |
-> | **7-A** | 25 | Q-S1-A, routes + download | 2026-10-31 ~19:52Z | **A**: drawer, X and Z routes and the manager download on the till server (D-668) | asked, unanswered | AC-Z.48…51, AC-Z.54's route half |
+> | **7-B** | 24 | Q-S1-B, grant | 2026-10-31 ~18:52Z (19:52 CET) | **A**: no grant, plus the two detection records (D-667) | asked, unanswered | AC-Z.47 (GA/GB stay variants) |
+> | **7-A** | 25 | Q-S1-A, routes + download | 2026-10-31 ~18:52Z (19:52 CET) | **A**: drawer, X and Z routes and the manager download on the till server (D-668) | asked, unanswered | AC-Z.48…51, AC-Z.54's route half |
 > | Check C | — | — | answered by the team | download on the till server, inside 7-A | closed (D-668) | — |
 >
 > Item 6's 6-A (id 26) and 6-B (id 27) went in the same batch, after these. The S-5 questions in §10.1 (S5-34…S5-38, S5-32,
 > S5-11…S5-16) are unchanged and still open.
+>
+> **Re-check at PLAN (added 2026-10-31, D-735).** The amendment pass changed what these say, so the AC map must be
+> re-checked against them before the item-7 PLAN freezes: §2.1's two reported figures (D-719, D-720), AC-Z.20
+> (D-720), AC-Z.24 (D-719), AC-Z.28 (D-719), AC-Z.31 (D-722), AC-Z.37 (D-719, D-720), AC-Z.39 (D-719), AC-Z.46 read
+> (D-723), AC-Z.46-V2 formula (D-731) and its new falsifiers (4) and (5), AC-Z.51 (D-721), and AC-Z.54 (new,
+> D-722). AC-Z.33's open point (D-735) is settled at the same time.
 
 ### 10.3 The human (S-3)
 - DISCOVERY §5.1's closing-time test in 2 cafés, bundled with KR3.1/KR3.2. Run on a **disposable** dataset (§2.1).
@@ -823,5 +839,7 @@ D-720 standard float in till boot configuration, `standardFloatMinor` / `floatDe
 settings are machine-only (TM-F11) · D-723 R-4 / AC-Z.46 rewritten to research's D-652 rule and its two residuals ·
 D-724 S-1 status tables for both items.
 **Review fixes, 2026-10-31:** D-731 V2 expected cash counts each cash leg once, through the banked subset C\*
-(supersedes D-672's carried-in term) · D-732 ask ids 24–27 and the ~19:52Z send time, recorded in RUN.md · D-734
+(supersedes D-672's carried-in term) · D-732 ask ids 24–27 and the ~18:52Z (19:52 CET) send time, recorded in RUN.md · D-734
 nits (the §6.9 heading, AC-Z.54 in the in-process list).
+**Re-review fixes, 2026-10-31:** send time corrected to ~18:52Z (19:52 CET) · D-731's wording on outside-session
+legs · D-735 the AC-Z.33 double-report open point and the "Re-check at PLAN" list.
