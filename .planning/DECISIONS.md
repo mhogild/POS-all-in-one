@@ -6062,7 +6062,7 @@ It is written before the period closes (J-19).
 **Decided:** The checkout service refuses a cash tender with `DRAWER_NOT_OPEN` when the register has no open session. Card is unaffected. `generateZ` refuses `drawer-open` while a session is open. Sessions nest inside Z periods, and several sessions per period are allowed in-process (handover). X/Z carry `cashOutsideSessionsMinor`. SPEC AC-Z.31…33.
 **Because:** Cash taken outside any session is counted by no count, so a shortfall there would never reach KR2.2(a). That is the exact blind spot the instrument exists to close. Refusing a Z over an uncounted drawer keeps every Z's cash reconciled. The outside-sessions figure makes legacy or in-process exceptions visible instead of silent.
 **Alternative not taken:** (a) Selling cash without a session. That leaves an unmeasured hole. (b) Refusing all sales without a session. That blocks card trade for no cash-control reason.
-**Reversal cost:** cheap (one check in the checkout service). It touches lane checkout's module, which is named as an integration risk.
+**Reversal cost:** low in code (one check), but it **changes shipped till behaviour** (a new precondition on item 4's finalise and a new till-API error code), so it is sequenced behind `requireDrawerSession` (D-670). *(Corrected 2026-10-31 at the spec review's H-1; was "cheap".)*
 **Confidence:** medium-high.
 
 ## D-628 · Drawer sessions and X/Z periods are bounded by the register's `nr`, never by a clock; the expected-cash formula is fixed
@@ -6075,7 +6075,7 @@ It is written before the period closes (J-19).
 
 ## D-629 · Grand totals are carried forward from the previous Z and cross-checked against a full recomputation; Z numbers are contiguous per register and checked
 **Date:** 2026-10-31 · **Phase:** spec (item 7) · **Would once have been:** a human gate
-**Decided:** `grandTotals(n) = grandTotals(n−1) + period`. Every Z recomputes from the whole journal and refuses `grand-total-disagrees-with-journal` on a mismatch. `verifyZSequence` reports `z-number-gap` / `z-period-gap`. SPEC AC-Z.38, AC-Z.40.
+**Decided:** `grandTotals(n) = grandTotals(n−1) + period`. Every Z recomputes from the whole journal. A mismatch is recorded in the payload (`grandTotalCheck`) and reported by `verifyZSequence` as `grand-total-mismatch`; it does **not** refuse the Z. *(Corrected 2026-10-31 at the spec review's M-1: a refusal had no exit and contradicted "the Z must be issuable".)* `verifyZSequence` reports `z-number-gap` / `z-period-gap`. SPEC AC-Z.38, AC-Z.40.
 **Because:** Journal events are unsigned (AUTH-DESIGN §5). On a PGlite till a deleted Z would otherwise leave no trace. Carry-forward plus contiguity turns that into a detectable break, at the cost of one extra aggregate per Z.
 **Alternative not taken:** Recomputing only (no carry), which detects nothing, or carrying only (no cross-check), which trusts the previous payload blindly.
 **Reversal cost:** cheap.
@@ -6091,7 +6091,7 @@ It is written before the period closes (J-19).
 
 ## D-631 · Z versus open orders: V1 (refuse) is the build default; V2 (list parked orders and roll them forward) is specified and chosen when item 6's SPEC fix lands
 **Date:** 2026-10-31 · **Phase:** spec (item 7) · **Would once have been:** a human gate
-**Decided:** AC-Z.46-V1 (D-606 as written) refuses a Z while any order is open on the register. AC-Z.46-V2 (item 6's proposal, item-6 SPEC review H-3) refuses only for an active, un-parked order, lists parked orders from `listOpenOrders` in `openOrders`, rolls them into the next period, and adds their taken cash legs to expected cash. `openOrders` is in payload v1 under both, so a switch needs no payload version. S5-32 is the advisor question for both. Source: coordinator's cross-item note, 2026-10-31.
+**Decided:** *(Updated 2026-10-31 at the spec review's N-2: item 6's SPEC fix has landed at `spec/open-tabs` @ `1b81d24`; the V1 → V2 choice is now logged at item 6's PLAN/build. V2's active-order rule is D-673, its expected cash D-672.)* AC-Z.46-V1 (D-606 as written) refuses a Z while any order is open on the register. AC-Z.46-V2 (item 6's proposal, item-6 SPEC review H-3) refuses only for an active, un-parked order, lists parked orders from `listOpenOrders` in `openOrders`, rolls them into the next period, and adds their taken cash legs to expected cash. `openOrders` is in payload v1 under both, so a switch needs no payload version. S5-32 is the advisor question for both. Source: coordinator's cross-item note, 2026-10-31.
 **Because:** Item 7 builds first (D-591), and under item 4 there is only one in-memory order (D-411), so V1 is correct today. Under item 6, V1 would let a pay-later order with a taken leg block a register's Z indefinitely.
 **Alternative not taken:** Building V2 now. It depends on `listOpenOrders` and item 6's parked state, neither of which exists.
 **Reversal cost:** cheap (one refusal rule plus the expected-cash term).
@@ -6120,3 +6120,35 @@ It is written before the period closes (J-19).
 **Alternative not taken:** Adding a copy event in item 7. That is a new event type, a receipt-marking question (S-5) and a checkout change, outside the narrowed scope (D-600).
 **Reversal cost:** cheap.
 **Confidence:** high that it is a gap. Medium that it belongs outside item 7.
+
+## D-670 · AC-Z.31 (no cash without a drawer) is a contract-level change to item 4's finalise path and the till API; it ships behind `requireDrawerSession`, off until the till can open a drawer
+**Date:** 2026-10-31 · **Phase:** spec (item 7, review fix H-1) · **Would once have been:** a human gate
+**Decided:** A per-register `requireDrawerSession` setting, **default off**. With it on, a cash tender (item 4's finalise, and item 6's cash `sale.tender_taken` leg) is refused `DRAWER_NOT_OPEN` when no drawer session is open. It may default to on only in the same integration as, or after, a till way to open the drawer (AC-Z.48's open step). The CONTRACT and till-API version bumps stay unnumbered until the driver assigns them. Research picks the storage; till-server configuration (no migration) is preferred. With the setting off, cash outside sessions shows on X/Z as `cashOutsideSessionsMinor`.
+**Because:** `POST /api/order/finalise` is live on the till's local server (`apps/till/server/routes.ts:97`), while every till route that could open a drawer is blocked on U-A2c, U-A7 and the S-1 answer. Merged unconditionally, AC-Z.31 would refuse every cash sale on the shipped till.
+**Alternative not taken:** (a) Holding AC-Z.31 out of the in-process build entirely. That loses the tested rule. (b) Merging it on. That breaks cash.
+**Reversal cost:** low (a setting and one check). The till-API code set gains one value permanently.
+**Confidence:** high.
+
+## D-671 · Every count attempt is journalled in `drawer.closed.countAttempts[]`; the first-count variance is reported beside KR2.2(a)
+**Date:** 2026-10-31 · **Phase:** spec (item 7, review fix H-2) · **Would once have been:** a human gate
+**Decided:** Re-counting before confirming stays allowed (at most 20 attempts). Every `submitCount` is kept in order as `{ countedMinor, denominations | null, varianceMinor }` in payload v1, and the last one is the confirmed one. §2.1 reports Σ |first-count variance| and the number of closes whose confirmed count differs from the first, beside `unexplainedVarianceMinor`.
+**Because:** `submitCount` returns the expected figure, so an unrecorded re-count lets a closer re-enter it and confirm a variance of 0. That is discovery's rejected option D, and it would make KR2.2(a) read 0 with no trace. Payload v1 is permanent, so it has to be decided now.
+**Alternative not taken:** (a) Forbidding re-counts, which punishes honest miscounts. (b) Recording only `firstCountedMinor`, which loses the intermediate attempts.
+**Reversal cost:** medium once real closes exist (v1 field); cheap before.
+**Confidence:** high.
+
+## D-672 · Under V2, expected cash places taken cash legs by open/close snapshots, not by time or `nr`
+**Date:** 2026-10-31 · **Phase:** spec (item 7, review fix H-3) · **Would once have been:** a human gate
+**Decided:** `drawer.opened.carriedInCashLegs[]` and `drawer.closed.heldCashLegs[]` snapshot the cash legs on open orders (leg event id, amount). Expected = AC-Z.25 + Σ held legs not carried in − Σ carried-in legs whose sale was finalised in the session's `nr` range. Both lists are in payload v1, empty under item 4 and V1. Item 6 must expose leg ids and the payment row each becomes (mirrored in item 6's §9 by the driver).
+**Because:** Taken legs have no `nr`. Without the subtraction, a leg carried across a banked close is counted twice, once as held and once as the finalised payment row, which gives a phantom surplus in the later session. Snapshots avoid any time ordering (CONTRACT §3.3).
+**Alternative not taken:** Placing legs by `occurred_at` between the drawer events (clock ordering, which §3.3 forbids for grouping), or ignoring held legs (a phantom surplus in the session where the leg is taken).
+**Reversal cost:** cheap before V2 is built.
+**Confidence:** medium-high. It depends on item 6 exposing the leg → payment link.
+
+## D-673 · Under V2, a Z refuses only an active, un-parked order with open lines, and never parks it itself; item 6's AC-28 "Listed" variant mirrors this
+**Date:** 2026-10-31 · **Phase:** spec (item 7, review fix M-2) · **Would once have been:** a human gate
+**Decided:** The Z's open-orders read is a DB-level function `(db, companyId, cashRegisterId)` over the journal, not a checkout-service call (item 6 S-T1, `research/open-tabs` @ `83e4d47`). The item-4 interim's ghost-order risk after a restart is spike R-4. V1 is acceptable only while item 6 is not built; item 6 may not ship long-lived open orders under V1 without V2 or AC-19's gated exit (hand-off via the driver). `active-order` refusal with "Parkér eller afslut den aktive ordre før dagsafslutning." Parked and pay-later orders are listed (count, Σ open value, Σ taken legs) and roll forward. S5-32 carries item 6's extended question and its interim default verbatim. V1's refusal names the open orders' labels once item 6's labels exist.
+**Because:** A statutory report that writes `sale.parked` on the closer's behalf would mutate order state as a side effect of reporting. Parking is one tap (item 6 AC-5). An active order mid-entry has no defined day, and refusing it costs the closer one tap.
+**Alternative not taken:** The Z auto-parks the active order (item 6's "does not refuse", read literally). It is one fewer tap, but the reporting path writes an order event.
+**Reversal cost:** cheap.
+**Confidence:** medium-high.
