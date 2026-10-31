@@ -14,7 +14,7 @@ on one sale, by amount or evenly N ways. Split by item into separate sales. **Sp
   ratio ≤ 1.0 against their own till.
 - **DoD instrument, named in the SUMMARY:** the *re-ring signature* journal query, which counts `sale.discontinued`
   followed within 120 s by subset-line sales on the same register. Predicted → 0 on split orders.
-- Binary: PROJECT §7.1.1 passes on the rendered till in a real browser (D-388).
+- Binary: PROJECT §7, criterion 1 passes on the rendered till in a real browser (D-388).
 - **Value is accepted, not retired.** Say so in DoR item 2 (D-585).
 
 ## Constraints the SPEC must carry
@@ -25,7 +25,7 @@ on one sale, by amount or evenly N ways. Split by item into separate sales. **Sp
 3. **Even split = one sale, N tenders. Split by item = N sales** (D-589). No fractional quantities.
 4. **Per-part sale ids**, idempotent per part. D-412 currently mints one per order.
 5. **Attribution comes from `OperatorContext`, never process config.** Line events carry the adding operator. Each
-   payment carries the operator who took it. The finaliser signs (S5-32 default).
+   payment carries the operator who took it. The finaliser signs (S5-33 default).
 6. Item 4's rules still hold: no confirm modal, no preselected tender, a locked state per paid part, no card data,
    no manual-card reference (D-a10…D-a12, D-404).
 7. **D-107 still binds.** Fixing a paid part means `recordCorrection`, which gets no route until U-A4 merges and
@@ -33,14 +33,16 @@ on one sale, by amount or evenly N ways. Split by item into separate sales. **Sp
 
 ## Out of scope (D-590)
 Cross-register tabs · move, merge or transfer between tabs · floor plan / table plan · seat-level splits · printed
-pro forma bill (S5-29) · tips (`raise`) · discounts · credit/invoice tabs · per-payer printed receipts (item 12) ·
+pro forma bill (S5-30) · tips (`raise`) · discounts · credit/invoice tabs · per-payer printed receipts (item 12) ·
 offline (item 13).
+
+**SAF-T gaps routed to item 6** (SAFT-SUFFICIENCY §2): row 15 `refID` and row 29 `receiptProformaNum`. Both stay GAPs unless the SPEC uses `refID` to carry the fixed label (D-588). The pro forma is dropped (S5-30), so row 29 is re-routed at the item-6 checkpoint.
 
 ## Open stops (the work around them continues)
 - **S-1 (D-592):** which open-order actions need a manager `AuthorityGrant`. Recommendation: removing or reducing a
   line not added in the current operator session → a new gated action. `security-architect` prepares the one
   yes/no **before PLAN freezes**.
-- **S-5:** S5-27…S5-32 (DISCOVERY §6), each with an interim default to build to. Inherited: item 4's Q2 (rounding)
+- **S-5:** S5-28…S5-33 (DISCOVERY §6), each with an interim default to build to. Inherited: item 4's Q2 (rounding)
   and Q4 (edits).
 - **S-3:** the value tally and the 15-minute usability block (DISCOVERY §4.1–§4.2) are the human's to run.
 
