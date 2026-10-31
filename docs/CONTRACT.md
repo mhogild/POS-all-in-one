@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.21.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.22.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -457,6 +457,33 @@ services, safe on a held context: it throws `not-an-operator-context` (look-alik
 `session-ended` (ended, or past its idle deadline on the registry clock — then ended there and its `idle` sign-out
 queued) or `context-mismatch` (company or register differs from the expected); it does not refresh the idle clock;
 `empId` is the employee row's at sign-in, never the client's; `src/core` keeps plain ids (D-477). No route, IPC, UI or CLI: `signIn` stays unexposed until the §2.2 throttle lands (D-499 h).
+
+**Changed in 1.22.0** (item 13 groundwork, lane `saft` unit U-O1a — structural sync-ingest pre-check; version assigned at integration, LANES R-2;
+decision D-330, D-523). **No migration.** The lane drafted this paragraph under "1.17.0+", which had already shipped; it is
+moved here rather than edited into a released section. It adds the `src/sync` module only.
+
+**U-O1a** (no migration, no route, no caller, no UI; `.planning/offline-numbering/PLAN.md` § "U-O1a acceptance criteria", RA-13, RA-14; D-330).
+**New public module `src/sync`** (`src/sync/verify-batch.ts`): `verifySyncBatch(db: Db, batch: SyncBatch):
+Promise<SyncBatchAccepted>`, `SyncBatch` (`{ companyId, events: readonly JournalEventRow[] }` — exactly what
+`replayEvents` consumes; no new wire format), `SyncBatchAccepted`, `SyncRefusalCode`, `SyncRefusalSubject` and
+`SyncBatchRefusedError` (thrown; `code`, `subject: { cashRegisterId, nr }` — no personal data).
+- A read-only pre-check (SELECTs only) run **before** `replayEvents`, never instead of it. It refuses the whole
+  batch with `SYNC_NR_TAKEN` / `SYNC_ALREADY_APPLIED`, `SYNC_NOT_ON_TIP`, `SYNC_CHAIN_BROKEN`,
+  `SYNC_NR_NOT_INCREASING` or `SYNC_CORRECTION_BELOW_ORIGINAL`, checked in that order. Sync is in order per
+  register: an orphan is refused. Only the register's single open chain segment may be extended, and `nr` must
+  exceed the register's highest `nr` on the server across all its segments.
+- `SYNC_ALREADY_APPLIED`: the whole batch is already applied — every event, transaction or not, is on the
+  server and identical there in every stored column but `recorded_at` (the server's own stamp): `company_id`,
+  `location_id`, `cash_register_id`, `employee_id`, `event_type`, `occurred_at`, `payload` (jsonb equality),
+  `schema_version`, `saft_predefined_basic_id`, `saft_event_type`;
+  each transaction under its own `nr` with an identical `event_id` and signature; safe to treat as an
+  acknowledgement. Still thrown. A partial overlap (some applied, some new), an altered event, and any other
+  collision are `SYNC_NR_TAKEN`: the till re-sends from the server's tip.
+- **⚠️ It verifies no signature** and trusts no certificate: that is U-O1b, waiting on B-saft-5 (S-1/S-2).
+- Known gaps, left to U-O1b / replay: on the no-overlap path, non-transaction events already on the server with altered content are not checked, and a batch with zero transaction events returns ok without a check.
+- Reads payload version 1 and 2 (`assertTransactionPayload`), exactly what `replayEvents` accepts (D-523).
+- Not atomic with the replay that follows: **a future caller must run it inside the same database
+  transaction as the replay** (TOCTOU). Nothing calls it today.
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·

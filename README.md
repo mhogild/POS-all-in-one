@@ -3,9 +3,9 @@
 An all-in-one point-of-sale product (working title) for Danish cafés and small restaurants — and,
 by the founder's intent, small local retail (D-89) — in early construction.
 
-**Current state (2026-09-30): the event core is built.** Roadmap item **2b** closed with every
-phase-verification check passing. The repository now holds a **TypeScript library** — no API, no
-client and no UI yet — that records a sale the way Danish rules require:
+**Event core (built 2026-09-30; the catalogue, checkout and a local till UI/server were added afterwards — see "Built since" below).** Roadmap item **2b** closed with every
+phase-verification check passing. At that date the repository held a **TypeScript library** — no API, no
+client and no UI — that records a sale the way Danish rules require:
 
 - an **append-only journal** with client-generated IDs;
 - a **consecutive number per CVR**, gap-free across registers;
@@ -22,9 +22,16 @@ Milestone 1 exits). **Postgres (CI today; any future server deployment):** the a
 SAF-T export file** can be produced (roadmap item 16); only a **development certificate** has ever
 signed anything; and nothing may expose refunds to a caller until staff authority (item 5) exists.
 
-**Next:** item 4 (checkout). The checkout UI prototype (`apps/checkout-proto`) and item 3, menu & catalogue
-(`apps/catalogue-admin` — `npm run admin`, 127.0.0.1 only, in-memory data, no login until item 5), are built.
-See `ROADMAP.md` → "▶ You are here" and `.planning/menu-catalogue/SUMMARY.md`.
+**Built since (2026-10-31):** item 3, menu & catalogue (`apps/catalogue-admin` — `npm run admin`, 127.0.0.1 only,
+in-memory data, no login until item 5) and **item 4, order entry & checkout — closed for build**: `src/checkout/`
+(pricing, payment port with cash and manual card, order session, finalise/next/receipt, signer adapter) and a Danish
+till in `apps/till/` (React web UI in `apps/till/web`, a local server in `apps/till/server`, **127.0.0.1 only,
+unauthenticated until item 5, in-memory dev data and an ephemeral dev signing key, never deployed**). A sale can be rung,
+paid in cash or by a manually-confirmed card (no card data is ever entered), finalised, signed and shown as a receipt.
+Stated plainly: **nothing here was proven on Postgres 17** (CI billing outage, D-224), the real-browser smoke was partial,
+no person has used it, and it is not ready to sell to a café — see `.planning/checkout/SUMMARY.md`. The checkout UI
+prototype (`apps/checkout-proto`) is a separate, retained record.
+**Next:** item 5 (staff PIN & authority) is in build; then item 6 (tabs and splits). See `ROADMAP.md` → "▶ You are here".
 
 ⚠️ **One question travels to launch and is the human's:** whether **bogføringsloven § 19**'s
 pre-market notification duty for suppliers of digital bookkeeping systems reaches a POS (U15). It is
@@ -118,7 +125,7 @@ not add a test that only makes sense on one of them.
 ### Layout
 
 ```
-db/migrations/     plain numbered .sql — 0001_event_core, 0002_saft_and_replay_corrections (P-D9)
+db/migrations/     plain numbered .sql — 0001…0011 (event core … 0011 transaction_line art group + ppu)
 db/migrate.ts      the runner: applies once, checksums, refuses an edited migration
 src/contract/      the frozen contract in TypeScript — types and interop constants (CONTRACT_VERSION)
 src/db/            the Db port and its two drivers (PGlite, Postgres)
@@ -129,6 +136,11 @@ src/format/        the canonical 11-field signed string
 src/signing/       signing port, dev-key driver, key store (public half only), chain walker
 src/journal/       append-only runtime guard and the journal repository (append + read)
 src/receipt/       deterministic receipt renderer and the rendered-receipt store
+src/catalogue/     menu & catalogue services and the read-only till view (item 3)
+src/checkout/      in-process checkout: pricing, payment port, order session, finalise, signer (item 4)
+src/staff/         employees, PIN hashing and verification, operator sessions (item 5, in build)
+apps/till/         the till: web/ (React UI), server/ (127.0.0.1 HTTP, dev boot), shared/ (DTO contract)
+apps/catalogue-admin/  owner UI for the catalogue (127.0.0.1, unauthenticated until item 5)
 tools/lint/        no-journal-mutation — `npm run lint:append-only`, also in CI
 tools/authority/   vendored Skattestyrelsen assets — pinned documents, validation scripts, sample
                    export; URLs, read dates and checksums in its README and SHA256SUMS

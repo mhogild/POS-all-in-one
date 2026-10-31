@@ -3,6 +3,7 @@
 **Lane:** item 5, staff & authority · **Branch:** `lane/staff` · **D-range:** D-450…D-499 (exhausted) · **second range D-500…D-549** (used through D-510) · **main last merged:** `66f48b5`
 
 ## Now — resume here after restart
+- **2026-10-31 (driver, integrate/docs-2):** next units are planned in `.planning/staff-authority/PLAN-AUTH-UNITS.md` (U-A2c → U-A6 / U-A7a → U-A7b → U-A7c; U-A7d NOT READY; security-architect §8 amendments binding, D-595…D-599). U-A2c is in build on `lane/staff-ua2c` with decision ids **D-535…D-539** (D-555); the lane keeps D-540…D-549. The numbered notes below are older.
 1. ~~S-U2~~ READY (below). Old note: **S-U2** (sale attribution, `lane/staff-u2`) — built by its coder at `247d6b2` (full suite green there). The
    lane lead merged `origin/main` `d24d289` and split its contract change into its own **"Changed in 1.16.0"**
    entry (`CONTRACT_VERSION = '1.16.0'`); typecheck clean after the merge; pushed head **`f70fcb0`**. **The full suite after the
