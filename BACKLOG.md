@@ -153,6 +153,7 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - [x] Record gap: D-437 and the lane's own D-438 are only on `origin/lane/checkout` (D-561). D-437/D-438 closed at row 32 (D-437 appended; the lane's D-438 is D-554); the lane planning branch and D-439/D-440 (→ D-556/D-557) closed at row 34.
 - [ ] `docs/security/THREAT-MODEL.md` TM-F5 still says `main` has no D-437; resolved by the docs-1 append (RUN row 32) — security-architect updates it at the next threat-model pass.
 - [ ] `apps/till/web/src/ui/Till.tsx` (`finalise`, FINALISE_REFUSED) follows D-557, D-434 (B) says otherwise — decide at item 6/7.
+- [ ] Memory-gate scripts: parse locale decimals (the D-554 ~13 h stall was Windows' "3,02" GB read as an integer, so ≥ 4 GB was demanded) or use `FreePhysicalMemory` in KB — source: lane SUMMARY draft `5928bf2` §6 (superseded at row 34).
 
 **Owed to other items**
 - Item 10: terminal port idempotent on `saleEventId` (D-434 (C)).
