@@ -75,7 +75,7 @@
  *    registers inside the batch, master data missing, receipt mismatch, a correction whose original is
  *    nowhere). It
  *    runs **before** replay, never **instead of** it. A malformed payload throws the payload validator's own
- *    error (`assertTransactionPayloadV1`), as replay would.
+ *    error (`assertTransactionPayload`), as replay would.
  *  - It is not atomic with the replay that follows: it reads, returns, and `replayEvents` opens its own
  *    transaction. A concurrent writer in between is still refused by the journal's unique constraints, but
  *    under a constraint name rather than one of these codes. **A future caller must run this verification
@@ -85,7 +85,7 @@
  *  - Its refusal carries the cash register id and `nr` only — no employee, amount, line or event content.
  */
 import type { Db } from '../db/port';
-import { assertTransactionPayloadV1, type TransactionPayloadV1 } from '../core/events';
+import { assertTransactionPayload, type TransactionPayload } from '../core/events';
 import { TRANSACTION_BEARING_EVENT_TYPES } from '../core/replay';
 import type { JournalEventRow } from '../journal/repository';
 import { compareNr } from '../receipt/render';
@@ -149,7 +149,7 @@ export interface SyncBatchAccepted {
 interface BatchLink {
   readonly eventId: string;
   readonly cashRegisterId: string | null;
-  readonly payload: TransactionPayloadV1;
+  readonly payload: TransactionPayload;
 }
 
 const subjectOf = (link: BatchLink): SyncRefusalSubject => ({
@@ -170,7 +170,7 @@ function readLinks(events: readonly JournalEventRow[]): BatchLink[] {
     links.push({
       eventId: event.event_id,
       cashRegisterId: event.cash_register_id,
-      payload: assertTransactionPayloadV1(event.payload, `event ${event.event_id} payload`),
+      payload: assertTransactionPayload(event.payload, `event ${event.event_id} payload`),
     });
   }
   return links;
