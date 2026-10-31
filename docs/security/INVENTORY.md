@@ -63,7 +63,7 @@ Re-read against the code and the grants at every checkpoint; a drifted or missin
 |---|---|---|---|---|
 | Per-register trusted-certificate pin | decides which offline uploads are accepted for one register | manager-approved (`AuthorityAction` to be added), journalled registration; **never** the sync path, never a plain `pos_app` INSERT reachable from sync | a dishonest manager pins a key they control (journalled, owner-visible) | U-O1b design (tech-lead + security-architect) |
 
-## 7. PROPOSED rows — items 6 and 7 (pending the human's S-1 answers, ask ids TBD; 2026-10-31)
+## 7. PROPOSED rows — items 6 and 7 (pending the human's S-1 answers; sent 2026-10-31 as Telegram ids 24 = 7-B, 25 = 7-A, 26 = 6-A, 27 = 6-B)
 
 Nothing here is built. Each row becomes real only on the answer named, and moves into §2/§4 then. Asks:
 `.planning/open-tabs-split-bills/S1-ASK.md` (6-A, 6-B), `.planning/day-end-reporting/S1-ASKS.md` (7-B, 7-A).

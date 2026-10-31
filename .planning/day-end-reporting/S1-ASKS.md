@@ -1,7 +1,7 @@
 # Item 7 (day-end) — S-1 asks prepared for the human
 
 **Prepared:** 2026-10-31 by security-architect · **Source SPEC:** `spec/day-end` @ `5ff1590` (§6.7, §6.8, §6.9, §10.2)
-· **Decisions:** D-667, D-668, D-669 · **Ask ids:** TBD (the driver assigns them when sending) · **Not sent by me.**
+· **Decisions:** D-667, D-668, D-669 · **Ask ids:** 24 = 7-B, 25 = 7-A (sent by the driver over Telegram 2026-10-31 ~19:52Z; filled in at docs-5) · **Not sent by me.**
 
 **Naming.** This file keeps the SPEC's names: **Q-S1-A = routes**, **Q-S1-B = the grant for variance/Z**. (The
 driver's brief had them the other way round.) In this file they are messages **7-B** (grant) and **7-A** (routes).

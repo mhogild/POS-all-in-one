@@ -119,7 +119,7 @@ what open question B-saft-5 needs (offline till → sync server signature trust)
 
 ## 9. PROPOSED — items 6 and 7 (2026-10-31, security-architect; D-665…D-669)
 
-**Status of everything in this section: proposed, pending the human's S-1 answers, ask ids TBD.** The asks are
+**Status of everything in this section: proposed, pending the human's S-1 answers; asks sent 2026-10-31 ~19:52Z over Telegram as ids 24 (7-B), 25 (7-A), 26 (6-A), 27 (6-B).** The asks are
 prepared in `.planning/open-tabs-split-bills/S1-ASK.md` (messages 6-A, 6-B) and
 `.planning/day-end-reporting/S1-ASKS.md` (7-B, 7-A). Nothing above §9 is changed. No residual accepted in §6 is
 rewritten. When an answer arrives, the row moves into §5/§6 with its `D-<n>`, and the "pending" marker goes.
@@ -152,9 +152,9 @@ code is built.
 
 | ID | Risk | Would be accepted by | Until |
 |---|---|---|---|
-| R-9 | A barista can remove their own unparked lines (or clear an all-own order) without approval; detection only | 6-A answer A (ask id TBD) | B or a per-company "gate own lines" setting |
-| R-10 | A closer's variance reason is not confirmed by a second person at the time; skims leaving variance 0 are detection-only under every option | 7-B answer A (ask id TBD) | a later per-company setting (B/C), or an owner report |
-| R-11 | A manager (incl. a lone self-approving one) can turn an unrecorded payment into an approved "unpaid" remainder; detection via the Z's unpaid totals | 6-B answer A (ask id TBD) | — |
+| R-9 | A barista can remove their own unparked lines (or clear an all-own order) without approval; detection only | 6-A answer A (ask id 26) | B or a per-company "gate own lines" setting |
+| R-10 | A closer's variance reason is not confirmed by a second person at the time; skims leaving variance 0 are detection-only under every option | 7-B answer A (ask id 24) | a later per-company setting (B/C), or an owner report |
+| R-11 | A manager (incl. a lone self-approving one) can turn an unrecorded payment into an approved "unpaid" remainder; detection via the Z's unpaid totals | 6-B answer A (ask id 27) | — |
 
 ### 9.4 Findings from this pass (SPEC vs threat model)
 
