@@ -5950,3 +5950,77 @@ the D-464 guard, `FOR UPDATE` concurrency).
 **Because:** the autonomous skill says a missing precondition is reported once and the run proceeds in the mode it has; the team never edits PROJECT.md's pre-authorisations itself.
 **Alternative not taken:** stop until the human fills it in — a stall for a section that only widens what we may do.
 **Reversal cost:** none. **Confidence:** high.
+
+## D-585 · Item 6 discovery verdict: PIVOTED. The re-framed opportunity, "an order at the counter that is not paid in one go" (option C), proceeds to spec with value accepted, not retired
+**Date:** 2026-10-31 · **Phase:** discovery (item 6, product-manager) · **Would once have been:** a human gate (discovery verdict)
+**Decided:** Item 6 is re-framed from table-service tabs to the counter persona's moments: pay separately, park while the queue moves, add over time. Option C goes to spec: durable, journal-projected open orders with fixed labels; park and resume across operators; split tender on one sale; split by item into separate sales (the cut-line). Value risk is **accepted, not retired**, owned by product-manager. Usability is open (product-designer), feasibility partly retired (tech-lead), viability open on compliance with the business model unretired. `.planning/open-tabs-split-bills/DISCOVERY.md` §7.
+**Because:** No user evidence exists for or against (no participant sessions, no KR3 conversations, prototype excluded tabs). PROJECT §7.1.1 is a signed exit criterion. The code shows our till can only split or park by clear-and-re-ring (one in-memory order per register, D-411), and that leaves `sale.discontinued` trails that look like skimming. Same reasoning as D-400: the minimum is a precondition of a credible café day.
+**Alternative not taken:** Kill / defer to after M1 (option A). That breaks PROJECT §7.1.1, a `/new-project` change, on no evidence either way. Validating as written (option D) optimises for a persona STRATEGY §4 deliberately does not serve.
+**Reversal cost:** cheap now (documents only). After build: the units already built.
+**Confidence:** medium on the re-framing, **low on value**. The §4.1 observation tally would change our mind.
+
+## D-586 · Item 6 traces to O1 via KR1.1/KR1.2 on three new scripted orders (S1–S3) plus the PROJECT §7.1.1 gate; a learning KR3.3 is proposed, not adopted
+**Date:** 2026-10-31 · **Phase:** discovery (item 6) · **Would once have been:** a human gate (strategy trace)
+**Decided:** No STRATEGY KR moves directly. The trace is KR1.2 (≤ 5 % discrepancy, zero wrong-amount or wrong-tender parts) and KR1.1 (ratio ≤ 1.0) applied to S1 split-by-item, S2 even split cash + card, and S3 park/resume, which are added to the SESSION-KIT script. The DoD instrument is the journal "re-ring signature" query, predicted → 0. Proposed for STRATEGY's next revision: **KR3.3**, the share of counter orders paid in parts, parked, or paid later, from the KR1.1 stopwatch observation. STRATEGY.md is not edited here.
+**Because:** Inventing a tab-share target would be fabrication (STRATEGY §0). Borrowing existing KRs with the script extended is the most honest trace available, and the artifact calls it weak evidence.
+**Alternative not taken:** Declare "maps to no KR → stop" (skill §1). The strategy itself routes item 6 to evidence-gating, not to a stop, and the exit criterion stands.
+**Reversal cost:** cheap. **Confidence:** medium.
+
+## D-587 · Open orders must be recoverable from the journal alone (C3). Line updates, removals, park and resume get journalled for open orders, which partly reverses D-406
+**Date:** 2026-10-31 · **Phase:** discovery (item 6) · **Would once have been:** a human gate (expensive-to-reverse model choice)
+**Decided:** The item 6 SPEC requires that every open order is a projection of journal events. That means journalling what D-406 left unjournalled (line updates and removals), plus park and resume. The mechanism (event shapes, how many types) is tech-lead's at research. Expect a migration, contract bump, grants and `PRIVILEGE_MATRIX` entries.
+**Because:** PROJECT C3 (binding) says "totals, tabs and reports are projections derived from that event stream". A tab open for hours must survive a restart, and today the order is lost (D-411). A mutable side table holding removals the journal lacks would hold richer data outside the journal than inside (J-16). Journalling more is the conservative direction on S-5 Q4/S5-30.
+**Alternative not taken:** A mutable `open_order` table. Simpler, but it breaks C3 and runs into J-16.
+**Reversal cost:** one migration plus a contract version, once built. Event types are permanent.
+**Confidence:** medium-high on the requirement, medium on the J-16 reading (we apply the recorded row, we do not read the statute).
+
+## D-588 · Open orders carry fixed labels only (numbers or preset tokens) in Milestone 1. No free-text names
+**Date:** 2026-10-31 · **Phase:** discovery (item 6) · **Would once have been:** a human gate (PII / S-3-adjacent)
+**Decided:** No free-text tab name or customer name field. Labels are system numbers or a preset list. PROJECT §4's "tabs are named, not drawn" is satisfied by a fixed label.
+**Because:** Under J-16, a stored name would also go into the signed, immutable journal kept for 5 years. That is customer PII the café cannot erase (S-3/GDPR territory). Avoiding it costs one usability compromise, which the §4.2 test checks.
+**Alternative not taken:** Free-text names held outside the journal (J-16 conflict), or inside it (PII forever).
+**Reversal cost:** cheap to add later, once a GDPR reading exists. Impossible to remove once written.
+**Confidence:** high.
+
+## D-589 · Even split = one sale with N tenders and one receipt. Split by item = N separate sales. No fractional-quantity splits
+**Date:** 2026-10-31 · **Phase:** discovery (item 6) · **Would once have been:** a human gate (scope and model)
+**Decided:** An even or by-amount split is one `finaliseSale` with N payment rows. Split by item partitions the order's lines into parts, each finalised as its own sale with its own `nr` and receipt.
+**Because:** The core already accepts N payments (CONTRACT §7.8; per-payment `empId`, §4.3). One sale is exact to the øre. Fractional `qnt` would round VAT once per line on thirds and print nonsense receipts. Interim default pending S5-28 (per-payer receipts).
+**Alternative not taken:** Option F, N sales with fractional quantities.
+**Reversal cost:** medium if S5-28 requires per-payer receipts: the even-split flow changes, not the core.
+**Confidence:** medium.
+
+## D-590 · Item 6 out of scope: cross-register tabs, move/merge/transfer, floor plan, seat splits, printed pro forma, tips, discounts, credit tabs, per-payer printed receipts, offline
+**Date:** 2026-10-31 · **Phase:** discovery (item 6) · **Would once have been:** a human gate (scope)
+**Decided:** As listed. Each is recorded with its reason in DISCOVERY §3 (option D/E) and HANDOFF.
+**Because:** Table-service is not the M1 persona (STRATEGY §4). Cross-register tabs cross per-register chains and run into item 13's single-register-first decision (D-235). A pro forma (S5-29), tips (`raise`) and credit (`invoiceID`) are S-5 or unscheduled SAF-T gaps. Printing is item 12.
+**Alternative not taken:** Option D, full table-service tabs.
+**Reversal cost:** cheap (each is additive later). **Confidence:** high.
+
+## D-591 · Sequencing at the item-5 boundary (D-88's deferred §10.10): item 6 spec now; item 6 build after item 7's build and after U-A4/U-A5/U-A7 are on `main`
+**Date:** 2026-10-31 · **Phase:** discovery (item 6) · **Would once have been:** a human gate (sequencing)
+**Decided:** D-88 deferred the item 7 / item 6 order to this boundary "once there is evidence on how many orders are tabs". No such evidence exists. Item 7 is statutory (§ 64 nr. 5–6) and needed for any legal day. Item 6's value is unretired. So item 7's build goes first. Item 6's spec proceeds now (doc-only). Its foundation unit (journal-projected open orders) depends only on item 4 and may start if a slot is free. The driver applies this to the run order.
+**Because:** STRATEGY §8's argument still holds and nothing has weakened it. Both items depend only on 4 and 5, so the swap is free. Item 8 still follows item 6.
+**Alternative not taken:** Build item 6 next. That spends build on the least-evidenced item ahead of a statutory one.
+**Reversal cost:** cheap. **Confidence:** medium. A tally showing frequent splits would justify running item 6 in parallel with item 7.
+
+## D-592 · Which open-order actions need a manager AuthorityGrant is routed to S-1, prepared by security-architect before item 6's PLAN freezes; a recommendation is recorded, nothing is decided
+**Date:** 2026-10-31 · **Phase:** discovery (item 6) · **Would once have been:** a human gate (and it still is: S-1, permission model)
+**Decided:** Not decided by the team. Recommendation on record: splitting and paying need no grant (they preserve value and are journalled). Removing or reducing a line **not added in the current operator session** needs a new gated action (working name `order.line_void`), extending AUTH-DESIGN §4.1's enum. No open-order route ships before the human's answer. Work that does not depend on it continues.
+**Because:** Removing a served line from a colleague's tab is the classic till theft, and choosing which actions are gated is permission-model substance (ESCALATION S-1). The approved design expected items 6 and 7 to extend the enum but did not say which actions.
+**Alternative not taken:** Decide it inside the team as "implementation of an approved design". Too wide a reading of S-1's exception.
+**Reversal cost:** n/a (a question). **Confidence:** high that it is S-1.
+
+## D-593 · Value shrink rule for item 6: on low observed frequency, build option B only (drop split by item)
+**Date:** 2026-10-31 · **Phase:** discovery (item 6) · **Would once have been:** a human gate (kill/shrink threshold)
+**Decided:** If, across ≥ 40 observed counter orders (KR1.1 stopwatch protocol plus three tally columns), fewer than 2 (< 5 %) are pay-in-parts, park or pay-later moments, **and** ≤ 1 of 8 owners names splits or tabs unprompted, then build B only (park + split tender) and recommend the founder look at PROJECT §7.1.1's wording via `/new-project`. If the observation has not run when item 6 reaches build, build C and report value as still unretired.
+**Because:** Discovery must be able to shrink. The thresholds follow STRATEGY §10.6's style.
+**Alternative not taken:** No rule, which leaves "build everything" as the default.
+**Reversal cost:** cheap. **Confidence:** **low**. These are judgement thresholds, to be revised after the first tally.
+
+## D-594 · S-5 questions S5-27…S5-32 raised for the Danish advisor (splits, open orders); build proceeds on stated interim defaults
+**Date:** 2026-10-31 · **Phase:** discovery (item 6) · **Would once have been:** a human gate (and the questions themselves are S-5)
+**Decided:** Raised, not answered: S5-27 a split part's purchase start (J-05); S5-28 even split with one receipt vs per-payer receipts (§ 66, `receiptCopyNum`); S5-29 whether an interim bill is a pro forma (13015, `receiptProformaNum`); S5-30 whether park/resume are 13010/13011 actions (J-01); S5-31 open orders at Z time and the day a straddling tab belongs to (J-19); S5-32 seller attribution on a multi-operator tab (J-25). Interim defaults are in DISCOVERY §6: the original start; one receipt; no pro forma; journal park/resume unmapped (13999); the sale belongs to its finalisation day; finaliser / payment-taker / line-adder per AUTH-DESIGN §3. Numbering continues after S5-26; the driver renumbers on collision.
+**Because:** Each answer decides product behaviour from a statute reading, so the team must not answer them (ESCALATION S-5). Each default either applies a recorded reading or journals more rather than less, so build is not blocked.
+**Alternative not taken:** Infer answers from the SAF-T code list. "No code may be inferred" (CONTRACT §4.1).
+**Reversal cost:** per question: one migration or a receipt change, never a rewrite of signed history. **Confidence:** high on the routing, medium on the defaults.
