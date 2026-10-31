@@ -1,6 +1,6 @@
 # FINDINGS — Vendor & registration regime (roadmap item 9)
 
-**Level 2 · Roadmap item 9 · Phase:** `/agent-team:research` · **Written:** 2026-08-27
+**Level 2 · Roadmap item 9 · Phase:** `/entelechy:research` · **Written:** 2026-08-27
 **Input:** `.planning/vendor-registration-regime/SPEC.md` (approved 2026-08-27)
 **Status:** ⏳ awaiting human review
 

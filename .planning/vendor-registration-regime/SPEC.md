@@ -1,6 +1,6 @@
 # SPEC — Vendor & registration regime (roadmap item 9)
 
-**Level 2 · Roadmap item 9 · Resequenced 2026-08-27 to run before item 2b.** Phase: `/agent-team:spec`.
+**Level 2 · Roadmap item 9 · Resequenced 2026-08-27 to run before item 2b.** Phase: `/entelechy:spec`.
 **Written:** 2026-08-27 · **Status:** ✅ approved 2026-08-27 (human, in session)
 **Inputs:** `.planning/danish-compliance-research/RESEARCH.md` (§1 split of duty, §10 U6, §11 risk 1) ·
 `.planning/compliance-confirmation-pass/CONFIRMATIONS.md` (§6 certificate reality check, §10 U6) ·
@@ -129,10 +129,10 @@ result as settled.
 
 ⚠️ **Danish authority domains are blocked from cloud sessions.** Item 2a proved they are reachable
 from a local session on the human's own Windows machine with no agent proxy in the path. Run
-`/agent-team:research` for this item **locally**, or apply
+`/entelechy:research` for this item **locally**, or apply
 `.planning/compliance-confirmation-pass/SPEC.md` §6 first if it must run in the cloud.
 
-## 7. Exit gate (Definition of Ready → `/agent-team:research`)
+## 7. Exit gate (Definition of Ready → `/entelechy:research`)
 
 - [x] Outcome trace attempted; the `STRATEGY.md` gap named rather than faked (§0)
 - [x] Discovery skip justified in writing — compliance obligation, no value risk (§0)
@@ -142,4 +142,4 @@ from a local session on the human's own Windows machine with no agent proxy in t
 - [x] Open questions raised, none blocking (§4)
 - [x] Named integration risk flagged — certificate acquisition, item 1 §11 risk 1 (§2 criterion 5)
 - [x] Execution constraint recorded — run locally (§6)
-- [x] **Human approves this spec** — approved 2026-08-27; `/agent-team:research` started on that approval
+- [x] **Human approves this spec** — approved 2026-08-27; `/entelechy:research` started on that approval
