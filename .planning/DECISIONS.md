@@ -6786,6 +6786,7 @@ It is written before the period closes (J-19).
 **Because:** D-669 is append-only and its counts are now stale; the ids are what the human's replies will quote, so every artefact that cites an ask must name the same id.
 **Alternative not taken:** leaving "TBD" until the answers arrive — a reader could not match a reply to its ask.
 **Reversal cost:** cheap (wording). **Confidence:** high.
+
 ## D-716 · Item 6: the manager grant and the removals list trigger on any change that lowers a line's inclusive amount, not only on quantity drops; the predicate for *which* lines stays the 6-A variants A–D
 **Date:** 2026-10-31 · **Phase:** spec amendment (items 6/7, product-manager) · **Would once have been:** a human gate
 **Decided:** AC-24, AC-25, AC-26 and AC-27 of `.planning/open-tabs-split-bills/SPEC.md` are amended inline (original wording struck or quoted). The trigger is now "any change that lowers `lineAmntIn` (fewer items, a cheaper option or variant, removal)". AC-24 lists every such `sale.line_changed` and gains amount-before and amount-after columns. AC-25 reads "increase" as any change that does not lower `lineAmntIn`. Which lines need the grant is written as the four 6-A variants (A recommended: another adder, or rung before the last park; B: all; C: the SPEC's original "not in the current session"; D: none). None is picked.
