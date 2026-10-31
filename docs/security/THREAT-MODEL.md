@@ -119,7 +119,7 @@ what open question B-saft-5 needs (offline till → sync server signature trust)
 
 ## 9. PROPOSED — items 6 and 7 (2026-10-31, security-architect; D-665…D-669)
 
-**Status of everything in this section: proposed, pending the human's S-1 answers; asks sent 2026-10-31 ~19:52Z over Telegram as ids 24 (7-B), 25 (7-A), 26 (6-A), 27 (6-B).** The asks are
+**Status of everything in this section: proposed, pending the human's S-1 answers; asks sent 2026-10-31 ~19:52 CET (18:52Z) over Telegram as ids 24 (7-B), 25 (7-A), 26 (6-A), 27 (6-B).** The asks are
 prepared in `.planning/open-tabs-split-bills/S1-ASK.md` (messages 6-A, 6-B) and
 `.planning/day-end-reporting/S1-ASKS.md` (7-B, 7-A). Nothing above §9 is changed. No residual accepted in §6 is
 rewritten. When an answer arrives, the row moves into §5/§6 with its `D-<n>`, and the "pending" marker goes.

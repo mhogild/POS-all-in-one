@@ -2,7 +2,7 @@
 
 **Prepared:** 2026-10-31 by security-architect · **Source SPEC:** `spec/open-tabs` @ `1b81d24` (§4.5, AC-19, AC-22,
 AC-25…AC-27, §6 S-1 items 1–4) · **Research:** `research/open-tabs` @ `83e4d47` (§4 A3–A5) · **Decisions:** D-665,
-D-666, D-669 · **Ask ids:** 26 = 6-A, 27 = 6-B (sent by the driver over Telegram 2026-10-31 ~19:52Z; filled in at docs-5) · **Not sent by me.**
+D-666, D-669 · **Ask ids:** 26 = 6-A, 27 = 6-B (sent by the driver over Telegram 2026-10-31 ~19:52 CET (18:52Z); filled in at docs-5) · **Not sent by me.**
 
 **How the four SPEC items became two messages (D-665).** SPEC §6 lists four contents for the ask: (1) the predicate,
 (2) whether "Ryd ordre" is gated, (3) the exit for an order with a taken leg, (4) whether resume/finalise of another
