@@ -6522,13 +6522,6 @@ It is written before the period closes (J-19).
 **Alternative not taken:** edit lines 375/459 in place as the lane did — rewrites released contract text.
 **Reversal cost:** cheap (a wording edit). **Confidence:** high.
 
-## D-610 · Item 6 SPEC asserted ready for research: option C (counter "not paid in one go"), value accepted, split by item tagged [C] as the shrink cut
-**Date:** 2026-10-31 · **Phase:** spec (item 6, product-manager) · **Would once have been:** a human gate (SPEC approval, Definition of Ready)
-**Decided:** `.planning/open-tabs-split-bills/SPEC.md`, AC-1…AC-34. Under D-593 the cut is AC-9…AC-14 and AC-32, plus the [C] clauses of AC-6, AC-11, AC-15, AC-21, AC-22, AC-25 and AC-34 (AC-34 then runs with an even split). Value stays accepted, not retired. The business model is stated as unretired. Build waits for item 7 (D-591).
-**Because:** Discovery's verdict and HANDOFF are applied without reopening them. Tagging the cut per AC means the shrink decision at build time is mechanical, not a re-spec.
-**Alternative not taken:** Spec option B only and add split by item later. That fails PROJECT §7 criterion 1's literal wording on no evidence either way.
-**Reversal cost:** cheap (documents only).
-**Confidence:** medium. Low on value; the §4.1 tally would change it.
 ## D-640 · Item 6's "restart" proofs (AC-6, AC-12) are service-instance restarts over the same `DbDriver`, with fault injection at each kill point; a real process restart needs a stored till DB, which is a new S-1 under D-421
 **Date:** 2026-10-31 · **Phase:** research (item 6) · **Would once have been:** a human gate (reading an AC the code cannot meet as written)
 **Decided:** In AC-6 and AC-12, "stop the server process, start a fresh one on the same database" and "kill the process" are proven like this: every in-memory structure is dropped (the service instance, caches, session registry), a new service is constructed over the **same** `DbDriver`, and open orders are rebuilt from the journal alone. Crash points are injected through a wrapping `DbDriver` (precedent: `tests/checkout/session.test.ts:179-205`). Item 6 does not persist the till DB. The checkpoint must state that open orders survive a real till restart only once a stored till DB exists. *(Edit 2026-10-31, research review L-1:)* **The PLAN amends SPEC AC-6/AC-12 (SPEC.md:162 "stop the server process", :190 "Kill the process"), or records this reading in its AC map, before build.**
@@ -6687,3 +6680,19 @@ It is written before the period closes (J-19).
 **Alternative not taken:** The Z auto-parks the active order (item 6's "does not refuse", read literally). It is one fewer tap, but the reporting path writes an order event.
 **Reversal cost:** cheap.
 **Confidence:** medium-high.
+
+## D-662 · CONTRACT §7.15's "employee_id NULL until lane staff lands" is corrected as a dated erratum, with no contract version bump
+**Date:** 2026-10-31 · **Phase:** integration (docs-4, integrator) · **Would once have been:** a human gate (editing frozen contract text)
+**Decided:** The §7.15 sentence is corrected in place to say what the code does: `journal()` in `src/checkout/service.ts` writes `TillContext.employeeId` (pinned by `tests/checkout/session.test.ts`, "the till's own employee row…"). NULL is still admitted and is still gap F-7. Since S-U2 (1.18.0) a finalising till sets an employee, which the dev boot does (D-438, superseding D-427 (3)). The corrected sentence cites an "Erratum 2026-10-31 (D-662)" note appended to "Changed in 1.23.0", which quotes the old wording. `CONTRACT_VERSION` stays 1.23.0.
+**Because:** the stale sentence was carried to the integrator from item 6's RESEARCH (`research/open-tabs`, driver pending log). I checked the code before writing the erratum. The write in `journal()` dates from U-K3a (commit 19dcddab, 2026-10-10), not from S-U2: the column was NULL only because the till boot passed `null` until D-438. So the brief's "since S-U2 … writes the operator" is right about the outcome but not about when the write started, and the erratum says so. Nothing a caller can observe changes, so R-2's minor bump (for contract changes) does not apply. A bump would also renumber the peer's pending 1.24.0 (D-660) for no behaviour.
+**Alternative not taken:** (a) bump to 1.24.0, which pushes U-A4a/U-A5b to 1.25.0 and pins a version to prose; (b) rewrite the sentence silently, which hides that 1.16.0–1.23.0 shipped the wrong wording.
+**Reversal cost:** cheap (wording). **Confidence:** high.
+
+## D-663 · Decision-id allocations, third addendum (D-555, D-558, D-559)
+**Date:** 2026-10-31 · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (shared numbering)
+**Decided:** D-670…D-674 product-manager (item-7 SPEC fix pass; D-670…D-673 used); D-675…D-684 tech-lead (item-6 PLAN, with D-646…D-649); D-685…D-689 coder U-A6; D-690…D-694 coder U-A7a; D-695…D-699 reserved for the item-7 PLAN overflow. D-662 and D-664 stay with the docs-4 integrator (§7.15 erratum; RESUME-block supersession).
+**Because:** D-555 requires a line before any id in the pool is used; the U-A2c integrator flagged D-670…D-674 as unallocated.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-664 · The RUN.md "RESUME HERE" block (2026-10-31 ~19:35Z) is marked superseded in its first line and kept as history
+**Date:** 2026-10-31 · **Phase:** integration (docs-4, integrator) · **Would once have been:** nothing (record hygiene) · **Decided:** the session resumed after the limit reset, so rows 35/36 and the Queue are current. One superseded line goes under the heading and the block's text is left unchanged · **Reversal cost:** none · **Confidence:** high.

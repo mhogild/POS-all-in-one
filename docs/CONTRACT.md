@@ -504,6 +504,13 @@ unknown register or company creates no throttle entry. A `pin` that is not a str
 **D-499 (h) is retired** (2026-10-31, at integration, merge-queue row 35, D-582): throttle ACs 3 (ordering), 5 (burst)
 and 9 (unknown register/company) are green on the integrated head. The throttle exists; D-499 (a)–(g) stay in force.
 
+**Erratum 2026-10-31 (D-662) — wording only; no behaviour change, no version bump.** §7.15 said the three
+pre-finalisation events carry `journal_event.employee_id` "NULL until lane staff lands". That was stale. Since U-K3a,
+`journal()` in `src/checkout/service.ts` has written `TillContext.employeeId`. The column was NULL in practice only
+because the till boot passed `null`. Since 1.18.0 (S-U2), `finaliseSale` refuses a missing employee, so a till that
+finalises sets one; the dev boot seeds a synthetic employee for this (D-438, which supersedes D-427 (3)). NULL is
+still admitted by `TillContext` and is still gap F-7. The §7.15 sentence is corrected in place and cites this note.
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·
@@ -1791,8 +1798,12 @@ superset of what a later edit leaves on the sale (J-02). Line updates and remova
 (SPEC D-406, until SPEC Q4 is answered). `sale.started` names the sale's `eventId` (= `transId`); for a
 discontinued order that id is never used for a sale (`clear` mints fresh ids). Replay still writes
 `journal_transaction.started_at` NULL (§7.13) until a core change reads it (D-427). `journal_event.employee_id`
-is NULL until lane staff lands; each event is then SAF-T gap F-7 (COMPLIANCE-MAP J-07), pinned by the
-spike's hand-off test. Proven through replay and the SAF-T read path by spike S-K1
+is the till's `TillContext.employeeId` (`journal()` in `src/checkout/service.ts`, written since U-K3a; pinned by
+`tests/checkout/session.test.ts`, "the till's own employee row is accepted and lands on journal_event.employee_id").
+The type still admits NULL for these three events, and an event written with NULL is SAF-T gap F-7 (COMPLIANCE-MAP
+J-07), pinned by the spike's hand-off test. Since 1.18.0 (S-U2) a till that finalises must set it, and the dev boot
+does (D-438). *(Erratum 2026-10-31, D-662 — see "Changed in 1.23.0". The 1.16.0 text read "is NULL until lane staff
+lands; each event is then SAF-T gap F-7".)* Proven through replay and the SAF-T read path by spike S-K1
 (`tests/checkout/spike-prefinal-events.test.ts`). Contract version: 1.16.0 (driver, D-236).
 
 ### 7.16 The `sale.finalised` payload — **version 2** (added in 1.19.0, U-K6) — AC-13
