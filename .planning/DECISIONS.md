@@ -6097,3 +6097,54 @@ the D-464 guard, `FOR UPDATE` concurrency).
 **Because:** An auto-discontinue at Z would manufacture exactly the trail item 6 exists to remove. The statutory reading is the advisor's.
 **Alternative not taken:** Force-closing open orders before Z. That is a product rule resting on an unanswered S-5.
 **Reversal cost:** low. **Confidence:** medium.
+
+## D-635 · (Successor to D-613) `sale.part_declared` is written no later than a part's first taken leg or its `finaliseSale`, whichever comes first; from then that part's partition is frozen
+**Date:** 2026-10-31 · **Phase:** spec review fix (item 6, H-1) · **Would once have been:** a human gate (model choice)
+**Decided:** AC-9, AC-12, AC-19 and SPEC §5 are amended. Undeclared sibling parts stay screen state and fall back to open lines on a restart. A declared part keeps its lines and taken legs until its sale exists. AC-6's fixture adds a part with a taken leg beside an undeclared sibling. The even split "on one part [C]" in AC-15 is kept. D-613's "partition of unpaid parts is not journalled" holds only until a part takes money.
+**Because:** Review H-1. Under D-613 as written, a part with a taken leg had its line set only on screen, so a rebuild knew money had been taken against a `saleEventId` but not which lines it covered. That is the C3 proof failing on the money-bearing state D-611 exists to protect.
+**Alternative not taken:** Dropping even split within a part. That is simpler, but it removes the common "two of the three split their half" case.
+**Reversal cost:** low before build (event timing only). **Confidence:** medium-high.
+
+## D-636 · (Supersedes D-615's isolation sentence) D-592's route gate is restored in full; AC-25/AC-26 (and AC-4, AC-19's exit) are written to the recommendation and may all move; "Ryd ordre" gating goes into the S-1 ask, not settled
+**Date:** 2026-10-31 · **Phase:** spec review fix (item 6, H-2) · **Would once have been:** a human gate (and the substance is S-1)
+**Decided:** The SPEC now reads "No open-order route ships before the human's answer (D-592)". The S-1 ask prepared by security-architect must contain four things:
+1. the predicate (D-592's wording versus D-615's refinement);
+2. whether "Ryd ordre" on an order holding another employee's line is gated;
+3. the exit for an order with a taken leg (D-637);
+4. whether resume or finalise of another operator's order is gated.
+
+The claims that "only AC-26 changes" (SPEC and D-615) are withdrawn.
+**Because:** Review H-2. Narrowing the route gate to removal routes in effect shipped the "no grant" half of the recommendation before the human answered. The S-1 question is *which* actions are gated, so any answer can move AC-25 and AC-4. Gating "Ryd ordre" is permission-model content even though it tightens.
+**Alternative not taken:** Keeping the narrowed gate. That partly decides an open S-1.
+**Reversal cost:** cheap (documents). **Confidence:** high.
+
+## D-637 · An order with a taken leg gets a gated exit (`order.tender_reversed` or a gated "close the remainder"), routed into the D-592 S-1 ask; item 6 proposes that a Z lists open orders instead of refusing, which supersedes D-606 for item 6's orders if item 7 adopts it
+**Date:** 2026-10-31 · **Phase:** spec review fix (item 6, H-3) · **Would once have been:** a human gate (cross-item model; the exit itself is S-1)
+**Decided:**
+- The stuck state is named in AC-19 ("Betalt delvist" in "Åbne ordrer" with the taken amount).
+- The exit is built only to the S-1 answer. An ungated reversal stays out of scope.
+- AC-28 tests both Z variants.
+- SPEC §9 hands the proposal to item 7: a Z **lists** open orders (count, Σ open value, Σ taken legs) from `listOpenOrders` and does not refuse. Item 7's SPEC must adopt or refuse it before item 7's PLAN freezes. The driver has told the item-7 spec writer to carry both variants.
+- Taken legs are not takings until finalised, and a listing Z shows them separately.
+
+**Because:** Review H-3. D-611 left an order with a taken leg with no exit other than payment. D-606 (item 7 discovery) refuses a Z while any order is open, and says itself "item 6 must revisit this". Together, one walked-out payer would block a register's statutory Z indefinitely.
+**Alternative not taken:** (a) Letting a Z force-discontinue open orders. That produces the skimming trail item 6 removes, and it cannot discontinue taken money. (b) No exit and D-606 unchanged. The register's Z is then hostage to a guest.
+**Reversal cost:** cheap now. After build, one event type for the exit, permanent once written. **Confidence:** medium. The S-1 answer and item 7's choice decide it.
+
+## D-638 · (Successor to D-616) Re-ring signature: containment per `artId` on summed units, option lines counted on both sides, rule R1 (120 s, split) and a separately reported rule R2 (same day, equal units, park)
+**Date:** 2026-10-31 · **Phase:** spec review fix (item 6, M-1) · **Would once have been:** a human gate (KR instrument)
+**Decided:** SPEC §2 and AC-23 are amended. Fixture B: S1/S2 the item-4 way → R1 2 of 2. S3 the item-4 way → R1 0, R2 1. Fixture C stays at 0. A re-ring that changes a modifier escapes both rules, and that is accepted.
+**Because:** Review M-1. (`artId`, `qnt`) multiset containment missed divided quantities (1+1+1 of a qty-3 line), and the 120 s window can never see the park re-ring. Option lines carry their own `artId` with the parent's quantity, so counting them is symmetric on both sides.
+**Alternative not taken:** Ignoring option lines. That needs a key to tell them apart on finalised v1 lines, which v1 lacks.
+**Reversal cost:** cheap. **Confidence:** medium. R2's precision is low, and that is reported as such.
+
+## D-639 · (Corrects D-610 and D-612) Shrink cut list: AC-9…AC-14 and AC-32 cut whole, [C] clauses in AC-6, AC-15, AC-19, AC-21, AC-22, AC-25, AC-34; S1 runs as an even split under the shrink rule; a closing cash leg under 0,50 closes with the rounding tender alone
+**Date:** 2026-10-31 · **Phase:** spec review fix (item 6, M-2, N-3) · **Would once have been:** a human gate (scope, money rule)
+**Decided:**
+- AC-11 leaves the clause list, because it is cut whole. AC-19's part clauses are tagged [C].
+- §2 reports "S1 (even, shrink)" separately. S2 and S3 survive the cut, so the KR reading never rests on split by item alone.
+- AC-17: when the remainder is under 0,50 and the closing leg is cash, no cash row is written and the rounding tender closes the sale. If research finds §7.8 refuses that, the leg is refused `CASH_LEG_ZERO` and taken by card.
+
+**Because:** Review M-2 and N-3. The D-610 list was internally inconsistent, and roundDown50 of a sub-50-øre remainder is 0, which D-612 left undefined.
+**Alternative not taken:** Folding a sub-50-øre remainder into the previous leg. That changes a share that has already been paid.
+**Reversal cost:** cheap. **Confidence:** medium (the rounding-only close needs research to confirm §7.8 accepts it).
