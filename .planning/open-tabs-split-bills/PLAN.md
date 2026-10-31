@@ -5,7 +5,7 @@
 `SPEC.md` (AC-1…AC-34), `RESEARCH.md` (F/P/T/A/S facts, D-640…D-645), `DISCOVERY.md`, `HANDOFF.md` in this folder;
 item 7's SPEC `spec/day-end` @ `5ff1590` (D-673, AC-Z.31, AC-Z.46) and RESEARCH `research/day-end` @ `e78fa74`
 (D-650…D-654; reviewed head `0249f70`); the S-1 asks `security/s1-asks-items-6-7` @ `84f19d6` (6-A, 6-B, D-665, D-669);
-the PM's SPEC amendment pass `spec/amend-items-6-7` @ `b33a2b0` (D-716 value-based trigger, D-717 routes inside 6-A, D-718 drawer legs,
+the PM's SPEC amendment pass `spec/amend-items-6-7` @ `f47919b` (re-cited from `b33a2b0`, integrator edit, docs-6: `f47919b` is the reviewed head merged to `main`; D-716 value-based trigger, D-717 routes inside 6-A, D-718 drawer legs,
 D-731 the C* expected-cash rule superseding D-672's carried-in term, D-733 A-1 accepted).
 · **Decisions:** D-646…D-649, D-675…D-684; review fix pass D-742, D-743 (renumbered from D-708/D-709, D-741), D-712…D-715; re-review fix pass D-744, D-745 (`.planning/DECISIONS.md`, appended on this branch).
 **Review:** PASS-WITH-FIXES on `59a41c0` (H-1…H-4, M-1…M-7, L-1…L-8), applied at `43d3262`. Re-review BLOCK (narrow) on `43d3262` (R-1…R-4, nit), all applied in this revision. M-8 is closed by the PM's D-733.
@@ -583,9 +583,10 @@ U-T2 and U-T4b on `main`.
 4. **AC-Z.31:** item 6's cash `sale.tender_taken` legs fall under `requireDrawerSession` (U-T4a, or U-T12, D-681; SPEC amendment D-718).
 5. **D-653 limit, stated:** with `requireDrawerSession` **off**, a cash leg taken outside any drawer session but finalised inside one is counted in the
    finalising session's expected cash and **never** in `cashOutsideSessionsMinor`. With it **on**, AC-Z.31 refuses such a leg, and the case cannot occur. CONTRACT §7.x (U-T0) states this.
-   Under V2 the PM's **D-731** (`spec/amend-items-6-7` @ `b33a2b0`) supersedes D-672's carried-in term with the C* rule: C* = the open's `carriedInCashLegs[]` ∩ the previous
+   Under V2 the PM's **D-731** (`spec/amend-items-6-7` @ `f47919b`) supersedes D-672's carried-in term with the C* rule: C* = the open's `carriedInCashLegs[]` ∩ the previous
    close's `heldCashLegs[]`, used in both leg terms, so every cash leg is counted exactly once, including one taken outside every session (D-718 now reads "the same holds").
    Item 7's PLAN aligns its own entry to D-731.
+   See also **D-735** (integrator edit, docs-6): with the setting off, a cash leg held at a close whose order is finalised between sessions is reported twice (in expected cash and in `cashOutsideSessionsMinor`); item 7's PLAN settles it under AC-Z.33.
 6. **Lock order (D-684, item 7 D-650):** `sale.tender_taken` takes `consecutive_number_counter` `FOR UPDATE` (via `lockCompanyCounter`) first, then appends, in the same order as
    `finaliseSale` and the Z/drawer writes. So a Z's held-leg snapshot and a leg are totally ordered. The port call is never made under the lock, and the drawer, settled and
    `legId` checks are repeated under it (U-T4a, D-714). `sale.started`, `line_added/changed/removed`, `parked`, `resumed` and
@@ -634,7 +635,7 @@ U-T2 and U-T4b on `main`.
 is counted in the finalising session and never in `cashOutsideSessionsMinor` (under V1; under V2 D-731's C* rule counts it exactly once). It is recorded in note 5 of §7 and in CONTRACT §7.x.
 It is not an item-6 AC, so it is not marked met or unmet here.
 **A-8 (pending product-manager in the review) is now a reference, not new text:** AC-24…AC-27's value-based trigger is the PM's amendment **D-716**
-(`spec/amend-items-6-7` @ `b33a2b0`). The routes are named in the SPEC as inside 6-A (**D-717**), and the drawer limit is **D-718**. The units above are built to the amended text.
+(`spec/amend-items-6-7` @ `f47919b`). The routes are named in the SPEC as inside 6-A (**D-717**), and the drawer limit is **D-718**. The units above are built to the amended text.
 **Shrink rule (D-593/D-639, D-683):** cut means U-T5 is removed whole, along with U-T10b's by-item flow, AC-32, the part target in U-T0/U-T9, and S-T2's K1. U-T0 then
 freezes five event types, and U-T1/U-T1s carry five. The tally has not run, so the default is **build C and report value as unretired**.
 
@@ -677,7 +678,7 @@ freezes five event types, and U-T1/U-T1s carry five. The tally has not run, so t
 
 ## 11. For the driver (not tech-lead's to act on)
 
-- **M-8: closed.** The PM accepted A-1's product consequence in **D-733** (`spec/amend-items-6-7` @ `b33a2b0`): open orders, and a taken leg's record, are lost on a real till restart until
+- **M-8: closed.** The PM accepted A-1's product consequence in **D-733** (`spec/amend-items-6-7` @ `f47919b`): open orders, and a taken leg's record, are lost on a real till restart until
   item 13's stored DB. Item 6's checkpoint states it.
 - **PLAN-AUTH-UNITS §4.4 pointer:** at the next lane-staff integration, add a line under §4.4 pointing at D-713/D-745 (the `order.line_void` reading of preconditions 3–4, and U-T8c's amended AC-10 pin).
 - **D-741 renumber:** this branch's D-708/D-709 are now D-742/D-743. `plan/day-end` keeps D-708/D-709 for item 7.
