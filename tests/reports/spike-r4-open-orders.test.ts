@@ -108,7 +108,7 @@ describe('S-R4 open orders under item 4', () => {
     expect(await open()).toHaveLength(1);                          // the orphan is still there: nothing swept it
   });
 
-  it('another register's orders are not read', async () => {
+  it('orders of another register are not read', async () => {
     expect(await listOpenOrders(h.db, { companyId: CTX.companyId, cashRegisterId: '018f7b00-0004-7000-8000-0000000000ff' })).toEqual([]);
   });
 });
