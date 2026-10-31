@@ -52,7 +52,7 @@ not reopen that.
   sale, with any `sale.parked`, or with more than one tender leg). It is readable only where a journal may
   lawfully be read for that purpose (a pilot café's data is S-3).
 
-**The instrument (DoD: named in item 6's SUMMARY, D-616).** The KR instrument is the journal itself (D-409),
+**The instrument (DoD: named in item 6's SUMMARY, D-616, D-638).** The KR instrument is the journal itself (D-409),
 plus one named query, the **re-ring signature**:
 
 > For each register and business day, count the `sale.discontinued` events **E** (the denominator). E's order
@@ -93,7 +93,7 @@ plus one named query, the **re-ring signature**:
    of the operator who acted. Each payment carries the operator who took it. The finaliser signs (S5-33 default).
 5. **Split by item [C]:** partition the open lines into 2–6 parts. A line of quantity *q* may be divided into
    whole-unit quantities, and its option lines follow it. Each part is a **separate signed sale** with its own
-   `eventId`/`transId`, `nr`, signature and receipt (D-589, D-613).
+   `eventId`/`transId`, `nr`, signature and receipt (D-589, D-613, D-635).
 6. **Split tender on one sale:** **evenly** 2–6 ways, or **by amount**. One sale, N `payment` rows, one receipt
    listing each payment. **This is the S5-29 interim default, stated as an assumption:** per-payer receipts are
    not required. If the advisor says they are, the even-split flow changes and the core does not (D-589). Every
@@ -385,12 +385,12 @@ Research may choose another mechanism that meets AC-12.
 | S5-29 | Even split as one sale with one receipt, or a receipt per payer? | One sale, N payments, one receipt | AC-15, AC-18, AC-33 |
 | S5-30 | Is an on-screen or printed interim bill a pro forma? | No pro forma; on-screen open total only, nothing printed | none (out of scope) |
 | S5-31 | Are park and resume § 64 nr. 1 actions; which codes? | Journalled as our own types; code not inferred | AC-29 mapping only |
-| S5-32 | Open orders at Z; the day of a straddling order | Belongs to the finalisation day; Z presentation is item 7's | AC-28 |
+| S5-32 | Open orders at Z; the day of a straddling order; are tender legs taken against a still-open order takings of that period? | Belongs to the finalisation day; Z presentation is item 7's; taken legs shown separately on a listing Z and counted in the drawer expectation, not as takings | AC-28 |
 | S5-33 | Seller of a multi-operator order | Finaliser signs; payment = taker; line = adder | AC-4, AC-18 |
 | inherited Q2 | Cash rounding (symmetric?) | D-402 down-only, closing cash leg only (D-612) | AC-14, AC-17 |
 | inherited Q4 | Do line edits count as actions? | Journalled (this SPEC goes the "more" direction) | none |
 
-**Decided by the team (§8):** D-610…D-619.
+**Decided by the team (§8):** D-610…D-619, D-635…D-639.
 
 ## 7. Definition of Ready, for the research phase (asserted item by item; tech-lead verifies)
 
@@ -446,6 +446,7 @@ S1 under the shrink rule, rounding-only closing leg (D-612).
   open orders over a close. The driver has told item 7's spec writer to carry both variants. AC-28 tests both.
 - **Day attribution (S5-32 default):** a straddling order belongs to its finalisation day and `nr`. `started_at`
   stays the original `sale.started`.
-- **Taken legs are not takings until finalised.** `sale.tender_taken` is a pre-finalisation event. Tender totals
+- **Interim default (S5-32): taken legs are shown separately on a listing Z and counted in the drawer expectation,
+  not as takings.** Whether they are takings is an advisor question (§6, S5-32). `sale.tender_taken` is a pre-finalisation event. Tender totals
   come from finalised `transaction_payment` rows only (§7.12). A Z that lists open orders shows taken legs
   separately, as money held against open orders. The drawer count must expect them.

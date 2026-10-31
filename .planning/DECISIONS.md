@@ -6125,7 +6125,7 @@ The claims that "only AC-26 changes" (SPEC and D-615) are withdrawn.
 - The exit is built only to the S-1 answer. An ungated reversal stays out of scope.
 - AC-28 tests both Z variants.
 - SPEC §9 hands the proposal to item 7: a Z **lists** open orders (count, Σ open value, Σ taken legs) from `listOpenOrders` and does not refuse. Item 7's SPEC must adopt or refuse it before item 7's PLAN freezes. The driver has told the item-7 spec writer to carry both variants.
-- Taken legs are not takings until finalised, and a listing Z shows them separately.
+- Interim default (S5-32, an advisor question): taken legs are shown separately on a listing Z and counted in the drawer expectation, not as takings.
 
 **Because:** Review H-3. D-611 left an order with a taken leg with no exit other than payment. D-606 (item 7 discovery) refuses a Z while any order is open, and says itself "item 6 must revisit this". Together, one walked-out payer would block a register's statutory Z indefinitely.
 **Alternative not taken:** (a) Letting a Z force-discontinue open orders. That produces the skimming trail item 6 removes, and it cannot discontinue taken money. (b) No exit and D-606 unchanged. The register's Z is then hostage to a guest.
