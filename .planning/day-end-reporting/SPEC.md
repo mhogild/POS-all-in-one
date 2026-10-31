@@ -6,7 +6,7 @@ named below) · **Advisor questions:** S5-34…S5-38 (new at discovery), S5-11�
 **Amendment pass 2026-10-31** after the security-architect's threat-model read (THREAT-MODEL §9, TM-F8…TM-F11;
 S-1 asks 7-B/7-A) and item 7's RESEARCH (`research/day-end` @ `0249f70`, D-652): D-719…D-724, each dated inline
 beside the AC it changes; original wording kept struck or quoted. AC-Z.54 is new.
-**Second amendment pass 2026-10-31:** the item-7 PLAN's list P-1…P-12 (item-7 PLAN §2.2, `plan/day-end` @ `19f7938`), D-760…D-769, same
+**Second amendment pass 2026-10-31:** the item-7 PLAN's list P-1…P-12 (item-7 PLAN §2.2, `plan/day-end` @ ~~`19f7938`~~ `26c52f9`, cited per D-792), D-760…D-769, same
 discipline.
 **Inputs:** `DISCOVERY.md` (verdict **VALIDATED, NARROWED**, D-600) and `HANDOFF.md` in this folder;
 `.planning/z-report/SPEC.md` + `PLAN.md` (AC-Z.1…19, J-48…J-62, S5-11…16); `src/reports/*.ts`;
@@ -79,6 +79,9 @@ Every figure is read from the **journal**, never from a projection or a UI.
 >
 > **Amendment 2026-10-31 (D-764, P-5).** One more beside-figure, journal-derived, not in any payload and not part
 > of KR2.2(a)'s must-be-0 figure: Σ cash legs taken while no drawer session was open (`kr-day-end.ts`).
+> *Qualified 2026-10-31 (D-759), following the PLAN's U-D9 rule @ `26c52f9`:* for each session, its
+> `carriedInCashLegs[]` minus the previous close's `heldCashLegs[]`, by `legEventId`, summed. A leg taken **and**
+> finalised outside every session is already in `cashOutsideSessionsMinor` and is not added again.
 
 | KR | Read from | The named query (`src/reports/kr-day-end.ts` or a test helper; research names it) | Target |
 |---|---|---|---|
@@ -207,7 +210,7 @@ product-manager owns the wording and product-designer may refine it, not its mea
 
 | Key | Danish | Where |
 |---|---|---|
-| err.countStale | ~~Der er kommet kontanter i kassen siden optællingen. Tæl igen.~~ **Kassebeholdningen har ændret sig siden optællingen. Tæl igen.** (corrected 2026-10-31, D-768: a cash refund also makes a count stale, so the text must not say cash came in) | confirm refused `count-stale` |
+| err.countStale | ~~Der er kommet kontanter i kassen siden optællingen. Tæl igen.~~ **Kassebeholdningen har ændret sig siden optællingen. Tæl igen.** (corrected 2026-10-31, D-768: a cash refund also makes a count stale, so the text must not say cash came in) | confirm refused `count-stale` (a cash sale or a cash refund since the count) |
 | err.countExhausted | **Der er talt 20 gange. Bekræft den seneste optælling.** | `count-attempts-exhausted` |
 | err.denominationSum | **Mønter og sedler giver ikke det indtastede beløb.** | `denomination-sum-mismatch` |
 | err.invalidDenomination | **Ukendt mønt eller seddel.** | `invalid-denomination` |
@@ -310,15 +313,19 @@ Common rules for every AC below:
   > confirm. A `submitCount` is refused `count-attempts-exhausted` (`err.countExhausted`) only when **at least**
   > 20 attempts exist **and** the last one is not stale. While the last attempt is stale, one more attempt is
   > always accepted, so a drawer can always close, and `countAttempts[]` may therefore hold **more than 20**
-  > entries. Every accepted attempt is journalled. **Residual, stated (livelock):** a register that keeps taking
-  > cash while the closer counts can keep making counts stale, so the close only completes once cash stops
-  > moving. Each extra attempt beyond 20 needs a real cash movement (sale or refund) between counts, so the list
-  > cannot grow without one. *(Corrected 2026-10-31, PLAN re-check: "only when 20 attempts" → "at least 20"; the
-  > >20 and livelock sentences added.)* *Added falsifiers:* 20 attempts, then a cash
-  > sale, then a 21st count and a confirm → the close succeeds with 21 attempts; a card sale between count and
-  > confirm → the confirm succeeds; a 21st count with no change since the 20th → refused; *(added with the
-  > correction)* a cash refund between the 21st count and the confirm → `count-stale`, a 22nd count is accepted,
-  > and the journal shows 22 attempts.
+  > entries. Every accepted attempt is journalled. **Residual, stated** (P-1 verbatim, `26c52f9`; replaces a
+  > paraphrase, D-792): *"each attempt past 20 needs a real change in expected cash, so a register that keeps
+  > taking or refunding cash during the count can keep the close open. The closer's way out is to take no cash for
+  > one count and then confirm."* An item-6 cash leg also changes expected cash without a sale, and a sale and
+  > refund that cancel out do not make a count stale. ~~a register that keeps taking cash while the closer counts
+  > can keep making counts stale, so the close only completes once cash stops moving. Each extra attempt beyond 20
+  > needs a real cash movement (sale or refund) between counts, so the list cannot grow without one.~~ The type and
+  > the strict check put no upper bound on `countAttempts[]` (D-748). *(Corrected 2026-10-31, PLAN re-check: "only
+  > when 20 attempts" → "at least 20"; the >20 sentence added.)* *Added falsifiers (P-1):* 20 attempts, then a
+  > cash sale, then a 21st count and a confirm → the close succeeds with 21 attempts; a card sale between count
+  > and confirm → the confirm succeeds; a 21st count with no change since the 20th → refused. *Added by the
+  > product-manager (D-760, not in P-1):* a cash refund between the 21st count and the confirm → `count-stale`, a
+  > 22nd count is accepted and a confirm succeeds; the journal shows 22 attempts.
   >
   > **Amendment 2026-10-31 (D-760, P-11, PLAN D-750): where attempts live.** Attempts are held by the till's drawer
   > service (one per till process) and journalled in `drawer.closed` at the confirm. An unconfirmed attempt is lost
@@ -434,7 +441,9 @@ Common rules for every AC below:
   > *Added falsifier (setting off):* a 50,00 cash leg is taken in session 1 and held at its close, and the order is
   > then finalised with no session open for 30,00 more cash. Session 1's expected cash is float + 50,00 (variance
   > 0 on a correct count), and `cashOutsideSessionsMinor` = **3000, not 8000**. A cash leg taken with no drawer
-  > open is reported only as §2.1's beside-figure.
+  > open is reported ~~only~~ as §2.1's beside-figure *(corrected 2026-10-31, D-759)*. It is **also** counted in
+  > expected cash once it is carried into a session (D-731), or, if it is taken and finalised outside every session,
+  > its payment row is in `cashOutsideSessionsMinor`.
 
 ### 6.4 X and Z — the period, numbering and content
 
@@ -482,14 +491,22 @@ Common rules for every AC below:
     `reportEmpPayments` shape);
   - **`artGroups[]`**: per `transaction_line.art_group_id` × currency — line count and net incl. Lines with **no**
     art group (option lines, correction lines, v1 lines) are one bucket with `artGroupId: null` (gap G-Z5);
-  - **`openingFloatMinor`**: the float of the **first** drawer session opened in the period (`null` if none), and
+  - **`openingFloatMinor`**: the float of the ~~**first** drawer session opened in the period~~ **session with the
+    lowest `sessionSeq` among those whose `drawer.opened.periodZNumber` equals this report's `periodZNumber`
+    (amended 2026-10-31, D-791)** (`null` if none), and
     **`drawerSessions[]`**: each session ~~that opened or closed in the period~~ **whose
     `drawer.opened.periodZNumber` equals this report's `periodZNumber` (amended 2026-10-31, D-761, P-2)**, with its
     open and close event ids and the AC-Z.28 figures;
   - **Amendment 2026-10-31 (D-761, P-2).** An X also carries **`drawerSessionId`**: the session open at the X, or
     `null`. That is what AC-Z.28's `xReportsInSession[]` is computed from.
-  - **`openCashBoxCount`**: the number of `drawer.opened` events in the period (S5-38 default; not physical drawer
-    openings, gap G-Z6);
+  - **`openCashBoxCount`**: the number of ~~`drawer.opened` events in the period~~ **sessions whose
+    `drawer.opened.periodZNumber` equals this report's `periodZNumber` (amended 2026-10-31, D-791)** (S5-38
+    default; not physical drawer openings, gap G-Z6);
+  - **Amendment 2026-10-31 (D-791, extends D-761 / P-2).** `drawer.opened` is a journal event with no `nr`, so
+    "in the period" (an `nr` range, AC-Z.34) could place it only by clock or journal order, which CONTRACT §3.3
+    forbids. `openingFloatMinor`, `openCashBoxCount` and `drawerSessions[]` are therefore all defined over the
+    sessions with this report's `periodZNumber`. The numbers are the same, because no session straddles a Z
+    (AC-Z.32). The PLAN's U-D7a1 already builds it this way.
   - **`grandTotals`** per currency: `salesInclMinor`, `returnsInclMinor`, `netInclMinor` (AC-Z.38);
   - **`zeroByAbsence`**: `{ receiptProformaCount: 0, discountCount: 0, receiptDeliveryCount: 0 }` with zero
     amounts. These are stated as 0 **because the feature does not exist**. Receipt copies are **not** in this list
@@ -925,11 +942,13 @@ S5-38 rather than given new numbers. The advisor-question owner numbers them.
 > (D-723), AC-Z.46-V2 formula (D-731) and its new falsifiers (4) and (5), AC-Z.51 (D-721), and AC-Z.54 (new,
 > D-722). AC-Z.33's open point (D-735) is settled at the same time.
 >
-> **Re-check at PLAN, updated 2026-10-31 (D-769).** The PLAN's §2.1 (`19f7938`) records the first list as done, and
+> **Re-check at PLAN, updated 2026-10-31 (D-769).** The PLAN's §2.1 (~~`19f7938`~~ `26c52f9`, D-792) records the first list as done, and
 > AC-Z.33's point is settled by D-764. The second pass (P-1…P-12) changed these, which the PLAN's AC map must match
 > when its scoped re-check lands: §2.1 (D-763, D-764), §5.1 (D-768), AC-Z.20 (D-760, D-761, D-766), AC-Z.24 (D-760),
 > AC-Z.28 (D-760, D-761), AC-Z.31 (D-762), AC-Z.33 (D-764), AC-Z.34 (D-767), AC-Z.36 (D-767), AC-Z.37 (D-761),
-> AC-Z.46-V2 (D-765), AC-Z.50 (D-769) and AC-Z.54 (D-769).
+> AC-Z.46-V2 (D-765), AC-Z.50 (D-769) and AC-Z.54 (D-769). *Review fixes (D-759, D-791, D-792):* §2.1's leg
+> beside-figure, AC-Z.24's residual and falsifiers, AC-Z.33's last sentence, and AC-Z.37's `openingFloatMinor` /
+> `openCashBoxCount` / `drawerSessions[]`.
 
 ### 10.3 The human (S-3)
 - DISCOVERY §5.1's closing-time test in 2 cafés, bundled with KR3.1/KR3.2. Run on a **disposable** dataset (§2.1).

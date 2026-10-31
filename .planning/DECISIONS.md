@@ -7093,8 +7093,8 @@ It is written before the period closes (J-19).
 **Date:** 2026-10-31 · **Phase:** spec amendment (second pass, item-7 PLAN list) · **Would once have been:** a human gate
 **Decided:**
 - AC-Z.24's "At most 20 attempts…" sentence is struck and replaced by D-748's rule. The confirm recomputes expected under the lock, leg terms included, and refuses `count-stale` only when that figure differs from the last attempt's.
-- `count-attempts-exhausted` applies only at **at least** 20 attempts with a non-stale last one. While the last attempt is stale, one more attempt is always accepted, so `countAttempts[]` may exceed 20. The livelock residual is stated: a close completes only once cash stops moving, and each attempt past 20 needs a real cash movement. *(Edited 2026-10-31, PLAN re-check correction.)*
-- Every accepted attempt is journalled. Three falsifiers are added.
+- `count-attempts-exhausted` applies only at **at least** 20 attempts with a non-stale last one. While the last attempt is stale, one more attempt is always accepted, so `countAttempts[]` may exceed 20. The livelock residual is stated ~~: a close completes only once cash stops moving, and each attempt past 20 needs a real cash movement~~ in P-1's words, including the closer's way out (D-792). *(Edited 2026-10-31, PLAN re-check correction and review F-3.)*
+- Every accepted attempt is journalled. ~~Three falsifiers are added.~~ *(Corrected 2026-10-31, D-792:)* four falsifiers are added: three from P-1, and a fourth (the cash refund forcing a 22nd attempt, then a successful confirm) that is the product-manager's own addition.
 - AC-Z.28's attempt shape becomes `{ countedMinor, denominations | null, expectedMinor, varianceMinor, throughNr, submittedBy }`. Leg entries in AC-Z.20/AC-Z.28 become `{ legEventId, saleEventId, amountMinor }`.
 - AC-Z.24 states where attempts live (the drawer service), and that a stored DB (item 13) must journal each one as it happens.
 **Because:** without the recompute, cash taken between count and confirm would be closed against a stale expected figure. A hard 20-attempt cap combined with a stale count could leave a drawer impossible to close. `submittedBy` names both people when one operator makes a throwaway count and another confirms it (TM-F8 residual, D-719). The C\* term needs the sale id.
@@ -7130,9 +7130,9 @@ It is written before the period closes (J-19).
 **Alternative not taken:** stating the double report as intended (option one of D-735), which would make the figure misleading.
 **Reversal cost:** cheap before build. **Confidence:** high.
 
-## D-765 · Item 7 SPEC takes PLAN P-6: D-731's leg terms apply whenever the open-orders read returns legs, under V1 and V2 alike; P-6's second edit (item 6 AC-18 / D-718) is skipped because AC-18 already says it
+## D-765 · Item 7 SPEC takes PLAN P-6: D-731's leg terms apply whenever the open-orders read returns legs, under V1 and V2 alike; P-6's second edit (item 6 AC-18 / D-718) is skipped because AC-18 already says it *(corrected 2026-10-31: wrong, applied by D-790)*
 **Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate
-**Decided:** a dated bullet under AC-Z.46-V2's expected-cash rule. *(Edited 2026-10-31, PLAN re-check correction:)* P-6's second edit is **not** applied. D-718 is append-only now that `f47919b` is integrating (docs-6). Item 6 AC-18's amendment already scopes the V1 clause to "a cash leg taken outside any drawer session but finalised inside one" (since `706d058`, kept at `f47919b`). An inline qualifier I had added to both was reverted before this commit.
+**Decided:** a dated bullet under AC-Z.46-V2's expected-cash rule. *(Edited 2026-10-31, review F-1: the skip below was wrong. AC-18's V1 clause did not already cover a leg held at a previous close. P-6's AC-18 sentence is now applied as a dated amendment on main's item-6 SPEC, D-790, and D-718 stays untouched.)* ~~*(Edited 2026-10-31, PLAN re-check correction:)* P-6's second edit is **not** applied.~~ D-718 is append-only now that `f47919b` is integrating (docs-6). Item 6 AC-18's amendment already scopes the V1 clause to "a cash leg taken outside any drawer session but finalised inside one" (since `706d058`, kept at `f47919b`). An inline qualifier I had added to both was reverted before this commit.
 **Because:** a drawer can close with orders still open under either Z rule. V1 refuses only the Z, not a drawer close. Under item 4 the read returns no legs, so the terms are 0 (PLAN D-709).
 **Alternative not taken:** V2-only terms, which would lose legs under V1 when a drawer closes mid-day. **Reversal cost:** cheap. **Confidence:** high.
 
@@ -7167,3 +7167,32 @@ It is written before the period closes (J-19).
 **Because:** a confirmed close's figures are no longer a blind-count secret. The rule that protects the blind count is "not before a count", and P-12 keeps it. Writing the reading as conditional and SA-pending keeps it from pre-empting ask 25 or deciding an S-1 reading on the PM's authority.
 **Alternative not taken:** stating the reading as settled (which would decide an S-1 detail), or leaving it out (U-D11 would then have no written rule to review).
 **Reversal cost:** cheap. **Confidence:** medium-high, pending SA.
+
+## D-759 · Item 7 §2.1's "cash legs taken with no drawer open" beside-figure follows the PLAN's U-D9 rule, and AC-Z.33 no longer says the leg is reported "only" there
+**Date:** 2026-10-31 · **Phase:** spec amendment, review fix F-4 · **Would once have been:** nothing (precision)
+**Decided:** §2.1 is qualified with U-D9's rule (`plan/day-end` @ `26c52f9`): per session, carried-in minus the previous close's held, by `legEventId`, summed. A leg taken and finalised outside every session is not added again. In AC-Z.33, "only" is struck, and the sentence now says where else the leg is counted.
+**Because:** as written, §2.1 double-reported a leg taken and finalised outside every session, which is already in `cashOutsideSessionsMinor`. "Only" was also false, because under D-731 the leg is in expected cash once it is carried in.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-790 · Item 6 AC-18 gets the item-7 PLAN's P-6 qualifier as a dated amendment; the earlier skip (D-765) was wrong
+**Date:** 2026-10-31 · **Phase:** spec amendment, review fix F-1 · **Would once have been:** a human gate
+**Decided:** on `main`'s item-6 SPEC (rebased onto `110b457`), AC-18 gains a dated amendment. After "counted in the finalising session", it reads "(for a leg taken outside every session; a leg held at a previous close was already counted there, D-731)". The text is P-6's, verbatim, @ `26c52f9`. Item 6's "Re-check at PLAN" list adds AC-18. D-765 carries a dated correction. D-718 is not edited.
+**Because:** D-765 applies D-731's terms under V1 too. A leg carried into session 1, held at its close and finalised in session 2 is counted in session 1 and netted out in session 2, so AC-18's "counted in the finalising session" contradicted item 7 for that case. I had skipped the edit on a misreading: AC-18's scope phrase limits the case's start ("taken outside any drawer session"), not its path.
+**Alternative not taken:** recording the skip as a deferral (review option (b)). It would have left the two SPECs contradicting each other until someone else fixed it.
+**Reversal cost:** none. **Confidence:** high.
+
+## D-791 · Item 7 AC-Z.37: `openingFloatMinor`, `openCashBoxCount` and `drawerSessions[]` are all placed by `periodZNumber`; the float comes from the lowest `sessionSeq` (extends D-761 / P-2)
+**Date:** 2026-10-31 · **Phase:** spec amendment, review fix F-2 · **Would once have been:** a human gate
+**Decided:** both bullets are struck and rewritten over the sessions whose `drawer.opened.periodZNumber` equals the report's. A dated note explains why.
+**Because:** `drawer.opened` has no `nr`, so "events in the period" could only be placed by clock or journal order (CONTRACT §3.3). Because no session straddles a Z (AC-Z.32), the numbers are unchanged. The PLAN's U-D7a1 @ `26c52f9` already builds it this way. I should have caught this with P-2 and flagged `openCashBoxCount` only.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-792 · Item 7 SPEC review fixes F-3, F-5, F-6 and N-1: P-1's residual quoted verbatim with the closer's way out; the PLAN cited @ `26c52f9`; four falsifiers counted, the fourth labelled as the PM's; `err.countStale`'s trigger restored
+**Date:** 2026-10-31 · **Phase:** spec amendment, review fixes · **Would once have been:** nothing (fidelity)
+**Decided:**
+- AC-Z.24's residual is P-1's text in quotation marks, and my paraphrase is struck. A sentence notes that item-6 cash legs change expected cash without a sale. D-748's "no upper bound" is added.
+- The PLAN is cited @ `26c52f9` in the header and the re-check note, with `19f7938` struck.
+- D-760 now says four falsifiers. The fourth is labelled "added by the product-manager (D-760, not in P-1)" and now includes "and a confirm succeeds".
+- §5.1's `err.countStale` "Where" cell regains "(a cash sale or a cash refund since the count)".
+**Because:** the PLAN's list is the text to apply. "Sale or refund" missed item-6 legs, and the paraphrase dropped the closer's way out. Attempts are journalled only at the confirm (P-11), so the 22-attempt falsifier needs the confirm. The applied wording is @ `26c52f9`, not `19f7938`.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
