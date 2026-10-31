@@ -33,8 +33,9 @@
  * The PIN is handled as a `Buffer` and zeroed after use (best effort: the caller's JS string is
  * immutable and cannot be wiped).
  *
- * NOT HERE (later units): attempt counting and locks (U-A2, under row lock, refusing BEFORE scrypt
- * runs), the `employee_credential` table (U-A2, D-479), who may set a PIN (U-A5), any route.
+ * Attempt counting and locks live in `pin-attempts.ts` (U-A2b, under row lock, refusing BEFORE scrypt runs).
+ * Throttled per register before any transaction or scrypt (`register-throttle.ts`, U-A2c). Exposure only through a reviewed route unit meeting PLAN-AUTH-UNITS §5.
+ * NOT HERE: who may set a PIN (U-A5), any route.
  */
 import {
   createHash,
@@ -437,8 +438,9 @@ function dummyMaterial(): { salt: Buffer; verifier: Buffer } {
  * Verifies a PIN for the SELECTED employee. Always runs exactly one HKDF, one HMAC and one scrypt:
  * with no credential, against a dummy at the current parameters, and the answer is `ok: false`.
  *
- * Attempt limits are NOT here: U-A2's caller must refuse a locked or throttled attempt BEFORE
- * calling this, so a locked attempt runs no scrypt (AUTH-DESIGN §1.1, §2).
+ * Attempt limits are NOT here: `verifyEmployeePinAt` (pin-attempts.ts) refuses a throttled attempt
+ * (`register-throttle.ts`, U-A2c) and a locked one BEFORE calling this, so neither runs scrypt
+ * (AUTH-DESIGN §1.1, §2). Exposure only through a reviewed route unit meeting PLAN-AUTH-UNITS §5.
  *
  * Throws `PepperVersionUnavailableError` if the credential names a pepper version this process
  * does not hold (a configuration fault, made loud rather than reported as a wrong PIN), and

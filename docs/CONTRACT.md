@@ -372,7 +372,7 @@ sets `locked_until` (1/5/15/30 min) and appends `staff.account_changed` in the s
 the subject, `cash_register_id` = the register, payload v1 `{ change: 'locked', subjectEmployeeId, lockMinutes }`.
 `clearLock` (internal, not in the barrel, ungated until U-A5) appends `{ change: 'unlocked', subjectEmployeeId }`
 with the clearing manager as `employee_id`. `saft_event_type` = `'staff.account_changed'`;
-`saft_predefined_basic_id` NULL. No PIN material in any payload. Per-register throttle (§2.2): not built.
+`saft_predefined_basic_id` NULL. No PIN material in any payload. Per-register throttle (§2.2): built in U-A2c (see "UNNUMBERED, PENDING R-2 AT INTEGRATION" below); throttled before any transaction or scrypt (`register-throttle.ts`).
 **`now` is server-owned; never from a request or a till clock** — the exported functions take no clock (`new Date()`
 on the server); the `…At` variants that take one are test-only and not in the barrel.
 
@@ -456,7 +456,7 @@ A token presented at another register is refused (`wrong-register`) **and ends t
 services, safe on a held context: it throws `not-an-operator-context` (look-alike, or minted by another registry),
 `session-ended` (ended, or past its idle deadline on the registry clock — then ended there and its `idle` sign-out
 queued) or `context-mismatch` (company or register differs from the expected); it does not refresh the idle clock;
-`empId` is the employee row's at sign-in, never the client's; `src/core` keeps plain ids (D-477). No route, IPC, UI or CLI: `signIn` stays unexposed until the §2.2 throttle lands (D-499 h).
+`empId` is the employee row's at sign-in, never the client's; `src/core` keeps plain ids (D-477). Throttled per register before any transaction or scrypt (`register-throttle.ts`, U-A2c). Exposure only through a reviewed route unit meeting PLAN-AUTH-UNITS §5.
 
 **Changed in 1.22.0** (item 13 groundwork, lane `saft` unit U-O1a — structural sync-ingest pre-check; version assigned at integration, LANES R-2;
 decision D-330, D-523). **No migration.** The lane drafted this paragraph under "1.17.0+", which had already shipped; it is
@@ -484,6 +484,19 @@ Promise<SyncBatchAccepted>`, `SyncBatch` (`{ companyId, events: readonly Journal
 - Reads payload version 1 and 2 (`assertTransactionPayload`), exactly what `replayEvents` accepts (D-523).
 - Not atomic with the replay that follows: **a future caller must run it inside the same database
   transaction as the replay** (TOCTOU). Nothing calls it today.
+
+**UNNUMBERED, PENDING R-2 AT INTEGRATION** (item 5, staff & authority, build unit U-A2c — no schema change; version assigned at integration, LANES R-2; D-535…D-539).
+**U-A2c — per-register PIN throttle (AUTH-DESIGN §2.2).** Every PIN attempt (`verifyEmployeePin`, hence `signIn` and
+`authoriseAction`) is throttled per register: once a register has ≥ 20 non-successful attempts in 10 minutes, for the
+next 10 minutes at most one attempt per 2 s is checked. Others get `{ ok: false, reason: 'throttled', retryAfterMs }`
+(integer ms, 1…2000) before any transaction, row lock, pepper call or scrypt, and are not counted. The state is in-memory,
+module-private, not journalled and reset on restart. `VerifyEmployeePinInput.registerId` may be `null` for a back-office
+surface with no register (one bucket per company; lock events then carry no register or location; `signIn` still refuses
+a null register with `invalid-input`). `StaffAuthErrorCode` gains `unknown-company` (null register, company absent); an
+unknown register or company creates no throttle entry. A `pin` that is not a string of at most 64 characters throws
+`PinInputError` before the throttle. This replaces "Per-register throttle (§2.2): not built" (§ U-A2b), and D-499 (h)'s
+"signIn stays unexposed" clause (§ U-A3), with: "exposure only through a reviewed route unit meeting PLAN-AUTH-UNITS §5".
+D-499 (h) is retired only when throttle ACs 3, 5 and 9 are green on the integrated head.
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
