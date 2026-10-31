@@ -7,7 +7,8 @@ ESCALATION §2. Read-only: no code changed and no test run. A reviewer checks it
 **Not answered here:** Q-S1-A/Q-S1-B (security-architect), S5-11…16, S5-32, S5-34…38 (advisor).
 
 **`main` moved during this phase.** U-A2c (per-register throttle) integrated at `b396214`, contract **1.23.0**
-(D-660), with **no migration**. This branch carries `99a40a1` only. PLAN must branch from the newer `main`.
+(D-660), with **no migration**. *(Updated 2026-10-31, review fix pass:)* `b396214` is now merged into this branch
+too, so it carries U-A2c (`src/staff/register-throttle.ts`).
 
 Paths are relative to the repo root. "The journal" means `journal_transaction` + `journal_event`. There is no
 table called `transaction`.
@@ -33,7 +34,7 @@ table called `transaction`.
 | # | Fact | Where |
 |---|---|---|
 | F8 | There is **one counter row per company**: `consecutive_number_counter(company_id PK, next_value)` (`0001:124-127`). It is allocated by `SELECT … FOR UPDATE`, a lazy `INSERT … ON CONFLICT DO NOTHING` and `UPDATE … RETURNING`, inside the caller's transaction (`src/numbering/counter-allocator.ts:46-54,106-140`). **No advisory locks, by rule** (`:19-22`, PGlite/PG portability). | as cited |
-| F9 | Finalisation is one transaction at the driver default, **READ COMMITTED** (`src/db/postgres.ts:67` bare `BEGIN`; `src/core/finalise.ts:38,224,1788`). `allocate` is step 1 (`finalise.ts:1806`), and the lock is held to COMMIT. Corrections go through the same `recordTransaction` and allocator (`src/core/correction.ts:78`). | as cited |
+| F9 | Finalisation is one transaction at the driver default, **READ COMMITTED** (`src/db/postgres.ts:67` bare `BEGIN`; `src/core/finalise.ts:38,224,1788`). `allocate` is step 1 (`finalise.ts:1806`), and the lock is held to COMMIT. Corrections go through the same `recordTransaction` and allocator (`src/core/correction.ts:856`), and their cap read runs "after `allocate`" under that lock (`:444-446`). | as cited |
 | F10 | Consequence: finalisations under one CVR commit in `nr` order. A committed snapshot sees a gap-free prefix. **A transaction that takes the same counter row `FOR UPDATE` and then reads under READ COMMITTED sees every committed sale of the company, and no sale can commit until it releases the lock.** That is the R-1 mechanism (D-650). | derived from F8–F9 |
 | F11 | **`nr` is `text`** (`0001:212`), and `^[1-9][0-9]*$` is CHECKed (`0002` §9). The one numeric ordering is `char_length(nr), nr COLLATE "C"` (`src/journal/repository.ts:457-472`, `ORDER_BY_NR`). **`nr::bigint` is forbidden**: a legal 20–36-digit `nr` overflows (`:467`). Every period predicate (`lastZNr < nr ≤ throughNr`) and every "highest `nr` on the register" must use that rule, not a cast and not a text comparison. | as cited |
 | F12 | **PGlite is single-connection**, so "concurrent" there is a queue. The precedent `tests/core/correction-concurrency.test.ts:1-30` runs its race only on the Postgres leg (`it.runIf`) and asserts the measured overlap. With CI blocked (D-224), **a real race proof for AC-Z.21/35 is PG17-unproven** until billing is fixed. | as cited |
@@ -198,14 +199,22 @@ monotone per process), not by `occurred_at`.
    cannot race a close. The residual race on a future server is detected by `cashOutsideSessionsMinor`, not
    lost.
 4. **The period figures come from an extracted query layer (D-654)** that takes a `Db` and a predicate (a
-   business date, or an `nr` range under `ORDER_BY_NR`). `computeZReportCore`'s signature, snapshot rule and
+   business date, or an `nr` range under `ORDER_BY_NR`). `ORDER_BY_NR` (`repository.ts:472`) is only an
+   `ORDER BY` string, so **PLAN builds an `nr` range-predicate helper beside it**, comparing
+   `(char_length(nr), nr COLLATE "C")` as a tuple, and tests it with an `nr` longer than 19 digits, so nobody
+   writes a plain text `<` or a `::bigint` cast. `computeZReportCore`'s signature, snapshot rule and
    cross-check are unchanged, so AC-Z.1…19 stay green. The period variant adds `sellers[]` (from
    `journal_transaction.emp_id`), `empPayments[]` (from `transaction_payment.emp_id`) and `artGroups[]`.
 5. **The period variant does no projection cross-check.** The tripwires are `grandTotalCheck` (AC-Z.38) and
    AC-Z.53's equality test on whole-day periods (D-654).
 6. **AC-Z.25 stands as written.** A cash refund written as `CASH` (rounded) plus `CASH_ROUNDING` (the remainder)
    is handled with no formula change (D-653).
-7. **The open-orders read is item 6's object signature, with item 4's body (D-652).**
+7. **The open-orders read is item 6's object signature, with item 4's body (D-652).** This departs from the
+   SPEC's R-4 wording ("no ghost order may block a Z", sweep or exclude; SPEC @ `5ff1590` :606-611), and it has
+   two residual blocking cases: an orphan after a service-instance restart, until the next order's first line
+   (tests only), and an order whose lines were all removed, until the closer clears it (production). **PLAN
+   amends the SPEC's R-4/AC-Z.46 text to this rule and its two residuals before build** (the same move as item
+   6's D-640).
 8. **Lane saft supplies two `basics` rows and two mapping entries** (F18). Item 7 hard-codes no 13xxx.
 9. **Memory:** item 7 needs **no change** to `finalise.ts` or `correction.ts`. The heavy `tests/core/*` files are
    not touched. Every new test goes under `tests/reports/` or `tests/drawer/`.
