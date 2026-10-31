@@ -7296,7 +7296,8 @@ It is written before the period closes (J-19).
 **Because:** The PLANs make READY depend on this confirmation (D-743, D-745, U-D11 "design review of the frozen route list"). Each route was matched to a sentence of the message as sent (S1-ASK.md / S1-ASKS.md at the post-review text), and to the binding conditions already written (7-A conditions 1–7, AC-Z.24, AC-Z.54, PLAN-AUTH-UNITS §5/§8). Checked: `plan/open-tabs` @ `462c846` §4 U-T8c, U-T9 and the `OpenOrdersApi`/DTO shapes; `plan/day-end` @ `5bf1808` A-2, U-D11, U-D13.
 **Alternative not taken:** treating list and new-order as outside 6-A and preparing a separate D-421 ask (a re-ask of something the message already covers by its "for this" reference; ESCALATION §4 says never re-ask); confirming `GET /api/drawer` with a float field (inside the wording, but looser than the message's literal description, at no product gain).
 **Reversal cost:** cheap: a confirmation file. If the human reads 6-A narrower than (1), rows 1–2 go into a short D-421 ask.
-**Confidence:** high on rows 3–14; medium-high on row 15 (judgement call 8); medium-high on rows 1–2 (judgement call 1). *(Confidence line amended 2026-10-31 after the post-merge review, D-806.)*
+**Confidence:** high on rows 3–15; medium-high on rows 1–2 (judgement call 1).
+**Confidence amended 2026-10-31 (post-merge review, D-806):** high on rows 3–14; medium-high on row 15 (judgement call 8); medium-high on rows 1–2 (judgement call 1).
 
 ## D-758 · Decision-id allocations, fifth addendum; pending-log time note
 **Date:** 2026-10-31 (19:23Z) · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (shared numbering)

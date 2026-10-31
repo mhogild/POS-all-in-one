@@ -119,6 +119,5 @@ confirmation does not touch it.
 
 The existing D-421 routes (`/api/order/*`) may only narrow (refuse more, journal more). Accepting a manager tile, PIN,
 grant or token on any of them is a new route for this file's purposes. A new route or method; a changed path, unless only renamed with identical behaviour (re-check anyway); a response
-field that carries expected cash, variance or another register's data; a request field naming an employee, register,
-period, expected figure or grant; any change to the envelope (E); a PIN path without the throttle; or any
+field that carries expected cash or variance for a drawer session that is still open, outside what Z24 allows, or another register's data; a request field naming an employee, register, Z period bound (`throughNr`), expected figure or grant (row 15's date/range selector is the one narrowed exception, D-806); any change to the envelope (E); a PIN path without the throttle; or any
 `recordCorrection` reachability. Each of these is a new S-1 (D-421), not a re-reading of this file.
