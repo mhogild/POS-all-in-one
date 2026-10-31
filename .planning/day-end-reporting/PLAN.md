@@ -72,9 +72,11 @@ PM applies** (P-1…P-12), after this fix pass. Until the PM has applied it, §2
   included. If it differs from the last attempt's `expectedMinor` (cash moved during the count), the close is refused
   `count-stale` (`err.countStale`) and the closer counts again. A sale that leaves expected cash unchanged (card,
   training, void) does not make a count stale. `closedThroughNr` and `heldCashLegs[]` are taken at the confirm. A
-  `submitCount` is refused `count-attempts-exhausted` (`err.countExhausted`) only when 20 attempts exist **and** the
-  last one is not stale. While the last attempt is stale, one more attempt is always accepted, so a drawer can always
-  close. Every accepted attempt is journalled."* Added falsifiers: *20 attempts, then a cash sale, then a 21st count and
+  `submitCount` is refused `count-attempts-exhausted` (`err.countExhausted`) only when at least 20 attempts exist **and**
+  the last one is not stale. While the last attempt is stale, one more attempt is always accepted, so a drawer can always
+  close. Every accepted attempt is journalled, so `countAttempts[]` may hold more than 20 entries. **Residual, stated:**
+  each attempt past 20 needs a real change in expected cash, so a register that keeps taking or refunding cash during
+  the count can keep the close open. The closer's way out is to take no cash for one count and then confirm."* Added falsifiers: *20 attempts, then a cash sale, then a 21st count and
   a confirm → the close succeeds with 21 attempts; a card sale between count and confirm → the confirm succeeds; a 21st
   count with no change since the 20th → refused.*
 
@@ -112,8 +114,10 @@ a 50,00 cash leg is taken in session 1 and held at its close, and the order is t
 
 **P-6 · D-731's terms apply under V1 and V2 (D-709).** In AC-Z.46-V2's "Expected cash" bullet, add: *"These terms
 apply whenever the open-orders read returns legs, under V1 and V2 alike: a drawer closes with orders still open under
-either Z rule. Under item 4 the read returns no legs, so both terms are 0."* In item 6's D-718 sentence "counted in the
-finalising session (V1)", add "for a leg taken outside every session".
+either Z rule. Under item 4 the read returns no legs, so both terms are 0."* In item 6's SPEC AC-18 (`f47919b`
+`.planning/open-tabs-split-bills/SPEC.md:240-246`), after "counted in the **finalising** session", add "(for a leg taken
+outside every session; a leg held at a previous close was already counted there, D-731)". D-718 itself is append-only and
+is not edited.
 
 **P-7 · Where the standard float lives (D-709).** In AC-Z.20's D-720 amendment, replace "a field on the checkout
 service's deps set by `apps/till/server/boot.ts`" with *"a field on the drawer service's deps, set by
@@ -134,7 +138,7 @@ it. Whether an empty mandatory `eventReport` container is lawful is G-Z7."*
 
 | Key | Danish | Where |
 |---|---|---|
-| err.countStale | **Der er kommet kontanter i kassen siden optællingen. Tæl igen.** | confirm refused `count-stale` |
+| err.countStale | **Kassebeholdningen har ændret sig siden optællingen. Tæl igen.** | confirm refused `count-stale` (a cash sale or a cash refund since the count) |
 | err.countExhausted | **Der er talt 20 gange. Bekræft den seneste optælling.** | `count-attempts-exhausted` |
 | err.denominationSum | **Mønter og sedler giver ikke det indtastede beløb.** | `denomination-sum-mismatch` |
 | err.invalidDenomination | **Ukendt mønt eller seddel.** | `invalid-denomination` |
@@ -212,7 +216,7 @@ export interface DrawerClosedV1 {
   readonly expectedMinor: MinorText; readonly varianceMinor: SignedMinorText;
   readonly reasonCode: VarianceReasonCode | null;
   readonly closedThroughNr: NrText | null;
-  readonly countAttempts: readonly CountAttemptV1[];   // >= 1, submission order; last = confirmed (D-671); > 20 only via the stale exit (D-748)
+  readonly countAttempts: readonly CountAttemptV1[];   // length >= 1, NO upper bound in the type or the strict check: > 20 via the stale exit (D-748); submission order; last = confirmed (D-671)
   readonly heldCashLegs: readonly CashLegRef[];        // [] under item 4 / V1
   readonly xReportsInSession: readonly string[];       // report.x_generated with drawerSessionId = sessionId, by xNumber (D-719, P-2)
 }
@@ -414,7 +418,8 @@ as JSON; the verifier checks them by hand against SPEC AC-Z.25's fixture.
 
 ### U-D4 · drawer state + open (≈ 380) — READY after U-D1+U-D1s, U-D2, S-R1 PASS
 **spec-ref:** AC-Z.20, 21, 22, 23 (open half); D-650, D-658, D-659. **Files:** `src/drawer/events.ts` (builders + strict
-asserts for `DrawerOpenedV1` and `DrawerClosedV1`), `src/drawer/state.ts` (derive: latest `drawer.opened` by `sessionSeq`;
+asserts for `DrawerOpenedV1` and `DrawerClosedV1`; the `DrawerClosedV1` check requires ≥ 1 `countAttempts` and accepts
+more than 20, D-748), `src/drawer/state.ts` (derive: latest `drawer.opened` by `sessionSeq`;
 open iff no `drawer.closed` with its `sessionId`; more than one unpaired open → `drawer-state-inconsistent`; never by
 `occurred_at`), `src/drawer/cash-amount.ts` (multiple-of-50, denominations, sum check), `src/drawer/service.ts`
 (`createDrawerService`, `state`, `openDrawer`, `isDrawerSessionOpen`), `tests/drawer/open.test.ts`.
@@ -511,7 +516,9 @@ session → the Danish `err.cashNeedsDrawer` renders (D-388).
 cashRegisterId)` → findings `z-number-gap | z-period-gap | grand-total-mismatch`), `src/reports/kr-day-end.ts` (KR2.1
 counts + contiguity; KR2.2(a) `unexplainedVarianceMinor` and its beside-figures from SPEC §2.1 and `f47919b` D-719/D-720:
 all-closes variance, first-count variance and re-counted closes, closes with a non-empty `xReportsInSession[]`,
-Σ |`floatDeviationMinor`|, `cashOutsideSessionsMinor`, and cash legs taken with no drawer open (D-746, journal-only)), `tests/reports/verify-z.test.ts`, `tests/reports/replay-day-end.test.ts` (S-R2 promoted).
+Σ |`floatDeviationMinor`|, `cashOutsideSessionsMinor`, and cash legs taken with no drawer open (D-746, journal-only; rule: for each session, its
+`carriedInCashLegs[]` minus the previous close's `heldCashLegs[]` by `legEventId`, summed; a leg taken **and** finalised
+outside every session is already in `cashOutsideSessionsMinor` and is not added again)), `tests/reports/verify-z.test.ts`, `tests/reports/replay-day-end.test.ts` (S-R2 promoted).
 **Tests:** delete Z #2 of three (as superuser on PGlite) → both gap findings; planted `grandTotalCheck.ok = false` →
 finding; an empty-period Z (`fromNrExclusive = throughNr`) is accepted (D-706); AC-Z.30's two results; replay deep-equal of
 state, numbering, findings and recomputed figures. **Stated:** detection only on a PGlite
@@ -668,8 +675,8 @@ item 7's files and may run in parallel.
 | 6 | Payload v1 frozen before 7-B / TM-F8 settle | 7-B records reserved under every answer (D-658); GB needs no payload field; D-707 binding. A PM change that adds a field before U-D4 merges is cheap; after, it is a v2. |
 | 7 | V1 blocks a Z on an all-lines-removed order (D-406) | Residual 2, stated; `err.openOrder` says "ryd"; item 6's line events remove it. |
 | 8 | Count attempts lost on a service-instance restart (D-656, D-750) | Only a process restart reaches it on the shipped till, and that discards the journal too; one service instance per till process; P-11 states it; item 13 must write attempts as they happen. |
-| 12 | A drawer that can never close (count-stale vs the cap) | D-748's stale exit; P-1's falsifiers in U-D5. |
-| 13 | Double report of held legs finalised between sessions | P-5 exclusion and its 3000 falsifier (D-747). |
 | 9 | Refund of a non-50-øre cash amount leaves a structural variance | D-653: stands; closer picks a reason; candidate S-5 for the advisor (unanswered). |
 | 10 | Memory (B-4) | No `tests/core/` file; no `finalise.ts`/`correction.ts` edit; one PGlite per file. |
 | 11 | `requireDrawerSession` flipped on before the till can open a drawer | Only U-D12 may flip it (D-670, D-711); reviewers check `boot.ts`. |
+| 12 | A drawer that can never close (count-stale vs the cap) | D-748's stale exit; P-1's falsifiers in U-D5. |
+| 13 | Double report of held legs finalised between sessions | P-5 exclusion and its 3000 falsifier (D-747). |

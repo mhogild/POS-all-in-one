@@ -6654,7 +6654,7 @@ It is written before the period closes (J-19).
 **Because:** I checked D-672's formula term by term against the case: the base term counts the payment row, the carried-in term removes it, the held term does not apply. The previous session's held snapshot tells "carried from a session" apart from "taken outside one" using payloads already frozen.
 **Alternative not taken:** count the leg in the finalising session (overstates that drawer's expected cash by money it never received while counted), or leave it in no figure (a hole exactly where `requireDrawerSession` is off).
 **Reversal cost:** cheap (one term in U-D7a). **Confidence:** medium-high — only reachable with item 6's legs and the setting off.
-*(Note 2026-10-31, review H-1/H-2:)* Id confirmed item 7's (D-741 renumbered item 6's to D-742). **Superseded by D-746 and D-747**: the `cashOutsideSessionsMinor` leg term is withdrawn in favour of `f47919b` D-731; the arithmetic confirmation of D-718 is replaced by C\*.
+*(Note 2026-10-31, review H-1/H-2:)* Id confirmed item 7's (D-741, logged at docs-6, renumbered item 6's to D-742). **Superseded by D-746 and D-747**: the `cashOutsideSessionsMinor` leg term is withdrawn in favour of `f47919b` D-731; the arithmetic confirmation of D-718 is replaced by C\*.
 
 ## D-709 · The D-672 leg terms apply whenever the open-orders reader returns legs, not only under Z variant V2; the standard float sits on the drawer service's deps
 **Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate
@@ -6662,7 +6662,7 @@ It is written before the period closes (J-19).
 **Because:** a drawer closes with orders open under V1 too, so legs move between drawers independently of what the Z refuses. Same machine-only semantics (AC-Z.54) in either place.
 **Alternative not taken:** tie the leg terms to V2 (V1-with-item-6 drawers would mis-state expected cash); put the float on `CheckoutDeps` (a second `service.ts` edit for a value checkout never reads).
 **Reversal cost:** cheap. **Confidence:** high.
-*(Note 2026-10-31, review H-1:)* Id confirmed item 7's (D-741 renumbered item 6's to D-742/D-743). Stands under `f47919b` D-731 (review H-2).
+*(Note 2026-10-31, review H-1:)* Id confirmed item 7's (D-741, logged at docs-6, renumbered item 6's to D-742/D-743). Stands under `f47919b` D-731 (review H-2).
 
 ## D-746 · Supersedes D-708: item 7 adopts the SPEC's D-731 (C*) for every cash leg; no leg term in `cashOutsideSessionsMinor`; a journal-only beside-figure for legs taken with no drawer open
 **Date:** 2026-10-31 · **Phase:** plan review fix (item 7, H-2) · **Would once have been:** a human gate (cash-accounting rule)
@@ -6685,6 +6685,7 @@ It is written before the period closes (J-19).
 **Alternative not taken:** the cap as a UI warning only (unbounded attempts with no event driving them); proceeding at the confirm with a new expected figure the closer never saw (AC-Z.28's falsifier).
 **Reversal cost:** cheap before U-D5. **Confidence:** high.
 
+*(Note 2026-10-31, re-check nit 1:)* Residual stated: each attempt past 20 needs a real cash movement (a sale or a refund), so a register that keeps moving cash can keep the close open; the closer's way out is to take no cash for one count and confirm. The cap reads "at least 20 attempts", and `countAttempts[]` has no upper bound in the type or the strict check.
 ## D-749 · The drawer and report services are bound to the till's own register: `companyId`/`cashRegisterId` in their deps
 **Date:** 2026-10-31 · **Phase:** plan review fix (item 7, H-4) · **Would once have been:** a human gate (attribution path)
 **Decided:** `DrawerDeps` and `ReportServiceDeps` gain `companyId` and `cashRegisterId`, the till's boot context. Every method calls `attributionFrom(sessions, operator, { companyId: deps.companyId, cashRegisterId: deps.cashRegisterId })`. U-D4 and U-D7b test that a context minted for register B is refused `context-mismatch` by register A's service.
