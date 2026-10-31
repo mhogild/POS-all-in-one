@@ -5933,3 +5933,24 @@ the D-464 guard, `FOR UPDATE` concurrency).
 **Alternative not taken:** Keep `git push` asking (D-210) — the repo is private, branch protection is the human's server-side backstop, and the lane launch denies keep `main` unpushable from a lane.
 **Reversal cost:** cheap — three files. **Not done by the team:** `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1` in the shell profile (the auto-mode classifier refused the `~/.bashrc` write) and GitHub branch protection on `main` (PAT lacks admin scope) — both the human's.
 **Confidence:** high on the mechanism (docs-verified); the deny shapes are D-119's, already proven.
+
+## D-550 · Driver reserves D-550…D-599 for its own decisions; D-517 is a three-way clash to be resolved at integration
+**Date:** 2026-10-31 · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (numbering is shared state)
+**Decided:** the driver's second range D-210…D-299 is spent in practice (recent driver entries D-439, D-440, D-515…D-517 were taken from lane ranges). From now the driver uses **D-550…D-599**. `main` holds D-517 (Phase 0 of agent-team v3). `integrate/saft-uo1a` holds a different D-517 (U-O1a ships as 1.22.0) → renumbered **D-523** at integration. `lane/staff-ua5b` holds D-517…D-522 (U-A5b, inside staff's reserved D-500…D-549) → renumbered **D-524…D-529** at integration. Lane `staff` keeps D-530…D-549.
+**Because:** the maximum id on `main` and every pushed branch was checked (main 517, staff-ua5b 522, saft-next 499, checkout-next 499). Append-only: the `main` copy of D-517 stays.
+**Alternative not taken:** renumber `main`'s D-517 — rewriting an appended entry breaks R-9.
+**Reversal cost:** cheap (text). **Confidence:** high.
+
+## D-551 · This run uses spawned subagents in their own worktrees, not Herdr lane leads
+**Date:** 2026-10-31 · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (team shape)
+**Decided:** phases, reviews, verifications and integrations run as `Agent` subagents in `.claude/worktrees/*`, at most two test-running subagents at once, as the previous driver did since 2026-10-25 (`lane/*-next`, `lane/staff-ua5b`, `integrate/*`). No Herdr lane leads are opened. The `.planning/lanes/*/STATUS.md` files stay the per-scope record and are updated by the subagent that moves the scope.
+**Because:** `lanes` §1 budget on this VM (9.4 GiB, 4 cores) is `min(floor((9.4−3)/2.5), 3)` = **2** lanes, one while a full suite runs; swap was already 505 MB in use at run start and `finalise.test.ts` alone exceeds 4 GB (D-435). A lane lead is a whole Claude session before it runs a single test. The remaining Milestone-1 work is a handful of units per scope and serialises on the integrator anyway.
+**Alternative not taken:** two Herdr lanes (`staff`, `saft`) plus the driver — ~6 GB committed before any test; the catalogue lane stalled 1.5 days on a memory event in that shape (RUN.md 2026-10-03).
+**Reversal cost:** cheap — open a Herdr lane when RAM allows. **Confidence:** medium — would change if subagent context hand-offs lose more state than lane STATUS files do.
+
+## D-552 · Precondition gap reported once: `PROJECT.md` has no "Pre-authorised" section
+**Date:** 2026-10-31 · **Phase:** autonomous run (driver) · **Would once have been:** a human gate
+**Decided:** proceed with ESCALATION §1 read strictly (nothing is pre-authorised); report the gap once over Telegram with the `team-init` fix; propose the section's contents in the end-of-run report. Bypass mode, no `ask` rules and the Telegram channel (one allowed chat) were verified at run start.
+**Because:** the autonomous skill says a missing precondition is reported once and the run proceeds in the mode it has; the team never edits PROJECT.md's pre-authorisations itself.
+**Alternative not taken:** stop until the human fills it in — a stall for a section that only widens what we may do.
+**Reversal cost:** none. **Confidence:** high.

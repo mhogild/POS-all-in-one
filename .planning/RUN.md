@@ -4,6 +4,27 @@
 `.planning/LANES.md`; each lane's live state is `.planning/lanes/<lane>/STATUS.md` on its branch.
 **Driver-only file** (LANES.md R-3).
 
+## Autonomous run — started 2026-10-31 18:30Z (entelechy 3.0.0)
+
+**Driver:** main session (Fable 5.1) · **Stop condition:** the roadmap ends or an `ESCALATION.md` §1 case fires;
+no budget ceiling (`skills/autonomous` §4). **Lane:** build.
+**Preconditions (checked once):** bypassPermissions in `~/.claude/settings.json` ✅ · no `permissions.ask` rules ✅ ·
+Telegram channel live, one allowed chat ✅ · **`PROJECT.md` has no "Pre-authorised" section ❌** — reported once
+(D-552); nothing is pre-authorised in this run.
+**Shape (D-551):** spawned subagents in `.claude/worktrees/*`, ≤ 2 test-running subagents at once; no Herdr lane leads.
+Budget: 9.4 GiB / 4 cores → 2 lanes (`lanes` §1); swap 505 MB in use at start. Driver decisions D-550…D-599 (D-550).
+**Also on this machine:** a second, idle Claude session (Sonnet, auto mode, Herdr workspace w4, "Uploading agent team
+zip") has this repo as cwd. It is the human's; not a driver. Watch for commits it makes.
+
+### Where the last run (2026-10-25 → 10-31) stopped
+| Scope | Head | State | This run does |
+|---|---|---|---|
+| saft U-O1a | `integrate/saft-uo1a` @ `6b2f03f` | integrated with gates (row 31 on that branch), **not fast-forwarded**; behind `main` by 6 driver commits; D-517 clash (D-550) | integrator: merge `main`, renumber → D-523, review its edits, gate, ff |
+| staff U-A4a + U-A5b | `lane/staff-ua5b` @ `b2516b5` | built 2026-10-31 (coder); **no review or verify recorded**; contract text unnumbered; D-517…D-522 | code-reviewer (security rubric, D-107 closure) → verifier → integrator (1.23.0, D-524…D-529) |
+| checkout item 4 | all PLAN units U-K1…U-K6 on `main` | no SUMMARY, ROADMAP row not moved, U-K5b browser smoke PARTIAL (D-440) | `checkpoint` (solution-lead) → review → integrator |
+| saft U-O1b | — | blocked on **B-saft-5** (S-1/S-2) since 2026-10-11 — the ask was written in STATUS but **never sent** to the human | security-architect checks the ask → sent over Telegram; U-O2 proceeds meanwhile |
+| staff U-A6/U-A7, saft U-O2 | — | not started | after the above |
+
 ## Lanes
 
 | Lane | Scope | Branch / worktree | Brief | State |
