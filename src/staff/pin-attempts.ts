@@ -36,7 +36,10 @@
  * through a reviewed route unit meeting PLAN-AUTH-UNITS §5. D-499 (h) retired 2026-10-31 at integration
  * (merge-queue row 35, D-582): throttle ACs 3, 5 and 9 green on the integrated head; D-499 (a)–(g) stay in force.
  *
- * NOT HERE: sessions (U-A3), the `staff.manage` gate (U-A5), any route, UI or CLI.
+ * The manager's lock clear is `clearEmployeeLock` in `manage.ts`, behind a `staff.manage` grant (U-A5b, D-478); the ungated
+ * `clearLock` primitive this file used to hold was removed there (D-524).
+ *
+ * NOT HERE: sessions (U-A3), any route, UI or CLI.
  */
 import { asEventId } from '../contract/types';
 import { uuidv7 } from '../checkout/ids';
@@ -89,14 +92,6 @@ export interface VerifyEmployeePinInput {
   readonly pepper: PepperPort;
 }
 
-export interface ClearLockInput {
-  readonly companyId: string;
-  /** Whose lock is cleared. */
-  readonly employeeId: string;
-  /** The manager clearing it; the event's `employee_id`. Must not be the subject. */
-  readonly by: string;
-}
-
 export type StaffAuthErrorCode =
   | 'invalid-input'
   | 'unknown-register'
@@ -136,8 +131,11 @@ interface CredentialRow {
   readonly must_set: boolean;
 }
 
-/** The row lock of §2.3. Tenant-scoped: another company's employee has no row here. */
-async function lockCredentialRow(tx: Db, companyId: string, employeeId: string): Promise<CredentialRow | undefined> {
+/**
+ * The row lock of §2.3. Tenant-scoped: another company's employee has no row here.
+ * @internal Used by `manage.ts` (the `staff.manage`-gated clear). Not in the barrel.
+ */
+export async function lockCredentialRow(tx: Db, companyId: string, employeeId: string): Promise<CredentialRow | undefined> {
   const rows = await tx.query<CredentialRow>(
     `SELECT pin_credential, failed_count, locked_until, must_set
        FROM employee_credential
@@ -148,16 +146,17 @@ async function lockCredentialRow(tx: Db, companyId: string, employeeId: string):
   return rows[0];
 }
 
-async function readEmployee(tx: Db, companyId: string, employeeId: string): Promise<{ active: boolean; role: string } | undefined> {
+async function readEmployeeLocked(tx: Db, companyId: string, employeeId: string): Promise<{ active: boolean; role: string } | undefined> {
   const rows = await tx.query<{ deactivated_at: unknown; role: string }>(
-    'SELECT deactivated_at, role FROM employee WHERE id = $1 AND company_id = $2',
+    'SELECT deactivated_at, role FROM employee WHERE id = $1 AND company_id = $2 FOR NO KEY UPDATE',
     [employeeId, companyId],
   );
   const row = rows[0];
   return row === undefined ? undefined : { active: row.deactivated_at === null, role: row.role };
 }
 
-async function appendAccountChanged(
+/** @internal Used by `manage.ts` and `bootstrap.ts`-style writers. Not in the barrel. */
+export async function appendAccountChanged(
   tx: Db,
   event: { companyId: string; employeeId: string; locationId: string | null; cashRegisterId: string | null; occurredAt: Date; payload: object },
 ): Promise<void> {
@@ -232,8 +231,12 @@ async function attemptInTransaction(
 ): Promise<EmployeePinResult> {
   const { companyId, employeeId, registerId, locationId, pin, pepper, now } = a;
   return db.transaction(async (tx) => {
+    // LOCK ORDER (D-531): employee row, THEN credential row — the order every writer in `manage.ts` uses. A lock event
+    // below inserts a journal row whose FK needs a KEY SHARE on the employee row; taking the credential first and that
+    // later could deadlock (40P01) against a manage.ts writer holding the employee row and wanting the credential.
+    // FOR NO KEY UPDATE conflicts with their FOR UPDATE, not with the FK's KEY SHARE. PG17-unproven (PGlite is one connection).
+    const employee = await readEmployeeLocked(tx, companyId, employeeId);
     const row = await lockCredentialRow(tx, companyId, employeeId);
-    const employee = await readEmployee(tx, companyId, employeeId);
 
     if (row === undefined || row.pin_credential === null || row.must_set || employee === undefined || !employee.active) {
       // Same cost as a real verify (U-A1's dummy path); same answer as a wrong PIN; nothing counted.
@@ -287,56 +290,5 @@ async function attemptInTransaction(
       payload: { change: 'locked', subjectEmployeeId: employeeId, lockMinutes: minutes },
     });
     return { ok: false, reason: 'locked', lockedUntil } as const;
-  });
-}
-
-/**
- * The manager-clear primitive (AUTH-DESIGN §2.1, §6.1): resets `failed_count` and `locked_until` and
- * journals `unlocked`, with the clearing manager as the event's employee. Returns `{ cleared: false }`
- * and writes nothing when there is nothing to clear (no row, count 0, no lock).
- *
- * Refuses: `by` not an active manager of the company, `by` === `employeeId` (a locked manager waits
- * or uses `--recover`, §2.1/§6.3), an employee of another company.
- *
- * TODO(U-A5, D-478): require a `staff.manage` AuthorityGrant here. Until then this is NOT exposed —
- * no route, IPC, UI or CLI may call it, and the barrel does not export it.
- */
-export async function clearLock(db: Db, input: ClearLockInput): Promise<{ readonly cleared: boolean }> {
-  return clearLockAt(db, { ...input, now: new Date() });
-}
-
-/** @internal TESTS ONLY — `clearLock` with an explicit clock (it only stamps the event). */
-export async function clearLockAt(db: Db, input: ClearLockInput & { readonly now: Date }): Promise<{ readonly cleared: boolean }> {
-  const { companyId, employeeId, by, now } = input;
-  assertUuid(companyId, 'companyId');
-  assertUuid(employeeId, 'employeeId');
-  assertUuid(by, 'by');
-  assertNow(now);
-  if (by.toLowerCase() === employeeId.toLowerCase()) throw new StaffAuthError('self-clear', 'a manager cannot clear their own lock');
-
-  return db.transaction(async (tx) => {
-    const manager = await readEmployee(tx, companyId, by);
-    if (manager === undefined || !manager.active || manager.role !== 'manager') {
-      throw new StaffAuthError('not-a-manager', `${by} is not an active manager of company ${companyId}`);
-    }
-    if ((await readEmployee(tx, companyId, employeeId)) === undefined) {
-      throw new StaffAuthError('unknown-employee', `${employeeId} is not in company ${companyId}`);
-    }
-    const row = await lockCredentialRow(tx, companyId, employeeId);
-    if (row === undefined || (row.failed_count === 0 && row.locked_until === null)) return { cleared: false } as const;
-
-    await tx.query(
-      'UPDATE employee_credential SET failed_count = 0, locked_until = NULL WHERE employee_id = $1 AND company_id = $2',
-      [employeeId, companyId],
-    );
-    await appendAccountChanged(tx, {
-      companyId,
-      employeeId: by,
-      locationId: null,
-      cashRegisterId: null,
-      occurredAt: now,
-      payload: { change: 'unlocked', subjectEmployeeId: employeeId },
-    });
-    return { cleared: true } as const;
   });
 }

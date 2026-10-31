@@ -44,6 +44,7 @@ const { readTransactionByEventId } = await import('../../src/journal/repository'
 const { RENDERER_VERSION } = await import('../../src/receipt/render');
 const fixture = await import('./finalise-fixture');
 const { aSale, closeAll, deps, eventId, ID, LEG, migratedDb, signerFor } = fixture;
+const { saleVoidGrant } = await import('./correction-fixture');
 
 type Db = import('../../src/db/port').Db;
 
@@ -75,6 +76,8 @@ function classify(sql: string): string {
   if (/^SELECT seed_signature FROM chain_segment/i.test(text)) return 'chain-tip-seed';
   if (/FROM signing_key/i.test(text)) return 'signing-key-read';
   if (/^INSERT INTO chain_segment/i.test(text)) return 'open-first-segment';
+  // U-A4a step A-1 (a void or a correction only): the approver re-read under the transaction.
+  if (/^SELECT role, deactivated_at FROM employee WHERE id = \$1 AND company_id = \$2 FOR SHARE/i.test(text)) return 'A-1(approver)';
   if (/^INSERT INTO journal_event/i.test(text)) return 'append(event)';
   if (/^INSERT INTO journal_transaction/i.test(text)) return 'appendTransaction';
   if (/^INSERT INTO transaction_line/i.test(text)) return 'appendTransactionLine';
@@ -137,6 +140,7 @@ function recordingDeps(log: string[], overrides: Partial<import('../../src/core/
 /** The steps §3 O-8 names, in the order it names them. Everything else is noise for that assertion. */
 const HEADLINE = new Set([
   'allocate',
+  'A-1(approver)',
   'canonicalMessage',
   'currentKeyId',
   'sign',
@@ -217,6 +221,29 @@ describe(`U-4b · the frozen order (${LEG})`, () => {
     // definition (O-1) — so the placement of `chainTipSignature` is asserted in its own test below,
     // on the SECOND sale, where it actually runs.
     expect(spy.calls).not.toContain('chain-tip');
+  });
+
+  it('a-void-sale-spends-its-grant-at-A-1-after-allocate-and-before-format', async () => {
+    // U-A4a: the ONE new step. A plain sale (above) issues no A-1 statement at all; a void runs it after
+    // `allocate` and before `canonicalMessage`, and its approval event is the first append.
+    spy.calls.length = 0;
+    const db = await migratedDb();
+    const input = aSale({ eventId: eventId('f1'), voidTransaction: true });
+    const authority = await saleVoidGrant(db, input);
+    spy.calls.length = 0;
+    const timed = recordingDb(db, (statement) => spy.calls.push(statement.step));
+    await finaliseSale(timed, recordingDeps(spy.calls), { ...input, authority });
+    expect(spy.calls.filter((call) => HEADLINE.has(call)).slice(0, 7)).toEqual([
+      'allocate',
+      'A-1(approver)',
+      'append(event)', // A-1's approval, event_id = grantId
+      'canonicalMessage',
+      'currentKeyId',
+      'sign',
+      'render',
+    ]);
+    expect(spy.calls.filter((call) => call === 'append(event)')).toHaveLength(2);
+    expect(spy.calls.filter((call) => call.startsWith('other'))).toEqual([]);
   });
 
   it('reads-the-chain-tip-after-the-counter-lock-not-before', async () => {

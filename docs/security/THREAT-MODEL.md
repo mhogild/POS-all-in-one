@@ -114,3 +114,70 @@ what open question B-saft-5 needs (offline till → sync server signature trust)
 | Exposing `recordCorrection` | S-1 | tripwire until U-A4 (D-107) |
 | Widening till server / admin beyond loopback | S-1 | tripwire (D-421, D-168) |
 | Real employee data | S-3 | open (D-196) |
+
+---
+
+## 9. PROPOSED — items 6 and 7 (2026-10-31, security-architect; D-665…D-669)
+
+**Status of everything in this section: proposed, pending the human's S-1 answers; asks sent 2026-10-31 ~19:52 CET (18:52Z) over Telegram as ids 24 (7-B), 25 (7-A), 26 (6-A), 27 (6-B).** The asks are
+prepared in `.planning/open-tabs-split-bills/S1-ASK.md` (messages 6-A, 6-B) and
+`.planning/day-end-reporting/S1-ASKS.md` (7-B, 7-A). Nothing above §9 is changed. No residual accepted in §6 is
+rewritten. When an answer arrives, the row moves into §5/§6 with its `D-<n>`, and the "pending" marker goes.
+Sources: `spec/open-tabs` @ `1b81d24`, `research/open-tabs` @ `83e4d47`, `spec/day-end` @ `5ff1590`. None of this
+code is built.
+
+### 9.1 Trust boundary changes (proposed)
+
+| # | Change | Pending |
+|---|---|---|
+| TB-1 | **Crossings grow** once U-A7b's bearer is on `main`. Open-order sale actions: park, resume, switch, split, take leg, plus a line change/clear that carries a **manager tile + PIN** in the same request (shape 1). Day-end: drawer open, count, confirm close, X, Z, drawer-state read, stored-report read, and a **manager-role** download of `pos-z-day-summary/1`. Still must not cross: corrections/refunds/voids (D-107), expected cash before a count, the `requireDrawerSession` / standard-float settings, any employee id, register, period bound or expected figure from the client | 6-A (open-order routes), 7-A (day-end routes and download); manager PIN on close/Z only if 7-B = B or C |
+| TB-2 | **Unchanged.** The day-summary download does **not** go on the catalogue admin: its database is separate and in-memory (`apps/catalogue-admin/boot.ts:4,42`), and pointing it at the till's journal is a new S-1 (D-168, SA-4) | — (team decision, D-668) |
+
+### 9.2 Abuse cases (proposed; numbering continues §5)
+
+| # | Case | Actor | Proposed control | Gap / residual | Pending |
+|---|---|---|---|---|---|
+| AC-16 | **Lowering or removing a colleague's or parked line** on an open order, keeping the guest's cash | A1 | `order.line_void` grant when the change lowers `lineAmntIn` and the line is foreign (other adder, or rung before the last `sale.parked`); "Ryd ordre" gated when the order holds a foreign line; AC-27 approval cross-check | shoulder-surfed manager PIN (AUTH-DESIGN §0) | 6-A |
+| AC-17 | **Own-line removal before park**: ring, take cash, remove own lines or clear | A1 | detection only: AC-24 removals list, re-ring signature R1/R2 | **R-9** (proposed) | 6-A |
+| AC-18 | **Parked-forever order** hides a sale as a tab | A1 | clearing needs a grant (foreign by park); listed on every Z with age (V2) or blocks the Z (V1) | owner must read the open-orders block | 6-A, item 7 V1/V2 (driver) |
+| AC-19 | **Stuck part-paid order exit abused**: phantom walk-out write-off, or a cash-leg reversal whose payer is gone (variance 0) | A1, A2 | recommended: manager-gated close with the rest unpaid, no money out, unpaid totals per seller/approver on the Z; reversal not built | **R-11** (proposed) | 6-B |
+| AC-20 | **Pre-finalisation events are unsigned**: `sale.line_*`, `sale.parked/resumed`, `sale.part_declared`, `sale.tender_taken`, `authority.approved`, `drawer.*`, `report.*`. On a PGlite till, A2/A3 can delete them; only a Z deletion (AC-Z.40) and a removal-without-approval (AC-27) are detected. A cash leg on an unfinished order has **no signed record** until the sale finishes | A2, A3 | qualifier, not a new control: the journal is a control against **A1** (screen-only), detection-only or nothing against A2/A3. Finishing a stuck order (6-B A) moves its legs into signed rows | inherits R-1 (D-186); widens its practical scope | none (stated fact); item 13 + advisor |
+| AC-21 | **Blind-count bypass**: an X before close (X carries cash tenders + float, AC-Z.37) or a throwaway first count reveals expected cash; the closer then pockets an overage with variance 0 | A1 | `countAttempts[]` (D-671); proposed `drawer.closed.xReportsInSession[]` | detection only under every grant option | 7-B |
+| AC-22 | **Float under-declaration**: opener declares less float than is in the drawer, takes the surplus before counting (variance 0) | A1 | proposed per-register standard float + `floatDeviationMinor` on the open and the Z | detection only; not caught by any grant option | 7-B |
+| AC-23 | **Shortage explained away** with a plausible reason code | A1, A2 | recommended (GA): closer named, closed reason list, every attempt journalled, owner review. GB would add a manager at the time | **R-10** (proposed) | 7-B |
+| AC-24 | **Cash outside drawer sessions**: `requireDrawerSession` off | A1, operator error | setting is host configuration only, no route; `cashOutsideSessionsMinor` on X/Z (AC-Z.33) | — | 7-A |
+| AC-25 | **Local process with a live operator token** writes day-end events or open-order changes in that operator's name; staff who learned a manager PIN download the day summary | A5, A1 | D-421 envelope + bearer (U-A7b, SA-5 order); strict bodies (AC-Z.50); manager role checked server-side for the download; no CORS, `no-store`, attachment | R-5 widened in scope, not kind | 7-A, 6-A |
+
+### 9.3 Residual risks (proposed — **not accepted** until the human answers)
+
+| ID | Risk | Would be accepted by | Until |
+|---|---|---|---|
+| R-9 | A barista can remove their own unparked lines (or clear an all-own order) without approval; detection only | 6-A answer A (ask id 26) | B or a per-company "gate own lines" setting |
+| R-10 | A closer's variance reason is not confirmed by a second person at the time; skims leaving variance 0 are detection-only under every option | 7-B answer A (ask id 24) | a later per-company setting (B/C), or an owner report |
+| R-11 | A manager (incl. a lone self-approving one) can turn an unrecorded payment into an approved "unpaid" remainder; detection via the Z's unpaid totals | 6-B answer A (ask id 27) | — |
+
+### 9.4 Findings from this pass (SPEC vs threat model)
+
+- **TM-F7 (medium, item 6 SPEC):** AC-24/AC-26 gate "reducing or removing" and list only *quantity*-reducing
+  `sale.line_changed`. A cheaper option or variant swap on a colleague's line is ungated **and** off the removals list.
+  Proposed fix: the predicate is any decrease of `lineAmntIn` (D-669; product-manager amends at PLAN).
+- **TM-F8 (medium, item 7 SPEC):** AC-Z.24 promises that no API exposes expected cash before a count, but AC-Z.39 lets
+  any operator run an X at any time, and the X payload carries the cash tender total and the session's float. Both
+  together are expected cash. Proposed: record X ids in `drawer.closed` (detection). Hiding cash on an X may conflict
+  with § 64's X content, which is an S-5 question, so the team does not do that (D-667).
+- **TM-F9 (medium, item 7 SPEC):** nothing detects float under-declaration (AC-22 above). Proposed standard-float
+  deviation (D-667).
+- **TM-F10 (process, item 7 SPEC):** AC-Z.51 assumed the catalogue admin can see the till's figures. It has its own
+  in-memory DB (SA-4). Re-homed to the till server (D-668).
+- **TM-F11 (low, item 7 SPEC):** `requireDrawerSession` storage was left to research. Any route or UI that writes it
+  would be a new permission. Pinned as host configuration only (7-A condition 4).
+
+### 9.5 Open S-1 questions added (proposed)
+
+| Question | Class | State |
+|---|---|---|
+| 7-B — grant for a close with a difference / for the Z | S-1 | prepared 2026-10-31; recommendation **A** (no grant + two detection records) |
+| 7-A — day-end routes + manager download on the till server | S-1 | prepared 2026-10-31; recommendation **A** |
+| 6-A — open-order grant table (value-lowering change to a foreign line; "Ryd ordre"; resume/finalise ungated) + routes | S-1 | prepared 2026-10-31; recommendation **A** |
+| 6-B — exit for a part-paid order whose payer has gone | S-1 | prepared 2026-10-31; recommendation **A** (manager-gated, rest unpaid, no money out) |
+| Stored till database (D-640) | S-1 | **future**, not prepared; with item 13 or when a PLAN needs persistence |
