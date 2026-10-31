@@ -15,8 +15,10 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 const REPORTS = fileURLToPath(new URL('../../src/reports/', import.meta.url));
-const ALLOWED = new Set(['../contract/types', '../core/money', '../core/tax']);
-const TYPE_ONLY = new Set(['../db/port']);
+// '../drawer/types' (item 7, U-D0, D-775): a pure constants+types leaf the day-end payload checks import at runtime.
+// '../staff/session' is type-only (the OperatorContext/registry types in day-end.ts).
+const ALLOWED = new Set(['../contract/types', '../core/money', '../core/tax', '../drawer/types']);
+const TYPE_ONLY = new Set(['../db/port', '../staff/session']);
 const BANNED_TOKENS = ['fetch', 'XMLHttpRequest', 'WebSocket', 'process.stdout', 'import(', 'require('];
 
 interface Edge { readonly spec: string; readonly typeOnly: boolean; readonly dynamic?: true }
