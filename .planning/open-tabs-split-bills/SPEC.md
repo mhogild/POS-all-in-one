@@ -248,9 +248,10 @@ rule (§4.7). "Operator" means the employee resolved from the request's `Operato
   S-1 ask** (§6, D-636). AC-26 is written to the gated reading.
 - **AC-23 (T) Re-ring signature query (the DoD instrument).** The query defined in §2 exists as one named,
   versioned artefact (research names the file) and returns per register and day: discontinued count, signature
-  count, ratio. Fixture A: S1–S3 rung through item 6 → **0** signatures. Fixture B: the same three orders done the
-  item-4 way (ring, clear, re-ring as smaller sales within 120 s) → **3 of 3**. Fixture C: a clear followed by an
-  unrelated sale → 0.
+  count, R1, R2 and ratios (D-638). Fixture A: S1–S3 rung through item 6 → **0** on R1 and R2. Fixture B: S1 (with
+  its qty-3 line re-rung 1 + 1 + 1) and S2 done the item-4 way (ring, clear, re-ring as smaller sales within
+  120 s) → **R1 2 of 2**. S3 done the item-4 way (ring, clear, an unrelated sale, re-ring after 5 min) → **R1 0,
+  R2 1**. Fixture C: a clear followed by an unrelated sale → 0 on both.
 - **AC-24 (T) Removals are visible.** A companion query lists, per employee and day, every `sale.line_removed` and
   every quantity-reducing `sale.line_changed`. For each it shows whether the line was added by a different employee
   or in an earlier session, and the linked `authority.approved`, if any. The query returns named columns: **employee, time, register, order label, line
