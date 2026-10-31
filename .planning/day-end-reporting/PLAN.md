@@ -417,7 +417,7 @@ a planted line/header mismatch gives `diffExclMinor ≠ 0` and does not throw; e
 as JSON; the verifier checks them by hand against SPEC AC-Z.25's fixture.
 
 ### U-D4 · drawer state + open (≈ 380) — READY after U-D1+U-D1s, U-D2, S-R1 PASS
-> **2026-10-31 (integrator edit, docs-9, D-814):** the strict payload checks for `DrawerOpenedV1`/`DrawerClosedV1` already exist since U-D0 (`src/drawer/payload-checks.ts`, `src/reports/period-payload-checks.ts`; on `lane/dayend-ud0`, not yet on `main` at this edit). U-D4 calls them before append and deepens the shallow figure arrays; it does **not** write a second set of asserts in `src/drawer/events.ts` (U-D0 review L-1, `review-dayend-ud0.md`).
+> **2026-10-31 (integrator edit, docs-9, D-814):** the strict payload checks for `DrawerOpenedV1`/`DrawerClosedV1` already exist since U-D0 (`src/drawer/payload-checks.ts`; on `lane/dayend-ud0`, not yet on `main` at this edit). U-D4 calls them before append and deepens the shallow figure arrays; it does **not** write a second set of asserts in `src/drawer/events.ts` (U-D0 review L-1, `review-dayend-ud0.md`).
 
 **spec-ref:** AC-Z.20, 21, 22, 23 (open half); D-650, D-658, D-659. **Files:** `src/drawer/events.ts` (builders + strict
 asserts for `DrawerOpenedV1` and `DrawerClosedV1`; the `DrawerClosedV1` check requires ≥ 1 `countAttempts` and accepts
@@ -478,7 +478,7 @@ synthetic held legs; AC-Z.53; an empty-period payload. **§1:** none. **Smoke:**
 fixture day; the verifier checks five figures by hand.
 
 ### U-D7a2 · grand totals + X/Z payload builders and asserts (≈ 300) — READY after U-D7a1
-> **2026-10-31 (integrator edit, docs-9, D-814):** the strict payload checks for `XReportV1`/`ZReportV1` already exist since U-D0 (`src/drawer/payload-checks.ts`, `src/reports/period-payload-checks.ts`; on `lane/dayend-ud0`, not yet on `main` at this edit). U-D7a2 calls them before append and deepens the shallow figure arrays; it does **not** write a second set of asserts in `src/reports/report-events.ts` (U-D0 review L-1, `review-dayend-ud0.md`).
+> **2026-10-31 (integrator edit, docs-9, D-814):** the strict payload checks for `XReportV1`/`ZReportV1` already exist since U-D0 (`src/reports/period-payload-checks.ts`; on `lane/dayend-ud0`, not yet on `main` at this edit). U-D7a2 calls them before append and deepens the shallow figure arrays; it does **not** write a second set of asserts in `src/reports/report-events.ts` (U-D0 review L-1, `review-dayend-ud0.md`).
 
 **spec-ref:** AC-Z.38, AC-Z.37 (payload completeness), AC-Z.43 (strict assert); D-629, D-710. **Files:**
 `src/reports/grand-totals.ts`, `src/reports/report-events.ts` (builders + strict asserts for `XReportV1`/`ZReportV1`),

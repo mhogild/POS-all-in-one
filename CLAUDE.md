@@ -147,7 +147,7 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 
 - Contract **v1.23.0** (staff U-A2c, merge-queue row 35, 2026-10-31; an integration may move it), migrations through `0011`. Lanes' merges each go through review + CI (local PGlite + PG17-unproven under R-4a) on an
   `integrate/*` branch; `main` only fast-forwards.
-- `docs/security/THREAT-MODEL.md` + `INVENTORY.md` exist since 2026-10-31 (v0), plus `docs/security/ROUTE-CONFIRMATIONS.md` (D-774: the 15 planned item-6/7 routes against asks 6-A/7-A, conditional on the human's unanswered answers, Telegram ids 26/25; reviewed 2026-10-31 (post-merge), conditional on asks 25/26); open: TM-F1/TM-F2 server-side certificate trust (answer in U-O1b's design, before any server deployment), on-device key/pepper custody (S-2), key-compromise procedure (before GA).
+- `docs/security/THREAT-MODEL.md` + `INVENTORY.md` exist since 2026-10-31 (v0), plus `docs/security/ROUTE-CONFIRMATIONS.md` (D-774: the 15 planned item-6/7 routes against asks 6-A/7-A, conditional on the human's unanswered answers, Telegram ids 26/25; reviewed 2026-10-31 (post-merge)); open: TM-F1/TM-F2 server-side certificate trust (answer in U-O1b's design, before any server deployment), on-device key/pepper custody (S-2), key-compromise procedure (before GA).
 - **Committed rule: lane sessions need human clicks for every `git push`** (D-210). On *this machine* the human
   relaxed the approval prompts on 2026-10-09 (D-223; skip-worktree, not committed — other machines still ask). The
   lane launch flags still deny any push naming `main`, refspecs and force-push; never rebasing a pushed branch is a
