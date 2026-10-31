@@ -111,6 +111,9 @@ combined-request service path; the approval-token registry; `findRecordedTransac
     concurrency (`FOR UPDATE` across two tills).
   - **Gate (D-499 h):** the §2.2 per-register throttle is not built; no route/IPC/UI may expose `verifyEmployeePin`
     until it is. `clearLock` is not exported until U-A5.
+    *(Integrator note 2026-11-01, merge-queue row 42: superseded. D-499 (h) retired at row 35 (D-582) — exposure only
+    through a reviewed route unit meeting PLAN-AUTH-UNITS §5; `clearLock`/`clearLockAt` were removed in contract 1.24.0
+    (U-A5b, D-740) and the manager's lock clear is the grant-gated `clearEmployeeLock`.)*
 - **U-A2a — `employee_credential` table + 4 auth journal event types + SAF-T mapping** (migration **`0010`**, contract
   **1.17.0** — both numbered at merge; S-U2 also writes 1.17.0, so whichever integrates second renumbers. **Touches
   migrations + contract → integrates alone.**) Branch `lane/staff-ua2`, head **`b2dea2a`** (includes `origin/main` **`61beeb2`**; the merge was clean.
