@@ -3,23 +3,25 @@
 **Item 4 — order entry & checkout.** Branch `lane/checkout` off `main` `ae2360f`. Decision IDs D-400…D-449.
 
 ## Now
-- `main` 17ac581 (batch-6) is in `lane/checkout` and every open unit branch. Decisions D-400…D-434.
-- **READY TO MERGE:** U-K3b (`2eac18c`) and U-K4b (`edb55e4`) — details below; file sets disjoint (src/checkout + tests
-  vs apps/till), so they can share a batch (D-213).
-- **U-K5a** (signer adapter + dev boot) @ `2a7856f`: built (signer 7, till-boot 15, conditions 1–9 each with a proving
-  test; D-436) → **dedicated security review running** → verifier.
-- **U-K5b** (HTTP wiring, D-421): **coding** on `lane/checkout-k5b` (from U-K5a + merge of U-K4b); brief carries D-421
-  S-1-A conditions, D-417 guard import, D-429 seam deletion, D-434 (B), D-436 (3) error mapping, line_added retry dedup,
-  guard-window style; real-browser smoke mandatory (D-388).
-- **U-K6** @ `33c90e0` (§7.16 / contract 1.17.0, migration 0010; batch-6 merged): review **PASS** (round PASS-with-fixes
-  → fixes f6ec2bf + renumber af14dc6 + merge → fix pass PASS; D-430) → **VERIFIED** → READY TO MERGE (below). Tests: ~45 files pass incl.
-  core/{payload-v2,finalise-order,events,correction-kind-brand,correction-projections,correction-replay,…}; five heavy
-  files (core/finalise, finalise-ingress, finalise-signing-key, correction, offline/replay-interleaved) **unproven** —
-  pre-existing memory growth (main's finalise.test.ts > 4 GB, D-435); one high-cap attempt queued for when ≥ 7 GB free.
-- Then the item-4 SUMMARY (`.planning/checkout/SUMMARY.md`) once U-K5b is READY.
-- Memory: tests per file, `--maxWorkers=1`, D-433 gate (no other checkout test process + ≥ 3.5 GB free; 3 GB cap).
+- `main` 61beeb2 (batch-7: U-K3b + U-K4b) merged into `lane/checkout`; unit branches merge it next. Decisions D-400…D-437 + D-554 (the lane's D-438), plus D-556/D-557 (the lane's D-439/D-440, renumbered at integration, RUN row 34).
+- **READY TO MERGE:** U-K5a (`2d5881b`; its base U-K3b is now on main) and U-K6 (`33c90e0` reviewed/verified; `b09c982`
+  after merging main 61beeb2 — batch-7 touched none of U-K6's files, but U-K3b's service now calls U-K6's finaliseSale, so
+  tests/checkout finalise/receipt/session are being re-run on b09c982; payload-v2 timed out 2/11 at 30 s under load
+  (1.1 GB free, 3.4 GB peak) → one re-run with a 120 s timeout at ≥ 5 GB free; driver's order: after staff
+  U-A2a+U-A2b (0010 / 1.17.0) and S-U2 → U-K6 becomes **migration 0011 / contract 1.18.0 / CONTRACT §7.x next free**,
+  renumbered at merge or by the lane on request; its 5 heavy core files are the driver's to run, D-556).
+- **U-K5b** (HTTP wiring, D-421) @ `fbd80eb`: built — server.test 15, scan.test 7, web http 7 + tender/ui/fake/config/build,
+  root + web tsc, lint; coder's real-browser smoke on 127.0.0.1 passed (cash + card through HTTP to the journal, foreign
+  origin refused 403) → dedicated security review **PASS** (no STOP / blocker / should-fix; every D-421 condition holds)
+  → nits + main merge being applied → short fix check → one real-browser verifier pass (D-388) → READY. D-557 recorded.
+- Then the item-4 SUMMARY (`.planning/checkout/SUMMARY.md`).
+- Memory: tests per file, `--maxWorkers=1`, one checkout test process at a time; gate per file (**D-554**, the lane's D-438 renumbered): light files
+  at ≥ 2 GB free / 1.5 GB cap, heavy core files at ≥ 7 GB / 5.5 GB cap (D-435). Kill only PIDs you started, never by
+  pattern.
 
 ## Done
+- **U-K3b** checkout service finalise/next/receipt (`2eac18c`) and **U-K4b** till tender/locked/receipt UI (`edb55e4`) → `main`
+  61beeb2 (batch-7, D-237; PG17-unproven).
 - **U-K3a** order session + pre-final events — `lane/checkout-k3a` @ 5b77ab2 → `main` 17ac581 (batch-6, D-236; CONTRACT §7.15; PG17-unproven).
 - **U-K1** pricing + line snapshot (pure) — `lane/checkout-k1` @ d1acfdd → `main` 81f9eba (D-230, PG17-unproven).
 - **U-K2** payment port (pure) — `lane/checkout-k2` @ 2061261 → `main` d24d289 (batch-4, D-233, PG17-unproven).
@@ -27,6 +29,24 @@
   run by the driver at integration until CI returns).
 
 ## READY TO MERGE
+- **U-K5a — first shipped `FinalisationSigner` adapter + the till's in-process dev boot** · branch `lane/checkout-k5a` @
+  **2d5881b** (on top of U-K3b 2eac18c — **integrate after U-K3b**) · planning branch `lane/checkout` (D-418, D-421,
+  D-436, D-437).
+  - Files: `src/checkout/signer.ts`, `apps/till/server/{boot,dev-key}.ts`, `tests/checkout/{signer,till-boot}.test.ts`;
+    **shared: root `tsconfig.json` include** (+apps/till/server, apps/till/shared, apps/till/web/scripts — typecheck only).
+    `src/signing/**` and `tests/signing/**` unedited.
+  - Review: **dedicated security review PASS** — round PASS-with-fixes, **no STOP** (key in memory only, no fallback, signer
+    bound to tx per D-102, no key material in errors, dev cert imitates no issuer) → fixes 2d5881b (D-437: NODE_ENV
+    allowlist, own NODE_ENV read, alias/namespace-proof AST, wider `process` scan) → security fix pass PASS. Deferred LOW
+    hardening listed under Now.
+  - Verify: **VERIFIED** in a fresh process (tsx): boot with NODE_ENV unset and an unreachable DATABASE_URL → cash + card
+    sales finalise, both signatures verify against the dev cert, chain intact, reprints byte-equal; cert self-signed,
+    "DEV – not for production", CVR 12345678, RSA-3072, ~25 h window, no OCES/VOCES/Trust2408/Nets/MitID; signing_key has
+    no private key; JSON/inspect of the till + service and a forced signing failure contain no "PRIVATE KEY"/PEM; no new
+    .pem/.key or PGlite data dir anywhere; production/Production/" production "/prod/staging refused by boot and keygen,
+    development/test/TEST/unset accepted; no TCP/server handles after boot + sales.
+  - Tests (per file, `--maxWorkers=1`): signer 11, till-boot 26, checkout boundary 13; tsc + lint clean. CI: none →
+    **R-4a, PG17-unproven**.
 - **U-K6 — `artGroupID` + `ppu` on `transaction_line`, sale payload v2 · INTEGRATES ALONE (migration + contract)** · branch
   `lane/checkout-k6` @ **33c90e0** (merges `main` 17ac581) · planning branch `lane/checkout` (D-161, D-407, D-414, D-430,
   D-433, D-435).
@@ -48,39 +68,8 @@
     15, finalise-idempotency/-concurrency/-time; acceptance/replay 35; db/migrate 29, role-separation 109; checkout all;
     export ×17; receipt ×4; compliance field-contract 75, saft-sufficiency 63). **Unproven: core/finalise,
     finalise-ingress, finalise-signing-key, correction, offline/replay-interleaved** — pre-existing memory growth (main's
-    own finalise.test.ts > 4 GB, D-435); one high-cap attempt pending. **Driver: please run these five on a quiet
-    machine at integration.** tsc + lint clean. CI: none → **R-4a, PG17-unproven** (grants unproven on real Postgres).
-- **U-K3b — checkout service: finalise, next, receipt, AC-10 boundary scan** · branch `lane/checkout-k3b` @ **2eac18c**
-  (U-K3a base, now on `main`, + merge of `main` 17ac581 + fixes) · planning branch `lane/checkout` (D-403, D-405, D-412,
-  D-424, D-427, D-431, D-434).
-  - Files: `src/checkout/service.ts` (finalise/next/receipt; `recorded` lock; replay total check; version-aware reprint);
-    new `tests/checkout/{finalise,receipt,receipt-version,boundary}.test.ts`, `tests/checkout/checkout-fixture.ts`;
-    `session.test.ts` (placeholder test removed). No src/core, render.ts, migration, contract or package change.
-  - Review: **PASS** — round PASS-with-fixes (D-431) → fixes 2eac18c → logic re-review PASS-with-fixes (logging only, D-434).
-  - Verify: **VERIFIED** on PGlite through the real service: 4-line SALE (emp TEST-FIXTURE, training false) matches the
-    order; given/change nowhere in any table or receipt; saleEventId = sale eventId, started_at = sale.started; 22,25 →
-    CASH 22,00 + CASH_ROUNDING 0,25; card decline byte-identical journal + counter, approve → next nr; sequential and
-    `Promise.all` double finalise → one sale, port called once; ORDER_LOCKED / ORDER_NOT_FINALISED; reprint identical,
-    other company → undefined; AC-2 bytes + digest identical after rename/price/delta/VAT changes, verifyStoredReceipt
-    intact; AC-9 fields present.
-  - Tests (per file, `--maxWorkers=1`): finalise 13, receipt-version 1, receipt 3, session 25, boundary 13, ids 3,
-    payment 47, pricing 29, purity 4, spike 5, import-boundary 42, journal lint 12; tsc + lint clean. correction-refusals
-    not run (known ~3.6 GB, untouched). CI: none → **R-4a, PG17-unproven**.
-- **U-K4b — till web UI: tender panel, locked state, receipt, on the in-browser fake** · branch `lane/checkout-k4b` @
-  **edb55e4** (U-K4a base + U-K2 + fixes + merges of `main` up to 17ac581) · planning branch `lane/checkout` (D-424,
-  D-425, D-428, D-429, D-432).
-  - Files: `apps/till/**` only (new Tender.tsx, Final.tsx, api/receipt.ts; fake finalise/next/receipt on the real U-K2
-    port; first commit e7722f5 closes U-K4a's deferred S4 remainder). `fs.allow` widened by two exact files (D-428).
-  - Review: **PASS** — round 1 PASS-with-fixes → fixes 3844666 → diff pass PASS; verifier-driven fix d1aa1b0 (D-432,
-    700 ms guard on "Næste ordre") → diff pass PASS.
-  - Verify: round 1 **NOT VERIFIED** (double-tap on "Afslut salg" skipped the locked state; gate failure 1/3) — everything
-    else passed then (cash 53,00/given 60 → change 7,00; card approve/decline with no text inputs; 47,25 → 47,00 +
-    0,25 rounding; 0,25 → rounding-only receipt; no void wording; axe 0; no scroll; loopback only; default build
-    without the test seam). Re-verify after the fix: **VERIFIED** — 16/16 double activations (touch 80/250/600 ms,
-    mouse, dblclick, Enter×2, both viewports) keep locked state + change + receipt + live text + focus, one sale each;
-    single tap after the window → new order, focus first tile; card regression OK; axe 0; no console errors.
-  - Tests: web vitest (tender 12, ui 10, + fake/build/config), Playwright tender 8 + order-entry 4, web + root tsc clean.
-    **Web tests not in CI** (driver runs them at integration). No DB code.
+    own finalise.test.ts > 4 GB, D-435). **Human decision D-556: the driver runs these five at integration** (the lane's
+    high-cap attempt is cancelled). tsc + lint clean. CI: none → **R-4a, PG17-unproven** (grants unproven on real Postgres).
 
 ## For the driver
 - **Item 10 (card terminal) must know D-434 (C):** a post-commit non-Finalise error leaves the order unrecorded and a
@@ -102,7 +91,8 @@
 - **Lane `saft` (from U-K6):** emit `ctLine/artGroupID` + `ppu` from the new `transaction_line` columns and the
   basics type-04 rows `artGroupID` points at; correction lines carry NULL for both (D-430 (8)); re-check D-414's
   inclusive `ppu` reading when emitting.
-- **U-K6 will integrate alone** (migration 0010 + contract 1.16.0 as of `main` d24d289; renumber at merge if main moves).
+- **U-K6 will integrate alone**, after staff U-A2a+U-A2b and S-U2 (driver order): migration **0011**, contract **1.18.0**, next
+  free CONTRACT §7 number — renumber at merge, or tell the lane and it will renumber on its branch.
 - **Resource incident 2026-10-11 (driver note):** U-K6's `vitest run tests/core` reached ~3.5 GB and the machine fell to
   0.7 GB free; I killed it (free back to ~1.9 GB). Also found: my lane-scoped "is a checkout test running?" check
   missed vitest worker processes (their command lines use forward slashes), so U-K3b's and U-K6's runs overlapped.
@@ -164,3 +154,4 @@ contract 1.19.0** (not `0010`/1.17.0 as written under READY TO MERGE); U-K3a lan
 Still open and not this lane's to close: PG17 proof (billing, D-224), the 5 failing e2e cases (D-440), UQ-1/UQ-2 and the KR round
 (the human's, S-3), S-5 Q2/Q3/Q4. Follow-ups: `BACKLOG.md` -> *B-4*. Decisions D-437 and this lane's own D-438 (test-memory gate)
 exist only on `origin/lane/checkout` (see D-561). *Integrator, RUN row 32: D-437 appended to `main`; the lane's D-438 is now D-554.*
+*Integrator, RUN row 34 (driver correction): the lane planning branch `origin/lane/checkout` (`a1e370c`) is now merged; its D-439/D-440 are D-556/D-557 on `main`. This file's body above is the lane's 2026-10-12 version, which supersedes `lane/checkout-next`'s 2026-10-11 body; the D-440 cited in the paragraph above is `main`'s (driver, U-K5b e2e).*
