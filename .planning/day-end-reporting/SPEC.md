@@ -7,7 +7,7 @@ named below) · **Advisor questions:** S5-34…S5-38 (new at discovery), S5-11�
 S-1 asks 7-B/7-A) and item 7's RESEARCH (`research/day-end` @ `0249f70`, D-652): D-719…D-724, each dated inline
 beside the AC it changes; original wording kept struck or quoted. AC-Z.54 is new.
 **Third amendment pass 2026-10-31:** the security-architect's route confirmation for the manager download
-(`docs/security/ROUTE-CONFIRMATIONS.md` row 15, D-806, `security/route-confirmations-fix` @ `c314bf3`): D-810…D-812.
+(`docs/security/ROUTE-CONFIRMATIONS.md` row 15, D-806, `security/route-confirmations-fix` @ ~~`c314bf3`~~ `115c03b`, re-cited 2026-10-31): D-810…D-812.
 **Second amendment pass 2026-10-31:** the item-7 PLAN's list P-1…P-12 (item-7 PLAN §2.2, `plan/day-end` @ ~~`19f7938`~~ `26c52f9`, cited per D-792), D-760…D-769, same
 discipline.
 **Inputs:** `DISCOVERY.md` (verdict **VALIDATED, NARROWED**, D-600) and `HANDOFF.md` in this folder;
@@ -740,14 +740,16 @@ is never auto-closed.
   > date (or a range ≤ 184 days, AC-Z.18) and a register"*. Ask 7-A, as the human saw it, says "the server takes
   > the employee, register, expected amount and period from its own state, never from the request". So the
   > register is **the till's own `cashRegisterId`**, taken from server state. A request that names a register (any
-  > field, query parameter or path segment) is refused **400** with no figures. A download covering several
+  > field, query parameter or path segment) is refused **400** with no figures. *(Row 15 cited @ `115c03b`.)* A download covering several
   > registers is a new ask, not part of this AC. The date or range (ISO dates, ≤ 184 days per AC-Z.18, not in the
   > future) is the only request input. It **only selects what is summarised**: it never sets a Z period bound
   > (`throughNr`), never starts a Z, and writes nothing to the journal. The role check (`manager`, from the
   > resolved `OperatorContext`) runs **before any query**. The bytes rule above holds with the register taken from
   > the till. *Added falsifiers:* a request carrying `cashRegisterId` (even this till's own) → 400 and no query
-  > runs; a future date → refused before any query; the journal's event count is unchanged after a download; a
-  > download leaves the next Z's `fromNrExclusive` and `zNumber` unchanged. **Status unchanged:** this AC stays
+  > runs; a future date → ~~refused~~ **400** before any query, where "future" means later than the till's
+  > current business date in Europe/Copenhagen *(sharpened 2026-10-31, review Q-2)*; the journal's event count is
+  > unchanged after a download; a download leaves the next Z's `fromNrExclusive` and `zNumber` unchanged; *(added
+  > 2026-10-31, review Q-3)* a staff-role request → 403 and no query runs. **Status unchanged:** this AC stays
   > conditional on ask 25 (7-A). Under A it is inside the answer as narrowed here. Under B it is not covered and
   > waits for its own ask. The route's path is named when U-D13 is assigned, and re-checked then (row 15).
   >
@@ -756,8 +758,10 @@ is never auto-closed.
   > (`formatZDaySummary`/`formatZRangeSummary` over `computeZReportCore`, `src/reports/z-range.ts:71`), not from
   > stored `report.z_generated` payloads. This AC keeps the existing file (7-A: "the existing file, no new
   > content"), so here the date selects **which business dates the existing summary covers**. Both readings keep
-  > every property row 15 binds: read-only, no Z, no period bound, register from the till. The wording difference
-  > goes back to the security-architect to confirm at U-D13's assignment.
+  > every property row 15 binds: read-only, no Z, no period bound, register from the till. ~~The wording difference
+  > goes back to the security-architect to confirm at U-D13's assignment.~~
+  > *Note 2026-10-31:* the security-architect adopted this reading at `115c03b` (row 15, D-806 corrected). Only the
+  > normal row-15 re-check remains, when U-D13 is assigned.
 - **AC-Z.52 (T) No sending.** No code path mails, posts, uploads or schedules the string to anyone (S-3). The
   AC-Z.16 import check is extended to the download handler's module: `fetch`, `XMLHttpRequest`, `WebSocket`,
   SMTP and HTTP-client imports are refused. *Falsifier:* such an import passes.
@@ -1016,4 +1020,4 @@ cross-check for `nr` periods; empty-period Z (P-8, P-9) · D-768 six refusal str
 /api/drawer` returns `{ open }`; confirmed-close figures readable, pending SA (P-12); re-check list.
 **Third amendment pass, 2026-10-31 (route confirmation row 15):** D-810 AC-Z.51's register comes from the till,
 400 if a request names one; the date or range is a read-only selector · D-811 US-4 wording and the re-check list ·
-D-812 "selects stored Zs" against the existing per-date file, back to the security-architect at U-D13.
+D-812 "selects stored Zs" against the existing per-date file (adopted by the security-architect at `115c03b`).
