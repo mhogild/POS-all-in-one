@@ -98,8 +98,8 @@ If any part of the system mutates a sale in place, that is an architecture viola
 
 Everything in this section exists on `main` (last merge `2cd1222`, contract **v1.6.0**) and was
 proven by phase verification V-1…V-8 (`.planning/event-core-sale-contract/SUMMARY.md`). It is a
-**library**, not a service: there is no API, no client and no route yet — the first caller is the
-checkout work (prototype, then item 4). Everything in the *Component view* further down that is not
+**library**, not a service: *as of 2026-09-30* there was no API, no client and no route — the first caller
+became the checkout work; the till server and UI now exist, see *As built — the till* below. Everything in the *Component view* further down that is not
 in this diagram is **still target architecture, unbuilt**.
 
 ```mermaid
@@ -232,7 +232,7 @@ flowchart TB
         PH[("catalogue_variant_price · catalogue_option_price<br/>append-only price history (seq)")]
     end
 
-    TILL["item 4 till (not built)"]
+    TILL["apps/till (item 4, built) — see As built — the till"]
     SAFT["src/export/production-master-data.ts<br/>SAF-T master-data adapter (item 16 writer)"]
     CORE["src/core · src/journal · src/receipt"]
 
@@ -318,6 +318,57 @@ database. **D-388:** `Referrer-Policy` is `same-origin`, not `no-referrer`, beca
 `no-referrer` browsers send `Origin: null` on every form POST and the guard (rightly) refused every
 real-browser save; the guard itself is unchanged. The D-168 conditions **expire when item 5 adds
 staff auth**. Widening any of them before then is an `ESCALATION.md` S-1 stop.
+
+## As built — the till (item 4, closed for build 2026-10-31)
+
+Everything in this section is on `main` (U-K1…U-K6; contract **1.19.0** from this item, `main` at 1.21.0; migration `0011`).
+Nothing was proven on Postgres 17 (D-224). The server is a **dev surface**: in-memory PGlite, ephemeral dev key, 127.0.0.1
+only, no authentication until item 5, never deployed (human S-1 yes, D-229/D-421). Source: `.planning/checkout/SUMMARY.md`.
+
+```mermaid
+flowchart TB
+    subgraph web["apps/till/web — React + Vite, Danish (browser)"]
+        UI["order entry · tender panel · locked state · receipt<br/>no void/refund/discount control"]
+        API["api/http.ts (real) · in-browser fake (tests, build-time seam)"]
+    end
+
+    subgraph srv["apps/till/server — node:http, LISTEN_HOST = literal 127.0.0.1"]
+        GRD["guard + headers · loopback Host · same-origin Origin on writes · CSP"]
+        RT["routes.ts · 9 routes + idempotency key<br/>GET view · order · receipts/:id<br/>POST lines · update · remove · clear · finalise · next"]
+        BOOT["boot.ts · in-memory PGlite · migrate + seed<br/>synthetic employee TEST-FIXTURE (D-438)"]
+        KEY["dev-key.ts · ephemeral in-memory key (NODE_ENV allowlist)"]
+    end
+
+    subgraph chk["src/checkout — in-process service"]
+        SVC["createCheckoutService<br/>view · addLine · update/remove · clear · finalise · next · receipt<br/>one open order per register, in memory (D-411)"]
+        PRC["pricing.ts · line snapshot, amounts rounded once per line"]
+        PAY["payment.ts · PaymentPort: cashPort (round down to 50 øre) · manualCardPort<br/>no card-data field"]
+        EVT["events.ts · sale.started / line_added / discontinued (§7.15)"]
+        SIG["signer.ts · FinalisationSigner adapter"]
+    end
+
+    subgraph core["src/core · src/receipt · src/journal"]
+        FIN["finaliseSale (requires employeeId — S-U2)<br/>payload v2: artGroupID + ppu (§7.16, 0011)"]
+        RCP["rendered_receipt bytes"]
+    end
+
+    CAT["src/catalogue — getTillView"]
+
+    UI --> API -->|"HTTP, JSON DTO (apps/till/shared)"| GRD --> RT --> SVC
+    BOOT --> SVC
+    KEY --> SIG
+    SVC --> PRC & PAY & EVT & SIG
+    SVC -->|"snapshot at line creation"| CAT
+    SVC --> FIN --> RCP
+    COR["recordCorrection · verifyEmployeePin<br/>no route, no import from checkout or apps/till"]
+    SVC -.-|"NEVER imports (AC-10, D-107, D-499)"| COR
+```
+
+**Sale, as built.** The UI adds lines (the service copies description, price and tax rule from the till view onto each line and
+writes `sale.started` on the first); the tender panel posts one customer tender (cash: given amount and change are shown but never
+stored; card: a staff confirmation, no card data, no reference). `finalise` is idempotent per order (same `eventId`/`transId` on every
+attempt, D-412); a cash due that is not a multiple of 50 øre records a `CASH_ROUNDING` tender (never on card). Finalisation signs and chains
+through `finaliseSale`; the receipt shown is the stored `rendered_receipt`. After a sale the order is locked until "Næste ordre".
 
 ## Component view — the target product (mostly unbuilt)
 

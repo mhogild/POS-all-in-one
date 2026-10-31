@@ -151,3 +151,16 @@ item 5 adds authentication. Any widening is a new question. Full question text: 
 - Built-till rounds with real baristas, plus the unrun prototype round (UQ-1/UQ-2). Must run on a disposable,
   non-production dataset only (sales are recorded with `trainingId = false`). Nothing in the lane waits on it;
   the KRs stay "built, unmeasured" until then.
+
+## CLOSED FOR BUILD (checkpoint 2026-10-31, solution-lead)
+
+Lane `checkout` is closed for build. Every PLAN unit (U-K1, U-K2, U-K3a, U-K3b, U-K4a, U-K4b, U-K5a, U-K5b, U-K6) and the
+D-441/D-442 cleanup (`lane/checkout-next` `b23bc49`) are on `main` (checked against `git log`; `git log main..lane/checkout-next`
+is empty). The unit-by-unit gate records above are the history; the **record of what shipped, what was not proven and the hand-off
+to items 5/6/7** is `.planning/checkout/SUMMARY.md`; the KR record is `.planning/checkout/OUTCOME.md`.
+
+Corrections to the entries above, from the driver's merge rows in `.planning/RUN.md`: U-K6 merged as **migration `0011`,
+contract 1.19.0** (not `0010`/1.17.0 as written under READY TO MERGE); U-K3a landed in batch-6 as contract 1.16.0.
+Still open and not this lane's to close: PG17 proof (billing, D-224), the 5 failing e2e cases (D-440), UQ-1/UQ-2 and the KR round
+(the human's, S-3), S-5 Q2/Q3/Q4. Follow-ups: `BACKLOG.md` -> *B-4*. Decisions D-437 and this lane's own D-438 (test-memory gate)
+exist only on `origin/lane/checkout` (see D-561).
