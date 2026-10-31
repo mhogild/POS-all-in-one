@@ -6045,3 +6045,10 @@ the D-464 guard, `FOR UPDATE` concurrency).
 **Because:** a uniform gate sized for the heaviest file stopped all lane testing for half a day; the light files never exceeded ~1 GB.
 **Alternative not taken:** dropping the gate (the driver's memory incident); waiting for other lanes to go idle.
 **Reversal cost:** Low. **Confidence:** Medium-high.
+
+## D-620 · Item-4 retro: two team-definition proposals sent for the human's yes, one driver fix; nothing applied
+**Date:** 2026-10-31 · **Phase:** retro (item 4) · **Would once have been:** a human gate (scoring is not; the edits are)
+**Decided:** Scored item 4 in `.planning/checkout/RETRO.md`, indexed in `.planning/TEAM-EVAL.md`. Proposed P1 (`agents/integrator.md` step 4: planning-branch ancestry, cited-id resolution and driver-range ids) and P2 (`skills/checkpoint/SKILL.md`: KR reader committed and run on synthetic data; S-3 rounds asked over the channel), batched in one message, **not applied** (ESCALATION §5). P3 (PGlite memory leak as the next `src/core` unit) and the below-the-line items are the driver's to adopt. Collapsed "planning branch unmerged" and "ids outside one's range" into one rule, because both broke the same record on the same merges. Scored AC-12 clause 1 as unproven by the gate standard without reopening D-560.
+**Because:** each pattern recurred ≥ 2× across separate episodes, with evidence (RETRO §4). The three-proposal cap keeps the rule files from growing.
+**Alternative not taken:** a proposal for the Write-refusal pattern (3×). It is a harness rule and a driver convention fixes it. It graduates only if it recurs after that.
+**Reversal cost:** none (proposals only). **Confidence:** high on the evidence; medium on whether P2's reader-script clause is the smallest effective fix.
