@@ -132,8 +132,7 @@ also the natural place to make item 5's S-1 tripwire structural (no route may im
 ## B-4 · item-4 follow-ups (consolidated at the item-4 checkpoint, 2026-10-31)
 
 One list for everything item 4 left behind. **B-K6, B-K5b, B-batch-9 and the checkout line of B-batch-10 above are kept unchanged**
-as the source entries (nothing deleted); this list points at them and adds what the checkpoint found. Struck-through items were done
-by D-441/D-442. Tracker boxes for the phases that own the bigger ones are in `ROADMAP.md` -> "You are here".
+as the source entries (nothing deleted); this list points at them and adds what the checkpoint found. Items struck through in the source entries above were done by D-441/D-442; they are not repeated here. Tracker boxes for the phases that own the bigger ones are in `ROADMAP.md` -> "You are here".
 
 **Proof gaps**
 - [ ] PG17: re-run all item-4 units (and `0011` grants/role-separation) when billing is fixed (D-224). Human's: money, S-3.

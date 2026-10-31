@@ -13,9 +13,9 @@
 | U-K3a | Order session + `sale.started` / `sale.line_added` / `sale.discontinued` (CONTRACT §7.15, contract 1.16.0) | row 21, `17ac581` |
 | U-K3b | finalise / next / receipt in the service, idempotent, AC-10 boundary scan | row 22, `61beeb2` |
 | U-K4b | Tender panel, locked state, receipt on screen, "Næste ordre" 700 ms guard (D-432) | row 22, `61beeb2` |
-| U-K6 | `artGroupID` + `ppu` on `transaction_line`, payload v2: **migration `0011`, CONTRACT §7.16, contract 1.19.0** (the lane built it as `0010`/1.17.0; the integrator renumbered) | row 25, `60a3f32` |
-| U-K5a | `FinalisationSigner` adapter + in-memory dev boot with an ephemeral dev key; boot seeds a synthetic `TEST-FIXTURE` employee because of S-U2 (D-438) | row 26 |
-| U-K5b | Local till HTTP server: 127.0.0.1 hard-coded, Host/Origin guard, strict headers, idempotency keys. **9 routes:** `GET /api/view`, `GET /api/order`, `GET /api/receipts/:transactionId`; `POST /api/order/lines`, `.../lines/:id/update`, `.../lines/:id/remove`, `.../clear`, `.../finalise`, `.../next`. No `recordCorrection` or `verifyEmployeePin` route. Human S-1 yes (D-229, D-421) | row 27, D-440 |
+| U-K6 | `artGroupID` + `ppu` on `transaction_line`, payload v2: **migration `0011`, CONTRACT §7.16, contract 1.19.0** (the lane built it as `0010`/1.17.0; the integrator renumbered) | row 25; integration commit `60a3f32`, driver record `361d915` |
+| U-K5a | `FinalisationSigner` adapter + in-memory dev boot with an ephemeral dev key; boot seeds a synthetic `TEST-FIXTURE` employee because of S-U2 (D-438) | row 26, `bc85ccc` |
+| U-K5b | Local till HTTP server: 127.0.0.1 hard-coded, Host/Origin guard, strict headers, idempotency keys. **9 routes:** `GET /api/view`, `GET /api/order`, `GET /api/receipts/:transactionId`; `POST /api/order/lines`, `.../lines/:id/update`, `.../lines/:id/remove`, `.../clear`, `.../finalise`, `.../next`. No `recordCorrection` or `verifyEmployeePin` route. Human S-1 yes (D-229, D-421) | row 27, `89cff64` (D-440) |
 | cleanup | `ppu` 18-digit validator cap, pin that a real `recordCorrection` writes v2 with NULL `art_group_id`/`ppu`, own message for a missing employee (D-441, D-442) | row 29, `b23bc49` |
 
 `main` is at contract 1.21.0 and migration `0011`. Item 4's own bumps were 1.16.0 and 1.19.0; 1.20.0 (saft X-1) and 1.21.0 (staff U-A3) are not item 4's.
@@ -36,7 +36,7 @@ The verdicts come from the gate records and test tags; no test was re-run for th
 | 9 | met | the address is deliberately not printed (D-420) |
 | 10 | met | `boundary.test.ts`, `till-server/scan.test.ts`; the integrator found `recordCorrection` and `verifyEmployeePin` in `apps/` only in comments and planted strings |
 | 11 | **met with notes** | O2 cash with change, then a manual-card sale, at both viewports. O8 was not exercised. The cross-origin write refusal passed. Headless Chromium with fallback fonts. |
-| 12 | **met with notes** | Passed against the fake. Against the real server, 5 of 15 e2e cases failed (D-440): order-entry "every category" @1024; tender "40-column receipt fits" ×2; tender "double tap ... next focused" ×2. Overflow cases are attributed to fallback fonts and were not re-run with design fonts. The focus case is unexplained. These assertions are unproven, not passed. |
+| 12 | **met with notes** | **5 of 15 e2e cases failed at the row-27 integration (D-440): order-entry "every category" @1024 (overflow; this is AC-12's own first clause, no mid-word label breaks); tender "40-column receipt fits" ×2; tender "double tap ... next focused" ×2.** The same 5 assertions also fail on the fake at base `bc85ccc` (D-440, RUN row 27, BACKLOG B-K5b), so they failed on the fake and on the real server and are **unproven, not passed**. Overflow cases are attributed to fallback fonts and were not re-run with design fonts; the focus case is unexplained. The only fake-side pass is U-K4b's 2026-10-11 verify round (axe 0, no scroll, locked state, no preselected tender, 16/16 double activations), which did not list the mid-word label check. |
 | 13 | met | `payload-v2`, `db/migrate` 29, `role-separation` 113 (6 skipped), mixed v1/v2 replay byte-identical. Grants proven on PGlite only. |
 
 **Tally: 11 met, 2 with notes, 0 unmet.**
@@ -44,7 +44,7 @@ The verdicts come from the gate records and test tags; no test was re-run for th
 ## 3. What was NOT proven
 - **Postgres 17: nothing.** GitHub Actions billing outage since 2026-10-09 (D-224); every merge rode a local PGlite gate. Re-run CI on `main` when billing returns; `0011` grants first.
 - **U-K5b real-browser smoke is PARTIAL (D-440):** 10 of 15 cases passed. `apps/till/web` vitest was not run in the row-27 integration.
-- **Five heavy core test files** (`core/finalise`, `finalise-ingress`, `finalise-signing-key`, `correction`, `offline/replay-interleaved`) were unproven when U-K6 was declared READY (D-435 memory growth). Later integrator rows report `tests/core` green on PGlite (row 25; batch-10 log: `finalise` 20, `finalise-ingress` 21, `correction` 10). `finalise-signing-key` is not named in any later list. The underlying memory growth is an open, unowned defect (see BACKLOG B-4).
+- **Five heavy core test files** (`core/finalise`, `finalise-ingress`, `finalise-signing-key`, `correction`, `offline/replay-interleaved`) were unproven when U-K6 was declared READY (D-435 memory growth). RUN row 25 later reports every `tests/core/*.test.ts` green on PGlite, including `finalise-signing-key` (no per-file count) and `offline/replay-interleaved` 9 passed / 1 skipped; the batch-10 log adds `finalise` 20, `finalise-ingress` 21, `correction` 10. The underlying memory growth is an open, unowned defect (see BACKLOG B-4).
 - **`apps/till/web` tests are not in CI.**
 - **The KR instrument is unmeasured.** UQ-1/UQ-2 participant sessions are the human's (S-3).
 - **No real signing key, terminal or money.** Only an ephemeral in-memory dev key has signed anything here.
@@ -61,7 +61,7 @@ D-400…D-442. Expensive-to-reverse or low-confidence:
 - **D-420 seller address not snapshotted** (S-5 Q3; earlier receipts cannot gain it).
 - **D-430 payload v2 written globally** (migration `0011`).
 - **D-421 and D-229 local server under S-1-A** (human-approved; any widening is a new S-1).
-- **D-434 (C):** a post-commit error leaves an order recorded but unreceipted, and a retry calls the payment port again. This is a double-charge risk for item 10's real terminal, which must be idempotent on `saleEventId`.
+- **D-434 (C):** if `finaliseSale` throws a non-Finalise error after its commit, the sale is committed but the service's `recorded` flag stays false, so a retry calls the payment port again. (Case (A), a recorded order whose receipt read fails, is harmless: `next()` still works.) This is a double-charge risk for item 10's real terminal, which must be idempotent on `saleEventId`.
 - **D-440:** merged U-K5b with 5 e2e cases unproven.
 - **Record gap:** D-437 and the lane's own D-438 are only on `origin/lane/checkout` (D-561).
 
@@ -69,7 +69,7 @@ D-400…D-442. Expensive-to-reverse or low-confidence:
 **What checkout exposes.**
 - In process: `createCheckoutService(deps, ctx)` with `view`, `current`, `addLine`, update and remove, `clear`, `finalise`, `next` and `receipt`.
 - Over HTTP: the 9 routes on 127.0.0.1.
-- Frozen UI-to-server DTOs: `apps/till/shared/api.ts`.
+- Frozen UI-to-server DTOs: `apps/till/shared/api.ts` and `apps/till/shared/dto.ts`.
 - Pure modules importable without a DB: `pricing`, `payment`, `events`, `ids`, `types`, `errors`.
 - One open order per register, in memory (D-411).
 
@@ -77,7 +77,7 @@ D-400…D-442. Expensive-to-reverse or low-confidence:
 - **Item 5.**
   - `finaliseSale` now requires an attributed `employeeId` (staff S-U2, 1.18.0); a null one is refused `FINALISE_REFUSED` (D-442).
   - There is no login, PIN or session in the till UI or server, and both local servers are unauthenticated.
-  - `recordCorrection` is exposed nowhere. No route, IPC or UI may expose `recordCorrection` or `verifyEmployeePin`; D-107 stands until staff U-A4a merges, and D-499 for the PIN check.
+  - `recordCorrection` is exposed nowhere. No route, IPC or UI may expose `recordCorrection` or `verifyEmployeePin`; D-107 stands until staff U-A4a merges, and U-A4a may only merge with or after U-A5 (D-478, D-509); D-499 covers the PIN check.
   - U-A4a is not on `main`.
 - **Item 6.** One customer tender per sale plus an optional rounding tender. No tabs, no splits, and an open order is lost on restart.
 - **Item 7.** No shift or cash count. Cash given and change are not persisted (D-403), so counts must come from journal tender totals. The provisional Z-report core in `src/reports` is not wired to the till.

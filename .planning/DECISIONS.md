@@ -5953,9 +5953,9 @@ the D-464 guard, `FOR UPDATE` concurrency).
 
 ## D-560 · Item 4 is "closed for build", not "done"; AC tally 11 met / 2 met with notes / 0 unmet
 **Date:** 2026-10-31 · **Phase:** checkpoint (item 4) · **Would once have been:** a human gate
-**Decided:** ROADMAP, CLAUDE.md and the SUMMARY call item 4 closed for build, the same status as item 3. AC-1…AC-10 and AC-13 are "met" on the gate records (local PGlite); AC-11 and AC-12 are "met with notes": AC-11's real-browser sale rang O2 cash then a manual-card sale, not O8, and AC-12 has 5 of 15 e2e cases unproven (D-440). The tally rests on the merge rows in RUN.md and the AC tags in the test files; no test was re-run for the checkpoint.
+**Decided:** ROADMAP, CLAUDE.md and the SUMMARY call item 4 closed for build, the same status as item 3. AC-1…AC-10 and AC-13 are "met" on the gate records (local PGlite); AC-11 and AC-12 are "met with notes": AC-11's real-browser sale rang O2 cash then a manual-card sale, not O8; for AC-12, 5 of 15 e2e cases failed at row 27 on the fake (base `bc85ccc`) and on the real server (D-440, RUN row 27, B-K5b) and are unproven, not passed. One of them ("every category" @1024) is AC-12's own first clause. The only fake-side pass is U-K4b's 2026-10-11 verify round, which did not list the mid-word check. The tally rests on the merge rows in RUN.md and the AC tags in the test files; no test was re-run for the checkpoint.
 **Because:** every unit is PG17-unproven (D-224), the real-browser smoke was partial, and KR1.1/KR1.2 are unmeasured; "done" would read as an outcome claim nobody has checked.
-**Alternative not taken:** mark AC-12 "unmet" (it passed against the fake and on the passing server legs; the failures are font- or focus-attributed) or "met" (it would hide 5 unproven assertions).
+**Alternative not taken:** mark AC-12 "unmet" (the failures are font- or focus-attributed, and U-K4b's verify round passed the tender/locked half) or "met" (it would hide 5 unproven assertions). Driver's call after review: keep "met with notes".
 **Reversal cost:** cheap (text). **Confidence:** medium — would change if the 5 cases are re-run with design fonts and pass or fail.
 
 ## D-561 · Record gap: D-437 and the lane-local D-438 exist only on `origin/lane/checkout`; not renumbered or copied here
@@ -5967,10 +5967,10 @@ the D-464 guard, `FOR UPDATE` concurrency).
 
 ## D-562 · The five heavy core test files: recorded as unproven at U-K6's READY and as green on PGlite at later integration, both
 **Date:** 2026-10-31 · **Phase:** checkpoint (item 4) · **Would once have been:** a human gate
-**Decided:** SUMMARY §3 states that `core/finalise`, `finalise-ingress`, `finalise-signing-key`, `correction` and `offline/replay-interleaved` were unproven when the lane declared U-K6 READY (D-435), and also that RUN.md row 25 reports "`tests/core` every `*.test.ts`" green and the batch-10 log reports `finalise` 20, `finalise-ingress` 21, `correction` 10, all on PGlite. `finalise-signing-key` is not named in any later list, so it stays unconfirmed. The PGlite memory growth itself stays an open defect (BACKLOG B-4).
+**Decided:** SUMMARY §3 states that `core/finalise`, `finalise-ingress`, `finalise-signing-key`, `correction` and `offline/replay-interleaved` were unproven when the lane declared U-K6 READY (D-435), and also that RUN.md row 25 reports "`tests/core` every `*.test.ts`" green and the batch-10 log reports `finalise` 20, `finalise-ingress` 21, `correction` 10, all on PGlite. RUN row 25 reports every `tests/core/*.test.ts` green including `finalise-signing-key` (no per-file count) and `replay-interleaved` 9 passed / 1 skipped. The PGlite memory growth itself stays an open defect (BACKLOG B-4).
 **Because:** report faithfully — neither "unproven" nor "green" alone is what the records say.
 **Alternative not taken:** drop the caveat because the integrator ran them.
-**Reversal cost:** cheap. **Confidence:** medium (the rows are summaries; I did not see per-file output).
+**Reversal cost:** cheap. **Confidence:** medium (the rows are summaries; no per-file output seen).
 
 ## D-563 · CLAUDE.md states the contract and migration level seen on `main` at checkpoint (1.21.0 / `0011`)
 **Date:** 2026-10-31 · **Phase:** checkpoint (item 4) · **Would once have been:** a human gate

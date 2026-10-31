@@ -360,7 +360,8 @@ flowchart TB
     SVC --> PRC & PAY & EVT & SIG
     SVC -->|"snapshot at line creation"| CAT
     SVC --> FIN --> RCP
-    SVC -.-|"NEVER imports recordCorrection / verifyEmployeePin (AC-10, D-107, D-499)"| FIN
+    COR["recordCorrection · verifyEmployeePin<br/>no route, no import from checkout or apps/till"]
+    SVC -.-|"NEVER imports (AC-10, D-107, D-499)"| COR
 ```
 
 **Sale, as built.** The UI adds lines (the service copies description, price and tax rule from the till view onto each line and
