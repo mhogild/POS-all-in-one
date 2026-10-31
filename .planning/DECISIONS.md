@@ -7301,3 +7301,111 @@ It is written before the period closes (J-19).
 **Date:** 2026-10-31 (19:23Z) · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (shared numbering)
 **Decided:** D-746…D-757 item-7 PLAN fix pass (D-746…D-749 were listed "free" in D-741 in error — they were already in use); D-758 this; D-759 free; D-760…D-769 product-manager P-pass (`spec/amend-item7-p`); D-770…D-772 unused (U-A7a fix needed none) → returned to the pool; D-773 docs-6 integrator; D-774 security-architect route confirmations; D-775…D-779 coder U-D0; D-780…D-784 U-D0 review/verify/integrate; D-785…D-789 spikes S-R1/S-R3/S-R4; D-790…D-799 free. Time note: times in the driver's pending log after D-741 were written from memory of an earlier clock read and run up to 15 minutes late; RUN.md's integrator-written times (`date -u`) are authoritative. From this entry on the driver reads `date -u` in the same command that writes the line.
 **Because:** D-555; the docs-6 integrator flagged both. **Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-759 · Item 7 §2.1's "cash legs taken with no drawer open" beside-figure follows the PLAN's U-D9 rule, and AC-Z.33 no longer says the leg is reported "only" there
+**Date:** 2026-10-31 · **Phase:** spec amendment, review fix F-4 · **Would once have been:** nothing (precision)
+**Decided:** §2.1 is qualified with U-D9's rule (`plan/day-end` @ `26c52f9`): per session, carried-in minus the previous close's held, by `legEventId`, summed. A leg taken and finalised outside every session is not added again. In AC-Z.33, "only" is struck, and the sentence now says where else the leg is counted.
+**Because:** as written, §2.1 double-reported a leg taken and finalised outside every session, which is already in `cashOutsideSessionsMinor`. "Only" was also false, because under D-731 the leg is in expected cash once it is carried in.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-760 · Item 7 SPEC takes PLAN P-1 and P-11: count attempts carry `expectedMinor`, `throughNr`, `submittedBy`; `count-stale` with its always-open exit; cash-leg entries carry `saleEventId`; attempts are held by the drawer service until the confirm
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass, item-7 PLAN list) · **Would once have been:** a human gate
+**Decided:**
+- AC-Z.24's "At most 20 attempts…" sentence is struck and replaced by D-748's rule. The confirm recomputes expected under the lock, leg terms included, and refuses `count-stale` only when that figure differs from the last attempt's.
+- `count-attempts-exhausted` applies only at **at least** 20 attempts with a non-stale last one. While the last attempt is stale, one more attempt is always accepted, so `countAttempts[]` may exceed 20. The livelock residual is stated ~~: a close completes only once cash stops moving, and each attempt past 20 needs a real cash movement~~ in P-1's words, including the closer's way out (D-792). *(Edited 2026-10-31, PLAN re-check correction and review F-3.)*
+- Every accepted attempt is journalled. ~~Three falsifiers are added.~~ *(Corrected 2026-10-31, D-792:)* four falsifiers are added: three from P-1, and a fourth (the cash refund forcing a 22nd attempt, then a successful confirm) that is the product-manager's own addition.
+- AC-Z.28's attempt shape becomes `{ countedMinor, denominations | null, expectedMinor, varianceMinor, throughNr, submittedBy }`. Leg entries in AC-Z.20/AC-Z.28 become `{ legEventId, saleEventId, amountMinor }`.
+- AC-Z.24 states where attempts live (the drawer service), and that a stored DB (item 13) must journal each one as it happens.
+**Because:** without the recompute, cash taken between count and confirm would be closed against a stale expected figure. A hard 20-attempt cap combined with a stale count could leave a drawer impossible to close. `submittedBy` names both people when one operator makes a throwaway count and another confirms it (TM-F8 residual, D-719). The C\* term needs the sale id.
+**Alternative not taken:** the SPEC's hard cap, which can deadlock a close, or refusing any confirm after any sale, which would refuse on card sales that do not move cash.
+**Reversal cost:** cheap before payload v1 merges. **Confidence:** high.
+
+## D-761 · Item 7 SPEC takes PLAN P-2: clock-free session placement (`sessionSeq`, `periodZNumber` on `drawer.opened`; X `drawerSessionId`; `drawerSessions[]` by `periodZNumber`; `xReportsInSession[]` by `xNumber`)
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate
+**Decided:** AC-Z.20, AC-Z.28 and AC-Z.37 are amended inline, with "opened or closed in the period" struck.
+**Because:** CONTRACT §3.3 forbids clock or event-order grouping. Both fields are assigned under the lock. Because no session straddles a Z (AC-Z.32), the set and order of `xReportsInSession[]` are unchanged (PLAN D-659).
+**Alternative not taken:** journal-order placement, as D-719 first wrote it. **Reversal cost:** cheap before payload v1. **Confidence:** high.
+
+## D-762 · Item 7 SPEC takes PLAN P-3: AC-Z.31's test scope is item 4 AC-1, AC-5, AC-6 and AC-7 in a new setting-on file, with the gate after the idempotent replay path
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate
+**Decided:** the sentence "Item 4's AC-1…AC-13 still pass in both settings" is struck and replaced. Item 4's suite runs unchanged with the setting off. One new file covers the setting on: AC-1 and AC-5 are refused without a session, AC-6 (card) succeeds without one, and an AC-7 replay returns its first result even after the drawer has closed.
+**Because:** the gate must never refuse a replay of a sale already recorded, or a client retry would fail after a close. Re-running all 13 item-4 ACs with session fixtures tests nothing the four do not (PLAN D-696, corrected by D-751).
+**Alternative not taken:** the original "all 13 in both settings". **Reversal cost:** cheap. **Confidence:** high.
+
+## D-763 · Item 7 SPEC takes PLAN P-4: Z numbering, grand totals, "since the previous Z" and carried-in legs are proven in-process only on the in-memory till; no artefact says "since installation"
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate
+**Decided:** a dated note in §2.1 (RESEARCH finding 1, D-421).
+**Because:** a till restart discards the journal, so any claim beyond one process lifetime would overstate what the product delivers.
+**Alternative not taken:** none. **Reversal cost:** none; it lifts with item 13. **Confidence:** high.
+
+## D-764 · Item 7 SPEC takes PLAN P-5: `cashOutsideSessionsMinor` excludes the part of a payment row already counted as a held leg; the PLAN's A-8/D-708 are withdrawn; **D-735 is closed**
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate
+**Decided:**
+- AC-Z.33 gains the minus term: distinct held legs (by `legEventId`) in any `drawer.closed.heldCashLegs[]` whose sale is finalised in this period with an `nr` in no session.
+- New falsifier: leg 50,00 held at close 1, then finalised outside any session for 30,00 more. Session 1 expects float + 50,00, and `cashOutsideSessionsMinor` = 3000, not 8000.
+- Cash legs taken with no drawer open become a §2.1 beside-figure only. They appear in no payload and are not part of KR2.2(a).
+- D-735's open point is settled in favour of D-731 (PLAN D-746, D-747).
+**Because:** D-735's double report was real. This term removes it with data payload v1 already carries. With A-8 withdrawn, every leg counts once in expected cash, and only genuinely outside-session payment cash stays in AC-Z.33.
+**Alternative not taken:** stating the double report as intended (option one of D-735), which would make the figure misleading.
+**Reversal cost:** cheap before build. **Confidence:** high.
+
+## D-765 · Item 7 SPEC takes PLAN P-6: D-731's leg terms apply whenever the open-orders read returns legs, under V1 and V2 alike; P-6's second edit (item 6 AC-18 / D-718) is skipped because AC-18 already says it *(corrected 2026-10-31: wrong, applied by D-790)*
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate
+**Decided:** a dated bullet under AC-Z.46-V2's expected-cash rule. *(Edited 2026-10-31, review F-1: the skip below was wrong. AC-18's V1 clause did not already cover a leg held at a previous close. P-6's AC-18 sentence is now applied as a dated amendment on main's item-6 SPEC, D-790, and D-718 stays untouched.)* ~~*(Edited 2026-10-31, PLAN re-check correction:)* P-6's second edit is **not** applied.~~ D-718 is append-only now that `f47919b` is integrating (docs-6). ~~Item 6 AC-18's amendment already scopes the V1 clause to "a cash leg taken outside any drawer session but finalised inside one" (since `706d058`, kept at `f47919b`).~~ *(Struck 2026-10-31, integrator docs-8, review R-1: wrong, see the F-1 note above and D-790.)* An inline qualifier I had added to both was reverted before this commit.
+**Because:** a drawer can close with orders still open under either Z rule. V1 refuses only the Z, not a drawer close. Under item 4 the read returns no legs, so the terms are 0 (PLAN D-709).
+**Alternative not taken:** V2-only terms, which would lose legs under V1 when a drawer closes mid-day. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-766 · Item 7 SPEC takes PLAN P-7: the standard float is a field on the drawer service's deps, set at till boot beside `requireDrawerSession` (refines D-720)
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate
+**Decided:** an inline amendment under AC-Z.20's D-720 note. The original "checkout service's deps" text is quoted as replaced. Still no migration, no table and no route.
+**Because:** the drawer service owns opens and is bound to the till's register, so the checkout service never needs the float (PLAN D-709).
+**Alternative not taken:** keep it on the checkout deps (D-720 as written). **Reversal cost:** cheap. **Confidence:** high.
+
+## D-767 · Item 7 SPEC takes PLAN P-8 and P-9: no AC-Z.6 projection cross-check for `nr`-range periods; a Z over an empty period is issued, and G-Z7 keeps the XML question
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate
+**Decided:**
+- AC-Z.36 is narrowed (D-654, D-752). Its tripwire role passes to `grandTotalCheck`, `verifyZSequence` and AC-Z.53's whole-day test.
+- AC-Z.34 allows an empty period (D-706): `throughNr` is carried, the figure arrays are empty and `zNumber` increments. A falsifier is added.
+- Reconciled with G-Z7: the statutory Z is issued, and whether an empty mandatory `eventReport` container is lawful stays item 16's and the advisor's question.
+**Because:** the projections are keyed by date, so the AC-Z.6 cross-check cannot be computed for an `nr` range. Refusing an empty-period Z would leave a closed drawer with no way to issue the record. G-Z7 is about the XML, not the journal.
+**Alternative not taken:** a per-date cross-check approximation (RESEARCH rejected it), or refusing empty Zs (statutory issuability).
+**Reversal cost:** cheap. **Confidence:** high on P-8. Medium-high on P-9 until the advisor answers G-Z7.
+
+## D-768 · Item 7 SPEC takes PLAN P-10: six Danish refusal strings (PLAN D-753's text, adopted as the product-manager's wording)
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate (copy)
+**Decided:** *(edited 2026-10-31, PLAN re-check correction: `err.countStale` reads "Kassebeholdningen har ændret sig siden optællingen. Tæl igen.", because a cash refund also makes a count stale; the PLAN's first text, which said cash had come in, is struck in §5.1)* a second §5.1 table with the following keys: `err.countStale`, `err.countExhausted`, `err.denominationSum`, `err.invalidDenomination`, `err.reasonNotApplicable` and `err.drawerState`. I read each against the existing strings' tone and kept the PLAN's text. Product-designer may refine the wording but not the meaning.
+**Because:** AC-Z.49 requires every refusal to render in Danish, and these six codes had no string.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** medium-high (no Danish user has read them).
+
+## D-769 · Item 7 SPEC takes PLAN P-12: `GET /api/drawer` returns `{ open }` only; figures of a confirmed close may be returned, conditional on 7-A and pending security-architect at U-D11; the "Re-check at PLAN" list is updated
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate
+**Decided:**
+- AC-Z.54 gains the `{ open }`-only rule and a falsifier.
+- AC-Z.50 gains the PLAN's reading of 7-A condition 3, marked as applying only if 7-A (ask 25) is answered A or B. It is the PLAN's reading until security-architect confirms it at U-D11's design review.
+- The §10.2 "Re-check at PLAN" note is updated. The first list is done (PLAN §2.1), and the second pass's changed ACs are listed.
+**Because:** a confirmed close's figures are no longer a blind-count secret. The rule that protects the blind count is "not before a count", and P-12 keeps it. Writing the reading as conditional and SA-pending keeps it from pre-empting ask 25 or deciding an S-1 reading on the PM's authority.
+**Alternative not taken:** stating the reading as settled (which would decide an S-1 detail), or leaving it out (U-D11 would then have no written rule to review).
+**Reversal cost:** cheap. **Confidence:** medium-high, pending SA.
+
+## D-790 · Item 6 AC-18 gets the item-7 PLAN's P-6 qualifier as a dated amendment; the earlier skip (D-765) was wrong
+**Date:** 2026-10-31 · **Phase:** spec amendment, review fix F-1 · **Would once have been:** a human gate
+**Decided:** on `main`'s item-6 SPEC (rebased onto `110b457`), AC-18 gains a dated amendment. After "counted in the finalising session", it reads "(for a leg taken outside every session; a leg held at a previous close was already counted there, D-731)". The text is P-6's, verbatim, @ `26c52f9`. Item 6's "Re-check at PLAN" list adds AC-18. D-765 carries a dated correction. D-718 is not edited.
+**Because:** D-765 applies D-731's terms under V1 too. A leg carried into session 1, held at its close and finalised in session 2 is counted in session 1 and netted out in session 2, so AC-18's "counted in the finalising session" contradicted item 7 for that case. I had skipped the edit on a misreading: AC-18's scope phrase limits the case's start ("taken outside any drawer session"), not its path.
+**Alternative not taken:** recording the skip as a deferral (review option (b)). It would have left the two SPECs contradicting each other until someone else fixed it.
+**Reversal cost:** none. **Confidence:** high.
+
+## D-791 · Item 7 AC-Z.37: `openingFloatMinor`, `openCashBoxCount` and `drawerSessions[]` are all placed by `periodZNumber`; the float comes from the lowest `sessionSeq` (extends D-761 / P-2)
+**Date:** 2026-10-31 · **Phase:** spec amendment, review fix F-2 · **Would once have been:** a human gate
+**Decided:** both bullets are struck and rewritten over the sessions whose `drawer.opened.periodZNumber` equals the report's. A dated note explains why.
+**Because:** `drawer.opened` has no `nr`, so "events in the period" could only be placed by clock or journal order (CONTRACT §3.3). Because no session straddles a Z (AC-Z.32), the numbers are unchanged. The PLAN's U-D7a1 @ `26c52f9` already builds it this way. I should have caught this with P-2 and flagged `openCashBoxCount` only.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-792 · Item 7 SPEC review fixes F-3, F-5, F-6 and N-1: P-1's residual quoted verbatim with the closer's way out; the PLAN cited @ `26c52f9`; four falsifiers counted, the fourth labelled as the PM's; `err.countStale`'s trigger restored
+**Date:** 2026-10-31 · **Phase:** spec amendment, review fixes · **Would once have been:** nothing (fidelity)
+**Decided:**
+- AC-Z.24's residual is P-1's text in quotation marks, and my paraphrase is struck. A sentence notes that item-6 cash legs change expected cash without a sale. D-748's "no upper bound" is added.
+- The PLAN is cited @ `26c52f9` in the header and the re-check note, with `19f7938` struck.
+- D-760 now says four falsifiers. The fourth is labelled "added by the product-manager (D-760, not in P-1)" and now includes "and a confirm succeeds".
+- §5.1's `err.countStale` "Where" cell regains "(a cash sale or a cash refund since the count)".
+**Because:** the PLAN's list is the text to apply. "Sale or refund" missed item-6 legs, and the paraphrase dropped the closer's way out. Attempts are journalled only at the confirm (P-11), so the 22-attempt falsifier needs the confirm. The applied wording is @ `26c52f9`, not `19f7938`.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
