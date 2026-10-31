@@ -150,8 +150,9 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - [ ] B-batch-10: share one constant for the 18-integer-digit bound between `src/core/events.ts` (`PPU_MAX_INTEGER_DIGITS`) and `src/core/finalise.ts` (`AMOUNT6_MAX_INTEGER_DIGITS`). `qnt` is deliberately not capped (D-441).
 - [ ] B-S-U2 F1/F3: document in CONTRACT §7.8 that an I-4 replay with a differing `employeeId` returns the original attribution, with a test; order-session events still accept `ctx.employeeId === null`.
 - [ ] B-K6 (S-5-shaped, advisor with U15): `ppu` is VAT-inclusive (D-414); confirm the SAF-T mapping before relying on the export.
-- [x] Record gap: D-437 and the lane's own D-438 are only on `origin/lane/checkout` (D-561). Done at integration (RUN row 32): D-437 appended; the lane's D-438 is D-554.
+- [x] Record gap: D-437 and the lane's own D-438 are only on `origin/lane/checkout` (D-561). D-437/D-438 closed at row 32 (D-437 appended; the lane's D-438 is D-554); the lane planning branch and D-439/D-440 (→ D-556/D-557) closed at row 34.
 - [ ] `docs/security/THREAT-MODEL.md` TM-F5 still says `main` has no D-437; resolved by the docs-1 append (RUN row 32) — security-architect updates it at the next threat-model pass.
+- [ ] `apps/till/web/src/ui/Till.tsx` (`finalise`, FINALISE_REFUSED) follows D-557, D-434 (B) says otherwise — decide at item 6/7.
 
 **Owed to other items**
 - Item 10: terminal port idempotent on `saleEventId` (D-434 (C)).

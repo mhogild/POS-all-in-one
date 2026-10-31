@@ -6326,3 +6326,27 @@ It is written before the period closes (J-19).
 **Because:** each pattern recurred ≥ 2× across separate episodes, with evidence (RETRO §4). The three-proposal cap keeps the rule files from growing.
 **Alternative not taken:** a proposal for the Write-refusal pattern (3×). It is a harness rule and a driver convention fixes it. It graduates only if it recurs after that.
 **Reversal cost:** none (proposals only). **Confidence:** high on the evidence; medium on whether P2's reader-script clause is the smallest effective fix.
+
+## D-556 · U-K6's five memory-heavy test files are left to the driver's integration run (human direction)
+**Renumbered from the lane's D-439/D-440 at integration (retro item 4, D-620):** this is `origin/lane/checkout`'s D-439, which clashes with `main`'s D-439 (integrator: till-server bind test skips unscoped link-local IPv6). Text below is the lane's, verbatim; only the id changed.
+
+**Date:** 2026-10-12 · **Phase:** lane checkout · build U-K6 · **Source:** human, 2026-10-12 ("leave the heavy files to the driver")
+**Decided:** The lane does not run `tests/core/{finalise,finalise-ingress,finalise-signing-key,correction}.test.ts` or `tests/offline/replay-interleaved.test.ts` for U-K6; the queued high-cap attempt (D-435) is cancelled. U-K6 stays READY with these five named as **unproven**; the driver runs them at integration (or CI when billing returns). Their memory growth is pre-existing (main's own `finalise.test.ts` > 4 GB).
+**Because:** the human chose it over pausing other lanes; running them on a busy machine risks starving other lanes' jobs (the driver's memory incident).
+**Alternative not taken:** a quiet-machine run by the lane (needs other lanes paused).
+**Reversal cost:** Low. **Confidence:** High (human decision).
+
+## D-557 · Till UI: FINALISE_REFUSED keeps "not completed"; only RECEIPT_MISSING and ORDER_LOCKED-on-finalise show "registered" (amends D-434 (B))
+**Renumbered from the lane's D-439/D-440 at integration (retro item 4, D-620):** this is `origin/lane/checkout`'s D-440, which clashes with `main`'s D-440 (merge U-K5b with 5 browser e2e cases unproven). Text below is the lane's, verbatim; only the id changed. `main`'s D-434 (B) reads the other way; the contradiction is logged in BACKLOG B-4 for item 6/7, not resolved here.
+
+**Date:** 2026-10-12 · **Phase:** lane checkout · build U-K5b · **Source:** U-K5b coder deviation, accepted by the lane lead
+**Decided:** The till UI shows "Salget er registreret — kvittering ikke tilgængelig — tryk Næste ordre" (with the cash change carried from its own tender call) for `RECEIPT_MISSING` and for `ORDER_LOCKED` on finalise only. `FINALISE_REFUSED` keeps R-6's "not completed" copy, because it is thrown both before the commit (nothing recorded) and after it (the replay-mismatch check, D-431 (4)), and the UI cannot tell which. If the sale did commit, the next finalise attempt answers `ORDER_LOCKED`, which then shows the registered state.
+**Because:** telling a cashier an unrecorded sale is registered is worse than one extra tap; the recorded case still converges to the right screen.
+**Alternative not taken:** D-434 (B)'s literal reading (treat FINALISE_REFUSED-after-tender as registered).
+**Reversal cost:** Low (one line in Till.tsx). **Confidence:** High.
+
+## D-558 · Decision-id allocations, addendum to D-555
+**Date:** 2026-10-31 · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (shared numbering)
+**Decided:** from the driver's phase-artefact pool: D-610…D-619 product-manager (item-6 SPEC, `spec/open-tabs`); D-620…D-624 retro (item-4 RETRO, used D-620); D-625…D-634 product-manager (item-7 SPEC, `spec/day-end`); D-635…D-639 product-manager (item-6 SPEC fix pass). D-556/D-557 = `origin/lane/checkout`'s D-439/D-440 renumbered at integration. The pool now runs to D-649; the driver extends it here before handing out D-650+.
+**Because:** D-555 requires a line here before any id ≥ D-600 is used; the integrator of docs-2 flagged D-610…D-619 as unlogged.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.

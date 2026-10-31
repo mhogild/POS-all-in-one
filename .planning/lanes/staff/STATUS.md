@@ -1,6 +1,6 @@
 # Lane `staff` — STATUS
 
-**Lane:** item 5, staff & authority · **Branch:** `lane/staff` · **D-range:** D-450…D-499 (exhausted) · **second range D-500…D-549** (used through D-510) · **main last merged:** `66f48b5`
+**Lane:** item 5, staff & authority · **Branch:** `lane/staff` · **D-range:** D-450…D-499 (exhausted) · **second range D-500…D-549** (used through D-532 by U-A4a/U-A5b in the peer session; D-535…D-539 U-A2c; D-540…D-549 free — driver correction, RUN row 34) · **main last merged:** `66f48b5`
 
 ## Now — resume here after restart
 - **2026-10-31 (driver, integrate/docs-2):** next units are planned in `.planning/staff-authority/PLAN-AUTH-UNITS.md` (U-A2c → U-A6 / U-A7a → U-A7b → U-A7c; U-A7d NOT READY; security-architect §8 amendments binding, D-595…D-599). U-A2c is in build on `lane/staff-ua2c` with decision ids **D-535…D-539** (D-555); the lane keeps D-540…D-549. The numbered notes below are older.

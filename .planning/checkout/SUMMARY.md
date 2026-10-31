@@ -63,7 +63,7 @@ D-400…D-442. Expensive-to-reverse or low-confidence:
 - **D-421 and D-229 local server under S-1-A** (human-approved; any widening is a new S-1).
 - **D-434 (C):** if `finaliseSale` throws a non-Finalise error after its commit, the sale is committed but the service's `recorded` flag stays false, so a retry calls the payment port again. (Case (A), a recorded order whose receipt read fails, is harmless: `next()` still works.) This is a double-charge risk for item 10's real terminal, which must be idempotent on `saleEventId`.
 - **D-440:** merged U-K5b with 5 e2e cases unproven.
-- **Record gap:** D-437 and the lane's own D-438 are only on `origin/lane/checkout` (D-561). *Closed at integration (RUN row 32): D-437 appended verbatim to `main`; the lane's D-438 appended as D-554.*
+- **Record gap:** D-437 and the lane's own D-438 are only on `origin/lane/checkout` (D-561). *D-437/D-438 closed at row 32 (D-437 appended verbatim to `main`; the lane's D-438 appended as D-554); the lane planning branch and D-439/D-440 (→ D-556/D-557) closed at row 34.*
 
 ## 6. Hand-off to items 5, 6, 7 and beyond
 **What checkout exposes.**
