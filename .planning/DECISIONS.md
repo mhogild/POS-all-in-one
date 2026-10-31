@@ -6227,3 +6227,88 @@ the D-464 guard, `FOR UPDATE` concurrency).
 **Alternative not taken:** NOT READY until the tech-lead rewrites the plan (costs a cycle; the fixes are precise and written in place); ask the human about U-A7d now (premature: no route or SPEC exists to put in front of them).
 **Reversal cost:** none: plan text only.
 **Confidence:** high.
+## D-600 · Item 7 discovery verdict: VALIDATED, NARROWED — legal minimum + KR2.2 instrument; bookkeeper-export expansion out of Milestone 1
+**Date:** 2026-10-31 · **Phase:** discovery (item 7, product-manager) · **Would once have been:** a human gate
+**Decided:** Proceed to spec with option B: a register drawer session (float, blind count, variance), journalled X/Z over the provisional core, Z refused with an open order, and a manager download of the existing Z-2/Z-3 string. **Killed for M1:** bookkeeper integrations, ledger mapping, new export formats, Danish CSV headers, per-employee drawers. `.planning/day-end-reporting/DISCOVERY.md` §8.
+**Because:** Z/X, per-tender totals and the float/drawer are A-grade § 64 obligations (nr. 5, 6, 8, 14; J-19…J-21, J-26), so they carry no value risk. KR3.2 says the founding pain must be measured "before item 7 is specced", and its rule re-scopes the export to the legal minimum when the pain is small. It has 0 of 8 owners, so "unmeasured" is treated as "not earned". The existing Z-2 string already covers KR2.3's "bookkeeper export" for the revisor review.
+**Alternative not taken:** (a) Option A, wiring the core and stopping. That leaves KR2.2(a) unmeasurable and `eventReport`'s mandatory opening float with no data. (b) Holding item 7 until KR3.2 is measured. That would stall a legal minimum on a question that only bears on the export half.
+**Reversal cost:** cheap. The export can re-open as its own opportunity once KR3.2 evidence exists.
+**Confidence:** medium. It would change if KR3.2 clears ≥ 50 % / ≥ 30 min/week, which re-opens the export, or if the §5.1 closing test shows closers will not use a till count.
+
+## D-601 · D-110 confirmed for the statutory Z: D-314's count shape stands; the projection is untouched; F-9 is already closed
+**Date:** 2026-10-31 · **Phase:** discovery (item 7) · **Would once have been:** a human gate
+**Decided:** The journalled Z reports `salesCount`, `returnCount` (by `correctionKind`) and `journalTransactionCount`, exactly as D-314. `proj_register_day_totals.transaction_count` keeps counting a correction as +1. Which figure feeds `reportReceiptNum` stays S5-11. ROADMAP's "owed here or in 16: `saft_event_type` NOT NULL (F-9)" is **already done** (S-U-6, migration `0008`). Nothing is owed.
+**Because:** Showing both counts answers either reading of D-110 without a rebuild, and nothing found in this discovery argues otherwise. `0008` is on `main`.
+**Alternative not taken:** Choosing one "number of sales" now, which would be an S-5 reading, or changing the projection, which is a rebuild with dump churn.
+**Reversal cost:** cheap. **Confidence:** high on shape; the statutory meaning is open (S5-11).
+
+## D-602 · A "shift" is a register drawer session (float in → count out), not an operator sign-in session
+**Date:** 2026-10-31 · **Phase:** discovery (item 7) · **Would once have been:** a human gate
+**Decided:** One drawer session per register at a time, opened by `drawer.opened` (float) and closed by `drawer.closed` (count), each attributed to the operator who did it. No per-employee floats or drawers (`reportEmpOpeningChangeFloats` is optional in the XSD).
+**Because:** Item 5's operator sessions end after 60 s idle (AUTH-DESIGN §3), so they cannot carry a shift. The persona shares one drawer and one tablet (STRATEGY §4). Per-seller totals (J-25) come from `proj_seller_totals` without per-seller drawers.
+**Alternative not taken:** Per-employee shifts (option C). That costs accountability machinery the persona does not use.
+**Reversal cost:** medium. Adding per-employee floats later is additive, through a new payload field and new events.
+**Confidence:** medium-high. It would change if §5.1 finds closers each run their own drawer.
+
+## D-603 · The Z (and X) period is "since the previous Z on this register", not one calendar `trans_date`
+**Date:** 2026-10-31 · **Phase:** discovery (item 7) · **Would once have been:** a human gate (S-5 adjacent; the reading itself is S5-14/S5-37)
+**Decided:** The Z covers the register's transactions after the previous Z's last included `nr`, up to its snapshot, and lists the `trans_date`s it spans. The per-date core stays as the source of the bookkeeper day string. No forced daily Z. The X screen warns when the open period spans more than one date.
+**Because:** Nothing is then ever unreported or double-reported, a café trading past midnight closes once, and a forgotten Z is absorbed by the next one. Two Zs partition the journal exactly, which makes it testable. A calendar-day Z needs an automatic boundary and an answer for a day with no close.
+**Alternative not taken:** One Z per calendar `trans_date`, as the core is keyed today. That forces a Z per date, including empty ones, and splits a past-midnight shift.
+**Reversal cost:** cheap before GA: a code change in the period variant only, and the payload records the date span. Expensive after real Zs exist.
+**Confidence:** medium-low. This is an interim default pending S5-14/S5-37. The advisor's answer replaces it.
+
+## D-604 · Cash count and variance are journal events (`drawer.opened`, `drawer.closed`), not signed SAF-T transactions
+**Date:** 2026-10-31 · **Phase:** discovery (item 7) · **Would once have been:** a human gate (reading routed to S5-34)
+**Decided:** Two new event types, which means one migration replacing the event-type CHECK (14 → 16). Each gets a `mapping-defaults` entry and its own `basics` row (13999 until U10 is re-read against the authority files). Payload v1 carries float, count, optional denominations, expected, variance and reason.
+**Because:** The code list does have `11007` Cash declaration / `11008` Cash difference (`basicType` 11), but making a count a transaction consumes the per-CVR receipt `nr` series, and `cashtransaction` requires `ctLine`, which a count does not have. `eventReport` itself carries no counted-cash element. Events are the least irreversible choice before the advisor answers.
+**Alternative not taken:** A new lineless `TransactionKind` for 11007/11008, signed and numbered.
+**Reversal cost:** cheap before GA. **Expensive** after real data, because counts recorded as events cannot be re-signed retroactively as transactions.
+**Confidence:** medium-low. If S5-34 says "transaction", this flips.
+
+## D-605 · Blind count; the variance is recorded with the closer and a reason; whether a manager grant is needed is routed to security-architect (recommendation: none)
+**Date:** 2026-10-31 · **Phase:** discovery (item 7) · **Would once have been:** a human gate
+**Decided:** The closer enters the count before seeing the expected figure. A variance ≠ 0 needs a reason code (optional text). These two points are decided. **Whether drawer close, variance acceptance or Z generation need a manager `AuthorityGrant` is a permission-model question (S-1).** Security-architect prepares it before PLAN freezes, as with D-592. **The recommendation on record is no grant.**
+**Because:** Showing the expected figure first invites making the count match. A manager gate would stop a lone non-manager closer at night, while the journal already names who closed and why, and no grant keeps item 7 independent of U-A4a, which is not on `main`. But choosing not to extend the enum is still a choice inside AUTH-DESIGN's permission model (§4.1 expects item 7 to extend it, and PROJECT §2 gives "close the day, count the drawer" to the shift lead/manager). So it is routed, not decided. *(Revised 2026-10-31 after review F-1.)*
+**Alternative not taken:** Showing the expected figure first (option D); requiring a manager grant for a non-zero variance.
+**Reversal cost:** cheap. Adding a `cash.variance_accept` action later is an enum extension AUTH-DESIGN §4.1 anticipates.
+**Confidence:** medium. This is a usability assumption for the §5.2 two-arm test.
+
+## D-606 · A Z is refused while the register has an open order; an X is always allowed (S5-32 presentation default)
+**Date:** 2026-10-31 · **Phase:** discovery (item 7) · **Would once have been:** a human gate
+**Decided:** The Z asks the checkout service for an open order on the register and refuses if there is one. The operator finishes or clears it first.
+**Because:** Item 4 keeps one in-memory open order per register (D-411), and it is lost on restart. Refusing keeps every Z's period free of an order whose day is ambiguous, so S5-32's question does not arise yet. Item 6 (tabs) must revisit this, because a tab may legitimately stay open over a close.
+**Alternative not taken:** Listing open orders on the Z as information only (the open-tabs default for S5-32). That is deferred to item 6, which creates long-lived open orders.
+**Reversal cost:** cheap. **Confidence:** high for item 4's single-order model; item 6 owns the next step.
+
+## D-607 · The Z payload v1 is a frozen, `eventReport`-sufficient figure snapshot; item 16 writes the XML from it
+**Date:** 2026-10-31 · **Phase:** discovery (item 7) · **Would once have been:** a human gate
+**Decided:** `report.z_generated` (and `report.x_generated`) payload v1 holds:
+- the core's figures over the period;
+- the Z number (derived as prior Zs + 1);
+- the grand totals since the register's first transaction (never reset; S5-36 default);
+- per-seller payments;
+- art groups;
+- the opening float;
+- the open-cash-box count (session opens; S5-38 default);
+- zeros for features that do not exist (copies, pro-forma, discounts), stated as zeros.
+It is written before the period closes (J-19).
+**Because:** R-B says `eventReport` must be built from `journal_event.payload`. Projections are mutable, so a Z that the auditor reads must not be recomputed from them later. A snapshot also makes the Z re-printable exactly as issued.
+**Alternative not taken:** A thin payload (period bounds only), with item 16 recomputing everything at export time. That is a recomputation that could drift from what the closer saw.
+**Reversal cost:** medium. Payload v1 is permanent once written to real journals; a v2 is additive.
+**Confidence:** medium-high.
+
+## D-608 · A signed-in manager may download the bookkeeper day/range string on the admin surface; D-317's "S-4" label is narrowed to sending
+**Date:** 2026-10-31 · **Phase:** discovery (item 7) · **Would once have been:** a human gate
+**Decided:** After U-A6 (admin behind manager sign-in) merges, the admin offers a download, initiated by a signed-in manager of the owner's company, of `formatZDaySummary` / `formatZRangeSummary` output. Sending it to a bookkeeper or any third party (mail, API) stays **S-3** and is not built.
+**Because:** Under ESCALATION 3.0.0, S-4 is *irreversible* action and S-3 is sending to a person who is not the owner. A local download of the company's own figures, initiated by a signed-in manager of the owner's company (U-A6), is neither: there is no third party, no PII (`pos-z-day-summary/1` rows are META/TOTAL/RETURN_KIND/TENDER/VAT/TRAINING/VOIDED, with no seller names), and it is reversible. D-317's "writing or sending it is S-4" was a conservative label from before 3.0.0, and this narrows it for the owner-download case only. Gating on U-A6 keeps the figures off the unauthenticated surface (D-168).
+**Alternative not taken:** Leaving the string with no way out. Then KR2.3's revisor review and `PROJECT.md` §7.3 have no export to judge.
+**Reversal cost:** cheap: remove one route.
+**Confidence:** medium. Security-architect should confirm at spec that the route sits inside the S-1-A/U-A6 envelope. If not, it is one S-1 question.
+
+## D-609 · Expected cash = opening float + Σ net `CASH` tenders over the session; `CASH_ROUNDING` excluded; no pay-in/pay-out in Milestone 1
+**Date:** 2026-10-31 · **Phase:** discovery (item 7) · **Would once have been:** a human gate
+**Decided:** The drawer's expected amount is computed from journal tender rows (D-403: cash given and change are never persisted) whose payment type is the cash tender, signed C/D, over the session period, plus the declared float. The `CASH_ROUNDING` tender is excluded. Pay-ins and pay-outs (`11010`/`11011`) are out of scope and stated so.
+**Because:** D-402 rounds cash down to 50 øre and books the forgiven øre as a separate tender that never entered the drawer. Counting it would create a phantom shortfall on every rounded sale. The journal is the only source, by J-16/D-403.
+**Alternative not taken:** Including the rounding tender (a systematic false variance), or persisting cash given/change (payload v1 is closed; D-403).
+**Reversal cost:** cheap. **Confidence:** high on the rounding exclusion. Medium on scope: a café that takes petty cash from the drawer will show a variance until pay-outs exist, and the reason code covers that meanwhile.
