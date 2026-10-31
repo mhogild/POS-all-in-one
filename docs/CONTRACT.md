@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.23.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.24.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -370,7 +370,7 @@ writer of `employee_credential` and of `staff.account_changed`. `verifyEmployeeP
 `FOR UPDATE`, refuses a locked attempt without scrypt and without counting, and on every 5th consecutive failure
 sets `locked_until` (1/5/15/30 min) and appends `staff.account_changed` in the same transaction — `employee_id` =
 the subject, `cash_register_id` = the register, payload v1 `{ change: 'locked', subjectEmployeeId, lockMinutes }`.
-`clearLock` (internal, not in the barrel, ungated; **removed in the pending U-A5b block below, replaced by the grant-gated `clearEmployeeLock`**) appended `{ change: 'unlocked', subjectEmployeeId }`
+`clearLock` (internal, not in the barrel, ungated until U-A5) appends `{ change: 'unlocked', subjectEmployeeId }`
 with the clearing manager as `employee_id`. `saft_event_type` = `'staff.account_changed'`;
 `saft_predefined_basic_id` NULL. No PIN material in any payload. Per-register throttle (§2.2): not built.
 **`now` is server-owned; never from a request or a till clock** — the exported functions take no clock (`new Date()`
@@ -511,9 +511,36 @@ because the till boot passed `null`. Since 1.18.0 (S-U2), `finaliseSale` refuses
 finalises sets one; the dev boot seeds a synthetic employee for this (D-438; its supersession of D-427 (3) is recorded in D-662). NULL is
 still admitted by `TillContext` and is still gap F-7. The §7.15 sentence is corrected in place and cites this note.
 
-**UNNUMBERED, PENDING R-2 AT INTEGRATION (lane `staff-ua5b-fix`, units U-A4a + U-A5b).** The two blocks below are not in any released version. `CONTRACT_VERSION` is NOT bumped by this branch; the integrator assigns the next version (1.24.0 expected, D-660) and moves them under a "Changed in 1.24.0" heading.
+**Changed in 1.24.0** (item 5, staff & authority, build units U-A4a + U-A5b — authority grant and `staff.manage` lifecycle; version
+assigned at integration, LANES R-2; decisions D-473…D-478, D-516, D-524…D-532, D-660, D-736…D-740). **No migration** (`0011` stays the latest).
+The lane drafted these two blocks unnumbered; they are placed here and the shipped text above and in §7 is left as released
+(D-661, merge-queue row 35's precedent). This section supersedes, by name:
+- **§ U-A2b (1.17.0)**, "`clearLock` (internal, not in the barrel, ungated until U-A5) appends `{ change: 'unlocked', … }`": `clearLock`,
+  `clearLockAt` and `ClearLockInput` are **removed in 1.24.0**; the manager's lock clear is the grant-gated `clearEmployeeLock` (below).
+  Also in `pin-attempts.ts`: every attempt takes the **employee row first** (`FOR NO KEY UPDATE`), then the credential row `FOR UPDATE`,
+  one lock order across `verifyEmployeePin` and `manage.ts` (D-531). PG17-unproven (D-224).
+- **§ U-A3 (1.21.0)**, "No route, IPC, UI or CLI: `signIn` stays unexposed until the §2.2 throttle lands (D-499 h)" (already replaced
+  in 1.23.0): `signIn`, `verifyEmployeePin`, `authoriseAction` and `resolveOperator` may be exposed **only through a reviewed route unit
+  meeting PLAN-AUTH-UNITS §5** (D-499 (h) retired, D-582; D-499 (a)–(g) stand). Correction and void routes additionally need their own
+  S-1 exposure approval (AUTH-DESIGN §7, U-A7d).
+- **§7.8**, the in-transaction pipeline sentence ("… the **attributed employee** check … → **allocate** → the chain segment …"): see
+  **A-1 placement** below.
+- **§7.14**, the warning "No authority check on who may issue a refund … (D-107)": see **Corrections need a grant** below.
 
-**U-A4a** (same version, no schema change; `src/core/authority.ts`, `src/staff/authority.ts`, `src/core/finalise.ts`,
+**A-1 placement (§7.8, U-A4a).** Inside the one transaction the order is now: the idempotency pre-check → the company and register
+lookup → the attributed employee check → **allocate** → (a correction: the F-4 re-read and `resolveBody`) → **A-1** (only when a
+grant is carried: not expired on `deps.now()`, approver re-read `FOR SHARE` and still an active manager, append `authority.approved`
+with `event_id = grantId`) → the chain segment and its tip → format → sign → render → append the event → the journal row → lines and
+tenders → `rendered_receipt` → project. A plain `SALE` issues no A-1 statement.
+
+**Corrections need a grant (§7.14, U-A4a, AUTH-DESIGN §4.3).** `recordCorrection` refuses without an `AuthorityGrant`
+(`authority-required`), and the grant must be genuine, bound to this event, company, register, original and requester, unexpired,
+from a still-active manager and unspent (step A-1). Exposing a correction or void through any route, IPC, UI or CLI needs its own
+S-1 exposure approval (AUTH-DESIGN §7, U-A7d); exposing one without it is an ESCALATION S-1 stop. U-A4a + U-A5b close the D-107
+tripwire **in code**; **D-107 stays in force as a merge-queue tripwire until U-A4b** (the service layer and approval-token registry)
+is on `main`.
+
+**U-A4a** (no schema change; `src/core/authority.ts`, `src/staff/authority.ts`, `src/core/finalise.ts`,
 AUTH-DESIGN §4, D-473, D-474, D-477, D-478). The first writer of `authority.approved`, and the end of the D-107
 tripwire. `authoriseAction(db, { pepper, sessions }, { companyId, cashRegisterId, approverEmployeeId, pin, action,
 forEventId, requestedBy, bind })` checks `requestedBy` with `attributionFrom` (before any PIN attempt), the PIN with
@@ -533,9 +560,8 @@ after I-4, so a retry replays without spending or refusing. Approval event: `emp
 `'authority.approved'`, `saft_predefined_basic_id` NULL. It rolls back with a refused write. No PIN in any result,
 error or event. Not here (U-A4b): the service layer, the approval-token registry, `findRecordedTransaction`.
 
-**U-A5b — UNNUMBERED, PENDING R-2 AT INTEGRATION** (no version claimed; no schema change; no migration; merges **together with U-A4a**,
-D-478; `src/staff/manage.ts`, `src/staff/cli.ts`, `src/staff/cli-main.ts`, AUTH-DESIGN §4.1, §6, D-516, D-524…D-532). The driver numbers this
-block when it integrates. Together with U-A4a it closes the D-107 tripwire **in code**; it opens no route, IPC, UI or CLI to
+**U-A5b** (no schema change; no migration; merges **together with U-A4a**,
+D-478; `src/staff/manage.ts`, `src/staff/cli.ts`, `src/staff/cli-main.ts`, AUTH-DESIGN §4.1, §6, D-516, D-524…D-532). Together with U-A4a it closes the D-107 tripwire **in code**; it opens no route, IPC, UI or CLI to
 `recordCorrection`, `authoriseAction`, `signIn` or `verifyEmployeePin`.
 - **`updateEmployee`** no longer changes a role: a patch carrying `role` is refused `StaffError` `authority-required` (field `role`) before
   any read or write; `UpdateEmployeeInput` loses `role`. `StaffErrorCode` gains `authority-required` (additive). Names stay ungated.
@@ -1380,12 +1406,10 @@ A refusal here costs no connection, no lock and no number.
 **Inside the one transaction**, in order: the **idempotency pre-check** on `event_id` (no
 allocation, no signing — a client retry must not burn a number) → the company and register lookup,
 which validates `registerId` and `companyIdent` → the **attributed employee** check (1.18.0, S-U2;
-below) → **allocate** → (a correction: the F-4 re-read and
-`resolveBody`) → **A-1** (U-A4a, only when a grant is carried: not expired on `deps.now()`, approver
-re-read `FOR SHARE` and still an active manager, append `authority.approved` with `event_id = grantId`)
-→ the chain segment and its tip → **format** → **sign** → **render** → append the event → append the
-journal row **carrying the digest and the renderer version** → append lines and tenders → append
-`rendered_receipt` → project. A plain `SALE` issues no A-1 statement.
+below) → **allocate** → the chain segment and its tip →
+**format** → **sign** → **render** → append the event → append the journal row **carrying the
+digest and the renderer version** → append lines and tenders → append `rendered_receipt` →
+project.
 
 **The two placements, and why neither reorders a numbered step:**
 
@@ -1833,12 +1857,10 @@ prior correction marked void **still consumes cap** — the deliberately conserv
 as open rather than decided, because counting it can only under-refund (recoverable by a further
 correction) while not counting it could over-refund an original permanently.
 
-> ⚠️ **A correction requires an `AuthorityGrant`** (U-A4a, AUTH-DESIGN §4.3; replaces the D-107
-> tripwire text). `recordCorrection` refuses without one (`authority-required`), and the grant must be
-> genuine, bound to this event, company, register, original and requester, unexpired, from a still-active
-> manager and unspent (step A-1). Exposing a correction or void through any
-> route, IPC, UI or CLI needs its own S-1 exposure approval (AUTH-DESIGN §7, U-A7d). Exposing one without it is an
-> ESCALATION S-1 stop.
+> ⚠️ **No authority check on who may issue a refund.** `recordCorrection` records whatever a caller
+> with a `Db` and `FinaliseDeps` asks it to, within §7 R-11. Who may refund is **ROADMAP item 5**
+> (manager PIN). Until item 5 lands, `recordCorrection` must not be exposed through any route —
+> doing so is an ESCALATION S-1 stop (D-107).
 
 ### 7.15 Pre-finalisation event payloads v1 (added in 1.16.0; item 4, U-K3a, D-415)
 
