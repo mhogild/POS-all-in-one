@@ -24,15 +24,27 @@
  * carry no PIN, no hash, no credential and no PIN length (§5) — `tests/staff/pin-attempts.test.ts`
  * asserts that over every event this module writes.
  *
- * NOT HERE: the per-register throttle (§2.2 — follow-up unit), sessions (U-A3), the `staff.manage`
- * gate (U-A5), any route, UI or CLI.
+ * THE PER-REGISTER THROTTLE (§2.2, U-A2c, D-530) wraps all of the above, inside `verifyEmployeePinAt`:
+ *   1. validate ids, `now`, and that the PIN is a string of at most MAX_PIN_INPUT_LENGTH (`PinInputError`);
+ *   2. a non-null register must exist in the company (`unknown-register`); a null register (back-office,
+ *      D-531) needs its company to exist (`unknown-company`) — neither creates a throttle entry;
+ *   3. `reserveAttempt` (register-throttle.ts): refused → `throttled`, with NO transaction, NO row lock,
+ *      NO scrypt and NO pepper call;
+ *   4. the transaction above, unchanged;
+ *   5. `settleAttempt` in a `finally`: failed (rejected or locked) / succeeded / faulted (it threw).
+ * Throttled per register before any transaction or scrypt (`register-throttle.ts`, U-A2c). Exposure only
+ * through a reviewed route unit meeting PLAN-AUTH-UNITS §5. (D-499 (h) retires only when the throttle ACs
+ * 3, 5 and 9 are green on the integrated head — not before.)
+ *
+ * NOT HERE: sessions (U-A3), the `staff.manage` gate (U-A5), any route, UI or CLI.
  */
 import { asEventId } from '../contract/types';
 import { uuidv7 } from '../checkout/ids';
 import type { Db } from '../db/port';
 import { append } from '../journal/repository';
 import type { PepperPort } from './pepper';
-import { decodePinCredential, encodePinCredential, rehashVerifiedPin, verifyPin } from './pin';
+import { MAX_PIN_INPUT_LENGTH, PinInputError, decodePinCredential, encodePinCredential, rehashVerifiedPin, verifyPin } from './pin';
+import { reserveAttempt, settleAttempt, throttleKey } from './register-throttle';
 
 /** Schema version of the `staff.account_changed` payload (AUTH-DESIGN §5, "Payload v1"). */
 export const ACCOUNT_CHANGED_SCHEMA_VERSION = 1;
@@ -59,15 +71,21 @@ export function lockMinutesFor(failedCount: number): number | undefined {
 export type EmployeePinResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly reason: 'rejected' }
-  | { readonly ok: false; readonly reason: 'locked'; readonly lockedUntil: Date };
+  | { readonly ok: false; readonly reason: 'locked'; readonly lockedUntil: Date }
+  /** U-A2c: the register's throttle refused the attempt before any transaction or scrypt; not counted. */
+  | { readonly ok: false; readonly reason: 'throttled'; readonly retryAfterMs: number };
 
 export interface VerifyEmployeePinInput {
   readonly companyId: string;
   /** The employee the operator SELECTED (D-468). Never derived from the PIN. */
   readonly employeeId: string;
   readonly pin: string;
-  /** The `cash_register.id` the attempt was made at; must belong to `companyId`. */
-  readonly registerId: string;
+  /**
+   * The `cash_register.id` the attempt was made at; must belong to `companyId`. `null` = a back-office
+   * surface with no register (U-A6, D-531): one throttle bucket per company, lock events carry no
+   * register or location. The server's own id — never taken from a request.
+   */
+  readonly registerId: string | null;
   readonly pepper: PepperPort;
 }
 
@@ -82,6 +100,7 @@ export interface ClearLockInput {
 export type StaffAuthErrorCode =
   | 'invalid-input'
   | 'unknown-register'
+  | 'unknown-company'
   | 'unknown-employee'
   | 'not-a-manager'
   | 'self-clear'
@@ -174,16 +193,44 @@ export async function verifyEmployeePinAt(db: Db, input: VerifyEmployeePinInput 
   const { companyId, employeeId, registerId, pin, pepper, now } = input;
   assertUuid(companyId, 'companyId');
   assertUuid(employeeId, 'employeeId');
-  assertUuid(registerId, 'registerId');
+  if (registerId !== null) assertUuid(registerId, 'registerId');
   assertNow(now);
+  // A malformed request must not consume a throttle slot (SA-1). Never echoes the PIN.
+  if (typeof pin !== 'string' || pin.length > MAX_PIN_INPUT_LENGTH) throw new PinInputError('pin');
 
-  const registers = await db.query<{ location_id: string }>(
-    'SELECT location_id FROM cash_register WHERE id = $1 AND company_id = $2',
-    [registerId, companyId],
-  );
-  const register = registers[0];
-  if (register === undefined) throw new StaffAuthError('unknown-register', `register ${registerId} is not in company ${companyId}`);
+  let locationId: string | null = null;
+  if (registerId !== null) {
+    const registers = await db.query<{ location_id: string }>(
+      'SELECT location_id FROM cash_register WHERE id = $1 AND company_id = $2',
+      [registerId, companyId],
+    );
+    const register = registers[0];
+    if (register === undefined) throw new StaffAuthError('unknown-register', `register ${registerId} is not in company ${companyId}`);
+    locationId = register.location_id;
+  } else {
+    const companies = await db.query<{ one: number }>('SELECT 1 AS one FROM company WHERE id = $1', [companyId]);
+    if (companies[0] === undefined) throw new StaffAuthError('unknown-company', `company ${companyId} does not exist`);
+  }
 
+  // Synchronous check-and-reserve: nothing awaits between the gate and the reservation (SA-1).
+  const reservation = reserveAttempt(throttleKey(companyId, registerId), now);
+  if (!reservation.ok) return { ok: false, reason: 'throttled', retryAfterMs: reservation.retryAfterMs };
+
+  let outcome: 'failed' | 'succeeded' | 'faulted' = 'faulted';
+  try {
+    const result = await attemptInTransaction(db, { companyId, employeeId, registerId, locationId, pin, pepper, now });
+    outcome = result.ok ? 'succeeded' : 'failed';
+    return result;
+  } finally {
+    settleAttempt(reservation.ticket, outcome, now);
+  }
+}
+
+async function attemptInTransaction(
+  db: Db,
+  a: { companyId: string; employeeId: string; registerId: string | null; locationId: string | null; pin: string; pepper: PepperPort; now: Date },
+): Promise<EmployeePinResult> {
+  const { companyId, employeeId, registerId, locationId, pin, pepper, now } = a;
   return db.transaction(async (tx) => {
     const row = await lockCredentialRow(tx, companyId, employeeId);
     const employee = await readEmployee(tx, companyId, employeeId);
@@ -234,7 +281,7 @@ export async function verifyEmployeePinAt(db: Db, input: VerifyEmployeePinInput 
     await appendAccountChanged(tx, {
       companyId,
       employeeId,
-      locationId: register.location_id,
+      locationId,
       cashRegisterId: registerId,
       occurredAt: now,
       payload: { change: 'locked', subjectEmployeeId: employeeId, lockMinutes: minutes },
