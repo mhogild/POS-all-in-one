@@ -31,6 +31,8 @@ Meanwhile: U-O1a integration and U-O2 planning continue.
 Reply: A / B / C / LATER
 ```
 
+Erratum (2026-10-31): the message above says Skattestyrelsen's key guideline "forbids sharing the key". That overstates it: V-10 §3.2 forbids sharing with other parties but permits a business owner using the supplier's keypair (item 9 FINDINGS §3.1 table, §4 table, U17), so whether our key on café tills counts as "sharing" is unsettled. The rejection of the supplier key on tills rests on V-10 §2 (the key must be the vendor's unique knowledge, properly protected), §3.3 (storage) and §3.5 (fleet-wide blast radius, possible market withdrawal). The driver sends the human a one-line correction.
+
 ## Corrections to the lane's 2026-10-11 draft
 
 1. Line cite: `verifyAgainstCertificate` is `src/signing/dev-key-driver.ts:128-139` on `main` (draft: 122-133). The
@@ -38,8 +40,12 @@ Reply: A / B / C / LATER
 2. The draft did not say the app login can already add certificates (`0004_role_grants.sql:34`) — the pin must not
    be writable from the upload path (THREAT-MODEL TM-F1).
 3. Option B "one company OCES3/VOCES certificate" was ambiguous. Under item 9 the production certificate is
-   the **supplier's** (FINDINGS §3.2, §7 condition 2). Putting it on every till violates V-10 §3.2 (no key sharing)
-   and makes one stolen tablet a fleet-wide compromise (V-10 §3.5). B is restated as "one certificate per café".
+   the **supplier's** (FINDINGS §3.2, §7 condition 2). Putting it on every till conflicts with V-10 §2 (the private
+   key must be the vendor's unique knowledge and properly protected) and §3.3 (never in plaintext, ideally in a secure
+   module, access limited to privileged persons), and makes one stolen tablet a fleet-wide compromise with possible
+   market withdrawal (V-10 §3.5). Whether it is also forbidden "sharing" under V-10 §3.2 is **unsettled**: §3.2
+   forbids sharing with other parties but permits a business owner using the supplier's keypair (FINDINGS lines
+   215, 264-266, 407; U17). B is restated as "one certificate per café".
 4. Option C "subject names the company": under the supplier model the subject names the supplier, not the café.
    Restated as issuer trust over a café certificate, with the DKK 20 self-order attack stated.
 5. "Registered by an owner action under item 5's authority": item 5 has no owner role. It is a `manager`
@@ -60,7 +66,7 @@ Reply: A / B / C / LATER
 
 ## What each answer commits the product to
 
-- **A:** every till generates and keeps its own key (key never leaves the device, matching V-10 §3.2 and item 9
+- **A:** every till generates and keeps its own key (key never leaves the device: item 9
   §3.1's offline case); a setup ceremony per till with a manager PIN; a new `AuthorityAction`; a journalled
   registration event (SAF-T mapping goes to the advisor list); a pin record outside the upload path; rotation and
   replacement of a till = re-registration; U-O1b cannot merge before U-A4/U-A5. Needs one OCES3 (or advisor-named)
