@@ -171,7 +171,7 @@ describe('AC-9 the src/staff import boundary', () => {
     const reachesBootstrap = (file: string, source: string): string[] =>
       importSpecifiers(source, file)
         .map(({ spec }) => resolveSpec(file, spec))
-        .filter((t): t is string => t !== null && /^src\/staff\/bootstrap(?:\.ts)?$/.test(rel(t)))
+        .filter((t): t is string => t !== null && /^src\/staff\/(?:bootstrap|host-create)(?:\.ts)?$/.test(rel(t)))
         .map((t) => `${rel(file)} -> ${rel(t)}`);
     const appFiles = filesUnder('apps').filter((f) => !f.split(/[\\/]/).includes('node_modules'));
     expect(appFiles.length).toBeGreaterThan(0);

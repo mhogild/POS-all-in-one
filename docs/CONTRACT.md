@@ -479,7 +479,7 @@ after I-4, so a retry replays without spending or refusing. Approval event: `emp
 error or event. Not here (U-A4b): the service layer, the approval-token registry, `findRecordedTransaction`.
 
 **U-A5b — UNNUMBERED, PENDING R-2 AT INTEGRATION** (no version claimed; no schema change; no migration; merges **together with U-A4a**,
-D-478; `src/staff/manage.ts`, `src/staff/cli.ts`, `src/staff/cli-main.ts`, AUTH-DESIGN §4.1, §6, D-516, D-517…D-522). The driver numbers this
+D-478; `src/staff/manage.ts`, `src/staff/cli.ts`, `src/staff/cli-main.ts`, AUTH-DESIGN §4.1, §6, D-516, D-524…D-529). The driver numbers this
 block when it integrates. Together with U-A4a it closes the D-107 tripwire **in code**; it opens no route, IPC, UI or CLI to
 `recordCorrection`, `authoriseAction`, `signIn` or `verifyEmployeePin`.
 - **`updateEmployee`** no longer changes a role: a patch carrying `role` is refused `StaffError` `authority-required` (field `role`) before

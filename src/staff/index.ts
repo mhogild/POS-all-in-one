@@ -40,7 +40,7 @@ export {
   type PepperPort,
 } from './pepper';
 // S-U1b: the in-process employee API (PLAN §3.1). Since U-A5b `updateEmployee` cannot change a role (refused
-// `authority-required`) and deactivation lives in `manage.ts` behind a `staff.manage` grant (D-478, D-517).
+// `authority-required`) and deactivation lives in `manage.ts` behind a `staff.manage` grant (D-478, D-524).
 export {
   FIRST_NAME_MAX,
   SUR_NAME_MAX,
@@ -112,7 +112,7 @@ export {
   type AuthorityBind,
   type AuthorityGrant,
 } from '../core/authority';
-// U-A5b: the `staff.manage` lifecycle (AUTH-DESIGN §4.1, §6.1; D-478, D-516, D-517). The host-only PIN-setting cores
+// U-A5b: the `staff.manage` lifecycle (AUTH-DESIGN §4.1, §6.1; D-478, D-516, D-524). The host-only PIN-setting cores
 // and their command wrapper are deliberately NOT exported here (D-512): they set a PIN with no authorisation.
 export {
   PIN_SETUP_WINDOW_MS,

@@ -1,5 +1,5 @@
 /**
- * U-A5b — the N-1 guard and the D-516 gate, as static checks (AUTH-DESIGN §7; D-499 h, D-512, D-516, D-517).
+ * U-A5b — the N-1 guard and the D-516 gate, as static checks (AUTH-DESIGN §7; D-499 h, D-512, D-516, D-524).
  *
  *   1. Nothing under `apps/` or `tools/` imports `signIn`, `verifyEmployeePin`, `resolveOperator`, `signOut`,
  *      `bootstrap*`/`recoverManagerPin`, or the `staff.manage` lifecycle's PIN-guessing entry (`changeOwnPin`) — by
@@ -37,6 +37,12 @@ const BANNED_NAMES = new Set([
   'recoverManagerPin',
   'recover',
   'changeOwnPin',
+  'setOwnPin',
+  'startPinReset',
+  'clearEmployeeLock',
+  'changeEmployeeRole',
+  'deactivateEmployee',
+  'createManagerOnHost',
   'authoriseAction',
   'recordCorrection',
 ]);
@@ -120,6 +126,7 @@ function bannedImports(file: string, source: string): string[] {
 }
 
 /** Every file that imports `src/staff/bootstrap` (the cores), by resolved path. */
+const HOST_ONLY = /^src\/staff\/(?:bootstrap|host-create)(?:\.ts)?$/;
 function importersOfBootstrap(file: string, source: string): string[] {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const out: string[] = [];
@@ -130,7 +137,7 @@ function importersOfBootstrap(file: string, source: string): string[] {
         : undefined;
     if (spec !== undefined) {
       const target = resolveSpec(file, spec);
-      if (target !== null && /^src\/staff\/bootstrap(?:\.ts)?$/.test(rel(target))) out.push(rel(file));
+      if (target !== null && HOST_ONLY.test(rel(target))) out.push(rel(file));
     }
     ts.forEachChild(node, visit);
   };
@@ -158,6 +165,13 @@ describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction 
       ["import { resolveOperator, signOut } from '../../../src/staff/session';", 'import of resolveOperator'],
       ["import { bootstrapManagerPin } from '../../../src/staff/bootstrap';", 'import of bootstrapManagerPin'],
       ["import { recoverManagerPin } from '../../../src/staff/bootstrap';", 'import of recoverManagerPin'],
+      ["import { setOwnPin } from '../../../src/staff';", 'import of setOwnPin'],
+      ["import { startPinReset } from '../../../src/staff/manage';", 'import of startPinReset'],
+      ["import { clearEmployeeLock } from '../../../src/staff/manage';", 'import of clearEmployeeLock'],
+      ["import { changeEmployeeRole } from '../../../src/staff';", 'import of changeEmployeeRole'],
+      ["import { deactivateEmployee } from '../../../src/staff';", 'import of deactivateEmployee'],
+      ["import { createManagerOnHost } from '../../../src/staff/host-create';", 'import of createManagerOnHost'],
+      ["import { changeOwnPin } from '../../../src/staff/manage';", 'import of changeOwnPin'],
       ["import { recordCorrection } from '../../../src/core/correction';", 'import of recordCorrection'],
       ["import * as staff from '../../../src/staff';", 'namespace import'],
       ["import staff from '../../../src/staff/session';", 'default import'],
@@ -181,21 +195,23 @@ describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction 
 });
 
 describe('the bootstrap/recover import boundary (D-512) stays', () => {
-  it('the only importers of src/staff/bootstrap under src/, apps/ and tools/ are cli.ts', () => {
+  it('the only importers of src/staff/bootstrap and src/staff/host-create under src/, apps/, tools/ and db/ are cli.ts', () => {
     const files = [...filesUnder('src'), ...filesUnder('apps'), ...filesUnder('tools'), ...filesUnder('db')];
     const importers = files.flatMap((f) => importersOfBootstrap(f, readFileSync(f, 'utf8')));
-    expect(importers).toEqual(['src/staff/cli.ts']);
+    expect([...new Set(importers)]).toEqual(['src/staff/cli.ts']);
   });
 
   it('cli-main.ts is the only importer of cli.ts, and the barrel exports neither', () => {
     const importersOfCli = filesUnder('src').filter((f) => /from '\.\/cli'/.test(readFileSync(f, 'utf8'))).map(rel);
     expect(importersOfCli).toEqual(['src/staff/cli-main.ts']);
     const barrel = readFileSync(join(REPO_ROOT, 'src/staff/index.ts'), 'utf8');
-    expect(barrel).not.toMatch(/from '\.\/(?:bootstrap|cli|cli-main)'/);
+    expect(barrel).not.toMatch(/from '\.\/(?:bootstrap|host-create|cli|cli-main)'/);
   });
 
   it('is RED on a planted importer', () => {
     expect(importersOfBootstrap(join(REPO_ROOT, 'tools/staff/planted.ts'), "import { bootstrapManagerPin } from '../../src/staff/bootstrap';")).toHaveLength(1);
+    expect(importersOfBootstrap(join(REPO_ROOT, 'apps/till/server/planted.ts'), "import { createManagerOnHost } from '../../../src/staff/host-create';")).toHaveLength(1);
+    expect(importersOfBootstrap(join(REPO_ROOT, 'src/staff/index.ts'), "export * from './host-create';")).toHaveLength(1);
     expect(importersOfBootstrap(join(REPO_ROOT, 'src/staff/index.ts'), "export * from './bootstrap';")).toHaveLength(1);
   });
 });
@@ -209,13 +225,9 @@ describe('D-516: every deactivation and role change ends the employee\'s session
     const reasons: string[] = [];
     let found = false;
     const visitFn = (node: ts.Node): void => {
-      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'endSessionsForEmployee') {
-        const arg = node.arguments[2];
-        if (arg !== undefined && ts.isObjectLiteralExpression(arg)) {
-          for (const p of arg.properties) {
-            if (ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === 'reason' && ts.isStringLiteralLike(p.initializer)) reasons.push(p.initializer.text);
-          }
-        }
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'endSessionsAfterCommit') {
+        const arg = node.arguments[3];
+        if (arg !== undefined && ts.isStringLiteralLike(arg)) reasons.push(arg.text);
       }
       ts.forEachChild(node, visitFn);
     };
@@ -230,6 +242,13 @@ describe('D-516: every deactivation and role change ends the employee\'s session
     expect(found, fnName).toBe(true);
     return reasons;
   }
+
+  it('the helper they call really calls endSessionsForEmployee, with the reason it was given', () => {
+    const text = readFileSync(manage, 'utf8');
+    const start = text.indexOf('async function endSessionsAfterCommit(');
+    expect(start).toBeGreaterThan(0);
+    expect(text.slice(start, text.indexOf('\n}\n', start))).toMatch(/endSessionsForEmployee\(db, sessions, \{ employeeId, reason \}\)/);
+  });
 
   it('deactivateEmployeeAt ends sessions with reason deactivated; changeEmployeeRoleAt with role_changed', () => {
     expect(endSessionReasons('deactivateEmployeeAt')).toEqual(['deactivated']);
@@ -247,4 +266,36 @@ describe('D-516: every deactivation and role change ends the employee\'s session
       });
     expect(writers).toEqual(['src/staff/manage.ts']);
   });
+});
+
+describe('lock order (D-531): employee row first, credential row second — pinned as source order (PGlite cannot deadlock)', () => {
+  const body = (file: string, fn: string): string => {
+    const text = readFileSync(join(REPO_ROOT, file), 'utf8');
+    const start = text.indexOf(`async function ${fn}(`);
+    expect(start, `${file} ${fn}`).toBeGreaterThanOrEqual(0);
+    const next = text.indexOf('\nexport ', start + 10);
+    return text.slice(start, next === -1 ? undefined : next);
+  };
+
+  it('verifyEmployeePinAt locks the employee (FOR NO KEY UPDATE) before the credential', () => {
+    const fn = body('src/staff/pin-attempts.ts', 'verifyEmployeePinAt');
+    const employee = fn.indexOf('readEmployeeLocked(');
+    const credential = fn.indexOf('lockCredentialRow(');
+    expect(employee).toBeGreaterThan(0);
+    expect(credential).toBeGreaterThan(employee);
+    expect(readFileSync(join(REPO_ROOT, 'src/staff/pin-attempts.ts'), 'utf8')).toMatch(/FROM employee WHERE id = \$1 AND company_id = \$2 FOR NO KEY UPDATE/);
+  });
+
+  it.each(['changeOwnPinAt', 'setOwnPinAt', 'clearEmployeeLockAt', 'startPinResetAt', 'changeEmployeeRoleAt', 'deactivateEmployeeAt'])(
+    '%s takes lockSubject / the manager locks before any credential lock',
+    (fn) => {
+      const text = body('src/staff/manage.ts', fn);
+      const txStart = text.indexOf('transaction(');
+      const inTx = text.slice(txStart);
+      const subject = Math.min(...['lockSubject(', 'lockActiveManagers('].map((m) => (inTx.indexOf(m) === -1 ? Infinity : inTx.indexOf(m))));
+      const credential = Math.min(...['lockCredentialRow(', 'writeOwedPin(', 'FROM employee_credential'].map((m) => (inTx.indexOf(m) === -1 ? Infinity : inTx.indexOf(m))));
+      expect(subject).toBeLessThan(Infinity);
+      if (credential !== Infinity) expect(subject).toBeLessThan(credential);
+    },
+  );
 });

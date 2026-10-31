@@ -100,9 +100,12 @@ describe('AC-5 createEmployee', () => {
     expect(await getEmployee(db, A, e.id)).toEqual(e);
   });
 
-  it('accepts role manager; refuses any other role', async () => {
+  it('refuses role manager (authority-required) and any other unknown role', async () => {
     const db = await setup();
-    expect((await createEmployee(db, input({ role: 'manager' }))).role).toBe('manager');
+    // A manager is authority: no grant-free creation (D-530). Refused before anything is written.
+    await expectCode(createEmployee(db, input({ role: 'manager' })), 'authority-required', 'role');
+    expect(await raw(db)).toEqual([]);
+    expect((await createEmployee(db, input({ role: 'staff' }))).role).toBe('staff');
     await expectCode(createEmployee(db, input({ empId: '1003', role: 'owner' as never })), 'role-invalid', 'role');
   });
 
@@ -213,7 +216,7 @@ describe('AC-6 updateEmployee', () => {
     expect(await updateEmployee(db, A, e.id, { surName: SYNTHETIC.sur2 })).toEqual({ ...e, surName: SYNTHETIC.sur2 });
   });
 
-  it('a ROLE in the patch is refused authority-required, before anything is written (D-478, D-517)', async () => {
+  it('a ROLE in the patch is refused authority-required, before anything is written (D-478, D-524)', async () => {
     const db = await setup();
     const e = await createEmployee(db, input());
     const [before] = await raw(db);
@@ -273,7 +276,7 @@ describe('AC-6 updateEmployee', () => {
   });
 });
 
-// AC-7 (deactivation) moved to `manage.test.ts` with the `staff.manage` gate (U-A5b, D-517).
+// AC-7 (deactivation) moved to `manage.test.ts` with the `staff.manage` gate (U-A5b, D-524).
 
 describe('AC-8 tenant isolation', () => {
   it("company B's id on company A's employee: get null, update/deactivate employee-not-found, nothing changes", async () => {

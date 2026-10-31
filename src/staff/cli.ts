@@ -1,6 +1,6 @@
 /**
  * Host-only CLI wrapper for first-manager bootstrap and manager recovery — AUTH-DESIGN §6.3; build unit U-A5b
- * (D-467 human-approved S-1 design; D-512, D-517…). `npm run staff:bootstrap` → `cli-main.ts` → `runStaffCli` here.
+ * (D-467 human-approved S-1 design; D-512, D-524…). `npm run staff:bootstrap` → `cli-main.ts` → `runStaffCli` here.
  *
  *   staff:bootstrap bootstrap --company <uuid> --employee <uuid>
  *   staff:bootstrap bootstrap --company <uuid> --create-manager --emp-id <id> --first-name <n> --sur-name <n>
@@ -24,12 +24,12 @@
  * stderr, an error, argv or the journal. Only `bootstrap.ts` and `employees.ts` writes happen here — the cores, not a
  * second implementation.
  *
- * IMPORT BOUNDARY (D-512): this is the only importer of `./bootstrap`. Nothing under `apps/` or `tools/` may import
+ * IMPORT BOUNDARY (D-512): this is the only importer of `./bootstrap` and `./host-create`. Nothing under `apps/` or `tools/` may import
  * it, `signIn`, `verifyEmployeePin`, `resolveOperator`, `signOut` or the cores (`tests/staff/n1-guard.test.ts`).
  */
 import type { Db, DbDriver } from '../db/port';
 import { bootstrapManagerPin, recoverManagerPin, StaffBootstrapError, type SetManagerPinResult } from './bootstrap';
-import { createEmployee } from './employees';
+import { createManagerOnHost } from './host-create';
 import { StaffError } from './errors';
 import type { PepperPort } from './pepper';
 
@@ -210,7 +210,7 @@ async function hasUsableManager(db: Db, companyId: string): Promise<boolean> {
 /** The "creates a manager" half of §6.3. The caller has already refused when a usable manager exists. */
 async function createManager(db: Db, parsed: Parsed): Promise<string> {
   const create = parsed.create as NonNullable<Parsed['create']>;
-  const created = await createEmployee(db, { companyId: parsed.companyId, empId: create.empId, firstName: create.firstName, surName: create.surName, role: 'manager' });
+  const created = await createManagerOnHost(db, { companyId: parsed.companyId, empId: create.empId, firstName: create.firstName, surName: create.surName });
   return created.id;
 }
 

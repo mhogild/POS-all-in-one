@@ -17,6 +17,7 @@ import type { DbDriver } from '../../src/db/port';
 import { append } from '../../src/journal/repository';
 import { OperatorSessionError } from '../../src/staff';
 import { authoriseActionAt } from '../../src/staff/authority';
+import { deactivateEmployeeAt } from '../../src/staff/manage';
 import { AUTHORITY_PIN, FIXTURE_MANAGER, fixturePepper, grantFor, operatorFor } from '../support/authority';
 import {
   aFullCancellation,
@@ -300,5 +301,39 @@ describe('U-A4a · step A-1 (under the transaction)', () => {
     const rows = await db.query<{ t: string }>('SELECT payload::text AS t FROM journal_event');
     expect(rows.length).toBeGreaterThan(2);
     for (const { t } of rows) expect(t).not.toContain(AUTHORITY_PIN);
+  });
+});
+
+describe('U-A5b · the two spends write the same approval event (core A-1 vs manage.ts spendInTx)', () => {
+  const COLUMNS = 'event_type, schema_version, saft_event_type, saft_predefined_basic_id, employee_id, company_id, location_id, cash_register_id, occurred_at, payload';
+  type Row = Record<string, unknown> & { payload: Record<string, unknown> };
+  const approval = async (grantId: string): Promise<Row> =>
+    (await db.query<Row>(`SELECT ${COLUMNS} FROM journal_event WHERE event_id = $1`, [grantId]))[0]!;
+
+  it('every column agrees field by field, and the payload has the same keys and value types', async () => {
+    const { input, grant: coreGrant } = await cancellationWithGrant('c1', 'c2');
+    await recordCorrection(db, deps(), { ...input, authority: coreGrant });
+    const core = await approval(coreGrant.grantId);
+
+    const subject = '018f7b00-0004-7000-8000-0000000000d1';
+    await db.query(`INSERT INTO employee (id, company_id, emp_id, first_name, sur_name) VALUES ($1, $2, '4242', 'Test', 'Fratraadt')`, [subject, ID.company]);
+    const manageEventId = eventId('c3');
+    const grant = await grantFor(db, {
+      companyId: ID.company, cashRegisterId: ID.register, requesterEmployeeId: input.employeeId, action: 'staff.manage',
+      forEventId: manageEventId, bind: { change: 'deactivated', subjectEmployeeId: subject },
+    });
+    const { sessions } = await operatorFor(db, ID.company, ID.register, input.employeeId);
+    await deactivateEmployeeAt(db, { sessions }, { companyId: ID.company, employeeId: subject, eventId: manageEventId, authority: grant, now: FIXED_NOW });
+    const manage = await approval(grant.grantId);
+
+    for (const column of ['event_type', 'schema_version', 'saft_event_type', 'saft_predefined_basic_id', 'employee_id', 'company_id', 'location_id', 'cash_register_id']) {
+      expect(manage[column], column).toEqual(core[column]);
+    }
+    expect((manage['occurred_at'] as Date).getTime()).toBe(FIXED_NOW.getTime());
+    expect((core['occurred_at'] as Date).getTime()).toBe(FIXED_NOW.getTime());
+    const shape = (payload: Record<string, unknown>) => Object.fromEntries(Object.entries(payload).map(([k, v]) => [k, typeof v]).sort());
+    expect(shape(manage.payload)).toEqual(shape(core.payload));
+    expect(manage.payload).toMatchObject({ action: 'staff.manage', forEventId: manageEventId, selfApproved: false });
+    expect(core.payload).toMatchObject({ action: 'correction.full_cancellation', selfApproved: false });
   });
 });

@@ -1,6 +1,6 @@
 /**
  * The `staff.manage` lifecycle — AUTH-DESIGN §4.1, §6.1, §6.2; build unit U-A5b (D-467 human-approved S-1 design;
- * D-478, D-499, D-516 merge-queue gate, D-517…). Merges together with U-A4a (D-478): this file is the reason
+ * D-478, D-499, D-516 merge-queue gate, D-524…). Merges together with U-A4a (D-478): this file is the reason
  * the D-107 tripwire can close.
  *
  * WHAT IS GATED, AND HOW. Role change, deactivation, PIN reset and lock clear each take a `staff.manage`
@@ -261,6 +261,22 @@ async function journalChange(tx: Db, actor: Actor, eventId: string | null, paylo
   if (!inserted) throw new StaffManageError('journal-not-written', 'account_changed event was not inserted');
 }
 
+/**
+ * D-516 gate, after the COMMIT (D-532). `endSessionsForEmployee` records the in-memory revocation FIRST and journals the
+ * `staff.signed_out` events second. If that journal flush fails the change is already committed and the sessions are
+ * already dead, so the failure must not present as a failed change (a retry would find a spent grant and an
+ * already-changed employee). The flush error is swallowed here; the sign-out events stay queued in the registry and are
+ * written by its next `signIn` / `signOut` / `endSessionsForEmployee` / `sweepOperatorSessions` (U-A3). Nothing else
+ * can fail in this call: it touches no database before the revocation is recorded.
+ */
+async function endSessionsAfterCommit(db: Db, sessions: OperatorSessionRegistry, employeeId: string, reason: 'deactivated' | 'role_changed'): Promise<void> {
+  try {
+    await endSessionsForEmployee(db, sessions, { employeeId, reason });
+  } catch {
+    // intentionally empty: see above. No message is kept (it could carry driver detail).
+  }
+}
+
 // ── role change ──────────────────────────────────────────────────────────────────────────────────────────────
 
 export interface ChangeRoleInput extends ManageInput {
@@ -306,7 +322,7 @@ export async function changeEmployeeRoleAt(db: Db, deps: ManageDeps, input: Chan
     }
   });
   // D-516: a role change ends the subject's sessions. After the commit; the revocation is recorded before the flush.
-  await endSessionsForEmployee(db, deps.sessions, { employeeId, reason: 'role_changed' });
+  await endSessionsAfterCommit(db, deps.sessions, employeeId, 'role_changed');
   const updated = await getEmployee(db, companyId, employeeId);
   if (updated === null) throw new StaffManageError('unknown-employee', `${employeeId} is not in company ${companyId}`);
   return updated;
@@ -349,7 +365,7 @@ export async function deactivateEmployeeAt(db: Db, deps: ManageDeps, input: Mana
     await journalChange(tx, { grant, register, now }, eventId, { change: 'deactivated', subjectEmployeeId: employeeId });
   });
   // D-516 MERGE-QUEUE GATE: every deactivation ends the employee's sessions.
-  await endSessionsForEmployee(db, deps.sessions, { employeeId, reason: 'deactivated' });
+  await endSessionsAfterCommit(db, deps.sessions, employeeId, 'deactivated');
   const updated = await getEmployee(db, companyId, employeeId);
   if (updated === null) throw new StaffManageError('unknown-employee', `${employeeId} is not in company ${companyId}`);
   return updated;
@@ -506,7 +522,7 @@ export async function changeOwnPinAt(
   }
 
   await db.transaction(async (tx) => {
-    // Employee row first, credential second: the order every writer here uses (no lock-order inversion).
+    // Employee row first, credential second: the order every writer here and `verifyEmployeePinAt` use (D-531; deadlock behaviour PG17-unproven).
     const subject = await lockSubject(tx, companyId, employeeId);
     const row = await lockCredentialRow(tx, companyId, employeeId);
     // A reset or deactivation between the verify and here wins: the credential is no longer the one that verified.

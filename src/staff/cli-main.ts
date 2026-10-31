@@ -1,5 +1,5 @@
 /**
- * `npm run staff:bootstrap` — the host-only entry point for `cli.ts` (AUTH-DESIGN §6.3; U-A5b, D-517).
+ * `npm run staff:bootstrap` — the host-only entry point for `cli.ts` (AUTH-DESIGN §6.3; U-A5b, D-524).
  *
  * Wiring only. The refusals (non-TTY, no/remote database, no pepper) live in `runStaffCli` and are tested there.
  * THIS FILE CONFIGURES NO PEPPER SOURCE ON PURPOSE: where the production pepper lives is `ESCALATION.md` S-2 (credential

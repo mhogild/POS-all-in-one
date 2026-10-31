@@ -1,12 +1,12 @@
 /**
  * U-A5b — the `staff.manage` lifecycle (`src/staff/manage.ts`): role change, deactivation, PIN reset, self-set,
  * own-PIN change, lock clear, `last-manager`, and the D-516 gate (every deactivation and role change ends the
- * employee's operator sessions). AUTH-DESIGN §4.1, §6.1, §6.2; D-478, D-516, D-517.
+ * employee's operator sessions). AUTH-DESIGN §4.1, §6.1, §6.2; D-478, D-516, D-524.
  *
  * Grants are GENUINE: minted through `signIn` + `authoriseActionAt` (tests/support/authority.ts); there is no
  * forging seam in `src/`. Runs on whichever driver `DATABASE_URL` selects; service calls go through the app handle
  * (`pos_app` on the PG leg). PGlite is one superuser connection, so the row-lock arguments (managers locked in id
- * order, no lock-order inversion) are argued, not exercised: PG17-UNPROVEN (D-224).
+ * order, the same employee-then-credential order in `verifyEmployeePinAt`, see the tripwire in n1-guard.test.ts) are argued, not exercised: PG17-UNPROVEN (D-224).
  * Every value is synthetic.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -15,6 +15,7 @@ import type { Db } from '../../src/db/port';
 import {
   OperatorSessionError,
   attributionFrom,
+  sweepOperatorSessions,
   verifyEmployeePin,
   type OperatorContext,
   type OperatorSessionRegistry,
@@ -275,6 +276,37 @@ describe('deactivateEmployee (D-516 gate)', () => {
     const deps = await sessionsDeps();
     await expectCode(deactivateEmployee(db, deps, { companyId: 'nope', employeeId: ID.staff, eventId: eid(), authority: undefined }), 'invalid-input');
     await expectCode(deactivateEmployee(db, deps, { companyId: ID.company, employeeId: ID.staff, eventId: 'nope', authority: undefined }), 'invalid-input');
+  });
+});
+
+describe('a journal-flush failure AFTER the commit does not present as a failed change (D-532)', () => {
+  it.each(['deactivate', 'role'] as const)('%s: the change stands, the sessions are dead, the sign-out is written later', async (which) => {
+    const deps = await sessionsDeps();
+    const { context } = await operatorFor(db, ID.company, ID.register2, ID.staff);
+    let armed = false;
+    const guard = (inner: Db): Db => ({
+      query: async (sql, params) => {
+        if (armed && /INSERT INTO journal_event/i.test(sql)) throw new Error('simulated flush failure');
+        return inner.query(sql, params);
+      },
+      transaction: async (fn) => {
+        const result = await inner.transaction((tx) => fn(guard(tx)));
+        armed = true; // from the moment the change has committed, journal inserts fail
+        return result;
+      },
+    });
+    const failing = guard(db);
+    const change = which === 'deactivate' ? 'deactivated' : 'role_changed';
+    const { grant, eventId } = await manageGrant(change, ID.staff, which === 'role' ? { newRole: 'manager' } : {});
+    const done = which === 'deactivate'
+      ? await deactivateEmployeeAt(failing, deps, { companyId: ID.company, employeeId: ID.staff, eventId, authority: grant, now: NOW })
+      : await changeEmployeeRoleAt(failing, deps, { companyId: ID.company, employeeId: ID.staff, newRole: 'manager', eventId, authority: grant, now: NOW });
+    expect(which === 'deactivate' ? done.deactivatedAt : done.role).toBeTruthy();
+    expect(() => attributionFrom(deps.sessions, context, { companyId: ID.company, cashRegisterId: ID.register2 })).toThrow(OperatorSessionError);
+    expect((await events(['staff.signed_out'])).filter((e) => e.employee_id === ID.staff)).toEqual([]);
+    // the queued sign-out is written by the registry's next flush
+    await sweepOperatorSessions(db, deps.sessions);
+    expect((await events(['staff.signed_out'])).filter((e) => e.employee_id === ID.staff).map((e) => e.payload)).toEqual([{ reason: which === 'deactivate' ? 'deactivated' : 'role_changed' }]);
   });
 });
 

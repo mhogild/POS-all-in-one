@@ -26,7 +26,7 @@
  *
  * NOT HERE: the per-register throttle (§2.2 — follow-up unit), sessions (U-A3), any route, UI or CLI.
  * The manager's lock clear is `clearEmployeeLock` in `manage.ts`, behind a `staff.manage` grant (U-A5b, D-478);
- * the ungated `clearLock` primitive this file used to hold was removed there (D-517).
+ * the ungated `clearLock` primitive this file used to hold was removed there (D-524).
  */
 import { asEventId } from '../contract/types';
 import { uuidv7 } from '../checkout/ids';
@@ -123,9 +123,9 @@ export async function lockCredentialRow(tx: Db, companyId: string, employeeId: s
   return rows[0];
 }
 
-async function readEmployee(tx: Db, companyId: string, employeeId: string): Promise<{ active: boolean; role: string } | undefined> {
+async function readEmployeeLocked(tx: Db, companyId: string, employeeId: string): Promise<{ active: boolean; role: string } | undefined> {
   const rows = await tx.query<{ deactivated_at: unknown; role: string }>(
-    'SELECT deactivated_at, role FROM employee WHERE id = $1 AND company_id = $2',
+    'SELECT deactivated_at, role FROM employee WHERE id = $1 AND company_id = $2 FOR NO KEY UPDATE',
     [employeeId, companyId],
   );
   const row = rows[0];
@@ -180,8 +180,12 @@ export async function verifyEmployeePinAt(db: Db, input: VerifyEmployeePinInput 
   if (register === undefined) throw new StaffAuthError('unknown-register', `register ${registerId} is not in company ${companyId}`);
 
   return db.transaction(async (tx) => {
+    // LOCK ORDER (D-531): employee row, THEN credential row — the order every writer in `manage.ts` uses. A lock event
+    // below inserts a journal row whose FK needs a KEY SHARE on the employee row; taking the credential first and that
+    // later could deadlock (40P01) against a manage.ts writer holding the employee row and wanting the credential.
+    // FOR NO KEY UPDATE conflicts with their FOR UPDATE, not with the FK's KEY SHARE. PG17-unproven (PGlite is one connection).
+    const employee = await readEmployeeLocked(tx, companyId, employeeId);
     const row = await lockCredentialRow(tx, companyId, employeeId);
-    const employee = await readEmployee(tx, companyId, employeeId);
 
     if (row === undefined || row.pin_credential === null || row.must_set || employee === undefined || !employee.active) {
       // Same cost as a real verify (U-A1's dummy path); same answer as a wrong PIN; nothing counted.

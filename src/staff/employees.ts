@@ -49,13 +49,13 @@ export interface CreateEmployeeInput {
   readonly empId: string;
   readonly firstName: string;
   readonly surName: string;
-  readonly role?: EmployeeRole; // default 'staff'
+  readonly role?: EmployeeRole; // default 'staff'; 'manager' is refused by createEmployee (D-530)
 }
 
 export interface UpdateEmployeeInput {
   readonly firstName?: string;
   readonly surName?: string;
-  // No `role`: a role change is `changeEmployeeRole` in `manage.ts`, behind a `staff.manage` grant (D-517).
+  // No `role`: a role change is `changeEmployeeRole` in `manage.ts`, behind a `staff.manage` grant (D-524).
 }
 
 /** SAF-T `firstName` is String50, `surName` String100 (`src/export/xml.ts`); the 0009 CHECKs agree. */
@@ -104,6 +104,16 @@ function toEmployee(row: EmployeeDbRow): Employee {
  * owner's staff number: unique per company, deactivated rows included, and never reused (D-456).
  */
 export async function createEmployee(db: Db, input: CreateEmployeeInput): Promise<Employee> {
+  // A manager is authority: no grant-free path may mint one. `role: 'manager'` is refused here (even before validation);
+  // the host-only CLI uses `host-create.ts`, and a promotion is `changeEmployeeRole` behind a `staff.manage` grant.
+  if ((input as { role?: unknown }).role === 'manager') {
+    throw new StaffError('authority-required', 'role', 'creating a manager needs a staff.manage grant (changeEmployeeRole) or the host-only CLI');
+  }
+  return insertEmployee(db, input);
+}
+
+/** @internal Shared INSERT. Callers decide who may pass `role: 'manager'`: only `host-create.ts`. Not in the barrel. */
+export async function insertEmployee(db: Db, input: CreateEmployeeInput): Promise<Employee> {
   assertUuid(input.companyId, 'companyId');
   const empId = input.empId;
   if (typeof empId !== 'string' || empId.includes('\u0000')) {
@@ -128,7 +138,7 @@ export async function createEmployee(db: Db, input: CreateEmployeeInput): Promis
  * There is no parameter for `empId`, `companyId` or `createdAt`: they are immutable. A deactivated
  * employee is refused (`employee-deactivated`); a foreign or unknown one is `employee-not-found`.
  *
- * U-A5b (D-478, D-517): a ROLE change is no longer possible here. `patch.role` is refused `authority-required`
+ * U-A5b (D-478, D-524): a ROLE change is no longer possible here. `patch.role` is refused `authority-required`
  * before anything is read or written; the only role setter is `changeEmployeeRole` in `manage.ts`, behind a
  * `staff.manage` AuthorityGrant, which also ends the subject's operator sessions. Names stay ungated (AUTH-DESIGN
  * §4.1 gates role, deactivation, PIN reset and lock clear; a name is not authority). In-process only: no route,
@@ -185,7 +195,7 @@ export async function updateEmployee(
 }
 
 // `deactivateEmployee` moved to `manage.ts` in U-A5b: it needs a `staff.manage` grant and must end the
-// employee's operator sessions (D-516 merge-queue gate, D-517).
+// employee's operator sessions (D-516 merge-queue gate, D-524).
 
 /** The employee with this id in this company, or `null` — also for another company's employee (AC-8). */
 export async function getEmployee(db: Db, companyId: string, id: string): Promise<Employee | null> {
