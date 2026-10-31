@@ -6118,6 +6118,130 @@ the D-464 guard, `FOR UPDATE` concurrency).
 **Because:** Each answer decides product behaviour from a statute reading, so the team must not answer them (ESCALATION S-5). Each default either applies a recorded reading or journals more rather than less, so build is not blocked.
 **Alternative not taken:** Infer answers from the SAF-T code list. "No code may be inferred" (CONTRACT §4.1).
 **Reversal cost:** per question: one migration or a receipt change, never a rewrite of signed history. **Confidence:** high on the routing, medium on the defaults.
+
+## D-610 · Item 6 SPEC asserted ready for research: option C (counter "not paid in one go"), value accepted, split by item tagged [C] as the shrink cut
+**Date:** 2026-10-31 · **Phase:** spec (item 6, product-manager) · **Would once have been:** a human gate (SPEC approval, Definition of Ready)
+**Decided:** `.planning/open-tabs-split-bills/SPEC.md`, AC-1…AC-34. Under D-593 the cut is AC-9…AC-14 and AC-32, plus the [C] clauses of AC-6, AC-11, AC-15, AC-21, AC-22, AC-25 and AC-34 (AC-34 then runs with an even split). Value stays accepted, not retired. The business model is stated as unretired. Build waits for item 7 (D-591).
+**Because:** Discovery's verdict and HANDOFF are applied without reopening them. Tagging the cut per AC means the shrink decision at build time is mechanical, not a re-spec.
+**Alternative not taken:** Spec option B only and add split by item later. That fails PROJECT §7 criterion 1's literal wording on no evidence either way.
+**Reversal cost:** cheap (documents only).
+**Confidence:** medium. Low on value; the §4.1 tally would change it.
+
+## D-611 · Every approved tender leg that does not close the sale is journalled (`sale.tender_taken`) before the next leg; while a leg is taken the order cannot be cleared or edited; no leg reversal in item 6
+**Date:** 2026-10-31 · **Phase:** spec (item 6) · **Would once have been:** a human gate (model choice)
+**Decided:** AC-18 and AC-19. A taken leg freezes the order's lines and blocks "Ryd ordre". The order can still be parked, resumed and rebuilt. Reversing a taken leg is out of scope.
+**Because:** Discovery's event list missed this. In item 4, an approved tender and `finaliseSale` happen in one call. With N legs, money is taken before any sale exists. If a restart loses an approved card leg, money was taken with no record, which breaks C3 and the "zero lost sales" product goal. Allowing a clear after a leg is taken would be a money reversal. That is a correction-shaped, fraud-prone action, which belongs with the D-592/D-107 authority questions, not in this item.
+**Alternative not taken:** (a) Hold legs in memory until the last one. Fragile under restart. (b) A gated `order.tender_reversed`. That needs the S-1 answer and a refund path, and widens scope.
+**Reversal cost:** one event type (permanent once written). Adding reversal later is additive.
+**Confidence:** medium-high. The edge case is a payer who cannot pay the remainder. The order then stays open until someone pays it, and the usability block should probe whether that bites.
+
+## D-612 · Even-split shares are distributed in 50-øre units, with the sub-50-øre remainder on the closing leg; only a closing cash leg is rounded (down, one rounding tender per sale); non-closing cash legs must be multiples of 50 øre
+**Date:** 2026-10-31 · **Phase:** spec (item 6) · **Would once have been:** a human gate (money rule)
+**Decided:** AC-15…AC-17. Split by item rounds per part sale under D-402 unchanged (AC-14).
+**Because:** This keeps D-402's "round the cash due down, one rounding tender" per sale. It bounds the forgiven amount below 0,50 per sale, the same as item 4. It is exact under §7.8's Σ rule and deterministic for tests. Shares differ by at most 0,50 kr between payers.
+**Alternative not taken:** Rounding each cash leg separately. That gives up to 0,49 × N forgiven per sale and N rounding tenders, which stretches D-402. Exact øre shares cannot be paid in coins.
+**Reversal cost:** low (service logic, no schema).
+**Confidence:** medium-low. It rides inherited S-5 Q2.
+
+## D-613 · Split by item: a part is settled iff its sale exists; per-part ids are minted per part and idempotent; the partition of unpaid parts is screen state, not journalled
+**Date:** 2026-10-31 · **Phase:** spec (item 6) · **Would once have been:** a human gate (expensive-to-reverse model choice)
+**Decided:** The AC-12 invariant: every line is on exactly one finalised sale or open on the order. The candidate mechanism is `sale.part_declared` before `finaliseSale`, settled iff a `journal_transaction` with that `saleEventId` exists. Research may choose another mechanism that meets AC-12. Quantity lines may be divided into whole units. D-412's single id per order becomes one id per part.
+**Because:** The `sale.finalised` payload is closed and carries no `orderId` or line ids, so the journal needs its own link from lines to parts. Writing that link after finalise leaves a window in which a crash would double-sell the lines on rebuild. An unpaid partition is reversible intent, and journalling it adds noise without audit value.
+**Alternative not taken:** Adding `orderId` and line ids to a payload v3 of `sale.finalised`. That is a core change to the signed-sale payload for a till concern.
+**Reversal cost:** one event type. **Confidence:** medium.
+
+## D-614 · Open-order labels are a per-register preset numeric set (default 1–20); the set size caps open orders; SAF-T `refID` is not used for the label
+**Date:** 2026-10-31 · **Phase:** spec (item 6) · **Would once have been:** a human gate (scope, SAF-T)
+**Decided:** AC-1, AC-3 and AC-5. Rows 15 (`refID`) and 29 (`receiptProformaNum`) stay GAPs, re-routed at the item-6 checkpoint (`refID` → unscheduled; 29 because there is no pro forma, S5-30).
+**Because:** This applies D-588 (no free text). Numbered stands are the common counter practice. A label is reused within a day, so it is not a reference to the sale, and exporting it adds surface with no requirement behind it.
+**Alternative not taken:** Preset word tokens (colours) or a system counter. Either is easy to add later.
+**Reversal cost:** cheap. **Confidence:** medium-high.
+
+## D-615 · The SPEC builds to D-592's recommendation (grant for removing a line not added in the current operator session); "Ryd ordre" on such an order falls under the same gate; a predicate refinement goes to security-architect with the S-1 question
+**Date:** 2026-10-31 · **Phase:** spec (item 6) · **Would once have been:** a human gate (and the underlying choice still is: S-1)
+**Decided:** AC-25…AC-27. AC-26 is isolated so that either S-1 answer changes only AC-26, its prompt and the enum. Recommended refinement: *"added by a different employee, or before the order was last parked"*, instead of "current session".
+**Because:** AUTH-DESIGN §3 ends a session after 60 s idle. A literal "current session" predicate makes a barista call a manager to remove their own line after a pause. Clearing an order is removing every line, so leaving clear ungated would bypass the gate. **The team decides nothing about the permission model.** The refinement is content for the S-1 ask, and the human chooses.
+**Alternative not taken:** Writing the refinement in as decided. That is permission-model substance (S-1).
+**Reversal cost:** n/a until answered. One AC afterwards. **Confidence:** high on the routing, medium on the refinement.
+
+## D-616 · Item 6's DoD instrument is the re-ring signature query as defined in SPEC §2 (120 s, same register, (artId, qnt) multiset containment), plus a removals query; session rounds run on a disposable dataset only
+**Date:** 2026-10-31 · **Phase:** spec (item 6) · **Would once have been:** a human gate (KR instrument)
+**Decided:** AC-23 and AC-24. The query is named in item 6's SUMMARY. KR1.1 runs from `sale.started` to the last part's `finalised_at` per `orderId`. KR3.3 (proposed) becomes journal-readable. D-405/D-409's disposable, non-production dataset rule applies to every session round.
+**Because:** D-586 named the signature but not its matching rule. (artId, qnt) containment catches re-rings and ignores unrelated sales (fixture C). The removals query is what makes the remove-after-served pattern visible to an owner, which is the O2 half.
+**Alternative not taken:** Client telemetry (a second store, J-16).
+**Reversal cost:** cheap. **Confidence:** medium. The 120 s window is a judgement; revise it after the first real data.
+
+## D-617 · Park, resume and switch: an explicit "Parkér", and switching away from an order with lines parks it with the lowest free label; never `sale.discontinued`; any operator on the same register may resume; orders survive restart, sessions do not
+**Date:** 2026-10-31 · **Phase:** spec (item 6) · **Would once have been:** a human gate (interaction model)
+**Decided:** AC-3…AC-6. Parking an empty order writes nothing. Concurrent resumes: the first wins.
+**Because:** An implicit park on switch removes the one path by which an honest switch would otherwise discontinue a sale (the §2.3 problem). It applies S5-31's default to journal park and resume as our own events.
+**Alternative not taken:** Requiring an explicit park before every switch. That costs one more tap per queue jump, and forgetting it would invite a clear.
+**Reversal cost:** low (UI and service). **Confidence:** medium. The usability block checks it.
+
+## D-618 · Six event types proposed (`sale.line_changed`, `sale.line_removed`, `sale.parked`, `sale.resumed`, `sale.part_declared` [C], `sale.tender_taken`); each points at its own `basics` row, with the code assigned by lane saft; `employee_id` required
+**Date:** 2026-10-31 · **Phase:** spec (item 6) · **Would once have been:** a human gate (permanent schema)
+**Decided:** SPEC §5 and AC-29. Research may merge types. No `1xxxx` value is proposed or inferred (CONTRACT §4.1; S5-31 forbids assuming 13010/13011). There is one migration, a contract minor bump, and the `basics` rows and `mapping-defaults` entries as a merge dependency with lane saft.
+**Because:** C3 needs these events to rebuild an open order (D-587). D-611 adds the tender leg. Requiring `employee_id` means none of them adds to F-7.
+**Alternative not taken:** One generic `sale.order_changed`. Research keeps that option open.
+**Reversal cost:** expensive once written: event types are permanent in the journal. **Confidence:** medium.
+
+## D-619 · Open orders at the day boundary: no auto-close or auto-discontinue; a straddling order belongs to its finalisation day; item 6 exposes `listOpenOrders` count and value for item 7 and builds no Z output
+**Date:** 2026-10-31 · **Phase:** spec (item 6) · **Would once have been:** a human gate (scope, S5-32 adjacent)
+**Decided:** AC-28. This applies S5-32's interim default. Item 7 decides the presentation.
+**Because:** An auto-discontinue at Z would manufacture exactly the trail item 6 exists to remove. The statutory reading is the advisor's.
+**Alternative not taken:** Force-closing open orders before Z. That is a product rule resting on an unanswered S-5.
+**Reversal cost:** low. **Confidence:** medium.
+
+## D-635 · (Successor to D-613) `sale.part_declared` is written no later than a part's first taken leg or its `finaliseSale`, whichever comes first; from then that part's partition is frozen
+**Date:** 2026-10-31 · **Phase:** spec review fix (item 6, H-1) · **Would once have been:** a human gate (model choice)
+**Decided:** AC-9, AC-12, AC-19 and SPEC §5 are amended. Undeclared sibling parts stay screen state and fall back to open lines on a restart. A declared part keeps its lines and taken legs until its sale exists. AC-6's fixture adds a part with a taken leg beside an undeclared sibling. The even split "on one part [C]" in AC-15 is kept. D-613's "partition of unpaid parts is not journalled" holds only until a part takes money.
+**Because:** Review H-1. Under D-613 as written, a part with a taken leg had its line set only on screen, so a rebuild knew money had been taken against a `saleEventId` but not which lines it covered. That is the C3 proof failing on the money-bearing state D-611 exists to protect.
+**Alternative not taken:** Dropping even split within a part. That is simpler, but it removes the common "two of the three split their half" case.
+**Reversal cost:** low before build (event timing only). **Confidence:** medium-high.
+
+## D-636 · (Supersedes D-615's isolation sentence) D-592's route gate is restored in full; AC-25/AC-26 (and AC-4, AC-19's exit) are written to the recommendation and may all move; "Ryd ordre" gating goes into the S-1 ask, not settled
+**Date:** 2026-10-31 · **Phase:** spec review fix (item 6, H-2) · **Would once have been:** a human gate (and the substance is S-1)
+**Decided:** The SPEC now reads "No open-order route ships before the human's answer (D-592)". The S-1 ask prepared by security-architect must contain four things:
+1. the predicate (D-592's wording versus D-615's refinement);
+2. whether "Ryd ordre" on an order holding another employee's line is gated;
+3. the exit for an order with a taken leg (D-637);
+4. whether resume or finalise of another operator's order is gated.
+
+The claims that "only AC-26 changes" (SPEC and D-615) are withdrawn.
+**Because:** Review H-2. Narrowing the route gate to removal routes in effect shipped the "no grant" half of the recommendation before the human answered. The S-1 question is *which* actions are gated, so any answer can move AC-25 and AC-4. Gating "Ryd ordre" is permission-model content even though it tightens.
+**Alternative not taken:** Keeping the narrowed gate. That partly decides an open S-1.
+**Reversal cost:** cheap (documents). **Confidence:** high.
+
+## D-637 · An order with a taken leg gets a gated exit (`order.tender_reversed` or a gated "close the remainder"), routed into the D-592 S-1 ask; item 6 proposes that a Z lists open orders instead of refusing, which supersedes D-606 for item 6's orders if item 7 adopts it
+**Date:** 2026-10-31 · **Phase:** spec review fix (item 6, H-3) · **Would once have been:** a human gate (cross-item model; the exit itself is S-1)
+**Decided:**
+- The stuck state is named in AC-19 ("Betalt delvist" in "Åbne ordrer" with the taken amount).
+- The exit is built only to the S-1 answer. An ungated reversal stays out of scope.
+- AC-28 tests both Z variants.
+- SPEC §9 hands the proposal to item 7: a Z **lists** open orders (count, Σ open value, Σ taken legs) from `listOpenOrders` and does not refuse. Item 7's SPEC must adopt or refuse it before item 7's PLAN freezes. The driver has told the item-7 spec writer to carry both variants.
+- Interim default (S5-32, an advisor question): taken legs are shown separately on a listing Z and counted in the drawer expectation, not as takings.
+
+**Because:** Review H-3. D-611 left an order with a taken leg with no exit other than payment. D-606 (item 7 discovery) refuses a Z while any order is open, and says itself "item 6 must revisit this". Together, one walked-out payer would block a register's statutory Z indefinitely.
+**Alternative not taken:** (a) Letting a Z force-discontinue open orders. That produces the skimming trail item 6 removes, and it cannot discontinue taken money. (b) No exit and D-606 unchanged. The register's Z is then hostage to a guest.
+**Reversal cost:** cheap now. After build, one event type for the exit, permanent once written. **Confidence:** medium. The S-1 answer and item 7's choice decide it.
+
+## D-638 · (Successor to D-616) Re-ring signature: containment per `artId` on summed units, option lines counted on both sides, rule R1 (120 s, split) and a separately reported rule R2 (same day, equal units, park)
+**Date:** 2026-10-31 · **Phase:** spec review fix (item 6, M-1) · **Would once have been:** a human gate (KR instrument)
+**Decided:** SPEC §2 and AC-23 are amended. Fixture B: S1/S2 the item-4 way → R1 2 of 2. S3 the item-4 way → R1 0, R2 1. Fixture C stays at 0. A re-ring that changes a modifier escapes both rules, and that is accepted.
+**Because:** Review M-1. (`artId`, `qnt`) multiset containment missed divided quantities (1+1+1 of a qty-3 line), and the 120 s window can never see the park re-ring. Option lines carry their own `artId` with the parent's quantity, so counting them is symmetric on both sides.
+**Alternative not taken:** Ignoring option lines. That needs a key to tell them apart on finalised v1 lines, which v1 lacks.
+**Reversal cost:** cheap. **Confidence:** medium. R2's precision is low, and that is reported as such.
+
+## D-639 · (Corrects D-610 and D-612) Shrink cut list: AC-9…AC-14 and AC-32 cut whole, [C] clauses in AC-6, AC-15, AC-19, AC-21, AC-22, AC-25, AC-34; S1 runs as an even split under the shrink rule; a closing cash leg under 0,50 closes with the rounding tender alone
+**Date:** 2026-10-31 · **Phase:** spec review fix (item 6, M-2, N-3) · **Would once have been:** a human gate (scope, money rule)
+**Decided:**
+- AC-11 leaves the clause list, because it is cut whole. AC-19's part clauses are tagged [C].
+- §2 reports "S1 (even, shrink)" separately. S2 and S3 survive the cut, so the KR reading never rests on split by item alone.
+- AC-17: when the remainder is under 0,50 and the closing leg is cash, no cash row is written and the rounding tender closes the sale. If research finds §7.8 refuses that, the leg is refused `CASH_LEG_ZERO` and taken by card.
+
+**Because:** Review M-2 and N-3. The D-610 list was internally inconsistent, and roundDown50 of a sub-50-øre remainder is 0, which D-612 left undefined.
+**Alternative not taken:** Folding a sub-50-øre remainder into the previous leg. That changes a share that has already been paid.
+**Reversal cost:** cheap. **Confidence:** medium (the rounding-only close needs research to confirm §7.8 accepts it).
 ## D-575 · U-A2c: the §2.2 throttle hooks inside `verifyEmployeePinAt`, holds process-wide module state, and keys on the server's own `cash_register.id`
 **Date:** 2026-10-31 · **Phase:** plan (`.planning/staff-authority/PLAN-AUTH-UNITS.md` §2) · **Would once have been:** a human gate
 **Decided:** the throttle is checked and reserved inside `verifyEmployeePinAt` — the one function `signIn`, U-A4a's `authoriseActionAt` and U-A6's admin sign-in all reach — after the register is validated and before any transaction, row lock or scrypt. State is module-private, process-wide, in memory (§2.2), with an `@internal` test reset kept out of `src/`/`apps/` by a source scan. Before a session exists the register is the till server's boot-context id; no HTTP route accepts a register id from the client.
@@ -6405,119 +6529,50 @@ It is written before the period closes (J-19).
 **Alternative not taken:** Spec option B only and add split by item later. That fails PROJECT §7 criterion 1's literal wording on no evidence either way.
 **Reversal cost:** cheap (documents only).
 **Confidence:** medium. Low on value; the §4.1 tally would change it.
+## D-640 · Item 6's "restart" proofs (AC-6, AC-12) are service-instance restarts over the same `DbDriver`, with fault injection at each kill point; a real process restart needs a stored till DB, which is a new S-1 under D-421
+**Date:** 2026-10-31 · **Phase:** research (item 6) · **Would once have been:** a human gate (reading an AC the code cannot meet as written)
+**Decided:** In AC-6 and AC-12, "stop the server process, start a fresh one on the same database" and "kill the process" are proven like this: every in-memory structure is dropped (the service instance, caches, session registry), a new service is constructed over the **same** `DbDriver`, and open orders are rebuilt from the journal alone. Crash points are injected through a wrapping `DbDriver` (precedent: `tests/checkout/session.test.ts:179-205`). Item 6 does not persist the till DB. The checkpoint must state that open orders survive a real till restart only once a stored till DB exists. *(Edit 2026-10-31, research review L-1:)* **The PLAN amends SPEC AC-6/AC-12 (SPEC.md:162 "stop the server process", :190 "Kill the process"), or records this reading in its AC map, before build.**
+**Because:** `createPGliteDriver()` takes no arguments (`src/db/pglite.ts:58`), and a type test and a source scan pin that (`tests/checkout/till-boot.test.ts:152`, `tests/checkout/till-server/scan.test.ts:30`). The boot mints new company and register ids every time (`apps/till/server/boot.ts:52-58`). D-421, the human's S-1-A answer, permits the local till server only with an in-memory DB: "a stored DB … is a new S-1 question". The C3 property AC-6 exists to prove, "rebuilt from journal events alone", is fully provable over one driver.
+**Alternative not taken:** ask the S-1 for a stored till DB now so a literal process kill can be tested. That widens an approved attack surface for a test's sake, and it belongs with item 13 (offline), where durability on a power cut has to be answered anyway.
+**Reversal cost:** cheap. Once a stored DB is approved, the same tests gain a real-restart leg.
+**Confidence:** high.
 
-## D-611 · Every approved tender leg that does not close the sale is journalled (`sale.tender_taken`) before the next leg; while a leg is taken the order cannot be cleared or edited; no leg reversal in item 6
-**Date:** 2026-10-31 · **Phase:** spec (item 6) · **Would once have been:** a human gate (model choice)
-**Decided:** AC-18 and AC-19. A taken leg freezes the order's lines and blocks "Ryd ordre". The order can still be parked, resumed and rebuilt. Reversing a taken leg is out of scope.
-**Because:** Discovery's event list missed this. In item 4, an approved tender and `finaliseSale` happen in one call. With N legs, money is taken before any sale exists. If a restart loses an approved card leg, money was taken with no record, which breaks C3 and the "zero lost sales" product goal. Allowing a clear after a leg is taken would be a money reversal. That is a correction-shaped, fraud-prone action, which belongs with the D-592/D-107 authority questions, not in this item.
-**Alternative not taken:** (a) Hold legs in memory until the last one. Fragile under restart. (b) A gated `order.tender_reversed`. That needs the S-1 answer and a refund path, and widens scope.
-**Reversal cost:** one event type (permanent once written). Adding reversal later is additive.
-**Confidence:** medium-high. The edge case is a payer who cannot pay the remainder. The order then stays open until someone pays it, and the usability block should probe whether that bites.
+## D-641 · Item 6 keeps the SPEC's six event types unmerged; `sale.line_added` goes to payload v2 (adds `artGroupId`, option `groupId`, `orderSeq`); every item-6 event carries an order-local `orderSeq` and the rebuild orders by it
+**Date:** 2026-10-31 · **Phase:** research (item 6) · **Would once have been:** a human gate (frozen contract shape, item 4's §7.15)
+**Decided:** (1) The event types stay as six (`sale.line_changed`, `sale.line_removed`, `sale.parked`, `sale.resumed`, `sale.part_declared` [C], `sale.tender_taken`), with no discriminated `sale.order_changed`. (2) `sale.line_added` schema v2 = v1 + `artGroupId` (variant line) + `groupId` per option + `orderSeq`. The writer emits only v2 from item 6 on. A v1 `line_added` on an order still open at rebuild is refused with a named error. v1 stays readable for export and replay. (3) Every new type's payload carries `orderSeq` (an integer: `sale.started` is 0, then +1 per event of that order, taken from the projection). `rebuildOpenOrders` applies events per order by `orderSeq`, never by `occurred_at`. `sale.started` and `sale.discontinued` stay v1. `line_changed` carries the full v2 snapshot.
+**Because:** v1 lacks `artGroupId`, which `toFinaliseLines` needs for `transaction_line` (`src/checkout/types.ts:35`, `pricing.ts:214`). Without it a rebuilt line could be finalised only by re-reading the catalogue, which breaks C7/AC-7. The journal has no recording sequence (`src/journal/repository.ts:200-208`), so a clock step back would reorder one order's events. One type per action keeps one `basics` row per pointer (`assemble.ts:844-869`, AC-29) and one strict assert per payload. A discriminator would put the SAF-T `eventType` in a field the mapping cannot see. No stored v1 open order can exist, because every till DB so far is in-memory (D-640).
+**Alternative not taken:** (a) merge the types into one: this defeats the per-pointer SAF-T mapping. (b) Read `artGroupId` from the catalogue at finalise: this breaks C7. (c) Clamp `occurred_at` to be monotone per order: this falsifies the journal's statement of time (CONTRACT §3.3; *edit 2026-10-31, research review nit: citation qualified*).
+**Reversal cost:** cheap before item 6 ships (payload shapes). After that, one payload version.
+**Confidence:** high on v2 and on not merging; medium on `orderSeq` versus a server-side recording sequence column (that would be a migration and would help every reader, not just item 6). S-T1's clock-regression case decides whether it is load-bearing.
 
-## D-612 · Even-split shares are distributed in 50-øre units, with the sub-50-øre remainder on the closing leg; only a closing cash leg is rounded (down, one rounding tender per sale); non-closing cash legs must be multiples of 50 øre
-**Date:** 2026-10-31 · **Phase:** spec (item 6) · **Would once have been:** a human gate (money rule)
-**Decided:** AC-15…AC-17. Split by item rounds per part sale under D-402 unchanged (AC-14).
-**Because:** This keeps D-402's "round the cash due down, one rounding tender" per sale. It bounds the forgiven amount below 0,50 per sale, the same as item 4. It is exact under §7.8's Σ rule and deterministic for tests. Shares differ by at most 0,50 kr between payers.
-**Alternative not taken:** Rounding each cash leg separately. That gives up to 0,49 × N forgiven per sale and N rounding tenders, which stretches D-402. Exact øre shares cannot be paid in coins.
-**Reversal cost:** low (service logic, no schema).
-**Confidence:** medium-low. It rides inherited S-5 Q2.
+## D-642 · Per-part ids under D-412: an order finalised whole uses its `sale.started` `saleEventId`; every split part (including the remainder after a paid part) mints its own UUID v7 and declares it in `sale.part_declared` before its first leg or its `finaliseSale`; an order with an order-level taken leg cannot be split by item
+**Date:** 2026-10-31 · **Phase:** research (item 6) · **Would once have been:** a human gate (SPEC gap: per-part ids, D-412)
+**Decided:** (1) Whole order, with or without even-split legs: the `saleEventId` minted at `fresh()` and journalled in `sale.started` (`service.ts:124-130,325`). Legs taken against it carry that id. (2) Split by item [C]: each part gets a fresh UUID v7 (`eventId` = `transId`, D-412) when it is first acted on. Before its first `sale.tender_taken`, **and before a single-tender `finaliseSale`**, the service writes `sale.part_declared {orderId, saleEventId, lines, orderSeq}`. That event is the only link from the sale to `orderId` (AC-13), because `sale.finalised` carries no `orderId`. (3) Once one part is paid, paying "the rest" whole is a declared part too. The order's original `saleEventId` is used only if no part was ever declared. (4) A declared part is settled iff `journal_transaction.id = saleEventId` exists (F16). Otherwise its lines stay frozen to it with its legs (D-635), even if a K3 crash left it with no leg. Staff re-tender it, and in item 6 it cannot be re-partitioned. (5) While an order-level leg is taken, split by item is refused `ORDER_TENDERING` (AC-19 read through).
+**Because:** retrying a part after a crash must reuse its id so core replays instead of drawing a second number (F12). An id that lives only in screen memory is lost on restart, so it must be journalled before money or a number can depend on it. Writing `part_declared` before a single-tender `finaliseSale` costs one event and is what links that sale to its order.
+**Alternative not taken:** (a) derive part ids deterministically from `orderId` plus a part index: re-partitioning makes the index unstable. (b) Let a declared part with no leg be undeclared: that needs a seventh event type for a crash-only edge case.
+**Reversal cost:** cheap before ship.
+**Confidence:** medium. The frozen no-leg part after K3 is a usability wart that S-T2 shows concretely.
 
-## D-613 · Split by item: a part is settled iff its sale exists; per-part ids are minted per part and idempotent; the partition of unpaid parts is screen state, not journalled
-**Date:** 2026-10-31 · **Phase:** spec (item 6) · **Would once have been:** a human gate (expensive-to-reverse model choice)
-**Decided:** The AC-12 invariant: every line is on exactly one finalised sale or open on the order. The candidate mechanism is `sale.part_declared` before `finaliseSale`, settled iff a `journal_transaction` with that `saleEventId` exists. Research may choose another mechanism that meets AC-12. Quantity lines may be divided into whole units. D-412's single id per order becomes one id per part.
-**Because:** The `sale.finalised` payload is closed and carries no `orderId` or line ids, so the journal needs its own link from lines to parts. Writing that link after finalise leaves a window in which a crash would double-sell the lines on rebuild. An unpaid partition is reversible intent, and journalling it adds noise without audit value.
-**Alternative not taken:** Adding `orderId` and line ids to a payload v3 of `sale.finalised`. That is a core change to the signed-sale payload for a till concern.
-**Reversal cost:** one event type. **Confidence:** medium.
+## D-643 · Tender legs are idempotent on a client-minted `legId` checked against the journal; `TenderContext` gains `legId` and its `dueInclMinor` means "what this leg covers"; payments are numbered taken legs first (by `orderSeq`) with per-leg `empId` resolved from `employee.emp_id`
+**Date:** 2026-10-31 · **Phase:** research (item 6) · **Would once have been:** a human gate (change to the frozen U-K2 `PaymentPort` contract)
+**Decided:** (1) The till web mints a UUID v7 `legId` per leg attempt and sends it. If the projection already holds a `sale.tender_taken` with that `legId`, the service returns the current state **without calling the port**. A declined attempt writes nothing, so the same `legId` may retry. (2) `TenderContext` gains `legId: string | null` (null on a single-tender sale), and its doc comment changes from "the order total" to "the amount this tender covers". Item 10's terminal keys on `(saleEventId, legId)`. The port implementations themselves are unchanged and are handed the leg amount (`payment.ts:96-134`). (3) Before any port call, the service checks whether `journal_transaction.id = saleEventId` exists. If it does, it returns `replayed` without calling the port. This closes D-434 (C) for the restart case. (4) At the closing leg, `finaliseSale` gets payments = the taken legs ordered by `orderSeq`, then the closing leg's port legs, numbered `'1'…'n'`. Each taken leg's `empId` is looked up from its event's `employee_id` (`employee.emp_id` is immutable, D-463), and the header's `empId` is the finaliser's. `sale.tender_taken` keeps the SPEC's payload plus `orderSeq`.
+**Because:** the till server's idempotency cache is memory-only (`server.ts:130-149`), so after a restart only the journal can tell a leg retry from a new leg. A second leg for the same money is a KR1.2 "wrong tender" and real money. Core already accepts per-payment `empId` without checking it (`finalise.ts:2153`), so no core change is needed.
+**Alternative not taken:** (a) a server-minted `legId` from a "leg intent" call: an extra round trip and an extra state. (b) Carry `empId` in the leg payload: redundant while `emp_id` is immutable.
+**Reversal cost:** cheap. One optional field on a frozen interface (item 10 has not built against it).
+**Confidence:** high.
 
-## D-614 · Open-order labels are a per-register preset numeric set (default 1–20); the set size caps open orders; SAF-T `refID` is not used for the label
-**Date:** 2026-10-31 · **Phase:** spec (item 6) · **Would once have been:** a human gate (scope, SAF-T)
-**Decided:** AC-1, AC-3 and AC-5. Rows 15 (`refID`) and 29 (`receiptProformaNum`) stay GAPs, re-routed at the item-6 checkpoint (`refID` → unscheduled; 29 because there is no pro forma, S5-30).
-**Because:** This applies D-588 (no free text). Numbered stands are the common counter practice. A label is reused within a day, so it is not a reference to the sale, and exporting it adds surface with no requirement behind it.
-**Alternative not taken:** Preset word tokens (colours) or a system counter. Either is easy to add later.
-**Reversal cost:** cheap. **Confidence:** medium-high.
+## D-644 · Open orders are a pure projection with no cache table in item 6 (no new relation, no grants block, no `PRIVILEGE_MATRIX` entry); the KR instrument lives in `src/reports/kr/re-ring-signature.ts` and `src/reports/kr/removals.ts`; spike S-T3 can reverse the no-cache call
+**Date:** 2026-10-31 · **Phase:** research (item 6) · **Would once have been:** a human gate (schema choice)
+**Decided:** `rebuildOpenOrders(db, {companyId, cashRegisterId})` reads `journal_event`, `journal_transaction` and `employee` only, at service start and for `listOpenOrders`. The service's in-memory orders are derived from it. The item-6 migration is the event-type CHECK alone. The re-ring signature query (SPEC §2, D-638) and the removals query (AC-24) are two named modules, each exporting a `QUERY_VERSION` constant, under `src/reports/kr/` (beside item 7's `src/reports`, not statutory, written and sent nowhere). If S-T3 shows the rebuild > 2 s or re-ring > 1 s per register-day on a year-sized journal, the PLAN adds an expression index on `(company_id, cash_register_id, (payload->>'orderId'))` or a derived cache table, with a grants block and a matrix entry.
+**Because:** C3 says tabs are projections and any cache is derived-only (SPEC §3 In 1). A table the rebuild does not need is a second truth to keep consistent and a fail-closed grants entry to maintain (`tests/db/role-separation.test.ts:263`). Existing indexes cover `(company_id, cash_register_id)` and `(company_id, event_type)` (`0001:190-192`).
+**Alternative not taken:** a cache table from day one: more migration surface, and still rebuild-dropped in AC-6's test anyway.
+**Reversal cost:** one migration (index or table plus grants).
+**Confidence:** medium until S-T3 measures.
 
-## D-615 · The SPEC builds to D-592's recommendation (grant for removing a line not added in the current operator session); "Ryd ordre" on such an order falls under the same gate; a predicate refinement goes to security-architect with the S-1 question
-**Date:** 2026-10-31 · **Phase:** spec (item 6) · **Would once have been:** a human gate (and the underlying choice still is: S-1)
-**Decided:** AC-25…AC-27. AC-26 is isolated so that either S-1 answer changes only AC-26, its prompt and the enum. Recommended refinement: *"added by a different employee, or before the order was last parked"*, instead of "current session".
-**Because:** AUTH-DESIGN §3 ends a session after 60 s idle. A literal "current session" predicate makes a barista call a manager to remove their own line after a pause. Clearing an order is removing every line, so leaving clear ungated would bypass the gate. **The team decides nothing about the permission model.** The refinement is content for the S-1 ask, and the human chooses.
-**Alternative not taken:** Writing the refinement in as decided. That is permission-model substance (S-1).
-**Reversal cost:** n/a until answered. One AC afterwards. **Confidence:** high on the routing, medium on the refinement.
-
-## D-616 · Item 6's DoD instrument is the re-ring signature query as defined in SPEC §2 (120 s, same register, (artId, qnt) multiset containment), plus a removals query; session rounds run on a disposable dataset only
-**Date:** 2026-10-31 · **Phase:** spec (item 6) · **Would once have been:** a human gate (KR instrument)
-**Decided:** AC-23 and AC-24. The query is named in item 6's SUMMARY. KR1.1 runs from `sale.started` to the last part's `finalised_at` per `orderId`. KR3.3 (proposed) becomes journal-readable. D-405/D-409's disposable, non-production dataset rule applies to every session round.
-**Because:** D-586 named the signature but not its matching rule. (artId, qnt) containment catches re-rings and ignores unrelated sales (fixture C). The removals query is what makes the remove-after-served pattern visible to an owner, which is the O2 half.
-**Alternative not taken:** Client telemetry (a second store, J-16).
-**Reversal cost:** cheap. **Confidence:** medium. The 120 s window is a judgement; revise it after the first real data.
-
-## D-617 · Park, resume and switch: an explicit "Parkér", and switching away from an order with lines parks it with the lowest free label; never `sale.discontinued`; any operator on the same register may resume; orders survive restart, sessions do not
-**Date:** 2026-10-31 · **Phase:** spec (item 6) · **Would once have been:** a human gate (interaction model)
-**Decided:** AC-3…AC-6. Parking an empty order writes nothing. Concurrent resumes: the first wins.
-**Because:** An implicit park on switch removes the one path by which an honest switch would otherwise discontinue a sale (the §2.3 problem). It applies S5-31's default to journal park and resume as our own events.
-**Alternative not taken:** Requiring an explicit park before every switch. That costs one more tap per queue jump, and forgetting it would invite a clear.
-**Reversal cost:** low (UI and service). **Confidence:** medium. The usability block checks it.
-
-## D-618 · Six event types proposed (`sale.line_changed`, `sale.line_removed`, `sale.parked`, `sale.resumed`, `sale.part_declared` [C], `sale.tender_taken`); each points at its own `basics` row, with the code assigned by lane saft; `employee_id` required
-**Date:** 2026-10-31 · **Phase:** spec (item 6) · **Would once have been:** a human gate (permanent schema)
-**Decided:** SPEC §5 and AC-29. Research may merge types. No `1xxxx` value is proposed or inferred (CONTRACT §4.1; S5-31 forbids assuming 13010/13011). There is one migration, a contract minor bump, and the `basics` rows and `mapping-defaults` entries as a merge dependency with lane saft.
-**Because:** C3 needs these events to rebuild an open order (D-587). D-611 adds the tender leg. Requiring `employee_id` means none of them adds to F-7.
-**Alternative not taken:** One generic `sale.order_changed`. Research keeps that option open.
-**Reversal cost:** expensive once written: event types are permanent in the journal. **Confidence:** medium.
-
-## D-619 · Open orders at the day boundary: no auto-close or auto-discontinue; a straddling order belongs to its finalisation day; item 6 exposes `listOpenOrders` count and value for item 7 and builds no Z output
-**Date:** 2026-10-31 · **Phase:** spec (item 6) · **Would once have been:** a human gate (scope, S5-32 adjacent)
-**Decided:** AC-28. This applies S5-32's interim default. Item 7 decides the presentation.
-**Because:** An auto-discontinue at Z would manufacture exactly the trail item 6 exists to remove. The statutory reading is the advisor's.
-**Alternative not taken:** Force-closing open orders before Z. That is a product rule resting on an unanswered S-5.
-**Reversal cost:** low. **Confidence:** medium.
-
-## D-635 · (Successor to D-613) `sale.part_declared` is written no later than a part's first taken leg or its `finaliseSale`, whichever comes first; from then that part's partition is frozen
-**Date:** 2026-10-31 · **Phase:** spec review fix (item 6, H-1) · **Would once have been:** a human gate (model choice)
-**Decided:** AC-9, AC-12, AC-19 and SPEC §5 are amended. Undeclared sibling parts stay screen state and fall back to open lines on a restart. A declared part keeps its lines and taken legs until its sale exists. AC-6's fixture adds a part with a taken leg beside an undeclared sibling. The even split "on one part [C]" in AC-15 is kept. D-613's "partition of unpaid parts is not journalled" holds only until a part takes money.
-**Because:** Review H-1. Under D-613 as written, a part with a taken leg had its line set only on screen, so a rebuild knew money had been taken against a `saleEventId` but not which lines it covered. That is the C3 proof failing on the money-bearing state D-611 exists to protect.
-**Alternative not taken:** Dropping even split within a part. That is simpler, but it removes the common "two of the three split their half" case.
-**Reversal cost:** low before build (event timing only). **Confidence:** medium-high.
-
-## D-636 · (Supersedes D-615's isolation sentence) D-592's route gate is restored in full; AC-25/AC-26 (and AC-4, AC-19's exit) are written to the recommendation and may all move; "Ryd ordre" gating goes into the S-1 ask, not settled
-**Date:** 2026-10-31 · **Phase:** spec review fix (item 6, H-2) · **Would once have been:** a human gate (and the substance is S-1)
-**Decided:** The SPEC now reads "No open-order route ships before the human's answer (D-592)". The S-1 ask prepared by security-architect must contain four things:
-1. the predicate (D-592's wording versus D-615's refinement);
-2. whether "Ryd ordre" on an order holding another employee's line is gated;
-3. the exit for an order with a taken leg (D-637);
-4. whether resume or finalise of another operator's order is gated.
-
-The claims that "only AC-26 changes" (SPEC and D-615) are withdrawn.
-**Because:** Review H-2. Narrowing the route gate to removal routes in effect shipped the "no grant" half of the recommendation before the human answered. The S-1 question is *which* actions are gated, so any answer can move AC-25 and AC-4. Gating "Ryd ordre" is permission-model content even though it tightens.
-**Alternative not taken:** Keeping the narrowed gate. That partly decides an open S-1.
-**Reversal cost:** cheap (documents). **Confidence:** high.
-
-## D-637 · An order with a taken leg gets a gated exit (`order.tender_reversed` or a gated "close the remainder"), routed into the D-592 S-1 ask; item 6 proposes that a Z lists open orders instead of refusing, which supersedes D-606 for item 6's orders if item 7 adopts it
-**Date:** 2026-10-31 · **Phase:** spec review fix (item 6, H-3) · **Would once have been:** a human gate (cross-item model; the exit itself is S-1)
-**Decided:**
-- The stuck state is named in AC-19 ("Betalt delvist" in "Åbne ordrer" with the taken amount).
-- The exit is built only to the S-1 answer. An ungated reversal stays out of scope.
-- AC-28 tests both Z variants.
-- SPEC §9 hands the proposal to item 7: a Z **lists** open orders (count, Σ open value, Σ taken legs) from `listOpenOrders` and does not refuse. Item 7's SPEC must adopt or refuse it before item 7's PLAN freezes. The driver has told the item-7 spec writer to carry both variants.
-- Interim default (S5-32, an advisor question): taken legs are shown separately on a listing Z and counted in the drawer expectation, not as takings.
-
-**Because:** Review H-3. D-611 left an order with a taken leg with no exit other than payment. D-606 (item 7 discovery) refuses a Z while any order is open, and says itself "item 6 must revisit this". Together, one walked-out payer would block a register's statutory Z indefinitely.
-**Alternative not taken:** (a) Letting a Z force-discontinue open orders. That produces the skimming trail item 6 removes, and it cannot discontinue taken money. (b) No exit and D-606 unchanged. The register's Z is then hostage to a guest.
-**Reversal cost:** cheap now. After build, one event type for the exit, permanent once written. **Confidence:** medium. The S-1 answer and item 7's choice decide it.
-
-## D-638 · (Successor to D-616) Re-ring signature: containment per `artId` on summed units, option lines counted on both sides, rule R1 (120 s, split) and a separately reported rule R2 (same day, equal units, park)
-**Date:** 2026-10-31 · **Phase:** spec review fix (item 6, M-1) · **Would once have been:** a human gate (KR instrument)
-**Decided:** SPEC §2 and AC-23 are amended. Fixture B: S1/S2 the item-4 way → R1 2 of 2. S3 the item-4 way → R1 0, R2 1. Fixture C stays at 0. A re-ring that changes a modifier escapes both rules, and that is accepted.
-**Because:** Review M-1. (`artId`, `qnt`) multiset containment missed divided quantities (1+1+1 of a qty-3 line), and the 120 s window can never see the park re-ring. Option lines carry their own `artId` with the parent's quantity, so counting them is symmetric on both sides.
-**Alternative not taken:** Ignoring option lines. That needs a key to tell them apart on finalised v1 lines, which v1 lacks.
-**Reversal cost:** cheap. **Confidence:** medium. R2's precision is low, and that is reported as such.
-
-## D-639 · (Corrects D-610 and D-612) Shrink cut list: AC-9…AC-14 and AC-32 cut whole, [C] clauses in AC-6, AC-15, AC-19, AC-21, AC-22, AC-25, AC-34; S1 runs as an even split under the shrink rule; a closing cash leg under 0,50 closes with the rounding tender alone
-**Date:** 2026-10-31 · **Phase:** spec review fix (item 6, M-2, N-3) · **Would once have been:** a human gate (scope, money rule)
-**Decided:**
-- AC-11 leaves the clause list, because it is cut whole. AC-19's part clauses are tagged [C].
-- §2 reports "S1 (even, shrink)" separately. S2 and S3 survive the cut, so the KR reading never rests on split by item alone.
-- AC-17: when the remainder is under 0,50 and the closing leg is cash, no cash row is written and the rounding tender closes the sale. If research finds §7.8 refuses that, the leg is refused `CASH_LEG_ZERO` and taken by card.
-
-**Because:** Review M-2 and N-3. The D-610 list was internally inconsistent, and roundDown50 of a sub-50-øre remainder is 0, which D-612 left undefined.
-**Alternative not taken:** Folding a sub-50-øre remainder into the previous leg. That changes a share that has already been paid.
-**Reversal cost:** cheap. **Confidence:** medium (the rounding-only close needs research to confirm §7.8 accepts it).
+## D-645 · Item 6's spikes S-T1/S-T2 widen the event-type CHECK in their own test DB (test-only DDL after `migrate`, PGlite leg only, candidate names cast locally) instead of waiting for the migration unit
+**Date:** 2026-10-31 · **Phase:** research (item 6), review fix M-1 · **Would once have been:** a human gate (spike sequencing)
+**Decided:** After `migrate`, each spike drops `journal_event_event_type_chk` and re-creates it with the 14 existing names plus the six candidates. It casts the candidate names `as EventType` at its own `append` calls. It skips when `DATABASE_URL` is set (precedent: `tests/sync/verify-batch-rebuild.test.ts:31-35`). Nothing under `src/` or `db/migrations/` changes. The real CHECK, `EVENT_TYPES` and the PG17 proof belong to the build's migration unit (unit 0 / contract stub).
+**Because:** the CHECK admits only 14 types (`db/migrations/0010_employee_credential_and_auth_events.sql:89-122`), `JournalEventInput.eventType` is typed from `EVENT_TYPES` (`src/journal/repository.ts:69`), and `pos_app` cannot ALTER the table on PG. On PGlite the test connection is the single superuser, so the DDL is legal there. Spikes exist to retire the C3 and crash risks **before** the contract freezes. If they waited for the migration unit, the event shapes would be frozen before the spike that tests them.
+**Alternative not taken:** sequence the spikes after the migration unit. That inverts "spikes ahead of dependents" and freezes payload shapes (D-641) untested.
+**Reversal cost:** none (test files only).
+**Confidence:** high. The residual risk is a PGlite/PG divergence in the rebuild queries, which the migration and projection units' PG leg catches once CI billing returns (D-224).
