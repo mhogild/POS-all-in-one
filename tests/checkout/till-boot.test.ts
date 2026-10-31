@@ -237,6 +237,22 @@ describe('U-K5a · bootTill', () => {
     }
   });
 
+  it('F-1: three concurrent calls on a cold boot share ONE dev sign-in: all succeed, exactly one staff.signed_in, no sign-out', async () => {
+    const till = await bootTill();
+    try {
+      const view = await till.service.view();
+      const product = view.categories.flatMap((c) => c.products).find((p) => p.available && p.modifierGroups.every((g) => !g.required))!;
+      const req = { productId: product.productId, variantId: product.defaultVariantId, optionIds: [], quantity: 1 };
+      const results = await Promise.allSettled([till.service.addLine(req), till.service.addLine(req), till.service.addLine(req)]);
+      expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled', 'fulfilled']);
+      expect(till.service.current().lines).toHaveLength(3);
+      const events = await till.db.query<{ event_type: string }>("SELECT event_type FROM journal_event WHERE event_type LIKE 'staff.%'");
+      expect(events.map((e) => e.event_type)).toEqual(['staff.signed_in']);
+    } finally {
+      await till.close();
+    }
+  });
+
   it('U-A7a: the dev boot signs the one dev employee in through the real signIn; the raw service refuses a call with no live operator', async () => {
     const till = await bootTill();
     try {

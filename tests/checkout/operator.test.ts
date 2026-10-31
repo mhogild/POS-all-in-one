@@ -78,7 +78,7 @@ describe(`U-A7a · AC-3 / AC-4 a dead operator is refused before anything is wri
   it.each([
     ['switched out by another sign-in', async () => { await h.kit.addEmployee({ companyId: ID.company, ...SECOND }); await signInSecond(); }],
     ['idle past the company timeout', async () => { h.kit.advance(61); }],
-    ['locked at the register (a second sign-in of the same employee)', async () => { await h.kit.signInAs({ companyId: ID.company, cashRegisterId: ID.register, employeeId: ID.employee }); }],
+    ['switched by the same employee signing in again', async () => { await h.kit.signInAs({ companyId: ID.company, cashRegisterId: ID.register, employeeId: ID.employee }); }],
   ])('%s → NOT_SIGNED_IN on every method; no journal row, no number, no payment-port call', async (_label, kill) => {
     const ports = countingPorts();
     const s = h.raw({ payments: ports.payments });
@@ -94,6 +94,16 @@ describe(`U-A7a · AC-3 / AC-4 a dead operator is refused before anything is wri
     expect(await count(h.db, 'journal_transaction')).toBe(transactions);
     expect(s.current().lines).toHaveLength(1);   // memory untouched too
     expect(before).not.toBe('');
+  });
+
+  it('a look-alike (an unminted copy of a real context) is NOT_SIGNED_IN on every method', async () => {
+    const ports = countingPorts();
+    const s = h.raw({ payments: ports.payments });
+    const open = await s.addLine(h.line('Croissant'), h.op);
+    const before = await h.snapshot();
+    await everyMethodRefused(s, { ...h.op } as OperatorContext, open.lines[0]!.orderLineId);
+    expect(ports.calls).toEqual([]);
+    expect(await h.snapshot()).toBe(before);
   });
 
   it('a look-alike (an unminted copy of a real context) is NOT_SIGNED_IN', async () => {
@@ -157,7 +167,7 @@ describe('U-A7a · AC-1 / AC-6 attribution has one source (source scans)', () =>
     const visit = (n: ts.Node): void => {
       if (ts.isShorthandPropertyAssignment(n) && /^(empId|employeeId)$/.test(n.name.text)) out.push({ key: n.name.text, value: n.name.text });
       else if (ts.isPropertyAssignment(n) && ts.isIdentifier(n.name) && /^(empId|employeeId)$/.test(n.name.text)) out.push({ key: n.name.text, value: n.initializer.getText() });
-      else if (ts.isPropertyAccessExpression(n) && /^(empId|employeeId)$/.test(n.name.text) && !/^(attribution|operator|context)$/.test(n.expression.getText())) out.push({ key: n.name.text, value: n.getText() });
+      else if (ts.isPropertyAccessExpression(n) && /^(empId|employeeId)$/.test(n.name.text) && n.expression.getText() !== 'attribution') out.push({ key: n.name.text, value: n.getText() });
       ts.forEachChild(n, visit);
     };
     visit(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true));
@@ -186,6 +196,7 @@ describe('U-A7a · AC-1 / AC-6 attribution has one source (source scans)', () =>
     for (const { file, text } of read('tests/checkout', /\.ts$/)) {
       if (file.endsWith('checkout/operator.test.ts')) continue;   // this file: the look-alike cases are deliberate and asserted refused
       if (/\bas (?:unknown as )?OperatorContext\b/.test(text)) offenders.push(`${file}: OperatorContext cast`);
+      if (/\{\s*\}\s*as\s+(?:never|any)\b/.test(text) && !file.endsWith('tests/checkout/till-boot.test.ts')) offenders.push(`${file}: empty-object look-alike cast`);   // till-boot: one deliberate look-alike, asserted refused
       if (/:\s*TillContext\s*=\s*\{[^}]*\b(empId|employeeId)\b/.test(text)) offenders.push(`${file}: TillContext literal with an employee`);
       if (/\.\.\.(?:h\.)?CTX,\s*(empId|employeeId)/.test(text)) offenders.push(`${file}: CTX spread with an employee`);
       if (/new WeakSet|operatorContextBrand/.test(text)) offenders.push(`${file}: brand forging`);

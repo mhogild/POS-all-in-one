@@ -21,7 +21,7 @@
  * boot has no production key, no stored database and no fallback. If the key cannot be generated, the
  * boot fails. Everything dies with the process.
  */
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 
 import { migrate } from '../../../db/migrate';
 import { SEED_COMPANY, seedCafeProve } from '../../../src/catalogue/seed';
@@ -33,7 +33,7 @@ import type { DbDriver } from '../../../src/db/port';
 import { createCounterAllocator } from '../../../src/numbering/counter-allocator';
 import { InMemoryPrivateKeyProvider } from '../../../src/signing/key-store';
 import {
-  createDevTestPepperPort, createEmployee, createOperatorSessionRegistry, encodePinCredential, hashNewPin, resolveOperator, signIn,
+  PIN_LENGTH, createDevTestPepperPort, createEmployee, createOperatorSessionRegistry, encodePinCredential, hashNewPin, resolveOperator, signIn,
   type OperatorContext,
 } from '../../../src/staff';
 import { generateTillDevKey, isDevEnvironment } from './dev-key';
@@ -69,8 +69,6 @@ export const TILL_KEY_VERSION = 'dev-ephemeral-1';
 export const DEV_EMPLOYEE_FIRST_NAME = 'Test';
 export const DEV_EMPLOYEE_SUR_NAME = 'Medarbejder – dev';
 
-/** The dev employee's PIN. Dev boot only (NODE_ENV allowlist in `bootTill`); never a real credential. */
-const DEV_PIN = '830516';
 const DEV_EMP_ID = 'TEST-FIXTURE'; // D-405/D-438: a fixture, never presented as a signed-in person
 
 export async function bootTill(): Promise<TillInstance> {
@@ -103,9 +101,17 @@ export async function bootTill(): Promise<TillInstance> {
     // U-A7a (D-691): a dev PIN credential + an in-memory dev pepper, so the dev operator signs in through the
     // REAL `signIn` (throttle, journal events, idle). Same INSERT shape as the staff tests; setting a PIN is U-A5's.
     const pepper = createDevTestPepperPort({ keys: new Map([[1, randomBytes(32)]]), currentVersion: 1 });
-    const made = await hashNewPin(
-      { pin: DEV_PIN, confirmation: DEV_PIN, role: devEmployee.role, companyId: ctx.companyId, employeeId: devEmployee.id }, pepper);
-    if (!made.ok) throw new Error('dev boot: the dev PIN was refused by the PIN policy');
+    // F-3 (review): the PIN is random PER BOOT, never printed or logged (PLAN §5), and lives only in this closure,
+    // so the credential row below is unusable by anything else even after U-A7b adds a sign-in route.
+    const pinLength = PIN_LENGTH[devEmployee.role].min;
+    let devPin = '';
+    let made: Awaited<ReturnType<typeof hashNewPin>> | undefined;
+    for (let attempt = 0; attempt < 200 && !(made?.ok ?? false); attempt += 1) {
+      devPin = String(randomInt(0, 10 ** pinLength)).padStart(pinLength, '0');
+      made = await hashNewPin(
+        { pin: devPin, confirmation: devPin, role: devEmployee.role, companyId: ctx.companyId, employeeId: devEmployee.id }, pepper);
+    }
+    if (made === undefined || !made.ok) throw new Error('dev boot: no random dev PIN passed the PIN policy');
     await db.query(
       `INSERT INTO employee_credential (employee_id, company_id, pin_credential, set_at, must_set)
        VALUES ($1, $2, $3, $4, false)`,
@@ -137,17 +143,29 @@ export async function bootTill(): Promise<TillInstance> {
     // The dev operator: the token is held here (never leaves the process); every call resolves it (refreshing
     // idle) and signs the dev employee in again when the session is gone. U-A7b deletes this block.
     let token: string | null = null;
-    const operator = async (): Promise<OperatorContext> => {
-      if (token !== null) {
-        const resolved = resolveOperator(sessions, { token, cashRegisterId: ctx.cashRegisterId });
-        if (resolved.ok) return resolved.context;
-      }
+    const signInDev = async (): Promise<OperatorContext> => {
       const signed = await signIn(db, sessions, {
-        companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId, employeeId: devEmployee.id, pin: DEV_PIN, pepper,
+        companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId, employeeId: devEmployee.id, pin: devPin, pepper,
       });
       if (!signed.ok) throw new Error(`dev boot: the dev operator could not sign in (${signed.reason})`);
       token = signed.token;
       return signed.context;
+    };
+    // F-1 (review): ONE sign-in in flight. Concurrent calls (a double tap on a cold boot or after the idle
+    // timeout) join it; a second signIn would end the first session (`switched`) and 401 one request.
+    let pending: Promise<OperatorContext> | null = null;
+    const operator = async (): Promise<OperatorContext> => {
+      for (;;) {
+        if (pending === null && token !== null) {
+          const resolved = resolveOperator(sessions, { token, cashRegisterId: ctx.cashRegisterId });
+          if (resolved.ok) return resolved.context;
+        }
+        pending ??= signInDev().finally(() => { pending = null; });
+        const context = await pending;
+        // re-check the session before reuse: it may have gone idle or been replaced while we waited
+        const again = token === null ? undefined : resolveOperator(sessions, { token, cashRegisterId: ctx.cashRegisterId });
+        if (again?.ok === true && again.context === context) return context;
+      }
     };
     const devService = devOperatorService(service, operator);
     return { service: devService, checkout: service, db, ctx, devEmployee: { id: devEmployee.id, empId: DEV_EMP_ID }, close: () => db.close() };
