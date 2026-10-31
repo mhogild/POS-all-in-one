@@ -14,8 +14,11 @@ import {
   encodePinCredential,
   hashNewPin,
   PepperVersionUnavailableError,
+  PinInputError,
   type PepperPort,
 } from '../../src/staff';
+import { registerThrottleSizeForTests, resetRegisterThrottleForTests } from '../../src/staff/register-throttle';
+import { createOperatorSessionRegistry, signIn } from '../../src/staff';
 import { clearLock, clearLockAt, lockMinutesFor, StaffAuthError, verifyEmployeePin, verifyEmployeePinAt } from '../../src/staff/pin-attempts';
 import { closeTestHandles, freshTestDb, type TestHandles } from '../support/db-handles';
 
@@ -86,6 +89,7 @@ const attempt = (employeeId: string, pin: string, now: Date = NOW, registerId: s
   verifyEmployeePinAt(app, { companyId: ID.company, employeeId, pin, registerId, pepper, now });
 
 beforeEach(async () => {
+  resetRegisterThrottleForTests();
   h = await freshTestDb();
   app = h.app;
   pepper = countingPepper(new Map([[1, KEY1]]), 1);
@@ -288,5 +292,127 @@ describe('the clock is server-owned (review fix 1)', () => {
     const smuggled = { companyId: ID.company, employeeId: ID.staff, pin: PIN, registerId: ID.register, pepper, now: new Date('3000-01-01T00:00:00Z') };
     expect(await verifyEmployeePin(app, smuggled)).toMatchObject({ ok: false, reason: 'locked' });
     expect(await clearLock(app, { companyId: ID.company, employeeId: ID.staff, by: ID.manager })).toEqual({ cleared: true });
+  });
+});
+
+describe('per-register throttle through verifyEmployeePinAt (U-A2c, PLAN-AUTH-UNITS §2.4 + SA-1; D-535)', () => {
+  const at = (ms: number): Date => new Date(NOW.getTime() + ms);
+  /** 19 sequential wrong attempts (unknown employee: cheap, rejected, counted), 1 ms apart. */
+  async function nineteen(): Promise<void> {
+    for (let i = 0; i < 19; i++) expect(await attempt(ID.noRow, WRONG, at(i))).toEqual({ ok: false, reason: 'rejected' });
+  }
+
+  it('AC1/AC2: the 20th is admitted, the 21st within 2 s is throttled with retryAfterMs in 1..2000, one per 2 s after', async () => {
+    await nineteen();
+    expect(await attempt(ID.noRow, WRONG, at(19))).toEqual({ ok: false, reason: 'rejected' });
+    const r = await attempt(ID.noRow, WRONG, at(20));
+    expect(r).toMatchObject({ ok: false, reason: 'throttled' });
+    if (r.ok === false && r.reason === 'throttled') {
+      expect(Number.isInteger(r.retryAfterMs)).toBe(true);
+      expect(r.retryAfterMs).toBeGreaterThanOrEqual(1);
+      expect(r.retryAfterMs).toBeLessThanOrEqual(2000);
+      expect(Object.keys(r).sort()).toEqual(['ok', 'reason', 'retryAfterMs']);
+    }
+    expect(await attempt(ID.noRow, WRONG, at(19 + 2000))).toEqual({ ok: false, reason: 'rejected' });
+  });
+
+  it('AC3 (the D-499 h test): a throttled attempt makes zero pepper calls, changes nothing, writes no journal row — even with the right PIN or an unknown employee', async () => {
+    await nineteen();
+    await attempt(ID.noRow, WRONG, at(19));
+    const before = await credential(ID.manager);
+    pepper.calls = 0;
+    for (const [who, pin] of [[ID.manager, PIN], [ID.manager, WRONG], [ID.unknown, PIN], [ID.staff, PIN]] as const) {
+      expect(await attempt(who, pin, at(100))).toMatchObject({ ok: false, reason: 'throttled' });
+    }
+    expect(pepper.calls).toBe(0);
+    expect(await credential(ID.manager)).toEqual(before);
+    expect(await events()).toHaveLength(0);
+  });
+
+  it('AC4: a locked employee still runs no scrypt and counts toward the 20', async () => {
+    await h.owner.query("UPDATE employee_credential SET failed_count = 5, locked_until = $2::timestamptz WHERE employee_id = $1", [ID.staff, at(3_600_000).toISOString()]);
+    for (let i = 0; i < 20; i++) expect(await attempt(ID.staff, PIN, at(i))).toMatchObject({ reason: 'locked' });
+    expect(pepper.calls).toBe(0);
+    expect(await attempt(ID.staff, PIN, at(21))).toMatchObject({ reason: 'throttled' });
+  });
+
+  it('AC5: 40 parallel wrong attempts on a fresh register — exactly 20 reach scrypt, the rest are throttled', async () => {
+    await attempt(ID.noRow, WRONG, at(-1_000_000));
+    const perVerify = pepper.calls;
+    expect(perVerify).toBeGreaterThan(0);
+    resetRegisterThrottleForTests();
+    pepper.calls = 0;
+    const results = await Promise.all(Array.from({ length: 40 }, () => attempt(ID.noRow, WRONG, NOW)));
+    expect(results.filter((r) => r.ok === false && r.reason === 'rejected')).toHaveLength(20);
+    expect(results.filter((r) => r.ok === false && r.reason === 'throttled')).toHaveLength(20);
+    expect(pepper.calls).toBe(20 * perVerify);
+  });
+
+  it('AC6: a thrown attempt (pepper version unavailable) never counts', async () => {
+    const other = countingPepper(new Map([[2, KEY2]]), 2);
+    for (let i = 0; i < 30; i++) {
+      await expect(verifyEmployeePinAt(app, { companyId: ID.company, employeeId: ID.staff, pin: PIN, registerId: ID.register, pepper: other, now: at(i) }))
+        .rejects.toThrow(PepperVersionUnavailableError);
+    }
+    expect(await attempt(ID.noRow, WRONG, at(40))).toEqual({ ok: false, reason: 'rejected' });
+    expect(await attempt(ID.manager, PIN, at(41))).toEqual({ ok: true });
+  });
+
+  it('AC7: ends 10 min after the 20th failure; another company is unaffected', async () => {
+    await nineteen();
+    await attempt(ID.noRow, WRONG, at(19));
+    expect(await attempt(ID.manager, PIN, at(100))).toMatchObject({ reason: 'throttled' });
+    expect(await verifyEmployeePinAt(app, { companyId: ID.otherCompany, employeeId: ID.unknown, pin: WRONG, registerId: ID.otherRegister, pepper, now: at(100) }))
+      .toEqual({ ok: false, reason: 'rejected' });
+    expect(await attempt(ID.manager, PIN, at(19 + 600_000 + 1))).toEqual({ ok: true });
+  });
+
+  it('AC8: registerId null works end to end — the lock event has null register and location and still carries saft_event_type', async () => {
+    await h.owner.query('UPDATE employee_credential SET failed_count = 4 WHERE employee_id = $1', [ID.staff]);
+    const r = await verifyEmployeePinAt(app, { companyId: ID.company, employeeId: ID.staff, pin: WRONG, registerId: null, pepper, now: NOW });
+    expect(r).toMatchObject({ ok: false, reason: 'locked' });
+    const [event] = await h.owner.query<{ cash_register_id: string | null; location_id: string | null; saft_event_type: string }>(
+      'SELECT cash_register_id, location_id, saft_event_type FROM journal_event',
+    );
+    expect(event).toEqual({ cash_register_id: null, location_id: null, saft_event_type: 'staff.account_changed' });
+    expect(await verifyEmployeePinAt(app, { companyId: ID.company, employeeId: ID.manager, pin: PIN, registerId: null, pepper, now: NOW })).toEqual({ ok: true });
+  });
+
+  it('AC8: signIn with a null register throws invalid-input', async () => {
+    const registry = createOperatorSessionRegistry();
+    await expect(signIn(app, registry, { companyId: ID.company, cashRegisterId: null as unknown as string, employeeId: ID.staff, pin: PIN, pepper }))
+      .rejects.toMatchObject({ code: 'invalid-input' });
+    expect(pepper.calls).toBe(0);
+  });
+
+  it('AC9: an unknown register, or an unknown company with a null register, throws and creates no throttle entry', async () => {
+    await attempt(ID.noRow, WRONG, NOW); // one real entry
+    const size = registerThrottleSizeForTests();
+    await expect(attempt(ID.staff, PIN, NOW, ID.unknown)).rejects.toMatchObject({ code: 'unknown-register' });
+    await expect(attempt(ID.staff, PIN, NOW, ID.otherRegister)).rejects.toMatchObject({ code: 'unknown-register' });
+    await expect(verifyEmployeePinAt(app, { companyId: ID.unknown, employeeId: ID.staff, pin: PIN, registerId: null, pepper, now: NOW }))
+      .rejects.toMatchObject({ name: 'StaffAuthError', code: 'unknown-company' });
+    expect(registerThrottleSizeForTests()).toBe(size);
+  });
+
+  it('a malformed PIN throws PinInputError before the throttle: no slot used, no entry, PIN not echoed', async () => {
+    const size = registerThrottleSizeForTests();
+    const long = '9'.repeat(65);
+    for (const bad of [long, 123456 as unknown as string, undefined as unknown as string]) {
+      const err = await attempt(ID.staff, bad).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(PinInputError);
+      expect(String((err as Error).message) + String((err as Error).stack)).not.toContain(long);
+    }
+    expect(registerThrottleSizeForTests()).toBe(size);
+    expect(pepper.calls).toBe(0);
+  });
+
+  it('AC11: no PIN in any result or journal row across a throttled run', async () => {
+    await nineteen();
+    await attempt(ID.noRow, WRONG, at(19));
+    const r = await attempt(ID.manager, PIN, at(50));
+    expect(JSON.stringify(r)).not.toContain(PIN);
+    expect(JSON.stringify(r)).not.toContain(WRONG);
+    expect(JSON.stringify(await h.owner.query('SELECT * FROM journal_event'))).not.toContain(WRONG);
   });
 });

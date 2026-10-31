@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.22.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.23.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -484,6 +484,25 @@ Promise<SyncBatchAccepted>`, `SyncBatch` (`{ companyId, events: readonly Journal
 - Reads payload version 1 and 2 (`assertTransactionPayload`), exactly what `replayEvents` accepts (D-523).
 - Not atomic with the replay that follows: **a future caller must run it inside the same database
   transaction as the replay** (TOCTOU). Nothing calls it today.
+
+**Changed in 1.23.0** (item 5, staff & authority, build unit U-A2c — per-register PIN throttle; version assigned at integration, LANES R-2;
+decisions D-535…D-539, D-660). **No migration.** The lane drafted this paragraph unnumbered; it is placed here and the
+shipped U-A2b (1.17.0) and U-A3 (1.21.0) text above is left as released — this section supersedes the two clauses it names (D-661).
+**U-A2c — per-register PIN throttle (AUTH-DESIGN §2.2).** Every PIN attempt is throttled per register —
+`verifyEmployeePinAt` (hence `verifyEmployeePin` and `signIn`) and every future caller (U-A4a's `authoriseAction`):
+once a register has ≥ 20 failed (rejected or locked) attempts in 10 minutes — thrown attempts do not count — for the
+next 10 minutes at most one attempt per 2 s is checked. Others get `{ ok: false, reason: 'throttled', retryAfterMs }`
+(integer ms, 1…2000) before any transaction, row lock, pepper call or scrypt, and are not counted. The state is in-memory,
+module-private, not journalled and reset on restart. New barrel exports (constants only; the functions stay internal):
+`REGISTER_THROTTLE_FAILURES` (20), `REGISTER_THROTTLE_WINDOW_MS` (600 000), `REGISTER_THROTTLE_DELAY_MS` (2 000),
+`REGISTER_THROTTLE_DURATION_MS` (600 000). `VerifyEmployeePinInput.registerId` may be `null` for a back-office
+surface with no register (one bucket per company; lock events then carry no register or location; `signIn` still refuses
+a null register with `invalid-input`). `StaffAuthErrorCode` gains `unknown-company` (null register, company absent); an
+unknown register or company creates no throttle entry. A `pin` that is not a string of at most 64 characters throws
+`PinInputError` before the throttle. This replaces "Per-register throttle (§2.2): not built" (§ U-A2b), and D-499 (h)'s
+"signIn stays unexposed" clause (§ U-A3), with: "exposure only through a reviewed route unit meeting PLAN-AUTH-UNITS §5".
+**D-499 (h) is retired** (2026-10-31, at integration, merge-queue row 35, D-582): throttle ACs 3 (ordering), 5 (burst)
+and 9 (unknown register/company) are green on the integrated head. The throttle exists; D-499 (a)–(g) stay in force.
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
