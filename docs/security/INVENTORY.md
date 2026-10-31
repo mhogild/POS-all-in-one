@@ -1,0 +1,64 @@
+# INVENTORY — identities, secrets, grants, exposure (v0)
+
+**Date:** 2026-10-31 · **Scope:** `main` at `d800c61` · **Names and locations only — never a value.**
+Re-read against the code and the grants at every checkpoint; a drifted or missing row is a finding.
+"Unknown — to confirm" means it was not established from the repository; nothing live was inspected.
+
+## 1. Database identities (Postgres; provisioned by `db/provision.ts`, granted by migrations)
+
+| Identity | Can reach | Abuse | Worst case | Protections | Blast radius | Owner | Expiry |
+|---|---|---|---|---|---|---|---|
+| `pos_app` (LOGIN; `DATABASE_URL`) | `SELECT, INSERT` on journal tables (`0004_role_grants.sql:31-32`); `SELECT, INSERT, UPDATE` on `company`, `location`, `cash_register` (`0004:33`); `employee`: `SELECT, INSERT` kept (`0004:33`), UPDATE narrowed to `first_name, sur_name, role, deactivated_at` (`0009:94-95`); **`SELECT, INSERT` on `signing_key` + `UPDATE (valid_to)`** (`0004:34-35`); `SELECT, INSERT` on `chain_segment` + `UPDATE (closed_at)` (`0004:36-37`); counter `UPDATE (next_value)` (`0004:39`); projections full CRUD (`0004:40-41`); catalogue per `0005:211-222`, `0007:55-59`; `SELECT` on SAF-T master data (`0006:165`); `employee_credential` `SELECT, INSERT, DELETE` + column UPDATE (`0010:142-143`) | forge new signed rows under a self-made certificate (TM-F1); rewrite names/roles; read PIN verifiers | invented journal rows that our own walk calls intact (TM-F2); role escalation if an ungated setter were exposed | cannot UPDATE/DELETE/TRUNCATE journal tables or disable triggers; app refuses to run as superuser/owner (`assertAppConnection`, `src/db/role-check.ts:95`; described at `src/db/port.ts:63`) | one database (all tenants in it) | driver / unassigned for production | none |
+| `pos_migrator` (LOGIN; `MIGRATION_DATABASE_URL`) | sessions run as `pos_owner` | everything `pos_owner` can | silent journal edit | used only by `npm run migrate`; no defaults for its password (`db/provision.ts:122-125`, D-185) | whole DB | production custody **unknown — to confirm** (O-4) | none |
+| `pos_owner` (NOLOGIN) | owns schema `public` | disable triggers, edit journal | bypass of immutability (O-4 open) | NOLOGIN; reachable only via `pos_migrator` | whole DB | — | — |
+| bootstrap superuser (`PROVISION_DATABASE_URL`) | everything | everything | everything | used once by `npm run provision`; CI uses throwaway `pos:pos` (D-185) | cluster | production custody **unknown — to confirm** | — |
+| PGlite single user (till, tests, dev apps) | everything | everything | journal edit on a till | detection only (D-186); dev apps in-memory | one till | — | D-186 temporary |
+
+## 2. Product identities and roles
+
+| Identity | Where | Can do | Protections | Notes |
+|---|---|---|---|---|
+| Employee role `staff` | `employee.role` (`0009:44-45`) | sell under own name once sign-in is wired | PIN 4–6 digits, locks (D-471) | sign-in not exposed (D-499 h) |
+| Employee role `manager` | same | `AuthorityAction`s incl. corrections, voids, `staff.manage` (AUTH-DESIGN §4.1) — **only once U-A4/U-A5 land**; today grants nothing | 6-digit PIN; self-approval allowed and flagged (D-474) | no "owner" role exists in item 5 |
+| Dev employee `TEST-FIXTURE` / "Test Medarbejder – dev" | `apps/till/server/boot.ts` (D-438, D-405) | attributed on every dev-till sale | in-memory, NODE_ENV allowlist | synthetic; never a person |
+| Operator session token | `src/staff/session.ts` (256-bit, SHA-256-keyed registry, 60 s idle, register-bound) | act as the signed-in operator | memory only; not exposed | — |
+| Authority grant / approval token | AUTH-DESIGN §4.2–4.2a | one action, 60 s, single use | **not on `main`** (U-A4) | — |
+| Server host OS user | AUTH-DESIGN §6.3 | bootstrap / recover a manager PIN (`src/staff/bootstrap.ts`, not in the barrel, no CLI yet) | root of trust by design | journalled |
+
+## 3. Secrets, keys and certificates
+
+| Secret | Location (never value) | Can reach | Worst case | Protections | Custody owner | Expiry / rotation | Open question |
+|---|---|---|---|---|---|---|---|
+| Till dev signing key (RSA-3072) + self-signed cert | generated per boot in memory (`apps/till/server/dev-key.ts`); private half in `InMemoryPrivateKeyProvider`; certificate in `signing_key` row | signs dev-till sales | none real: throwaway, marked `DEV – not for production`, fictitious CVR | NODE_ENV allowlist; never on disk; repo tests assert no `PRIVATE KEY` block (`tests/checkout/till-boot.test.ts:227`) | n/a | 24 h `notAfter`, **not checked** (`boot.ts:78`) | — |
+| Test / spike certificates | `tests/signing/helpers/dev-certificates.ts` (generator); `tests/fixtures/authority-vectors.json` (**public certificate only**, file says so) | tests | none | `.gitignore` covers `*.pem`, `*.key`, `.env*`, `secrets/` | n/a | — | — |
+| Production OCES3 VOCES (supplier-held, per-tenant modelled) | **does not exist**; item 9 FINDINGS §3.2: resolved per `(company, cash register)` | signs every real sale | fleet-wide compromise → notify CA, rectify or withdraw (V-10 §3.5) | none yet; FINDINGS §4 points at KMS/HSM signing without export | **unknown — S-2 open** (D-229) | 3-year certificates; chain continuity U16 open | custody; written risk assessment (V-10 §3.1); compromise runbook (TM-F6) |
+| Offline till signing key | **not designed**; B-saft-5 decides the trust model | signs one register's offline sales | forged or rewritten offline record (AC-2, AC-3) | — | **unknown — S-2** | — | B-saft-5; on-device custody (TM-F6); S5-23 |
+| PIN pepper (256-bit master, HKDF per company) | injected `PepperPort` (`src/staff/pepper.ts`); dev/test only today | makes PIN verifiers crackable if leaked with the DB | all PINs brute-forced (AUTH-DESIGN §1) | never in DB/backup/repo (AUTH-DESIGN §1.2); dev port refuses `NODE_ENV=production` (denylist, TM-F3) | **unknown — S-2 open** (D-229) | versioned (`pepper_version`) | production location; offline copy on a till (AUTH-DESIGN §2.4) |
+| scrypt parameters | `src/staff/pin.ts:75` (`N=2^15, r=8, p=1`, 32 bytes) | — (public by design) | — | self-describing per credential; bounded (`pin.ts:84-91`) | — | rehash on verify (D-499 f) | — |
+| DB passwords (`POS_APP_PASSWORD`, `POS_MIGRATOR_PASSWORD`, superuser) | environment only (`db/provision.ts:127-129`); no defaults (`db/provision.ts:122-125`, D-185) | see §1 | see §1 | never logged (`redact()`) | production: **unknown — to confirm** | — | O-4 custody |
+| CI throwaway DB passwords | `.github/workflows/ci.yml:48-50, 136-151` | disposable service container | none | labelled CI-only (D-185) | — | — | — |
+| `GITHUB_TOKEN` | Actions runtime | repo per default workflow permissions | push/tag if write-scoped | no `permissions:` block (TM-F4) | human (repo settings) | per job | scope — unknown — to confirm |
+
+## 4. Network exposure
+
+| Surface | Bind | Auth | Approved by | Widening is |
+|---|---|---|---|---|
+| Till server (`apps/till/server/server.ts:42`) | `127.0.0.1` literal; port via `TILL_PORT` (default 4318) | none; Host/Origin guard | D-421 (human) | new S-1 |
+| Catalogue admin (`apps/catalogue-admin/server.ts`) | `127.0.0.1` literal; `ADMIN_PORT` | none; Host/Origin guard | D-168 (human) | new S-1 |
+| Sync endpoint | does not exist | — | — | S-1 (transport) + B-saft-5 (trust) |
+| Export to authority | does not exist | — | — | S-4 |
+
+## 5. Third-party trust
+
+| Dependency | Trust placed in it | Notes |
+|---|---|---|
+| Node 24 `node:crypto` | all signing, scrypt, HKDF, randomness | — |
+| `pg`, `@electric-sql/pglite` | DB drivers | — |
+| Vendored Skattestyrelsen scripts (v1.0.9, krypterings) | CI validation only; OCSP module never imported | accept 12 constructions; byte-equality vectors are the real check (`dev-key-driver.ts` header) |
+| Full dependency list | `package.json`, `apps/*/package.json` lockfiles | not reviewed in v0 — to do at the next checkpoint |
+
+## 6. Planned rows (B-saft-5, if answered A)
+
+| Identity / record | Can reach | Write path | Worst case | Owner |
+|---|---|---|---|---|
+| Per-register trusted-certificate pin | decides which offline uploads are accepted for one register | manager-approved (`AuthorityAction` to be added), journalled registration; **never** the sync path, never a plain `pos_app` INSERT reachable from sync | a dishonest manager pins a key they control (journalled, owner-visible) | U-O1b design (tech-lead + security-architect) |
