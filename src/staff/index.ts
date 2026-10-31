@@ -96,3 +96,19 @@ export {
   type SignInResult,
   type SignedOutReason,
 } from './session';
+// U-A4a: manager authorisation (AUTH-DESIGN §4). `authoriseActionAt` is test-only and NOT exported (D-499 g).
+// No route, IPC, UI or CLI may expose corrections before U-A5 is merged (D-478), nor this before §2.2 (D-499 h).
+export {
+  authoriseAction,
+  type AuthoriseActionDeps,
+  type AuthoriseActionInput,
+  type AuthoriseActionResult,
+} from './authority';
+export {
+  AUTHORITY_ACTIONS,
+  AUTHORITY_GRANT_TTL_MS,
+  isIssuedAuthorityGrant,
+  type AuthorityAction,
+  type AuthorityBind,
+  type AuthorityGrant,
+} from '../core/authority';

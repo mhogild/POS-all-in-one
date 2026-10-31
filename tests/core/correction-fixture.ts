@@ -17,6 +17,7 @@ import type { RecordCorrectionInput } from '../../src/core/correction';
 import { recordCorrection } from '../../src/core/correction';
 import { finaliseSale, type FinalisationResult, type FinaliseSaleInput } from '../../src/core/finalise';
 import { buildTaxRule } from '../../src/core/tax';
+import { grantFor } from '../support/authority';
 
 import { aSale, deps, DKK, eventId, ID, STANDARD_RATE } from './finalise-fixture';
 
@@ -145,14 +146,49 @@ export function aPartialRefund(
   };
 }
 
-/** Sell through the public API. */
-export function sell(db: Db, input: FinaliseSaleInput): Promise<FinalisationResult> {
-  return finaliseSale(db, deps(), input);
+/**
+ * Sell through the public API. A VOID gets a genuine `sale.void` grant first (U-A4a), minted on
+ * `authorityDb` — pass the unwrapped handle when `db` is a statement recorder.
+ */
+export async function sell(db: Db, input: FinaliseSaleInput, authorityDb: Db = db): Promise<FinalisationResult> {
+  const authority =
+    input.authority ?? (input.voidTransaction ? await saleVoidGrant(authorityDb, input) : undefined);
+  return finaliseSale(db, deps(), authority === undefined ? input : { ...input, authority });
 }
 
-/** Correct through the public API. */
-export function correct(db: DbDriver, input: RecordCorrectionInput): Promise<FinalisationResult> {
-  return recordCorrection(db, deps(), input);
+/** Correct through the public API, with a genuine grant minted on `authorityDb` unless one is given. */
+export async function correct(
+  db: DbDriver,
+  input: RecordCorrectionInput,
+  authorityDb: Db = db,
+): Promise<FinalisationResult> {
+  const authority = input.authority ?? (await correctionGrant(authorityDb, input));
+  return recordCorrection(db, deps(), { ...input, authority });
+}
+
+/** A genuine grant for exactly this correction (U-A4a): action, event, bind, company, register, requester. */
+export function correctionGrant(db: Db, input: RecordCorrectionInput, now?: Date) {
+  return grantFor(db, {
+    companyId: input.companyId,
+    cashRegisterId: input.cashRegisterId,
+    requesterEmployeeId: input.employeeId ?? ID.employee,
+    action: `correction.${input.correctionKind}`,
+    forEventId: input.eventId,
+    bind: { correctsTransactionId: input.correctsTransactionId },
+    ...(now === undefined ? {} : { now }),
+  });
+}
+
+/** A genuine `sale.void` grant for exactly this sale (U-A4a). */
+export function saleVoidGrant(db: Db, input: FinaliseSaleInput) {
+  return grantFor(db, {
+    companyId: input.companyId,
+    cashRegisterId: input.cashRegisterId,
+    requesterEmployeeId: input.employeeId ?? ID.employee,
+    action: 'sale.void',
+    forEventId: input.eventId,
+    bind: {},
+  });
 }
 
 export { deps, eventId as correctionEventId };
