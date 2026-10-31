@@ -165,6 +165,12 @@ rule (§4.7). "Operator" means the employee resolved from the request's `Operato
   journal events alone**. The result deep-equals the pre-restart state: lines, snapshots, amounts, labels, part
   status, taken legs, and who added each line. Any cache table is dropped before the rebuild in the test. Operator
   sessions do **not** survive (AUTH-DESIGN §3), and orders do.
+  > **Note 2026-10-31 (D-733), accepting the item-6 PLAN's A-1 narrowing (D-640).** AC-6's text is the PLAN's to
+  > amend (A-1, `plan/open-tabs`). The product consequence is accepted here. "Restart" is proven as a
+  > service-instance restart over the same database. On a **real** till restart the in-memory database (D-421) is
+  > gone, and with it every open order, **including any taken cash leg's record**, until a stored till database is
+  > approved (item 13, a new S-1). So "pick it up after the till restarts" is tests-only for now. No real café runs
+  > on the dev till, so no real takings are exposed, and item 6's checkpoint must say this in plain words.
 - **AC-7 (T) Snapshot across time (C7).** Rename the variant, change its price and change its tax class between a
   line's add and the order's resume and finalisation. The sale carries the add-time snapshot, and the receipt
   re-derives byte-identically (R-10).
@@ -234,9 +240,10 @@ rule (§4.7). "Operator" means the employee resolved from the request's `Operato
   > card leg is unaffected. With the setting **off** (the default until the till can open a drawer, D-670), a cash
   > leg taken outside any drawer session but finalised inside one is counted in the **finalising** session (its
   > payment row carries that session's `nr`), and **never** in `cashOutsideSessionsMinor`. That is a stated limit
-  > (D-653), not a defect, and turning the setting on removes it. Under item 7's V2 the open's
-  > `carriedInCashLegs[]` snapshot also catches such a leg; item 7's PLAN states which rule applies. Tests: both
-  > settings, one cash leg each.
+  > (D-653), not a defect, and turning the setting on removes it. Under item 7's V2 the same holds: only legs
+  > held at a previous close are subtracted (item 7 AC-Z.46-V2 amendment, D-731). *(Edited 2026-10-31, review
+  > M-1. Was: "the open's `carriedInCashLegs[]` snapshot also catches such a leg; item 7's PLAN states which rule
+  > applies".)* Tests: both settings, one cash leg each.
 - **AC-19 (T) A taken leg freezes the money side.** While an order, or a declared part [C], has a taken leg: its
   lines cannot be changed or removed (`ORDER_TENDERING`), [C] its part cannot be re-partitioned, and "Ryd ordre"
   is refused (`TENDER_TAKEN`). It **can** be parked, resumed by another operator, and survive a restart (AC-6).
@@ -266,15 +273,15 @@ rule (§4.7). "Operator" means the employee resolved from the request's `Operato
 - **AC-24 (T) Removals are visible.** A companion query lists, per employee and day, every `sale.line_removed` and
   every ~~quantity-reducing~~ **value-lowering (amended, below)** `sale.line_changed`. For each it shows whether the line was added by a different employee
   or in an earlier session, and the linked `authority.approved`, if any. The query returns named columns: **employee, time, register, order label, line
-  description, quantity removed, added by, added in this session (y/n), approving manager (or empty)**. The
+  description, quantity removed, added by, ~~added in this session (y/n)~~ foreign under the approved 6-A rule (y/n) (renamed 2026-10-31, D-734), approving manager (or empty)**. The
   fixture asserts each column.
   > **Amendment 2026-10-31 (D-716, THREAT-MODEL TM-F7).** Was: *"every quantity-reducing `sale.line_changed`"*.
   > A swap of a line to a cheaper option or variant at the same quantity lowered the line's value and was on no
   > list. Now the query lists every `sale.line_removed` and every `sale.line_changed` **that lowers the line's
   > inclusive amount** (`lineAmntIn` after < before: fewer items, a cheaper option or variant, or both). Two
   > columns are added: **amount before** and **amount after** (incl. VAT). "Quantity removed" is 0 for a pure swap.
-  > The column "added in this session (y/n)" reports the foreignness test of whichever 6-A predicate the human
-  > approves (AC-26 amendment, variants A–D); under D it is informational. Added fixture row: a colleague's line
+  > The column "added in this session (y/n)", renamed "foreign under the approved 6-A rule (y/n)" (D-734), reports
+  > the foreignness test of whichever 6-A predicate the human approves (AC-26 amendment, variants A–D); under D it is informational. Added fixture row: a colleague's line
   > swapped large → small at quantity 1 is listed with quantity removed 0 and both amounts.
 
 ### 4.5 Authority (S-1 pending, D-592; written to the recommendation)
@@ -331,7 +338,7 @@ rule (§4.7). "Operator" means the employee resolved from the request's `Operato
     the route-table test pins the new list exactly; the manager PIN on the change route goes through
     `verifyEmployeePin`'s lockout and the U-A2c per-register throttle (D-499); and a real-browser smoke runs before
     READY (D-388). Still never a route: correction, refund or void (D-107), and no exit for a part-paid order until
-    6-B is answered. **Status: asked 2026-10-31 (6-A), unanswered.** Until then no item-6 route merges.
+    6-B is answered. **Status: asked 2026-10-31 (6-A, Telegram ask id 26), unanswered.** Until then no item-6 route merges.
 - **AC-27 (T) Cross-check.** The journal verification tests assert that every removal meeting AC-26's condition has
   an `authority.approved` whose `forEventId` is that removal's event id (the same pattern as U-A4's correction
   check). On a PGlite till this is detection only (O-4 qualifiers apply).
@@ -433,13 +440,14 @@ Research may choose another mechanism that meets AC-12.
   4. whether resuming or finalising another operator's order needs a grant (AC-4, AC-25 are written to *no*).
 
   > **Amendment 2026-10-31 (D-724): the ask has been sent.** The security-architect split the four contents into
-  > two messages (D-665). They went to the human on 2026-10-31 (~20:05Z), after item 7's 7-B and 7-A. Source:
+  > two messages (D-665). They went to the human on 2026-10-31 ~19:52Z (previously given here as about 20:05Z, corrected by D-732), after item
+  > 7's 7-B (id 24) and 7-A (id 25). The send is recorded in `.planning/RUN.md` "Waiting on the human" table (`integrate/docs-5`, row 37). Source:
   > `.planning/open-tabs-split-bills/S1-ASK.md` (`security/s1-asks-items-6-7`).
   >
-  > | Ask | Covers | Sent | Recommended | Status | ACs that wait |
-  > |---|---|---|---|---|---|
-  > | **6-A** | contents 1, 2 and 4 (which value-lowering changes, "Ryd ordre", resume/finalise ungated) **plus item 6's till routes** | 2026-10-31 | **A**: grant for a value-lowering change to a line added by a colleague or rung before the last park; "Ryd ordre" gated when such a line is open; resume, finalise and legs ungated (D-666) | asked, unanswered | AC-4, AC-22, AC-25, AC-26, AC-27, AC-30, AC-34; every item-6 route |
-  > | **6-B** | content 3 (exit for a part-paid order whose payer has gone) | 2026-10-31 | **A**: a manager closes it with the rest recorded unpaid, no money moves; fallback **C** (no exit), never **B** (reverse the legs) (D-666) | asked, unanswered | AC-19's exit (working name `order.close_unpaid` in the ask; AC-19's `order.tender_reversed` stays a name only until the answer) |
+  > | Ask | Ask id (Telegram) | Covers | Sent | Recommended | Status | ACs that wait |
+  > |---|---|---|---|---|---|---|
+  > | **6-A** | 26 | contents 1, 2 and 4 (which value-lowering changes, "Ryd ordre", resume/finalise ungated) **plus item 6's till routes** | 2026-10-31 ~19:52Z | **A**: grant for a value-lowering change to a line added by a colleague or rung before the last park; "Ryd ordre" gated when such a line is open; resume, finalise and legs ungated (D-666) | asked, unanswered | AC-4, AC-22, AC-25, AC-26, AC-27, AC-30, AC-34; every item-6 route |
+  > | **6-B** | 27 | content 3 (exit for a part-paid order whose payer has gone) | 2026-10-31 ~19:52Z | **A**: a manager closes it with the rest recorded unpaid, no money moves; fallback **C** (no exit), never **B** (reverse the legs) (D-666) | asked, unanswered | AC-19's exit (working name `order.close_unpaid` in the ask; AC-19's `order.tender_reversed` stays a name only until the answer) |
   >
   > Nothing in this SPEC pre-empts either answer. The S-5 questions below (S5-28…S5-33 and the inherited ones)
   > are unchanged and still open.
@@ -511,6 +519,9 @@ S1 under the shrink rule, rounding-only closing leg (D-612).
 value-lowering change, not only quantity drops (TM-F7); the predicate stays the 6-A variants A–D · D-717 item 6's
 till routes are named in the 6-A ask, after U-A7b · D-718 cash legs fall under item 7's `requireDrawerSession`;
 the outside-session limit when it is off · D-724 S-1 status table (6-A, 6-B sent 2026-10-31).
+**Review fixes, 2026-10-31:** D-731 (item 7) V2 counts each cash leg once, so AC-18's V2 sentence is corrected ·
+D-732 ask ids 26/27 and the send time · D-733 the PLAN's A-1 restart narrowing accepted, with its product
+consequence · D-734 column renamed "foreign under the approved 6-A rule (y/n)".
 
 ## 9. Hand-off to item 7 (day-end)
 

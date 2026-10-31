@@ -505,10 +505,30 @@ is never auto-closed.
     A carried-in leg still open at the close contributes 0. The snapshots are taken under the same
     per-register serialisation as R-1. Item 6 must expose each leg's event id and, after finalisation, the
     payment row it became (mirrored in item 6's §9 by the driver).
+  - **Amendment 2026-10-31 (D-731, review M-1; supersedes D-672's carried-in term).** As written, a cash leg taken
+    while **no** drawer session was open (`requireDrawerSession` off) was never added by any close, yet it lands in
+    the next open's `carriedInCashLegs[]` and was subtracted at finalisation. It then appeared in **no** figure, and
+    a pocketed leg left variance 0, which made V2 weaker than V1 (D-653). Both terms now use the **banked** subset
+    **C\*** = the legs in this open's `carriedInCashLegs[]` that are **also** in the register's **previous**
+    `drawer.closed.heldCashLegs[]` (empty if there is no previous close):
+    `expectedMinor` = AC-Z.25's figure **+** Σ `heldCashLegs` not in C\* **−** Σ legs in C\* whose sale was
+    finalised in this session's `nr` range.
+    Was: *"+ Σ `heldCashLegs` not in `carriedInCashLegs` … − Σ cash legs in `carriedInCashLegs` whose sale was
+    finalised in this session's `nr` range"*. Each cash leg is therefore counted **exactly once**, in the first
+    session that either finalises it or holds it at a close. A leg taken outside every session is counted where it
+    is finalised, as under V1, so D-653's limit holds under both variants. No payload field changes: C\* is
+    derived from the previous `drawer.closed` in the journal and survives replay. (Correcting only the subtraction
+    term, as the review proposed, still loses a leg that is carried in and held at the close; falsifier (5) pins
+    that case.)
   - *Falsifiers:* (1) a parked order with a taken cash leg blocks the Z; (2) an active order with a line does
     not; (3) **two sessions:** a 50,00 cash leg is taken in session 1, the drawer is closed and banked to the
     float, a Z lists the order, and the order is finalised (remaining 30,00 cash) in session 2. On correct counts,
     **both** variances are 0 (session 1 expected = float + 50,00; session 2 expected = float + 80,00 − 50,00).
+    *Added 2026-10-31 (D-731):* (4) setting off: a 50,00 cash leg is taken with **no** drawer open, then a drawer
+    is opened and the order is finalised in it (remaining 30,00 cash). Expected = float + 80,00, so the 50,00 is
+    **included**. (5) Setting off: a 50,00 cash leg is taken with no drawer open, a drawer is opened and closed
+    with the order still open (expected = float + 50,00), and a new drawer is opened and the order finalised in it
+    (remaining 30,00 cash): expected = float + 80,00 − 50,00. The 50,00 is counted once across the two sessions.
 - **Choice.** Item 6's SPEC fix landed (`spec/open-tabs` @ `1b81d24`). V2 stands as item 6's proposal. The V1 →
   V2 choice is logged at item 6's PLAN/build. Until then item 7 builds **V1** (D-591, D-631). `openOrders`,
   `carriedInCashLegs[]` and `heldCashLegs[]` exist in payload v1 under both variants, so switching to V2 needs no
@@ -529,7 +549,7 @@ is never auto-closed.
   `confirmClose`/`generateZ` reserved, so GB is an addition (an enum extension AUTH-DESIGN §4.1 anticipates) and
   not a rewrite. **No route or UI** (§6.8) merges before security-architect's answer, and if the answer is GB,
   before U-A4 is on `main`.
-  > **Amendment 2026-10-31 (D-724), status only.** Asked as message **7-B** on 2026-10-31: options A (= GA,
+  > **Amendment 2026-10-31 (D-724, ask id added D-732), status only.** Asked as message **7-B** (Telegram ask id **24**) on 2026-10-31 ~19:52Z: options A (= GA,
   > recommended, D-667), B (= GB) and C (a manager PIN only above a per-café limit, which would be a GB-shaped
   > variant with a threshold). **Unanswered.** Both variants stay as written. The two detection records the
   > message describes (`xReportsInSession[]`, the standard-float deviation) are built **under every answer**
@@ -537,7 +557,7 @@ is never auto-closed.
 
 ### 6.8 Routes and UI — **[B] blocked** on U-A2c + U-A7, and on the S-1 route answer (§10.2 Q-S1-A)
 
-> **Amendment 2026-10-31 (D-724), status.** Q-S1-A was asked as message **7-A** on 2026-10-31 (recommended A: all
+> **Amendment 2026-10-31 (D-724, ask id added D-732), status.** Q-S1-A was asked as message **7-A** (Telegram ask id **25**) on 2026-10-31 ~19:52Z (recommended A: all
 > drawer, X and Z routes plus the manager download, D-668). Unanswered. If the answer is A or B, 7-A's seven
 > binding conditions (`.planning/day-end-reporting/S1-ASKS.md`, "Binding conditions for PLAN") become the
 > reviewer's checklist beside AC-Z.50 and AC-Z.54.
@@ -557,7 +577,7 @@ is never auto-closed.
   employee id, expected figure or period bound; the server derives all of them. *Falsifier:* a request body that
   sets `employeeId`, `expectedMinor` or `throughNr` is honoured.
 
-### 6.9 Owner download of the bookkeeper string — **[B]** on U-A6 (D-608)
+### 6.9 Owner download of the bookkeeper string — ~~**[B]** on U-A6 (D-608)~~ **[B]** on U-A7b and 7-A; U-A6 sign-in semantics (D-608, amended 2026-10-31, D-721/D-734)
 
 - **AC-Z.51 (V) [B] Download.** ~~On the admin surface, behind U-A6's manager sign-in,~~ **On the till server,
   behind till sign-in with role `manager` (amended, below),** a manager picks a date
@@ -610,8 +630,8 @@ is never auto-closed.
 | U-A3 `OperatorContext` | every in-process AC | merged |
 | U-A2c per-register throttle (D-499 (h)) | any till sign-in, so AC-Z.48…50 | in build |
 | U-A7 till PIN pad | AC-Z.48…50 | planned |
-| S-1 route answer (Q-S1-A) | AC-Z.48…51 (51 added by amendment, D-721) | ~~not yet asked~~ asked 2026-10-31 as **7-A**, recommended A; unanswered |
-| S-1 grant answer (Q-S1-B), and U-A4 if GB | AC-Z.47 choice; routes | ~~not yet asked~~ asked 2026-10-31 as **7-B**, recommended A; unanswered |
+| S-1 route answer (Q-S1-A) | AC-Z.48…51 (51 added by amendment, D-721) | ~~not yet asked~~ asked 2026-10-31 as **7-A** (ask id 25), recommended A; unanswered |
+| S-1 grant answer (Q-S1-B), and U-A4 if GB | AC-Z.47 choice; routes | ~~not yet asked~~ asked 2026-10-31 as **7-B** (ask id 24), recommended A; unanswered |
 | U-A6 admin sign-in | ~~AC-Z.51~~ AC-Z.51's manager sign-in semantics only (amended, D-721) | planned |
 | U-A7b till sign-in (bearer) | AC-Z.51 (amended, D-721) and every route | planned |
 | Item 6 SPEC fix (H-3) | AC-Z.46 V1 → V2 | landed (`spec/open-tabs` @ `1b81d24`); V2 proposal stands; the choice is logged at item 6's PLAN/build |
@@ -729,7 +749,7 @@ Also named:
 | S-1 questions routed | **routed, not answered** | §10.2, owner security-architect. Routes and UI wait; the in-process build does not. **Amended 2026-10-31 (D-724):** prepared and sent as 7-B and 7-A, unanswered |
 
 **Ready for `/entelechy:research`: yes.** Ready for `/entelechy:plan` once R-1…R-4 report and security-architect
-has prepared Q-S1-A and Q-S1-B. The in-process units (AC-Z.20…47, 52, 53) do not wait for the answers. AC-Z.31 merges with
+has prepared Q-S1-A and Q-S1-B. The in-process units (AC-Z.20…47, 52, 53, and 54, added 2026-10-31, D-734) do not wait for the answers. AC-Z.31 merges with
 `requireDrawerSession` off until AC-Z.48's open step is on `main` (D-670).
 
 ---
@@ -766,16 +786,16 @@ S5-38 rather than given new numbers. The advisor-question owner numbers them.
 
 > **Amendment 2026-10-31 (D-724).** Both questions were prepared by the security-architect
 > (`.planning/day-end-reporting/S1-ASKS.md` on `security/s1-asks-items-6-7`) and sent to the human on 2026-10-31
-> (~20:05Z), 7-B first. Check C was answered without a third message: the download does **not** sit inside U-A6's
+> ~19:52Z, 7-B first (previously given here as about 20:05Z, corrected by D-732; the record is `.planning/RUN.md` "Waiting on the human" table (`integrate/docs-5`, row 37)). Check C was answered without a third message: the download does **not** sit inside U-A6's
 > envelope, and it moved into 7-A (D-668, D-721).
 >
-> | Ask | SPEC name | Sent | Recommended | Status | ACs that wait |
-> |---|---|---|---|---|---|
-> | **7-B** | Q-S1-B, grant | 2026-10-31 | **A**: no grant, plus the two detection records (D-667) | asked, unanswered | AC-Z.47 (GA/GB stay variants) |
-> | **7-A** | Q-S1-A, routes + download | 2026-10-31 | **A**: drawer, X and Z routes and the manager download on the till server (D-668) | asked, unanswered | AC-Z.48…51, AC-Z.54's route half |
-> | Check C | — | answered by the team | download on the till server, inside 7-A | closed (D-668) | — |
+> | Ask | Ask id (Telegram) | SPEC name | Sent | Recommended | Status | ACs that wait |
+> |---|---|---|---|---|---|---|
+> | **7-B** | 24 | Q-S1-B, grant | 2026-10-31 ~19:52Z | **A**: no grant, plus the two detection records (D-667) | asked, unanswered | AC-Z.47 (GA/GB stay variants) |
+> | **7-A** | 25 | Q-S1-A, routes + download | 2026-10-31 ~19:52Z | **A**: drawer, X and Z routes and the manager download on the till server (D-668) | asked, unanswered | AC-Z.48…51, AC-Z.54's route half |
+> | Check C | — | — | answered by the team | download on the till server, inside 7-A | closed (D-668) | — |
 >
-> Item 6's 6-A and 6-B went the same evening, after these. The S-5 questions in §10.1 (S5-34…S5-38, S5-32,
+> Item 6's 6-A (id 26) and 6-B (id 27) went in the same batch, after these. The S-5 questions in §10.1 (S5-34…S5-38, S5-32,
 > S5-11…S5-16) are unchanged and still open.
 
 ### 10.3 The human (S-3)
@@ -802,3 +822,6 @@ D-720 standard float in till boot configuration, `standardFloatMinor` / `floatDe
 (TM-F9) · D-721 AC-Z.51 moved to the till server, manager role, pending 7-A (TM-F10) · D-722 AC-Z.54, drawer
 settings are machine-only (TM-F11) · D-723 R-4 / AC-Z.46 rewritten to research's D-652 rule and its two residuals ·
 D-724 S-1 status tables for both items.
+**Review fixes, 2026-10-31:** D-731 V2 expected cash counts each cash leg once, through the banked subset C\*
+(supersedes D-672's carried-in term) · D-732 ask ids 24–27 and the ~19:52Z send time, recorded in RUN.md · D-734
+nits (the §6.9 heading, AC-Z.54 in the in-process list).
