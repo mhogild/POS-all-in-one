@@ -508,7 +508,7 @@ and 9 (unknown register/company) are green on the integrated head. The throttle 
 pre-finalisation events carry `journal_event.employee_id` "NULL until lane staff lands". That was stale. Since U-K3a,
 `journal()` in `src/checkout/service.ts` has written `TillContext.employeeId`. The column was NULL in practice only
 because the till boot passed `null`. Since 1.18.0 (S-U2), `finaliseSale` refuses a missing employee, so a till that
-finalises sets one; the dev boot seeds a synthetic employee for this (D-438, which supersedes D-427 (3)). NULL is
+finalises sets one; the dev boot seeds a synthetic employee for this (D-438; its supersession of D-427 (3) is recorded in D-662). NULL is
 still admitted by `TillContext` and is still gap F-7. The §7.15 sentence is corrected in place and cites this note.
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
