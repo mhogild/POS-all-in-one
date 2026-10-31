@@ -487,7 +487,7 @@ Promise<SyncBatchAccepted>`, `SyncBatch` (`{ companyId, events: readonly Journal
 
 **Changed in 1.23.0** (item 5, staff & authority, build unit U-A2c — per-register PIN throttle; version assigned at integration, LANES R-2;
 decisions D-535…D-539, D-660). **No migration.** The lane drafted this paragraph unnumbered; it is placed here and the
-shipped U-A2b (1.17.0) and U-A3 (1.21.0) text above is left as released — this section supersedes the two clauses it names.
+shipped U-A2b (1.17.0) and U-A3 (1.21.0) text above is left as released — this section supersedes the two clauses it names (D-661).
 **U-A2c — per-register PIN throttle (AUTH-DESIGN §2.2).** Every PIN attempt is throttled per register —
 `verifyEmployeePinAt` (hence `verifyEmployeePin` and `signIn`) and every future caller (U-A4a's `authoriseAction`):
 once a register has ≥ 20 failed (rejected or locked) attempts in 10 minutes — thrown attempts do not count — for the

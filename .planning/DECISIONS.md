@@ -6390,3 +6390,10 @@ It is written before the period closes (J-19).
 **Decided:** D-640…D-644 tech-lead (item-6 RESEARCH, `research/open-tabs`); D-645…D-649 reserved for the item-6 PLAN. Pool extended: **D-650…D-699** is the driver's next phase-artefact pool; D-650…D-654 tech-lead (item-7 RESEARCH), D-655…D-659 item-7 PLAN, D-660…D-664 U-A2c integration/verify follow-ups, D-665…D-669 security-architect (D-592/D-605/route S-1 asks).
 **Because:** D-555 requires a line before any id in the pool is used; the docs-3 integrator flagged D-640…D-644.
 **Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-661 · D-582's CONTRACT-lines condition is met by supersession in "Changed in 1.23.0", not by editing the shipped lines
+**Date:** 2026-10-31 · **Phase:** integration (U-A2c, merge-queue row 35) · **Would once have been:** a human gate (reading a retirement condition)
+**Decided:** D-582 (and PLAN-AUTH-UNITS §2.6) retire D-499 (h) when, among other things, "the same diff rewrites … CONTRACT lines 375/459". The integrator left those lines (U-A2b in 1.17.0, U-A3 in 1.21.0) as released and the new "Changed in 1.23.0" section quotes both clauses and states what replaces them; that section also records D-499 (h)'s retirement. The condition is treated as met.
+**Because:** LANES R-2 and the 1.22.0 precedent keep shipped changelog sections frozen; line 459 is self-limiting ("until the §2.2 throttle lands") and line 375 is accurate history for 1.17.0. The test conditions (ACs 3, 5, 9 green on the integrated head) and the five comment rewrites were met literally.
+**Alternative not taken:** edit lines 375/459 in place as the lane did — rewrites released contract text.
+**Reversal cost:** cheap (a wording edit). **Confidence:** high.

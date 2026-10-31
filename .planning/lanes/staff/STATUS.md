@@ -3,7 +3,7 @@
 **Lane:** item 5, staff & authority · **Branch:** `lane/staff` · **D-range:** D-450…D-499 (exhausted) · **second range D-500…D-549** (used through D-532 by U-A4a/U-A5b in the peer session; D-535…D-539 U-A2c; D-540…D-549 free — driver correction, RUN row 34) · **main last merged:** `66f48b5`
 
 ## Now — resume here after restart
-- **2026-10-31 (integrator, integrate/staff-ua2c):** U-A2c merged (row 35); D-499 (h) retires only when ACs 3/5/9 are green on the integrated head — recorded below: they were green (PGlite, PG17-unproven), so **D-499 (h) is retired**; D-499 (a)–(g) stay. Contract 1.23.0; U-A4a/U-A5b renumber to 1.24.0 (D-660).
+- **2026-10-31 (integrator, integrate/staff-ua2c):** U-A2c merged (row 35); D-499 (h) retires only when ACs 3/5/9 are green on the integrated head — they were green on the integrated head (PGlite, PG17-unproven; RUN.md row 35 log), so **D-499 (h) is retired**; D-499 (a)–(g) stay. Contract 1.23.0; U-A4a/U-A5b renumber to 1.24.0 (D-660).
 - **2026-10-31 (driver, integrate/docs-2):** next units are planned in `.planning/staff-authority/PLAN-AUTH-UNITS.md` (U-A2c → U-A6 / U-A7a → U-A7b → U-A7c; U-A7d NOT READY; security-architect §8 amendments binding, D-595…D-599). U-A2c is in build on `lane/staff-ua2c` with decision ids **D-535…D-539** (D-555); the lane keeps D-540…D-549. The numbered notes below are older.
 1. ~~S-U2~~ READY (below). Old note: **S-U2** (sale attribution, `lane/staff-u2`) — built by its coder at `247d6b2` (full suite green there). The
    lane lead merged `origin/main` `d24d289` and split its contract change into its own **"Changed in 1.16.0"**
