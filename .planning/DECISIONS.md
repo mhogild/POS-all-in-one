@@ -7296,3 +7296,8 @@ It is written before the period closes (J-19).
 **Alternative not taken:** treating list and new-order as outside 6-A and preparing a separate D-421 ask (a re-ask of something the message already covers by its "for this" reference; ESCALATION §4 says never re-ask); confirming `GET /api/drawer` with a float field (inside the wording, but looser than the message's literal description, at no product gain).
 **Reversal cost:** cheap: a confirmation file. If the human reads 6-A narrower than (1), rows 1–2 go into a short D-421 ask.
 **Confidence:** high on rows 3–15; medium-high on rows 1–2 (judgement call 1).
+
+## D-758 · Decision-id allocations, fifth addendum; pending-log time note
+**Date:** 2026-10-31 (19:23Z) · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (shared numbering)
+**Decided:** D-746…D-757 item-7 PLAN fix pass (D-746…D-749 were listed "free" in D-741 in error — they were already in use); D-758 this; D-759 free; D-760…D-769 product-manager P-pass (`spec/amend-item7-p`); D-770…D-772 unused (U-A7a fix needed none) → returned to the pool; D-773 docs-6 integrator; D-774 security-architect route confirmations; D-775…D-779 coder U-D0; D-780…D-784 U-D0 review/verify/integrate; D-785…D-789 spikes S-R1/S-R3/S-R4; D-790…D-799 free. Time note: times in the driver's pending log after D-741 were written from memory of an earlier clock read and run up to 15 minutes late; RUN.md's integrator-written times (`date -u`) are authoritative. From this entry on the driver reads `date -u` in the same command that writes the line.
+**Because:** D-555; the docs-6 integrator flagged both. **Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.

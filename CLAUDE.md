@@ -134,7 +134,7 @@ driver index and merge queue: `.planning/RUN.md`; each lane's live state:
 `.planning/lanes/<lane>/STATUS.md` on its `lane/<lane>` branch. The main session is the **driver**:
 it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are closed (2b:
 `.planning/event-core-sale-contract/SUMMARY.md`); item 3 is closed **for build** (KR1.3 unmeasured,
-`.planning/menu-catalogue/SUMMARY.md`). **Item 4 (checkout) is closed for build (2026-10-31)** — see the `checkout` row and `.planning/checkout/SUMMARY.md`; **next: item 5 (staff) finishes, then item 7 (day-end), then item 6 (tabs/splits), which also waits for U-A4/U-A5/U-A7 on `main` (D-591)**. Item 6 discovery PIVOTED, item 7 VALIDATED-narrowed (2026-10-31); item 7 builds first (D-591). **Item 6: SPEC + RESEARCH + PLAN on `main` (build after item 7); item 7: SPEC (35 ACs, amended) + RESEARCH on `main`, PLAN in fix pass** (merge-queue rows 36–38). Four S-1 asks open since 2026-10-31 (Telegram 24–27): item-7 grant and routes, item-6 line-change grant and abandoned-order exit. Under D-640, open orders will not survive a real till power cut until a stored till DB is approved, which is a new S-1 for later.
+`.planning/menu-catalogue/SUMMARY.md`). **Item 4 (checkout) is closed for build (2026-10-31)** — see the `checkout` row and `.planning/checkout/SUMMARY.md`; **next: item 5 (staff) finishes, then item 7 (day-end), then item 6 (tabs/splits), which also waits for U-A4/U-A5/U-A7 on `main` (D-591)**. Item 6 discovery PIVOTED, item 7 VALIDATED-narrowed (2026-10-31); item 7 builds first (D-591). **Item 6: SPEC + RESEARCH + PLAN on `main` (build after item 7); item 7: SPEC (35 ACs) + RESEARCH + PLAN on `main`; build started 2026-10-31 (U-D0)** (merge-queue rows 36–39). Four S-1 asks open since 2026-10-31 (Telegram 24–27): item-7 grant and routes, item-6 line-change grant and abandoned-order exit. Under D-640, open orders will not survive a real till power cut until a stored till DB is approved, which is a new S-1 for later.
 
 | Lane | Scope | State |
 |---|---|---|
@@ -147,7 +147,7 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 
 - Contract **v1.23.0** (staff U-A2c, merge-queue row 35, 2026-10-31; an integration may move it), migrations through `0011`. Lanes' merges each go through review + CI (local PGlite + PG17-unproven under R-4a) on an
   `integrate/*` branch; `main` only fast-forwards.
-- `docs/security/THREAT-MODEL.md` + `INVENTORY.md` exist since 2026-10-31 (v0); open: TM-F1/TM-F2 server-side certificate trust (answer in U-O1b's design, before any server deployment), on-device key/pepper custody (S-2), key-compromise procedure (before GA).
+- `docs/security/THREAT-MODEL.md` + `INVENTORY.md` exist since 2026-10-31 (v0), plus `docs/security/ROUTE-CONFIRMATIONS.md` (D-774: the 15 planned item-6/7 routes against asks 6-A/7-A, conditional on the human's unanswered answers, Telegram ids 26/25); open: TM-F1/TM-F2 server-side certificate trust (answer in U-O1b's design, before any server deployment), on-device key/pepper custody (S-2), key-compromise procedure (before GA).
 - **Committed rule: lane sessions need human clicks for every `git push`** (D-210). On *this machine* the human
   relaxed the approval prompts on 2026-10-09 (D-223; skip-worktree, not committed — other machines still ask). The
   lane launch flags still deny any push naming `main`, refspecs and force-push; never rebasing a pushed branch is a
