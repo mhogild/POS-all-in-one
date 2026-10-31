@@ -239,7 +239,8 @@ rule (§4.7). "Operator" means the employee resolved from the request's `Operato
   > while no drawer session is open on the register, before anything is written, exactly like a cash finalise. A
   > card leg is unaffected. With the setting **off** (the default until the till can open a drawer, D-670), a cash
   > leg taken outside any drawer session but finalised inside one is counted in the **finalising** session (its
-  > payment row carries that session's `nr`), and **never** in `cashOutsideSessionsMinor`. That is a stated limit
+  > payment row carries that session's `nr`) *(for a leg taken outside every session; added 2026-10-31, D-765, item-7
+  > PLAN P-6)*, and **never** in `cashOutsideSessionsMinor`. That is a stated limit
   > (D-653), not a defect, and turning the setting on removes it. Under item 7's V2 such a leg is likewise never
   > in `cashOutsideSessionsMinor` and is counted exactly once: in the first session it is carried into (item 7
   > AC-Z.46-V2 amendment, D-731). *(Edited 2026-10-31, review M-1 and re-review M-a. Was: "the open's
@@ -526,6 +527,8 @@ till routes are named in the 6-A ask, after U-A7b · D-718 cash legs fall under 
 the outside-session limit when it is off · D-724 S-1 status table (6-A, 6-B sent 2026-10-31).
 **Re-review fixes, 2026-10-31:** send time corrected to ~18:52Z (19:52 CET) · AC-18's V2 sentence (D-731) · D-735
 the "Re-check at PLAN" list.
+**Item-7 PLAN pass, 2026-10-31:** D-765 AC-18's V1 clause is scoped to a leg taken outside every session (item-7
+PLAN P-6).
 **Review fixes, 2026-10-31:** D-731 (item 7) V2 counts each cash leg once, so AC-18's V2 sentence is corrected ·
 D-732 ask ids 26/27 and the send time · D-733 the PLAN's A-1 restart narrowing accepted, with its product
 consequence · D-734 column renamed "foreign under the approved 6-A rule (y/n)".
