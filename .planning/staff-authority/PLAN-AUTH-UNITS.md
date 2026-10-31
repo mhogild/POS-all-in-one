@@ -29,6 +29,7 @@ U-A4b are not on `main` and no refund/void flow is specified (D-581).
 
 **Design gaps.** These are questions for `security-architect`, not the human. Each has a default this plan
 builds to, logged so the default ships if no answer comes. None widens the approved surface.
+<!-- SA: answered by security-architect 2026-10-31 — G-1/G-4/G-7 D-595 (kept, with SA-1/SA-2); G-2 D-596 (kept, conditional, SA-4); G-3/G-6 D-597 (Origin guard kept; cookie binding + 8 h admin cap + non-password PIN field, SA-3); G-5 D-598 (role removed from tiles, SA-5). §8 is binding over this table. -->
 
 | # | Gap the design does not cover | Default built (decision) |
 |---|---|---|
@@ -94,6 +95,7 @@ session routes **as its first commit**, before U-A7c starts (U-A7c is sequenced 
 - **Key:** `companyId + ':' + (registerId ?? 'back-office')`, lower-cased.
 
 ### 2.2 The rule (D-576)
+<!-- SA: the exact reserve/settle state machine is SA-1 in §8; it replaces this prose where they differ (AC 1, 2, 5 amended; AC 13 added; PIN-shape check and null-register company check added to the step order). -->
 - **Count:** every attempt that reaches the transaction and does not return `ok: true` counts: `rejected` (wrong PIN
   or unusable credential), `locked`, and the attempt that sets a lock. `throttled` refusals do **not** count. An attempt
   that **throws** (pepper version missing D-482, corrupt credential D-484) does not count, so a server fault never
@@ -156,6 +158,7 @@ Typecheck forces whichever unit lands second to do it.
 > PLAN-AUTH-UNITS §5".
 
 ### 2.4 Acceptance criteria
+<!-- SA: AC 1, 2, 3, 5, 9 amended and AC 13 added by §8 SA-1. -->
 1. 19 failures on a register in 10 min, then attempts at 1 ms intervals: none is `throttled`. The 20th failure starts the throttle.
 2. With the throttle active: an attempt sooner than 2 s after the last allowed one returns `throttled` with `retryAfterMs` ∈ (0, 2000].
    An attempt at ≥ 2 s is checked.
@@ -233,6 +236,7 @@ routes.test.ts}`. No `src/` change.
 - The admin's DB stays separate from the till's (it already is). Its manager and locks are its own.
 
 ### 3.2 Frozen contract — routes (all still behind `guard()` first)
+<!-- SA: §8 SA-2 (PIN shape → 400 before the core), SA-3 (duplicate-cookie fail-closed, rotation on sign-in, ADMIN_ABSOLUTE_MS 8 h, expiry pruning, auth before body, PIN input is type=text + CSS mask — NOT type=password), SA-4 (no journalling only while the DB is throwaway in-memory). -->
 | Method + path | Auth | Request | Response |
 |---|---|---|---|
 | `GET /log-ind` | none | — | 200 page: one radio tile per **active manager** (display name only), a `<input type="password" inputmode="numeric" autocomplete="off" maxlength="6" name="pin">`, `<form method="post" action="/log-ind">`. A query string is ignored entirely. |
@@ -371,6 +375,7 @@ first operator, and `finaliseSale` the finalising one. No new error code: the se
 `CheckoutError('NOT_SIGNED_IN')`, a **new `CheckoutErrorCode` member** (contract text below; `src/checkout/errors.ts:8-14` and the till server status map gain it). `FINALISE_REFUSED`'s
 "no attributed employee" branch is deleted (it is unreachable now).
 
+<!-- SA: §8 SA-7 — the fallback re-check covers addLine, clear, finalise and next; one new CheckoutErrorCode, no new error class. -->
 **D-516 F-1 gate:** U-A7a is the first consumer of `attributionFrom` on a write path. It merges **only after U-A5b is on
 `main`** (deactivation and role change end sessions). **Fallback, if U-A5b slips:** `finalise` re-reads `employee.deactivated_at`
 for the attributed id inside its transaction and refuses with `NOT_SIGNED_IN` when it is set. The coder builds the fallback
@@ -404,6 +409,7 @@ PIN source: `main.ts` reads them from the TTY with no echo (as U-A6) and refuses
 `NODE_ENV === 'test'` and uses fixed fixture PINs in code. The D-438 single dev employee and `empId: 'TEST-FIXTURE'` go away.
 
 **Frozen routes** (added to `ROUTES`; the route-table test is updated entry for entry):
+<!-- SA: §8 SA-5 — check order frozen (bearer before body and cache); session routes take no Idempotency-Key; AC 9 corrected to 409; tiles lose `role`; AC 13 (foreign Host → 403, no Cookie/header reads or logs); SA-2 PIN shape. -->
 | Route | Auth | Body (strict) | 200 | Errors |
 |---|---|---|---|---|
 | `GET /api/staff/tiles` | none | — | `{ tiles: { employeeId, displayName, role }[] }`: active employees, `displayName` = first name plus surname initial, ordered by display name (G-5) | — |
@@ -444,6 +450,7 @@ Origin is real): sign in → token; `fetch('/api/order')` without the header →
 **Owned paths:** `apps/till/web/src/{api/http.ts, api/session.ts (new), ui/SignIn.tsx (new), ui/PinPad.tsx (new), ui/Till.tsx,
 copy.ts, styles.css}`, `apps/till/web/e2e/{sign-in.spec.ts (new), support.ts}`, `apps/till/web/tests/**`.
 **Behaviour (frozen):**
+<!-- SA: §8 SA-6 — no timer-driven bearer request; no automatic sign-in retry; token dropped on Lås/Skift/401/idle; tiles use employeeId + displayName only. -->
 - On load: the tile screen (`GET /api/staff/tiles`). Tap a tile → PIN pad: on-screen digits 0–9, ⌫, OK; masked dots;
   no `<input>` holds the PIN (no autofill, no IME); 4–6 digits; OK is enabled at 4.
 - The token lives in a module-scoped variable in `api/session.ts`. **Never** in React state that is serialised,
@@ -489,7 +496,7 @@ Until all four hold, no dialog component, route or service method for correction
 
 ## §5 · Transport security rules for every unit here (the reviewer's checklist)
 
-These units put PIN verification on HTTP for the first time. Each condition is a review item. A missing one is a
+These units put PIN verification on HTTP for the first time. Each condition is a review item. <!-- SA: items 13–16 added in §8 SA-8. --> A missing one is a
 blocking finding.
 1. **Loopback only.** `LISTEN_HOST = '127.0.0.1'` literal, asserted after `listen`. `guard()` runs first (loopback `Host`,
    exact same-origin `Origin` on every non-GET). No CORS header ever. No bind, LAN, tunnel or deploy change (each is a
@@ -551,3 +558,142 @@ verifier PASS (the real-browser smoke for U-A6 and U-A7c), and the local gate gr
 7. `apps/catalogue-admin/server.ts:176` logs the whole error object. §1.1 forbids PIN material in logs. That is safe today
    (no PIN path), and U-A6 changes it to the class name only.
 8. `apps/catalogue-admin/guard.ts:16` "no cookie or token exists to protect": true today, false after U-A6, which rewrites it.
+
+---
+
+## §8 · Security review amendments (2026-10-31, security-architect) — BINDING over the text above
+
+Reviewed as the Definition-of-Ready reviewer at `2870757`. Where an amendment and the text above disagree, **the
+amendment wins**; coders and reviewers read §8 together with the unit's own section. Decisions: D-595…D-599.
+All eight §7 claims were checked against the code at `d800c61` and hold at the cited lines (employees.ts:106/194,
+checkout/service.ts:64-65/233-250, till/server/boot.ts:59/72-75, session.ts:56, catalogue-admin/server.ts:176,
+guard.ts:16, `0010` `pin_credential`, D-496/D-504). §0's claim of no new S-1 is confirmed (D-599): every unit
+implements AUTH-DESIGN §8 under the D-168/D-421 transport conditions, and U-A7d is correctly deferred.
+
+### SA-1 · U-A2c — the throttle state machine, exactly (replaces §2.2's prose where they differ; D-595)
+As §2.2 was written, AC 5 ("at most 20 reach scrypt") and the §2.5 smoke ("the 21st at +100 ms is `throttled`") could
+not both pass: nothing set `nextAllowedAt` before the throttle started, so the 21st attempt was always admitted. This
+is the rule:
+
+```
+state per key: failures: number[] (ms, attempt `now`s), inFlight: number, throttledUntil: number (0), nextAllowedAt: number (0)
+reserveAttempt(key, now):                       // synchronous, no await anywhere inside
+  drop failures < now - WINDOW
+  gated = now < throttledUntil || failures.length + inFlight >= FAILURES
+  if gated && now < nextAllowedAt → { ok:false, retryAfterMs: nextAllowedAt - now }   // integer ms in [1, DELAY]
+  inFlight += 1
+  if now < throttledUntil || failures.length + inFlight >= FAILURES → nextAllowedAt = now + DELAY
+  return { ok:true, ticket }
+settleAttempt(ticket, outcome, now):            // idempotent: a second settle of one ticket, or an unknown ticket, is a no-op
+  inFlight -= 1
+  if outcome === 'failed': failures.push(now); if failures.length >= FAILURES → throttledUntil = now + DURATION
+  delete the entry if failures is empty, inFlight is 0 and now >= throttledUntil
+```
+- Consequences (each is an AC): 19 sequential failures, then the 20th attempt is **admitted** and the 21st within 2 s is
+  `throttled` (amends AC 1; the 20th failure starts `throttledUntil`). 40 parallel wrong attempts on a fresh key: **exactly 20**
+  reach scrypt (AC 5 tightened from "at most"). `retryAfterMs` is an integer, 1 ≤ ms ≤ 2000 (AC 2).
+- **AC 13 (new):** `settleAttempt` called twice with one ticket counts once; a hand-made `{}` ticket changes nothing.
+- **Step order inside `verifyEmployeePinAt` gains one check at step 1:** the PIN must be a string of ≤ `MAX_PIN_INPUT_LENGTH`
+  (the existing `PinInputError`, thrown **before** the throttle), so a malformed request never consumes a 2 s slot.
+- **Null register (G-1, D-595):** for `registerId: null` step 2 checks `SELECT 1 FROM company WHERE id = $1`; no row →
+  `StaffAuthError('unknown-company')` (a **new `StaffAuthErrorCode` member**, added to the CONTRACT paragraph) and **no
+  throttle entry**. AC 9 covers both an unknown register and, with a null register, an unknown company. This makes §2.1's
+  "bounded memory" claim true for the back-office bucket too.
+- The `throttled` result carries nothing but `ok`, `reason`, `retryAfterMs`, and is the same whether the selected employee
+  exists, is locked, or has a PIN (AC 3 adds an unknown-employee case).
+
+### SA-2 · Both route units — PIN shape at the edge (D-595)
+`POST /log-ind` (U-A6) and `POST /api/session/sign-in` (U-A7b) refuse a `pin` that is not `^[0-9]{4,6}$` with their 400
+(`BAD_REQUEST` / the admin's generic 400 page) **before** calling the core: no scrypt, no count, no throttle slot. The
+policy is public, so a 400 for a wrong shape leaks nothing. Tests: `"12a4"`, `"123"`, `"1234567"`, a 65-char string and a
+number-typed `pin` each → 400 with zero pepper calls.
+
+### SA-3 · U-A6 — cookie binding, session lifetime, the PIN field (G-3, G-6; D-597)
+1. **Cookie parsing fails closed.** If the `Cookie` header holds **more than one** `pos_catalogue_admin` pair (a cookie a page
+   on another loopback port can plant with a longer `Path`), the request has **no session**, and the response sets the
+   cookie expired. The value must be exactly 43 base64url characters, else no session. (AC 15, new.)
+2. **Sign-in rotates.** `POST /log-ind` ends any session the request's cookie names before minting a new token, and the
+   server never adopts a client-chosen value (AC 16: a planted cookie is not a session before or after sign-in).
+3. **Absolute lifetime 8 h** (`export const ADMIN_ABSOLUTE_MS = 8 * 60 * 60_000`), alongside the 15 min sliding idle: the
+   session ends at `createdAt + 8 h` whatever the activity. AC 7 gains: activity every 10 min still ends at 8 h + 1 ms.
+   The till stays on D-516 (no absolute cap; see D-597 for why the two differ).
+4. **Housekeeping:** `startAdminSession` drops every expired session (idle or absolute) before inserting, so the map cannot
+   grow without bound.
+5. **Auth before body.** For a `write` route without a session the 401 is sent **before the request body is read**.
+6. **The PIN field is not a password field.** Chrome ignores `autocomplete="off"` on `type="password"` and offers to save
+   it, and a saved manager PIN on a shared back-office browser is a manager sign-in for anyone at that browser. The frozen
+   markup becomes `<input type="text" name="pin" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" autocomplete="off"
+   autocapitalize="off" spellcheck="false" class="pin">`, with `.pin { -webkit-text-security: disc; }` in the static
+   stylesheet (no inline style, the CSP stays). **Verifier step 3a (new):** after a successful sign-in Chrome shows **no**
+   save-password prompt; back on `/log-ind`, focusing the PIN field offers **no** suggestion; the typed digits render as dots.
+   A failure here is a finding against this unit.
+7. **CSRF stays on the exact-Origin guard (G-3 answer).** No `__Host-` prefix (it needs `Secure`, and on an IP host it adds no
+   port isolation anyway) and no per-form CSRF token: for a write that comes from a browser, the exact-Origin check is a
+   complete defence, and a process that is not a browser forges any header. AC 9 stays. The cookie also reaches every other
+   service on `127.0.0.1` (cookies ignore ports), which is a disclosure residual, accepted under D-168's local-process
+   boundary and bounded by points 1-4. U-A7b AC 13 (SA-5) keeps the till from reading it.
+
+### SA-4 · U-A6 — admin sign-ins are not journalled, under a condition (G-2; D-596)
+Default kept: no `staff.signed_in`/`signed_out` from the admin in U-A6. **Binding condition:** this holds **only while the
+admin runs on its own throwaway in-memory database** (as now: nothing in it outlives the process, so a journal row there
+would be thrown away at the next restart). Any unit that points the admin at a shared or persistent database (already a
+new S-1 under D-168) must journal admin sign-in/out, and must also give register-less events a SAF-T home first, or say in
+writing why it does not. The `NO_REGISTER` gap in `src/export/assemble.ts:392` is what such events produce today. Whether
+bogføringsloven or the SAF-T rules require back-office log-in events is added to AUTH-DESIGN §9 Q3 as an **S-5** question
+for the advisor. Until it is answered, the conservative default for any database that is real is **journal**.
+
+### SA-5 · U-A7b — order of checks, the idempotency cache, tiles (D-598, D-599)
+1. **Order per request, frozen:** guard (403) → static or route (404/405) → **bearer resolve** (401 `NOT_SIGNED_IN`, for every
+   route except tiles and sign-in) → content type (415) → `Idempotency-Key` (400) → body (413/400) → idempotency cache →
+   handler. An ended token's retry therefore gets 401 and **never** a cached reply.
+2. **Session routes** (`/api/session/*`) neither require nor read `Idempotency-Key`, and never touch the cache.
+3. **AC 9 corrected.** The cache refuses a key it has already seen with another fingerprint (`IDEMPOTENCY_KEY_REUSED`, 409;
+   `server.ts:134`). So "the same key with another token → executed separately" was wrong. The AC is now: the same key
+   with B's token after A's request → **409**, the service is **not** called, and A's reply is **not** returned. The
+   fingerprint includes SHA-256(token), as §4.2 says. The cache key stays the bare `Idempotency-Key`.
+4. **Tiles (G-5):** the response is `{ tiles: { employeeId, displayName }[] }`. **`role` is removed**: the till does not need
+   it before sign-in, and it tells someone at an unattended till which tile to target for approvals. The role comes back
+   in the sign-in response, as frozen. Every active employee is listed whether or not they have a usable PIN, so the list
+   leaks no "has a PIN" information.
+5. **AC 13 (new):** `GET /api/staff/tiles` with `Host: evil.example:<port>` → 403 (a DNS-rebinding read of staff names),
+   and the response carries `Cache-Control: no-store`. A source scan finds no read of `req.headers.cookie` or
+   `req.headers.authorization` outside the one bearer parser in `apps/till/server`, and no request header is ever logged.
+6. **Sign-in 401 parity:** an unknown employee, another company's employee, a deactivated employee, an employee with no
+   PIN or `must_set`, and a wrong PIN all get the same status and body byte for byte (AC 3 extended to all five).
+7. **Dev entry:** `main.ts` sets nothing. `dev-staff.ts` refuses unless `NODE_ENV` is `development` or `test`, so
+   `main.ts` documents `NODE_ENV=development` as required. AC 12 adds: `NODE_ENV` unset or `production` → exits before
+   seeding.
+
+### SA-6 · U-A7c — idle must stay real (D-599)
+1. **No request that carries the bearer is fired by a timer.** Every `/api/*` call is a direct result of a touch or key
+   press, plus the single receipt fetch after a finalise. `resolveOperator` refreshes `lastActivityAt`, so a poll would
+   keep a session alive forever and quietly undo §3's 60 s rule. AC 3 is extended: during the idle wait the e2e network log
+   shows **zero** requests.
+2. **Sign-in is never retried automatically** (G-7: a retry is a second PIN attempt). A network failure shows a message and
+   clears the digit buffer.
+3. **The token is dropped from page memory** on "Lås" (after the sign-out call, whatever its result), on "Skift
+   medarbejder" (before the tile screen shows), on any 401, and on the client idle mirror firing. AC 8 adds a unit test
+   for each of the four.
+4. The tile screen uses only `employeeId` and `displayName` (SA-5 point 4).
+
+### SA-7 · U-A7a — the fallback covers every journalling method (D-599)
+If the coder is told to build the D-516 F-1 fallback, the in-transaction `employee.deactivated_at` re-check runs in **every
+method that journals or moves money**: `addLine` (it can write `sale.started`), `clear`, `finalise` and `next`. It is not
+limited to `finalise`, because F-1 requires that a consumer never attribute to a deactivated employee. Wording fix in
+§4.1: the unit adds **no new error class**, but **one new `CheckoutErrorCode`, `NOT_SIGNED_IN`**.
+
+### SA-8 · §5 additions (the reviewer's checklist)
+13. **Auth before cache and before body** on both servers (SA-3 point 5, SA-5 point 1).
+14. **PIN shape checked at the edge** (SA-2), and no PIN field the browser can save (SA-3 point 6).
+15. **Duplicate or malformed session cookie = no session** (SA-3 point 1); the till never reads `Cookie` (SA-5 point 5).
+16. **No timer-driven authenticated request** from the till page (SA-6 point 1).
+
+### SA-9 · Verdicts
+| Unit | Verdict | Blocking items |
+|---|---|---|
+| U-A2c | **READY-WITH-AMENDMENTS**: start now on `main` | SA-1, SA-2 (core part) |
+| U-A6 | **READY-WITH-AMENDMENTS**: after U-A2c merges | SA-2, SA-3, SA-4 |
+| U-A7a | **READY-WITH-AMENDMENTS**: after U-A2c and U-A5b (or the fallback, per SA-7) | SA-7 |
+| U-A7b | **READY-WITH-AMENDMENTS**: after U-A7a | SA-2, SA-5 |
+| U-A7c | **READY-WITH-AMENDMENTS**: after U-A7b | SA-6 |
+| U-A7d | **NOT READY**: blocked, correctly | §4.4's four preconditions, including a new S-1 answer |
