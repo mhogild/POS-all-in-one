@@ -26,7 +26,7 @@ for 2b**, and this spec adopts that waiver verbatim:
 | `DISCOVERY.md` verdict is *validated* | ⚠️ **Waived — discovery skipped** | Value risk is nil (the alternative to a compliant journal is an unsellable product); feasibility risk was retired to an unusual standard by items 1 + 2a; viability risk was retired by item 9. Running discovery here would be ceremony. |
 
 > ⚠️ **The waiver expires with this item.** Items **3, 4 and 6** have genuinely untested value and
-> usability. `/medvind:product-strategy` must run **before item 3 is specced** — this is the
+> usability. `/entelechy:product-strategy` must run **before item 3 is specced** — this is the
 > fourth consecutive item closing without a key result, and compliance work is the last kind that
 > survives it.
 
@@ -249,7 +249,7 @@ Every condition riding in from items 2a and 9 is discharged into a numbered crit
 | Dependencies and integration risks flagged | product-manager | ✅ §5 |
 | **Spec approved** | **human** | ✅ **approved 2026-09-02** — recorded as its own commit, per convention |
 
-> **An unapproved spec does not proceed to `/medvind:research`.** Record approval as its own
+> **An unapproved spec does not proceed to `/entelechy:research`.** Record approval as its own
 > commit, per this project's convention (`c16407c` item 1, `7099d05` item 2a).
 
 **Blocking dependency:** none. Item 2a's approval was granted 2026-08-27; item 9's verdict is *clear

@@ -10,7 +10,7 @@ permanent; do they catch mistakes before it does), feeding **KR1.1 / KR1.2**. Al
 model the `catalogue` lane needs (sizes/variants/modifier groups as a barista actually taps them).
 
 ## Scope
-1. `/medvind:discovery`-style framing with `medvind:product-designer`: the 10-order scripted
+1. `/entelechy:discovery`-style framing with `entelechy:product-designer`: the 10-order scripted
    counter set (KR1.1), the order cards, the finalisation moment design (I4 / UQ-2).
 2. A **clickable, tablet-first web prototype** in `apps/checkout-proto/` (own `package.json`, own
    lockfile; Vite + React + TypeScript is the default — decide and log). Fake in-memory catalogue

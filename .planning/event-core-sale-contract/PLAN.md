@@ -4,7 +4,7 @@
 **Written:** 2026-09-02 · **Status:** ✅ approved 2026-09-02 (`8c02a96`) · in build — wave B running 2026-09-03
 **Inputs (the only two):** `.planning/event-core-sale-contract/SPEC.md` ·
 `.planning/event-core-sale-contract/RESEARCH.md`
-**Output consumed by:** `/medvind:build` — one coder per build unit, in an isolated worktree.
+**Output consumed by:** `/entelechy:build` — one coder per build unit, in an isolated worktree.
 
 > **What this document is.** The executable decomposition: which units exist, what each one owns,
 > what contract it may not silently change, and how each is verified against the SPEC's acceptance
@@ -479,7 +479,7 @@ pending,"** never silently "done."
 | **Phase verification V-1…V-8** | verifier + code-reviewer | ✅ **all pass 2026-09-30** — CI `36750485869` both legs (§8) |
 | **Checkpoint** | solution-lead | ✅ 2026-09-30 — `SUMMARY.md`, `OUTCOME.md`, D-108…D-112 |
 
-> **An unapproved plan does not proceed to `/medvind:build`.** Record approval as its own commit,
+> **An unapproved plan does not proceed to `/entelechy:build`.** Record approval as its own commit,
 > per this project's convention.
 
 **Residues this plan carries forward unchanged, and does not pretend to close:** **U7** (offline
@@ -496,5 +496,5 @@ sequenced before Milestone 1 exits).
 >
 > **⚠️ Still no `.planning/STRATEGY.md`.** 2b is the **fourth** consecutive item closing without a
 > business objective or key result, so no truthful `OUTCOME.md` can be written for it either.
-> `/medvind:product-strategy` must run **before item 3 is specced** — the SPEC's waiver expires
+> `/entelechy:product-strategy` must run **before item 3 is specced** — the SPEC's waiver expires
 > with this item, and compliance work is the last kind that survives its absence.

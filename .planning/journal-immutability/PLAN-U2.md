@@ -550,7 +550,7 @@ precedent).
 - **CI:** both legs green, with step 1's run id (the spike) and the final head's run id reported. The PG leg's log
   shows the `migrate: current_user=pos_owner session_user=pos_migrator` line and the `AC-O4-7 (Postgres 17): …`
   line.
-- **Review:** an independent `medvind:code-reviewer` reviews the diff, with its §1 tripwire explicitly checking
+- **Review:** an independent `entelechy:code-reviewer` reviews the diff, with its §1 tripwire explicitly checking
   that:
   - every password literal matches `ci-throwaway-*` or the existing `pos:pos`, and appears in the workflow only;
   - no password reaches a log line or an error message;
