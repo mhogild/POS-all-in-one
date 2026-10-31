@@ -492,7 +492,7 @@ requests, and the PIN appears only in the sign-in request body. Screenshots: til
 Until all four hold, no dialog component, route or service method for corrections exists in `apps/till`. A test in U-A7b
 (AC 10) pins the absence.
 
-**2026-10-31 (integrator, docs-6, D-773):** See item 6 PLAN D-713/D-745 (`.planning/open-tabs-split-bills/PLAN.md` U-T8c): the `order.line_void` route and dialog meet conditions 1–4 for that one action only (1–2 are in U-T8c's DoR, 3 by a 6-A answer of A, B or C, 4 by item 6 AC-26 as amended by D-716; U-T8c amends the AC 10 pin to allow exactly that route); corrections and refunds stay blocked.
+**2026-10-31 (integrator, docs-6, D-773):** See item 6 PLAN D-713/D-745 (`.planning/open-tabs-split-bills/PLAN.md` U-T8c): U-T8c (**NOT READY**) can satisfy conditions 1–4 for the `order.line_void` route and dialog only, **once its DoR holds** (6-A answered A, B or C; U-A4a + U-A4b + U-A7c, U-T8a and U-T9 on `main`; security-architect's written confirmation of the route and of U-T8c's amendment to the AC 10 pin, which then allows exactly that route). Condition 4 is item 6 AC-26 as amended by D-716/D-717. Until then §4.4 blocks as written; corrections and refunds stay blocked.
 
 ---
 
