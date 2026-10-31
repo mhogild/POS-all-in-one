@@ -5955,6 +5955,278 @@ the D-464 guard, `FOR UPDATE` concurrency).
 **Alternative not taken:** stop until the human fills it in — a stall for a section that only widens what we may do.
 **Reversal cost:** none. **Confidence:** high.
 
+## D-560 · Item 4 is "closed for build", not "done"; AC tally 11 met / 2 met with notes / 0 unmet
+**Date:** 2026-10-31 · **Phase:** checkpoint (item 4) · **Would once have been:** a human gate
+**Decided:** ROADMAP, CLAUDE.md and the SUMMARY call item 4 closed for build, the same status as item 3. AC-1…AC-10 and AC-13 are "met" on the gate records (local PGlite); AC-11 and AC-12 are "met with notes": AC-11's real-browser sale rang O2 cash then a manual-card sale, not O8; for AC-12, 5 of 15 e2e cases failed at row 27 on the fake (base `bc85ccc`) and on the real server (D-440, RUN row 27, B-K5b) and are unproven, not passed. One of them ("every category" @1024) is AC-12's own first clause. The only fake-side pass is U-K4b's 2026-10-11 verify round, which did not list the mid-word check. The tally rests on the merge rows in RUN.md and the AC tags in the test files; no test was re-run for the checkpoint.
+**Because:** every unit is PG17-unproven (D-224), the real-browser smoke was partial, and KR1.1/KR1.2 are unmeasured; "done" would read as an outcome claim nobody has checked.
+**Alternative not taken:** mark AC-12 "unmet" (the failures are font- or focus-attributed, and U-K4b's verify round passed the tender/locked half) or "met" (it would hide 5 unproven assertions). Driver's call after review: keep "met with notes".
+**Reversal cost:** cheap (text). **Confidence:** medium — would change if the 5 cases are re-run with design fonts and pass or fail.
+
+## D-561 · Record gap: D-437 and the lane-local D-438 exist only on `origin/lane/checkout`; not renumbered or copied here
+**Date:** 2026-10-31 · **Phase:** checkpoint (item 4) · **Would once have been:** a human gate (numbering is shared state, R-9)
+**Decided:** `main`'s DECISIONS.md has no D-437 (U-K5a security-review rulings: env-guard allowlist, scan hardening, dev-cert lifetime; cited by D-439 and by code commit `2d5881b`), and its D-438 is the driver's dev-employee decision, while `origin/lane/checkout` carries a different D-438 ("test-memory gate scaled to the file, amends D-433"). Nothing was copied or renumbered at checkpoint (append-only; the lane branch is unmerged). The integrator, when it next merges `lane/checkout`'s planning branch, appends D-437 verbatim and gives the lane's D-438 a new id (e.g. D-438b), checking every pushed branch first.
+**Because:** copying text under an id that another entry already uses would make two D-438s; the SUMMARY and BACKLOG name the gap so nobody reads D-439's dangling reference as an error in the code.
+**Alternative not taken:** appending D-437 here now (safe by id, but it is the lane lead's text and unreviewed on this branch).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-562 · The five heavy core test files: recorded as unproven at U-K6's READY and as green on PGlite at later integration, both
+**Date:** 2026-10-31 · **Phase:** checkpoint (item 4) · **Would once have been:** a human gate
+**Decided:** SUMMARY §3 states that `core/finalise`, `finalise-ingress`, `finalise-signing-key`, `correction` and `offline/replay-interleaved` were unproven when the lane declared U-K6 READY (D-435), and also that RUN.md row 25 reports "`tests/core` every `*.test.ts`" green and the batch-10 log reports `finalise` 20, `finalise-ingress` 21, `correction` 10, all on PGlite. RUN row 25 reports every `tests/core/*.test.ts` green including `finalise-signing-key` (no per-file count) and `replay-interleaved` 9 passed / 1 skipped. The PGlite memory growth itself stays an open defect (BACKLOG B-4).
+**Because:** report faithfully — neither "unproven" nor "green" alone is what the records say.
+**Alternative not taken:** drop the caveat because the integrator ran them.
+**Reversal cost:** cheap. **Confidence:** medium (the rows are summaries; no per-file output seen).
+
+## D-563 · CLAUDE.md states the contract and migration level seen on `main` at checkpoint (1.21.0 / `0011`)
+**Date:** 2026-10-31 · **Phase:** checkpoint (item 4) · **Would once have been:** a human gate
+**Decided:** the "Current state" line said "Contract v1.17.0, migrations through `0010`" and the lane table implied item 4 was open; both were stale. Now: contract 1.21.0 as seen on `main` `d800c61` on 2026-10-31 (item 4's own bumps were 1.16.0 and 1.19.0; 1.20.0 is saft X-1, 1.21.0 is staff U-A3), migrations through `0011`. If an integration moves it, the integrator updates that line.
+**Because:** `src/contract/types.ts` `CONTRACT_VERSION = '1.21.0'` and `db/migrations/0011_*` on `main`.
+**Alternative not taken:** leave the number out (a stale number is the failure; a dated one can be re-checked).
+**Reversal cost:** cheap. **Confidence:** high.
+## D-570 · B-saft-5 is re-prepared for the human with seven corrections to the lane's 2026-10-11 draft
+**Date:** 2026-10-31 · **Phase:** escalation prep (security-architect, S-1/S-2) · **Would once have been:** a human gate (the wording of an S-1 ask)
+**Decided:** the ask sent to the human is `docs/security/S1-B-saft-5.md` (message ≤ 4 000 characters), not the lane's draft. Corrections: the stale line cite (`dev-key-driver.ts:128-139`, load-bearing call `chain.ts:169`); `pos_app` can already INSERT `signing_key` (`0004_role_grants.sql:34`); option B restated as one certificate per café, because the supplier-held certificate (item 9 FINDINGS §3.2) on every till conflicts with V-10 §2 (the key must be the vendor's unique knowledge, properly protected) and §3.3 (storage), and makes a stolen tablet a fleet-wide compromise with possible market withdrawal (V-10 §3.5) — whether it is also forbidden sharing under V-10 §3.2 is unsettled, because §3.2 permits a business owner using the supplier's keypair (FINDINGS §3.1, §4, U17; corrected in place after review H-1, 2026-10-31, before reaching `main`); option C restated, because under the supplier model the certificate subject names us, not the café, and a café owner can order an OCES3 certificate for DKK 20; "owner action" corrected to a self-approvable `manager` action needing a new `AuthorityAction` (AUTH-DESIGN §4.1, §4.4; D-474), with U-A4/U-A5 not on `main`; what the question does not decide (S5-23, on-device custody S-2, transport S-1) and the D-326 residual are stated.
+**Because:** checked against `main` `d800c61`: `src/signing/{chain,dev-key-driver}.ts`, `apps/till/server/{boot,dev-key}.ts`, `src/core/replay.ts:17`, `tests/offline/*` (`MASTER_TABLES` copies the till's `signing_key`), `db/migrations/0004_role_grants.sql`, offline PLAN §7 RA-15, D-235, D-320/321, D-326…D-332, FINDINGS §3–§4/§7–§8, AUTH-DESIGN §4/§6.3. An S-1 ask the human answers must describe the code as it is.
+**Alternative not taken:** sending the lane's draft as written — the human would choose between options described inaccurately (B and C especially).
+**Reversal cost:** cheap (text, before sending).
+**Confidence:** high.
+
+## D-571 · Recommend B-saft-5 option A without the "successor signed by a pinned key" rotation rule
+**Date:** 2026-10-31 · **Phase:** escalation prep (security-architect) · **Would once have been:** a human gate
+**Decided:** the recommendation is A (per-register pinning), high confidence, with key change = a new manager-approved registration; the old pin stays for verifying history. The lane's "or a successor a pinned one signed" is dropped from the recommendation.
+**Because:** a successor rule lets a till whose key is compromised (A3) roll the trust forward with no human in the loop, for as long as it likes, which is the exact case pinning exists for. Rotation is rare (3-year certificates, V-12) and setup already needs a manager; re-registration costs one PIN entry. A is also the only option where a forged upload fails unless the attacker holds that till's own key, and it is independent of which certificate source the advisor names under S5-23 as long as each till has its own key.
+**Alternative not taken:** keep the successor rule — smoother rotation, but trust no longer requires a human after setup.
+**Reversal cost:** cheap now (nothing built); adding a successor rule later is additive.
+**Confidence:** high on A over B/C; medium on dropping the successor rule (would change if U16 requires an unbroken chain across key change that re-registration cannot express).
+
+## D-572 · `docs/security/` starts at v0, scoped to `main` `d800c61` plus what B-saft-5 needs
+**Date:** 2026-10-31 · **Phase:** checkpoint (security-architect) · **Would once have been:** a human gate (threat-model scope)
+**Decided:** `THREAT-MODEL.md` and `INVENTORY.md` describe only what is on `main`; unmerged work (`integrate/saft-uo1a`, `lane/staff-ua5b`, `lane/saft-next`) is named "not on `main`". Unknowns are written "unknown — to confirm"; nothing live (GitHub settings, any database) was inspected. The full dependency review is deferred to the next checkpoint.
+**Because:** a threat model that mixes branch state with `main` drifts at the first merge; the inventory rule is re-read against code and grants.
+**Alternative not taken:** a full-roadmap threat model now — larger, mostly speculative, and stale before the components exist.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-573 · `pos_app` INSERT on `signing_key` and the absence of any certificate-trust check are findings TM-F1/TM-F2, not a live S-1 stop
+**Date:** 2026-10-31 · **Phase:** checkpoint (security-architect) · **Would once have been:** a human gate (S-1 judgement)
+**Decided:** recorded in THREAT-MODEL §7 as high, latent findings that must be answered in U-O1b's design and before any server deployment; not raised to the human as a separate ask now.
+**Because:** no server deployment, sync endpoint or route that writes `signing_key` exists on `main`; the only writer is the dev till boot (`apps/till/server/boot.ts`) in an in-memory database. The open human question B-saft-5 already covers the till-side half, and its option A commits U-O1b to a pin record outside the upload path. Raising it separately now would be a second ask on the same decision (ESCALATION §4: never bundle, never duplicate).
+**Alternative not taken:** a separate S-1 now to narrow `pos_app`'s grant — a migration with nothing yet exposed to protect.
+**Reversal cost:** cheap — it becomes an S-1 the moment a server or sync route is planned.
+**Confidence:** medium-high — would change if any deployment of a server holding real sales is planned before U-O1b.
+
+## D-574 · The dev pepper's NODE_ENV denylist is a low finding (TM-F3), fixed in the production PepperPort unit
+**Date:** 2026-10-31 · **Phase:** checkpoint (security-architect) · **Would once have been:** a human gate
+**Decided:** `src/staff/pepper.ts:86` refuses only the exact string `production`; the till dev key uses an allowlist (`apps/till/server/dev-key.ts:23-27`). Logged as TM-F3; the unit that builds the production `PepperPort` switches the dev port to the same allowlist.
+**Because:** no production pepper port, deployment or real PIN exists, so nothing is exposed today; the fix is a few lines and belongs with the S-2 custody work.
+**Alternative not taken:** a fix unit now — cheap, but outside this role (security-architect writes documentation only).
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-553 · Two drivers found at run start; the peer session finishes its two in-flight units, this session drives everything else
+**Date:** 2026-10-31 · **Phase:** autonomous run (driver) · **Would once have been:** a human gate
+**Decided:** the previous driver (Sonnet session "Project continuation without approvals", Herdr w4, auto mode, up 3 days) was still live at 18:37Z: its integrator was fixing review items on `integrate/saft-uo1a` and its security review of staff U-A4a+U-A5b had returned PASS-WITH-FIXES (S-1: no) with the coder sent back. Our own integrator stood down on finding uncommitted edits appearing in the shared worktree; our duplicate reviewer was stopped. Split sent over the cross-session channel 18:43Z: the peer finishes U-O1a (D-523) and U-A4a/U-A5b (D-524…D-529, 1.23.0) through fast-forward, then stops; this session owns the item-4 checkpoint, docs/security, the staff next-unit plan, the B-saft-5 ask, item 6 discovery and every later integration. No commit to `main` from this session until the peer's fast-forward lands.
+**Because:** two integrators on one branch race on commits and on `main`; killing the peer's in-flight gate would lose a finished review and a coder's fix pass; the peer holds the context for those two units.
+**Alternative not taken:** stop the peer session — not ours to kill; or yield driving entirely — the human told this session to proceed.
+**Reversal cost:** cheap. **Confidence:** medium — depends on the peer reading the message; if it does not go idle after those two units, the human is told in the terminal and the digest.
+
+## D-437 · U-K5a security-review rulings: env-guard hardening, scan robustness, dev-cert lifetime, notes for custody and U-K5b
+
+**Date:** 2026-10-11 · **Phase:** lane checkout · build U-K5a · **Source:** U-K5a dedicated security review (PASS-with-fixes, no STOP)
+**Decided:** (1) `generateTillDevKey` reads `process.env['NODE_ENV']` itself (no `nodeEnv` parameter a caller could pass as `undefined`); the scan's single allowed `NODE_ENV` read widens to `dev-key.ts` + `boot.ts`. (2) The production refusal is an **allowlist**: the dev boot and the dev-key generator run only when `NODE_ENV` (trimmed, lower-cased) is `development`, `test`, or unset; anything else is refused. (3) The condition-5 AST check requires `DbSigningKeyStore` imported without alias and no namespace import of `key-store`, and counts exactly one `NewExpression` of it. (4) The `process.env` scan flags any `process` identifier outside the allowed `NODE_ENV` reads (covers `globalThis.process.env`, destructuring, `process['env']`). (5) The dev certificate's 24 h lifetime is documented at the boot (dev only; `valid_to` stays NULL like every existing key). (6) The condition-6 "no key at all" probe uses the boot's real PEM. (8) The root `tsconfig.json` include of `apps/till/web/scripts/**` (typecheck only, `noEmit`) is accepted, completing D-436 (2). Notes, not fixed here: (9) the private key is held as a PEM string, re-parsed per signature and not zeroable — a production-custody concern (D-56's open S-2) for `src/signing`'s `PrivateKeyProvider`; (10) `bootTill` always imports the test-helper certificate issuer via `dev-key.ts`, so no production entry point may reuse `bootTill` — carried into U-K5b's review.
+**Because:** a denylist or a caller-supplied environment is not a guard once U-K5b puts the boot behind a port; scans that miss aliases prove less than they claim.
+**Alternative not taken:** keeping the parameter with a corrected comment (weaker; the reviewer offered it as the minimum).
+**Reversal cost:** Low. **Confidence:** High.
+
+## D-554 · Test-memory gate scaled to the file (amends D-433): light files start at ≥ 2 GB free
+**Renumbered from the lane's D-438 at integration (D-561):** `origin/lane/checkout`'s D-438 clashes with `main`'s D-438 (dev till boot seeds a synthetic employee). Text below is the lane's, verbatim; only the id changed.
+
+**Date:** 2026-10-12 · **Phase:** lane checkout · build · **Source:** U-K5a fix agent and U-K5b coder blocked ~13 h on D-433's 3.5 GB free-memory gate (machine at ~2.8 GB free while other lanes run)
+**Decided:** The free-memory start condition depends on the file. **Light files** — `tests/checkout/**`, `tests/catalogue/import-boundary.test.ts`, `tests/journal/lint.test.ts`, `apps/till/web` vitest/Playwright, and any single new smoke file — start when ≥ **2 GB** is free, cap the worker at 1.5 GB. **Heavy files** — `tests/core/{finalise,finalise-ingress,finalise-signing-key,correction,correction-refusals}.test.ts`, `tests/offline/replay-interleaved.test.ts` and anything else seen above 2 GB — keep D-435's ≥ 7 GB / 5.5 GB cap. Still one checkout-lane test process at a time, per file, `--maxWorkers=1`. An agent that waits more than 30 min on the gate reports instead of waiting silently.
+**Because:** a uniform gate sized for the heaviest file stopped all lane testing for half a day; the light files never exceeded ~1 GB.
+**Alternative not taken:** dropping the gate (the driver's memory incident); waiting for other lanes to go idle.
+**Reversal cost:** Low. **Confidence:** Medium-high.
+## D-585 · Item 6 discovery verdict: PIVOTED. The re-framed opportunity, "an order at the counter that is not paid in one go" (option C), proceeds to spec with value accepted, not retired
+**Date:** 2026-10-31 · **Phase:** discovery (item 6, product-manager) · **Would once have been:** a human gate (discovery verdict)
+**Decided:** Item 6 is re-framed from table-service tabs to the counter persona's moments: pay separately, park while the queue moves, add over time. Option C goes to spec: durable, journal-projected open orders with fixed labels; park and resume across operators; split tender on one sale; split by item into separate sales (the cut-line). Value risk is **accepted, not retired**, owned by product-manager. Usability is open (product-designer), feasibility partly retired (tech-lead), viability open on compliance with the business model unretired. `.planning/open-tabs-split-bills/DISCOVERY.md` §7.
+**Because:** No user evidence exists for or against (no participant sessions, no KR3 conversations, prototype excluded tabs). PROJECT §7, criterion 1 is a signed exit criterion. The code shows our till can only split or park by clear-and-re-ring (one in-memory order per register, D-411), and that leaves `sale.discontinued` trails that look like skimming. Same reasoning as D-400: the minimum is a precondition of a credible café day.
+**Alternative not taken:** Kill / defer to after M1 (option A). That breaks PROJECT §7, criterion 1, a `/new-project` change, on no evidence either way. Validating as written (option D) optimises for a persona STRATEGY §4 deliberately does not serve.
+**Reversal cost:** cheap now (documents only). After build: the units already built.
+**Confidence:** medium on the re-framing, **low on value**. The §4.1 observation tally would change our mind.
+
+## D-586 · Item 6 traces to O1 via KR1.1/KR1.2 on three new scripted orders (S1–S3) plus the PROJECT §7, criterion 1 gate; a learning KR3.3 is proposed, not adopted
+**Date:** 2026-10-31 · **Phase:** discovery (item 6) · **Would once have been:** a human gate (strategy trace)
+**Decided:** No STRATEGY KR moves directly. The trace is KR1.2 (≤ 5 % discrepancy, zero wrong-amount or wrong-tender parts) and KR1.1 (ratio ≤ 1.0) applied to S1 split-by-item, S2 even split cash + card, and S3 park/resume, which are added to the SESSION-KIT script. The DoD instrument is the journal "re-ring signature" query, predicted → 0. Proposed for STRATEGY's next revision: **KR3.3**, the share of counter orders paid in parts, parked, or paid later, from the KR1.1 stopwatch observation. STRATEGY.md is not edited here.
+**Because:** Inventing a tab-share target would be fabrication (STRATEGY §0). Borrowing existing KRs with the script extended is the most honest trace available, and the artifact calls it weak evidence.
+**Alternative not taken:** Declare "maps to no KR → stop" (skill §1). The strategy itself routes item 6 to evidence-gating, not to a stop, and the exit criterion stands.
+**Reversal cost:** cheap. **Confidence:** medium.
+
+## D-587 · Open orders must be recoverable from the journal alone (C3). Line updates, removals, park and resume get journalled for open orders, which partly reverses D-406
+**Date:** 2026-10-31 · **Phase:** discovery (item 6) · **Would once have been:** a human gate (expensive-to-reverse model choice)
+**Decided:** The item 6 SPEC requires that every open order is a projection of journal events. That means journalling what D-406 left unjournalled (line updates and removals), plus park and resume. The mechanism (event shapes, how many types) is tech-lead's at research. Expect a migration, contract bump, grants and `PRIVILEGE_MATRIX` entries.
+**Because:** PROJECT C3 (binding) says "totals, tabs and reports are projections derived from that event stream". A tab open for hours must survive a restart, and today the order is lost (D-411). A mutable side table holding removals the journal lacks would hold richer data outside the journal than inside (J-16). Journalling more is the conservative direction on S-5 Q4/S5-31.
+**Alternative not taken:** A mutable `open_order` table. Simpler, but it breaks C3 and runs into J-16.
+**Reversal cost:** one migration plus a contract version, once built. Event types are permanent.
+**Confidence:** medium-high on the requirement, medium on the J-16 reading (we apply the recorded row, we do not read the statute).
+
+## D-588 · Open orders carry fixed labels only (numbers or preset tokens) in Milestone 1. No free-text names
+**Date:** 2026-10-31 · **Phase:** discovery (item 6) · **Would once have been:** a human gate (PII / S-3-adjacent)
+**Decided:** No free-text tab name or customer name field. Labels are system numbers or a preset list. PROJECT §4's "tabs are named, not drawn" is satisfied by a fixed label.
+**Because:** Under J-16, a stored name would also go into the signed, immutable journal kept for 5 years. That is customer PII the café cannot erase (S-3/GDPR territory). Avoiding it costs one usability compromise, which the §4.2 test checks.
+**Alternative not taken:** Free-text names held outside the journal (J-16 conflict), or inside it (PII forever).
+**Reversal cost:** cheap to add later, once a GDPR reading exists. Impossible to remove once written.
+**Confidence:** high.
+
+## D-589 · Even split = one sale with N tenders and one receipt. Split by item = N separate sales. No fractional-quantity splits
+**Date:** 2026-10-31 · **Phase:** discovery (item 6) · **Would once have been:** a human gate (scope and model)
+**Decided:** An even or by-amount split is one `finaliseSale` with N payment rows. Split by item partitions the order's lines into parts, each finalised as its own sale with its own `nr` and receipt.
+**Because:** The core already accepts N payments (CONTRACT §7.8; per-payment `empId`, §4.3). One sale is exact to the øre. Fractional `qnt` would round VAT once per line on thirds and print nonsense receipts. Interim default pending S5-29 (per-payer receipts).
+**Alternative not taken:** Option F, N sales with fractional quantities.
+**Reversal cost:** medium if S5-29 requires per-payer receipts: the even-split flow changes, not the core.
+**Confidence:** medium.
+
+## D-590 · Item 6 out of scope: cross-register tabs, move/merge/transfer, floor plan, seat splits, printed pro forma, tips, discounts, credit tabs, per-payer printed receipts, offline
+**Date:** 2026-10-31 · **Phase:** discovery (item 6) · **Would once have been:** a human gate (scope)
+**Decided:** As listed. Each is recorded with its reason in DISCOVERY §3 (option D/E) and HANDOFF.
+**Because:** Table-service is not the M1 persona (STRATEGY §4). Cross-register tabs cross per-register chains and run into item 13's single-register-first decision (D-235). A pro forma (S5-30), tips (`raise`) and credit (`invoiceID`) are S-5 or unscheduled SAF-T gaps. Printing is item 12.
+**Alternative not taken:** Option D, full table-service tabs.
+**Reversal cost:** cheap (each is additive later). **Confidence:** high.
+
+## D-591 · Sequencing at the item-5 boundary (D-88's deferred §10.10): item 6 spec now; item 6 build after item 7's build and after U-A4/U-A5/U-A7 are on `main`
+**Date:** 2026-10-31 · **Phase:** discovery (item 6) · **Would once have been:** a human gate (sequencing)
+**Decided:** D-88 deferred the item 7 / item 6 order to this boundary "once there is evidence on how many orders are tabs". No such evidence exists. Item 7 is statutory (§ 64 nr. 5–6) and needed for any legal day. Item 6's value is unretired. So item 7's build goes first. Item 6's spec proceeds now (doc-only). Its foundation unit (journal-projected open orders) depends only on item 4 and may start if a slot is free. The driver applies this to the run order.
+**Because:** STRATEGY §8's argument still holds and nothing has weakened it. Both items depend only on 4 and 5, so the swap is free. Item 8 still follows item 6.
+**Alternative not taken:** Build item 6 next. That spends build on the least-evidenced item ahead of a statutory one.
+**Reversal cost:** cheap. **Confidence:** medium. A tally showing frequent splits would justify running item 6 in parallel with item 7.
+
+## D-592 · Which open-order actions need a manager AuthorityGrant is routed to S-1, prepared by security-architect before item 6's PLAN freezes; a recommendation is recorded, nothing is decided
+**Date:** 2026-10-31 · **Phase:** discovery (item 6) · **Would once have been:** a human gate (and it still is: S-1, permission model)
+**Decided:** Not decided by the team. Recommendation on record: splitting and paying need no grant (they preserve value and are journalled). Removing or reducing a line **not added in the current operator session** needs a new gated action (working name `order.line_void`), extending AUTH-DESIGN §4.1's enum. No open-order route ships before the human's answer. Work that does not depend on it continues.
+**Because:** Removing a served line from a colleague's tab is the classic till theft, and choosing which actions are gated is permission-model substance (ESCALATION S-1). The approved design expected items 6 and 7 to extend the enum but did not say which actions.
+**Alternative not taken:** Decide it inside the team as "implementation of an approved design". Too wide a reading of S-1's exception.
+**Reversal cost:** n/a (a question). **Confidence:** high that it is S-1.
+
+## D-593 · Value shrink rule for item 6: on low observed frequency, build option B only (drop split by item)
+**Date:** 2026-10-31 · **Phase:** discovery (item 6) · **Would once have been:** a human gate (kill/shrink threshold)
+**Decided:** If, across ≥ 40 observed counter orders (KR1.1's stopwatch-observation baseline method plus three tally columns), fewer than 2 (< 5 %) are pay-in-parts, park or pay-later moments, **and** ≤ 1 of 8 owners names splits or tabs unprompted, then build B only (park + split tender) and recommend the founder look at PROJECT §7, criterion 1's wording via `/new-project`. If the observation has not run when item 6 reaches build, build C and report value as still unretired.
+**Because:** Discovery must be able to shrink. The thresholds follow STRATEGY §10.6's style.
+**Alternative not taken:** No rule, which leaves "build everything" as the default.
+**Reversal cost:** cheap. **Confidence:** **low**. These are judgement thresholds, to be revised after the first tally.
+
+## D-594 · S-5 questions S5-28…S5-33 raised for the Danish advisor (splits, open orders); build proceeds on stated interim defaults
+**Date:** 2026-10-31 · **Phase:** discovery (item 6) · **Would once have been:** a human gate (and the questions themselves are S-5)
+**Decided:** Raised, not answered: S5-28 a split part's purchase start (J-05); S5-29 even split with one receipt vs per-payer receipts (§ 66, `receiptCopyNum`); S5-30 whether an interim bill is a pro forma (13015, `receiptProformaNum`); S5-31 whether park/resume are 13010/13011 actions (J-01); S5-32 open orders at Z time and the day a straddling tab belongs to (J-19); S5-33 seller attribution on a multi-operator tab (J-25). Interim defaults are in DISCOVERY §6: the original start; one receipt; no pro forma; journal park/resume unmapped (13999); the sale belongs to its finalisation day; finaliser / payment-taker / line-adder per AUTH-DESIGN §3. Numbering continues after S5-27 (taken by lane saft's U-O2 plan); the driver renumbers on collision.
+**Because:** Each answer decides product behaviour from a statute reading, so the team must not answer them (ESCALATION S-5). Each default either applies a recorded reading or journals more rather than less, so build is not blocked.
+**Alternative not taken:** Infer answers from the SAF-T code list. "No code may be inferred" (CONTRACT §4.1).
+**Reversal cost:** per question: one migration or a receipt change, never a rewrite of signed history. **Confidence:** high on the routing, medium on the defaults.
+## D-575 · U-A2c: the §2.2 throttle hooks inside `verifyEmployeePinAt`, holds process-wide module state, and keys on the server's own `cash_register.id`
+**Date:** 2026-10-31 · **Phase:** plan (`.planning/staff-authority/PLAN-AUTH-UNITS.md` §2) · **Would once have been:** a human gate
+**Decided:** the throttle is checked and reserved inside `verifyEmployeePinAt` — the one function `signIn`, U-A4a's `authoriseActionAt` and U-A6's admin sign-in all reach — after the register is validated and before any transaction, row lock or scrypt. State is module-private, process-wide, in memory (§2.2), with an `@internal` test reset kept out of `src/`/`apps/` by a source scan. Before a session exists the register is the till server's boot-context id; no HTTP route accepts a register id from the client.
+**Because:** hooking in `signIn` would leave manager approvals unthrottled; an injected throttle object can be forgotten by a caller, a singleton cannot; validating the register first bounds the map to real registers. Checked: `lane/staff-ua5b:src/staff/authority.ts:108` calls `verifyEmployeePinAt`.
+**Alternative not taken:** a throttle parameter on `verifyEmployeePin`/registry (bypassable by omission); state in a `WeakMap<Db,…>` (splits per handle).
+**Reversal cost:** cheap — one module and one call site. **Confidence:** high.
+
+## D-576 · U-A2c: "adds a 2 s delay" is built as a refusal with `retryAfterMs`, not a server-side sleep; every non-ok outcome counts, `throttled` and thrown attempts do not; in-flight attempts count pessimistically
+**Date:** 2026-10-31 · **Phase:** plan · **Would once have been:** a human gate (reading of an approved S-1 design)
+**Decided:** while throttled (≥ 20 non-ok attempts in 10 min on a register → 10 min, extended by further failures), an attempt sooner than 2 s after the last allowed one returns `{ ok: false, reason: 'throttled', retryAfterMs }` with no transaction or scrypt; refusals neither count nor move the 2 s mark. `rejected`, `locked` and lock-setting attempts count; a throw (D-482/D-484) does not; the count is reserved synchronously at check time and settled in `finally`.
+**Because:** AUTH-DESIGN §1.1 says a throttled attempt "is refused **before** scrypt runs", which a sleep-then-verify would contradict; a sleep also holds sockets and in-flight work (the DoS §1.1 worries about). Synchronous reservation closes the parallel-burst hole. Not counting refusals stops a spammer from locking a real user out of the register indefinitely.
+**Alternative not taken:** server-side `setTimeout` 2 s then verify (holds requests, still runs scrypt per attempt); counting only `rejected` (cheap locked-tile spam would never throttle).
+**Reversal cost:** cheap. **Confidence:** medium — numbers and the counting rule are the design's; the refusal reading is ours (gap G-4 to security-architect).
+
+## D-577 · `VerifyEmployeePinInput.registerId` becomes `string | null`; null is a per-company back-office throttle bucket and writes lock events with null register/location
+**Date:** 2026-10-31 · **Phase:** plan · **Would once have been:** a human gate
+**Decided:** U-A2c widens the type so the catalogue admin (no cash register) can verify a manager PIN through the same counters and throttle. `signIn` and `authoriseAction` still refuse a null register. Logged as design gap G-1 for security-architect.
+**Because:** AUTH-DESIGN §8 puts the admin behind manager sign-in but never says what register it signs in at. A fake `cash_register` row would leak into SAF-T master data once the admin shares a real DB. Null register/location on `staff.account_changed` already exists (`clearLock`, D-514 bootstrap events).
+**Alternative not taken:** seed a "Kontor" register in the admin DB; a separate admin-only PIN path (a second, unthrottled implementation).
+**Reversal cost:** cheap (type + one branch). **Confidence:** medium-high.
+
+## D-578 · U-A6: the admin seeds one synthetic manager whose PIN is read from the TTY (no echo) via `bootstrapManagerPin`; HttpOnly SameSite=Strict session cookie without Secure/Domain; CSRF stays on the Origin guard; admin sign-ins are not journalled
+**Date:** 2026-10-31 · **Phase:** plan · **Would once have been:** a human gate
+**Decided:** `main.ts` refuses to start without a TTY and never reads a PIN from argv/env/file; a `NODE_ENV=test`-only `e2e-main.ts` uses a fixture PIN in code. Pepper is the in-memory dev port. Cookie `pos_catalogue_admin`, 15 min sliding idle server-side, no absolute cap. A non-manager is refused before the PIN check. Server error logging becomes class-name only. Admin sign-in/out writes no `staff.signed_in/out` (gap G-2); locks caused through it are journalled.
+**Because:** the admin DB is in-memory and empty of staff, so every boot needs a host-side root of trust (§6.3). Cookies ignore ports and SameSite does not separate loopback ports, so the exact-Origin guard (D-168, D-388) is the real CSRF defence (gap G-3). `Secure` requires HTTPS semantics that plain loopback HTTP lacks. 13003/13004 are register events and the payload needs a register.
+**Alternative not taken:** a dev PIN in an env var (lands in shell history/process listings); `__Host-` cookie (needs Secure); journalling admin sign-ins (contract change + a register-less payload).
+**Reversal cost:** cheap. **Confidence:** medium-high.
+
+## D-579 · U-A7 splits into U-A7a (checkout attribution from `OperatorContext`), U-A7b (till server session routes), U-A7c (till web UI); the approval dialog becomes a blocked U-A7d
+**Date:** 2026-10-31 · **Phase:** plan · **Would once have been:** a human gate (scope)
+**Decided:** as PLAN-AUTH-UNITS §4. U-A7a edits lane checkout's `src/checkout/service.ts` (precedent D-510): `TillContext` loses `employeeId`/`empId`, every mutating method takes an `OperatorContext`, attribution only via `attributionFrom`, new `CheckoutErrorCode` `NOT_SIGNED_IN`. U-A7a merges only after U-A5b (D-516 F-1) or with an in-transaction deactivation re-check.
+**Because:** §8's one U-A7 row is > 1 500 changed lines once the service, server and UI are counted; the ≤ ~600 rule needs a split, and the service change is a contract change that the routes and UI depend on.
+**Alternative not taken:** keep the boot-time employee and resolve the operator only at the HTTP edge (the service would still accept unattributed calls — §3 says the till cannot send an employee id as a string).
+**Reversal cost:** medium (checkout service signature). **Confidence:** high.
+
+## D-580 · Till session token travels as `Authorization: Bearer` from page memory; session routes bypass the idempotency reply cache; other cached replies are fingerprinted with the token digest
+**Date:** 2026-10-31 · **Phase:** plan · **Would once have been:** a human gate
+**Decided:** as PLAN-AUTH-UNITS §4.2. A lost sign-in response retried is a second PIN attempt (gap G-7, accepted).
+**Because:** AUTH-DESIGN §3 says page memory only, no cookie; caching a sign-in reply would keep a live token in a map after sign-out; without the token in the fingerprint, operator B replaying A's key would get A's cached answer.
+**Alternative not taken:** a cookie on the till (contradicts §3); caching sign-in replies (token retention).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-581 · U-A7d (manager-approval dialog write path) needs U-A4a and U-A4b on `main`, a new S-1 answer for a correction/void route on the till, and a refund/void flow SPEC; until then U-A7 ships sign-in, tiles, switch and timeout only
+**Date:** 2026-10-31 · **Phase:** plan · **Would once have been:** a human gate
+**Decided:** no dialog, route or service method for corrections in `apps/till` until all four hold; U-A7b pins the absence in its route-table test. The S-1 question is prepared by security-architect when U-A7d is next — not asked now.
+**Because:** D-107 (no caller may reach `recordCorrection` before the grant gate); D-509 puts the combined-request path in U-A4b, not U-A4a; D-421's yes explicitly excludes correction/refund/void routes and AUTH-DESIGN §7 requires "a route's own exposure is approved"; no SPEC defines which receipt/lines/tender a refund takes.
+**Alternative not taken:** build the dialog against U-A4a alone (no safe service path; a retry after restart would need a second approval, D-509).
+**Reversal cost:** none. **Confidence:** high.
+
+## D-582 · D-499 (h) retires at U-A2c's merge — when its ordering, burst and unknown-register tests are green on the integrated head and the same diff rewrites the "NOT HERE" comments and CONTRACT lines 375/459
+**Date:** 2026-10-31 · **Phase:** plan · **Would once have been:** a human gate
+**Decided:** the comments at `src/staff/pin-attempts.ts:27`, `session.ts:33`, `index.ts:72`, `pin.ts:36,440` are rewritten (not deleted) to point at `register-throttle.ts` and to "exposure only through a reviewed route unit meeting PLAN-AUTH-UNITS §5". Exposure then is permitted only to U-A6/U-A7b (or later units) under §5. D-107, `clearLock`, the employee setters and the bootstrap cores stay unexposed.
+**Because:** a gate retired by "the code exists" without a named test is the asserted-but-false gate the DoR warns about.
+**Alternative not taken:** retire (h) only when the first route merges (would leave the throttle merged but the gate text stale).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-583 · The till's pre-sign-in tile list (`GET /api/staff/tiles`) exposes active employees' first name, surname initial, role and uuid — no `empId`, no "has a PIN" flag
+**Date:** 2026-10-31 · **Phase:** plan · **Would once have been:** a human gate
+**Decided:** as PLAN-AUTH-UNITS §4.2; logged as gap G-5 for security-architect. Only synthetic data exists until the S-3 personal-data check.
+**Because:** name-then-PIN (D-468) needs tiles before anyone is signed in; loopback-only bounds who can read it; the "has a PIN" bit is the D-499 (d) residual and need not be handed out for free.
+**Alternative not taken:** full names (more personal data than a tile needs); a PIN-first screen (rejected by the approved design).
+**Reversal cost:** cheap. **Confidence:** medium-high.
+
+## D-584 · Sequencing of the HTTP-auth units: U-A2c alone first; then U-A6 ∥ U-A7a (≤ 2 test-running units, D-551); then U-A7b; then U-A7c; no migration in any of them
+**Date:** 2026-10-31 · **Phase:** plan · **Would once have been:** a human gate
+**Decided:** as PLAN-AUTH-UNITS §1. Contract changes in U-A2c and U-A7a are written UNNUMBERED, PENDING R-2. U-A7b lands `apps/till/shared/api.ts` DTOs as its first commit. Each unit: security-rubric review, verifier (real-browser for U-A6 and U-A7c, D-388), local gate (PG17-unproven, D-224).
+**Because:** U-A2c retires the gate every other unit needs; U-A6 and U-A7a share no files; the till units are a strict chain.
+**Alternative not taken:** U-A6 before U-A2c with its own throttle (a second implementation).
+**Reversal cost:** none. **Confidence:** high.
+
+## D-595 · U-A2c throttle: refusal with `retryAfterMs` stands (G-4); the reserve/settle state machine is pinned exactly; a null register is one back-office bucket per company that must exist (G-1); a retried sign-in counts as a second attempt (G-7); PIN shape is checked before the throttle and at both route edges
+**Date:** 2026-10-31 · **Phase:** plan review (security-architect, DoR) · **Would once have been:** a human gate (reading of the approved S-1 design, AUTH-DESIGN §1.1/§2.2)
+**Decided:** keep D-576's refusal reading. Freeze PLAN-AUTH-UNITS §8 SA-1: when an attempt is admitted and admitting it makes `failures + inFlight` reach 20, `nextAllowedAt` is set to now + 2 s. So exactly 20 parallel attempts reach scrypt and the 21st within 2 s is `throttled`. Settle is idempotent per ticket. Keep D-577's `registerId: null`, but the core checks that the company exists (new `StaffAuthErrorCode` `unknown-company`) before it creates a bucket. G-7 is accepted, provided the till never retries a sign-in automatically (SA-6). A PIN that is not a string ≤ 64 characters throws before the throttle. Both routes refuse a PIN that is not `^[0-9]{4,6}$` with 400, before the core (SA-2).
+**Because:** the design gives two descriptions: "refused before scrypt" (§1.1) and "adds a 2 s delay" (§2.2). The refusal satisfies both: the rate is the same, at most one checked attempt per 2 s per register, with no sockets held and no scrypt queue. A server-side sleep would have kept the scrypt and the held requests that §1.1 bounds. The plan's §2.2 prose never set `nextAllowedAt` before the throttle started, so its own AC 5 ("at most 20") and the §2.5 smoke (the 21st at +100 ms is throttled) could not both pass; a coder would have had to pick one, and that is drift on the first HTTP-exposed gate. The company check makes "bounded memory" true; today `companyId` is always server-owned, so this is defence in depth. Checked: `src/staff/pin-attempts.ts:180-186` (register check before the transaction), `pin.ts:271-273` (`assertPinInput`), `session.ts:284` (signIn → `verifyEmployeePin`), `lane/staff-ua5b:src/staff/authority.ts:108` (→ `verifyEmployeePinAt`).
+**Alternative not taken:** a 2 s server-side sleep then verify (scrypt per attempt, held sockets); a synthetic back-office `cash_register` row (it leaks into SAF-T master data); leaving the state machine as prose (the ACs contradict each other).
+**Reversal cost:** cheap: one module, one error code, two route checks.
+**Confidence:** high.
+
+## D-596 · Admin sign-in/out stays unjournalled (G-2) only while the catalogue admin runs on its own throwaway in-memory database; the statutory question goes to the advisor as S-5, and the default for any real database is to journal
+**Date:** 2026-10-31 · **Phase:** plan review (security-architect) · **Would once have been:** a human gate
+**Decided:** U-A6 writes no `staff.signed_in`/`signed_out` (D-578 kept), under PLAN-AUTH-UNITS §8 SA-4. Any unit that gives the admin a shared or persistent database (already a new S-1 under D-168) must journal admin sign-in/out, and must give register-less events a SAF-T home first or justify in writing why it does not. "Do bogføringsloven or the SAF-T Cash Register rules require back-office log-in/log-out events?" is appended to AUTH-DESIGN §9 Q3 for the Danish advisor (**S-5**). Until it is answered, any real database journals them. No synthetic register.
+**Because:** the admin's PGlite is created in memory at every boot (`apps/catalogue-admin/boot.ts`), so a journal row written there is gone at the next restart. Journalling now would change the `staff.signed_in` payload v1 (`{ cashRegisterId }`), and would make the export emit a `NO_REGISTER` gap (`src/export/assemble.ts:392`), with no audit value today. A synthetic register would leak into SAF-T master data (D-577). The approved design's "every sign-in is journalled" (AUTH-DESIGN §0.6) is written about the till, and nothing that persists is weakened. The obligation is tied to the event that does make the record real: a stored admin database.
+**Alternative not taken:** journal now with a null-register payload (a contract change plus an export gap, for rows that are discarded); a synthetic register (pollutes SAF-T); a stderr audit line (logs are not the journal, and later it would be personal data in logs).
+**Reversal cost:** cheap now. A payload/contract change and saft coordination once a real database exists, which this decision already requires.
+**Confidence:** medium. A "yes, required" from the advisor makes journalling mandatory before any real deployment, and changes nothing in U-A6.
+
+## D-597 · Admin cookie (G-3, G-6): the exact-Origin guard stays the CSRF defence; no `__Host-` and no per-form token; the cookie parser fails closed on duplicates, sign-in rotates, the session has an 8 h absolute cap on top of 15 min idle, and the PIN field is not a browser-savable password field
+**Date:** 2026-10-31 · **Phase:** plan review (security-architect) · **Would once have been:** a human gate (session handling inside an approved S-1 design: these are tightenings, nothing approved is removed)
+**Decided:** PLAN-AUTH-UNITS §8 SA-3. More than one `pos_catalogue_admin` pair, or a value that is not exactly 43 base64url characters, means no session (and the cookie is expired). Sign-in ends the session the presented cookie names and never adopts a client value. `ADMIN_ABSOLUTE_MS = 8 h`. Expired sessions are pruned on every start. The 401 for a write is sent before the body is read. The PIN input is `type="text"` with a CSS `-webkit-text-security` mask and `autocomplete="off"`, and the verifier checks in a real Chrome that no save-password prompt or autofill suggestion appears. The till keeps D-516 (idle only).
+**Because:** cookies ignore ports, so `SameSite=Strict` cannot separate `127.0.0.1:9999` from the admin, and only the exact-Origin check (D-168, D-388) stops a cross-port form post. For a browser that check is complete, and a client that is not a browser forges any header, so a CSRF token would add form plumbing and no new boundary. `__Host-` needs `Secure` and gives no port isolation on an IP host. The real gap is different: a page on another loopback port can plant a same-name cookie with a longer `Path`, which comes first in the header (session swap or denial of service), hence fail-closed on duplicates. A cookie disclosed to another local service can be kept alive indefinitely by polling, so an absolute cap bounds it. That residual sits inside D-168's local-process boundary, under which the admin was fully open before U-A6. Chrome ignores `autocomplete="off"` on password fields, and a saved manager PIN on a shared back-office browser is a manager sign-in for whoever sits there. The till differs: its token lives in page memory (no ambient credential), its idle is 60 s, and any other sign-in on the register ends it, so D-516 stands there.
+**Alternative not taken:** a synchronizer CSRF token on every admin form (more surface, no new boundary); `__Host-`/`Secure` (unreliable on http loopback, no port isolation); `type="password"` with `autocomplete="off"` (Chrome still offers to save); no absolute cap (a disclosed cookie lives indefinitely).
+**Reversal cost:** cheap: one module and one form field.
+**Confidence:** medium-high. The `-webkit-text-security` mask is verified in Chromium only; if the verifier sees it fail, an on-screen pad needs a script and so a CSP change, which needs its own review.
+
+## D-598 · The till's pre-sign-in tile list (G-5) exposes `employeeId` and a display name only (first name plus surname initial): `role` is removed; foreign-Host reads are refused by test; the till server never reads `Cookie`
+**Date:** 2026-10-31 · **Phase:** plan review (security-architect) · **Would once have been:** a human gate (personal data before authentication)
+**Decided:** amends D-583. `GET /api/staff/tiles` → `{ tiles: { employeeId, displayName }[] }`. The list holds all active employees, with no PIN-state signal. Role is returned only after sign-in. A test proves `Host: evil.example:<port>` → 403 and `Cache-Control: no-store`. A source scan keeps `req.headers.cookie` unread and request headers unlogged in `apps/till/server`. The S-3 gate on real staff names is unchanged: this data is synthetic only.
+**Because:** name-then-PIN (D-468, approved) needs names on screen before sign-in. That exposure is the design, and it is bounded by loopback plus the Host guard (the DNS-rebinding defence, `guard.ts`). Role is not needed to sign in, and on an unattended tablet it points at the tiles worth attacking for approvals. Minimisation costs nothing here. The admin's manager tiles necessarily reveal the role, and that is accepted as inherent to that surface.
+**Alternative not taken:** keep the role (it helps targeting, nothing needs it); require a bearer for tiles (impossible: tiles come before sign-in); full names (more data than a tile needs).
+**Reversal cost:** cheap: one DTO field.
+**Confidence:** high.
+
+## D-599 · PLAN-AUTH-UNITS passes Definition of Ready with binding amendments (§8): U-A2c, U-A6, U-A7a, U-A7b and U-A7c READY-WITH-AMENDMENTS, U-A7d NOT READY (blocked, correctly); no new S-1 in U-A2c…U-A7c
+**Date:** 2026-10-31 · **Phase:** plan review (security-architect, DoR) · **Would once have been:** a human gate (plan approval)
+**Decided:** U-A2c may start now. The amendments are binding: SA-5 checks in a frozen order (bearer resolve before body and cache; session routes take no `Idempotency-Key`), and corrects U-A7b AC 9 (the same key with another token gives **409**, not a second execution: `apps/till/server/server.ts:134`). SA-6 forbids timer-driven bearer requests and automatic sign-in retries in U-A7c. SA-7 extends the U-A7a deactivation fallback to `addLine`, `clear`, `finalise` and `next`. U-A7d stays blocked on U-A4a, U-A4b, a refund/void SPEC and a **new S-1 answer** for a correction/void route on the till, which security-architect prepares when U-A7d is next.
+**Because:** checked against the code at `d800c61`, all eight of the plan's §7 claims hold. The units implement AUTH-DESIGN §8's U-A2/U-A6/U-A7 rows (approved, D-229/D-467) over the transports the human already approved (D-168 for the admin, D-421 for the till), and they keep every condition: a 127.0.0.1 literal, guard first, no CORS, in-memory data, never deployed. U-A6 and U-A7 are HTTP-facing by their approved definition, and AUTH-DESIGN §7 makes PIN-over-HTTP ride on checkout's transport answer, which is yes. So none of this is S-1, but each unit gets a security-rubric review and a verifier. The AC 9 text would have made a coder either break the cache or fail the AC. A poll that carries the bearer would refresh `lastActivityAt` through `resolveOperator` (`session.ts:365`), and the approved 60 s idle would silently never fire.
+**Alternative not taken:** NOT READY until the tech-lead rewrites the plan (costs a cycle; the fixes are precise and written in place); ask the human about U-A7d now (premature: no route or SPEC exists to put in front of them).
+**Reversal cost:** none: plan text only.
+**Confidence:** high.
 ## D-600 · Item 7 discovery verdict: VALIDATED, NARROWED — legal minimum + KR2.2 instrument; bookkeeper-export expansion out of Milestone 1
 **Date:** 2026-10-31 · **Phase:** discovery (item 7, product-manager) · **Would once have been:** a human gate
 **Decided:** Proceed to spec with option B: a register drawer session (float, blind count, variance), journalled X/Z over the provisional core, Z refused with an open order, and a manager download of the existing Z-2/Z-3 string. **Killed for M1:** bookkeeper integrations, ledger mapping, new export formats, Danish CSV headers, per-employee drawers. `.planning/day-end-reporting/DISCOVERY.md` §8.
@@ -6152,3 +6424,40 @@ It is written before the period closes (J-19).
 **Alternative not taken:** The Z auto-parks the active order (item 6's "does not refuse", read literally). It is one fewer tap, but the reporting path writes an order event.
 **Reversal cost:** cheap.
 **Confidence:** medium-high.
+## D-555 · Decision-id sub-allocations handed out by the driver in this run
+**Date:** 2026-10-31 · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (shared numbering)
+**Decided:** within the driver's D-550…D-599 (D-550) the driver handed out: D-560…D-569 solution-lead (item-4 checkpoint, used D-560…D-563); D-570…D-574 security-architect (threat model v0); D-575…D-584 tech-lead (staff PLAN-AUTH-UNITS); D-585…D-594 product-manager (item-6 discovery); D-595…D-599 security-architect (staff plan DoR review). Beyond the range: **D-600…D-649 is a new phase-artefact pool** owned by the driver; D-600…D-609 product-manager (item-7 discovery). Lane `staff`: the peer session took D-524…D-532 for U-A4a/U-A5b at c468f60; the U-A2c coder was moved from D-530…D-534 to **D-535…D-539**; staff keeps D-540…D-549. Nothing else may take D-600+ without a line here.
+**Because:** phase subagents need ids before their artefact is integrated; sub-allocating from one driver pool avoids the three-way D-517 clash (D-550) recurring.
+**Alternative not taken:** let each agent take "next free" — that is how D-517 clashed three ways.
+**Reversal cost:** none. **Confidence:** high.
+
+## D-620 · Item-4 retro: two team-definition proposals sent for the human's yes, one driver fix; nothing applied
+**Date:** 2026-10-31 · **Phase:** retro (item 4) · **Would once have been:** a human gate (scoring is not; the edits are)
+**Decided:** Scored item 4 in `.planning/checkout/RETRO.md`, indexed in `.planning/TEAM-EVAL.md`. Proposed P1 (`agents/integrator.md` step 4: planning-branch ancestry, cited-id resolution and driver-range ids) and P2 (`skills/checkpoint/SKILL.md`: KR reader committed and run on synthetic data; S-3 rounds asked over the channel), batched in one message, **not applied** (ESCALATION §5). P3 (PGlite memory leak as the next `src/core` unit) and the below-the-line items are the driver's to adopt. Collapsed "planning branch unmerged" and "ids outside one's range" into one rule, because both broke the same record on the same merges. Scored AC-12 clause 1 as unproven by the gate standard without reopening D-560.
+**Because:** each pattern recurred ≥ 2× across separate episodes, with evidence (RETRO §4). The three-proposal cap keeps the rule files from growing.
+**Alternative not taken:** a proposal for the Write-refusal pattern (3×). It is a harness rule and a driver convention fixes it. It graduates only if it recurs after that.
+**Reversal cost:** none (proposals only). **Confidence:** high on the evidence; medium on whether P2's reader-script clause is the smallest effective fix.
+
+## D-556 · U-K6's five memory-heavy test files are left to the driver's integration run (human direction)
+**Renumbered from the lane's D-439/D-440 at integration (retro item 4, D-620):** this is `origin/lane/checkout`'s D-439, which clashes with `main`'s D-439 (integrator: till-server bind test skips unscoped link-local IPv6). Text below is the lane's, verbatim; only the id changed.
+
+**Date:** 2026-10-12 · **Phase:** lane checkout · build U-K6 · **Source:** human, 2026-10-12 ("leave the heavy files to the driver")
+**Decided:** The lane does not run `tests/core/{finalise,finalise-ingress,finalise-signing-key,correction}.test.ts` or `tests/offline/replay-interleaved.test.ts` for U-K6; the queued high-cap attempt (D-435) is cancelled. U-K6 stays READY with these five named as **unproven**; the driver runs them at integration (or CI when billing returns). Their memory growth is pre-existing (main's own `finalise.test.ts` > 4 GB).
+**Because:** the human chose it over pausing other lanes; running them on a busy machine risks starving other lanes' jobs (the driver's memory incident).
+**Alternative not taken:** a quiet-machine run by the lane (needs other lanes paused).
+**Reversal cost:** Low. **Confidence:** High (human decision).
+
+## D-557 · Till UI: FINALISE_REFUSED keeps "not completed"; only RECEIPT_MISSING and ORDER_LOCKED-on-finalise show "registered" (amends D-434 (B))
+**Renumbered from the lane's D-439/D-440 at integration (retro item 4, D-620):** this is `origin/lane/checkout`'s D-440, which clashes with `main`'s D-440 (merge U-K5b with 5 browser e2e cases unproven). Text below is the lane's, verbatim; only the id changed. `main`'s D-434 (B) reads the other way; the contradiction is logged in BACKLOG B-4 for item 6/7, not resolved here.
+
+**Date:** 2026-10-12 · **Phase:** lane checkout · build U-K5b · **Source:** U-K5b coder deviation, accepted by the lane lead
+**Decided:** The till UI shows "Salget er registreret — kvittering ikke tilgængelig — tryk Næste ordre" (with the cash change carried from its own tender call) for `RECEIPT_MISSING` and for `ORDER_LOCKED` on finalise only. `FINALISE_REFUSED` keeps R-6's "not completed" copy, because it is thrown both before the commit (nothing recorded) and after it (the replay-mismatch check, D-431 (4)), and the UI cannot tell which. If the sale did commit, the next finalise attempt answers `ORDER_LOCKED`, which then shows the registered state.
+**Because:** telling a cashier an unrecorded sale is registered is worse than one extra tap; the recorded case still converges to the right screen.
+**Alternative not taken:** D-434 (B)'s literal reading (treat FINALISE_REFUSED-after-tender as registered).
+**Reversal cost:** Low (one line in Till.tsx). **Confidence:** High.
+
+## D-558 · Decision-id allocations, addendum to D-555
+**Date:** 2026-10-31 · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (shared numbering)
+**Decided:** from the driver's phase-artefact pool: D-610…D-619 product-manager (item-6 SPEC, `spec/open-tabs`); D-620…D-624 retro (item-4 RETRO, used D-620); D-625…D-634 product-manager (item-7 SPEC, `spec/day-end`); D-635…D-639 product-manager (item-6 SPEC fix pass). D-556/D-557 = `origin/lane/checkout`'s D-439/D-440 renumbered at integration. The pool now runs to D-649; the driver extends it here before handing out D-650+.
+**Because:** D-555 requires a line here before any id ≥ D-600 is used; the integrator of docs-2 flagged D-610…D-619 as unlogged.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
