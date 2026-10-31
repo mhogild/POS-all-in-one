@@ -59,7 +59,8 @@ const SIGN_IN_PATH = '/log-ind';
 const SIGN_OUT_PATH = '/log-ud';
 /** A sign-in body is two short fields; far below the 64 KiB form cap. */
 const SIGN_IN_BODY_LIMIT = 1024;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Lower-case only (N-3, D-689): ids are minted by `randomUUID`; an upper-case spelling is a 400, not a lookup miss. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** SA-2: the PIN's public shape, checked before the core so a malformed request costs no scrypt, count or throttle slot. */
 const PIN_SHAPE = /^[0-9]{4,6}$/;
 
@@ -211,6 +212,12 @@ async function handle(deps: AdminDeps, req: IncomingMessage, res: ServerResponse
  * generic 401 WITHOUT a PIN check: no scrypt, no count) -> `verifyEmployeePin` with `registerId: null` ->
  * re-read active + manager -> rotate (end any session the request's cookie names) and mint. One text for wrong,
  * unknown, non-manager and deactivated. Nothing here logs or echoes the PIN, the employee id or the token.
+ *
+ * NOT JOURNALLED, UNDER A BINDING CONDITION (PLAN-AUTH-UNITS §8 SA-4, D-596): a successful sign-in and
+ * `POST /log-ud` write no `staff.signed_in`/`signed_out` event ONLY because this admin runs on its own throwaway
+ * in-memory database, which dies with the process. Pointing the admin at a shared or persistent database (itself
+ * a new S-1 under D-168) must first journal admin sign-in/out and give register-less events a SAF-T home
+ * (`src/export/assemble.ts` NO_REGISTER), or say in writing why not. Locks caused here ARE journalled by the core.
  */
 async function handleSignIn(deps: AdminDeps, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const parsed = await readForm(req, SIGN_IN_BODY_LIMIT);

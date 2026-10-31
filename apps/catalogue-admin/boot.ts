@@ -14,6 +14,10 @@
  * is set through U-A5a's `bootstrapManagerPin` from whatever `obtainPin` hands over: `main.ts` reads it
  * from the TTY, `e2e-main.ts` passes a fixed synthetic test PIN. This module reads no PIN from the
  * environment, the command line, a file or a default. Its manager, locks and sessions are its own and die with it.
+ *
+ * SA-4 / D-596 (BINDING): admin sign-in and sign-out are NOT journalled, and that is acceptable only while this
+ * database is the throwaway in-memory one above. Any change that points the admin at a shared or persistent
+ * database is a new S-1 (D-168) and must journal admin sign-in/out first (see `server.ts` `handleSignIn`).
  */
 import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';

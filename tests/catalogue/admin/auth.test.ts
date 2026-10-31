@@ -20,6 +20,7 @@ import {
 } from '../../../apps/catalogue-admin/auth';
 import { ADMIN_DEV_EMP_ID, type AdminInstance } from '../../../apps/catalogue-admin/boot';
 import { ADMIN_CSS } from '../../../apps/catalogue-admin/admin-css';
+import { html, layout, withOperatorBar } from '../../../apps/catalogue-admin/html';
 import { ROUTES } from '../../../apps/catalogue-admin/routes';
 import { LISTEN_HOST } from '../../../apps/catalogue-admin/server';
 import {
@@ -57,13 +58,25 @@ function countingPepper(): { port: PepperPort; calls: () => number } {
 
 // AC 11: one spy for the whole file. Anything any test makes the server log lands here.
 const logs = ['log', 'info', 'warn', 'error', 'debug'].map((m) => vi.spyOn(console, m as 'log').mockImplementation(() => {}));
+/** Every token this file's sign-ins minted, for the file-level log check (N-2). */
+const MINTED: string[] = [];
 afterAll(() => {
+  // AC 11, file-wide: nothing any test made the server log holds a PIN used here or a session token.
+  const logged = JSON.stringify(logs.flatMap((s) => s.mock.calls));
+  for (const secret of [TEST_MANAGER_PIN, '604273', ...wrongPins, ...MINTED]) expect(logged, 'a secret in a log line').not.toContain(secret);
   for (const spy of logs) spy.mockRestore();
 });
 
 const wrongPins = ['111112', '222223', '333334', '444445', '555556', '666667'];
 
-const signIn = (port: number, employeeId: string, pin: string, extraHeaders: Record<string, string> = {}): Promise<RawResponse> =>
+const signIn = async (port: number, employeeId: string, pin: string, extraHeaders: Record<string, string> = {}): Promise<RawResponse> => {
+  const res = await signInRaw(port, employeeId, pin, extraHeaders);
+  const set = res.headers['set-cookie'];
+  if (set !== undefined) MINTED.push(cookiePair(set).split('=')[1]!);
+  return res;
+};
+
+const signInRaw = (port: number, employeeId: string, pin: string, extraHeaders: Record<string, string> = {}): Promise<RawResponse> =>
   send({
     port,
     method: 'POST',
@@ -234,6 +247,7 @@ describe('AC 3, 4, 5 · sign-in, one refusal text, the lock', () => {
       `employeeId=${managerUuid}&pin=${TEST_MANAGER_PIN}&extra=1`,
       `employeeId=${managerUuid}&employeeId=${managerUuid}&pin=${TEST_MANAGER_PIN}`,
       `employeeId=not-a-uuid&pin=${TEST_MANAGER_PIN}`,
+      `employeeId=${managerUuid.toUpperCase()}&pin=${TEST_MANAGER_PIN}`, // N-3: lower-case ids only
     ]) {
       expect((await raw(body)).status, body).toBe(400);
     }
@@ -443,8 +457,18 @@ describe('AC 7, 8, 9, 10, 15, 16 · session lifetime, sign-out, CSRF, PIN-not-in
   });
 });
 
+describe('N-1 · withOperatorBar', () => {
+  it('adds the operator name and "Log ud" after the banner, escaped; a page with no banner throws instead of shipping without it', () => {
+    const page = withOperatorBar(layout('T', html`<p>x</p>`), '<b>Anne</b>').toString();
+    expect(page).toContain('Logget ind som &lt;b&gt;Anne&lt;/b&gt;');
+    expect(page.indexOf('class="operator"')).toBeGreaterThan(page.indexOf('class="banner"'));
+    expect(page).toContain('action="/log-ud"');
+    expect(() => withOperatorBar(html`<main>ingen banner</main>`, 'Anne')).toThrow(/no banner/);
+  });
+});
+
 describe('AC 11, 12, 13, 14 · no secret in logs, headers everywhere, bind, main.ts', () => {
-  it('AC 11 · no PIN, token or cookie value in any log line (the whole-file spy) or Location header', async () => {
+  it('AC 11 · no PIN, token or cookie value in a body or Location header (log lines: the file-level afterAll)', async () => {
     const admin = await bootSignedIn({ signIn: false });
     try {
       const id = await managerId(admin);
@@ -460,10 +484,6 @@ describe('AC 11, 12, 13, 14 · no secret in logs, headers everywhere, bind, main
       }
       const page = await send({ port: admin.port, headers: withCookie(`${ADMIN_SESSION_COOKIE}=${token}`), anonymous: true });
       expect(page.body).not.toContain(token);
-      const logged = JSON.stringify(logs.flatMap((s) => s.mock.calls));
-      expect(logged).not.toContain(TEST_MANAGER_PIN);
-      expect(logged).not.toContain('111112');
-      expect(logged).not.toContain(token);
     } finally {
       await admin.close();
     }

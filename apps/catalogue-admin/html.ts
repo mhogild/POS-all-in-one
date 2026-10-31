@@ -103,7 +103,8 @@ export function withOperatorBar(page: SafeHtml, operatorName: string): SafeHtml 
   const text = page.toString();
   const marker = '</p>\n';
   const at = text.indexOf(marker);
-  if (at === -1) return page;
+  // Fail loudly: a silent return would ship an authenticated page with no operator name and no "Log ud".
+  if (at === -1) throw new Error('withOperatorBar: the page has no banner to attach the operator bar to');
   const bar = html`<form method="post" action="/log-ud" class="operator"><span>${T.signedInAs(operatorName)}</span> <button type="submit">${T.signOut}</button></form>
 `;
   return new SafeHtml(text.slice(0, at + marker.length) + bar.toString() + text.slice(at + marker.length));
