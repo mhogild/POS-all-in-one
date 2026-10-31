@@ -1839,6 +1839,85 @@ Version 2 is §7.7's version 1 **plus exactly two OPTIONAL keys on each line**, 
   only "Price per unit." Re-check if the advisor or the authority reads it as exclusive.
 
 
+### 7.x Day-end events: `drawer.opened`, `drawer.closed`, X and Z period reports — payload v1 (DRAFT; item 7, U-D0)
+
+> **UNNUMBERED, PENDING R-2 AT INTEGRATION.** This is a draft carried in U-D0's diff. It takes a section number and
+> a `CONTRACT_VERSION` bump only when the integrator lands it (R-2). It changes **no released section** and no
+> `CONTRACT_VERSION`. The two new event-type names are **not** in `EVENT_TYPES` and not in the `journal_event` CHECK:
+> that is U-D1 with migration `0012` (an integrator may renumber it). Source of truth until then: PLAN
+> `.planning/day-end-reporting/PLAN.md` §2.2 (P-1…P-12) over SPEC `f47919b`. Types: `src/drawer/types.ts`,
+> `src/reports/period-types.ts`; strict checks: `src/drawer/payload-checks.ts`, `src/reports/period-payload-checks.ts`.
+
+Every row: `schemaVersion` 1, `saft_event_type` = the event type verbatim, `saft_predefined_basic_id` NULL (lane saft
+chooses the pointer; item 7 writes no SAF-T `1xxxx` value), one event per transaction, written under the company counter
+row lock (D-650). Money is canonical base-10 **text** of minor units; `nr` is text compared only through U-D2's helpers.
+Every payload is checked by a strict assert before `append`: an unknown key, a missing key, or a number where text is
+required is refused. `employee_id` on the row is the operator (AUTH-DESIGN §3); it is never a payload field.
+
+**`drawer.opened` v1**
+
+| Key | Type | Meaning |
+|---|---|---|
+| `schemaVersion` | `1` | |
+| `sessionId` | UUID | the session |
+| `sessionSeq` | int >= 1 | per register, assigned under the lock; replay orders by it, never by `occurred_at` (D-659, P-2) |
+| `periodZNumber` | int >= 1 | the last `zNumber` + 1 at the open (D-659, P-2) |
+| `cashRegisterId` | text | the till's own register (D-749) |
+| `floatMinor` | minor text | opening float |
+| `denominations` | `{denominationMinor, count}[]` or `null` | optional breakdown; DKK set only |
+| `openedAfterNr` | `nr` text or `null` | the register's highest `nr` under the lock |
+| `carriedInCashLegs` | `{legEventId, saleEventId, amountMinor}[]` | cash legs of orders still open at the open; `[]` under item 4 / V1 |
+| `standardFloatMinor` | minor text or `null` | host option as read at the open; `null` = not configured (D-658, D-720) |
+| `floatDeviationMinor` | signed text or `null` | `floatMinor` - `standardFloatMinor`; `null` exactly when the standard is `null` |
+
+**`drawer.closed` v1**
+
+| Key | Type | Meaning |
+|---|---|---|
+| `schemaVersion`, `sessionId`, `cashRegisterId`, `floatMinor` | | `floatMinor` equals the open's |
+| `countedMinor`, `expectedMinor` | minor text | the confirmed count and the expected figure recomputed at the confirm |
+| `varianceMinor` | signed text | `countedMinor` - `expectedMinor` |
+| `denominations` | array or `null` | the confirmed count's breakdown |
+| `reasonCode` | closed list or `null` | `COUNT_ERROR`, `CHANGE_GIVEN`, `TENDER_MISKEYED`, `PETTY_CASH`, `OTHER`, `UNKNOWN`; `null` exactly when the variance is 0 |
+| `closedThroughNr` | `nr` text or `null` | taken at the confirm |
+| `countAttempts` | `CountAttemptV1[]`, **length >= 1, no upper bound** | submission order; the last is the confirmed one; more than 20 is lawful via the `count-stale` exit (D-748, P-1) |
+| `heldCashLegs` | `{legEventId, saleEventId, amountMinor}[]` | cash legs of orders still open at the confirm; `[]` under item 4 / V1 |
+| `xReportsInSession` | UUID[] | `report.x_generated` events whose `drawerSessionId` is this session, by `xNumber` (D-719, P-2) |
+
+`CountAttemptV1` = `{ countedMinor, denominations | null, expectedMinor, varianceMinor, throughNr | null, submittedBy }`
+(`submittedBy` = the `employee_id` of the submitting operator, D-750, P-11). `varianceMinor` always equals counted -
+expected, in each attempt and in the close.
+
+**`report.x_generated` / `report.z_generated` v1** (event types already admitted): the keys of `ReportPayloadCommonV1` in
+`src/reports/period-types.ts`, plus `zNumber` (Z, equal to `periodZNumber`) or `xNumber` and `drawerSessionId` (X; the
+session open at the X, or `null`; P-2). `provisional` is `true` and `contentVersion` 1. **An X carries no `expectedMinor`
+and no count figure for an open session** (TM-F8, D-707): in `drawerSessions[]` a session with `closeEventId` `null` has
+`countedMinor`, `expectedMinor`, `varianceMinor` all `null` and `xReportsInSession` `[]`; only a confirmed close's figures
+appear (P-12). `drawerSessions[]` holds each session whose `drawer.opened.periodZNumber` equals the report's
+`periodZNumber` (P-2). `GET /api/drawer`, if it is ever built, returns `{ open }` alone (D-755): no float, opener or sequence.
+
+**Source of each SAF-T `eventReport` element** (SPEC §8, updated for P-1/P-2; gaps G-Z1…G-Z10 stay as the SPEC names them):
+`reportID` = Z: `zNumber`; X: `periodZNumber`-`xNumber` (format is item 16's). `registerID` = `cashRegisterId`.
+`reportTotalCashSales` = `totals[].sales.inclMinor`. `reportArtGroups` = `artGroups[]`; `reportPayments` = `tenders[]`;
+`reportEmpPayments` = `empPayments[]`; `reportCashSalesVat` = `vatRates[]`. `reportOpeningChangeFloat` = `openingFloatMinor`
+(the lowest `sessionSeq` in the period; `null` = gap G-Z8). `reportOpenCashBoxNum` = `openCashBoxCount` (session opens,
+G-Z6). `reportReceiptNum` = `totals[].sales.count`. `reportReturnNum/Amnt` = `totals[].returns`.
+`reportVoidTransNum/Amnt` = `voided[]`. `reportTrainingNum/Amnt` = `training[]`. `reportGrandTotal*` = `grandTotals[]`
+(checked by `grandTotalCheck[]`). `reportReceiptProforma*`, `reportDiscount*`, `reportReceiptDelivery*` = `zeroByAbsence`.
+Counted cash and the variance have no `eventReport` element (G-Z9): they live in `drawer.closed`.
+
+**Host options (machine-only, AC-Z.54, D-709, D-722).** `requireDrawerSession` (on the checkout service's deps, U-D8) and
+`standardFloatMinor` (on the **drawer** service's deps, P-7) are set by `apps/till/server/boot.ts` side by side. No route,
+IPC, UI or CLI reads or writes either. `companyId` and `cashRegisterId` on `DrawerDeps` and `ReportServiceDeps` are the
+till's **own** register; a write method attributes against it, never against the operator's register (D-749).
+
+**Limits stated (D-653, P-4, P-5).** (1) A cash refund written as `CASH` alone can leave a structural variance of 49 øre
+or less; refund rounding is a candidate S-5 for the advisor, and item 7 builds nothing for it. (2) On the shipped till the
+database is in-memory (D-421): Z numbering, grand totals, "since the previous Z" and carried-in legs hold **within one process
+lifetime** and are proven by in-process tests only. No artefact may say "since installation". (3) The Z stays
+`provisional: true`; nothing here is statutory, and "DB-protected" is not claimed.
+
+
 ---
 
 ## 8. The `Db` port (§4.5) — frozen signature

@@ -6786,3 +6786,38 @@ It is written before the period closes (J-19).
 **Because:** D-669 is append-only and its counts are now stale; the ids are what the human's replies will quote, so every artefact that cites an ask must name the same id.
 **Alternative not taken:** leaving "TBD" until the answers arrive — a reader could not match a reply to its ask.
 **Reversal cost:** cheap (wording). **Confidence:** high.
+
+## D-775 · U-D0 file placement follows the PLAN's paths; strict checks live in their own files, not in U-D4's `events.ts`
+**Date:** 2026-10-31 · **Phase:** build (item 7, U-D0) · **Would once have been:** a human gate (where code lives)
+**Decided:** Types are `src/drawer/types.ts` and `src/reports/period-types.ts`, as the PLAN §3 names them (not a new `src/reports/day-end/` directory). The strict checks (`isDrawerOpenedV1`, `isDrawerClosedV1`, `isXReportV1`, `isZReportV1` and `assert*` twins) are `src/drawer/payload-checks.ts` and `src/reports/period-payload-checks.ts`, sharing `src/reports/strict-payload.ts`. U-D4 still owns `src/drawer/events.ts` (builders) and U-D7a2 `src/reports/report-events.ts`, and call the checks before `append`. Danish refusal strings are `src/drawer/messages.ts` and `DAY_END_REPORT_ERROR_DA` in `src/reports/day-end.ts`, marked proposed (the product manager owns the wording).
+**Because:** The brief asks for checks in U-D0, the PLAN reserves `events.ts` for U-D4's builders; a separate file avoids two units editing one file.
+**Alternative not taken:** creating `events.ts` now (a merge collision with U-D4); a new `src/reports/day-end/` directory (diverges from the frozen file list).
+**Reversal cost:** cheap (a rename). **Confidence:** high.
+
+## D-776 · The `src/reports` import boundary gains two entries: `../drawer/types` (runtime) and `../staff/session` (type-only)
+**Date:** 2026-10-31 · **Phase:** build (item 7, U-D0) · **Would once have been:** a human gate (a guard test is loosened)
+**Decided:** `tests/reports/reports-boundary.test.ts` (AC-Z.16) is an allow-list that refuses any `src/reports` import outside `./*`, `../contract/types`, `../core/money`, `../core/tax` and type-only `../db/port`. The PLAN's frozen `period-types.ts`/`day-end.ts` import the drawer types, the reason-code constant and `OperatorContext`. I added `'../drawer/types'` to `ALLOWED` and `'../staff/session'` to `TYPE_ONLY`. `src/drawer/types.ts` is a pure leaf (types and constants; its only imports are type-only). The guard's purpose (no disk, socket or process reach from `src/reports`) is unchanged: the planted-violation cases still go red.
+**Because:** The PLAN's own file list cannot pass the test as written; the PLAN missed it. The two entries cannot reach I/O.
+**Alternative not taken:** moving the shared types into `src/reports/` (breaks the PLAN's names and puts drawer constants in the reports tree); duplicating them (two copies drift).
+**Reversal cost:** cheap. **Confidence:** medium-high. U-D7a1/U-D7a2 will import the same two modules and must not add others without the same note.
+
+## D-777 · Payload check strictness choices: version-agnostic UUIDs, denomination `count >= 0` and unique, cross-field arithmetic enforced
+**Date:** 2026-10-31 · **Phase:** build (item 7, U-D0) · **Would once have been:** a human gate (a spec gap)
+**Decided:** (1) Every id (`sessionId`, `legEventId`, `saleEventId`, `xReportsInSession[]`) is checked as a UUID of any version, not v7 only: a test or a host that injects `newId` must not be refused by a check whose job is shape. (2) A `DenominationCount.count` is an integer >= 0 and each denomination appears at most once; the sum against `countedMinor` and the 50-øre rule are U-D4/U-D5's behaviour, not the type's. (3) The checks enforce arithmetic the payload already implies, because it is cheap tamper evidence: attempt and close `varianceMinor` = counted - expected; `floatDeviationMinor` = float - standard, both null or both set; the last `countAttempts` element equals the close's counted/expected/variance (D-671); `reasonCode` is null exactly when the variance is 0 (AC-Z.27); a leg id appears once per array. (4) In an X/Z, a session with `closeEventId` null must carry no counted/expected/variance and `xReportsInSession` `[]` (TM-F8, P-12). (5) `totals`, `tenders`, `vatRates`, `training`, `voided` are checked shallowly (plain objects, no `bigint`, no `undefined`); U-D7a2 deepens them.
+**Because:** (1) over-strict shape checks break fixtures for no gain; (3)/(4) make the checks catch a builder bug or a leaked figure on the first append.
+**Alternative not taken:** v7-only ids; leaving arithmetic to the builders alone.
+**Reversal cost:** cheap now; after U-D4 merges, tightening a check can reject stored events (U-D4 should keep these as they are). **Confidence:** medium-high.
+
+## D-778 · `createDrawerService`, `createReportService`, `computePeriodReport`, `isDrawerSessionOpen` and `listOpenOrders` are declared with throwing/rejecting bodies; error classes are real
+**Date:** 2026-10-31 · **Phase:** build (item 7, U-D0) · **Would once have been:** a human gate (stub shape)
+**Decided:** The PLAN's "signatures that throw" are exported functions that throw (the factories) or return a rejected promise `not implemented — U-Dn` (the async ones). `DrawerError`, `DayEndReportError` and the Danish maps are real, since later units transcribe them. Nothing is exported from `src/reports/index.ts` (it re-exports only the per-date Z), so no existing import path sees the stubs. `DrawerStateRouteBody` (`{ open }`, D-755) is declared as a type only; no route exists.
+**Because:** A frozen stub that cannot be called wrongly: a unit that forgets to replace a body fails loudly in its own tests.
+**Alternative not taken:** `declare function` (no runtime export, so the later units cannot import it until they write it, and the type test could not reference `listOpenOrders`).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-779 · Item 6 and item 7 stubs agree by structure; item 6's names win, and the type test uses a local copy until its U-T0 lands
+**Date:** 2026-10-31 · **Phase:** build (item 7, U-D0) · **Would once have been:** a human gate (cross-lane contract)
+**Decided:** Item 6's `listOpenOrders(db, { companyId, cashRegisterId })` object form, `RegisterQuery { companyId, cashRegisterId }` and `OpenOrdersRead` are what item 7 conforms to; item 7 keeps its own consumer type `OpenOrdersView` (D-655) and declares the interim `listOpenOrders` in `src/drawer/open-orders-interim.ts` with the identical signature. There was no wording conflict to resolve: the two PLANs already agree on the object form and on `legEventId`/`saleEventId`/`paymentType`/`amountMinor` per leg. `tests/drawer/contract.typecheck.ts` holds a LOCAL COPY of item 6's `OpenOrdersRead` (transcribed from `plan/open-tabs` @ 462c846) and checks it is assignable to `OpenOrdersView`, and a reader of it to `OpenOrdersReader`; replace the copy with an import when item 6's U-T0 is on `main`. D-744's `approved-not-recorded` is item 6's and is not declared here.
+**Because:** One shape, two consumers; the type test fails at typecheck if either side drifts.
+**Alternative not taken:** importing item 6's types (not on `main`); renaming item 7's view to `OpenOrdersRead` (a second declaration of one name).
+**Reversal cost:** cheap. **Confidence:** high.
