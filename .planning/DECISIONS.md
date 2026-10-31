@@ -5950,3 +5950,73 @@ the D-464 guard, `FOR UPDATE` concurrency).
 **Because:** the autonomous skill says a missing precondition is reported once and the run proceeds in the mode it has; the team never edits PROJECT.md's pre-authorisations itself.
 **Alternative not taken:** stop until the human fills it in — a stall for a section that only widens what we may do.
 **Reversal cost:** none. **Confidence:** high.
+
+## D-575 · U-A2c: the §2.2 throttle hooks inside `verifyEmployeePinAt`, holds process-wide module state, and keys on the server's own `cash_register.id`
+**Date:** 2026-10-31 · **Phase:** plan (`.planning/staff-authority/PLAN-AUTH-UNITS.md` §2) · **Would once have been:** a human gate
+**Decided:** the throttle is checked and reserved inside `verifyEmployeePinAt` — the one function `signIn`, U-A4a's `authoriseActionAt` and U-A6's admin sign-in all reach — after the register is validated and before any transaction, row lock or scrypt. State is module-private, process-wide, in memory (§2.2), with an `@internal` test reset kept out of `src/`/`apps/` by a source scan. Before a session exists the register is the till server's boot-context id; no HTTP route accepts a register id from the client.
+**Because:** hooking in `signIn` would leave manager approvals unthrottled; an injected throttle object can be forgotten by a caller, a singleton cannot; validating the register first bounds the map to real registers. Checked: `lane/staff-ua5b:src/staff/authority.ts:108` calls `verifyEmployeePinAt`.
+**Alternative not taken:** a throttle parameter on `verifyEmployeePin`/registry (bypassable by omission); state in a `WeakMap<Db,…>` (splits per handle).
+**Reversal cost:** cheap — one module and one call site. **Confidence:** high.
+
+## D-576 · U-A2c: "adds a 2 s delay" is built as a refusal with `retryAfterMs`, not a server-side sleep; every non-ok outcome counts, `throttled` and thrown attempts do not; in-flight attempts count pessimistically
+**Date:** 2026-10-31 · **Phase:** plan · **Would once have been:** a human gate (reading of an approved S-1 design)
+**Decided:** while throttled (≥ 20 non-ok attempts in 10 min on a register → 10 min, extended by further failures), an attempt sooner than 2 s after the last allowed one returns `{ ok: false, reason: 'throttled', retryAfterMs }` with no transaction or scrypt; refusals neither count nor move the 2 s mark. `rejected`, `locked` and lock-setting attempts count; a throw (D-482/D-484) does not; the count is reserved synchronously at check time and settled in `finally`.
+**Because:** AUTH-DESIGN §1.1 says a throttled attempt "is refused **before** scrypt runs", which a sleep-then-verify would contradict; a sleep also holds sockets and in-flight work (the DoS §1.1 worries about). Synchronous reservation closes the parallel-burst hole. Not counting refusals stops a spammer from locking a real user out of the register indefinitely.
+**Alternative not taken:** server-side `setTimeout` 2 s then verify (holds requests, still runs scrypt per attempt); counting only `rejected` (cheap locked-tile spam would never throttle).
+**Reversal cost:** cheap. **Confidence:** medium — numbers and the counting rule are the design's; the refusal reading is ours (gap G-4 to security-architect).
+
+## D-577 · `VerifyEmployeePinInput.registerId` becomes `string | null`; null is a per-company back-office throttle bucket and writes lock events with null register/location
+**Date:** 2026-10-31 · **Phase:** plan · **Would once have been:** a human gate
+**Decided:** U-A2c widens the type so the catalogue admin (no cash register) can verify a manager PIN through the same counters and throttle. `signIn` and `authoriseAction` still refuse a null register. Logged as design gap G-1 for security-architect.
+**Because:** AUTH-DESIGN §8 puts the admin behind manager sign-in but never says what register it signs in at. A fake `cash_register` row would leak into SAF-T master data once the admin shares a real DB. Null register/location on `staff.account_changed` already exists (`clearLock`, D-514 bootstrap events).
+**Alternative not taken:** seed a "Kontor" register in the admin DB; a separate admin-only PIN path (a second, unthrottled implementation).
+**Reversal cost:** cheap (type + one branch). **Confidence:** medium-high.
+
+## D-578 · U-A6: the admin seeds one synthetic manager whose PIN is read from the TTY (no echo) via `bootstrapManagerPin`; HttpOnly SameSite=Strict session cookie without Secure/Domain; CSRF stays on the Origin guard; admin sign-ins are not journalled
+**Date:** 2026-10-31 · **Phase:** plan · **Would once have been:** a human gate
+**Decided:** `main.ts` refuses to start without a TTY and never reads a PIN from argv/env/file; a `NODE_ENV=test`-only `e2e-main.ts` uses a fixture PIN in code. Pepper is the in-memory dev port. Cookie `pos_catalogue_admin`, 15 min sliding idle server-side, no absolute cap. A non-manager is refused before the PIN check. Server error logging becomes class-name only. Admin sign-in/out writes no `staff.signed_in/out` (gap G-2); locks caused through it are journalled.
+**Because:** the admin DB is in-memory and empty of staff, so every boot needs a host-side root of trust (§6.3). Cookies ignore ports and SameSite does not separate loopback ports, so the exact-Origin guard (D-168, D-388) is the real CSRF defence (gap G-3). `Secure` requires HTTPS semantics that plain loopback HTTP lacks. 13003/13004 are register events and the payload needs a register.
+**Alternative not taken:** a dev PIN in an env var (lands in shell history/process listings); `__Host-` cookie (needs Secure); journalling admin sign-ins (contract change + a register-less payload).
+**Reversal cost:** cheap. **Confidence:** medium-high.
+
+## D-579 · U-A7 splits into U-A7a (checkout attribution from `OperatorContext`), U-A7b (till server session routes), U-A7c (till web UI); the approval dialog becomes a blocked U-A7d
+**Date:** 2026-10-31 · **Phase:** plan · **Would once have been:** a human gate (scope)
+**Decided:** as PLAN-AUTH-UNITS §4. U-A7a edits lane checkout's `src/checkout/service.ts` (precedent D-510): `TillContext` loses `employeeId`/`empId`, every mutating method takes an `OperatorContext`, attribution only via `attributionFrom`, new `CheckoutErrorCode` `NOT_SIGNED_IN`. U-A7a merges only after U-A5b (D-516 F-1) or with an in-transaction deactivation re-check.
+**Because:** §8's one U-A7 row is > 1 500 changed lines once the service, server and UI are counted; the ≤ ~600 rule needs a split, and the service change is a contract change that the routes and UI depend on.
+**Alternative not taken:** keep the boot-time employee and resolve the operator only at the HTTP edge (the service would still accept unattributed calls — §3 says the till cannot send an employee id as a string).
+**Reversal cost:** medium (checkout service signature). **Confidence:** high.
+
+## D-580 · Till session token travels as `Authorization: Bearer` from page memory; session routes bypass the idempotency reply cache; other cached replies are fingerprinted with the token digest
+**Date:** 2026-10-31 · **Phase:** plan · **Would once have been:** a human gate
+**Decided:** as PLAN-AUTH-UNITS §4.2. A lost sign-in response retried is a second PIN attempt (gap G-7, accepted).
+**Because:** AUTH-DESIGN §3 says page memory only, no cookie; caching a sign-in reply would keep a live token in a map after sign-out; without the token in the fingerprint, operator B replaying A's key would get A's cached answer.
+**Alternative not taken:** a cookie on the till (contradicts §3); caching sign-in replies (token retention).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-581 · U-A7d (manager-approval dialog write path) needs U-A4a and U-A4b on `main`, a new S-1 answer for a correction/void route on the till, and a refund/void flow SPEC; until then U-A7 ships sign-in, tiles, switch and timeout only
+**Date:** 2026-10-31 · **Phase:** plan · **Would once have been:** a human gate
+**Decided:** no dialog, route or service method for corrections in `apps/till` until all four hold; U-A7b pins the absence in its route-table test. The S-1 question is prepared by security-architect when U-A7d is next — not asked now.
+**Because:** D-107 (no caller may reach `recordCorrection` before the grant gate); D-509 puts the combined-request path in U-A4b, not U-A4a; D-421's yes explicitly excludes correction/refund/void routes and AUTH-DESIGN §7 requires "a route's own exposure is approved"; no SPEC defines which receipt/lines/tender a refund takes.
+**Alternative not taken:** build the dialog against U-A4a alone (no safe service path; a retry after restart would need a second approval, D-509).
+**Reversal cost:** none. **Confidence:** high.
+
+## D-582 · D-499 (h) retires at U-A2c's merge — when its ordering, burst and unknown-register tests are green on the integrated head and the same diff rewrites the "NOT HERE" comments and CONTRACT lines 375/459
+**Date:** 2026-10-31 · **Phase:** plan · **Would once have been:** a human gate
+**Decided:** the comments at `src/staff/pin-attempts.ts:27`, `session.ts:33`, `index.ts:72`, `pin.ts:36,440` are rewritten (not deleted) to point at `register-throttle.ts` and to "exposure only through a reviewed route unit meeting PLAN-AUTH-UNITS §5". Exposure then is permitted only to U-A6/U-A7b (or later units) under §5. D-107, `clearLock`, the employee setters and the bootstrap cores stay unexposed.
+**Because:** a gate retired by "the code exists" without a named test is the asserted-but-false gate the DoR warns about.
+**Alternative not taken:** retire (h) only when the first route merges (would leave the throttle merged but the gate text stale).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-583 · The till's pre-sign-in tile list (`GET /api/staff/tiles`) exposes active employees' first name, surname initial, role and uuid — no `empId`, no "has a PIN" flag
+**Date:** 2026-10-31 · **Phase:** plan · **Would once have been:** a human gate
+**Decided:** as PLAN-AUTH-UNITS §4.2; logged as gap G-5 for security-architect. Only synthetic data exists until the S-3 personal-data check.
+**Because:** name-then-PIN (D-468) needs tiles before anyone is signed in; loopback-only bounds who can read it; the "has a PIN" bit is the D-499 (d) residual and need not be handed out for free.
+**Alternative not taken:** full names (more personal data than a tile needs); a PIN-first screen (rejected by the approved design).
+**Reversal cost:** cheap. **Confidence:** medium-high.
+
+## D-584 · Sequencing of the HTTP-auth units: U-A2c alone first; then U-A6 ∥ U-A7a (≤ 2 test-running units, D-551); then U-A7b; then U-A7c; no migration in any of them
+**Date:** 2026-10-31 · **Phase:** plan · **Would once have been:** a human gate
+**Decided:** as PLAN-AUTH-UNITS §1. Contract changes in U-A2c and U-A7a are written UNNUMBERED, PENDING R-2. U-A7b lands `apps/till/shared/api.ts` DTOs as its first commit. Each unit: security-rubric review, verifier (real-browser for U-A6 and U-A7c, D-388), local gate (PG17-unproven, D-224).
+**Because:** U-A2c retires the gate every other unit needs; U-A6 and U-A7a share no files; the till units are a strict chain.
+**Alternative not taken:** U-A6 before U-A2c with its own throttle (a second implementation).
+**Reversal cost:** none. **Confidence:** high.
