@@ -26,10 +26,10 @@ Trigger: S-1 (permission model: which till actions need a manager approval, AUTH
 
 What we want to do. Any signed-in employee may open the drawer, count it at close, accept a difference with a reason from a fixed list, and run the Z. No manager PIN. The record names who opened, who counted, every count they typed (re-counts too), the difference and the reason. The Z shows all of it.
 
-Why. The theft that matters at close is a closer pocketing cash. A manager gate does not catch that. A closer who wants 200 kr makes the count match, and a close with no difference needs no approval under any option. What a gate does catch is an honest difference. So it mostly stops the closer on a staff-only evening from closing at all. In a small cafe the likely result is that closers get told the manager PIN, and that same PIN approves refunds. A shared manager PIN is worse than no gate.
+Why. The theft that matters at close is a closer pocketing cash. A manager gate does not catch that. A closer who wants 200 kr makes the count match, and a close with no difference needs no approval under any option. Under B a manager also approves every Z, but a Z with no difference gives them nothing to question. What a gate does catch is an honest difference. So it mostly stops the closer on a staff-only evening from closing at all. In a small cafe the likely result is that closers get told the manager PIN, and that same PIN will also approve refunds once refunds reach the till (planned, not built). A shared manager PIN is worse than no gate.
 We also found two holes that no option closes, so we add two cheap records. (1) An X-report shows cash takings, so a closer can work out the expected amount before counting. The close record will list every X run during that drawer session. (2) An opener who declares less float than they put in can take the surplus at close. The Z will flag any float that differs from the cafe's standard float.
 
-What we are NOT doing. Not deciding the till routes (separate message). Not changing who may refund (manager only, U-A4). No free-text reason. No real cafe closes a day on this before the advisor answers (the Z stays marked provisional).
+What we are NOT doing. Not deciding the till routes (separate message). Not changing who may refund (manager only, as in the design you approved; not built yet). No free-text reason. No real cafe closes a day on this before the advisor answers (the Z stays marked provisional).
 
 If this is wrong. A closer can explain away a shortage with a plausible reason ("Forkert byttepenge givet"), and no second person agrees to it at the time. The owner sees it next morning, with the closer's name, every count attempt and the reason, but nobody stopped it.
 
@@ -52,14 +52,15 @@ Reply: A / B / C
 | # | Actor | Move | Gain | Caught by GA (A) | Caught by GB (B) |
 |---|---|---|---|---|---|
 | T7-1 | A1 closer | Pockets cash during the day, closes with a shortage and the reason `CHANGE_GIVEN` / `COUNT_ERROR` | The cash; the reason makes it look innocent | Journal: closer, all count attempts, the reason. Owner review, after the fact | A manager must agree at the time. A lone manager self-approves (flagged, D-474). A staff closer cannot close |
-| T7-2 | A1 closer | Takes an **overage** (from a change error in the café's favour): counts, sees expected, re-counts to the expected figure and pockets the rest | The overage | `countAttempts[]` (D-671) shows the first count and the re-count | **Not caught at all**: the confirmed variance is 0, so no grant is asked |
-| T7-3 | A1 closer | **Blind-count bypass**: runs an X shortly before close (X carries cash tender totals and the session's float, AC-Z.37), or submits a throwaway first count (e.g. 0) to read the expected figure | Knows the target, so T7-2 leaves no first-count trace | Only with the proposed record: X event ids in `drawer.closed`. The throwaway count is in `countAttempts[]` | Not caught (variance 0) |
-| T7-4 | A1 opener (= closer) | **Under-declares the float**: drawer holds 1 200, declares 1 000, takes the 200 surplus before the blind count | 200 kr, variance 0 | **Not caught by the SPEC as written.** Proposed: flag `floatMinor ≠` the café's standard float on the Z | Not caught (GB does not gate open, and the close has variance 0) |
+| T7-2 | A1 closer | Takes an **overage** (from a change error in the café's favour): counts, sees expected, re-counts to the expected figure and pockets the rest | The overage | `countAttempts[]` (D-671) shows the first count and the re-count | Not caught: no variance grant; the Z grant is asked but shows nothing |
+| T7-3 | A1 closer | **Blind-count bypass**: runs an X shortly before close (X carries cash tender totals and the session's float, AC-Z.37), or submits a throwaway first count (e.g. 0) to read the expected figure | Knows the target, so T7-2 leaves no first-count trace | Only with the proposed record: X event ids in `drawer.closed`. The throwaway count is in `countAttempts[]` | Not caught: no variance grant; the Z grant is asked but shows nothing |
+| T7-4 | A1 opener (= closer) | **Under-declares the float**: drawer holds 1 200, declares 1 000, takes the 200 surplus before the blind count | 200 kr, variance 0 | **Not caught by the SPEC as written.** Proposed: flag `floatMinor ≠` the café's standard float on the Z | Not caught: no variance grant (GB does not gate open); the Z grant is asked but shows nothing |
 | T7-5 | A1 | Runs a Z mid-shift to confuse the owner | Nothing real: a Z needs a closed drawer (AC-Z.32), cannot remove takings, and the next Z covers the rest (AC-Z.34) | Journal, Z numbering (AC-Z.40) | A manager gate prevents the confusion |
 | T7-6 | A2 manager | Approves their own shortage | The cash | Same as T7-1 | `selfApproved: true`, which is the same detection as GA |
 
 **Read-out.** GB gates only T7-1 and T7-5. The theft paths that leave **no** variance (T7-2, T7-3, T7-4) are untouched
-by any grant, because the grant triggers on a non-zero confirmed variance. GB's cost is structural: in the target café
+by any grant, because the variance grant triggers only on a non-zero confirmed variance, and the Z grant, which fires on
+every Z, carries no signal about a skim that left no difference. GB's cost is structural: in the target café
 (one barista closing at 17:30), a staff closer cannot finish the day, and the manager PIN gets shared. A shared
 manager PIN also approves `correction.partial_refund` once U-A7d exists, which is the bigger money-out path
 (THREAT-MODEL AC-8, AC-10). Option C has the same shape and teaches "stay under the limit".
@@ -83,6 +84,8 @@ deletion is detected (AC-Z.40). A1, who has only the till screen, cannot.
 
 **What changes in THREAT-MODEL.md:** proposed abuse cases AC-21…AC-24 and proposed residual R-10 (appended, pending).
 
+**Review:** coordinator review 2026-10-31 (`review-s1-asks.md`): **FIX** (F-1 refunds not yet built, F-2 option B gates every Z); both applied 2026-10-31.
+
 **Reversal.** A → B or C: add two `AuthorityAction` values and a bind shape, then wire the reserved `grant` parameter
 (SPEC §6.7 build rule). About one unit after U-A4 is on `main`. B → A: remove a check. Both cheap.
 
@@ -92,13 +95,13 @@ deletion is detected (AC-Z.40). A1, who has only the till screen, cannot.
 
 ```text
 [POS-all-in-one/day-end] APPROVAL NEEDED - may the till's local server get routes to open and close the drawer, run X and Z, and let a manager download the day summary?
-Trigger: S-1 (widens the till server's approved surface. D-421 approved its 9 sale routes and made any widening a new question. These routes write the day-end record the law requires).
+Trigger: S-1 (widens the till server's approved surface. D-421 approved its sale routes (9 today) and made any widening a new question. These routes write the day-end record the law requires).
 
 What we want to do. Once till sign-in (U-A7b) is on main, add to the till's local server:
 - write: open the drawer (float), submit a count, confirm the close (reason), run an X, run a Z;
 - read: drawer open or closed (never the expected amount), and a stored X or Z;
 - read, managers only: download the day or date-range bookkeeper summary (the existing file, no new content).
-Every route keeps the D-421 conditions: 127.0.0.1 only, origin check, strict headers, never deployed or tunnelled, in-memory database. Every route needs a signed-in operator. The server takes the employee, register, expected amount and period from its own state, never from the request.
+Every route keeps the D-421 conditions: 127.0.0.1 only, origin check, strict headers, never deployed or tunnelled, in-memory database, throwaway dev signing key. Every route needs a signed-in operator. The server takes the employee, register, expected amount and period from its own state, never from the request.
 
 Why. Without routes, day-end exists only in tests. Nobody can close a day on the till screen, so Milestone 1's "the day closes true" cannot be shown. We put the download on the till, not the catalogue admin. The admin has its own separate in-memory database with no sales in it, and letting it read the till's database would be a bigger change that needs its own approval.
 
@@ -163,6 +166,8 @@ boot. That is acceptable for dev, but it means no persistent statutory record ex
 **What changes in THREAT-MODEL.md:** TB-1's crossing list (proposed) and abuse case AC-25 (proposed).
 **INVENTORY.md:** planned route rows, the `requireDrawerSession` / standard-float host settings, and the download route.
 
+**Review:** coordinator review 2026-10-31 (`review-s1-asks.md`): **SEND**; nits ("sale routes (9 today)", throwaway dev signing key in the D-421 conditions) applied 2026-10-31.
+
 ---
 
 ## Measured length (characters inside each message block)
@@ -171,5 +176,5 @@ Measured with `awk` over this file at commit time; recorded in D-669. Both are u
 
 | Message | Characters |
 |---|---|
-| 7-B (grant) | 3 282 |
-| 7-A (routes) | 2 916 |
+| 7-B (grant) | 3 480 (after review fixes; 3 282 at first commit, as in D-669) |
+| 7-A (routes) | 2 951 (after review nits; 2 916 at first commit) |

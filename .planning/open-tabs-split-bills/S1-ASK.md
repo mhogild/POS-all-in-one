@@ -31,9 +31,9 @@ What we want to do. Item 6 lets an order stay open, be parked on a number and be
 - A manager PIN, typed on the till for that one change, to lower the value of a line that a colleague rang, or that was rung before the order was last parked. "Lower" means fewer items, a cheaper option or variant, or removing the line.
 - The same PIN to clear an order ("Ryd ordre") that holds such a line.
 - Your own lines, rung since you last picked the order up, you fix without a PIN.
-Yes also covers the till routes for this (park, resume, split, payments, and the change-with-manager-PIN route) on the same 127.0.0.1 server you approved, after till sign-in is on main.
+Any answer A–D also approves the till routes for this (park, resume, split, payments, and under A–C the change-with-manager-PIN route) on the same 127.0.0.1 server you approved, after till sign-in is on main. The manager PIN goes through the same lockout and per-register throttle as sign-in.
 
-Why. The classic till theft on a tab is removing a colleague's served item and keeping the cash. Gating by "who rang it, and was it parked" stops that, and a barista can still fix their own mistap without a manager. We dropped the first draft rule ("rung in your current sign-in"). Sign-ins end after 60 s idle, so a barista waiting for a guest to find their card would need a manager to fix their own line, and that pushes managers to share their PIN. We also close a gap in the draft: swapping a colleague's latte for a cheaper option was not gated.
+Why. The classic till theft on a tab is removing a colleague's served item and keeping the cash. Gating by "who rang it, and was it parked" stops that, and a barista can still fix their own mistap without a manager. We dropped the first draft rule ("rung in your current sign-in"). Sign-ins end after 60 s idle by default (each cafe can set 15–300 s), so a barista waiting for a guest to find their card would need a manager to fix their own line, and that pushes managers to share their PIN. We also close a gap in the draft: swapping a colleague's latte for a cheaper option was not gated.
 
 What we are NOT doing. No refunds, voids or corrections of a paid sale (D-107 stands). No discounts. No exit for an order where one guest paid and the other walked out (separate message). No network or stored database.
 
@@ -97,6 +97,8 @@ D-615 both recommended gating only foreign lines.
 **Residual the human accepts with A.** R-9 (own-line removal before park is detection-only), plus the existing R-6
 (self-approval) and R-1 (PGlite detection only).
 
+**Review:** coordinator review 2026-10-31 (`review-s1-asks.md`): **FIX** (F-3 routes approved under every answer A–D, PIN route throttled; nit: idle is a 15–300 s company setting); applied 2026-10-31.
+
 **What changes in THREAT-MODEL.md:** proposed AC-16…AC-18 and AC-20, proposed R-9, TB-1 crossings (proposed).
 **INVENTORY.md:** planned `AuthorityAction` `order.line_void` and the open-order route rows.
 
@@ -108,7 +110,7 @@ D-615 both recommended gating only foreign lines.
 [POS-all-in-one/open-tabs] APPROVAL NEEDED - what happens to an order where one guest paid their part and the other walked out?
 Trigger: S-1 (a new manager-approved action that ends an order with money already taken. One option moves money out of the drawer with no refund record).
 
-What we want to do. When part of an order is paid and the rest will never be, a manager can close it "with the rest unpaid". The manager types their PIN for that order. The sale is finished with the payments already taken, and the unpaid amount is recorded on the sale as unpaid, with the manager's name. It shows on every Z as its own "unpaid" total. No money leaves the drawer, and the served items stay on the record.
+What we want to do. When part of an order is paid and the rest will never be, a manager can close it "with the rest unpaid". The manager types their PIN for that order. The sale is finished with the payments already taken, and the unpaid amount is recorded on the sale as unpaid, with the manager's name. It shows on every Z as its own "unpaid" total (an addition to the day-end report). No money leaves the drawer, and the served items stay on the record.
 
 Why. Once a payment is taken, the plan freezes the order: nobody can remove items or clear it. That is right. But a walked-out guest then leaves the order open forever, and if the day-end refuses a Z while orders are open, that register cannot close its day. So an exit must exist; the question is its shape.
 The risky shape is "reverse the payment" (give the money back). In this exact case the guest is gone, so a cash reversal leaves the cash in the drawer while the till says it was handed back. The closer can take it, and the count still matches.
@@ -170,6 +172,8 @@ long-lived open orders (item 7 SPEC §6.6 hand-off). This is the driver's to car
 an unrecorded payment into an approved "unpaid" remainder (T6-11). It is detection only, through the Z's unpaid
 totals.
 
+**Review:** coordinator review 2026-10-31 (`review-s1-asks.md`): **SEND**; nit ("unpaid" Z total marked as an addition to the day-end report) applied 2026-10-31.
+
 **What changes in THREAT-MODEL.md:** proposed AC-19, proposed R-11. **INVENTORY.md:** planned `AuthorityAction`
 `order.close_unpaid`.
 
@@ -181,5 +185,5 @@ Measured with `awk` at commit time; recorded in D-669. Both are under 4 000.
 
 | Message | Characters |
 |---|---|
-| 6-A | 3 267 |
-| 6-B | 2 972 |
+| 6-A | 3 414 (after review fixes; 3 267 at first commit, as in D-669) |
+| 6-B | 3 008 (after review nit; 2 972 at first commit) |
