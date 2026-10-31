@@ -6692,6 +6692,117 @@ It is written before the period closes (J-19).
 **Date:** 2026-10-31 · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (shared numbering)
 **Decided:** D-670…D-674 product-manager (item-7 SPEC fix pass; D-670…D-673 used); D-675…D-684 tech-lead (item-6 PLAN, with D-646…D-649); D-685…D-689 coder U-A6; D-690…D-694 coder U-A7a; D-695…D-699 reserved for the item-7 PLAN overflow. D-662 and D-664 stay with the docs-4 integrator (§7.15 erratum; RESUME-block supersession).
 **Because:** D-555 requires a line before any id in the pool is used; the U-A2c integrator flagged D-670…D-674 as unallocated.
+**Decided:** within the driver's D-550…D-599 (D-550) the driver handed out: D-560…D-569 solution-lead (item-4 checkpoint, used D-560…D-563); D-570…D-574 security-architect (threat model v0); D-575…D-584 tech-lead (staff PLAN-AUTH-UNITS); D-585…D-594 product-manager (item-6 discovery); D-595…D-599 security-architect (staff plan DoR review). Beyond the range: **D-600…D-649 is a new phase-artefact pool** owned by the driver; D-600…D-609 product-manager (item-7 discovery). Lane `staff`: the peer session took D-524…D-532 for U-A4a/U-A5b at c468f60; the U-A2c coder was moved from D-530…D-534 to **D-535…D-539**; staff keeps D-540…D-549. Nothing else may take D-600+ without a line here.
+**Because:** phase subagents need ids before their artefact is integrated; sub-allocating from one driver pool avoids the three-way D-517 clash (D-550) recurring.
+**Alternative not taken:** let each agent take "next free" — that is how D-517 clashed three ways.
+**Reversal cost:** none. **Confidence:** high.
+
+## D-620 · Item-4 retro: two team-definition proposals sent for the human's yes, one driver fix; nothing applied
+**Date:** 2026-10-31 · **Phase:** retro (item 4) · **Would once have been:** a human gate (scoring is not; the edits are)
+**Decided:** Scored item 4 in `.planning/checkout/RETRO.md`, indexed in `.planning/TEAM-EVAL.md`. Proposed P1 (`agents/integrator.md` step 4: planning-branch ancestry, cited-id resolution and driver-range ids) and P2 (`skills/checkpoint/SKILL.md`: KR reader committed and run on synthetic data; S-3 rounds asked over the channel), batched in one message, **not applied** (ESCALATION §5). P3 (PGlite memory leak as the next `src/core` unit) and the below-the-line items are the driver's to adopt. Collapsed "planning branch unmerged" and "ids outside one's range" into one rule, because both broke the same record on the same merges. Scored AC-12 clause 1 as unproven by the gate standard without reopening D-560.
+**Because:** each pattern recurred ≥ 2× across separate episodes, with evidence (RETRO §4). The three-proposal cap keeps the rule files from growing.
+**Alternative not taken:** a proposal for the Write-refusal pattern (3×). It is a harness rule and a driver convention fixes it. It graduates only if it recurs after that.
+**Reversal cost:** none (proposals only). **Confidence:** high on the evidence; medium on whether P2's reader-script clause is the smallest effective fix.
+
+## D-556 · U-K6's five memory-heavy test files are left to the driver's integration run (human direction)
+**Renumbered from the lane's D-439/D-440 at integration (retro item 4, D-620):** this is `origin/lane/checkout`'s D-439, which clashes with `main`'s D-439 (integrator: till-server bind test skips unscoped link-local IPv6). Text below is the lane's, verbatim; only the id changed.
+
+**Date:** 2026-10-12 · **Phase:** lane checkout · build U-K6 · **Source:** human, 2026-10-12 ("leave the heavy files to the driver")
+**Decided:** The lane does not run `tests/core/{finalise,finalise-ingress,finalise-signing-key,correction}.test.ts` or `tests/offline/replay-interleaved.test.ts` for U-K6; the queued high-cap attempt (D-435) is cancelled. U-K6 stays READY with these five named as **unproven**; the driver runs them at integration (or CI when billing returns). Their memory growth is pre-existing (main's own `finalise.test.ts` > 4 GB).
+**Because:** the human chose it over pausing other lanes; running them on a busy machine risks starving other lanes' jobs (the driver's memory incident).
+**Alternative not taken:** a quiet-machine run by the lane (needs other lanes paused).
+**Reversal cost:** Low. **Confidence:** High (human decision).
+
+## D-557 · Till UI: FINALISE_REFUSED keeps "not completed"; only RECEIPT_MISSING and ORDER_LOCKED-on-finalise show "registered" (amends D-434 (B))
+**Renumbered from the lane's D-439/D-440 at integration (retro item 4, D-620):** this is `origin/lane/checkout`'s D-440, which clashes with `main`'s D-440 (merge U-K5b with 5 browser e2e cases unproven). Text below is the lane's, verbatim; only the id changed. `main`'s D-434 (B) reads the other way; the contradiction is logged in BACKLOG B-4 for item 6/7, not resolved here.
+
+**Date:** 2026-10-12 · **Phase:** lane checkout · build U-K5b · **Source:** U-K5b coder deviation, accepted by the lane lead
+**Decided:** The till UI shows "Salget er registreret — kvittering ikke tilgængelig — tryk Næste ordre" (with the cash change carried from its own tender call) for `RECEIPT_MISSING` and for `ORDER_LOCKED` on finalise only. `FINALISE_REFUSED` keeps R-6's "not completed" copy, because it is thrown both before the commit (nothing recorded) and after it (the replay-mismatch check, D-431 (4)), and the UI cannot tell which. If the sale did commit, the next finalise attempt answers `ORDER_LOCKED`, which then shows the registered state.
+**Because:** telling a cashier an unrecorded sale is registered is worse than one extra tap; the recorded case still converges to the right screen.
+**Alternative not taken:** D-434 (B)'s literal reading (treat FINALISE_REFUSED-after-tender as registered).
+**Reversal cost:** Low (one line in Till.tsx). **Confidence:** High.
+
+## D-558 · Decision-id allocations, addendum to D-555
+**Date:** 2026-10-31 · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (shared numbering)
+**Decided:** from the driver's phase-artefact pool: D-610…D-619 product-manager (item-6 SPEC, `spec/open-tabs`); D-620…D-624 retro (item-4 RETRO, used D-620); D-625…D-634 product-manager (item-7 SPEC, `spec/day-end`); D-635…D-639 product-manager (item-6 SPEC fix pass). D-556/D-557 = `origin/lane/checkout`'s D-439/D-440 renumbered at integration. The pool now runs to D-649; the driver extends it here before handing out D-650+.
+**Because:** D-555 requires a line here before any id ≥ D-600 is used; the integrator of docs-2 flagged D-610…D-619 as unlogged.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-650 · Item 7: X/Z and drawer writes serialise on the company counter row lock; state pairs on `sessionId`; last Z by `zNumber`
+**Date:** 2026-10-31 · **Phase:** research (item 7) · **Would once have been:** a human gate (architecture, expensive to reverse)
+**Decided:** `openDrawer`, `confirmClose`, `generateX` and `generateZ` each run in one READ COMMITTED write transaction that first takes `consecutive_number_counter` `FOR UPDATE` via a new no-increment `lockCompanyCounter(tx, companyId)` in `src/numbering/` (with the allocator's lazy `ON CONFLICT DO NOTHING` insert), then reads drawer state, the last Z and the register's highest `nr` (`ORDER_BY_NR`, never `nr::bigint`), computes, appends and commits. Drawer state is "a `drawer.opened` whose `sessionId` has no `drawer.closed`", never "the latest event by `occurred_at`". The previous Z is the one with the highest `zNumber`. Spike R-1 proves it, PG leg only for the race (RESEARCH §2).
+**Because:** finalisation and correction already serialise per CVR on that row and commit in `nr` order (`counter-allocator.ts`, `finalise.ts:38`), so holding it makes `throughNr` and the figures agree with no new mechanism. Advisory locks are banned by the allocator's portability rule. `journal_event` has no sequence and orders by a client clock (RESEARCH F13).
+**Alternative not taken:** an in-process per-register mutex (enough for one till, wrong on a server); a REPEATABLE READ snapshot without the lock (can miss an allocated-but-uncommitted `nr`); a per-register lock row (does not serialise against finalisations, which never take it).
+**Reversal cost:** low before a server exists (one helper, four call sites). **Confidence:** high on the mechanism; the PG17 proof is pending (D-224).
+
+## D-651 · `requireDrawerSession` is a checkout-service dependency set at till boot, default `false`, no migration
+**Date:** 2026-10-31 · **Phase:** research (item 7) · **Would once have been:** a human gate (schema/config choice on a shipped path)
+**Decided:** AC-Z.31's setting is a field on the checkout service's deps, set by `apps/till/server/boot.ts`, default `false`. One service serves one register (`service.ts:5`), so it is per register by construction. The cash-tender check runs in the service before `finaliseSale`. The till runs drawer operations through the same `serial()` queue as the order, so one till cannot race a check against a close. A future server's residual race shows as `cashOutsideSessionsMinor`.
+**Because:** no settings table exists (RESEARCH F27). The till DB is in-memory and rebuilt at every boot (D-421), so a `cash_register` column would persist nothing, and it would still add a migration to the 14 → 16 → 22 sequence. The SPEC states the same preference.
+**Alternative not taken:** a `cash_register.require_drawer_session boolean` column (no grant block is needed, since UPDATE is table-level, but it costs a migration for no persistence). A check inside `finaliseSale`'s locked transaction (race-free, but it edits `finalise.ts`, a memory-heavy file, and core knows nothing of tenders' kinds).
+**Reversal cost:** low. A column can replace the dep when a stored or server DB exists. **Confidence:** high.
+
+## D-652 · Item-4 interim open-orders read: "latest `sale.started` on the register, with a line, unsettled, not discontinued"; no startup sweep, no exclusion
+**Date:** 2026-10-31 · **Phase:** research (item 7) · **Would once have been:** a human gate (spec ambiguity, R-4)
+**Decided:** item 7 ships `listOpenOrders(db, { companyId, cashRegisterId })` in **item 6's object shape** (not the SPEC's positional form). Under item 4 its body counts at most one order: the register's most recent `sale.started` (UUID v7 `saleEventId` order) that has a `sale.line_added`, no `sale.discontinued` and no `journal_transaction.id = saleEventId`. Older unsettled orders are abandoned by construction. The read writes nothing. Residuals stated and tested in R-4: an orphan blocks after a service-instance restart over the same driver until the next order's first line (test-only: production's DB dies with the process, D-421). An order whose lines were all removed still blocks (D-406), and the closer clears it, which writes `sale.discontinued` with the operator.
+**Because:** a startup sweep writes `sale.discontinued` with no operator (an F-7 gap, or a system employee) and pollutes item 6's re-ring denominator (spec reviewer's note). Exclusion by "orders the running service holds" breaks the DB-level signature item 6 needs. The ghost the SPEC fears cannot occur on the shipped till (RESEARCH F31).
+**Amended 2026-10-31 (research review L-1):** this departs from the SPEC's R-4 wording (`5ff1590` :606-611, "no ghost order may block a Z", sweep or exclude), and leaves the two residual blocking cases above. **PLAN amends the SPEC's R-4/AC-Z.46 text to this rule and its two residuals before build** (the same move as item 6's D-640).
+**Alternative not taken:** the sweep; exclusion via a service handle; journalling a boot marker.
+**Reversal cost:** none (item 6 replaces the body). **Confidence:** high.
+
+## D-653 · R-3: cash refunds can be any øre; AC-Z.25 stands; refund rounding goes to the refund SPEC and the advisor list. Cash taken outside a session but finalised inside one: limit stated, not counted
+**Date:** 2026-10-31 · **Phase:** research (item 7) · **Would once have been:** a human gate (spec ambiguity with a compliance edge)
+**Decided:** (1) AC-Z.25 is unchanged. A cash refund written as `CASH` only can leave a structural variance of 49 øre or less. Written as `CASH` (rounded) plus `CASH_ROUNDING` (the remainder), it reaches 0 with no formula change. Only in-process `recordCorrection` can write a refund today (D-107), so item 7 builds nothing for it. The refund surface's SPEC (after U-A4) decides the leg shape. Whether, and in which direction, a cash refund must round is added to the advisor list as a **candidate S-5**, unanswered. (2) Reviewer note 2: under item 4, tender and finalise are one call, so the case cannot occur. Under item 6 with `requireDrawerSession` off, a leg taken outside a session and finalised inside one is counted in the finalising session and never in `cashOutsideSessionsMinor`. With it on, AC-Z.31 covers `sale.tender_taken` and the case cannot occur. CONTRACT's §7.x states this limit, and PLAN carries it to item 6.
+**Because:** `correction.ts:36-40,162,570-589` takes caller-supplied amounts and free refund tenders, with no rounding (RESEARCH F24). Counting outside-session legs needs leg-to-session placement, which only V2's snapshots provide, and the setting removes the case.
+**Alternative not taken:** rounding refunds inside core now (it decides a legal question and edits a memory-heavy file); extending `cashOutsideSessionsMinor` to legs (it needs item 6's data).
+**Reversal cost:** low. **Confidence:** medium (the refund-rounding direction is the advisor's).
+
+## D-654 · Period figures come from an extracted query layer; the per-date core is unchanged; no projection cross-check for periods; G-Z5 left as a named gap
+**Date:** 2026-10-31 · **Phase:** research (item 7) · **Would once have been:** a human gate (architecture)
+**Decided:** `src/reports/z-report.ts`'s five queries move into a layer that takes a `Db` (so it can run inside D-650's locked transaction) and a predicate: a business date, or an `nr` range under `ORDER_BY_NR`. `computeZReportCore` keeps its signature, root-driver rule, REPEATABLE READ snapshot and projection cross-check (AC-Z.1…19 unchanged). The period variant adds `sellers[]`, `empPayments[]` and `artGroups[]`, and does **not** cross-check per-date projections. Its tripwires are AC-Z.38's `grandTotalCheck` and AC-Z.53's whole-day equality test. Correction lines keep a NULL `art_group_id` (`inheritLine` drops it, `correction.ts:767-799`), so every return sits in G-Z5's null bucket. Copying it is offered to BACKLOG, not built here.
+**Because:** `computeZReportCore` refuses a caller's transaction (ZA-5, `z-report.ts:200-206`), and the projections are keyed by date, so a `nr`-bounded period has nothing to compare with. "Extend, not fork" (SPEC §4.1) means shared queries, not a wrapper. Touching `correction.ts` drags in the heavy test files (B-4).
+**Amended 2026-10-31 (research review L-2):** `ORDER_BY_NR` (`repository.ts:472`) is only an `ORDER BY` string. PLAN builds an `nr` range-predicate helper beside it, comparing `(char_length(nr), nr COLLATE "C")` as a tuple, and tests it with an `nr` longer than 19 digits, so no plain text `<` or `::bigint` cast is ever written.
+**Alternative not taken:** calling the core per `trans_date` and summing (wrong at period edges inside a day); a per-period projection table (a new table, grants and a matrix row for a cache); fixing `inheritLine` in this item.
+**Reversal cost:** medium (a refactor of `z-report.ts`, covered by its existing tests). **Confidence:** high.
+## D-535 · U-A2c: the throttle is module-private process state hooked inside `verifyEmployeePinAt`
+**Date:** 2026-10-31 · **Phase:** build (coder, lane/staff-ua2c) · **Would once have been:** a human gate (S-1 implementation detail)
+**Decided:** `src/staff/register-throttle.ts` holds a module-level `Map` keyed `companyId:(registerId ?? 'back-office')` lower-cased, with the SA-1 reserve/settle machine verbatim; only `pin-attempts.ts` imports the functions, the barrel exports the four `REGISTER_THROTTLE_*` constants only, and a source-scan test keeps the test-only reset (and the size probe) out of `src/` and `apps/`.
+**Because:** PLAN-AUTH-UNITS §2.1 and §8 SA-1 (implementing the human-approved AUTH-DESIGN §2.2, so not a new S-1). D-499 (h) is NOT retired by this commit: it retires when ACs 3, 5 and 9 are green on the integrated head.
+**Alternative not taken:** a throttle object passed by callers (forgettable).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-536 · U-A2c: `registerId: null` is the back-office bucket; lock events then carry null register and location
+**Date:** 2026-10-31 · **Phase:** build · **Would once have been:** a human gate
+**Decided:** a null register is accepted by `verifyEmployeePin(At)` only (not `signIn`, which still throws `invalid-input`), after `SELECT 1 FROM company`; the `locked` event is written with `locationId`/`cashRegisterId` null.
+**Because:** PLAN §2.3 and §8 SA-1 (G-1); U-A6 needs a register-less surface. SA-4's SAF-T register-less-event gap stays the later unit's.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-537 · U-A2c: new `StaffAuthErrorCode` member `unknown-company`; PIN shape check precedes the throttle
+**Date:** 2026-10-31 · **Phase:** build · **Would once have been:** a human gate (contract surface)
+**Decided:** `unknown-company` is thrown for a null register whose company row is absent, creating no throttle entry; a PIN that is not a string of at most `MAX_PIN_INPUT_LENGTH` throws `PinInputError('pin')` before the throttle, so a malformed request never consumes a 2 s slot. Both are in the UNNUMBERED CONTRACT paragraph, pending R-2.
+**Because:** PLAN §8 SA-1 (D-595). **Reversal cost:** cheap. **Confidence:** high.
+
+## D-538 · U-A2c: outcome mapping for `settleAttempt`
+**Date:** 2026-10-31 · **Phase:** build · **Would once have been:** a human gate
+**Decided:** `ok: true` settles `succeeded`; `rejected` (wrong PIN or unusable credential) and `locked` (including the attempt that sets a lock) settle `failed`; any throw (pepper version missing, corrupt credential, DB error, journal-not-written) settles `faulted`. The `finally` defaults the outcome to `faulted`, so an unexpected path never counts.
+**Because:** PLAN §2.2/SA-1 "failures = rejected, locked, and the attempt that sets a lock; thrown attempts do not count". **Reversal cost:** cheap. **Confidence:** high.
+
+## D-539 · U-A2c: the clock used for the throttle is the attempt's own `now`
+**Date:** 2026-10-31 · **Phase:** build · **Would once have been:** a human gate
+**Decided:** reserve and settle both use the `now` of the attempt (server-owned in `verifyEmployeePin`; injected only via the test `…At` variant, D-499 g). `retryAfterMs` is `ceil(nextAllowedAt - now)` clamped to 1…2000. Unlike some plans, no wall-clock is read inside the throttle module.
+**Because:** keeps tests deterministic and the throttle on one clock with the lock logic. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-660 · U-A2c integrates before the peer's U-A4a/U-A5b and takes contract 1.23.0
+**Date:** 2026-10-31 · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (merge order across two sessions)
+**Decided:** U-A2c (`lane/staff-ua2c` @ e7278fe; review PASS, verifier VERIFIED-WITH-NOTES) is integrated now as **contract 1.23.0**, no migration. The peer session's staff U-A4a/U-A5b (still at coder re-test, `lane/staff-ua5b` @ c468f60 19:05Z) renumbers to 1.24.0 at its own integration per R-2 and adds the `throttled` member to `AuthoriseActionResult` (the type does not exist on `main`; its typecheck will force it).
+**Because:** a READY unit waiting on another session's unknown-length gate is a stall; U-A2c retires nothing on its own (D-499 (h) still in force until ACs 3/5/9 are green on the integrated head) and touches only `src/staff/{register-throttle,pin-attempts,pin,session,index}.ts`, tests and the CONTRACT paragraph.
+**Alternative not taken:** wait for the peer — no signal when it finishes; its coder's final report had not arrived.
+**Reversal cost:** cheap (the peer merges `main` and renumbers; one more CONTRACT changelog line). **Confidence:** high.
+
+## D-559 · Decision-id allocations, second addendum (D-555, D-558)
+**Date:** 2026-10-31 · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (shared numbering)
+**Decided:** D-640…D-644 tech-lead (item-6 RESEARCH, `research/open-tabs`); D-645…D-649 reserved for the item-6 PLAN. Pool extended: **D-650…D-699** is the driver's next phase-artefact pool; D-650…D-654 tech-lead (item-7 RESEARCH), D-655…D-659 item-7 PLAN, D-660…D-664 U-A2c integration/verify follow-ups, D-665…D-669 security-architect (D-592/D-605/route S-1 asks).
+**Because:** D-555 requires a line before any id in the pool is used; the docs-3 integrator flagged D-640…D-644.
 **Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
 
 ## D-664 · The RUN.md "RESUME HERE" block (2026-10-31 ~19:35Z) is marked superseded in its first line and kept as history
