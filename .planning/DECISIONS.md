@@ -7411,6 +7411,7 @@ It is written before the period closes (J-19).
 - §5.1's `err.countStale` "Where" cell regains "(a cash sale or a cash refund since the count)".
 **Because:** the PLAN's list is the text to apply. "Sale or refund" missed item-6 legs, and the paraphrase dropped the closer's way out. Attempts are journalled only at the confirm (P-11), so the 22-attempt falsifier needs the confirm. The applied wording is @ `26c52f9`, not `19f7938`.
 **Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
 ## D-805 · D-755 / PLAN P-12's reading of the blind-count condition is confirmed: "no expected cash before a count" applies to an open drawer session; confirmed-close figures may be returned, and an open session's `drawerSessions[]` entry carries none (ROUTE-CONFIRMATIONS Z24, D-774 (7))
 **Date:** 2026-10-31 · **Phase:** plan review (item 7, U-D11 design review), security-architect · **Would once have been:** a human gate (reading of an S-1 condition)
 **Decided:** Z24 is rewritten. For an **open** session, only `/api/drawer/count`'s own response carries expected/variance, after that count. The close response and the `drawerSessions[]` entries of closed sessions in a new or stored X/Z may carry the AC-Z.28 figures. A test asserts that an X run mid-session carries no `expectedMinor`/`varianceMinor` for the open session. The TM-F8 residual (cash total + float on an X) stays disclosed (ask 7-B) and detection-only.
@@ -7462,3 +7463,15 @@ It is written before the period closes (J-19).
 **Because:** copying "stored Zs" into the SPEC would contradict its own bytes rule, so a coder would have to break one or the other. Changing the file to read stored Zs would be "new content" under 7-A, and it would also change the AC-Z.10…19 bytes.
 **Alternative not taken:** (a) adopting "stored Zs", which means a new summary built from Z payloads (outside 7-A's "existing file"); (b) holding the amendment until the security-architect answers, which would leave the register hole open in the SPEC meanwhile.
 **Reversal cost:** cheap (wording). **Confidence:** medium-high. If the security-architect meant stored Zs on purpose, U-D13 needs a decision on which file is served, and possibly a new ask.
+
+## D-813 · Decision-id allocations, sixth addendum (D-800…D-849 pool)
+**Date:** 2026-10-31 (19:47Z) · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (shared numbering)
+**Decided:** D-800…D-804 docs-8/9 integrators (D-800 unused by docs-8; docs-9 may use D-800…D-804); D-805…D-807 security-architect route-confirmation fixes (D-808/D-809 unused → free); D-810…D-812 product-manager AC-Z.51 amendment; D-813 this; D-814 tech-lead/integrator PLAN pointer (U-D4/U-D7a2 call U-D0's strict checks, review L-1); D-815…D-819 coder U-D1; D-820…D-824 coder U-D2; D-825…D-829 coder U-D4; D-830…D-834 coder U-D5; D-835…D-839 coder U-D6; D-840…D-849 free. From the D-750…D-799 pool: D-770…D-772, D-796…D-799 free; D-793…D-795 coder U-D0 fix pass.
+**Because:** D-555; the docs-7 and docs-8 reviewers flagged the unlogged pool. **Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-814 · Item 7 PLAN pointer: U-D4 and U-D7a2 call U-D0's strict payload checks instead of writing a second set (integrator edit, docs-9; U-D0 review L-1)
+**Date:** 2026-10-31 · **Phase:** integration (docs-9), integrator for the tech-lead · **Would once have been:** nothing (PLAN consistency)
+**Decided:** `.planning/day-end-reporting/PLAN.md` gains a dated pointer at U-D4's and U-D7a2's file lists. The strict payload checks for `DrawerOpenedV1`/`DrawerClosedV1` and `XReportV1`/`ZReportV1` were written in U-D0, in `src/drawer/payload-checks.ts` and `src/reports/period-payload-checks.ts` (branch `lane/dayend-ud0`; not on `main` at this edit, and U-D4/U-D7a2 are not READY before it is). U-D4 and U-D7a2 call those checks before append and deepen the shallow figure arrays; they do not add a second set of asserts in `src/drawer/events.ts` or `src/reports/report-events.ts`. The PLAN's file lists, sizes and ACs are otherwise unchanged.
+**Because:** U-D0's review (L-1, `review-dayend-ud0.md`) found the checks moved into U-D0 while the PLAN still assigned them to U-D4/U-D7a2, so their coders would have written a duplicate, possibly divergent, set. A pointer is the smallest fix and needs no code change.
+**Alternative not taken:** rewriting the two file lists (a larger in-place edit of a reviewed PLAN for the same effect); leaving it to the coders' briefs (lost if a brief omits it).
+**Reversal cost:** none (a note). **Confidence:** high.
