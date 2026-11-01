@@ -167,7 +167,10 @@ describe('AC-9 the src/staff import boundary', () => {
     expect(files.flatMap((f) => reachesStaff(f, readFileSync(f, 'utf8')))).toEqual([]);
   });
 
-  it('nothing under apps/ and not the src/staff barrel imports staff/bootstrap (D-512)', () => {
+  it('nothing under apps/ except the two reviewed host-side boots, and not the src/staff barrel, imports staff/bootstrap or host-create (D-512, D-796, D-867)', () => {
+    // The authoritative list is `tests/staff/n1-guard.test.ts` (importers of the host-only cores). U-A6's catalogue-admin boot
+    // was left out of THIS copy when it merged (red on main since row 46); U-A7b adds the till's dev-staff.ts and fixes both.
+    const HOST_SIDE_BOOTS = new Set(['apps/catalogue-admin/boot.ts', 'apps/till/server/dev-staff.ts']);
     const reachesBootstrap = (file: string, source: string): string[] =>
       importSpecifiers(source, file)
         .map(({ spec }) => resolveSpec(file, spec))
@@ -175,7 +178,8 @@ describe('AC-9 the src/staff import boundary', () => {
         .map((t) => `${rel(file)} -> ${rel(t)}`);
     const appFiles = filesUnder('apps').filter((f) => !f.split(/[\\/]/).includes('node_modules'));
     expect(appFiles.length).toBeGreaterThan(0);
-    expect(appFiles.flatMap((f) => reachesBootstrap(f, readFileSync(f, 'utf8')))).toEqual([]);
+    expect(appFiles.filter((f) => !HOST_SIDE_BOOTS.has(rel(f))).flatMap((f) => reachesBootstrap(f, readFileSync(f, 'utf8')))).toEqual([]);
+    expect(appFiles.filter((f) => HOST_SIDE_BOOTS.has(rel(f))).length).toBeGreaterThanOrEqual(1); // on main only catalogue-admin/boot.ts exists; U-A7b restores .toBe(HOST_SIDE_BOOTS.size)
     const barrel = join(REPO_ROOT, 'src/staff/index.ts');
     expect(reachesBootstrap(barrel, readFileSync(barrel, 'utf8'))).toEqual([]);
     // RED on planted sources

@@ -147,7 +147,8 @@ describe(`AC-16.13 — the composition takes only employees, articles and the so
     const { employees: dbEmployees, ...fromDb } = await productionMasterData(journal.db, REQUEST, FIXTURE.software);
     const { employees: _e, articles: _a, ...rest } = master;
     expect(rest).toEqual(fromDb);
-    expect([...(dbEmployees?.keys() ?? [])]).toEqual(['1002']);
+    // +9001: the fixture manager (tests/support/authority.ts, U-A4a) is an `employee` row and the journal's approval events name it.
+    expect([...(dbEmployees?.keys() ?? [])]).toEqual(['1002', '9001']);
     expect(fromDb).not.toHaveProperty('articles');
     expect(fromDb).not.toHaveProperty('vatDesc');
   });
