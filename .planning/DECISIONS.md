@@ -8325,3 +8325,22 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 **Because:** the row had grown past a screen and was repeating RUN.md. A resume surface that is too long to read is as bad as a stale one.
 **Alternative not taken:** moving the whole table out of CLAUDE.md. Other lanes' rows are not this checkpoint's to rewrite.
 **Reversal cost:** cheap. **Confidence:** high.
+
+## D-952 · E2E-TRIAGE-1 (a): the 1024x768 "Tilføj · 38,00 kr overflows" is a real layout defect; fixed in CSS, price text untouched
+**Date:** 2026-11-01 · **Phase:** build (triage) · **Would once have been:** a human gate (UI call)
+**Decided:** classified **real defect (font-metric-sensitive)**. Measured in the sheet at 1024x768 with the fonts on this machine (page asks `system-ui…Roboto`, fallback is the wider DejaVu/Liberation set): the label span was 137 px inside a 132 px button (content box 116 px), with the "Annullér" column taking 96 px (`auto`) and the add column `minmax(0,1fr)`, so it could shrink below its nowrap label. The production kiosk's fonts are unknown, so environment cannot be proven; a wide-fallback Linux kiosk is plausible, so it is treated as real. Fix in `apps/till/web/src/styles.css` only: `.foot-row.two` is `auto minmax(max-content, 1fr)` (the add button is never narrower than its one-line label), add and cancel set at 15 px with 6/8 px padding (was 16 px, 8/10 px). Afterwards the label is 126 px in a 138 px button on this machine's fonts, no overflow for any sheet at either viewport. Copy and the formatted amount are unchanged.
+**Because:** a label overflowing its button at a supported viewport is a defect whichever font causes it; the old comment "stays on one line" held for Roboto-class metrics only.
+**Alternative not taken:** letting the label wrap (breaks the one-line price rule the spec asserts) or only installing narrower fonts here (hides it).
+**Reversal cost:** cheap. **Confidence:** medium (fonts of the real kiosk unmeasured; not proven under Roboto).
+
+## D-953 · E2E-TRIAGE-1 (b): the double-tap focus failure is a test defect, not a touch focus bug
+**Date:** 2026-11-01 · **Phase:** build (triage) · **Would once have been:** a human gate
+**Decided:** classified **test defect**. Event log of the failing sequence (private-port run, both pointer types): the first tap finalises, focus moves commit -> `next` about 40 ms after the sale locks (so touch focus management works), and the second tap, at the old "Afslut" centre (y 718), lands on `locked-msg` (y 675..721), because the locked block now has the change row and message above "Næste ordre" (y 729..801). A tap on plain text blurs the focused button in every browser, so focus is BODY. Mouse produces the identical log; touch simply ran first and aborted the test. The locked state, change, receipt and one-number-per-sale all held. Fix in `e2e/tender.spec.ts`: each round declares where focus must be; pointer rounds whose second tap lands on the message accept `next` or BODY (never another control); the keyboard round still requires `next`; a new round taps the real "Næste ordre" centre inside its 700 ms guard (the case the old premise "Næste ordre mounts where Afslut was" meant to cover, and which no longer happens by geometry) and requires `next` focus and an unchanged locked state.
+**Because:** the assertion encoded a layout that changed; no assertion was dropped, the guard case is now tested for real and focus-on-lock is asserted in two rounds. A keyboard user is unaffected.
+**Alternative not taken:** `preventDefault` on mousedown in the locked block to keep focus on Næste ordre (product change for a non-defect); weakening to no focus check.
+**Reversal cost:** cheap. **Confidence:** high for the diagnosis; real touch hardware and screen readers not exercised.
+
+## D-954 · E2E runs use a private port and the debug spec is not committed
+**Date:** 2026-11-01 · **Phase:** build (triage)
+**Decided:** after a collision with another session's Playwright on 4319, all runs in this triage used `TILL_E2E_PORT=4393`; the temporary `e2e/zz-debug.spec.ts` was deleted before committing. The events behind D-953 were re-read on the final code via the passing specs on the private port.
+**Reversal cost:** none. **Confidence:** high.
