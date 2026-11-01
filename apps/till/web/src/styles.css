@@ -1050,3 +1050,121 @@ button.tile:active {
   color: #fff;
   opacity: 0.55;
 }
+
+/* ── U-A7c: operator bar, tile screen, PIN pad ───────────────────────────────────────────────── */
+.operator-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+}
+.operator-name {
+  font-weight: 700;
+  padding-right: 8px;
+}
+.operator-bar .btn {
+  min-height: 48px;
+  min-width: 48px;
+}
+.signin {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  overflow: auto;
+}
+.signin-title {
+  margin: 8px 0 0;
+  font-size: 24px;
+}
+.signin-title:focus {
+  outline: none;
+}
+.signin-notice,
+.pin-message {
+  min-height: 24px;
+  font-weight: 700;
+  text-align: center;
+}
+.pin-message[data-tone='error'] {
+  color: var(--danger);
+}
+.staff-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--gap);
+  width: min(100%, 900px);
+}
+.staff-tile {
+  min-height: 96px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 20px;
+  font-weight: 700;
+  text-align: center;
+}
+.staff-tile:active {
+  background: var(--surface-2);
+}
+.staff-lock {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--danger);
+}
+.signin-failed {
+  text-align: center;
+}
+.pin-dots {
+  display: flex;
+  gap: 14px;
+  min-height: 24px;
+}
+.pin-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  background: transparent;
+}
+.pin-dot.on {
+  background: var(--ink);
+}
+.pin-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 84px);
+  gap: var(--gap);
+}
+.pin-key {
+  min-height: 72px;
+  min-width: 72px;
+  background: var(--surface);
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--radius);
+  font-size: 26px;
+  font-weight: 700;
+  text-align: center;
+}
+.pin-key:active {
+  background: var(--surface-2);
+}
+.pin-ok {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+.pin-key[aria-disabled='true'] {
+  background: #d9d7d0;
+  border-color: #d9d7d0;
+  color: var(--ink-2);
+  cursor: not-allowed;
+}
+.pin-cancel {
+  min-width: 160px;
+}

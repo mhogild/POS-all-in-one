@@ -25,13 +25,15 @@ export interface FakeReceiptInput {
   at: Date;
   lines: readonly FinaliseLineInput[];
   legs: readonly TenderLeg[];
+  /** U-A7c: the signed-in operator's name (the fake's stand-in for the journalled employee). */
+  clerk?: string;
 }
 
-export function renderFakeReceipt({ seller, nr, at, lines, legs }: FakeReceiptInput): string {
+export function renderFakeReceipt({ seller, nr, at, lines, legs, clerk = 'TEST-FIXTURE' }: FakeReceiptInput): string {
   const cph = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Copenhagen', ...o }).format(at);
   const out = [HEAVY, centre(seller.name), centre(`CVR ${seller.cvr}`), HEAVY, centre('** SALG **'), LIGHT];
   out.push(field('Dato', cph({ dateStyle: 'short' })), field('Tid', cph({ timeStyle: 'medium' })), field('Bon-nr.', nr));
-  out.push(field('Kasse', '1'), field('Ekspedient', 'TEST-FIXTURE'), field('Valuta', 'DKK'), LIGHT, 'VARER');
+  out.push(field('Kasse', '1'), field('Ekspedient', clerk), field('Valuta', 'DKK'), LIGHT, 'VARER');
   // Display-only re-sums (as D-426's previewUnit): the real receipt takes its totals from the SIGNED header,
   // and the VAT groups from the journal lines. The fake has neither, so it adds up toFinaliseLines' output.
   let inSum = 0n;
