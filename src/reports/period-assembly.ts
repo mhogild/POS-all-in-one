@@ -57,7 +57,8 @@ const bad = (detail: string): ZReportError => new ZReportError('period-state-inc
 const SEQ_RE = '^[1-9][0-9]{0,14}$';
 /** Same rule as `NR_DESC` in `src/journal/repository.ts`; `src/reports` may not import it (D-776). Pinned equal by the test. */
 export const NR_DESC_SQL = 'char_length(nr) DESC, nr COLLATE "C" DESC';
-const NR_ASC_SQL = 'char_length(nr) ASC, nr COLLATE "C" ASC';
+const T_NR_ASC = 'char_length(t.nr) ASC, t.nr COLLATE "C" ASC';
+const T_NR_DESC = 'char_length(t.nr) DESC, t.nr COLLATE "C" DESC';
 const cmpNr = (a: string, b: string): number => (a.length !== b.length ? a.length - b.length : a < b ? -1 : a > b ? 1 : 0);
 
 async function previousZOf(tx: Db, companyId: string, cashRegisterId: string): Promise<PreviousZ | null> {
@@ -66,10 +67,12 @@ async function previousZOf(tx: Db, companyId: string, cashRegisterId: string): P
   const [malformed] = await tx.query<{ n: string }>(
     `SELECT count(*)::text AS n FROM journal_event WHERE ${where} AND COALESCE(payload->>'zNumber', '') !~ '${SEQ_RE}'`, params);
   if (malformed !== undefined && malformed.n !== '0') throw bad(`${malformed.n} report.z_generated event(s) with a malformed zNumber`);
-  const [top] = await tx.query<{ event_id: string; payload: unknown }>(
-    `SELECT event_id, payload FROM journal_event WHERE ${where}
-      ORDER BY char_length(payload->>'zNumber') DESC, payload->>'zNumber' COLLATE "C" DESC LIMIT 1`, params);
+  const tops = await tx.query<{ event_id: string; z: string; payload: unknown }>(
+    `SELECT event_id, payload->>'zNumber' AS z, payload FROM journal_event WHERE ${where}
+      ORDER BY char_length(payload->>'zNumber') DESC, payload->>'zNumber' COLLATE "C" DESC LIMIT 2`, params);
+  const top = tops[0];
   if (top === undefined) return null;
+  if (tops[1] !== undefined && tops[1].z === top.z) throw bad(`two report.z_generated events share zNumber ${top.z}`);   // D-899 (N-2)
   const problem = zReportV1Problem(top.payload);
   if (problem !== null) throw bad(`report.z_generated ${top.event_id} fails the v1 check: ${problem}`);
   const z = top.payload as ZReportV1;
@@ -184,8 +187,8 @@ export async function assemblePeriod(tx: Db, q: { companyId: string; cashRegiste
   if (throughNr !== null) {
     const base = [companyId, cashRegisterId, ...(afterNr === null ? [throughNr] : [afterNr, throughNr])];
     const where = `t.company_id = $1 AND t.cash_register_id = $2 AND ${nrRangePredicate(afterNr === null ? { fromExclusiveParam: null, throughParam: 3 } : { fromExclusiveParam: 3, throughParam: 4 })}`;
-    const [f] = await tx.query<{ nr: string }>(`SELECT t.nr FROM journal_transaction t WHERE ${where} ORDER BY ${NR_ASC_SQL.replace(/\bnr\b/g, 't.nr')} LIMIT 1`, base);
-    const [l] = await tx.query<{ nr: string }>(`SELECT t.nr FROM journal_transaction t WHERE ${where} ORDER BY ${NR_DESC_SQL.replace(/\bnr\b/g, 't.nr')} LIMIT 1`, base);
+    const [f] = await tx.query<{ nr: string }>(`SELECT t.nr FROM journal_transaction t WHERE ${where} ORDER BY ${T_NR_ASC} LIMIT 1`, base);
+    const [l] = await tx.query<{ nr: string }>(`SELECT t.nr FROM journal_transaction t WHERE ${where} ORDER BY ${T_NR_DESC} LIMIT 1`, base);
     firstNr = f?.nr ?? null; lastNr = l?.nr ?? null;
     transDates = (await tx.query<{ d: string }>(`SELECT DISTINCT t.trans_date::text AS d FROM journal_transaction t WHERE ${where} ORDER BY d`, base)).map((r) => r.d);
   }
