@@ -9,15 +9,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cashPort, manualCardPort, toFinalisePayments, type TenderLeg } from '../../src/checkout/payment';
 import { asEventId, asTransId, type MinorUnits } from '../../src/contract/types';
 import { createReportService } from '../../src/day-end/report-service';
-import { mapReportError } from '../../src/day-end/report-service';
-import { DrawerError } from '../../src/drawer/errors';
 import { listOpenOrders } from '../../src/drawer/open-orders-interim';
 import { createDrawerService } from '../../src/drawer/service';
 import { deriveDrawerState } from '../../src/drawer/state';
 import type { OpenOrdersView } from '../../src/drawer/types';
 import { NR_DESC } from '../../src/journal/repository';
-import { DayEndReportError, DAY_END_REPORT_ERROR_DA } from '../../src/reports/day-end';
-import { ZReportError, type ZReportErrorCode } from '../../src/reports/errors';
+import { computePeriodReport, DayEndReportError } from '../../src/reports/day-end';
+import { ZReportError } from '../../src/reports/errors';
 import { isXReportV1, isZReportV1 } from '../../src/reports/period-payload-checks';
 import type { XReportV1, ZReportV1 } from '../../src/reports/period-types';
 import { harness, type Harness } from '../checkout/checkout-fixture';
@@ -188,8 +186,8 @@ describe('Z numbering, empty periods and who may issue', () => {
     expect(role).toBe('staff');
     const other = await h.kit.signInAs({ companyId: ID.company, cashRegisterId: ID.registerB, employeeId: STAFF });
     const rows = await dayEndRows();
-    await expect(rpt.generateZ(other)).rejects.toThrow();
-    await expect(rpt.generateX(other)).rejects.toThrow();
+    await expect(rpt.generateZ(other)).rejects.toMatchObject({ code: 'context-mismatch' });
+    await expect(rpt.generateX(other)).rejects.toMatchObject({ code: 'context-mismatch' });
     expect(await dayEndRows()).toBe(rows);
   });
   it('a register that never traded may issue an X and a Z (P-9)', async () => {
@@ -204,48 +202,67 @@ describe('Z numbering, empty periods and who may issue', () => {
 });
 
 describe('the lock (AC-Z.35)', () => {
-  it('two concurrent Zs on two service instances (no shared serial) are serialised by the company lock: distinct, consecutive numbers', async () => {
+  it('two concurrent Zs from two service instances (no shared serial), one operator context: both are written, consecutive, the second an empty-period Z', async () => {
     const other = createReportService({ ...REG, db: h.db, sessions: h.kit.registry, locationId: ID.location, clock: () => T0, openOrders: reader });
-    const last = (await h.db.query<{ z: string }>(`SELECT max((payload->>'zNumber')::int)::text AS z FROM journal_event WHERE event_type = 'report.z_generated' AND cash_register_id = $1`, [ID.register]))[0]!.z;
-    const [opA, opB] = [await signed(), await signed()];
-    const r = await Promise.allSettled([rpt.generateZ(opA), other.generateZ(opB)]);
-    const ok = r.filter((x): x is PromiseFulfilledResult<{ eventId: string; payload: ZReportV1 }> => x.status === 'fulfilled');
-    // The second sign-in ended the first operator's session (one operator per register), so one call may be refused for that; whatever was
-    // written must be consecutive and gap-free.
-    expect(ok.length).toBeGreaterThanOrEqual(1);
-    expect(ok.map((x) => x.value.payload.zNumber).sort()).toEqual(ok.map((_, i) => Number(last) + 1 + i));
-    expect(await count('report.z_generated')).toBe(Number(last) + ok.length - 0);
+    const last = Number((await h.db.query<{ z: string }>(`SELECT max((payload->>'zNumber')::int)::text AS z FROM journal_event WHERE event_type = 'report.z_generated' AND cash_register_id = $1`, [ID.register]))[0]!.z);
+    const op = await signed();
+    const r = await Promise.all([rpt.generateZ(op), other.generateZ(op)]);
+    expect(r.map((x) => x.payload.zNumber).sort((a, b) => a - b)).toEqual([last + 1, last + 2]);
+    const [first, second] = [...r].sort((a, b) => a.payload.zNumber - b.payload.zNumber);
+    expect(second!.payload.fromNrExclusive).toBe(first!.payload.throughNr);
+    expect(second!.payload).toMatchObject({ firstNr: null, lastNr: null, totals: [] });
+    expect(await count('report.z_generated')).toBe(last + 2);
+    // PGlite is ONE connection: this proves the two calls serialise and number correctly, NOT that lockCompanyCounter blocks (U-D2's PG-only test, never run).
   });
   it.runIf(ON_PG)('[PG, PG17-UNPROVEN, never run] five concurrent Zs on separate pooled connections come out as five consecutive Zs', async () => {
     const svcs = Array.from({ length: 5 }, () => createReportService({ ...REG, db: h.db, sessions: h.kit.registry, locationId: ID.location, clock: () => T0, openOrders: reader }));
     const last = Number((await h.db.query<{ z: string }>(`SELECT max((payload->>'zNumber')::int)::text AS z FROM journal_event WHERE event_type = 'report.z_generated' AND cash_register_id = $1`, [ID.register]))[0]!.z);
     const op = await signed();
-    const r = await Promise.allSettled(svcs.map((s) => s.generateZ(op)));
-    const nums = r.flatMap((x) => (x.status === 'fulfilled' ? [x.value.payload.zNumber] : [])).sort((a, b) => a - b);
-    expect(nums).toEqual(nums.map((_, i) => last + 1 + i));
-    expect(nums.length).toBeGreaterThan(0);
+    const r = await Promise.all(svcs.map((s) => s.generateZ(op)));
+    expect(r.map((x) => x.payload.zNumber).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5].map((k) => last + k));
   });
 });
 
-describe('the error mapping (D-940)', () => {
-  const CODES: ZReportErrorCode[] = ['invalid-business-date', 'invalid-id', 'projection-disagrees-with-journal', 'projection-value-malformed', 'needs-a-root-driver',
-    'unsupported-content-version', 'invalid-date-range', 'invalid-nr', 'unknown-payment-type', 'period-state-inconsistent'];
-  it.each(CODES)('ZReportError %s -> DrawerError drawer-state-inconsistent (support message), cause kept', (code) => {
-    const src = new ZReportError(code, 'x');
-    const out = mapReportError(src);
-    expect(out).toBeInstanceOf(DrawerError);
-    expect(out).toMatchObject({ code: 'drawer-state-inconsistent', messageDa: 'Kassens tilstand kan ikke læses. Kontakt support.' });
-    expect((out as Error).cause).toBe(src);
+describe('computePeriodReport (the pure composition)', () => {
+  it('equals an X at the same journal state minus xNumber, drawerSessionId and the constants; a wrong openSessionId is refused', async () => {
+    await saleOf(900n);
+    const x = (await gx()).payload;
+    const body = await h.db.transaction((tx) => computePeriodReport(tx, { ...REG, openOrders: { count: 0, openValueMinor: 0n, takenLegsMinor: 0n, latestStartedOrderId: null, orders: [] }, openSessionId: null }));
+    const { xNumber: _x, drawerSessionId: _d, schemaVersion: _s, contentVersion: _c, provisional: _p, ...expected } = x;
+    void [_x, _d, _s, _c, _p];
+    expect(body).toEqual(expected);
+    await expect(h.db.transaction((tx) => computePeriodReport(tx, { ...REG, openOrders: { count: 0, openValueMinor: 0n, takenLegsMinor: 0n, latestStartedOrderId: null, orders: [] }, openSessionId: 'nope' })))
+      .rejects.toMatchObject({ code: 'period-state-inconsistent' });
   });
-  it('a DrawerError, a DayEndReportError and an unknown error pass through unchanged', () => {
-    const d = new DrawerError('drawer-state-inconsistent', 'x'); const r = new DayEndReportError('open-order', 'x'); const o = new Error('boom');
-    expect(mapReportError(d)).toBe(d); expect(mapReportError(r)).toBe(r); expect(mapReportError(o)).toBe(o);
-    expect(r.messageDa).toBe(DAY_END_REPORT_ERROR_DA['open-order']);
+});
+
+describe('errors propagate unchanged (D-938)', () => {
+  it('a planted unknown payment type -> ZReportError unknown-payment-type from generateZ and generateX; the journal is unchanged; fixed once the type is known', async () => {
+    await saleOf(1100n);
+    const [row] = await h.db.query<{ transaction_id: string }>(
+      `SELECT p.transaction_id FROM transaction_payment p JOIN journal_transaction t ON t.id = p.transaction_id
+        WHERE t.cash_register_id = $1 AND p.payment_type = 'CASH' AND t.training_id = false AND t.void_transaction = false ORDER BY char_length(t.nr) DESC, t.nr COLLATE "C" DESC LIMIT 1`, [ID.register]);
+    const plant = async (type: string): Promise<void> => {
+      await h.db.query('ALTER TABLE transaction_payment DISABLE TRIGGER ALL');
+      await h.db.query(`UPDATE transaction_payment SET payment_type = $2 WHERE transaction_id = $1`, [row!.transaction_id, type]);
+      await h.db.query('ALTER TABLE transaction_payment ENABLE TRIGGER ALL');
+    };
+    await plant('MOBILEPAY');
+    try {
+      const rows = await dayEndRows();
+      for (const call of [gz, gx]) {
+        const e = await refusal(call());
+        expect(e).toBeInstanceOf(ZReportError);
+        expect(e).toMatchObject({ code: 'unknown-payment-type' });
+      }
+      expect(await dayEndRows()).toBe(rows);
+    } finally { await plant('CASH'); }
+    expect((await gx()).payload.xNumber).toBeGreaterThan(0);
   });
 });
 
 describe('an inconsistent journal refuses with the support message and writes nothing (runs last: it tampers)', () => {
-  it('a stored Z with a malformed zNumber -> drawer-state-inconsistent from generateZ and generateX; no row is added; restored afterwards', async () => {
+  it('a stored Z with a malformed zNumber -> ZReportError period-state-inconsistent from generateZ and generateX; no row is added; restored afterwards', async () => {
     const [z] = await h.db.query<{ event_id: string; z: string }>(`SELECT event_id, payload->>'zNumber' AS z FROM journal_event WHERE event_type = 'report.z_generated' AND cash_register_id = $1 ORDER BY char_length(payload->>'zNumber') DESC, payload->>'zNumber' DESC LIMIT 1`, [ID.register]);
     const set = (v: string) => asOwnerWithJournalTriggersDisabled(h.db, 'journal_event', (o) => o.query(`UPDATE journal_event SET payload = jsonb_set(payload, '{zNumber}', $2::jsonb) WHERE event_id = $1`, [z!.event_id, JSON.stringify(v)]));
     await set('x7');
@@ -253,8 +270,8 @@ describe('an inconsistent journal refuses with the support message and writes no
       const rows = await dayEndRows();
       for (const call of [gz, gx]) {
         const e = await refusal(call());
-        expect(e).toBeInstanceOf(DrawerError);
-        expect(e).toMatchObject({ code: 'drawer-state-inconsistent', messageDa: 'Kassens tilstand kan ikke læses. Kontakt support.' });
+        expect(e).toBeInstanceOf(ZReportError);
+        expect(e).toMatchObject({ code: 'period-state-inconsistent' });
       }
       expect(await dayEndRows()).toBe(rows);
     } finally {

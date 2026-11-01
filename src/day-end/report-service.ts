@@ -16,13 +16,13 @@
  * P-9); a second Z with nothing new between is such an empty-period Z, not a refusal (D-942). No grant is asked of anyone: any signed-in
  * role may issue an X or a Z (AC-Z.47-GA); a role check or a grant path is 7-B = B/C and does not exist here.
  *
- * Errors from the reads are mapped by {@link mapReportError}: the support-message refusal is `DrawerError('drawer-state-inconsistent')`
- * (`err.drawerState`), the only support-message code in the frozen code space (D-940).
+ * Errors from the reads propagate UNCHANGED (D-938): `ZReportError` (`invalid-nr`, `unknown-payment-type`, `period-state-inconsistent`) and
+ * `DrawerError('drawer-state-inconsistent')`. The transaction rolls back, nothing is written; U-D11 maps both families to the support
+ * message and logs the code. The refusals this service owns are `DayEndReportError`.
  */
 import { asEventId } from '../contract/types';
 import type { Db } from '../db/port';
 import { uuidv7 } from '../checkout/ids';
-import { DrawerError } from '../drawer/errors';
 import { listOpenOrders } from '../drawer/open-orders-interim';
 import { deriveDrawerState } from '../drawer/state';
 import { appendXReport, appendZReport } from '../journal/day-end-events';
@@ -36,18 +36,6 @@ import { attributionFrom, type OperatorContext } from '../staff/session';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SEQ_RE = '^[1-9][0-9]{0,14}$';
-
-/**
- * The refusal mapping (D-940). A `ZReportError` of ANY code (`invalid-nr`, `unknown-payment-type`, `period-state-inconsistent`: a period the
- * rules cannot produce, or a journal that was edited) and a `DrawerError('drawer-state-inconsistent')` are the same answer to the operator:
- * "Kassens tilstand kan ikke læses. Kontakt support.", with the original as `cause`. Everything else passes through unchanged.
- */
-export function mapReportError(e: unknown): unknown {
-  if (e instanceof ZReportError) {
-    return new DrawerError('drawer-state-inconsistent', `the period cannot be assembled: ${e.message}`, { cause: e });
-  }
-  return e;
-}
 
 export function createReportService(deps: ReportServiceDeps): ReportService {
   if (!UUID_RE.test(deps.companyId) || !UUID_RE.test(deps.cashRegisterId)) {
@@ -79,17 +67,15 @@ export function createReportService(deps: ReportServiceDeps): ReportService {
   return {
     async generateX(operator: OperatorContext) {
       const { employeeId } = attributionFrom(deps.sessions, operator, own);
-      try {
-        return await serial(() => deps.db.transaction(async (tx) => {
-          await lockCompanyCounter(tx, own.companyId);
-          const a = await assemblePeriod(tx, own);
-          const xNumber = await nextXNumber(tx, a.periodZNumber);
-          const payload = buildXReportV1(a, await computeGrandTotals(tx, a), await readOpenOrders(tx, own), { xNumber });
-          const eventId = newId();
-          await appendXReport(tx, ctx(employeeId, eventId), payload);
-          return { eventId, payload };
-        }));
-      } catch (e) { throw mapReportError(e); }
+      return serial(() => deps.db.transaction(async (tx) => {
+        await lockCompanyCounter(tx, own.companyId);
+        const a = await assemblePeriod(tx, own);
+        const xNumber = await nextXNumber(tx, a.periodZNumber);
+        const payload = buildXReportV1(a, await computeGrandTotals(tx, a), await readOpenOrders(tx, own), { xNumber });
+        const eventId = newId();
+        await appendXReport(tx, ctx(employeeId, eventId), payload);
+        return { eventId, payload };
+      }));
     },
 
     async generateZ(operator: OperatorContext, input?: Record<string, never>) {
@@ -97,24 +83,22 @@ export function createReportService(deps: ReportServiceDeps): ReportService {
       if (input !== undefined && (typeof input !== 'object' || input === null || Array.isArray(input) || Object.keys(input).length > 0)) {
         throw new DayEndReportError('invalid-input', 'generateZ takes no input');
       }
-      try {
-        return await serial(() => deps.db.transaction(async (tx) => {
-          await lockCompanyCounter(tx, own.companyId);
-          // AC-Z.32 first. `deriveDrawerState` refuses a contradictory journal itself (D-827); the assembly below cross-checks it.
-          const drawer = await deriveDrawerState(tx, own);
-          if (drawer.open) throw new DayEndReportError('drawer-open', `session ${drawer.latest?.opened.sessionId ?? '?'} is still open`);
-          // AC-Z.46-V1: any open order refuses the Z, naming it; the CLOSE does not refuse (D-880).
-          const orders = await readOpenOrders(tx, own);
-          if (orders.count > 0) {
-            throw new DayEndReportError('open-order', `${orders.count} open order(s): ${orders.orders.map((o) => o.orderId).join(', ') || '(unlisted)'}`);
-          }
-          const a = await assemblePeriod(tx, own);
-          const payload = buildZReportV1(a, await computeGrandTotals(tx, a), orders);
-          const eventId = newId();
-          await appendZReport(tx, ctx(employeeId, eventId), payload);
-          return { eventId, payload };
-        }));
-      } catch (e) { throw mapReportError(e); }
+      return serial(() => deps.db.transaction(async (tx) => {
+        await lockCompanyCounter(tx, own.companyId);
+        // AC-Z.32 first. `deriveDrawerState` refuses a contradictory journal itself (D-827); the assembly below cross-checks it.
+        const drawer = await deriveDrawerState(tx, own);
+        if (drawer.open) throw new DayEndReportError('drawer-open', `session ${drawer.latest?.opened.sessionId ?? '?'} is still open`);
+        // AC-Z.46-V1: any open order refuses the Z, naming it; the CLOSE does not refuse (D-880).
+        const orders = await readOpenOrders(tx, own);
+        if (orders.count > 0) {
+          throw new DayEndReportError('open-order', `${orders.count} open order(s): ${orders.orders.map((o) => o.orderId).join(', ') || '(unlisted)'}`);
+        }
+        const a = await assemblePeriod(tx, own);
+        const payload = buildZReportV1(a, await computeGrandTotals(tx, a), orders);
+        const eventId = newId();
+        await appendZReport(tx, ctx(employeeId, eventId), payload);
+        return { eventId, payload };
+      }));
     },
   };
 }
