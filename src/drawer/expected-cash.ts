@@ -1,5 +1,5 @@
 /**
- * Expected cash of one drawer session — item 7, build unit U-D5 (AC-Z.24…26, AC-Z.33, `f47919b` D-731, D-746/D-747).
+ * Expected cash of one drawer session — item 7, build unit U-D5a (the pure expected-cash core; count/close are U-D5b) (AC-Z.24…26, AC-Z.33, `f47919b` D-731, D-746/D-747).
  *
  * Read-only. Two parts:
  *  - `expectedWithLegs`: the PURE D-731 formula over bigint figures and leg references;

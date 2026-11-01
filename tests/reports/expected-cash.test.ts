@@ -146,6 +146,7 @@ describe('U-D5 expected cash (journal)', () => {
   it('a 20-digit nr seeded directly is above every shorter bound and inside a 20-digit through (tuple compare)', async () => {
     const tx = await direct(300n, [['cash', 300n]]);
     const id = tx.transactionId;
+    const origNr = await nrOf(id);
     await h.db.query('ALTER TABLE journal_transaction DISABLE TRIGGER ALL');
     await h.db.query(`UPDATE journal_transaction SET nr = '10000000000000000000' WHERE id = $1`, [id]);
     await h.db.query('ALTER TABLE journal_transaction ENABLE TRIGGER ALL');
@@ -155,7 +156,7 @@ describe('U-D5 expected cash (journal)', () => {
     expect(await expectedMinor({ afterNr: '10000000000000000000', throughNr: '10000000000000000001' })).toBe(FLOAT);
     // restore a short nr so later cases are not mixed with it
     await h.db.query('ALTER TABLE journal_transaction DISABLE TRIGGER ALL');
-    await h.db.query(`UPDATE journal_transaction SET nr = '9999' WHERE id = $1`, [id]);
+    await h.db.query(`UPDATE journal_transaction SET nr = $2 WHERE id = $1`, [id, origNr]);
     await h.db.query('ALTER TABLE journal_transaction ENABLE TRIGGER ALL');
   });
 
