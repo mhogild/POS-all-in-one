@@ -482,7 +482,8 @@ button.tile:active {
 }
 
 .foot-row.two {
-  grid-template-columns: auto minmax(0, 1fr);
+  /* The add button is never narrower than its one-line label, whatever the kiosk's fallback font is. */
+  grid-template-columns: auto minmax(max-content, 1fr);
 }
 
 .foot-row.halves {
@@ -813,13 +814,14 @@ button.tile:active {
 
 /* Variant A "Tilføj · 45,00 kr" stays on one line in the 252 px column at 1024 × 768. */
 .foot-row.two .btn.secondary {
-  padding: 0 10px;
+  padding: 0 8px;
+  font-size: 15px;
 }
 
 .btn.add {
   white-space: nowrap;
-  font-size: 16px;
-  padding: 0 8px;
+  font-size: 15px;
+  padding: 0 6px;
 }
 
 /* Variant A: a tap blocked by the open sheet pulses its buttons once (≤150 ms, AC-P20). */
