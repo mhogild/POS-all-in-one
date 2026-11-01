@@ -97,7 +97,7 @@ describe('pages/*.ts · no literal owner text outside text-da.ts (source scan)',
   }
 
   it('finds the pages and their templates', () => {
-    expect(files.sort()).toEqual(['category.ts', 'common.ts', 'group-form.ts', 'groups.ts', 'overview.ts', 'preview.ts', 'product.ts']);
+    expect(files.sort()).toEqual(['category.ts', 'common.ts', 'group-form.ts', 'groups.ts', 'overview.ts', 'preview.ts', 'product.ts', 'sign-in.ts']);
     expect(files.flatMap(templates).length).toBeGreaterThan(80);
   });
 

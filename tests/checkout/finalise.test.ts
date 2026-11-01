@@ -11,7 +11,7 @@ import { uuidv7 } from '../../src/checkout/ids';
 import { FinaliseError } from '../../src/core/finalise';
 import type { Db, DbDriver } from '../../src/db/port';
 import { closeAll, deps, ID, LEG } from '../core/finalise-fixture';
-import { count, countingPorts, CTX, harness, refusal, type Harness } from './checkout-fixture';
+import { count, countingPorts, harness, OPERATOR_EMP_ID, refusal, type Harness } from './checkout-fixture';
 
 let h: Harness;
 const CARD = { method: 'card-manual', confirmation: 'approved' } as const;
@@ -27,7 +27,7 @@ beforeAll(async () => {
 afterAll(closeAll);
 
 describe(`U-K3b · finalise [${LEG}]`, () => {
-  it('AC-1: one SALE, lines = variants + options, Σ tenders = header; D-405 empId; sale.started names the sale', async () => {
+  it('AC-1: one SALE, lines = variants + options, Σ tenders = header; operator empId; sale.started names the sale', async () => {
     const s = h.service();
     await s.addLine(h.line('Cappuccino', ['Havre'], 2));
     await s.addLine(h.line('Croissant'));
@@ -39,7 +39,7 @@ describe(`U-K3b · finalise [${LEG}]`, () => {
 
     const [tx] = await h.db.query<{ trans_type: string; trans_amnt_in_minor: bigint; emp_id: string; started_at: Date | null; id: string }>(
       'SELECT id, trans_type, trans_amnt_in_minor, emp_id, started_at FROM journal_transaction WHERE id = $1', [sale.transactionId]);
-    expect(tx).toMatchObject({ trans_type: 'SALE', trans_amnt_in_minor: sale.totalInclMinor, emp_id: CTX.empId });
+    expect(tx).toMatchObject({ trans_type: 'SALE', trans_amnt_in_minor: sale.totalInclMinor, emp_id: OPERATOR_EMP_ID });
     expect(tx!.started_at).toEqual(out.order.startedAt);
     const lines = await h.db.query<{ description: string }>(
       'SELECT description FROM transaction_line WHERE transaction_id = $1 ORDER BY nr::integer', [sale.transactionId]);
@@ -106,24 +106,6 @@ describe(`U-K3b · finalise [${LEG}]`, () => {
     const before = await h.snapshot();
     await refusal(s.finalise({ method: 'card-manual', confirmation: 'approved', pan: '4111' } as never), 'INVALID_TENDER');
     await refusal(s.finalise({ method: 'cash', givenMinor: 100n }), 'CASH_GIVEN_TOO_LITTLE');
-    expect(await h.snapshot()).toBe(before);
-    expect(s.current().status).toBe('open');
-  });
-
-  it('S-U2: a till with no attributed employee is FINALISE_REFUSED before tender: no port call, nothing journalled, no number', async () => {
-    const ports = countingPorts();
-    const s = h.service({ payments: ports.payments }, { ...CTX, employeeId: null });
-    await s.addLine(h.line('Croissant'));
-    const before = await h.snapshot();
-    const transactions = await count(h.db, 'journal_transaction');
-    const counter = await h.db.query('SELECT * FROM consecutive_number_counter ORDER BY 1');
-    for (const tender of [CARD, { method: 'cash', givenMinor: 5000n }] as const) {
-      const e = await refusal(s.finalise(tender), 'FINALISE_REFUSED');
-      expect(e.messageDa).toBe('Der er ingen medarbejder på kassen. Kontakt ejeren.'); // B-S-U2 F2: its own text, not the tenant one
-    }
-    expect(ports.calls).toEqual([]);
-    expect(await count(h.db, 'journal_transaction')).toBe(transactions);
-    expect(await h.db.query('SELECT * FROM consecutive_number_counter ORDER BY 1')).toEqual(counter);
     expect(await h.snapshot()).toBe(before);
     expect(s.current().status).toBe('open');
   });

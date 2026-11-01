@@ -19,7 +19,6 @@ import {
   SUR_NAME_MAX,
   StaffError,
   createEmployee,
-  deactivateEmployee,
   getEmployee,
   listEmployees,
   updateEmployee,
@@ -29,6 +28,7 @@ import {
 } from '../../src/staff';
 import { mapConstraintError } from '../../src/staff/employees';
 import { closeTestHandles, freshTestDb } from '../support/db-handles';
+import { fixtureDeactivate as deactivateEmployee } from './support/fixture-deactivate';
 import { SYNTHETIC, syntheticOfLength } from './support/synthetic';
 
 const A = '018f7a00-0005-7000-8000-0000000000a1';
@@ -100,9 +100,12 @@ describe('AC-5 createEmployee', () => {
     expect(await getEmployee(db, A, e.id)).toEqual(e);
   });
 
-  it('accepts role manager; refuses any other role', async () => {
+  it('refuses role manager (authority-required) and any other unknown role', async () => {
     const db = await setup();
-    expect((await createEmployee(db, input({ role: 'manager' }))).role).toBe('manager');
+    // A manager is authority: no grant-free creation (D-530). Refused before anything is written.
+    await expectCode(createEmployee(db, input({ role: 'manager' })), 'authority-required', 'role');
+    expect(await raw(db)).toEqual([]);
+    expect((await createEmployee(db, input({ role: 'staff' }))).role).toBe('staff');
     await expectCode(createEmployee(db, input({ empId: '1003', role: 'owner' as never })), 'role-invalid', 'role');
   });
 
@@ -197,21 +200,31 @@ describe('AC-5 createEmployee', () => {
 });
 
 describe('AC-6 updateEmployee', () => {
-  it('changes firstName, surName and role only; immutable columns are untouched', async () => {
+  it('changes firstName and surName only; immutable columns are untouched', async () => {
     const db = await setup();
     const e = await createEmployee(db, input());
     const [before] = await raw(db);
-    const u = await updateEmployee(db, A, e.id, { firstName: ` ${SYNTHETIC.decomposed}`, surName: SYNTHETIC.sur2, role: 'manager' });
-    expect(u).toEqual({ ...e, firstName: SYNTHETIC.composed, surName: SYNTHETIC.sur2, role: 'manager' });
+    const u = await updateEmployee(db, A, e.id, { firstName: ` ${SYNTHETIC.decomposed}`, surName: SYNTHETIC.sur2 });
+    expect(u).toEqual({ ...e, firstName: SYNTHETIC.composed, surName: SYNTHETIC.sur2 });
     const [after] = await raw(db);
-    expect(after).toEqual({ ...before, first_name: SYNTHETIC.composed, sur_name: SYNTHETIC.sur2, role: 'manager' });
+    expect(after).toEqual({ ...before, first_name: SYNTHETIC.composed, sur_name: SYNTHETIC.sur2 });
   });
 
   it('a partial patch changes only what it names', async () => {
     const db = await setup();
     const e = await createEmployee(db, input());
     expect(await updateEmployee(db, A, e.id, { surName: SYNTHETIC.sur2 })).toEqual({ ...e, surName: SYNTHETIC.sur2 });
-    expect(await updateEmployee(db, A, e.id, { role: 'manager' })).toEqual({ ...e, surName: SYNTHETIC.sur2, role: 'manager' });
+  });
+
+  it('a ROLE in the patch is refused authority-required, before anything is written (D-478, D-524)', async () => {
+    const db = await setup();
+    const e = await createEmployee(db, input());
+    const [before] = await raw(db);
+    for (const patch of [{ role: 'manager' }, { firstName: SYNTHETIC.first2, role: 'manager' }, { role: 'staff' }, { role: 'owner' }]) {
+      await expectCode(updateEmployee(db, A, e.id, patch as unknown as UpdateEmployeeInput), 'authority-required', 'role');
+    }
+    expect(await raw(db)).toEqual([before]);
+    expect(await getEmployee(db, A, e.id)).toEqual(e);
   });
 
   it('validates like create, and writes nothing on refusal', async () => {
@@ -219,7 +232,7 @@ describe('AC-6 updateEmployee', () => {
     const e = await createEmployee(db, input());
     await expectCode(updateEmployee(db, A, e.id, { firstName: '  ' }), 'name-invalid', 'firstName');
     await expectCode(updateEmployee(db, A, e.id, { surName: syntheticOfLength(SUR_NAME_MAX + 1) }), 'name-invalid', 'surName');
-    await expectCode(updateEmployee(db, A, e.id, { firstName: SYNTHETIC.first2, role: 'owner' as never }), 'role-invalid', 'role');
+    await expectCode(updateEmployee(db, A, e.id, { firstName: SYNTHETIC.first.repeat(20) }), 'name-invalid', 'firstName');
     expect(await getEmployee(db, A, e.id)).toEqual(e);
   });
 
@@ -237,7 +250,7 @@ describe('AC-6 updateEmployee', () => {
     const db = await setup();
     const e = await createEmployee(db, input());
     for (const extra of [{ empId: '9999' }, { companyId: B }, { deactivatedAt: null }, { firstname: SYNTHETIC.first3 }]) {
-      const mixed = { firstName: SYNTHETIC.first2, role: 'manager', ...extra } as unknown as UpdateEmployeeInput;
+      const mixed = { firstName: SYNTHETIC.first2, ...extra } as unknown as UpdateEmployeeInput;
       const err = await refusal(updateEmployee(db, A, e.id, mixed));
       expect(err.code).toBe('empty-patch');
       expect(err.field).toBe('patch');
@@ -257,34 +270,13 @@ describe('AC-6 updateEmployee', () => {
 
   it('an unknown employee is employee-not-found; malformed ids are invalid-uuid', async () => {
     const db = await setup();
-    await expectCode(updateEmployee(db, A, UNKNOWN_EMPLOYEE, { role: 'manager' }), 'employee-not-found', 'id');
-    await expectCode(updateEmployee(db, A, 'x', { role: 'manager' }), 'invalid-uuid', 'id');
-    await expectCode(updateEmployee(db, 'x', UNKNOWN_EMPLOYEE, { role: 'manager' }), 'invalid-uuid', 'companyId');
+    await expectCode(updateEmployee(db, A, UNKNOWN_EMPLOYEE, { firstName: SYNTHETIC.first2 }), 'employee-not-found', 'id');
+    await expectCode(updateEmployee(db, A, 'x', { firstName: SYNTHETIC.first2 }), 'invalid-uuid', 'id');
+    await expectCode(updateEmployee(db, 'x', UNKNOWN_EMPLOYEE, { firstName: SYNTHETIC.first2 }), 'invalid-uuid', 'companyId');
   });
 });
 
-describe('AC-7 deactivateEmployee', () => {
-  it('stamps deactivated_at once; a repeat returns the original stamp; the row stays', async () => {
-    const db = await setup();
-    const e = await createEmployee(db, input());
-    const first = await deactivateEmployee(db, A, e.id);
-    expect(first).toEqual({ ...e, deactivatedAt: expect.any(Date) as unknown as Date });
-    expect(first.deactivatedAt!.getTime()).toBeGreaterThanOrEqual(e.createdAt.getTime());
-    await new Promise((r) => setTimeout(r, 5));
-    const second = await deactivateEmployee(db, A, e.id);
-    expect(second).toEqual(first);
-    const rows = await raw(db);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.deactivated_at!.getTime()).toBe(first.deactivatedAt!.getTime());
-  });
-
-  it('an unknown employee is employee-not-found; malformed ids are invalid-uuid', async () => {
-    const db = await setup();
-    await expectCode(deactivateEmployee(db, A, UNKNOWN_EMPLOYEE), 'employee-not-found', 'id');
-    await expectCode(deactivateEmployee(db, A, 'nope'), 'invalid-uuid', 'id');
-    await expectCode(deactivateEmployee(db, '', UNKNOWN_EMPLOYEE), 'invalid-uuid', 'companyId');
-  });
-});
+// AC-7 (deactivation) moved to `manage.test.ts` with the `staff.manage` gate (U-A5b, D-524).
 
 describe('AC-8 tenant isolation', () => {
   it("company B's id on company A's employee: get null, update/deactivate employee-not-found, nothing changes", async () => {
@@ -296,9 +288,8 @@ describe('AC-8 tenant isolation', () => {
     expect(await getEmployee(db, B, a.id)).toBeNull();
     expect(await getEmployee(db, A, b.id)).toBeNull();
     for (const [company, target] of [[B, a.id], [A, b.id], [UNKNOWN_COMPANY, a.id]] as const) {
-      const u = await refusal(updateEmployee(db, company, target, { role: 'manager' }));
-      const d = await refusal(deactivateEmployee(db, company, target));
-      for (const err of [u, d]) {
+      const u = await refusal(updateEmployee(db, company, target, { firstName: SYNTHETIC.first3 }));
+      for (const err of [u]) {
         expect(err.code).toBe('employee-not-found');
         expect(err.message).not.toContain(SYNTHETIC.first);
         expect(err.message).not.toContain(SYNTHETIC.first2);
@@ -306,7 +297,7 @@ describe('AC-8 tenant isolation', () => {
     }
     // A foreign deactivated employee looks exactly like an unknown one, not like `employee-deactivated`.
     await deactivateEmployee(db, B, b.id);
-    await expectCode(updateEmployee(db, A, b.id, { role: 'manager' }), 'employee-not-found');
+    await expectCode(updateEmployee(db, A, b.id, { firstName: SYNTHETIC.first2 }), 'employee-not-found');
 
     const after = await raw(db);
     expect(after.find((r) => r.id === a.id)).toEqual(before.find((r) => r.id === a.id));

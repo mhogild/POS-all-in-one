@@ -8,7 +8,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { bootAdmin, type AdminInstance } from '../../../apps/catalogue-admin/boot';
+import type { AdminInstance } from '../../../apps/catalogue-admin/boot';
 import { parsePriceInput, priceInputValue, urls } from '../../../apps/catalogue-admin/pages/common';
 import { presetOf, ruleFromForm } from '../../../apps/catalogue-admin/pages/group-form';
 import { ROUTES } from '../../../apps/catalogue-admin/routes';
@@ -27,14 +27,14 @@ import {
   setOptionShortLabel,
   setProductShortLabel,
 } from '../../../src/catalogue/index';
-import { send } from './http';
+import { send, bootSignedIn } from './http';
 import { getOk, idFromLocation, postForm, postOk, productIdByName, categoryIdByName, textOf, get } from './pages-support';
 
 let admin: AdminInstance;
 let port: number;
 
 beforeAll(async () => {
-  admin = await bootAdmin(0);
+  admin = await bootSignedIn();
   port = admin.port;
 }, 90_000);
 

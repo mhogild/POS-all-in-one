@@ -10,7 +10,7 @@
  * documented types; anything else is a 400. Bodies are never logged (they are never even stringified).
  */
 import type { AddLineRequest, LineChange } from '../../../src/checkout/types';
-import type { CheckoutService } from '../../../src/checkout/service';
+import type { DevOperatorService } from './boot';
 import type { FinaliseDto, OrderDto, TillViewDto } from '../shared/api';
 import { toOrderDto, toTenderRequest, toViewDto } from '../shared/dto';
 
@@ -24,7 +24,7 @@ export class RequestError extends Error {
 const bad = (): RequestError => new RequestError(400, 'BAD_REQUEST');
 
 export interface RouteInput {
-  readonly service: CheckoutService;
+  readonly service: DevOperatorService;
   readonly params: Readonly<Record<string, string>>;
   readonly body: unknown; // the parsed JSON of a POST; undefined for a GET
 }

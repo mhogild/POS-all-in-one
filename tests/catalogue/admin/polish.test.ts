@@ -12,7 +12,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { ADMIN_CSS } from '../../../apps/catalogue-admin/admin-css';
-import { bootAdmin, type AdminInstance } from '../../../apps/catalogue-admin/boot';
+import type { AdminInstance } from '../../../apps/catalogue-admin/boot';
 import { escapeHtml } from '../../../apps/catalogue-admin/html';
 import { T } from '../../../apps/catalogue-admin/text-da';
 import {
@@ -27,12 +27,13 @@ import {
   setDefaultModifierOption,
 } from '../../../src/catalogue/index';
 import { getOk, idFromLocation, postForm, postOk, previewPanel, previewTile, productIdByName, escapeRe } from './pages-support';
+import { bootSignedIn } from './http';
 
 let admin: AdminInstance;
 let port: number;
 
 beforeAll(async () => {
-  admin = await bootAdmin(0);
+  admin = await bootSignedIn();
   port = admin.port;
 }, 90_000);
 

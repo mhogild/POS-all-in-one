@@ -87,6 +87,7 @@ import {
   type TransId,
 } from '../contract/types';
 import type { Db, DbDriver } from '../db/port';
+import { snapshotOf, type AuthorityGrant, type AuthorityGrantSnapshot } from './authority';
 import { canonicalMessage } from '../format/canonical';
 import { appendOnly } from '../journal/append-only';
 import {
@@ -679,6 +680,12 @@ export interface FinaliseSaleInput {
   readonly startedAt?: Date | null;
   readonly lines: readonly FinaliseLineInput[];
   readonly payments: readonly FinalisePaymentInput[];
+  /**
+   * **U-A4a (AUTH-DESIGN §4.3, D-473).** A manager's `AuthorityGrant` from `src/staff`'s `authoriseAction`.
+   * Required for every non-`SALE` kind and for a `SALE` with `voidTransaction: true`; refused on a plain
+   * `SALE`. Spent at step A-1 (`spendAuthority`). A server-process object, never a client value.
+   */
+  readonly authority?: AuthorityGrant;
 }
 
 /**
@@ -1617,6 +1624,17 @@ export async function recordTransaction(
         'R-11 and tenant isolation; a hand-built kind would skip both.',
     );
   }
+  // U-A4a (§4.3, review S4): FAIL CLOSED for EVERY kind passed to `recordTransaction` (it is the entry for
+  // non-SALE kinds only; `finaliseSale` does not come through here), before a connection is taken — so a future kind
+  // cannot forget the gate. SALE passed here can never succeed: `authorityAtIngress` then refuses a grant on a plain
+  // SALE. Genuineness and binding are checked in `recordOn`.
+  if ((input as Partial<RecordTransactionInput> | null)?.authority === undefined) {
+    throw new FinaliseError(
+      'authority-required',
+      'authority',
+      `a ${describeValue(kind.transType)} needs a manager's AuthorityGrant (AUTH-DESIGN §4.3).`,
+    );
+  }
   if (typeof (db as Partial<DbDriver> | null)?.close !== 'function') {
     throw new FinaliseError(
       'record-needs-a-root-driver',
@@ -1640,9 +1658,11 @@ async function recordOn(
   // no number.
   const sale = accept(input, kind);
   const transType = assertTransType(kind.transType);
+  // U-A4a ingress: genuine, and bound to exactly this write. No DB, no expiry (that is A-1's).
+  const grant = authorityAtIngress(input.authority, sale, kind);
 
   try {
-    return await finaliseInTransaction(db, deps, sale, kind, transType);
+    return await finaliseInTransaction(db, deps, sale, kind, transType, grant);
   } catch (error) {
     // F-4: a concurrent submission of the SAME event won the counter lock first. The work done
     // under the lock is rolled back — so no number is burnt — and the recorded transaction is
@@ -1784,6 +1804,7 @@ async function finaliseInTransaction(
   sale: AcceptedTransaction,
   kind: TransactionKind,
   transType: string,
+  grant: AuthorityGrantSnapshot | undefined,
 ): Promise<FinalisationResult> {
   return db.transaction(async (raw) => {
     // Every statement this function issues itself is checked by the same runtime guard that
@@ -1858,6 +1879,12 @@ async function finaliseInTransaction(
     // value the caller supplied; this is the one that sees a derived body.
     assertBodyReconciles(body.lines, sale.payments, body.transAmntInMinor, body.transAmntExMinor);
     vatOfAmountPair(body.transAmntInMinor, body.transAmntExMinor, 'header');
+
+    // -- A-1 (U-A4a, AUTH-DESIGN §4.3). Spend the grant: after I-4 (a retry replays before a grant is
+    // checked or burnt, review S6), after `allocate` (serialised), after the policy reads (a refused
+    // correction issues no INSERT). The approval event rolls back with everything else on any later
+    // refusal, so a refused refund leaves no approval and no number gap. No-op for a plain SALE.
+    if (grant !== undefined) await spendAuthority(tx, deps, grant, context.locationId);
 
     // The chain segment and its tip, read AFTER the lock — see the module note. For a register's
     // first segment the predecessor is the literal '0' by definition, so there is nothing to read
@@ -2205,6 +2232,118 @@ async function finaliseInTransaction(
       replayed: false,
     } satisfies FinalisationResult;
   });
+}
+
+// ---------------------------------------------------------------------------
+// U-A4a — the authority gate (AUTH-DESIGN §4.3, D-473)
+// ---------------------------------------------------------------------------
+
+const AUTHORITY_APPROVED = 'authority.approved' satisfies EventType;
+
+/**
+ * **Ingress (no DB).** Required for every non-SALE kind and for a void; refused on a plain SALE (nothing
+ * there consumes a grant, and ignoring one would hide a wiring error). Genuine (issued in this process),
+ * the action of this kind, the same company, register, event, bind and requester. Expiry is NOT checked
+ * here: an idempotent retry with an expired grant must still reach I-4's replay (review S6). Refusals name
+ * codes, fields and ids only; a grant carries no PIN, so none can be echoed.
+ */
+function authorityAtIngress(
+  raw: AuthorityGrant | undefined,
+  sale: AcceptedTransaction,
+  kind: TransactionKind,
+): AuthorityGrantSnapshot | undefined {
+  if (raw === undefined) {
+    if (kind === SALE && !sale.voidTransaction) return undefined;
+    throw new FinaliseError(
+      'authority-required',
+      'authority',
+      `a ${kind.transType}${sale.voidTransaction ? ' void' : ''} needs a manager's AuthorityGrant.`,
+    );
+  }
+  const grant = snapshotOf(raw);
+  if (grant === undefined) {
+    throw new FinaliseError('authority-grant-not-issued', 'authority', 'is not a grant issued by authoriseAction in this process.');
+  }
+  const expected: { readonly action: string; readonly bind: Readonly<Record<string, string>> } | undefined =
+    kind.correction !== undefined
+      ? {
+          action: `correction.${kind.correction.correctionKind}`,
+          bind: { correctsTransactionId: kind.correction.correctsTransactionId.toLowerCase() },
+        }
+      : kind === SALE && sale.voidTransaction
+        ? { action: 'sale.void', bind: {} }
+        : undefined;
+  const mismatch = (field: string): FinaliseError =>
+    new FinaliseError('authority-mismatch', `authority.${field}`, 'the grant does not authorise this write.');
+  if (expected === undefined || grant.action !== expected.action) throw mismatch('action');
+  if (grant.companyId !== sale.companyId) throw mismatch('companyId');
+  if (grant.cashRegisterId !== sale.cashRegisterId) throw mismatch('cashRegisterId');
+  if (grant.forEventId !== sale.eventId) throw mismatch('forEventId');
+  const keys = Object.keys(grant.bind);
+  if (keys.length !== Object.keys(expected.bind).length || keys.some((key) => grant.bind[key] !== expected.bind[key])) {
+    throw mismatch('bind');
+  }
+  if (sale.employeeId === null || grant.requestedByEmployeeId !== sale.employeeId) throw mismatch('requestedByEmployeeId');
+  return grant;
+}
+
+/**
+ * **A-1, inside the transaction.** Not expired on the server clock (`deps.now()`); the approver re-read
+ * `FOR SHARE` and still an active manager (revocation between approve and use wins, and a concurrent
+ * demotion waits for this commit); then single use — the approval is appended with `event_id = grantId`,
+ * and an existing row means the grant was spent. Payload v1 per AUTH-DESIGN §5; `employee_id` = approver.
+ */
+/** A grant `issuedAt` more than this ahead of the server clock is refused (D-507, D-736). */
+const AUTHORITY_CLOCK_SKEW_MS = 5_000;
+
+async function spendAuthority(
+  tx: Db,
+  deps: FinaliseDeps,
+  grant: AuthorityGrantSnapshot,
+  locationId: string | null,
+): Promise<void> {
+  const now = deps.now().getTime();
+  if (!Number.isFinite(now) || now >= grant.expiresAtMs) {
+    throw new FinaliseError('authority-grant-expired', 'authority', 'the grant has expired; the manager must approve again.');
+  }
+  // D-507 / D-736: a grant dated more than 5 s ahead of this server's clock was not issued by it.
+  if (grant.issuedAtMs > now + AUTHORITY_CLOCK_SKEW_MS) {
+    throw new FinaliseError('authority-grant-not-issued', 'authority', 'the grant is dated in the future; the manager must approve again.');
+  }
+  const [approver] = await tx.query<{ role: string; deactivated_at: unknown }>(
+    'SELECT role, deactivated_at FROM employee WHERE id = $1 AND company_id = $2 FOR SHARE',
+    [grant.approverEmployeeId, grant.companyId],
+  );
+  if (approver === undefined || approver.deactivated_at !== null || approver.role !== 'manager') {
+    throw new FinaliseError(
+      'authority-approver-revoked',
+      'authority',
+      `approver ${grant.approverEmployeeId} is no longer an active manager.`,
+    );
+  }
+  const approval = await append(tx, {
+    eventId: grant.grantId as EventId,
+    companyId: grant.companyId,
+    locationId,
+    cashRegisterId: grant.cashRegisterId,
+    employeeId: grant.approverEmployeeId,
+    eventType: AUTHORITY_APPROVED,
+    occurredAt: new Date(grant.issuedAtMs),
+    payload: {
+      action: grant.action,
+      forEventId: grant.forEventId,
+      requestedByEmployeeId: grant.requestedByEmployeeId,
+      selfApproved: grant.selfApproved,
+      bind: grant.bind,
+    },
+    schemaVersion: 1,
+    // The pointer (the type name), never the 13999 code — that lives on its `basics` row (D-498).
+    saftEventType: AUTHORITY_APPROVED,
+    saftPredefinedBasicId: null,
+  });
+  if (!approval.inserted) {
+    throw new FinaliseError('authority-grant-already-used', 'authority', `grant ${grant.grantId} has already been spent.`);
+  }
 }
 
 /**
