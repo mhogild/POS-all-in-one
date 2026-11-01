@@ -6850,3 +6850,718 @@ It is written before the period closes (J-19).
 **Confidence:** high.
 
 **Note 2026-11-01 (review L-3, N-1):** `src/journal/day-end-events.ts` now imports `src/drawer/payload-checks` and `src/reports/period-payload-checks` at runtime. They are pure (no I/O, no node), so the journal gains no new capability; the import direction journal -> reports/drawer is the only one (reports still may not import the journal). The helper also refuses a non-UUID row `cashRegisterId` with `invalid-payload` before any DB call.
+## D-716 · Item 6: the manager grant and the removals list trigger on any change that lowers a line's inclusive amount, not only on quantity drops; the predicate for *which* lines stays the 6-A variants A–D
+**Date:** 2026-10-31 · **Phase:** spec amendment (items 6/7, product-manager) · **Would once have been:** a human gate
+**Decided:** AC-24, AC-25, AC-26 and AC-27 of `.planning/open-tabs-split-bills/SPEC.md` are amended inline (original wording struck or quoted). The trigger is now "any change that lowers `lineAmntIn` (fewer items, a cheaper option or variant, removal)". AC-24 lists every such `sale.line_changed` and gains amount-before and amount-after columns. AC-25 reads "increase" as any change that does not lower `lineAmntIn`. Which lines need the grant is written as the four 6-A variants (A recommended: another adder, or rung before the last park; B: all; C: the SPEC's original "not in the current session"; D: none). None is picked.
+**Because:** THREAT-MODEL §9.4 TM-F7 / T6-6. A colleague's line swapped to a cheaper variant at the same quantity lowered the value, yet was ungated and on no list, which made it a full bypass of the gate. The trigger is independent of the 6-A answer: every option from A to C gates by value, and under D the list still needs to show it. I checked the S1-ASK analysis ("Why value-based") and that 6-A's message text already says "lower means fewer items, a cheaper option or variant, or removing the line".
+**Alternative not taken:** waiting for PLAN to amend (D-669's original routing). That would leave the SPEC, which is the verifier's source, contradicting the message the human is answering.
+**Reversal cost:** cheap (SPEC text; nothing built).
+**Confidence:** high.
+
+## D-717 · Item 6's till routes are named in the SPEC as approved by any 6-A answer, merging only after U-A7b till sign-in; status "asked 2026-10-31, 6-A"
+**Date:** 2026-10-31 · **Phase:** spec amendment · **Would once have been:** a human gate
+**Decided:** §4.5 and AC-30 gain dated amendments that list the routes 6-A names: park, resume/switch, split, legs and finalise, and under A–C the change/clear route with a manager tile and PIN (shape 1). They carry the binding conditions: after U-A7b, bearer resolve, strict bodies, the route-table pin, the manager PIN through `verifyEmployeePin` and the U-A2c throttle (D-499), and a real-browser smoke (D-388). D-592's "no open-order route before the answer" stands.
+**Because:** the routes were in no ask until the security-architect added them to 6-A (D-665). The SPEC must say what the human is approving, so a reviewer can check a route PR against it.
+**Alternative not taken:** leaving the routes implicit under D-421's "sale actions". The PIN-carrying route has no precedent on the till, so an implicit reading would be an un-asked widening.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-718 · Item 6's cash tender legs fall under item 7's `requireDrawerSession`; with it off, a leg taken outside a session and finalised inside one is a stated limit
+**Date:** 2026-10-31 · **Phase:** spec amendment · **Would once have been:** a human gate
+**Decided:** an amendment under item 6's AC-18 carries D-670 and D-653. With the setting on, a cash `sale.tender_taken` is refused `DRAWER_NOT_OPEN` before anything is written. With it off, such a leg is counted in the finalising session (V1) and never in `cashOutsideSessionsMinor`. ~~Under V2, the open's `carriedInCashLegs[]` snapshot also catches it, and item 7's PLAN states which rule applies.~~ *(Edited 2026-10-31, review M-1 and re-review M-a:)* Under item 7's V2 such a leg is likewise never in `cashOutsideSessionsMinor` and is counted exactly once: in the first session it is carried into (item 7 AC-Z.46-V2 amendment, D-731).
+**Because:** D-653 told PLAN to carry this to item 6, and the SPEC is where the verifier will look. While writing it I noticed that D-653's sentence holds for V1 only. Under V2's D-672 formula, a leg on an order that is still open when the drawer opens is in `carriedInCashLegs[]` and is subtracted when it is finalised. I state this rather than copy D-653 unqualified.
+**Alternative not taken:** extending `cashOutsideSessionsMinor` to legs (D-653 rejected it: it needs leg-to-session placement).
+**Reversal cost:** cheap.
+**Confidence:** medium. The V2 interaction is my reading of D-672 and needs item 7 PLAN to confirm it. *(Edited 2026-10-31:)* the review confirmed the reading and found D-672 itself over-subtracts (D-731).
+
+## D-719 · Item 7: `drawer.closed` payload v1 reserves `xReportsInSession[]`; the blind-count residual is stated honestly
+**Date:** 2026-10-31 · **Phase:** spec amendment · **Would once have been:** a human gate
+**Decided:** AC-Z.28 gains `xReportsInSession[]`: the event ids of every `report.x_generated` on the register after the session's open and before its close, in journal order. AC-Z.24, AC-Z.37, AC-Z.39 and §2.1 gain amendments. AC-Z.24 states the residual: AC-Z.24's promise holds for the figure itself, yet X (cash tenders + float) and a throwaway first count both reveal expected cash. Both are recorded (this list; `countAttempts[]`, D-671), not prevented.
+**Because:** THREAT-MODEL TM-F8 / AC-21, D-667. Hiding cash on the X would mean deciding § 64's X content, which is S-5, so the team records instead. Payload v1 is permanent, so the field must exist before it freezes. The record holds under every 7-B answer.
+**Alternative not taken:** refusing an X while a session is open (that conflicts with "X at any time", an S-5 reading), or recording only a count of X reports (that loses who ran them).
+**Reversal cost:** cheap before payload v1 merges; a v2 after.
+**Confidence:** high.
+
+## D-720 · Item 7: the standard float is till boot configuration beside `requireDrawerSession`; `drawer.opened` freezes `standardFloatMinor` and `floatDeviationMinor`; the X and Z flag any deviation
+**Date:** 2026-10-31 · **Phase:** spec amendment · **Would once have been:** a human gate
+**Decided:** the configuration is a checkout-service dep set by `apps/till/server/boot.ts`. It is per register by construction, defaults to `null`, must be a multiple of 50 øre, and needs no migration (the same shape as D-651). AC-Z.20 payload v1 gains `standardFloatMinor | null` (the value read at the open) and `floatDeviationMinor | null` (float − standard). AC-Z.37's `drawerSessions[]` carries both, and the X and Z screens show the new string `z.floatDeviation`. A deviation never refuses the open. §2.1 reports Σ |deviation| beside KR2.2(a).
+**Because:** THREAT-MODEL TM-F9 / AC-22. No control caught an under-declared float, which leaves variance 0. Freezing the standard in the open event means a later configuration change cannot rewrite what the Z says about past sessions. The brief named the D-651 storage, and the till DB is in-memory (D-421), so a column would persist nothing.
+**Alternative not taken:** a company-level setting (there is no settings table, and the till has one register), or refusing an open that deviates (that punishes a legitimate change of float and invites a wrong declaration).
+**Reversal cost:** cheap before payload v1 merges.
+**Confidence:** medium-high. Detection only, and it assumes a café keeps a standard float. With `null` it is silent, and the SPEC says so.
+
+## D-721 · Item 7: AC-Z.51's manager download moves from the catalogue admin to a manager-only route on the till server, pending 7-A (A vs B), after U-A6 sign-in semantics are proven and U-A7b is on `main`
+**Date:** 2026-10-31 · **Phase:** spec amendment · **Would once have been:** a human gate
+**Decided:** AC-Z.51, §4.1 item 5, US-4 and §7's table are amended inline, with the old text struck. The route enforces role `manager` server-side from the resolved `OperatorContext` (403/401, no figures), serves `text/csv` as an attachment with `no-store` and no CORS, and keeps the bytes rule unchanged. Status: asked 2026-10-31 as 7-A. Under B it waits for a later ask.
+**Because:** THREAT-MODEL TM-F10, D-668. I confirmed `apps/catalogue-admin/boot.ts` creates its own in-memory PGlite (header comment line 4, `createPGliteDriver()` at line 42). A download there is always empty, and a shared database is a new S-1 (D-168).
+**Alternative not taken:** keeping the admin surface with a shared or stored DB (a new S-1 nobody has asked).
+**Reversal cost:** cheap (nothing built).
+**Confidence:** high.
+
+## D-722 · Item 7: new AC-Z.54 makes `requireDrawerSession` and the standard float machine-only configuration; no route, IPC, UI or CLI reads or writes them
+**Date:** 2026-10-31 · **Phase:** spec amendment · **Would once have been:** a human gate
+**Decided:** a testable AC (route-table assertion plus a DTO field scan), not only a note, with a binding amendment under AC-Z.31 that records D-651 as research's storage answer. The AC count goes 34 → 35.
+**Because:** THREAT-MODEL TM-F11 / AC-24, and 7-A's condition 4. A writer for the setting would be a new permission that lets cash be taken outside sessions. An AC gives the verifier something to falsify. A note would not.
+**Alternative not taken:** a binding note only (cheaper, but untestable and easy to drop at PLAN).
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-723 · Item 7: R-4 and AC-Z.46's open-orders read are rewritten to research's D-652 rule and its two residuals
+**Date:** 2026-10-31 · **Phase:** spec amendment · **Would once have been:** a human gate
+**Decided:** amendments under AC-Z.46's read bullet and §9 R-4. The read uses item 6's object signature and counts only the register's latest started unfinished order, with no startup sweep and no exclusion. Two residuals are stated: (1) an orphan after a service-instance restart blocks until the next order's first line, which only tests can reach; (2) an all-lines-removed order blocks until the closer clears it, which production can reach. "No ghost order may block a Z" is quoted as replaced.
+**Because:** D-652's review amendment (L-1) required the SPEC to be amended before build. RESEARCH (`research/day-end` @ `0249f70`, §2 R-4, §3.7, §4.4) shows that the ghost cannot occur on the shipped till (F31) and that a sweep would write operator-less `sale.discontinued`.
+**Alternative not taken:** leaving the amendment to PLAN (the brief's routing in D-652). The SPEC is the verifier's source, and the item-7 PLAN is not on my branch.
+**Reversal cost:** none (item 6 replaces the body).
+**Confidence:** high.
+
+## D-724 · Both SPECs' S-1 tables carry the four sent asks (7-B, 7-A, 6-A, 6-B, 2026-10-31) with their recommended options; S-5 questions unchanged; amendments that pre-empt an answer declined
+**Date:** 2026-10-31 · **Phase:** spec amendment · **Would once have been:** a human gate
+**Decided:** item 6 §6 and item 7 §6.7/§6.8/§7/§9.1/§10.2 gain dated status entries *(edited 2026-10-31: ask ids and the corrected send time added, D-732)*. AC-Z.47 GA/GB stay variants, AC-26's predicate stays variants A–D, and AC-19's exit keeps its working name, with the ask's `order.close_unpaid` noted. S5-28…S5-38 stay open questions. **Declined:** (a) renaming AC-19's `order.tender_reversed` to `order.close_unpaid`, or writing 6-B's five properties into AC-19, because both pre-empt 6-B; (b) writing 7-A's seven binding conditions into AC-Z.50, because they apply only under A or B (they are referenced, not copied); (c) any PLAN.md edit, which the brief excludes. The item-6 PLAN's A-1…A-7 amendments are the driver's to reconcile.
+**Because:** the asks are out and unanswered. The SPEC must show their state without deciding them.
+**Alternative not taken:** none worth the name.
+**Reversal cost:** none.
+**Confidence:** high.
+
+## D-725 · Stale "null until lane staff lands" wording in checkout code and one test name goes to BACKLOG as a comment-only fix for the next unit touching those files
+**Date:** 2026-10-31 · **Phase:** spec amendment · **Would once have been:** nothing (hygiene)
+**Decided:** one line under BACKLOG B-4 "Code nits": `src/checkout/service.ts:65` (`TillContext.employeeId` comment) and the test name at `tests/checkout/spike-prefinal-events.test.ts:204`. Both repeat the wording that D-662's erratum corrected in CONTRACT §7.15.
+**Because:** this is a docs-only pass, and a code edit here would need its own review gate for a comment.
+**Alternative not taken:** editing the code now (it would put code into a docs branch).
+**Reversal cost:** none. **Confidence:** high.
+
+## D-731 · Item 7 V2 expected cash: both leg terms use the banked subset C* (carried-in legs that were also in the previous close's `heldCashLegs[]`), so every cash leg is counted exactly once; supersedes D-672's carried-in term
+**Date:** 2026-10-31 · **Phase:** spec amendment, review fix M-1 · **Would once have been:** a human gate
+**Decided:** in item 7 AC-Z.46-V2, `expectedMinor` = AC-Z.25 + Σ `heldCashLegs` not in C* − Σ legs in C* finalised in the session's `nr` range, where C* = this open's `carriedInCashLegs[]` ∩ the register's previous `drawer.closed.heldCashLegs[]`. Two falsifiers are added, (4) and (5), both with the setting off and the leg taken while no drawer is open: in (4) the order is finalised in the next session, so expected includes the 50,00; in (5) the order is held across one close and finalised in the session after it, so the leg is counted once. A leg taken outside every session is counted in the first session it is carried into: where it is finalised if that session finalises it, otherwise as held at that session's close. It is never in `cashOutsideSessionsMinor` and never lost. No payload change. D-718's V2 sentence is corrected to match. *(Edited 2026-10-31, re-review M-a.)*
+**Because:** the review showed that D-672 subtracts a leg taken outside every session, a leg no close ever added. Under V2 it vanished, and a pocketed leg left variance 0. I went one step beyond the review's fix, which changed only the subtraction term. Under that fix, a leg taken outside a session, carried in and still held at the close is skipped by the "+ held not carried in" term (it is carried in) and subtracted in the next session (it was in the previous held), so it still vanishes. Using C* in both terms counts each leg in the first session that finalises it or holds it at a close. I checked D-672's own falsifier (3) still gives float + 50,00 / float + 80,00 − 50,00.
+**Alternative not taken:** item 7 PLAN's D-708 (count such legs in `cashOutsideSessionsMinor`). That needs leg-to-session placement in a second figure. The reviewer proposed that expected cash include the leg, and C* does that with data already in payload v1. The review's narrower fix fails case (5).
+**Reversal cost:** cheap (nothing built; formula only).
+**Confidence:** medium-high. Item 7's PLAN must align D-708 and take falsifiers (4) and (5).
+
+## D-732 · The four S-1 asks carry their Telegram ids (7-B 24, 7-A 25, 6-A 26, 6-B 27) and the send time ~18:52Z (19:52 CET) in both SPECs, citing RUN.md's "Waiting on the human" table as the record
+**Date:** 2026-10-31 · **Phase:** spec amendment, review fix M-2 · **Would once have been:** nothing (record hygiene)
+**Decided:** an "Ask id (Telegram)" column was added to item 6 §6 and item 7 §10.2. The ids were added to item 7's AC-Z.47 and §6.8 status lines, its §7 table and item 6's §4.5 route status. My earlier "~20:05Z" (taken from my brief) is corrected in place to ~18:52Z (19:52 CET), with the old figure noted. *(Edited 2026-10-31, re-review B-1: an intermediate "~19:52Z" was an hour off; Denmark is on CET since 2026-10-25.)* The S1 files' "Ask ids: TBD" are left to the docs-5 integrator.
+**Because:** I checked `.planning/RUN.md` (lines 34–37 on `main`, merged by docs-5, merge-queue row 37). Its "Waiting on the human" table has rows for 7-B, 7-A, 6-A and 6-B, each "2026-10-31 ~19:52 CET (18:52Z)" with Telegram ids 24, 25, 26 and 27. That table is the record, and the SPECs should point at it.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-733 · Item 6: the PLAN's A-1 narrowing of AC-6/AC-12 is accepted; open orders, including a taken cash leg's record, are lost on a real till restart until a stored till DB is approved (item 13, new S-1, D-640)
+**Date:** 2026-10-31 · **Phase:** spec amendment, item-6 PLAN review M-8 · **Would once have been:** a human gate (accepting a weaker AC)
+**Decided:** the product consequence is accepted, and a dated note sits under item 6 AC-6. AC-6's text itself is amended by the PLAN (A-1, `plan/open-tabs`) and reconciled by the driver. "Restart" is proven as a service-instance restart over the same `DbDriver`. On a real till-process restart the in-memory DB (D-421) is lost, and with it every open order and every taken leg's record. The story "a colleague picks the order up after the till restarts" is tests-only until item 13's stored-DB S-1 is answered. Item 6's checkpoint must state this plainly. The KR instrument still counts: the re-ring signature query, KR1.1 and KR1.2 read the journal within one process lifetime, and the scripted session rounds run on a disposable store with no restart. A restart wipes the whole journal (RESEARCH F31), so the instrument never reads a partly lost order. *(Added 2026-10-31, re-review nit:)* The blind spot, named: a real restart's loss (the lost order, any re-ring of it, and every earlier event on that till) is invisible to KR1.x and to the re-ring query until item 13 gives the till a stored database.
+**Because:** a stored till DB is a new S-1 under D-421, and only the human can open it. The C3 property AC-6 exists to prove ("rebuilt from journal events alone") is fully provable over one driver. No real café runs on the dev till, so no real takings or records are exposed by the gap.
+**Alternative not taken:** keep AC-6 as "real process restart". It is unbuildable without the S-1 and would hold item 6 hostage to item 13. Preparing the stored-DB S-1 now was also not taken: D-669 noted it as future, and it belongs with item 13 and key custody (S-2).
+**Reversal cost:** cheap. The AC regains its original wording once a stored DB exists, and the test harness already rebuilds from the journal.
+**Confidence:** high on the reading. Medium that customers accept "orders survive a crash" arriving only with item 13; that is item 6's value risk (A1), already accepted.
+
+## D-734 · Review nits applied: item 7's §6.9 heading reads "[B] on U-A7b and 7-A; U-A6 sign-in semantics"; AC-Z.54 joins the in-process list; item 6's AC-24 column is renamed "foreign under the approved 6-A rule (y/n)"
+**Date:** 2026-10-31 · **Phase:** spec amendment, review nits N-1…N-3 · **Would once have been:** nothing
+**Decided:** all three nits were applied, with the old text struck. The full AC re-check list (review M-3) is in the product-manager's report to the driver, not in a file.
+**Because:** AC-Z.54 is a route-table assertion that can run before any route exists. The column name can follow "the approved rule" without choosing one.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-735 · Item 7 AC-Z.33 carries an open point for the PLAN: with the setting off, a cash leg held at a close whose order is finalised between sessions is reported twice (in expected cash and in `cashOutsideSessionsMinor`); both SPECs gain a "Re-check at PLAN" AC list
+**Date:** 2026-10-31 · **Phase:** spec amendment, re-review · **Would once have been:** a human gate
+**Decided:** (1) A dated open point under item 7 AC-Z.33. The item-7 PLAN either pins the double report with a falsifier, stating it as intended, or excludes from AC-Z.33 the part of such a payment row already banked as a held leg. It settles D-708 against D-731 one way and logs which. (2) A "Re-check at PLAN" note in each SPEC's S-1 status section. It lists the ACs the amendment pass changed. Item 6: AC-6, 18, 24, 25, 26, 27 and 30. Item 7: the §2.1 figures, AC-Z.20, 24, 28, 31, 37, 39, 46, 46-V2, 51 and 54. That way the review's M-3 list exists on disk. (3) The send time is corrected to ~18:52Z (19:52 CET) in every place, and the record is cited as RUN.md lines 34–37.
+**Because:** the coordinator's re-review found the double count. It is inherited from D-672 and survives D-731, because C\* governs only expected cash and AC-Z.33 counts payment rows by `nr`. I leave it to the PLAN rather than deciding here because the right answer depends on how the PLAN's D-708 builds the outside-session figure. I state it so that it cannot pass unnoticed. I did not re-check the send time myself before the first fix; RUN.md on `main` states CET.
+**Alternative not taken:** deciding the exclusion now. That is cheap, but it would put an untested formula into the SPEC while the PLAN holds a competing rule.
+**Reversal cost:** none (text). **Confidence:** high that the case is real. Which side wins is the PLAN's call.
+
+## D-646 · Item 6 PLAN: unit 0 (U-T0) lands before spikes S-T1/S-T2, and its shapes are frozen provisionally until S-T2 passes
+**Date:** 2026-10-31 · **Phase:** plan (item 6) · **Would once have been:** a human gate (sequencing a contract freeze against its spikes)
+**Decided:** U-T0 (types, payload asserts, `listOpenOrders` signature, CONTRACT §7.x draft) goes first. S-T1 and S-T2 import its real types and asserts instead of private copies, and still widen the CHECK in their own test DB (D-645). The freeze is provisional until S-T2 passes. A spike failure amends U-T0 through tech-lead, logged, before any dependent unit starts.
+**Because:** contract-foundation-first and spikes-ahead-of-dependents both hold this way. The spikes test the exact shapes the build will use, not a lookalike, and nothing that depends on a shape is assigned before the spike that tests it.
+**Alternative not taken:** spikes first with local shapes, then the stub. That costs a second transcription of the same shapes, and the one that is tested is not the one shipped.
+**Reversal cost:** cheap (types only until S-T2).
+**Confidence:** high.
+
+## D-647 · Until the D-592 S-1 answer, removing or reducing a line and "Ryd ordre" pass an `OrderActionPolicy` seam whose default fails closed on the strictest candidate predicate
+**Date:** 2026-10-31 · **Phase:** plan (item 6) · **Would once have been:** a human gate (interim behaviour while a permission question is out)
+**Decided:** U-T3a/U-T3b route every reduction, removal and clear through `OrderActionPolicy`. The default refuses with `AUTHORITY_REQUIRED` and writes nothing, unless the line was added by this operator, **and** in the current operator session, **and** after the order was last parked. That is the intersection of D-592's and D-615's candidate "own line" predicates. No grant-accepting path exists until U-T8a, which is built only to the human's answer. Resume and finalise of another operator's order stay ungated, as written to the recommendation (AC-4, AC-25).
+**Because:** the team must not embody an unapproved permission model, and failing closed is the only interim that no answer can make less safe. It also keeps item 4's single-operator flow unchanged: own lines, same session, never parked.
+**Alternative not taken:** build the recommended predicate ungated now, which pre-decides S-1. Or build no edits at all until the answer, which blocks AC-2's journalling, and journalling is independent of who may act.
+**Reversal cost:** cheap. U-T8a swaps the policy.
+**Confidence:** high.
+
+## D-648 · Item 6 adopts item 7's V2 Z rule (D-673) for its orders; no item-6 route that lets a till hold a parked order merges while the Z runs V1, unless AC-19's exit is on `main`
+**Date:** 2026-10-31 · **Phase:** plan (item 6) · **Would once have been:** a human gate (cross-item spec choice; item 7 SPEC says the V1 → V2 choice is logged at item 6's PLAN)
+**Decided:** the choice is V2. A Z refuses `active-order` only while the register's active, un-parked order has ≥ 1 open line, and never parks it. Parked and pay-later orders are listed and roll forward. SPEC AC-28 is amended (PLAN A-5). The switch in `generateZ` is U-T12, or item 7's lane if it is still open. U-T9 (the routes) needs V2 on `main` or U-T8b on `main` (item 7's hand-off rule). The V1 "refuse on any open order" test stays item 7's and lapses when V2 lands.
+**Because:** under V1, one walked-out payer with a taken leg (AC-19) blocks a statutory Z indefinitely until an S-1 exit exists. V2 needs no payload change (item 7 payload v1 already carries `openOrders`, `carriedInCashLegs[]`, `heldCashLegs[]`). The S5-32 interim default is unchanged.
+**Alternative not taken:** keep V1 and make U-T8b a hard prerequisite. That ties a statutory report to an unanswered S-1.
+**Reversal cost:** low (one check in `generateZ`; the payload is unchanged).
+**Confidence:** high on the mechanism; S5-32 itself stays the advisor's.
+
+## D-649 · `listOpenOrders` is frozen in item 6's object form, with item 7's Z payload field names, plus `latestStartedOrderId`, per-order `active`/`parked`/legs, and a `legPaymentLinks` read for H-3
+**Date:** 2026-10-31 · **Phase:** plan (item 6) · **Would once have been:** a human gate (frozen cross-item interface)
+**Decided:** `listOpenOrders(db, { companyId, cashRegisterId }): Promise<{ count, openValueMinor, takenLegsMinor, latestStartedOrderId, orders[] }>`. Each order has `orderId, label, parked, active, lineCount, startedAt, parkedBy, openValueMinor, takenLegsMinor, legs[{legEventId, legId, saleEventId, paymentType, amountMinor, takenBy, orderSeq}]`, and `orders` is ordered newest first by `sale.started` UUID v7. `legPaymentLinks(db, { companyId, saleEventId })` returns `{legEventId, legId, transactionId, paymentNr}` derived by D-643 (4)'s numbering rule, which CONTRACT §7.x freezes. SPEC AC-28's positional text is amended (A-4).
+**Because:** item 7's RESEARCH (D-652) already chose the object form, and the coordinator confirmed it. Matching item 7's payload names (`openValueMinor`, `takenLegsMinor`) makes the Z mapping an identity. `latestStartedOrderId` serves item 7's item-4 interim at no cost. `active` is exactly D-673's predicate. The leg ids serve D-672's snapshots, and the payment link answers H-3 without a payload change on `sale.finalised`.
+**Alternative not taken:** RESEARCH's `openInclMinor`/`takenMinor` names (a rename layer in item 7). Item 7 SPEC's positional form (superseded by D-652). A stored leg→payment column (needs a migration and a grants block).
+**Reversal cost:** cheap before item 7's interim and U-T2 merge; after that, one coordinated rename.
+**Confidence:** high.
+
+## D-675 · Open-order cap (AC-1): the count of open orders (parked or active) ≤ the label-set size, enforced at `sale.started`; a label is taken at the first park and kept until the order closes
+**Date:** 2026-10-31 · **Phase:** plan (item 6) · **Would once have been:** a human gate (SPEC gap)
+**Decided:** as PLAN A-6. An active order that was never parked has no label. Starting a new order's first line when the register already holds `OPEN_ORDERS_MAX` open orders → `OPEN_ORDERS_FULL`, nothing written. A switch with no free label is refused (AC-5).
+**Because:** AC-1 says the label-set size caps open orders, while AC-3 assigns labels only at park. Without this reading the cap is 20 or 21 depending on interpretation. Enforcing at `sale.started` is the single write that creates an open order.
+**Alternative not taken:** label every order at creation. That spends labels on orders that are paid at once and contradicts AC-3's "defaults to the lowest free one" at park.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-676 · Split-part idempotency: the client mints `partKey`, the server mints the part's `saleEventId`; `sale.part_declared` carries both; clients never mint a fiscal id
+**Date:** 2026-10-31 · **Phase:** plan (item 6) · **Would once have been:** a human gate (refines D-642 (2))
+**Decided:** the till web sends a UUID v7 `partKey` with the part's lines on its first leg or pay. The service mints `saleEventId` (= `eventId` = `transId`) and writes `sale.part_declared {orderId, orderSeq, partKey, saleEventId, lines}`. A retry with the same `partKey` and the same lines resolves the declared part. Different lines → `INVALID_PARTITION`.
+**Because:** after a lost response the client has no server-minted id to retry with, so without a client key a retry would declare a second part over frozen lines. Letting the client mint `saleEventId` itself would let it name another sale's id and get a "replay" of a sale it does not own (F12: core does not compare a SALE body on replay).
+**Alternative not taken:** a client-minted `saleEventId` (the forgery risk above), or a separate "declare" round trip (an extra state and call).
+**Reversal cost:** cheap before ship (one payload field).
+**Confidence:** high.
+
+## D-677 · Item 6's migration is written as `0013` (item 7 takes `0012`; the integrator renumbers whichever lands second); lane saft's six `basics` rows and mapping entries are a merge requirement on U-T1's branch (U-T1s)
+**Date:** 2026-10-31 · **Phase:** plan (item 6) · **Would once have been:** a human gate (cross-lane schema coordination)
+**Decided:** U-T1 is one CHECK-only migration (16 → 22 types after item 7's 14 → 16). Lane saft commits U-T1s (six `PENDING_ADVISOR_MAPPING.eventType` entries, distinct `basics` rows, codes assigned by saft, none inferred, no 13010/13011 before S5-31) on U-T1's branch before READY. The item-6 coder writes no `1xxxx` value.
+**Because:** `assemble.ts:852-855` turns an unmapped type into an export gap, and `tests/export/contract.test.ts:97` fails unless mapping keys equal `EVENT_TYPES`. Item 7's RESEARCH (F15, coordinator note 6) takes `0012`.
+**Alternative not taken:** merge U-T1 with gap entries and let saft follow up. That merges a known export gap into `main`, and the contract test forbids it anyway.
+**Reversal cost:** none (numbering).
+**Confidence:** high.
+
+## D-678 · The checkout service stays one facade, with item 4's methods acting on the active order; the logic splits into `open-orders.ts`, `order-session.ts`, `tendering.ts` and `split.ts`
+**Date:** 2026-10-31 · **Phase:** plan (item 6) · **Would once have been:** a human gate (architecture)
+**Decided:** `CheckoutService` is extended, not replaced (`openOrders`, `newOrder`, `park`, `resume`, `takeLeg`). `current`, `addLine`, `updateLine`, `removeLine`, `clear`, `finalise` and `next` act on the active order, and `finalise` becomes "closing leg, amount remaining, `legId` null". Each unit after U-T3a touches `service.ts` only for delegations.
+**Because:** AC-8 requires item 4's AC-1…AC-13 to still pass, and item 4's routes keep their paths. `service.ts` already has three writers queued (U-A7a, item 7 AC-Z.31, item 6); thin delegations keep later rebases trivial. RESEARCH risk 1 shows that the file would triple without the split.
+**Alternative not taken:** a new `OpenOrdersService` beside the old one (two owners of the active order), or everything in `service.ts`.
+**Reversal cost:** medium (module boundaries).
+**Confidence:** high.
+
+## D-679 · S-T3 (performance at a year's size) runs as U-T7 on U-T2's real rebuild, alone on a quiet machine, before U-T9; a failure inserts an index or cache unit ahead of the routes
+**Date:** 2026-10-31 · **Phase:** plan (item 6) · **Would once have been:** a human gate (spike scheduling)
+**Decided:** as PLAN U-T7. It measures only and blocks only U-T9.
+**Because:** measuring the spike prototype would measure code that U-T2 rewrites. Routes are the first point where a slow rebuild reaches a person, and the D-435 memory rule requires the run to be alone.
+**Alternative not taken:** run it as a third spike before U-T2. That costs a day measuring throwaway code.
+**Reversal cost:** none.
+**Confidence:** high.
+
+## D-680 · Item 6's five new till routes go to the human as one D-421 route-exposure S-1 ask, separate from the D-592 permission ask, prepared by security-architect when U-T9 is next
+**Date:** 2026-10-31 · **Phase:** plan (item 6) · **Would once have been:** a human gate (and it still is: the asks themselves are S-1)
+**Decided:** the route table in PLAN U-T9 (GET `/api/orders`, POST `/api/orders/new`, `/api/orders/park`, `/api/orders/:orderId/resume`, `/api/order/legs`) is the whole ask. The existing `/api/order/*` routes keep their paths and only journal and refuse more. No correction, void or `order.line_void` route is in it. That last one is U-T8a's own later ask.
+**Because:** D-421 makes every new till route a new S-1. ESCALATION §4 says never bundle. D-592 (who may act) and D-421 (what is exposed) are different decisions.
+**Alternative not taken:** one combined ask (forbidden), or asking now, before U-A7b's bearer routes exist to describe the surface.
+**Reversal cost:** n/a (questions).
+**Confidence:** high that both are S-1.
+
+## D-681 · Item 6's cash `sale.tender_taken` legs pass item 7's `requireDrawerSession` check (AC-Z.31) before the port; U-T4 wires it if AC-Z.31 is on `main`, else U-T12
+**Date:** 2026-10-31 · **Phase:** plan (item 6) · **Would once have been:** a human gate (cross-item behaviour on a money path)
+**Decided:** the same `DRAWER_NOT_OPEN` refusal as item 7's finalise check, before the port call and before any write. With the setting off, item 7's D-653 limit applies and is stated in CONTRACT §7.x: an outside-session leg finalised inside a session counts in the finalising session, never in `cashOutsideSessionsMinor`.
+**Because:** item 7's SPEC carries this to item 6. A leg is cash in the drawer before any sale exists, so the check must sit at the leg, not only at finalise.
+**Alternative not taken:** check only at the closing finalise, which lets non-closing cash legs bypass the drawer rule.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-682 · SPEC amendments for item 6 are made in PLAN §2 (A-1…A-7, exact replacement text); SPEC.md is not edited; the SPEC's Definition of Ready is verified as READY for the foundation units
+**Date:** 2026-10-31 · **Phase:** plan (item 6) · **Would once have been:** a human gate (amending an asserted SPEC; DoR approval)
+**Decided:** A-1/A-2 (AC-6/AC-12 at D-640's restart reading), A-3 (AC-17's `CASH_LEG_ZERO` sentence deleted, RESEARCH F14), A-4/A-5 (AC-28's seam and variants, D-649/D-648), A-6 (AC-1's cap, D-675), A-7 (payload shapes restated). DoR verified (PLAN §0): value accepted in writing, ACs falsifiable after the amendments, out-of-scope stated, the KR instrument named. Integration spikes are scheduled first and are not yet done, so no unit beyond U-T0/S-T1/S-T2/U-T1/U-T6 is assignable.
+**Because:** the research directive asked for explicit replacement text rather than a silent edit. A verifier reads the SPEC through PLAN §2.
+**Alternative not taken:** edit SPEC.md in place, which loses the trace of what research changed.
+**Reversal cost:** none.
+**Confidence:** high.
+
+## D-683 · Item 6 builds option C (split by item included) because the value tally has not run; the [C] scope is isolated so that the shrink rule removes whole units
+**Date:** 2026-10-31 · **Phase:** plan (item 6) · **Would once have been:** a human gate (scope)
+**Decided:** per D-593's fallback, build C and report value as unretired. If the tally triggers the shrink rule before U-T5 starts, the cut removes U-T5, U-T10b's by-item flow, AC-32, the part target, `sale.part_declared` (five types) and S-T2's K1. Nothing else changes.
+**Because:** D-593 says so explicitly. Isolating [C] keeps the cut cheap.
+**Alternative not taken:** build B first and C later, which delays AC-34's literal reading for no evidence either way.
+**Reversal cost:** cheap while U-T5 has not started.
+**Confidence:** medium (value unretired, D-593 low confidence).
+
+## D-684 · `sale.tender_taken` writes take the company counter row lock first (item 7's `lockCompanyCounter`), in the same order as `finaliseSale` and the Z/drawer writes; no other item-6 event takes it
+**Date:** 2026-10-31 · **Phase:** plan (item 6) · **Would once have been:** a human gate (concurrency architecture, expensive to reverse on a server)
+**Decided:** in U-T4 the leg transaction is: lock `consecutive_number_counter` `FOR UPDATE` (no increment) → append `sale.tender_taken` → commit. `sale.started`, `line_added/changed/removed`, `parked`, `resumed` and `part_declared` do not lock. S-T2 prototypes it, and U-T4 uses item 7's helper (DoR).
+**Because:** item 7 serialises X/Z/drawer on that row (D-650), and D-672's held/carried leg snapshots must be totally ordered with leg writes, or a leg can commit between a close's snapshot and its commit: cash in the drawer, in no snapshot. Using the same single lock in the same order cannot deadlock: each transaction takes only that one row lock, and takes it first. The non-money events race a Z only by making an order active just after V2's check, and such an order rolls into the next period, as specified.
+**Alternative not taken:** no lock (correct on one till via `serial()`, wrong on a server), or locking on every item-6 event (CVR-wide contention on every tap for no correctness gain).
+**Reversal cost:** low before a server exists (one call site).
+**Confidence:** high on the order; the PG17 proof is pending (D-224).
+
+## D-712 · (Refines D-646's sequencing) U-T0 does not touch `service.ts` or `TillApi`; it is integrated only after S-T2 passes; U-T1 also waits for S-T1's pass
+**Date:** 2026-10-31 · **Phase:** plan review fix (item 6, H-3/M-1/M-2) · **Would once have been:** a human gate (contract sequencing and file ownership)
+**Decided:** (1) `TenderContext.legId` is optional (`legId?: string | null`), so U-T0 compiles without the `service.ts` edit. U-A7a keeps sole ownership until it merges. (2) The open-order client calls live in a new interface, `OpenOrdersApi` (`apps/till/shared/open-orders-api.ts`), not in `TillApi`. `api.ts` stays U-A7b's, U-T10a's fake implements the new interface, and U-T9 owns `apps/till/web/src/api/http.ts`. (3) S-T1/S-T2 run on U-T0's branch, and U-T0, with its CONTRACT text, enters the merge queue only after S-T2 passes, so no provisional contract reaches `main`. (4) U-T1's DoR adds S-T1's pass, including the clock-regression criterion, so that an `orderSeq` failure grows this migration, not a second one.
+**Because:** the review showed U-T0 could not pass its own `tsc` smoke (`http.ts:22` and `fake.ts:36` return `TillApi`). It also showed U-T0 contradicted PLAN §0/§3 and two staff ownership claims (PLAN-AUTH-UNITS:350, :401), and that D-646's "provisional" could merge provisional CONTRACT text into `main`.
+**Alternative not taken:** drop the CONTRACT text from U-T0 and merge the rest early. That splits the contract stub from its document, and the spikes would test shapes the CONTRACT does not yet state.
+**Reversal cost:** none (sequencing).
+**Confidence:** high. The cost is a longer foundation chain (U-T1 after both spikes).
+
+## D-713 · A new unit, U-T8c, puts `order.line_void` at the till: the manager-PIN line-change route and its dialog, as the `order.line_void` instance of U-A7d's combined-request shape
+**Date:** 2026-10-31 · **Phase:** plan review fix (item 6, H-4) · **Would once have been:** a human gate (scope across lanes)
+**Decided:** U-T8c owns one route (change or clear with the manager's tile and PIN, shape 1) and the dialog. Its DoR is: the 6-A answer ∈ {A, B, C}, U-A4a + U-A4b + U-A7c on `main`, U-T8a and U-T9 on `main`, and security-architect's written confirmation that it matches 6-A. The PIN goes through `verifyEmployeePin` and the U-A2c per-register throttle, and a test drives the route to `throttled`. U-A7d's precondition 4 (a refund/void SPEC) is met **for this action only**, by item 6's AC-26 as amended (D-716/D-717). U-A7d's correction and refund routes stay blocked, and U-T8c builds no correction path (D-107). Whichever of U-T8c and U-A7d lands first owns the dialog component, and the other reuses it. Until U-T8c is on `main`, the checkpoint states that lowering a colleague's line is refused at the till with no grant path.
+**Because:** U-T8a is service-only, U-T9's route pin forbids the route, and no unit planned it. After U-T3a a foreign-line change would be refused at the till with no way through. 6-A conditions the PIN route on the sign-in lockout and throttle.
+**Alternative not taken:** tie `order.line_void` to U-A7d. U-A7d waits on a refund/void SPEC that has nothing to do with open orders, so AC-26 would be blocked on an unrelated item.
+**Reversal cost:** cheap (unit boundaries).
+**Confidence:** medium-high. The shared dialog ownership between two lanes needs the driver to sequence it.
+
+## D-714 · U-T4 splits into U-T4a (legs, lock, drawer check) and U-T4b (closing finalise, per-leg `empId`, crash file); the port call runs outside the counter lock and the checks repeat under it; the V2 switch has one writer
+**Date:** 2026-10-31 · **Phase:** plan review fix (item 6, M-5/M-6/L-2) · **Would once have been:** a human gate (concurrency design on a money path; cross-lane ownership)
+**Decided:** (1) The leg order is: checks before the port (`legId`, settled, drawer, amount rules), then the port call outside any transaction, then a transaction that takes `lockCompanyCounter`, re-checks drawer, settled and `legId`, then appends. If a re-check fails after an approval: an existing `legId` returns its state; a sale that is already settled returns `replayed` and writes nothing; a closed drawer refuses `DRAWER_NOT_OPEN` and writes nothing. U-T4a's DoR requires only `lockCompanyCounter`; the AC-Z.31 wiring is a conditional work item, not a precondition. (2) The V2 switch: if item 7's lane is open when V2 is next, it is an item-7 unit on item 7's branch and retires AC-Z.46-V1 in the same diff. Otherwise U-T12 does it on item 6's lane branch with item 7's files as owned paths and retires V1 in the same diff.
+**Because:** holding the CVR-wide counter lock across a manual-card confirmation would stall every finalisation in the company. Checks done only before the port can be overtaken on a server, though `serial()` makes that impossible on one till. U-T4 at ≈ 400 lines carried six duties. Two possible writers of item 7's module is a merge conflict waiting to happen.
+**Alternative not taken:** take the lock before the port (a company-wide stall), or skip the re-checks (wrong on a server).
+**Reversal cost:** low.
+**Confidence:** high.
+
+## D-715 · Open-order UI controls render only when the api implements `OpenOrdersApi`; the never-parked active order's header reads "Ny ordre"; D-676's wording corrected to "the till web never mints a fiscal id"
+**Date:** 2026-10-31 · **Phase:** plan review fix (item 6, M-7/L-7/L-8) · **Would once have been:** a human gate (UI behaviour on the shipped till)
+**Decided:** (1) U-T10a/U-T10b gate "Parkér", "Åbne ordrer", switch, "Del regning" and the header label on the api object implementing `OpenOrdersApi`. Only the fake does so until U-T9. An e2e case asserts the real-server build shows none of them before U-T9. (2) The header shows "Ordre {label}" for an order that holds a label and "Ny ordre" for a never-parked active order (D-675). (3) D-676's "clients never mint a fiscal id" means **the till web (browser)** never mints one. The till service mints `saleEventId`/`transId` (D-412), consistent with CONTRACT's identifier table, where the till service is core's client.
+**Because:** without the gate, the real till would render controls whose routes do not exist, and every tap would fail. AC-31's header rule had no case for an unlabelled order.
+**Alternative not taken:** a build-time feature flag. That is a second switch to keep in step with the routes. The capability check follows the routes by construction.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-742 · (Renumbered at fix pass from D-708, D-741) (Corrects D-647's trigger and its "Because") The interim `OrderActionPolicy` fires on any change that lowers a line's `lineAmntIn`, and "own line" is defined by an order-sequence watermark; it is tighter than 6-A's options A, C and D, but looser than B on own in-session lines
+**Date:** 2026-10-31 · **Phase:** plan review fix (item 6, H-1/M-3) · **Would once have been:** a human gate (interim behaviour while a permission question is out)
+**Decided:** (1) The seam's trigger is any change whose resulting `lineAmntIn` is below the line's current `lineAmntIn` (quantity down, a cheaper option or variant via `LineChange.variantId`/`optionIds`, `src/checkout/types.ts:22-26`), a removal, or a clear holding such a line. This is the PM's D-716 wording. (2) A line is "own" iff `addedBy` = the operator **and** `addedSeq` > the order's in-memory `sessionSeqWatermark` (the order's `seq` when the current operator's session began on the register) **and** `addedSeq` > `lastParkedSeq`. It is never compared by `occurred_at`. After a rebuild no watermark exists, so no line is own (fail-closed, tested). (3) `sale.line_changed` gains `lineAmntInBeforeMinor` while U-T0 is provisional, so AC-24's amount before/after reads one row. (4) U-T3a and U-T6 are built value-based now.
+**Because:** the review found D-647's reasoning false as written. A quantity-only reading leaves a cheaper swap on a colleague's line ungated (threat T6-6, TM-F7), which options A–C all gate. D-647 also called the interim "the only interim no answer can make less safe". In fact it equals item 4's shipped behaviour for own lines, so option B (gate every lowering) is stricter there, and under B U-T8a adds the own-line gate. `OperatorContext` carries no session id or start (`src/staff/session.ts:65-74`), so the session clause needed a definition the frozen types can carry. D-647's sequencing (seam now, grant path in U-T8a) stands. Checked against `security/s1-asks-items-6-7` @ `84f19d6` (6-A's predicate) and `spec/amend-items-6-7` @ `706d058` (D-716).
+**Alternative not taken:** gate own lines too in the interim (option B pre-chosen). That breaks item 4's single-operator mistap fix, which is shipped and ungated today, before the human has said so.
+**Reversal cost:** cheap (the policy and one payload field, before U-T0 freezes).
+**Confidence:** high.
+
+## D-743 · (Renumbered at fix pass from D-709, D-741) (Supersedes D-680) Item 6's till routes ride the 6-A answer (D-665, D-717); there is no separate D-421 route ask unless the route table goes beyond 6-A's wording
+**Date:** 2026-10-31 · **Phase:** plan review fix (item 6, H-2) · **Would once have been:** a human gate (and the answer itself still is: S-1)
+**Decided:** U-T9's DoR is "the 6-A answer (any of A–D) logged", plus security-architect's written confirmation, not the human's, that the five routes (list, new/switch, park, resume, legs with a part target) are within 6-A's text. U-T8c's manager-PIN route is 6-A's "change-with-manager-PIN route" under A–C, with the same written confirmation. A separate D-421 ask is prepared only if a route goes beyond 6-A (a new kind of route, or any change to the transport conditions). An answer of D triggers no separate ask: it still approves the routes, and only the PIN route becomes moot.
+**Because:** 6-A says "Any answer A–D also approves the till routes for this (park, resume, split, payments, and under A–C the change-with-manager-PIN route) … after till sign-in is on main". D-665 records the bundling as deliberate and reviewed. D-680 called that "forbidden" and would have re-asked an answered question (ESCALATION §4: never re-ask).
+**Alternative not taken:** keep D-680's second ask. That costs the human a duplicate question and contradicts a reviewed security-architect decision.
+**Reversal cost:** none.
+**Confidence:** high.
+
+## D-744 · (Supersedes D-714 (1)'s answers for a failed re-check) A leg whose port approved but whose under-lock re-check fails returns a frozen `approved-not-recorded` outcome, with reason, amount and Danish instructions; nothing is journalled
+**Date:** 2026-10-31 · **Phase:** plan re-review fix (item 6, R-1) · **Would once have been:** a human gate (how a money path reports taken-but-unrecorded money)
+**Decided:** U-T0's `LegOutcome` gains `{ status: 'approved-not-recorded'; reason: 'LEG_ALREADY_TAKEN' | 'SALE_SETTLED' | 'DRAWER_CLOSED'; paymentType; amountMinor; reasonDa; order }`. U-T4a (non-closing legs) and U-T4b (the closing leg) return it whenever the port approved and a check after the approval fails. It is never returned as `replayed` or `declined`. `reasonDa` tells staff to cancel the charge on the terminal or hand the cash back, and for `DRAWER_CLOSED` to open the drawer and retake the leg. Nothing is journalled, and no event type is added. U-T9 maps the outcome to its own response status and DTO variant. U-T10b shows it as a blocking notice that needs an explicit "Forstået". Fault-injection tests cover each reason, in `tests/checkout/tendering-legs.test.ts` and `tests/checkout/tendering-close.test.ts`. PLAN risk 12 is corrected.
+**Because:** the review showed D-714's answers were dishonest about money. A `replayed` with "betalingen er allerede registreret" tells staff all is well while this leg's money is on no sale. "Return its state" on a duplicate `legId` hides a second terminal charge. A `DRAWER_NOT_OPEN` decline reads as a port decline. Unlike item 4's crash gap, the till knows here, so it must say so (CLAUDE.md "report faithfully" applies to the product too).
+**Alternative not taken:** journal an "unrecorded approval" event, which is a seventh type, a migration and a SAF-T mapping for a branch that is unreachable on one till. Also rejected: auto-reverse via the port, which `PaymentPort` has no operation for, and which belongs to item 10.
+**Reversal cost:** cheap (one union member before U-T0 freezes).
+**Confidence:** high.
+
+## D-745 · (Completes D-742 and D-713) Own-line watermark: an order started in-session gets 0, and a sign-in or switch re-stamps every held order; U-T8c owns and amends U-A7b's AC-10 absence pin, with U-A7d's §4.4 reasoning written down
+**Date:** 2026-10-31 · **Phase:** plan re-review fix (item 6, R-2/R-4) · **Would once have been:** a human gate (permission-adjacent interim rule; cross-lane test ownership)
+**Decided:** (1) `sessionSeqWatermark`: an order started in the current operator session gets 0, so its lines from `orderSeq` 1 are in-session. On a sign-in or switch on the register, every order held in memory takes its current `seq`. After an A-1 rebuild, every rebuilt order is null until the next sign-in or switch sets it, so pre-rebuild lines stay foreign. U-T3a tests that one operator on a new order fixes a mistap with no grant (AC-8). (2) U-T8c owns U-A7b's AC-10 route-absence test (lane staff's `tests/till/server/**`). It amends the test to allow exactly the `order.line_void` route(s) and keeps pinning no correction, refund, void or `recordCorrection` route and no correction dialog. security-architect's written confirmation covers the amended pin. (3) Why PLAN-AUTH-UNITS §4.4 does not block this one action: preconditions (1)–(2) (U-A4a, U-A4b) are in U-T8c's DoR. (3) is met by a 6-A answer of A, B or C, which names the change-with-manager-PIN route. (4) asks "which receipt, which lines, which tender back", but `order.line_void` acts on an unpaid open order, so there is no receipt and no tender back, and AC-26 (as D-716) names the lines. Every correction and refund path stays blocked. The driver adds a pointer under §4.4 when it next integrates lane staff.
+**Because:** as written, D-742's watermark was undefined for an order created after sign-in, so `isOwnLine` would fail closed and a lone barista could not fix a mistap on a fresh order, which breaks item 4's shipped flow. D-713's claim held, but the absence pin it collides with had no owner, and the reasoning was not on record where lane staff would look.
+**Alternative not taken:** a watermark taken from `staff.signed_in`'s position in the journal, which needs a cross-order sequence the journal does not have (F10). Leaving the AC-10 amendment to lane staff would put two writers on one pin.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-741 · Decision-id allocations, fourth addendum; timestamp erratum; asks sent on the driver's own re-read
+**Date:** 2026-10-31 · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (shared numbering)
+**Decided:** (1) Ids: D-702…D-705 reviewer/verifier/integrator of U-A4a/U-A5b (D-701 was taken by the docs-5 integrator for the asks-sent record); D-706…D-711 item-7 PLAN (the driver had wrongly re-offered D-708/D-709 to the item-6 fix pass while item 7 used them; item 6's two entries are renumbered D-742/D-743 at its fix pass); D-712…D-715 item-6 PLAN fix pass; D-726…D-730 item-6 PLAN spare; D-731…D-735 product-manager amendment pass; D-736…D-740 coder U-A4a/U-A5b fix pass; D-741 this; D-742…D-745 item-6 PLAN fix pass (renumbered + R-1/R-4); D-746…D-749 free; next pool D-750…D-799 is the driver's. D-559's reservation of D-645…D-649 for the item-6 PLAN is corrected: D-645 was used by item-6 RESEARCH (D-645 CHECK widening); the PLAN used D-646…D-649. (2) **Timestamp erratum:** every time this driver wrote with a "Z" suffix between 19:35 and 20:15 on 2026-10-31 (D-700 "19:50Z", the pending-log lines copied into RUN.md rows 35–37 and the Waiting table, the ask send time "~19:52Z") is Danish local time (CET, UTC+1), not UTC — subtract one hour (asks sent ~18:52Z). The machine clock is local; the driver now uses `date -u`. (3) The four asks were sent at 84f19d6 after the reviewer's FIX verdicts on 7-B/6-A were applied; the fixed text was **not** given a second reviewer pass — the driver read all four fixed messages in full and checked the F-1…F-3 replacements before sending. Recorded as a gap, not a pass.
+**Because:** D-555 requires a line before any id is used; the docs-5 integrator flagged all three items.
+**Alternative not taken:** a second reviewer pass before sending (≈ 10 min; the fixes were wording). **Reversal cost:** none for ids; an erratum message to the human only if a time ever matters. **Confidence:** high.
+
+## D-773 · PLAN-AUTH-UNITS §4.4 gains a dated pointer to item 6's D-713/D-745: U-T8c's `order.line_void` route and dialog can satisfy U-A7d's four preconditions for that one action only, once U-T8c's DoR holds
+**Date:** 2026-10-31 · **Phase:** integration (docs-6, integrator) · **Would once have been:** a human gate (cross-lane plan text)
+**Decided:** One dated line under `.planning/staff-authority/PLAN-AUTH-UNITS.md` §4.4 points at D-713/D-745 and `.planning/open-tabs-split-bills/PLAN.md` U-T8c (NOT READY): once its DoR holds (6-A answered A, B or C; U-A4a + U-A4b + U-A7c, U-T8a, U-T9 on `main`; security-architect's written confirmation of the route and the amended AC 10 pin), preconditions 1–2 are met through that DoR, 3 by the 6-A answer, 4 by item 6 AC-26 as amended by D-716/D-717, and U-T8c amends U-A7b's AC 10 pin to allow exactly that route. None of this holds today; until it does §4.4 blocks as written. Corrections, refunds and every `recordCorrection` path stay blocked under §4.4. §4.4's own text is not changed.
+**Because:** D-745 (and PLAN §11) asks for the pointer at the next integration, so lane staff reads the reasoning where its blocker lives.
+**Alternative not taken:** rewriting §4.4's preconditions. That would change lane staff's plan without its tech-lead, and the item 6 PLAN already carries the reasoning.
+**Reversal cost:** cheap (one line). **Confidence:** high.
+
+## D-655 · Item 7's open-orders read is item 6's object signature; item 7 consumes a structural view and injects the reader
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate (cross-lane contract)
+**Decided:** `listOpenOrders(db, { companyId, cashRegisterId })`. Item 7 declares `RegisterQuery` (identical to item 6's) and a consumer view `OpenOrdersView` that item 6's `OpenOrdersRead` (its U-T0) is structurally assignable to. The interim body lives in item 7's own `src/drawer/open-orders-interim.ts`; the drawer and report services take an optional `openOrders` reader, defaulting to it. Item 6's U-T2/U-T12 re-point the default to `src/checkout/open-orders.ts` or replace the body. Interim `openValueMinor` is "as added" (D-406), used only for the V1 refusal text.
+**Because:** item 6's U-T0 creates `src/checkout/open-orders.ts` and `orders.ts` as new files and is READY now; if item 7 also created them, whichever landed second would conflict. A structural consumer type removes the file collision and lets either land first. Item 6's PLAN (§7 note 2, U-T2) already allows "re-pointing item 7's import".
+**Alternative not taken:** put the interim in `src/checkout/open-orders.ts` (collides with item 6 U-T0), or import item 6's types (makes item 7 wait on item 6 U-T0).
+**Reversal cost:** cheap (one import). **Confidence:** high.
+
+## D-656 · Count attempts are held in the drawer service's memory until `confirmClose`; no third event type
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate (audit-trail shape)
+**Decided:** `submitCount` attempts are kept per `sessionId` in the drawer service instance and written once, in `drawer.closed.countAttempts[]`. A service-instance restart loses unconfirmed attempts and the closer counts again.
+**Because:** AC-Z.43's falsifier forbids a third new event type; D-671 already journals every attempt at close. On the shipped till a restart wipes the DB anyway (D-421), so the loss is reachable only in tests.
+**Alternative not taken:** a `drawer.count_submitted` event per attempt — stronger trail, breaks AC-Z.43 and needs a third `basics` row from lane saft.
+**Reversal cost:** one migration + mapping rows if the advisor wants per-attempt events. **Confidence:** medium — a stored till DB (item 13) would reopen it.
+*(Note 2026-10-31, review M-5:)* Extended by D-750 (`submittedBy` per attempt, one service per till process, the loss stated in the SPEC via P-11).
+
+## D-657 · Each count attempt records `expectedMinor` and `throughNr`; `confirmClose` refuses `count-stale` if a sale landed since the last count
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate (SPEC payload change)
+**Decided:** `CountAttemptV1` gains `expectedMinor` and `throughNr`. `confirmClose` recomputes expected under the lock; if the register's highest `nr` moved since the last attempt, it refuses `count-stale`. `CashLegRef` carries `saleEventId` beside `legEventId` and `amountMinor`.
+**Because:** cash sales remain allowed while the session is open, so a sale between count and confirm would make AC-Z.28's "values equal what the closer saw" false or unfalsifiable. Recording the snapshot per attempt makes every attempt self-explaining. D-672's "carried-in leg whose sale was finalised in this session" cannot be computed without the sale id. Contradicts SPEC AC-Z.28's attempt shape and AC-Z.20/28's leg shape (additive); PLAN §2 A-4 carries the text.
+**Alternative not taken:** block cash sales during a count (a new state and a checkout change), or silently confirm with a new expected figure (the closer never saw it).
+**Reversal cost:** cheap before payload v1 merges; a v2 after. **Confidence:** high.
+*(Note 2026-10-31, review H-3:)* The `count-stale` rule ("highest `nr` moved") is **superseded by D-748**. The attempt fields `expectedMinor`/`throughNr` and `CashLegRef.saleEventId` stand.
+
+## D-658 · 7-B's two records are reserved in payload v1 under every 7-B answer; the X carries `drawerSessionId`
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate
+**Decided:** `drawer.closed.xReportsInSession[]` (TM-F8) and `drawer.opened.standardFloatMinor`/`floatDeviationMinor` (TM-F9, from a machine-only host option `standardFloatMinor`, default null) are in payload v1, and `XReportV1.drawerSessionId` links an X to the open session. This does **not** decide 7-B: the grant (A/B/C) remains the human's. Under B or C no payload field is needed (the `authority.approved` event's `forEventId` links to the close/Z).
+**Because:** security-architect's analysis says these holes are open under every option, and that the fields must land before payload v1 freezes (a missing field costs a v2). Reserving them costs a few nullable keys.
+**Alternative not taken:** wait for 7-B before freezing U-D0 — stalls the critical path for fields every answer wants.
+**Reversal cost:** cheap (drop keys before merge). **Confidence:** high.
+
+## D-659 · Clock-free ordering for drawer sessions: `sessionSeq` and `periodZNumber` in `drawer.opened`
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate (SPEC payload change)
+**Decided:** `drawer.opened` carries `sessionSeq` (1-based per register) and `periodZNumber` (last `zNumber` + 1), both assigned under the lock. Drawer state = the highest `sessionSeq`'s open with no matching close. A report's `drawerSessions[]` = sessions with its `periodZNumber`; `openingFloatMinor` = the lowest `sessionSeq` among them.
+**Because:** `journal_event` has no sequence and `occurred_at` can regress (F13); sessions with no sales between them share `openedAfterNr`, so `nr` cannot order or place them. AC-Z.32 guarantees a session never straddles a Z, so "sessions with this `periodZNumber`" equals SPEC AC-Z.37's "opened or closed in the period". Item 6 uses the same pattern (`orderSeq`, D-641).
+**Alternative not taken:** order by `occurred_at` (wrong under clock regression) or by `nr` bounds (ambiguous for empty sessions).
+**Reversal cost:** cheap before merge. **Confidence:** high.
+
+## D-695 · Item 7's unit split, sequencing and concurrency; U-D1 merges only with lane saft's U-D1s; spikes are units ahead of dependents
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate (sequencing)
+**Decided:** units U-D0…U-D13 + spikes S-R1…S-R4 as in PLAN §5–§6. `src/checkout/service.ts` writers in order U-A7a → U-D8 → item 6 U-T3a. U-D1 (migration `0012`, `EVENT_TYPES`) merges in one integration with U-D1s (lane saft's two `basics` rows + mapping entries). At most 3 item-7 coders at once. Research's by-reading spike results are not treated as proofs: each dependent unit's DoR names its spike PASS. DoR of the SPEC verified by tech-lead: PASS for in-process units after PLAN §2's amendments; routes/UI/download NOT READY.
+**Because:** `tests/export/contract.test.ts:97` pins mapping keys equal to `EVENT_TYPES`, so U-D1 alone fails CI. Contract-first and spikes-ahead are non-negotiable; the machine also runs lane staff and every coder runs PGlite suites (B-4).
+**Alternative not taken:** item 7 writes the mapping entries itself (it would have to choose a 1xxxx default, which D-630 gives to lane saft).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-696 · AC-Z.31's "item 4 passes in both settings" is narrowed to: existing suite unchanged (off) + one new file for "on"
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate (narrowing an AC)
+**Decided:** the item-4 suite runs once, with the default (off). `tests/checkout/drawer-gate.test.ts` proves "on" over every cash finalise path (cash, rounding, D-424 rounding-only, replay) with and without a session, and card-manual without one. PLAN §2 A-5 gives the SPEC text.
+**Because:** running item 4's suite twice doubles PGlite memory in `tests/checkout`, against B-4/D-435; the risk the AC guards (the gate changes non-cash behaviour) is covered by "off unchanged" plus the targeted file.
+**Alternative not taken:** parametrise every item-4 test file by the setting.
+**Reversal cost:** cheap (add cases). **Confidence:** medium-high.
+*(Note 2026-10-31, review M-1/M-2:)* AC labels and the replay rule corrected by D-751.
+
+## D-697 · AC-Z.51's download moves to the till server, manager-only, pending 7-A
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate
+**Decided:** PLAN §2 A-2 replaces AC-Z.51's "admin surface, behind U-A6" with a till-server route behind U-A7b sign-in, `role === 'manager'` checked before any figure. It is built only if 7-A is answered A; under B or C it goes to BACKLOG. This applies D-668; it does not answer 7-A.
+**Because:** the catalogue admin runs its own in-memory PGlite with no sales (security-architect, D-668); a download there is always empty.
+**Alternative not taken:** a shared/stored DB for the admin — a new S-1 (D-168, SA-4).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-698 · SPEC R-4/AC-Z.46 is amended to D-652's rule and its two residuals by PLAN §2 A-1; PLAN text governs until the PM applies it
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate (SPEC change)
+**Decided:** PLAN §2 A-1 gives the exact replacement text for SPEC §6.6's open-orders paragraph and §9's R-4. The PM applies A-1…A-7 to `SPEC.md` before U-D4 is assigned; until then PLAN §2 governs build.
+**Because:** RESEARCH D-652 directed the amendment at PLAN; the ghost-order case cannot occur on the shipped till (F31), and the rule writes nothing.
+**Alternative not taken:** a startup sweep that writes `sale.discontinued` — needs a system employee and writes on boot.
+**Reversal cost:** cheap. **Confidence:** high.
+*(Note 2026-10-31, review N-7:)* The list the PM applies is now PLAN §2.2 P-1…P-12; A-1/A-2/A-6 became references to `f47919b`, A-8 is withdrawn (D-746).
+
+## D-699 · Drawer writes and the checkout cash gate share one serial runner at till boot, on top of the counter lock
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate
+**Decided:** `CheckoutDeps`, `DrawerDeps` and `ReportServiceDeps` take an optional `serial: SerialRunner`; till boot passes one runner to all three. The AC-Z.31 check runs inside it, before `finaliseSale`.
+**Because:** the gate reads drawer state outside the finalise transaction (no `finalise.ts` edit, RESEARCH §3.9), so a close could commit between check and finalise. On one till the shared queue removes that race; on a future server the residual is detected by `cashOutsideSessionsMinor`, not lost.
+**Alternative not taken:** move the check inside `finaliseSale`'s locked transaction — edits `finalise.ts` (memory-heavy tests, lane checkout's core).
+**Reversal cost:** cheap. **Confidence:** medium-high.
+
+## D-706 · A Z over an empty period is legal; `zNumber` still increments
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate (statutory report edge)
+**Decided:** if the register has no transaction after the previous Z (or none at all), `generateZ` (with a closed drawer and no open order) writes a Z with `throughNr` = the previous bound (or null), empty figure arrays and zero totals.
+**Because:** the SPEC requires the Z to be issuable (AC-Z.36/38) and S5-37's default forces no daily Z but allows one; refusing would make a no-sales day unclosable. Whether an empty `eventReport` container is lawful is G-Z7 (advisor, item 16).
+**Alternative not taken:** refuse an empty Z.
+**Reversal cost:** cheap (add a refusal). **Confidence:** medium.
+
+## D-707 · TM-F8 binding until the PM amends AC-Z.24/AC-Z.39: nothing returns an open session's expected cash before a count; the X carries no expected field
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate
+**Decided:** build to "no payload, function or route returns a field equal to the open session's expected cash before a count"; the X keeps tenders and float (AC-Z.37/39 as written), and the derivability is recorded by `xReportsInSession[]`/`drawerSessionId` (D-658). Whether an X during an open session hides cash figures is left to the PM.
+**Because:** AC-Z.24 and AC-Z.39 conflict in substance (TM-F8); hiding X figures changes a user story, which is the PM's.
+**Alternative not taken:** hide cash tender figures on an X while a session is open.
+**Reversal cost:** cheap (a presentation rule). **Confidence:** medium.
+
+## D-708 · D-718's reading of D-672 is confirmed as arithmetic; a cash leg taken outside any session is added to `cashOutsideSessionsMinor`
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate (cash-accounting rule)
+**Decided:** the PM's reading (SPEC @ `706d058`, D-718) is right: a cash leg taken with no session open, on an order still open at the next open, is in `carriedInCashLegs[]` and is subtracted when finalised in that session, so it contributes 0 there. D-653's "counted in the finalising session" holds only while the reader exposes no legs. Because that leg would then appear in no figure, AC-Z.33's `cashOutsideSessionsMinor` also adds Σ cash legs carried into a session of the period that are not in the previous session's (`sessionSeq − 1`) `heldCashLegs[]` (or any carried-in leg of the register's first session). No payload field changes. PLAN §2 A-8 gives the AC text and a falsifier for item 6's U-T12. D-707's open question (hide cash on the X?) is closed by the SPEC's D-719 (not hidden).
+**Because:** I checked D-672's formula term by term against the case: the base term counts the payment row, the carried-in term removes it, the held term does not apply. The previous session's held snapshot tells "carried from a session" apart from "taken outside one" using payloads already frozen.
+**Alternative not taken:** count the leg in the finalising session (overstates that drawer's expected cash by money it never received while counted), or leave it in no figure (a hole exactly where `requireDrawerSession` is off).
+**Reversal cost:** cheap (one term in U-D7a). **Confidence:** medium-high — only reachable with item 6's legs and the setting off.
+*(Note 2026-10-31, review H-1/H-2:)* Id confirmed item 7's (D-741, logged at docs-6, renumbered item 6's to D-742). **Superseded by D-746 and D-747**: the `cashOutsideSessionsMinor` leg term is withdrawn in favour of `f47919b` D-731; the arithmetic confirmation of D-718 is replaced by C\*.
+
+## D-709 · The D-672 leg terms apply whenever the open-orders reader returns legs, not only under Z variant V2; the standard float sits on the drawer service's deps
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate
+**Decided:** U-D4/U-D5 fill `carriedInCashLegs[]`/`heldCashLegs[]` from the reader regardless of V1/V2; under item 4's interim they are empty. `standardFloatMinor` is a `DrawerDeps` field (multiple of 50, validated at construction), set by `apps/till/server/boot.ts` beside `requireDrawerSession`; SPEC @ `706d058` D-720 says "a field on the checkout service's deps", which I correct because the drawer service is its only reader.
+**Because:** a drawer closes with orders open under V1 too, so legs move between drawers independently of what the Z refuses. Same machine-only semantics (AC-Z.54) in either place.
+**Alternative not taken:** tie the leg terms to V2 (V1-with-item-6 drawers would mis-state expected cash); put the float on `CheckoutDeps` (a second `service.ts` edit for a value checkout never reads).
+**Reversal cost:** cheap. **Confidence:** high.
+*(Note 2026-10-31, review H-1:)* Id confirmed item 7's (D-741, logged at docs-6, renumbered item 6's to D-742/D-743). Stands under `f47919b` D-731 (review H-2).
+
+## D-710 · Grand totals: per currency, carried from the previous Z; the first Z from the register's first transaction; the cross-check never refuses
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate (S5-36 default applied)
+**Decided:** `grandTotals[]` and `grandTotalCheck[]` per currency (`{ currency, ok, journal, carried }`); the journal side recomputes over the register's included transactions with `nr ≤ throughNr`; on mismatch the carried values are reported and `verifyZSequence` flags `grand-total-mismatch`. Both appear on X and Z (same shape). On the shipped till they hold within one process lifetime (A-7).
+**Because:** applies D-629/S5-36's default; keeps X and Z one shape (AC-Z.39).
+**Alternative not taken:** grand totals only on the Z.
+**Reversal cost:** cheap before merge. **Confidence:** high.
+
+## D-711 · `requireDrawerSession` and `standardFloatMinor` are machine-only host options; only U-D12 may flip `requireDrawerSession` on
+**Date:** 2026-10-31 · **Phase:** plan (item 7) · **Would once have been:** a human gate
+**Decided:** both are till-boot configuration, no migration, no route, IPC or UI reads or writes them (TM-F11, 7-A condition 4). `requireDrawerSession` defaults off and is set on only in U-D12's integration (with the till's open-drawer step) or later.
+**Because:** D-651, D-670; flipping it earlier refuses every cash sale on the shipped till.
+**Alternative not taken:** a `cash_register` column (a migration in the 14→16→22 sequence that persists nothing on an in-memory DB, F28).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-746 · Supersedes D-708: item 7 adopts the SPEC's D-731 (C*) for every cash leg; no leg term in `cashOutsideSessionsMinor`; a journal-only beside-figure for legs taken with no drawer open
+**Date:** 2026-10-31 · **Phase:** plan review fix (item 7, H-2) · **Would once have been:** a human gate (cash-accounting rule)
+**Decided:** PLAN A-8 and D-708 are withdrawn. Expected cash follows `f47919b` D-731: C* = this open's `carriedInCashLegs[]` ∩ the previous close's `heldCashLegs[]`; expected = AC-Z.25 + Σ held ∉ C* − Σ C* finalised in the session. U-D5's pure `expectedWithLegs` takes `prevHeld`, read under the lock from the `drawer.closed` with `sessionSeq − 1`, and its tests take SPEC falsifiers (3), (4) and (5). A leg taken with no drawer open is counted once, in expected cash, and never in `cashOutsideSessionsMinor`. It is also reported as a beside-figure in `kr-day-end.ts` (U-D9), computed from the journal, not in any payload and not part of KR2.2(a)'s must-be-0 figure, so the breach of "no cash without a drawer" stays visible while `requireDrawerSession` is off.
+**Because:** applying both D-708 and D-731 reports the leg twice and contradicts SPEC falsifier (4) (float + 80,00); my A-8 falsifier (float + 30,00) was wrong under D-731. D-731 is reviewed arithmetic that counts each leg exactly once using payload-v1 data. I re-derived falsifiers (3), (4) and (5) under C* and they hold.
+**Alternative not taken:** keep D-708 and change the SPEC back — it needs a second placement figure and loses case (5).
+**Reversal cost:** cheap (nothing built). **Confidence:** high.
+
+## D-747 · Settles D-735: AC-Z.33 excludes held legs whose sale was finalised outside every session
+**Date:** 2026-10-31 · **Phase:** plan review fix (item 7, H-5) · **Would once have been:** a human gate
+**Decided:** `cashOutsideSessionsMinor` = the signed cash sum of the period's included payment rows whose `nr` is in no session's range, **minus** Σ `amountMinor` over the distinct cash legs (by `legEventId`) in any of the register's `drawer.closed.heldCashLegs[]` whose sale's `journal_transaction` is in this period with an `nr` in no session. The falsifier is pinned in U-D7a1: setting off, a 50,00 leg held at close 1, the order finalised between sessions for 30,00 more → session 1 expected float + 50,00, `cashOutsideSessionsMinor` = 3000 (not 8000). PLAN P-5 carries the SPEC text.
+**Because:** the held part was banked in session 1's expected cash (D-731's "+ held ∉ C*"), so only the remainder was taken outside a session. Pinning the double report as intended would make KR2.2(a)'s beside-figure non-zero on a correctly counted day. The held arrays are in payload v1, so the exclusion needs no new field, and dedupe by `legEventId` covers a leg held at two closes.
+**Alternative not taken:** pin 8000 as intended (a false signal on an honest day).
+**Reversal cost:** cheap (one term). **Confidence:** high.
+
+## D-748 · Supersedes D-657's stale rule: a count is stale only when the expected figure recomputed under the lock differs; past 20 attempts a stale count always allows one more attempt
+**Date:** 2026-10-31 · **Phase:** plan review fix (item 7, H-3) · **Would once have been:** a human gate
+**Decided:** `confirmClose` recomputes expected under the lock (leg terms included) and refuses `count-stale` only if it differs from the last attempt's `expectedMinor`. `closedThroughNr` and `heldCashLegs` are taken at the confirm. `submitCount` is refused `count-attempts-exhausted` only when 20 attempts exist and the last is not stale; while it is stale, one more attempt is accepted. Every accepted attempt is journalled. Falsifiers: 20 attempts + a cash sale + a 21st count + confirm succeeds; a card sale between count and confirm → the confirm succeeds; a 21st count with nothing changed → refused.
+**Because:** the old rule could leave a drawer that never closes (stale after the 20th attempt, and no 21st allowed), refused needlessly on card, training or void sales, and missed item-6 cash legs that change expected cash without moving `nr`. Each extension past 20 needs a real change in expected cash, so the attempt list stays bounded by events. A reset of the list is rejected because every attempt must be journalled (D-671).
+**Alternative not taken:** the cap as a UI warning only (unbounded attempts with no event driving them); proceeding at the confirm with a new expected figure the closer never saw (AC-Z.28's falsifier).
+**Reversal cost:** cheap before U-D5. **Confidence:** high.
+
+*(Note 2026-10-31, re-check nit 1:)* Residual stated: each attempt past 20 needs a real cash movement (a sale or a refund), so a register that keeps moving cash can keep the close open; the closer's way out is to take no cash for one count and confirm. The cap reads "at least 20 attempts", and `countAttempts[]` has no upper bound in the type or the strict check.
+
+## D-749 · The drawer and report services are bound to the till's own register: `companyId`/`cashRegisterId` in their deps
+**Date:** 2026-10-31 · **Phase:** plan review fix (item 7, H-4) · **Would once have been:** a human gate (attribution path)
+**Decided:** `DrawerDeps` and `ReportServiceDeps` gain `companyId` and `cashRegisterId`, the till's boot context. Every method calls `attributionFrom(sessions, operator, { companyId: deps.companyId, cashRegisterId: deps.cashRegisterId })`. U-D4 and U-D7b test that a context minted for register B is refused `context-mismatch` by register A's service.
+**Because:** taking the register from the operator makes `attributionFrom`'s mismatch check compare the context with itself (`src/staff/session.ts:445-447`). U-A7a's checkout binds to the boot context (`lane/staff-ua7a` `src/checkout/service.ts:183`, PLAN-AUTH-UNITS §2.1), and D-720's "per register by construction" needs a bound service. This implements the approved AUTH-DESIGN §3, so it is not a new S-1.
+**Alternative not taken:** none that keeps the check meaningful. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-750 · Each count attempt records `submittedBy`; one drawer service per till process; the memory-only loss stays acceptable on the in-memory till
+**Date:** 2026-10-31 · **Phase:** plan review fix (item 7, M-5) · **Would once have been:** a human gate (audit-trail shape)
+**Decided:** `CountAttemptV1.submittedBy` = the submitting operator's `employee_id`. Till boot creates exactly one `DrawerService` per process (U-D8/U-D11 bind it). D-656 stands: unconfirmed attempts live in memory and are lost if the service restarts. This is acceptable against the SPEC's "every attempt journalled" because, on the shipped till, only a process restart reaches it, and that discards the whole journal (D-421), so no partial record can result. A stored till DB (item 13) must write attempts as they happen (a new event type, decided there). PLAN P-11 carries the text.
+**Because:** operator A's throwaway count confirmed by operator B was otherwise attributed only to B (TM-F8 residual). A per-request service instance would drop every attempt silently.
+**Alternative not taken:** bind `confirmClose` to the last submitter (blocks a legitimate handover of the count); write attempts as events now (breaks AC-Z.43's two-type rule for a case the shipped till cannot reach).
+**Reversal cost:** cheap now; a new event type with item 13. **Confidence:** medium-high.
+
+## D-751 · Corrects D-696: AC-Z.31's "on" proof uses item 4's AC-1, AC-5 and AC-7 (AC-6 without a session); a recorded sale's replay is never refused
+**Date:** 2026-10-31 · **Phase:** plan review fix (item 7, M-1/M-2) · **Would once have been:** a human gate (narrowing an AC)
+**Decided:** the labels are item 4's own (`.planning/checkout/SPEC.md:101-121`): AC-1 cash finalise, AC-5 cash rounding including the D-424 rounding-only sale, AC-6 card-manual, AC-7 idempotent replay. The gate sits after the service's idempotent paths: an order already finalised in memory returns its result, and an order whose `saleEventId` already has a `journal_transaction` goes to `finaliseSale` (which replays). Only a not-yet-recorded cash sale is gated. U-D8 tests "recorded sale retried after the drawer closed → first result". PLAN P-3.
+**Because:** my first text cited AC-3/AC-4 (line amounts, variant tuples), and refusing a replay would break item 4 AC-7.
+**Alternative not taken:** none. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-752 · AC-Z.36's projection cross-check does not apply to `nr`-range periods (applies D-654 to the SPEC)
+**Date:** 2026-10-31 · **Phase:** plan review fix (item 7, M-3) · **Would once have been:** a human gate (weakening an AC)
+**Decided:** PLAN P-8 amends AC-Z.36. For an `nr`-range period, AC-Z.6's projection cross-check is replaced by `grandTotalCheck`, `verifyZSequence` and AC-Z.53's whole-day equality. The per-date core keeps it.
+**Because:** the projections are keyed by business date (RESEARCH F4); D-654 already decided the substance, but no amendment had carried it to the SPEC.
+**Alternative not taken:** a per-period projection (a new table, grants, `PRIVILEGE_MATRIX`, and replay work for a tripwire already covered).
+**Reversal cost:** one migration if a per-period projection is ever wanted. **Confidence:** high.
+
+## D-753 · Danish strings for the six refusals the SPEC left without one
+**Date:** 2026-10-31 · **Phase:** plan review fix (item 7, M-4) · **Would once have been:** nothing (copy), logged because AC-Z.49 depends on it
+**Decided:** PLAN P-10 proposes `err.countStale`, `err.countExhausted`, `err.denominationSum`, `err.invalidDenomination`, `err.reasonNotApplicable` and `err.drawerState`. Product-designer may refine the wording, not the meaning. `DrawerError.messageDa` uses them.
+**Because:** AC-Z.49's falsifier fails if a raw code renders.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-754 · U-D11 (till routes) integrates together with U-D12 (till UI), whose real-browser run is its smoke
+**Date:** 2026-10-31 · **Phase:** plan review fix (item 7, M-6) · **Would once have been:** nothing
+**Decided:** U-D11 may be built when its DoR holds, but it reaches `main` only in the same integration as U-D12, after U-D12's real-browser smoke (D-388, 7-A condition 7). Until then U-D11's state is "review pending, smoke not run".
+**Because:** D-388 forbids READY on curl alone, and U-D12 waits on U-A7c; a separate harness would duplicate U-D12.
+**Alternative not taken:** a minimal throwaway page as U-D11's harness (extra code to review that the real UI supersedes).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-755 · The till's drawer-state route returns `{ open }` only; a confirmed close's figures may be returned
+**Date:** 2026-10-31 · **Phase:** plan review fix (item 7, M-7) · **Would once have been:** a human gate (reading a security condition)
+**Decided:** `GET /api/drawer` returns `{ open }` (AC-Z.54). The in-process `DrawerStateView` may stay richer. Reading of 7-A condition 3: before a confirm, only the count route's response carries expected or variance; figures of a confirmed close (the close response, a stored X/Z's `drawerSessions[]`) may be returned. Security-architect confirms this reading at U-D11's design review. PLAN P-12.
+**Because:** AC-Z.54 says the state read returns open/closed only, and the literal condition would forbid showing the Z itself.
+**Alternative not taken:** strip figures from stored reports (the Z screen is AC-Z.48's point).
+**Reversal cost:** cheap. **Confidence:** medium-high, pending the architect's confirmation.
+
+## D-756 · Splits U-D7a into U-D7a1 (period, sessions, cash outside) and U-D7a2 (grand totals, payload builders/asserts); KR2.2(a) moves from U-D5 to U-D9
+**Date:** 2026-10-31 · **Phase:** plan review fix (item 7, M-8) · **Would once have been:** nothing (sequencing)
+**Decided:** as stated. The critical path gains one unit (≈ 2 600 lines). AC-Z.30 maps to U-D9.
+**Because:** U-D7a carried about nine jobs at 400 lines, and U-D5 needed room for D-731's falsifiers and D-748's tests.
+**Alternative not taken:** keep one unit at an honest ≈ 650 lines. **Reversal cost:** none. **Confidence:** high.
+
+## D-757 · Contract rules from the review nits: `lockCompanyCounter` refuses a root driver; `nrRangeSql` casts `$n::text`; `SerialRunner` is not re-entrant; no env/argv path to the drawer options
+**Date:** 2026-10-31 · **Phase:** plan review fix (item 7, N-5/N-8/N-9) · **Would once have been:** nothing
+**Decided:** written into U-D0/U-D2/U-D8: the lock helper refuses a `DbDriver` with `close` (outside a transaction `FOR UPDATE` is released at once); parameters are cast `::text` in the `nr` predicate; a drawer or report method never calls another service's method inside the shared runner (it would deadlock the queue); U-D8's "option on" smoke builds deps in the test harness, never via an env var, argv flag or CLI (AC-Z.54).
+**Because:** each is a latent defect the reviewer named that a coder would not otherwise see.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-774 · Route confirmations against asks 6-A (id 26) and 7-A (id 25): all 15 planned till routes fall inside the wording, conditional on the answers; U-T8c's AC-10 amendment accepted with five conditions
+**Date:** 2026-10-31 · **Phase:** plan review (items 6, 7), security-architect · **Would once have been:** a human gate (whether a route needs its own S-1)
+**Decided:** `docs/security/ROUTE-CONFIRMATIONS.md`. U-T9's five routes are inside 6-A under any answer A–D. U-T8c's change-with-approval route and its clear variant are inside 6-A under A–C, and moot under D. U-D11's seven routes are inside 7-A under A or B. U-D13's download is inside 7-A only under A, and needs its own ask under B. Everything is conditional on the unanswered ids 26/25. Judgement calls: (1) `GET /api/orders` and `POST /api/orders/new` are not named in 6-A's route parenthesis. I count them inside, because "the till routes for this" refers to the actions the message lists, which include switching orders and resuming (a resume needs the list). (2) Under 6-A = C, the gated clear follows C's predicate. The message names the change-with-manager-PIN route for A–C without separating the clear, and the clear must follow the line predicate or it bypasses it. (3) `GET /api/drawer` is confirmed for a `{ open }` response. The PLAN @ `5bf1808` still reads "no amounts beyond the float", and the coordinator reports the fix pass narrows it. A float field would still be inside the wording, but I confirm the literal shape. (4) `GET /api/reports/:eventId` is confirmed only if it returns `report.*` events of this register, so that it cannot read `drawer.closed` (expected, variance) or arbitrary journal events. (5) The two unnamed paths (U-T8c's clear variant, U-D13's GET) must be named at assignment and re-checked then. (6) AC-10 amendment: accepted with an exact allow-list, an action-level pin to `order.line_void`, the source scans, a same-diff security-rubric review, and the throttle proven through the route.
+**Added 2026-10-31 (post-merge review, D-805/D-806), judgement calls (7) and (8):** (7) D-755 / P-12's reading of 7-A condition 3 is confirmed: before a confirm, only the count response carries expected/variance for an open session; confirmed-close figures (close response, X/Z drawerSessions[] for closed sessions) may be returned; an open session's entry carries neither. (8) Row 15: 7-A's "period … never from the request" is read as the Z period bound; the manager's date/range only selects stored Zs to summarise and writes nothing — defensible because the same message offers a "day or date-range" download. The register is never taken from the request, which overrides SPEC AC-Z.51's "and a register" (PM amends AC-Z.51).
+**Because:** The PLANs make READY depend on this confirmation (D-743, D-745, U-D11 "design review of the frozen route list"). Each route was matched to a sentence of the message as sent (S1-ASK.md / S1-ASKS.md at the post-review text), and to the binding conditions already written (7-A conditions 1–7, AC-Z.24, AC-Z.54, PLAN-AUTH-UNITS §5/§8). Checked: `plan/open-tabs` @ `462c846` §4 U-T8c, U-T9 and the `OpenOrdersApi`/DTO shapes; `plan/day-end` @ `5bf1808` A-2, U-D11, U-D13.
+**Alternative not taken:** treating list and new-order as outside 6-A and preparing a separate D-421 ask (a re-ask of something the message already covers by its "for this" reference; ESCALATION §4 says never re-ask); confirming `GET /api/drawer` with a float field (inside the wording, but looser than the message's literal description, at no product gain).
+**Reversal cost:** cheap: a confirmation file. If the human reads 6-A narrower than (1), rows 1–2 go into a short D-421 ask.
+**Confidence:** high on rows 3–15; medium-high on rows 1–2 (judgement call 1).
+**Confidence amended 2026-10-31 (post-merge review, D-806):** high on rows 3–14; medium-high on row 15 (judgement call 8); medium-high on rows 1–2 (judgement call 1).
+
+## D-758 · Decision-id allocations, fifth addendum; pending-log time note
+**Date:** 2026-10-31 (19:23Z) · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (shared numbering)
+**Decided:** D-746…D-757 item-7 PLAN fix pass (D-746…D-749 were listed "free" in D-741 in error — they were already in use); D-758 this; D-759 free; D-760…D-769 product-manager P-pass (`spec/amend-item7-p`); D-770…D-772 unused (U-A7a fix needed none) → returned to the pool; D-773 docs-6 integrator; D-774 security-architect route confirmations; D-775…D-779 coder U-D0; D-780…D-784 U-D0 review/verify/integrate; D-785…D-789 spikes S-R1/S-R3/S-R4; D-790…D-799 free. Time note: times in the driver's pending log after D-741 were written from memory of an earlier clock read and run up to 15 minutes late; RUN.md's integrator-written times (`date -u`) are authoritative. From this entry on the driver reads `date -u` in the same command that writes the line.
+**Because:** D-555; the docs-6 integrator flagged both. **Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-759 · Item 7 §2.1's "cash legs taken with no drawer open" beside-figure follows the PLAN's U-D9 rule, and AC-Z.33 no longer says the leg is reported "only" there
+**Date:** 2026-10-31 · **Phase:** spec amendment, review fix F-4 · **Would once have been:** nothing (precision)
+**Decided:** §2.1 is qualified with U-D9's rule (`plan/day-end` @ `26c52f9`): per session, carried-in minus the previous close's held, by `legEventId`, summed. A leg taken and finalised outside every session is not added again. In AC-Z.33, "only" is struck, and the sentence now says where else the leg is counted.
+**Because:** as written, §2.1 double-reported a leg taken and finalised outside every session, which is already in `cashOutsideSessionsMinor`. "Only" was also false, because under D-731 the leg is in expected cash once it is carried in.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-760 · Item 7 SPEC takes PLAN P-1 and P-11: count attempts carry `expectedMinor`, `throughNr`, `submittedBy`; `count-stale` with its always-open exit; cash-leg entries carry `saleEventId`; attempts are held by the drawer service until the confirm
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass, item-7 PLAN list) · **Would once have been:** a human gate
+**Decided:**
+- AC-Z.24's "At most 20 attempts…" sentence is struck and replaced by D-748's rule. The confirm recomputes expected under the lock, leg terms included, and refuses `count-stale` only when that figure differs from the last attempt's.
+- `count-attempts-exhausted` applies only at **at least** 20 attempts with a non-stale last one. While the last attempt is stale, one more attempt is always accepted, so `countAttempts[]` may exceed 20. The livelock residual is stated ~~: a close completes only once cash stops moving, and each attempt past 20 needs a real cash movement~~ in P-1's words, including the closer's way out (D-792). *(Edited 2026-10-31, PLAN re-check correction and review F-3.)*
+- Every accepted attempt is journalled. ~~Three falsifiers are added.~~ *(Corrected 2026-10-31, D-792:)* four falsifiers are added: three from P-1, and a fourth (the cash refund forcing a 22nd attempt, then a successful confirm) that is the product-manager's own addition.
+- AC-Z.28's attempt shape becomes `{ countedMinor, denominations | null, expectedMinor, varianceMinor, throughNr, submittedBy }`. Leg entries in AC-Z.20/AC-Z.28 become `{ legEventId, saleEventId, amountMinor }`.
+- AC-Z.24 states where attempts live (the drawer service), and that a stored DB (item 13) must journal each one as it happens.
+**Because:** without the recompute, cash taken between count and confirm would be closed against a stale expected figure. A hard 20-attempt cap combined with a stale count could leave a drawer impossible to close. `submittedBy` names both people when one operator makes a throwaway count and another confirms it (TM-F8 residual, D-719). The C\* term needs the sale id.
+**Alternative not taken:** the SPEC's hard cap, which can deadlock a close, or refusing any confirm after any sale, which would refuse on card sales that do not move cash.
+**Reversal cost:** cheap before payload v1 merges. **Confidence:** high.
+
+## D-761 · Item 7 SPEC takes PLAN P-2: clock-free session placement (`sessionSeq`, `periodZNumber` on `drawer.opened`; X `drawerSessionId`; `drawerSessions[]` by `periodZNumber`; `xReportsInSession[]` by `xNumber`)
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate
+**Decided:** AC-Z.20, AC-Z.28 and AC-Z.37 are amended inline, with "opened or closed in the period" struck.
+**Because:** CONTRACT §3.3 forbids clock or event-order grouping. Both fields are assigned under the lock. Because no session straddles a Z (AC-Z.32), the set and order of `xReportsInSession[]` are unchanged (PLAN D-659).
+**Alternative not taken:** journal-order placement, as D-719 first wrote it. **Reversal cost:** cheap before payload v1. **Confidence:** high.
+
+## D-762 · Item 7 SPEC takes PLAN P-3: AC-Z.31's test scope is item 4 AC-1, AC-5, AC-6 and AC-7 in a new setting-on file, with the gate after the idempotent replay path
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate
+**Decided:** the sentence "Item 4's AC-1…AC-13 still pass in both settings" is struck and replaced. Item 4's suite runs unchanged with the setting off. One new file covers the setting on: AC-1 and AC-5 are refused without a session, AC-6 (card) succeeds without one, and an AC-7 replay returns its first result even after the drawer has closed.
+**Because:** the gate must never refuse a replay of a sale already recorded, or a client retry would fail after a close. Re-running all 13 item-4 ACs with session fixtures tests nothing the four do not (PLAN D-696, corrected by D-751).
+**Alternative not taken:** the original "all 13 in both settings". **Reversal cost:** cheap. **Confidence:** high.
+
+## D-763 · Item 7 SPEC takes PLAN P-4: Z numbering, grand totals, "since the previous Z" and carried-in legs are proven in-process only on the in-memory till; no artefact says "since installation"
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate
+**Decided:** a dated note in §2.1 (RESEARCH finding 1, D-421).
+**Because:** a till restart discards the journal, so any claim beyond one process lifetime would overstate what the product delivers.
+**Alternative not taken:** none. **Reversal cost:** none; it lifts with item 13. **Confidence:** high.
+
+## D-764 · Item 7 SPEC takes PLAN P-5: `cashOutsideSessionsMinor` excludes the part of a payment row already counted as a held leg; the PLAN's A-8/D-708 are withdrawn; **D-735 is closed**
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate
+**Decided:**
+- AC-Z.33 gains the minus term: distinct held legs (by `legEventId`) in any `drawer.closed.heldCashLegs[]` whose sale is finalised in this period with an `nr` in no session.
+- New falsifier: leg 50,00 held at close 1, then finalised outside any session for 30,00 more. Session 1 expects float + 50,00, and `cashOutsideSessionsMinor` = 3000, not 8000.
+- Cash legs taken with no drawer open become a §2.1 beside-figure only. They appear in no payload and are not part of KR2.2(a).
+- D-735's open point is settled in favour of D-731 (PLAN D-746, D-747).
+**Because:** D-735's double report was real. This term removes it with data payload v1 already carries. With A-8 withdrawn, every leg counts once in expected cash, and only genuinely outside-session payment cash stays in AC-Z.33.
+**Alternative not taken:** stating the double report as intended (option one of D-735), which would make the figure misleading.
+**Reversal cost:** cheap before build. **Confidence:** high.
+
+## D-765 · Item 7 SPEC takes PLAN P-6: D-731's leg terms apply whenever the open-orders read returns legs, under V1 and V2 alike; P-6's second edit (item 6 AC-18 / D-718) is skipped because AC-18 already says it *(corrected 2026-10-31: wrong, applied by D-790)*
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate
+**Decided:** a dated bullet under AC-Z.46-V2's expected-cash rule. *(Edited 2026-10-31, review F-1: the skip below was wrong. AC-18's V1 clause did not already cover a leg held at a previous close. P-6's AC-18 sentence is now applied as a dated amendment on main's item-6 SPEC, D-790, and D-718 stays untouched.)* ~~*(Edited 2026-10-31, PLAN re-check correction:)* P-6's second edit is **not** applied.~~ D-718 is append-only now that `f47919b` is integrating (docs-6). ~~Item 6 AC-18's amendment already scopes the V1 clause to "a cash leg taken outside any drawer session but finalised inside one" (since `706d058`, kept at `f47919b`).~~ *(Struck 2026-10-31, integrator docs-8, review R-1: wrong, see the F-1 note above and D-790.)* An inline qualifier I had added to both was reverted before this commit.
+**Because:** a drawer can close with orders still open under either Z rule. V1 refuses only the Z, not a drawer close. Under item 4 the read returns no legs, so the terms are 0 (PLAN D-709).
+**Alternative not taken:** V2-only terms, which would lose legs under V1 when a drawer closes mid-day. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-766 · Item 7 SPEC takes PLAN P-7: the standard float is a field on the drawer service's deps, set at till boot beside `requireDrawerSession` (refines D-720)
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate
+**Decided:** an inline amendment under AC-Z.20's D-720 note. The original "checkout service's deps" text is quoted as replaced. Still no migration, no table and no route.
+**Because:** the drawer service owns opens and is bound to the till's register, so the checkout service never needs the float (PLAN D-709).
+**Alternative not taken:** keep it on the checkout deps (D-720 as written). **Reversal cost:** cheap. **Confidence:** high.
+
+## D-767 · Item 7 SPEC takes PLAN P-8 and P-9: no AC-Z.6 projection cross-check for `nr`-range periods; a Z over an empty period is issued, and G-Z7 keeps the XML question
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate
+**Decided:**
+- AC-Z.36 is narrowed (D-654, D-752). Its tripwire role passes to `grandTotalCheck`, `verifyZSequence` and AC-Z.53's whole-day test.
+- AC-Z.34 allows an empty period (D-706): `throughNr` is carried, the figure arrays are empty and `zNumber` increments. A falsifier is added.
+- Reconciled with G-Z7: the statutory Z is issued, and whether an empty mandatory `eventReport` container is lawful stays item 16's and the advisor's question.
+**Because:** the projections are keyed by date, so the AC-Z.6 cross-check cannot be computed for an `nr` range. Refusing an empty-period Z would leave a closed drawer with no way to issue the record. G-Z7 is about the XML, not the journal.
+**Alternative not taken:** a per-date cross-check approximation (RESEARCH rejected it), or refusing empty Zs (statutory issuability).
+**Reversal cost:** cheap. **Confidence:** high on P-8. Medium-high on P-9 until the advisor answers G-Z7.
+
+## D-768 · Item 7 SPEC takes PLAN P-10: six Danish refusal strings (PLAN D-753's text, adopted as the product-manager's wording)
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate (copy)
+**Decided:** *(edited 2026-10-31, PLAN re-check correction: `err.countStale` reads "Kassebeholdningen har ændret sig siden optællingen. Tæl igen.", because a cash refund also makes a count stale; the PLAN's first text, which said cash had come in, is struck in §5.1)* a second §5.1 table with the following keys: `err.countStale`, `err.countExhausted`, `err.denominationSum`, `err.invalidDenomination`, `err.reasonNotApplicable` and `err.drawerState`. I read each against the existing strings' tone and kept the PLAN's text. Product-designer may refine the wording but not the meaning.
+**Because:** AC-Z.49 requires every refusal to render in Danish, and these six codes had no string.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** medium-high (no Danish user has read them).
+
+## D-769 · Item 7 SPEC takes PLAN P-12: `GET /api/drawer` returns `{ open }` only; figures of a confirmed close may be returned, conditional on 7-A and pending security-architect at U-D11; the "Re-check at PLAN" list is updated
+**Date:** 2026-10-31 · **Phase:** spec amendment (second pass) · **Would once have been:** a human gate
+**Decided:**
+- AC-Z.54 gains the `{ open }`-only rule and a falsifier.
+- AC-Z.50 gains the PLAN's reading of 7-A condition 3, marked as applying only if 7-A (ask 25) is answered A or B. It is the PLAN's reading until security-architect confirms it at U-D11's design review.
+- The §10.2 "Re-check at PLAN" note is updated. The first list is done (PLAN §2.1), and the second pass's changed ACs are listed.
+**Because:** a confirmed close's figures are no longer a blind-count secret. The rule that protects the blind count is "not before a count", and P-12 keeps it. Writing the reading as conditional and SA-pending keeps it from pre-empting ask 25 or deciding an S-1 reading on the PM's authority.
+**Alternative not taken:** stating the reading as settled (which would decide an S-1 detail), or leaving it out (U-D11 would then have no written rule to review).
+**Reversal cost:** cheap. **Confidence:** medium-high, pending SA.
+
+## D-790 · Item 6 AC-18 gets the item-7 PLAN's P-6 qualifier as a dated amendment; the earlier skip (D-765) was wrong
+**Date:** 2026-10-31 · **Phase:** spec amendment, review fix F-1 · **Would once have been:** a human gate
+**Decided:** on `main`'s item-6 SPEC (rebased onto `110b457`), AC-18 gains a dated amendment. After "counted in the finalising session", it reads "(for a leg taken outside every session; a leg held at a previous close was already counted there, D-731)". The text is P-6's, verbatim, @ `26c52f9`. Item 6's "Re-check at PLAN" list adds AC-18. D-765 carries a dated correction. D-718 is not edited.
+**Because:** D-765 applies D-731's terms under V1 too. A leg carried into session 1, held at its close and finalised in session 2 is counted in session 1 and netted out in session 2, so AC-18's "counted in the finalising session" contradicted item 7 for that case. I had skipped the edit on a misreading: AC-18's scope phrase limits the case's start ("taken outside any drawer session"), not its path.
+**Alternative not taken:** recording the skip as a deferral (review option (b)). It would have left the two SPECs contradicting each other until someone else fixed it.
+**Reversal cost:** none. **Confidence:** high.
+
+## D-791 · Item 7 AC-Z.37: `openingFloatMinor`, `openCashBoxCount` and `drawerSessions[]` are all placed by `periodZNumber`; the float comes from the lowest `sessionSeq` (extends D-761 / P-2)
+**Date:** 2026-10-31 · **Phase:** spec amendment, review fix F-2 · **Would once have been:** a human gate
+**Decided:** both bullets are struck and rewritten over the sessions whose `drawer.opened.periodZNumber` equals the report's. A dated note explains why.
+**Because:** `drawer.opened` has no `nr`, so "events in the period" could only be placed by clock or journal order (CONTRACT §3.3). Because no session straddles a Z (AC-Z.32), the numbers are unchanged. The PLAN's U-D7a1 @ `26c52f9` already builds it this way. I should have caught this with P-2 and flagged `openCashBoxCount` only.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-792 · Item 7 SPEC review fixes F-3, F-5, F-6 and N-1: P-1's residual quoted verbatim with the closer's way out; the PLAN cited @ `26c52f9`; four falsifiers counted, the fourth labelled as the PM's; `err.countStale`'s trigger restored
+**Date:** 2026-10-31 · **Phase:** spec amendment, review fixes · **Would once have been:** nothing (fidelity)
+**Decided:**
+- AC-Z.24's residual is P-1's text in quotation marks, and my paraphrase is struck. A sentence notes that item-6 cash legs change expected cash without a sale. D-748's "no upper bound" is added.
+- The PLAN is cited @ `26c52f9` in the header and the re-check note, with `19f7938` struck.
+- D-760 now says four falsifiers. The fourth is labelled "added by the product-manager (D-760, not in P-1)" and now includes "and a confirm succeeds".
+- §5.1's `err.countStale` "Where" cell regains "(a cash sale or a cash refund since the count)".
+**Because:** the PLAN's list is the text to apply. "Sale or refund" missed item-6 legs, and the paraphrase dropped the closer's way out. Attempts are journalled only at the confirm (P-11), so the 22-attempt falsifier needs the confirm. The applied wording is @ `26c52f9`, not `19f7938`.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-805 · D-755 / PLAN P-12's reading of the blind-count condition is confirmed: "no expected cash before a count" applies to an open drawer session; confirmed-close figures may be returned, and an open session's `drawerSessions[]` entry carries none (ROUTE-CONFIRMATIONS Z24, D-774 (7))
+**Date:** 2026-10-31 · **Phase:** plan review (item 7, U-D11 design review), security-architect · **Would once have been:** a human gate (reading of an S-1 condition)
+**Decided:** Z24 is rewritten. For an **open** session, only `/api/drawer/count`'s own response carries expected/variance, after that count. The close response and the `drawerSessions[]` entries of closed sessions in a new or stored X/Z may carry the AC-Z.28 figures. A test asserts that an X run mid-session carries no `expectedMinor`/`varianceMinor` for the open session. The TM-F8 residual (cash total + float on an X) stays disclosed (ask 7-B) and detection-only.
+**Because:** The first text forbade every expected/variance figure outside the count response. That contradicted AC-Z.37 (`drawerSessions[]` with AC-Z.28 figures on X/Z), AC-Z.48 (the Z screen) and my own rows 10, 12 and 14, so it would have been ignored or would have blocked the Z screen. The human was told "No route shows expected cash **before a count**" (ask 7-A): the protected moment is the open session. A confirmed close's figures are the record the closer has already seen.
+**Alternative not taken:** keeping the blanket rule (unbuildable); dropping the open-session test (it is what makes the reading safe).
+**Reversal cost:** cheap: one condition and one test.
+**Confidence:** high.
+
+## D-806 · Row 15 (manager download): the register is never taken from the request (400 if sent), overriding SPEC AC-Z.51's "and a register"; the date/range only selects stored Zs and writes nothing (D-774 (8)); row 15 confidence medium-high
+**Date:** 2026-10-31 · **Phase:** plan review (item 7, U-D13), security-architect · **Would once have been:** a human gate (whether a request input stays inside an S-1 answer)
+**Decided:** As in the title. The PM amends AC-Z.51 (routed by the coordinator). A multi-register download is a new ask. The date or range (≤ 184 days, ISO, not in the future) never sets a Z period bound, never triggers a Z, and writes nothing.
+**Because:** Ask 7-A told the human that the server takes "the employee, register, expected amount and period from its own state, never from the request". A SPEC-following coder would have taken a register from the request, which is outside what was asked. "Period" is read as the Z period bound, not the download's date selector, because the same message offers a "day or date-range" download. That is an interpretation, so confidence is lowered to medium-high.
+**Alternative not taken:** a register selector (outside the ask's wording); asking the human again about the date selector (a re-ask of what the message already offers).
+**Reversal cost:** cheap before U-D13 is built.
+**Confidence:** medium-high: if the human reads "period" to include the download's dates, U-D13 needs a one-line ask.
+**Corrected 2026-10-31 (PM's AC-Z.51 amendment, `spec/amend-item7-q` @ `0f54020`, D-812):** "only selects stored Zs" was wrong. The file 7-A names ("the existing file, no new content") is `formatZDaySummary`/`formatZRangeSummary`, which compute each business date from the journal's sales via `computeZReportCore` (`src/reports/z-range.ts:71`) and never read stored Z records, and the SPEC requires byte-equality with it. The date or range therefore selects **which business dates the existing per-date file covers**. The handler reads sales rows and writes nothing. Every property stands: read-only, no Z started, no Z period bound set, register from the till (400 if sent). Stored Z records were not meant. Summarising them would be new content under 7-A and a new ask. The same correction applies to D-774 judgement call (8)'s "selects stored Zs to summarise".
+
+## D-807 · Post-merge review of ROUTE-CONFIRMATIONS applied in full (M-1…M-8, L-1…L-3): verbatim quotes, U-A4 precondition on PIN rows, per-route security review, leg idempotency and no amount override, host-only variance limit, `/new` = park + `next()`, "refused, nothing written", a testable AC-10 action pin, interpretation marked, row 13 restated, existing D-421 routes may only narrow
+**Date:** 2026-10-31 · **Phase:** plan review (items 6, 7), security-architect · **Would once have been:** a human gate (conditions under which an approved route ships)
+**Decided:** Every fix was applied as the reviewer worded it, on `security/route-confirmations-fix`. Two new common conditions: **SR** (dedicated security review per route unit, as promised in ask 7-A) and the U-A4a+U-A4b precondition inside **P**. Row 5 now names `CASH`/`CARD_MANUAL` only, with a real terminal left to item 10 (D-434 C). The AC-10 condition 2 now names its mechanism: per-route declared actions, union = `{ order.line_void }`, a source scan, no token issued or accepted, and the allow-list exists only in U-T8c's diff, unamended under 6-A = D.
+**Because:** Each condition restates something the human was told (ask-6A/7A/7B lines) or a decision already in force (D-643, D-434, INVENTORY §7.2/§7.3), so that a route PR can be checked against this file alone. The row-2 judgement (`/new` inside 6-A) becomes testable through a journal-delta test.
+**Alternative not taken:** none: the review's replacements were checked against the asks and adopted unchanged.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-810 · Item 7 AC-Z.51: the manager download takes the register from the till itself, never from the request (400 if a request names one); the date or range is a read-only selector
+**Date:** 2026-10-31 · **Phase:** spec amendment (third pass, route confirmation row 15) · **Would once have been:** a human gate
+**Decided:** in AC-Z.51, "and a register" is struck. A dated amendment states the following:
+- The register is the till's own `cashRegisterId`. A request naming one (any field, parameter or path segment) gets 400 with no figures.
+- A multi-register download is a new ask.
+- The date or range (ISO dates, ≤ 184 days, not in the future) never sets `throughNr`, never starts a Z and writes nothing.
+- The role check runs before any query.
+- Four falsifiers are added: a request register gives 400 with no query run, a future date is refused, the journal's event count is unchanged, and the next Z is unaffected.
+- The AC's status stays conditional on ask 25 (7-A): inside the answer under A, not covered under B.
+**Because:** security-architect D-806 (`ROUTE-CONFIRMATIONS.md` row 15, ~~`c314bf3`~~ `115c03b`, re-cited 2026-10-31).
+*(Edited 2026-10-31, review Q-2/Q-3:)* A future date gets 400, measured against the till's business date in Europe/Copenhagen, and a staff-role request gets 403 with no query run. Ask 7-A told the human that the server takes the register "from its own state, never from the request". A coder following the SPEC's "and a register" would have built a request input the human was told does not exist.
+**Alternative not taken:** a register selector restricted to the till's own register (accepting a matching value). That is still a request input, which the ask excludes, and it invites a later widening.
+**Reversal cost:** cheap before U-D13 is built. **Confidence:** high on the register. Medium-high on the date reading, which is D-806's interpretation of "period".
+
+## D-811 · Item 7 US-4 names "this till's register"; AC-Z.51 joins the "Re-check at PLAN" list
+**Date:** 2026-10-31 · **Phase:** spec amendment (third pass) · **Would once have been:** nothing (consistency)
+**Decided:** US-4 gains "for this till's register" (dated). I searched the SPEC for any other place offering a register choice: no §5.1 string or other AC does. The re-check note lists AC-Z.51 and US-4.
+**Because:** the story must not promise what the route refuses.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-812 · AC-Z.51's date "selects which business dates the existing summary covers", not "which stored Zs"; the wording difference goes back to the security-architect at U-D13
+**Date:** 2026-10-31 · **Phase:** spec amendment (third pass) · **Would once have been:** a human gate (reading an S-1 confirmation)
+**Decided:** the SPEC states that the existing file is computed per business date from journal transactions. It is `formatZDaySummary`/`formatZRangeSummary` over `computeZReportCore`, which I checked at `src/reports/z-range.ts:71`, and it does not read stored `report.z_generated` payloads. So the date selects business dates. The bytes rule and 7-A's "the existing file, no new content" are kept. Every property row 15 binds holds under either reading: read-only, no Z, no period bound, and the register from the till. ~~The security-architect confirms the wording at U-D13's assignment, when row 15 is re-checked anyway.~~ *(Note 2026-10-31:)* the security-architect adopted this reading at `115c03b` (row 15, D-806 corrected). Only the normal row-15 re-check remains, when U-D13 is assigned.
+**Because:** copying "stored Zs" into the SPEC would contradict its own bytes rule, so a coder would have to break one or the other. Changing the file to read stored Zs would be "new content" under 7-A, and it would also change the AC-Z.10…19 bytes.
+**Alternative not taken:** (a) adopting "stored Zs", which means a new summary built from Z payloads (outside 7-A's "existing file"); (b) holding the amendment until the security-architect answers, which would leave the register hole open in the SPEC meanwhile.
+**Reversal cost:** cheap (wording). **Confidence:** medium-high. If the security-architect meant stored Zs on purpose, U-D13 needs a decision on which file is served, and possibly a new ask.
+
+## D-813 · Decision-id allocations, sixth addendum (D-800…D-849 pool)
+**Date:** 2026-10-31 (19:47Z) · **Phase:** autonomous run (driver) · **Would once have been:** a human gate (shared numbering)
+**Decided:** D-800…D-804 docs-8/9 integrators (D-800 unused by docs-8; docs-9 may use D-800…D-804); D-805…D-807 security-architect route-confirmation fixes (D-808/D-809 unused → free); D-810…D-812 product-manager AC-Z.51 amendment; D-813 this; D-814 tech-lead/integrator PLAN pointer (U-D4/U-D7a2 call U-D0's strict checks, review L-1); D-815…D-819 coder U-D1; D-820…D-824 coder U-D2; D-825…D-829 coder U-D4; D-830…D-834 coder U-D5; D-835…D-839 coder U-D6; D-840…D-849 free. From the D-750…D-799 pool: D-770…D-772, D-796…D-799 free; D-793…D-795 coder U-D0 fix pass.
+**Because:** D-555; the docs-7 and docs-8 reviewers flagged the unlogged pool. **Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-814 · Item 7 PLAN pointer: U-D4 and U-D7a2 call U-D0's strict payload checks instead of writing a second set (integrator edit, docs-9; U-D0 review L-1)
+**Date:** 2026-10-31 · **Phase:** integration (docs-9), integrator for the tech-lead · **Would once have been:** nothing (PLAN consistency)
+**Decided:** `.planning/day-end-reporting/PLAN.md` gains a dated pointer at U-D4's and U-D7a2's file lists. The strict payload checks for `DrawerOpenedV1`/`DrawerClosedV1` and `XReportV1`/`ZReportV1` were written in U-D0: the drawer checks in `src/drawer/payload-checks.ts` (U-D4 calls these) and the X/Z checks in `src/reports/period-payload-checks.ts` (U-D7a2 calls these) (branch `lane/dayend-ud0`; not on `main` at this edit, and U-D4/U-D7a2 are not READY before it is). U-D4 and U-D7a2 call those checks before append and deepen the shallow figure arrays; they do not add a second set of asserts in `src/drawer/events.ts` or `src/reports/report-events.ts`. The PLAN's file lists, sizes and ACs are otherwise unchanged.
+**Because:** U-D0's review (L-1, `review-dayend-ud0.md`) found the checks moved into U-D0 while the PLAN still assigned them to U-D4/U-D7a2, so their coders would have written a duplicate, possibly divergent, set. A pointer is the smallest fix and needs no code change.
+**Alternative not taken:** rewriting the two file lists (a larger in-place edit of a reviewed PLAN for the same effect); leaving it to the coders' briefs (lost if a brief omits it).
+**Reversal cost:** none (a note). **Confidence:** high.
+
+## D-820 · `lockCompanyCounter(tx, companyId): Promise<void>` lives in `src/numbering/counter-allocator.ts` and reuses the allocator's SQL without the increment
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** a plan clarification
+**Decided:** It runs `SELECT next_value FROM consecutive_number_counter WHERE company_id = $1 FOR UPDATE`; if no row, `INSERT … (company_id, next_value) VALUES ($1, 1) ON CONFLICT (company_id) DO NOTHING` and selects again; still none is an Error. The module's existing constants are reused, so the two cannot drift. No value returned, no `UPDATE`, no transaction of its own, no advisory lock. Callers read `nr` after the lock.
+**Because:** D-650, and the S-R1 spike proved this SQL (lock, no increment, `nr` = `throughNr`+1 afterwards) on PGlite.
+**Alternative not taken:** returning `next_value` as the spike did, which would tempt callers to use it instead of reading `nr` under the lock.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-821 · A root driver is refused by duck type: any `Db` with a `close` function throws `LockOutsideTransactionError`
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** nothing
+**Decided:** Both drivers' `DbDriver` carries `close`, and the handle given to a `transaction()` callback does not (`src/db/pglite.ts`, `src/db/postgres.ts`). The check is before any SQL, so a refused call leaves no counter row behind (tested). The error is an exported class in the same module (house style: `AppConnectionRefusedError`). A future driver whose transaction handle gained a `close` would be refused wrongly; the test over both real drivers would catch it.
+**Because:** D-757: outside a transaction `FOR UPDATE` is released at statement end. **Alternative not taken:** a branded transaction type (a port change, out of scope). **Reversal cost:** cheap. **Confidence:** medium.
+
+## D-822 · `nrRangeSql`, `NR_DESC` and `compareNr` are exported from `src/journal/repository.ts`; `compareNr` wraps `src/receipt/render.ts`'s rule and returns -1 | 0 | 1; `column` is validated
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** nothing
+**Decided:** `nrRangeSql(column, { fromExclusiveParam, throughParam })` emits the tuple predicate exactly as S-R1 ran it, with `$n::text` casts on both parts (D-757); null bounds are omitted, both null gives `TRUE`, both given gives a parenthesised `AND`. `column` must match `identifier` or `alias.identifier`, and a parameter index must be an integer ≥ 1, else it throws, so a caller's string never reaches the SQL unchecked. `ORDER_BY_NR` is unchanged and the repository still contains no `::bigint` outside the comment that forbids it.
+**Because:** PLAN U-D2; the validation is cheap insurance for a function that returns SQL text. **Alternative not taken:** a "highest nr ≤ bound for register" read helper: the PLAN's U-D2 does not list one, and U-D4/U-D7b own those reads (they compose `NR_DESC` and `nrRangeSql`). **Reversal cost:** cheap. **Confidence:** high.
+
+## D-823 · U-D2's tests are at the PLAN's paths (`tests/numbering/lock-company-counter.test.ts`, `tests/journal/nr-range.test.ts`), not under `tests/reports/`
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** a plan deviation
+**Decided:** The coordinator's brief said `tests/reports/`; the PLAN names these two files, and the rule behind `tests/reports/` (D-435/B-4: keep new files out of `tests/core/`) is met either way. Each file uses one PGlite at a time (`afterEach(closeAll)`). The predicate test checks 240 deterministic pairs (lengths 1…36 including 19/20/36 digits and `9` vs `10`) against `compareNr` and a BigInt oracle. The lock test's blocking case is `it.runIf(ON_PG)`, named `[PG, PG17-UNPROVEN, never run]`; its PGlite twin is named "serialised, not a race proof".
+**Because:** a verifier reruns "the two files" from the PLAN. **Alternative not taken:** moving them. **Reversal cost:** cheap. **Confidence:** medium.
+
+## D-824 · U-D2 PG17 status: every Postgres-only claim is unproven
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** a reporting question
+**Decided:** What ran: PGlite (PG 18.3). What did not: the blocking test (lock holds an allocator off), and any behaviour of `FOR UPDATE` under real contention. The predicate and error-path tests are plain SQL and logic and are expected to hold on PG17 but are unproven (D-224).
+**Because:** CLAUDE.md reporting rule. **Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
