@@ -197,11 +197,11 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - Nit (lane code): `src/drawer/types.ts:124` `submitCount` returns `expectedMinor: MinorUnits` (a `bigint`, can be negative since D-879); the name suggests otherwise — rename or document on next touch.
 
 ## B-U-A7bc (2026-11-01; merge-queue row 57)
-- PM: the real till receipt prints the employee's `empId`, not a name (U-A7c review; the fake receipt now matches). Answered on `spec/amend-item7-s` @ `2c52312` (D-915, not yet on `main` — docs-11): no display name on the receipt.
+- PM: the real till receipt prints the employee's `empId`, not a name (U-A7c review; the fake receipt now matches). Answered on `spec/amend-item7-s` @ `2c52312` (D-915, on `main` since row 58): no display name on the receipt.
 - Process: the staff merge gate (local PGlite list in RUN briefs) must include `tests/staff/import-boundary.test.ts` — rows 42–46 left it out and it went red unnoticed from row 46 to row 53.
 - Unproven till items (U-A7b/U-A7c smokes): cash tender in a real browser (headless freeze), headed Chrome, a11y/axe, the 60 s production idle timeout, the Playwright e2e suite (Chromium lacks `libatk-1.0.so.0` on this machine), PG17.
 
 ## B-docs-11 (integrator, 2026-11-01; merge-queue row 58)
 - Coder follow-up: `src/drawer/messages.ts` comments "NOT in SPEC §5.1: proposed here" (e.g. `invalid-input`, `count-required`) go stale with the SPEC S-pass (D-912…D-915, row 58) — reword when the file is next touched.
-- PLAN edge list (`.planning/day-end-reporting/PLAN.md` §"edge list", review P3-2 nit): add `S-R1 → U-D7b` (U-D7b is READY after U-D7a2 and S-R1 PASS); missing from the old drawing too.
+- PLAN edge list (`.planning/day-end-reporting/PLAN.md` §6 edge list, review P3-2 nit): add `S-R1 → U-D7b` (U-D7b is READY after U-D7a2 and S-R1 PASS); missing from the old drawing too.
 - Already in BACKLOG from earlier rows (not repeated): U-D5b R-N1 (B-U-D5b), U-D4 session-10 nit (B-U-D4), U-D2 N-1/N-2 (B-U-D2). B-U-D3b's shared-module note is now U-D15 (D-907).
