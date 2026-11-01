@@ -67,7 +67,8 @@ describe('AC 1 · every API route but tiles and sign-in needs a bearer, resolved
   it('a malformed, duplicated or look-alike credential is "absent"; a cookie or query token is never read', async () => {
     const good = (await signIn(t, signInBody(t, 'staff-1'))).json as { token: string };
     expect((await get(t.port, '/api/order', withToken(good.token))).status).toBe(200);
-    for (const authorization of [`bearer ${good.token}`, `Bearer ${good.token} `, ` Bearer ${good.token}`, `Bearer ${good.token.slice(1)}`, `Bearer ${good.token}x`,
+    // (a leading/trailing space is trimmed by Node's header parser before we see it, so it is not a distinct case)
+    for (const authorization of [`bearer ${good.token}`, `Bearer  ${good.token}`, `Bearer ${good.token.slice(1)}`, `Bearer ${good.token}x`,
       `Basic ${good.token}`, good.token, 'Bearer ', `Bearer ${'A'.repeat(43)}`, `Bearer ${good.token.slice(0, 42)}!`]) {
       expect((await get(t.port, '/api/order', { authorization })).status, authorization).toBe(401);
     }
@@ -176,29 +177,35 @@ describe('AC 4 · a lock is 423 with lockedUntil; AC 5 · the register throttle 
     await t.till.db.query('UPDATE employee_credential SET failed_count = 0, locked_until = NULL WHERE employee_id = $1', [id]);
   });
 
-  it('twenty failures at this register, then the next attempt is 429 + Retry-After and ZERO pepper calls', async () => {
-    const { companyId } = t.till.ctx;
-    // fresh people, so no per-employee lock gets in the way of the register count
-    const ids: string[] = [];
-    for (let i = 0; i < 6; i++) ids.push((await createEmployee(t.till.db, { companyId, empId: `THR-${i}`, firstName: 'T', surName: 'T' })).id);
-    let throttledAt = -1;
-    for (let i = 0; i < 40 && throttledAt < 0; i++) {
-      const r = await signIn(t, { employeeId: ids[i % 6]!, pin: '1359' });
-      if (r.status === 429) throttledAt = i;
+  it('twenty failures at this register, then the next attempt is 429 + Retry-After and ZERO pepper calls (own till: the throttle holds the register for 10 min)', async () => {
+    const counting = countingPepper();
+    const own2 = await startTestTill({ pepper: counting.port });
+    try {
+      const { companyId } = own2.till.ctx;
+      // fresh people, so no per-employee lock gets in the way of the register count
+      const ids: string[] = [];
+      for (let i = 0; i < 6; i++) ids.push((await createEmployee(own2.till.db, { companyId, empId: `THR-${i}`, firstName: 'T', surName: 'T' })).id);
+      let throttledAt = -1;
+      for (let i = 0; i < 40 && throttledAt < 0; i++) {
+        const r = await signIn(own2, { employeeId: ids[i % 6]!, pin: '1359' });
+        if (r.status === 429) throttledAt = i;
+      }
+      // the no-PIN path is "rejected" at the cost of a real verify and counts like any other failure; exactly 20 reach scrypt (SA-1)
+      expect(throttledAt).toBe(20);
+      counting.reset();
+      const r = await signIn(own2, signInBody(own2, 'staff-1'));
+      expect(r.status).toBe(429);
+      const b = r.json as { code: string; messageDa: string; retryAfterMs: number };
+      expect(b.code).toBe('REGISTER_THROTTLED');
+      expect(Number.isInteger(b.retryAfterMs) && b.retryAfterMs >= 1 && b.retryAfterMs <= 2000).toBe(true);
+      expect(r.headers['retry-after']).toBe(String(Math.ceil(b.retryAfterMs / 1000)));
+      expect(Object.keys(b).sort()).toEqual(['code', 'messageDa', 'retryAfterMs']);
+      expect(b.messageDa).toBe('Vent et øjeblik, og prøv igen.');
+      expect(counting.calls()).toBe(0);
+    } finally {
+      await own2.close();
     }
-    // the unknown-credential path (no PIN row) is "rejected" at the cost of a real verify and is counted like any other failure
-    expect(throttledAt).toBeGreaterThanOrEqual(0);
-    expect(throttledAt).toBeLessThanOrEqual(22);
-    pepper.reset();
-    const r = await signIn(t, signInBody(t, 'staff-1'));
-    expect(r.status).toBe(429);
-    const b = r.json as { code: string; messageDa: string; retryAfterMs: number };
-    expect(b.code).toBe('REGISTER_THROTTLED');
-    expect(Number.isInteger(b.retryAfterMs) && b.retryAfterMs >= 1 && b.retryAfterMs <= 2000).toBe(true);
-    expect(r.headers['retry-after']).toBe(String(Math.ceil(b.retryAfterMs / 1000)));
-    expect(Object.keys(b).sort()).toEqual(['code', 'messageDa', 'retryAfterMs']);
-    expect(pepper.calls()).toBe(0);
-  });
+  }, 60_000);
 });
 
 describe('SA-2 · the PIN shape and the body shape are refused at the edge: 400, zero pepper calls, no throttle slot', () => {
@@ -290,6 +297,7 @@ describe('AC 9 · SA-5 (2), (3): the reply cache and the session routes', () => 
 
   it('the same key replayed with ANOTHER operator\'s token is 409, the service is not called and the first reply is not returned', async () => {
     const aTok = tokenOf(await signIn(t, signInBody(t, 'staff-1')));
+    useToken(t.port, aTok); // `simpleLine` reads the view with the default bearer
     const line = await simpleLine(t.port);
     const key = randomUUID();
     const sent = await post(t.port, '/api/order/lines', line, { 'idempotency-key': key, ...withToken(aTok) });
@@ -315,6 +323,7 @@ describe('AC 9 · SA-5 (2), (3): the reply cache and the session routes', () => 
 
   it('attribution comes from the signed-in operator and an order survives a switch (sale.started = A, the signed transaction = B)', async () => {
     const aTok = tokenOf(await signIn(t, signInBody(t, 'staff-1')));
+    useToken(t.port, aTok);
     await post(t.port, '/api/order/clear', {}, withToken(aTok));
     await post(t.port, '/api/order/lines', await simpleLine(t.port), withToken(aTok));
     const bTok = tokenOf(await signIn(t, signInBody(t, 'manager')));
