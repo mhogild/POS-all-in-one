@@ -6,7 +6,8 @@
  *      name, by namespace, by `export *`, by dynamic `import()`, or by `require`. A namespace, star or dynamic import of
  *      anything in `src/staff` is itself a violation: it cannot be shown not to reach them. These are the functions
  *      that guess, mint or set a PIN; no route, IPC, UI or CLI under those trees may reach them until a reviewed
- *      route unit meets PLAN-AUTH-UNITS §5 and carves out a file-specific exception (D-499 (h) is retired, D-582).
+ *      route unit meets PLAN-AUTH-UNITS §5 and carves out a file-specific exception (D-499 (h) is retired, D-582), or a
+ *      reviewed dev-boot adapter is listed in `RULE1_EXCEPTIONS` (D-691).
  *   2. The bootstrap/recover import boundary stays: the ONLY importers of `src/staff/bootstrap` are `cli.ts` and tests;
  *      nothing under `apps/` and not the barrel imports it (the S-U1b boundary test pins the same from the other side).
  *   3. `recordCorrection` is not importable from `apps/` or `tools/` either (D-107 stands until a route's exposure is approved).
@@ -77,6 +78,30 @@ const RULE1_EXCEPTIONS: ReadonlySet<string> = new Set([
   "apps/till/server/boot.ts: import of signIn from '../../../src/staff'",
   "apps/till/server/boot.ts: import of resolveOperator from '../../../src/staff'",
 ]);
+const BOOT_EXCEPTED_NAMES: ReadonlySet<string> = new Set(['signIn', 'resolveOperator']);
+
+/**
+ * In an excepted file, the excepted names may appear only as the import specifier and as the callee of a direct call —
+ * never exported, re-exported, assigned, stored in an object or passed as a value — so the file cannot hand them on to
+ * another `apps/` module (which the import scan would not see through a local `./boot` specifier).
+ */
+function nonCallUses(file: string, source: string, names: ReadonlySet<string>): string[] {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const out: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isIdentifier(node) && names.has(node.text)) {
+      const p = node.parent;
+      const isImportSpecifier = ts.isImportSpecifier(p);
+      const isDirectCallee = ts.isCallExpression(p) && p.expression === node;
+      if (!isImportSpecifier && !isDirectCallee) {
+        out.push(`${rel(file)}:${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}: ${node.text} used other than as a direct call`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
 
 function filesUnder(dir: string): string[] {
   const abs = join(REPO_ROOT, dir);
@@ -195,6 +220,26 @@ describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction 
     const other = join(REPO_ROOT, 'apps/till/server/routes.ts');
     const found = bannedImports(other, "import { signIn, resolveOperator } from '../../../src/staff';");
     expect(found.filter((v) => !RULE1_EXCEPTIONS.has(v))).toHaveLength(2);
+  });
+
+  it.each([
+    ["import { verifyEmployeePin } from '../../../src/staff';", 'another banned name'],
+    ["import * as s from '../../../src/staff';", 'a namespace import'],
+    ["import { signIn } from '../../../src/staff/session';", 'another specifier'],
+  ])('the boot.ts exception is name- and specifier-exact: %s (%s) in boot.ts stays RED', (source) => {
+    const boot = join(REPO_ROOT, 'apps/till/server/boot.ts');
+    expect(bannedImports(boot, source).filter((v) => !RULE1_EXCEPTIONS.has(v)).length).toBeGreaterThan(0);
+  });
+
+  it('boot.ts uses the excepted names only as direct calls (it cannot hand them on to another apps/ module)', () => {
+    const boot = join(REPO_ROOT, 'apps/till/server/boot.ts');
+    expect(nonCallUses(boot, readFileSync(boot, 'utf8'), BOOT_EXCEPTED_NAMES)).toEqual([]);
+    for (const planted of [
+      "import { signIn } from '../../../src/staff'; export { signIn };",
+      "import { signIn } from '../../../src/staff'; export const x = signIn;",
+      "import { signIn } from '../../../src/staff'; export default signIn;",
+      "import { resolveOperator } from '../../../src/staff'; export function f() { return { resolveOperator }; }",
+    ]) expect(nonCallUses(boot, planted, BOOT_EXCEPTED_NAMES), planted).toHaveLength(1);
   });
 
   describe('each rule goes RED on a planted source', () => {

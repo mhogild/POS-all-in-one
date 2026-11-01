@@ -611,7 +611,8 @@ order — `addLine`, `updateLine`, `removeLine`, `clear`, `finalise`, `next` —
 argument, and attribution comes only from `attributionFrom`: the journal event's `employee_id`, the sale header's
 `emp_id` and every `transaction_payment.emp_id` are the operator of **that** call (mid-sale switch: `sale.started` carries
 the first operator, the sale the finalising one). `CheckoutErrorCode` gains `NOT_SIGNED_IN`: an ended, idle, foreign or
-look-alike context — or, under the D-516 F-1 fallback (temporary, D-690), a deactivated employee — is refused before anything is written and before the tender, and nothing is journalled.
+look-alike context — or, under the D-516 F-1 fallback (temporary, D-690), a deactivated employee — is refused before
+anything is written and before the tender, and nothing is journalled.
 `FINALISE_REFUSED`'s "no attributed employee" branch is deleted (unreachable). `view`, `current` and `receipt` take no
 operator. D-405's process-config `empId` is retired. No route, IPC or UI exposes the service differently:
 `recordCorrection` stays uncalled (D-107).
