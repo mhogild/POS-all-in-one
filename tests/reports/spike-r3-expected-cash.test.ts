@@ -7,17 +7,18 @@
  *
  * Sales go through the checkout service where the catalogue can price them (whole kroner); a sale with øre, a
  * rounding-only sale, a mixed tender, a training and a voided sale go through `finaliseSale` with legs from the
- * real `cashPort`/`manualCardPort` (the catalogue sells no øre). Corrections use `recordCorrection` from here only.
+ * real `cashPort`/`manualCardPort` (the catalogue sells no øre). Corrections and the voided sale go through the fixtures `correct`/`sell`, which mint one genuine single-spend
+ * `AuthorityGrant` per call (U-A4a, tests/support/authority.ts); the arithmetic is unchanged.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { asPaymentType, asTransId, type MinorUnits } from '../../src/contract/types';
-import { finaliseSale, type FinalisationResult } from '../../src/core/finalise';
-import { recordCorrection } from '../../src/core/correction';
+import type { FinalisationResult } from '../../src/core/finalise';
 import { cashPort, manualCardPort, PAYMENT_TYPE, toFinalisePayments, type TenderLeg } from '../../src/checkout/payment';
 import { harness, CTX, type Harness } from '../checkout/checkout-fixture';
-import { aSale, closeAll, deps, DKK, eventId, ID } from '../core/finalise-fixture';
-import { aFullCancellation, aPartialRefund } from '../core/correction-fixture';
+import { aSale, closeAll, DKK, eventId, ID } from '../core/finalise-fixture';
+import { ensureCredential } from '../support/authority';
+import { aFullCancellation, aPartialRefund, correct, sell } from '../core/correction-fixture';
 
 afterAll(closeAll);
 
@@ -26,6 +27,12 @@ let h: Harness;
 let n = 0x100;
 const nextId = (): ReturnType<typeof eventId> => eventId((n++).toString(16));
 const m = (x: bigint): MinorUnits => x as MinorUnits;
+/**
+ * The requester of every correction and void. The harness enrols employee 1002 with its own operator kit's pepper,
+ * so the authority fixture (`tests/support/authority.ts`, its own pepper) cannot sign 1002 in. Corrections and the
+ * voided sale are therefore attributed to a second synthetic employee created here; payment rows keep `empId` 1002.
+ */
+const RQ = { employeeId: '018f7b00-0004-7000-8000-0000000000ab', empId: '9002' } as const;
 
 /** Σ signed CASH rows of the register (applied amounts, D-403); CASH_ROUNDING never counted (D-402/D-424). */
 const EXPECTED_SQL = `
@@ -53,8 +60,8 @@ async function direct(due: bigint, parts: readonly ['cash' | 'card', bigint][], 
   Promise<FinalisationResult> {
   const ex = due - (due + 2n) / 5n;                       // 25 % incl. -> ex, half-up on the VAT part
   const id = nextId();
-  return finaliseSale(h.db, deps(), aSale({
-    eventId: id, transId: asTransId(String(id)), transAmntInMinor: m(due), transAmntExMinor: m(ex),
+  return sell(h.db, aSale({
+    ...RQ, eventId: id, transId: asTransId(String(id)), transAmntInMinor: m(due), transAmntExMinor: m(ex),
     trainingId: flags.training ?? false, voidTransaction: flags.void ?? false,
     lines: [{ nr: '1', lineId: `L-${due}`, lineType: 'article', description: 'Kaffe', lineAmntInMinor: m(due),
       lineAmntExMinor: m(ex), qnt: '1.000000', artId: 'COFFEE', taxRule: aSale().lines[0]!.taxRule }],
@@ -87,7 +94,13 @@ const cashRefund = (amt: bigint, extra: [bigint, string] | null = null) => [
 describe('S-R3 expected cash over item-4 fixtures', () => {
   let sale1: string; let sale2: FinalisationResult; let cardSale: string;
 
-  beforeAll(async () => { h = await harness(); }, 240_000);
+  beforeAll(async () => {
+    h = await harness();
+    await h.db.query(
+      `INSERT INTO employee (id, company_id, emp_id, first_name, sur_name, role, created_at)
+       VALUES ($1, $2, $3, 'Test', 'Anmoder', 'staff', '2026-05-01T08:00:00Z')`, [RQ.employeeId, ID.company, RQ.empId]);
+    await ensureCredential(h.db, ID.company, RQ.employeeId, 'staff');
+  }, 240_000);
 
   it('(a) fixture day = 106500; rounding, training, void and a rounding-only sale contribute nothing', async () => {
     expect(await expected()).toBe(FLOAT);
@@ -96,8 +109,8 @@ describe('S-R3 expected cash over item-4 fixtures', () => {
     cardSale = await sellInService(['Hindbærsnitte', 'Danskvand'], 'card-manual');       // 3500 + 2500
     expect(await expected()).toBe(FLOAT + 4500n + 3200n);
     const l = await lineOf(sale1);
-    const r = await recordCorrection(h.db, deps(), aPartialRefund(original(sale1), nextId(),
-      [{ lineId: l.line_id, inMinor: 1200n, exMinor: 960n }], { payments: cashRefund(1200n) }));
+    const r = await correct(h.db, aPartialRefund(original(sale1), nextId(),
+      [{ lineId: l.line_id, inMinor: 1200n, exMinor: 960n }], { payments: cashRefund(1200n), ...RQ }));
     expect(r.payload.transAmntInMinor).toBe('1200');
     await direct(2000n, [['cash', 2000n]], { training: true });
     await direct(1500n, [['cash', 1500n]], { void: true });
@@ -115,8 +128,8 @@ describe('S-R3 expected cash over item-4 fixtures', () => {
     await direct(5000n, [['card', 3000n], ['cash', 2000n]]);
     expect(await expected()).toBe(108500n);
     const l = await lineOf(cardSale);
-    await recordCorrection(h.db, deps(), aPartialRefund(original(cardSale), nextId(),
-      [{ lineId: l.line_id, inMinor: 1000n, exMinor: 800n }], { payments: cashRefund(1000n) }));
+    await correct(h.db, aPartialRefund(original(cardSale), nextId(),
+      [{ lineId: l.line_id, inMinor: 1000n, exMinor: 800n }], { payments: cashRefund(1000n), ...RQ }));
     expect(await expected()).toBe(107500n);
   });
 
@@ -127,14 +140,14 @@ describe('S-R3 expected cash over item-4 fixtures', () => {
       return [out - lo, out - (lo + 50n)].sort((x, y) => Number(x - y)).map((x) => (x === 0n ? 0n : x));
     };
     const before = await expected();
-    await recordCorrection(h.db, deps(), aFullCancellation(sale2, nextId(), { payments: cashRefund(3249n) }));
+    await correct(h.db, aFullCancellation(sale2, nextId(), { payments: cashRefund(3249n), ...RQ }));
     const dPlain = (await expected()) - before;
     expect(dPlain).toBe(-3249n);
     expect(drawerResidual(dPlain)).toEqual([-1n, 49n]);               // pay 32,50 -> short 1; pay 32,00 -> over 49: never 0
 
     const sale3 = await direct(3249n, [['cash', 3249n]]);
     const b2 = await expected();
-    await recordCorrection(h.db, deps(), aFullCancellation(sale3, nextId(), { payments: cashRefund(3200n, [49n, 'Afrunding']) }));
+    await correct(h.db, aFullCancellation(sale3, nextId(), { payments: cashRefund(3200n, [49n, 'Afrunding']), ...RQ }));
     const dRounded = (await expected()) - b2;
     expect(dRounded).toBe(-3200n);                                    // the CASH_ROUNDING 49 leg is excluded
     expect(drawerResidual(dRounded)).toContain(0n);
@@ -142,8 +155,8 @@ describe('S-R3 expected cash over item-4 fixtures', () => {
     // A partial refund of 1234: any øre amount is accepted by recordCorrection (no 50-øre rule), residual within 49.
     const l = await lineOf(sale1);
     const b3 = await expected();
-    await recordCorrection(h.db, deps(), aPartialRefund(original(sale1), nextId(),
-      [{ lineId: l.line_id, inMinor: 1234n, exMinor: 987n }], { payments: cashRefund(1234n) }));
+    await correct(h.db, aPartialRefund(original(sale1), nextId(),
+      [{ lineId: l.line_id, inMinor: 1234n, exMinor: 987n }], { payments: cashRefund(1234n), ...RQ }));
     const d = (await expected()) - b3;
     expect(d).toBe(-1234n);
     expect(drawerResidual(d)).toEqual([-16n, 34n]);                  // pay 12,50 -> short 16; pay 12,00 -> over 34
