@@ -13,6 +13,7 @@
  * | `2001`         | 2026-03-31T22:00:30Z    | 2026-04-01 00:00:30   | yes        | XML specials (AC-16.40/41)  |
  * | `2002`         | 2026-01-31T23:30:00Z    | 2026-02-01 00:30:00   | yes        | 50 cp with 𝔄 / 100 cp (SA-6) |
  * | `2003`         | 2026-05-15T08:00:00Z    | 2026-05-15 10:00:00   | yes        | deactivated after its sale  |
+ * | `9001`         | 2026-05-01T08:00:00Z    | 2026-05-01 10:00:00   | yes        | fixture manager (U-A4a): approves the journal's corrections, so its `authority.approved` events reference it; names `Test` / `Leder` |
  * | `UNREF-7731`   | 2026-05-01T08:00:00Z    | —                     | no         | must never appear           |
  * | `FOREIGN-7732` | (another company)       | —                     | —          | must never appear           |
  *
@@ -148,7 +149,7 @@ afterAll(async () => {
 
 describe(`AC-16.37 — production export emits exactly the referenced employees, from the DB [${LEG}]`, () => {
   it('master.employees is the DB read (the overlay supplied only articles and the software identity)', () => {
-    expect([...master.employees!.keys()]).toEqual(['1002', '2001', '2002', '2003', 'UNREF-7731']);
+    expect([...master.employees!.keys()]).toEqual(['1002', '2001', '2002', '2003', '9001', 'UNREF-7731']); // +9001, see the table
   });
 
   it('F-6 is gone: the production composition yields XML, not gaps', () => {
@@ -158,7 +159,7 @@ describe(`AC-16.37 — production export emits exactly the referenced employees,
   it('one employee element per referenced empID, names verbatim, Copenhagen entry date/time, nothing else', () => {
     const els = employeeElements(xml);
     for (const e of els) say('   employee', JSON.stringify(e));
-    expect(els.map((e) => e['empID'])).toEqual(['1002', '2001', '2002', '2003']);
+    expect(els.map((e) => e['empID'])).toEqual(['1002', '2001', '2002', '2003', '9001']); // +9001: referenced by the manager-approval events
     const byId = new Map(els.map((e) => [e['empID'], e]));
     expect(byId.get('1002')).toEqual({ empID: '1002', dateOfEntry: '2026-05-01', timeOfEntry: '10:00:00', firstName: 'Test', surName: 'Medarbejder-1002' });
     expect(byId.get('2001')).toEqual({ empID: '2001', dateOfEntry: '2026-04-01', timeOfEntry: '00:00:30', firstName: DST.first, surName: DST.sur });

@@ -82,6 +82,7 @@ function withoutEmployees(master: SaftMasterData): Omit<SaftMasterData, 'employe
   const { employees, ...rest } = master;
   expect([...(employees?.values() ?? [])].map((e) => [e.empID, e.firstName, e.surName])).toEqual([
     ['1002', 'Test', 'Medarbejder-1002'],
+    ['9001', 'Test', 'Leder'], // the fixture manager (U-A4a): an `employee` row the DB read returns
   ]);
   return rest;
 }

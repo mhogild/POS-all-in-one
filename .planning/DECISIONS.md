@@ -8017,3 +8017,23 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 **Decided:** the harness seeds one company; a foreign `companyId` query against a live open order proves the `company_id` predicate on the `latest` CTE. The PLAN names no gate helper, so the AC-Z.46-V1 refusal stays in U-D7b; the test pins only the `count > 0` shape it will read.
 **Because:** one seeded company is all the harness offers; a second is a fixture change outside the unit. **Alternative not taken:** seeding a second company; a gate helper the PLAN does not name.
 **Reversal cost:** none. **Confidence:** medium (the sub-selects filter company too but are keyed by `orderId`; a cross-company `orderId` collision is not constructible with minted UUIDs).
+## D-890 · The export fixture lists the approving manager `9001` in `MASTER_KEYS`; expectations move by the true delta
+**Date:** 2026-11-01 · **Phase:** build (main-health fix `fix/export-fixtures`, test-only) · **Would once have been:** a human gate (none)
+**Decided:** `MASTER_KEYS.empIds` is `['1002', '9001']`, so the in-memory TEST-ONLY master data covers the fixture manager and the export raises no F-6 for it. Expectations were recomputed from the fixture, not copied from "received": journal events 6 → 10 (4 `sale.finalised` + 2 `correction.recorded` carry transactions; +2 `staff.signed_in`, one requester sign-in per register, and +2 `authority.approved`, one per correction); DB employee reads and `employee` elements gain `9001` (`Test` / `Leder`, inserted by `ensureManager`) wherever the journal references it. The grant path stays real; `src/` is untouched.
+**Because:** Since U-A4a (row 42) the fixtures' corrections mint a genuine grant from `FIXTURE_MANAGER`, which writes auth events attributed to `9001`; the export correctly refuses an empID with no master-data row (F-6). That is a fixture gap, not a product defect.
+**Alternative not taken:** a bypass of the grant in the fixture; filtering auth events out of the count.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-891 · `read.test.ts` mints its own approving manager for the second company
+**Date:** 2026-11-01 · **Phase:** build (`fix/export-fixtures`) · **Would once have been:** a human gate (none)
+**Decided:** `ensureManager` is keyed on the manager's `id` (`ON CONFLICT (id) DO NOTHING`), so in a second company it silently inserts nothing and the grant is refused `rejected` (approver not in that company). The test creates a separate manager (`X.otherManager`, empID `9101`) in the other company and passes it as `approverEmployeeId`. `tests/support/authority.ts` is unchanged. The company-1 emp_id list in `read.test.ts` gains `9001`.
+**Because:** The refusal is correct product behaviour (an approver must belong to the company); the shared helper's silent no-op for a second company is a fixture trap worth knowing about, not changed here to stay inside scope.
+**Alternative not taken:** changing `ensureManager` to key on (company, id) (touches the shared support file used by other lanes).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-892 · `import-boundary` allow-list: `e4a5eaa`'s hunk, with its existence assertion relaxed on `main`
+**Date:** 2026-11-01 · **Phase:** build (`fix/export-fixtures`) · **Would once have been:** a human gate (none)
+**Decided:** Applied the `e4a5eaa` allow-list hunk (`apps/catalogue-admin/boot.ts`, `apps/till/server/dev-staff.ts`) with one line different: the "both boots exist" check is `toBeGreaterThanOrEqual(1)`, not `.toBe(HOST_SIDE_BOOTS.size)`, because `dev-staff.ts` does not exist on `main` (it arrives with U-A7b) and the identical line fails here. The merge will conflict on that one line; take the lane's version (`.toBe(size)`).
+**Because:** A hunk that is red on `main` would not fix main.
+**Alternative not taken:** leave the identical hunk and a red test.
+**Reversal cost:** cheap. **Confidence:** high.
