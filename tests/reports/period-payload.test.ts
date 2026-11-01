@@ -16,6 +16,7 @@ import type { OpenOrdersView } from '../../src/drawer/types';
 import { NR_DESC } from '../../src/journal/repository';
 import { appendZReport } from '../../src/journal/day-end-events';
 import { ZReportError } from '../../src/reports/errors';
+import { computeZReportCore } from '../../src/reports/z-report';
 import { combineGrandTotals, computeGrandTotals } from '../../src/reports/grand-totals';
 import { assemblePeriod, type PeriodAssembly } from '../../src/reports/period-assembly';
 import { assertAssemblyConsistent, buildXReportV1, buildZReportV1 } from '../../src/reports/report-events';
@@ -175,6 +176,14 @@ describe('a full day: open, sales (cash, card, refund, void, training), X, close
       [ID.company, ID.register, z1.transDates]);
     expect(projected).toBe(BigInt(z1.totals[0]!.journalTransactionCount));
     expect(projected).toBeGreaterThan(0n);
+  });
+
+  it('N-1 drift: for a whole-day period the Z\'s totals, tenders, VAT rates, training and voided deep-equal the per-date core', async () => {
+    expect(z1.transDates).toHaveLength(1);
+    const core = await computeZReportCore(h.db, { ...REG, businessDate: z1.transDates[0]! });
+    const wire = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (_k, x: unknown) => (typeof x === 'bigint' ? x.toString() : x)));
+    expect({ totals: z1.totals, tenders: z1.tenders, vatRates: z1.vatRates, training: z1.training, voided: z1.voided })
+      .toEqual(wire({ totals: core.totals, tenders: core.tenders, vatRates: core.vatRates, training: core.training, voided: core.voided }));
   });
 
   it('artGroups carries lineCount, quantity and saleCount; a refund subtracts quantity; a null bucket exists for lines without a group', () => {

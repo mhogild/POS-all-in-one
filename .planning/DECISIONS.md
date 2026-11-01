@@ -8336,6 +8336,7 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 ## D-921 · U-D7a2: the strict payload checks now check the five per-date figure sections deeply
 **Date:** 2026-11-01 · **Phase:** build (item 7, U-D7a2) · **Would once have been:** a human gate (none)
 **Decided:** `period-payload-checks.ts` replaces the shallow `figureElement` (plain object, no bigint) with exact-key, canonical-text checks for `totals`, `tenders`, `vatRates`, `training` and `voided` (the `Wire<ZTotals>` & co. shapes), as U-D0's header and the PLAN's U-D7a2 note promised. VAT/excl figures under `sales`/`returns`/`net` are checked as **signed** text although the type says `MinorUnits`: they are sums of `in - ex` per line, and a rounding oddity must not make a Z unissuable.
+**Note 2026-11-01 (review N-2):** `exclMinor` under `sales`/`returns` is checked non-negative again (line amounts carry `CHECK (>= 0)`); `vatMinor` stays signed, `net` both signed. The CONTRACT §7.17 "Changed in" note for signed `vatMinor` is applied by the integrator.
 **Because:** a shallow check lets a number-for-text or an unknown key through in exactly the sections the builder shapes. The existing stand-in Zs (empty arrays) and all 18+7 payload tests stay green. **Alternative not taken:** a second set of asserts in `report-events.ts` (U-D0 review L-1). **Reversal cost:** cheap. **Confidence:** high.
 
 ## D-922 · U-D7a2: grand totals are the stored previous Z's carry plus the period; the check recomputes from the journal and never refuses
