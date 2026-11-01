@@ -13,7 +13,7 @@ const VIEWPORTS = [
 async function open(page: Page) {
   const problems = watch(page);
   await page.goto('/');
-  await expect(page.getByTestId('tile').first()).toBeVisible();
+  await expect(page.getByTestId('staff-tile').first()).toBeVisible();
   await resetRegister(page);
   return problems;
 }

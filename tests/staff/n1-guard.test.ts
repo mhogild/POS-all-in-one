@@ -6,8 +6,9 @@
  *      name, by namespace, by `export *`, by dynamic `import()`, or by `require`. A namespace, star or dynamic import of
  *      anything in `src/staff` is itself a violation: it cannot be shown not to reach them. These are the functions
  *      that guess, mint or set a PIN; no route, IPC, UI or CLI under those trees may reach them until a reviewed
- *      route unit meets PLAN-AUTH-UNITS §5 and carves out a file-specific exception (D-499 (h) is retired, D-582), or a
- *      reviewed dev-boot adapter is listed in `RULE1_EXCEPTIONS` (D-691).
+ *      route unit meets PLAN-AUTH-UNITS §5 and carves out a file-specific exception (D-499 (h) is retired, D-582). The
+ *      reviewed exceptions are `ALLOWED_IN_FILE` below (U-A6 D-796: the catalogue admin; U-A7b D-867: the till server's
+ *      `auth.ts` and `dev-staff.ts`, which replace the D-691 `boot.ts` adapter exception).
  *   2. The bootstrap/recover import boundary stays: the ONLY importers of `src/staff/bootstrap` are `cli.ts` and tests;
  *      nothing under `apps/` and not the barrel imports it (the S-U1b boundary test pins the same from the other side).
  *   3. `recordCorrection` is not importable from `apps/` or `tools/` either (D-107 stands until a route's exposure is approved).
@@ -65,22 +66,6 @@ const BANNED_NAMES = new Set([
 const rel = (abs: string): string => relative(REPO_ROOT, abs).split('\\').join('/');
 
 /**
- * Reviewed, FILE-SPECIFIC exceptions to rule 1 — exact violation strings, nothing broader (no directory, no name-only
- * match). Each entry was added at integration and reviewed there; a new entry needs the same.
- *
- * - `apps/till/server/boot.ts` → `signIn`, `resolveOperator` (U-A7a, merge-queue row 44, D-691): the in-memory dev
- *   boot signs its one dev employee in through the REAL `signIn` (throttle, journal, idle) and re-resolves the session
- *   before reuse. No route, request body or header reaches either call; the dev PIN is generated in the boot closure and
- *   never leaves it. U-A7b (till session routes, PLAN-AUTH-UNITS §5) DELETES this adapter, the dev PIN and its
- *   credential row (D-691) — and with it these two entries; the "still needed" test below fails once they are stale.
- */
-const RULE1_EXCEPTIONS: ReadonlySet<string> = new Set([
-  "apps/till/server/boot.ts: import of signIn from '../../../src/staff'",
-  "apps/till/server/boot.ts: import of resolveOperator from '../../../src/staff'",
-]);
-const BOOT_EXCEPTED_NAMES: ReadonlySet<string> = new Set(['signIn', 'resolveOperator']);
-
-/**
  * In an excepted file, the excepted names may appear only as the import specifier and as the callee of a direct call —
  * never exported, re-exported, assigned, stored in an object or passed as a value — so the file cannot hand them on to
  * another `apps/` module (which the import scan would not see through a local `./boot` specifier).
@@ -133,13 +118,19 @@ const intoStaffOrCorrection = (target: string | null): boolean =>
   target !== null && (rel(target).startsWith('src/staff') || /^src\/core\/correction(?:\.ts)?$/.test(rel(target)) || /^src\/core\/index(?:\.ts)?$/.test(rel(target)) || rel(target) === 'src/core');
 
 /**
- * File-specific exceptions (D-796, U-A6 — the reviewed route unit rule 1 anticipates). EXACT file, EXACT names, nothing else:
- * the admin's sign-in route verifies a manager PIN, and its host-side boot creates the dev manager and sets its PIN
- * from the TTY (PLAN-AUTH-UNITS §3.1, D-578). A different file, or any other banned name in these files, still fails.
+ * File-specific exceptions (D-796, U-A6; D-867, U-A7b — the reviewed route units rule 1 anticipates). EXACT file, EXACT names,
+ * nothing else: the admin's sign-in route verifies a manager PIN, and its host-side boot creates the dev manager and sets its PIN
+ * from the TTY (PLAN-AUTH-UNITS §3.1, D-578); the till's `auth.ts` signs in, resolves a bearer token and signs out, and
+ * `dev-staff.ts` seeds the till's dev people (§4.2). A different file, or any other banned name in these files, still fails.
  */
 const ALLOWED_IN_FILE: Readonly<Record<string, ReadonlySet<string>>> = {
   'apps/catalogue-admin/server.ts': new Set(['verifyEmployeePin']),
   'apps/catalogue-admin/boot.ts': new Set(['bootstrapManagerPin', 'createManagerOnHost']),
+  // U-A7b (D-867, PLAN-AUTH-UNITS §4.2/§5): the till's one door to sign-in/sign-out/bearer resolve, and its dev-staff seeding
+  // (the till's analogue of the admin's boot). Each is used ONLY as a direct call (`nonCallUses`, below). They replace the
+  // D-691 `boot.ts` exception, which U-A7b deletes together with the dev-operator adapter.
+  'apps/till/server/auth.ts': new Set(['signIn', 'resolveOperator', 'signOut']),
+  'apps/till/server/dev-staff.ts': new Set(['bootstrapManagerPin', 'createManagerOnHost']),
 };
 
 /**
@@ -249,7 +240,7 @@ function importersOfBootstrap(file: string, source: string): string[] {
 }
 
 /**
- * The files holding an exception (ALLOWED_IN_FILE, RULE1_EXCEPTIONS) are not a relay: only files in their own app
+ * The files holding an exception (ALLOWED_IN_FILE) are not a relay: only files in their own app
  * directory may import them (U-A6 review nit, added at integration, merge-queue row 46). Any `apps/`/`tools/` file
  * elsewhere that imports one — statically, by re-export, dynamically or by `require` — fails. That closes cross-app
  * relays; a wrapper exported to a file in the SAME directory (e.g. `bootAdmin`, `DevOperatorService`) remains code
@@ -258,7 +249,8 @@ function importersOfBootstrap(file: string, source: string): string[] {
 const EXCEPTION_FILE_HOME: Readonly<Record<string, string>> = {
   'apps/catalogue-admin/server.ts': 'apps/catalogue-admin/',
   'apps/catalogue-admin/boot.ts': 'apps/catalogue-admin/',
-  'apps/till/server/boot.ts': 'apps/till/server/',
+  'apps/till/server/auth.ts': 'apps/till/server/',
+  'apps/till/server/dev-staff.ts': 'apps/till/server/',
 };
 function importsOfExceptionFiles(file: string, source: string): string[] {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -295,27 +287,49 @@ describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction 
 
   it('no file under apps/ or tools/ imports a banned name from src/staff or src/core/correction', () => {
     const violations = trees.flatMap((tree) => filesUnder(tree).flatMap((f) => bannedImports(f, readFileSync(f, 'utf8'))));
-    expect(violations.filter((v) => !RULE1_EXCEPTIONS.has(v))).toEqual([]);
+    expect(violations).toEqual([]);
   });
 
-  it('every rule-1 exception is still needed (a stale entry fails, so it is removed with the code it excuses)', () => {
-    const violations = new Set(trees.flatMap((tree) => filesUnder(tree).flatMap((f) => bannedImports(f, readFileSync(f, 'utf8')))));
-    for (const e of RULE1_EXCEPTIONS) expect(violations.has(e), e).toBe(true);
+  it('every ALLOWED_IN_FILE entry is still needed (a stale name fails, so it is removed with the code it excuses)', () => {
+    for (const [file, names] of Object.entries(ALLOWED_IN_FILE)) {
+      const sf = ts.createSourceFile(file, readFileSync(join(REPO_ROOT, file), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+      const imported = new Set<string>();
+      for (const st of sf.statements) {
+        const bindings = ts.isImportDeclaration(st) ? st.importClause?.namedBindings : undefined;
+        if (bindings !== undefined && ts.isNamedImports(bindings)) for (const el of bindings.elements) imported.add((el.propertyName ?? el.name).text);
+      }
+      for (const name of names) expect(imported.has(name), `${file} ${name}`).toBe(true);
+    }
   });
 
-  it('the boot.ts exception is file-specific: the same import in another apps/ file is still RED', () => {
+  it('D-691 is retired: apps/till/server/boot.ts imports NO banned name (the dev-operator adapter, its dev PIN and its exception are gone)', () => {
+    const boot = join(REPO_ROOT, 'apps/till/server/boot.ts');
+    expect(bannedImports(boot, readFileSync(boot, 'utf8'))).toEqual([]);
+    expect(bannedImports(boot, "import { signIn, resolveOperator } from '../../../src/staff';")).toHaveLength(2);
+  });
+
+  it('the till exceptions are file-specific: the same imports in another apps/till file are still RED', () => {
     const other = join(REPO_ROOT, 'apps/till/server/routes.ts');
-    const found = bannedImports(other, "import { signIn, resolveOperator } from '../../../src/staff';");
-    expect(found.filter((v) => !RULE1_EXCEPTIONS.has(v))).toHaveLength(2);
+    expect(bannedImports(other, "import { signIn, resolveOperator, signOut } from '../../../src/staff';")).toHaveLength(3);
+    expect(bannedImports(join(REPO_ROOT, 'apps/till/server/server.ts'), "import { bootstrapManagerPin } from '../../../src/staff/bootstrap';")).toHaveLength(1);
   });
 
   it.each([
     ["import { verifyEmployeePin } from '../../../src/staff';", 'another banned name'],
     ["import * as s from '../../../src/staff';", 'a namespace import'],
-    ["import { signIn } from '../../../src/staff/session';", 'another specifier'],
-  ])('the boot.ts exception is name- and specifier-exact: %s (%s) in boot.ts stays RED', (source) => {
-    const boot = join(REPO_ROOT, 'apps/till/server/boot.ts');
-    expect(bannedImports(boot, source).filter((v) => !RULE1_EXCEPTIONS.has(v)).length).toBeGreaterThan(0);
+    ["import { authoriseAction } from '../../../src/staff';", 'a grant'],
+    ["import { clearEmployeeLock } from '../../../src/staff';", 'a lock clear'],
+    ["import { bootstrapManagerPin } from '../../../src/staff/bootstrap';", 'a bootstrap core (auth.ts is not dev-staff.ts)'],
+  ])('apps/till/server/auth.ts is name-exact: %s (%s) stays RED', (source) => {
+    expect(bannedImports(join(REPO_ROOT, 'apps/till/server/auth.ts'), source).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["import { signIn } from '../../../src/staff';", 'a session function (dev-staff.ts is not auth.ts)'],
+    ["import { recoverManagerPin } from '../../../src/staff/bootstrap';", 'recover'],
+    ["import { verifyEmployeePin } from '../../../src/staff';", 'a PIN check'],
+  ])('apps/till/server/dev-staff.ts is name-exact: %s (%s) stays RED', (source) => {
+    expect(bannedImports(join(REPO_ROOT, 'apps/till/server/dev-staff.ts'), source).length).toBeGreaterThan(0);
   });
 
   it('no apps/ or tools/ file outside an exception file\'s own app directory imports that file (exception files are not a relay)', () => {
@@ -324,16 +338,23 @@ describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction 
     expect(offenders).toEqual([]);
     const planted = join(REPO_ROOT, 'apps/till/server/planted.ts');
     expect(importsOfExceptionFiles(planted, "import { createAdminServer } from '../../catalogue-admin/server';")).toHaveLength(1);
-    expect(importsOfExceptionFiles(join(REPO_ROOT, 'tools/planted.ts'), "export * from '../apps/till/server/boot';")).toHaveLength(1);
-    expect(importsOfExceptionFiles(join(REPO_ROOT, 'apps/catalogue-admin/planted.ts'), "const m = await import('../till/server/boot');")).toHaveLength(1);
+    expect(importsOfExceptionFiles(join(REPO_ROOT, 'tools/planted.ts'), "export * from '../apps/till/server/auth';")).toHaveLength(1);
+    expect(importsOfExceptionFiles(join(REPO_ROOT, 'apps/catalogue-admin/planted.ts'), "const m = await import('../till/server/dev-staff');")).toHaveLength(1);
     expect(importsOfExceptionFiles(join(REPO_ROOT, 'tools/planted.ts'), "const b = require('../apps/catalogue-admin/boot');")).toHaveLength(1);
     expect(importsOfExceptionFiles(join(REPO_ROOT, 'tools/planted.ts'), "import b = require('../apps/catalogue-admin/server');")).toHaveLength(1);
     expect(importsOfExceptionFiles(join(REPO_ROOT, 'apps/catalogue-admin/planted.ts'), "import { bootAdmin } from './boot';")).toEqual([]);
+    // U-A7b: the till's own directory may import its exception files; the admin and tools may not
+    expect(importsOfExceptionFiles(join(REPO_ROOT, 'apps/till/server/planted.ts'), "import { createTillAuth } from './auth';")).toEqual([]);
+    expect(importsOfExceptionFiles(join(REPO_ROOT, 'apps/catalogue-admin/planted.ts'), "import { createTillAuth } from '../till/server/auth';")).toHaveLength(1);
   });
 
-  it('boot.ts uses the excepted names only as direct calls (it cannot hand them on to another apps/ module)', () => {
-    const boot = join(REPO_ROOT, 'apps/till/server/boot.ts');
-    expect(nonCallUses(boot, readFileSync(boot, 'utf8'), BOOT_EXCEPTED_NAMES)).toEqual([]);
+  it('the till exception files use their excepted names only as direct calls (they cannot hand them on to another apps/ module)', () => {
+    for (const file of ['apps/till/server/auth.ts', 'apps/till/server/dev-staff.ts']) {
+      const abs = join(REPO_ROOT, file);
+      expect(nonCallUses(abs, readFileSync(abs, 'utf8'), ALLOWED_IN_FILE[file]!), file).toEqual([]);
+    }
+    const boot = join(REPO_ROOT, 'apps/till/server/auth.ts');
+    const BOOT_EXCEPTED_NAMES = ALLOWED_IN_FILE['apps/till/server/auth.ts']!;
     for (const planted of [
       "import { signIn } from '../../../src/staff'; export { signIn };",
       "import { signIn } from '../../../src/staff'; export const x = signIn;",
@@ -429,10 +450,10 @@ describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction 
 });
 
 describe('the bootstrap/recover import boundary (D-512) stays', () => {
-  it('the only importers of src/staff/bootstrap and src/staff/host-create under src/, apps/, tools/ and db/ are cli.ts and the catalogue admin\'s host-side boot (D-796)', () => {
+  it('the only importers of src/staff/bootstrap and src/staff/host-create under src/, apps/, tools/ and db/ are cli.ts, the catalogue admin\'s host-side boot (D-796) and the till\'s dev-staff.ts (D-867)', () => {
     const files = [...filesUnder('src'), ...filesUnder('apps'), ...filesUnder('tools'), ...filesUnder('db')];
     const importers = files.flatMap((f) => importersOfBootstrap(f, readFileSync(f, 'utf8')));
-    expect([...new Set(importers)].sort()).toEqual(['apps/catalogue-admin/boot.ts', 'src/staff/cli.ts']);
+    expect([...new Set(importers)].sort()).toEqual(['apps/catalogue-admin/boot.ts', 'apps/till/server/dev-staff.ts', 'src/staff/cli.ts']);
   });
 
   it('cli-main.ts is the only importer of cli.ts, and the barrel exports neither', () => {
