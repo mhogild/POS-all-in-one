@@ -7638,6 +7638,8 @@ It is written before the period closes (J-19).
 **Decided:** U-D0 (`lane/dayend-ud0` @ f05ed66) exports types, constants, strict payload checks and throwing stubs; it renders nothing and exposes nothing. Definition of Done's "verifier confirms the rendered artifact" has no artifact to confirm. The code-reviewer's independent run (20/20 tests, typecheck, boundary test, a probe script against the checks, re-run after the fix pass) stands as the verification. The unit is READY. Recorded as such in RUN.md, not as "verified".
 **Because:** a verifier would re-run the same tests the reviewer ran; (id note: D-794 is taken from the unused part of D-813's U-D0 fix-pass range D-793…D-795 — the coder used D-793 only; D-795 stays free); the gate's purpose (an independent eye on the thing that ships) is met by the reviewer's probe. **Alternative not taken:** spawn a verifier anyway (~150k tokens, no new evidence). **Reversal cost:** none — U-D1…U-D7 each get a verifier when behaviour exists. **Confidence:** high.
 
+**Note 2026-11-01 (integrator, merge-queue row 47):** this decision also applies to U-D1 (validate-and-append helpers plus a CHECK-only migration): no rendered artefact, and the reviewer ran `migrate` fresh and from `0011` plus the append and refusal tests (`tests/reports/day-end-events.test.ts`), which stands as its verification. Recorded as such, not as "verified".
+
 ## D-690 · U-A7a builds the D-516 F-1 fallback, in one named function that every journalling method reaches
 **Date:** 2026-10-31 · **Phase:** build (U-A7a coder) · **Would once have been:** a human gate (security-adjacent shortcut)
 **Decided:** U-A5b is not on `main`, so the unit carries the PLAN §4.1 fallback, widened by SA-7 to every method that journals or moves money: `refuseIfDeactivated` in `src/checkout/service.ts`, called from `operatorOf` (the one place that calls `attributionFrom`), so `addLine`, `updateLine`, `removeLine`, `clear`, `finalise` and `next` all re-read `employee.deactivated_at` and refuse `NOT_SIGNED_IN` before any write or tender. Removal after U-A5b: delete `refuseIfDeactivated`, its one call line in `operatorOf`, and `tests/checkout/operator-fallback.test.ts`. The re-read is a `deps.db.query` just before the work, not inside `finaliseSale`'s transaction (core owns that transaction and already re-checks at commit, D-465, but after the tender); PLAN said "inside its transaction" — the point of the check (refuse before the tender) is met, the sub-millisecond window to commit remains and is the same one the in-memory session has.
@@ -7719,6 +7721,7 @@ It is written before the period closes (J-19).
 **Reversal cost:** cheap. **Confidence:** high.
 
 **Note 2026-11-01 (re-review of `cee3425`, MG-1/N-6):** the file exceptions in `ALLOWED_IN_FILE` cannot be laundered: a test asserts the two exception files export none of their allowed names in any form (`export {…}`, alias, `export default`, `export const x = alias`, `export *`) and plants each form RED. The "cli.ts is the only importer" comments in `host-create.ts`, `cli.ts` and the INVENTORY "Server host OS user" row now cite D-796 (comment-only edits to staff files).
+
 ## D-815 · U-D1: `0012` is CHECK-only and adds only two names; the X/Z event types were already admitted
 **Date:** 2026-11-01. **Unit:** U-D1 (lane `dayend-ud1`). **Decided:** `0012_drawer_event_types.sql` drops `journal_event_event_type_check` and `_chk` (`IF EXISTS`) and re-adds `_chk` with sixteen names. `report.x_generated` and `report.z_generated` have been in the CHECK since `0001`, so the new names are `drawer.opened` and `drawer.closed` only (`EVENT_TYPES` 14 to 16). No table, grants block or `PRIVILEGE_MATRIX` row; triggers untouched.
 **Because:** PLAN U-D1 says so; the brief's "plus the X/Z report event types" is already true.
@@ -7738,6 +7741,8 @@ It is written before the period closes (J-19).
 ## D-819 · U-D1: released docs lists left to R-2; only the ERD/CONTRACT draft touched
 **Decided:** the brief forbids editing released CONTRACT sections, so §4 "The fourteen event types" and `:341-343` keep their text; the draft section gains the names-to-types table. `docs/ERD.md` names `0012` (the field-contract test requires it) and its event-type column note. `docs/COMPLIANCE-MAP.md:37` and `docs/SAFT-SUFFICIENCY.md:456` (PLAN lists them) are left: they say "ten types" already (stale since `0010`) and the latter is lane saft's. Integrator: fix §4 and these at R-2. The PLAN's `field-contract.test.ts:512-536` pin needed no change (it checks a subset); `employee-credential.test.ts` needed a `slice(10, 14)` edit.
 **Confidence:** high.
+
+**Note 2026-11-01 (review L-3, N-1):** `src/journal/day-end-events.ts` now imports `src/drawer/payload-checks` and `src/reports/period-payload-checks` at runtime. They are pure (no I/O, no node), so the journal gains no new capability; the import direction journal -> reports/drawer is the only one (reports still may not import the journal). The helper also refuses a non-UUID row `cashRegisterId` with `invalid-payload` before any DB call.
 
 ## D-840 · U-D1s: `drawer.opened` / `drawer.closed` map to `13999` on two distinct `basics` rows; the repo records no cash-drawer event code beyond the 13005/13006 candidates
 **Date:** 2026-11-01 · **Phase:** build (item 7, unit U-D1s, lane saft work done by the coder at the driver's assignment) · **Would once have been:** a human gate (S-5 adjacent mapping)
@@ -7760,4 +7765,3 @@ It is written before the period closes (J-19).
 **Decided:** The two lines D-819 left. `docs/CONTRACT.md` §4 and `docs/ERD.md` are U-D1's and are not touched here.
 **Because:** Scope is exactly U-D1s.
 **Reversal cost:** cheap. **Confidence:** high.
-**Note 2026-11-01 (review L-3, N-1):** `src/journal/day-end-events.ts` now imports `src/drawer/payload-checks` and `src/reports/period-payload-checks` at runtime. They are pure (no I/O, no node), so the journal gains no new capability; the import direction journal -> reports/drawer is the only one (reports still may not import the journal). The helper also refuses a non-UUID row `cashRegisterId` with `invalid-payload` before any DB call.
