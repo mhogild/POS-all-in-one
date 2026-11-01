@@ -1,7 +1,7 @@
 /**
  * U-D6: the interim `listOpenOrders` (D-652, D-723) against the real checkout service on a real PGlite.
  * Ports the S-R4 spike's cases to the shipped function and its `OpenOrdersView` shape. The Z-gate itself
- * (AC-Z.32, `count > 0` refuses) belongs to U-D7b; the last test only pins the shape it will read.
+ * (AC-Z.46-V1, `count > 0` refuses) belongs to U-D7b; the last test only pins the shape it will read.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -79,6 +79,28 @@ describe('U-D6 interim listOpenOrders', () => {
     expect((await read()).count).toBe(0);
   });
 
+  it('openValueMinor equals the order total for several lines incl. option lines and quantity 2', async () => {
+    const svc = h.service();
+    await svc.addLine(h.line('Cookie'));
+    const last = await svc.addLine(h.line('Caffè latte', ['Havre', 'Ekstra shot'], 2));
+    expect(last.lines).toHaveLength(2);
+    const seen = await read();
+    expect(seen.openValueMinor).toBe(svc.current().totals.inclMinor);
+    expect(seen.openValueMinor > 0n).toBe(true);
+    await svc.clear();
+  });
+
+  it('residual (ii): updateLine is not journalled, so quantity 1 -> 3 still reports one unit (D-406)', async () => {
+    const svc = h.service();
+    const o = await svc.addLine(h.line('Chokoladekage'));          // 4500
+    const after = await svc.updateLine(o.lines[0]!.orderLineId, { quantity: 3 });
+    expect(after.totals.inclMinor).toBe(13500n);
+    const seen = await read();
+    expect(seen.count).toBe(1);
+    expect(seen.openValueMinor).toBe(4500n);                       // as added, not as edited
+    await svc.clear();
+  });
+
   it('is scoped to the register and the company', async () => {
     const svc = h.service();
     await svc.addLine(h.line('Brownie'));
@@ -91,7 +113,7 @@ describe('U-D6 interim listOpenOrders', () => {
     await svc.clear();
   });
 
-  it('Z-gate shape (AC-Z.32): count > 0 is what U-D7b refuses on', async () => {
+  it('Z-gate shape (AC-Z.46-V1): count > 0 is what U-D7b refuses on', async () => {
     const svc = h.service();
     const gate = async (): Promise<{ open: boolean }> => ({ open: (await read()).count > 0 });
     expect(await gate()).toEqual({ open: false });

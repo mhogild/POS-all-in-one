@@ -15,9 +15,13 @@
  * TWO RESIDUALS, asserted in tests, not hidden (D-652):
  *  (i)  After a service restart over the same DB an orphan order (started, with lines, never cleared) is still
  *       reported until the next order's first line writes a newer `sale.started`. No sweep exists, by decision.
- *  (ii) An order whose lines were all removed stays reported until cleared: D-406 journals no removal, so
- *       `openValueMinor` (Σ added line amounts incl. option lines) is an over-statement after removals. It is
- *       used only for the Z-refusal text, never in a payload.
+ *  (ii) `openValueMinor` is the sum of line amounts AS ADDED (incl. option lines). D-406 journals neither
+ *       `removeLine` nor `updateLine`, so after any edit it can drift either way (a removal over-states it; a
+ *       quantity 1->3 still reports one unit). An order whose lines were all removed stays reported until cleared.
+ *       Nothing shows the figure under V1: `err.openOrder` carries no amount and the V1 payload is zero.
+ *
+ * ATOMICITY: on a plain `Db` the two queries are not one snapshot. Intended callers read inside U-D7b's locked
+ * transaction / the serial runner (a `Db` transaction handle works).
  */
 import type { Db } from '../db/port';
 import type { OpenOrdersView, RegisterQuery } from './types';
