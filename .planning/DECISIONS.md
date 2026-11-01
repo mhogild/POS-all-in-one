@@ -6787,69 +6787,6 @@ It is written before the period closes (J-19).
 **Alternative not taken:** leaving "TBD" until the answers arrive — a reader could not match a reply to its ask.
 **Reversal cost:** cheap (wording). **Confidence:** high.
 
-## D-775 · U-D0 file placement follows the PLAN's paths; strict checks live in their own files, not in U-D4's `events.ts`
-**Date:** 2026-10-31 · **Phase:** build (item 7, U-D0) · **Would once have been:** a human gate (where code lives)
-**Decided:** Types are `src/drawer/types.ts` and `src/reports/period-types.ts`, as the PLAN §3 names them (not a new `src/reports/day-end/` directory). The strict checks (`isDrawerOpenedV1`, `isDrawerClosedV1`, `isXReportV1`, `isZReportV1` and `assert*` twins) are `src/drawer/payload-checks.ts` and `src/reports/period-payload-checks.ts`, sharing `src/reports/strict-payload.ts`. U-D4 still owns `src/drawer/events.ts` (builders) and U-D7a2 `src/reports/report-events.ts`, and call the checks before `append`. Danish refusal strings are `src/drawer/messages.ts` and `DAY_END_REPORT_ERROR_DA` in `src/reports/day-end.ts`, marked proposed (the product manager owns the wording).
-**Because:** The brief asks for checks in U-D0, the PLAN reserves `events.ts` for U-D4's builders; a separate file avoids two units editing one file.
-**Alternative not taken:** creating `events.ts` now (a merge collision with U-D4); a new `src/reports/day-end/` directory (diverges from the frozen file list).
-**Reversal cost:** cheap (a rename). **Confidence:** high.
-
-## D-776 · The `src/reports` import boundary gains two entries: `../drawer/types` (runtime) and `../staff/session` (type-only)
-**Date:** 2026-10-31 · **Phase:** build (item 7, U-D0) · **Would once have been:** a human gate (a guard test is loosened)
-**Decided:** `tests/reports/reports-boundary.test.ts` (AC-Z.16) is an allow-list that refuses any `src/reports` import outside `./*`, `../contract/types`, `../core/money`, `../core/tax` and type-only `../db/port`. The PLAN's frozen `period-types.ts`/`day-end.ts` import the drawer types, the reason-code constant and `OperatorContext`. I added `'../drawer/types'` to `ALLOWED` and `'../staff/session'` to `TYPE_ONLY`. `src/drawer/types.ts` is a pure leaf (types and constants; its only imports are type-only). The guard's purpose (no disk, socket or process reach from `src/reports`) is unchanged: the planted-violation cases still go red.
-**Because:** The PLAN's own file list cannot pass the test as written; the PLAN missed it. The two entries cannot reach I/O.
-**Alternative not taken:** moving the shared types into `src/reports/` (breaks the PLAN's names and puts drawer constants in the reports tree); duplicating them (two copies drift).
-**Reversal cost:** cheap. **Confidence:** medium-high. U-D7a1/U-D7a2 will import the same two modules and must not add others without the same note.
-
-## D-777 · Payload check strictness choices: version-agnostic UUIDs, denomination `count >= 0` and unique, cross-field arithmetic enforced
-**Date:** 2026-10-31 · **Phase:** build (item 7, U-D0) · **Would once have been:** a human gate (a spec gap)
-**Decided:** (1) Every id (`sessionId`, `legEventId`, `saleEventId`, `xReportsInSession[]`) is checked as a UUID of any version, not v7 only: a test or a host that injects `newId` must not be refused by a check whose job is shape. (2) A `DenominationCount.count` is an integer >= 0 and each denomination appears at most once; the sum against `countedMinor` and the 50-øre rule are U-D4/U-D5's behaviour, not the type's. (3) The checks enforce arithmetic the payload already implies, because it is cheap tamper evidence: attempt and close `varianceMinor` = counted - expected; `floatDeviationMinor` = float - standard, both null or both set; the last `countAttempts` element equals the close's counted/expected/variance (D-671); `reasonCode` is null exactly when the variance is 0 (AC-Z.27); a leg id appears once per array. (4) In an X/Z, a session with `closeEventId` null must carry no counted/expected/variance and `xReportsInSession` `[]` (TM-F8, P-12). (5) `totals`, `tenders`, `vatRates`, `training`, `voided` are checked shallowly (plain objects, no `bigint`, no `undefined`); U-D7a2 deepens them.
-**Because:** (1) over-strict shape checks break fixtures for no gain; (3)/(4) make the checks catch a builder bug or a leaked figure on the first append.
-**Alternative not taken:** v7-only ids; leaving arithmetic to the builders alone.
-**Reversal cost:** cheap now; after U-D4 merges, tightening a check can reject stored events (U-D4 should keep these as they are). **Confidence:** medium-high.
-
-## D-778 · `createDrawerService`, `createReportService`, `computePeriodReport`, `isDrawerSessionOpen` and `listOpenOrders` are declared with throwing/rejecting bodies; error classes are real
-**Date:** 2026-10-31 · **Phase:** build (item 7, U-D0) · **Would once have been:** a human gate (stub shape)
-**Decided:** The PLAN's "signatures that throw" are exported functions that throw (the factories) or return a rejected promise `not implemented — U-Dn` (the async ones). `DrawerError`, `DayEndReportError` and the Danish maps are real, since later units transcribe them. Nothing is exported from `src/reports/index.ts` (it re-exports only the per-date Z), so no existing import path sees the stubs. `DrawerStateRouteBody` (`{ open }`, D-755) is declared as a type only; no route exists.
-**Because:** A frozen stub that cannot be called wrongly: a unit that forgets to replace a body fails loudly in its own tests.
-**Alternative not taken:** `declare function` (no runtime export, so the later units cannot import it until they write it, and the type test could not reference `listOpenOrders`).
-**Reversal cost:** cheap. **Confidence:** high.
-
-## D-779 · Item 6 and item 7 stubs agree by structure; item 6's names win, and the type test uses a local copy until its U-T0 lands
-**Date:** 2026-10-31 · **Phase:** build (item 7, U-D0) · **Would once have been:** a human gate (cross-lane contract)
-**Decided:** Item 6's `listOpenOrders(db, { companyId, cashRegisterId })` object form, `RegisterQuery { companyId, cashRegisterId }` and `OpenOrdersRead` are what item 7 conforms to; item 7 keeps its own consumer type `OpenOrdersView` (D-655) and declares the interim `listOpenOrders` in `src/drawer/open-orders-interim.ts` with the identical signature. There was no wording conflict to resolve: the two PLANs already agree on the object form and on `legEventId`/`saleEventId`/`paymentType`/`amountMinor` per leg. `tests/drawer/contract.typecheck.ts` holds a LOCAL COPY of item 6's `OpenOrdersRead` (transcribed from `plan/open-tabs` @ 462c846) and checks it is assignable to `OpenOrdersView`, and a reader of it to `OpenOrdersReader`; replace the copy with an import when item 6's U-T0 is on `main`. D-744's `approved-not-recorded` is item 6's and is not declared here.
-**Because:** One shape, two consumers; the type test fails at typecheck if either side drifts.
-**Alternative not taken:** importing item 6's types (not on `main`); renaming item 7's view to `OpenOrdersRead` (a second declaration of one name).
-**Reversal cost:** cheap. **Confidence:** high.
-
-## D-793 · U-D0 review fix pass: open sessions carry no count residue, closed sessions are self-consistent, `src/drawer/types.ts` is guarded as a pure leaf
-**Date:** 2026-10-31 · **Phase:** build (item 7, U-D0 fix) · **Would once have been:** a human gate (a guard test is changed)
-**Decided:** (1) M-1: in an X/Z `drawerSessions[]` entry with `closeEventId` null, `firstCountVarianceMinor`, `reasonCode`, `closedBy` are null and `countAttemptCount` is 0, on top of counted/expected/variance; a closed entry needs counted/expected/variance/firstCountVariance/closedBy set, `countAttemptCount` >= 1, variance = counted - expected and `reasonCode` null exactly when variance is 0. (2) M-2: `reports-boundary.test.ts` also requires every import in `src/drawer/types.ts` to be type-only, with planted RED cases (value import of `./service`, `./messages`, `../staff/session`) and RED cases for `../drawer/service` and a value import of `../staff/session` from `src/reports`. D-776 names this guard. (3) Nits: id check is case-insensitive (supersedes D-777 (1)'s "any case" gap; the regex now has `/i`); dates are checked against the real calendar; CONTRACT cites SPEC `01332a9`. (4) `src/drawer` keeps importing the helpers from `src/reports/strict-payload.ts`: moving them would add another allow-list entry for `src/reports`; the file now says so. (5) The PLAN's name for the constants test is `tests/drawer/contract.test.ts`; it lives at `tests/reports/day-end-contract.test.ts` (the brief's name); U-D4 should look there. Also: the strict checks are U-D0's `payload-checks.ts`/`period-payload-checks.ts`; U-D4 and U-D7a2 call them before `append` and deepen the shallow figure arrays instead of writing a second set (the tech-lead should mirror this in the PLAN's U-D4/U-D7a2 file lists, review L-1).
-**Because:** A first-count variance on an open session leaks expected cash before a confirm (TM-F8, P-12); the leaf guard stops a later import from making `src/reports` reach drawer behaviour through an allow-listed module.
-**Alternative not taken:** duplicating the reason-code list in `src/reports` (drift).
-**Reversal cost:** cheap now; no X/Z v1 payload is stored yet. **Confidence:** high.
-
-## D-815 · U-D1: `0012` is CHECK-only and adds only two names; the X/Z event types were already admitted
-**Date:** 2026-11-01. **Unit:** U-D1 (lane `dayend-ud1`). **Decided:** `0012_drawer_event_types.sql` drops `journal_event_event_type_check` and `_chk` (`IF EXISTS`) and re-adds `_chk` with sixteen names. `report.x_generated` and `report.z_generated` have been in the CHECK since `0001`, so the new names are `drawer.opened` and `drawer.closed` only (`EVENT_TYPES` 14 to 16). No table, grants block or `PRIVILEGE_MATRIX` row; triggers untouched.
-**Because:** PLAN U-D1 says so; the brief's "plus the X/Z report event types" is already true.
-**Reversal cost:** a later migration. **Confidence:** high.
-
-## D-816 · U-D1: `saft_event_type` = the type name, `saft_predefined_basic_id` NULL; no placeholder needed
-**Decided:** the column is NOT NULL (`0008`) and holds the pointer (the name), exactly as `0010`'s events. The helpers write NULL for the basic id. No `1xxxx` code anywhere in U-D1. `src/export/mapping-defaults.ts` and `tests/export/contract.test.ts` are lane saft's (U-D1s) and are NOT edited here; `tests/export/contract.test.ts:97` (mapping keys equal `EVENT_TYPES`) is expected RED on this branch until U-D1s, which is why the two merge in one integration (PLAN risk 2). **Confidence:** high.
-
-## D-817 · U-D1: the append helpers live in `src/journal/day-end-events.ts`, not under `src/reports` or `src/drawer`
-**Decided:** `appendDrawerOpened/Closed`, `appendXReport/ZReport` validate with U-D0's `*Problem` checks, require payload `cashRegisterId` = the row's register, then `append` in the caller's transaction, and throw `DayEndEventError` (`invalid-payload`, `register-mismatch`, `journal-not-written`) before any write. No locking, id minting or figures.
-**Because:** `src/reports` may not import the journal (D-776 allow-list, not widened). U-D4/U-D7b call these.
-**Alternative not taken:** helpers in `src/reports/day-end.ts` (would widen the allow-list). **Confidence:** high.
-
-## D-818 · U-D1: no signature-chain entry for the new events
-**Decided:** the sale signature chain covers transaction-bearing events only (`TRANSACTION_BEARING_EVENT_TYPES`, `journal_transaction`); `0010`'s events and `report.*` are outside it. The drawer events are likewise outside it, so "verifies in the chain" is tested as: row appended, no `journal_transaction` row, the sale chain untouched, journal still append-only (the owner's UPDATE is refused). Tamper-evidence of the drawer events beyond `0003`'s triggers is not claimed (cf. O-4 qualifiers). **Confidence:** medium-high.
-
-## D-819 · U-D1: released docs lists left to R-2; only the ERD/CONTRACT draft touched
-**Decided:** the brief forbids editing released CONTRACT sections, so §4 "The fourteen event types" and `:341-343` keep their text; the draft section gains the names-to-types table. `docs/ERD.md` names `0012` (the field-contract test requires it) and its event-type column note. `docs/COMPLIANCE-MAP.md:37` and `docs/SAFT-SUFFICIENCY.md:456` (PLAN lists them) are left: they say "ten types" already (stale since `0010`) and the latter is lane saft's. Integrator: fix §4 and these at R-2. The PLAN's `field-contract.test.ts:512-536` pin needed no change (it checks a subset); `employee-credential.test.ts` needed a `slice(10, 14)` edit.
-**Confidence:** high.
-
-**Note 2026-11-01 (review L-3, N-1):** `src/journal/day-end-events.ts` now imports `src/drawer/payload-checks` and `src/reports/period-payload-checks` at runtime. They are pure (no I/O, no node), so the journal gains no new capability; the import direction journal -> reports/drawer is the only one (reports still may not import the journal). The helper also refuses a non-UUID row `cashRegisterId` with `invalid-payload` before any DB call.
 ## D-716 · Item 6: the manager grant and the removals list trigger on any change that lowers a line's inclusive amount, not only on quantity drops; the predicate for *which* lines stays the 6-A variants A–D
 **Date:** 2026-10-31 · **Phase:** spec amendment (items 6/7, product-manager) · **Would once have been:** a human gate
 **Decided:** AC-24, AC-25, AC-26 and AC-27 of `.planning/open-tabs-split-bills/SPEC.md` are amended inline (original wording struck or quoted). The trigger is now "any change that lowers `lineAmntIn` (fewer items, a cheaper option or variant, removal)". AC-24 lists every such `sale.line_changed` and gains amount-before and amount-after columns. AC-25 reads "increase" as any change that does not lower `lineAmntIn`. Which lines need the grant is written as the four 6-A variants (A recommended: another adder, or rung before the last park; B: all; C: the SPEC's original "not in the current session"; D: none). None is picked.
@@ -7539,59 +7476,6 @@ It is written before the period closes (J-19).
 **Alternative not taken:** rewriting the two file lists (a larger in-place edit of a reviewed PLAN for the same effect); leaving it to the coders' briefs (lost if a brief omits it).
 **Reversal cost:** none (a note). **Confidence:** high.
 
-## D-820 · `lockCompanyCounter(tx, companyId): Promise<void>` lives in `src/numbering/counter-allocator.ts` and reuses the allocator's SQL without the increment
-**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** a plan clarification
-**Decided:** It runs `SELECT next_value FROM consecutive_number_counter WHERE company_id = $1 FOR UPDATE`; if no row, `INSERT … (company_id, next_value) VALUES ($1, 1) ON CONFLICT (company_id) DO NOTHING` and selects again; still none is an Error. The module's existing constants are reused, so the two cannot drift. No value returned, no `UPDATE`, no transaction of its own, no advisory lock. Callers read `nr` after the lock.
-**Because:** D-650, and the S-R1 spike proved this SQL (lock, no increment, `nr` = `throughNr`+1 afterwards) on PGlite.
-**Alternative not taken:** returning `next_value` as the spike did, which would tempt callers to use it instead of reading `nr` under the lock.
-**Reversal cost:** cheap. **Confidence:** high.
-
-## D-821 · A root driver is refused by duck type: any `Db` with a `close` function throws `LockOutsideTransactionError`
-**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** nothing
-**Decided:** Both drivers' `DbDriver` carries `close`, and the handle given to a `transaction()` callback does not (`src/db/pglite.ts`, `src/db/postgres.ts`). The check is before any SQL, so a refused call leaves no counter row behind (tested). The error is an exported class in the same module (house style: `AppConnectionRefusedError`). A future driver whose transaction handle gained a `close` would be refused wrongly; the test over both real drivers would catch it.
-**Because:** D-757: outside a transaction `FOR UPDATE` is released at statement end. **Alternative not taken:** a branded transaction type (a port change, out of scope). **Reversal cost:** cheap. **Confidence:** medium.
-
-## D-822 · `nrRangeSql`, `NR_DESC` and `compareNr` are exported from `src/journal/repository.ts`; `compareNr` wraps `src/receipt/render.ts`'s rule and returns -1 | 0 | 1; `column` is validated
-**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** nothing
-**Decided:** `nrRangeSql(column, { fromExclusiveParam, throughParam })` emits the tuple predicate exactly as S-R1 ran it, with `$n::text` casts on both parts (D-757); null bounds are omitted, both null gives `TRUE`, both given gives a parenthesised `AND`. `column` must match `identifier` or `alias.identifier`, and a parameter index must be an integer ≥ 1, else it throws, so a caller's string never reaches the SQL unchecked. `ORDER_BY_NR` is unchanged and the repository still contains no `::bigint` outside the comment that forbids it.
-**Because:** PLAN U-D2; the validation is cheap insurance for a function that returns SQL text. **Alternative not taken:** a "highest nr ≤ bound for register" read helper: the PLAN's U-D2 does not list one, and U-D4/U-D7b own those reads (they compose `NR_DESC` and `nrRangeSql`). **Reversal cost:** cheap. **Confidence:** high.
-
-## D-823 · U-D2's tests are at the PLAN's paths (`tests/numbering/lock-company-counter.test.ts`, `tests/journal/nr-range.test.ts`), not under `tests/reports/`
-**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** a plan deviation
-**Decided:** The coordinator's brief said `tests/reports/`; the PLAN names these two files, and the rule behind `tests/reports/` (D-435/B-4: keep new files out of `tests/core/`) is met either way. Each file uses one PGlite at a time (`afterEach(closeAll)`). The predicate test checks 240 deterministic pairs (lengths 1…36 including 19/20/36 digits and `9` vs `10`) against `compareNr` and a BigInt oracle. The lock test's blocking case is `it.runIf(ON_PG)`, named `[PG, PG17-UNPROVEN, never run]`; its PGlite twin is named "serialised, not a race proof".
-**Because:** a verifier reruns "the two files" from the PLAN. **Alternative not taken:** moving them. **Reversal cost:** cheap. **Confidence:** medium.
-
-## D-824 · U-D2 PG17 status: every Postgres-only claim is unproven
-**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** a reporting question
-**Decided:** What ran: PGlite (PG 18.3). What did not: the blocking test (lock holds an allocator off), and any behaviour of `FOR UPDATE` under real contention. The predicate and error-path tests are plain SQL and logic and are expected to hold on PG17 but are unproven (D-224).
-**Because:** CLAUDE.md reporting rule. **Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
-
-## D-825 · U-D4 method names and files: `openDrawer(operator, input)` per the frozen `DrawerService`, not the brief's `open`; `DrawerError` moves to `src/drawer/errors.ts`; the figure/amount checks live in `cash-amount.ts`, the derivation in `state.ts`
-**Date:** 2026-11-01 · **Phase:** build (U-D4, coder) · **Would once have been:** a plan clarification
-**Decided:** The frozen interface (`src/drawer/types.ts`, PLAN §3) names `state(operator)` and `openDrawer(operator, input)`; the brief's `open` was shorthand and the route layer's `{ open }` (D-755) is the *view*. `DrawerError` moved out of `service.ts` (still re-exported from it, same name) so `cash-amount.ts` can throw it without an import cycle. `src/drawer/events.ts` is NOT written: D-814 says U-D4 calls U-D0's `payload-checks.ts` (via `appendDrawerOpened`, which re-checks, and `assertDrawerOpenedV1` before it for a typed failure).
-**Because:** a second signature or a second set of asserts would be exactly the drift D-814 closes. **Alternative not taken:** `open` as an alias (two names for one method). **Reversal cost:** cheap. **Confidence:** high.
-
-## D-826 · First-period `periodZNumber` is 1, and `sessionSeq`/`periodZNumber` come from `max()` over the register's own payloads under the lock, never from time
-**Date:** 2026-11-01 · **Phase:** build (U-D4, coder) · **Would once have been:** a spec ambiguity
-**Decided:** `sessionSeq` = max `drawer.opened.sessionSeq` of this company+register + 1 (none: 1). `periodZNumber` = max `report.z_generated.zNumber` of this company+register + 1 (none: 1), so every session between two Zs shares a `periodZNumber` and the open after a Z gets the next. A Z of another register is not counted (test). Rows without a `zNumber` key are skipped. `openedAfterNr` = the register's highest `journal_transaction.nr` by `NR_DESC` (U-D2), `null` when there is none.
-**Because:** PLAN U-D4 ("last zNumber + 1, by zNumber, not time"; AC-Z.34 "first Z covers everything since the first transaction" = period 1). **Alternative not taken:** 0-based. **Reversal cost:** one payload v2 once opens exist in a journal. **Confidence:** high.
-
-## D-827 · Drawer state refuses to guess: two `drawer.opened` with one `sessionSeq`, an unpaired open that is not the latest, or more than one unpaired open is `drawer-state-inconsistent`, for `state`, `isDrawerSessionOpen` and a new open
-**Date:** 2026-11-01 · **Phase:** build (U-D4, coder) · **Would once have been:** a design choice
-**Decided:** `deriveDrawerState` takes the top two opens by `sessionSeq` (ties broken by event id only to be deterministic, then refused), validates the latest payload with U-D0's strict check, and finds unpaired opens with a `NOT EXISTS` on `drawer.closed.sessionId`. `isDrawerSessionOpen` therefore can REJECT; the U-D8 gate must treat a rejection as "do not allow cash", not as "closed". An open without a close on a *non*-latest session while the latest is closed is also refused rather than reported closed.
-**Because:** PLAN U-D4 behaviour line; a gate that read "closed" on a broken journal would block sales silently, one that read "open" would hide a double open. **Alternative not taken:** treat any unpaired open as open (hides the second). **Reversal cost:** cheap. **Confidence:** medium (U-D8 must handle the throw).
-
-## D-828 · The open-orders reader runs inside the open's transaction and defaults to `listOpenOrders`, whose body is U-D6's: until U-D6 is on the branch, `openDrawer` without an injected `openOrders` fails
-**Date:** 2026-11-01 · **Phase:** build (U-D4, coder) · **Would once have been:** a dependency gap
-**Decided:** `carriedInCashLegs` = the `CASH` legs (`PAYMENT_TYPE.cash.paymentType`) of `openOrders(tx, ownRegister).orders[].legs`, amounts as text, per PLAN. The default is U-D0's throwing stub (`listOpenOrders (interim): not implemented — U-D6`), so every U-D4 test injects a reader; the rollback leaves nothing written. No test pins the default's failure (it would break when U-D6 lands). The integrator should land U-D6 before anything boots `openDrawer`.
-**Because:** PLAN lists U-D4 as READY without U-D6, yet the behaviour line needs the reader; silently skipping the legs when the default is a stub would hide a gap. **Alternative not taken:** carry `[]` whenever no reader is injected (wrong the day a leg exists). **Reversal cost:** none. **Confidence:** medium.
-
-## D-829 · U-D4 gate status: PGlite only; the PG race and the `FOR UPDATE` blocking are PG17-unproven; the owner attribution uses the real `signIn`
-**Date:** 2026-11-01 · **Phase:** build (U-D4, coder) · **Would once have been:** a reporting question
-**Decided:** `tests/reports/drawer-open.test.ts` (31 pass, 1 `it.runIf(ON_PG)` skipped, never run) on PGlite. The PGlite "concurrent opens" test proves the queue-serialised refusal, not the lock; the lock is proven by U-D2's and S-R1's PG-gated tests, themselves unrun. Closes are `drawer.closed` rows through U-D1's helper; Zs are STAND-IN `report.z_generated` rows holding only `zNumber`. The suite takes ~100 s because each `signIn` runs scrypt. One run overlapped another agent's vitest (free memory was above 3500 MB).
-**Because:** CLAUDE.md reporting rule. **Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
-
-> **Dated note on D-827 (2026-11-01, review fix pass):** duplicate-`sessionSeq` detection is now a `GROUP BY sessionSeq HAVING count(*) > 1` over every open of the register, not only the top two rows; a `sessionSeq` that is not a canonical positive integer is also `drawer-state-inconsistent` (no numeric cast in the derivation, ordering by length then text). `openDrawer` takes the next `sessionSeq` from the derived latest session. `parseDenominations` refuses an explicit `denominations: null` (`invalid-input`); omit the key for a total-only entry.
 ## D-524 · U-A5b: the `staff.manage` lifecycle lives in `src/staff/manage.ts`; the grant is spent in the change's own transaction
 **Date:** 2026-10-31 · **Phase:** build (lane worker, `lane/staff-ua5b`; source AUTH-DESIGN §4.1, §6.1–6.2, §8 (U-A5); D-478; D-516 merge-queue gate; R-7) · **Would once have been:** an S-1-adjacent design call on how a manager's authority is spent *(reformatted 2026-10-31 at fix pass, content unchanged)*
 **Decided:** Role change, deactivation, PIN reset and lock clear take a `staff.manage` `AuthorityGrant` and spend it inside the same transaction as the change (managers locked `FOR UPDATE` in id order → expiry → approver still an active manager → `authority.approved` with `event_id = grantId` → change → one `staff.account_changed` whose `event_id` is the grant's `forEventId`). The spend is written in `manage.ts` rather than shared with `src/core/finalise.ts`'s A-1 because `src/core` must not import `src/staff` and `finalise.ts`'s copy needs `FinaliseDeps`; the two are small and test-pinned to the same event shape. Bind is `{ change, subjectEmployeeId }` (+ `newRole`), compared exactly. `updateEmployee` refuses `role` (`authority-required`, `StaffErrorCode` widened additively); `deactivateEmployee` moves to `manage.ts` with a new signature; the ungated `clearLock` of U-A2b is deleted rather than left as a footgun (its tests ported).
@@ -7748,31 +7632,6 @@ It is written before the period closes (J-19).
 **Because:** A first-count variance on an open session leaks expected cash before a confirm (TM-F8, P-12); the leaf guard stops a later import from making `src/reports` reach drawer behaviour through an allow-listed module.
 **Alternative not taken:** duplicating the reason-code list in `src/reports` (drift).
 **Reversal cost:** cheap now; no X/Z v1 payload is stored yet. **Confidence:** high.
-
-## D-835 · U-D6 ships the spike's `OPEN_ORDER_SQL` verbatim; `latestStartedOrderId` costs a second SELECT only when no order is open
-**Date:** 2026-11-01 · **Phase:** build (item 7, U-D6) · **Would once have been:** a human gate (interim rule over unjournalled state)
-**Decided:** `src/drawer/open-orders-interim.ts` exports `OPEN_ORDER_SQL` (S-R4 @ 4501b5e, unchanged) and `listOpenOrders(db, { companyId, cashRegisterId })`, a pure read on any `Db` or transaction handle. Mapping to `OpenOrdersView`: one open row gives `count` 1, `openValueMinor` = the SQL's Σ lines incl. options, `takenLegsMinor` 0n, `orders` = one `{ orderId, active: true, legs: [] }`, `latestStartedOrderId` = that order. No open row gives `count` 0 and a second `LATEST_STARTED_SQL` read fills `latestStartedOrderId` (the register's latest `sale.started`, open or not; null if none).
-**Because:** the type declares `latestStartedOrderId` and the spike SQL returns only open orders; the extra read runs only on the empty path. **Alternative not taken:** `latestStartedOrderId` null when nothing is open (would lose the field's stated use for item 7's interim).
-**Reversal cost:** none. **Confidence:** high.
-
-## D-836 · Ordering key is the `sale.started` row's `event_id`; cross-process clock step-back is a documented caveat
-**Date:** 2026-11-01 · **Phase:** build (item 7, U-D6) · **Would once have been:** none
-**Decided:** per D-788's note, the module header names `event_id` of the started row (not `saleEventId`, not `occurred_at`) and records that UUID v7 order is trustworthy within one process only; revisit when a stored till DB exists (new S-1, D-640). Both D-652 residuals are in the header and asserted in tests.
-**Because:** D-788's review note required the header to name the key and the cross-process caveat. **Alternative not taken:** ordering by `saleEventId` (minted at order creation, can predate the started row) or `occurred_at`.
-**Reversal cost:** none. **Confidence:** high.
-*(Note 2026-11-01, review F-1:)* The header also states that `openValueMinor` drifts either way after `updateLine`/`removeLine` (D-406) and that the two queries are not atomic on a plain `Db`.
-
-## D-837 · U-D6 test file lives at `tests/reports/open-orders-interim.test.ts`, not the PLAN's `tests/drawer/`
-**Date:** 2026-11-01 · **Phase:** build (item 7, U-D6) · **Would once have been:** none
-**Decided:** the brief placed the test beside the spike (`tests/reports/`) and it reuses `tests/checkout/checkout-fixture`; `tests/drawer/` holds only a typecheck file. The PLAN's file list is stale on this path; U-T2 retires or keeps the tests per the PLAN's hand-off note.
-**Because:** the brief and the fixture location agree. **Alternative not taken:** `tests/drawer/` (PLAN path; no gain).
-**Reversal cost:** a file move. **Confidence:** high.
-
-## D-838 · Company exclusion is tested by a foreign `companyId`, not a second seeded company; no Z-gate helper shipped
-**Date:** 2026-11-01 · **Phase:** build (item 7, U-D6) · **Would once have been:** none
-**Decided:** the harness seeds one company; a foreign `companyId` query against a live open order proves the `company_id` predicate on the `latest` CTE. The PLAN names no gate helper, so the AC-Z.46-V1 refusal stays in U-D7b; the test pins only the `count > 0` shape it will read.
-**Because:** one seeded company is all the harness offers; a second is a fixture change outside the unit. **Alternative not taken:** seeding a second company; a gate helper the PLAN does not name.
-**Reversal cost:** none. **Confidence:** medium (the sub-selects filter company too but are keyed by `orderId`; a cross-company `orderId` collision is not constructible with minted UUIDs).
 
 ## D-794 · U-D0 (types-only contract stub): the verifier gate is satisfied by the reviewer's independent gate run
 **Date:** 2026-10-31 (19:50Z) · **Phase:** item 7 build (driver) · **Would once have been:** a verifier spawn by rote
@@ -8104,3 +7963,55 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 **Because:** AC-Z.25's base leaves out training and void rows, so a training or void sale's payment rows (the leg included) never enter the session's sum. Subtracting the C* leg would remove cash that was never added and count it as negative. As written, each leg is counted once, as held at the previous close, where the money was. The same reasoning applies to AC-Z.33: its raw sum covers included transactions only, so subtracting a held leg of a void sale would under-report.
 **Alternative not taken:** subtract every C* leg whose sale has any row (double-removes cash for training/void sales).
 **Reversal cost:** cheap. **Confidence:** high on the arithmetic. Whether a training sale may take real cash legs at all is item 6's concern.
+
+## D-825 · U-D4 method names and files: `openDrawer(operator, input)` per the frozen `DrawerService`, not the brief's `open`; `DrawerError` moves to `src/drawer/errors.ts`; the figure/amount checks live in `cash-amount.ts`, the derivation in `state.ts`
+**Date:** 2026-11-01 · **Phase:** build (U-D4, coder) · **Would once have been:** a plan clarification
+**Decided:** The frozen interface (`src/drawer/types.ts`, PLAN §3) names `state(operator)` and `openDrawer(operator, input)`; the brief's `open` was shorthand and the route layer's `{ open }` (D-755) is the *view*. `DrawerError` moved out of `service.ts` (still re-exported from it, same name) so `cash-amount.ts` can throw it without an import cycle. `src/drawer/events.ts` is NOT written: D-814 says U-D4 calls U-D0's `payload-checks.ts` (via `appendDrawerOpened`, which re-checks, and `assertDrawerOpenedV1` before it for a typed failure).
+**Because:** a second signature or a second set of asserts would be exactly the drift D-814 closes. **Alternative not taken:** `open` as an alias (two names for one method). **Reversal cost:** cheap. **Confidence:** high.
+
+## D-826 · First-period `periodZNumber` is 1, and `sessionSeq`/`periodZNumber` come from `max()` over the register's own payloads under the lock, never from time
+**Date:** 2026-11-01 · **Phase:** build (U-D4, coder) · **Would once have been:** a spec ambiguity
+**Decided:** `sessionSeq` = max `drawer.opened.sessionSeq` of this company+register + 1 (none: 1). `periodZNumber` = max `report.z_generated.zNumber` of this company+register + 1 (none: 1), so every session between two Zs shares a `periodZNumber` and the open after a Z gets the next. A Z of another register is not counted (test). Rows without a `zNumber` key are skipped. `openedAfterNr` = the register's highest `journal_transaction.nr` by `NR_DESC` (U-D2), `null` when there is none.
+**Because:** PLAN U-D4 ("last zNumber + 1, by zNumber, not time"; AC-Z.34 "first Z covers everything since the first transaction" = period 1). **Alternative not taken:** 0-based. **Reversal cost:** one payload v2 once opens exist in a journal. **Confidence:** high.
+
+## D-827 · Drawer state refuses to guess: two `drawer.opened` with one `sessionSeq`, an unpaired open that is not the latest, or more than one unpaired open is `drawer-state-inconsistent`, for `state`, `isDrawerSessionOpen` and a new open
+**Date:** 2026-11-01 · **Phase:** build (U-D4, coder) · **Would once have been:** a design choice
+**Decided:** `deriveDrawerState` takes the top two opens by `sessionSeq` (ties broken by event id only to be deterministic, then refused), validates the latest payload with U-D0's strict check, and finds unpaired opens with a `NOT EXISTS` on `drawer.closed.sessionId`. `isDrawerSessionOpen` therefore can REJECT; the U-D8 gate must treat a rejection as "do not allow cash", not as "closed". An open without a close on a *non*-latest session while the latest is closed is also refused rather than reported closed.
+**Because:** PLAN U-D4 behaviour line; a gate that read "closed" on a broken journal would block sales silently, one that read "open" would hide a double open. **Alternative not taken:** treat any unpaired open as open (hides the second). **Reversal cost:** cheap. **Confidence:** medium (U-D8 must handle the throw).
+
+## D-828 · The open-orders reader runs inside the open's transaction and defaults to `listOpenOrders`, whose body is U-D6's: until U-D6 is on the branch, `openDrawer` without an injected `openOrders` fails
+**Date:** 2026-11-01 · **Phase:** build (U-D4, coder) · **Would once have been:** a dependency gap
+**Decided:** `carriedInCashLegs` = the `CASH` legs (`PAYMENT_TYPE.cash.paymentType`) of `openOrders(tx, ownRegister).orders[].legs`, amounts as text, per PLAN. The default is U-D0's throwing stub (`listOpenOrders (interim): not implemented — U-D6`), so every U-D4 test injects a reader; the rollback leaves nothing written. No test pins the default's failure (it would break when U-D6 lands). The integrator should land U-D6 before anything boots `openDrawer`.
+**Because:** PLAN lists U-D4 as READY without U-D6, yet the behaviour line needs the reader; silently skipping the legs when the default is a stub would hide a gap. **Alternative not taken:** carry `[]` whenever no reader is injected (wrong the day a leg exists). **Reversal cost:** none. **Confidence:** medium.
+
+## D-829 · U-D4 gate status: PGlite only; the PG race and the `FOR UPDATE` blocking are PG17-unproven; the owner attribution uses the real `signIn`
+**Date:** 2026-11-01 · **Phase:** build (U-D4, coder) · **Would once have been:** a reporting question
+**Decided:** `tests/reports/drawer-open.test.ts` (31 pass, 1 `it.runIf(ON_PG)` skipped, never run) on PGlite. The PGlite "concurrent opens" test proves the queue-serialised refusal, not the lock; the lock is proven by U-D2's and S-R1's PG-gated tests, themselves unrun. Closes are `drawer.closed` rows through U-D1's helper; Zs are STAND-IN `report.z_generated` rows holding only `zNumber`. The suite takes ~100 s because each `signIn` runs scrypt. One run overlapped another agent's vitest (free memory was above 3500 MB).
+**Because:** CLAUDE.md reporting rule. **Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+> **Dated note on D-827 (2026-11-01, review fix pass):** duplicate-`sessionSeq` detection is now a `GROUP BY sessionSeq HAVING count(*) > 1` over every open of the register, not only the top two rows; a `sessionSeq` that is not a canonical positive integer is also `drawer-state-inconsistent` (no numeric cast in the derivation, ordering by length then text). `openDrawer` takes the next `sessionSeq` from the derived latest session. `parseDenominations` refuses an explicit `denominations: null` (`invalid-input`); omit the key for a total-only entry.
+
+## D-835 · U-D6 ships the spike's `OPEN_ORDER_SQL` verbatim; `latestStartedOrderId` costs a second SELECT only when no order is open
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D6) · **Would once have been:** a human gate (interim rule over unjournalled state)
+**Decided:** `src/drawer/open-orders-interim.ts` exports `OPEN_ORDER_SQL` (S-R4 @ 4501b5e, unchanged) and `listOpenOrders(db, { companyId, cashRegisterId })`, a pure read on any `Db` or transaction handle. Mapping to `OpenOrdersView`: one open row gives `count` 1, `openValueMinor` = the SQL's Σ lines incl. options, `takenLegsMinor` 0n, `orders` = one `{ orderId, active: true, legs: [] }`, `latestStartedOrderId` = that order. No open row gives `count` 0 and a second `LATEST_STARTED_SQL` read fills `latestStartedOrderId` (the register's latest `sale.started`, open or not; null if none).
+**Because:** the type declares `latestStartedOrderId` and the spike SQL returns only open orders; the extra read runs only on the empty path. **Alternative not taken:** `latestStartedOrderId` null when nothing is open (would lose the field's stated use for item 7's interim).
+**Reversal cost:** none. **Confidence:** high.
+
+## D-836 · Ordering key is the `sale.started` row's `event_id`; cross-process clock step-back is a documented caveat
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D6) · **Would once have been:** none
+**Decided:** per D-788's note, the module header names `event_id` of the started row (not `saleEventId`, not `occurred_at`) and records that UUID v7 order is trustworthy within one process only; revisit when a stored till DB exists (new S-1, D-640). Both D-652 residuals are in the header and asserted in tests.
+**Because:** D-788's review note required the header to name the key and the cross-process caveat. **Alternative not taken:** ordering by `saleEventId` (minted at order creation, can predate the started row) or `occurred_at`.
+**Reversal cost:** none. **Confidence:** high.
+*(Note 2026-11-01, review F-1:)* The header also states that `openValueMinor` drifts either way after `updateLine`/`removeLine` (D-406) and that the two queries are not atomic on a plain `Db`.
+
+## D-837 · U-D6 test file lives at `tests/reports/open-orders-interim.test.ts`, not the PLAN's `tests/drawer/`
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D6) · **Would once have been:** none
+**Decided:** the brief placed the test beside the spike (`tests/reports/`) and it reuses `tests/checkout/checkout-fixture`; `tests/drawer/` holds only a typecheck file. The PLAN's file list is stale on this path; U-T2 retires or keeps the tests per the PLAN's hand-off note.
+**Because:** the brief and the fixture location agree. **Alternative not taken:** `tests/drawer/` (PLAN path; no gain).
+**Reversal cost:** a file move. **Confidence:** high.
+
+## D-838 · Company exclusion is tested by a foreign `companyId`, not a second seeded company; no Z-gate helper shipped
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D6) · **Would once have been:** none
+**Decided:** the harness seeds one company; a foreign `companyId` query against a live open order proves the `company_id` predicate on the `latest` CTE. The PLAN names no gate helper, so the AC-Z.46-V1 refusal stays in U-D7b; the test pins only the `count > 0` shape it will read.
+**Because:** one seeded company is all the harness offers; a second is a fixture change outside the unit. **Alternative not taken:** seeding a second company; a gate helper the PLAN does not name.
+**Reversal cost:** none. **Confidence:** medium (the sub-selects filter company too but are keyed by `orderId`; a cross-company `orderId` collision is not constructible with minted UUIDs).
