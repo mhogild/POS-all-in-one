@@ -8038,3 +8038,47 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 **Because:** A hunk that is red on `main` would not fix main.
 **Alternative not taken:** leave the identical hunk and a red test.
 **Reversal cost:** cheap. **Confidence:** high.
+
+## D-906 · The leg arithmetic the reports need moves to a figure-free `src/drawer/leg-arithmetic.ts`; `expected-cash.ts` stays importable only by the drawer service
+**Date:** 2026-11-01 · **Phase:** plan fix 3 (item 7) · **Would once have been:** nothing (module boundary)
+**Decided:** U-D7a1 moves `legsFinalisedInWindow` and `cashOutsideSessionsMinor` (and `bankedSubset` if both sides need it) from `src/drawer/expected-cash.ts` into `src/drawer/leg-arithmetic.ts`, with no behaviour change. `src/reports` may import that module. `reports-boundary.test.ts`'s allow-list gains exactly `../drawer/leg-arithmetic`. D-882's scan keeps `expected-cash` importable only by `src/drawer/service.ts`. PLAN §3 "Module boundaries" and U-D7a1 carry it.
+**Because:** the expected figure must have one computing path (AC-Z.24's blind count: nothing outside the service may produce it). AC-Z.33's held-leg exclusion needs only leg membership and an arithmetic difference, which reveals no expected figure. A narrow, named module keeps both boundary tests meaningful.
+**Alternative not taken:** widen both allow-lists to `expected-cash` (gives the reports a path to the blind figure).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-907 · Pure copies across module boundaries stay as copies with guard tests; a shared `src/contract/` module (U-D15) is triggered by a fourth copy
+**Date:** 2026-11-01 · **Phase:** plan fix 3 (item 7) · **Would once have been:** nothing (code organisation)
+**Decided:** the payment-type list (checkout `PAYMENT_TYPE`, drawer `DRAWER_PAYMENT_TYPES`, reports `KNOWN_PAYMENT_TYPES`) and the `nr` tuple predicate (journal `nrRangeSql`, reports `nrRangePredicate`) stay copied. Each copy keeps a guard test that equates it to its source (D-831, D-861). U-D15, which moves them into one pure module under `src/contract/` and admits it in the three boundary tests, is a BACKLOG item. Its trigger is a fourth copy, or a guard test failing twice.
+**Because:** the guard tests already turn any drift into a red test, which is the risk a shared module would remove. U-D15 would touch three boundary tests and several merged files during item 7's critical path, for no behaviour change. `src/contract/` is today the frozen-contract area, and putting runtime constants there is a design choice better made once, not mid-item.
+**Alternative not taken:** build U-D15 now (churn across merged units, more boundary edits under review).
+**Reversal cost:** cheap (one refactor unit). **Confidence:** medium-high.
+
+## D-908 · Till close flow: `count-required` routes back to the count step, and the wedged-register support message appears there; no "count first" loop
+**Date:** 2026-11-01 · **Phase:** plan fix 3 (item 7) · **Would once have been:** nothing (UI behaviour)
+**Decided:** U-D11's close route answers `count-required` so that the client returns to the count step. U-D12's close screen routes there. On a wedged register (D-851, D-874) the count is refused with `err.drawerState` ("Kontakt support"), which is shown on the count screen with no retry loop. An e2e case: the support message is reached in at most two taps from "Luk dagen".
+**Because:** U-D5b's review check 6. After a wedged refusal no attempt exists, so the close says `count-required`. If the UI looped on "count first", the operator would never see why.
+**Alternative not taken:** a distinct close-time error for the wedged state (a frozen-contract change for a UI routing problem).
+**Reversal cost:** none. **Confidence:** high.
+
+## D-909 · PLAN aligned with the build: open orders never block the drawer close (D-880, P-6), `expectedMinor` is signed (D-879), and item 16's `artGroupNum` default is `saleCount`
+**Date:** 2026-11-01 · **Phase:** plan fix 3 (item 7) · **Would once have been:** nothing (record)
+**Decided:** dated notes in U-D5b, U-D7a1 and U-D7a2.
+- AC-Z.46-V1 refuses only the Z (U-D7b). The close uses the open-orders reader for `heldCashLegs` only, and P-6 governs. The PLAN implied no close-time refusal, so nothing was struck.
+- `expectedMinor` on `CountAttemptV1`, `DrawerClosedV1` and `DrawerSessionSummaryV1` is `SignedMinorText`. The integrator applies D-879's §7.17 text at U-D5b's integration, as the next minor after 1.29.0.
+- U-D7a2's payload note and the item-16 hand-off name `saleCount` as the default for `artGroupNum` (D-873's v1.5.3 quote).
+**Because:** the build settled each point (D-879, D-880) or the authority's text did (D-873). The PLAN must say what the code does.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-910 · Count attempts recorded before commit are a stated residual and an item-13 precondition; U-D8's 365-session timing is recorded, not asserted
+**Date:** 2026-11-01 · **Phase:** plan fix 3 (item 7) · **Would once have been:** nothing
+**Decided:** (1) U-D5b sets its in-memory attempt map inside the transaction body. A failed commit can leave a phantom attempt (submit) or lose the attempts (confirm). This is harmless on the in-memory till, where a failed commit means the process is failing. Item 13's preconditions (PLAN §7 waits row, BACKLOG) gain "make attempt bookkeeping commit-ordered". (2) U-D8's test prints and records the gate's time on 365 closed sessions and never asserts it, because a timing assertion is flaky on a shared machine. U-D12's NOT READY heading already carries the threshold condition (D-854).
+**Because:** U-D5b review L-2; PLAN-fix-2 review F-2 already called the threshold arbitrary.
+**Alternative not taken:** commit-ordered attempts now (a callback-after-commit API neither driver has, for a case the in-memory till cannot show).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-911 · S-R2 is READY now with a re-scoped pass list (state, numbering and payload bytes survive replay); recomputed-figure equality moves to U-D9; P-9's `throughNr: null` is handled in U-D7a1
+**Date:** 2026-11-01 · **Phase:** plan fix 3 (item 7) · **Would once have been:** nothing (sequencing)
+**Decided:** S-R2 = `tests/reports/spike-r2-replay.test.ts`, test-only, with one PGlite. It writes all four types through `src/journal/day-end-events.ts`'s appenders (payloads built to U-D0's checks), replays with `replayCompany`, and passes if the types are stream-only, `deriveDrawerState` is identical, Z numbers and payloads are byte-identical, and a planted clock regression changes nothing. Its preconditions (U-D1+U-D1s, U-D4) are on `main`, so it can be assigned now. Nothing on `main` already satisfies it: `day-end-events.test.ts` checks the replay type sets, not a round-trip. The criterion "recomputed figures deep-equal the frozen payload" moves to U-D9, which needs U-D7a1/U-D7a2. Separately, P-9's never-traded register (`throughNr: null`) is handled in U-D7a1, which skips the figure queries, because U-D3b's `nr-range` scope requires a non-null `throughNr` (D-862).
+**Because:** the spike's original criterion 3 needs a period core that does not exist yet. Keeping it would hold S-R2, and so U-D9's DoR, behind U-D7a2 for no added proof.
+**Alternative not taken:** wait for U-D7a2 before S-R2 (serialises a cheap spike onto the critical path).
+**Reversal cost:** none. **Confidence:** high.
