@@ -171,6 +171,11 @@ code is built.
   in-memory DB (SA-4). Re-homed to the till server (D-668).
 - **TM-F11 (low, item 7 SPEC):** `requireDrawerSession` storage was left to research. Any route or UI that writes it
   would be a new permission. Pinned as host configuration only (7-A condition 4).
+- **TM-F12 (medium, item 7 PLAN-fix-2 review F-7, D-852; added 2026-11-01 by the docs-10 integrator):** an owner or superuser
+  write through the O-4 bypass (§5 AC-5, §6 R-1) can leave a register's drawer journal contradictory, so the register can
+  permanently no longer take cash or close (`drawer-state-inconsistent`). No recovery path exists; the only exit is a
+  restart of the in-memory till DB (D-421). The recovery unit (item 7 U-D14) is NOT READY: before a stored till DB ships
+  (item 13), security-architect prepares its S-1 (BACKLOG, D-852).
 
 ### 9.5 Open S-1 questions added (proposed)
 

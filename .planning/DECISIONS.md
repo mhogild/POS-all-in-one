@@ -7788,6 +7788,8 @@ It is written before the period closes (J-19).
 **Note 2026-11-01 (review F-2):** owner of the 10 missing CONTRACT rows is the integrator in the next docs batch ("docs-10"): add the AC-Z.45 table to §7.17 under the then-current version and flip the 10 todos to green in the same reviewed change, after which the test reads the table instead of keeping its own copy. AC-Z.45 is **partial** until then.
 **Reversal cost:** cheap. **Confidence:** high.
 
+**Note 2026-11-01 (integrator, docs-10, merge-queue row 51):** done. CONTRACT 1.28.0 turns §7.17's source paragraph into a table with one row per mandatory element (the 10 missing rows added), and `tests/reports/event-report-source-map.test.ts` now reads that table: the 10 CONTRACT-row `it.todo`s are gone and every one of the 35 rows is checked against the test's map (51 pass, 35 writer-emission todos left for item 16).
+
 ## D-848 · The `1xxxx` literal scan is an AST scan over string and numeric literals, not a text grep
 **Date:** 2026-11-01 · **Phase:** build (item 7, U-D10) · **Would once have been:** a human gate (none)
 **Decided:** `codeLiterals` flags string literals containing `1dddd` and numeric literals 11000–14999 in `src/reports/**` and `src/drawer/**`; comments are ignored, `DKK_DENOMINATIONS_MINOR` (10000, 20000, 50000, 100000) is not a code and passes; the scanner is shown RED on planted sources.

@@ -156,7 +156,7 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - [ ] Stale wording, comment-only, for the next unit touching these files (D-662 erratum, D-725): `src/checkout/service.ts:65` says `employeeId` is "null until lane staff's parameter lands", and the test name at `tests/checkout/spike-prefinal-events.test.ts:204` says "the till until lane staff lands". Reword both to match CONTRACT §7.15 as corrected: the till writes `TillContext.employeeId`, and NULL is still admitted as gap F-7.
 - [ ] Memory-gate scripts: parse locale decimals (the D-554 ~13 h stall was Windows' "3,02" GB read as an integer, so ≥ 4 GB was demanded) or use `FreePhysicalMemory` in KB — source: lane SUMMARY draft `5928bf2` §6 (superseded at row 34).
 
-- [ ] THREAT-MODEL follow-up (item 7 PLAN-fix-2 review F-7, D-852): an owner/superuser write through the O-4 bypass can permanently stop a register taking cash or closing (`drawer-state-inconsistent`); no recovery path exists. docs-10 carries it to `docs/security/THREAT-MODEL.md`.
+- [ ] THREAT-MODEL follow-up (item 7 PLAN-fix-2 review F-7, D-852): an owner/superuser write through the O-4 bypass can permanently stop a register taking cash or closing (`drawer-state-inconsistent`); no recovery path exists. docs-10 carries it to `docs/security/THREAT-MODEL.md`. — **carried 2026-11-01 (docs-10): THREAT-MODEL §9.4 TM-F12.**
 
 **Owed to other items**
 - Item 10: terminal port idempotent on `saleEventId` (D-434 (C)).
