@@ -59,7 +59,7 @@ const common = () => ({
   vatReconciliation: [{ currency: 'DKK', diffExclMinor: '0', diffInclMinor: '0' }],
   sellers: [{ empId: 'e1', currency: 'DKK', count: 3, netInclMinor: '106500' }],
   empPayments: [{ empId: 'e1', paymentType: 'CASH', currency: 'DKK', count: 3, netAmountMinor: '106500' }],
-  artGroups: [{ artGroupId: null, currency: 'DKK', lineCount: 4, netInclMinor: '106500' }],
+  artGroups: [{ artGroupId: null, currency: 'DKK', lineCount: 4, netInclMinor: '106500', quantity: '4.35', saleCount: 2 }],
   openingFloatMinor: '80000',
   drawerSessions: [{ sessionId: U(1), sessionSeq: 1, openEventId: U(2), closeEventId: null, openedBy: 'e1', closedBy: null, floatMinor: '80000',
     standardFloatMinor: null, floatDeviationMinor: null, countedMinor: null, expectedMinor: null, varianceMinor: null, reasonCode: null,

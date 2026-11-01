@@ -59,7 +59,7 @@ export const REQUEST: SaftExportRequest = {
 /** The keys the TEST-ONLY master data must cover for these journals. */
 export const MASTER_KEYS = {
   locationIds: [ID.location, LOCATION_B.id],
-  empIds: ['1002'],
+  empIds: ['1002', '9001'],
   artIds: ['BUN', 'COFFEE', 'FREE'],
   lineTypes: ['article'],
   paymentTypes: ['101', '201'],

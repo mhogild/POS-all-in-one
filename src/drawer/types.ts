@@ -43,7 +43,7 @@ export interface DrawerOpenedV1 {
 export interface CountAttemptV1 {
   readonly countedMinor: MinorText;
   readonly denominations: readonly DenominationCount[] | null;
-  readonly expectedMinor: MinorText;
+  readonly expectedMinor: SignedMinorText;      // signed (D-879/F-2): a journal-derived figure can be negative after refunds
   readonly varianceMinor: SignedMinorText;
   readonly throughNr: NrText | null;          // the snapshot the expected figure was computed at (D-657)
   readonly submittedBy: string;               // employee_id of the submitting operator (D-750, P-11)
@@ -56,7 +56,7 @@ export interface DrawerClosedV1 {
   readonly floatMinor: MinorText;             // = the open's
   readonly countedMinor: MinorText;
   readonly denominations: readonly DenominationCount[] | null;
-  readonly expectedMinor: MinorText;
+  readonly expectedMinor: SignedMinorText;      // signed (D-879/F-2)
   readonly varianceMinor: SignedMinorText;
   readonly reasonCode: VarianceReasonCode | null;
   readonly closedThroughNr: NrText | null;

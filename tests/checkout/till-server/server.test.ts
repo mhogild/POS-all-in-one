@@ -13,10 +13,11 @@ import { BODY_MAX_BYTES, HEADERS_TIMEOUT_MS, LISTEN_HOST, REQUEST_TIMEOUT_MS, RO
 import { CSP, SECURITY_HEADERS } from '../../../apps/till/server/headers';
 import { loadSite } from '../../../apps/till/server/static';
 import { SigningKeyUnusableError } from '../../../src/signing/port';
-import { events, fakeDist, get, JS_BODY, journalRows, own, post, raw, simpleLine, startTestTill, type Res, type TestTill } from './helpers';
+import { bearerOf, events, fakeDist, get, JS_BODY, journalRows, own, post, raw, simpleLine, startTestTill, type Res, type TestTill } from './helpers';
 
 const PLAN_ROUTES = [
   'GET /', 'GET /assets/*',
+  'GET /api/staff/tiles', 'POST /api/session/sign-in', 'GET /api/session', 'POST /api/session/sign-out',
   'GET /api/view', 'GET /api/order',
   'POST /api/order/lines', 'POST /api/order/lines/:id/update', 'POST /api/order/lines/:id/remove',
   'POST /api/order/clear', 'POST /api/order/finalise', 'POST /api/order/next',
@@ -96,7 +97,7 @@ describe('S-1-A: bind, guard, headers', () => {
 });
 
 describe('the route table (AC-10, D-107)', () => {
-  it('is exactly PLAN §3 U-K5b’s list, and no path names a correction, void, refund or discount', () => {
+  it('is exactly PLAN §3 U-K5b’s list plus the four U-A7b session routes, and no path names a correction, void, refund or discount', () => {
     expect([...ROUTE_TABLE].sort()).toEqual([...PLAN_ROUTES].sort());
     for (const r of ROUTE_TABLE) expect(r).not.toMatch(/correct|void|refund|discount|annul|retur|rabat/i);
   });
@@ -145,7 +146,7 @@ describe('the API', () => {
     expect((await post(p, '/api/order/lines', { ...line, price: '1' })).status).toBe(400);
     expect((await post(p, '/api/order/lines', { ...line, quantity: '1' })).status).toBe(400);
     expect((await post(p, '/api/order/lines', line, { 'idempotency-key': undefined })).status).toBe(400);
-    expect((await raw(p, { method: 'POST', path: '/api/order/lines', body: '{', headers: { ...own(p), 'content-type': 'application/json', 'idempotency-key': randomUUID() } })).status).toBe(400);
+    expect((await raw(p, { method: 'POST', path: '/api/order/lines', body: '{', headers: { ...own(p), ...bearerOf(p), 'content-type': 'application/json', 'idempotency-key': randomUUID() } })).status).toBe(400);
     expect((await post(p, `/api/order/lines/${randomUUID()}/update`, {})).status).toBe(400);
     expect((await post(p, '/api/order/lines/not-an-id/remove', {})).status).toBe(404);
   });
@@ -199,7 +200,7 @@ describe('U-K3a nit 6: a retried add after a lost response journals ONE sale.lin
     const body = JSON.stringify(line);
     await new Promise<void>((resolve) => {
       const req = httpRequest({ host: '127.0.0.1', port: t.port, method: 'POST', path: '/api/order/lines', setHost: false,
-        headers: { ...own(t.port), 'content-type': 'application/json', 'idempotency-key': key3, 'content-length': String(Buffer.byteLength(body)) } });
+        headers: { ...own(t.port), ...bearerOf(t.port), 'content-type': 'application/json', 'idempotency-key': key3, 'content-length': String(Buffer.byteLength(body)) } });
       req.on('error', () => resolve());
       req.on('response', (res) => { res.destroy(); resolve(); });
       req.end(body, () => setTimeout(() => { req.destroy(); resolve(); }, 5));
@@ -225,7 +226,7 @@ describe('D-436 (3): a non-CheckoutError leaves as a generic DTO, with nothing l
     for (const m of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, m).mockImplementation((...a: unknown[]) => { logs.push(a.map((x) => (x instanceof Error ? `${x.message} ${x.stack}` : String(x))).join(' ')); });
     const planted = new SigningKeyUnusableError('dev-ephemeral-1', `company ${t.till.ctx.companyId} ${PEM}`);
     (planted as Error & { cause?: unknown }).cause = new Error(PEM);
-    vi.spyOn(t.till.service, 'finalise').mockRejectedValue(planted);
+    vi.spyOn(t.till.checkout, 'finalise').mockRejectedValue(planted);
     await post(t.port, '/api/order/lines', await simpleLine(t.port));
     const r = await post(t.port, '/api/order/finalise', { method: 'cash' });
     expect(r.status).toBe(500);

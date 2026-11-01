@@ -42,6 +42,7 @@ import {
   REDUCED_RATE,
   sell,
 } from '../core/correction-fixture';
+import { ensureManager, grantFor } from '../support/authority';
 import {
   CVR,
   devKey,
@@ -61,6 +62,7 @@ const X = {
   otherLocation: '018f7b00-0004-7000-8000-000000000102',
   otherRegister: '018f7b00-0004-7000-8000-000000000103',
   otherEmployee: '018f7b00-0004-7000-8000-000000000104',
+  otherManager: '018f7b00-0004-7000-8000-0000000001a5',
   otherSigningKey: '018f7b00-0004-7000-8000-000000000105',
 } as const;
 const REGISTER_ID_C = '123.45678-C';
@@ -197,9 +199,11 @@ beforeAll(async () => {
   privateKeys.set(X.otherCompany, X.otherRegister, KEY_VERSION, otherKey.privateKeyPem);
   other['pre'] = await sell(db, otherSale('ab1', '2026-05-01T09:00:00.000Z', false));
   other['in'] = await sell(db, otherSale('ab2', '2026-05-28T09:00:00.000Z', true));
-  other['corr'] = await correct(
-    db,
-    aFullCancellation(other['in']!, eventId('ab3'), {
+  // U-A4a: a correction needs a grant. `ensureManager` keys on the fixture manager's id (already present in the first
+  // company), so the second company gets its own approving manager — a different id and empID — and the grant names it.
+  const otherManager = { id: X.otherManager, empId: '9101' } as const;
+  await ensureManager(db, X.otherCompany, otherManager);
+  const otherCancellation = aFullCancellation(other['in']!, eventId('ab3'), {
       companyId: X.otherCompany,
       cashRegisterId: X.otherRegister,
       employeeId: X.otherEmployee,
@@ -214,8 +218,17 @@ beforeAll(async () => {
           label: 'Kontant retur',
         },
       ],
-    }),
-  );
+  });
+  const otherGrant = await grantFor(db, {
+    companyId: X.otherCompany,
+    cashRegisterId: X.otherRegister,
+    requesterEmployeeId: X.otherEmployee,
+    action: `correction.${otherCancellation.correctionKind}`,
+    forEventId: otherCancellation.eventId,
+    bind: { correctsTransactionId: otherCancellation.correctsTransactionId },
+    approverEmployeeId: otherManager.id,
+  });
+  other['corr'] = await correct(db, { ...otherCancellation, authority: otherGrant });
   events['otherCompany'] = await appendEvent(
     db,
     'ab4',
@@ -339,7 +352,8 @@ describe(`readSaftSnapshot — population (D-208) [${LEG}]`, () => {
   });
 
   it('holds every emp_id of the company, and employee records have exactly the key set { empId } (D-201)', () => {
-    expect(snap.employees.map((e) => e.empId).sort()).toEqual(['1002', 'E-2']);
+    // +9001: the approving manager the correction fixtures mint grants from (tests/support/authority.ts, U-A4a) is an employee row of the company and so an emp_id the journal now references.
+    expect(snap.employees.map((e) => e.empId).sort()).toEqual(['1002', '9001', 'E-2']);
     for (const e of snap.employees) expect(Object.keys(e)).toEqual(['empId']);
     expect(json(snap)).not.toContain(EMPLOYEE_NAME);
   });

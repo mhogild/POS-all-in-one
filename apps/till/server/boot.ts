@@ -1,27 +1,27 @@
 /**
- * The till's in-process dev boot — item 4, build unit U-K5a (PLAN §3, D-418, D-421 S-1-A, D-405).
+ * The till's in-process dev boot — item 4, U-K5a (PLAN §3, D-418, D-421 S-1-A); sessions since item 5, U-A7b (D-867).
  *
- * Everything the till server needs except the network (U-K5b adds that):
+ * Everything the till server needs except the network (`server.ts` adds that):
  *
  *   in-memory PGlite (`createPGliteDriver()`, which takes no arguments, so it cannot be given a dataDir)
  *   -> migrate -> company (Café Prøve, `SEED_COMPANY`) + location + cash_register -> `seedCafeProve`
  *   -> an ephemeral dev key pair + certificate, in memory (`dev-key.ts`) -> its `signing_key` row
- *   -> `InMemoryPrivateKeyProvider` -> `createCheckoutService(…, { sessions }, ctx)`; the service takes an operator per call (U-A7a).
- * The dev employee (D-438) is ONE synthetic row, created through the existing `createEmployee` in this
- * boot's own in-memory DB; S-U2's finalise refusal for an unattributed till is untouched.
+ *   -> `InMemoryPrivateKeyProvider` -> `createCheckoutService(…, { sessions }, ctx)`.
  *
- * U-A7a (D-691): the service now takes the signed-in operator per call. Until U-A7b adds the real sign-in
- * routes, `TillInstance.service` is a `DevOperatorService` — the arg-less shape the routes use — that signs the
- * ONE dev employee in on this boot's own registry (a dev-only PIN and pepper, in-memory) and passes that
- * operator on every call. U-A7b REPLACES it: delete `devOperatorService` and `DevOperatorService`, hand
- * `till.checkout` (the raw service) to the routes together with the operator the bearer token resolves to.
+ * U-A7b: there is NO dev operator any more. The D-438 single dev employee, the per-boot random dev PIN and the arg-less
+ * dev-operator adapter (D-691) are gone. Instead `dev-staff.ts` seeds one manager and two staff (synthetic, PINs
+ * handed in by the caller: typed at the TTY by `main.ts`, fixed test PINs in `e2e-main.ts`), an in-memory dev pepper
+ * (which refuses `NODE_ENV=production`) and an `OperatorSessionRegistry` back the REAL `signIn` behind
+ * `POST /api/session/sign-in`. `TillInstance.checkout` is the raw operator-per-call service; the routes pass it the operator
+ * the bearer token resolves to. A 5 s timer sweeps idle sessions so their `staff.signed_out` events are written (D-502 gate:
+ * `close()` clears it and waits for a sweep in flight before the database closes).
  *
- * It reads NO database URL and NO key variable. The one environment read is `NODE_ENV`, once, and only
- * `development`, `test` or unset are accepted (D-437 (2); `dev-key.ts` re-checks on its own read). This
- * boot has no production key, no stored database and no fallback. If the key cannot be generated, the
- * boot fails. Everything dies with the process.
+ * It reads NO database URL and NO key variable. The one environment read is `NODE_ENV`, once, and only `development` or
+ * `test` are accepted (D-437 (2), SA-5 (7): stricter than the dev key's own check, which also takes "unset"). This boot has
+ * no production key, no stored database and no fallback. If the key cannot be generated, the boot fails. Everything dies
+ * with the process.
  */
-import { randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 
 import { migrate } from '../../../db/migrate';
 import { SEED_COMPANY, seedCafeProve } from '../../../src/catalogue/seed';
@@ -33,51 +33,54 @@ import type { DbDriver } from '../../../src/db/port';
 import { createCounterAllocator } from '../../../src/numbering/counter-allocator';
 import { InMemoryPrivateKeyProvider } from '../../../src/signing/key-store';
 import {
-  PIN_LENGTH, createDevTestPepperPort, createEmployee, createOperatorSessionRegistry, encodePinCredential, hashNewPin, resolveOperator, signIn,
-  type OperatorContext,
+  createDevTestPepperPort, createOperatorSessionRegistry, generateDevTestPepperKey, sweepOperatorSessions,
+  type OperatorSessionRegistry, type PepperPort,
 } from '../../../src/staff';
-import { generateTillDevKey, isDevEnvironment } from './dev-key';
+import { createTillAuth, type TillAuth } from './auth';
+import { generateTillDevKey } from './dev-key';
+import { isSeedableEnvironment, seedDevStaff, type DevStaffRow, type ObtainPin } from './dev-staff';
 
-/** The service as the routes call it today: no operator argument (U-A7b replaces this with the real operator). */
-export interface DevOperatorService {
-  view(): ReturnType<CheckoutService['view']>;
-  current(): ReturnType<CheckoutService['current']>;
-  addLine(req: Parameters<CheckoutService['addLine']>[0]): ReturnType<CheckoutService['addLine']>;
-  updateLine(orderLineId: string, change: Parameters<CheckoutService['updateLine']>[1]): ReturnType<CheckoutService['updateLine']>;
-  removeLine(orderLineId: string): ReturnType<CheckoutService['removeLine']>;
-  clear(): ReturnType<CheckoutService['clear']>;
-  finalise(tender: Parameters<CheckoutService['finalise']>[0]): ReturnType<CheckoutService['finalise']>;
-  next(): ReturnType<CheckoutService['next']>;
-  receipt(transactionId: string): ReturnType<CheckoutService['receipt']>;
+export const SESSION_SWEEP_MS = 5_000;
+
+export interface TillBootOptions {
+  /** Hands over each dev person's PIN (see `dev-staff.ts`). `main.ts` types them; `e2e-main.ts` has fixed test PINs. */
+  readonly obtainPin: ObtainPin;
+  /** The company's idle rule in whole seconds, 15–300 (default 60). `e2e-main.ts` lowers it to 15. */
+  readonly idleSeconds?: number;
+  /** TESTS ONLY: a pepper port wrapping the dev one (e.g. a call counter). */
+  readonly pepper?: PepperPort;
+  /** TESTS ONLY: a registry on a test clock. */
+  readonly sessions?: OperatorSessionRegistry;
+  /** TESTS ONLY: the sweep period. */
+  readonly sweepMs?: number;
 }
 
 export interface TillInstance {
-  readonly service: DevOperatorService;
-  /** The raw operator-per-call service (U-A7a). The routes do not use it until U-A7b. */
+  /** The raw operator-per-call service (U-A7a). The routes hand it the operator the bearer token resolves to. */
   readonly checkout: CheckoutService;
+  /** Sign-in, bearer resolve, sign-out and tiles (`auth.ts`). */
+  readonly auth: TillAuth;
   readonly db: DbDriver;
   readonly ctx: TillContext;
-  /** D-438: the one synthetic dev employee the dev operator signs in as. */
-  readonly devEmployee: { readonly id: string; readonly empId: string };
+  /** The registry behind `auth` (an opaque handle; the routes never touch it). Tests set the idle rule through it. */
+  readonly sessions: OperatorSessionRegistry;
+  /** The seeded dev people: ids and display names only, never a PIN. */
+  readonly staff: readonly DevStaffRow[];
   close(): Promise<void>;
 }
 
 export const TILL_LOCATION_NAME = 'Café Prøve (dev)';
 export const TILL_REGISTER_ID = 'DEV-TILL-1';
 export const TILL_KEY_VERSION = 'dev-ephemeral-1';
-/** D-438: the one synthetic dev employee. Not a person; exists only in this boot's in-memory DB. */
-export const DEV_EMPLOYEE_FIRST_NAME = 'Test';
-export const DEV_EMPLOYEE_SUR_NAME = 'Medarbejder – dev';
 
-const DEV_EMP_ID = 'TEST-FIXTURE'; // D-405/D-438: a fixture, never presented as a signed-in person
-
-export async function bootTill(): Promise<TillInstance> {
+export async function bootTill(opts: TillBootOptions): Promise<TillInstance> {
   const nodeEnv = process.env['NODE_ENV'];
-  if (!isDevEnvironment(nodeEnv)) {
-    throw new Error(`bootTill runs only when NODE_ENV is development, test or unset (an in-memory dev till with a throwaway key); got ${JSON.stringify(nodeEnv)}`);
+  if (!isSeedableEnvironment(nodeEnv)) {
+    throw new Error(`bootTill runs only when NODE_ENV is "development" or "test" (an in-memory dev till with a throwaway key); got ${JSON.stringify(nodeEnv)}`);
   }
   const clock = (): Date => new Date();
   const db = await createPGliteDriver();
+  let sweepTimer: NodeJS.Timeout | undefined;
   try {
     await migrate(db);
     const ctx: TillContext = {
@@ -93,31 +96,10 @@ export async function bootTill(): Promise<TillInstance> {
       [ctx.cashRegisterId, ctx.companyId, ctx.locationId, TILL_REGISTER_ID, 'DEV-SN-1'],
     );
     await seedCafeProve(db, ctx.companyId);
-    // D-438: S-U2 refuses to finalise without an attributed employee. Seed one synthetic row (dev boot
-    // only: the NODE_ENV allowlist above has already refused every other environment).
-    const devEmployee = await createEmployee(db, {
-      companyId: ctx.companyId, empId: DEV_EMP_ID, firstName: DEV_EMPLOYEE_FIRST_NAME, surName: DEV_EMPLOYEE_SUR_NAME,
-    });
-    // U-A7a (D-691): a dev PIN credential + an in-memory dev pepper, so the dev operator signs in through the
-    // REAL `signIn` (throttle, journal events, idle). Same INSERT shape as the staff tests; setting a PIN is U-A5's.
-    const pepper = createDevTestPepperPort({ keys: new Map([[1, randomBytes(32)]]), currentVersion: 1 });
-    // F-3 (review): the PIN is random PER BOOT, never printed or logged (PLAN §5), and lives only in this closure,
-    // so the credential row below is unusable by anything else even after U-A7b adds a sign-in route.
-    const pinLength = PIN_LENGTH[devEmployee.role].min;
-    let devPin = '';
-    let made: Awaited<ReturnType<typeof hashNewPin>> | undefined;
-    for (let attempt = 0; attempt < 200 && !(made?.ok ?? false); attempt += 1) {
-      devPin = String(randomInt(0, 10 ** pinLength)).padStart(pinLength, '0');
-      made = await hashNewPin(
-        { pin: devPin, confirmation: devPin, role: devEmployee.role, companyId: ctx.companyId, employeeId: devEmployee.id }, pepper);
-    }
-    if (made === undefined || !made.ok) throw new Error('dev boot: no random dev PIN passed the PIN policy');
-    await db.query(
-      `INSERT INTO employee_credential (employee_id, company_id, pin_credential, set_at, must_set)
-       VALUES ($1, $2, $3, $4, false)`,
-      [devEmployee.id, ctx.companyId, encodePinCredential(made.credential), clock()],
-    );
-    const sessions = createOperatorSessionRegistry();
+    const pepper = opts.pepper ?? createDevTestPepperPort({ keys: new Map([[1, generateDevTestPepperKey()]]), currentVersion: 1 });
+    const staff = await seedDevStaff(db, { companyId: ctx.companyId, pepper, obtainPin: opts.obtainPin });
+    const sessions = opts.sessions ?? createOperatorSessionRegistry();
+    if (opts.idleSeconds !== undefined) sessions.setIdleTimeoutSeconds(ctx.companyId, opts.idleSeconds);
 
     // The public half goes into signing_key; the private half only into this process's memory.
     // The dev certificate lives 24 h (dev-key.ts) and NOTHING checks its notAfter: signing and verifying
@@ -132,60 +114,37 @@ export async function bootTill(): Promise<TillInstance> {
     );
     const privateKeys = new InMemoryPrivateKeyProvider().set(ctx.companyId, ctx.cashRegisterId, TILL_KEY_VERSION, key.privateKeyPem);
 
-    const service = createCheckoutService({
+    const checkout = createCheckoutService({
       db,
       finalise: { allocator: createCounterAllocator(), signerFor: finalisationSignerFor(privateKeys, clock), now: clock },
       clock,
       payments: { cash: cashPort(), 'card-manual': manualCardPort() },
       sessions,
     }, ctx);
+    const auth = createTillAuth({ db, sessions, pepper, companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId });
 
-    // The dev operator: the token is held here (never leaves the process); every call resolves it (refreshing
-    // idle) and signs the dev employee in again when the session is gone. U-A7b deletes this block.
-    let token: string | null = null;
-    const signInDev = async (): Promise<OperatorContext> => {
-      const signed = await signIn(db, sessions, {
-        companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId, employeeId: devEmployee.id, pin: devPin, pepper,
-      });
-      if (!signed.ok) throw new Error(`dev boot: the dev operator could not sign in (${signed.reason})`);
-      token = signed.token;
-      return signed.context;
+    // PLAN §4.2 / D-502: idle sessions end lazily; this writes their `staff.signed_out` (reason `idle`) within one period.
+    // One sweep at a time. A failure is logged by class name ONLY (never a message, which could carry an id).
+    let inFlight: Promise<void> | undefined;
+    sweepTimer = setInterval(() => {
+      if (inFlight !== undefined) return;
+      inFlight = sweepOperatorSessions(db, sessions).then(undefined, (error: unknown) => {
+        const name = error instanceof Error && /^[A-Za-z]{1,64}$/.test(error.name) ? error.name : 'unknown';
+        console.error(`till-server: session sweep failed (${name})`);
+      }).finally(() => { inFlight = undefined; });
+    }, opts.sweepMs ?? SESSION_SWEEP_MS);
+    sweepTimer.unref();
+    return {
+      checkout, auth, db, ctx, sessions, staff,
+      close: async () => {
+        clearInterval(sweepTimer);
+        await inFlight;
+        await db.close();
+      },
     };
-    // F-1 (review): ONE sign-in in flight. Concurrent calls (a double tap on a cold boot or after the idle
-    // timeout) join it; a second signIn would end the first session (`switched`) and 401 one request.
-    let pending: Promise<OperatorContext> | null = null;
-    const operator = async (): Promise<OperatorContext> => {
-      for (;;) {
-        if (pending === null && token !== null) {
-          const resolved = resolveOperator(sessions, { token, cashRegisterId: ctx.cashRegisterId });
-          if (resolved.ok) return resolved.context;
-        }
-        pending ??= signInDev().finally(() => { pending = null; });
-        const context = await pending;
-        // re-check the session before reuse: it may have gone idle or been replaced while we waited
-        const again = token === null ? undefined : resolveOperator(sessions, { token, cashRegisterId: ctx.cashRegisterId });
-        if (again?.ok === true && again.context === context) return context;
-      }
-    };
-    const devService = devOperatorService(service, operator);
-    return { service: devService, checkout: service, db, ctx, devEmployee: { id: devEmployee.id, empId: DEV_EMP_ID }, close: () => db.close() };
   } catch (error) {
+    clearInterval(sweepTimer);
     await db.close();
     throw error;
   }
-}
-
-/** Binds the raw service to the dev operator. U-A7b deletes this (see the file header). */
-function devOperatorService(service: CheckoutService, operator: () => Promise<OperatorContext>): DevOperatorService {
-  return {
-    view: () => service.view(),
-    current: () => service.current(),
-    addLine: async (req) => service.addLine(req, await operator()),
-    updateLine: async (id, change) => service.updateLine(id, change, await operator()),
-    removeLine: async (id) => service.removeLine(id, await operator()),
-    clear: async () => service.clear(await operator()),
-    finalise: async (tender) => service.finalise(tender, await operator()),
-    next: async () => service.next(await operator()),
-    receipt: (id) => service.receipt(id),
-  };
 }

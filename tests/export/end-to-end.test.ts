@@ -138,7 +138,10 @@ describe(`the generated file [${LEG}]`, () => {
   it('is named per v1.0.9 and covers 2 registers, 6 transactions and their events', () => {
     expect(fileName).toBe(saftFileName(CVR, REQUEST.createdAt));
     expect(fileName).toMatch(/^SAF-T Cash Register_12345678_\d{14}_1_1\.xml$/);
-    expect(counts).toEqual({ transactions: 6, events: 6, registers: 2 });
+    // events 6 -> 10 (U-A4a): the six transaction-bearing events (4 sale.finalised, 2 correction.recorded) plus four the
+    // grant mint writes through the real path: 2x staff.signed_in (one requester sign-in per register, A and B) and
+    // 2x authority.approved (one manager approval per correction). Transactions and registers are unchanged.
+    expect(counts).toEqual({ transactions: 6, events: 10, registers: 2 });
   });
 
   it('carries what gate B must see: a referenced card tender, a two-tender sale, a partial refund and a full cancellation', () => {

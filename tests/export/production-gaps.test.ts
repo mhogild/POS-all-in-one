@@ -131,6 +131,7 @@ describe(`productionMasterData — no defaults, no names [${LEG}]`, () => {
     expect(rest.software).not.toHaveProperty('softwareCompanyName');
     expect([...(employees?.values() ?? [])].map((e) => [e.empID, e.firstName, e.surName])).toEqual([
       ['1002', 'Test', 'Medarbejder-1002'],
+      ['9001', 'Test', 'Leder'], // the fixture manager (U-A4a): an `employee` row the DB read returns
     ]);
   });
 

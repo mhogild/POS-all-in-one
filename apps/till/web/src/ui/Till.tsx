@@ -2,7 +2,7 @@
 // and the basket. Layout and classes are the prototype's (D-408); every price shown for the order
 // comes from TillApi. Tender, finalise, the locked state and the receipt are U-K4b.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ApiErrorDto, OrderDto, TenderDto, TillApi, TillProductDto, TillViewDto } from '../../../shared/api';
+import type { ApiErrorDto, OperatorDto, OrderDto, TenderDto, TillApi, TillProductDto, TillViewDto } from '../../../shared/api';
 import { COPY } from '../copy';
 import { Basket } from './Basket';
 import { FinalBlock, FinalHead, Receipt, RecordedBlock } from './Final';
@@ -18,7 +18,7 @@ type Load = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; view: Ti
 
 const isApiError = (e: unknown): e is ApiErrorDto => typeof e === 'object' && e !== null && 'messageDa' in e;
 
-export function Till({ api }: { api: TillApi }) {
+export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operator?: OperatorDto; onLock?: () => void; onSwitch?: () => void }) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [order, setOrder] = useState<OrderDto | null>(null);
   const [cat, setCat] = useState(0);
@@ -43,6 +43,15 @@ export function Till({ api }: { api: TillApi }) {
   const gridRef = useRef<HTMLElement | null>(null);
   const wasLocked = useRef(false);
   const nonce = useRef(0);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  // U-A7c focus management: after a sign-in the first ready render lands on the till's heading.
+  const focused = useRef(false);
+  useEffect(() => {
+    if (load.kind === 'ready' && !focused.current) {
+      focused.current = true;
+      headingRef.current?.focus();
+    }
+  }, [load.kind]);
 
   // Review S5: when the sheet closes, focus returns to the tile or line that opened it (if still there).
   const sheetOpen = sheet !== null;
@@ -194,7 +203,22 @@ export function Till({ api }: { api: TillApi }) {
   return (
     <div className={`till${locked ? ' final' : ''}`}>
       <header className="topbar">
-        <h1 className="brand-name">{COPY.tillName}</h1>
+        <h1 className="brand-name" ref={headingRef} tabIndex={-1}>
+          {COPY.tillName}
+        </h1>
+        {operator ? (
+          <div className="operator-bar">
+            <span className="operator-name" data-testid="operator" aria-label={`${COPY.operator}: ${operator.displayName}`}>
+              {operator.displayName}
+            </span>
+            <button type="button" className="btn secondary" data-testid="lock" onClick={onLock}>
+              {COPY.lock}
+            </button>
+            <button type="button" className="btn secondary" data-testid="switch" onClick={onSwitch}>
+              {COPY.switchOperator}
+            </button>
+          </div>
+        ) : null}
       </header>
       <main className="till-main">
         <nav className={`tabs${sheetOpen || locked ? ' locked' : ''}`} aria-label={COPY.categories}>
