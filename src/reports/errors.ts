@@ -14,7 +14,11 @@ export type ZReportErrorCode =
   /** Z-2 (J-60): a report that is not `provisional: true, contentVersion: 1` is not serialised. */
   | 'unsupported-content-version'
   /** Z-3 (J-61, ZB-1): `fromDate > toDate`, or an inclusive span over `Z_RANGE_MAX_DAYS`. */
-  | 'invalid-date-range';
+  | 'invalid-date-range'
+  /** U-D3b: an `nr` bound that is not a consecutive number (`^[1-9][0-9]*$`, at most 36 digits). */
+  | 'invalid-nr'
+  /** U-D3b (D-787): a period holds a `payment_type` outside the ports' `PAYMENT_TYPE`; refused, never summed as zero. */
+  | 'unknown-payment-type';
 
 export class ZReportError extends Error {
   constructor(
