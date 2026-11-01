@@ -86,6 +86,15 @@ describe('S-5 mapping — PENDING_ADVISOR_MAPPING (D-194, D-200)', () => {
     expect(ev['authority.approved']?.basicDesc).not.toBe(ev['staff.account_changed']?.basicDesc);
   });
 
+  it('item 7 U-D1s (D-630, D-840): both drawer types map to 13999 with distinct descriptions; neither code needs a transID or an eventReport', () => {
+    const ev = PENDING_ADVISOR_MAPPING.eventType;
+    expect(ev['drawer.opened']?.predefinedBasicID).toBe('13999');
+    expect(ev['drawer.closed']?.predefinedBasicID).toBe('13999');
+    expect(ev['drawer.opened']?.basicDesc).not.toBe(ev['drawer.closed']?.basicDesc);
+    expect(TRANS_ID_REQUIRED_EVENT_CODES.has('13999')).toBe(false);
+    expect(EVENT_REPORT_REQUIRED_EVENT_CODES.has('13999')).toBe(false);
+  });
+
   it('void.recorded maps to 13999, not 13028 (D-200)', () => {
     expect(PENDING_ADVISOR_MAPPING.eventType['void.recorded']?.predefinedBasicID).toBe('13999');
   });

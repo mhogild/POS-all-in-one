@@ -1965,6 +1965,22 @@ row lock (D-650). Money is canonical base-10 **text** of minor units; `nr` is te
 Every payload is checked by a strict assert before `append`: an unknown key, a missing key, or a number where text is
 required is refused. `employee_id` on the row is the operator (AUTH-DESIGN §3); it is never a payload field.
 
+**Event names to types (U-D1, migration `0012`; the CHECK and `EVENT_TYPES` are fourteen to sixteen).** The helpers in
+`src/journal/day-end-events.ts` run the strict check (`drawerOpenedV1Problem`, `drawerClosedV1Problem`, `xReportV1Problem`,
+`zReportV1Problem`), then `append` in the caller's transaction. A refusal throws `DayEndEventError` before any write:
+`invalid-payload` (also a non-UUID row register), `register-mismatch`; `journal-not-written` is thrown when `append` reports a
+duplicate event id (nothing new written).
+
+| `event_type` | New in `0012` | Payload type | Strict check | `saft_event_type` | `saft_predefined_basic_id` |
+|---|---|---|---|---|---|
+| `drawer.opened` | yes | `DrawerOpenedV1` | `isDrawerOpenedV1` | `drawer.opened` | NULL (lane saft, U-D1s) |
+| `drawer.closed` | yes | `DrawerClosedV1` | `isDrawerClosedV1` | `drawer.closed` | NULL (lane saft, U-D1s) |
+| `report.x_generated` | no (since `0001`) | `XReportV1` | `isXReportV1` | `report.x_generated` | unchanged |
+| `report.z_generated` | no (since `0001`) | `ZReportV1` | `isZReportV1` | `report.z_generated` | unchanged |
+
+None is in `TRANSACTION_BEARING_EVENT_TYPES` or `SAFT_PREDEFINED_BASIC_ID`. The §4 list of released text still says fourteen
+until R-2 renumbers this draft in.
+
 **`drawer.opened` v1**
 
 | Key | Type | Meaning |

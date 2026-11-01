@@ -121,11 +121,11 @@ export interface EventTime {
 }
 
 // ---------------------------------------------------------------------------
-// §4.3 — the fourteen event types, and the two SAF-T fields PLAN.md §4.3 conflated.
+// §4.3 — the sixteen event types, and the two SAF-T fields PLAN.md §4.3 conflated.
 // ---------------------------------------------------------------------------
 
 /**
- * The fourteen event types. `sale.discontinued` is the one RESEARCH §6 names as most likely to be
+ * The sixteen event types. `sale.discontinued` is the one RESEARCH §6 names as most likely to be
  * missed (J-01 + J-05) — it is here because an abandoned sale is itself a recordable event.
  *
  * `report.z_generated` is logged BEFORE the counter reset (J-19), not after.
@@ -135,6 +135,9 @@ export interface EventTime {
  * nothing from them (they are not in `TRANSACTION_BEARING_EVENT_TYPES`). Their payloads never
  * carry PIN material. Nothing writes them yet: the writers are U-A2b (lock/unlock), U-A3
  * (sign-in/out), U-A4 (approval) and U-A5 (account changes).
+ *
+ * The last two are item 7's drawer events (day-end PLAN U-D1, AC-Z.43; migration `…_drawer_event_types`): fourteen to
+ * sixteen. Not transaction-bearing, no `transId`, `saft_event_type` = the name. Payloads: `src/drawer/types.ts`.
  */
 export const EVENT_TYPES = [
   'sale.started',
@@ -151,6 +154,8 @@ export const EVENT_TYPES = [
   'staff.signed_out',
   'authority.approved',
   'staff.account_changed',
+  'drawer.opened',
+  'drawer.closed',
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];

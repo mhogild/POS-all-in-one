@@ -31,7 +31,9 @@ trigger, a column-level UPDATE grant; drawn in §3) and
 `employee_credential` table, drawn in §3, and the event-type CHECK widened to fourteen types) build together,
 as they actually stand.
 `db/migrations/0011_transaction_line_art_group_ppu.sql` (item 4, build unit U-K6; two nullable columns on
-`transaction_line`, drawn in §2) build together, as they actually stand.
+`transaction_line`, drawn in §2) and
+`db/migrations/0012_drawer_event_types.sql` (item 7, build unit U-D1; CHECK-only, the event-type CHECK widened to
+sixteen types; no table or column) build together, as they actually stand.
 
 > **This file is machine-checked.** `tests/compliance/field-contract.test.ts` parses **every**
 > migration, applies each later `ALTER TABLE` to the tables `0001` creates, and asserts:
@@ -125,7 +127,7 @@ erDiagram
         uuid        location_id              FK "nullable"
         uuid        cash_register_id         FK "nullable"
         uuid        employee_id              FK "nullable"
-        text        event_type                  "CHECK: the fourteen types of CONTRACT §4 (ten until 0010)"
+        text        event_type                  "CHECK: the sixteen types of CONTRACT §4 (fourteen until 0012, ten until 0010)"
         timestamptz occurred_at                 "UTC instant. THE TRUTH. Never ordered by"
         timestamptz recorded_at                 "default now()"
         jsonb       payload                     ""

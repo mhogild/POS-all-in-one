@@ -259,6 +259,7 @@ describe('0001_event_core', () => {
       { version: '0009_employee_master_data', skipped: false },
       { version: '0010_employee_credential_and_auth_events', skipped: false },
       { version: '0011_transaction_line_art_group_ppu', skipped: false },
+      { version: '0012_drawer_event_types', skipped: false },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
   });
@@ -279,10 +280,11 @@ describe('0001_event_core', () => {
       { version: '0009_employee_master_data', skipped: true },
       { version: '0010_employee_credential_and_auth_events', skipped: true },
       { version: '0011_transaction_line_art_group_ppu', skipped: true },
+      { version: '0012_drawer_event_types', skipped: true },
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
     const recorded = await db.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations');
-    expect(recorded[0]?.n).toBe(11n);
+    expect(recorded[0]?.n).toBe(12n);
   });
 
   it('is idempotent as raw SQL too — applying the file twice by hand is safe', async () => {
@@ -399,7 +401,7 @@ describe('the Db port behaves the same on either driver', () => {
 });
 
 describe('the frozen contract is enforced by the database, not only by convention', () => {
-  it('accepts every one of the fourteen event types (§4.3 plus the four of AUTH-DESIGN §5), by real insert', async () => {
+  it('accepts every one of the sixteen event types (§4.3, the four of AUTH-DESIGN §5, the two drawer types of item 7), by real insert', async () => {
     const db = await migratedDb();
     await seed(db);
 
@@ -412,7 +414,7 @@ describe('the frozen contract is enforced by the database, not only by conventio
     expect(rows[0]?.n).toBe(BigInt(EVENT_TYPES.length));
   });
 
-  it('rejects an event type outside the fourteen, by real insert', async () => {
+  it('rejects an event type outside the sixteen, by real insert', async () => {
     const db = await migratedDb();
     await seed(db);
 
