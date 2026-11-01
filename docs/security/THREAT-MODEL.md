@@ -82,6 +82,8 @@ what open question B-saft-5 needs (offline till → sync server signature trust)
 | AC-14 | **Card data capture** | A1, A7 | no card data in the product (TB-9) | holds by design |
 | AC-15 | **PII exposure (employee names) via export or logs** | A6 | names only in `employee`; credentials in a separate table; errors/logs carry ids only (`server.ts` D-436) | real staff data needs S-3 first (D-196); retention/erasure is S-5 (D-462) |
 
+**Note 2026-11-01 (U-A7b review N-3):** anyone who can reach the till's loopback port can lock any listed employee by sending 5 wrong PINs for their tile (the tiles are public, G-5). By design: a lock costs the target a manager's clear, never grants access. Mitigations: per-employee escalating locks (U-A2b) and the 20-failures-per-10-min per-register throttle (U-A2c, 429) bound how fast and how widely it can be done; reach is limited to local processes (D-168/D-421 boundary).
+
 ## 6. Residual risks the owner has accepted
 
 | ID | Risk | Accepted by | Until |
