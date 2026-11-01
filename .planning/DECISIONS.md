@@ -8321,7 +8321,7 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 
 ## D-930 · CLAUDE.md "Current state": the staff row is rewritten short; detail moves to the SUMMARY; tripwires stay
 **Date:** 2026-11-01 · **Phase:** checkpoint · **Would once have been:** a human gate (documentation)
-**Decided:** the staff row keeps only the load-bearing rules: D-107, D-499 (a)-(g), D-737, S-2/S-3 open, PG17-unproven, Playwright e2e NOT RUN, and points at `.planning/staff-authority/SUMMARY.md`. The "all 9 routes bearer-gated" wording in the old row was already contradicted by row 57's own review fix (13 routes; tiles and sign-in are unauthenticated), ; README and ARCHITECTURE's till section also still said "unauthenticated until item 5". All are corrected.
+**Decided:** the staff row keeps only the load-bearing rules: D-107, D-499 (a)-(g), D-737, S-2/S-3 open, PG17-unproven, Playwright e2e NOT RUN, and points at `.planning/staff-authority/SUMMARY.md`. The "all 9 routes bearer-gated" wording in the old row was already contradicted by row 57's own review fix (13 routes; tiles and sign-in are unauthenticated); README and ARCHITECTURE's till section also still said "unauthenticated until item 5". All are corrected.
 **Because:** the row had grown past a screen and was repeating RUN.md. A resume surface that is too long to read is as bad as a stale one.
 **Alternative not taken:** moving the whole table out of CLAUDE.md. Other lanes' rows are not this checkpoint's to rewrite.
 **Reversal cost:** cheap. **Confidence:** high.

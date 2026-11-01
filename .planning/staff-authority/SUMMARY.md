@@ -10,6 +10,7 @@ the browser proof is two headless-shell smokes with notes, and no real person, P
 `.planning/RUN.md` rows below. Verifier notes (session scratch, not in the repo): `verify-staff-ua*.md`.
 
 ## 1. What shipped (all on `main`; merge-queue row from `.planning/RUN.md`)
+Hashes in the Row column are the integration tips or merge commits RUN.md records for that row (rows 18, 19, 22 cite the integration commit; row 57's `5dbff01` is the `--no-ff` merge commit of `lane/staff-ua7c`), not unit heads.
 | Unit | What | Row | Contract / migration |
 |---|---|---|---|
 | S-U1a | Employee master data: names, `role` label, one-way deactivation, column-level `UPDATE` grant | 18 (`b98f353`) | 1.15.0 / `0009` |
@@ -56,7 +57,7 @@ PG17-unproven (CI billing outage since 2026-10-09, D-224).
 | U-A2c | 12 | met on the local PGlite gate; ACs 3/5/9 (the D-499 (h) test) green on the integrated head (row 35, D-582). Verifier VERIFIED-WITH-NOTES |
 | U-A6 | 14 | met except **AC 7 (15 min / 8 h expiry) unproven in a browser** (`e2e-main.ts` has no clock; unit tests only), AC 9 403 page, the lock's journal event (AC 5 second half), Chrome save-password UI, product/option-group pages in the headless shell (row 46) |
 | U-A7a | 6 | met on PGlite; verifier exercised the 9-route API in real Chromium, web UI not exercised (row 44) |
-| U-A7b | 12 | route smoke 18/18 PASS in a headless Chromium (`console-smoke.js`), plus manual rows incl. foreign-origin 403 (D-388). 60 s production idle not waited (15 s test value used) |
+| U-A7b | 12 | **met with notes.** Unit gate (row 57): `tests/till/server/session-routes` 44/44, `scan` 17/17. Route smoke 18/18 PASS in a headless Chromium (`console-smoke.js`), plus manual rows incl. foreign-origin 403 (D-388). 60 s production idle not waited (15 s test value used) |
 | U-A7c | 8 | **ACs 1-7 are written as Playwright e2e and did not run.** The only proof is the CDP walk (tiles, masked pad, wrong PIN, lock at the 5th, switch keeps the order, idle return, no storage/cookie/URL leak, bearer only on `/api/`, Enter re-smoke at `32e2db1`). AC 8 (unit tests) green: `apps/till/web` session 17, http 7, ui 10 |
 
 Not on any AC list but built: U-A4a/U-A5b (PLAN.md / AUTH-DESIGN s.4-5 units) both reviewed PASS after a fix pass, verifier
@@ -105,5 +106,4 @@ design itself - the design rows D-468...D-478); **D-499** (a)-(g) (`verifyEmploy
 **D-516** (session end on deactivation, fallback); **D-737** (the creation gate); **D-796** (n1-guard `ALLOWED_IN_FILE`
 exceptions for host-only minting; widening is S-1); **D-867** (dev staff seeded NODE_ENV-gated; `auth.ts`/`dev-staff.ts` are
 the only reviewed exceptions); **D-883/D-900** (U-A7b+U-A7c merged together; integrator gate). D-927...D-930 (this
-checkpoint) are in `DECISIONS.md`. Id ranges used by the lane: D-450...D-499, D-500...D-539, D-524...D-532, D-685...D-694,
-D-736...D-740, D-796, D-867...D-872, D-884...D-889.
+checkpoint) are in `DECISIONS.md`. Id ranges used by the lane (overlapping on purpose, see STATUS.md): D-450...D-499 (first range), D-500...D-549 (second; D-500...D-510 U-A3, D-515, D-524...D-532 U-A4a/U-A5b, D-535...D-539 U-A2c), D-685...D-694, D-736...D-740, D-796, D-867...D-872, D-884...D-889.
