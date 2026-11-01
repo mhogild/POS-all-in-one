@@ -112,7 +112,7 @@ erDiagram
 > `journal_transaction.event_id NOT NULL UNIQUE` → `journal_event(event_id)`: every transaction has
 > exactly one originating event, and an event has at most one transaction. Thirteen of the sixteen
 > event types (all but `sale.finalised`, `correction.recorded` and `void.recorded`) produce **no** transaction row at
-> all (six of the ten at first; corrected 2026-11-01 at merge-queue row 48).
+> all (six of the ten at first; corrected 2026-11-01 at merge-queue row 47).
 
 ---
 
