@@ -8297,3 +8297,31 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 **Alternative not taken:** a later `src/receipt` unit printing the PIN-tile display name, perhaps first name only. That is cheap to build, but it adds staff PII to guest paper and a renderer version for a benefit nobody has asked for.
 **Reversal cost:** cheap. One renderer unit plus a version bump, if an owner asks for names.
 **Confidence:** medium-high. If the Danish advisor says a receipt must identify the serving employee, this flips. That reading is not on any list today, and nothing found suggests it.
+
+## D-927 · Item 5 (staff) is closed for build, not done in outcome terms; U-A7d, U-A4b and the other carried items stay parked as ROADMAP boxes
+**Date:** 2026-11-01 · **Phase:** checkpoint · **Would once have been:** a human gate (scope)
+**Decided:** lane `staff` is closed for build at `origin/main` `cf50bcb`. Every READY unit of `PLAN-AUTH-UNITS.md` (and the earlier S-U1a/S-U1b/U-A1/U-A2a/U-A2b/S-U2/U-A3/U-A5a/U-A4a/U-A5b) is on `main`. Parked, as unchecked boxes in `ROADMAP.md`: U-A7d (NOT READY), U-A4b (no PLAN section, D-509), M-1 (D-737), L-1/L-2 (D-740), BACKLOG I-1, D-915, removal of the D-516 F-1 fallback.
+**Because:** `git log --first-parent origin/main` shows rows 18, 19, 22, 23, 24, 29, 30, 35, 42, 44, 46, 57 for the units, and nothing READY is left on a lane branch. The remaining items each need something the lane cannot supply: a new S-1, a refund/void SPEC or a human answer.
+**Alternative not taken:** calling item 5 "done". PG17 has never run, the Playwright e2e has never run, and the browser proof is two headless smokes with notes; "done" would overclaim.
+**Reversal cost:** cheap (a documentation state). **Confidence:** high.
+
+## D-928 · Item 5 shipped with no KR instrument; the verdict is "never instrumented", flagged for retro
+**Date:** 2026-11-01 · **Phase:** checkpoint · **Would once have been:** a human gate (product)
+**Decided:** `OUTCOME.md` records KR2.1/KR2.3 as "too early" (enabler; no real SAF-T file yet) and KR1.1 (PIN cost per sale) as "never instrumented". I did not invent a metric after the fact.
+**Because:** SPEC s.1 says "no number moves here on its own", and AUTH-DESIGN names only the KR1.1 trade-off. Item 4 also closed with KRs unmeasured, so this is the second time, which `checkpoint` says is a retro candidate.
+**Alternative not taken:** adding a retroactive instrument (for example sign-in latency logging). It would measure a dev surface with synthetic staff and mean nothing.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-929 · docs/ARCHITECTURE.md gets an "As built - staff and authority" section with the sign-in sequence; the stale "unauthenticated, 9 routes" till text is corrected; ERD checked and left unchanged
+**Date:** 2026-11-01 · **Phase:** checkpoint · **Would once have been:** a human gate (documentation)
+**Decided:** added the section and a Mermaid sequence for PIN sign-in and an attributed sale, derived from `apps/till/server/routes.ts`, `auth.ts` and `src/staff/index.ts`. Corrected the item-4 till section's statements that are no longer true (9 routes, `TEST-FIXTURE`, no authentication). `docs/ERD.md` already covers `0009`, `0010`, `0011`, `0012`; item 5 added no migration after `0010`, so it is unchanged.
+**Because:** a stale diagram fails the checkpoint standard exactly like a stale SUMMARY. Route count (13: two unauthenticated, eleven bearer) was read from `routes.ts`, not from memory.
+**Alternative not taken:** leaving the diagram in the item-4 section. It would have shown a diagram that disagrees with `main`.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-930 · CLAUDE.md "Current state": the staff row is rewritten short; detail moves to the SUMMARY; tripwires stay
+**Date:** 2026-11-01 · **Phase:** checkpoint · **Would once have been:** a human gate (documentation)
+**Decided:** the staff row keeps only the load-bearing rules: D-107, D-499 (a)-(g), D-737, S-2/S-3 open, PG17-unproven, Playwright e2e NOT RUN, and points at `.planning/staff-authority/SUMMARY.md`. The "all 9 routes bearer-gated" wording in the old row was already contradicted by row 57's own review fix (13 routes; tiles and sign-in are unauthenticated); README and ARCHITECTURE's till section also still said "unauthenticated until item 5". All are corrected.
+**Because:** the row had grown past a screen and was repeating RUN.md. A resume surface that is too long to read is as bad as a stale one.
+**Alternative not taken:** moving the whole table out of CLAUDE.md. Other lanes' rows are not this checkpoint's to rewrite.
+**Reversal cost:** cheap. **Confidence:** high.

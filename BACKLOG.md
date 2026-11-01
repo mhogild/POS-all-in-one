@@ -163,7 +163,7 @@ as the source entries (nothing deleted); this list points at them and adds what 
 **Owed to other items**
 - Item 10: terminal port idempotent on `saleEventId` (D-434 (C)).
 - Item 16: `basics` rows for `CASH`, `CARD_MANUAL`, `CASH_ROUNDING`, `lineType` `article` (D-413).
-- Item 5: guard test that nothing under `apps/` imports `signIn`/`verifyEmployeePin`/`resolveOperator`/`signOut` (B-U-A3 N-1); real operator sign-in replaces the `TEST-FIXTURE` dev employee (D-438).
+- ~~Item 5: guard test that nothing under `apps/` imports `signIn`/`verifyEmployeePin`/`resolveOperator`/`signOut` (B-U-A3 N-1); real operator sign-in replaces the `TEST-FIXTURE` dev employee (D-438).~~ **Closed 2026-11-01** (item-5 checkpoint): `n1-guard` / `import-boundary` on `main`; sign-in and removal of `TEST-FIXTURE` by U-A7b/U-A7c, merge-queue row 57, D-867.
 - Item 6 / refund SPEC (U-A7d), from D-787: the refund write path takes its payment type from checkout's `PAYMENT_TYPE` list, never a caller string (`recordCorrection` accepts any `payment_type`; item 7's U-D5 only backstops by refusing/flagging unknown types). Not a DB CHECK.
 - Items 6/7: open order persisted across restart (D-411); cash count from the journal (D-403).
 - Item 6 (binding, item 7 D-875 / PLAN-fix-2 addendum review A-3): a cash leg returned to a customer (void, abandoned order, the 6-B exit, U-T8b/U-T12) must be journalled as an **included cash payment row**; otherwise item 7's expected cash stays too high and an honest close shows a shortage.
