@@ -194,6 +194,6 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - Nit (lane code): `src/drawer/types.ts:124` `submitCount` returns `expectedMinor: MinorUnits` (a `bigint`, can be negative since D-879); the name suggests otherwise — rename or document on next touch.
 
 ## B-U-A7bc (2026-11-01; merge-queue row 57)
-- PM: the real till receipt prints the employee's `empId`, not a name (U-A7c review; the fake receipt now matches). Decide whether the paper receipt must name the employee (and which name form), given real staff data is S-3.
+- PM: the real till receipt prints the employee's `empId`, not a name (U-A7c review; the fake receipt now matches). Answered on `spec/amend-item7-s` @ `2c52312` (D-915, not yet on `main` — docs-11): no display name on the receipt.
 - Process: the staff merge gate (local PGlite list in RUN briefs) must include `tests/staff/import-boundary.test.ts` — rows 42–46 left it out and it went red unnoticed from row 46 to row 53.
 - Unproven till items (U-A7b/U-A7c smokes): cash tender in a real browser (headless freeze), headed Chrome, a11y/axe, the 60 s production idle timeout, the Playwright e2e suite (Chromium lacks `libatk-1.0.so.0` on this machine), PG17.
