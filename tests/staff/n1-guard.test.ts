@@ -63,6 +63,21 @@ const BANNED_NAMES = new Set([
 
 const rel = (abs: string): string => relative(REPO_ROOT, abs).split('\\').join('/');
 
+/**
+ * Reviewed, FILE-SPECIFIC exceptions to rule 1 — exact violation strings, nothing broader (no directory, no name-only
+ * match). Each entry was added at integration and reviewed there; a new entry needs the same.
+ *
+ * - `apps/till/server/boot.ts` → `signIn`, `resolveOperator` (U-A7a, merge-queue row 44, D-691): the in-memory dev
+ *   boot signs its one dev employee in through the REAL `signIn` (throttle, journal, idle) and re-resolves the session
+ *   before reuse. No route, request body or header reaches either call; the dev PIN is generated in the boot closure and
+ *   never leaves it. U-A7b (till session routes, PLAN-AUTH-UNITS §5) DELETES this adapter, the dev PIN and its
+ *   credential row (D-691) — and with it these two entries; the "still needed" test below fails once they are stale.
+ */
+const RULE1_EXCEPTIONS: ReadonlySet<string> = new Set([
+  "apps/till/server/boot.ts: import of signIn from '../../../src/staff'",
+  "apps/till/server/boot.ts: import of resolveOperator from '../../../src/staff'",
+]);
+
 function filesUnder(dir: string): string[] {
   const abs = join(REPO_ROOT, dir);
   if (!existsSync(abs)) return [];
@@ -168,7 +183,18 @@ describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction 
 
   it('no file under apps/ or tools/ imports a banned name from src/staff or src/core/correction', () => {
     const violations = trees.flatMap((tree) => filesUnder(tree).flatMap((f) => bannedImports(f, readFileSync(f, 'utf8'))));
-    expect(violations).toEqual([]);
+    expect(violations.filter((v) => !RULE1_EXCEPTIONS.has(v))).toEqual([]);
+  });
+
+  it('every rule-1 exception is still needed (a stale entry fails, so it is removed with the code it excuses)', () => {
+    const violations = new Set(trees.flatMap((tree) => filesUnder(tree).flatMap((f) => bannedImports(f, readFileSync(f, 'utf8')))));
+    for (const e of RULE1_EXCEPTIONS) expect(violations.has(e), e).toBe(true);
+  });
+
+  it('the boot.ts exception is file-specific: the same import in another apps/ file is still RED', () => {
+    const other = join(REPO_ROOT, 'apps/till/server/routes.ts');
+    const found = bannedImports(other, "import { signIn, resolveOperator } from '../../../src/staff';");
+    expect(found.filter((v) => !RULE1_EXCEPTIONS.has(v))).toHaveLength(2);
   });
 
   describe('each rule goes RED on a planted source', () => {

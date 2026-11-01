@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.25.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.26.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -603,19 +603,24 @@ and the U-D0 code it describes: types and constants (`src/drawer/types.ts`, `src
 these events yet: `drawer.opened` / `drawer.closed` are **not** in `EVENT_TYPES` or the `journal_event` CHECK until U-D1 (its
 migration takes the next free number at integration). No route, IPC, UI or CLI.
 
-**UNNUMBERED, PENDING R-2** (item 5, staff & authority, build unit U-A7a — checkout takes the signed-in operator; the
-integrator assigns the version on the then-current `main`, LANES R-2; decisions D-690…D-694). **No migration.**
+**Changed in 1.26.0** (item 5, staff & authority, build unit U-A7a — checkout takes the signed-in operator; version assigned
+at integration, LANES R-2; decisions D-690…D-694). **No migration.**
 **U-A7a — checkout takes the signed-in operator.** `TillContext` no longer carries `employeeId`/`empId`, and
 `CheckoutDeps` gains `sessions: OperatorSessionRegistry`. Every `CheckoutService` method that changes or authorises the
 order — `addLine`, `updateLine`, `removeLine`, `clear`, `finalise`, `next` — takes an `OperatorContext` (U-A3) as its last
 argument, and attribution comes only from `attributionFrom`: the journal event's `employee_id`, the sale header's
 `emp_id` and every `transaction_payment.emp_id` are the operator of **that** call (mid-sale switch: `sale.started` carries
 the first operator, the sale the finalising one). `CheckoutErrorCode` gains `NOT_SIGNED_IN`: an ended, idle, foreign or
-look-alike context — or, under the D-516 F-1 fallback (temporary, until U-A5b's session ending on deactivation is on
-`main`), a deactivated employee — is refused before anything is written and before the tender, and nothing is journalled.
+look-alike context — or, under the D-516 F-1 fallback (temporary, D-690), a deactivated employee — is refused before anything is written and before the tender, and nothing is journalled.
 `FINALISE_REFUSED`'s "no attributed employee" branch is deleted (unreachable). `view`, `current` and `receipt` take no
 operator. D-405's process-config `empId` is retired. No route, IPC or UI exposes the service differently:
 `recordCorrection` stays uncalled (D-107).
+The F-1 fallback ships alongside U-A5b's session ending (1.24.0), which landed first: a deactivation through `manage.ts`
+revokes the employee's sessions after its commit, so `attributionFrom` already refuses; the fallback still covers the moment
+between that commit and the revocation, a deactivation whose `sessions` registry is not the till's (another process), and a
+deactivation written outside `manage.ts`. Kept at integration, not refactored; whether to remove it (D-690) is U-A7b's call.
+`apps/till/server/boot.ts` imports `signIn` and `resolveOperator` for the in-memory dev boot under a reviewed, file-specific
+exception in `tests/staff/n1-guard.test.ts` (rule 1); U-A7b deletes that adapter and the exception with it (D-691).
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·

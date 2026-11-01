@@ -192,8 +192,10 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
   }
 
   /**
-   * D-516 F-1 FALLBACK (PLAN-AUTH-UNITS §4.1, SA-7; D-690) — TEMPORARY. U-A5b (deactivation and role change end
-   * operator sessions) is not on `main` yet, so a deactivated employee's session can still be live. Every
+   * D-516 F-1 FALLBACK (PLAN-AUTH-UNITS §4.1, SA-7; D-690) — TEMPORARY. Written before U-A5b (deactivation and role
+   * change end operator sessions) was on `main`; U-A5b landed first (contract 1.24.0) and this was kept at integration
+   * (merge-queue row 44): it still covers the commit-to-revocation moment, another process's registry, and any
+   * deactivation outside `manage.ts`. Whether to remove it is U-A7b's call (D-690). Every
    * method that journals or moves money reaches this through `operatorOf`, before anything is written and
    * before the tender. REMOVAL after U-A5b is on `main`: delete this function, its one call in `operatorOf`
    * (the line `await refuseIfDeactivated(...)`), and the test file `tests/checkout/operator-fallback.test.ts`;
