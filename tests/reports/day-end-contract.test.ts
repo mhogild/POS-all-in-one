@@ -227,7 +227,7 @@ describe('refusal codes and Danish strings (P-10; proposed, the product manager 
 describe('bodies are not implemented in U-D0', () => {
   it('every body throws or rejects "not implemented"', async () => {
     expect(() => createReportService({} as never)).toThrow(/not implemented/);
-    await expect(listOpenOrders({} as never, { companyId: 'c', cashRegisterId: 'r' })).rejects.toThrow(/not implemented/);
+    // listOpenOrders has a body since U-D6 (merged into this branch): its own tests live in open-orders-interim.test.ts
     await expect(computePeriodReport({} as never, { companyId: 'c', cashRegisterId: 'r', openOrders: {} as never, openSessionId: null })).rejects.toThrow(/not implemented/);
   });
 });

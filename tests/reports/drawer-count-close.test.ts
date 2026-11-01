@@ -62,7 +62,7 @@ const isOpen = (): Promise<boolean> => isDrawerSessionOpen(h.db, REG);
 type Row = { event_id: string; employee_id: string; event_type: string; payload: DrawerClosedV1 & Record<string, unknown> };
 const closedRows = (): Promise<Row[]> =>
   h.db.query(`SELECT event_id, employee_id, event_type, payload FROM journal_event WHERE event_type = 'drawer.closed' ORDER BY recorded_at, event_id`);
-const journalCount = async (): Promise<number> => Number((await h.db.query<{ n: string }>('SELECT count(*)::text AS n FROM journal_event'))[0]?.n);
+const journalCount = async (): Promise<number> => Number((await h.db.query<{ n: string }>(`SELECT count(*)::text AS n FROM journal_event WHERE event_type NOT LIKE 'staff.signed_%'`))[0]?.n);
 const maxNr = async (): Promise<string | null> =>
   (await h.db.query<{ nr: string }>(`SELECT nr FROM journal_transaction ORDER BY char_length(nr) DESC, nr COLLATE "C" DESC LIMIT 1`))[0]?.nr ?? null;
 const nrOf = async (txId: string): Promise<string> => (await h.db.query<{ nr: string }>(`SELECT nr FROM journal_transaction WHERE id = $1`, [txId]))[0]!.nr;
@@ -316,7 +316,7 @@ describe('D-748 stale count and P-1 attempts', () => {
     for (let k = 1; k <= 20; k += 1) await svc.submitCount(op, { countedMinor: 10000n });
     await direct(1000n, [['cash', 1000n]]);
     expect((await refused(close(STAFF))).code).toBe('count-stale');
-    expect((await svc.submitCount(op, { countedMinor: 11000n })).attempt).toBe(21);
+    expect((await svc.submitCount(await signed(STAFF), { countedMinor: 11000n })).attempt).toBe(21);
     const res = await close(STAFF);
     expect(res.payload.countAttempts).toHaveLength(21);
     expect(isDrawerClosedV1((await closedRows()).at(-1)!.payload)).toBe(true);
@@ -436,11 +436,10 @@ describe('refuse, never flag (D-851, D-874): the register cannot count or close;
     legsNow = [{ ...L, amountMinor: 4000n }];                                           // the next open reads the SAME leg with another amount
     await open(STAFF, 20000n);
     const before = await journalCount();
-    for (const call of [() => count(STAFF, 24000n), () => close(STAFF)]) {
-      const e = await refused(call());
-      expect(e.code).toBe('drawer-state-inconsistent');
-      expect(e.messageDa).toBe(DRAWER_STATE_DA);
-    }
+    const e = await refused(count(STAFF, 24000n));                                      // no attempt can exist, so a close is count-required (D-878 order)
+    expect(e.code).toBe('drawer-state-inconsistent');
+    expect(e.messageDa).toBe(DRAWER_STATE_DA);
+    expect((await refused(close(STAFF))).code).toBe('count-required');
     legsNow = [];
     expect((await refused(count(STAFF, 20000n))).code).toBe('drawer-state-inconsistent');   // not averaged, not flagged: it stays refused
     expect(await journalCount()).toBe(before);
