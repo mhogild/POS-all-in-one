@@ -11,8 +11,8 @@
 # Usage:   tools/env/chromium-libs.sh [PREFIX]          (default PREFIX: ~/.cache/pos-chromium-libs)
 #          source <PREFIX>/env.sh                          (sets LD_LIBRARY_PATH and FONTCONFIG_FILE)
 #          cd apps/till/web && npx playwright test
-# Offline: copy an existing PREFIX (or its debs/ directory) over and re-run; debs already in PREFIX/debs are reused.
-# The first copy on this machine was unpacked into a session scratchpad (see docs/DEV-ENV.md).
+# Offline: copy a previous <PREFIX>/debs folder over and re-run; a .deb there is reused only if its SHA256 matches apt's record
+# (needs apt lists); otherwise set ALLOW_UNVERIFIED=1 to accept them unchecked.
 set -euo pipefail
 
 PREFIX="${1:-$HOME/.cache/pos-chromium-libs}"
@@ -23,14 +23,38 @@ ROOT="$PREFIX/root"
 PKGS=(libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libgbm1 libxcomposite1 libxdamage1
       libxfixes3 libxi6 libxrandr2 libxrender1 libxres1 fonts-dejavu-core fonts-liberation)
 
+# The prefix is written into env.sh / fonts.conf: keep it to plain path characters (no quotes, $, backticks, spaces).
+if ! [[ "$PREFIX" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+  echo "refusing PREFIX '$PREFIX': it must be an absolute path matching ^/[A-Za-z0-9._/-]+$" >&2; exit 2
+fi
 mkdir -p "$DEBS" "$ROOT"
 cd "$DEBS"
+
+# Each .deb is checked against the SHA256 apt publishes for that package before it is unpacked. Without apt lists
+# the check is impossible: that is an explicit opt-in (ALLOW_UNVERIFIED=1), never silent.
+USED=()
 for p in "${PKGS[@]}"; do
-  if ! ls "$p"_*.deb >/dev/null 2>&1; then
-    apt-get download "$p" >/dev/null   # needs network + the machine's apt lists; no root
+  want="$(apt-cache show "$p" 2>/dev/null | awk '/^SHA256:/{print $2; exit}' || true)"
+  if [ -z "$want" ]; then
+    echo "UNVERIFIED: no apt SHA256 for $p (apt lists unavailable?)" >&2
+    [ "${ALLOW_UNVERIFIED:-0}" = 1 ] || { echo "refusing to unpack unverified packages; set ALLOW_UNVERIFIED=1 to override" >&2; exit 3; }
   fi
+  pick=""
+  for f in "${p}"_*.deb; do
+    [ -e "$f" ] || continue
+    if [ -z "$want" ] || [ "$(sha256sum "$f" | awk '{print $1}')" = "$want" ]; then pick="$f"; break; fi
+  done
+  if [ -z "$pick" ]; then
+    apt-get download "$p" >/dev/null   # needs network + the machine's apt lists; no root
+    for f in "${p}"_*.deb; do
+      if [ -z "$want" ] || [ "$(sha256sum "$f" | awk '{print $1}')" = "$want" ]; then pick="$f"; break; fi
+    done
+  fi
+  [ -n "$pick" ] || { echo "no .deb for $p matches apt's SHA256 ($want)" >&2; exit 4; }
+  USED+=("$pick")
 done
-for d in "$DEBS"/*.deb; do dpkg-deb -x "$d" "$ROOT"; done
+# Unpack only the named packages' verified files, never whatever else sits in debs/.
+for d in "${USED[@]}"; do dpkg-deb -x "$DEBS/$d" "$ROOT"; done
 
 LIBDIR="$ROOT/usr/lib/x86_64-linux-gnu"
 FONTS="$ROOT/usr/share/fonts"
@@ -53,7 +77,7 @@ export LD_LIBRARY_PATH="$LIBDIR\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
 export FONTCONFIG_FILE="$PREFIX/fonts.conf"
 ENV
 
-echo "unpacked $(ls "$DEBS"/*.deb | wc -l) packages into $ROOT"
+echo "unpacked ${#USED[@]} packages into $ROOT"
 echo "next:  source $PREFIX/env.sh"
 # Self-check: any library still missing for the headless shell?
 HS="$(ls -d "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell 2>/dev/null | tail -1 || true)"

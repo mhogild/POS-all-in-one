@@ -16,8 +16,9 @@ without root, nothing system-wide, no binary committed:
 
 ```bash
 tools/env/chromium-libs.sh                 # fetch + unpack the .debs into ~/.cache/pos-chromium-libs (no root)
-source ~/.cache/pos-chromium-libs/env.sh   # sets LD_LIBRARY_PATH and FONTCONFIG_FILE for this shell
-(cd apps/till/web && npm ci && npx playwright test e2e/sign-in.spec.ts)   # one spec file at a time
+(cd apps/till/web && npm ci)
+# subshell: LD_LIBRARY_PATH/FONTCONFIG_FILE must not leak into later node/npm/vitest runs
+( source ~/.cache/pos-chromium-libs/env.sh && cd apps/till/web && npx playwright test e2e/sign-in.spec.ts )   # one spec file at a time
 ```
 
 `playwright` itself must have its browser: `npx playwright install chromium` (downloads to `~/.cache/ms-playwright`; revision must
@@ -33,14 +34,20 @@ libxcomposite1 libxdamage1 libxfixes3 libxi6 libxrandr2 libxrender1 libxres1`, f
 The **headed/full** `chrome` binary additionally needs `libcups2 libcairo2 libpango-1.0-0` (+ their dependencies); the e2e suite
 only needs the headless shell, so they are not in the script.
 
-**Offline:** the script reuses any `.deb` already in `<PREFIX>/debs`. A copy of the debs used on 2026-10-28 sits in session
-scratchpad `/tmp/claude-1001/-home-claude-projects-POS-all-in-one/5fd1f2e6-783f-41d0-9d0a-73833ab56d7c/scratchpad/{debs,fdebs}`
-(scratchpads are temporary: do not rely on that path; re-run the script when the network is up).
+**Offline:** copy a previous `<PREFIX>/debs` folder over and re-run. A `.deb` there is reused only if its SHA256 equals apt's record
+(which needs the apt lists); without lists the script prints `UNVERIFIED` and refuses unless `ALLOW_UNVERIFIED=1`. Only the named
+packages' files are unpacked, never everything in `debs/`. `PREFIX` must match `^/[A-Za-z0-9._/-]+$`.
+
+### Port clashes
+Several sessions share this machine. If another run already holds 4319 the config's server dies with `EADDRINUSE` and your tests
+silently talk to *that* server (stale sessions, locked PINs: a spec that passed alone then fails). Pick a private port:
+`TILL_E2E_PORT=4392 npx playwright test ...` and check `ss -ltn | grep 4319` first.
 
 ### Memory rule
-Do not run the e2e while vitest is running; run one spec file at a time (each starts a Node server and Chromium; keep >= 3500 MB free).
+Do not run the e2e while vitest is running (at most one other node test run live); run one spec file at a time (each starts a Node server and Chromium; keep >= 3500 MB free).
 
 ### Results on record (2026-11-01, origin/main cf2f148, headless Chromium 153, this recipe)
+19 passed / 3 failed of 22 tests.
 | Spec | Result |
 |---|---|
 | `e2e/sign-in.spec.ts` (U-A7c ACs 1-5, 7) | 7 passed |
@@ -49,4 +56,5 @@ Do not run the e2e while vitest is running; run one spec file at a time (each st
 | `e2e/tender.spec.ts` | 6 passed, 2 failed: `a double tap on Afslut ...` at both viewports, first round "touch 80 ms": `expect(getByTestId('next')).toBeFocused()` received inactive |
 With only DejaVu fonts, the 40-column receipt width check also failed (4 failures); adding Liberation fonts + aliases fixed it, which is why
 `fonts-liberation` and the aliases are in the script. Open, not triaged here: the two remaining failure groups above.
-Not covered by this suite or recipe: headed Chrome, 60 s production idle (the e2e server idles at 15 s).
+Caveats: touch is Playwright-emulated (`hasTouch`), not a touch device. axe runs only in `order-entry.spec`, so axe at 1024x768 is
+unproven while that case fails. Not covered: headed Chrome, 60 s production idle (the e2e server idles at 15 s).
