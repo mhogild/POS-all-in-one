@@ -8213,6 +8213,7 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 **Because:** contention is the only obstacle; the integrator runs the same files on the same code, independently of the coder.
 **Alternative not taken:** hold U-D5a for a third reviewer attempt — delays U-D5b/U-D7a1 landing for no new evidence.
 **Reversal cost:** none needed if green; a red stops the batch (it was green: row 54). **Confidence:** high.
+
 ## D-906 · The leg arithmetic the reports need moves to a figure-free `src/drawer/leg-arithmetic.ts`; `expected-cash.ts` stays importable only by the drawer service
 **Date:** 2026-11-01 · **Phase:** plan fix 3 (item 7) · **Would once have been:** nothing (module boundary)
 **Decided:** U-D7a1 moves `legsFinalisedInWindow` and `cashOutsideSessionsMinor` (and `bankedSubset` if both sides need it) from `src/drawer/expected-cash.ts` into `src/drawer/leg-arithmetic.ts`, with no behaviour change. `src/reports` may import that module. `reports-boundary.test.ts`'s allow-list gains exactly `../drawer/leg-arithmetic`. D-882's scan keeps `expected-cash` importable only by `src/drawer/service.ts`. PLAN §3 "Module boundaries" and U-D7a1 carry it.
@@ -8256,6 +8257,7 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 **Because:** the spike's original criterion 3 needs a period core that does not exist yet. Keeping it would hold S-R2, and so U-D9's DoR, behind U-D7a2 for no added proof.
 **Alternative not taken:** wait for U-D7a2 before S-R2 (serialises a cheap spike onto the critical path).
 **Reversal cost:** none. **Confidence:** high.
+
 ## D-912 · Item 7 SPEC pass S: expected cash can be negative and is carried signed; count attempts stay in memory until the confirm, and a restart means `count-required`; two §5.1 strings for frozen codes
 **Date:** 2026-11-01 · **Phase:** spec amendment (pass S, wording only) · **Would once have been:** nothing (alignment)
 **Decided:**
