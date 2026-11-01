@@ -24,6 +24,12 @@ import { describe, expect, it } from 'vitest';
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const SOURCE_EXT = /\.(?:ts|tsx|mts|cts|js|mjs|cjs)$/;
 const FORBIDDEN_DIRS = ['src/core/', 'src/export/', 'src/catalogue/', 'apps/'];
+/**
+ * The ONE `src/core` file `src/staff` may import (U-A4a, D-473/D-477): the `AuthorityGrant` brand registry, which
+ * the issuer in `src/staff/authority.ts` claims and `manage.ts` reads snapshots from. It must itself import nothing
+ * (pinned below), so allowing it opens no transitive path into `src/core`.
+ */
+const ALLOWED_CORE_FILE = 'src/core/authority.ts';
 const NETWORK_MODULES = new Set(['http', 'https', 'http2', 'net', 'tls', 'dgram', 'child_process', 'worker_threads', 'cluster']);
 
 interface Specifier { readonly spec: string; readonly typeOnly: boolean }
@@ -104,7 +110,7 @@ function staffDirectViolations(file: string, source: string): string[] {
   for (const { spec } of importSpecifiers(source, file)) {
     if (NETWORK_MODULES.has(bareModule(spec))) out.push(`${rel(file)} -> ${spec} (network/process module)`);
     const target = resolveSpec(file, spec);
-    if (target !== null && FORBIDDEN_DIRS.some((d) => rel(target).startsWith(d))) out.push(`${rel(file)} -> ${rel(target)}`);
+    if (target !== null && rel(target) !== ALLOWED_CORE_FILE && FORBIDDEN_DIRS.some((d) => rel(target).startsWith(d))) out.push(`${rel(file)} -> ${rel(target)}`);
   }
   return out;
 }
@@ -147,6 +153,14 @@ describe('AC-9 the src/staff import boundary', () => {
     expect(staffTransitiveViolations()).toEqual([]);
   });
 
+  it('the one allowed core file (the grant brand) imports nothing at all', () => {
+    const source = readFileSync(join(REPO_ROOT, ALLOWED_CORE_FILE), 'utf8');
+    expect(importSpecifiers(source, ALLOWED_CORE_FILE)).toEqual([]);
+    // RED on a planted second core file, and on the allowed file growing an import
+    expect(staffDirectViolations(join(REPO_ROOT, 'src/staff/planted.ts'), "import { x } from '../core/finalise';")).toHaveLength(1);
+    expect(staffDirectViolations(join(REPO_ROOT, 'src/staff/planted.ts'), "import { x } from '../core/authority';")).toEqual([]);
+  });
+
   it('nothing under src/core or src/export imports src/staff', () => {
     const files = [...filesUnder('src/core'), ...filesUnder('src/export')];
     expect(files.length).toBeGreaterThan(0);
@@ -157,7 +171,7 @@ describe('AC-9 the src/staff import boundary', () => {
     const reachesBootstrap = (file: string, source: string): string[] =>
       importSpecifiers(source, file)
         .map(({ spec }) => resolveSpec(file, spec))
-        .filter((t): t is string => t !== null && /^src\/staff\/bootstrap(?:\.ts)?$/.test(rel(t)))
+        .filter((t): t is string => t !== null && /^src\/staff\/(?:bootstrap|host-create)(?:\.ts)?$/.test(rel(t)))
         .map((t) => `${rel(file)} -> ${rel(t)}`);
     const appFiles = filesUnder('apps').filter((f) => !f.split(/[\\/]/).includes('node_modules'));
     expect(appFiles.length).toBeGreaterThan(0);

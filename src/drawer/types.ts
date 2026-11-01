@@ -3,7 +3,7 @@
  *
  * Types, constants and the event-type NAMES only. The two names are NOT in `EVENT_TYPES` and not in the
  * `journal_event` CHECK: that is U-D1 with migration `0012`. Pure: no node, no I/O.
- * Contract text: `docs/CONTRACT.md` "Day-end events" (UNNUMBERED, PENDING R-2).
+ * Contract text: `docs/CONTRACT.md` §7.17 "Day-end events" (added in 1.25.0).
  * No SAF-T `1xxxx` code appears in `src/drawer/**` or `src/reports/**` (AC-Z.44): lane saft assigns them.
  */
 import type { MinorUnits } from '../contract/types';

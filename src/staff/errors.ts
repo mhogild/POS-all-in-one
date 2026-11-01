@@ -10,7 +10,9 @@
 
 export type StaffErrorCode =
   | 'invalid-uuid' | 'company-not-found' | 'employee-not-found' | 'employee-deactivated'
-  | 'emp-id-invalid' | 'emp-id-taken' | 'name-invalid' | 'role-invalid' | 'empty-patch';
+  | 'emp-id-invalid' | 'emp-id-taken' | 'name-invalid' | 'role-invalid' | 'empty-patch'
+  // U-A5b (D-524, additive; contract 1.24.0): a role change needs a `staff.manage` grant (manage.ts).
+  | 'authority-required';
 
 export class StaffError extends Error {
   constructor(

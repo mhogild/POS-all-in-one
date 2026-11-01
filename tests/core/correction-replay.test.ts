@@ -124,6 +124,13 @@ async function emptyStoreWith(master: Map<string, Rows>): Promise<DbDriver> {
  * first, and only pass 2's numeric `nr` order puts the transaction rows in an order the foreign key
  * accepts.
  */
+/**
+ * U-A4a: the stream also carries the requester's `staff.signed_in` and one `authority.approved` per
+ * correction. Replay appends them and materialises nothing from them.
+ */
+const STREAM_EVENTS = 4 + 1 + 2;
+const TRANSACTION_EVENTS = new Set(['sale.finalised', 'correction.recorded']);
+
 async function recordAStreamWithCorrections(): Promise<{
   readonly saleA: string;
   readonly saleB: string;
@@ -160,15 +167,17 @@ describe('D-106 (4) — replay over a stream whose corrections came from the pub
     const incrementalCounts = await countRows(db);
     const master = await captureMaster(db);
     const events = await readReplayStream(db, ID.company);
-    expect(events).toHaveLength(4);
+    expect(events).toHaveLength(STREAM_EVENTS);
+    expect(events.filter((event) => TRANSACTION_EVENTS.has(event.event_type))).toHaveLength(4);
+    expect(events.filter((event) => event.event_type === 'authority.approved')).toHaveLength(2);
 
     // A genuinely empty store — dropped and re-migrated, not truncated.
     const target = await emptyStoreWith(master);
     expect(await projectionDump(target, ID.company)).toBe('');
 
     const result = await replayEvents(target, ID.company, events);
-    expect(result.eventsRead).toBe(4);
-    expect(result.eventsAppended).toBe(4);
+    expect(result.eventsRead).toBe(STREAM_EVENTS);
+    expect(result.eventsAppended).toBe(STREAM_EVENTS);
     expect(result.transactions).toHaveLength(4);
 
     // *** BYTE-IDENTICAL, compared as the canonical dump STRING (§7.12, AC-2). ***
@@ -222,7 +231,7 @@ describe('D-106 (4) — replay over a stream whose corrections came from the pub
       );
 
     const source = await read(db);
-    expect(source).toHaveLength(4);
+    expect(source).toHaveLength(STREAM_EVENTS);
     for (const event of source) {
       expect(event.saft_event_type, event.event_id).not.toBeNull();
       expect(event.saft_event_type, event.event_id).toBe(event.event_type);
@@ -245,9 +254,9 @@ describe('D-106 (4) — replay over a stream whose corrections came from the pub
     // `occurred_at` then `event_id` (§7.13), and the partial refund's instant is 09:00 while its
     // original's is 10:45. So this is not a hypothetical stream — it is the one just recorded, and
     // the ordering hazard is real in it.
-    const order = events.map((event) => event.event_type);
-    expect(order[0]).toBe('correction.recorded');
-    expect(events[0]!.occurred_at.getTime()).toBeLessThan(events[1]!.occurred_at.getTime());
+    const bearing = events.filter((event) => TRANSACTION_EVENTS.has(event.event_type));
+    expect(bearing[0]!.event_type).toBe('correction.recorded');
+    expect(bearing[0]!.occurred_at.getTime()).toBeLessThan(bearing[1]!.occurred_at.getTime());
 
     const target = await emptyStoreWith(master);
     // It replays anyway, because pass 2 materialises the transaction-bearing events in numeric `nr`
@@ -292,9 +301,9 @@ describe('D-106 (4) — replay over a stream whose corrections came from the pub
 
     const second = await replayEvents(target, ID.company, events);
     // O-31: nothing appended, nothing changed. Structural, not guarded (§7.12).
-    expect(second.eventsRead).toBe(4);
+    expect(second.eventsRead).toBe(STREAM_EVENTS);
     expect(second.eventsAppended).toBe(0);
-    expect(second.eventsAlreadyPresent).toBe(4);
+    expect(second.eventsAlreadyPresent).toBe(STREAM_EVENTS);
     expect(await projectionDump(target, ID.company)).toBe(onceDump);
     expect(await countRows(target)).toEqual(onceCounts);
     // Including the netted `D` total: a second subtraction would show here as -87 500.

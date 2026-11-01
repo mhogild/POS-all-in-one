@@ -158,6 +158,14 @@ export function createOperatorSessionRegistryWithClock(now: () => Date): Operato
   return registry;
 }
 
+/**
+ * @internal Throws `OperatorSessionError('invalid-input')` unless `registry` was made by `createOperatorSessionRegistry`.
+ * Lets `manage.ts` refuse a mis-wired `deps.sessions` BEFORE it commits (D-738). Not in the barrel.
+ */
+export function assertOperatorSessionRegistry(registry: unknown): asserts registry is OperatorSessionRegistry {
+  stateOf(registry as OperatorSessionRegistry);
+}
+
 function stateOf(registry: OperatorSessionRegistry): RegistryState {
   const state = states.get(registry);
   if (state === undefined) throw new OperatorSessionError('invalid-input', 'not an OperatorSessionRegistry');
