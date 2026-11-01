@@ -7633,6 +7633,28 @@ It is written before the period closes (J-19).
 **Alternative not taken:** duplicating the reason-code list in `src/reports` (drift).
 **Reversal cost:** cheap now; no X/Z v1 payload is stored yet. **Confidence:** high.
 
+## D-846 · U-D10 pins the `eventReport` source map in a test that holds the map itself, read against the vendored XSD, the payload types and the CONTRACT paragraph
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D10) · **Would once have been:** a human gate (a guard test is added)
+**Decided:** `tests/reports/event-report-source-map.test.ts` holds SPEC §8's source map as data (one row per mandatory `eventReport` child, 35 rows), parses the mandatory children out of `saf-t.zip` in memory, and requires set equality (missing, extra, duplicate rows all fail; the comparison is shown RED on a mutated map). Payload fields are pinned at compile time by typed probes over `ZReportV1`/`XReportV1` and at run time against `period-types.ts`'s declared keys. It reads no `.planning/**` (lane branches do not all carry it) and generates no XML.
+**Because:** The CONTRACT has prose, not a table, and omits some mandatory elements, so the test cannot take its expected set from the CONTRACT; the SPEC is not guaranteed on every branch. The XSD is the only fixed reference.
+**Alternative not taken:** editing `docs/CONTRACT.md` into a table inside this unit (PLAN allows "table fixes"; the lead scoped U-D10 test-only and U-D1/U-D1s also edit CONTRACT, so a doc edit here would collide).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-847 · Rows not named in the CONTRACT paragraph, and every writer-emission check, are `it.todo`, never green
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D10) · **Would once have been:** a human gate (a gate is left incomplete)
+**Decided:** 10 mandatory elements (`reportType`, `companyIdent`, `companyName`, `reportDate`, `reportTime`, `reportReceiptCopyNum/Amnt`, `reportCorrLines`, `reportPriceInquiries`, `reportOtherCorrs`) are not named in the CONTRACT's "Source of each SAF-T `eventReport` element" paragraph; each is an `it.todo` naming the missing row (clears: a CONTRACT docs fix, owner U-D10's follow-up or the docs lane). The writer emits no `eventReport` (gap `ITEM-7`, `assemble.ts`), so one `it.todo` per element stands for the item-16 report writer; one green test pins today's state (the `ITEM-7` gap, no `eventReport` in `xml.ts`) and is meant to be flipped by that writer.
+**Because:** A missing row is exactly what AC-Z.45 forbids; showing it green would be the failure the AC exists to catch.
+**Alternative not taken:** asserting only the rows that pass.
+**Note 2026-11-01 (review F-2):** owner of the 10 missing CONTRACT rows is the integrator in the next docs batch ("docs-10"): add the AC-Z.45 table to §7.17 under the then-current version and flip the 10 todos to green in the same reviewed change, after which the test reads the table instead of keeping its own copy. AC-Z.45 is **partial** until then.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-848 · The `1xxxx` literal scan is an AST scan over string and numeric literals, not a text grep
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D10) · **Would once have been:** a human gate (none)
+**Decided:** `codeLiterals` flags string literals containing `1dddd` and numeric literals 11000–14999 in `src/reports/**` and `src/drawer/**`; comments are ignored, `DKK_DENOMINATIONS_MINOR` (10000, 20000, 50000, 100000) is not a code and passes; the scanner is shown RED on planted sources.
+**Because:** A text grep flags the denominations and the "no 13009" comment in `z-report.ts`.
+**Alternative not taken:** allow-listing lines by hand.
+**Reversal cost:** cheap. **Confidence:** high.
+
 ## D-794 · U-D0 (types-only contract stub): the verifier gate is satisfied by the reviewer's independent gate run
 **Date:** 2026-10-31 (19:50Z) · **Phase:** item 7 build (driver) · **Would once have been:** a verifier spawn by rote
 **Decided:** U-D0 (`lane/dayend-ud0` @ f05ed66) exports types, constants, strict payload checks and throwing stubs; it renders nothing and exposes nothing. Definition of Done's "verifier confirms the rendered artifact" has no artifact to confirm. The code-reviewer's independent run (20/20 tests, typecheck, boundary test, a probe script against the checks, re-run after the fix pass) stands as the verification. The unit is READY. Recorded as such in RUN.md, not as "verified".
