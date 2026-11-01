@@ -89,6 +89,9 @@ function nonCallUses(file: string, source: string, names: ReadonlySet<string>): 
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const out: string[] = [];
   const visit = (node: ts.Node): void => {
+    if (ts.isImportSpecifier(node) && node.propertyName !== undefined && names.has(node.propertyName.text) && node.name.text !== node.propertyName.text) {
+      out.push(`${rel(file)}: ${node.propertyName.text} imported under another name (${node.name.text})`);
+    }
     if (ts.isIdentifier(node) && names.has(node.text)) {
       const p = node.parent;
       const isImportSpecifier = ts.isImportSpecifier(p);
@@ -239,6 +242,7 @@ describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction 
       "import { signIn } from '../../../src/staff'; export const x = signIn;",
       "import { signIn } from '../../../src/staff'; export default signIn;",
       "import { resolveOperator } from '../../../src/staff'; export function f() { return { resolveOperator }; }",
+      "import { signIn as x } from '../../../src/staff'; export { x };",
     ]) expect(nonCallUses(boot, planted, BOOT_EXCEPTED_NAMES), planted).toHaveLength(1);
   });
 
