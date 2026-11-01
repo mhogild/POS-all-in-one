@@ -343,7 +343,12 @@ export function computePeriodReport(tx: Db, q: RegisterQuery & { readonly openOr
 > (SPEC §8 sub-table, D-858), on the advisor list if it stays unclear.
 
 **Owner:** U-D3b, in the same diff as its `ART_GROUPS` aggregation (`src/reports/period-types.ts`,
-`src/reports/period-payload-checks.ts`, `tests/reports/day-end-contract.test.ts`, the CONTRACT block above).
+`src/reports/period-payload-checks.ts`, `tests/reports/day-end-contract.test.ts`; ~~the CONTRACT block above~~, struck 2026-11-01, A-1: the integrator applies it).
+*(2026-11-01, addendum review A-1:)* U-D3b's coder changes the code and test files only and does **not** edit
+`docs/CONTRACT.md`. The integrator applies the block above at U-D3b's integration as **the next contract minor at that
+integration** ("1.28.0" is a placeholder; merge order decides the number, R-2).
+*(A-2:)* **Precondition for item 16's `artGroupNum` mapping:** read the pinned technical description v1.5.3 PDF's
+`artGroupNum` row on a machine that renders PDFs (not done here; D-873) and record the quote before item 16 chooses.
 
 **Rules every unit inherits.** Every write method: (1) `attributionFrom(sessions, operator, { companyId: deps.companyId,
 cashRegisterId: deps.cashRegisterId })` first, with the service's **own** register, never the operator's (AUTH-DESIGN §3,
@@ -507,7 +512,12 @@ flagged or averaged: a leg is an immutable record, so a disagreement is a bug or
 (b) A C\* leg counts as "finalised in the session" only when its sale is an **included** transaction (not training,
 not void) in the window. A C\* leg whose sale is finalised as training or void is therefore **not** subtracted. That
 matches AC-Z.25's base, which leaves out that sale's payment rows, so the leg's cash is counted exactly once, as held
-at the previous close. Tests: a C\* leg with a mismatched amount → refused, nothing written; a C\* leg whose order is
+at the previous close. *(2026-11-01, addendum review A-3:)* **Assumption, binding on item 6:** cash handed back to a
+customer for a voided or abandoned order is journalled as its **own included cash payment row** (a `D` row, which AC-Z.25
+subtracts). If item 6's abandoned-order or void path (ask 6-B, U-T8b/U-T12) returns a cash leg without such a row, the
+leg stays in expected cash (held, or banked in C\*) although the money left the drawer, and an honest close shows a
+shortage. Handed to item 6 in BACKLOG "Owed to other items".
+Tests: a C\* leg with a mismatched amount → refused, nothing written; a C\* leg whose order is
 finalised as a void sale in this session → expected = float + base (the leg is neither added nor subtracted).
 **Tests:** fixture day −2000 on count 104500; count, re-count, confirm → both attempts journalled with `submittedBy`;
 operator A counts, B confirms → both named; a non-zero close without a reason writes nothing; staff-role close (GA);
@@ -595,7 +605,7 @@ till (unsigned events, O-4 qualifiers). **§1:** none. **Smoke:** script prints 
 deletion.
 
 ### U-D10 · `eventReport` source-map test (≈ 180) — READY after U-D0
-> **2026-11-01 (PLAN-fix-2, tech-lead, D-856):** (1) The CONTRACT §7.17 "source map" is a prose paragraph, not a table, and 10 of 35 mandatory rows are missing. Building the table is **integrator docs-10's**; until it lands, **AC-Z.45 is PARTIAL** (the test exists and runs against what is there). (2) The 35 writer-emission todos the test lists are **item 16's** (the `eventReport` writer), not item 7's. (3) **Item-16 hand-off (not U-D10's), aligned with SPEC `b57074d` §8's sub-table (D-858):** each container's mandatory children and their candidate payload source are listed there; item 16's PLAN maps each to a payload field or a named gap. Two corrections to this note's first version: `reportPayment` has **no** `empID` (only `reportEmpPayment` does), and `reportArtGroup` requires `artGroupID` (`artGroups[].artGroupId`; the `null` bucket is G-Z5). Children per container: `reportTotalCashSales` → `totalCashSaleAmnt`; `reportArtGroup` → `artGroupID`, `artGroupNum` (candidates `lineCount`/`quantity`/`saleCount`, D-873), `artGroupAmnt`; `reportPayment` → `paymentType`, `paymentNum`, `paymentAmnt`; `reportEmpPayment` → `empID`, `paymentType`, `paymentNum`, `paymentAmnt`; `reportCashSaleVat` → `vatPerc`, `cashSaleAmnt`, `vatAmnt` (`vatCode` is optional).
+> **2026-11-01 (PLAN-fix-2, tech-lead, D-856):** (1) The CONTRACT §7.17 "source map" is a prose paragraph, not a table, and 10 of 35 mandatory rows are missing. Building the table is **integrator docs-10's**; until it lands, **AC-Z.45 is PARTIAL** (the test exists and runs against what is there). (2) The 35 writer-emission todos the test lists are **item 16's** (the `eventReport` writer), not item 7's. (3) **Item-16 hand-off (not U-D10's), aligned with SPEC `b57074d` §8's sub-table (D-858):** each container's mandatory children and their candidate payload source are listed there; item 16's PLAN maps each to a payload field or a named gap. Two corrections to this note's first version: `reportPayment` has **no** `empID` (only `reportEmpPayment` does), and `reportArtGroup` requires `artGroupID` (`artGroups[].artGroupId`; the `null` bucket is G-Z5). Children per container: `reportTotalCashSales` → `totalCashSaleAmnt`; `reportArtGroup` → `artGroupID`, `artGroupNum` (candidates `lineCount`/`quantity`/`saleCount`, D-873; *A-2:* item 16 chooses only after the pinned v1.5.3 PDF's `artGroupNum` row has been read and quoted), `artGroupAmnt`; `reportPayment` → `paymentType`, `paymentNum`, `paymentAmnt`; `reportEmpPayment` → `empID`, `paymentType`, `paymentNum`, `paymentAmnt`; `reportCashSaleVat` → `vatPerc`, `cashSaleAmnt`, `vatAmnt` (`vatCode` is optional).
 
 **spec-ref:** AC-Z.45, SPEC §8. **Files:** `tests/reports/event-report-source-map.test.ts` (unzips the vendored
 `tools/authority/saf-t.zip` in memory, walks `eventReport`'s mandatory elements, compares with the CONTRACT §7.x table);
