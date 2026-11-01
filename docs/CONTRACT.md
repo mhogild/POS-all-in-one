@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.28.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.30.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -643,6 +643,31 @@ event's `occurred_at`, Europe/Copenhagen), `reportReceiptCopyNum`/`reportReceipt
 (G-Z1), `reportPriceInquiries` (G-Z2) and `reportOtherCorrs` (G-Z3) — the rows `tests/reports/event-report-source-map.test.ts`
 already held. The released paragraph is replaced in place because it is the same content in another shape; this entry is its
 record. The writer that emits these elements is still item 16's.
+
+**Changed in 1.29.0** (item 7, build unit U-D3b, D-873; text from PLAN §3.1 with §3.1's A-2 outcome, numbered at integration,
+LANES R-2 — the PLAN's "1.28.0" was a placeholder). **No migration.** `ArtGroupFigureV1` (the elements of `XReportV1.artGroups[]` /
+`ZReportV1.artGroups[]`, payload v1, §7.17) gains two keys beside `lineCount`, which stays:
+`quantity` — the signed net Σ of `transaction_line.qnt` in the group (`C` lines add, `D` lines subtract), as canonical
+decimal text with at most 6 fraction digits, no trailing fraction zeros, no `-0` (the XSD's `Amount6decimals` scale);
+and `saleCount` — the number of distinct included transactions with at least one line in the group, counted like
+`lineCount` (both directions). The strict check (`src/reports/period-payload-checks.ts`) requires both. Payload stays
+`schemaVersion: 1` / `contentVersion: 1`: no `report.x_generated`/`report.z_generated` has ever been written (RESEARCH
+F6; U-D7b is unbuilt). Which of `lineCount`, `quantity` or `saleCount` feeds SAF-T `artGroupNum` is item 16's choice
+(SPEC §8 sub-table, D-858); its default is `saleCount` (D-873, v1.5.3 §5.5), on the advisor list for confirmation. The
+§7.17 source table's `reportArtGroups` row carries that note (a one-cell edit of 1.28.0 text, recorded here; PLAN §3.1 said
+no released section is edited — this note is the exception). Also in U-D3b (internal, no contract surface): the `nr`-range
+scope and sections in `src/reports/period-query.ts`, and new `ZReportError` refusal codes (`invalid-nr` on inverted bounds, `unknown-payment-type`).
+
+**Changed in 1.30.0** (item 7, build unit U-D5b, D-879; numbered at integration, LANES R-2). **No migration.**
+`expectedMinor` on `DrawerClosedV1`, on `CountAttemptV1` and on `DrawerSessionSummaryV1` (X/Z `drawerSessions[]`) is SIGNED
+text (`^-?[0-9]+$`, never `-0`), not minor text. It is derived from the journal (float + signed AC-Z.25 cash sum + leg terms)
+and is negative when cash refunds in the window exceed float plus cash sales. `varianceMinor = countedMinor − expectedMinor`
+as before; `reasonCode` is null exactly when `varianceMinor = 0`. `countedMinor`, `floatMinor` stay `>= 0`. Payload
+`schemaVersion` stays 1 (D-879's amendment text, verbatim). In §7.17 the `drawer.closed` table row for `countedMinor` /
+`expectedMinor` is split and two sentences gain a "signed since 1.30.0" note (edits of 1.25.0 text, recorded here). Also in
+U-D5b (in-process only; no route, IPC, UI or CLI): `submitCount` / `confirmClose` bodies in `src/drawer/service.ts` — count
+attempts held in memory until the close (D-876), the with-difference close needs no grant (D-877; ask 7-B open), a
+recomputed expected that differs makes the count stale (D-878), and open orders do not block the close (D-880).
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
@@ -2027,7 +2052,8 @@ None is in `TRANSACTION_BEARING_EVENT_TYPES` or `SAFT_PREDEFINED_BASIC_ID`. §4 
 | Key | Type | Meaning |
 |---|---|---|
 | `schemaVersion`, `sessionId`, `cashRegisterId`, `floatMinor` | | `floatMinor` equals the open's |
-| `countedMinor`, `expectedMinor` | minor text | the confirmed count and the expected figure recomputed at the confirm |
+| `countedMinor` | minor text | the confirmed count |
+| `expectedMinor` | signed text (since 1.30.0; minor text in 1.25.0–1.29.0) | the expected figure recomputed at the confirm; negative when cash refunds exceed float plus cash sales (D-879) |
 | `varianceMinor` | signed text | `countedMinor` - `expectedMinor` |
 | `denominations` | array or `null` | the confirmed count's breakdown |
 | `reasonCode` | closed list or `null` | `COUNT_ERROR`, `CHANGE_GIVEN`, `TENDER_MISKEYED`, `PETTY_CASH`, `OTHER`, `UNKNOWN`; `null` exactly when the variance is 0 |
@@ -2038,14 +2064,14 @@ None is in `TRANSACTION_BEARING_EVENT_TYPES` or `SAFT_PREDEFINED_BASIC_ID`. §4 
 
 `CountAttemptV1` = `{ countedMinor, denominations | null, expectedMinor, varianceMinor, throughNr | null, submittedBy }`
 (`submittedBy` = the `employee_id` of the submitting operator, D-750, P-11). `varianceMinor` always equals counted -
-expected, in each attempt and in the close.
+expected, in each attempt and in the close. Since 1.30.0 `expectedMinor` in each attempt is signed text (D-879).
 
 **`report.x_generated` / `report.z_generated` v1** (event types already admitted): the keys of `ReportPayloadCommonV1` in
 `src/reports/period-types.ts`, plus `zNumber` (Z, equal to `periodZNumber`) or `xNumber` and `drawerSessionId` (X; the
 session open at the X, or `null`; P-2). `provisional` is `true` and `contentVersion` 1. **An X carries no `expectedMinor`
 and no count figure for an open session** (TM-F8, D-707): in `drawerSessions[]` a session with `closeEventId` `null` has
 `countedMinor`, `expectedMinor`, `varianceMinor` all `null` and `xReportsInSession` `[]`; only a confirmed close's figures
-appear (P-12). `drawerSessions[]` holds each session whose `drawer.opened.periodZNumber` equals the report's
+appear (P-12); a closed session's `expectedMinor` is signed text since 1.30.0 (D-879). `drawerSessions[]` holds each session whose `drawer.opened.periodZNumber` equals the report's
 `periodZNumber` (P-2). `GET /api/drawer`, if it is ever built, returns `{ open }` alone (D-755): no float, opener or sequence.
 
 **Source of each SAF-T `eventReport` element** (SPEC §8, updated for P-1/P-2; gaps G-Z1…G-Z10 stay as the SPEC names them;
@@ -2063,7 +2089,7 @@ same map and reads this table):
 | `reportTime` | the event's `occurred_at`, rendered to Europe/Copenhagen | residue R-C |
 | `registerID` | `cashRegisterId` |  |
 | `reportTotalCashSales` | `totals[].sales.inclMinor` |  |
-| `reportArtGroups` | `artGroups[]` | G-Z5, G-Z7 |
+| `reportArtGroups` | `artGroups[]` | G-Z5, G-Z7; since 1.29.0 each element also carries `quantity` and `saleCount` — item 16's default mapping feeds `artGroupNum` from `saleCount` (D-873); `quantity` kept |
 | `reportPayments` | `tenders[]` | G-Z7 |
 | `reportEmpPayments` | `empPayments[]` | G-Z7 |
 | `reportCashSalesVat` | `vatRates[]` | G-Z7 |

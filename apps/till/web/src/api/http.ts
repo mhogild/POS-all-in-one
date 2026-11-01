@@ -6,6 +6,7 @@
 // Danish one. Nothing here can name an employee, a card number, or a post-sale action (D-107).
 import type { ApiErrorDto, FinaliseDto, OrderDto, TenderDto, TillApi, TillViewDto } from '../../../shared/api';
 import { COPY } from '../copy';
+import { bearerHeaders, signedOutByServer } from './session';
 
 const RETRIES = 2;
 const NETWORK: ApiErrorDto = { code: 'NETWORK', messageDa: COPY.genericError };
@@ -24,13 +25,18 @@ export function createHttpTillApi(fetchImpl: typeof fetch = (...a) => fetch(...a
     let res: Response | undefined;
     for (let attempt = 0; res === undefined; attempt++) {
       try {
-        res = await fetchImpl(path, { ...init, credentials: 'same-origin', cache: 'no-store' });
+        // U-A7c: the bearer is read per attempt from session.ts and attached to same-origin /api/ paths only.
+        res = await fetchImpl(path, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), ...bearerHeaders(path) }, credentials: 'same-origin', cache: 'no-store' });
       } catch {
         if (attempt >= RETRIES) throw NETWORK; // the same key went out each time
       }
     }
     const body: unknown = await res.json().catch(() => undefined);
     if (res.ok) return body as T;
+    if (res.status === 401 && isApiError(body) && body.code === 'NOT_SIGNED_IN') {
+      signedOutByServer(); // drop the token, show the tile screen; the open order is untouched on the server
+      throw { code: body.code, messageDa: body.messageDa };
+    }
     throw isApiError(body) ? { code: body.code, messageDa: body.messageDa } : NETWORK;
   }
   const get = <T,>(path: string) => send<T>(path, { method: 'GET' });

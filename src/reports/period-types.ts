@@ -12,7 +12,7 @@ export interface SellerFigureV1 { readonly empId: string; readonly currency: str
 export interface EmpPaymentFigureV1 { readonly empId: string; readonly paymentType: string; readonly currency: string; readonly count: number; readonly netAmountMinor: SignedMinorText }
 /** Canonical signed decimal, at most 6 fraction digits, no trailing fraction zeros, never `-0` (D-873; the XSD's `Amount6decimals` scale). */
 export type SignedDecimalText = string;
-/** D-873 (CONTRACT "Changed in 1.28.0"): `quantity` and `saleCount` sit beside `lineCount`, which stays. */
+/** D-873 (CONTRACT "Changed in 1.29.0"; the PLAN's 1.28.0 was a placeholder): `quantity` and `saleCount` sit beside `lineCount`, which stays. */
 export interface ArtGroupFigureV1 {
   readonly artGroupId: string | null; readonly currency: string; readonly lineCount: number; readonly netInclMinor: SignedMinorText;
   readonly quantity: SignedDecimalText; readonly saleCount: number;

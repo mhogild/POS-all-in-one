@@ -3,7 +3,8 @@
  *
  * JSON-safe: money is base-10 øre TEXT (`Ore`), never a JS number and never a bigint. The web UI talks
  * to this through either the in-browser fake (U-K4a/b) or HTTP (U-K5b). There is deliberately no
- * employee field (item 5) and no correction, void, refund or discount method (D-107).
+ * correction, void, refund or discount method (D-107). Since U-A7b (PLAN-AUTH-UNITS §4.2, SA-5) the session
+ * DTOs at the bottom exist; no order DTO carries an employee id (attribution comes from the bearer token).
  *
  * The UI imports this file type-only, so it is erased and never bundled.
  */
@@ -101,3 +102,19 @@ export interface TillApi {
   finalise(tender: TenderDto): Promise<FinaliseDto>;
   next(): Promise<OrderDto>;
 }   // a rejected promise carries ApiErrorDto
+
+// ── U-A7b: till sessions (PLAN-AUTH-UNITS §4.2, SA-2, SA-5; AUTH-DESIGN §3). Frozen. ─────────────────────────
+/** `GET /api/staff/tiles`. SA-5 (4): NO `role`, no `empId`, no "has a PIN" flag. `displayName` = first name + surname initial. */
+export interface StaffTileDto { employeeId: string; displayName: string }
+export interface StaffTilesDto { tiles: StaffTileDto[] }
+/** `POST /api/session/sign-in` body: EXACTLY these two keys. `pin` must be `^[0-9]{4,6}$` (SA-2). No register field exists. */
+export interface SignInRequestDto { employeeId: string; pin: string }
+export interface OperatorDto { employeeId: string; displayName: string; role: 'staff' | 'manager' }
+/** `GET /api/session` (and the sign-in answer, plus `token`). `idleSeconds` is the server's idle rule for this company. */
+export interface SessionDto { operator: OperatorDto; idleSeconds: number }
+/** The only response that carries the bearer token (43-char base64url). The page keeps it in memory only. */
+export interface SignInResponseDto extends SessionDto { token: string }
+/** 423 `EMPLOYEE_LOCKED`: `lockedUntil` is an ISO instant. */
+export interface EmployeeLockedDto extends ApiErrorDto { lockedUntil: string }
+/** 429 `REGISTER_THROTTLED`: `retryAfterMs` is an integer in [1, 2000]; the `Retry-After` header is the same in whole seconds. */
+export interface RegisterThrottledDto extends ApiErrorDto { retryAfterMs: number }

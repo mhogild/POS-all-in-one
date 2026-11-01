@@ -15,7 +15,7 @@ async function open(page: Page, vp: { width: number; height: number }) {
   const problems = watch(page);
   await page.setViewportSize(vp);
   await page.goto('/');
-  await expect(page.getByTestId('tile').first()).toBeVisible();
+  await expect(page.getByTestId('staff-tile').first()).toBeVisible();
   await resetRegister(page);
   return problems;
 }

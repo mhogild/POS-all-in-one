@@ -15,10 +15,13 @@ import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import { bootTill, TILL_KEY_VERSION, type TillInstance } from '../../apps/till/server/boot';
 import { DEV_CERT_MARKER, generateTillDevKey, isDevEnvironment } from '../../apps/till/server/dev-key';
+import { isSeedableEnvironment } from '../../apps/till/server/dev-staff';
 import { SEED_COMPANY } from '../../src/catalogue/seed';
 import type { createPGliteDriver } from '../../src/db/pglite';
 import { walkChain } from '../../src/signing/chain';
 import { verifyAgainstCertificate } from '../../src/signing/dev-key-driver';
+import type { OperatorContext } from '../../src/staff';
+import { bootOpts, staffId, TEST_PINS } from './till-server/helpers';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const posix = (p: string): string => relative(ROOT, p).split('\\').join('/');
@@ -36,12 +39,22 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+/** The real sign-in (U-A7b): the tapped dev person + their test PIN -> the live operator behind the token. */
+async function operatorFor(till: TillInstance, who: 'manager' | 'staff-1' | 'staff-2' = 'staff-1'): Promise<OperatorContext> {
+  const outcome = await till.auth.startSession(staffId(till, who), TEST_PINS[who]);
+  if (outcome.kind !== 'ok') throw new Error(`test sign-in refused: ${outcome.kind}`);
+  const operator = till.auth.resolve(outcome.token);
+  if (operator === undefined) throw new Error('test sign-in: the token did not resolve');
+  return operator;
+}
+
 /** One cash sale of the first product that needs no modifier choice. */
-async function oneCashSale(till: TillInstance) {
-  const view = await till.service.view();
+async function oneCashSale(till: TillInstance, operator?: OperatorContext) {
+  const op = operator ?? await operatorFor(till);
+  const view = await till.checkout.view();
   const product = view.categories.flatMap((c) => c.products).find((p) => p.available && p.modifierGroups.every((g) => !g.required))!;
-  await till.service.addLine({ productId: product.productId, variantId: product.defaultVariantId, optionIds: [], quantity: 1 });
-  const outcome = await till.service.finalise({ method: 'cash' });
+  await till.checkout.addLine({ productId: product.productId, variantId: product.defaultVariantId, optionIds: [], quantity: 1 }, op);
+  const outcome = await till.checkout.finalise({ method: 'cash' }, op);
   if (outcome.status !== 'finalised' || outcome.order.sale === null) throw new Error(`not finalised: ${outcome.status}`);
   return outcome.order.sale;
 }
@@ -49,16 +62,16 @@ async function oneCashSale(till: TillInstance) {
 // ── Source scans (conditions 1, 3, 4, 7, 9) ─────────────────────────────────────────────────────────
 
 const SCANNED = (): string[] => [
-  join(ROOT, 'apps/till/server/boot.ts'), join(ROOT, 'apps/till/server/dev-key.ts'), ...walk(join(ROOT, 'src/checkout')),
+  join(ROOT, 'apps/till/server/boot.ts'), join(ROOT, 'apps/till/server/dev-key.ts'), join(ROOT, 'apps/till/server/dev-staff.ts'), ...walk(join(ROOT, 'src/checkout')),
 ];
-const UK5A_FILES = ['src/checkout/signer.ts', 'apps/till/server/boot.ts', 'apps/till/server/dev-key.ts'];
+const UK5A_FILES = ['src/checkout/signer.ts', 'apps/till/server/boot.ts', 'apps/till/server/dev-key.ts', 'apps/till/server/dev-staff.ts'];
 
 const FORBIDDEN_IDENT = /^(?:createDb|dataDir|DATABASE_URL|envPrivateKeyProvider|privateKeyEnvVar|firstAvailable|readFile\w*|readdir\w*|createReadStream|openSync)$/;
 const FORBIDDEN_SPEC = /^(?:(?:node:)?(?:fs|fs\/promises|http|https|http2|net|tls|dgram|process)|pg|pg\/.*)$|db\/postgres/;
 const FORBIDDEN_LITERAL = /DATABASE_URL|dataDir|POS_SIGNING_KEY|\bv?oces3?\b|\.(?:pem|key|p12|pfx|crt|cer)$/i;
 const LISTENER_IDENT = /^(?:listen|createServer|http|net)$/;
 /** The files allowed exactly one `process.env['NODE_ENV']` read each (D-437 (1)). */
-const NODE_ENV_READERS = new Set(['apps/till/server/boot.ts', 'apps/till/server/dev-key.ts']);
+const NODE_ENV_READERS = new Set(['apps/till/server/boot.ts', 'apps/till/server/dev-key.ts', 'apps/till/server/dev-staff.ts']); // U-A7b adds dev-staff.ts
 
 interface Finding { readonly file: string; readonly what: string }
 
@@ -178,21 +191,24 @@ describe('U-K5a · bootTill', () => {
     const before = dirs.map((d) => listing(d, d === tmpdir() ? 2 : 12));
     const handlesBefore = serverHandles();
 
-    const till = await bootTill();
+    const till = await bootTill(bootOpts());
     let certificatePem: string;
     try {
-      expect(till.devEmployee.empId).toBe('TEST-FIXTURE'); // D-405
-      expect(till.devEmployee.id).toMatch(/^[0-9a-f-]{36}$/); // D-438: the one synthetic dev employee
-      const emps = await till.db.query<{ id: string; emp_id: string; first_name: string; sur_name: string }>('SELECT id, emp_id, first_name, sur_name FROM employee');
-      expect(emps).toEqual([{ id: till.devEmployee.id, emp_id: 'TEST-FIXTURE', first_name: 'Test', sur_name: 'Medarbejder – dev' }]);
+      // U-A7b (D-867): three synthetic dev people replace the D-438 `TEST-FIXTURE` employee.
+      const emps = await till.db.query<{ emp_id: string; first_name: string; sur_name: string; role: string }>('SELECT emp_id, first_name, sur_name, role FROM employee ORDER BY emp_id');
+      expect(emps).toEqual([
+        { emp_id: 'DEV-MGR', first_name: 'Leder', sur_name: 'Dev', role: 'manager' },
+        { emp_id: 'DEV-S1', first_name: 'Anna', sur_name: 'Dev', role: 'staff' },
+        { emp_id: 'DEV-S2', first_name: 'Bo', sur_name: 'Dev', role: 'staff' },
+      ]);
       const sale = await oneCashSale(till);
-      expect(await till.service.receipt(sale.transactionId)).toBe(sale.receiptText);
+      expect(await till.checkout.receipt(sale.transactionId)).toBe(sale.receiptText);
 
       const [row] = await till.db.query<{ signature: string; signed_message: string; certificate_pem: string; key_version: string }>(
         `SELECT t.signature, t.signed_message, k.certificate_pem, k.key_version
            FROM journal_transaction t JOIN signing_key k ON k.id = t.signing_key_id WHERE t.id = $1`, [sale.transactionId]);
       expect(row?.key_version).toBe(TILL_KEY_VERSION);
-      expect(row!.signed_message).toContain('TEST-FIXTURE');
+      expect(row!.signed_message).toContain('DEV-S1');
       expect(verifyAgainstCertificate(row!.signed_message, row!.signature, row!.certificate_pem)).toBe(true);
       expect((await walkChain(till.db, till.ctx.companyId, till.ctx.cashRegisterId)).intact).toBe(true);
       // The one key row is the one this boot generated: no pre-existing row was used (condition 1).
@@ -228,7 +244,7 @@ describe('U-K5a · bootTill', () => {
 
   it('condition 3: bootTill ignores DATABASE_URL (set to an unreachable value) and still sells in memory', async () => {
     vi.stubEnv('DATABASE_URL', 'postgres://nobody:nothing@unreachable.invalid:1/none');
-    const till = await bootTill();
+    const till = await bootTill(bootOpts());
     try {
       const sale = await oneCashSale(till);
       expect(sale.nr).toBeDefined();
@@ -237,31 +253,15 @@ describe('U-K5a · bootTill', () => {
     }
   });
 
-  it('F-1: three concurrent calls on a cold boot share ONE dev sign-in: all succeed, exactly one staff.signed_in, no sign-out', async () => {
-    const till = await bootTill();
+  it('U-A7b: the sale is attributed to the operator who signed in through the real signIn; a call with no live operator is refused', async () => {
+    const till = await bootTill(bootOpts());
     try {
-      const view = await till.service.view();
-      const product = view.categories.flatMap((c) => c.products).find((p) => p.available && p.modifierGroups.every((g) => !g.required))!;
-      const req = { productId: product.productId, variantId: product.defaultVariantId, optionIds: [], quantity: 1 };
-      const results = await Promise.allSettled([till.service.addLine(req), till.service.addLine(req), till.service.addLine(req)]);
-      expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled', 'fulfilled']);
-      expect(till.service.current().lines).toHaveLength(3);
-      const events = await till.db.query<{ event_type: string }>("SELECT event_type FROM journal_event WHERE event_type LIKE 'staff.%'");
-      expect(events.map((e) => e.event_type)).toEqual(['staff.signed_in']);
-    } finally {
-      await till.close();
-    }
-  });
-
-  it('U-A7a: the dev boot signs the one dev employee in through the real signIn; the raw service refuses a call with no live operator', async () => {
-    const till = await bootTill();
-    try {
-      await oneCashSale(till);   // through the dev operator adapter
+      await oneCashSale(till);
       const [tx] = await till.db.query<{ emp_id: string }>('SELECT emp_id FROM journal_transaction');
-      expect(tx?.emp_id).toBe('TEST-FIXTURE');
+      expect(tx?.emp_id).toBe('DEV-S1');
       const events = await till.db.query<{ event_type: string; employee_id: string }>(
         "SELECT event_type, employee_id FROM journal_event WHERE event_type = 'staff.signed_in'");
-      expect(events).toEqual([{ event_type: 'staff.signed_in', employee_id: till.devEmployee.id }]);
+      expect(events).toEqual([{ event_type: 'staff.signed_in', employee_id: staffId(till, 'staff-1') }]);
       // A look-alike is not an operator: S-U2's "never default an employee" survives as NOT_SIGNED_IN.
       await expect(till.checkout.finalise({ method: 'cash' }, {} as never)).rejects.toMatchObject({ code: 'NOT_SIGNED_IN' });
     } finally {
@@ -269,23 +269,32 @@ describe('U-K5a · bootTill', () => {
     }
   });
 
-  it('D-438: the dev employee is reachable only from the dev boot (refused environments seed nothing; only boot.ts names it)', async () => {
-    vi.stubEnv('NODE_ENV', 'production');
-    await expect(bootTill()).rejects.toThrow(/development, test or unset/);
+  it('U-A7b: the D-438/D-691 dev operator is gone — no TEST-FIXTURE, no DevOperatorService, no per-boot random dev PIN anywhere in src/ or apps/till/server', () => {
+    const files = [...walk(join(ROOT, 'src')), ...walk(join(ROOT, 'apps/till/server'))];
+    const left = files.filter((f) => /TEST-FIXTURE|DevOperatorService|devOperatorService|DEV_EMPLOYEE_|devEmployee|randomInt/.test(readFileSync(f, 'utf8')));
+    expect(left.map(posix)).toEqual([]);
+  });
+
+  it('SA-5 (7): refused environments boot and seed nothing, including UNSET (stricter than the dev key)', async () => {
+    for (const value of ['production', undefined as unknown as string]) {
+      if (value === undefined) vi.stubEnv('NODE_ENV', undefined as unknown as string); else vi.stubEnv('NODE_ENV', value);
+      await expect(bootTill(bootOpts())).rejects.toThrow(/"development" or "test"/);
+    }
     vi.unstubAllEnvs();
-    const users = [...walk(join(ROOT, 'src')), ...walk(join(ROOT, 'apps'))].filter((f) => /Medarbejder – dev|DEV_EMPLOYEE_/.test(readFileSync(f, 'utf8')));
-    expect(users.map(posix)).toEqual(['apps/till/server/boot.ts']);
   });
 
   it.each(['production', 'Production', 'prod', ' production', 'staging', '', 'PRODUCTION '])(
     'NODE_ENV=%j is refused, by the boot and by the dev-key generator (allowlist, D-437 (2))', async (value) => {
       vi.stubEnv('NODE_ENV', value);
-      await expect(bootTill()).rejects.toThrow(/development, test or unset/);
+      await expect(bootTill(bootOpts())).rejects.toThrow(/"development" or "test"/);
       expect(() => generateTillDevKey(new Date())).toThrow(/development, test or unset/);
     });
 
   it('the allowlist: development, test (trimmed, any case) and unset are accepted; nothing else', () => {
     for (const ok of [undefined, 'development', 'test', ' Test ', 'DEVELOPMENT']) expect(isDevEnvironment(ok)).toBe(true);
+    // U-A7b: the staff seeding and the boot take exactly "development" or "test" (SA-5 (7)): unset and padded spellings are refused.
+    for (const ok of ['development', 'test']) expect(isSeedableEnvironment(ok)).toBe(true);
+    for (const no of [undefined, '', ' test', 'Test', 'production', 'DEVELOPMENT']) expect(isSeedableEnvironment(no)).toBe(false);
     for (const no of ['production', 'Production', 'prod', ' production', 'dev', 'testing', '']) expect(isDevEnvironment(no)).toBe(false);
     vi.stubEnv('NODE_ENV', ' Development ');
     expect(generateTillDevKey(new Date()).privateKeyPem).toMatch(/PRIVATE KEY/);
@@ -300,7 +309,7 @@ describe('U-K5a · bootTill', () => {
     }));
     try {
       const fresh = await import('../../apps/till/server/boot');
-      await expect(fresh.bootTill()).rejects.toThrow('keygen failed (planted)');
+      await expect(fresh.bootTill(bootOpts())).rejects.toThrow('keygen failed (planted)');
     } finally {
       vi.doUnmock('../../apps/till/server/dev-key');
       vi.resetModules();

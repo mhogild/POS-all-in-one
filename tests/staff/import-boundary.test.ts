@@ -179,7 +179,7 @@ describe('AC-9 the src/staff import boundary', () => {
     const appFiles = filesUnder('apps').filter((f) => !f.split(/[\\/]/).includes('node_modules'));
     expect(appFiles.length).toBeGreaterThan(0);
     expect(appFiles.filter((f) => !HOST_SIDE_BOOTS.has(rel(f))).flatMap((f) => reachesBootstrap(f, readFileSync(f, 'utf8')))).toEqual([]);
-    expect(appFiles.filter((f) => HOST_SIDE_BOOTS.has(rel(f))).length).toBeGreaterThanOrEqual(1); // on main only catalogue-admin/boot.ts exists; U-A7b restores .toBe(HOST_SIDE_BOOTS.size)
+    expect(appFiles.filter((f) => HOST_SIDE_BOOTS.has(rel(f))).length).toBe(HOST_SIDE_BOOTS.size);
     const barrel = join(REPO_ROOT, 'src/staff/index.ts');
     expect(reachesBootstrap(barrel, readFileSync(barrel, 'utf8'))).toEqual([]);
     // RED on planted sources
