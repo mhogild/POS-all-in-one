@@ -40,7 +40,7 @@ const dots = () => screen.getByTestId('pin-dots').getAttribute('aria-label');
 async function toPad(name = 'Anna D.') {
   await tapEl((await screen.findAllByTestId('staff-tile')).find((t) => t.textContent?.includes(name))!);
 }
-const fakeApi = () => createFakeTillApi(TEST_VIEW, { operator: 'Anna D.' });
+const fakeApi = () => createFakeTillApi(TEST_VIEW, { empId: 'EMP-ANNA' });
 
 beforeEach(() => dropToken());
 afterEach(() => {
@@ -112,6 +112,16 @@ describe('PinPad digit buffer', () => {
     expect(dots()).toBe('Ingen cifre indtastet');
     await digits('9'); // ignored while disabled
     expect(dots()).toBe('Ingen cifre indtastet');
+  });
+
+  it('Enter submits even when a pad key has focus after a click (it does not press that key)', async () => {
+    const { onSubmit } = mount();
+    await digits('4827');
+    const key = screen.getByTestId('pin-7');
+    key.focus();
+    await act(async () => void fireEvent.keyDown(key, { key: 'Enter' }));
+    expect(onSubmit).toHaveBeenCalledWith('4827');
+    expect(dots()).toBe('Ingen cifre indtastet'); // submitted, not a fifth digit
   });
 
   it('takes digits, Backspace, Enter and Escape from the keyboard', async () => {
@@ -262,13 +272,13 @@ describe('sign-in client', () => {
   });
 });
 
-describe('the fake receipt names the operator', () => {
-  it('Ekspedient is the signed-in displayName (default stays the old fixture label)', async () => {
-    const a = createFakeTillApi(TEST_VIEW, { operator: 'Anna D.' });
+describe('the fake receipt prints the empId', () => {
+  it('Ekspedient is the signed-in employee empId, as the real receipt prints it (default stays the old fixture label)', async () => {
+    const a = createFakeTillApi(TEST_VIEW, { empId: 'EMP-ANNA' });
     const p = TEST_VIEW.categories[0]!.products[0]!;
     await a.addLine({ productId: p.productId, variantId: p.variants[0]!.variantId, optionIds: [], quantity: 1 });
     const r = await a.finalise({ method: 'cash' });
     if (r.status !== 'finalised') throw new Error('declined');
-    expect(r.order.sale!.receiptText).toContain(`${'Ekspedient'.padEnd(12)}Anna D.`);
+    expect(r.order.sale!.receiptText).toContain(`${'Ekspedient'.padEnd(12)}EMP-ANNA`);
   });
 });

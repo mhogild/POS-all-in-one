@@ -6,6 +6,19 @@ import { expect, test, type Page } from '@playwright/test';
 import { BASE_URL } from '../playwright.config';
 import { apiGet, resetRegister, signInAs, STAFF, watch, type Who } from './support';
 
+/**
+ * `watch()` plus: a 401/423 anywhere but the sign-in route (or a path the test expects) is a problem. Chromium's console
+ * line for a refused fetch carries no URL, so the console filter below is paired with this response check (review N-2).
+ */
+function watchAuth(page: Page, allowed: string[] = []): string[] {
+  const problems = watch(page);
+  page.on('response', (r) => {
+    const path = new URL(r.url()).pathname;
+    if ((r.status() === 401 || r.status() === 423) && path !== '/api/session/sign-in' && !allowed.includes(path)) problems.push(`unexpected ${r.status()} on ${path}`);
+  });
+  return problems;
+}
+
 const tile = (page: Page, name: string) => page.getByTestId('tile').filter({ hasText: name }).first();
 /** A refused sign-in or call is a 4xx the browser logs as a console error; those are expected here, nothing else is. */
 const unexpected = (problems: string[]) => problems.filter((p) => !/status of (401|423)/.test(p));
@@ -36,7 +49,7 @@ async function leaks(page: Page, pin: string) {
 }
 
 test('tiles, wrong PIN, right PIN: the till shows the operator; nothing is stored (ACs 4, 5, 7)', async ({ page }) => {
-  const problems = watch(page);
+  const problems = watchAuth(page);
   await page.goto('/');
   await expect(page.getByTestId('staff-tile')).toHaveCount(3);
   await expect(page.getByTestId('tiles-screen')).not.toContainText(/manager|staff|role/i); // SA-5 (4): no role on the tile screen
@@ -73,7 +86,7 @@ test('tiles, wrong PIN, right PIN: the till shows the operator; nothing is store
 });
 
 test('the PIN pad works from the keyboard (digits, Backspace, Enter, Escape)', async ({ page }) => {
-  const problems = watch(page);
+  const problems = watchAuth(page);
   await page.goto('/');
   await pickTile(page, 'anna');
   await page.keyboard.press('Escape');
@@ -87,7 +100,7 @@ test('the PIN pad works from the keyboard (digits, Backspace, Enter, Escape)', a
 });
 
 test('AC 1/2: sell as the manager, switch mid-order to Anna: the order persists and her sale carries her identity', async ({ page }) => {
-  const problems = watch(page);
+  const problems = watchAuth(page);
   await page.goto('/');
   await resetRegister(page);
   await tile(page, 'Espresso').click();
@@ -124,7 +137,7 @@ test('AC 1/2: sell as the manager, switch mid-order to Anna: the order persists 
 });
 
 test('AC 3 / SA-6: idle -> the tile screen "Du er logget ud." with ZERO requests meanwhile; the order is still there', async ({ page }) => {
-  const problems = watch(page);
+  const problems = watchAuth(page);
   await page.goto('/');
   await resetRegister(page);
   await tile(page, 'Espresso').click();
@@ -142,7 +155,7 @@ test('AC 3 / SA-6: idle -> the tile screen "Du er logget ud." with ZERO requests
 });
 
 test('server 401 is the source of truth: another sign-in ends this session; the next tap shows the tiles and the order survives', async ({ page, request }) => {
-  const problems = watch(page);
+  const problems = watchAuth(page, ['/api/order/lines']);
   await page.goto('/');
   await resetRegister(page);
   await tile(page, 'Espresso').click();
@@ -160,7 +173,7 @@ test('server 401 is the source of truth: another sign-in ends this session; the 
 });
 
 test('Lås ends the session: the tiles show and the old bearer is refused', async ({ page }) => {
-  const problems = watch(page);
+  const problems = watchAuth(page, ['/api/order']);
   await page.goto('/');
   await resetRegister(page);
   await page.getByTestId('lock').click();
@@ -172,7 +185,7 @@ test('Lås ends the session: the tiles show and the old bearer is refused', asyn
 });
 
 test('AC 4: five wrong PINs -> "Låst til HH:MM", the pad is disabled even for the right PIN, and the tile says so', async ({ page }) => {
-  const problems = watch(page);
+  const problems = watchAuth(page);
   await page.goto('/');
   await pickTile(page, 'bo');
   for (let i = 0; i < 5; i++) {

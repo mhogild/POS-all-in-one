@@ -25,7 +25,7 @@ export interface FakeReceiptInput {
   at: Date;
   lines: readonly FinaliseLineInput[];
   legs: readonly TenderLeg[];
-  /** U-A7c: the signed-in operator's name (the fake's stand-in for the journalled employee). */
+  /** U-A7c: the journalled employee's empId, as the real receipt prints it (render.ts:1326). */
   clerk?: string;
 }
 

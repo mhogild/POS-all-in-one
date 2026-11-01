@@ -31,8 +31,8 @@ export interface FakeOptions {
   latencyMs?: number;
   seller?: { name: string; cvr: string };
   now?: () => Date;
-  /** U-A7c: the signed-in operator's displayName for the fake receipt's Ekspedient row. */
-  operator?: string;
+  /** U-A7c: the signed-in employee's empId for the fake receipt's Ekspedient row (the real receipt prints empId, render.ts:1326). */
+  empId?: string;
 }
 
 export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillApi {
@@ -93,7 +93,7 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
       totalIncl: due.toString(),
       cashRounding: rounding ? rounding.amountMinor.toString() : null,
       change: result.changeMinor === null ? null : result.changeMinor.toString(), // display only (D-403)
-      receiptText: renderFakeReceipt({ seller: opts.seller ?? SEED_SELLER, nr, at: (opts.now ?? (() => new Date()))(), lines: toFinaliseLines(lines), legs: result.legs, clerk: opts.operator }),
+      receiptText: renderFakeReceipt({ seller: opts.seller ?? SEED_SELLER, nr, at: (opts.now ?? (() => new Date()))(), lines: toFinaliseLines(lines), legs: result.legs, clerk: opts.empId }),
       replayed: false,
     };
     return { status: 'finalised', order: orderDto() };

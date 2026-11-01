@@ -62,7 +62,12 @@ export function PinPad({ name, disabled, busy, message, onSubmit, onCancel }: Pi
       if (/^[0-9]$/.test(e.key)) press(e.key);
       else if (e.key === 'Backspace') back();
       else if (e.key === 'Escape') cancel();
-      else if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) submit();
+      else if (e.key === 'Enter') {
+        // N-1: Enter submits from anywhere on the pad, even with a key focused after a click (it must not press that key).
+        // "Tilbage" keeps its own Enter.
+        if (e.target instanceof HTMLElement && e.target.dataset['testid'] === 'pin-cancel') return;
+        submit();
+      }
       else return;
       e.preventDefault();
     };
