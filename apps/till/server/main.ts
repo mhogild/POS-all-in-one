@@ -1,6 +1,6 @@
 /**
- * The till's DEV entry point — item 4, U-K5b (D-421 under S-1-A); PIN sign-in since item 5, U-A7b (D-867). NOT a production
- * entry point: it runs `bootTill()`'s in-memory dev boot with a throwaway key, and no production entry point may reuse
+ * The till's DEV entry point — item 4, U-K5b (D-421 under S-1-A); PIN sign-in since item 5, U-A7b (D-867).
+ * This is NOT a production entry point: it runs `bootTill()`'s in-memory dev boot with a throwaway key, and no production entry point may reuse
  * `bootTill`/`startTill` (D-437 (10)). Run from the repo root, after `npm run build` in apps/till/web:
  *
  *   NODE_ENV=development npx tsx apps/till/server/main.ts

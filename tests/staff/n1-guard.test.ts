@@ -338,11 +338,14 @@ describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction 
     expect(offenders).toEqual([]);
     const planted = join(REPO_ROOT, 'apps/till/server/planted.ts');
     expect(importsOfExceptionFiles(planted, "import { createAdminServer } from '../../catalogue-admin/server';")).toHaveLength(1);
-    expect(importsOfExceptionFiles(join(REPO_ROOT, 'tools/planted.ts'), "export * from '../apps/till/server/boot';")).toHaveLength(1);
-    expect(importsOfExceptionFiles(join(REPO_ROOT, 'apps/catalogue-admin/planted.ts'), "const m = await import('../till/server/boot');")).toHaveLength(1);
+    expect(importsOfExceptionFiles(join(REPO_ROOT, 'tools/planted.ts'), "export * from '../apps/till/server/auth';")).toHaveLength(1);
+    expect(importsOfExceptionFiles(join(REPO_ROOT, 'apps/catalogue-admin/planted.ts'), "const m = await import('../till/server/dev-staff');")).toHaveLength(1);
     expect(importsOfExceptionFiles(join(REPO_ROOT, 'tools/planted.ts'), "const b = require('../apps/catalogue-admin/boot');")).toHaveLength(1);
     expect(importsOfExceptionFiles(join(REPO_ROOT, 'tools/planted.ts'), "import b = require('../apps/catalogue-admin/server');")).toHaveLength(1);
     expect(importsOfExceptionFiles(join(REPO_ROOT, 'apps/catalogue-admin/planted.ts'), "import { bootAdmin } from './boot';")).toEqual([]);
+    // U-A7b: the till's own directory may import its exception files; the admin and tools may not
+    expect(importsOfExceptionFiles(join(REPO_ROOT, 'apps/till/server/planted.ts'), "import { createTillAuth } from './auth';")).toEqual([]);
+    expect(importsOfExceptionFiles(join(REPO_ROOT, 'apps/catalogue-admin/planted.ts'), "import { createTillAuth } from '../till/server/auth';")).toHaveLength(1);
   });
 
   it('the till exception files use their excepted names only as direct calls (they cannot hand them on to another apps/ module)', () => {
