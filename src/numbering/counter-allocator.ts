@@ -36,7 +36,7 @@
  * serialisation. Accepted at café volumes (a busy day is ~10³ transactions; RESEARCH §2). The port
  * is what lets Milestone 3 swap the strategy (U7 offline numbering, U19 open) without a migration.
  */
-import type { Db } from '../db/port';
+import type { Db, DbDriver } from '../db/port';
 import type { NumberAllocator } from './port';
 import { asConsecutiveNumber, type ConsecutiveNumber } from '../contract/types';
 
@@ -147,4 +147,42 @@ export function createCounterAllocator(): CounterNumberAllocator {
       return asConsecutiveNumber(String(allocated));
     },
   };
+}
+
+/**
+ * Thrown by `lockCompanyCounter` when it is handed a root driver instead of a transaction (D-757).
+ * Outside a transaction `FOR UPDATE` is released the moment the statement ends, so the "lock" would
+ * protect nothing and the caller would believe it did.
+ */
+export class LockOutsideTransactionError extends Error {
+  constructor() {
+    super(
+      'lockCompanyCounter needs a transaction handle: a root DbDriver would release the row lock at once',
+    );
+    this.name = 'LockOutsideTransactionError';
+  }
+}
+
+/**
+ * Take the company's counter row `FOR UPDATE` in the caller's transaction and change nothing (D-650).
+ *
+ * Item 7's drawer open/close and X/Z take this before they read state, so no finalisation or
+ * correction of the company can commit between the read and the append; they read `nr` AFTER the
+ * lock, under READ COMMITTED, and see every committed sale. The SQL is `allocate`'s, minus the
+ * increment: the same `SELECT … FOR UPDATE`, and the same lazy `INSERT … ON CONFLICT DO NOTHING`
+ * for a company that has never finalised. No value is returned, `next_value` is untouched, no
+ * transaction is opened (the lock lives and dies with the caller's), and no advisory lock is used.
+ *
+ * Refuses a root `DbDriver` (recognised by its `close`): see `LockOutsideTransactionError`.
+ */
+export async function lockCompanyCounter(tx: Db, companyId: string): Promise<void> {
+  if (typeof (tx as Partial<DbDriver>).close === 'function') throw new LockOutsideTransactionError();
+  let rows = await tx.query<CounterRow>(SELECT_FOR_UPDATE, [companyId]);
+  if (rows.length === 0) {
+    await tx.query(ENSURE_COUNTER_ROW, [companyId]);
+    rows = await tx.query<CounterRow>(SELECT_FOR_UPDATE, [companyId]);
+  }
+  if (rows.length === 0) {
+    throw new Error(`No consecutive_number_counter row for company ${companyId} after ensuring one`);
+  }
 }
