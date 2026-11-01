@@ -27,23 +27,35 @@ export async function deriveDrawerState(db: Db, q: RegisterQuery): Promise<Deriv
   const where = `company_id = $1 AND cash_register_id = $2 AND event_type = 'drawer.opened'`;
   const params = [q.companyId, q.cashRegisterId];
   // No numeric cast anywhere: a malformed sessionSeq must surface as drawer-state-inconsistent, not as a driver error (L-1).
-  const [bad] = await db.query<{ n: string }>(
-    `SELECT count(*)::text AS n FROM journal_event WHERE ${where} AND COALESCE(payload->>'sessionSeq', '') !~ '^[1-9][0-9]{0,14}$'`, params);
-  if (bad !== undefined && bad.n !== '0') throw new DrawerError('drawer-state-inconsistent', `${bad.n} drawer.opened event(s) with a malformed sessionSeq`);
-  const [dup] = await db.query<{ seq: string }>(
-    `SELECT payload->>'sessionSeq' AS seq FROM journal_event WHERE ${where} GROUP BY 1 HAVING count(*) > 1 LIMIT 1`, params);
-  if (dup !== undefined) throw new DrawerError('drawer-state-inconsistent', `more than one drawer.opened event has sessionSeq ${dup.seq}`);
-  const [top] = await db.query<OpenedRow>(
-    `SELECT event_id, employee_id, payload FROM journal_event WHERE ${where}
-      ORDER BY char_length(payload->>'sessionSeq') DESC, payload->>'sessionSeq' COLLATE "C" DESC LIMIT 1`, params);
+  // One pass answers the malformed-seq guard and question (a): how many opens are malformed, and whether any seq repeats (compared as
+  // text: equal numerals are equal seqs once the format check has passed). The repeated seq is named only on the failing path. The
+  // same pass picks the latest open by numeric seq (length, then text) for question (c), so only that one is strict-checked.
+  const [agg] = await db.query<{ bad: string; dups: string; top: OpenedRow | null }>(
+    `SELECT count(*) FILTER (WHERE COALESCE(payload->>'sessionSeq', '') !~ '^[1-9][0-9]{0,14}$')::text AS bad,
+            (count(*) - count(DISTINCT payload->>'sessionSeq'))::text AS dups,
+            (array_agg(jsonb_build_object('event_id', event_id, 'employee_id', employee_id, 'payload', payload)
+                       ORDER BY char_length(payload->>'sessionSeq') DESC, payload->>'sessionSeq' COLLATE "C" DESC))[1] AS top
+       FROM journal_event WHERE ${where}`, params);
+  if (agg !== undefined && agg.bad !== '0') throw new DrawerError('drawer-state-inconsistent', `${agg.bad} drawer.opened event(s) with a malformed sessionSeq`);
+  if (agg !== undefined && agg.dups !== '0') {
+    const [dup] = await db.query<{ seq: string }>(
+      `SELECT payload->>'sessionSeq' AS seq FROM journal_event WHERE ${where} GROUP BY 1 HAVING count(*) > 1 LIMIT 1`, params);
+    throw new DrawerError('drawer-state-inconsistent', `more than one drawer.opened event has sessionSeq ${dup?.seq ?? '?'}`);
+  }
+  const top = agg?.top ?? undefined;
   if (top === undefined) return { latest: null, open: false };
   if (!isDrawerOpenedV1(top.payload)) throw new DrawerError('drawer-state-inconsistent', `drawer.opened ${top.event_id} fails the v1 check`);
+  // Every unpaired open, not only the latest (D-932). `NOT IN (subquery)` plans as a hashed subplan, one pass over each side; the
+  // equivalent correlated `NOT EXISTS` planned as a nested loop (an unanalysed table) and cost O(n^2) jsonb extractions (86-96 ms at
+  // 365 sessions, D-854). A null sessionId on the open side is unpaired, as under NOT EXISTS; the null guard on the close side keeps
+  // `NOT IN` from going unknown.
   const unpaired = await db.query<{ session_id: string }>(
     `SELECT o.payload->>'sessionId' AS session_id FROM journal_event o
       WHERE o.company_id = $1 AND o.cash_register_id = $2 AND o.event_type = 'drawer.opened'
-        AND NOT EXISTS (SELECT 1 FROM journal_event c
-                         WHERE c.company_id = o.company_id AND c.cash_register_id = o.cash_register_id
-                           AND c.event_type = 'drawer.closed' AND c.payload->>'sessionId' = o.payload->>'sessionId')`,
+        AND (o.payload->>'sessionId' IS NULL
+             OR o.payload->>'sessionId' NOT IN (SELECT c.payload->>'sessionId' FROM journal_event c
+                                                 WHERE c.company_id = $1 AND c.cash_register_id = $2 AND c.event_type = 'drawer.closed'
+                                                   AND c.payload->>'sessionId' IS NOT NULL))`,
     params,
   );
   const latest: DrawerSessionRow = { openEventId: top.event_id, openedBy: top.employee_id, opened: top.payload };
