@@ -8407,3 +8407,5 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 **Date:** 2026-11-01 · **Phase:** build (U-D8c) · **Would once have been:** a plan question
 **Decided:** The PLAN's U-D8c text said the derivation "reads everything and strict-checks"; on the base it already used SQL aggregates, and the defect was one query. The PLAN's test file name `drawer-state-cost.test.ts` is `drawer-state-scan.test.ts` here (refusals buried under 50 sessions, plus the 365-session timing). U-D4's refusal cases (`drawer-open.test.ts`) already covered duplicate-low, older-unpaired and two-unpaired with few sessions and pass unchanged.
 **Because:** as built. **Reversal cost:** n/a. **Confidence:** high.
+
+> **Note on D-948 (2026-11-01, review of `09b81c4`):** the reviewer measured median 10.3–10.8 ms at machine load 3.7–5.9, consistent with the loaded-run figures above. Recorded, not asserted.
