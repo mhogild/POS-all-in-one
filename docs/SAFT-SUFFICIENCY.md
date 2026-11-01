@@ -454,6 +454,7 @@ Beyond AC-14's required scope. Covered because **J-19 (Z-report), J-20 (X-report
 | `correction.recorded` | — | ⚠️ **no `basicType` 13 code fits.** A correction is a *transaction*, not an event: its code is `11009` on `basicType` **11**. ⚠️ **Corrected 2026-09-30:** 11009 is **not stored** in 2b. `journal_transaction.saft_predefined_basic_id` (added by migration `0002` §4) is the column that will one day carry it, but U-4b and U-4d leave it **NULL** (O-20) — `transType` is a *pointer* at a `basics` row, and item 16 emits those rows. Until then the value is **derived**, not read: a row with `correction_kind` set (`full_cancellation` / `partial_refund`) is a correction. |
 | `sale.finalised` | **13012** | Sales receipt — *when* an event row is also written for the receipt |
 | `sale.started`, `sale.line_added`, `sale.discontinued` | **13999** | Øvrige hændelser — ✅ admitted since migration `0002` §5 |
+| `drawer.opened`, `drawer.closed` | **13999** | Øvrige hændelser — item 7 (D-630, D-840), `pendingAdvisor`, each on its own `basics` row; **not** 13005/13006, because a drawer *session* (float declared, count taken) is not a physical opening we can observe (S5-38). Journal-only: no `transID`, no `eventReport`. |
 | `system.clock_adjusted` | — | ⚠️ **no published code.** The `basicType` 13 domain has no clock/time-adjustment entry. § 64 nr. 9 requires the adjustment be journalled; SAF-T v1.5.3 offers only `13999`. Recorded, not invented. |
 
 > **Nothing in this table may be widened by inference.** `SAFT_PREDEFINED_BASIC_ID` in

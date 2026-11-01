@@ -6848,3 +6848,25 @@ It is written before the period closes (J-19).
 ## D-819 · U-D1: released docs lists left to R-2; only the ERD/CONTRACT draft touched
 **Decided:** the brief forbids editing released CONTRACT sections, so §4 "The fourteen event types" and `:341-343` keep their text; the draft section gains the names-to-types table. `docs/ERD.md` names `0012` (the field-contract test requires it) and its event-type column note. `docs/COMPLIANCE-MAP.md:37` and `docs/SAFT-SUFFICIENCY.md:456` (PLAN lists them) are left: they say "ten types" already (stale since `0010`) and the latter is lane saft's. Integrator: fix §4 and these at R-2. The PLAN's `field-contract.test.ts:512-536` pin needed no change (it checks a subset); `employee-credential.test.ts` needed a `slice(10, 14)` edit.
 **Confidence:** high.
+
+## D-840 · U-D1s: `drawer.opened` / `drawer.closed` map to `13999` on two distinct `basics` rows; the repo records no cash-drawer event code beyond the 13005/13006 candidates
+**Date:** 2026-11-01 · **Phase:** build (item 7, unit U-D1s, lane saft work done by the coder at the driver's assignment) · **Would once have been:** a human gate (S-5 adjacent mapping)
+**Decided:** `src/export/mapping-defaults.ts` gains `'drawer.opened'` and `'drawer.closed'`, both `predefinedBasicID: '13999'`, `pendingAdvisor`, with descriptions "Cash drawer session opened" / "Cash drawer session closed". The writer is generic: `assemble.ts` `event()` takes the `eventType` pointer from `journal_event.saft_event_type` (= the type name), looks up the mapping by that name and registers one type 13 `basics` row per pointer. So `basicID` is the type name (unique across types), `predefinedBasicID` holds `13999` on the `basics` row only, and `event/eventType` holds the name. No writer change was needed. 13999 is in neither `TRANS_ID_REQUIRED_EVENT_CODES` nor `EVENT_REPORT_REQUIRED_EVENT_CODES`, so a drawer event with no `transId` raises no gap. D-630's default stands; 13005/13006 stay candidates for the advisor.
+**Because:** The repo (CONTRACT §4.1, SAFT-SUFFICIENCY §5.2, D-630) records U10 as closed but names no authoritative statement that a drawer session open/close is the "open/close cash drawer" event; claiming a physical opening we cannot observe (S5-38) is a legal reading with liability.
+**Alternative not taken:** 13005/13006 now.
+**Reversal cost:** cheap (two mapping rows; events store the pointer, not the code).
+**Confidence:** medium.
+
+## D-841 · U-D1s proof is a dedicated end-to-end file, not a change to the shared signed-journal fixture
+**Date:** 2026-11-01 · **Phase:** build (item 7, unit U-D1s) · **Would once have been:** a coder call
+**Decided:** `tests/export/end-to-end-drawer-events.test.ts` builds the standard `buildSignedJournal` and appends one open/close pair through `append`, then asserts: XML (no gap), both pointers resolve to their own type 13 row, no `transID`/`eventReport`, `basicID` unique across all `basics`, XSD gate A valid, gate B (v1.0.9) on CI. `tests/export/contract.test.ts` gets the 13999 / not-in-the-required-sets pin; its 16/16 coverage test passes with the two keys.
+**Because:** Seven test files share `buildSignedJournal`; they pin event counts (`events: 6`, `events.length` 1 around the Z swap), so adding a pair there would touch files outside the unit for no extra proof.
+**Alternative not taken:** extending the shared fixture with an option.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-842 · U-D1s docs: `SAFT-SUFFICIENCY.md` gets a drawer row, `COMPLIANCE-MAP.md` J-01 says sixteen types
+**Date:** 2026-11-01 · **Phase:** build (item 7, unit U-D1s) · **Would once have been:** a coder call
+**Decided:** The two lines D-819 left. `docs/CONTRACT.md` §4 and `docs/ERD.md` are U-D1's and are not touched here.
+**Because:** Scope is exactly U-D1s.
+**Reversal cost:** cheap. **Confidence:** high.
