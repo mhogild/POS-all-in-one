@@ -5,7 +5,7 @@
  * and a `report.z_generated` STAND-IN row (only `zNumber` is read) until U-D7b writes real ones.
  * The concurrent double-open is `it.runIf(ON_PG)`: written, never run (PG17-unproven, D-224).
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asEventId } from '../../src/contract/types';
 import type { Db } from '../../src/db/port';
 import { DrawerError } from '../../src/drawer/errors';
@@ -69,10 +69,19 @@ async function closeSession(sessionId: string, floatMinor: string): Promise<void
   }, payload));
 }
 
+const credentials = new Map<string, string>();
+beforeAll(async () => {
+  pepper = createDevTestPepperPort({ keys: new Map([[1, Buffer.alloc(32, 0x3c)]]), currentVersion: 1, env: {} });
+  for (const [employeeId, role] of [[ID.anna, 'staff'], [ID.bo, 'manager']] as const) {
+    const made = await hashNewPin({ pin: PIN, confirmation: PIN, role, companyId: ID.company, employeeId }, pepper);
+    if (!made.ok) throw new Error('fixture PIN refused by policy');
+    credentials.set(employeeId, encodePinCredential(made.credential));
+  }
+});
+
 beforeEach(async () => {
   h = await freshTestDb();
   app = h.app;
-  pepper = createDevTestPepperPort({ keys: new Map([[1, Buffer.alloc(32, 0x3c)]]), currentVersion: 1, env: {} });
   registry = createOperatorSessionRegistryWithClock(() => T0);
   const o = h.owner;
   await o.query('INSERT INTO company (id, cvr, name) VALUES ($1, $2, $3)', [ID.company, '15150044', 'TEST-ONLY U-D4 ApS']);
@@ -82,11 +91,9 @@ beforeEach(async () => {
      VALUES ($1, $3, $4, 'R-1', 'SN-D4-1'), ($2, $3, $4, 'R-2', 'SN-D4-2')`, [ID.register, ID.register2, ID.company, ID.location]);
   await o.query(`INSERT INTO employee (id, company_id, emp_id, first_name, sur_name, role) VALUES
        ($1, $3, '4401', 'Test', 'Anna', 'staff'), ($2, $3, '4402', 'Test', 'Bo', 'manager')`, [ID.anna, ID.bo, ID.company]);
-  for (const [employeeId, role] of [[ID.anna, 'staff'], [ID.bo, 'manager']] as const) {
-    const made = await hashNewPin({ pin: PIN, confirmation: PIN, role, companyId: ID.company, employeeId }, pepper);
-    if (!made.ok) throw new Error('fixture PIN refused by policy');
+  for (const employeeId of [ID.anna, ID.bo]) {
     await o.query(`INSERT INTO employee_credential (employee_id, company_id, pin_credential, set_at, must_set) VALUES ($1, $2, $3, '2026-10-01T08:00:00Z', false)`,
-      [employeeId, ID.company, encodePinCredential(made.credential)]);
+      [employeeId, ID.company, credentials.get(employeeId)]);
   }
 });
 afterEach(async () => { await closeTestHandles(); });
@@ -237,6 +244,7 @@ describe('attribution and register (D-749)', () => {
     const fake = { companyId: ID.company, cashRegisterId: ID.register, employeeId: ID.bo, empId: '4402', role: 'manager' } as unknown as OperatorContext;
     await expect(service().openDrawer(fake, { floatMinor: 0n })).rejects.toMatchObject({ code: 'not-an-operator-context' });
     const anna = await signedIn(ID.anna);
+    await expect(service().openDrawer({ ...anna } as OperatorContext, { floatMinor: 0n })).rejects.toMatchObject({ code: 'not-an-operator-context' });
     await expect(service().openDrawer(anna, { floatMinor: 0n, employeeId: ID.bo } as never)).rejects.toMatchObject({ code: 'invalid-input' });
   });
 });
@@ -249,6 +257,7 @@ describe('cash amounts and denominations (AC-Z.23)', () => {
     ['25-øre denomination', 50n, [{ denominationMinor: 25, count: 1 }], 'invalid-denomination'],
     ['denomination repeated', 100n, [{ denominationMinor: 50, count: 1 }, { denominationMinor: 50, count: 1 }], 'invalid-denomination'],
     ['sum mismatch', 10000n, [{ denominationMinor: 5000, count: 1 }], 'denomination-sum-mismatch'],
+    ['explicit denominations: null', 0n, null, 'invalid-input'],
     ['negative count', 0n, [{ denominationMinor: 50, count: -1 }], 'invalid-input'],
     ['fractional count', 25n * 2n, [{ denominationMinor: 50, count: 1.5 }], 'invalid-input'],
     ['extra key on an entry', 50n, [{ denominationMinor: 50, count: 1, note: 'x' }], 'invalid-input'],
@@ -336,6 +345,43 @@ describe('state (AC-Z.22, AC-Z.24 shape) and isDrawerSessionOpen', () => {
     const before = await journalCount();
     await expect(service().openDrawer(anna, { floatMinor: 0n })).rejects.toMatchObject({ code: 'drawer-state-inconsistent' });
     expect(await journalCount()).toBe(before);
+  });
+
+  describe('drawer-state-inconsistent (D-827), each case on its own', () => {
+    const opened = (seq: number, sessionId = nextId()) => ({
+      schemaVersion: 1 as const, sessionId, sessionSeq: seq, periodZNumber: 1, cashRegisterId: ID.register, floatMinor: '0', denominations: null,
+      openedAfterNr: null, carriedInCashLegs: [], standardFloatMinor: null, floatDeviationMinor: null,
+    });
+    const put = async (seq: number, close: boolean): Promise<void> => {
+      const p = opened(seq);
+      await app.transaction((tx) => appendDrawerOpened(tx, {
+        eventId: asEventId(nextId()), companyId: ID.company, locationId: ID.location, cashRegisterId: ID.register, employeeId: ID.anna, occurredAt: T0,
+      }, p));
+      if (close) await closeSession(p.sessionId, '0');
+    };
+    const q = { companyId: ID.company, cashRegisterId: ID.register };
+    const expectRefused = async (): Promise<void> => {
+      const anna = await signedIn(ID.anna);
+      await expect(isDrawerSessionOpen(app, q)).rejects.toMatchObject({ code: 'drawer-state-inconsistent' });
+      await expect(service().state(anna)).rejects.toMatchObject({ code: 'drawer-state-inconsistent' });
+      const before = await journalCount();
+      await expect(service().openDrawer(anna, { floatMinor: 0n })).rejects.toMatchObject({ code: 'drawer-state-inconsistent' });
+      expect(await journalCount()).toBe(before);
+    };
+    it('a tie at the top (both closed, so nothing else is wrong)', async () => { await put(1, true); await put(2, true); await put(2, true); await expectRefused(); });
+    it('a duplicate further down (all closed)', async () => { await put(1, true); await put(1, true); await put(2, true); await expectRefused(); });
+    it('an unpaired older open while the latest is closed', async () => { await put(1, false); await put(2, true); await expectRefused(); });
+    it('a non-numeric sessionSeq is an inconsistency, not a driver error', async () => {
+      await h.owner.query(`INSERT INTO journal_event (event_id, company_id, location_id, cash_register_id, employee_id, event_type, occurred_at, payload, schema_version, saft_event_type)
+                           VALUES ($1, $2, $3, $4, $5, 'drawer.opened', $6, '{"sessionSeq":"abc"}'::jsonb, 1, 'drawer.opened')`,
+        [nextId(), ID.company, ID.location, ID.register, ID.anna, T0]);
+      await expectRefused();
+    });
+    it('ten sessions order numerically (seq 10 is the latest, not 9)', async () => {
+      const svc = service();
+      const anna = await signedIn(ID.anna);
+      for (let i = 1; i <= 10; i += 1) { const r = await svc.openDrawer(anna, { floatMinor: 0n }); expect(r.payload.sessionSeq).toBe(i); await closeSession(r.payload.sessionId, '0'); }
+    });
   });
 
   it('count and close are U-D5b: they throw "not implemented"', async () => {

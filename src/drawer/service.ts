@@ -71,9 +71,6 @@ export function createDrawerService(deps: DrawerDeps): DrawerService {
         const derived = await deriveDrawerState(tx, own);
         if (derived.open) throw new DrawerError('drawer-already-open', `register ${own.cashRegisterId} already has an open session`);
 
-        const [seqRow] = await tx.query<{ last: string | null }>(
-          `SELECT max((payload->>'sessionSeq')::bigint)::text AS last FROM journal_event
-            WHERE company_id = $1 AND cash_register_id = $2 AND event_type = 'drawer.opened'`, [own.companyId, own.cashRegisterId]);
         const [zRow] = await tx.query<{ last: string | null }>(
           `SELECT max((payload->>'zNumber')::bigint)::text AS last FROM journal_event
             WHERE company_id = $1 AND cash_register_id = $2 AND event_type = 'report.z_generated' AND payload->>'zNumber' IS NOT NULL`,
@@ -91,7 +88,7 @@ export function createDrawerService(deps: DrawerDeps): DrawerService {
         const payload: DrawerOpenedV1 = assertDrawerOpenedV1({
           schemaVersion: 1,
           sessionId: newId(),
-          sessionSeq: Number(BigInt(seqRow?.last ?? '0') + 1n),
+          sessionSeq: (derived.latest?.opened.sessionSeq ?? 0) + 1,
           periodZNumber: Number(BigInt(zRow?.last ?? '0') + 1n),    // first period (no Z yet): 1
           cashRegisterId: own.cashRegisterId,
           floatMinor: floatMinor.toString(),

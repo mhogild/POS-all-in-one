@@ -16,12 +16,12 @@ export function parseCashAmount(value: unknown, field: string): bigint {
 }
 
 /**
- * `undefined`/`null` -> `null` (a total-only entry). Otherwise a fresh, validated copy in the caller's order. Unknown keys,
+ * `undefined` -> `null` (a total-only entry; an explicit `null` is refused, N-3). Otherwise a fresh, validated copy in the caller's order. Unknown keys,
  * a denomination outside the list, a repeat, a bad count are refused; a breakdown that does not sum to `totalMinor` is
  * `denomination-sum-mismatch`.
  */
 export function parseDenominations(value: unknown, totalMinor: bigint, field: string): readonly DenominationCount[] | null {
-  if (value === undefined || value === null) return null;
+  if (value === undefined) return null;
   if (!Array.isArray(value)) throw new DrawerError('invalid-input', `${field} must be a list`);
   const seen = new Set<number>();
   let sum = 0n;

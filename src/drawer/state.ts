@@ -24,26 +24,27 @@ export interface DerivedDrawerState {
 interface OpenedRow { event_id: string; employee_id: string | null; payload: unknown }
 
 export async function deriveDrawerState(db: Db, q: RegisterQuery): Promise<DerivedDrawerState> {
-  const latestTwo = await db.query<OpenedRow>(
-    `SELECT event_id, employee_id, payload FROM journal_event
-      WHERE company_id = $1 AND cash_register_id = $2 AND event_type = 'drawer.opened'
-      ORDER BY (payload->>'sessionSeq')::bigint DESC, event_id DESC LIMIT 2`,
-    [q.companyId, q.cashRegisterId],
-  );
-  const top = latestTwo[0];
+  const where = `company_id = $1 AND cash_register_id = $2 AND event_type = 'drawer.opened'`;
+  const params = [q.companyId, q.cashRegisterId];
+  // No numeric cast anywhere: a malformed sessionSeq must surface as drawer-state-inconsistent, not as a driver error (L-1).
+  const [bad] = await db.query<{ n: string }>(
+    `SELECT count(*)::text AS n FROM journal_event WHERE ${where} AND COALESCE(payload->>'sessionSeq', '') !~ '^[1-9][0-9]{0,14}$'`, params);
+  if (bad !== undefined && bad.n !== '0') throw new DrawerError('drawer-state-inconsistent', `${bad.n} drawer.opened event(s) with a malformed sessionSeq`);
+  const [dup] = await db.query<{ seq: string }>(
+    `SELECT payload->>'sessionSeq' AS seq FROM journal_event WHERE ${where} GROUP BY 1 HAVING count(*) > 1 LIMIT 1`, params);
+  if (dup !== undefined) throw new DrawerError('drawer-state-inconsistent', `more than one drawer.opened event has sessionSeq ${dup.seq}`);
+  const [top] = await db.query<OpenedRow>(
+    `SELECT event_id, employee_id, payload FROM journal_event WHERE ${where}
+      ORDER BY char_length(payload->>'sessionSeq') DESC, payload->>'sessionSeq' COLLATE "C" DESC LIMIT 1`, params);
   if (top === undefined) return { latest: null, open: false };
   if (!isDrawerOpenedV1(top.payload)) throw new DrawerError('drawer-state-inconsistent', `drawer.opened ${top.event_id} fails the v1 check`);
-  const second = latestTwo[1];
-  if (second !== undefined && (second.payload as { sessionSeq?: unknown }).sessionSeq === top.payload.sessionSeq) {
-    throw new DrawerError('drawer-state-inconsistent', `two drawer.opened events share sessionSeq ${top.payload.sessionSeq}`);
-  }
   const unpaired = await db.query<{ session_id: string }>(
     `SELECT o.payload->>'sessionId' AS session_id FROM journal_event o
       WHERE o.company_id = $1 AND o.cash_register_id = $2 AND o.event_type = 'drawer.opened'
         AND NOT EXISTS (SELECT 1 FROM journal_event c
                          WHERE c.company_id = o.company_id AND c.cash_register_id = o.cash_register_id
                            AND c.event_type = 'drawer.closed' AND c.payload->>'sessionId' = o.payload->>'sessionId')`,
-    [q.companyId, q.cashRegisterId],
+    params,
   );
   const latest: DrawerSessionRow = { openEventId: top.event_id, openedBy: top.employee_id, opened: top.payload };
   if (unpaired.length === 0) return { latest, open: false };
