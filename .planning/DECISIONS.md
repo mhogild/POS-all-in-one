@@ -8065,3 +8065,22 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 **Date:** 2026-11-01 · **Phase:** build (U-D5) · **Would once have been:** nothing
 **Decided:** the counter is `bigint` (19 digits), so the 20-digit `nr` and the unknown `payment_type` are written in `tests/reports/expected-cash.test.ts` by `ALTER TABLE … DISABLE TRIGGER ALL`, an UPDATE, and `ENABLE TRIGGER ALL` on the test's own PGlite. Test-only; no production path does this, and `lint:append-only` is unaffected (checked).
 **Because:** rows with these values cannot be produced by the shipped writers. **Reversal cost:** none. **Confidence:** high.
+
+## D-916 · S-R2 follows PLAN-fix-3 (D-911): four core replay criteria, helper in the test file, extras labelled "beyond R-2"
+**Date:** 2026-11-01 · **Phase:** build (spike S-R2, coder) · **Would once have been:** a plan amendment
+**Decided:** `tests/reports/spike-r2-replay.test.ts` (one file, no `src/` change). Core tests C1–C4 = the D-911 pass list (nothing materialises and `TRANSACTION_BEARING_EVENT_TYPES` untouched; `deriveDrawerState` identical; Z numbers and every row byte-identical via `payload::text`; planted clock regression changes nothing). The replay helper `derive(rows)` is pure and sorts by payload numbers (`sessionSeq`, `zNumber`, `xNumber`), never by clock; event_id is only a tie-break. The fixture day has no sale (synthetic `throughNr`): a sale would materialise, which is not what the claim is about. "Recomputed figures equal frozen payload" is not tested (U-D9). The fresh-store tests use `storeLike` (a second PGlite) and are therefore not `runIf(ON_PG)`: on PG a second store would reset the shared database.
+**Because:** D-911; the helper must work whichever order a stream arrives in, because `readEventsForReplay` orders by `occurred_at, event_id`, which is what a clock regression perturbs.
+**Alternative not taken:** ordering the helper's input by event_id and trusting it (UUIDv7 is monotone per process only).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-917 · Helper findings: names and the checks U-D4's `deriveDrawerState` does not make
+**Date:** 2026-11-01 · **Phase:** build (spike S-R2) · **Would once have been:** a design question
+**Decided:** The spike's finding codes (U-D9 may rename): `duplicate-session-seq`, `session-seq-gap`, `duplicate-session-id`, `close-without-open`, `duplicate-close`, `unpaired-open-not-latest`, `period-z-regression`, `period-z-missing`, `z-over-open-session`, `z-number-gap`, `duplicate-z-number`, `z-chain-break`, `z-sessions-mismatch`, `x-number-gap`, `duplicate-x-number`, `x-session-mismatch`, `x-in-session-mismatch`, `variance-arithmetic`, `payload-invalid`. `deriveDrawerState` already refuses duplicate seq and unpaired-not-latest (both tested to agree); it does NOT see an orphan `drawer.closed` or a `sessionSeq` gap (tested): replay-level checks only.
+**Because:** AC-Z.22 state reads opens only. **Alternative not taken:** widening `deriveDrawerState` (a U-D4 change, outside a spike).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-918 · Negative `expectedMinor` is refused by main's strict close check; the spike pins the refusal and the verbatim replay, not the arithmetic on a valid row
+**Date:** 2026-11-01 · **Phase:** build (spike S-R2) · **Would once have been:** a contract question
+**Decided:** On main (contract 1.28.0) `drawer.closed.expectedMinor` is `minorText`, so `appendDrawerClosed` refuses `-2500` and the helper reports a raw row carrying it as `payload-invalid`. The test writes such a row through `append` (no check; no trigger touched), shows it replays byte-identical, and pins today's refusal; it flips when U-D5b lands D-879. D-878/D-879 are not in `DECISIONS.md` on `main` yet.
+**Because:** the spike cannot make the strict check signed (no `src/` change). **Alternative not taken:** weakening the helper's check.
+**Reversal cost:** cheap. **Confidence:** medium.
