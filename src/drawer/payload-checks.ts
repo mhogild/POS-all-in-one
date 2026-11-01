@@ -88,7 +88,7 @@ function attemptProblem(v: unknown, f: string): Reason {
   if (r === undefined) return bad ?? `${f} is malformed`;
   const p = firstProblem(
     minorText(r['countedMinor'], `${f}.countedMinor`), denominationsOrNull(r['denominations'], `${f}.denominations`),
-    minorText(r['expectedMinor'], `${f}.expectedMinor`), signedMinorText(r['varianceMinor'], `${f}.varianceMinor`),
+    signedMinorText(r['expectedMinor'], `${f}.expectedMinor`), signedMinorText(r['varianceMinor'], `${f}.varianceMinor`),
     nullable(r['throughNr'], `${f}.throughNr`, nrText), nonEmptyText(r['submittedBy'], `${f}.submittedBy`),
   );
   if (p !== null) return p;
@@ -106,7 +106,7 @@ export function drawerClosedV1Problem(v: unknown): Reason {
     r['schemaVersion'] === 1 ? null : 'schemaVersion must be 1',
     uuidText(r['sessionId'], 'sessionId'), nonEmptyText(r['cashRegisterId'], 'cashRegisterId'), minorText(r['floatMinor'], 'floatMinor'),
     minorText(r['countedMinor'], 'countedMinor'), denominationsOrNull(r['denominations'], 'denominations'),
-    minorText(r['expectedMinor'], 'expectedMinor'), signedMinorText(r['varianceMinor'], 'varianceMinor'),
+    signedMinorText(r['expectedMinor'], 'expectedMinor'), signedMinorText(r['varianceMinor'], 'varianceMinor'),
     r['reasonCode'] === null || (VARIANCE_REASON_CODES as readonly unknown[]).includes(r['reasonCode']) ? null : 'reasonCode must be null or a closed-list code',
     nullable(r['closedThroughNr'], 'closedThroughNr', nrText),
     arrayOf(r['countAttempts'], 'countAttempts', attemptProblem, 1),         // >= 1, no upper bound (D-748)
