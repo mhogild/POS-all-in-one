@@ -12,8 +12,8 @@
  *     fed from a pointer-valued payload field, never a code. No `1xxxx` literal is allowed in `src/reports/**`
  *     or `src/drawer/**` (AST scan, shown RED on planted sources); `basicID` pointer keys in the defaults are
  *     unique across types and none is a code.
- *  4. docs/CONTRACT.md's "Source of each SAF-T `eventReport` element" paragraph names every payload-sourced row.
- *     Rows the paragraph does not name are PENDING (`it.todo`), not green.
+ *  4. docs/CONTRACT.md's "Source of each SAF-T `eventReport` element" table (contract 1.28.0) has exactly one row per
+ *     mandatory element, and each row names this map's source (payload fields, gap, master data or event).
  *  5. The writer (`src/export`) emits NO `eventReport` today (gap ITEM-7). Writing each element is pending.
  *
  * Reads the writer's code and the CONTRACT as text; generates no XML, touches no database.
@@ -78,8 +78,6 @@ type Source =
 interface Row {
   readonly el: string;
   readonly src: Source;
-  /** Text the CONTRACT paragraph must contain for this row, or null = the paragraph does not name it (pending). */
-  readonly contract: readonly string[] | null;
 }
 
 const pl = (fields: string[], probe: (z: ZReportV1, x: XReportV1) => unknown, gap?: string): Source =>
@@ -88,41 +86,41 @@ const zero = (field: string, probe: (z: ZReportV1) => unknown): Source => ({ kin
 
 /** SPEC §8, one row per XSD-mandatory child of `eventReport`. Probes are compile-time pins of the field paths. */
 export const SOURCE_MAP: readonly Row[] = [
-  { el: 'reportID', src: pl(['zNumber', 'periodZNumber', 'xNumber'], (z, x) => [z.zNumber, x.periodZNumber, x.xNumber]), contract: ['reportID', 'zNumber', 'xNumber'] },
-  { el: 'reportType', src: { kind: 'event', from: 'event type report.z_generated / report.x_generated -> "Z report" / "X report" (XSD enumeration)' }, contract: null },
-  { el: 'companyIdent', src: { kind: 'master', from: 'company master data (0006)' }, contract: null },
-  { el: 'companyName', src: { kind: 'master', from: 'company master data (0006)' }, contract: null },
-  { el: 'reportDate', src: { kind: 'event', from: 'event occurred_at, Europe/Copenhagen (R-C)' }, contract: null },
-  { el: 'reportTime', src: { kind: 'event', from: 'event occurred_at, Europe/Copenhagen (R-C)' }, contract: null },
-  { el: 'registerID', src: pl(['cashRegisterId'], (z) => z.cashRegisterId), contract: ['registerID', 'cashRegisterId'] },
-  { el: 'reportTotalCashSales', src: pl(['totals[].sales.inclMinor'], (z) => z.totals[0]?.sales.inclMinor), contract: ['reportTotalCashSales', 'totals[].sales.inclMinor'] },
-  { el: 'reportArtGroups', src: pl(['artGroups[]'], (z) => z.artGroups[0]?.artGroupId, 'G-Z5, G-Z7'), contract: ['reportArtGroups', 'artGroups[]'] },
-  { el: 'reportPayments', src: pl(['tenders[]'], (z) => z.tenders[0]?.paymentType, 'G-Z7'), contract: ['reportPayments', 'tenders[]'] },
-  { el: 'reportEmpPayments', src: pl(['empPayments[]'], (z) => z.empPayments[0]?.paymentType, 'G-Z7'), contract: ['reportEmpPayments', 'empPayments[]'] },
-  { el: 'reportCashSalesVat', src: pl(['vatRates[]'], (z) => z.vatRates[0]?.vatCode, 'G-Z7'), contract: ['reportCashSalesVat', 'vatRates[]'] },
-  { el: 'reportOpeningChangeFloat', src: pl(['openingFloatMinor'], (z) => z.openingFloatMinor, 'G-Z8'), contract: ['reportOpeningChangeFloat', 'openingFloatMinor'] },
-  { el: 'reportReceiptNum', src: pl(['totals[].sales.count'], (z) => z.totals[0]?.sales.count), contract: ['reportReceiptNum', 'totals[].sales.count'] },
-  { el: 'reportOpenCashBoxNum', src: pl(['openCashBoxCount'], (z) => z.openCashBoxCount, 'G-Z6'), contract: ['reportOpenCashBoxNum', 'openCashBoxCount'] },
-  { el: 'reportReceiptCopyNum', src: { kind: 'gap', gap: 'G-Z4', why: 'reprints are not journalled (D-634)' }, contract: null },
-  { el: 'reportReceiptCopyAmnt', src: { kind: 'gap', gap: 'G-Z4', why: 'reprints are not journalled (D-634)' }, contract: null },
-  { el: 'reportReceiptProformaNum', src: zero('zeroByAbsence.receiptProformaCount', (z) => z.zeroByAbsence.receiptProformaCount), contract: ['reportReceiptProforma', 'zeroByAbsence'] },
-  { el: 'reportReceiptProformaAmnt', src: zero('zeroByAbsence.receiptProformaAmountMinor', (z) => z.zeroByAbsence.receiptProformaAmountMinor), contract: ['reportReceiptProforma', 'zeroByAbsence'] },
-  { el: 'reportReturnNum', src: pl(['totals[].returns.count'], (z) => z.totals[0]?.returns.count), contract: ['reportReturnNum/Amnt', 'totals[].returns'] },
-  { el: 'reportReturnAmnt', src: pl(['totals[].returns.inclMinor'], (z) => z.totals[0]?.returns.inclMinor), contract: ['reportReturnNum/Amnt', 'totals[].returns'] },
-  { el: 'reportDiscountNum', src: zero('zeroByAbsence.discountCount', (z) => z.zeroByAbsence.discountCount), contract: ['reportDiscount', 'zeroByAbsence'] },
-  { el: 'reportDiscountAmnt', src: zero('zeroByAbsence.discountAmountMinor', (z) => z.zeroByAbsence.discountAmountMinor), contract: ['reportDiscount', 'zeroByAbsence'] },
-  { el: 'reportVoidTransNum', src: pl(['voided[]'], (z) => z.voided[0]?.count), contract: ['reportVoidTransNum/Amnt', 'voided[]'] },
-  { el: 'reportVoidTransAmnt', src: pl(['voided[]'], (z) => z.voided[0]?.netInclMinor), contract: ['reportVoidTransNum/Amnt', 'voided[]'] },
-  { el: 'reportCorrLines', src: { kind: 'gap', gap: 'G-Z1', why: 'line changes before finalisation are not journalled (D-406); item 6' }, contract: null },
-  { el: 'reportPriceInquiries', src: { kind: 'gap', gap: 'G-Z2', why: 'price look-ups are not journalled; no feature' }, contract: null },
-  { el: 'reportOtherCorrs', src: { kind: 'gap', gap: 'G-Z3', why: 'no such concept' }, contract: null },
-  { el: 'reportReceiptDeliveryNum', src: zero('zeroByAbsence.receiptDeliveryCount', (z) => z.zeroByAbsence.receiptDeliveryCount), contract: ['reportReceiptDelivery', 'zeroByAbsence'] },
-  { el: 'reportReceiptDeliveryAmnt', src: zero('zeroByAbsence.receiptDeliveryAmountMinor', (z) => z.zeroByAbsence.receiptDeliveryAmountMinor), contract: ['reportReceiptDelivery', 'zeroByAbsence'] },
-  { el: 'reportTrainingNum', src: pl(['training[]'], (z) => z.training[0]?.count), contract: ['reportTrainingNum/Amnt', 'training[]'] },
-  { el: 'reportTrainingAmnt', src: pl(['training[]'], (z) => z.training[0]?.netInclMinor), contract: ['reportTrainingNum/Amnt', 'training[]'] },
-  { el: 'reportGrandTotalSales', src: pl(['grandTotals[].salesInclMinor'], (z) => z.grandTotals[0]?.salesInclMinor), contract: ['reportGrandTotal', 'grandTotals[]'] },
-  { el: 'reportGrandTotalReturn', src: pl(['grandTotals[].returnsInclMinor'], (z) => z.grandTotals[0]?.returnsInclMinor), contract: ['reportGrandTotal', 'grandTotals[]'] },
-  { el: 'reportGrandTotalSalesNet', src: pl(['grandTotals[].netInclMinor'], (z) => z.grandTotals[0]?.netInclMinor), contract: ['reportGrandTotal', 'grandTotals[]'] },
+  { el: 'reportID', src: pl(['zNumber', 'periodZNumber', 'xNumber'], (z, x) => [z.zNumber, x.periodZNumber, x.xNumber]) },
+  { el: 'reportType', src: { kind: 'event', from: 'event type report.z_generated / report.x_generated -> "Z report" / "X report" (XSD enumeration)' } },
+  { el: 'companyIdent', src: { kind: 'master', from: 'company master data (0006)' } },
+  { el: 'companyName', src: { kind: 'master', from: 'company master data (0006)' } },
+  { el: 'reportDate', src: { kind: 'event', from: 'event occurred_at, Europe/Copenhagen (R-C)' } },
+  { el: 'reportTime', src: { kind: 'event', from: 'event occurred_at, Europe/Copenhagen (R-C)' } },
+  { el: 'registerID', src: pl(['cashRegisterId'], (z) => z.cashRegisterId) },
+  { el: 'reportTotalCashSales', src: pl(['totals[].sales.inclMinor'], (z) => z.totals[0]?.sales.inclMinor) },
+  { el: 'reportArtGroups', src: pl(['artGroups[]'], (z) => z.artGroups[0]?.artGroupId, 'G-Z5, G-Z7') },
+  { el: 'reportPayments', src: pl(['tenders[]'], (z) => z.tenders[0]?.paymentType, 'G-Z7') },
+  { el: 'reportEmpPayments', src: pl(['empPayments[]'], (z) => z.empPayments[0]?.paymentType, 'G-Z7') },
+  { el: 'reportCashSalesVat', src: pl(['vatRates[]'], (z) => z.vatRates[0]?.vatCode, 'G-Z7') },
+  { el: 'reportOpeningChangeFloat', src: pl(['openingFloatMinor'], (z) => z.openingFloatMinor, 'G-Z8') },
+  { el: 'reportReceiptNum', src: pl(['totals[].sales.count'], (z) => z.totals[0]?.sales.count) },
+  { el: 'reportOpenCashBoxNum', src: pl(['openCashBoxCount'], (z) => z.openCashBoxCount, 'G-Z6') },
+  { el: 'reportReceiptCopyNum', src: { kind: 'gap', gap: 'G-Z4', why: 'reprints are not journalled (D-634)' } },
+  { el: 'reportReceiptCopyAmnt', src: { kind: 'gap', gap: 'G-Z4', why: 'reprints are not journalled (D-634)' } },
+  { el: 'reportReceiptProformaNum', src: zero('zeroByAbsence.receiptProformaCount', (z) => z.zeroByAbsence.receiptProformaCount) },
+  { el: 'reportReceiptProformaAmnt', src: zero('zeroByAbsence.receiptProformaAmountMinor', (z) => z.zeroByAbsence.receiptProformaAmountMinor) },
+  { el: 'reportReturnNum', src: pl(['totals[].returns.count'], (z) => z.totals[0]?.returns.count) },
+  { el: 'reportReturnAmnt', src: pl(['totals[].returns.inclMinor'], (z) => z.totals[0]?.returns.inclMinor) },
+  { el: 'reportDiscountNum', src: zero('zeroByAbsence.discountCount', (z) => z.zeroByAbsence.discountCount) },
+  { el: 'reportDiscountAmnt', src: zero('zeroByAbsence.discountAmountMinor', (z) => z.zeroByAbsence.discountAmountMinor) },
+  { el: 'reportVoidTransNum', src: pl(['voided[]'], (z) => z.voided[0]?.count) },
+  { el: 'reportVoidTransAmnt', src: pl(['voided[]'], (z) => z.voided[0]?.netInclMinor) },
+  { el: 'reportCorrLines', src: { kind: 'gap', gap: 'G-Z1', why: 'line changes before finalisation are not journalled (D-406); item 6' } },
+  { el: 'reportPriceInquiries', src: { kind: 'gap', gap: 'G-Z2', why: 'price look-ups are not journalled; no feature' } },
+  { el: 'reportOtherCorrs', src: { kind: 'gap', gap: 'G-Z3', why: 'no such concept' } },
+  { el: 'reportReceiptDeliveryNum', src: zero('zeroByAbsence.receiptDeliveryCount', (z) => z.zeroByAbsence.receiptDeliveryCount) },
+  { el: 'reportReceiptDeliveryAmnt', src: zero('zeroByAbsence.receiptDeliveryAmountMinor', (z) => z.zeroByAbsence.receiptDeliveryAmountMinor) },
+  { el: 'reportTrainingNum', src: pl(['training[]'], (z) => z.training[0]?.count) },
+  { el: 'reportTrainingAmnt', src: pl(['training[]'], (z) => z.training[0]?.netInclMinor) },
+  { el: 'reportGrandTotalSales', src: pl(['grandTotals[].salesInclMinor'], (z) => z.grandTotals[0]?.salesInclMinor) },
+  { el: 'reportGrandTotalReturn', src: pl(['grandTotals[].returnsInclMinor'], (z) => z.grandTotals[0]?.returnsInclMinor) },
+  { el: 'reportGrandTotalSalesNet', src: pl(['grandTotals[].netInclMinor'], (z) => z.grandTotals[0]?.netInclMinor) },
 ];
 
 /** XSD leaves that carry a pointer, with the container they sit in and the payload field that feeds them. */
@@ -177,12 +175,33 @@ const declaredKeys = ((): Set<string> => {
   const src = read('src/reports/period-types.ts');
   return new Set([...src.matchAll(/readonly (\w+)\??:/g)].map((m) => m[1] as string));
 })();
-const contractParagraph = ((): string => {
+/** The CONTRACT §7.17 source table: element -> the rest of its row (source and gap cells). */
+const contractTable = ((): Map<string, string> => {
   const c = read('docs/CONTRACT.md');
   const i = c.indexOf('**Source of each SAF-T `eventReport` element**');
-  if (i < 0) throw new Error('CONTRACT paragraph "Source of each SAF-T eventReport element" not found');
-  return c.slice(i, c.indexOf('\n\n', i));
+  if (i < 0) throw new Error('CONTRACT section "Source of each SAF-T eventReport element" not found');
+  const section = c.slice(i, c.indexOf('\n\n**', i));
+  const rows = new Map<string, string>();
+  for (const m of section.matchAll(/^\| `(\w+)` \|(.*)\|$/gm)) {
+    if (rows.has(m[1] as string)) throw new Error(`CONTRACT table lists ${m[1]} twice`);
+    rows.set(m[1] as string, m[2] as string);
+  }
+  return rows;
 })();
+/** Rows whose payload field is shared by a Num and an Amnt element: the cell must also say which figure it is. */
+const NUM_AMNT: Readonly<Record<string, string>> = {
+  reportVoidTransNum: '(count)', reportVoidTransAmnt: 'net incl. VAT', reportTrainingNum: '(count)', reportTrainingAmnt: 'net incl. VAT',
+};
+/** What a row's cells must name: the payload fields and any gap, or the master-data / event source. */
+const tableTokens = (r: Row): readonly string[] => {
+  switch (r.src.kind) {
+    case 'payload': return [...r.src.fields, ...(r.src.gap?.split(', ') ?? []), ...(NUM_AMNT[r.el] === undefined ? [] : [NUM_AMNT[r.el] as string])];
+    case 'zeroByAbsence': return r.src.fields;
+    case 'gap': return [r.src.gap];
+    case 'master': return ['company master data'];
+    case 'event': return r.el === 'reportType' ? ['report.z_generated', 'report.x_generated'] : ['occurred_at', 'Europe/Copenhagen'];
+  }
+};
 
 // ------------------------------------------------------------------------------------------------ tests
 describe('AC-Z.45 — XSD mandatory elements vs the source map', () => {
@@ -273,16 +292,19 @@ describe('AC-Z.45 — pointers, not codes', () => {
   });
 });
 
-describe('AC-Z.45 — docs/CONTRACT.md names the payload-sourced rows', () => {
+describe('AC-Z.45 — docs/CONTRACT.md holds the same map, one table row per mandatory element', () => {
+  it('the table lists exactly the 35 mandatory elements, each once (none missing, none invented)', () => {
+    expect(contractTable.size).toBe(35);
+    expect([...contractTable.keys()]).toEqual(mandatoryChildren); // XSD order, as the CONTRACT says
+    expect(diffRows(mandatoryChildren, [...contractTable.keys()].map((el) => ({ el })))).toEqual({ missing: [], extra: [], duplicate: [] });
+  });
   for (const r of SOURCE_MAP) {
-    if (r.contract === null) {
-      it.todo(`${r.el}: CONTRACT row missing (AC-Z.45 wants a row per mandatory element; "docs/CONTRACT.md table fixes only", PLAN U-D10 — a docs edit, outside this test-only commit)`);
-    } else {
-      const tokens = r.contract;
-      it(`${r.el}: the CONTRACT paragraph names ${tokens.join(' + ')}`, () => {
-        for (const t of tokens) expect(contractParagraph, t).toContain(t);
-      });
-    }
+    const tokens = tableTokens(r);
+    it(`${r.el}: the CONTRACT row names ${tokens.join(' + ')}`, () => {
+      const row = contractTable.get(r.el);
+      expect(row, r.el).toBeDefined();
+      for (const t of tokens) expect(row, t).toContain(t);
+    });
   }
 });
 

@@ -50,14 +50,14 @@ PM applies** (P-1…P-12), after this fix pass. Until the PM has applied it, §2
 - **Standard float (D-720), `xReportsInSession[]` (D-719), AC-Z.54 (D-722):** in unit 0 as written, except P-7's
   placement and P-2's ordering.
 - **D-731, the banked subset C\*:** both leg terms of expected cash use C\* = this open's `carriedInCashLegs[]` ∩ the
-  register's previous `drawer.closed.heldCashLegs[]`. U-D5 implements it, and falsifiers (3), (4) and (5) are U-D5's
+  register's previous `drawer.closed.heldCashLegs[]`. U-D5a implements it, and falsifiers (3), (4) and (5) are U-D5a's
   tests. **This PLAN's former A-8 and D-708 are withdrawn** (D-746).
 - **AC-Z.46 / AC-Z.47 variants: NOT decided here.** Item 7 builds **V1** (D-631). The V2 switch is item 6's U-T12
   (its D-648). The grant (A/B/C) is the human's answer to 7-B (ask id 24, `f47919b` D-732). Under B or C no payload
   field is needed (the `authority.approved` event's `forEventId` links to the close or Z).
-- **"Re-check at PLAN" (`f47919b` §10.2, D-735):** done. §2.1 figures → U-D9; AC-Z.20 → U-D4; AC-Z.24/28 → U-D5 and
+- **"Re-check at PLAN" (`f47919b` §10.2, D-735):** done. §2.1 figures → U-D9; AC-Z.20 → U-D4; AC-Z.24/28 → U-D5b and
   P-1/P-11; AC-Z.31 → U-D8 and P-3; AC-Z.37/39 → U-D7a1/U-D7b and P-2; AC-Z.46 read → U-D6; AC-Z.46-V2 formula and
-  falsifiers (4)/(5) → U-D5 (pure) and item 6's U-T12 (end to end); AC-Z.51 → U-D13; AC-Z.54 → U-D8 and U-D11. AC-Z.33's
+  falsifiers (4)/(5) → U-D5a (pure) and item 6's U-T12 (end to end); AC-Z.51 → U-D13; AC-Z.54 → U-D8 and U-D11. AC-Z.33's
   open point is settled by P-5 (D-747).
 
 ### 2.2 Amendments the PM applies to `SPEC.md` (P-1…P-12)
@@ -169,7 +169,7 @@ pure), `src/drawer/open-orders-interim.ts` (new: signature only, throws `not imp
 (new: factory and method signatures that throw), `src/reports/period-types.ts` (new, pure), `src/reports/day-end.ts`
 (new: signatures that throw), `docs/CONTRACT.md` (new section **§7.x Day-end events, UNNUMBERED PENDING R-2**: the four
 payload v1 schemas, SPEC §8's source table updated for P-1/P-2, the `requireDrawerSession`/`standardFloatMinor` host
-options, the D-653 limit, P-4's statement), `tests/drawer/contract.typecheck.ts` (type-level: item 6's
+options, the D-653 limit, P-4's statement), ~~`tests/drawer/contract.typecheck.ts`~~ *(2026-11-01, PLAN-fix-2 review F-4: struck, see D-855)* (type-level: item 6's
 `OpenOrdersRead` shape assigns to `OpenOrdersView`, written against a local copy until item 6's U-T0 lands).
 *(Integrator note 2026-11-01, merge-queue row 43: the section landed as **CONTRACT §7.17**, contract 1.25.0.)*
 **Not owned:** `EVENT_TYPES`, migrations, `src/checkout/*` (U-D1, U-D8).
@@ -235,7 +235,7 @@ export type SerialRunner = <T>(fn: () => Promise<T>) => Promise<T>;   // NOT re-
 // ── src/drawer/open-orders-interim.ts ── body in U-D6
 export function listOpenOrders(db: Db, q: RegisterQuery): Promise<OpenOrdersView>;   // item 4 interim (D-652); writes nothing
 
-// ── src/drawer/service.ts ── bodies in U-D4 / U-D5
+// ── src/drawer/service.ts ── bodies in U-D4 / U-D5b
 export type DrawerErrorCode = 'invalid-input' | 'drawer-already-open' | 'drawer-not-open' | 'not-a-cash-amount'
   | 'invalid-denomination' | 'denomination-sum-mismatch' | 'count-required' | 'count-attempts-exhausted' | 'count-stale'
   | 'reason-required' | 'reason-not-applicable' | 'drawer-state-inconsistent';
@@ -271,6 +271,7 @@ export type Wire<T> = T extends bigint ? string : T extends readonly (infer U)[]
 export interface SellerFigureV1 { readonly empId: string; readonly currency: string; readonly count: number; readonly netInclMinor: SignedMinorText }
 export interface EmpPaymentFigureV1 { readonly empId: string; readonly paymentType: string; readonly currency: string; readonly count: number; readonly netAmountMinor: SignedMinorText }
 export interface ArtGroupFigureV1 { readonly artGroupId: string | null; readonly currency: string; readonly lineCount: number; readonly netInclMinor: SignedMinorText }
+//   ↑ amended by §3.1 (D-873, "Changed in 1.28.0"): + `quantity: SignedDecimalText` and + `saleCount: number`.
 export interface VatReconciliationV1 { readonly currency: string; readonly diffExclMinor: SignedMinorText; readonly diffInclMinor: SignedMinorText }
 export interface GrandTotalFiguresV1 { readonly salesInclMinor: MinorText; readonly returnsInclMinor: MinorText; readonly netInclMinor: SignedMinorText }
 export interface GrandTotalsV1 extends GrandTotalFiguresV1 { readonly currency: string }
@@ -326,6 +327,34 @@ export function computePeriodReport(tx: Db, q: RegisterQuery & { readonly openOr
 //   options side by side, which is the SPEC's "beside requireDrawerSession" (f47919b D-720; D-709).
 ```
 
+### 3.1 CONTRACT §7.17 amendment, "Changed in 1.28.0" (D-873; the integrator numbers it, R-2)
+
+§7.17 is frozen at 1.25.0, so the change comes back through the document. Text for the integrator to apply, in the
+"Changed in" section (no released section is edited):
+
+> **Changed in 1.28.0 (item 7, D-873).** `ArtGroupFigureV1` (the elements of `XReportV1.artGroups[]` /
+> `ZReportV1.artGroups[]`, payload v1) gains two keys beside `lineCount`, which stays:
+> `quantity` — the signed net Σ of `transaction_line.qnt` in the group (`C` lines add, `D` lines subtract), as canonical
+> decimal text with at most 6 fraction digits, no trailing fraction zeros, no `-0` (the XSD's `Amount6decimals` scale);
+> and `saleCount` — the number of distinct included transactions with at least one line in the group, counted like
+> `lineCount` (both directions). The strict check (`src/reports/period-payload-checks.ts`) requires both. Payload stays
+> `schemaVersion: 1` / `contentVersion: 1`: no `report.x_generated`/`report.z_generated` has ever been written (RESEARCH
+> F6; U-D7b is unbuilt). Which of `lineCount`, `quantity` or `saleCount` feeds SAF-T `artGroupNum` is item 16's choice
+> (SPEC §8 sub-table, D-858), on the advisor list if it stays unclear.
+
+**Owner:** U-D3b, in the same diff as its `ART_GROUPS` aggregation (`src/reports/period-types.ts`,
+`src/reports/period-payload-checks.ts`, `tests/reports/day-end-contract.test.ts`; ~~the CONTRACT block above~~, struck 2026-11-01, A-1: the integrator applies it).
+*(2026-11-01, addendum review A-1:)* U-D3b's coder changes the code and test files only and does **not** edit
+`docs/CONTRACT.md`. The integrator applies the block above at U-D3b's integration as **the next contract minor at that
+integration** ("1.28.0" is a placeholder; merge order decides the number, R-2).
+*(A-2:)* **Precondition for item 16's `artGroupNum` mapping:** read the pinned technical description v1.5.3 PDF's
+`artGroupNum` row on a machine that renders PDFs (not done here; D-873) and record the quote before item 16 chooses.
+*(2026-11-01, A-2 met:)* the pinned v1.5.3 text has been read (quote in D-873's dated note): §5.5 `reportArtGroup`, p. 62,
+`artGroupNum` = "Number of cash sales in article group.", `Amount6decimals`, example `2`, which agrees with v2.0. All
+three keys stay. **Default mapping for item 16: `saleCount`**, per the authority's own description; `quantity` is kept
+because the type permits fractions. Advisor question: confirm `artGroupNum` = number of cash sales (not quantity)
+despite `Amount6decimals` (BACKLOG, item 16 line).
+
 **Rules every unit inherits.** Every write method: (1) `attributionFrom(sessions, operator, { companyId: deps.companyId,
 cashRegisterId: deps.cashRegisterId })` first, with the service's **own** register, never the operator's (AUTH-DESIGN §3,
 D-749; employee id from it, never from input); one service instance per till process (D-750); (2) inside `serial` if given; (3) one READ COMMITTED
@@ -333,9 +362,9 @@ transaction that calls `lockCompanyCounter` first, then reads state, refuses, co
 (4) `append` with `schemaVersion: 1`, `saftEventType` = the type name, `saftPredefinedBasicId: null`, and a strict v1
 payload assert run on the built payload before append (unknown key, missing key, number-for-text refused); (5) no
 13xxx literal anywhere in `src/drawer/**` or `src/reports/**` (AC-Z.44). Every `nr` comparison uses U-D2's helpers.
-Tests: `tests/drawer/` or `tests/reports/`, one PGlite per file, closed in `afterAll`, never `tests/core/` (B-4, D-435).
+Tests: `tests/reports/` (D-837; the PLAN's earlier `tests/drawer/` paths read as `tests/reports/`), one PGlite per file, closed in `afterAll`, never `tests/core/` (B-4, D-435).
 
-**Tests:** typecheck file + `tests/drawer/contract.test.ts` (constants: six reason codes, eleven denominations, 20).
+**Tests:** typecheck file + ~~`tests/drawer/contract.test.ts`~~ `tests/reports/day-end-contract.test.ts` *(2026-11-01, PLAN-fix-2 review F-4: struck, see D-855)* (constants: six reason codes, eleven denominations, 20).
 **DoR:** none beyond this PLAN's review. **§1 check:** none (types). **Verifier smoke:** `npm run typecheck` and the
 CONTRACT §7.x table read against SPEC §8 + P-1/P-2 row by row.
 
@@ -347,11 +376,13 @@ CONTRACT §7.x table read against SPEC §8 + P-1/P-2 row by row.
 |---|---|---|---|---|---|
 | **S-R1** period boundary under concurrency | 1 day, ≈ 350 | `tests/reports/spike-r1-period-lock.test.ts` | RESEARCH R-1 criteria 1–5. Stand-in events use `report.x_generated`/`report.z_generated` (already in the CHECK); the double-open race uses a stand-in on the same lock. Negative control (lock removed → a miss) on PG. | U-D2, U-D7b, U-D4 (AC-Z.21) | now |
 | **S-R2** replay of the four types | 0.5 day, ≈ 220 | `tests/reports/spike-r2-replay.test.ts` | RESEARCH R-2 criteria, with P-1/P-2 shapes: state by `sessionSeq`, a planted clock regression still derives correctly; `TRANSACTION_BEARING_EVENT_TYPES` untouched. | U-D9 | after U-D1+U-D1s (needs the CHECK) |
-| **S-R3** expected cash over checkout fixtures | 0.5 day, ≈ 200 | `tests/reports/spike-r3-expected-cash.test.ts` | RESEARCH R-3: fixture day → 106500; refund as CASH 3249 → structural variance ≤ 49 øre; CASH 3200 + CASH_ROUNDING 49 → 0 reachable; card refunded in cash lowers expected; `CASH` is the only drawer pointer. | U-D5 | now |
+| **S-R3** expected cash over checkout fixtures | 0.5 day, ≈ 200 | `tests/reports/spike-r3-expected-cash.test.ts` | RESEARCH R-3: fixture day → 106500; refund as CASH 3249 → structural variance ≤ 49 øre; CASH 3200 + CASH_ROUNDING 49 → 0 reachable; card refunded in cash lowers expected; `CASH` is the only drawer pointer. | U-D5a | now |
 | **S-R4** open orders under item 4 | 0.5 day, ≈ 200 | `tests/reports/spike-r4-open-orders.test.ts` | RESEARCH R-4 criteria 1–5 with `f47919b` D-723's two residuals asserted. | U-D6 | now |
 
+*(PLAN-fix-2, 2026-11-01, D-855:)* since U-A4a (contract 1.24.0) `recordCorrection` needs an `AuthorityGrant`; S-R3 and
+S-R4 mint one per call through the auth module's test path (they fail on `main` without it, row 45).
 **"S-R1 PASS" in a DoR** means PGlite criteria 1 and 5 pass and PG criteria 2–4 are written and recorded as
-PG17-unproven (D-224). S-R3 adds `f47919b` falsifiers (4)/(5) as pure cases if cheap; otherwise U-D5 owns them.
+PG17-unproven (D-224). S-R3 adds `f47919b` falsifiers (4)/(5) as pure cases if cheap; otherwise U-D5a owns them.
 **Outcome reporting:** S-R1 criteria 2–4 and every PG leg are **PG17-unproven** while D-224 lasts. A PGlite pass is
 reported as "serialised by construction", never as a race proof. A spike that fails sends its dependents back to plan.
 
@@ -362,6 +393,8 @@ reported as "serialised by construction", never as a race proof. A spike that fa
 Sizes are diff lines including tests. READY = may be assigned once the named predecessors are on `main`.
 
 ### U-D1 · migration `0012` + `EVENT_TYPES` (≈ 220) — READY after U-D0
+> **2026-11-01 (PLAN-fix-2, tech-lead, D-855):** as built, U-D1 also adds `src/journal/day-end-events.ts` (the drawer/report appenders); contract **1.27.0** with U-D1s at its integration.
+
 **spec-ref:** AC-Z.43. **Files:** `db/migrations/0012_drawer_event_types.sql` (drop both CHECK names as `0010:100-121`,
 re-add with 16 types; no table, no grants block, no `PRIVILEGE_MATRIX` row), `src/contract/types.ts` (`EVENT_TYPES` 14 →
 16; **not** `TRANSACTION_BEARING_EVENT_TYPES`, not `SAFT_PREDEFINED_BASIC_ID`), the F16 pins
@@ -406,7 +439,10 @@ four files green; `tests/reports/period-query.test.ts` asserts the layer inside 
 `computeZReportCore` for the same date. **§1:** none. **Smoke:** `formatZDaySummary` over the HANDOFF §3 fixture is
 byte-identical before and after (verifier diffs the two strings).
 
-### U-D3b · `nr`-range scope + sellers, empPayments, artGroups, VAT reconciliation (≈ 330) — READY after U-D2, U-D3a
+### U-D3b · `nr`-range scope + sellers, empPayments, artGroups, VAT reconciliation (≈ 370) — READY after U-D2, U-D3a
+> **2026-11-01 (PLAN-fix-2 addendum, D-873):** `ART_GROUPS` aggregates **`lineCount`, `quantity` (Σ signed `qnt`, `numeric` summed in SQL, returned as text) and `saleCount` (`COUNT(DISTINCT l.transaction_id)`)** per art group × currency, and U-D3b applies §3.1's contract amendment in the same diff. Test: a weighed line (`qnt` 0.375) and a two-unit line in one group give `quantity` `2.375`, `lineCount` 2; two lines of the group on one receipt give `saleCount` 1.
+> **2026-11-01 (PLAN-fix-2, tech-lead, D-855):** U-D3a as built (`lane/dayend-ud3a` @ `f4249be`, D-843) exports `PeriodScope = { kind: 'date'; companyId; cashRegisterId; businessDate }` and `queryPeriodFigures(tx, scope)`; `scopeParams` is module-private. U-D3b therefore **edits** `src/reports/period-query.ts` (adds the `nr-range` kind, which also carries `companyId`/`cashRegisterId`, its parameters in `scopeParams`, and the `SELLERS`, `EMP_PAYMENTS`, `ART_GROUPS` queries and VAT reconciliation), rather than extending the module from outside. Test file: `tests/reports/period-query.test.ts` (extended) or `period-query-range.test.ts`.
+
 **spec-ref:** AC-Z.36, AC-Z.37 (`sellers[]`, `empPayments[]`, `artGroups[]`), AC-Z.53, D-654. **Files:**
 `src/reports/period-query.ts` (scope gains `{ kind: 'nr-range'; fromNrExclusive: NrText | null; throughNr: NrText | null }`
 via `nrRangeSql`; new queries `SELLERS` on `journal_transaction.emp_id`, `EMP_PAYMENTS` on `transaction_payment.emp_id`,
@@ -417,15 +453,17 @@ a planted line/header mismatch gives `diffExclMinor ≠ 0` and does not throw; e
 (F25, G-Z5); a range bounded by 20-digit `nr` values. **§1:** none. **Smoke:** print the range figures for the fixture day
 as JSON; the verifier checks them by hand against SPEC AC-Z.25's fixture.
 
-### U-D4 · drawer state + open (≈ 380) — READY after U-D1+U-D1s, U-D2, S-R1 PASS
+### U-D4 · drawer state + open (≈ 380) — READY after U-D1+U-D1s, U-D2, S-R1 PASS; **merges to `main` only with or after U-D6** (D-853)
+> **2026-11-01 (PLAN-fix-2, tech-lead, D-853, D-855):** (1) `openDrawer` reads `carriedInCashLegs[]` from the open-orders reader inside its transaction; the default is U-D0's throwing stub until U-D6 lands, so an un-injected open rolls back (D-828). Nothing may boot `openDrawer` (till boot, U-D8's harness, U-D11) before U-D6 is on `main`; U-D4's tests inject a reader. (2) Files as built (D-825): no `src/drawer/events.ts` (the checks are U-D0's `src/drawer/payload-checks.ts`, D-814); `DrawerError` lives in `src/drawer/errors.ts` (re-exported from `service.ts`); tests at `tests/reports/drawer-open.test.ts` and `tests/reports/day-end-events.test.ts` (D-837's rule: item 7's tests live under `tests/reports/`). (3) `isDrawerSessionOpen` and `state` can throw `drawer-state-inconsistent` (D-827); see U-D8 and D-852.
+
 > **2026-10-31 (integrator edit, docs-9, D-814):** the strict payload checks for `DrawerOpenedV1`/`DrawerClosedV1` already exist since U-D0 (`src/drawer/payload-checks.ts`; on `lane/dayend-ud0`, not yet on `main` at this edit). U-D4 calls them before append and deepens the shallow figure arrays; it does **not** write a second set of asserts in `src/drawer/events.ts` (U-D0 review L-1, `review-dayend-ud0.md`).
 
-**spec-ref:** AC-Z.20, 21, 22, 23 (open half); D-650, D-658, D-659. **Files:** `src/drawer/events.ts` (builders + strict
-asserts for `DrawerOpenedV1` and `DrawerClosedV1`; the `DrawerClosedV1` check requires ≥ 1 `countAttempts` and accepts
-more than 20, D-748), `src/drawer/state.ts` (derive: latest `drawer.opened` by `sessionSeq`;
+**spec-ref:** AC-Z.20, 21, 22, 23 (open half); D-650, D-658, D-659. **Files:** ~~`src/drawer/events.ts` (builders + strict
+asserts for `DrawerOpenedV1` and `DrawerClosedV1`)~~ *(2026-11-01, PLAN-fix-2 review F-4: struck, see D-855)* — U-D0's `src/drawer/payload-checks.ts`, whose `DrawerClosedV1` check requires ≥ 1 `countAttempts` and accepts
+more than 20 (D-748); `src/drawer/errors.ts`, `src/drawer/state.ts` (derive: latest `drawer.opened` by `sessionSeq`;
 open iff no `drawer.closed` with its `sessionId`; more than one unpaired open → `drawer-state-inconsistent`; never by
 `occurred_at`), `src/drawer/cash-amount.ts` (multiple-of-50, denominations, sum check), `src/drawer/service.ts`
-(`createDrawerService`, `state`, `openDrawer`, `isDrawerSessionOpen`), `tests/drawer/open.test.ts`.
+(`createDrawerService`, `state`, `openDrawer`, `isDrawerSessionOpen`), ~~`tests/drawer/open.test.ts`~~ `tests/reports/drawer-open.test.ts` *(2026-11-01, PLAN-fix-2 review F-4: struck, see D-855)*.
 **Behaviour:** under the lock: refuse if open; `sessionSeq` = last + 1; `periodZNumber` = last `zNumber` + 1 (by
 `zNumber`, not time); `openedAfterNr` by `NR_DESC`; `carriedInCashLegs` = CASH legs of `openOrders(...).orders[].legs`
 (empty under the interim; the leg terms apply whenever the reader returns legs, D-709); `standardFloatMinor` frozen as read
@@ -435,44 +473,83 @@ operator may open (AC-Z.47-GA); an ended operator context is refused; an operato
 **§1:** none (implements AUTH-DESIGN §3 attribution; no surface). **Smoke:** a script opens a drawer on an in-memory
 PGlite and prints the `journal_event` row; the verifier checks `employee_id`, `saft_event_type` and every key.
 
-### U-D5 · blind count, expected cash (D-731), variance, close (≈ 400) — READY after U-D4, S-R3 PASS
-**spec-ref:** AC-Z.23 (count half), 24–29, AC-Z.46-V2 formula (`f47919b` D-731, pure), AC-Z.47-GA (close); D-656, D-671,
-D-709, D-748, D-750. **Files:** `src/drawer/expected-cash.ts` (SQL: signed CASH sum over included transactions of the
-register in `(after, through]` via `nrRangeSql`, `CASH_ROUNDING` excluded, sign by `amnt_tp`; plus the pure D-731 function
-`expectedWithLegs({ base, carriedIn, prevHeld, held, finalisedInSession })` where C\* = `carriedIn` ∩ `prevHeld` by
-`legEventId` and expected = base + Σ held ∉ C\* − Σ C\* finalised in the session), `src/drawer/service.ts` (`submitCount`,
-`confirmClose`; attempts held in the service's memory per `sessionId`, D-656/D-750), `tests/drawer/count-close.test.ts`,
-`tests/drawer/expected-cash-legs.test.ts` (pure, synthetic legs). **KR2.2(a) moved to U-D9** (D-756).
-**Behaviour:** `submitCount` (under the lock) reads the previous `drawer.closed` (`sessionSeq − 1`) for `prevHeld`,
-computes expected at the current `throughNr` with leg terms, records `submittedBy`, and returns it only after the count.
-`confirmClose` recomputes under the lock; **stale iff the recomputed expected ≠ the last attempt's `expectedMinor`**
-(D-748); `closedThroughNr` and `heldCashLegs` taken at the confirm; the exhaustion rule and its stale exit per P-1; reason
-rules per AC-Z.27; `xReportsInSession` = the register's `report.x_generated` whose `drawerSessionId` = this session, by
-`xNumber`. **No function returns expected cash for an open session before a count** (AC-Z.24, D-707).
-**Tests:** fixture day = 106500 and −2000 (the three wrong values in AC-Z.25 are not produced); count 104500, re-count
-106500, confirm → both attempts journalled with `submittedBy`; operator A counts, operator B confirms → both named; a
-non-zero close without a reason writes nothing; a staff-role operator may close (AC-Z.47-GA); **P-1's three falsifiers**
-(20 attempts + cash sale + 21st count + confirm succeeds; card sale between count and confirm → confirm succeeds; 21st
-count with no change → refused); a raw-inserted `report.x_generated` with this `drawerSessionId` is listed; **`f47919b`
-falsifiers (3), (4) and (5)** in the pure file. **§1:** none. **Smoke:** script runs the fixture day end to end and prints
-the `drawer.closed` payload; the verifier checks the numbers against AC-Z.25/26/28.
+### U-D5a · expected-cash core, pure (≈ 300) — built on `lane/dayend-ud5` @ `b5fd57e` (in review); READY after U-D0, S-R3 PASS
+> **2026-11-01 (PLAN-fix-2, tech-lead, D-850):** U-D5 is split (driver's D-797, logged here as D-850). U-D5a is the
+> computation only; U-D5b is the service half.
 
-### U-D6 · interim `listOpenOrders` (≈ 220) — READY after U-D0, S-R4 PASS (parallel with U-D2…U-D5)
+**spec-ref:** AC-Z.25, AC-Z.46-V2 formula (`f47919b` D-731), P-5's held-leg term (for U-D7a1); D-709, D-746, D-747, D-830…D-832.
+**Files:** `src/drawer/expected-cash.ts` (`computeExpectedCash(db, input)` = float + signed CASH sum over the register's
+included transactions in the `(afterNr, throughNr]` tuple window, `CASH_ROUNDING` never summed, then `expectedWithLegs`
+with C\* = `bankedSubset(carriedIn, prevHeld)`; also `legsFinalisedInWindow` and `cashOutsideSessionsMinor` for U-D7a1;
+takes no lock and writes nothing: the caller holds the lock), `tests/reports/expected-cash*.test.ts`.
+**Refuses, never flags (D-831):** an included payment row in the window whose `payment_type` is outside
+`DRAWER_PAYMENT_TYPES`, an `amnt_tp` outside C/D, or contradictory leg input → `DrawerError('drawer-state-inconsistent')`.
+**Tests:** fixture day = 106500; the three wrong values are not produced; `f47919b` falsifiers (3), (4), (5) with
+synthetic legs; P-5's 3000. Refund fixtures go through `recordCorrection`, which since U-A4a (contract 1.24.0) needs an
+`AuthorityGrant` per call: the tests mint one through the auth module's test path. **§1:** none. **Smoke:** script prints
+the breakdown for the fixture day; the verifier checks it against AC-Z.25.
+
+### U-D5b · count attempts, stale rule, variance, reason, close (≈ 350) — READY after U-D4 and U-D5a on `main` (and U-D6, D-853)
+**spec-ref:** AC-Z.23 (count half), 24, 26–29, AC-Z.47-GA (close); P-1, P-11; D-656, D-671, D-748, D-750, D-851.
+**Files:** `src/drawer/service.ts` (`submitCount`, `confirmClose`; the frozen `DrawerService`/`DrawerDeps`/
+`DrawerStateView` of CONTRACT §7.17 are unchanged), `src/drawer/payload-checks.ts` (**export** `cashLegsProblem`, no
+behaviour change; U-D5b validates `heldCashLegs` with it before `computeExpectedCash`), `tests/reports/drawer-count-close.test.ts`.
+Uses `src/drawer/errors.ts` (`DrawerError`, U-D4) and `computeExpectedCash` (U-D5a).
+**Behaviour:** `submitCount` (under the lock) reads the previous `drawer.closed` (`sessionSeq − 1`) for `prevHeld`, calls
+`computeExpectedCash` at the current `throughNr`, records `submittedBy`, and returns expected only after the count.
+`confirmClose` recomputes under the lock; **stale iff the recomputed expected ≠ the last attempt's `expectedMinor`**
+(D-748); `closedThroughNr` and `heldCashLegs` are taken at the confirm; the exhaustion rule and its stale exit per P-1;
+reason rules per AC-Z.27; `xReportsInSession` = the register's `report.x_generated` with this `drawerSessionId`, by
+`xNumber`. **No function returns expected cash for an open session before a count** (AC-Z.24, D-707).
+**`drawer-state-inconsistent` at day-end (D-851): refusal, no "flag and continue".** `submitCount`/`confirmClose`
+propagate it with `err.drawerState` ("Kassens tilstand kan ikke læses. Kontakt support."); nothing is journalled; the
+drawer stays open and the Z stays refused (AC-Z.32). A tripwire test pins every `PAYMENT_TYPE` pointer in
+`src/checkout/payment.ts` to `DRAWER_PAYMENT_TYPES`, so a new tender breaks a test before it can reach a till.
+*(2026-11-01, review F-1:)* **After the refusal:** the till keeps selling (the U-D8 gate reads drawer events only, so
+the open session still takes cash; card is never affected), but the register cannot count, close or run a Z. Two
+causes, two exits: (i) an **unknown tender** in the window — a code fix that adds it to `DRAWER_PAYMENT_TYPES` ships, and
+the close then works with nothing lost; (ii) a **row or leg the arithmetic cannot explain** (a bug or a write outside the
+app) — on the shipped in-memory till the only exit is a process restart, which **discards that day's un-Z'd journal**
+(D-421); with a stored till DB (item 13) the exit is D-852's U-D14, which needs a new S-1 first.
+**Leg rules (D-874, D-875).** (a) A leg in C\* whose amount differs between this open's `carriedInCashLegs[]` and the
+previous close's `heldCashLegs[]` is **refused** `drawer-state-inconsistent` (U-D5a already throws it, D-831), never
+flagged or averaged: a leg is an immutable record, so a disagreement is a bug or a write outside the app (D-851, D-852).
+(b) A C\* leg counts as "finalised in the session" only when its sale is an **included** transaction (not training,
+not void) in the window. A C\* leg whose sale is finalised as training or void is therefore **not** subtracted. That
+matches AC-Z.25's base, which leaves out that sale's payment rows, so the leg's cash is counted exactly once, as held
+at the previous close. *(2026-11-01, addendum review A-3:)* **Assumption, binding on item 6:** cash handed back to a
+customer for a voided or abandoned order is journalled as its **own included cash payment row** (a `D` row, which AC-Z.25
+subtracts). If item 6's abandoned-order or void path (ask 6-B, U-T8b/U-T12) returns a cash leg without such a row, the
+leg stays in expected cash (held, or banked in C\*) although the money left the drawer, and an honest close shows a
+shortage. Handed to item 6 in BACKLOG "Owed to other items".
+Tests: a C\* leg with a mismatched amount → refused, nothing written; a C\* leg whose order is
+finalised as a void sale in this session → expected = float + base (the leg is neither added nor subtracted).
+**Tests:** fixture day −2000 on count 104500; count, re-count, confirm → both attempts journalled with `submittedBy`;
+operator A counts, B confirms → both named; a non-zero close without a reason writes nothing; staff-role close (GA);
+P-1's three falsifiers; an X with this `drawerSessionId` is listed; an unknown `payment_type` in the window → refused,
+nothing written; refund fixtures mint an `AuthorityGrant` per `recordCorrection`. **§1:** none. **Smoke:** script runs the
+fixture day end to end and prints the `drawer.closed` payload; the verifier checks AC-Z.25/26/28.
+
+### U-D6 · interim `listOpenOrders` (≈ 220) — READY after U-D0, S-R4 PASS (parallel with U-D2…U-D5b)
 **spec-ref:** AC-Z.46-V1 (the read), `f47919b` D-723, D-652, D-655. **Files:** `src/drawer/open-orders-interim.ts` (body),
-`tests/drawer/open-orders-interim.test.ts`. **Behaviour:** D-723's rule; returns `OpenOrdersView` with at most one order
+`tests/reports/open-orders-interim.test.ts` (D-837). **Behaviour:** D-723's rule; returns `OpenOrdersView` with at most one order
 (`active: true`, `legs: []`, `openValueMinor` = Σ added line amounts, an over-statement after removals because D-406
-journals none — used only for the V1 refusal text, never in a payload under V1). **Item 6 hand-off:** U-T2 replaces the
+journals none — used only for the V1 refusal text, never in a payload under V1). *(PLAN-fix-2, D-855:)* `openValueMinor`
+can drift **either way** (`updateLine` journals nothing either, D-406); nothing displays it under V1. The read issues two
+queries that are not atomic on a plain `Db`; callers that need consistency (U-D7b) call it inside their locked transaction. **Item 6 hand-off:** U-T2 replaces the
 body or re-points the default reader to `src/checkout/open-orders.ts`; these tests stay green or are retired with a note.
 **§1:** none. **Smoke:** script: add a line, read (1 open); clear, read (0); print both.
 
-### U-D7a1 · period bounds, figures, sessions, cash outside sessions (≈ 350) — READY after U-D3b, U-D5, U-D6
+### U-D7a1 · period bounds, figures, sessions, cash outside sessions (≈ 350) — READY after U-D3b, U-D5a, U-D5b, U-D6
 **spec-ref:** AC-Z.33 (with P-5), 34, 36, 37, 53; D-659, D-706, D-747, D-752. **Files:** `src/reports/period.ts`
 (`computePeriodReport` minus grand totals), `tests/reports/period-report.test.ts`. **Behaviour (inside the caller's
 locked tx):** `lastZ` by max `zNumber` of the register's `report.z_generated`; `throughNr` by `NR_DESC`; figures from
 U-D3b's range scope; `transDates[]`; `drawerSessions[]` = sessions with this `periodZNumber` (with the open's standard
 float/deviation and the close's `xReportsInSession`, `[]` while open); `openingFloatMinor` = lowest `sessionSeq`'s float;
 `openCashBoxCount` = their count; `cashOutsideSessionsMinor` = cash over `nr` in no session range (the open session's
-range is `(openedAfterNr, throughNr]` on an X) **minus** held legs whose sale was finalised outside every session (P-5);
+range is `(openedAfterNr, throughNr]` on an X) **minus** held legs whose sale was finalised outside every session (P-5;
+only legs whose sale is an **included** transaction are selected, because a training or void sale's payment rows are not
+in the raw sum either, D-875);
 `openOrders` from the given view (zero under V1); the empty period (P-9). **Tests:** AC-Z.34's three cases; AC-Z.36/37
 against direct SQL recomputation; AC-Z.33 legacy day (no sessions) ≠ 0; **P-5's falsifier (3000, not 8000)** with
 synthetic held legs; AC-Z.53; an empty-period payload. **§1:** none. **Smoke:** script prints a period payload for the
@@ -500,7 +577,9 @@ a staff-role operator may run a Z (GA); an operator of another register is refus
 **§1:** none in-process. **Smoke:** script: open, sell, X, close, Z, sell, X; print the four events in journal order with
 `employee_id`; verifier checks AC-Z.48's event sequence in-process.
 
-### U-D8 · AC-Z.31 cash gate in the checkout service (≈ 180) — **NOT READY until U-A7a is on `main`**; then after U-D4
+### U-D8 · AC-Z.31 cash gate in the checkout service (≈ 180) — U-A7a is on `main` (row 44); READY after U-D4 and U-D6 on `main`
+> **2026-11-01 (PLAN-fix-2, tech-lead, D-854):** (1) `isDrawerSessionOpen` can **throw** `drawer-state-inconsistent` (D-827). The gate treats a throw as **no cash**, never as "closed" or "open": the cash tender is refused `CheckoutError('DRAWER_NOT_OPEN')` with `messageDa` = `err.drawerState` (not `err.cashNeedsDrawer`, which would send the operator to an open that also fails). Card is unaffected. With the option off the gate does not read drawer state at all. Test: a planted double open → cash refused with `err.drawerState`, card succeeds. (2) **Cost (review L-2):** the derivation scans the register's drawer events per call. U-D8 keeps it and its test prints the gate's time on a fixture of 365 closed sessions; if it exceeds 10 ms on the dev machine (*2026-11-01, review F-2:* both numbers are an **arbitrary first threshold**, not derived: 365 is one register's daily sessions for a year, far more than an in-memory till ever holds; 10 ms is small beside a finalise round-trip; revisit with a real measurement), a cheaper read (top two opens by `sessionSeq` plus one `NOT EXISTS`) is a follow-up unit that must land **before U-D12 turns the option on**.
+
 **spec-ref:** AC-Z.31 (P-3), AC-Z.54 (type half), D-651, D-670, D-696, D-699, D-751. **Files:** `src/checkout/service.ts` (deps `requireDrawerSession?:
 boolean` default false, `serial?: SerialRunner`; inside the order's `serial()`, **after** the service's idempotent paths
 (an order already finalised in memory returns its result; an order whose `saleEventId` already has a `journal_transaction`
@@ -531,12 +610,14 @@ till (unsigned events, O-4 qualifiers). **§1:** none. **Smoke:** script prints 
 deletion.
 
 ### U-D10 · `eventReport` source-map test (≈ 180) — READY after U-D0
+> **2026-11-01 (PLAN-fix-2, tech-lead, D-856):** (1) The CONTRACT §7.17 "source map" is a prose paragraph, not a table, and 10 of 35 mandatory rows are missing. Building the table is **integrator docs-10's**; until it lands, **AC-Z.45 is PARTIAL** (the test exists and runs against what is there). (2) The 35 writer-emission todos the test lists are **item 16's** (the `eventReport` writer), not item 7's. (3) **Item-16 hand-off (not U-D10's), aligned with SPEC `b57074d` §8's sub-table (D-858):** each container's mandatory children and their candidate payload source are listed there; item 16's PLAN maps each to a payload field or a named gap. Two corrections to this note's first version: `reportPayment` has **no** `empID` (only `reportEmpPayment` does), and `reportArtGroup` requires `artGroupID` (`artGroups[].artGroupId`; the `null` bucket is G-Z5). Children per container: `reportTotalCashSales` → `totalCashSaleAmnt`; `reportArtGroup` → `artGroupID`, `artGroupNum` (candidates `lineCount`/`quantity`/`saleCount`, D-873; *A-2, met 2026-11-01:* v1.5.3 p. 62 reads "Number of cash sales in article group." (quoted in D-873), so item 16's default is `saleCount`, `quantity` kept for the fractional type; advisor to confirm), `artGroupAmnt`; `reportPayment` → `paymentType`, `paymentNum`, `paymentAmnt`; `reportEmpPayment` → `empID`, `paymentType`, `paymentNum`, `paymentAmnt`; `reportCashSaleVat` → `vatPerc`, `cashSaleAmnt`, `vatAmnt` (`vatCode` is optional).
+
 **spec-ref:** AC-Z.45, SPEC §8. **Files:** `tests/reports/event-report-source-map.test.ts` (unzips the vendored
 `tools/authority/saf-t.zip` in memory, walks `eventReport`'s mandatory elements, compares with the CONTRACT §7.x table);
 `docs/CONTRACT.md` table fixes only. **Tests:** a missing row fails; a row for an element the XSD lacks fails.
 **§1:** none. **Smoke:** the verifier removes one row locally and sees the test fail.
 
-### U-D11 · till server routes: drawer, X, Z, reads (≈ 400) — **NOT READY: 7-A, 7-B, U-A7b on `main`, U-D5, U-D7b, U-D8; merges only with U-D12 (D-754)**
+### U-D11 · till server routes: drawer, X, Z, reads (≈ 400) — **NOT READY: 7-A, 7-B, U-A7b on `main`, U-D5b, U-D7b, U-D8; merges only with U-D12 (D-754)**
 **spec-ref:** AC-Z.50, AC-Z.54 (route half), AC-Z.48/49 (server half). **Provisional route set (frozen at assignment from the 7-A answer):**
 `POST /api/drawer/open`, `POST /api/drawer/count`, `POST /api/drawer/close`, `POST /api/reports/x`, `POST /api/reports/z`,
 `GET /api/drawer` (returns `{ open }` only, P-12, D-755), `GET /api/reports/:eventId`. **Binding (7-A conditions 1–7):**
@@ -551,7 +632,9 @@ and the route-table test extended (`tests/checkout/till-server/`). **§1:** this
 without the answer. **Smoke:** curl is not enough (D-388). U-D11 is **built** when its DoR holds but **integrates together
 with U-D12**, whose real-browser run is its smoke (D-754). Until then its state is "review pending, smoke not run".
 
-### U-D12 · till web UI: open, X, close day, Z; flip `requireDrawerSession` on (≈ 400, frontend-engineer) — **NOT READY: U-D11, U-A7c**
+### U-D12 · till web UI: open, X, close day, Z; flip `requireDrawerSession` on (≈ 400, frontend-engineer) — **NOT READY: U-D11, U-A7c, and U-D8's gate timing within its threshold or the cheaper read on `main` (D-854)**
+> *(2026-11-01, review F-6, D-854):* the UI must **not** offer "Åbn kasse" on `DRAWER_NOT_OPEN` alone, because the gate reuses that code for the inconsistent state. On that code it renders the server's `messageDa` and offers "Åbn kasse" only after a drawer-state read returns `{ open: false }` without error.
+
 **spec-ref:** AC-Z.48, 49, SPEC §5.1 strings incl. `z.floatDeviation` (f47919b D-720), D-670, D-711. **Files:** `apps/till/web/src/day-end/*`, `copy.ts` strings,
 the in-browser fake, e2e cases (one per §5.1 `err.*` trigger + AC-Z.48's day), `apps/till/server/boot.ts`
 (`requireDrawerSession: true` — allowed only in this unit's integration or later, D-670). **Binding:** the count screen
@@ -568,27 +651,41 @@ before any query) and the AC-Z.16 scan in `tests/reports/reports-boundary.test.t
 **§1:** under 7-A; dedicated `code-reviewer` pass. **Smoke:** real browser: a manager downloads, the bytes equal
 the in-process string (`cmp`); a staff token gets 403; no token 401.
 
+### U-D14 · drawer-state recovery — **NOT READY: needs a new S-1 ask (not prepared); not designed** (D-852)
+Placeholder only. A register whose drawer events are contradictory (`drawer-state-inconsistent`, D-827) cannot be
+repaired through the app today. Any repair is a new journal write with a new authority and probably a new event type,
+which is a permission-model change (S-1). Security-architect prepares the ask when the first real occurrence is seen or
+before a stored till DB (item 13) makes the state survive a restart, whichever comes first. No route, event or UI is
+designed here.
+
 ---
 
 ## 6. Sequence, dependencies, concurrency
 
 ```
-U-D0 ──┬─► U-D1 ──(+ U-D1s, lane saft; one integration)──┬─► S-R2 ──────────────────────────────┐
-       │                                                  │                                       │
-S-R1 ──┼─► U-D2 ──► U-D3b ◄── U-D3a ◄── U-D0              └─► U-D4 ──► U-D5 ──┐                   │
-S-R3 ──┼──────────────────────────────────────────────────────────────┘ (S-R3)│                   │
-S-R4 ──┼─► U-D6 ───────────────────────────────────────────────────────────────┼─► U-D7a1 ─► U-D7a2 ─► U-D7b ─┴─► U-D9
-       └─► U-D10                                                    U-D3b ─────┘
-[main: U-A7a] + U-D4 ──► U-D8
-[7-A, 7-B, U-A7b] + U-D5 + U-D7b + U-D8 ──► U-D11 ══(one integration)══ U-D12 ◄── [U-A7c]  (U-D12 flips requireDrawerSession on)
+U-D0 ──┬─► U-D1 ──(+ U-D1s, lane saft; one integration)──┬─► S-R2 ─────────────────────────────────────────────┐
+       │                                                  └─► U-D4 ──┬─► U-D5b ──┐                            │
+       │                                         U-D6 ═(merge gate)═╪══► U-D5b  │                            │
+S-R1 ──┼─► U-D2 ──┬─► U-D4                                          │            │                            │
+       │          └─► U-D3b ◄── U-D3a ◄── U-D0                      │            │                            │
+S-R3 ──┼─► U-D5a ─────────────────────────────────────────────► U-D5b            │                            │
+S-R4 ──┼─► U-D6 ──► (U-D4 merge, U-D5b, U-D8, U-D7a1)                            │                            │
+       └─► U-D10        U-D3b + U-D5a + U-D5b + U-D6 ──► U-D7a1 ─► U-D7a2 ─► U-D7b ─────────────────────────┴─► U-D9
+[main: U-A7a ✓] + U-D4 + U-D6 ──► U-D8 ──► (timing ≤ threshold or cheaper read) ──► U-D12
+[7-A, 7-B, U-A7b] + U-D5b + U-D7b + U-D8 ──► U-D11 ══(one integration)══ U-D12 ◄── [U-A7c]  (U-D12 flips requireDrawerSession on)
 [7-A = A, U-A6 semantics, U-A7b] + U-D11 ──► U-D13
 ```
-**Critical path:** U-D0 → U-D1(+U-D1s) → U-D4 → U-D5 → U-D7a1 → U-D7a2 → U-D7b → U-D9 (≈ 2 600 lines). U-D2 and U-D3a/b run beside it.
+*(2026-11-01, review F-3:)* U-D6 gates U-D4's merge (D-853), U-D5b, U-D7a1 and U-D8; U-D5a feeds U-D5b and U-D7a1.
+**Critical path:** U-D0 (380) → U-D1 + U-D1s (280) → U-D4 (380, merged with U-D6) → U-D5b (350) → U-D7a1 (350) → U-D7a2 (300) → U-D7b (350) → U-D9 (380) ≈ **2 770 lines** (recounted 2026-11-01, review F-3; U-D5a, U-D6, U-D2 and U-D3a/b run beside it).
+**Contract versions (PLAN-fix-2, 2026-11-01; numbered by the integrator, R-2):** U-D0 **1.25.0** (row 43, CONTRACT
+§7.17) · U-A7a 1.26.0 (row 44) · U-D1 + U-D1s **1.27.0** (landing) · each later item-7 unit that changes the contract
+(U-D4, U-D5b, U-D7b, U-D8, …) takes the next minor at its integration. CONTRACT §7.17's frozen `DrawerService`,
+`DrawerDeps` and `DrawerStateView` do not change in any of them.
 **Concurrency budget (D-695):** at most **3** item-7 coders at once (the machine also runs lane staff;
 every coder runs PGlite suites, B-4). Wave 1: U-D0 + one coder on S-R1 + one on S-R3/S-R4. Wave 2: U-D1, U-D2, U-D3a.
 Wave 3: U-D4, U-D3b, U-D6 (+ U-D10). Then serial along the critical path, with U-D8 slotted when U-A7a lands.
 **Item 6 coordination:** item 6's U-T4 needs `lockCompanyCounter` (U-D2) and AC-Z.31 (U-D8); U-T3a needs U-D8 on `main`;
-U-T12 needs U-D5/U-D7b; U-T2 replaces U-D6's body. Item 6's foundation units (U-T0, U-T1 as `0013`, U-T2) do not touch
+U-T12 needs U-D5a/U-D5b/U-D7b; U-T2 replaces U-D6's body. Item 6's foundation units (U-T0, U-T1 as `0013`, U-T2) do not touch
 item 7's files and may run in parallel.
 
 ---
@@ -606,7 +703,8 @@ item 7's files and may run in parallel.
 | **Lane saft** U-D1s | U-D1's merge, so everything that writes a drawer event | to schedule (driver) |
 | **Advisor** (S5-11…16, S5-32, S5-34…38, G-Z4, G-Z7, D-653's refund rounding) | nothing at build; GA; the Z stays provisional | open |
 | **CI billing** (D-224) | every PG leg; AC-Z.21/35 race proof | open (human, S-3) |
-| **Stored till DB** (new S-1, item 13) | the production meaning of Z numbering and grand totals (P-4) | not asked |
+| **Drawer-state recovery** (new S-1 ask, not prepared; D-852) | U-D14 (not designed) | not asked |
+| **Stored till DB** (new S-1, item 13) | the production meaning of Z numbering and grand totals (P-4); *(review F-7)* item 13 precondition: D-852's drawer-state recovery ask (U-D14) is prepared **before** a stored till DB ships (BACKLOG "Owed to other items") | not asked |
 
 ---
 
@@ -617,13 +715,13 @@ item 7's files and may run in parallel.
 | Z.20 | U-D4 | P-1/P-2 fields; float deviation per `f47919b` D-720, P-7 |
 | Z.21 | U-D4 (+ S-R1) | race PG17-unproven |
 | Z.22 | U-D4, U-D9 | no table |
-| Z.23 | U-D4 (open), U-D5 (count) | |
-| Z.24 | U-D5 | P-1 `count-stale` + exit (D-748), P-11; TM-F8 residual `f47919b` D-719 |
-| Z.25 | U-D5 (+ S-R3) | |
-| Z.26 | U-D5 | |
-| Z.27 | U-D5 | |
-| Z.28 | U-D5 | P-1/P-11 attempt fields; `xReportsInSession` per `f47919b` D-719, ordered per P-2 |
-| Z.29 | U-D5 | |
+| Z.23 | U-D4 (open), U-D5b (count) | |
+| Z.24 | U-D5b | P-1 `count-stale` + exit (D-748), P-11; TM-F8 residual `f47919b` D-719 |
+| Z.25 | U-D5a (+ S-R3) | |
+| Z.26 | U-D5b | |
+| Z.27 | U-D5b | |
+| Z.28 | U-D5b | P-1/P-11 attempt fields; `xReportsInSession` per `f47919b` D-719, ordered per P-2 |
+| Z.29 | U-D5b | |
 | Z.30 | U-D9 | `kr-day-end.ts` (moved, D-756) |
 | Z.31 | U-D8 | P-3; default flips in U-D12 |
 | Z.32 | U-D7b | |
@@ -639,10 +737,10 @@ item 7's files and may run in parallel.
 | Z.42 | U-D9 (+ S-R2) | |
 | Z.43 | U-D0 (CONTRACT), U-D1 | |
 | Z.44 | U-D1s (lane saft) | merge requirement |
-| Z.45 | U-D10 | |
+| Z.45 | U-D10 | **PARTIAL** until docs-10 builds the CONTRACT table (D-856) |
 | Z.46-V1 | U-D6, U-D7b | `f47919b` D-723 |
-| Z.46-V2 | formula: U-D5 (pure, falsifiers 3–5); switch: **item 6 U-T12** | V2 refusal rule is item 6's switch (D-648); D-731 terms apply under V1 too (P-6) |
-| Z.47-GA | U-D4, U-D5, U-D7b | in-process; staff-role tests in each |
+| Z.46-V2 | formula: U-D5a (pure, falsifiers 3–5); switch: **item 6 U-T12** | V2 refusal rule is item 6's switch (D-648); D-731 terms apply under V1 too (P-6) |
+| Z.47-GA | U-D4, U-D5b, U-D7b | in-process; staff-role tests in each |
 | Z.47-GB | **deferred, pending 7-B** (and U-A4 if B/C) | seam reserved |
 | Z.48 | U-D12 | [B] |
 | Z.49 | U-D12 | [B] |
@@ -683,5 +781,8 @@ item 7's files and may run in parallel.
 | 9 | Refund of a non-50-øre cash amount leaves a structural variance | D-653: stands; closer picks a reason; candidate S-5 for the advisor (unanswered). |
 | 10 | Memory (B-4) | No `tests/core/` file; no `finalise.ts`/`correction.ts` edit; one PGlite per file. |
 | 11 | `requireDrawerSession` flipped on before the till can open a drawer | Only U-D12 may flip it (D-670, D-711); reviewers check `boot.ts`. |
-| 12 | A drawer that can never close (count-stale vs the cap) | D-748's stale exit; P-1's falsifiers in U-D5. |
+| 12 | A drawer that can never close (count-stale vs the cap) | D-748's stale exit; P-1's falsifiers in U-D5b. |
 | 13 | Double report of held legs finalised between sessions | P-5 exclusion and its 3000 falsifier (D-747). |
+| 14 | A register in `drawer-state-inconsistent` can never open, close or (with U-D8) take cash again: the journal is append-only | Accepted residual (D-852): reachable only by owner/superuser writes outside the app (O-4) or a bug; on the in-memory till a restart clears it; a recovery write path is U-D14, NOT READY pending a new S-1 ask |
+| 15 | The U-D8 gate's drawer-event scan grows with the register's history | Timed in U-D8 on 365 sessions; a cheaper read before U-D12 flips the option if > 10 ms (D-854). Both numbers are an arbitrary first threshold (review F-2), revisited with a real measurement |
+| 16 | `openDrawer` booted before U-D6 rolls back every open | U-D4 merges with or after U-D6 (D-853) |
