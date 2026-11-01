@@ -1,9 +1,8 @@
 /**
  * Strict v1 checks for the `report.x_generated` / `report.z_generated` period payloads — U-D0 (AC-Z.43). Pure.
  *
- * Exact keys, canonical text for money, and a SHALLOW check of the figure arrays inherited from the per-date core
- * (`totals`, `tenders`, `vatRates`, `training`, `voided`): each element is a plain object holding no `bigint` and no
- * `undefined`. U-D7a2 deepens those four against `ZTotals` & co. when it builds the payload.
+ * Exact keys, canonical text for money, and (since U-D7a2, D-921) a DEEP check of the figure arrays inherited from the
+ * per-date core (`totals`, `tenders`, `vatRates`, `training`, `voided`): exact keys and canonical text per `Wire<ZTotals>` & co.
  */
 import { VARIANCE_REASON_CODES } from '../drawer/types';
 import type { XReportV1, ZReportV1 } from './period-types';
@@ -21,24 +20,47 @@ function dateText(v: unknown, f: string): Reason {
   return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? null : `${f} is not a real calendar date`;
 }
 
-function jsonSafe(v: unknown, f: string): Reason {
-  if (typeof v === 'bigint') return `${f} holds a bigint (money is text on the wire)`;
-  if (v === undefined) return `${f} is undefined`;
-  if (Array.isArray(v)) return arrayOf(v, f, jsonSafe);
-  if (typeof v === 'object' && v !== null) {
-    for (const [k, x] of Object.entries(v)) { const bad = jsonSafe(x, `${f}.${k}`); if (bad !== null) return bad; }
-  }
-  return null;
-}
-const figureElement = (v: unknown, f: string): Reason =>
-  typeof v === 'object' && v !== null && !Array.isArray(v) ? jsonSafe(v, f) : `${f} must be an object`;
-
 function shape(keys: readonly string[], per: (r: Record<string, unknown>, f: string) => Reason) {
   return (v: unknown, f: string): Reason => {
     const { r, bad } = exactRecord(v, f, keys);
     return r === undefined ? (bad ?? `${f} is malformed`) : per(r, f);
   };
 }
+
+// The per-date core's figures on the wire (D-921): bigint -> canonical text, counts stay numbers.
+const countFig = (r: unknown, f: string) => shape(['count', 'inclMinor', 'exclMinor'], (x, g) =>
+  firstProblem(safeInt(x['count'], `${g}.count`, 0), minorText(x['inclMinor'], `${g}.inclMinor`), minorText(x['exclMinor'], `${g}.exclMinor`)))(r, f);
+const returnKind = shape(['correctionKind', 'count', 'inclMinor', 'exclMinor'], (x, g) =>
+  firstProblem(nullable(x['correctionKind'], `${g}.correctionKind`, nonEmptyText), safeInt(x['count'], `${g}.count`, 0),
+    minorText(x['inclMinor'], `${g}.inclMinor`), minorText(x['exclMinor'], `${g}.exclMinor`)));
+const totalsFig = shape(['currency', 'sales', 'returns', 'net', 'journalTransactionCount'], (x, g) => {
+  const ret = exactRecord(x['returns'], `${g}.returns`, ['count', 'inclMinor', 'exclMinor', 'byKind']);
+  if (ret.r === undefined) return ret.bad ?? `${g}.returns is malformed`;
+  const net = exactRecord(x['net'], `${g}.net`, ['inclMinor', 'exclMinor']);
+  if (net.r === undefined) return net.bad ?? `${g}.net is malformed`;
+  return firstProblem(nonEmptyText(x['currency'], `${g}.currency`), countFig(x['sales'], `${g}.sales`),
+    safeInt(ret.r['count'], `${g}.returns.count`, 0), minorText(ret.r['inclMinor'], `${g}.returns.inclMinor`), minorText(ret.r['exclMinor'], `${g}.returns.exclMinor`),
+    arrayOf(ret.r['byKind'], `${g}.returns.byKind`, returnKind),
+    signedMinorText(net.r['inclMinor'], `${g}.net.inclMinor`), signedMinorText(net.r['exclMinor'], `${g}.net.exclMinor`),
+    safeInt(x['journalTransactionCount'], `${g}.journalTransactionCount`, 0));
+});
+const tenderFig = shape(['paymentType', 'currency', 'sales', 'returns', 'net'], (x, g) => {
+  const side = (v: unknown, f: string): Reason => shape(['count', 'amountMinor'], (y, h) =>
+    firstProblem(safeInt(y['count'], `${h}.count`, 0), minorText(y['amountMinor'], `${h}.amountMinor`)))(v, f);
+  const net = exactRecord(x['net'], `${g}.net`, ['count', 'amountMinor']);
+  if (net.r === undefined) return net.bad ?? `${g}.net is malformed`;
+  return firstProblem(nonEmptyText(x['paymentType'], `${g}.paymentType`), nonEmptyText(x['currency'], `${g}.currency`),
+    side(x['sales'], `${g}.sales`), side(x['returns'], `${g}.returns`),
+    safeInt(net.r['count'], `${g}.net.count`, 0), signedMinorText(net.r['amountMinor'], `${g}.net.amountMinor`));
+});
+/** VAT and excl figures are summed `in - ex` per line; a rounding oddity must not make a Z unissuable, so they are checked as signed text. */
+const vatSide = (v: unknown, f: string): Reason => shape(['exclMinor', 'vatMinor'], (y, h) =>
+  firstProblem(signedMinorText(y['exclMinor'], `${h}.exclMinor`), signedMinorText(y['vatMinor'], `${h}.vatMinor`)))(v, f);
+const vatFig = shape(['currency', 'rateBasisPoints', 'vatCode', 'sales', 'returns', 'net'], (x, g) =>
+  firstProblem(nonEmptyText(x['currency'], `${g}.currency`), minorText(x['rateBasisPoints'], `${g}.rateBasisPoints`),
+    nullable(x['vatCode'], `${g}.vatCode`, nonEmptyText), vatSide(x['sales'], `${g}.sales`), vatSide(x['returns'], `${g}.returns`), vatSide(x['net'], `${g}.net`)));
+const sideBucket = shape(['currency', 'count', 'netInclMinor'], (x, g) =>
+  firstProblem(nonEmptyText(x['currency'], `${g}.currency`), safeInt(x['count'], `${g}.count`, 0), signedMinorText(x['netInclMinor'], `${g}.netInclMinor`)));
 
 const seller = shape(['empId', 'currency', 'count', 'netInclMinor'], (r, f) =>
   firstProblem(nonEmptyText(r['empId'], `${f}.empId`), nonEmptyText(r['currency'], `${f}.currency`), safeInt(r['count'], `${f}.count`, 0), signedMinorText(r['netInclMinor'], `${f}.netInclMinor`)));
@@ -116,8 +138,8 @@ function commonProblem(r: Record<string, unknown>): Reason {
     safeInt(r['periodZNumber'], 'periodZNumber', 1),
     nullable(r['fromNrExclusive'], 'fromNrExclusive', nrText), nullable(r['throughNr'], 'throughNr', nrText),
     nullable(r['firstNr'], 'firstNr', nrText), nullable(r['lastNr'], 'lastNr', nrText), arrayOf(r['transDates'], 'transDates', dateText),
-    arrayOf(r['totals'], 'totals', figureElement), arrayOf(r['tenders'], 'tenders', figureElement), arrayOf(r['vatRates'], 'vatRates', figureElement),
-    arrayOf(r['training'], 'training', figureElement), arrayOf(r['voided'], 'voided', figureElement),
+    arrayOf(r['totals'], 'totals', totalsFig), arrayOf(r['tenders'], 'tenders', tenderFig), arrayOf(r['vatRates'], 'vatRates', vatFig),
+    arrayOf(r['training'], 'training', sideBucket), arrayOf(r['voided'], 'voided', sideBucket),
     arrayOf(r['vatReconciliation'], 'vatReconciliation', vatRecon), arrayOf(r['sellers'], 'sellers', seller),
     arrayOf(r['empPayments'], 'empPayments', empPayment), arrayOf(r['artGroups'], 'artGroups', artGroup),
     nullable(r['openingFloatMinor'], 'openingFloatMinor', minorText), arrayOf(r['drawerSessions'], 'drawerSessions', session),
