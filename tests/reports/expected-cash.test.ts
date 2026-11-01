@@ -10,14 +10,14 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { cashPort, manualCardPort, PAYMENT_TYPE, toFinalisePayments, type TenderLeg } from '../../src/checkout/payment';
-import { finaliseSale } from '../../src/core/finalise';
 import { asPaymentType, asTransId, type MinorUnits } from '../../src/contract/types';
 import { computeExpectedCash, DRAWER_PAYMENT_TYPES, type ExpectedCashInput } from '../../src/drawer/expected-cash';
 import { DrawerError } from '../../src/drawer/errors';
 import type { CashLegRef } from '../../src/drawer/types';
 import { harness, type Harness } from '../checkout/checkout-fixture';
-import { aSale, closeAll, deps, eventId, ID } from '../core/finalise-fixture';
-import { aFullCancellation, aPartialRefund, correct } from '../core/correction-fixture';
+import { aSale, closeAll, eventId, ID } from '../core/finalise-fixture';
+import { ensureCredential } from '../support/authority';
+import { aFullCancellation, aPartialRefund, correct, sell } from '../core/correction-fixture';
 
 afterAll(closeAll);
 
@@ -26,6 +26,8 @@ let h: Harness;
 let n = 0x100;
 const nextId = (): ReturnType<typeof eventId> => eventId((n++).toString(16));
 const m = (x: bigint): MinorUnits => x as MinorUnits;
+/** Requester of every correction: the harness enrols 1002 with its own pepper, so the authority fixture cannot sign it in (as S-R3). */
+const RQ = { employeeId: '018f7b00-0004-7000-8000-0000000000ab', empId: '9002' } as const;
 
 async function legs(parts: readonly ['cash' | 'card', bigint][]): Promise<TenderLeg[]> {
   const out: TenderLeg[] = [];
@@ -42,8 +44,8 @@ async function legs(parts: readonly ['cash' | 'card', bigint][]): Promise<Tender
 async function direct(due: bigint, parts: readonly ['cash' | 'card', bigint][], flags: { training?: boolean; void?: boolean; id?: ReturnType<typeof eventId> } = {}) {
   const ex = due - (due + 2n) / 5n;
   const id = flags.id ?? nextId();
-  return finaliseSale(h.db, deps(), aSale({
-    eventId: id, transId: asTransId(String(id)), transAmntInMinor: m(due), transAmntExMinor: m(ex),
+  return sell(h.db, aSale({
+    ...RQ, eventId: id, transId: asTransId(String(id)), transAmntInMinor: m(due), transAmntExMinor: m(ex),
     trainingId: flags.training ?? false, voidTransaction: flags.void ?? false,
     lines: [{ nr: '1', lineId: `L-${due}`, lineType: 'article', description: 'Kaffe', lineAmntInMinor: m(due),
       lineAmntExMinor: m(ex), qnt: '1.000000', artId: 'COFFEE', taxRule: aSale().lines[0]!.taxRule }],
@@ -81,7 +83,13 @@ async function expectedMinor(extra: Partial<ExpectedCashInput> = {}): Promise<bi
 
 describe('U-D5 expected cash (journal)', () => {
   let sale1: string; let cardSale: string;
-  beforeAll(async () => { h = await harness(); }, 240_000);
+  beforeAll(async () => {
+    h = await harness();
+    await h.db.query(
+      `INSERT INTO employee (id, company_id, emp_id, first_name, sur_name, role, created_at)
+       VALUES ($1, $2, $3, 'Test', 'Anmoder', 'staff', '2026-05-01T08:00:00Z')`, [RQ.employeeId, ID.company, RQ.empId]);
+    await ensureCredential(h.db, ID.company, RQ.employeeId, 'staff');
+  }, 240_000);
 
   it('the three payment types the arithmetic knows are exactly the checkout ports\' (backstop list in step)', () => {
     expect([...DRAWER_PAYMENT_TYPES].sort()).toEqual(Object.values(PAYMENT_TYPE).map((p) => p.paymentType).sort());
@@ -98,7 +106,7 @@ describe('U-D5 expected cash (journal)', () => {
     cardSale = await sellInService(['Hindbærsnitte', 'Danskvand'], 'card-manual');   // card 6000
     expect(await expectedMinor()).toBe(FLOAT + 4500n + 3200n);
     await correct(h.db, aPartialRefund(original(sale1), nextId(),
-      [{ lineId: await lineOf(sale1), inMinor: 1200n, exMinor: 960n }], { payments: cashRefund(1200n) }));
+      [{ lineId: await lineOf(sale1), inMinor: 1200n, exMinor: 960n }], { payments: cashRefund(1200n), ...RQ }));
     await direct(2000n, [['cash', 2000n]], { training: true });
     await direct(1500n, [['cash', 1500n]], { void: true });
     await direct(49n, [['cash', 49n]]);                                              // D-424: rounding leg only
@@ -110,18 +118,18 @@ describe('U-D5 expected cash (journal)', () => {
     await direct(5000n, [['card', 3000n], ['cash', 2000n]]);
     expect(await expectedMinor()).toBe(108500n);
     await correct(h.db, aPartialRefund(original(cardSale), nextId(),
-      [{ lineId: await lineOf(cardSale), inMinor: 1000n, exMinor: 800n }], { payments: cashRefund(1000n) }));
+      [{ lineId: await lineOf(cardSale), inMinor: 1000n, exMinor: 800n }], { payments: cashRefund(1000n), ...RQ }));
     expect(await expectedMinor()).toBe(107500n);
   });
 
   it('refund shapes (D-653): plain CASH 3249 lowers expected by 3249; CASH 3200 + CASH_ROUNDING 49 by 3200', async () => {
     const s2 = await direct(3249n, [['cash', 3249n]]);
     const before = await expectedMinor();
-    await correct(h.db, aFullCancellation(s2, nextId(), { payments: cashRefund(3249n) }));
+    await correct(h.db, aFullCancellation(s2, nextId(), { payments: cashRefund(3249n), ...RQ }));
     expect(await expectedMinor() - before).toBe(-3249n);
     const s3 = await direct(3249n, [['cash', 3249n]]);
     const b2 = await expectedMinor();
-    await correct(h.db, aFullCancellation(s3, nextId(), { payments: cashRefund(3200n, 49n) }));
+    await correct(h.db, aFullCancellation(s3, nextId(), { payments: cashRefund(3200n, 49n), ...RQ }));
     expect(await expectedMinor() - b2).toBe(-3200n);
   });
 
@@ -230,6 +238,27 @@ describe('U-D5 AC-Z.46-V2 falsifiers (3)(4)(5) over the journal, legs as inputs'
     await direct(8000n, [['cash', 8000n]], { id: saleId });
     const b = await from();
     expect(await run({ afterNr: b, throughNr: b, carriedIn: [L], prevHeld: [L], held: [] })).toBe(String(F));
+  });
+
+  it('a non-UUID saleEventId or legEventId is refused drawer-state-inconsistent (not a raw cast error)', async () => {
+    const a = await from();
+    for (const bad of [{ ...leg(randomUUID()), saleEventId: 'not-a-uuid' }, { ...leg(randomUUID()), legEventId: 'x' }]) {
+      const e = await run({ afterNr: a, carriedIn: [bad], prevHeld: [bad], held: [] }).catch((x: unknown) => x);
+      expect((e as DrawerError).code).toBe('drawer-state-inconsistent');
+    }
+  });
+
+  it('afterNr set with throughNr null is a caller bug: refused, not silently the float', async () => {
+    const e = await run({ afterNr: await from(), throughNr: null, carriedIn: [], prevHeld: [], held: [] }).catch((x: unknown) => x);
+    expect((e as DrawerError).code).toBe('drawer-state-inconsistent');
+  });
+
+  it('a refund total above float + sales gives a NEGATIVE expected figure (owed to U-D5b: the frozen payload is >= 0)', async () => {
+    const earlier = await direct(500n, [['cash', 500n]]);
+    const b = await from();
+    await correct(h.db, aFullCancellation(earlier, nextId(), { payments: cashRefund(500n), ...RQ }));
+    const r = await computeExpectedCash(h.db, { cashRegisterId: ID.register, floatMinor: 0n, afterNr: b, throughNr: await maxNr(), carriedIn: [], prevHeld: [], held: [] });
+    expect(r.expectedMinor).toBe('-500');
   });
 
   it('malformed or contradictory leg inputs are refused drawer-state-inconsistent', async () => {

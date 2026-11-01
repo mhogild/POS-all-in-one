@@ -25,9 +25,12 @@ import type { CashLegRef, MinorText, NrText, SignedMinorText } from './types';
 /** Payment types the drawer arithmetic knows. Anything else in range is refused (D-787 backstop). Kept in step with
  *  `PAYMENT_TYPE` in `src/checkout/payment.ts` by `tests/reports/expected-cash.test.ts`. */
 export const DRAWER_PAYMENT_TYPES = ['CASH', 'CARD_MANUAL', 'CASH_ROUNDING'] as const;
+const CASH = DRAWER_PAYMENT_TYPES[0];
 
 /** The session's `nr` window `(afterNr, throughNr]`. `afterNr` null = no lower bound (first session of a register);
- *  `throughNr` null = nothing visible yet (an empty window). */
+ *  `throughNr` null = nothing visible yet (an EMPTY window). NOTE the difference from U-D2's `nrRangeSql`, where a null
+ *  bound means UNBOUNDED: swapping this module onto it would silently change a null `throughNr` from "nothing" to
+ *  "everything". `afterNr` set with `throughNr` null is a caller bug and is refused. */
 export interface NrWindow { readonly afterNr: NrText | null; readonly throughNr: NrText | null }
 
 export interface ExpectedCashInput extends NrWindow {
@@ -52,6 +55,7 @@ export interface ExpectedCashBreakdown {
 
 // ---- SQL ----------------------------------------------------------------------------------------------------------
 
+const sqlList = (xs: readonly string[]): string => xs.map((x) => `'${x}'`).join(', ');
 const NR_AFTER = `(char_length(t.nr), t.nr COLLATE "C") > (char_length($2::text), $2::text COLLATE "C")`;
 const NR_THROUGH = `(char_length(t.nr), t.nr COLLATE "C") <= (char_length($3::text), $3::text COLLATE "C")`;
 
@@ -66,13 +70,13 @@ SELECT COALESCE(SUM(CASE WHEN t.amnt_tp = 'C' THEN p.amount_minor ELSE 0 END), 0
        COALESCE(SUM(CASE WHEN t.amnt_tp = 'D' THEN p.amount_minor ELSE 0 END), 0)::text AS cash_out,
        COUNT(*) FILTER (WHERE t.amnt_tp NOT IN ('C', 'D'))::text AS bad_sign
   FROM transaction_payment p JOIN journal_transaction t ON t.id = p.transaction_id
- WHERE p.payment_type = 'CASH' AND ${INCLUDED_SQL}`;
+ WHERE p.payment_type = '${CASH}' AND ${INCLUDED_SQL}`;
 
 /** D-787 backstop: any included payment row whose type the arithmetic does not know. */
 export const UNKNOWN_TYPE_SQL = `
 SELECT p.payment_type AS payment_type
   FROM transaction_payment p JOIN journal_transaction t ON t.id = p.transaction_id
- WHERE p.payment_type NOT IN ('CASH', 'CARD_MANUAL', 'CASH_ROUNDING') AND ${INCLUDED_SQL}
+ WHERE p.payment_type NOT IN (${sqlList(DRAWER_PAYMENT_TYPES)}) AND ${INCLUDED_SQL}
  GROUP BY p.payment_type ORDER BY p.payment_type LIMIT 5`;
 
 // ---- pure ---------------------------------------------------------------------------------------------------------
@@ -128,7 +132,11 @@ export function expectedWithLegs(i: {
  */
 export function cashOutsideSessionsMinor(rawOutsideMinor: bigint, heldLegsFinalisedOutside: readonly CashLegRef[]): bigint {
   const distinct = new Map<string, CashLegRef>();
-  for (const l of heldLegsFinalisedOutside) distinct.set(l.legEventId, l);
+  for (const l of heldLegsFinalisedOutside) {
+    const seen = distinct.get(l.legEventId);
+    if (seen !== undefined && seen.amountMinor !== l.amountMinor) throw bad(`leg ${l.legEventId} is listed with two different amounts`);
+    distinct.set(l.legEventId, l);
+  }
   return rawOutsideMinor - legSum([...distinct.values()], 'held legs finalised outside sessions');
 }
 
@@ -154,6 +162,7 @@ export async function legsFinalisedInWindow(db: Db, cashRegisterId: string, w: N
  */
 export async function computeExpectedCash(db: Db, i: ExpectedCashInput): Promise<ExpectedCashBreakdown> {
   if (i.floatMinor < 0n) throw bad('negative float');
+  if (i.afterNr !== null && i.throughNr === null) throw bad('afterNr is set but throughNr is null');
   const params = [i.cashRegisterId, i.afterNr, i.throughNr];
   const unknown = await db.query<{ payment_type: string }>(UNKNOWN_TYPE_SQL, params);
   if (unknown.length > 0) throw bad(`unknown payment type in the session window: ${unknown.map((u) => u.payment_type).join(', ')}`);

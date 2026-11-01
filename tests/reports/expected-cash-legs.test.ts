@@ -58,6 +58,9 @@ describe('cashOutsideSessionsMinor (AC-Z.33, D-747)', () => {
   it('a leg held at two closes is excluded once (distinct by legEventId)', () => {
     expect(cashOutsideSessionsMinor(8000n, [L, { ...L }])).toBe(3000n);
   });
+  it('refuses two copies of a leg that disagree on amount', () => {
+    expect(() => cashOutsideSessionsMinor(8000n, [L, { ...L, amountMinor: '4000' }])).toThrow(/two different amounts/);
+  });
   it('signed: a refund outside a session stays negative', () => {
     expect(cashOutsideSessionsMinor(-1200n, [])).toBe(-1200n);
   });
