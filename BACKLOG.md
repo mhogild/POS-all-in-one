@@ -181,9 +181,13 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - L-1: `ensureManager` / `ensureCredential` in `tests/support/authority.ts` insert with `ON CONFLICT … DO NOTHING` on the row id alone, so a second company reusing the fixture manager's id silently gets no manager (and no credential), and the grant is then refused. Key the fixture on (company, id) or throw on a conflict.
 
 ## Owed to U-D5b (U-D5a review F-2, 2026-11-01)
-- *(Taken up by U-D5b (D-879, on its branch; not yet on `main`): signed `expectedMinor` — integrator note 2026-11-01, merge-queue row 54.)* `computeExpectedCash` can return a negative `expectedMinor`; U-D0's frozen payload types and strict checks accept only >= 0. U-D5b must refuse it with a named code (or return to the contract). Falsifier: `tests/reports/expected-cash.test.ts` ("NEGATIVE expected figure"). See the D-830 note.
+- ~~*(Taken up by U-D5b (D-879, on its branch; not yet on `main`): signed `expectedMinor` — integrator note 2026-11-01, merge-queue row 54.)*~~ **Closed 2026-11-01 by D-879 (contract 1.30.0, merge-queue row 56): `expectedMinor` is signed.** `computeExpectedCash` can return a negative `expectedMinor`; U-D0's frozen payload types and strict checks accept only >= 0. U-D5b must refuse it with a named code (or return to the contract). Falsifier: `tests/reports/expected-cash.test.ts` ("NEGATIVE expected figure"). See the D-830 note.
 
 ## B-U-D3b (review notes, 2026-11-01; merge-queue row 55)
 - Tech-lead: the payment-type list now lives in three places and the `nr` predicate in two (`src/reports/period-query.ts`, `src/journal/repository.ts`); consider one pure shared module under `src/contract` that the reports/journal boundaries admit.
 - PM / item 16: art-group figures are gross of refunds and the null bucket's `saleCount` includes refund transactions (G-Z5, D-866(2)); decide whether corrections should inherit `art_group_id` from the original line (a correction-writer change).
 - Item 16: `SIGNED_DECIMAL_TEXT_RE` (`quantity`) caps fraction digits at 6 but not integer digits, unlike `Amount6decimals`' total-digits limit.
+
+## B-U-D5b (review notes, 2026-11-01, low; merge-queue row 56)
+- R-N1: `tests/reports/drawer-count-close.test.ts` proves the stale exit (cash refund between the 21st count and the confirm) only through the accepted 22nd count; it never asserts that a confirm attempted right after the refund is refused `count-stale`. Fix on next touch.
+- L-2 (item 13 note): `submitCount` sets the in-memory attempts map inside the transaction body before commit, and `confirmClose` deletes it after the append but before commit — a commit failure leaves the map and the journal apart. Harmless on the in-memory till DB (D-421); re-check before a stored till DB ships.
