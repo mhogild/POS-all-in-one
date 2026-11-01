@@ -121,7 +121,7 @@ export function assertAssemblyConsistent(a: PeriodAssembly): void {
   if (unclosed.length > 1 || (unclosed[0]?.sessionId ?? null) !== a.openSessionId) throw bad('openSessionId does not match the unclosed session');
 }
 
-function common(a: PeriodAssembly, grand: GrandTotalsResult, openOrders: OpenOrdersView): ReportPayloadCommonV1 {
+export function buildReportCommonV1(a: PeriodAssembly, grand: GrandTotalsResult, openOrders: OpenOrdersView): ReportPayloadCommonV1 {
   assertAssemblyConsistent(a);
   if (openOrders.count < 0 || openOrders.openValueMinor < 0n || openOrders.takenLegsMinor < 0n) throw bad('openOrders carries a negative figure');
   const f = a.figures;
@@ -147,10 +147,10 @@ function common(a: PeriodAssembly, grand: GrandTotalsResult, openOrders: OpenOrd
  */
 export function buildZReportV1(a: PeriodAssembly, grand: GrandTotalsResult, openOrders: OpenOrdersView): ZReportV1 {
   if (a.openSessionId !== null) throw bad('a Z cannot be built while a drawer session is open');
-  return assertZReportV1({ ...common(a, grand, openOrders), zNumber: a.periodZNumber });
+  return assertZReportV1({ ...buildReportCommonV1(a, grand, openOrders), zNumber: a.periodZNumber });
 }
 
 /** The X payload. `xNumber` is U-D7b's (Xs of this period + 1); `drawerSessionId` is the open session or null. Changes nothing. */
 export function buildXReportV1(a: PeriodAssembly, grand: GrandTotalsResult, openOrders: OpenOrdersView, input: { readonly xNumber: number }): XReportV1 {
-  return assertXReportV1({ ...common(a, grand, openOrders), xNumber: input.xNumber, drawerSessionId: a.openSessionId });
+  return assertXReportV1({ ...buildReportCommonV1(a, grand, openOrders), xNumber: input.xNumber, drawerSessionId: a.openSessionId });
 }
