@@ -1,0 +1,103 @@
+/**
+ * U-D6: the interim `listOpenOrders` (D-652, D-723) against the real checkout service on a real PGlite.
+ * Ports the S-R4 spike's cases to the shipped function and its `OpenOrdersView` shape. The Z-gate itself
+ * (AC-Z.32, `count > 0` refuses) belongs to U-D7b; the last test only pins the shape it will read.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { listOpenOrders } from '../../src/drawer/open-orders-interim';
+import { harness, CTX, count, type Harness } from '../checkout/checkout-fixture';
+import { closeAll } from '../core/finalise-fixture';
+
+afterAll(closeAll);
+
+let h: Harness;
+const q = { companyId: CTX.companyId, cashRegisterId: CTX.cashRegisterId };
+const read = () => listOpenOrders(h.db, q);
+const events = (type: string): Promise<number> => count(h.db, 'journal_event WHERE event_type = $1', [type]);
+
+describe('U-D6 interim listOpenOrders', () => {
+  beforeAll(async () => { h = await harness(); }, 240_000);
+
+  it('a line opens an order; finalised, cleared and never-started orders are not open; the read writes nothing', async () => {
+    const svc = h.service();
+    expect(await read()).toEqual({ count: 0, openValueMinor: 0n, takenLegsMinor: 0n, latestStartedOrderId: null, orders: [] });
+    const o1 = await svc.addLine(h.line('Chokoladekage'));         // 4500
+    expect(await read()).toEqual({
+      count: 1, openValueMinor: 4500n, takenLegsMinor: 0n, latestStartedOrderId: o1.orderId,
+      orders: [{ orderId: o1.orderId, active: true, legs: [] }],
+    });
+    const before = await h.snapshot();
+    await read();
+    expect(await h.snapshot()).toBe(before);
+    expect((await svc.finalise({ method: 'cash' })).status).toBe('finalised');
+    const done = await read();
+    expect(done.count).toBe(0);
+    expect(done.latestStartedOrderId).toBe(o1.orderId);            // latest started, no longer open
+    await svc.next();
+    await svc.addLine(h.line('Cookie'));
+    expect((await read()).count).toBe(1);
+    await svc.clear();
+    expect((await read()).count).toBe(0);
+  });
+
+  it('works inside a transaction handle', async () => {
+    const svc = h.service();
+    const o = await svc.addLine(h.line('Espresso'));
+    const seen = await h.db.transaction((tx) => listOpenOrders(tx, q));
+    expect(seen.orders.map((x) => x.orderId)).toEqual([o.orderId]);
+    await svc.clear();
+  });
+
+  it('residual (i): after a restart the orphan is still reported until the next order\'s first line; no sweep', async () => {
+    const orphan = await h.service().addLine(h.line('Espresso'));
+    const started = await events('sale.started');
+    const discontinued = await events('sale.discontinued');
+    const total = await count(h.db, 'journal_event');
+    const second = h.service();                                    // restart: same DB, new in-memory order
+    await second.view();
+    second.current();
+    expect((await read()).orders.map((o) => o.orderId)).toEqual([orphan.orderId]);
+    expect(await events('sale.discontinued')).toBe(discontinued);
+    expect(await count(h.db, 'journal_event')).toBe(total);        // restarting and viewing wrote nothing
+    const fresh = await second.addLine(h.line('Te'));
+    expect(await events('sale.started')).toBe(started + 1);
+    expect((await read()).orders.map((o) => o.orderId)).toEqual([fresh.orderId]);   // ordered by the started row's event_id
+    await second.clear();
+    expect((await read()).count).toBe(0);
+  });
+
+  it('residual (ii): an order whose only line was removed stays reported, over-stated, until cleared (D-406)', async () => {
+    const svc = h.service();
+    const o = await svc.addLine(h.line('Cola'));
+    await svc.removeLine(o.lines[0]!.orderLineId);
+    expect(svc.current().lines).toHaveLength(0);
+    const seen = await read();
+    expect(seen.count).toBe(1);
+    expect(seen.openValueMinor).toBe(2800n);
+    await svc.clear();
+    expect((await read()).count).toBe(0);
+  });
+
+  it('is scoped to the register and the company', async () => {
+    const svc = h.service();
+    await svc.addLine(h.line('Brownie'));
+    const otherRegister = await listOpenOrders(h.db, { ...q, cashRegisterId: '018f7b00-0004-7000-8000-0000000000ff' });
+    expect(otherRegister).toEqual({ count: 0, openValueMinor: 0n, takenLegsMinor: 0n, latestStartedOrderId: null, orders: [] });
+    const otherCompany = await listOpenOrders(h.db, { ...q, companyId: '018f7b00-0001-7000-8000-0000000000ff' });
+    expect(otherCompany.count).toBe(0);
+    expect(otherCompany.latestStartedOrderId).toBeNull();
+    expect((await read()).count).toBe(1);                          // sanity: the order is there for the right scope
+    await svc.clear();
+  });
+
+  it('Z-gate shape (AC-Z.32): count > 0 is what U-D7b refuses on', async () => {
+    const svc = h.service();
+    const gate = async (): Promise<{ open: boolean }> => ({ open: (await read()).count > 0 });
+    expect(await gate()).toEqual({ open: false });
+    await svc.addLine(h.line('Te'));
+    expect(await gate()).toEqual({ open: true });
+    await svc.clear();
+    expect(await gate()).toEqual({ open: false });
+  });
+});

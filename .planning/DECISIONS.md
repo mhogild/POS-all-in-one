@@ -6828,3 +6828,27 @@ It is written before the period closes (J-19).
 **Because:** A first-count variance on an open session leaks expected cash before a confirm (TM-F8, P-12); the leaf guard stops a later import from making `src/reports` reach drawer behaviour through an allow-listed module.
 **Alternative not taken:** duplicating the reason-code list in `src/reports` (drift).
 **Reversal cost:** cheap now; no X/Z v1 payload is stored yet. **Confidence:** high.
+
+## D-835 · U-D6 ships the spike's `OPEN_ORDER_SQL` verbatim; `latestStartedOrderId` costs a second SELECT only when no order is open
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D6) · **Would once have been:** a human gate (interim rule over unjournalled state)
+**Decided:** `src/drawer/open-orders-interim.ts` exports `OPEN_ORDER_SQL` (S-R4 @ 4501b5e, unchanged) and `listOpenOrders(db, { companyId, cashRegisterId })`, a pure read on any `Db` or transaction handle. Mapping to `OpenOrdersView`: one open row gives `count` 1, `openValueMinor` = the SQL's Σ lines incl. options, `takenLegsMinor` 0n, `orders` = one `{ orderId, active: true, legs: [] }`, `latestStartedOrderId` = that order. No open row gives `count` 0 and a second `LATEST_STARTED_SQL` read fills `latestStartedOrderId` (the register's latest `sale.started`, open or not; null if none).
+**Because:** the type declares `latestStartedOrderId` and the spike SQL returns only open orders; the extra read runs only on the empty path. **Alternative not taken:** `latestStartedOrderId` null when nothing is open (would lose the field's stated use for item 7's interim).
+**Reversal cost:** none. **Confidence:** high.
+
+## D-836 · Ordering key is the `sale.started` row's `event_id`; cross-process clock step-back is a documented caveat
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D6) · **Would once have been:** none
+**Decided:** per D-788's note, the module header names `event_id` of the started row (not `saleEventId`, not `occurred_at`) and records that UUID v7 order is trustworthy within one process only; revisit when a stored till DB exists (new S-1, D-640). Both D-652 residuals are in the header and asserted in tests.
+**Reversal cost:** none. **Confidence:** high.
+
+## D-837 · U-D6 test file lives at `tests/reports/open-orders-interim.test.ts`, not the PLAN's `tests/drawer/`
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D6) · **Would once have been:** none
+**Decided:** the brief placed the test beside the spike (`tests/reports/`) and it reuses `tests/checkout/checkout-fixture`; `tests/drawer/` holds only a typecheck file. The PLAN's file list is stale on this path; U-T2 retires or keeps the tests per the PLAN's hand-off note.
+**Reversal cost:** a file move. **Confidence:** high.
+
+## D-838 · Company exclusion is tested by a foreign `companyId`, not a second seeded company; no Z-gate helper shipped
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D6) · **Would once have been:** none
+**Decided:** the harness seeds one company; a foreign `companyId` query against a live open order proves the `company_id` predicate on the `latest` CTE. The PLAN names no gate helper, so the AC-Z.32 refusal stays in U-D7b; the test pins only the `count > 0` shape it will read.
+**Reversal cost:** none. **Confidence:** medium (the sub-selects filter company too but are keyed by `orderId`; a cross-company `orderId` collision is not constructible with minted UUIDs).
+
+## D-839 · Not used
+**Date:** 2026-11-01 · **Decided:** reserved, free.
