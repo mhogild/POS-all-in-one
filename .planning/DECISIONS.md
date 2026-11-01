@@ -7775,6 +7775,31 @@ It is written before the period closes (J-19).
 **Date:** 2026-11-01 · **Phase:** build (U-D5) · **Would once have been:** nothing
 **Decided:** the counter is `bigint` (19 digits), so the 20-digit `nr` and the unknown `payment_type` are written in `tests/reports/expected-cash.test.ts` by `ALTER TABLE … DISABLE TRIGGER ALL`, an UPDATE, and `ENABLE TRIGGER ALL` on the test's own PGlite. Test-only; no production path does this, and `lint:append-only` is unaffected (checked).
 **Because:** rows with these values cannot be produced by the shipped writers. **Reversal cost:** none. **Confidence:** high.
+## D-835 · U-D6 ships the spike's `OPEN_ORDER_SQL` verbatim; `latestStartedOrderId` costs a second SELECT only when no order is open
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D6) · **Would once have been:** a human gate (interim rule over unjournalled state)
+**Decided:** `src/drawer/open-orders-interim.ts` exports `OPEN_ORDER_SQL` (S-R4 @ 4501b5e, unchanged) and `listOpenOrders(db, { companyId, cashRegisterId })`, a pure read on any `Db` or transaction handle. Mapping to `OpenOrdersView`: one open row gives `count` 1, `openValueMinor` = the SQL's Σ lines incl. options, `takenLegsMinor` 0n, `orders` = one `{ orderId, active: true, legs: [] }`, `latestStartedOrderId` = that order. No open row gives `count` 0 and a second `LATEST_STARTED_SQL` read fills `latestStartedOrderId` (the register's latest `sale.started`, open or not; null if none).
+**Because:** the type declares `latestStartedOrderId` and the spike SQL returns only open orders; the extra read runs only on the empty path. **Alternative not taken:** `latestStartedOrderId` null when nothing is open (would lose the field's stated use for item 7's interim).
+**Reversal cost:** none. **Confidence:** high.
+
+## D-836 · Ordering key is the `sale.started` row's `event_id`; cross-process clock step-back is a documented caveat
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D6) · **Would once have been:** none
+**Decided:** per D-788's note, the module header names `event_id` of the started row (not `saleEventId`, not `occurred_at`) and records that UUID v7 order is trustworthy within one process only; revisit when a stored till DB exists (new S-1, D-640). Both D-652 residuals are in the header and asserted in tests.
+**Because:** D-788's review note required the header to name the key and the cross-process caveat. **Alternative not taken:** ordering by `saleEventId` (minted at order creation, can predate the started row) or `occurred_at`.
+**Reversal cost:** none. **Confidence:** high.
+*(Note 2026-11-01, review F-1:)* The header also states that `openValueMinor` drifts either way after `updateLine`/`removeLine` (D-406) and that the two queries are not atomic on a plain `Db`.
+
+## D-837 · U-D6 test file lives at `tests/reports/open-orders-interim.test.ts`, not the PLAN's `tests/drawer/`
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D6) · **Would once have been:** none
+**Decided:** the brief placed the test beside the spike (`tests/reports/`) and it reuses `tests/checkout/checkout-fixture`; `tests/drawer/` holds only a typecheck file. The PLAN's file list is stale on this path; U-T2 retires or keeps the tests per the PLAN's hand-off note.
+**Because:** the brief and the fixture location agree. **Alternative not taken:** `tests/drawer/` (PLAN path; no gain).
+**Reversal cost:** a file move. **Confidence:** high.
+
+## D-838 · Company exclusion is tested by a foreign `companyId`, not a second seeded company; no Z-gate helper shipped
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D6) · **Would once have been:** none
+**Decided:** the harness seeds one company; a foreign `companyId` query against a live open order proves the `company_id` predicate on the `latest` CTE. The PLAN names no gate helper, so the AC-Z.46-V1 refusal stays in U-D7b; the test pins only the `count > 0` shape it will read.
+**Because:** one seeded company is all the harness offers; a second is a fixture change outside the unit. **Alternative not taken:** seeding a second company; a gate helper the PLAN does not name.
+**Reversal cost:** none. **Confidence:** medium (the sub-selects filter company too but are keyed by `orderId`; a cross-company `orderId` collision is not constructible with minted UUIDs).
+
 ## D-794 · U-D0 (types-only contract stub): the verifier gate is satisfied by the reviewer's independent gate run
 **Date:** 2026-10-31 (19:50Z) · **Phase:** item 7 build (driver) · **Would once have been:** a verifier spawn by rote
 **Decided:** U-D0 (`lane/dayend-ud0` @ f05ed66) exports types, constants, strict payload checks and throwing stubs; it renders nothing and exposes nothing. Definition of Done's "verifier confirms the rendered artifact" has no artifact to confirm. The code-reviewer's independent run (20/20 tests, typecheck, boundary test, a probe script against the checks, re-run after the fix pass) stands as the verification. The unit is READY. Recorded as such in RUN.md, not as "verified".
