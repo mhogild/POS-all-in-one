@@ -8343,6 +8343,7 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 **Date:** 2026-11-01 · **Phase:** build (spike S-R2, review fix pass) · **Would once have been:** a contract question
 **Decided:** The first version of the spike pinned main 1.28.0's refusal of `expectedMinor: -2500` and wrote the row through `append`. U-D5b (D-879, signed `expectedMinor`) is now on main, so that pin is dropped. The test builds a `drawer.closed` with `counted 0`, `expected -2500` (variance 2500) through `appendDrawerClosed`, shows it passes the strict check, derives with signed BigInt arithmetic with no findings, and replays byte-identical into a fresh store. Fixture `artGroups[]` carries `quantity`/`saleCount` (1.29.0).
 **Because:** merge order; a pin of the old refusal would go red. **Alternative not taken:** keeping the raw-`append` path as well (no longer needed). **Reversal cost:** cheap. **Confidence:** high.
+
 ## D-931 · U-D8 is split: the `src/checkout` half (U-D8) merges alone; the `apps/` half is U-D8b; records the driver's D-919
 **Date:** 2026-11-01 · **Phase:** plan fix 4 (item 7) · **Would once have been:** nothing (sequencing)
 **Decided:** U-D8 = `requireDrawerSession`, `DRAWER_NOT_OPEN`, `serial?: SerialRunner` on `CheckoutDeps` (chained through the service's own queue, review M-1 (a)), the gate in `finaliseOrder`, and `drawer-gate.test.ts`. U-D8b = `ApiErrorDto.code`, the 409 mapping, `boot.ts` passing `requireDrawerSession: false` and one shared `SerialRunner` to the checkout and drawer services (D-699, which closes D-901's race), `drawer-settings-surface.test.ts`, the CONTRACT "Changed in" paragraph at the next minor, and the real-browser smoke (D-388). U-D8b is READY after U-D8 is on `main`. U-A7b is on `main`, so the route file is stable. U-D11's NOT READY line now names U-D8b.
@@ -8370,6 +8371,8 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 - **S-R2's negative-`expectedMinor` pin (D-918)** is updated in the same integration as D-879's change.
 **Because:** S-R2 wrote each of these faults through the real appenders on `main` and the appenders accepted them. The spike's helper showed cascade false positives, and the review confirmed every naming point against `period-types.ts` and `types.ts`.
 **Alternative not taken:** add checks to the appenders (an append-time refusal set the contract does not have, and still useless against writes outside the app). **Reversal cost:** none. **Confidence:** high.
+
+**Note 2026-11-01 (integrator, merge-queue row 61):** the last bullet above ("S-R2's negative-`expectedMinor` pin (D-918) is updated in the same integration as D-879's change") is superseded by what happened: S-R2 integrated after U-D5b (row 56), with the pin already flipped on its branch (`34dc206`), at row 60.
 
 ## D-934 · Pure-leaf rule stated in the PLAN (read-only SELECT on a passed `Db` allowed; no writes, locks, transactions or imports of them); D-906's widening is two paths; U-D7a1's module is `period-assembly.ts`
 **Date:** 2026-11-01 · **Phase:** plan fix 4 (item 7) · **Would once have been:** nothing
