@@ -108,7 +108,7 @@ export const SOURCE_MAP: readonly Row[] = [
   { el: 'reportReceiptProformaNum', src: zero('zeroByAbsence.receiptProformaCount', (z) => z.zeroByAbsence.receiptProformaCount), contract: ['reportReceiptProforma', 'zeroByAbsence'] },
   { el: 'reportReceiptProformaAmnt', src: zero('zeroByAbsence.receiptProformaAmountMinor', (z) => z.zeroByAbsence.receiptProformaAmountMinor), contract: ['reportReceiptProforma', 'zeroByAbsence'] },
   { el: 'reportReturnNum', src: pl(['totals[].returns.count'], (z) => z.totals[0]?.returns.count), contract: ['reportReturnNum/Amnt', 'totals[].returns'] },
-  { el: 'reportReturnAmnt', src: pl(['totals[].returns'], (z) => z.totals[0]?.returns), contract: ['reportReturnNum/Amnt', 'totals[].returns'] },
+  { el: 'reportReturnAmnt', src: pl(['totals[].returns.inclMinor'], (z) => z.totals[0]?.returns.inclMinor), contract: ['reportReturnNum/Amnt', 'totals[].returns'] },
   { el: 'reportDiscountNum', src: zero('zeroByAbsence.discountCount', (z) => z.zeroByAbsence.discountCount), contract: ['reportDiscount', 'zeroByAbsence'] },
   { el: 'reportDiscountAmnt', src: zero('zeroByAbsence.discountAmountMinor', (z) => z.zeroByAbsence.discountAmountMinor), contract: ['reportDiscount', 'zeroByAbsence'] },
   { el: 'reportVoidTransNum', src: pl(['voided[]'], (z) => z.voided[0]?.count), contract: ['reportVoidTransNum/Amnt', 'voided[]'] },
@@ -144,13 +144,22 @@ export function diffRows(xsd: readonly string[], rows: readonly { readonly el: s
 }
 
 // ----------------------------------------------------------------------------------- 1xxxx literal scan
-/** String/numeric literals that look like a SAF-T code (11xxx..14xxx, or any quoted 1xxxx). Returns offending texts. */
+/**
+ * Literals that look like a SAF-T code: any 1xxxx run (not inside a longer digit run) in a string literal, a template
+ * piece (head/middle/tail/no-substitution), and a numeric or BigInt literal 11000..19999 (10000 is the DKK 100-krone
+ * denomination, 6-digit amounts do not match). Returns offending texts.
+ */
+const CODE_RUN = /(?<!\d)1\d{4}(?!\d)/;
+const inCodeRange = (t: string): boolean => /^\d+$/.test(t) && Number(t) >= 11000 && Number(t) <= 19999;
 export function codeLiterals(source: string): string[] {
   const out: string[] = [];
   const sf = ts.createSourceFile('x.ts', source, ts.ScriptTarget.Latest, true);
   const visit = (n: ts.Node): void => {
-    if (ts.isStringLiteralLike(n) && /\b1\d{4}\b/.test(n.text)) out.push(n.text);
-    else if (ts.isNumericLiteral(n) && Number(n.text) >= 11000 && Number(n.text) <= 14999) out.push(n.text);
+    const piece = ts.isStringLiteralLike(n) || n.kind === ts.SyntaxKind.TemplateHead || n.kind === ts.SyntaxKind.TemplateMiddle ||
+      n.kind === ts.SyntaxKind.TemplateTail;
+    if (piece && CODE_RUN.test((n as ts.LiteralLikeNode).text)) out.push((n as ts.LiteralLikeNode).text);
+    else if (ts.isNumericLiteral(n) && inCodeRange(n.text)) out.push(n.text);
+    else if (ts.isBigIntLiteral(n) && inCodeRange(n.text.replace(/n$/, ''))) out.push(n.text);
     ts.forEachChild(n, visit);
   };
   visit(sf);
@@ -230,7 +239,7 @@ describe('AC-Z.45 — pointers, not codes', () => {
     expect(leafNode, `${container}/${leaf}`).toBeDefined();
     // The XSD types a pointer as a plain string; what makes it a pointer is the source field, named here.
     expect(leafNode?.type).toMatch(/^(IdentificationString36|String20)$/);
-    expect(['basics', 'vatCodeDetail']).toContain(pointsTo);
+    expect(pointsTo).toBe(leaf === 'vatCode' ? 'vatCodeDetail' : 'basics');
     const first = field.replace(/\[\]/g, '').split('.')[0] as string;
     expect(declaredKeys.has(first)).toBe(true);
   });
@@ -246,6 +255,12 @@ describe('AC-Z.45 — pointers, not codes', () => {
   });
   it('falsifier: the scanner finds planted code literals and ignores amounts and comments', () => {
     expect(codeLiterals(`const a = '13009'; const b = 13008; const c = \`x 12001 y\`;`)).toEqual(['13009', '13008', 'x 12001 y']);
+    // template pieces with substitutions, BigInt, glued prefixes, and the 10xxx / 15xxx-19xxx ranges
+    expect(codeLiterals('const t = `13009${x}`; const u = `${x}12001`; const v = `a${x}11001${y}b`;')).toEqual(['13009', '12001', '11001']);
+    expect(codeLiterals('const n = 13009n; const m = 0x3;')).toEqual(['13009n']);
+    expect(codeLiterals(`const p = 'G13009'; const q = 'code_13009'; const r = '10001'; const s = '15001'; const w = '19999';`))
+      .toEqual(['G13009', 'code_13009', '10001', '15001', '19999']);
+    expect(codeLiterals(`const k = '130090'; const l = 'a213009'; const z = 100000n;`)).toEqual([]);
     expect(codeLiterals(`// 13009 in a comment\nconst d = [50, 100, 10000, 100000];`)).toEqual([]);
   });
   it('mapping defaults: basicID pointer keys are unique across types and none is a code', () => {
@@ -271,10 +286,10 @@ describe('AC-Z.45 — docs/CONTRACT.md names the payload-sourced rows', () => {
   }
 });
 
-describe('AC-Z.45 — the writer does not emit eventReport yet (pending, not green)', () => {
+describe('AC-Z.45 — writer state today (one green pin) and pending emission', () => {
   it('pins today: a report event is gap ITEM-7 and xml.ts models no eventReport', () => {
     expect(read('src/export/assemble.ts')).toMatch(/gaps\.add\('ITEM-7', EL\.eventReport/);
-    expect(read('src/export/xml.ts')).not.toMatch(/<eventReport|'eventReport'|reportID/);
+    expect(read('src/export/xml.ts')).not.toMatch(/<eventReport|['"]eventReport['"]|EL\.eventReport|reportID/);
     // When item 16 lands the report writer, this test must flip to the per-element checks below.
   });
   for (const r of SOURCE_MAP) {
