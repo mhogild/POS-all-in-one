@@ -9,7 +9,8 @@
  *   idempotency and a declined tender leaves them free (no number drawn).
  * - **Finalise (PLAN U-K3b).** Tender through the `PaymentPort`; only an approved tender reaches
  *   `finaliseSale`, with the lines and the instant of `sale.started` snapshotted on the order — the
- *   catalogue is never re-read. `empId` is the process-config fixture and `trainingId` is false (D-405).
+ *   catalogue is never re-read. `empId` is the finalising operator's (U-A7a, retiring D-405) and
+ *   `trainingId` is false.
  * - **The locked state (F3).** Once finalised, the mutators throw `ORDER_LOCKED` and `finalise` returns
  *   the stored outcome with `replayed: true`, ignoring its tender: never a second sale. Only `next`
  *   leaves it.
@@ -21,8 +22,13 @@
  *   `JOURNAL_LINES_MAX`) on the CANDIDATE order before anything is written or committed.
  * - **Serialised.** Every call runs through one promise chain per service, so a double tap cannot
  *   interleave: two concurrent adds give two ordered lines and one `sale.started`.
- * - **Tenancy.** The register (and the employee row, when one is named) must belong to `ctx.companyId`,
- *   and the till view must be that company's; otherwise `TENANT_MISMATCH` and nothing is written.
+ * - **Operator per call (U-A7a, AUTH-DESIGN §3).** Every method that changes or authorises the order takes
+ *   the signed-in `OperatorContext`; `operatorOf` derives attribution from `attributionFrom` ONLY. A dead,
+ *   idle, foreign or look-alike context is `NOT_SIGNED_IN`, checked before anything is written and before
+ *   the tender. A mid-sale switch is allowed: `sale.started` carries the operator of the first add, each
+ *   later event and `finaliseSale` the operator of THAT call.
+ * - **Tenancy.** The register must belong to `ctx.companyId` (and the operator's company is checked by
+ *   `attributionFrom`), and the till view must be that company's; otherwise `TENANT_MISMATCH` and nothing is written.
  *
  * The service exposes only the methods above; none reaches a post-sale path (D-107).
  */
@@ -33,6 +39,7 @@ import { FinaliseError, finaliseSale, type FinaliseDeps, type FinalisationResult
 import { MoneyError, minorUnitsFromText } from '../core/money';
 import type { Db, DbDriver } from '../db/port';
 import { append } from '../journal/repository';
+import { attributionFrom, OperatorSessionError, type OperatorContext, type OperatorSessionRegistry } from '../staff/session';
 import { receiptText } from '../receipt/render';
 import { readRenderedReceipt } from '../receipt/store';
 import { CheckoutError } from './errors';
@@ -60,9 +67,7 @@ import type { AddLineRequest, LineChange, OrderLine, OrderState, OrderTotals, Sa
 export interface TillContext {
   readonly companyId: string;
   readonly locationId: string;
-  readonly cashRegisterId: string;
-  readonly empId: string;            // signed field 7; from process config (D-405), never from a UI
-  readonly employeeId: string | null;// journal_event.employee_id; null until lane staff's parameter lands
+  readonly cashRegisterId: string;   // no employee here: attribution comes per call from the operator (U-A7a)
 }
 export interface CheckoutDeps {
   readonly db: DbDriver;             // in-memory PGlite at the till
@@ -70,6 +75,7 @@ export interface CheckoutDeps {
   readonly clock: () => Date;        // occurredAt of every event and of the sale
   readonly payments: { readonly cash: PaymentPort<CashTender>; readonly 'card-manual': PaymentPort<ManualCardTender> };
   readonly newId?: () => string;     // default uuidv7
+  readonly sessions: OperatorSessionRegistry; // the registry operators sign in on (U-A7a)
 }
 export type FinaliseOutcome =
   | { readonly status: 'finalised'; readonly order: OrderState }   // order.sale.replayed tells a replay apart
@@ -78,12 +84,12 @@ export type FinaliseOutcome =
 export interface CheckoutService {
   view(): Promise<TillView>;
   current(): OrderState;                                    // the register's one order
-  addLine(req: AddLineRequest): Promise<OrderState>;        // sale.started (first line) + sale.line_added
-  updateLine(orderLineId: string, change: LineChange): Promise<OrderState>; // not journalled (D-406)
-  removeLine(orderLineId: string): Promise<OrderState>;     // not journalled (D-406)
-  clear(): Promise<OrderState>;                             // sale.discontinued if sale.started was written; new order
-  finalise(tender: TenderRequest): Promise<FinaliseOutcome>;
-  next(): Promise<OrderState>;                              // leaves 'finalised' (D-a12); new empty order
+  addLine(req: AddLineRequest, operator: OperatorContext): Promise<OrderState>;        // sale.started (first line) + sale.line_added
+  updateLine(orderLineId: string, change: LineChange, operator: OperatorContext): Promise<OrderState>; // not journalled (D-406); still needs a live operator
+  removeLine(orderLineId: string, operator: OperatorContext): Promise<OrderState>;     // not journalled (D-406); still needs a live operator
+  clear(operator: OperatorContext): Promise<OrderState>;                               // sale.discontinued if sale.started was written; new order
+  finalise(tender: TenderRequest, operator: OperatorContext): Promise<FinaliseOutcome>;
+  next(operator: OperatorContext): Promise<OrderState>;                                // leaves 'finalised' (D-a12); new empty order
   receipt(transactionId: string): Promise<string | undefined>; // stored bytes at the issued renderer version, reprint
 }
 
@@ -109,7 +115,7 @@ const DA = {
   locked: 'Ordren er betalt. Start en ny ordre.',
   unknownLine: 'Linjen findes ikke (længere) på ordren.',
   tenant: 'Kassen er sat forkert op. Kontakt ejeren.',
-  noEmployee: 'Der er ingen medarbejder på kassen. Kontakt ejeren.',
+  notSignedIn: 'Du er ikke logget ind. Log ind igen.',
   empty: 'Ordren er tom. Tilføj en vare først.',
   notFinalised: 'Ordren er ikke betalt endnu.',
   refused: 'Salget kunne ikke afsluttes. Prøv igen, eller kontakt ejeren.',
@@ -163,14 +169,43 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       throw new CheckoutError('TENANT_MISMATCH', DA.tenant,
         `register ${ctx.cashRegisterId} is not a register of company ${ctx.companyId} at location ${ctx.locationId}`);
     }
-    if (ctx.employeeId !== null) {
-      const employees = await deps.db.query<{ company_id: string }>(
-        'SELECT company_id FROM employee WHERE id::text = $1', [ctx.employeeId]);
-      if (employees[0]?.company_id !== ctx.companyId) {
-        throw new CheckoutError('TENANT_MISMATCH', DA.tenant, `employee ${ctx.employeeId} is not an employee of company ${ctx.companyId}`);
-      }
-    }
     tenancyChecked = true;
+  }
+
+  /**
+   * The operator of THIS call: the only source of an employee id and an `empId` in this service (U-A7a).
+   * `attributionFrom` throws for an ended, idle, foreign or look-alike context; that is `NOT_SIGNED_IN`.
+   */
+  async function operatorOf(operator: OperatorContext): Promise<{ readonly employeeId: string; readonly empId: string }> {
+    await assertTenancy();   // a misconfigured till is TENANT_MISMATCH whoever is signed in
+    let attribution: { readonly employeeId: string; readonly empId: string };
+    try {
+      attribution = attributionFrom(deps.sessions, operator, { companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId });
+    } catch (e) {
+      if (e instanceof OperatorSessionError) {
+        throw new CheckoutError('NOT_SIGNED_IN', DA.notSignedIn, `operator context refused: ${e.code}`, { cause: e });
+      }
+      throw e;
+    }
+    await refuseIfDeactivated(attribution.employeeId);
+    return attribution;
+  }
+
+  /**
+   * D-516 F-1 FALLBACK (PLAN-AUTH-UNITS §4.1, SA-7; D-690) — TEMPORARY. U-A5b (deactivation and role change end
+   * operator sessions) is not on `main` yet, so a deactivated employee's session can still be live. Every
+   * method that journals or moves money reaches this through `operatorOf`, before anything is written and
+   * before the tender. REMOVAL after U-A5b is on `main`: delete this function, its one call in `operatorOf`
+   * (the line `await refuseIfDeactivated(...)`), and the test file `tests/checkout/operator-fallback.test.ts`;
+   * then `operatorOf` is synchronous-in-spirit and may drop `async`. `finaliseSale` keeps its own commit-time
+   * `employee-deactivated` check (D-465), which is a different, later guard.
+   */
+  async function refuseIfDeactivated(employeeId: string): Promise<void> {
+    const rows = await deps.db.query<{ deactivated_at: unknown }>(
+      'SELECT deactivated_at FROM employee WHERE id::text = $1 AND company_id::text = $2', [employeeId, ctx.companyId]);
+    if (rows[0] === undefined || rows[0].deactivated_at !== null) {
+      throw new CheckoutError('NOT_SIGNED_IN', DA.notSignedIn, `operator ${employeeId} is deactivated or unknown (D-516 F-1 fallback)`);
+    }
   }
 
   async function tillView(): Promise<TillView> {
@@ -183,14 +218,14 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
   }
 
   /** One event, its own transaction. Returns the instant it carries. */
-  async function journal(eventType: EventType, payload: unknown): Promise<Date> {
+  async function journal(eventType: EventType, payload: unknown, employeeId: string): Promise<Date> {
     const occurredAt = deps.clock();
     await deps.db.transaction((tx: Db) => append(tx, {
       eventId: asEventId(newId()),
       companyId: ctx.companyId,
       locationId: ctx.locationId,
       cashRegisterId: ctx.cashRegisterId,
-      employeeId: ctx.employeeId,
+      employeeId,
       eventType,
       occurredAt,
       payload,
@@ -216,7 +251,8 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       : deps.payments['card-manual'].tender(parsed, context);
   }
 
-  async function finaliseOrder(request: TenderRequest): Promise<FinaliseOutcome> {
+  async function finaliseOrder(request: TenderRequest, operator: OperatorContext): Promise<FinaliseOutcome> {
+    const { employeeId, empId } = await operatorOf(operator);   // before the F3 replay, the tender and anything else
     // F3: a finalised order answers with what is stored. The tender is ignored; no port is called.
     if (order.sale !== null) {
       return { status: 'finalised', order: state({ ...order, sale: { ...order.sale, replayed: true } }) };
@@ -228,11 +264,6 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     }
     if (order.lines.length === 0 || order.startedAt === null) {
       throw new CheckoutError('EMPTY_ORDER', DA.empty, `order ${order.orderId} has no lines`);
-    }
-    // finaliseSale requires an attributed employee (staff S-U2). Refuse before any money moves; never default one.
-    const employeeId = ctx.employeeId;
-    if (employeeId === null) {
-      throw new CheckoutError('FINALISE_REFUSED', DA.noEmployee, `order ${order.orderId}: no attributed employee configured`);
     }
     await assertTenancy();
     const result = await tender(request);
@@ -247,7 +278,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
         companyId: ctx.companyId,
         cashRegisterId: ctx.cashRegisterId,
         employeeId,
-        empId: ctx.empId,                        // D-405: process config, never a UI
+        empId,                                   // the finalising operator's, from attributionFrom (U-A7a)
         occurredAt: deps.clock(),
         currency: DKK,
         transAmntInMinor: order.totals.inclMinor,
@@ -256,7 +287,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
         voidTransaction: false,
         startedAt: order.startedAt,
         lines,
-        payments: toFinalisePayments(result.legs, ctx.empId),
+        payments: toFinalisePayments(result.legs, empId),
       });
     } catch (e) {
       if (e instanceof FinaliseError || e instanceof MoneyError) {
@@ -314,7 +345,8 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
 
     current: () => state(order),
 
-    addLine: (req) => serial(async () => {
+    addLine: (req, operator) => serial(async () => {
+      const { employeeId } = await operatorOf(operator);
       assertOpen();
       const view = await tillView();
       const line = snapshotLine(view, req, newId());
@@ -322,15 +354,16 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       const totals = orderTotals(candidate);   // D-422: both caps, before any write
       const payload = saleLineAddedV1(order.orderId, line);   // built (and asserted) before any write
       if (order.startedAt === null) {
-        order.startedAt = await journal(PREFINAL_EVENT_TYPE.started, saleStartedV1(order.orderId, String(order.saleEventId)));
+        order.startedAt = await journal(PREFINAL_EVENT_TYPE.started, saleStartedV1(order.orderId, String(order.saleEventId)), employeeId);
       }
-      await journal(PREFINAL_EVENT_TYPE.lineAdded, payload);
+      await journal(PREFINAL_EVENT_TYPE.lineAdded, payload, employeeId);
       order.lines = candidate;
       order.totals = totals;
       return state(order);
     }),
 
-    updateLine: (orderLineId, change) => serial(async () => {
+    updateLine: (orderLineId, change, operator) => serial(async () => {
+      await operatorOf(operator);   // authorisation, not attribution: nothing is journalled
       assertOpen();
       const i = indexOf(orderLineId);
       const view = await tillView();
@@ -340,7 +373,8 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       return state(order);
     }),
 
-    removeLine: (orderLineId) => serial(async () => {
+    removeLine: (orderLineId, operator) => serial(async () => {
+      await operatorOf(operator);   // authorisation, not attribution: nothing is journalled
       assertOpen();
       const i = indexOf(orderLineId);
       const candidate = order.lines.filter((_, j) => j !== i);
@@ -349,27 +383,29 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       return state(order);
     }),
 
-    clear: () => serial(async () => {
+    clear: (operator) => serial(async () => {
+      const { employeeId } = await operatorOf(operator);
       assertOpen();
       // A started order is discontinued in the journal even if every line was since removed: the
       // journal holds its sale.started and line_added events, and they must not be left open.
       if (order.startedAt !== null) {
         await assertTenancy();
         await journal(PREFINAL_EVENT_TYPE.discontinued,
-          saleDiscontinuedV1(order.orderId, order.lines.length, order.totals.inclMinor));
+          saleDiscontinuedV1(order.orderId, order.lines.length, order.totals.inclMinor), employeeId);
         order = fresh();
       }
       return state(order);
     }),
 
-    finalise: (request) => serial(() => finaliseOrder(request)),
+    finalise: (request, operator) => serial(() => finaliseOrder(request, operator)),
 
-    next: () => serial(() => {
+    next: (operator) => serial(async () => {
+      await operatorOf(operator);
       if (order.sale === null && !order.recorded) {
-        return Promise.reject(new CheckoutError('ORDER_NOT_FINALISED', DA.notFinalised, `order ${order.orderId} is not finalised`));
+        throw new CheckoutError('ORDER_NOT_FINALISED', DA.notFinalised, `order ${order.orderId} is not finalised`);
       }
       order = fresh();
-      return Promise.resolve(state(order));
+      return state(order);
     }),
 
     receipt: (transactionId) => serial(() => storedReceipt(transactionId)),

@@ -603,6 +603,20 @@ and the U-D0 code it describes: types and constants (`src/drawer/types.ts`, `src
 these events yet: `drawer.opened` / `drawer.closed` are **not** in `EVENT_TYPES` or the `journal_event` CHECK until U-D1 (its
 migration takes the next free number at integration). No route, IPC, UI or CLI.
 
+**UNNUMBERED, PENDING R-2** (item 5, staff & authority, build unit U-A7a — checkout takes the signed-in operator; the
+integrator assigns the version on the then-current `main`, LANES R-2; decisions D-690…D-694). **No migration.**
+**U-A7a — checkout takes the signed-in operator.** `TillContext` no longer carries `employeeId`/`empId`, and
+`CheckoutDeps` gains `sessions: OperatorSessionRegistry`. Every `CheckoutService` method that changes or authorises the
+order — `addLine`, `updateLine`, `removeLine`, `clear`, `finalise`, `next` — takes an `OperatorContext` (U-A3) as its last
+argument, and attribution comes only from `attributionFrom`: the journal event's `employee_id`, the sale header's
+`emp_id` and every `transaction_payment.emp_id` are the operator of **that** call (mid-sale switch: `sale.started` carries
+the first operator, the sale the finalising one). `CheckoutErrorCode` gains `NOT_SIGNED_IN`: an ended, idle, foreign or
+look-alike context — or, under the D-516 F-1 fallback (temporary, until U-A5b's session ending on deactivation is on
+`main`), a deactivated employee — is refused before anything is written and before the tender, and nothing is journalled.
+`FINALISE_REFUSED`'s "no attributed employee" branch is deleted (unreachable). `view`, `current` and `receipt` take no
+operator. D-405's process-config `empId` is retired. No route, IPC or UI exposes the service differently:
+`recordCorrection` stays uncalled (D-107).
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·
