@@ -12,7 +12,7 @@
  *     fed from a pointer-valued payload field, never a code. No `1xxxx` literal is allowed in `src/reports/**`
  *     or `src/drawer/**` (AST scan, shown RED on planted sources); `basicID` pointer keys in the defaults are
  *     unique across types and none is a code.
- *  4. docs/CONTRACT.md's "Source of each SAF-T `eventReport` element" table (contract 1.28.0) has exactly one row per
+ *  4. docs/CONTRACT.md's "Source of each SAF-T `eventReport` element" table (since contract 1.28.0) has exactly one row per
  *     mandatory element, and each row names this map's source (payload fields, gap, master data or event).
  *  5. The writer (`src/export`) emits NO `eventReport` today (gap ITEM-7). Writing each element is pending.
  *
