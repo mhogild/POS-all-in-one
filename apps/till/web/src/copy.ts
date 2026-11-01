@@ -56,4 +56,26 @@ export const COPY = {
   loadFailed: 'Menuen kunne ikke hentes.', // (till)
   retry: 'Prøv igen', // (till)
   genericError: 'Noget gik galt. Prøv igen.', // (till) a failure that is not a service refusal
+
+  // U-A7c sign-in (all PROPOSED Danish copy, (signin); a wrong-PIN/lock/throttle text never reveals why a PIN failed).
+  signInTitle: 'Hvem er du?', // (signin)
+  staffLabel: 'Medarbejdere', // (signin) aria-label
+  staffLoading: 'Henter medarbejdere …', // (signin)
+  staffFailed: 'Medarbejdere kunne ikke hentes.', // (signin)
+  staffEmpty: 'Ingen medarbejdere at vælge.', // (signin)
+  pinTitle: (name: string) => `Indtast PIN, ${name}`, // (signin)
+  pinPadLabel: 'Taltastatur', // (signin) aria-label
+  pinCount: (n: number) => (n === 0 ? 'Ingen cifre indtastet' : `${n} cifre indtastet`), // (signin)
+  pinDigitLabel: (d: string) => `Ciffer ${d}`, // (signin) aria-label
+  pinBackspace: 'Slet sidste ciffer', // (signin) aria-label
+  pinOk: 'OK', // (signin)
+  pinBack: 'Tilbage', // (signin)
+  wrongPin: 'Forkert PIN', // (signin) PLAN §4.3
+  lockedUntil: (hhmm: string) => `Låst til ${hhmm}`, // (signin) PLAN §4.3
+  throttled: 'Vent et øjeblik', // (signin) PLAN §4.3
+  signedOut: 'Du er logget ud.', // (signin) PLAN §4.3
+  lock: 'Lås', // (signin) PLAN §4.3
+  switchOperator: 'Skift medarbejder', // (signin) PLAN §4.3
+  operator: 'Medarbejder', // (signin) aria-label of the header name
+  signingIn: 'Logger ind …', // (signin)
 } as const;

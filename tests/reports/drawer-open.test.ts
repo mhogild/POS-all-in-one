@@ -384,9 +384,9 @@ describe('state (AC-Z.22, AC-Z.24 shape) and isDrawerSessionOpen', () => {
     });
   });
 
-  it('count and close are U-D5b: they throw "not implemented"', async () => {
+  it('count and close have bodies since U-D5b: with no open session both are drawer-not-open (their behaviour: drawer-count-close.test.ts)', async () => {
     const anna = await signedIn(ID.anna);
-    await expect(service().submitCount(anna, { countedMinor: 0n })).rejects.toThrow(/U-D5b/);
-    await expect(service().confirmClose(anna, {})).rejects.toThrow(/U-D5b/);
+    await expect(service().submitCount(anna, { countedMinor: 0n })).rejects.toMatchObject({ code: 'drawer-not-open' });
+    await expect(service().confirmClose(anna, {})).rejects.toMatchObject({ code: 'drawer-not-open' });
   });
 });

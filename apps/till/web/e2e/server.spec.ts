@@ -5,7 +5,7 @@
 import { createServer, type Server } from 'node:http';
 import { expect, test, type Page } from '@playwright/test';
 import { BASE_URL } from '../playwright.config';
-import { resetRegister, saleNr, watch } from './support';
+import { apiGet, resetRegister, saleNr, signInAs, trackBearer, watch } from './support';
 
 const VIEWPORTS = [
   { width: 1180, height: 820 },
@@ -31,7 +31,7 @@ async function commit(page: Page): Promise<Sale> {
 
 async function receiptMatchesStore(page: Page, sale: Sale) {
   const onScreen = (await page.getByTestId('receipt').textContent()) ?? '';
-  const stored = (await page.evaluate(async (id) => (await (await fetch(`/api/receipts/${id}`)).json()) as { receiptText: string }, sale.transactionId)).receiptText;
+  const stored = (await apiGet<{ receiptText: string }>(page, `/api/receipts/${sale.transactionId}`)).receiptText;
   expect(onScreen).toBe(stored);
   expect(onScreen).toBe(sale.receiptText);
   expect(onScreen).toContain(`Bon-nr.     ${sale.nr}`);
@@ -97,6 +97,7 @@ for (const vp of VIEWPORTS) {
 }
 
 test('a page on another origin cannot write to the till', async ({ page }) => {
+  trackBearer(page);
   const evil: Server = createServer((_req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(`<!doctype html><title>other origin</title>
@@ -117,7 +118,7 @@ fetch('${BASE_URL}/api/order/clear', { method: 'POST', headers: { 'Content-Type'
     await resetRegister(page);
     await tile(page, 'Espresso').click();
     await expect(page.getByTestId('basket-line')).toHaveCount(1);
-    const before = await page.evaluate(async () => JSON.stringify(await (await fetch('/api/order')).json()));
+    const before = JSON.stringify(await apiGet(page, '/api/order'));
 
     const seen: { url: string; status: number; origin: string | undefined }[] = [];
     page.on('response', (r) => r.url().startsWith(`${BASE_URL}/api/`) && seen.push({ url: r.url(), status: r.status(), origin: r.request().headers()['origin'] }));
@@ -135,8 +136,10 @@ fetch('${BASE_URL}/api/order/clear', { method: 'POST', headers: { 'Content-Type'
     expect(posts.length, 'the no-cors fetch and the form reached the server').toBeGreaterThanOrEqual(2);
     for (const s of posts) expect(s.status, `${s.url} from ${s.origin}`).toBe(403);
 
-    await page.goto(BASE_URL);
-    const after = await page.evaluate(async () => JSON.stringify(await (await fetch('/api/order')).json()));
+    await page.goto(BASE_URL); // a new page load holds no token: sign in again (D-884)
+    await expect(page.getByTestId('staff-tile').first()).toBeVisible();
+    await signInAs(page, 'manager');
+    const after = JSON.stringify(await apiGet(page, '/api/order'));
     expect(after, 'nothing changed').toBe(before);
     await resetRegister(page);
   } finally {

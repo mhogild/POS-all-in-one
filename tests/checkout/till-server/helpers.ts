@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import type { Server } from 'node:http';
 import { pathToFileURL } from 'node:url';
 
-import { bootTill, type TillInstance } from '../../../apps/till/server/boot';
+import { bootTill, type TillBootOptions, type TillInstance } from '../../../apps/till/server/boot';
+import type { DevStaffKey } from '../../../apps/till/server/dev-staff';
 import { createTillServer, listen } from '../../../apps/till/server/server';
 import { loadSite, type StaticSite } from '../../../apps/till/server/static';
 import { JOURNAL_TABLES } from '../../../src/journal/append-only';
@@ -33,6 +34,17 @@ export function fakeDist(manifest?: unknown): { url: URL; remove(): void } {
   return { url: pathToFileURL(`${dir}/`), remove: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
+/** Synthetic test PINs for the three dev people (manager: six digits; staff: four). They pass the PIN policy. */
+export const TEST_PINS: Readonly<Record<DevStaffKey, string>> = Object.freeze({ manager: '830516', 'staff-1': '4827', 'staff-2': '7391' });
+
+/** Boot options for tests: the fixed test PINs, plus whatever the test overrides (pepper spy, test-clock registry, sweep period). */
+export function bootOpts(extra: Partial<TillBootOptions> = {}): TillBootOptions {
+  return { obtainPin: async (who) => ({ pin: TEST_PINS[who], confirmation: TEST_PINS[who] }), ...extra };
+}
+
+/** The bearer token of the default operator ("staff-1") of each test till, by port; `get`/`post` send it unless told otherwise. */
+const defaultTokens = new Map<number, string>();
+
 export interface TestTill {
   readonly port: number;
   readonly till: TillInstance;
@@ -41,15 +53,16 @@ export interface TestTill {
   close(): Promise<void>;
 }
 
-export async function startTestTill(): Promise<TestTill> {
+export async function startTestTill(extra: Partial<TillBootOptions> = {}): Promise<TestTill> {
   const dist = fakeDist();
   const site = loadSite(dist.url);
-  const till = await bootTill();
+  const till = await bootTill(bootOpts(extra));
   const server = createTillServer(till, site);
   const { port } = await listen(server, 0);
-  return {
+  const t: TestTill = {
     port, till, site, server,
     close: async () => {
+      defaultTokens.delete(port);
       await new Promise<void>((resolve) => {
         server.close(() => resolve());
         server.closeAllConnections();
@@ -58,7 +71,24 @@ export async function startTestTill(): Promise<TestTill> {
       dist.remove();
     },
   };
+  defaultTokens.set(port, (await signInAs(port, till, 'staff-1')).token);
+  return t;
 }
+
+/** The dev person's id (the tapped tile). */
+export const staffId = (till: TillInstance, who: DevStaffKey): string => till.staff.find((s) => s.key === who)!.employeeId;
+
+/** A real sign-in over HTTP. Does NOT change the default token (use `useToken`). */
+export async function signInAs(port: number, till: TillInstance, who: DevStaffKey, pin: string = TEST_PINS[who]): Promise<{ res: Res; token: string }> {
+  const res = await raw(port, {
+    method: 'POST', path: '/api/session/sign-in', body: JSON.stringify({ employeeId: staffId(till, who), pin }),
+    headers: { ...own(port), 'content-type': 'application/json' },
+  });
+  return { res, token: (res.json as { token?: string } | undefined)?.token ?? '' };
+}
+
+/** Makes `token` the one `get`/`post` send for this till. */
+export const useToken = (port: number, token: string): void => void defaultTokens.set(port, token);
 
 export interface Res { status: number; headers: IncomingHttpHeaders; text: string; json: unknown }
 
@@ -95,12 +125,19 @@ export function raw(port: number, r: Req): Promise<Res> {
 /** Same-origin headers, as the till's own page sends them. */
 export const own = (port: number): Record<string, string> => ({ host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}` });
 
-export const get = (port: number, path: string): Promise<Res> => raw(port, { path, headers: { host: `127.0.0.1:${port}` } });
+export const bearerOf = (port: number): Record<string, string | undefined> => {
+  const token = defaultTokens.get(port);
+  return token === undefined || token === '' ? {} : { authorization: `Bearer ${token}` };
+};
+
+/** GET with the default bearer. Pass `{ authorization: undefined }` to send none. */
+export const get = (port: number, path: string, extra: Record<string, string | undefined> = {}): Promise<Res> =>
+  raw(port, { path, headers: { host: `127.0.0.1:${port}`, ...bearerOf(port), ...extra } });
 
 export function post(port: number, path: string, body: unknown = {}, extra: Record<string, string | undefined> = {}): Promise<Res> {
   return raw(port, {
     method: 'POST', path, body: JSON.stringify(body),
-    headers: { ...own(port), 'content-type': 'application/json', 'idempotency-key': randomUUID(), ...extra },
+    headers: { ...own(port), 'content-type': 'application/json', 'idempotency-key': randomUUID(), ...bearerOf(port), ...extra },
   });
 }
 

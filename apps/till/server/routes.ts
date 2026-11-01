@@ -1,18 +1,25 @@
 /**
  * The till's API routes — item 4, U-K5b. ⛔ S-1 surface: sale writes over HTTP (D-421 under S-1-A).
  *
- * The table below is the WHOLE API, and it is exactly PLAN §3 U-K5b's list (tests assert it, entry for
- * entry). There is no route to `recordCorrection`, and no void, refund or discount route (D-107): the
- * checkout service has no method for any of them either. Adding a route here is a review event; adding
- * a post-sale route before item 5's manager PIN is an S-1 stop.
+ * The table below is the WHOLE API: PLAN §3 U-K5b's list plus the four session routes of U-A7b (PLAN-AUTH-UNITS
+ * §4.2; tests assert it, entry for entry). There is no route to `recordCorrection`, and no void, refund or discount
+ * route (D-107): the checkout service has no method for any of them either. No route creates, changes or deactivates
+ * an employee, clears a lock, sets a PIN or reaches a bootstrap core (D-499, D-737). Adding a route here is a review
+ * event; adding a post-sale route before U-A7d's own S-1 is an S-1 stop.
+ *
+ * AUTH. A route is `auth: 'none'` (tiles, sign-in) or `auth: 'bearer'`. `server.ts` resolves the bearer token BEFORE the
+ * content type, the idempotency key or the body (SA-5 (1)) and hands a bearer route the live `OperatorContext`; a
+ * handler never sees a token except `sign-out` (to end that very session) and never reads a header.
  *
  * Every POST body is parsed STRICTLY before the service sees it: exactly the documented keys, of the
  * documented types; anything else is a 400. Bodies are never logged (they are never even stringified).
  */
+import type { CheckoutService } from '../../../src/checkout/service';
 import type { AddLineRequest, LineChange } from '../../../src/checkout/types';
-import type { DevOperatorService } from './boot';
-import type { FinaliseDto, OrderDto, TillViewDto } from '../shared/api';
+import type { OperatorContext } from '../../../src/staff';
+import type { FinaliseDto, OrderDto, SessionDto, SignInResponseDto, StaffTilesDto, TillViewDto } from '../shared/api';
 import { toOrderDto, toTenderRequest, toViewDto } from '../shared/dto';
+import type { SignInOutcome, TillAuth } from './auth';
 
 /** A request the API refuses before the service sees it. `server.ts` maps it to a Danish ApiErrorDto. */
 export class RequestError extends Error {
@@ -23,16 +30,28 @@ export class RequestError extends Error {
 }
 const bad = (): RequestError => new RequestError(400, 'BAD_REQUEST');
 
-export interface RouteInput {
-  readonly service: DevOperatorService;
+interface BaseInput {
+  readonly checkout: CheckoutService;
+  readonly auth: TillAuth;
   readonly params: Readonly<Record<string, string>>;
   readonly body: unknown; // the parsed JSON of a POST; undefined for a GET
 }
-export interface Route {
+export type PublicInput = BaseInput;
+export interface BearerInput extends BaseInput {
+  /** The operator the bearer token resolved to (refreshing idle). */
+  readonly operator: OperatorContext;
+  /** The caller's own token; only `sign-out` uses it. */
+  readonly token: string;
+}
+interface RouteBase {
   readonly method: 'GET' | 'POST';
   readonly path: string; // `:name` segments match one id
-  handler(input: RouteInput): Promise<unknown>;
+  /** `/api/session/*`: no `Idempotency-Key` is required or read and the reply cache is never touched (SA-5 (2), D-580). */
+  readonly session?: true;
 }
+export type Route =
+  | (RouteBase & { readonly auth: 'none'; handler(input: PublicInput): Promise<unknown> })
+  | (RouteBase & { readonly auth: 'bearer'; handler(input: BearerInput): Promise<unknown> });
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TEXT_MAX = 64;
@@ -79,35 +98,84 @@ function id(params: Readonly<Record<string, string>>, name: string): string {
   return v.toLowerCase(); // ids are stored and compared as lower-case uuid text
 }
 
-/** PLAN §3 U-K5b, verbatim. `GET /` and `GET /assets/*` are the static site (`static.ts`). */
+const LOWER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const PIN_SHAPE = /^[0-9]{4,6}$/;
+
+/**
+ * `POST /api/session/sign-in` (SA-2, D-689 pattern): exactly `employeeId` (lower-case uuid, as minted) and `pin`
+ * (`^[0-9]{4,6}$`, a string). Anything else — an extra key such as `cashRegisterId`, a number-typed or malformed PIN —
+ * is a 400 BEFORE the core: no scrypt, no throttle slot, no count. The shape policy is public, so the 400 leaks nothing.
+ */
+export function parseSignIn(body: unknown): [employeeId: string, pin: string] {
+  const o = object(body, ['employeeId', 'pin']);
+  const employeeId = o['employeeId'];
+  const pin = o['pin'];
+  if (typeof employeeId !== 'string' || !LOWER_UUID.test(employeeId)) throw bad();
+  if (typeof pin !== 'string' || !PIN_SHAPE.test(pin)) throw bad();
+  return [employeeId, pin];
+}
+
+/** The refusals are one status+body each; a wrong PIN, an unknown employee, a deactivated one and one without a PIN are the SAME bytes (SA-5 (6)). */
+export class SessionRefusal extends Error {
+  constructor(readonly status: 401 | 423 | 429, readonly code: 'PIN_REJECTED' | 'EMPLOYEE_LOCKED' | 'REGISTER_THROTTLED', readonly extra: Readonly<Record<string, unknown>> = {}) {
+    super(code);
+    this.name = 'SessionRefusal';
+  }
+}
+function signInReply(outcome: SignInOutcome): SignInResponseDto {
+  switch (outcome.kind) {
+    case 'ok': return { token: outcome.token, ...outcome.session };
+    case 'rejected': throw new SessionRefusal(401, 'PIN_REJECTED');
+    case 'locked': throw new SessionRefusal(423, 'EMPLOYEE_LOCKED', { lockedUntil: outcome.lockedUntil.toISOString() });
+    case 'throttled': throw new SessionRefusal(429, 'REGISTER_THROTTLED', { retryAfterMs: outcome.retryAfterMs });
+  }
+}
+
+/** PLAN §3 U-K5b plus PLAN-AUTH-UNITS §4.2. `GET /` and `GET /assets/*` are the static site (`static.ts`). */
 export const ROUTES: readonly Route[] = Object.freeze([
-  { method: 'GET', path: '/api/view', handler: async ({ service }): Promise<TillViewDto> => toViewDto(await service.view()) },
-  { method: 'GET', path: '/api/order', handler: async ({ service }): Promise<OrderDto> => toOrderDto(service.current()) },
-  { method: 'POST', path: '/api/order/lines', handler: async ({ service, body }): Promise<OrderDto> => toOrderDto(await service.addLine(parseAddLine(body))) },
+  { method: 'GET', path: '/api/staff/tiles', auth: 'none', handler: async ({ auth }): Promise<StaffTilesDto> => ({ tiles: await auth.tiles() }) },
+  { method: 'POST', path: '/api/session/sign-in', auth: 'none', session: true, handler: async ({ auth, body }) => signInReply(await auth.startSession(...parseSignIn(body))) },
+  { method: 'GET', path: '/api/session', auth: 'bearer', session: true, handler: async ({ auth, operator }): Promise<SessionDto> => auth.session(operator) },
   {
-    method: 'POST', path: '/api/order/lines/:id/update',
-    handler: async ({ service, params, body }): Promise<OrderDto> => toOrderDto(await service.updateLine(id(params, 'id'), parseLineChange(body))),
+    method: 'POST', path: '/api/session/sign-out', auth: 'bearer', session: true,
+    handler: async ({ auth, token, body }): Promise<Record<string, never>> => (empty(body), await auth.endSession(token), {}),
+  },
+  { method: 'GET', path: '/api/view', auth: 'bearer', handler: async ({ checkout }): Promise<TillViewDto> => toViewDto(await checkout.view()) },
+  { method: 'GET', path: '/api/order', auth: 'bearer', handler: async ({ checkout }): Promise<OrderDto> => toOrderDto(checkout.current()) },
+  {
+    method: 'POST', path: '/api/order/lines', auth: 'bearer',
+    handler: async ({ checkout, operator, body }): Promise<OrderDto> => toOrderDto(await checkout.addLine(parseAddLine(body), operator)),
   },
   {
-    method: 'POST', path: '/api/order/lines/:id/remove',
-    handler: async ({ service, params, body }): Promise<OrderDto> => (empty(body), toOrderDto(await service.removeLine(id(params, 'id')))),
+    method: 'POST', path: '/api/order/lines/:id/update', auth: 'bearer',
+    handler: async ({ checkout, operator, params, body }): Promise<OrderDto> => toOrderDto(await checkout.updateLine(id(params, 'id'), parseLineChange(body), operator)),
   },
-  { method: 'POST', path: '/api/order/clear', handler: async ({ service, body }): Promise<OrderDto> => (empty(body), toOrderDto(await service.clear())) },
   {
-    method: 'POST', path: '/api/order/finalise',
-    handler: async ({ service, body }): Promise<FinaliseDto> => {
-      const outcome = await service.finalise(toTenderRequest(body)); // strict: a `pan` (or any unknown key) is INVALID_TENDER
+    method: 'POST', path: '/api/order/lines/:id/remove', auth: 'bearer',
+    handler: async ({ checkout, operator, params, body }): Promise<OrderDto> => (empty(body), toOrderDto(await checkout.removeLine(id(params, 'id'), operator))),
+  },
+  {
+    method: 'POST', path: '/api/order/clear', auth: 'bearer',
+    handler: async ({ checkout, operator, body }): Promise<OrderDto> => (empty(body), toOrderDto(await checkout.clear(operator))),
+  },
+  {
+    method: 'POST', path: '/api/order/finalise', auth: 'bearer',
+    handler: async ({ checkout, operator, body }): Promise<FinaliseDto> => {
+      const outcome = await checkout.finalise(toTenderRequest(body), operator); // strict: a `pan` (or any unknown key) is INVALID_TENDER
       return outcome.status === 'finalised'
         ? { status: 'finalised', order: toOrderDto(outcome.order) }
         : { status: 'declined', reasonDa: outcome.reasonDa, order: toOrderDto(outcome.order) };
     },
   },
-  { method: 'POST', path: '/api/order/next', handler: async ({ service, body }): Promise<OrderDto> => (empty(body), toOrderDto(await service.next())) },
   {
-    method: 'GET', path: '/api/receipts/:transactionId',
-    handler: async ({ service, params }): Promise<{ transactionId: string; receiptText: string }> => {
+    method: 'POST', path: '/api/order/next', auth: 'bearer',
+    handler: async ({ checkout, operator, body }): Promise<OrderDto> => (empty(body), toOrderDto(await checkout.next(operator))),
+  },
+  {
+    method: 'GET', path: '/api/receipts/:transactionId', auth: 'bearer',
+    handler: async ({ checkout, params }): Promise<{ transactionId: string; receiptText: string }> => {
       const transactionId = id(params, 'transactionId');
-      const receiptText = await service.receipt(transactionId);
+      const receiptText = await checkout.receipt(transactionId);
       if (receiptText === undefined) throw new RequestError(404, 'NOT_FOUND');
       return { transactionId, receiptText };
     },

@@ -6,6 +6,8 @@ named below) · **Advisor questions:** S5-34…S5-38 (new at discovery), S5-11�
 **Amendment pass 2026-10-31** after the security-architect's threat-model read (THREAT-MODEL §9, TM-F8…TM-F11;
 S-1 asks 7-B/7-A) and item 7's RESEARCH (`research/day-end` @ `0249f70`, D-652): D-719…D-724, each dated inline
 beside the AC it changes; original wording kept struck or quoted. AC-Z.54 is new.
+**Pass S 2026-11-01 (wording only, from the build):** D-912…D-914 (the staff SPEC's receipt question is D-915).
+No AC changes meaning.
 **Pass R 2026-11-01 (wording only, from the build):** D-857…D-860. No AC changes meaning; open questions are
 listed in D-860 and the PM's report.
 **Third amendment pass 2026-10-31:** the security-architect's route confirmation for the manager download
@@ -173,6 +175,13 @@ is possible in-process (close + reopen) but gets no UI in M1.
 - **US-2, closer closes the day.** As the closer, I tap "Luk dagen". If an order is open, I am told to finish it
   first. I count the drawer without seeing what the till expects. Then I see *Forventet / Optalt / Difference*.
   If there is a difference, I pick why. I confirm, and the Z-report is shown and recorded.
+  > **Note 2026-11-01 (D-914, P-6, lane D-880).** "If an order is open, I am told to finish it first" is the
+  > **Z** refusal (AC-Z.46-V1 `open-order`, or V2's `active-order`) as the closer meets it in the day-close
+  > flow. The **drawer close is never refused for an open order**: `confirmClose` has no such refusal, the frozen
+  > `DrawerErrorCode` has no `open-order`, and P-6 says a drawer closes with orders still open under either Z
+  > rule. Whether the till screen checks open orders **before** starting the count, so that the closer finishes
+  > them first, is a UI ordering for U-D12 and the product-designer. It is listed as an open question (D-914), not
+  > decided here.
 - **US-3, anyone checks takings mid-day.** As a signed-in operator I tap "X-rapport" and see takings so far since
   the last Z, by tender, VAT rate and seller, without closing anything.
 - **US-4, manager downloads the summary.** As a signed-in manager ~~on the admin page~~ **on the till (amended
@@ -220,6 +229,15 @@ product-manager owns the wording and product-designer may refine it, not its mea
 | err.invalidDenomination | **Ukendt mønt eller seddel.** | `invalid-denomination` |
 | err.reasonNotApplicable | **Der er ingen difference, så der skal ikke vælges en årsag.** | `reason-not-applicable` |
 | err.drawerState | **Kassens tilstand kan ikke læses. Kontakt support.** | `drawer-state-inconsistent` |
+
+**Amendment 2026-11-01 (D-912), two strings for frozen codes that had none.** The build proposed them in
+`src/drawer/messages.ts` (`lane/dayend-ud5b`). The product-manager adopts the wording, and the product-designer may
+refine it, not its meaning:
+
+| Key | Danish | Where |
+|---|---|---|
+| err.countRequired | **Tæl kassen, før dagen lukkes.** | confirm with no count in this service's memory (`count-required`, incl. after a restart) |
+| err.invalidInput | **Ugyldig indtastning.** | `invalid-input` (an input shape the till never sends) |
 
 Reason codes (closed list, D-626): `COUNT_ERROR` **Fejl i optælling** · `CHANGE_GIVEN` **Forkert byttepenge
 givet** · `TENDER_MISKEYED` **Forkert betalingsmiddel slået ind** · `PETTY_CASH` **Kontanter taget fra kassen
@@ -345,7 +363,20 @@ Common rules for every AC below:
   > if the service restarts. On the shipped till that needs a process restart, which also discards the whole
   > journal (D-421), so no partial record can result. A stored till database (item 13) must write each attempt as
   > it happens. That change is a new event type and is decided with item 13.
+  >
+  > **Note 2026-11-01 (D-912, lane D-876), wording only.** Spelled out for the build. `submitCount` **writes
+  > nothing**: the frozen event types are `drawer.opened` and `drawer.closed` only (CONTRACT §7.17), so no event
+  > can carry a single attempt. Attempts live in memory in the drawer service, per session, until `confirmClose`
+  > writes the whole list into `drawer.closed.countAttempts[]`. After a service restart the unconfirmed attempts
+  > are gone, and the next `confirmClose` is refused `count-required` (`err.countRequired`, §5.1): the closer
+  > counts again. Nothing about the AC's rules changes.
 - **AC-Z.25 (T) Expected cash (D-609, D-628).**
+  > **Note 2026-11-01 (D-912, lane D-879), wording only.** Expected cash **can be negative**: when cash refunds in
+  > the window exceed float plus cash sales, the formula below gives a figure below 0. It is a true statement
+  > derived from the journal, and it is carried **signed**, never clamped and never refused. `expectedMinor` on
+  > `drawer.closed`, on each `countAttempts[]` element and on X/Z `drawerSessions[]` is signed text. The CONTRACT
+  > §7.17 amendment lands with U-D5b. Because `countedMinor` ≥ 0, a negative expected figure always gives a
+  > variance above 0 and so needs a reason (AC-Z.27). The arithmetic below is unchanged.
   `expectedMinor = floatMinor + Σ signed amount_minor` over `transaction_payment` rows where
   - `payment_type = PAYMENT_TYPE.cash.paymentType` (the `'CASH'` pointer, D-413) — **`CASH_ROUNDING` is
     excluded** (D-402: the forgiven øre never entered the drawer), and a `CASH_ROUNDING`-only sale (D-424)
@@ -890,7 +921,7 @@ line count or quantity) is a reading, it is marked item 16's**: the item-16 writ
 |---|---|---|---|
 | `totalCashSaleAmnt` | `reportTotalCashSales` | `totals[].sales.inclMinor` (already in the row above) | item 16's (gross or net, S5-12) |
 | `artGroupID` | `reportArtGroup` | `artGroups[].artGroupId` (`null` bucket = **G-Z5**) | pointer, as the column stores it |
-| `artGroupNum` (`Amount6decimals`) | `reportArtGroup` | `artGroups[].lineCount` holds a **line count**; the XSD type suggests a quantity | **item 16's**, open (D-860) |
+| `artGroupNum` (`Amount6decimals`) | `reportArtGroup` | ~~`artGroups[].lineCount` holds a **line count**; the XSD type suggests a quantity~~ *(updated 2026-11-01, D-913)* payload v1 stores `lineCount`, `quantity` and `saleCount` (D-873); default `saleCount` (v1.5.3 §5.5 p. 62: "Number of cash sales in article group.") | item 16's; on the advisor list (§10.1) |
 | `artGroupAmnt` | `reportArtGroup` | `artGroups[].netInclMinor` | item 16's (incl. or excl.) |
 | `paymentType` | `reportPayment` | `tenders[].paymentType` (a `basics` pointer, never a 12xxx code) | — |
 | `paymentNum` | `reportPayment` | `tenders[].net.count` (or `sales.count`) | item 16's |
@@ -987,6 +1018,7 @@ has prepared Q-S1-A and Q-S1-B. The in-process units (AC-Z.20…47, 52, 53, and 
 | S5-32 | What does a Z say about open orders? Which day does a straddling order belong to? Are tender legs taken against a still-open order takings of that period? | V1 refuse (item 4 model); V2 refuse only an active order with lines, list parked ones and roll forward; finalisation day (D-619); taken legs shown separately on a listing Z and counted in the drawer expectation, not as takings | AC-Z.46 |
 | S5-11…14 | What the Z counts and over which period (inherited) | D-314 shape; since last Z (D-603) | AC-Z.34, 53 |
 | S5-15/16 | Bookkeeper export and voucher (inherited) | unchanged | AC-Z.51 |
+| *(added 2026-11-01, D-913)* `artGroupNum` | Confirm that SAF-T `artGroupNum` is the **number of cash sales** in the article group, not a quantity, despite its `Amount6decimals` type (pinned technical description v1.5.3 §5.5 p. 62; XSD v1.0.4) | `saleCount` (D-873); `lineCount` and `quantity` also stored, so a different answer needs no payload change | AC-Z.37, §8 |
 
 New for the advisor list, from this SPEC: **G-Z4** (must a reprint be journalled and marked as a copy, and
 counted on the Z?) and **G-Z7** (may a mandatory `eventReport` container carry a zero row?). They are listed with
@@ -1034,6 +1066,9 @@ S5-38 rather than given new numbers. The advisor-question owner numbers them.
 > new falsifiers) and US-4.
 > *Pass R (D-857…D-860, wording only):* AC-Z.20, AC-Z.24 and AC-Z.27 (signatures), AC-Z.45 (partial), §8 (container
 > children, `vatCode` optional), and AC-Z.33 / AC-Z.46-V2 (`legEventId` matching).
+> *Pass S (D-912…D-914, wording only):* AC-Z.24 (attempts not journalled until the confirm, `count-required`
+> after a restart), AC-Z.25 (expected cash can be negative, signed), §5.1 (two strings), §8 and §10.1
+> (`artGroupNum`), US-2 (open orders block the Z, never the drawer close).
 
 ### 10.3 The human (S-3)
 - DISCOVERY §5.1's closing-time test in 2 cafés, bundled with KR3.1/KR3.2. Run on a **disposable** dataset (§2.1).
@@ -1072,6 +1107,10 @@ installation" (P-4) · D-764 held-leg exclusion from `cashOutsideSessionsMinor`,
 terms under V1 and V2 (P-6) · D-766 standard float on the drawer service's deps (P-7) · D-767 no projection
 cross-check for `nr` periods; empty-period Z (P-8, P-9) · D-768 six refusal strings (P-10) · D-769 `GET
 /api/drawer` returns `{ open }`; confirmed-close figures readable, pending SA (P-12); re-check list.
+**Pass S, 2026-11-01 (wording only):** D-912 negative expected cash carried signed; attempts held in memory, a
+restart means `count-required`; two §5.1 strings · D-913 `artGroupNum` on the advisor list, default `saleCount`;
+closes D-860's three open questions · D-914 open orders block the Z, never the drawer close (US-2 note; UI ordering
+open).
 **Pass R, 2026-11-01 (wording only):** D-857 `DrawerService` signatures follow CONTRACT §7.17 (no `db`) · D-858 §8
 lists each container's mandatory children with a candidate source, item 16's choices marked; `vatCode` is
 optional · D-859 AC-Z.45 is partial until docs-10 adds the CONTRACT table · D-860 R-4 cross-references checked (no

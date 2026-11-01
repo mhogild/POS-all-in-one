@@ -39,7 +39,7 @@ const common = () => ({
   vatReconciliation: [{ currency: 'DKK', diffExclMinor: '0', diffInclMinor: '0' }],
   sellers: [{ empId: 'e1', currency: 'DKK', count: 3, netInclMinor: '106500' }],
   empPayments: [{ empId: 'e1', paymentType: 'CASH', currency: 'DKK', count: 3, netAmountMinor: '106500' }],
-  artGroups: [{ artGroupId: null, currency: 'DKK', lineCount: 4, netInclMinor: '106500' }],
+  artGroups: [{ artGroupId: null, currency: 'DKK', lineCount: 4, netInclMinor: '106500', quantity: '4.35', saleCount: 2 }],
   openingFloatMinor: '80000',
   drawerSessions: [{ sessionId: U(1), sessionSeq: 1, openEventId: U(2), closeEventId: null, openedBy: 'e1', closedBy: null, floatMinor: '80000',
     standardFloatMinor: null, floatDeviationMinor: null, countedMinor: null, expectedMinor: null, varianceMinor: null, reasonCode: null,
@@ -137,6 +137,16 @@ describe('drawer.closed v1 strict check', () => {
     expect(isDrawerClosedV1(zero)).toBe(true);
     expect(isDrawerClosedV1({ ...zero, reasonCode: 'OTHER' })).toBe(false);                          // reason-not-applicable
   });
+  it('expectedMinor is SIGNED (D-879, F-2): a journal-derived negative figure is a true statement and is carried, never clamped', () => {
+    const neg = mut(closed(), { countedMinor: '0', expectedMinor: '-500', varianceMinor: '500', reasonCode: 'UNKNOWN',
+      countAttempts: [attempt('0', '-500', '500')] }) as DrawerClosedV1;
+    expect(drawerClosedV1Problem(neg)).toBeNull();
+    // the arithmetic still binds: variance = counted - expected, also when expected < 0
+    expect(isDrawerClosedV1(mut(neg, { varianceMinor: '-500' }))).toBe(false);
+    expect(isDrawerClosedV1(mut(neg, { expectedMinor: '-0' }))).toBe(false);          // never '-0'
+    expect(isDrawerClosedV1(mut(neg, { expectedMinor: -500 }))).toBe(false);          // text, not a number
+    expect(isDrawerClosedV1(mut(neg, { countAttempts: [attempt('0', '-500', '500'), attempt('0', '-500', '500')] }))).toBe(true);
+  });
   it('refuses a repeated or non-UUID xReportsInSession id and a repeated held leg', () => {
     expect(isDrawerClosedV1(mut(closed(), { xReportsInSession: [U(9), U(9)] }))).toBe(false);
     expect(isDrawerClosedV1(mut(closed(), { xReportsInSession: ['x1'] }))).toBe(false);
@@ -174,6 +184,15 @@ describe('X/Z period payload v1 strict check', () => {
     expect(isZReportV1(xReport())).toBe(false);
     expect(() => assertZReportV1(mut(zReport(), { cashOutsideSessionsMinor: 0 }))).toThrow(TypeError);
   });
+  it('D-873: artGroups carry quantity (canonical signed decimal, <= 6 fraction digits) and saleCount', () => {
+    const g = (o: object) => mut(zReport(), { artGroups: [{ ...zReport().artGroups[0]!, ...o }] });
+    for (const q of ['0', '1', '-1', '0.35', '-0.000001', '12.5', '1234567.123456']) expect(isZReportV1(g({ quantity: q })), q).toBe(true);
+    for (const q of ['-0', '1.0', '1.50', '0.1234567', '01', '.5', '1.', '', '1e3', 3, 1n]) expect(isZReportV1(g({ quantity: q })), String(q)).toBe(false);
+    expect(isZReportV1(g({ saleCount: -1 }))).toBe(false);
+    expect(isZReportV1(g({ saleCount: '2' }))).toBe(false);
+    expect(isZReportV1(mut(zReport(), { artGroups: [{ artGroupId: null, currency: 'DKK', lineCount: 1, netInclMinor: '0' }] }))).toBe(false); // old shape
+    expect(isXReportV1(mut(xReport(), { artGroups: [{ ...xReport().artGroups[0]!, quantity: '1.0' }] }))).toBe(false);
+  });
   it('TM-F8: an open session carries no count figure and no xReportsInSession', () => {
     const s = common().drawerSessions[0]!;
     expect(isXReportV1(mut(xReport(), { drawerSessions: [{ ...s, expectedMinor: '106500' }] }))).toBe(false);
@@ -192,6 +211,8 @@ describe('X/Z period payload v1 strict check', () => {
     expect(isZReportV1(mut(zReport(), { drawerSessions: [{ ...done, expectedMinor: null }] }))).toBe(false);
     expect(isZReportV1(mut(zReport(), { drawerSessions: [{ ...done, closedBy: null }] }))).toBe(false);
     expect(isZReportV1(mut(zReport(), { drawerSessions: [{ ...done, countedMinor: '106500', expectedMinor: '106500', varianceMinor: '0', reasonCode: null }] }))).toBe(true);
+    // a negative expected figure (F-2) appears in a closed session summary as well
+    expect(isZReportV1(mut(zReport(), { drawerSessions: [{ ...done, countedMinor: '0', expectedMinor: '-500', varianceMinor: '500', firstCountVarianceMinor: '500' }] }))).toBe(true);
   });
 });
 
@@ -214,6 +235,7 @@ describe('refusal codes and Danish strings (P-10; proposed, the product manager 
 describe('bodies are not implemented in U-D0', () => {
   it('every body throws or rejects "not implemented"', async () => {
     expect(() => createReportService({} as never)).toThrow(/not implemented/);
+    // listOpenOrders has a body since U-D6 (merged into this branch): its own tests live in open-orders-interim.test.ts
     await expect(computePeriodReport({} as never, { companyId: 'c', cashRegisterId: 'r', openOrders: {} as never, openSessionId: null })).rejects.toThrow(/not implemented/);
   });
 });

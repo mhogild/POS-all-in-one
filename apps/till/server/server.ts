@@ -12,9 +12,12 @@
  *   * it is never deployed or tunnelled. Widening ANY of this (LAN, another address, a stored DB) is a
  *     new S-1 question for the human, not a change to make here.
  *
- * Per request, in order: guard (403) → static file or route (404/405) → for a POST: `Content-Type:
- * application/json` (415), an `Idempotency-Key` (400), a body of at most 16 KiB (413), valid JSON (400)
- * → the idempotency cache → the handler → JSON.
+ * Per request, in order (PLAN-AUTH-UNITS §8 SA-5 (1), frozen): guard (403) → static file or route (404/405) →
+ * BEARER RESOLVE (401 `NOT_SIGNED_IN`, for every route except tiles and sign-in) → for a POST: `Content-Type:
+ * application/json` (415), an `Idempotency-Key` (400; NOT for `/api/session/*`), a body of at most 16 KiB (413),
+ * valid JSON (400) → the idempotency cache (never for `/api/session/*`) → the handler → JSON. An ended token's
+ * retry therefore gets 401 and never a cached reply. The only reader of `Authorization` is `auth.ts`'s `bearerToken`;
+ * `Cookie` is never read; no request header is ever logged.
  *
  * IDEMPOTENCY (U-K3a review nit 6). The web client sends one key per mutating call and re-sends the
  * same key when it retries after a lost response. The first request's outcome is kept (bounded, in
@@ -31,11 +34,13 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { Duplex } from 'node:stream';
 
 import { CheckoutError, type CheckoutErrorCode } from '../../../src/checkout/errors';
+import { OperatorSessionError, PinInputError, StaffAuthError, type OperatorContext } from '../../../src/staff';
 import { guard } from '../../catalogue-admin/guard';
 import type { ApiErrorDto } from '../shared/api';
-import { bootTill, type TillInstance } from './boot';
+import { bearerToken } from './auth';
+import { bootTill, type TillBootOptions, type TillInstance } from './boot';
 import { SECURITY_HEADERS } from './headers';
-import { matchRoutes, RequestError, ROUTES } from './routes';
+import { matchRoutes, RequestError, ROUTES, SessionRefusal } from './routes';
 import { loadSite, type StaticSite } from './static';
 
 /** S-1-A (D-421). A literal, never computed, never read from the environment. */
@@ -56,6 +61,11 @@ const DA: Readonly<Record<string, string>> = {
   PAYLOAD_TOO_LARGE: 'Forespørgslen er for stor.',
   UNSUPPORTED_MEDIA_TYPE: 'Forespørgslen har et format, der ikke understøttes.',
   INTERNAL: 'Der skete en fejl. Prøv igen.',
+  // U-A7b — PROPOSED Danish copy (owner/UX review before any real use). NOT_SIGNED_IN matches CheckoutError's own text (D-692).
+  NOT_SIGNED_IN: 'Du er ikke logget ind. Log ind igen.',
+  PIN_REJECTED: 'Forkert PIN.',
+  EMPLOYEE_LOCKED: 'Medarbejderen er låst.',
+  REGISTER_THROTTLED: 'Vent et øjeblik, og prøv igen.',
 };
 
 /** HTTP status per CheckoutError code: a refusal of the request (400), a missing line (404), or the order's state (409). */
@@ -67,12 +77,21 @@ const CHECKOUT_STATUS: Readonly<Partial<Record<CheckoutErrorCode, number>>> = {
 };
 
 interface Reply { readonly status: number; readonly body: unknown; readonly headers?: Readonly<Record<string, string>> }
-const fail = (status: number, code: string, headers?: Record<string, string>): Reply =>
-  ({ status, body: { code, messageDa: DA[code] ?? DA['INTERNAL']! } satisfies ApiErrorDto, ...(headers ? { headers } : {}) });
+const fail = (status: number, code: string, headers?: Record<string, string>, extra?: Readonly<Record<string, unknown>>): Reply =>
+  ({ status, body: { code, messageDa: DA[code] ?? DA['INTERNAL']!, ...extra } satisfies ApiErrorDto, ...(headers ? { headers } : {}) });
 
 /** D-436 (3): the one place an error leaves the process. Only a CheckoutError's own code and Danish text get out. */
 export function toErrorReply(error: unknown): Reply {
   if (error instanceof RequestError) return fail(error.status, error.code);
+  if (error instanceof SessionRefusal) {
+    // 429 also carries `Retry-After` in whole seconds (the body has the exact ms). Nothing else leaves: no employee, no count.
+    const retry = error.status === 429 && typeof error.extra['retryAfterMs'] === 'number' ? { 'Retry-After': String(Math.ceil(error.extra['retryAfterMs'] / 1000)) } : undefined;
+    return fail(error.status, error.code, retry, error.extra);
+  }
+  // The session ended between the bearer check and the service (switch, idle, deactivation): the same 401 as no token.
+  if (error instanceof OperatorSessionError) return fail(401, 'NOT_SIGNED_IN');
+  // A malformed PIN or id that got past the edge (it cannot; SA-2): the generic 400, never the value.
+  if (error instanceof PinInputError || (error instanceof StaffAuthError && error.code === 'invalid-input')) return fail(400, 'BAD_REQUEST');
   if (error instanceof CheckoutError) {
     return { status: CHECKOUT_STATUS[error.code] ?? 400, body: { code: error.code, messageDa: error.messageDa } satisfies ApiErrorDto };
   }
@@ -171,16 +190,33 @@ async function handle(till: TillInstance, site: StaticSite, cache: IdempotencyCa
     reply(req, res, allow.length === 0 ? fail(404, 'NOT_FOUND') : fail(405, 'METHOD_NOT_ALLOWED', { Allow: allow.join(', ') }));
     return;
   }
-  const run = (body: unknown): Promise<Reply> =>
-    hit.route.handler({ service: till.service, params: hit.params, body }).then((b) => ({ status: 200, body: b }), toErrorReply);
+  // SA-5 (1): the bearer is resolved BEFORE the content type, the idempotency key, the body and the cache.
+  let operator: OperatorContext | undefined;
+  let token: string | undefined;
+  if (hit.route.auth === 'bearer') {
+    token = bearerToken(req.headers);
+    operator = token === undefined ? undefined : till.auth.resolve(token);
+    if (operator === undefined) return reply(req, res, fail(401, 'NOT_SIGNED_IN'));
+  }
+  // A session route reads nothing from the URL, so a query string on one (e.g. one naming a register) is refused outright.
+  if (hit.route.session === true && raw.includes('?')) return reply(req, res, fail(400, 'BAD_REQUEST'));
+  const run = (body: unknown): Promise<Reply> => {
+    const base = { checkout: till.checkout, auth: till.auth, params: hit.params, body };
+    const result = hit.route.auth === 'bearer'
+      ? hit.route.handler({ ...base, operator: operator!, token: token! })
+      : hit.route.handler(base);
+    return result.then((b) => ({ status: 200, body: b }), toErrorReply);
+  };
 
   if (hit.route.method === 'GET') {
     reply(req, res, await run(undefined));
     return;
   }
   if (!isJson(req)) return reply(req, res, fail(415, 'UNSUPPORTED_MEDIA_TYPE'));
-  const key = req.headers['idempotency-key'];
-  if (typeof key !== 'string' || !IDEMPOTENCY_KEY.test(key)) return reply(req, res, fail(400, 'BAD_REQUEST'));
+  // `/api/session/*` neither requires nor reads `Idempotency-Key` and never touches the cache (SA-5 (2), D-580).
+  const sessionRoute = hit.route.session === true;
+  const key = sessionRoute ? undefined : req.headers['idempotency-key'];
+  if (!sessionRoute && (typeof key !== 'string' || !IDEMPOTENCY_KEY.test(key))) return reply(req, res, fail(400, 'BAD_REQUEST'));
   const text = await readBody(req);
   if (text === null) return reply(req, res, fail(413, 'PAYLOAD_TOO_LARGE'));
   let body: unknown;
@@ -189,8 +225,11 @@ async function handle(till: TillInstance, site: StaticSite, cache: IdempotencyCa
   } catch {
     return reply(req, res, fail(400, 'BAD_REQUEST'));
   }
-  const fingerprint = createHash('sha256').update(`${hit.route.method} ${path}\n${text}`).digest('hex');
-  reply(req, res, await cache.run(key, fingerprint, () => run(body)));
+  if (sessionRoute) return reply(req, res, await run(body));
+  // The fingerprint adds SHA-256(token): another operator replaying this key is a 409, never the first operator's reply (SA-5 (3)).
+  const tokenDigest = createHash('sha256').update(token ?? '', 'utf8').digest('hex');
+  const fingerprint = createHash('sha256').update(`${hit.route.method} ${path}\n${tokenDigest}\n${text}`).digest('hex');
+  reply(req, res, await cache.run(key as string, fingerprint, () => run(body)));
 }
 
 /** A request Node could not parse: one minimal answer with the security headers, then the socket goes. */
@@ -242,9 +281,9 @@ export function listen(server: Server, port: number): Promise<{ port: number }> 
 export interface RunningTill { readonly port: number; readonly till: TillInstance; close(): Promise<void> }
 
 /** The dev path (D-437 (10)): the in-memory dev boot, the built web app, 127.0.0.1. Nothing else; no production entry may reuse it. */
-export async function startTill(port: number): Promise<RunningTill> {
+export async function startTill(port: number, opts: TillBootOptions): Promise<RunningTill> {
   const site = loadSite();
-  const till = await bootTill();
+  const till = await bootTill(opts);
   const server = createTillServer(till, site);
   try {
     const bound = await listen(server, port);
