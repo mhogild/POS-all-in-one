@@ -8,7 +8,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { bootAdmin, type AdminInstance } from '../../../apps/catalogue-admin/boot';
+import type { AdminInstance } from '../../../apps/catalogue-admin/boot';
 import { ROUTES } from '../../../apps/catalogue-admin/routes';
 import {
   addAxis,
@@ -26,12 +26,13 @@ import {
   setProductShortLabel,
 } from '../../../src/catalogue/index';
 import { getOk, previewPanel, previewTile, textOf } from './pages-support';
+import { bootSignedIn } from './http';
 
 let admin: AdminInstance;
 let port: number;
 
 beforeAll(async () => {
-  admin = await bootAdmin(0);
+  admin = await bootSignedIn();
   port = admin.port;
 }, 90_000);
 
@@ -49,7 +50,8 @@ describe('AC-23 · read-only', () => {
   });
 
   it('the page holds no form, no post, no button, no input, no select, no textarea', async () => {
-    const body = await getOk(port, '/forhaandsvisning');
+    // U-A6: the one form on every authenticated page is the operator bar's "Log ud"; the preview adds none.
+    const body = (await getOk(port, '/forhaandsvisning')).replace(/<form method="post" action="\/log-ud" class="operator">[\s\S]*?<\/form>/, '');
     expect(body).not.toMatch(/<form|method="post"|<button|<input|<select|<textarea|formaction/i);
   });
 

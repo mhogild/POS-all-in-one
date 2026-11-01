@@ -21,9 +21,10 @@ Re-read against the code and the grants at every checkpoint; a drifted or missin
 | Employee role `staff` | `employee.role` (`0009:44-45`) | sell under own name once sign-in is wired | PIN 4–6 digits, locks (D-471) | sign-in not exposed (D-499 h) |
 | Employee role `manager` | same | `AuthorityAction`s incl. corrections, voids, `staff.manage` (AUTH-DESIGN §4.1) — **only once U-A4/U-A5 land**; today grants nothing | 6-digit PIN; self-approval allowed and flagged (D-474) | no "owner" role exists in item 5 |
 | Dev employee `TEST-FIXTURE` / "Test Medarbejder – dev" | `apps/till/server/boot.ts` (D-438, D-405) | attributed on every dev-till sale | in-memory, NODE_ENV allowlist | synthetic; never a person |
+| Well-known test PIN `830516` (manager "Leder – dev", catalogue admin) | `apps/catalogue-admin/e2e-main.ts` and `tests/catalogue/admin/*` only (D-686); the real `main.ts` reads the PIN from the TTY | signs in the admin's throwaway in-memory DB; protects nothing real | public in the repo; `e2e-main.ts` refuses unless `NODE_ENV=test`; no production entry imports it (source-scan test); the U-A7a dev boot does not use it | synthetic; never a person |
 | Operator session token | `src/staff/session.ts` (256-bit, SHA-256-keyed registry, 60 s idle, register-bound) | act as the signed-in operator | memory only; not exposed | — |
 | Authority grant / approval token | AUTH-DESIGN §4.2–4.2a | one action, 60 s, single use | **not on `main`** (U-A4) | — |
-| Server host OS user | AUTH-DESIGN §6.3 | bootstrap / recover a manager PIN (`src/staff/bootstrap.ts`, not in the barrel, no CLI yet) | root of trust by design | journalled |
+| Server host OS user | AUTH-DESIGN §6.3 | bootstrap / recover a manager PIN (`src/staff/bootstrap.ts` + `host-create.ts`, not in the barrel; importers are the host CLI `cli.ts` and, since U-A6, the catalogue admin's dev boot `apps/catalogue-admin/boot.ts` only, D-796) | root of trust by design | journalled |
 
 ## 3. Secrets, keys and certificates
 

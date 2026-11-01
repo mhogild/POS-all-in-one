@@ -1,5 +1,5 @@
 /**
- * The four security headers of AC-20 — item 3, build unit U-C5.
+ * The security headers of AC-20 (the four, plus `Cache-Control: no-store` since U-A6) — item 3, build unit U-C5.
  *
  * CSP: same-origin by default; no script at all (`script-src 'none'` — the admin is server-rendered
  * and needs none), no plugins, no `<base>` rewriting, never framed, forms post only to itself.
@@ -20,4 +20,6 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze(
   'X-Frame-Options': 'DENY',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'same-origin',
+  // U-A6: pages now depend on a session cookie, and the sign-in page holds a PIN form; nothing is cached.
+  'Cache-Control': 'no-store',
 });
