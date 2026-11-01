@@ -137,6 +137,16 @@ describe('drawer.closed v1 strict check', () => {
     expect(isDrawerClosedV1(zero)).toBe(true);
     expect(isDrawerClosedV1({ ...zero, reasonCode: 'OTHER' })).toBe(false);                          // reason-not-applicable
   });
+  it('expectedMinor is SIGNED (D-879, F-2): a journal-derived negative figure is a true statement and is carried, never clamped', () => {
+    const neg = mut(closed(), { countedMinor: '0', expectedMinor: '-500', varianceMinor: '500', reasonCode: 'UNKNOWN',
+      countAttempts: [attempt('0', '-500', '500')] }) as DrawerClosedV1;
+    expect(drawerClosedV1Problem(neg)).toBeNull();
+    // the arithmetic still binds: variance = counted - expected, also when expected < 0
+    expect(isDrawerClosedV1(mut(neg, { varianceMinor: '-500' }))).toBe(false);
+    expect(isDrawerClosedV1(mut(neg, { expectedMinor: '-0' }))).toBe(false);          // never '-0'
+    expect(isDrawerClosedV1(mut(neg, { expectedMinor: -500 }))).toBe(false);          // text, not a number
+    expect(isDrawerClosedV1(mut(neg, { countAttempts: [attempt('0', '-500', '500'), attempt('0', '-500', '500')] }))).toBe(true);
+  });
   it('refuses a repeated or non-UUID xReportsInSession id and a repeated held leg', () => {
     expect(isDrawerClosedV1(mut(closed(), { xReportsInSession: [U(9), U(9)] }))).toBe(false);
     expect(isDrawerClosedV1(mut(closed(), { xReportsInSession: ['x1'] }))).toBe(false);
@@ -201,6 +211,8 @@ describe('X/Z period payload v1 strict check', () => {
     expect(isZReportV1(mut(zReport(), { drawerSessions: [{ ...done, expectedMinor: null }] }))).toBe(false);
     expect(isZReportV1(mut(zReport(), { drawerSessions: [{ ...done, closedBy: null }] }))).toBe(false);
     expect(isZReportV1(mut(zReport(), { drawerSessions: [{ ...done, countedMinor: '106500', expectedMinor: '106500', varianceMinor: '0', reasonCode: null }] }))).toBe(true);
+    // a negative expected figure (F-2) appears in a closed session summary as well
+    expect(isZReportV1(mut(zReport(), { drawerSessions: [{ ...done, countedMinor: '0', expectedMinor: '-500', varianceMinor: '500', firstCountVarianceMinor: '500' }] }))).toBe(true);
   });
 });
 
@@ -223,6 +235,7 @@ describe('refusal codes and Danish strings (P-10; proposed, the product manager 
 describe('bodies are not implemented in U-D0', () => {
   it('every body throws or rejects "not implemented"', async () => {
     expect(() => createReportService({} as never)).toThrow(/not implemented/);
+    // listOpenOrders has a body since U-D6 (merged into this branch): its own tests live in open-orders-interim.test.ts
     await expect(computePeriodReport({} as never, { companyId: 'c', cashRegisterId: 'r', openOrders: {} as never, openSessionId: null })).rejects.toThrow(/not implemented/);
   });
 });

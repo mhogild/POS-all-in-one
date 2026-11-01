@@ -26,7 +26,7 @@ export interface DrawerSessionSummaryV1 {
   readonly sessionId: string; readonly sessionSeq: number; readonly openEventId: string; readonly closeEventId: string | null;
   readonly openedBy: string; readonly closedBy: string | null;
   readonly floatMinor: MinorText; readonly standardFloatMinor: MinorText | null; readonly floatDeviationMinor: SignedMinorText | null;
-  readonly countedMinor: MinorText | null; readonly expectedMinor: MinorText | null; readonly varianceMinor: SignedMinorText | null;
+  readonly countedMinor: MinorText | null; readonly expectedMinor: SignedMinorText | null; readonly varianceMinor: SignedMinorText | null;
   readonly reasonCode: VarianceReasonCode | null; readonly countAttemptCount: number;
   readonly firstCountVarianceMinor: SignedMinorText | null;
   readonly xReportsInSession: readonly string[];   // [] while still open (D-719)
