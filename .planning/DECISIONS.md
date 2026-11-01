@@ -8209,3 +8209,8 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 **Because:** A hunk that is red on `main` would not fix main.
 **Alternative not taken:** leave the identical hunk and a red test.
 **Reversal cost:** cheap. **Confidence:** high.
+
+## D-898 · U-D7a1: `leg-arithmetic.ts` is a guarded leaf (PLAN-fix-3 P3-1)
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7a1) · **Would once have been:** a human gate (none)
+**Decided:** `tests/reports/reports-boundary.test.ts` gains a leaf guard beside D-793's: `src/drawer/leg-arithmetic.ts` may import only `../db/port` **type-only** and the pure `./errors`, `./payload-checks`, `./types`; a planted `./service`, `./expected-cash` or runtime `../db/port` import is RED. **Deviation from the review's wording, stated:** the file still holds the one ids-only SQL string of `legsFinalisedInWindow` (D-893) and runs it on a caller-passed `Db`; it imports no database. `reports-boundary` allows `../drawer/leg-arithmetic` **and** `../drawer/payload-checks` (the latter is needed for the strict drawer checks; it imports only `reports/strict-payload` and `./types`). If the review wants the query out, it moves back to `expected-cash` and `src/reports` loses the D-875 selection, so the assembly would need a second copy.
+**Reversal cost:** cheap. **Confidence:** high.

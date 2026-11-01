@@ -83,7 +83,22 @@ function leafViolations(source: string): string[] {
   return specifiers(source).filter((e) => e.dynamic === true || !e.typeOnly).map((e) => `types.ts: non-type import '${e.spec}'`);
 }
 
+const LEG_ARITHMETIC = fileURLToPath(new URL('../../src/drawer/leg-arithmetic.ts', import.meta.url));
+/** D-898 (PLAN-fix-3 P3-1): `src/drawer/leg-arithmetic.ts` is allow-listed for `src/reports`, so it stays a leaf: type-only `../db/port`, plus the pure `./errors`, `./payload-checks`, `./types`. */
+function legLeafViolations(source: string): string[] {
+  return specifiers(source).filter((e) => e.dynamic === true || !(
+    (e.spec === '../db/port' && e.typeOnly) || ['./errors', './payload-checks', './types'].includes(e.spec))).map((e) => `leg-arithmetic.ts: import '${e.spec}'`);
+}
+
 describe('AC-Z.16: the src/reports S-4 boundary', () => {
+  it('src/drawer/leg-arithmetic.ts stays a leaf (no service, expected-cash or runtime db), and the guard is RED on planted imports', () => {
+    expect(legLeafViolations(readFileSync(LEG_ARITHMETIC, 'utf8'))).toEqual([]);
+    expect(legLeafViolations("import { createDrawerService } from './service';")).toEqual(["leg-arithmetic.ts: import './service'"]);
+    expect(legLeafViolations("import { computeExpectedCash } from './expected-cash';")).toEqual(["leg-arithmetic.ts: import './expected-cash'"]);
+    expect(legLeafViolations("import { createDb } from '../db/port';")).toEqual(["leg-arithmetic.ts: import '../db/port'"]);
+    expect(legLeafViolations("import type { Db } from '../db/port';")).toEqual([]);
+  });
+
   it('src/drawer/types.ts stays a pure leaf (type-only imports), and the guard is RED on planted value imports', () => {
     expect(leafViolations(readFileSync(DRAWER_TYPES, 'utf8'))).toEqual([]);
     expect(leafViolations("import { createDrawerService } from './service';")).toEqual(["types.ts: non-type import './service'"]);
