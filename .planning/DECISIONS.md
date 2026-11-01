@@ -7749,6 +7749,32 @@ It is written before the period closes (J-19).
 **Alternative not taken:** duplicating the reason-code list in `src/reports` (drift).
 **Reversal cost:** cheap now; no X/Z v1 payload is stored yet. **Confidence:** high.
 
+## D-830 · U-D5a (the pure core of U-D5; count/variance/close are U-D5b, D-797) expected cash ships as `src/drawer/expected-cash.ts`: S-R3's signed CASH sum over the `(afterNr, throughNr]` tuple window, `db` supplied by a caller that holds the lock
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D5 computation half) · **Would once have been:** nothing
+**Decided:** `computeExpectedCash(db, input)` = float + Σ CASH rows of `C` transactions − Σ CASH rows of `D` transactions of the register, excluding `training_id` and `void_transaction`, `CASH_ROUNDING` never summed, window by the S-R1 predicate `(char_length(nr), nr COLLATE "C")` (`afterNr` null = no lower bound, `throughNr` null = empty window); then the pure D-731 terms (`expectedWithLegs`). It takes no lock and writes nothing: the caller (U-D5's `submitCount`/`confirmClose` via U-D2's helper) holds the counter-row lock in the same transaction. The breakdown (cash sales, cash refunds, held legs in, banked legs out, expected) is returned as text. The service half (`submitCount`, `confirmClose`, attempts, stale rule, variance, close) is U-D5b (D-797) and is NOT in this change.
+**Because:** the PLAN's file list names `expected-cash.ts`; the pure function and the SQL are separable from the service, which needs U-D2/U-D4. **Alternative not taken:** taking the lock here (U-D2 is not built; the lock must span count and recompute, which only the service sees).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-831 · The D-787 backstop REFUSES (`drawer-state-inconsistent`), it does not flag
+**Date:** 2026-11-01 · **Phase:** build (U-D5) · **Would once have been:** nothing
+**Decided:** an included payment row (not training, not void) in the window whose `payment_type` is outside {CASH, CARD_MANUAL, CASH_ROUNDING} makes `computeExpectedCash` throw `DrawerError('drawer-state-inconsistent')` naming up to five types. The same code covers malformed or contradictory leg input (repeated `legEventId`, non-canonical `amountMinor`, a leg with different amounts in the open and the previous close, a leg both held and finalised) and an `amnt_tp` outside C/D.
+**Because:** the SPEC's closed code list has exactly one code for "the journal says something the drawer arithmetic cannot read" and its Danish string tells the closer to call support; a flag needs a field in `CountAttemptV1`/`DrawerClosedV1` (frozen, strict-checked) or a side channel, and a flagged-but-journalled figure is a silently wrong close. Counting as 0 is the failure D-787 exists to prevent: a new cash-like tender (item 10) would pass unnoticed. Cost: a drawer cannot close until the unknown type is handled, which is the point.
+**Alternative not taken:** flag only (no place in the frozen payload). **Reversal cost:** cheap. **Confidence:** medium-high.
+
+## D-832 · Leg terms are inputs; "finalised in the window" is read from `journal_transaction.event_id = saleEventId`
+**Date:** 2026-11-01 · **Phase:** build (U-D5) · **Would once have been:** nothing
+**Decided:** item 6 legs are not in the database, so `carriedIn`, `prevHeld` and `held` are `CashLegRef[]` inputs; C* is the intersection by `legEventId` (amounts must agree). Only C* legs are looked up: a leg counts as finalised in the session iff an included (not training, not void) transaction of the register with `event_id` = the leg's `saleEventId` lies in the window. Legs whose sale has no row are simply not finalised. A training or void sale's leg is therefore not subtracted, consistent with its payment row being outside the base.
+**Because:** `saleEventId` is what D-731 uses to decide "finalised in this session's nr range" (SPEC §6.1); `journal_transaction.event_id` is the sale's event. Item 6's U-T12 must keep `saleEventId` = that event's id. **Reversal cost:** cheap. **Confidence:** medium (untestable against real item-6 legs until U-T0…).
+
+## D-833 · AC-Z.33's arithmetic is a pure `cashOutsideSessionsMinor(raw, heldLegsFinalisedOutside)`; U-D7a1 selects the inputs
+**Date:** 2026-11-01 · **Phase:** build (U-D5) · **Would once have been:** nothing
+**Decided:** the PLAN gives the whole `cashOutsideSessionsMinor` figure (session ranges, period, held legs per register) to U-D7a1. U-D5 ships only the combiner, with dedupe by `legEventId` (D-747), so falsifier "3000, not 8000" is pinned now; it does not read the database.
+**Because:** the session set and the period bounds are U-D7a1's inputs. **Reversal cost:** none. **Confidence:** high.
+
+## D-834 · Test mechanics: direct trigger-off edits for the 20-digit `nr` and the unknown payment type
+**Date:** 2026-11-01 · **Phase:** build (U-D5) · **Would once have been:** nothing
+**Decided:** the counter is `bigint` (19 digits), so the 20-digit `nr` and the unknown `payment_type` are written in `tests/reports/expected-cash.test.ts` by `ALTER TABLE … DISABLE TRIGGER ALL`, an UPDATE, and `ENABLE TRIGGER ALL` on the test's own PGlite. Test-only; no production path does this, and `lint:append-only` is unaffected (checked).
+**Because:** rows with these values cannot be produced by the shipped writers. **Reversal cost:** none. **Confidence:** high.
 ## D-794 · U-D0 (types-only contract stub): the verifier gate is satisfied by the reviewer's independent gate run
 **Date:** 2026-10-31 (19:50Z) · **Phase:** item 7 build (driver) · **Would once have been:** a verifier spawn by rote
 **Decided:** U-D0 (`lane/dayend-ud0` @ f05ed66) exports types, constants, strict payload checks and throwing stubs; it renders nothing and exposes nothing. Definition of Done's "verifier confirms the rendered artifact" has no artifact to confirm. The code-reviewer's independent run (20/20 tests, typecheck, boundary test, a probe script against the checks, re-run after the fix pass) stands as the verification. The unit is READY. Recorded as such in RUN.md, not as "verified".
@@ -7792,6 +7818,7 @@ It is written before the period closes (J-19).
 **Because:** D-224 (no CI, no local Postgres) means a PGlite pass must not be read as a race proof (RESEARCH F12).
 **Alternative not taken:** reporting S-R1 PASS outright. **Reversal cost:** cheap. **Confidence:** high.
 
+*(Note 2026-11-01, on D-830 and D-832, review fold-in:)* `DrawerError` now lives in `src/drawer/errors.ts` (same path and class as U-D4's, `lane/dayend-ud4` @ 81be240; `service.ts` re-exports it), which removes the `expected-cash` to `service` import cycle noted in the hand-off. The private leg validator is deleted: `legSum` calls U-D0's `cashLegsProblem` (now exported from `src/drawer/payload-checks.ts`), so leg input is checked by the same strict rule as the payloads (UUID ids included). Test refunds go through `correct()` with a genuine `AuthorityGrant` since contract 1.24.0 (U-A4a); arithmetic unchanged.
 ## D-685 · U-A6: `bootAdmin(port, { obtainPin })` — the PIN source is a callback owned by the entry point, with a bounded re-prompt
 **Date:** 2026-10-31 · **Phase:** build (U-A6, `lane/staff-ua6`; appended on the unit branch because this lane has no planning branch, R-9) · **Would once have been:** a human gate (a PIN-handling interface shape)
 **Decided:** `bootAdmin` takes `{ obtainPin(previousRefusal?) → { pin, confirmation }, pepper?, sessions? }`. It creates the synthetic manager (`ADMIN-DEV`, "Leder – dev") and a dev pepper, then calls U-A5a's `bootstrapManagerPin` until it accepts (at most 10 tries, then throws). `main.ts` supplies a no-echo TTY reader (twice); `e2e-main.ts` supplies a fixed code-labelled test PIN. `pepper` and `sessions` exist for tests only (a counting pepper; a test clock) and `main.ts` passes neither.
@@ -7835,3 +7862,6 @@ It is written before the period closes (J-19).
 **Reversal cost:** cheap. **Confidence:** high.
 
 **Note 2026-11-01 (re-review of `cee3425`, MG-1/N-6):** the file exceptions in `ALLOWED_IN_FILE` cannot be laundered: a test asserts the two exception files export none of their allowed names in any form (`export {…}`, alias, `export default`, `export const x = alias`, `export *`) and plants each form RED. The "cli.ts is the only importer" comments in `host-create.ts`, `cli.ts` and the INVENTORY "Server host OS user" row now cite D-796 (comment-only edits to staff files).
+
+*(Note 2026-11-01, review F-2/F-3/N-5, on D-830…D-834:)* (F-2) `computeExpectedCash` can return a NEGATIVE `expectedMinor` (refunds above float + sales); U-D0's frozen `DrawerClosedV1`/`CountAttemptV1` and strict checks accept only `>= 0` for `expectedMinor`. Not fixed here. U-D5b must either refuse a negative figure with a named code (the SPEC list has none that fits better than `drawer-state-inconsistent`) or come back to the contract; the falsifier is in `tests/reports/expected-cash.test.ts` ("a refund total above float + sales gives a NEGATIVE expected figure"). Owed in `BACKLOG.md`. (F-3) `afterNr` set with `throughNr` null is refused; a null `throughNr` alone means an EMPTY window here, whereas U-D2's `nrRangeSql` treats null as unbounded, documented at `NrWindow`. *Alternatives not taken (N-5):* D-832: resolving "finalised" by a leg-id index (item 6 has none yet; `event_id` is the only link in the DB); D-833: reading the database for the outside-session sum (needs U-D7a1's session set); D-834: adding a test-only DB role or hook to write the odd rows (a bigger test seam than a scoped `DISABLE TRIGGER`).
+
