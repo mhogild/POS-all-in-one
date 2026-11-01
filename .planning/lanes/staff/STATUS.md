@@ -219,3 +219,16 @@ combined-request service path; the approval-token registry; `findRecordedTransac
 ## BLOCKED — needs human
 _none._ S-1 PIN & authority was **answered YES on 2026-10-10 (D-467)**. Production pepper/key custody remains
 **S-2**, to be asked before any deployment.
+
+## CLOSED FOR BUILD (checkpoint 2026-11-01, solution-lead)
+
+Lane `staff` is closed for build. Every READY unit is on `main` (checked against `git log --first-parent origin/main` `cf50bcb`):
+S-U1a, U-A1, S-U1b, U-A2a, U-A2b, S-U2, U-A5a, U-A3, U-A2c, U-A4a, U-A5b, U-A7a, U-A6, U-A7b, U-A7c (RUN rows 18, 19, 22-24, 29,
+30, 35, 42, 44, 46, 57). The "Now - resume here" section above is **history**: it predates rows 35-57 and is kept as the record of
+how the gates ran. The record of what shipped, what was not proven and what is parked is `.planning/staff-authority/SUMMARY.md`; the KR
+record is `OUTCOME.md`. Decisions: D-927...D-930 for this checkpoint.
+
+Still open and not this lane's to close: PG17 proof (billing, D-224); Playwright e2e for the till (NOT RUN, Chromium lacks
+`libatk-1.0.so.0`); S-2 pepper/key custody; S-3 real staff data and any KR round; AUTH-DESIGN s.9 S-5 questions. Parked: U-A7d (NOT READY),
+U-A4b (no PLAN section, D-509), M-1 (D-737), L-1/L-2 (D-740), BACKLOG I-1, the D-516 F-1 fallback removal. Lane branches `lane/staff-*` are
+merged; nothing is ahead of `main`.
