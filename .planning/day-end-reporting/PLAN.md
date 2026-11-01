@@ -271,6 +271,7 @@ export type Wire<T> = T extends bigint ? string : T extends readonly (infer U)[]
 export interface SellerFigureV1 { readonly empId: string; readonly currency: string; readonly count: number; readonly netInclMinor: SignedMinorText }
 export interface EmpPaymentFigureV1 { readonly empId: string; readonly paymentType: string; readonly currency: string; readonly count: number; readonly netAmountMinor: SignedMinorText }
 export interface ArtGroupFigureV1 { readonly artGroupId: string | null; readonly currency: string; readonly lineCount: number; readonly netInclMinor: SignedMinorText }
+//   ↑ amended by §3.1 (D-873, "Changed in 1.28.0"): + `quantity: SignedDecimalText` and + `saleCount: number`.
 export interface VatReconciliationV1 { readonly currency: string; readonly diffExclMinor: SignedMinorText; readonly diffInclMinor: SignedMinorText }
 export interface GrandTotalFiguresV1 { readonly salesInclMinor: MinorText; readonly returnsInclMinor: MinorText; readonly netInclMinor: SignedMinorText }
 export interface GrandTotalsV1 extends GrandTotalFiguresV1 { readonly currency: string }
@@ -325,6 +326,24 @@ export function computePeriodReport(tx: Db, q: RegisterQuery & { readonly openOr
 //   standardFloatMinor sits on DrawerDeps, not CheckoutDeps (the drawer service is its only reader); boot.ts sets both
 //   options side by side, which is the SPEC's "beside requireDrawerSession" (f47919b D-720; D-709).
 ```
+
+### 3.1 CONTRACT §7.17 amendment, "Changed in 1.28.0" (D-873; the integrator numbers it, R-2)
+
+§7.17 is frozen at 1.25.0, so the change comes back through the document. Text for the integrator to apply, in the
+"Changed in" section (no released section is edited):
+
+> **Changed in 1.28.0 (item 7, D-873).** `ArtGroupFigureV1` (the elements of `XReportV1.artGroups[]` /
+> `ZReportV1.artGroups[]`, payload v1) gains two keys beside `lineCount`, which stays:
+> `quantity` — the signed net Σ of `transaction_line.qnt` in the group (`C` lines add, `D` lines subtract), as canonical
+> decimal text with at most 6 fraction digits, no trailing fraction zeros, no `-0` (the XSD's `Amount6decimals` scale);
+> and `saleCount` — the number of distinct included transactions with at least one line in the group, counted like
+> `lineCount` (both directions). The strict check (`src/reports/period-payload-checks.ts`) requires both. Payload stays
+> `schemaVersion: 1` / `contentVersion: 1`: no `report.x_generated`/`report.z_generated` has ever been written (RESEARCH
+> F6; U-D7b is unbuilt). Which of `lineCount`, `quantity` or `saleCount` feeds SAF-T `artGroupNum` is item 16's choice
+> (SPEC §8 sub-table, D-858), on the advisor list if it stays unclear.
+
+**Owner:** U-D3b, in the same diff as its `ART_GROUPS` aggregation (`src/reports/period-types.ts`,
+`src/reports/period-payload-checks.ts`, `tests/reports/day-end-contract.test.ts`, the CONTRACT block above).
 
 **Rules every unit inherits.** Every write method: (1) `attributionFrom(sessions, operator, { companyId: deps.companyId,
 cashRegisterId: deps.cashRegisterId })` first, with the service's **own** register, never the operator's (AUTH-DESIGN §3,
@@ -410,7 +429,8 @@ four files green; `tests/reports/period-query.test.ts` asserts the layer inside 
 `computeZReportCore` for the same date. **§1:** none. **Smoke:** `formatZDaySummary` over the HANDOFF §3 fixture is
 byte-identical before and after (verifier diffs the two strings).
 
-### U-D3b · `nr`-range scope + sellers, empPayments, artGroups, VAT reconciliation (≈ 330) — READY after U-D2, U-D3a
+### U-D3b · `nr`-range scope + sellers, empPayments, artGroups, VAT reconciliation (≈ 370) — READY after U-D2, U-D3a
+> **2026-11-01 (PLAN-fix-2 addendum, D-873):** `ART_GROUPS` aggregates **`lineCount`, `quantity` (Σ signed `qnt`, `numeric` summed in SQL, returned as text) and `saleCount` (`COUNT(DISTINCT l.transaction_id)`)** per art group × currency, and U-D3b applies §3.1's contract amendment in the same diff. Test: a weighed line (`qnt` 0.375) and a two-unit line in one group give `quantity` `2.375`, `lineCount` 2; two lines of the group on one receipt give `saleCount` 1.
 > **2026-11-01 (PLAN-fix-2, tech-lead, D-855):** U-D3a as built (`lane/dayend-ud3a` @ `f4249be`, D-843) exports `PeriodScope = { kind: 'date'; companyId; cashRegisterId; businessDate }` and `queryPeriodFigures(tx, scope)`; `scopeParams` is module-private. U-D3b therefore **edits** `src/reports/period-query.ts` (adds the `nr-range` kind, which also carries `companyId`/`cashRegisterId`, its parameters in `scopeParams`, and the `SELLERS`, `EMP_PAYMENTS`, `ART_GROUPS` queries and VAT reconciliation), rather than extending the module from outside. Test file: `tests/reports/period-query.test.ts` (extended) or `period-query-range.test.ts`.
 
 **spec-ref:** AC-Z.36, AC-Z.37 (`sellers[]`, `empPayments[]`, `artGroups[]`), AC-Z.53, D-654. **Files:**
@@ -475,6 +495,14 @@ reason rules per AC-Z.27; `xReportsInSession` = the register's `report.x_generat
 propagate it with `err.drawerState` ("Kassens tilstand kan ikke læses. Kontakt support."); nothing is journalled; the
 drawer stays open and the Z stays refused (AC-Z.32). A tripwire test pins every `PAYMENT_TYPE` pointer in
 `src/checkout/payment.ts` to `DRAWER_PAYMENT_TYPES`, so a new tender breaks a test before it can reach a till.
+**Leg rules (D-874, D-875).** (a) A leg in C\* whose amount differs between this open's `carriedInCashLegs[]` and the
+previous close's `heldCashLegs[]` is **refused** `drawer-state-inconsistent` (U-D5a already throws it, D-831), never
+flagged or averaged: a leg is an immutable record, so a disagreement is a bug or a write outside the app (D-851, D-852).
+(b) A C\* leg counts as "finalised in the session" only when its sale is an **included** transaction (not training,
+not void) in the window. A C\* leg whose sale is finalised as training or void is therefore **not** subtracted. That
+matches AC-Z.25's base, which leaves out that sale's payment rows, so the leg's cash is counted exactly once, as held
+at the previous close. Tests: a C\* leg with a mismatched amount → refused, nothing written; a C\* leg whose order is
+finalised as a void sale in this session → expected = float + base (the leg is neither added nor subtracted).
 **Tests:** fixture day −2000 on count 104500; count, re-count, confirm → both attempts journalled with `submittedBy`;
 operator A counts, B confirms → both named; a non-zero close without a reason writes nothing; staff-role close (GA);
 P-1's three falsifiers; an X with this `drawerSessionId` is listed; an unknown `payment_type` in the window → refused,
@@ -498,7 +526,9 @@ locked tx):** `lastZ` by max `zNumber` of the register's `report.z_generated`; `
 U-D3b's range scope; `transDates[]`; `drawerSessions[]` = sessions with this `periodZNumber` (with the open's standard
 float/deviation and the close's `xReportsInSession`, `[]` while open); `openingFloatMinor` = lowest `sessionSeq`'s float;
 `openCashBoxCount` = their count; `cashOutsideSessionsMinor` = cash over `nr` in no session range (the open session's
-range is `(openedAfterNr, throughNr]` on an X) **minus** held legs whose sale was finalised outside every session (P-5);
+range is `(openedAfterNr, throughNr]` on an X) **minus** held legs whose sale was finalised outside every session (P-5;
+only legs whose sale is an **included** transaction are selected, because a training or void sale's payment rows are not
+in the raw sum either, D-875);
 `openOrders` from the given view (zero under V1); the empty period (P-9). **Tests:** AC-Z.34's three cases; AC-Z.36/37
 against direct SQL recomputation; AC-Z.33 legacy day (no sessions) ≠ 0; **P-5's falsifier (3000, not 8000)** with
 synthetic held legs; AC-Z.53; an empty-period payload. **§1:** none. **Smoke:** script prints a period payload for the
@@ -559,7 +589,7 @@ till (unsigned events, O-4 qualifiers). **§1:** none. **Smoke:** script prints 
 deletion.
 
 ### U-D10 · `eventReport` source-map test (≈ 180) — READY after U-D0
-> **2026-11-01 (PLAN-fix-2, tech-lead, D-856):** (1) The CONTRACT §7.17 "source map" is a prose paragraph, not a table, and 10 of 35 mandatory rows are missing. Building the table is **integrator docs-10's**; until it lands, **AC-Z.45 is PARTIAL** (the test exists and runs against what is there). (2) The 35 writer-emission todos the test lists are **item 16's** (the `eventReport` writer), not item 7's. (3) **Item-16 hand-off (not U-D10's):** the SPEC §8 source map maps containers but not their mandatory leaves — `vatPerc`/`cashSaleAmnt`/`vatAmnt` (`reportCashSalesVat`), `artGroupNum`/`artGroupAmnt`, `paymentNum`/`paymentAmnt`, `empID` (`reportEmpPayments`), `totalCashSaleAmnt`. Item 16's PLAN maps each leaf to a payload field or a named gap.
+> **2026-11-01 (PLAN-fix-2, tech-lead, D-856):** (1) The CONTRACT §7.17 "source map" is a prose paragraph, not a table, and 10 of 35 mandatory rows are missing. Building the table is **integrator docs-10's**; until it lands, **AC-Z.45 is PARTIAL** (the test exists and runs against what is there). (2) The 35 writer-emission todos the test lists are **item 16's** (the `eventReport` writer), not item 7's. (3) **Item-16 hand-off (not U-D10's), aligned with SPEC `b57074d` §8's sub-table (D-858):** each container's mandatory children and their candidate payload source are listed there; item 16's PLAN maps each to a payload field or a named gap. Two corrections to this note's first version: `reportPayment` has **no** `empID` (only `reportEmpPayment` does), and `reportArtGroup` requires `artGroupID` (`artGroups[].artGroupId`; the `null` bucket is G-Z5). Children per container: `reportTotalCashSales` → `totalCashSaleAmnt`; `reportArtGroup` → `artGroupID`, `artGroupNum` (candidates `lineCount`/`quantity`/`saleCount`, D-873), `artGroupAmnt`; `reportPayment` → `paymentType`, `paymentNum`, `paymentAmnt`; `reportEmpPayment` → `empID`, `paymentType`, `paymentNum`, `paymentAmnt`; `reportCashSaleVat` → `vatPerc`, `cashSaleAmnt`, `vatAmnt` (`vatCode` is optional).
 
 **spec-ref:** AC-Z.45, SPEC §8. **Files:** `tests/reports/event-report-source-map.test.ts` (unzips the vendored
 `tools/authority/saf-t.zip` in memory, walks `eventReport`'s mandatory elements, compares with the CONTRACT §7.x table);
