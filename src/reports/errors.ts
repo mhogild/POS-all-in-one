@@ -18,7 +18,9 @@ export type ZReportErrorCode =
   /** U-D3b: an `nr` bound that is not a consecutive number (`^[1-9][0-9]*$`, at most 36 digits). */
   | 'invalid-nr'
   /** U-D3b (D-787): a period holds a `payment_type` outside the ports' `PAYMENT_TYPE`; refused, never summed as zero. */
-  | 'unknown-payment-type';
+  | 'unknown-payment-type'
+  /** U-D7a1 (D-851 style: refuse, never flag): the drawer events or the previous Z cannot be a period the rules produce. */
+  | 'period-state-inconsistent';
 
 export class ZReportError extends Error {
   constructor(

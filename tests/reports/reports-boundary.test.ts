@@ -17,7 +17,9 @@ import { describe, expect, it } from 'vitest';
 const REPORTS = fileURLToPath(new URL('../../src/reports/', import.meta.url));
 // '../drawer/types' (item 7, U-D0, D-775): a pure constants+types leaf the day-end payload checks import at runtime.
 // '../staff/session' is type-only (the OperatorContext/registry types in day-end.ts).
-const ALLOWED = new Set(['../contract/types', '../core/money', '../core/tax', '../drawer/types']);
+// '../drawer/leg-arithmetic' and '../drawer/payload-checks' (U-D7a1, D-893): the pure leg arithmetic + leg lookup (split out of expected-cash,
+// which stays unreachable from here, AC-Z.24) and the strict drawer v1 checks the period assembly applies to every drawer event it reads.
+const ALLOWED = new Set(['../contract/types', '../core/money', '../core/tax', '../drawer/types', '../drawer/leg-arithmetic', '../drawer/payload-checks']);
 const TYPE_ONLY = new Set(['../db/port', '../staff/session']);
 const BANNED_TOKENS = ['fetch', 'XMLHttpRequest', 'WebSocket', 'process.stdout', 'import(', 'require('];
 
@@ -88,6 +90,11 @@ describe('AC-Z.16: the src/reports S-4 boundary', () => {
     expect(leafViolations("import { OperatorSessionRegistry } from '../staff/session';")).toEqual(["types.ts: non-type import '../staff/session'"]);
     expect(leafViolations("import { x } from './messages';")).toEqual(["types.ts: non-type import './messages'"]);
     expect(leafViolations("import type { Db } from '../db/port';")).toEqual([]);
+  });
+
+  it('D-893: expected-cash stays outside the allow-list (AC-Z.24); the two U-D7a1 drawer entries are exact', () => {
+    expect(violations('plant.ts', "import { computeExpectedCash } from '../drawer/expected-cash';")).toEqual(["plant.ts: import '../drawer/expected-cash'"]);
+    expect(violations('ok.ts', "import { cashOutsideSessionsMinor } from '../drawer/leg-arithmetic';\nimport { isDrawerClosedV1 } from '../drawer/payload-checks';")).toEqual([]);
   });
 
   it('the D-776 entries are RED on planted misuse', () => {
