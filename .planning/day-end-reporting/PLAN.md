@@ -171,6 +171,7 @@ pure), `src/drawer/open-orders-interim.ts` (new: signature only, throws `not imp
 payload v1 schemas, SPEC §8's source table updated for P-1/P-2, the `requireDrawerSession`/`standardFloatMinor` host
 options, the D-653 limit, P-4's statement), `tests/drawer/contract.typecheck.ts` (type-level: item 6's
 `OpenOrdersRead` shape assigns to `OpenOrdersView`, written against a local copy until item 6's U-T0 lands).
+*(Integrator note 2026-11-01, merge-queue row 43: the section landed as **CONTRACT §7.17**, contract 1.25.0.)*
 **Not owned:** `EVENT_TYPES`, migrations, `src/checkout/*` (U-D1, U-D8).
 
 **Frozen interface (coders transcribe it; a change is escalated to tech-lead and logged):**
