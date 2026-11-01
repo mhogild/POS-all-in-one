@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.27.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.28.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -633,6 +633,15 @@ event-type CHECK widened from fourteen to sixteen; no table, column, index, gran
 an advisor question). Neither type is transaction-bearing or in `SAFT_PREDEFINED_BASIC_ID`. This supersedes §7.17's 1.25.0
 header sentence "The two new event-type names are **not** in `EVENT_TYPES` and not in the `journal_event` CHECK" (left as
 released). Still no route, IPC, UI or CLI writes these events.
+
+**Changed in 1.28.0** (item 7, AC-Z.45 — docs only; integrator, docs-10, per D-847's note; version assigned at integration,
+LANES R-2). No code, schema, payload or behaviour change. §7.17's "Source of each SAF-T `eventReport` element" paragraph
+(released in 1.25.0) becomes a table with one row per XSD-mandatory element (35): the 25 sources it named, unchanged, plus
+`reportType` (the event type), `companyIdent` and `companyName` (company master data), `reportDate` and `reportTime` (the
+event's `occurred_at`, Europe/Copenhagen), `reportReceiptCopyNum`/`reportReceiptCopyAmnt` (gap G-Z4), `reportCorrLines`
+(G-Z1), `reportPriceInquiries` (G-Z2) and `reportOtherCorrs` (G-Z3) — the rows `tests/reports/event-report-source-map.test.ts`
+already held. The released paragraph is replaced in place because it is the same content in another shape; this entry is its
+record. The writer that emits these elements is still item 16's.
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
@@ -2038,14 +2047,49 @@ and no count figure for an open session** (TM-F8, D-707): in `drawerSessions[]` 
 appear (P-12). `drawerSessions[]` holds each session whose `drawer.opened.periodZNumber` equals the report's
 `periodZNumber` (P-2). `GET /api/drawer`, if it is ever built, returns `{ open }` alone (D-755): no float, opener or sequence.
 
-**Source of each SAF-T `eventReport` element** (SPEC §8, updated for P-1/P-2; gaps G-Z1…G-Z10 stay as the SPEC names them):
-`reportID` = Z: `zNumber`; X: `periodZNumber`-`xNumber` (format is item 16's). `registerID` = `cashRegisterId`.
-`reportTotalCashSales` = `totals[].sales.inclMinor`. `reportArtGroups` = `artGroups[]`; `reportPayments` = `tenders[]`;
-`reportEmpPayments` = `empPayments[]`; `reportCashSalesVat` = `vatRates[]`. `reportOpeningChangeFloat` = `openingFloatMinor`
-(the lowest `sessionSeq` in the period; `null` = gap G-Z8). `reportOpenCashBoxNum` = `openCashBoxCount` (session opens,
-G-Z6). `reportReceiptNum` = `totals[].sales.count`. `reportReturnNum/Amnt` = `totals[].returns`.
-`reportVoidTransNum/Amnt` = `voided[]`. `reportTrainingNum/Amnt` = `training[]`. `reportGrandTotal*` = `grandTotals[]`
-(checked by `grandTotalCheck[]`). `reportReceiptProforma*`, `reportDiscount*`, `reportReceiptDelivery*` = `zeroByAbsence`.
+**Source of each SAF-T `eventReport` element** (SPEC §8, updated for P-1/P-2; gaps G-Z1…G-Z10 stay as the SPEC names them;
+one row per XSD-mandatory child of `eventReport`, in XSD order — AC-Z.45; table since 1.28.0, which replaced the 1.25.0 prose
+paragraph with the same 25 sources plus the 10 rows it did not name; `tests/reports/event-report-source-map.test.ts` holds the
+same map and reads this table):
+
+| Element | Source in the payload or elsewhere | Gap / note |
+|---|---|---|
+| `reportID` | Z: `zNumber`; X: `periodZNumber`-`xNumber` (format is item 16's) |  |
+| `reportType` | the event type: `report.z_generated` → Z report, `report.x_generated` → X report (XSD enumeration) |  |
+| `companyIdent` | company master data (`0006`) |  |
+| `companyName` | company master data (`0006`) |  |
+| `reportDate` | the event's `occurred_at`, rendered to Europe/Copenhagen | residue R-C |
+| `reportTime` | the event's `occurred_at`, rendered to Europe/Copenhagen | residue R-C |
+| `registerID` | `cashRegisterId` |  |
+| `reportTotalCashSales` | `totals[].sales.inclMinor` |  |
+| `reportArtGroups` | `artGroups[]` | G-Z5, G-Z7 |
+| `reportPayments` | `tenders[]` | G-Z7 |
+| `reportEmpPayments` | `empPayments[]` | G-Z7 |
+| `reportCashSalesVat` | `vatRates[]` | G-Z7 |
+| `reportOpeningChangeFloat` | `openingFloatMinor` (the lowest `sessionSeq` in the period) | `null` = gap G-Z8 |
+| `reportReceiptNum` | `totals[].sales.count` |  |
+| `reportOpenCashBoxNum` | `openCashBoxCount` (session opens) | G-Z6 |
+| `reportReceiptCopyNum` | — (no source) | gap G-Z4: reprints are not journalled (D-634) |
+| `reportReceiptCopyAmnt` | — (no source) | gap G-Z4: reprints are not journalled (D-634) |
+| `reportReceiptProformaNum` | `zeroByAbsence.receiptProformaCount` |  |
+| `reportReceiptProformaAmnt` | `zeroByAbsence.receiptProformaAmountMinor` |  |
+| `reportReturnNum` | `totals[].returns.count` |  |
+| `reportReturnAmnt` | `totals[].returns.inclMinor` |  |
+| `reportDiscountNum` | `zeroByAbsence.discountCount` |  |
+| `reportDiscountAmnt` | `zeroByAbsence.discountAmountMinor` |  |
+| `reportVoidTransNum` | `voided[]` (count) |  |
+| `reportVoidTransAmnt` | `voided[]` (net incl. VAT) |  |
+| `reportCorrLines` | — (no source) | gap G-Z1: line changes before finalisation are not journalled (D-406); item 6 |
+| `reportPriceInquiries` | — (no source) | gap G-Z2: price look-ups are not journalled; no such feature |
+| `reportOtherCorrs` | — (no source) | gap G-Z3: no such concept |
+| `reportReceiptDeliveryNum` | `zeroByAbsence.receiptDeliveryCount` |  |
+| `reportReceiptDeliveryAmnt` | `zeroByAbsence.receiptDeliveryAmountMinor` |  |
+| `reportTrainingNum` | `training[]` (count) |  |
+| `reportTrainingAmnt` | `training[]` (net incl. VAT) |  |
+| `reportGrandTotalSales` | `grandTotals[].salesInclMinor` | checked by `grandTotalCheck[]` |
+| `reportGrandTotalReturn` | `grandTotals[].returnsInclMinor` | checked by `grandTotalCheck[]` |
+| `reportGrandTotalSalesNet` | `grandTotals[].netInclMinor` | checked by `grandTotalCheck[]` |
+
 Counted cash and the variance have no `eventReport` element (G-Z9): they live in `drawer.closed`.
 
 **Host options (machine-only, AC-Z.54, D-709, D-722).** `requireDrawerSession` (on the checkout service's deps, U-D8) and
