@@ -53,12 +53,15 @@ const tenderFig = shape(['paymentType', 'currency', 'sales', 'returns', 'net'], 
     side(x['sales'], `${g}.sales`), side(x['returns'], `${g}.returns`),
     safeInt(net.r['count'], `${g}.net.count`, 0), signedMinorText(net.r['amountMinor'], `${g}.net.amountMinor`));
 });
-/** VAT and excl figures are summed `in - ex` per line; a rounding oddity must not make a Z unissuable, so they are checked as signed text. */
-const vatSide = (v: unknown, f: string): Reason => shape(['exclMinor', 'vatMinor'], (y, h) =>
-  firstProblem(signedMinorText(y['exclMinor'], `${h}.exclMinor`), signedMinorText(y['vatMinor'], `${h}.vatMinor`)))(v, f);
+/** `exclMinor` of sales/returns is a sum of line amounts under `CHECK (>= 0)`: non-negative. `vatMinor` is `in - ex` per line and may be
+ *  signed (a rounding oddity must not make a Z unissuable, D-921). `net` is a difference: both signed. */
+const vatSide = (excl: typeof minorText) => (v: unknown, f: string): Reason => shape(['exclMinor', 'vatMinor'], (y, h) =>
+  firstProblem(excl(y['exclMinor'], `${h}.exclMinor`), signedMinorText(y['vatMinor'], `${h}.vatMinor`)))(v, f);
+const vatGross = vatSide(minorText);
+const vatNet = vatSide(signedMinorText);
 const vatFig = shape(['currency', 'rateBasisPoints', 'vatCode', 'sales', 'returns', 'net'], (x, g) =>
   firstProblem(nonEmptyText(x['currency'], `${g}.currency`), minorText(x['rateBasisPoints'], `${g}.rateBasisPoints`),
-    nullable(x['vatCode'], `${g}.vatCode`, nonEmptyText), vatSide(x['sales'], `${g}.sales`), vatSide(x['returns'], `${g}.returns`), vatSide(x['net'], `${g}.net`)));
+    nullable(x['vatCode'], `${g}.vatCode`, nonEmptyText), vatGross(x['sales'], `${g}.sales`), vatGross(x['returns'], `${g}.returns`), vatNet(x['net'], `${g}.net`)));
 const sideBucket = shape(['currency', 'count', 'netInclMinor'], (x, g) =>
   firstProblem(nonEmptyText(x['currency'], `${g}.currency`), safeInt(x['count'], `${g}.count`, 0), signedMinorText(x['netInclMinor'], `${g}.netInclMinor`)));
 
