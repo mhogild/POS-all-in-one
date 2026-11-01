@@ -7682,3 +7682,16 @@ It is written before the period closes (J-19).
 **Date:** 2026-10-31 · **Phase:** build (U-A7a coder) · **Would once have been:** an API-shape question (which status for a refused session)
 **Decided:** one line in `apps/till/server/server.ts` `CHECKOUT_STATUS` (PLAN §4.1 names it). Unreachable through today's routes (the dev adapter always signs in); U-A7b owns the response shape and body.
 **Because:** PLAN. **Alternative not taken:** 403 or 409 — a missing session is an authentication failure, and U-A7b owns the final shape. **Reversal cost:** trivial. **Confidence:** high.
+
+## D-785 · S-R1 file is `tests/reports/spike-r1-period-boundary.test.ts` (PLAN named `spike-r1-period-lock.test.ts`); the lock and the predicate are inlined in the test, nothing is exported
+**Date:** 2026-10-31 · **Phase:** build (spike S-R1, coder) · **Would once have been:** a plan amendment
+**Decided:** The spike file carries the name given in the coder brief; the lock (`SELECT … FOR UPDATE` on `consecutive_number_counter` after the allocator's lazy `INSERT … ON CONFLICT DO NOTHING`, no increment) and the `(char_length(nr), nr COLLATE "C")` tuple predicate live inside the test. No `src/` change, no helper, no migration. The double-open stand-in keeps its "session" in JS memory behind the lock, because the app role on PG cannot create tables and appending real `report.*` events needs signing machinery that is U-D4's.
+**Because:** the spike must not pre-empt U-D2's API; a state-in-memory stand-in still proves mutual exclusion on the one row, which is the only thing D-650 claims.
+**Alternative not taken:** appending `report.x_generated` stand-ins to the journal (PLAN §4 wording): needs the signer and CHECK-compliant payloads, which belong to U-D1/U-D7b.
+**Reversal cost:** cheap. **Confidence:** medium.
+
+## D-786 · S-R1 verdicts are reported per leg: PGlite "serialised by construction", every Postgres test PG17-unproven and never run
+**Date:** 2026-10-31 · **Phase:** build (spike S-R1, coder) · **Would once have been:** a reporting question
+**Decided:** Test names carry `[PGlite+PG] serialised, not a race proof` or `[PG, PG17-UNPROVEN, never run]`. The 20- and 36-digit `nr` predicate cases use a VALUES list, since `next_value` is `bigint` and cannot reach 20 digits. The PG race tests assert measured overlap (> 1) and include two negative controls (no lock → a sale slips between a Z's reads; no lock → two opens succeed).
+**Because:** D-224 (no CI, no local Postgres) means a PGlite pass must not be read as a race proof (RESEARCH F12).
+**Alternative not taken:** reporting S-R1 PASS outright. **Reversal cost:** cheap. **Confidence:** high.
