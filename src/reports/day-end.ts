@@ -1,0 +1,55 @@
+/**
+ * The X/Z report service for the day-end — signatures only (U-D0). Bodies: `computePeriodReport` in U-D7a1/U-D7a2,
+ * `createReportService` in U-D7b. Frozen interface: PLAN `plan/day-end` §3.
+ */
+import type { Db, DbDriver } from '../db/port';
+import type { OpenOrdersReader, OpenOrdersView, RegisterQuery, SerialRunner } from '../drawer/types';
+import type { OperatorContext, OperatorSessionRegistry } from '../staff/session';
+import type { ReportPayloadCommonV1, XReportV1, ZReportV1 } from './period-types';
+
+export type DayEndReportErrorCode = 'invalid-input' | 'drawer-open' | 'open-order' | 'active-order' /* reserved, V2 */;
+
+/** PROPOSED wording, the product manager owns it (SPEC §5.1 keys err.countFirst / err.openOrder / err.activeOrder; `invalid-input` is new). */
+export const DAY_END_REPORT_ERROR_DA: Readonly<Record<DayEndReportErrorCode, string>> = {
+  'invalid-input': 'Ugyldig indtastning.',
+  'drawer-open': 'Tæl kassen før Z-rapporten.',
+  'open-order': 'Der er en åben ordre. Afslut eller ryd den før dagsafslutning.',
+  'active-order': 'Parkér eller afslut den aktive ordre før dagsafslutning.',
+};
+
+export class DayEndReportError extends Error {
+  readonly messageDa: string;
+  constructor(readonly code: DayEndReportErrorCode, detail: string, options?: { cause?: unknown }) {
+    super(`${code}: ${detail}`, options);
+    this.name = 'DayEndReportError';
+    this.messageDa = DAY_END_REPORT_ERROR_DA[code];
+  }
+}
+
+export interface ReportServiceDeps {
+  readonly companyId: string;
+  readonly cashRegisterId: string;   // the till's own register, D-749
+  readonly db: DbDriver;
+  readonly sessions: OperatorSessionRegistry;
+  readonly locationId: string;
+  readonly clock: () => Date;
+  readonly newId?: () => string;
+  readonly openOrders?: OpenOrdersReader;
+  readonly serial?: SerialRunner;
+}
+
+export interface ReportService {
+  generateX(operator: OperatorContext): Promise<{ eventId: string; payload: XReportV1 }>;
+  /** Input object is strict; 7-B = B/C adds `grant`. */
+  generateZ(operator: OperatorContext, input?: Record<string, never>): Promise<{ eventId: string; payload: ZReportV1 }>;
+}
+
+export function createReportService(_deps: ReportServiceDeps): ReportService {
+  throw new Error('createReportService: not implemented — U-D7b');
+}
+
+/** Pure read inside the caller's (locked) transaction; U-D7a1 + U-D7a2. */
+export function computePeriodReport(_tx: Db, _q: RegisterQuery & { readonly openOrders: OpenOrdersView; readonly openSessionId: string | null }):
+  Promise<Omit<ReportPayloadCommonV1, 'schemaVersion' | 'contentVersion' | 'provisional'>> {
+  return Promise.reject(new Error('computePeriodReport: not implemented — U-D7a1/U-D7a2'));
+}
