@@ -7749,3 +7749,33 @@ It is written before the period closes (J-19).
 **Date:** 2026-11-01 · **Phase:** build (U-A7b coder) · **Would once have been:** a test-strategy question
 **Decided:** the session ACs live in `tests/till/server/{session-routes,scan}.test.ts` (PLAN's owned path). `tests/checkout/till-server/*` and `tests/checkout/till-boot.test.ts` stay where they are and are updated for the new boot (`bootTill(bootOpts())`, `checkout`/`auth` instead of `service`/`devEmployee`, `TEST-FIXTURE` → `DEV-S1`): `helpers.ts` signs `staff-1` in over HTTP at `startTestTill()` and `get`/`post` send that bearer unless a test passes its own `authorization` (or `undefined` for none). The D-691 boot exception test, the F-1 dev-sign-in memo test and the D-438 environment test are replaced by their U-A7b equivalents (the adapter is gone; refused environments include UNSET).
 **Reversal cost:** cheap. **Confidence:** high.
+
+## D-884 · U-A7c: the bearer token lives in one module variable; a reload means signing in again
+**Date:** 2026-11-01 · **Phase:** build (U-A7c frontend) · **Would once have been:** a session-persistence question
+**Decided:** `apps/till/web/src/api/session.ts` holds the token in a module-scoped variable. Not React state, web storage, IndexedDB, a cookie or a URL. A page reload drops it and shows the tiles (PLAN §4.3, AUTH-DESIGN §3). `http.ts` attaches `Authorization: Bearer` only to same-origin `/api/` paths; the PIN is a function argument, never stored or logged. Playwright cannot read the token, so the specs replay the one the page itself sent (`trackBearer`/`apiGet`).
+**Alternative not taken:** `sessionStorage` so a reload survives. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-885 · U-A7c: leaving the till (Lås, Skift, idle, any 401) unmounts it; the order lives on the server
+**Date:** 2026-11-01 · **Phase:** build (U-A7c frontend) · **Would once have been:** a UX question
+**Decided:** the order is server state, so the next sign-in remounts `<Till>` and re-reads it (PLAN: preserved). Lost: screen-local state only (an open option sheet, a half-typed cash amount, a tender choice). A 401 mid-action loses that one action (the server never applied it); no replay. Lås calls sign-out then drops the token whatever the result; Skift drops it before the tiles show and sends nothing (the server ends the old session at the next sign-in as `switched`); idle and 401 send nothing.
+**Alternative not taken:** keep `<Till>` mounted behind a lock overlay (the previous operator's screen state would be visible to the next one). **Reversal cost:** cheap. **Confidence:** high.
+
+## D-886 · U-A7c: client idle mirror is touch-driven and sends no request
+**Date:** 2026-11-01 · **Phase:** build (U-A7c frontend) · **Would once have been:** an implementation question
+**Decided:** `useIdle` resets on pointerdown/keydown/touchstart and fires after `idleSeconds` (from the sign-in answer) with no network call (SA-6 (1)). The server's 401 `NOT_SIGNED_IN` stays the source of truth; both end at the tiles with "Du er logget ud.". The only timers elsewhere are render timers that re-enable a pad when a 423/429 ends.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-887 · U-A7c: PIN pad has no `<input>`; locks are remembered in memory for the page load
+**Date:** 2026-11-01 · **Phase:** build (U-A7c frontend)
+**Decided:** digits are a component buffer shown as masked dots (`role=img`, aria-label with the count only); keyboard digits/Backspace/Enter/Escape work through a window listener. Buffer cleared on submit (so on every refusal), cancel and when disabled. OK enabled at 4, max 6. Sign-in is one attempt: a network failure shows the generic message and is never retried. A 423 disables that tile's pad until `lockedUntil` and shows "Låst til HH:MM" (Europe/Copenhagen) on its tile; a 429 disables every pad for `retryAfterMs`. Disabled keys use `aria-disabled`, not `disabled`, to keep focus.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-888 · U-A7c: Danish copy is proposed; focus lands on each screen's heading
+**Date:** 2026-11-01 · **Phase:** build (U-A7c frontend)
+**Decided:** new strings in `copy.ts` marked `(signin)`: "Hvem er du?", "Indtast PIN, <navn>", "Forkert PIN", "Låst til HH:MM", "Vent et øjeblik", "Du er logget ud.", "Lås", "Skift medarbejder", "Tilbage", "Logger ind …". Proposed, for the human's Danish-language read. A deliberate Lås/Skift shows no notice; idle and 401 do. Focus: tiles heading, PIN heading, then the till's "Kasse 1" heading once loaded. Pad keys 72 px, tiles 96 px, header buttons 48 px.
+**Reversal cost:** cheap. **Confidence:** medium (wording).
+
+## D-889 · U-A7c: receipt operator; e2e on a free port; browser not runnable on this machine
+**Date:** 2026-11-01 · **Phase:** build (U-A7c frontend)
+**Decided:** the fake receipt (jsdom double, never bundled) now takes the signed-in `displayName` (`clerk`, default unchanged). The REAL receipt prints `source.empId` (`src/receipt/render.ts:1326`), which is the employee number, not the name; the UI cannot change it (`src/` out of scope). The e2e asserts the two sales carry different `Ekspedient` values. Specs run with `TILL_E2E_PORT` since 4319 was held by another process. Chromium here lacks `libatk-1.0.so.0`, so no Playwright run was possible.
+**Reversal cost:** cheap. **Confidence:** high.
