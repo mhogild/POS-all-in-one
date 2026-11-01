@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { listen, LISTEN_HOST } from '../../../apps/till/server/server';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
-const SERVER = ['main', 'server', 'routes', 'static', 'headers'].map((f) => `apps/till/server/${f}.ts`);
+const SERVER = ['main', 'server', 'routes', 'static', 'headers', 'auth', 'dev-staff', 'e2e-main'].map((f) => `apps/till/server/${f}.ts`);
 const src = (f: string): ts.SourceFile => ts.createSourceFile(f, readFileSync(`${ROOT}${f}`, 'utf8'), ts.ScriptTarget.Latest, true);
 
 function nodes(sf: ts.SourceFile): ts.Node[] {
@@ -45,11 +45,16 @@ describe('U-K5b source scans', () => {
     expect(calls.filter((c) => c === 'bootTill')).toHaveLength(1);
   });
 
-  it('process.env: only main.ts reads it, and only TILL_PORT', () => {
+  it('process.env: only main.ts / e2e-main.ts read TILL_PORT and NODE_ENV, dev-staff.ts reads NODE_ENV, nothing else reads it (U-A7b: NODE_ENV is the dev-only gate; no PIN from env)', () => {
+    const EXPECTED: Record<string, string[]> = {
+      'apps/till/server/main.ts': ["process.env['NODE_ENV']", "process.env['TILL_PORT']"],
+      'apps/till/server/e2e-main.ts': ["process.env['NODE_ENV']", "process.env['TILL_PORT']"],
+      'apps/till/server/dev-staff.ts': ["process.env['NODE_ENV']"],
+    };
     for (const f of SERVER) {
       const sf = src(f);
       const reads = nodes(sf).filter((n) => ts.isPropertyAccessExpression(n) && n.getText(sf) === 'process.env').map((n) => n.parent.getText(sf));
-      expect(reads, f).toEqual(f.endsWith('main.ts') ? ["process.env['TILL_PORT']"] : []);
+      expect(reads, f).toEqual(EXPECTED[f] ?? []);
       expect(nodes(sf).filter((n) => ts.isIdentifier(n) && n.text === 'env' && !ts.isPropertyAccessExpression(n.parent)), f).toEqual([]);
     }
   });
