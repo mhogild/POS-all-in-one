@@ -7802,3 +7802,29 @@ It is written before the period closes (J-19).
 **Reversal cost:** cheap. **Confidence:** high.
 
 **Note 2026-11-01 (integrator, merge-queue row 48; review N-1):** the Decided line above describes the first version of the scan. Since the fix pass (`4812e1d`) `codeLiterals` flags string literals and template-literal pieces matching `(?<!\d)1\d{4}(?!\d)`, and numeric and BigInt literals 11000–19999; comments are still ignored and the DKK denominations still pass.
+## D-820 · `lockCompanyCounter(tx, companyId): Promise<void>` lives in `src/numbering/counter-allocator.ts` and reuses the allocator's SQL without the increment
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** a plan clarification
+**Decided:** It runs `SELECT next_value FROM consecutive_number_counter WHERE company_id = $1 FOR UPDATE`; if no row, `INSERT … (company_id, next_value) VALUES ($1, 1) ON CONFLICT (company_id) DO NOTHING` and selects again; still none is an Error. The module's existing constants are reused, so the two cannot drift. No value returned, no `UPDATE`, no transaction of its own, no advisory lock. Callers read `nr` after the lock.
+**Because:** D-650, and the S-R1 spike proved this SQL (lock, no increment, `nr` = `throughNr`+1 afterwards) on PGlite.
+**Alternative not taken:** returning `next_value` as the spike did, which would tempt callers to use it instead of reading `nr` under the lock.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-821 · A root driver is refused by duck type: any `Db` with a `close` function throws `LockOutsideTransactionError`
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** nothing
+**Decided:** Both drivers' `DbDriver` carries `close`, and the handle given to a `transaction()` callback does not (`src/db/pglite.ts`, `src/db/postgres.ts`). The check is before any SQL, so a refused call leaves no counter row behind (tested). The error is an exported class in the same module (house style: `AppConnectionRefusedError`). A future driver whose transaction handle gained a `close` would be refused wrongly; the test over both real drivers would catch it.
+**Because:** D-757: outside a transaction `FOR UPDATE` is released at statement end. **Alternative not taken:** a branded transaction type (a port change, out of scope). **Reversal cost:** cheap. **Confidence:** medium.
+
+## D-822 · `nrRangeSql`, `NR_DESC` and `compareNr` are exported from `src/journal/repository.ts`; `compareNr` wraps `src/receipt/render.ts`'s rule and returns -1 | 0 | 1; `column` is validated
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** nothing
+**Decided:** `nrRangeSql(column, { fromExclusiveParam, throughParam })` emits the tuple predicate exactly as S-R1 ran it, with `$n::text` casts on both parts (D-757); null bounds are omitted, both null gives `TRUE`, both given gives a parenthesised `AND`. `column` must match `identifier` or `alias.identifier`, and a parameter index must be an integer ≥ 1, else it throws, so a caller's string never reaches the SQL unchecked. `ORDER_BY_NR` is unchanged and the repository still contains no `::bigint` outside the comment that forbids it.
+**Because:** PLAN U-D2; the validation is cheap insurance for a function that returns SQL text. **Alternative not taken:** a "highest nr ≤ bound for register" read helper: the PLAN's U-D2 does not list one, and U-D4/U-D7b own those reads (they compose `NR_DESC` and `nrRangeSql`). **Reversal cost:** cheap. **Confidence:** high.
+
+## D-823 · U-D2's tests are at the PLAN's paths (`tests/numbering/lock-company-counter.test.ts`, `tests/journal/nr-range.test.ts`), not under `tests/reports/`
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** a plan deviation
+**Decided:** The coordinator's brief said `tests/reports/`; the PLAN names these two files, and the rule behind `tests/reports/` (D-435/B-4: keep new files out of `tests/core/`) is met either way. Each file uses one PGlite at a time (`afterEach(closeAll)`). The predicate test checks 240 deterministic pairs (lengths 1…36 including 19/20/36 digits and `9` vs `10`) against `compareNr` and a BigInt oracle. The lock test's blocking case is `it.runIf(ON_PG)`, named `[PG, PG17-UNPROVEN, never run]`; its PGlite twin is named "serialised, not a race proof".
+**Because:** a verifier reruns "the two files" from the PLAN. **Alternative not taken:** moving them. **Reversal cost:** cheap. **Confidence:** medium.
+
+## D-824 · U-D2 PG17 status: every Postgres-only claim is unproven
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** a reporting question
+**Decided:** What ran: PGlite (PG 18.3). What did not: the blocking test (lock holds an allocator off), and any behaviour of `FOR UPDATE` under real contention. The predicate and error-path tests are plain SQL and logic and are expected to hold on PG17 but are unproven (D-224).
+**Because:** CLAUDE.md reporting rule. **Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
