@@ -160,6 +160,8 @@ as the source entries (nothing deleted); this list points at them and adds what 
 
 - [ ] U-D15 (item 7, D-907; trigger: a fourth copy of the payment-type list or the `nr` predicate): move the pure copies into one module under `src/contract/` and admit it in the three boundary tests (checkout, drawer, reports). Until then the copies stay, each with a guard test.
 
+- [ ] Item 7 (D-936, from D-925): after item 7 closes, extract the ≈ 40 lines of output shaping that `src/reports/z-report.ts` (per-date) and `src/reports/report-events.ts` (period) duplicate into one module, guarded by AC-Z.1…19's tests. Low; no behaviour change.
+
 **Owed to other items**
 - Item 10: terminal port idempotent on `saleEventId` (D-434 (C)).
 - Item 16: `basics` rows for `CASH`, `CARD_MANUAL`, `CASH_ROUNDING`, `lineType` `article` (D-413).

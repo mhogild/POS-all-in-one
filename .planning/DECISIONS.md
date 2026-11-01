@@ -8343,3 +8343,65 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 **Date:** 2026-11-01 · **Phase:** build (spike S-R2, review fix pass) · **Would once have been:** a contract question
 **Decided:** The first version of the spike pinned main 1.28.0's refusal of `expectedMinor: -2500` and wrote the row through `append`. U-D5b (D-879, signed `expectedMinor`) is now on main, so that pin is dropped. The test builds a `drawer.closed` with `counted 0`, `expected -2500` (variance 2500) through `appendDrawerClosed`, shows it passes the strict check, derives with signed BigInt arithmetic with no findings, and replays byte-identical into a fresh store. Fixture `artGroups[]` carries `quantity`/`saleCount` (1.29.0).
 **Because:** merge order; a pin of the old refusal would go red. **Alternative not taken:** keeping the raw-`append` path as well (no longer needed). **Reversal cost:** cheap. **Confidence:** high.
+## D-931 · U-D8 is split: the `src/checkout` half (U-D8) merges alone; the `apps/` half is U-D8b; records the driver's D-919
+**Date:** 2026-11-01 · **Phase:** plan fix 4 (item 7) · **Would once have been:** nothing (sequencing)
+**Decided:** U-D8 = `requireDrawerSession`, `DRAWER_NOT_OPEN`, `serial?: SerialRunner` on `CheckoutDeps` (chained through the service's own queue, review M-1 (a)), the gate in `finaliseOrder`, and `drawer-gate.test.ts`. U-D8b = `ApiErrorDto.code`, the 409 mapping, `boot.ts` passing `requireDrawerSession: false` and one shared `SerialRunner` to the checkout and drawer services (D-699, which closes D-901's race), `drawer-settings-surface.test.ts`, the CONTRACT "Changed in" paragraph at the next minor, and the real-browser smoke (D-388). U-D8b is READY after U-D8 is on `main`. U-A7b is on `main`, so the route file is stable. U-D11's NOT READY line now names U-D8b.
+**Because:** the checkout half is reviewed, and the `apps/` half needed a stable route file and boot (U-A7b). Splitting lets the reviewed half merge without waiting. The `serial` field must land in U-D8 itself, otherwise U-D8b would need a fourth writer of `src/checkout/service.ts` (D-695).
+**Alternative not taken:** hold U-D8 until the `apps/` half is built. **Reversal cost:** none. **Confidence:** high.
+
+## D-932 · The cheaper drawer-state read is its own unit, U-D8c, before U-D12; it answers D-827's three questions in SQL and also bounds the period assembly's drawer read
+**Date:** 2026-11-01 · **Phase:** plan fix 4 (item 7) · **Would once have been:** nothing (performance design)
+**Decided:** U-D8c rewrites `deriveDrawerState`/`isDrawerSessionOpen` in two steps.
+- **Step 1:** duplicate `sessionSeq` anywhere (count against count distinct); every unpaired open (`NOT EXISTS` on `drawer.closed`, refused if more than one, or if the one is not the latest); and a strict check of the latest open's payload only.
+- **U-D7a1's assembly read:** limited to the current `periodZNumber`'s sessions and the previous close (review N-3).
+- **Step 2, only if step 1 still records above the threshold:** an expression index on `journal_event`, as a migration with no grants change.
+Every D-827 refusal case keeps passing. The 365-session timing is recorded, never asserted. U-D12 may start only when the figure is within the threshold, or when the driver accepts the recorded figure in a logged decision.
+**Because:** the U-D8 review measured a median of 86–96 ms against D-854's 10 ms first threshold (driver D-920). The cost is reading and strict-checking every drawer payload in JS. Reading only the top two opens, as D-854 first suggested, would miss a duplicate lower down and an older unpaired open (U-D4 re-check M-1/L-1), so it is rejected. I made it a separate unit rather than folding it into U-D8b because it changes U-D4's and U-D7a1's files, while U-D8b is `apps/` only.
+**Alternative not taken:** fold it into U-D8b (mixes `apps/` wiring with two `src` files from other units); accept the measured cost (it grows with history, and a stored DB would make it real).
+**Reversal cost:** cheap (an index can be dropped). **Confidence:** medium-high that step 1 suffices; step 2 is the fallback.
+
+## D-933 · S-R2 corrections carried into the PLAN: U-D5a's window is `(openedAfterNr, throughNr]`, the X/Z field is `fromNrExclusive`, and U-D9's finding set grows to the integrity faults the appenders accept
+**Date:** 2026-11-01 · **Phase:** plan fix 4 (item 7) · **Would once have been:** nothing
+**Decided:**
+- **Window and field names:** U-D5a's text says `(openedAfterNr, throughNr]`, and the Z/X boundary field is `fromNrExclusive`.
+- **U-D9's findings:** `z-number-gap`, `duplicate-z-number`, `z-period-gap` (the spike's `z-chain-break`), `grand-total-mismatch`, `orphan-close`, `session-seq-gap`, `duplicate-close`, `x-number-gap`, `duplicate-x-number`, `x-reports-in-session-mismatch` (`xReportsInSession` holds X event ids ordered by `xNumber`), `z-sessions-mismatch`.
+- **How faults are found:** gaps and duplicates are compared with the predecessor, so a single fault does not cascade. Findings are deduplicated by (code, event id).
+- **Scope:** `deriveDrawerState` does not see an orphan close or a seq gap, by design (AC-Z.22, D-827). On a PGlite till, U-D9 is the only control.
+- **S-R2's negative-`expectedMinor` pin (D-918)** is updated in the same integration as D-879's change.
+**Because:** S-R2 wrote each of these faults through the real appenders on `main` and the appenders accepted them. The spike's helper showed cascade false positives, and the review confirmed every naming point against `period-types.ts` and `types.ts`.
+**Alternative not taken:** add checks to the appenders (an append-time refusal set the contract does not have, and still useless against writes outside the app). **Reversal cost:** none. **Confidence:** high.
+
+## D-934 · Pure-leaf rule stated in the PLAN (read-only SELECT on a passed `Db` allowed; no writes, locks, transactions or imports of them); D-906's widening is two paths; U-D7a1's module is `period-assembly.ts`
+**Date:** 2026-11-01 · **Phase:** plan fix 4 (item 7) · **Would once have been:** nothing
+**Decided:** PLAN §3 gains the reviewer's ruling as a rule. A pure leaf may run a read-only SELECT on a caller-passed `Db`. It may not contain or import INSERT/UPDATE/DELETE/DDL, a lock or a transaction. Its guard test checks both imports and tokens (review N-1). `reports-boundary` admits `../drawer/leg-arithmetic` and `../drawer/payload-checks` (dated note on D-906). U-D7a1's files are `src/reports/period-assembly.ts` (`assemblePeriod`) and `tests/reports/period-assembly.test.ts`. Its two escaping error families are U-D7b's to handle (D-938).
+**Because:** U-D7a1 review checks 2–3, 7. The second path is a dependency `src/reports` already had through `leg-arithmetic`, and D-814 forbids a copy.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-935 · U-D7a2/U-D7b composition: `grand-totals.ts` + `report-events.ts`; U-D7b fills `computePeriodReport` as assemble → grand totals → build; AC-Z.53 is a counting rule; the "payment totals = Σ legs" check is U-D9's recomputation (D-924 accepted)
+**Date:** 2026-11-01 · **Phase:** plan fix 4 (item 7) · **Would once have been:** nothing
+**Decided:** as stated. An X is cumulative from the period start. The PLAN never carried a "Z = Σ X" sentence, so nothing was struck. No unit before U-D9 asserts payments against legs, because U-D9 recomputes every frozen payload from the journal, which covers it.
+**Because:** U-D7a2 coder report (review pending). The recomputation is a stronger check than a build-time cross-assert inside the same code path.
+**Alternative not taken:** require the cross-assert in U-D7b (it duplicates U-D9 and checks the code against itself). **Reversal cost:** cheap. **Confidence:** medium-high, pending U-D7a2's review.
+
+## D-936 · The per-date `z-report.ts` output shaping stays beside the period builders; extracting the shared ≈ 40 lines is a BACKLOG item after item 7 closes (from D-925)
+**Date:** 2026-11-01 · **Phase:** plan fix 4 (item 7) · **Would once have been:** nothing (code organisation)
+**Decided:** the per-date path is kept unchanged. It feeds the bookkeeper string (AC-Z.10…19) and the future download (U-D13). BACKLOG gains the extraction, guarded by AC-Z.1…19's tests.
+**Because:** the per-date path cannot be retired while the bookkeeper string uses it, and touching it mid-item risks a byte change in AC-Z.10…19's output for no behaviour gain.
+**Alternative not taken:** extract now (touches a frozen output on the critical path). **Reversal cost:** none. **Confidence:** high.
+
+## D-937 · Item 7 sequencing after PLAN-fix-4: the remaining critical path is U-D7a1 → U-D7a2 → U-D7b → U-D9; S-R1 → U-D7b edge added; U-D11/U-D12/U-D13 stay NOT READY
+**Date:** 2026-11-01 · **Phase:** plan fix 4 (item 7) · **Would once have been:** nothing (record)
+**Decided:**
+- **On `main`:** U-D0, U-D1+U-D1s, U-D2, U-D3a/b, U-D4, U-D5a/b, U-D6, U-D10, S-R1/S-R3/S-R4 (RUN rows 43–56).
+- **In review:** U-D7a1, U-D7a2, U-D8, S-R2.
+- **READY lines:** U-D7b after U-D7a2 (S-R1 on `main`); U-D9 after U-D7b plus S-R2 merged; U-D8b after U-D8; U-D8c after U-D8 and U-D7a1, and before U-D12.
+- **Still NOT READY:** U-D11/U-D12/U-D13 on asks 24/25 (U-D12 also on U-A7c and U-D8c).
+- **Edge list:** gains S-R1 → U-D7b.
+**Because:** the edge list and headings must match what is merged and what waits.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-938 · U-D7b lets the assembly's `ZReportError` and `DrawerError('drawer-state-inconsistent')` propagate unchanged; no new `DayEndReportErrorCode`; U-D11 maps both to the support message
+**Date:** 2026-11-01 · **Phase:** plan fix 4 (item 7) · **Would once have been:** nothing (error contract)
+**Decided:** `generateX`/`generateZ` do not wrap the assembly's errors. The transaction rolls back and nothing is written. `DayEndReportErrorCode` (frozen in CONTRACT §7.17) is unchanged. U-D11's route layer maps both families to "Kassens tilstand kan ikke læses. Kontakt support." U-D7b gets a test with a planted unknown payment type.
+**Because:** both errors mean the journal says something the report cannot read. That is D-851's product answer at the Z too. Wrapping them would need a frozen-contract change for no caller benefit.
+**Alternative not taken:** a new `DayEndReportErrorCode` `'state-inconsistent'` (a contract change). **Reversal cost:** cheap. **Confidence:** high.
