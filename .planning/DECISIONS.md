@@ -7633,6 +7633,12 @@ It is written before the period closes (J-19).
 **Alternative not taken:** duplicating the reason-code list in `src/reports` (drift).
 **Reversal cost:** cheap now; no X/Z v1 payload is stored yet. **Confidence:** high.
 
+## D-843 · U-D3a: `PeriodScope` carries company and register; the layer takes a caller's `Db` and returns unsorted maps
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D3a) · **Would once have been:** a human gate (no)
+**Decided:** `src/reports/period-query.ts` exports `PeriodScope = { kind: 'date'; companyId; cashRegisterId; businessDate }` (the PLAN's sketch listed only `businessDate`, but the SQL needs `$1`/`$2`) and `queryPeriodFigures(tx: Db, scope)`, which returns the aggregated, unsorted maps (`totals`, `tenders`, `vat`, `training`, `voided`). `z-report.ts` keeps ingress, the root-driver refusal, the `REPEATABLE READ, READ ONLY` snapshot, the projection queries and cross-check, and the sorting/output shaping. SQL text is byte-identical (moved, not edited), so no migration test is needed.
+**Because:** Sorting and output are the formatting layer; U-D3b adds an `nr-range` kind plus new queries without touching it. `getOr`/`keyOf` moved with the aggregation and are exported.
+**Alternative not taken:** returning the final `ZReportCore` shapes from the layer (couples U-D3b's range figures to the per-date output).
+**Reversal cost:** cheap. **Confidence:** high.
 ## D-794 · U-D0 (types-only contract stub): the verifier gate is satisfied by the reviewer's independent gate run
 **Date:** 2026-10-31 (19:50Z) · **Phase:** item 7 build (driver) · **Would once have been:** a verifier spawn by rote
 **Decided:** U-D0 (`lane/dayend-ud0` @ f05ed66) exports types, constants, strict payload checks and throwing stubs; it renders nothing and exposes nothing. Definition of Done's "verifier confirms the rendered artifact" has no artifact to confirm. The code-reviewer's independent run (20/20 tests, typecheck, boundary test, a probe script against the checks, re-run after the fix pass) stands as the verification. The unit is READY. Recorded as such in RUN.md, not as "verified".
