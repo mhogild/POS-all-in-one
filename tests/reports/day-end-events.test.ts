@@ -1,6 +1,6 @@
 /**
  * Item 7, U-D1: migration `0012` (CHECK-only) and the validate-and-append helpers (AC-Z.43).
- * One PGlite (or the PG leg's database) per file. Covers: `EVENT_TYPES` shape; the migration on a fresh DB and on a DB at `0011`
+ * Each `it` opens its own PGlite (or the PG leg's database) and closes it; they run one after another. Covers: `EVENT_TYPES` shape; the migration on a fresh DB and on a DB at `0011`
  * (rows kept, idempotent); the four helpers' rows; refusals with the journal count unchanged; no sale-chain row.
  */
 import { copyFile, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
@@ -59,7 +59,7 @@ const common = () => ({
   vatReconciliation: [{ currency: 'DKK', diffExclMinor: '0', diffInclMinor: '0' }],
   sellers: [{ empId: 'e1', currency: 'DKK', count: 3, netInclMinor: '106500' }],
   empPayments: [{ empId: 'e1', paymentType: 'CASH', currency: 'DKK', count: 3, netAmountMinor: '106500' }],
-  artGroups: [{ artGroupId: null, currency: 'DKK', lineCount: 4, netInclMinor: '106500' }],
+  artGroups: [{ artGroupId: null, currency: 'DKK', lineCount: 4, netInclMinor: '106500', quantity: '4.35', saleCount: 2 }],
   openingFloatMinor: '80000',
   drawerSessions: [{ sessionId: U(1), sessionSeq: 1, openEventId: U(2), closeEventId: null, openedBy: 'e1', closedBy: null, floatMinor: '80000',
     standardFloatMinor: null, floatDeviationMinor: null, countedMinor: null, expectedMinor: null, varianceMinor: null, reasonCode: null,

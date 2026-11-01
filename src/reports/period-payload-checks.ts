@@ -8,7 +8,7 @@
 import { VARIANCE_REASON_CODES } from '../drawer/types';
 import type { XReportV1, ZReportV1 } from './period-types';
 import {
-  arrayOf, assertNoProblem, exactRecord, firstProblem, minorText, nonEmptyText, nrText, nullable, safeInt, signedMinorText, uuidText,
+  arrayOf, assertNoProblem, exactRecord, firstProblem, minorText, nonEmptyText, nrText, nullable, safeInt, signedMinorText, textMatching, uuidText,
   type Reason,
 } from './strict-payload';
 
@@ -45,9 +45,13 @@ const seller = shape(['empId', 'currency', 'count', 'netInclMinor'], (r, f) =>
 const empPayment = shape(['empId', 'paymentType', 'currency', 'count', 'netAmountMinor'], (r, f) =>
   firstProblem(nonEmptyText(r['empId'], `${f}.empId`), nonEmptyText(r['paymentType'], `${f}.paymentType`), nonEmptyText(r['currency'], `${f}.currency`),
     safeInt(r['count'], `${f}.count`, 0), signedMinorText(r['netAmountMinor'], `${f}.netAmountMinor`)));
-const artGroup = shape(['artGroupId', 'currency', 'lineCount', 'netInclMinor'], (r, f) =>
+/** D-873: signed decimal text, at most 6 fraction digits, no trailing fraction zero, no `-0`, no leading zeros. */
+const SIGNED_DECIMAL_TEXT_RE = /^(?:0|-?(?:0\.[0-9]{0,5}[1-9]|[1-9][0-9]*(?:\.[0-9]{0,5}[1-9])?))$/;
+const signedDecimalText = (v: unknown, f: string): Reason => textMatching(v, f, SIGNED_DECIMAL_TEXT_RE, 'canonical signed decimal (<= 6 fraction digits)');
+const artGroup = shape(['artGroupId', 'currency', 'lineCount', 'netInclMinor', 'quantity', 'saleCount'], (r, f) =>
   firstProblem(nullable(r['artGroupId'], `${f}.artGroupId`, nonEmptyText), nonEmptyText(r['currency'], `${f}.currency`),
-    safeInt(r['lineCount'], `${f}.lineCount`, 0), signedMinorText(r['netInclMinor'], `${f}.netInclMinor`)));
+    safeInt(r['lineCount'], `${f}.lineCount`, 0), signedMinorText(r['netInclMinor'], `${f}.netInclMinor`),
+    signedDecimalText(r['quantity'], `${f}.quantity`), safeInt(r['saleCount'], `${f}.saleCount`, 0)));
 const vatRecon = shape(['currency', 'diffExclMinor', 'diffInclMinor'], (r, f) =>
   firstProblem(nonEmptyText(r['currency'], `${f}.currency`), signedMinorText(r['diffExclMinor'], `${f}.diffExclMinor`), signedMinorText(r['diffInclMinor'], `${f}.diffInclMinor`)));
 const FIG_KEYS = ['salesInclMinor', 'returnsInclMinor', 'netInclMinor'] as const;

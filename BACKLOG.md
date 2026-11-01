@@ -165,3 +165,7 @@ as the source entries (nothing deleted); this list points at them and adds what 
 
 ## Owed to U-D5b (U-D5a review F-2, 2026-11-01)
 - `computeExpectedCash` can return a negative `expectedMinor`; U-D0's frozen payload types and strict checks accept only >= 0. U-D5b must refuse it with a named code (or return to the contract). Falsifier: `tests/reports/expected-cash.test.ts` ("NEGATIVE expected figure"). See the D-830 note.
+
+## B-U-D2 (review nits, 2026-11-01, low, not blocking; merge-queue row 49)
+- N-1: move `NrText` from `src/drawer/types` to `src/contract/types` — `src/journal/repository.ts` now imports a drawer type (journal → drawer layering).
+- N-2: `tests/numbering/lock-company-counter.test.ts` unknown-company case asserts only `rejects.toThrow()`; match the FK error (`/foreign key/`).

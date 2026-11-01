@@ -7804,6 +7804,60 @@ It is written before the period closes (J-19).
 **Date:** 2026-10-31 (19:50Z) · **Phase:** item 7 build (driver) · **Would once have been:** a verifier spawn by rote
 **Decided:** U-D0 (`lane/dayend-ud0` @ f05ed66) exports types, constants, strict payload checks and throwing stubs; it renders nothing and exposes nothing. Definition of Done's "verifier confirms the rendered artifact" has no artifact to confirm. The code-reviewer's independent run (20/20 tests, typecheck, boundary test, a probe script against the checks, re-run after the fix pass) stands as the verification. The unit is READY. Recorded as such in RUN.md, not as "verified".
 **Because:** a verifier would re-run the same tests the reviewer ran; (id note: D-794 is taken from the unused part of D-813's U-D0 fix-pass range D-793…D-795 — the coder used D-793 only; D-795 stays free); the gate's purpose (an independent eye on the thing that ships) is met by the reviewer's probe. **Alternative not taken:** spawn a verifier anyway (~150k tokens, no new evidence). **Reversal cost:** none — U-D1…U-D7 each get a verifier when behaviour exists. **Confidence:** high.
+## D-820 · `lockCompanyCounter(tx, companyId): Promise<void>` lives in `src/numbering/counter-allocator.ts` and reuses the allocator's SQL without the increment
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** a plan clarification
+**Decided:** It runs `SELECT next_value FROM consecutive_number_counter WHERE company_id = $1 FOR UPDATE`; if no row, `INSERT … (company_id, next_value) VALUES ($1, 1) ON CONFLICT (company_id) DO NOTHING` and selects again; still none is an Error. The module's existing constants are reused, so the two cannot drift. No value returned, no `UPDATE`, no transaction of its own, no advisory lock. Callers read `nr` after the lock.
+**Because:** D-650, and the S-R1 spike proved this SQL (lock, no increment, `nr` = `throughNr`+1 afterwards) on PGlite.
+**Alternative not taken:** returning `next_value` as the spike did, which would tempt callers to use it instead of reading `nr` under the lock.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-821 · A root driver is refused by duck type: any `Db` with a `close` function throws `LockOutsideTransactionError`
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** nothing
+**Decided:** Both drivers' `DbDriver` carries `close`, and the handle given to a `transaction()` callback does not (`src/db/pglite.ts`, `src/db/postgres.ts`). The check is before any SQL, so a refused call leaves no counter row behind (tested). The error is an exported class in the same module (house style: `AppConnectionRefusedError`). A future driver whose transaction handle gained a `close` would be refused wrongly; the test over both real drivers would catch it.
+**Because:** D-757: outside a transaction `FOR UPDATE` is released at statement end. **Alternative not taken:** a branded transaction type (a port change, out of scope). **Reversal cost:** cheap. **Confidence:** medium.
+
+## D-822 · `nrRangeSql`, `NR_DESC` and `compareNr` are exported from `src/journal/repository.ts`; `compareNr` wraps `src/receipt/render.ts`'s rule and returns -1 | 0 | 1; `column` is validated
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** nothing
+**Decided:** `nrRangeSql(column, { fromExclusiveParam, throughParam })` emits the tuple predicate exactly as S-R1 ran it, with `$n::text` casts on both parts (D-757); null bounds are omitted, both null gives `TRUE`, both given gives a parenthesised `AND`. `column` must match `identifier` or `alias.identifier`, and a parameter index must be an integer ≥ 1, else it throws, so a caller's string never reaches the SQL unchecked. `ORDER_BY_NR` is unchanged and the repository still contains no `::bigint` outside the comment that forbids it.
+**Because:** PLAN U-D2; the validation is cheap insurance for a function that returns SQL text. **Alternative not taken:** a "highest nr ≤ bound for register" read helper: the PLAN's U-D2 does not list one, and U-D4/U-D7b own those reads (they compose `NR_DESC` and `nrRangeSql`). **Reversal cost:** cheap. **Confidence:** high.
+
+## D-823 · U-D2's tests are at the PLAN's paths (`tests/numbering/lock-company-counter.test.ts`, `tests/journal/nr-range.test.ts`), not under `tests/reports/`
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** a plan deviation
+**Decided:** The coordinator's brief said `tests/reports/`; the PLAN names these two files, and the rule behind `tests/reports/` (D-435/B-4: keep new files out of `tests/core/`) is met either way. Each file uses one PGlite at a time (`afterEach(closeAll)`). The predicate test checks 240 deterministic pairs (lengths 1…36 including 19/20/36 digits and `9` vs `10`) against `compareNr` and a BigInt oracle. The lock test's blocking case is `it.runIf(ON_PG)`, named `[PG, PG17-UNPROVEN, never run]`; its PGlite twin is named "serialised, not a race proof".
+**Because:** a verifier reruns "the two files" from the PLAN. **Alternative not taken:** moving them. **Reversal cost:** cheap. **Confidence:** medium.
+
+## D-824 · U-D2 PG17 status: every Postgres-only claim is unproven
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** a reporting question
+**Decided:** What ran: PGlite (PG 18.3). What did not: the blocking test (lock holds an allocator off), and any behaviour of `FOR UPDATE` under real contention. The predicate and error-path tests are plain SQL and logic and are expected to hold on PG17 but are unproven (D-224).
+**Because:** CLAUDE.md reporting rule. **Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+## D-861 · U-D3b: the `nr` predicate and the known payment types are copied into `src/reports`, each guarded by a test, not imported
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D3b) · **Would once have been:** a human gate (no)
+**Decided:** `nrRangePredicate` (`src/reports/period-query.ts`) writes the tuple predicate `(char_length(t.nr), t.nr COLLATE "C") > / <= (char_length($n::text), $n::text COLLATE "C")` itself, and `KNOWN_PAYMENT_TYPES = ['CASH','CARD_MANUAL','CASH_ROUNDING']` is a local list. `tests/reports/period-nr-range.test.ts` asserts the predicate equals U-D2's `nrRangeSql('t.nr', …)` for both bound shapes (and the spike's text), and that the list equals the values of `PAYMENT_TYPE` (`src/checkout/payment.ts`).
+**Because:** the AC-Z.16 boundary (`reports-boundary.test.ts`, D-776) forbids `src/reports` importing `../journal/repository` and `../checkout/*`, and the brief says not to widen it. U-D5a did the same for its payment types (`DRAWER_PAYMENT_TYPES`). **Alternative not taken:** widen the allow-list (a boundary change the brief forbids). **Reversal cost:** cheap (swap for an import if the boundary is ever widened). **Confidence:** high.
+## D-862 · U-D3b: `PeriodScope` gains `{ kind: 'nr-range', companyId, cashRegisterId, afterNr: NrText | null, throughNr: NrText }`; both bounds are validated; `scopeSql` and `scopeParams` switch on the kind
+**Date:** 2026-11-01 · **Phase:** build (U-D3b) · **Would once have been:** a human gate (no)
+**Decided:** the PLAN sketch (`fromNrExclusive`, `throughNr: … | null`) is replaced by the brief's names; `throughNr` is required (an empty register has no period to compute; the U-D7a1 empty-period rule P-9 passes the previous Z's `throughNr`). A bound that is not `^[1-9][0-9]*$` and at most 36 digits is refused `invalid-nr` before any SQL (new `ZReportErrorCode`). With `afterNr: null` the parameters are `$1 company, $2 register, $3 through`; otherwise `$3 after, $4 through`. The `date` kind's SQL text is unchanged.
+**Because:** the row filter must be one statement text per kind, parameterised, never interpolated. **Alternative not taken:** `throughNr: null` meaning "to the end" (a second, racy meaning of the bound). **Reversal cost:** cheap. **Confidence:** high.
+## D-863 · U-D3b: sections count and sign like the projections; the new figures are computed for every scope kind; the payment-type refusal applies to `nr-range` only
+**Date:** 2026-11-01 · **Phase:** build (U-D3b) · **Would once have been:** a human gate (no)
+**Decided:** `SELLERS` = included transactions per header `emp_id` × currency (count of rows of both directions, net incl `C` − `D`, as `proj_seller_totals`). `EMP_PAYMENTS` = per payment `emp_id` (the tendering employee, not the seller) × `payment_type` × `COALESCE(cur_code, currency)`, count of payment rows, net signed by the transaction's `amnt_tp`. `ART_GROUPS` = per `art_group_id` pointer (`null` its own bucket) × currency over included lines. All three use the `INCLUDED` filter (no training, no voided). `vatReconciliation` is computed in TypeScript per currency: `diffExcl = Σ_rates(c.excl − d.excl) − (sales.excl − returns.excl)`, `diffIncl = Σ_rates(c.excl + c.vat − d.excl − d.vat) − (sales.incl − returns.incl)`; one entry per currency seen (zero included), never thrown. The sections are computed for the `date` kind too (so `computeZReportCore` runs three extra SELECTs; its output is unchanged). Unknown `payment_type` (outside `KNOWN_PAYMENT_TYPES`) among the included rows of an `nr-range` scope throws `ZReportError('unknown-payment-type')` (D-787, same refuse-not-zero choice as U-D5a); the `date` kind, which serves the frozen provisional day string and whose tests tender `'101'`/`'201'`, does not refuse. English message with a proposed Danish text inside it ("Rapporten kan ikke udstedes: ukendt betalingsform i perioden.").
+**Because:** the day string is a frozen contract; the period report is the statutory record, where a pointer outside the known set must not read as zero. **Alternative not taken:** refuse in both kinds (breaks U-D3a's tests, which the brief says stay unchanged). **Reversal cost:** cheap. **Confidence:** medium — a date-kind refusal would be stricter; item 16 may want it.
+## D-864 · U-D3b: test mechanics — trigger-off edits for the 20-digit `nr`, the planted VAT mismatch and the unknown payment type
+**Date:** 2026-11-01 · **Phase:** build (U-D3b) · **Would once have been:** nothing
+**Decided:** as D-834: `ALTER TABLE <t> DISABLE TRIGGER ALL`, an UPDATE, `ENABLE TRIGGER ALL` on the test's own PGlite, in `tests/reports/period-nr-range.test.ts` only. The default fixture payment type `'101'` is also used (refused) with no edit. `lint:append-only` run (see the hand-off for the exit code).
+**Because:** the shipped writers cannot make these rows. **Reversal cost:** none. **Confidence:** high.
+## D-865 · U-D3b: `ART_GROUPS` aggregates `lineCount`, `quantityMicro` and `saleCount` (D-873)
+**Date:** 2026-11-01 · **Phase:** build (U-D3b) · **Would once have been:** the SAF-T `artGroupNum` question (item 16 / tech-lead)
+**Decided:** per the coordinator's note and the tech-lead ruling D-873 (`plan/item7-fix2` @ a80550f, PLAN §3.1 "Changed in 1.28.0"): each bucket carries `lineCount` (all included lines, both directions), `quantityMicro` (signed net Σ `ROUND(qnt × 10^6)` in millionths, a line with no `qnt` adds 0; `quantityMicroToText` renders the canonical decimal: ≤ 6 fraction digits, no trailing zeros, no `-0`) and `saleCount` (`COUNT(DISTINCT transaction_id)`, exact across directions because one transaction has one `amnt_tp`). `ArtGroupFigureV1` gains `quantity: SignedDecimalText` and `saleCount`; the strict check (`period-payload-checks.ts`) requires both; `day-end-contract.test.ts` extended. The payload stays version 1. The integrator applies CONTRACT §7.17 "Changed in 1.28.0" from the PLAN block; I did not edit `docs/CONTRACT.md`.
+**Because:** `transaction_line.qnt` is `numeric(24,6)` (migration 0001), so a weighed line is representable and `Amount6decimals` has the same scale. **Alternative not taken:** a JS number for the quantity (loses precision above 2^53 millionths). **Reversal cost:** cheap (no report was ever written). **Confidence:** high.
+## D-866 · U-D3b: what the PLAN/SPEC left open
+**Date:** 2026-11-01 · **Phase:** build (U-D3b) · **Would once have been:** nothing
+**Decided:** (1) The PLAN's test file name `period-query-range.test.ts` is replaced by the brief's `tests/reports/period-nr-range.test.ts` (D-823 precedent). (2) The PLAN's `ART_GROUPS` row says "net incl" and "line count": a correction line carries no `art_group_id`, so a refund of a grouped article lands in the `null` bucket and the group's net is not reduced by it (SPEC G-Z5 says the same, the consequence is that the group net is gross of refunds). Shown in the test (G1 keeps 325,00; `null` shows −75,00). (3) `lineCount` and `empPayments.count` count rows of both directions; SPEC AC-Z.37 says "count" without saying so. (4) Training and voided rows are excluded from all three new sections (the SPEC does not say; the projections they mirror exclude them). (5) The tender `currency` in `EMP_PAYMENTS` is keyed as the projection keys it (`COALESCE(cur_code, currency)`).
+**Reversal cost:** cheap. **Confidence:** medium on (2) and (4): a bookkeeper may expect refunds under the group; that is a SPEC question for item 16.
+
+> **Dated note on D-862 (2026-11-01, review M-1).** `afterNr` strictly above `throughNr` (compared as `compareNr` does: length first, then code-point order) is refused `invalid-nr`; a swapped pair would otherwise read as an empty period, the silent zero D-787 forbids. `afterNr == throughNr` stays legal (P-9 empty period). `throughNr: null` (a register that never traded) is rejected by this layer; U-D7a1 must return empty figures without calling it.
+
+**Note 2026-11-01 (integrator, merge-queue row 47):** this decision also applies to U-D1 (validate-and-append helpers plus a CHECK-only migration): no rendered artefact, and the reviewer ran `migrate` fresh and from `0011` plus the append and refusal tests (`tests/reports/day-end-events.test.ts`), which stands as its verification. Recorded as such, not as "verified".
 
 ## D-690 · U-A7a builds the D-516 F-1 fallback, in one named function that every journalling method reaches
 **Date:** 2026-10-31 · **Phase:** build (U-A7a coder) · **Would once have been:** a human gate (security-adjacent shortcut)
@@ -7926,3 +7980,115 @@ It is written before the period closes (J-19).
 **Date:** 2026-11-01 · **Phase:** build (U-D5b)
 **Decided:** (1) the U-D5a reviewer's boundary test is in `drawer-count-close.test.ts`: a scan of `src/**` and `apps/**` for any import/`import()`/`require`/`export … from` of `*/expected-cash`; the only importer allowed is `src/drawer/service.ts`; the checker is shown RED on three planted sources. **U-D7a1 will need `legsFinalisedInWindow` and `cashOutsideSessionsMinor` from the same file from `src/reports`**; widening the allow-list then is that unit's reviewed decision (and `reports-boundary.test.ts`'s allow-list would need `../drawer/expected-cash` too), or those two move to a figure-free module. (2) wedged-register cases (D-851, D-874) run last in the file and skip the clean-up. (3) the memory rule was read from the `available` column of `free -m`.
 **Confidence:** high.
+## D-815 · U-D1: `0012` is CHECK-only and adds only two names; the X/Z event types were already admitted
+**Date:** 2026-11-01. **Unit:** U-D1 (lane `dayend-ud1`). **Decided:** `0012_drawer_event_types.sql` drops `journal_event_event_type_check` and `_chk` (`IF EXISTS`) and re-adds `_chk` with sixteen names. `report.x_generated` and `report.z_generated` have been in the CHECK since `0001`, so the new names are `drawer.opened` and `drawer.closed` only (`EVENT_TYPES` 14 to 16). No table, grants block or `PRIVILEGE_MATRIX` row; triggers untouched.
+**Because:** PLAN U-D1 says so; the brief's "plus the X/Z report event types" is already true.
+**Reversal cost:** a later migration. **Confidence:** high.
+
+## D-816 · U-D1: `saft_event_type` = the type name, `saft_predefined_basic_id` NULL; no placeholder needed
+**Decided:** the column is NOT NULL (`0008`) and holds the pointer (the name), exactly as `0010`'s events. The helpers write NULL for the basic id. No `1xxxx` code anywhere in U-D1. `src/export/mapping-defaults.ts` and `tests/export/contract.test.ts` are lane saft's (U-D1s) and are NOT edited here; `tests/export/contract.test.ts:97` (mapping keys equal `EVENT_TYPES`) is expected RED on this branch until U-D1s, which is why the two merge in one integration (PLAN risk 2). **Confidence:** high.
+
+## D-817 · U-D1: the append helpers live in `src/journal/day-end-events.ts`, not under `src/reports` or `src/drawer`
+**Decided:** `appendDrawerOpened/Closed`, `appendXReport/ZReport` validate with U-D0's `*Problem` checks, require payload `cashRegisterId` = the row's register, then `append` in the caller's transaction, and throw `DayEndEventError` (`invalid-payload`, `register-mismatch`, `journal-not-written`) before any write. No locking, id minting or figures.
+**Because:** `src/reports` may not import the journal (D-776 allow-list, not widened). U-D4/U-D7b call these.
+**Alternative not taken:** helpers in `src/reports/day-end.ts` (would widen the allow-list). **Confidence:** high.
+
+## D-818 · U-D1: no signature-chain entry for the new events
+**Decided:** the sale signature chain covers transaction-bearing events only (`TRANSACTION_BEARING_EVENT_TYPES`, `journal_transaction`); `0010`'s events and `report.*` are outside it. The drawer events are likewise outside it, so "verifies in the chain" is tested as: row appended, no `journal_transaction` row, the sale chain untouched, journal still append-only (the owner's UPDATE is refused). Tamper-evidence of the drawer events beyond `0003`'s triggers is not claimed (cf. O-4 qualifiers). **Confidence:** medium-high.
+
+## D-819 · U-D1: released docs lists left to R-2; only the ERD/CONTRACT draft touched
+**Decided:** the brief forbids editing released CONTRACT sections, so §4 "The fourteen event types" and `:341-343` keep their text; the draft section gains the names-to-types table. `docs/ERD.md` names `0012` (the field-contract test requires it) and its event-type column note. `docs/COMPLIANCE-MAP.md:37` and `docs/SAFT-SUFFICIENCY.md:456` (PLAN lists them) are left: they say "ten types" already (stale since `0010`) and the latter is lane saft's. Integrator: fix §4 and these at R-2. The PLAN's `field-contract.test.ts:512-536` pin needed no change (it checks a subset); `employee-credential.test.ts` needed a `slice(10, 14)` edit.
+**Confidence:** high.
+
+**Note 2026-11-01 (review L-3, N-1):** `src/journal/day-end-events.ts` now imports `src/drawer/payload-checks` and `src/reports/period-payload-checks` at runtime. They are pure (no I/O, no node), so the journal gains no new capability; the import direction journal -> reports/drawer is the only one (reports still may not import the journal). The helper also refuses a non-UUID row `cashRegisterId` with `invalid-payload` before any DB call.
+
+## D-840 · U-D1s: `drawer.opened` / `drawer.closed` map to `13999` on two distinct `basics` rows; the repo records no cash-drawer event code beyond the 13005/13006 candidates
+**Date:** 2026-11-01 · **Phase:** build (item 7, unit U-D1s, lane saft work done by the coder at the driver's assignment) · **Would once have been:** a human gate (S-5 adjacent mapping)
+**Decided:** `src/export/mapping-defaults.ts` gains `'drawer.opened'` and `'drawer.closed'`, both `predefinedBasicID: '13999'`, `pendingAdvisor`, with descriptions "Cash drawer session opened" / "Cash drawer session closed". The writer is generic: `assemble.ts` `event()` takes the `eventType` pointer from `journal_event.saft_event_type` (= the type name), looks up the mapping by that name and registers one type 13 `basics` row per pointer. So `basicID` is the type name (unique across types), `predefinedBasicID` holds `13999` on the `basics` row only, and `event/eventType` holds the name. No writer change was needed. 13999 is in neither `TRANS_ID_REQUIRED_EVENT_CODES` nor `EVENT_REPORT_REQUIRED_EVENT_CODES`, so a drawer event with no `transId` raises no gap. D-630's default stands; 13005/13006 stay candidates for the advisor.
+**Because:** The repo (CONTRACT §4.1, SAFT-SUFFICIENCY §5.2, D-630) records U10 as closed but names no authoritative statement that a drawer session open/close is the "open/close cash drawer" event; claiming a physical opening we cannot observe (S5-38) is a legal reading with liability.
+**Alternative not taken:** 13005/13006 now.
+**Reversal cost:** cheap (two mapping rows; events store the pointer, not the code).
+**Confidence:** medium.
+
+## D-841 · U-D1s proof is a dedicated end-to-end file, not a change to the shared signed-journal fixture
+**Date:** 2026-11-01 · **Phase:** build (item 7, unit U-D1s) · **Would once have been:** a coder call
+**Decided:** `tests/export/end-to-end-drawer-events.test.ts` builds the standard `buildSignedJournal` and appends one open/close pair through `append`, then asserts: XML (no gap), both pointers resolve to their own type 13 row, no `transID`/`eventReport`, `basicID` unique across all `basics`, XSD gate A valid, gate B (v1.0.9) on CI. `tests/export/contract.test.ts` gets the 13999 / not-in-the-required-sets pin; its 16/16 coverage test passes with the two keys.
+**Because:** Seven test files share `buildSignedJournal`; they pin event counts (`events: 6`, `events.length` 1 around the Z swap), so adding a pair there would touch files outside the unit for no extra proof.
+**Alternative not taken:** extending the shared fixture with an option.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-842 · U-D1s docs: `SAFT-SUFFICIENCY.md` gets a drawer row, `COMPLIANCE-MAP.md` J-01 says sixteen types
+**Date:** 2026-11-01 · **Phase:** build (item 7, unit U-D1s) · **Would once have been:** a coder call
+**Decided:** The two lines D-819 left. `docs/CONTRACT.md` §4 and `docs/ERD.md` are U-D1's and are not touched here.
+**Because:** Scope is exactly U-D1s.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-795 · U-D1 + U-D1s integrate although U-D1s's end-to-end SAF-T test is red on `main`: the cause predates the unit
+**Date:** 2026-11-01 · **Phase:** integration, merge-queue row 47 (integrator) · **Would once have been:** a hold on the merge queue until someone else's test fix lands
+**Decided:** `integrate/dayend-ud1` fast-forwards to `main` with `tests/export/end-to-end-drawer-events.test.ts` failing in suite setup (export refused, gap F-6 `empID 9001`). RUN row 47 records that test as failed and U-D1s's end-to-end proof as unproven on `main`; the export regression goes back to the staff lane.
+**Because:** the cause is on `main` since row 42 (U-A4a): the correction fixtures mint a grant from FIXTURE_MANAGER (empID `9001`), and the shared SAF-T journal fixture reuses those corrections, so eight `tests/export` files already fail on the integrated head for the same reason. This branch touches neither that fixture nor those tests (checked by diff; its only shared input, `src/export/mapping-defaults.ts`, gains two event-type keys). With `'9001'` added to `MASTER_KEYS` as a probe (reverted, not committed) the drawer test passes 4/4 with gate B skipped. Holding item 7 behind a staff-lane test fix would gain nothing.
+**Alternative not taken:** hold U-D1 + U-D1s until the export fixture is fixed; or commit the one-line `MASTER_KEYS` fix here (it fixes the refusals but not the seven files' count/list expectations, so it would be a partial, unreviewed test change in a day-end merge).
+**Reversal cost:** low — the unit's code is unaffected; once the fixture is fixed, the drawer test is re-run on `main` and the row's "unproven" cleared. **Confidence:** high.
+
+## D-846 · U-D10 pins the `eventReport` source map in a test that holds the map itself, read against the vendored XSD, the payload types and the CONTRACT paragraph
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D10) · **Would once have been:** a human gate (a guard test is added)
+**Decided:** `tests/reports/event-report-source-map.test.ts` holds SPEC §8's source map as data (one row per mandatory `eventReport` child, 35 rows), parses the mandatory children out of `saf-t.zip` in memory, and requires set equality (missing, extra, duplicate rows all fail; the comparison is shown RED on a mutated map). Payload fields are pinned at compile time by typed probes over `ZReportV1`/`XReportV1` and at run time against `period-types.ts`'s declared keys. It reads no `.planning/**` (lane branches do not all carry it) and generates no XML.
+**Because:** The CONTRACT has prose, not a table, and omits some mandatory elements, so the test cannot take its expected set from the CONTRACT; the SPEC is not guaranteed on every branch. The XSD is the only fixed reference.
+**Alternative not taken:** editing `docs/CONTRACT.md` into a table inside this unit (PLAN allows "table fixes"; the lead scoped U-D10 test-only and U-D1/U-D1s also edit CONTRACT, so a doc edit here would collide).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-847 · Rows not named in the CONTRACT paragraph, and every writer-emission check, are `it.todo`, never green
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D10) · **Would once have been:** a human gate (a gate is left incomplete)
+**Decided:** 10 mandatory elements (`reportType`, `companyIdent`, `companyName`, `reportDate`, `reportTime`, `reportReceiptCopyNum/Amnt`, `reportCorrLines`, `reportPriceInquiries`, `reportOtherCorrs`) are not named in the CONTRACT's "Source of each SAF-T `eventReport` element" paragraph; each is an `it.todo` naming the missing row (clears: a CONTRACT docs fix, owner U-D10's follow-up or the docs lane). The writer emits no `eventReport` (gap `ITEM-7`, `assemble.ts`), so one `it.todo` per element stands for the item-16 report writer; one green test pins today's state (the `ITEM-7` gap, no `eventReport` in `xml.ts`) and is meant to be flipped by that writer.
+**Because:** A missing row is exactly what AC-Z.45 forbids; showing it green would be the failure the AC exists to catch.
+**Alternative not taken:** asserting only the rows that pass.
+**Note 2026-11-01 (review F-2):** owner of the 10 missing CONTRACT rows is the integrator in the next docs batch ("docs-10"): add the AC-Z.45 table to §7.17 under the then-current version and flip the 10 todos to green in the same reviewed change, after which the test reads the table instead of keeping its own copy. AC-Z.45 is **partial** until then.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-848 · The `1xxxx` literal scan is an AST scan over string and numeric literals, not a text grep
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D10) · **Would once have been:** a human gate (none)
+**Decided:** `codeLiterals` flags string literals containing `1dddd` and numeric literals 11000–14999 in `src/reports/**` and `src/drawer/**`; comments are ignored, `DKK_DENOMINATIONS_MINOR` (10000, 20000, 50000, 100000) is not a code and passes; the scanner is shown RED on planted sources.
+**Because:** A text grep flags the denominations and the "no 13009" comment in `z-report.ts`.
+**Alternative not taken:** allow-listing lines by hand.
+**Reversal cost:** cheap. **Confidence:** high.
+
+**Note 2026-11-01 (integrator, merge-queue row 48; review N-1):** the Decided line above describes the first version of the scan. Since the fix pass (`4812e1d`) `codeLiterals` flags string literals and template-literal pieces matching `(?<!\d)1\d{4}(?!\d)`, and numeric and BigInt literals 11000–19999; comments are still ignored and the DKK denominations still pass.
+
+## D-820 · `lockCompanyCounter(tx, companyId): Promise<void>` lives in `src/numbering/counter-allocator.ts` and reuses the allocator's SQL without the increment
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** a plan clarification
+**Decided:** It runs `SELECT next_value FROM consecutive_number_counter WHERE company_id = $1 FOR UPDATE`; if no row, `INSERT … (company_id, next_value) VALUES ($1, 1) ON CONFLICT (company_id) DO NOTHING` and selects again; still none is an Error. The module's existing constants are reused, so the two cannot drift. No value returned, no `UPDATE`, no transaction of its own, no advisory lock. Callers read `nr` after the lock.
+**Because:** D-650, and the S-R1 spike proved this SQL (lock, no increment, `nr` = `throughNr`+1 afterwards) on PGlite.
+**Alternative not taken:** returning `next_value` as the spike did, which would tempt callers to use it instead of reading `nr` under the lock.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-821 · A root driver is refused by duck type: any `Db` with a `close` function throws `LockOutsideTransactionError`
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** nothing
+**Decided:** Both drivers' `DbDriver` carries `close`, and the handle given to a `transaction()` callback does not (`src/db/pglite.ts`, `src/db/postgres.ts`). The check is before any SQL, so a refused call leaves no counter row behind (tested). The error is an exported class in the same module (house style: `AppConnectionRefusedError`). A future driver whose transaction handle gained a `close` would be refused wrongly; the test over both real drivers would catch it.
+**Because:** D-757: outside a transaction `FOR UPDATE` is released at statement end. **Alternative not taken:** a branded transaction type (a port change, out of scope). **Reversal cost:** cheap. **Confidence:** medium.
+
+**Note 2026-11-01 (integrator, merge-queue row 49; review M-1):** the root-driver refusal is `close`-method based; a wrapper that drops `close` (e.g. `appendOnly(db)`, `src/journal/append-only.ts:632`) passes, and the lock would then end with the statement. Every caller must pass the `tx` of a `transaction()` callback (the U-D3b, U-D4 and U-D7b reviews check this). Optional hardening: assert `pg_current_xact_id_if_assigned() IS NOT NULL` after the lock (PG13+; check PGlite).
+
+## D-822 · `nrRangeSql`, `NR_DESC` and `compareNr` are exported from `src/journal/repository.ts`; `compareNr` wraps `src/receipt/render.ts`'s rule and returns -1 | 0 | 1; `column` is validated
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** nothing
+**Decided:** `nrRangeSql(column, { fromExclusiveParam, throughParam })` emits the tuple predicate exactly as S-R1 ran it, with `$n::text` casts on both parts (D-757); null bounds are omitted, both null gives `TRUE`, both given gives a parenthesised `AND`. `column` must match `identifier` or `alias.identifier`, and a parameter index must be an integer ≥ 1, else it throws, so a caller's string never reaches the SQL unchecked. `ORDER_BY_NR` is unchanged and the repository still contains no `::bigint` outside the comment that forbids it.
+**Because:** PLAN U-D2; the validation is cheap insurance for a function that returns SQL text. **Alternative not taken:** a "highest nr ≤ bound for register" read helper: the PLAN's U-D2 does not list one, and U-D4/U-D7b own those reads (they compose `NR_DESC` and `nrRangeSql`). **Reversal cost:** cheap. **Confidence:** high.
+
+## D-823 · U-D2's tests are at the PLAN's paths (`tests/numbering/lock-company-counter.test.ts`, `tests/journal/nr-range.test.ts`), not under `tests/reports/`
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** a plan deviation
+**Decided:** The coordinator's brief said `tests/reports/`; the PLAN names these two files, and the rule behind `tests/reports/` (D-435/B-4: keep new files out of `tests/core/`) is met either way. Each file uses one PGlite at a time (`afterEach(closeAll)`). The predicate test checks 240 deterministic pairs (lengths 1…36 including 19/20/36 digits and `9` vs `10`) against `compareNr` and a BigInt oracle. The lock test's blocking case is `it.runIf(ON_PG)`, named `[PG, PG17-UNPROVEN, never run]`; its PGlite twin is named "serialised, not a race proof".
+**Because:** a verifier reruns "the two files" from the PLAN. **Alternative not taken:** moving them. **Reversal cost:** cheap. **Confidence:** medium.
+
+## D-824 · U-D2 PG17 status: every Postgres-only claim is unproven
+**Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** a reporting question
+**Decided:** What ran: PGlite (PG 18.3). What did not: the blocking test (lock holds an allocator off), and any behaviour of `FOR UPDATE` under real contention. The predicate and error-path tests are plain SQL and logic and are expected to hold on PG17 but are unproven (D-224).
+**Because:** CLAUDE.md reporting rule. **Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-843 · U-D3a: `PeriodScope` carries company and register; the layer takes a caller's `Db` and returns unsorted maps
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D3a) · **Would once have been:** a human gate (no)
+**Decided:** `src/reports/period-query.ts` exports `PeriodScope = { kind: 'date'; companyId; cashRegisterId; businessDate }` (the PLAN's sketch listed only `businessDate`, but the SQL needs `$1`/`$2`) and `queryPeriodFigures(tx: Db, scope)`, which returns the aggregated, unsorted maps (`totals`, `tenders`, `vat`, `training`, `voided`). `z-report.ts` keeps ingress, the root-driver refusal, the `REPEATABLE READ, READ ONLY` snapshot, the projection queries and cross-check, and the sorting/output shaping. SQL text is byte-identical (moved, not edited), so no migration test is needed.
+**Because:** Sorting and output are the formatting layer; U-D3b adds an `nr-range` kind plus new queries without touching it. `getOr`/`keyOf` moved with the aggregation and are exported.
+**Alternative not taken:** returning the final `ZReportCore` shapes from the layer (couples U-D3b's range figures to the per-date output).
+**Reversal cost:** cheap. **Confidence:** high.
+
+**Note 2026-11-01 (integrator, merge-queue row 49; review nit):** "behaviour unchanged" made exact — the aggregation now runs inside the read-only transaction, before the projection queries; on a throw the transaction rolls back. Callers see the same error and nothing is written.

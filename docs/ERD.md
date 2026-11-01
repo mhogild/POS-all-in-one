@@ -16,6 +16,8 @@ S-U1a; contract bump numbered at merge)** (2026-10-10) — `0009` adds four `emp
 event-type CHECK to fourteen ·
 **re-checked against v1.19.0 (U-K6)** (2026-10-10) — migration `0011`
 adds `transaction_line.art_group_id` and `transaction_line.ppu`, drawn in §2; no table added ·
+**re-checked against v1.27.0 (item 7, U-D1)** (2026-11-01) — migration `0012` widens `journal_event`'s event-type
+CHECK to sixteen (`drawer.opened`, `drawer.closed`); no table or column added ·
 **checked against:** the schema `db/migrations/0001_event_core.sql`,
 `db/migrations/0002_saft_and_replay_corrections.sql`, `db/migrations/0003_journal_immutability.sql`,
 `db/migrations/0004_role_grants.sql` (neither adds a table or column),
@@ -108,9 +110,9 @@ erDiagram
 > **`JOURNAL_EVENT ||--|| JOURNAL_TRANSACTION` is one-to-**at-most**-one.** Mermaid has no
 > `||--o|`-with-optionality that reads cleanly here. In the schema it is
 > `journal_transaction.event_id NOT NULL UNIQUE` → `journal_event(event_id)`: every transaction has
-> exactly one originating event, and an event has at most one transaction. Six of the ten event
-> types (`sale.started`, `sale.line_added`, `sale.discontinued`, `report.*`, `system.clock_adjusted`)
-> produce **no** transaction row at all.
+> exactly one originating event, and an event has at most one transaction. Thirteen of the sixteen
+> event types (all but `sale.finalised`, `correction.recorded` and `void.recorded`) produce **no** transaction row at
+> all (six of the ten at first; corrected 2026-11-01 at merge-queue row 47).
 
 ---
 
