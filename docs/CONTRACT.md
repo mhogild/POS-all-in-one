@@ -1966,6 +1966,9 @@ Version 2 is §7.7's version 1 **plus exactly two OPTIONAL keys on each line**, 
 
 ### 7.17 Day-end events: `drawer.opened`, `drawer.closed`, X and Z period reports — payload v1 (added in 1.25.0; item 7, U-D0)
 
+> *Since 1.27.0 the two drawer types ARE in `EVENT_TYPES` and the `journal_event` CHECK (`0012`) — see "Changed in 1.27.0"
+> and "Event names to types" below; the 1.25.0 sentence that follows is kept as released.*
+>
 > **Added in 1.25.0** (numbered at integration, R-2; it changes **no released section**). The two new event-type names
 > are **not** in `EVENT_TYPES` and not in the `journal_event` CHECK: that is U-D1 with migration `0012` (an integrator may
 > renumber it). Source of truth until then: PLAN

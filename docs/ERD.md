@@ -110,9 +110,9 @@ erDiagram
 > **`JOURNAL_EVENT ||--|| JOURNAL_TRANSACTION` is one-to-**at-most**-one.** Mermaid has no
 > `||--o|`-with-optionality that reads cleanly here. In the schema it is
 > `journal_transaction.event_id NOT NULL UNIQUE` → `journal_event(event_id)`: every transaction has
-> exactly one originating event, and an event has at most one transaction. Six of the ten event
-> types (`sale.started`, `sale.line_added`, `sale.discontinued`, `report.*`, `system.clock_adjusted`)
-> produce **no** transaction row at all.
+> exactly one originating event, and an event has at most one transaction. Thirteen of the sixteen
+> event types (all but `sale.finalised`, `correction.recorded` and `void.recorded`) produce **no** transaction row at
+> all (six of the ten at first; corrected 2026-11-01 at merge-queue row 47).
 
 ---
 

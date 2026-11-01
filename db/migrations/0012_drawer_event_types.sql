@@ -1,7 +1,7 @@
 -- 0012_drawer_event_types.sql — item 7 (day-end & reporting), build unit U-D1.
 --
 -- Frozen plan: `.planning/day-end-reporting/PLAN.md` §3 U-D1 (AC-Z.43); payload shapes: `docs/CONTRACT.md`
--- "Day-end events" (UNNUMBERED, PENDING R-2); names: `DRAWER_EVENT_TYPES` in `src/drawer/types.ts` (U-D0).
+-- §7.17 "Day-end events" (1.25.0; types added in 1.27.0); names: `DRAWER_EVENT_TYPES` in `src/drawer/types.ts` (U-D0).
 --
 -- NUMBERED AT MERGE (LANES R-2): drafted as `0012` on the `main` it branched from (through `0011`). Item 6 is `0013`
 -- and rebases onto sixteen types. The driver/integrator renumbers if another migration lands first. A renumber
