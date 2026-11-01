@@ -89,6 +89,13 @@ function legLeafViolations(source: string): string[] {
   return specifiers(source).filter((e) => e.dynamic === true || !(
     (e.spec === '../db/port' && e.typeOnly) || ['./errors', './payload-checks', './types'].includes(e.spec))).map((e) => `leg-arithmetic.ts: import '${e.spec}'`);
 }
+/** D-899 (review N-1): the file runs one SELECT on a caller's `Db`; any write, lock or transaction keyword in it is a violation. */
+const WRITE_WORDS = /\b(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE)\b|FOR\s+UPDATE|pg_advisory|transaction\s*\(/i;
+function legWriteViolations(source: string): string[] {
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');     // comments may name the words
+  const m = WRITE_WORDS.exec(code);
+  return m === null ? [] : [`leg-arithmetic.ts: write/lock keyword '${m[0]}'`];
+}
 
 describe('AC-Z.16: the src/reports S-4 boundary', () => {
   it('src/drawer/leg-arithmetic.ts stays a leaf (no service, expected-cash or runtime db), and the guard is RED on planted imports', () => {
@@ -97,6 +104,12 @@ describe('AC-Z.16: the src/reports S-4 boundary', () => {
     expect(legLeafViolations("import { computeExpectedCash } from './expected-cash';")).toEqual(["leg-arithmetic.ts: import './expected-cash'"]);
     expect(legLeafViolations("import { createDb } from '../db/port';")).toEqual(["leg-arithmetic.ts: import '../db/port'"]);
     expect(legLeafViolations("import type { Db } from '../db/port';")).toEqual([]);
+    expect(legWriteViolations(readFileSync(LEG_ARITHMETIC, 'utf8'))).toEqual([]);
+    expect(legWriteViolations("const q = `UPDATE journal_event SET payload = '{}'`;")).toEqual(["leg-arithmetic.ts: write/lock keyword 'UPDATE'"]);
+    expect(legWriteViolations('const q = `SELECT 1 FOR UPDATE`;')).toHaveLength(1);
+    expect(legWriteViolations('await db.query("SELECT pg_advisory_xact_lock(1)");')).toHaveLength(1);
+    expect(legWriteViolations('await d.transaction(async () => 1);')).toHaveLength(1);
+    expect(legWriteViolations('// an UPDATE would be wrong\nconst q = `SELECT 1`;')).toEqual([]);
   });
 
   it('src/drawer/types.ts stays a pure leaf (type-only imports), and the guard is RED on planted value imports', () => {

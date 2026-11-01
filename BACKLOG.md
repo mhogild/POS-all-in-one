@@ -158,6 +158,8 @@ as the source entries (nothing deleted); this list points at them and adds what 
 
 - [ ] THREAT-MODEL follow-up (item 7 PLAN-fix-2 review F-7, D-852): an owner/superuser write through the O-4 bypass can permanently stop a register taking cash or closing (`drawer-state-inconsistent`); no recovery path exists. docs-10 carries it to `docs/security/THREAT-MODEL.md`. — **carried 2026-11-01 (docs-10): THREAT-MODEL §9.4 TM-F12.**
 
+- [ ] U-D15 (item 7, D-907; trigger: a fourth copy of the payment-type list or the `nr` predicate): move the pure copies into one module under `src/contract/` and admit it in the three boundary tests (checkout, drawer, reports). Until then the copies stay, each with a guard test.
+
 **Owed to other items**
 - Item 10: terminal port idempotent on `saleEventId` (D-434 (C)).
 - Item 16: `basics` rows for `CASH`, `CARD_MANUAL`, `CASH_ROUNDING`, `lineType` `article` (D-413).
@@ -167,11 +169,9 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - Item 6 (binding, item 7 D-875 / PLAN-fix-2 addendum review A-3): a cash leg returned to a customer (void, abandoned order, the 6-B exit, U-T8b/U-T12) must be journalled as an **included cash payment row**; otherwise item 7's expected cash stays too high and an honest close shows a shortage.
 - Item 16 (D-873 / A-2): ~~read the pinned technical description v1.5.3 PDF's `artGroupNum` row before choosing which of `lineCount`/`quantity`/`saleCount` feeds it~~ — **precondition satisfied 2026-11-01**, quote recorded in D-873 (v1.5.3 §5.5 p. 62: "Number of cash sales in article group.", `Amount6decimals`). Default mapping `artGroupNum` ← `saleCount`; `quantity` kept.
 - [ ] Advisor list (item 16, D-873): confirm SAF-T `artGroupNum` = number of cash sales (not quantity) despite its `Amount6decimals` type. Carry into the SPEC §10.1 advisor register at the next PM pass.
+- Item 13 (precondition, item 7 D-910 / U-D5b review L-2): make the drawer service's count-attempt bookkeeping commit-ordered once the till DB is stored.
 - Item 13 (precondition, D-852): before a stored till DB ships, security-architect prepares the drawer-state recovery S-1 (item 7 U-D14); until then a contradictory drawer journal has no exit but a restart.
 - U-A6 review I-1: admin sessions (`apps/catalogue-admin/auth.ts`) are not ended when their manager is deactivated or changes role. Harmless today (no employee management in the admin; the DB is private and in-memory). Any unit adding employee management to the admin, or a persistent/shared DB, must re-check active + manager per request or end sessions on those events (and journal admin sign-in/out first, SA-4/D-596).
-
-## Owed to U-D5b (U-D5a review F-2, 2026-11-01)
-- `computeExpectedCash` can return a negative `expectedMinor`; U-D0's frozen payload types and strict checks accept only >= 0. U-D5b must refuse it with a named code (or return to the contract). Falsifier: `tests/reports/expected-cash.test.ts` ("NEGATIVE expected figure"). See the D-830 note.
 
 ## B-U-D2 (review nits, 2026-11-01, low, not blocking; merge-queue row 49)
 - N-1: move `NrText` from `src/drawer/types` to `src/contract/types` — `src/journal/repository.ts` now imports a drawer type (journal → drawer layering).
@@ -182,3 +182,26 @@ as the source entries (nothing deleted); this list points at them and adds what 
 
 ## B-fix-export (review L-1, 2026-11-01, low; merge-queue row 53)
 - L-1: `ensureManager` / `ensureCredential` in `tests/support/authority.ts` insert with `ON CONFLICT … DO NOTHING` on the row id alone, so a second company reusing the fixture manager's id silently gets no manager (and no credential), and the grant is then refused. Key the fixture on (company, id) or throw on a conflict.
+
+## Owed to U-D5b (U-D5a review F-2, 2026-11-01)
+- ~~*(Taken up by U-D5b (D-879, on its branch; not yet on `main`): signed `expectedMinor` — integrator note 2026-11-01, merge-queue row 54.)*~~ **Closed 2026-11-01 by D-879 (contract 1.30.0, merge-queue row 56): `expectedMinor` is signed.** `computeExpectedCash` can return a negative `expectedMinor`; U-D0's frozen payload types and strict checks accept only >= 0. U-D5b must refuse it with a named code (or return to the contract) — *resolved by returning to the contract (D-879).* Falsifier: `tests/reports/expected-cash.test.ts` ("NEGATIVE expected figure"). See the D-830 note.
+
+## B-U-D3b (review notes, 2026-11-01; merge-queue row 55)
+- Tech-lead: the payment-type list now lives in three places and the `nr` predicate in two (`src/reports/period-query.ts`, `src/journal/repository.ts`); consider one pure shared module under `src/contract` that the reports/journal boundaries admit.
+- PM / item 16: art-group figures are gross of refunds and the null bucket's `saleCount` includes refund transactions (G-Z5, D-866(2)); decide whether corrections should inherit `art_group_id` from the original line (a correction-writer change).
+- Item 16: `SIGNED_DECIMAL_TEXT_RE` (`quantity`) caps fraction digits at 6 but not integer digits, unlike `Amount6decimals`' total-digits limit.
+
+## B-U-D5b (review notes, 2026-11-01, low; merge-queue row 56)
+- R-N1: `tests/reports/drawer-count-close.test.ts` proves the stale exit (cash refund between the 21st count and the confirm) only through the accepted 22nd count; it never asserts that a confirm attempted right after the refund is refused `count-stale`. Fix on next touch.
+- L-2 (item 13 note): `submitCount` sets the in-memory attempts map inside the transaction body before commit, and `confirmClose` deletes it after the append but before commit — a commit failure leaves the map and the journal apart. Harmless on the in-memory till DB (D-421); re-check before a stored till DB ships.
+- Nit (lane code): `src/drawer/types.ts:124` `submitCount` returns `expectedMinor: MinorUnits` (a `bigint`, can be negative since D-879); the name suggests otherwise — rename or document on next touch.
+
+## B-U-A7bc (2026-11-01; merge-queue row 57)
+- PM: the real till receipt prints the employee's `empId`, not a name (U-A7c review; the fake receipt now matches). Answered on `spec/amend-item7-s` @ `2c52312` (D-915, on `main` since row 58): no display name on the receipt.
+- Process: the staff merge gate (local PGlite list in RUN briefs) must include `tests/staff/import-boundary.test.ts` — rows 42–46 left it out and it went red unnoticed from row 46 to row 53.
+- Unproven till items (U-A7b/U-A7c smokes): cash tender in a real browser (headless freeze), headed Chrome, a11y/axe, the 60 s production idle timeout, the Playwright e2e suite (Chromium lacks `libatk-1.0.so.0` on this machine), PG17.
+
+## B-docs-11 (integrator, 2026-11-01; merge-queue row 58)
+- Coder follow-up: `src/drawer/messages.ts` comments "NOT in SPEC §5.1: proposed here" (e.g. `invalid-input`, `count-required`) go stale with the SPEC S-pass (D-912…D-915, row 58) — reword when the file is next touched.
+- PLAN edge list (`.planning/day-end-reporting/PLAN.md` §6 edge list, review P3-2 nit): add `S-R1 → U-D7b` (U-D7b is READY after U-D7a2 and S-R1 PASS); missing from the old drawing too.
+- Already in BACKLOG from earlier rows (not repeated): U-D5b R-N1 (B-U-D5b), U-D4 session-10 nit (B-U-D4), U-D2 N-1/N-2 (B-U-D2). B-U-D3b's shared-module note is now U-D15 (D-907).

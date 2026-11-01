@@ -16,11 +16,13 @@ import { listOpenOrders } from '../../src/drawer/open-orders-interim';
 import { createDrawerService } from '../../src/drawer/service';
 import type { OpenOrdersView } from '../../src/drawer/types';
 import { NR_DESC } from '../../src/journal/repository';
-import { appendZReport } from '../../src/journal/day-end-events';
+import { appendDrawerClosed, appendDrawerOpened, appendZReport } from '../../src/journal/day-end-events';
+import { append } from '../../src/journal/repository';
 import { ZReportError } from '../../src/reports/errors';
 import { assemblePeriod, NR_DESC_SQL, type PeriodAssembly } from '../../src/reports/period-assembly';
 import type { ZReportV1 } from '../../src/reports/period-types';
 import { harness, type Harness } from '../checkout/checkout-fixture';
+import type { DrawerClosedV1, DrawerOpenedV1 } from '../../src/drawer/types';
 import { aPartialRefund, correct, sell } from '../core/correction-fixture';
 import { aSale, closeAll, eventId, ID, installSigningKey, devKey, KEY_VERSION, REGISTER_ID_B } from '../core/finalise-fixture';
 import { ensureCredential } from '../support/authority';
@@ -60,12 +62,13 @@ async function legs(parts: readonly ['cash' | 'card', bigint][]): Promise<Tender
   }
   return out;
 }
-async function direct(due: bigint, parts: readonly ['cash' | 'card', bigint][], flags: { training?: boolean; id?: string; registerId?: string } = {}) {
+async function direct(due: bigint, parts: readonly ['cash' | 'card', bigint][], flags: { training?: boolean; id?: string; registerId?: string; at?: Date } = {}) {
   const ex = due - (due + 2n) / 5n;
   const id = flags.id === undefined ? nextId() : asEventId(flags.id);
   return sell(h.db, aSale({
     ...RQ, eventId: id, transId: asTransId(String(id)), transAmntInMinor: m(due), transAmntExMinor: m(ex), trainingId: flags.training ?? false,
     ...(flags.registerId === undefined ? {} : { cashRegisterId: flags.registerId }),
+    ...(flags.at === undefined ? {} : { occurredAt: flags.at }),
     lines: [{ nr: '1', lineId: `L-${due}`, lineType: 'article', description: 'Kaffe', lineAmntInMinor: m(due),
       lineAmntExMinor: m(ex), qnt: '1.000000', artId: 'COFFEE', taxRule: aSale().lines[0]!.taxRule }],
     payments: toFinalisePayments(await legs(parts), '1002'),
@@ -243,4 +246,67 @@ describe('refusals (D-787, D-851): last, because they plant bad rows', () => {
     expect((await refused(assemble())).code).toBe('invalid-nr');
   });
 
+});
+
+/** M-1 / N-2 (review): states the rules cannot produce, each on its OWN register because the journal is append-only. */
+describe('refuse, never flag (D-894): impossible journals; AC-Z.34 past midnight', () => {
+  const newRegister = async (withKey = false): Promise<string> => {
+    const id = randomUUID();
+    await h.db.query(`INSERT INTO cash_register (id, company_id, location_id, register_id, system_serial_number) VALUES ($1, $2, $3, $4, 'SN-X')`,
+      [id, ID.company, ID.location, `X-${id.slice(0, 8)}`]);
+    if (withKey) await installSigningKey(h.db, { id: randomUUID(), cashRegisterId: id, keyVersion: KEY_VERSION, key: devKey(), validFrom: '2024-01-01T00:00:00Z' });
+    return id;
+  };
+  const ctx = (reg: string) => ({ eventId: asEventId(randomUUID()), companyId: ID.company, locationId: ID.location, cashRegisterId: reg, employeeId: ID.employee, occurredAt: T0 });
+  const opened = (reg: string, sessionId: string, periodZNumber: number): DrawerOpenedV1 => ({
+    schemaVersion: 1, sessionId, sessionSeq: 1, periodZNumber, cashRegisterId: reg, floatMinor: '10000', denominations: null, openedAfterNr: null,
+    carriedInCashLegs: [], standardFloatMinor: null, floatDeviationMinor: null });
+  const closedOf = (reg: string, sessionId: string): DrawerClosedV1 => {
+    const attempt = { countedMinor: '10000', denominations: null, expectedMinor: '10000', varianceMinor: '0', throughNr: null, submittedBy: ID.employee };
+    return { schemaVersion: 1, sessionId, cashRegisterId: reg, floatMinor: '10000', countedMinor: '10000', denominations: null, expectedMinor: '10000', varianceMinor: '0',
+      reasonCode: null, closedThroughNr: null, countAttempts: [attempt], heldCashLegs: [], xReportsInSession: [] };
+  };
+  const inconsistent = async (reg: string): Promise<ZReportError> => {
+    const e = await refused(h.db.transaction((tx) => assemblePeriod(tx, { companyId: ID.company, cashRegisterId: reg })));
+    expect(e.code).toBe('period-state-inconsistent');
+    return e;
+  };
+
+  it('a session of an earlier period that was never closed -> period-state-inconsistent', async () => {
+    const reg = await newRegister();
+    await h.db.transaction((tx) => appendDrawerOpened(tx, ctx(reg), opened(reg, randomUUID(), 1)));
+    await standInZ(1, null, null, reg);                                        // a Z over an open drawer: the rules never write one
+    expect((await inconsistent(reg)).message).toMatch(/never closed/);
+  });
+
+  it('a drawer.closed without its drawer.opened -> refused', async () => {
+    const reg = await newRegister();
+    await h.db.transaction((tx) => appendDrawerClosed(tx, ctx(reg), closedOf(reg, randomUUID())));
+    expect((await inconsistent(reg)).message).toMatch(/has no drawer\.opened/);
+  });
+
+  it('a malformed previous Z (fails the v1 check) -> refused, never read leniently', async () => {
+    const reg = await newRegister();
+    await h.db.transaction((tx) => append(tx, { ...ctx(reg), eventType: 'report.z_generated', payload: { schemaVersion: 1, cashRegisterId: reg, zNumber: 1, throughNr: '5' },
+      schemaVersion: 1, saftEventType: 'report.z_generated', saftPredefinedBasicId: null }));
+    expect((await inconsistent(reg)).message).toMatch(/fails the v1 check/);
+  });
+
+  it('two previous Zs sharing the top zNumber -> refused (N-2)', async () => {
+    const reg = await newRegister();
+    await standInZ(1, null, null, reg);
+    await standInZ(1, null, null, reg);
+    expect((await inconsistent(reg)).message).toMatch(/share zNumber 1/);
+  });
+
+  it('AC-Z.34: a period trading past midnight lists both trans_dates, ascending (exact)', async () => {
+    const reg = await newRegister(true);
+    await direct(1000n, [['cash', 1000n]], { registerId: reg, at: new Date('2026-06-01T21:30:00.000Z') });   // 23:30 Copenhagen, 1 June
+    await direct(1000n, [['cash', 1000n]], { registerId: reg, at: new Date('2026-06-01T22:30:00.000Z') });   // 00:30 Copenhagen, 2 June
+    const a = await h.db.transaction((tx) => assemblePeriod(tx, { companyId: ID.company, cashRegisterId: reg }));
+    expect(a.transDates).toEqual(['2026-06-01', '2026-06-02']);
+    expect(a.afterNr).toBeNull();                                              // `nr` is the company counter, so only the shape is fixed
+    expect(a.firstNr).not.toBe(a.lastNr);
+    expect(a.lastNr).toBe(a.throughNr);
+  });
 });
