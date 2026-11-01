@@ -40,7 +40,7 @@ const common = () => ({
   vatReconciliation: [{ currency: 'DKK', diffExclMinor: '0', diffInclMinor: '0' }],
   sellers: [{ empId: 'e1', currency: 'DKK', count: 3, netInclMinor: '106500' }],
   empPayments: [{ empId: 'e1', paymentType: 'CASH', currency: 'DKK', count: 3, netAmountMinor: '106500' }],
-  artGroups: [{ artGroupId: null, currency: 'DKK', lineCount: 4, netInclMinor: '106500' }],
+  artGroups: [{ artGroupId: null, currency: 'DKK', lineCount: 4, netInclMinor: '106500', quantity: '4.35', saleCount: 2 }],
   openingFloatMinor: '80000',
   drawerSessions: [{ sessionId: U(1), sessionSeq: 1, openEventId: U(2), closeEventId: null, openedBy: 'e1', closedBy: null, floatMinor: '80000',
     standardFloatMinor: null, floatDeviationMinor: null, countedMinor: null, expectedMinor: null, varianceMinor: null, reasonCode: null,
@@ -174,6 +174,15 @@ describe('X/Z period payload v1 strict check', () => {
     expect(isXReportV1(zReport())).toBe(false);
     expect(isZReportV1(xReport())).toBe(false);
     expect(() => assertZReportV1(mut(zReport(), { cashOutsideSessionsMinor: 0 }))).toThrow(TypeError);
+  });
+  it('D-873: artGroups carry quantity (canonical signed decimal, <= 6 fraction digits) and saleCount', () => {
+    const g = (o: object) => mut(zReport(), { artGroups: [{ ...zReport().artGroups[0]!, ...o }] });
+    for (const q of ['0', '1', '-1', '0.35', '-0.000001', '12.5', '1234567.123456']) expect(isZReportV1(g({ quantity: q })), q).toBe(true);
+    for (const q of ['-0', '1.0', '1.50', '0.1234567', '01', '.5', '1.', '', '1e3', 3, 1n]) expect(isZReportV1(g({ quantity: q })), String(q)).toBe(false);
+    expect(isZReportV1(g({ saleCount: -1 }))).toBe(false);
+    expect(isZReportV1(g({ saleCount: '2' }))).toBe(false);
+    expect(isZReportV1(mut(zReport(), { artGroups: [{ artGroupId: null, currency: 'DKK', lineCount: 1, netInclMinor: '0' }] }))).toBe(false); // old shape
+    expect(isXReportV1(mut(xReport(), { artGroups: [{ ...xReport().artGroups[0]!, quantity: '1.0' }] }))).toBe(false);
   });
   it('TM-F8: an open session carries no count figure and no xReportsInSession', () => {
     const s = common().drawerSessions[0]!;
