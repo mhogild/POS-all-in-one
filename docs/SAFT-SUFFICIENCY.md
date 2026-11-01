@@ -430,7 +430,7 @@ Beyond AC-14's required scope. Covered because **J-19 (Z-report), J-20 (X-report
 |---|---|---|---|---|---|
 | 1 | `eventID` | `IdentificationString36` | M | `1..1` | `journal_event.event_id` — a canonical UUID is exactly 36 characters |
 | 2 | `eventType` | `IdentificationString36` | M | `1..1` | `journal_event.saft_event_type` — the **pointer** (`basicType` 6, 13 or 14); the standard code is not this element's: it sits on the pointed-at *basics* row (for `basicType` 13, the event's nullable *saft_predefined_basic_id*, §1) |
-| 3 | `transID` | `IdentificationString36` | **(M)** | `0..1` | derived — the reverse of `journal_transaction.event_id`. Mandatory for `13010`–`13016`, `13019`, `13028`; of our ten event types only the three that produce a transaction are affected, and for those the link exists |
+| 3 | `transID` | `IdentificationString36` | **(M)** | `0..1` | derived — the reverse of `journal_transaction.event_id`. Mandatory for `13010`–`13016`, `13019`, `13028`; of our sixteen event types (since `0012`) only the three that produce a transaction are affected, and for those the link exists |
 | 4 | `empID` | `IdentificationString36` | M | `1..1` | `employee.emp_id` via `journal_event.employee_id` — ⚠️ nullable, **F-7** |
 | 5 | `eventDate` | `xsd:date` | M | `1..1` | derived — `journal_event.occurred_at` rendered to Europe/Copenhagen; residue **R-C** |
 | 6 | `eventTime` | `xsd:time` | M | `1..1` | derived — `journal_event.occurred_at` rendered to Europe/Copenhagen; residue **R-C** |

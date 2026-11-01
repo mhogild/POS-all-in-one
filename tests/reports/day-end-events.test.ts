@@ -1,6 +1,6 @@
 /**
  * Item 7, U-D1: migration `0012` (CHECK-only) and the validate-and-append helpers (AC-Z.43).
- * One PGlite (or the PG leg's database) per file. Covers: `EVENT_TYPES` shape; the migration on a fresh DB and on a DB at `0011`
+ * Each `it` opens its own PGlite (or the PG leg's database) and closes it; they run one after another. Covers: `EVENT_TYPES` shape; the migration on a fresh DB and on a DB at `0011`
  * (rows kept, idempotent); the four helpers' rows; refusals with the journal count unchanged; no sale-chain row.
  */
 import { copyFile, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';

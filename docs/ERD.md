@@ -16,6 +16,8 @@ S-U1a; contract bump numbered at merge)** (2026-10-10) — `0009` adds four `emp
 event-type CHECK to fourteen ·
 **re-checked against v1.19.0 (U-K6)** (2026-10-10) — migration `0011`
 adds `transaction_line.art_group_id` and `transaction_line.ppu`, drawn in §2; no table added ·
+**re-checked against v1.27.0 (item 7, U-D1)** (2026-11-01) — migration `0012` widens `journal_event`'s event-type
+CHECK to sixteen (`drawer.opened`, `drawer.closed`); no table or column added ·
 **checked against:** the schema `db/migrations/0001_event_core.sql`,
 `db/migrations/0002_saft_and_replay_corrections.sql`, `db/migrations/0003_journal_immutability.sql`,
 `db/migrations/0004_role_grants.sql` (neither adds a table or column),
