@@ -248,6 +248,43 @@ function importersOfBootstrap(file: string, source: string): string[] {
   return out;
 }
 
+/**
+ * The files holding an exception (ALLOWED_IN_FILE, RULE1_EXCEPTIONS) are not a relay: only files in their own app
+ * directory may import them (U-A6 review nit, added at integration, merge-queue row 46). Any `apps/`/`tools/` file
+ * elsewhere that imports one — statically, by re-export, dynamically or by `require` — fails, which closes the
+ * wrapper/closure laundering forms that the export-syntax checks cannot see.
+ */
+const EXCEPTION_FILE_HOME: Readonly<Record<string, string>> = {
+  'apps/catalogue-admin/server.ts': 'apps/catalogue-admin/',
+  'apps/catalogue-admin/boot.ts': 'apps/catalogue-admin/',
+  'apps/till/server/boot.ts': 'apps/till/server/',
+};
+function importsOfExceptionFiles(file: string, source: string): string[] {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const out: string[] = [];
+  const check = (spec: string): void => {
+    const target = resolveSpec(file, spec);
+    if (target === null) return;
+    const home = EXCEPTION_FILE_HOME[rel(target)];
+    if (home !== undefined && !rel(file).startsWith(home)) out.push(`${rel(file)}: imports ${rel(target)}`);
+  };
+  const visit = (node: ts.Node): void => {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier !== undefined && ts.isStringLiteral(node.moduleSpecifier)) {
+      check(node.moduleSpecifier.text);
+    } else if (ts.isCallExpression(node)) {
+      const isImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
+      const isRequire = ts.isIdentifier(node.expression) && node.expression.text === 'require';
+      const [first] = node.arguments;
+      if ((isImport || isRequire) && first !== undefined && ts.isStringLiteralLike(first)) check(first.text);
+    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && ts.isStringLiteral(node.moduleReference.expression)) {
+      check(node.moduleReference.expression.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+
 describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction entry points', () => {
   const trees = ['apps', 'tools'];
 
@@ -278,6 +315,17 @@ describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction 
   ])('the boot.ts exception is name- and specifier-exact: %s (%s) in boot.ts stays RED', (source) => {
     const boot = join(REPO_ROOT, 'apps/till/server/boot.ts');
     expect(bannedImports(boot, source).filter((v) => !RULE1_EXCEPTIONS.has(v)).length).toBeGreaterThan(0);
+  });
+
+  it('no apps/ or tools/ file outside an exception file\'s own app directory imports that file (exception files are not a relay)', () => {
+    for (const f of Object.keys(EXCEPTION_FILE_HOME)) expect(existsSync(join(REPO_ROOT, f)), f).toBe(true);
+    const offenders = trees.flatMap((tree) => filesUnder(tree).flatMap((f) => importsOfExceptionFiles(f, readFileSync(f, 'utf8'))));
+    expect(offenders).toEqual([]);
+    const planted = join(REPO_ROOT, 'apps/till/server/planted.ts');
+    expect(importsOfExceptionFiles(planted, "import { createAdminServer } from '../../catalogue-admin/server';")).toHaveLength(1);
+    expect(importsOfExceptionFiles(join(REPO_ROOT, 'tools/planted.ts'), "export * from '../apps/till/server/boot';")).toHaveLength(1);
+    expect(importsOfExceptionFiles(join(REPO_ROOT, 'apps/catalogue-admin/planted.ts'), "const m = await import('../till/server/boot');")).toHaveLength(1);
+    expect(importsOfExceptionFiles(join(REPO_ROOT, 'apps/catalogue-admin/planted.ts'), "import { bootAdmin } from './boot';")).toEqual([]);
   });
 
   it('boot.ts uses the excepted names only as direct calls (it cannot hand them on to another apps/ module)', () => {
