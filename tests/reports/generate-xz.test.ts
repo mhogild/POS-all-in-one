@@ -22,7 +22,7 @@ import { isXReportV1, isZReportV1 } from '../../src/reports/period-payload-check
 import type { XReportV1, ZReportV1 } from '../../src/reports/period-types';
 import { harness, type Harness } from '../checkout/checkout-fixture';
 import { sell } from '../core/correction-fixture';
-import { aSale, closeAll, eventId, ID } from '../core/finalise-fixture';
+import { aSale, closeAll, eventId, ID, REGISTER_ID_B } from '../core/finalise-fixture';
 import { ensureCredential } from '../support/authority';
 import { asOwnerWithJournalTriggersDisabled } from '../support/journal-tamper';
 import { ON_PG } from '../sync/verify-batch-fixtures';
@@ -83,6 +83,9 @@ beforeAll(async () => {
     `INSERT INTO employee (id, company_id, emp_id, first_name, sur_name, role, created_at) VALUES ($1, $2, $3, 'Test', 'Anmoder', 'staff', '2026-05-01T08:00:00Z')`,
     [RQ.employeeId, ID.company, RQ.empId]);
   await ensureCredential(h.db, ID.company, RQ.employeeId, 'staff');
+  await h.db.query(
+    `INSERT INTO cash_register (id, company_id, location_id, register_id, system_serial_number) VALUES ($1, $2, $3, $4, 'SN-0002')`,
+    [ID.registerB, ID.company, ID.location, REGISTER_ID_B]);
 }, 240_000);
 
 describe('a full day: open, sell, X, Z refused over the open drawer, X, count, close, Z, sale, X (AC-Z.32, 39, 41, 48 sequence)', () => {
