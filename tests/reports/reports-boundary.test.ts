@@ -17,7 +17,9 @@ import { describe, expect, it } from 'vitest';
 const REPORTS = fileURLToPath(new URL('../../src/reports/', import.meta.url));
 // '../drawer/types' (item 7, U-D0, D-775): a pure constants+types leaf the day-end payload checks import at runtime.
 // '../staff/session' is type-only (the OperatorContext/registry types in day-end.ts).
-const ALLOWED = new Set(['../contract/types', '../core/money', '../core/tax', '../drawer/types']);
+// '../drawer/leg-arithmetic' and '../drawer/payload-checks' (U-D7a1, D-893): the pure leg arithmetic + leg lookup (split out of expected-cash,
+// which stays unreachable from here, AC-Z.24) and the strict drawer v1 checks the period assembly applies to every drawer event it reads.
+const ALLOWED = new Set(['../contract/types', '../core/money', '../core/tax', '../drawer/types', '../drawer/leg-arithmetic', '../drawer/payload-checks']);
 const TYPE_ONLY = new Set(['../db/port', '../staff/session']);
 const BANNED_TOKENS = ['fetch', 'XMLHttpRequest', 'WebSocket', 'process.stdout', 'import(', 'require('];
 
@@ -81,13 +83,46 @@ function leafViolations(source: string): string[] {
   return specifiers(source).filter((e) => e.dynamic === true || !e.typeOnly).map((e) => `types.ts: non-type import '${e.spec}'`);
 }
 
+const LEG_ARITHMETIC = fileURLToPath(new URL('../../src/drawer/leg-arithmetic.ts', import.meta.url));
+/** D-898 (PLAN-fix-3 P3-1): `src/drawer/leg-arithmetic.ts` is allow-listed for `src/reports`, so it stays a leaf: type-only `../db/port`, plus the pure `./errors`, `./payload-checks`, `./types`. */
+function legLeafViolations(source: string): string[] {
+  return specifiers(source).filter((e) => e.dynamic === true || !(
+    (e.spec === '../db/port' && e.typeOnly) || ['./errors', './payload-checks', './types'].includes(e.spec))).map((e) => `leg-arithmetic.ts: import '${e.spec}'`);
+}
+/** D-899 (review N-1): the file runs one SELECT on a caller's `Db`; any write, lock or transaction keyword in it is a violation. */
+const WRITE_WORDS = /\b(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE)\b|FOR\s+UPDATE|pg_advisory|transaction\s*\(/i;
+function legWriteViolations(source: string): string[] {
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');     // comments may name the words
+  const m = WRITE_WORDS.exec(code);
+  return m === null ? [] : [`leg-arithmetic.ts: write/lock keyword '${m[0]}'`];
+}
+
 describe('AC-Z.16: the src/reports S-4 boundary', () => {
+  it('src/drawer/leg-arithmetic.ts stays a leaf (no service, expected-cash or runtime db), and the guard is RED on planted imports', () => {
+    expect(legLeafViolations(readFileSync(LEG_ARITHMETIC, 'utf8'))).toEqual([]);
+    expect(legLeafViolations("import { createDrawerService } from './service';")).toEqual(["leg-arithmetic.ts: import './service'"]);
+    expect(legLeafViolations("import { computeExpectedCash } from './expected-cash';")).toEqual(["leg-arithmetic.ts: import './expected-cash'"]);
+    expect(legLeafViolations("import { createDb } from '../db/port';")).toEqual(["leg-arithmetic.ts: import '../db/port'"]);
+    expect(legLeafViolations("import type { Db } from '../db/port';")).toEqual([]);
+    expect(legWriteViolations(readFileSync(LEG_ARITHMETIC, 'utf8'))).toEqual([]);
+    expect(legWriteViolations("const q = `UPDATE journal_event SET payload = '{}'`;")).toEqual(["leg-arithmetic.ts: write/lock keyword 'UPDATE'"]);
+    expect(legWriteViolations('const q = `SELECT 1 FOR UPDATE`;')).toHaveLength(1);
+    expect(legWriteViolations('await db.query("SELECT pg_advisory_xact_lock(1)");')).toHaveLength(1);
+    expect(legWriteViolations('await d.transaction(async () => 1);')).toHaveLength(1);
+    expect(legWriteViolations('// an UPDATE would be wrong\nconst q = `SELECT 1`;')).toEqual([]);
+  });
+
   it('src/drawer/types.ts stays a pure leaf (type-only imports), and the guard is RED on planted value imports', () => {
     expect(leafViolations(readFileSync(DRAWER_TYPES, 'utf8'))).toEqual([]);
     expect(leafViolations("import { createDrawerService } from './service';")).toEqual(["types.ts: non-type import './service'"]);
     expect(leafViolations("import { OperatorSessionRegistry } from '../staff/session';")).toEqual(["types.ts: non-type import '../staff/session'"]);
     expect(leafViolations("import { x } from './messages';")).toEqual(["types.ts: non-type import './messages'"]);
     expect(leafViolations("import type { Db } from '../db/port';")).toEqual([]);
+  });
+
+  it('D-893: expected-cash stays outside the allow-list (AC-Z.24); the two U-D7a1 drawer entries are exact', () => {
+    expect(violations('plant.ts', "import { computeExpectedCash } from '../drawer/expected-cash';")).toEqual(["plant.ts: import '../drawer/expected-cash'"]);
+    expect(violations('ok.ts', "import { cashOutsideSessionsMinor } from '../drawer/leg-arithmetic';\nimport { isDrawerClosedV1 } from '../drawer/payload-checks';")).toEqual([]);
   });
 
   it('the D-776 entries are RED on planted misuse', () => {

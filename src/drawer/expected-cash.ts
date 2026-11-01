@@ -18,20 +18,16 @@
  * expected cash for an open session before a count) is the service's, which must not re-export this to a route.
  */
 import type { Db } from '../db/port';
-import { DrawerError } from './errors';
-import { cashLegsProblem } from './payload-checks';
+import { bad, cashOutsideSessionsMinor, INCLUDED_SQL, legsFinalisedInWindow, legSum, type NrWindow } from './leg-arithmetic';
 import type { CashLegRef, MinorText, NrText, SignedMinorText } from './types';
+
+// Moved to ./leg-arithmetic (D-893) so `src/reports` can import the leg arithmetic without reaching this figure module (AC-Z.24).
+export { cashOutsideSessionsMinor, legsFinalisedInWindow, type NrWindow };
 
 /** Payment types the drawer arithmetic knows. Anything else in range is refused (D-787 backstop). Kept in step with
  *  `PAYMENT_TYPE` in `src/checkout/payment.ts` by `tests/reports/expected-cash.test.ts`. */
 export const DRAWER_PAYMENT_TYPES = ['CASH', 'CARD_MANUAL', 'CASH_ROUNDING'] as const;
 const CASH = DRAWER_PAYMENT_TYPES[0];
-
-/** The session's `nr` window `(afterNr, throughNr]`. `afterNr` null = no lower bound (first session of a register);
- *  `throughNr` null = nothing visible yet (an EMPTY window). NOTE the difference from U-D2's `nrRangeSql`, where a null
- *  bound means UNBOUNDED: swapping this module onto it would silently change a null `throughNr` from "nothing" to
- *  "everything". `afterNr` set with `throughNr` null is a caller bug and is refused. */
-export interface NrWindow { readonly afterNr: NrText | null; readonly throughNr: NrText | null }
 
 export interface ExpectedCashInput extends NrWindow {
   readonly cashRegisterId: string;
@@ -56,13 +52,6 @@ export interface ExpectedCashBreakdown {
 // ---- SQL ----------------------------------------------------------------------------------------------------------
 
 const sqlList = (xs: readonly string[]): string => xs.map((x) => `'${x}'`).join(', ');
-const NR_AFTER = `(char_length(t.nr), t.nr COLLATE "C") > (char_length($2::text), $2::text COLLATE "C")`;
-const NR_THROUGH = `(char_length(t.nr), t.nr COLLATE "C") <= (char_length($3::text), $3::text COLLATE "C")`;
-
-/** Window predicate over alias `t`; $2 = afterNr, $3 = throughNr (always bound, so the parameter list is fixed). */
-const WINDOW_SQL = `($2::text IS NULL OR ${NR_AFTER}) AND $3::text IS NOT NULL AND ${NR_THROUGH}`;
-/** Included transactions: not training, not void (the Z core's exclusions). */
-const INCLUDED_SQL = `t.cash_register_id = $1 AND t.training_id = false AND t.void_transaction = false AND ${WINDOW_SQL}`;
 
 /** S-R3, as shipped: CASH only, signed by the transaction's `amnt_tp` (applied amounts, D-403); CASH_ROUNDING never. */
 export const CASH_SUM_SQL = `
@@ -80,15 +69,6 @@ SELECT p.payment_type AS payment_type
  GROUP BY p.payment_type ORDER BY p.payment_type LIMIT 5`;
 
 // ---- pure ---------------------------------------------------------------------------------------------------------
-
-const bad = (detail: string): DrawerError => new DrawerError('drawer-state-inconsistent', detail);
-
-/** Validates through U-D0's strict `cashLegsProblem` (UUID ids, canonical amount, no repeated `legEventId`), then sums. */
-function legSum(legs: readonly CashLegRef[], what: string): bigint {
-  const problem = cashLegsProblem(legs, what);
-  if (problem !== null) throw bad(problem);
-  return legs.reduce((sum, l) => sum + BigInt(l.amountMinor), 0n);
-}
 
 /** C* = `carriedIn` ∩ `prevHeld` by `legEventId` (D-731). The leg's amount must agree in both snapshots. */
 export function bankedSubset(carriedIn: readonly CashLegRef[], prevHeld: readonly CashLegRef[]): CashLegRef[] {
@@ -125,35 +105,7 @@ export function expectedWithLegs(i: {
   return { heldNotBankedMinor: heldNotBanked, bankedFinalisedMinor: bankedFinalised, expectedMinor: i.base + heldNotBanked - bankedFinalised };
 }
 
-/**
- * AC-Z.33 with D-747: `rawOutsideMinor` (signed AC-Z.25 cash sum over included rows in no session's range) minus
- * Σ amountMinor over the DISTINCT (by `legEventId`) held legs whose sale lies in the period outside every session.
- * U-D7a1 selects the legs and the raw sum; this is only the arithmetic, so the falsifier (3000, not 8000) is pinned here.
- */
-export function cashOutsideSessionsMinor(rawOutsideMinor: bigint, heldLegsFinalisedOutside: readonly CashLegRef[]): bigint {
-  const distinct = new Map<string, CashLegRef>();
-  for (const l of heldLegsFinalisedOutside) {
-    const seen = distinct.get(l.legEventId);
-    if (seen !== undefined && seen.amountMinor !== l.amountMinor) throw bad(`leg ${l.legEventId} is listed with two different amounts`);
-    distinct.set(l.legEventId, l);
-  }
-  return rawOutsideMinor - legSum([...distinct.values()], 'held legs finalised outside sessions');
-}
-
 // ---- journal ------------------------------------------------------------------------------------------------------
-
-/** Of the legs, the `legEventId`s whose sale (`journal_transaction.event_id`) is an included transaction of the register
- *  inside the window. Legs whose sale is not finalised (no row) are simply absent. */
-export async function legsFinalisedInWindow(db: Db, cashRegisterId: string, w: NrWindow, legs: readonly CashLegRef[]): Promise<string[]> {
-  const saleIds = [...new Set(legs.map((l) => l.saleEventId))];
-  if (saleIds.length === 0) return [];
-  const marks = saleIds.map((_, k) => `$${k + 4}::uuid`).join(', ');
-  const rows = await db.query<{ event_id: string }>(
-    `SELECT t.event_id::text AS event_id FROM journal_transaction t WHERE ${INCLUDED_SQL} AND t.event_id IN (${marks})`,
-    [cashRegisterId, w.afterNr, w.throughNr, ...saleIds]);
-  const done = new Set(rows.map((r) => r.event_id.toLowerCase()));
-  return legs.filter((l) => done.has(l.saleEventId.toLowerCase())).map((l) => l.legEventId);
-}
 
 /**
  * Expected cash for the window, including the D-731 leg terms. Run inside the caller's transaction, under the lock.
