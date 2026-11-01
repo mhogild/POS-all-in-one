@@ -10,7 +10,8 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createEmployee, deactivateEmployee, getEmployee, updateEmployee } from '../../src/staff';
+import { createEmployee, getEmployee, updateEmployee } from '../../src/staff';
+import { fixtureDeactivate as deactivateEmployee } from './support/fixture-deactivate';
 import { closeTestHandles, freshTestDb, IS_POSTGRES_LEG } from '../support/db-handles';
 import { SYNTHETIC } from './support/synthetic';
 
@@ -36,12 +37,11 @@ describe.skipIf(!IS_POSTGRES_LEG)(
       expect(f.firstName).toBe(SYNTHETIC.first2);
       const s = await updateEmployee(app, COMPANY, e.id, { surName: SYNTHETIC.sur2 });
       expect(s.surName).toBe(SYNTHETIC.sur2);
-      const r = await updateEmployee(app, COMPANY, e.id, { role: 'manager' });
-      expect(r.role).toBe('manager');
+      // The role UPDATE (also within pos_app's column grant) is `changeEmployeeRole`'s, tested in manage.test.ts.
       const d = await deactivateEmployee(app, COMPANY, e.id);
       expect(d.deactivatedAt).toBeInstanceOf(Date);
       expect(await getEmployee(app, COMPANY, e.id)).toEqual({
-        ...e, firstName: SYNTHETIC.first2, surName: SYNTHETIC.sur2, role: 'manager', deactivatedAt: d.deactivatedAt,
+        ...e, firstName: SYNTHETIC.first2, surName: SYNTHETIC.sur2, deactivatedAt: d.deactivatedAt,
       });
     });
   },

@@ -3,6 +3,13 @@
 **Author:** product-manager, 2026-10-31 · **Branch:** `spec/day-end` (from `discovery/day-end` @ `3a6171b`) ·
 **Decision IDs:** D-625…D-634 (full text in `.planning/DECISIONS.md`; D-600…D-609 from discovery stand unless
 named below) · **Advisor questions:** S5-34…S5-38 (new at discovery), S5-11…S5-16 and S5-32 (inherited).
+**Amendment pass 2026-10-31** after the security-architect's threat-model read (THREAT-MODEL §9, TM-F8…TM-F11;
+S-1 asks 7-B/7-A) and item 7's RESEARCH (`research/day-end` @ `0249f70`, D-652): D-719…D-724, each dated inline
+beside the AC it changes; original wording kept struck or quoted. AC-Z.54 is new.
+**Third amendment pass 2026-10-31:** the security-architect's route confirmation for the manager download
+(`docs/security/ROUTE-CONFIRMATIONS.md` row 15, D-806, `security/route-confirmations-fix` @ ~~`c314bf3`~~ `115c03b`, re-cited 2026-10-31): D-810…D-812.
+**Second amendment pass 2026-10-31:** the item-7 PLAN's list P-1…P-12 (item-7 PLAN §2.2, `plan/day-end` @ ~~`19f7938`~~ `26c52f9`, cited per D-792), D-760…D-769, same
+discipline.
 **Inputs:** `DISCOVERY.md` (verdict **VALIDATED, NARROWED**, D-600) and `HANDOFF.md` in this folder;
 `.planning/z-report/SPEC.md` + `PLAN.md` (AC-Z.1…19, J-48…J-62, S5-11…16); `src/reports/*.ts`;
 `src/contract/types.ts` (`EVENT_TYPES`, `SAFT_PREDEFINED_BASIC_ID`); `src/export/mapping-defaults.ts`;
@@ -67,11 +74,27 @@ Discovery returned **VALIDATED, NARROWED** (D-600): option B. This SPEC does not
 
 Every figure is read from the **journal**, never from a projection or a UI.
 
+> **Amendment 2026-10-31 (D-763, P-4, RESEARCH finding 1).** On the shipped till the database is in-memory (D-421).
+> Z numbering, grand totals, "since the previous Z" and carried-in legs hold within one process lifetime and are
+> **proven by in-process tests only**. No artefact (SUMMARY, KR reading, UI, payload text) may say "since
+> installation".
+>
+> **Amendment 2026-10-31 (D-764, P-5).** One more beside-figure, journal-derived, not in any payload and not part
+> of KR2.2(a)'s must-be-0 figure: Σ cash legs taken while no drawer session was open (`kr-day-end.ts`).
+> *Qualified 2026-10-31 (D-759), following the PLAN's U-D9 rule @ `26c52f9`:* for each session, its
+> `carriedInCashLegs[]` minus the previous close's `heldCashLegs[]`, by `legEventId`, summed. A leg taken **and**
+> finalised outside every session is already in `cashOutsideSessionsMinor` and is not added again.
+
 | KR | Read from | The named query (`src/reports/kr-day-end.ts` or a test helper; research names it) | Target |
 |---|---|---|---|
 | **KR2.2(a)** unexplained variance | `drawer.closed` payloads in the period | **`unexplainedVarianceMinor`** = Σ \|`varianceMinor`\| over `drawer.closed` events where `varianceMinor ≠ 0` **and** `reasonCode = 'UNKNOWN'` (D-625). Reported beside it: Σ \|`varianceMinor`\| over all closes (explained + unexplained); the **first-count variance** Σ \|`countAttempts[0].varianceMinor`\| and the number of closes whose confirmed count differs from the first (D-671, AC-Z.28); and the Z's `cashOutsideSessionsMinor` (AC-Z.33), which must be 0 | 0 kr |
 | **KR2.2(b)** VAT difference | `report.z_generated` payload | The Z payload's `vatReconciliation[]` (AC-Z.36): per currency, `diffExclMinor` and `diffInclMinor` between Σ per-rate line figures and the header totals. This is AC-Z.5's check, frozen into the record | 0 øre |
 | **KR2.1** X and Z in the stream | `journal_event` | Count of `report.x_generated` and `report.z_generated` for the register over the day, plus AC-Z.40's Z-number contiguity check | ≥ 1 X, exactly 1 Z, no gap |
+
+> **Amendment 2026-10-31 (D-719, D-720).** Two figures are also reported beside KR2.2(a), both from the close
+> and open records, neither a target: the number of closes whose `xReportsInSession[]` (AC-Z.28) is non-empty, and
+> Σ |`floatDeviationMinor`| over the period's drawer sessions with a configured standard float (AC-Z.20). They
+> point at the two skims that leave a variance of 0 (THREAT-MODEL AC-21, AC-22).
 
 **Why "UNKNOWN", not "no reason" (contradicts DISCOVERY §8).** Discovery defined *unexplained* as
 `varianceMinor ≠ 0 AND reasonCode IS NULL`. But AC-Z.27 makes a reason mandatory whenever the variance is not 0,
@@ -120,8 +143,9 @@ after it (D-591).
    (D-627).
 4. **Cash discipline:** a cash tender is refused while no drawer session is open on the register (D-627). This is a
    **contract-level change to item 4's shipped finalise path and the till API**, sequenced by D-670 (AC-Z.31).
-5. **Owner download** of the existing `pos-z-day-summary/1` day/range string by a signed-in manager on the admin
-   surface, **after U-A6** (D-608). No new content.
+5. **Owner download** of the existing `pos-z-day-summary/1` day/range string by a signed-in manager ~~on the admin
+   surface, **after U-A6**~~ (D-608). No new content.
+   **Amendment 2026-10-31 (D-721):** on the **till server**, manager role only, after U-A7b till sign-in. See AC-Z.51.
 6. **SAF-T groundwork:** a `mapping-defaults` entry and its own `basics` row for each new event type, and a
    CONTRACT section that maps every XSD-mandatory `eventReport` element to a payload field or a named gap (§8).
 7. **Till UI** for open drawer, X, and close day (count → variance → Z) in `apps/till/web`, in Danish. **[B]**
@@ -149,7 +173,8 @@ is possible in-process (close + reopen) but gets no UI in M1.
   If there is a difference, I pick why. I confirm, and the Z-report is shown and recorded.
 - **US-3, anyone checks takings mid-day.** As a signed-in operator I tap "X-rapport" and see takings so far since
   the last Z, by tender, VAT rate and seller, without closing anything.
-- **US-4, manager downloads the summary.** As a signed-in manager on the admin page, I pick a date or a date range
+- **US-4, manager downloads the summary.** As a signed-in manager ~~on the admin page~~ **on the till (amended
+  2026-10-31, D-721)**, I pick a date or a date range **for this till's register (amended 2026-10-31, D-811)**
   and download the bookkeeper day summary file, to send to my bookkeeper myself.
 - **US-5, bookkeeper reads it** (indirect). The bookkeeper opens the file in Excel-DK and posts the day's takings
   by VAT rate and tender. *Served only by the existing Z-2/Z-3 format (AC-Z.10…19); any change is KR3.2's.*
@@ -175,6 +200,24 @@ is possible in-process (close + reopen) but gets no UI in M1.
 | err.countFirst | **Tæl kassen før Z-rapporten.** | Z while a session is open |
 | err.reasonRequired | **Vælg en årsag til differencen.** | close with variance ≠ 0 and no reason |
 | err.notCash | **Beløbet skal gå op i 50 øre.** | float or count not a multiple of 50 øre |
+
+**Amendment 2026-10-31 (D-720), one string added:**
+
+| Key | Danish | Where |
+|---|---|---|
+| z.floatDeviation | **Byttepenge afviger fra standard ({standard}): {difference}** | Z and X, per drawer session whose `floatDeviationMinor` ≠ 0 |
+
+**Amendment 2026-10-31 (D-768, P-10, PLAN D-753), six refusal strings added.** Proposed by the PLAN; the
+product-manager owns the wording and product-designer may refine it, not its meaning:
+
+| Key | Danish | Where |
+|---|---|---|
+| err.countStale | ~~Der er kommet kontanter i kassen siden optællingen. Tæl igen.~~ **Kassebeholdningen har ændret sig siden optællingen. Tæl igen.** (corrected 2026-10-31, D-768: a cash refund also makes a count stale, so the text must not say cash came in) | confirm refused `count-stale` (a cash sale or a cash refund since the count) |
+| err.countExhausted | **Der er talt 20 gange. Bekræft den seneste optælling.** | `count-attempts-exhausted` |
+| err.denominationSum | **Mønter og sedler giver ikke det indtastede beløb.** | `denomination-sum-mismatch` |
+| err.invalidDenomination | **Ukendt mønt eller seddel.** | `invalid-denomination` |
+| err.reasonNotApplicable | **Der er ingen difference, så der skal ikke vælges en årsag.** | `reason-not-applicable` |
+| err.drawerState | **Kassens tilstand kan ikke læses. Kontakt support.** | `drawer-state-inconsistent` |
 
 Reason codes (closed list, D-626): `COUNT_ERROR` **Fejl i optælling** · `CHANGE_GIVEN` **Forkert byttepenge
 givet** · `TENDER_MISKEYED` **Forkert betalingsmiddel slået ind** · `PETTY_CASH` **Kontanter taget fra kassen
@@ -205,6 +248,28 @@ Common rules for every AC below:
   empty under item 4 and V1). `openedAfterNr` is the highest `nr` among the register's transactions
   at the write (or `null` if none). `employee_id` is the operator's. *Falsifier:* no event, two events, a
   missing key, or an `employee_id` that is not the operator's.
+  > **Amendment 2026-10-31 (D-720, THREAT-MODEL TM-F9 / AC-22).** Nothing caught an opener who declares less float
+  > than they put in and takes the surplus before the blind count (variance 0). Payload v1 gains two keys:
+  > **`standardFloatMinor | null`**, the register's configured standard float **as read at the open** (frozen,
+  > so a later configuration change cannot rewrite history), and **`floatDeviationMinor | null`** =
+  > `floatMinor − standardFloatMinor` (signed; `null` when no standard is configured). **Where the standard lives:**
+  > machine configuration of the till, beside `requireDrawerSession` (D-651): a field on the checkout service's
+  > deps set by `apps/till/server/boot.ts`, per register by construction, default `null`, a multiple of 50 øre,
+  > **no migration** and no table. No route reads or writes it (AC-Z.54). A deviation never refuses the open; it is
+  > detection, flagged on the X and Z (AC-Z.37). *Added falsifiers:* standard 1 000,00, float 800,00 → the open
+  > journals `floatDeviationMinor = −20000`; no standard configured → both keys `null` and no flag.
+  >
+  > **Amendment 2026-10-31 (D-766, P-7; refines D-720).** "A field on the checkout service's deps set by
+  > `apps/till/server/boot.ts`" above is replaced by: **a field on the drawer service's deps, set by
+  > `apps/till/server/boot.ts` beside `requireDrawerSession`**. The drawer service is bound to the till's own
+  > register, so the float is per register by construction. Still no migration, no table, no route (AC-Z.54).
+  >
+  > **Amendment 2026-10-31 (D-761, P-2, PLAN D-659): clock-free session placement.** `drawer.opened` gains
+  > **`sessionSeq`** (1-based per register) and **`periodZNumber`** (the register's last `zNumber` + 1), both
+  > assigned under the lock.
+  >
+  > **Amendment 2026-10-31 (D-760, P-1).** Each `carriedInCashLegs[]` entry is **`{ legEventId, saleEventId,
+  > amountMinor }`**. The sale id is what decides C\*'s "finalised in this session's `nr` range" (AC-Z.46-V2).
 - **AC-Z.21 (T) One session at a time.** A second `openDrawer` while a session is open is refused
   `drawer-already-open` (Danish `err.drawerOpen`), and nothing is written. Two **concurrent** `openDrawer` calls
   on one register produce exactly one `drawer.opened` (spike R-1). *Falsifier:* two open sessions.
@@ -228,11 +293,47 @@ Common rules for every AC below:
   returns `{ expectedMinor, varianceMinor }` **only after** the count is given. No in-process function or (later)
   route returns the expected figure for an open session before a count is submitted (D-605). Re-counting before
   confirming is allowed (DISCOVERY §5.2): the **last** count is the confirmed one, and **every** attempt is kept in
-  submission order and journalled in `drawer.closed`'s `countAttempts[]` (AC-Z.28, D-671). At most 20 attempts;
-  the 21st `submitCount` is refused `count-attempts-exhausted` and the closer confirms the last one.
+  submission order and journalled in `drawer.closed`'s `countAttempts[]` (AC-Z.28, D-671). ~~At most 20 attempts;
+  the 21st `submitCount` is refused `count-attempts-exhausted` and the closer confirms the last one.~~ *(replaced,
+  D-760, below)*
   *Falsifiers:* an API that exposes expected cash for an open session without a count; **count 104500, re-count
   106500 and confirm: the journal still shows the 104500 attempt with its variance −2000** beside the confirmed
   106500/0.
+  > **Amendment 2026-10-31 (D-719, THREAT-MODEL TM-F8 / AC-21).** The promise above holds for the expected figure
+  > itself, but it does **not** make the count blind in practice. AC-Z.39 lets any operator run an X at any time,
+  > and the X carries the period's cash tender total and the session's float. Together those give expected cash.
+  > The team does not hide cash on the X: the X's content under § 64 is an S-5 question (D-667). Instead the close
+  > record lists every X run on the register while the session was open (`drawer.closed.xReportsInSession[]`,
+  > AC-Z.28). **Residual, stated:** a throwaway first count (for example 0) also reveals the expected figure. That
+  > attempt is in `countAttempts[]` (D-671). Both bypasses are therefore **recorded, not prevented**, under every
+  > answer to 7-B.
+  > **Amendment 2026-10-31 (D-760, P-1, PLAN D-748 superseding D-657): a stale count and its exit.** Replaces the
+  > struck "At most 20 attempts…" sentence. `confirmClose` recomputes the expected figure under the lock, leg terms
+  > included. If it differs from the last attempt's `expectedMinor` (cash moved during the count), the close is
+  > refused `count-stale` (`err.countStale`) and the closer counts again. A sale that leaves expected cash unchanged
+  > (card, training, void) does not make a count stale. `closedThroughNr` and `heldCashLegs[]` are taken at the
+  > confirm. A `submitCount` is refused `count-attempts-exhausted` (`err.countExhausted`) only when **at least**
+  > 20 attempts exist **and** the last one is not stale. While the last attempt is stale, one more attempt is
+  > always accepted, so a drawer can always close, and `countAttempts[]` may therefore hold **more than 20**
+  > entries. Every accepted attempt is journalled. **Residual, stated** (P-1 verbatim, `26c52f9`; replaces a
+  > paraphrase, D-792): *"each attempt past 20 needs a real change in expected cash, so a register that keeps
+  > taking or refunding cash during the count can keep the close open. The closer's way out is to take no cash for
+  > one count and then confirm."* An item-6 cash leg also changes expected cash without a sale, and a sale and
+  > refund that cancel out do not make a count stale. ~~a register that keeps taking cash while the closer counts
+  > can keep making counts stale, so the close only completes once cash stops moving. Each extra attempt beyond 20
+  > needs a real cash movement (sale or refund) between counts, so the list cannot grow without one.~~ The type and
+  > the strict check put no upper bound on `countAttempts[]` (D-748). *(Corrected 2026-10-31, PLAN re-check: "only
+  > when 20 attempts" → "at least 20"; the >20 sentence added.)* *Added falsifiers (P-1):* 20 attempts, then a
+  > cash sale, then a 21st count and a confirm → the close succeeds with 21 attempts; a card sale between count
+  > and confirm → the confirm succeeds; a 21st count with no change since the 20th → refused. *Added by the
+  > product-manager (D-760, not in P-1):* a cash refund between the 21st count and the confirm → `count-stale`, a
+  > 22nd count is accepted and a confirm succeeds; the journal shows 22 attempts.
+  >
+  > **Amendment 2026-10-31 (D-760, P-11, PLAN D-750): where attempts live.** Attempts are held by the till's drawer
+  > service (one per till process) and journalled in `drawer.closed` at the confirm. An unconfirmed attempt is lost
+  > if the service restarts. On the shipped till that needs a process restart, which also discards the whole
+  > journal (D-421), so no partial record can result. A stored till database (item 13) must write each attempt as
+  > it happens. That change is a new event type and is decided with item 13.
 - **AC-Z.25 (T) Expected cash (D-609, D-628).**
   `expectedMinor = floatMinor + Σ signed amount_minor` over `transaction_payment` rows where
   - `payment_type = PAYMENT_TYPE.cash.paymentType` (the `'CASH'` pointer, D-413) — **`CASH_ROUNDING` is
@@ -266,6 +367,22 @@ Common rules for every AC below:
   and V1). `sessionId` and `floatMinor` equal the open's. The values
   equal AC-Z.24…27's. `employee_id` is the closer, who may differ from the opener. *Falsifier:* any field
   differs from what the closer saw.
+  > **Amendment 2026-10-31 (D-719, TM-F8).** Payload v1 gains **`xReportsInSession[]`**: the event ids of every
+  > `report.x_generated` on the register after this session's `drawer.opened` and before this `drawer.closed`, in
+  > journal order (empty if none). It is reserved now because payload v1 is permanent (§7 risk 5). Each id resolves
+  > to an X whose `employee_id` names who ran it. *Added falsifier:* an X run between open and confirm, by any
+  > operator, is missing from the list, or an X run before the open or after the close is in it.
+  >
+  > **Amendment 2026-10-31 (D-760, P-1 and P-11).** Each `countAttempts[]` element is ~~`{ countedMinor,
+  > denominations | null, varianceMinor }`~~ **`{ countedMinor, denominations | null, expectedMinor, varianceMinor,
+  > throughNr, submittedBy }`**. `submittedBy` is the `employee_id` of the operator who submitted that attempt, so a
+  > throwaway count by one operator confirmed by another names both. Each `heldCashLegs[]` entry is
+  > **`{ legEventId, saleEventId, amountMinor }`**.
+  >
+  > **Amendment 2026-10-31 (D-761, P-2).** `xReportsInSession[]` ("after this session's open and before its close,
+  > in journal order") is **computed** as the Xs whose `drawerSessionId` is this session (AC-Z.37), **ordered by
+  > `xNumber`**. It is the same set and order, because no session straddles a Z (AC-Z.32) and `xNumber` is
+  > assigned under the lock. No clock or journal-order reading is needed.
 - **AC-Z.29 (T) Refusals.** `submitCount` or `confirmClose` with no open session is refused `drawer-not-open`
   (`err.drawerNotOpen`). *Falsifier:* a `drawer.closed` without a matching open.
 - **AC-Z.30 (T) KR2.2(a) query.** On the AC-Z.25/26 fixture day closed with `reasonCode = 'CHANGE_GIVEN'`,
@@ -279,8 +396,8 @@ Common rules for every AC below:
   `CheckoutError` code `DRAWER_NOT_OPEN` (`err.cashNeedsDrawer`), before `finaliseSale` is called and before a
   number is drawn. A `card-manual` tender is unaffected. Item 6's cash `sale.tender_taken` leg falls under the same
   rule (carried to item 6 by the driver). With the setting off, nothing changes and the hole shows as
-  `cashOutsideSessionsMinor` (AC-Z.33). Item 4's AC-1…AC-13 still pass in both settings, with their fixtures
-  opening a session when it is on. *Falsifier:* with the setting on, a cash sale is journalled with no session
+  `cashOutsideSessionsMinor` (AC-Z.33). ~~Item 4's AC-1…AC-13 still pass in both settings, with their fixtures
+  opening a session when it is on.~~ *(replaced, D-762, below)* *Falsifier:* with the setting on, a cash sale is journalled with no session
   open, or a card sale is refused; with it off, any finalise behaves differently from today.
   - **This is a contract-level behaviour change**: a new precondition on item 4's shipped finalise path
     (`POST /api/order/finalise`, `apps/till/server/routes.ts:97`) and a new `ApiErrorDto.code`
@@ -290,6 +407,17 @@ Common rules for every AC below:
     integration as, or after, a till way to open the drawer (AC-Z.48's open step). Research picks the storage
     (till-server configuration per register, no migration, is the preference; a `cash_register` column needs a
     grants block and a `PRIVILEGE_MATRIX` entry).
+  - **Amendment 2026-10-31 (D-722, THREAT-MODEL TM-F11 / AC-24).** Research chose the storage: a field on the
+    checkout service's deps, set at till boot, default `false`, no migration (D-651). **Binding:** it is machine
+    configuration only. No route, IPC, UI or CLI may read or change `requireDrawerSession` (or the standard float,
+    AC-Z.20 amendment). Turning it off would let cash be taken outside sessions, so a way to write it is a new
+    permission and a new S-1. Tested as AC-Z.54.
+  - **Amendment 2026-10-31 (D-762, P-3, PLAN D-696 as corrected by D-751): test scope.** Replaces the struck
+    sentence. Item 4's existing suite passes unchanged with the setting off (the default). A new test file proves
+    the setting on. Item 4's AC-1 (cash finalise) and AC-5 (cash rounding, including the D-424 rounding-only sale)
+    succeed with a session open and are refused `DRAWER_NOT_OPEN` without one. AC-6 (card-manual) succeeds without
+    one. AC-7 (idempotent replay): a retry of a sale already recorded returns the first result even if the drawer
+    has closed since. **The gate runs only for a sale not yet recorded, so it never refuses a replay.**
 - **AC-Z.32 (T) Z needs a closed drawer (D-627).** `generateZ` while a drawer session is open on the register is
   refused `drawer-open` (`err.countFirst`). *Falsifier:* a Z is written over an uncounted drawer.
 - **AC-Z.33 (T) Cash outside sessions is visible.** The Z (and X) payload carries `cashOutsideSessionsMinor`: the
@@ -297,6 +425,27 @@ Common rules for every AC below:
   `(openedAfterNr, closedThroughNr]`. It is 0 whenever AC-Z.31 held throughout. It is non-zero for journals
   written before item 7, or by an in-process `recordCorrection` outside a session (D-107 leaves that unexposed).
   *Falsifier:* a legacy fixture day with cash sales and no sessions reports 0.
+  > **Open point for the PLAN, added 2026-10-31 (D-735, inherited from D-672, still present under D-731).** With
+  > `requireDrawerSession` off, a cash leg held at close 1 (so already in session 1's expected cash) whose order
+  > is then **finalised between sessions** puts a payment row with an `nr` in no session. AC-Z.33 as written
+  > counts that row in `cashOutsideSessionsMinor`, so the leg's cash is reported twice: once in session 1's
+  > expected cash, once as outside-session cash. The item-7 PLAN must either pin it with a falsifier (stating the
+  > double report as intended) or exclude from AC-Z.33 the part of such a payment row already banked as a held
+  > leg. It settles D-708 (legs in `cashOutsideSessionsMinor`) against D-731 (legs in expected cash) one way and
+  > logs which.
+  >
+  > **Amendment 2026-10-31 (D-764, P-5, PLAN D-746/D-747): the open point above is settled, and D-735 is closed.**
+  > D-731 wins: the PLAN's former A-8 and D-708 are withdrawn, so there is no "carried-in outside-session leg" term
+  > (under D-731 such a leg is already in expected cash). AC-Z.33 gains: **minus** Σ `amountMinor` over the
+  > distinct cash legs (by `legEventId`) in any of the register's `drawer.closed.heldCashLegs[]` whose sale's
+  > `journal_transaction` lies in this period with an `nr` in no session's range. That part of the payment row was
+  > already counted in the expected cash of the session that held it, so it is not cash outside sessions.
+  > *Added falsifier (setting off):* a 50,00 cash leg is taken in session 1 and held at its close, and the order is
+  > then finalised with no session open for 30,00 more cash. Session 1's expected cash is float + 50,00 (variance
+  > 0 on a correct count), and `cashOutsideSessionsMinor` = **3000, not 8000**. A cash leg taken with no drawer
+  > open is reported ~~only~~ as §2.1's beside-figure *(corrected 2026-10-31, D-759)*. It is **also** counted in
+  > expected cash once it is carried into a session (D-731), or, if it is taken and finalised outside every session,
+  > its payment row is in `cashOutsideSessionsMinor`.
 
 ### 6.4 X and Z — the period, numbering and content
 
@@ -311,6 +460,13 @@ Common rules for every AC below:
   - the first Z covers every transaction since the register's first one.
 
   *Falsifier:* any row in two periods or in none.
+  > **Amendment 2026-10-31 (D-767, P-9, PLAN D-706): an empty period.** A Z over a period with no transactions is
+  > issued (given a closed drawer and no blocking order). `throughNr` equals the previous Z's `throughNr` (or
+  > `null` if the register has never traded), `fromNrExclusive = throughNr`, the figure arrays are empty and
+  > `zNumber` increments. `verifyZSequence` accepts it. Whether an empty mandatory `eventReport` container is lawful
+  > stays **G-Z7** (§8): the Z is a statutory record and must be issuable, and the XML question is item 16's and
+  > the advisor's. *Added falsifier:* two Zs with no sale between them → the second is written, with
+  > `zNumber` + 1 and empty arrays.
 - **AC-Z.35 (T) Exact boundary under concurrency.** A `generateZ` racing a finalisation on the same register
   either includes that sale in this Z or leaves it for the next one, **never** neither and never both, and the
   payload's figures match its `throughNr` (spike R-1). *Falsifier:* a sale with `nr ≤ throughNr` missing from the
@@ -323,6 +479,11 @@ Common rules for every AC below:
   non-zero difference does **not** stop the Z (the Z must be issuable). It is recorded, and it is what KR2.2(b)
   reads. *Falsifier:* any figure differs from a recomputation, or a planted line/header mismatch gives
   `diffExclMinor = 0`.
+  > **Amendment 2026-10-31 (D-767, P-8, RESEARCH D-654, PLAN D-752).** "The same … cross-checks as AC-Z.2…Z.8"
+  > is narrowed. For an `nr`-range period, **AC-Z.6's projection cross-check does not apply**, because the
+  > projections are keyed by business date, not by `nr`. Its role (a J-51 tamper tripwire) is taken by
+  > `grandTotalCheck` (AC-Z.38), `verifyZSequence` (AC-Z.40) and AC-Z.53's whole-day equality test. The per-date
+  > core keeps the cross-check unchanged.
 - **AC-Z.37 (T) Content for `eventReport` (D-607, D-633).** In addition to AC-Z.36, the payload carries:
   - **`zNumber`** (Z only): the register's prior Z count + 1. On an X: **`xNumber`** (1-based within the open
     period) and **`periodZNumber`** (the Z that will close it);
@@ -332,11 +493,22 @@ Common rules for every AC below:
     `reportEmpPayments` shape);
   - **`artGroups[]`**: per `transaction_line.art_group_id` × currency — line count and net incl. Lines with **no**
     art group (option lines, correction lines, v1 lines) are one bucket with `artGroupId: null` (gap G-Z5);
-  - **`openingFloatMinor`**: the float of the **first** drawer session opened in the period (`null` if none), and
-    **`drawerSessions[]`**: each session that opened or closed in the period, with its open and close event ids
-    and the AC-Z.28 figures;
-  - **`openCashBoxCount`**: the number of `drawer.opened` events in the period (S5-38 default; not physical drawer
-    openings, gap G-Z6);
+  - **`openingFloatMinor`**: the float of the ~~**first** drawer session opened in the period~~ **session with the
+    lowest `sessionSeq` among those whose `drawer.opened.periodZNumber` equals this report's `periodZNumber`
+    (amended 2026-10-31, D-791)** (`null` if none), and
+    **`drawerSessions[]`**: each session ~~that opened or closed in the period~~ **whose
+    `drawer.opened.periodZNumber` equals this report's `periodZNumber` (amended 2026-10-31, D-761, P-2)**, with its
+    open and close event ids and the AC-Z.28 figures;
+  - **Amendment 2026-10-31 (D-761, P-2).** An X also carries **`drawerSessionId`**: the session open at the X, or
+    `null`. That is what AC-Z.28's `xReportsInSession[]` is computed from.
+  - **`openCashBoxCount`**: the number of ~~`drawer.opened` events in the period~~ **sessions whose
+    `drawer.opened.periodZNumber` equals this report's `periodZNumber` (amended 2026-10-31, D-791)** (S5-38
+    default; not physical drawer openings, gap G-Z6);
+  - **Amendment 2026-10-31 (D-791, extends D-761 / P-2).** `drawer.opened` is a journal event with no `nr`, so
+    "in the period" (an `nr` range, AC-Z.34) could place it only by clock or journal order, which CONTRACT §3.3
+    forbids. `openingFloatMinor`, `openCashBoxCount` and `drawerSessions[]` are therefore all defined over the
+    sessions with this report's `periodZNumber`. The numbers are the same, because no session straddles a Z
+    (AC-Z.32). The PLAN's U-D7a1 already builds it this way.
   - **`grandTotals`** per currency: `salesInclMinor`, `returnsInclMinor`, `netInclMinor` (AC-Z.38);
   - **`zeroByAbsence`**: `{ receiptProformaCount: 0, discountCount: 0, receiptDeliveryCount: 0 }` with zero
     amounts. These are stated as 0 **because the feature does not exist**. Receipt copies are **not** in this list
@@ -344,6 +516,10 @@ Common rules for every AC below:
   - **`openOrders`**: `{ count, openValueMinor, takenLegsMinor }` from the DB-level open-orders read (AC-Z.46). Always zero
     under V1. Present so that V2 needs no payload v2;
   - **`cashOutsideSessionsMinor`** (AC-Z.33), **`provisional: true`**, **`contentVersion: 1`**.
+  - **Amendment 2026-10-31 (D-719, D-720).** Each `drawerSessions[]` entry also carries the open's
+    `standardFloatMinor` and `floatDeviationMinor` and the close's `xReportsInSession[]` (empty for a session
+    still open at the report). The Z and X screens show `z.floatDeviation` (§5.1) for every session whose
+    `floatDeviationMinor` is non-zero. This is a flag, never a refusal.
 
   *Falsifier:* a key is missing, or any figure differs from a direct SQL recomputation in the test.
 - **AC-Z.38 (T) Grand totals (S5-36 default, D-629).** `grandTotals` = the previous Z's `grandTotals` + this
@@ -358,6 +534,9 @@ Common rules for every AC below:
 - **AC-Z.39 (T) X never closes.** `generateX` is allowed at any time a valid operator exists, with or without an
   open session or open order. It writes one `report.x_generated` with the same payload shape (minus `zNumber`).
   The next Z's period is unaffected by any number of Xs. *Falsifier:* an X moves `lastZNr`.
+  > **Amendment 2026-10-31 (D-719).** Unchanged in what it allows. An X run while a drawer session is open is
+  > listed in that session's `drawer.closed.xReportsInSession[]` (AC-Z.28), because it reveals expected cash
+  > (AC-Z.24 amendment).
 - **AC-Z.40 (T) Z numbering and deletion detection.** Per register, `zNumber` runs 1, 2, 3… with no gap, and each
   Z's `fromNrExclusive` equals the previous Z's `throughNr`. A journal-verification check
   (`verifyZSequence(db, companyId, cashRegisterId)`) reports `z-number-gap` or `z-period-gap` when a Z event is
@@ -417,6 +596,20 @@ is never auto-closed.
   would block the Z. R-4 settles the item-4 interim (candidates: a startup sweep that discontinues orphaned orders,
   or excluding orders the running service does not hold). Item 6's journal-projected orders (its AC-6) remove the
   ghost case.
+  > **Amendment 2026-10-31 (D-723, research R-4 / D-652).** The read is `listOpenOrders(db, { companyId,
+  > cashRegisterId })`, item 6's **object** signature (not the positional form above), so item 6 replaces only the
+  > body. Under item 4 it counts **only the register's latest started unfinished order**: the most recent
+  > `sale.started` (by UUID v7 `saleEventId`) that has a `sale.line_added`, no `sale.discontinued` and no
+  > `journal_transaction` with that id. Older unsettled orders are abandoned by construction. **There is no
+  > startup sweep and no exclusion by the running service**, and the read writes nothing (a sweep would write
+  > `sale.discontinued` with no operator and pollute item 6's re-ring denominator). This replaces *"R-4 settles the
+  > item-4 interim (candidates: a startup sweep … or excluding orders the running service does not hold)"* and the
+  > R-4 goal *"no ghost order may block a Z"*, which does not fully hold. **Two residuals, stated and tested:**
+  > (1) an orphan order blocks after a service-instance restart over the same database **until the next order's
+  > first line**. This is reachable only in tests, because the shipped till's database dies with the process
+  > (D-421, RESEARCH F31). (2) An order whose lines were all removed still counts (D-406) and **blocks the Z until
+  > the closer clears it** ("Ryd ordre", which writes `sale.discontinued` with the operator). This one is
+  > reachable in production, and `err.openOrder` tells the closer what to do.
 - **AC-Z.46-V2 (T) List and roll forward (item 6's proposal, D-637).**
   - **One rule for the active order (D-673):** `generateZ` refuses `active-order` (`err.activeOrder`) while the
     register's **active, un-parked** order has at least one open line. The Z **never parks it itself**: a
@@ -440,10 +633,35 @@ is never auto-closed.
     A carried-in leg still open at the close contributes 0. The snapshots are taken under the same
     per-register serialisation as R-1. Item 6 must expose each leg's event id and, after finalisation, the
     payment row it became (mirrored in item 6's §9 by the driver).
+  - **Amendment 2026-10-31 (D-731, review M-1; supersedes D-672's carried-in term).** As written, a cash leg taken
+    while **no** drawer session was open (`requireDrawerSession` off) was never added by any close, yet it lands in
+    the next open's `carriedInCashLegs[]` and was subtracted at finalisation. It then appeared in **no** figure, and
+    a pocketed leg left variance 0, which made V2 weaker than V1 (D-653). Both terms now use the **banked** subset
+    **C\*** = the legs in this open's `carriedInCashLegs[]` that are **also** in the register's **previous**
+    `drawer.closed.heldCashLegs[]` (empty if there is no previous close):
+    `expectedMinor` = AC-Z.25's figure **+** Σ `heldCashLegs` not in C\* **−** Σ legs in C\* whose sale was
+    finalised in this session's `nr` range.
+    Was: *"+ Σ `heldCashLegs` not in `carriedInCashLegs` … − Σ cash legs in `carriedInCashLegs` whose sale was
+    finalised in this session's `nr` range"*. Each cash leg is therefore counted **exactly once**, in the first
+    session that either finalises it or holds it at a close. A leg taken outside every session is counted in the
+    first session it is carried into: where it is finalised if that session finalises it (as under V1), otherwise
+    as held at that session's close (falsifier 5). It is never in `cashOutsideSessionsMinor` and never lost.
+    *(Wording corrected 2026-10-31, re-review M-a; was "counted where it is finalised, as under V1".)* No payload field changes: C\* is
+    derived from the previous `drawer.closed` in the journal and survives replay. (Correcting only the subtraction
+    term, as the review proposed, still loses a leg that is carried in and held at the close; falsifier (5) pins
+    that case.)
+  - **Amendment 2026-10-31 (D-765, P-6, PLAN D-709): V1 and V2 alike.** These terms apply whenever the open-orders
+    read returns legs, **under V1 and V2 alike**: a drawer closes with orders still open under either Z rule. Under
+    item 4 the read returns no legs, so both terms are 0.
   - *Falsifiers:* (1) a parked order with a taken cash leg blocks the Z; (2) an active order with a line does
     not; (3) **two sessions:** a 50,00 cash leg is taken in session 1, the drawer is closed and banked to the
     float, a Z lists the order, and the order is finalised (remaining 30,00 cash) in session 2. On correct counts,
     **both** variances are 0 (session 1 expected = float + 50,00; session 2 expected = float + 80,00 − 50,00).
+    *Added 2026-10-31 (D-731):* (4) setting off: a 50,00 cash leg is taken with **no** drawer open, then a drawer
+    is opened and the order is finalised in it (remaining 30,00 cash). Expected = float + 80,00, so the 50,00 is
+    **included**. (5) Setting off: a 50,00 cash leg is taken with no drawer open, a drawer is opened and closed
+    with the order still open (expected = float + 50,00), and a new drawer is opened and the order finalised in it
+    (remaining 30,00 cash): expected = float + 80,00 − 50,00. The 50,00 is counted once across the two sessions.
 - **Choice.** Item 6's SPEC fix landed (`spec/open-tabs` @ `1b81d24`). V2 stands as item 6's proposal. The V1 →
   V2 choice is logged at item 6's PLAN/build. Until then item 7 builds **V1** (D-591, D-631). `openOrders`,
   `carriedInCashLegs[]` and `heldCashLegs[]` exist in payload v1 under both variants, so switching to V2 needs no
@@ -464,8 +682,18 @@ is never auto-closed.
   `confirmClose`/`generateZ` reserved, so GB is an addition (an enum extension AUTH-DESIGN §4.1 anticipates) and
   not a rewrite. **No route or UI** (§6.8) merges before security-architect's answer, and if the answer is GB,
   before U-A4 is on `main`.
+  > **Amendment 2026-10-31 (D-724, ask id added D-732), status only.** Asked as message **7-B** (Telegram ask id **24**) on 2026-10-31 ~18:52Z (19:52 CET): options A (= GA,
+  > recommended, D-667), B (= GB) and C (a manager PIN only above a per-café limit, which would be a GB-shaped
+  > variant with a threshold). **Unanswered.** Both variants stay as written. The two detection records the
+  > message describes (`xReportsInSession[]`, the standard-float deviation) are built **under every answer**
+  > (AC-Z.20, AC-Z.28 amendments).
 
 ### 6.8 Routes and UI — **[B] blocked** on U-A2c + U-A7, and on the S-1 route answer (§10.2 Q-S1-A)
+
+> **Amendment 2026-10-31 (D-724, ask id added D-732), status.** Q-S1-A was asked as message **7-A** (Telegram ask id **25**) on 2026-10-31 ~18:52Z (19:52 CET) (recommended A: all
+> drawer, X and Z routes plus the manager download, D-668). Unanswered. If the answer is A or B, 7-A's seven
+> binding conditions (`.planning/day-end-reporting/S1-ASKS.md`, "Binding conditions for PLAN") become the
+> reviewer's checklist beside AC-Z.50 and AC-Z.54.
 
 - **AC-Z.48 (V) [B] Day flow on the rendered till.** In a real browser (D-388): sign in → "Åbn kasse" with 1 000,00
   → sell 45,00 cash, 32,49 cash (paid 32,00 + 0,49 rounding) and 60,00 card → "X-rapport" shows takings → "Luk dagen" → blind count
@@ -481,15 +709,59 @@ is never auto-closed.
   conditions the S-1 answer sets (at least D-421/S-1-A: 127.0.0.1, origin guard, CSP). The till sends **no**
   employee id, expected figure or period bound; the server derives all of them. *Falsifier:* a request body that
   sets `employeeId`, `expectedMinor` or `throughNr` is honoured.
+  > **Amendment 2026-10-31 (D-769, P-12, PLAN D-755).** Applies only if 7-A (ask id 25) is answered A or B; it
+  > decides nothing about the answer. Reading of 7-A's condition 3: expected or variance figures are returned
+  > before a confirm only by the count route's response, after that count. Figures of a **confirmed** close (the
+  > close route's response, a stored X/Z's `drawerSessions[]`) may be returned. **Security-architect confirms this
+  > reading at U-D11's design review**; until then it is the PLAN's reading, not a settled rule.
 
-### 6.9 Owner download of the bookkeeper string — **[B]** on U-A6 (D-608)
+### 6.9 Owner download of the bookkeeper string — ~~**[B]** on U-A6 (D-608)~~ **[B]** on U-A7b and 7-A; U-A6 sign-in semantics (D-608, amended 2026-10-31, D-721/D-734)
 
-- **AC-Z.51 (V) [B] Download.** On the admin surface, behind U-A6's manager sign-in, a manager picks a date
-  (or a range ≤ 184 days, AC-Z.18) and a register, and gets a file whose bytes **equal**
+- **AC-Z.51 (V) [B] Download.** ~~On the admin surface, behind U-A6's manager sign-in,~~ **On the till server,
+  behind till sign-in with role `manager` (amended, below),** a manager picks a date
+  (or a range ≤ 184 days, AC-Z.18) ~~and a register~~ *(struck 2026-10-31, D-810: the register is the till's own)*, and gets a file whose bytes **equal**
   `formatZDaySummary` / `formatZRangeSummary` for that input (AC-Z.10…19 unchanged). It is served as
   `text/csv; charset=utf-8` with `Content-Disposition: attachment`. An unauthenticated or staff-role request
   gets 401/403 and no figures. *Falsifier:* the bytes differ from the in-process string, or it is reachable
   without manager sign-in.
+  > **Amendment 2026-10-31 (D-721, THREAT-MODEL TM-F10, D-668).** Was: *"On the admin surface, behind U-A6's
+  > manager sign-in"*. The catalogue admin boots its **own** in-memory PGlite with no sales in it
+  > (`apps/catalogue-admin/boot.ts:4,42`), so a download there would always be empty, and pointing the admin at the
+  > till's journal is a shared or stored database, a new S-1 (D-168). Now: a **manager-only read route on the till's
+  > local server** (D-421 envelope). The server checks `role === 'manager'` on the resolved `OperatorContext`
+  > before any figure is computed; a staff-role request gets 403 and an unauthenticated one 401, with no figures.
+  > It serves `text/csv; charset=utf-8`, `Content-Disposition: attachment` and `Cache-Control: no-store`; no
+  > CORS. It merges only **after U-A6's manager sign-in semantics are proven** (role from the operator context,
+  > not from the request) **and U-A7b till sign-in is on `main`**. **Status: asked 2026-10-31 as message 7-A,
+  > option A (with the download) vs B (without it). Unanswered.** Under B this AC waits for a later ask. The
+  > bytes rule and the falsifier above are unchanged.
+  >
+  > **Amendment 2026-10-31 (D-810, security-architect route confirmation row 15, D-806).** Was: *"a manager picks a
+  > date (or a range ≤ 184 days, AC-Z.18) and a register"*. Ask 7-A, as the human saw it, says "the server takes
+  > the employee, register, expected amount and period from its own state, never from the request". So the
+  > register is **the till's own `cashRegisterId`**, taken from server state. A request that names a register (any
+  > field, query parameter or path segment) is refused **400** with no figures. *(Row 15 cited @ `115c03b`.)* A download covering several
+  > registers is a new ask, not part of this AC. The date or range (ISO dates, ≤ 184 days per AC-Z.18, not in the
+  > future) is the only request input. It **only selects what is summarised**: it never sets a Z period bound
+  > (`throughNr`), never starts a Z, and writes nothing to the journal. The role check (`manager`, from the
+  > resolved `OperatorContext`) runs **before any query**. The bytes rule above holds with the register taken from
+  > the till. *Added falsifiers:* a request carrying `cashRegisterId` (even this till's own) → 400 and no query
+  > runs; a future date → ~~refused~~ **400** before any query, where "future" means later than the till's
+  > current business date in Europe/Copenhagen *(sharpened 2026-10-31, review Q-2)*; the journal's event count is
+  > unchanged after a download; a download leaves the next Z's `fromNrExclusive` and `zNumber` unchanged; *(added
+  > 2026-10-31, review Q-3)* a staff-role request → 403 and no query runs. **Status unchanged:** this AC stays
+  > conditional on ask 25 (7-A). Under A it is inside the answer as narrowed here. Under B it is not covered and
+  > waits for its own ask. The route's path is named when U-D13 is assigned, and re-checked then (row 15).
+  >
+  > **Amendment 2026-10-31 (D-812), what "selects" means.** Row 15 says the date "selects which stored Zs are
+  > summarised". The file the bytes rule names is computed **per business date from the journal's transactions**
+  > (`formatZDaySummary`/`formatZRangeSummary` over `computeZReportCore`, `src/reports/z-range.ts:71`), not from
+  > stored `report.z_generated` payloads. This AC keeps the existing file (7-A: "the existing file, no new
+  > content"), so here the date selects **which business dates the existing summary covers**. Both readings keep
+  > every property row 15 binds: read-only, no Z, no period bound, register from the till. ~~The wording difference
+  > goes back to the security-architect to confirm at U-D13's assignment.~~
+  > *Note 2026-10-31:* the security-architect adopted this reading at `115c03b` (row 15, D-806 corrected). Only the
+  > normal row-15 re-check remains, when U-D13 is assigned.
 - **AC-Z.52 (T) No sending.** No code path mails, posts, uploads or schedules the string to anyone (S-3). The
   AC-Z.16 import check is extended to the download handler's module: `fetch`, `XMLHttpRequest`, `WebSocket`,
   SMTP and HTTP-client imports are refused. *Falsifier:* such an import passes.
@@ -503,7 +775,18 @@ is never auto-closed.
   the source map: `salesCount`. *Falsifier:* a correction is counted as a sale, or the projection's count
   changes.
 
-**34 numbered ACs (AC-Z.20…AC-Z.53), two of them in two variants (AC-Z.46, AC-Z.47).**
+### 6.11 Machine-only configuration (added by amendment 2026-10-31, D-722)
+
+- **AC-Z.54 (T) No route for the drawer settings (THREAT-MODEL TM-F11).** `requireDrawerSession` and the
+  standard float (`standardFloatMinor`, AC-Z.20 amendment) are set only by the till's boot configuration. The
+  route-table test asserts that no till route reads or writes either, and no request or response DTO in
+  `apps/till/shared/api.ts` has a field for either. The drawer-state read returns open/closed only. *Falsifier:*
+  any route, IPC handler or UI control that changes or returns either setting.
+  > **Amendment 2026-10-31 (D-769, P-12).** The till's drawer-state route (`GET /api/drawer`) returns **`{ open }`
+  > only**: no float, opener or sequence. *Added falsifier:* its response carries any other key.
+
+~~**34 numbered ACs (AC-Z.20…AC-Z.53), two of them in two variants (AC-Z.46, AC-Z.47).**~~
+**35 numbered ACs (AC-Z.20…AC-Z.54), two of them in two variants (AC-Z.46, AC-Z.47)** (amended 2026-10-31, D-722).
 
 ---
 
@@ -514,9 +797,10 @@ is never auto-closed.
 | U-A3 `OperatorContext` | every in-process AC | merged |
 | U-A2c per-register throttle (D-499 (h)) | any till sign-in, so AC-Z.48…50 | in build |
 | U-A7 till PIN pad | AC-Z.48…50 | planned |
-| S-1 route answer (Q-S1-A) | AC-Z.48…50 | not yet asked |
-| S-1 grant answer (Q-S1-B), and U-A4 if GB | AC-Z.47 choice; routes | not yet asked |
-| U-A6 admin sign-in | AC-Z.51 | planned |
+| S-1 route answer (Q-S1-A) | AC-Z.48…51 (51 added by amendment, D-721) | ~~not yet asked~~ asked 2026-10-31 as **7-A** (ask id 25), recommended A; unanswered |
+| S-1 grant answer (Q-S1-B), and U-A4 if GB | AC-Z.47 choice; routes | ~~not yet asked~~ asked 2026-10-31 as **7-B** (ask id 24), recommended A; unanswered |
+| U-A6 admin sign-in | ~~AC-Z.51~~ AC-Z.51's manager sign-in semantics only (amended, D-721) | planned |
+| U-A7b till sign-in (bearer) | AC-Z.51 (amended, D-721) and every route | planned |
 | Item 6 SPEC fix (H-3) | AC-Z.46 V1 → V2 | landed (`spec/open-tabs` @ `1b81d24`); V2 proposal stands; the choice is logged at item 6's PLAN/build |
 | A till way to open the drawer (AC-Z.48 open step) | `requireDrawerSession` default on (AC-Z.31, D-670) | blocked with AC-Z.48 |
 | Lane saft: `basics` rows + `mapping-defaults` | AC-Z.44, merge dependency | coordinate via driver |
@@ -610,6 +894,11 @@ Also named:
   (D-411): no ghost order may block a Z. Pick the interim (startup sweep vs. exclusion) and keep the signature
   identical to item 6's `listOpenOrders` (S-T1, `research/open-tabs` @ `83e4d47`), so item 6 replaces only the
   body.
+  > **Amendment 2026-10-31 (D-723).** R-4 reported (`research/day-end` @ `0249f70`, D-652). The interim is
+  > neither candidate: the read counts only the register's latest started unfinished order, with no sweep. "No
+  > ghost order may block a Z" is replaced by the two stated residuals in AC-Z.46's amendment (an orphan after a
+  > service-instance restart until the next order's first line, tests only; an all-lines-removed order until the
+  > closer clears it, production).
 
 ### 9.1 Definition of Ready, asserted item by item (product-manager; tech-lead verifies at assignment)
 
@@ -621,13 +910,13 @@ Also named:
 | Usability retired or accepted | **accepted, open** | DISCOVERY §5.2 test not run (S-3). D-388 smoke in AC-Z.48 |
 | Feasibility retired or accepted | **partly retired** | Core merged; R-1…R-4 before PLAN |
 | Viability retired or accepted | **accepted on defaults** | S5-* defaults (§10.1), Z provisional, GA gate. Business model unretired, accepted (M1 has no revenue line) |
-| ACs testable | **yes** | 34 ACs, each with a falsifier; [B] marks what cannot be built yet |
+| ACs testable | **yes** | ~~34~~ 35 ACs (AC-Z.54 added 2026-10-31, D-722), each with a falsifier; [B] marks what cannot be built yet |
 | Out of scope stated | **yes** | §4.2 |
 | Integration risks named | **yes** | §7 |
-| S-1 questions routed | **routed, not answered** | §10.2, owner security-architect. Routes and UI wait; the in-process build does not |
+| S-1 questions routed | **routed, not answered** | §10.2, owner security-architect. Routes and UI wait; the in-process build does not. **Amended 2026-10-31 (D-724):** prepared and sent as 7-B and 7-A, unanswered |
 
 **Ready for `/entelechy:research`: yes.** Ready for `/entelechy:plan` once R-1…R-4 report and security-architect
-has prepared Q-S1-A and Q-S1-B. The in-process units (AC-Z.20…47, 52, 53) do not wait for the answers. AC-Z.31 merges with
+has prepared Q-S1-A and Q-S1-B. The in-process units (AC-Z.20…47, 52, 53, and 54, added 2026-10-31, D-734) do not wait for the answers. AC-Z.31 merges with
 `requireDrawerSession` off until AC-Z.48's open step is on `main` (D-670).
 
 ---
@@ -662,6 +951,36 @@ S5-38 rather than given new numbers. The advisor-question owner numbers them.
 - **Check C (not necessarily a human question).** Confirm that AC-Z.51's download sits inside U-A6's envelope
   (D-608). If it does not, it becomes a third separate S-1.
 
+> **Amendment 2026-10-31 (D-724).** Both questions were prepared by the security-architect
+> (`.planning/day-end-reporting/S1-ASKS.md` on `security/s1-asks-items-6-7`) and sent to the human on 2026-10-31
+> ~18:52Z (19:52 CET), 7-B first (previously given here as about 20:05Z, corrected by D-732; the record is `.planning/RUN.md` lines 34–37 ("Waiting on the human" table; merged by docs-5, merge-queue row 37)). Check C was answered without a third message: the download does **not** sit inside U-A6's
+> envelope, and it moved into 7-A (D-668, D-721).
+>
+> | Ask | Ask id (Telegram) | SPEC name | Sent | Recommended | Status | ACs that wait |
+> |---|---|---|---|---|---|---|
+> | **7-B** | 24 | Q-S1-B, grant | 2026-10-31 ~18:52Z (19:52 CET) | **A**: no grant, plus the two detection records (D-667) | asked, unanswered | AC-Z.47 (GA/GB stay variants) |
+> | **7-A** | 25 | Q-S1-A, routes + download | 2026-10-31 ~18:52Z (19:52 CET) | **A**: drawer, X and Z routes and the manager download on the till server (D-668) | asked, unanswered | AC-Z.48…51, AC-Z.54's route half |
+> | Check C | — | — | answered by the team | download on the till server, inside 7-A | closed (D-668) | — |
+>
+> Item 6's 6-A (id 26) and 6-B (id 27) went in the same batch, after these. The S-5 questions in §10.1 (S5-34…S5-38, S5-32,
+> S5-11…S5-16) are unchanged and still open.
+>
+> **Re-check at PLAN (added 2026-10-31, D-735).** The amendment pass changed what these say, so the AC map must be
+> re-checked against them before the item-7 PLAN freezes: §2.1's two reported figures (D-719, D-720), AC-Z.20
+> (D-720), AC-Z.24 (D-719), AC-Z.28 (D-719), AC-Z.31 (D-722), AC-Z.37 (D-719, D-720), AC-Z.39 (D-719), AC-Z.46 read
+> (D-723), AC-Z.46-V2 formula (D-731) and its new falsifiers (4) and (5), AC-Z.51 (D-721), and AC-Z.54 (new,
+> D-722). AC-Z.33's open point (D-735) is settled at the same time.
+>
+> **Re-check at PLAN, updated 2026-10-31 (D-769).** The PLAN's §2.1 (~~`19f7938`~~ `26c52f9`, D-792) records the first list as done, and
+> AC-Z.33's point is settled by D-764. The second pass (P-1…P-12) changed these, which the PLAN's AC map must match
+> when its scoped re-check lands: §2.1 (D-763, D-764), §5.1 (D-768), AC-Z.20 (D-760, D-761, D-766), AC-Z.24 (D-760),
+> AC-Z.28 (D-760, D-761), AC-Z.31 (D-762), AC-Z.33 (D-764), AC-Z.34 (D-767), AC-Z.36 (D-767), AC-Z.37 (D-761),
+> AC-Z.46-V2 (D-765), AC-Z.50 (D-769) and AC-Z.54 (D-769). *Review fixes (D-759, D-791, D-792):* §2.1's leg
+> beside-figure, AC-Z.24's residual and falsifiers, AC-Z.33's last sentence, and AC-Z.37's `openingFloatMinor` /
+> `openCashBoxCount` / `drawerSessions[]`.
+> *Third pass (D-810…D-812):* AC-Z.51 (register from the till, 400 on a request register, read-only date selector,
+> new falsifiers) and US-4.
+
 ### 10.3 The human (S-3)
 - DISCOVERY §5.1's closing-time test in 2 cafés, bundled with KR3.1/KR3.2. Run on a **disposable** dataset (§2.1).
 - KR2.3's revisor review of a scripted day's receipts, Z and bookkeeper string.
@@ -680,3 +999,25 @@ artGroups, drawer sessions, opening float, VAT reconciliation, open orders) · D
 gap, not built here. Review fix pass: D-670 AC-Z.31 is a contract-level change behind `requireDrawerSession`,
 off until the till can open a drawer · D-671 every count attempt journalled · D-672 V2 expected cash across
 sessions by leg snapshots · D-673 V2 refuses only an active order with lines; the Z never parks.
+
+**Amendment pass, 2026-10-31:** D-719 `drawer.closed.xReportsInSession[]` and the blind-count residual (TM-F8) ·
+D-720 standard float in till boot configuration, `standardFloatMinor` / `floatDeviationMinor`, flagged on X and Z
+(TM-F9) · D-721 AC-Z.51 moved to the till server, manager role, pending 7-A (TM-F10) · D-722 AC-Z.54, drawer
+settings are machine-only (TM-F11) · D-723 R-4 / AC-Z.46 rewritten to research's D-652 rule and its two residuals ·
+D-724 S-1 status tables for both items.
+**Review fixes, 2026-10-31:** D-731 V2 expected cash counts each cash leg once, through the banked subset C\*
+(supersedes D-672's carried-in term) · D-732 ask ids 24–27 and the ~18:52Z (19:52 CET) send time, recorded in RUN.md · D-734
+nits (the §6.9 heading, AC-Z.54 in the in-process list).
+**Re-review fixes, 2026-10-31:** send time corrected to ~18:52Z (19:52 CET) · D-731's wording on outside-session
+legs · D-735 the AC-Z.33 double-report open point and the "Re-check at PLAN" list.
+**Second amendment pass, 2026-10-31 (item-7 PLAN P-1…P-12):** D-760 count attempts carry `expectedMinor`,
+`throughNr`, `submittedBy`; `count-stale` and its exit; leg entries carry `saleEventId`; attempts held by the drawer
+service (P-1, P-11) · D-761 `sessionSeq`/`periodZNumber`, X `drawerSessionId`, `xReportsInSession` by `xNumber`
+(P-2) · D-762 AC-Z.31 test scope, the gate after the replay path (P-3) · D-763 "in-process tests only, never since
+installation" (P-4) · D-764 held-leg exclusion from `cashOutsideSessionsMinor`, closes D-735 (P-5) · D-765 D-731's
+terms under V1 and V2 (P-6) · D-766 standard float on the drawer service's deps (P-7) · D-767 no projection
+cross-check for `nr` periods; empty-period Z (P-8, P-9) · D-768 six refusal strings (P-10) · D-769 `GET
+/api/drawer` returns `{ open }`; confirmed-close figures readable, pending SA (P-12); re-check list.
+**Third amendment pass, 2026-10-31 (route confirmation row 15):** D-810 AC-Z.51's register comes from the till,
+400 if a request names one; the date or range is a read-only selector · D-811 US-4 wording and the re-check list ·
+D-812 "selects stored Zs" against the existing per-date file (adopted by the security-architect at `115c03b`).

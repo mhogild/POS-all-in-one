@@ -11,7 +11,8 @@ export type CheckoutErrorCode =
   | 'INVALID_QUANTITY' | 'TOO_MANY_LINES' | 'UNKNOWN_ORDER_LINE'
   | 'EMPTY_ORDER' | 'ORDER_LOCKED' | 'ORDER_NOT_FINALISED'
   | 'INVALID_TENDER' | 'CASH_GIVEN_TOO_LITTLE'
-  | 'TENANT_MISMATCH' | 'RECEIPT_MISSING' | 'FINALISE_REFUSED';
+  | 'TENANT_MISMATCH' | 'RECEIPT_MISSING' | 'FINALISE_REFUSED'
+  | 'NOT_SIGNED_IN';
 
 export class CheckoutError extends Error {
   constructor(readonly code: CheckoutErrorCode, readonly messageDa: string, detail: string, options?: { cause?: unknown }) {
