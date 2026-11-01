@@ -8221,7 +8221,6 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 **Alternative not taken:** widen both allow-lists to `expected-cash` (gives the reports a path to the blind figure).
 **Reversal cost:** cheap. **Confidence:** high.
 
-*(Note 2026-11-01, PLAN-fix-4 / U-D7a1 review check 3, D-934:)* the allow-list widening is **two** paths, `../drawer/leg-arithmetic` and `../drawer/payload-checks` (U-D7a1's D-893), not one.
 ## D-907 · Pure copies across module boundaries stay as copies with guard tests; a shared `src/contract/` module (U-D15) is triggered by a fourth copy
 **Date:** 2026-11-01 · **Phase:** plan fix 3 (item 7) · **Would once have been:** nothing (code organisation)
 **Decided:** the payment-type list (checkout `PAYMENT_TYPE`, drawer `DRAWER_PAYMENT_TYPES`, reports `KNOWN_PAYMENT_TYPES`) and the `nr` tuple predicate (journal `nrRangeSql`, reports `nrRangePredicate`) stay copied. Each copy keeps a guard test that equates it to its source (D-831, D-861). U-D15, which moves them into one pure module under `src/contract/` and admits it in the three boundary tests, is a BACKLOG item. Its trigger is a fourth copy, or a guard test failing twice.
