@@ -389,7 +389,7 @@ describe('S-R2 beyond R-2: helper detection and arithmetic', () => {
     expect(codes(d)).toContain('period-z-missing');
   });
 
-  it('a duplicated Z number and a broken afterNr/throughNr chain are detected', async () => {
+  it('a duplicated Z number and a broken fromNrExclusive/throughNr chain are detected', async () => {
     await day(1); await day(2, { zNumber: 1 });
     expect(codes(derive(await load(db)))).toEqual(expect.arrayContaining(['duplicate-z-number']));
     await reset();
