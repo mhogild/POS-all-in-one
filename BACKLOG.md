@@ -176,3 +176,6 @@ as the source entries (nothing deleted); this list points at them and adds what 
 
 ## B-U-D4 (review nit, 2026-11-01, low; merge-queue row 52)
 - R-N1: `tests/reports/drawer-open.test.ts` "ten sessions order numerically" never derives a sequence with session 10 present, so it does not exercise "10 > 9" (a text ordering fails only at the 11th open). Fix on next touch: loop to 11, or leave session 10 open and assert `sessionSeq === 10`.
+
+## B-fix-export (review L-1, 2026-11-01, low; merge-queue row 53)
+- L-1: `ensureManager` / `ensureCredential` in `tests/support/authority.ts` insert with `ON CONFLICT … DO NOTHING` on the row id alone, so a second company reusing the fixture manager's id silently gets no manager (and no credential), and the grant is then refused. Key the fixture on (company, id) or throw on a conflict.

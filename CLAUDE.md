@@ -157,7 +157,7 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 
 **Open, and load-bearing:**
 
-- **`tests/export` has 8 failing files on `main` since row 42 (U-A4a)**, plus U-D1s's new `end-to-end-drawer-events`: the correction fixtures now mint a grant from FIXTURE_MANAGER (empID `9001`), and the shared SAF-T journal fixture inherits it (gap F-6 refusals, changed employee/event counts, `read` fixture authorisation refused). Owner: the staff lane, with lane saft's expectations; RUN Queue row 47 (D-795).
+- ~~**`tests/export` has 8 failing files on `main` since row 42 (U-A4a)**~~ — **resolved 2026-11-01 at row 53** (test-only fixture fix, D-890…D-892; `import-boundary` green too): plus U-D1s's new `end-to-end-drawer-events`: the correction fixtures now mint a grant from FIXTURE_MANAGER (empID `9001`), and the shared SAF-T journal fixture inherits it (gap F-6 refusals, changed employee/event counts, `read` fixture authorisation refused). Owner: the staff lane, with lane saft's expectations; RUN Queue row 47 (D-795).
 
 - **GitHub Actions is blocked by a billing failure (since 2026-10-09 ~19:50Z, D-224).** Every job fails "not
   started because recent account payments have failed". While it lasts, merges ride a **local PGlite gate** and are
