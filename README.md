@@ -23,15 +23,16 @@ SAF-T export file** can be produced (roadmap item 16); only a **development cert
 signed anything; and nothing may expose refunds to a caller until staff authority (item 5) exists.
 
 **Built since (2026-10-31):** item 3, menu & catalogue (`apps/catalogue-admin` — `npm run admin`, 127.0.0.1 only,
-in-memory data, no login until item 5) and **item 4, order entry & checkout — closed for build**: `src/checkout/`
+in-memory data; manager sign-in since U-A6) and **item 4, order entry & checkout — closed for build**: `src/checkout/`
 (pricing, payment port with cash and manual card, order session, finalise/next/receipt, signer adapter) and a Danish
 till in `apps/till/` (React web UI in `apps/till/web`, a local server in `apps/till/server`, **127.0.0.1 only,
-unauthenticated until item 5, in-memory dev data and an ephemeral dev signing key, never deployed**). A sale can be rung,
+PIN sign-in per employee since item 5, in-memory dev data and an ephemeral dev signing key, never deployed**). A sale can be rung,
 paid in cash or by a manually-confirmed card (no card data is ever entered), finalised, signed and shown as a receipt.
 Stated plainly: **nothing here was proven on Postgres 17** (CI billing outage, D-224), the real-browser smoke was partial,
 no person has used it, and it is not ready to sell to a café — see `.planning/checkout/SUMMARY.md`. The checkout UI
 prototype (`apps/checkout-proto`) is a separate, retained record.
-**Next:** item 5 (staff PIN & authority) is in build; then item 6 (tabs and splits). See `ROADMAP.md` → "▶ You are here".
+**Item 5, staff PIN & authority — closed for build (2026-11-01):** employees with PIN hashing and escalating locks, operator sessions, every sale attributed to the signed-in employee, a manager authority grant that gates corrections in core, catalogue admin behind manager sign-in, and the till's PIN pad (`.planning/staff-authority/SUMMARY.md`). Stated plainly: **PG17-unproven, the till's Playwright e2e has never run, only synthetic dev staff exist**, and refunds/voids/discounts still have no route.
+**Next:** item 7 (day-end) is in build; then item 6 (tabs and splits). See `ROADMAP.md` → "▶ You are here".
 
 ⚠️ **One question travels to launch and is the human's:** whether **bogføringsloven § 19**'s
 pre-market notification duty for suppliers of digital bookkeeping systems reaches a POS (U15). It is
@@ -138,9 +139,9 @@ src/journal/       append-only runtime guard and the journal repository (append 
 src/receipt/       deterministic receipt renderer and the rendered-receipt store
 src/catalogue/     menu & catalogue services and the read-only till view (item 3)
 src/checkout/      in-process checkout: pricing, payment port, order session, finalise, signer (item 4)
-src/staff/         employees, PIN hashing and verification, operator sessions (item 5, in build)
+src/staff/         employees, PIN hashing and verification, operator sessions, authority grant, lifecycle (item 5, closed for build)
 apps/till/         the till: web/ (React UI), server/ (127.0.0.1 HTTP, dev boot), shared/ (DTO contract)
-apps/catalogue-admin/  owner UI for the catalogue (127.0.0.1, unauthenticated until item 5)
+apps/catalogue-admin/  owner UI for the catalogue (127.0.0.1, behind manager sign-in since U-A6)
 tools/lint/        no-journal-mutation — `npm run lint:append-only`, also in CI
 tools/authority/   vendored Skattestyrelsen assets — pinned documents, validation scripts, sample
                    export; URLs, read dates and checksums in its README and SHA256SUMS

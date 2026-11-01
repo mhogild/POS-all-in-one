@@ -317,13 +317,13 @@ Its data is an in-memory PGlite seeded with Café Prøve; it never opens the env
 database. **D-388:** `Referrer-Policy` is `same-origin`, not `no-referrer`, because under
 `no-referrer` browsers send `Origin: null` on every form POST and the guard (rightly) refused every
 real-browser save; the guard itself is unchanged. The D-168 conditions **expire when item 5 adds
-staff auth**. Widening any of them before then is an `ESCALATION.md` S-1 stop.
+staff auth** — met by U-A6 (2026-11-01, row 46): every write route needs a manager session and every read redirects to sign-in; the loopback, Origin-guard and no-CORS conditions **stay** and widening any of them is still an `ESCALATION.md` S-1 stop. (The text above describes the unauthenticated admin as it was built; see "As built — staff and authority".)
 
 ## As built — the till (item 4, closed for build 2026-10-31)
 
 Everything in this section is on `main` (U-K1…U-K6; contract **1.19.0** from this item, `main` at 1.21.0; migration `0011`).
 Nothing was proven on Postgres 17 (D-224). The server is a **dev surface**: in-memory PGlite, ephemeral dev key, 127.0.0.1
-only, no authentication until item 5, never deployed (human S-1 yes, D-229/D-421). Source: `.planning/checkout/SUMMARY.md`.
+only, never deployed (human S-1 yes, D-229/D-421). *Updated 2026-11-01:* the diagram below is the item-4 build; since item 5 the server has 13 routes (see "As built — staff and authority") and needs a PIN sign-in. Source: `.planning/checkout/SUMMARY.md`.
 
 ```mermaid
 flowchart TB
@@ -334,8 +334,8 @@ flowchart TB
 
     subgraph srv["apps/till/server — node:http, LISTEN_HOST = literal 127.0.0.1"]
         GRD["guard + headers · loopback Host · same-origin Origin on writes · CSP"]
-        RT["routes.ts · 9 routes + idempotency key<br/>GET view · order · receipts/:id<br/>POST lines · update · remove · clear · finalise · next"]
-        BOOT["boot.ts · in-memory PGlite · migrate + seed<br/>synthetic employee TEST-FIXTURE (D-438)"]
+        RT["routes.ts · 9 checkout routes at item 4 (13 with U-A7b) + idempotency key<br/>GET view · order · receipts/:id<br/>POST lines · update · remove · clear · finalise · next"]
+        BOOT["boot.ts · in-memory PGlite · migrate + seed<br/>synthetic employee TEST-FIXTURE (D-438; removed by D-867)"]
         KEY["dev-key.ts · ephemeral in-memory key (NODE_ENV allowlist)"]
     end
 
@@ -369,6 +369,58 @@ writes `sale.started` on the first); the tender panel posts one customer tender 
 stored; card: a staff confirmation, no card data, no reference). `finalise` is idempotent per order (same `eventId`/`transId` on every
 attempt, D-412); a cash due that is not a multiple of 50 øre records a `CASH_ROUNDING` tender (never on card). Finalisation signs and chains
 through `finaliseSale`; the receipt shown is the stored `rendered_receipt`. After a sale the order is locked until "Næste ordre".
+
+## As built — staff and authority (item 5, closed for build 2026-11-01)
+
+Everything here is on `main` (contract **1.30.0** overall; this item's bumps 1.15.0, 1.17.0, 1.18.0, 1.21.0, 1.23.0, 1.24.0,
+1.26.0; migrations `0009` and `0010`). **PG17-unproven (D-224); the till's Playwright e2e has never run.** Only synthetic dev
+staff exist and the pepper is an in-memory dev pepper (S-2, S-3). Source: `.planning/staff-authority/SUMMARY.md`.
+
+**The rule that holds the shape:** `verifyEmployeePin` and `recordCorrection` have no route (D-107, D-499 (a)-(g)). The only
+code allowed to reach `signIn` / `resolveOperator` from `apps/` is the pair of reviewed files `apps/till/server/auth.ts` and
+`dev-staff.ts` (n1-guard `ALLOWED_IN_FILE`, D-867), and `apps/catalogue-admin` under D-796. Corrections need an `AuthorityGrant`
+that `authoriseAction` mints from a manager PIN (U-A4a); no route or UI calls it (U-A7d is NOT READY).
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant W as Till web (PIN pad, tiles)
+    participant G as guard + headers (127.0.0.1)
+    participant R as routes.ts (13 routes)
+    participant A as auth.ts (only caller of signIn)
+    participant S as src/staff (throttle, PIN, sessions)
+    participant K as CheckoutService
+    participant F as finaliseSale (S-U2)
+    participant J as Journal
+
+    W->>G: GET /api/staff/tiles (no bearer)
+    G->>R: loopback Host, same-origin Origin
+    R-->>W: tiles = employeeId + displayName only
+    W->>G: POST /api/session/sign-in {employeeId, PIN}
+    G->>R: Origin guard runs before auth
+    R->>A: startSession (register bound by the server, never by the body)
+    A->>S: signIn, throttled per register BEFORE any scrypt (U-A2c)
+    S->>J: staff.signed_in, or staff.account_changed locked on the 5th wrong PIN
+    S-->>A: OperatorContext + token (shown once)
+    A-->>W: 200 token (43 chars, page memory only), idleSeconds
+    W->>G: POST /api/order/finalise  Authorization: Bearer
+    G->>R: bearerToken, one reader of the header
+    R->>A: resolveOperator (idle, ended, other register: one 401)
+    R->>K: finalise, OperatorContext
+    K->>F: employeeId from attributionFrom(ctx) only (U-A7a)
+    F->>J: employee must exist in company, be active, match the signed empId, before any nr
+    F-->>W: receipt, "Ekspedient: empId"
+    Note over W,S: switch employee ends the old token and keeps the order; idle ends the session (default 60 s, 15-300 s) and the sweep journals staff.signed_out
+```
+
+**Routes (13).** Unauthenticated: `GET /api/staff/tiles`, `POST /api/session/sign-in`. Bearer: `GET /api/session`,
+`POST /api/session/sign-out`, and the nine checkout routes of item 4. Still **no** correction, void, refund, discount, PIN-setting or
+employee-creation route (D-737). Other surfaces: the catalogue admin uses a manager-only cookie session (HttpOnly,
+SameSite=Strict, 15 min idle, U-A6); sessions are in memory; admin sessions are not ended on deactivation (BACKLOG I-1).
+
+**Data.** `employee` (master data, one-way deactivation, column-level `UPDATE` grant) and `employee_credential` (mutable PIN
+hash and lock state, never exported, no trigger): `docs/ERD.md` section 3. No table was added after `0010`; the ERD was checked
+against `0012` and needs no change.
 
 ## Component view — the target product (mostly unbuilt)
 
