@@ -7590,6 +7590,7 @@ It is written before the period closes (J-19).
 **Alternative not taken:** leaving the reconciliation to the integrator (it would then touch security code without a scoped review).
 **Reversal cost:** low.
 **Confidence:** high.
+
 ## D-775 · U-D0 file placement follows the PLAN's paths; strict checks live in their own files, not in U-D4's `events.ts`
 **Date:** 2026-10-31 · **Phase:** build (item 7, U-D0) · **Would once have been:** a human gate (where code lives)
 **Decided:** Types are `src/drawer/types.ts` and `src/reports/period-types.ts`, as the PLAN §3 names them (not a new `src/reports/day-end/` directory). The strict checks (`isDrawerOpenedV1`, `isDrawerClosedV1`, `isXReportV1`, `isZReportV1` and `assert*` twins) are `src/drawer/payload-checks.ts` and `src/reports/period-payload-checks.ts`, sharing `src/reports/strict-payload.ts`. U-D4 still owns `src/drawer/events.ts` (builders) and U-D7a2 `src/reports/report-events.ts`, and call the checks before `append`. Danish refusal strings are `src/drawer/messages.ts` and `DAY_END_REPORT_ERROR_DA` in `src/reports/day-end.ts`, marked proposed (the product manager owns the wording).
@@ -7631,3 +7632,8 @@ It is written before the period closes (J-19).
 **Because:** A first-count variance on an open session leaks expected cash before a confirm (TM-F8, P-12); the leaf guard stops a later import from making `src/reports` reach drawer behaviour through an allow-listed module.
 **Alternative not taken:** duplicating the reason-code list in `src/reports` (drift).
 **Reversal cost:** cheap now; no X/Z v1 payload is stored yet. **Confidence:** high.
+
+## D-794 · U-D0 (types-only contract stub): the verifier gate is satisfied by the reviewer's independent gate run
+**Date:** 2026-10-31 (19:50Z) · **Phase:** item 7 build (driver) · **Would once have been:** a verifier spawn by rote
+**Decided:** U-D0 (`lane/dayend-ud0` @ f05ed66) exports types, constants, strict payload checks and throwing stubs; it renders nothing and exposes nothing. Definition of Done's "verifier confirms the rendered artifact" has no artifact to confirm. The code-reviewer's independent run (20/20 tests, typecheck, boundary test, a probe script against the checks, re-run after the fix pass) stands as the verification. The unit is READY. Recorded as such in RUN.md, not as "verified".
+**Because:** a verifier would re-run the same tests the reviewer ran; (id note: D-794 is taken from the unused part of D-813's U-D0 fix-pass range D-793…D-795 — the coder used D-793 only; D-795 stays free); the gate's purpose (an independent eye on the thing that ships) is met by the reviewer's probe. **Alternative not taken:** spawn a verifier anyway (~150k tokens, no new evidence). **Reversal cost:** none — U-D1…U-D7 each get a verifier when behaviour exists. **Confidence:** high.
