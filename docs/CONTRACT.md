@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.24.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.25.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -593,6 +593,15 @@ D-478; `src/staff/manage.ts`, `src/staff/cli.ts`, `src/staff/cli-main.ts`, AUTH-
 - **Host CLI** (`npm run staff:bootstrap` → `src/staff/cli-main.ts`): TTY only, `DATABASE_URL` must name this machine, PIN read twice with no echo,
   never in argv/stdout/errors; the pepper comes from the host's configured source, and **none is configured** (S-2 open), so the command
   stops with `pepper-source-not-configured`. Not exported from the barrel; `src/staff/cli.ts` is the only importer of `src/staff/bootstrap`.
+
+**Changed in 1.25.0** (item 7, day-end, build unit U-D0 — the day-end contract stub; version and section number assigned at
+integration, LANES R-2; decisions D-775…D-779, D-793, D-794). **No migration, no schema change, no released section edited.** Adds
+**§7.17** (payload v1 of `drawer.opened`, `drawer.closed`, `report.x_generated`, `report.z_generated`, host options, stated limits)
+and the U-D0 code it describes: types and constants (`src/drawer/types.ts`, `src/reports/period-types.ts`), strict payload checks
+(`src/drawer/payload-checks.ts`, `src/reports/period-payload-checks.ts`, `src/reports/strict-payload.ts`), Danish message strings
+(`src/drawer/messages.ts`) and signatures that throw or reject (`src/drawer/service.ts`, `src/drawer/open-orders-interim.ts`, `src/reports/day-end.ts`). Nothing writes
+these events yet: `drawer.opened` / `drawer.closed` are **not** in `EVENT_TYPES` or the `journal_event` CHECK until U-D1 (its
+migration takes the next free number at integration). No route, IPC, UI or CLI.
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
@@ -1922,12 +1931,11 @@ Version 2 is §7.7's version 1 **plus exactly two OPTIONAL keys on each line**, 
   only "Price per unit." Re-check if the advisor or the authority reads it as exclusive.
 
 
-### 7.x Day-end events: `drawer.opened`, `drawer.closed`, X and Z period reports — payload v1 (DRAFT; item 7, U-D0)
+### 7.17 Day-end events: `drawer.opened`, `drawer.closed`, X and Z period reports — payload v1 (added in 1.25.0; item 7, U-D0)
 
-> **UNNUMBERED, PENDING R-2 AT INTEGRATION.** This is a draft carried in U-D0's diff. It takes a section number and
-> a `CONTRACT_VERSION` bump only when the integrator lands it (R-2). It changes **no released section** and no
-> `CONTRACT_VERSION`. The two new event-type names are **not** in `EVENT_TYPES` and not in the `journal_event` CHECK:
-> that is U-D1 with migration `0012` (an integrator may renumber it). Source of truth until then: PLAN
+> **Added in 1.25.0** (numbered at integration, R-2; it changes **no released section**). The two new event-type names
+> are **not** in `EVENT_TYPES` and not in the `journal_event` CHECK: that is U-D1 with migration `0012` (an integrator may
+> renumber it). Source of truth until then: PLAN
 > `.planning/day-end-reporting/PLAN.md` §2.2 (P-1…P-12) over SPEC `01332a9` (the amended one; it supersedes `f47919b`). Types: `src/drawer/types.ts`,
 > `src/reports/period-types.ts`; strict checks: `src/drawer/payload-checks.ts`, `src/reports/period-payload-checks.ts`.
 
