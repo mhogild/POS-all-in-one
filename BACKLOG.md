@@ -158,6 +158,8 @@ as the source entries (nothing deleted); this list points at them and adds what 
 
 - [ ] THREAT-MODEL follow-up (item 7 PLAN-fix-2 review F-7, D-852): an owner/superuser write through the O-4 bypass can permanently stop a register taking cash or closing (`drawer-state-inconsistent`); no recovery path exists. docs-10 carries it to `docs/security/THREAT-MODEL.md`. — **carried 2026-11-01 (docs-10): THREAT-MODEL §9.4 TM-F12.**
 
+- [ ] U-D15 (item 7, D-907; trigger: a fourth copy of the payment-type list or the `nr` predicate): move the pure copies into one module under `src/contract/` and admit it in the three boundary tests (checkout, drawer, reports). Until then the copies stay, each with a guard test.
+
 **Owed to other items**
 - Item 10: terminal port idempotent on `saleEventId` (D-434 (C)).
 - Item 16: `basics` rows for `CASH`, `CARD_MANUAL`, `CASH_ROUNDING`, `lineType` `article` (D-413).
@@ -167,6 +169,7 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - Item 6 (binding, item 7 D-875 / PLAN-fix-2 addendum review A-3): a cash leg returned to a customer (void, abandoned order, the 6-B exit, U-T8b/U-T12) must be journalled as an **included cash payment row**; otherwise item 7's expected cash stays too high and an honest close shows a shortage.
 - Item 16 (D-873 / A-2): ~~read the pinned technical description v1.5.3 PDF's `artGroupNum` row before choosing which of `lineCount`/`quantity`/`saleCount` feeds it~~ — **precondition satisfied 2026-11-01**, quote recorded in D-873 (v1.5.3 §5.5 p. 62: "Number of cash sales in article group.", `Amount6decimals`). Default mapping `artGroupNum` ← `saleCount`; `quantity` kept.
 - [ ] Advisor list (item 16, D-873): confirm SAF-T `artGroupNum` = number of cash sales (not quantity) despite its `Amount6decimals` type. Carry into the SPEC §10.1 advisor register at the next PM pass.
+- Item 13 (precondition, item 7 D-910 / U-D5b review L-2): make the drawer service's count-attempt bookkeeping commit-ordered once the till DB is stored.
 - Item 13 (precondition, D-852): before a stored till DB ships, security-architect prepares the drawer-state recovery S-1 (item 7 U-D14); until then a contradictory drawer journal has no exit but a restart.
 - U-A6 review I-1: admin sessions (`apps/catalogue-admin/auth.ts`) are not ended when their manager is deactivated or changes role. Harmless today (no employee management in the admin; the DB is private and in-memory). Any unit adding employee management to the admin, or a persistent/shared DB, must re-check active + manager per request or end sessions on those events (and journal admin sign-in/out first, SA-4/D-596).
 
