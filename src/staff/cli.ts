@@ -24,7 +24,8 @@
  * stderr, an error, argv or the journal. Only `bootstrap.ts` and `employees.ts` writes happen here — the cores, not a
  * second implementation.
  *
- * IMPORT BOUNDARY (D-512): this is the only importer of `./bootstrap` and `./host-create`. Nothing under `apps/` or `tools/` may import
+ * IMPORT BOUNDARY (D-512, amended by D-796): this and the catalogue admin's host-side boot (`apps/catalogue-admin/boot.ts`, U-A6, an exact
+ * file exception in the guard) are the only importers of `./bootstrap` and `./host-create`. Nothing else under `apps/` or `tools/` may import
  * it, `signIn`, `verifyEmployeePin`, `resolveOperator`, `signOut` or the cores (`tests/staff/n1-guard.test.ts`).
  */
 import type { Db, DbDriver } from '../db/port';

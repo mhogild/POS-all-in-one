@@ -19,6 +19,8 @@
  * succeeds always redirects (303). The preview (`/forhaandsvisning`) is a READ and has no form (AC-23).
  */
 import type { Db } from '../../src/db/port';
+import type { PepperPort } from '../../src/staff/index';
+import type { AdminSessions } from './auth';
 import type { SafeHtml } from './html';
 import {
   archiveCategoryWrite,
@@ -68,10 +70,16 @@ import {
 export interface AdminDeps {
   readonly db: Db;
   readonly companyId: string;
+  /** U-A6: the cookie sessions of signed-in managers. */
+  readonly sessions: AdminSessions;
+  /** U-A6: the PIN pepper. Used by `verifyEmployeePin` at sign-in only. */
+  readonly pepper: PepperPort;
 }
 
 export interface HandlerContext {
   readonly deps: AdminDeps;
+  /** U-A6: the signed-in manager. Every route in `ROUTES` runs only with one. */
+  readonly operator: { readonly employeeId: string; readonly displayName: string };
   /** The query string of the request URL. */
   readonly query: URLSearchParams;
   /** The parsed form body: present for POST, `null` for GET/HEAD. */

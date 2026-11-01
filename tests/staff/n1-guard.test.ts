@@ -132,6 +132,52 @@ function resolveSpec(fromFile: string, spec: string): string | null {
 const intoStaffOrCorrection = (target: string | null): boolean =>
   target !== null && (rel(target).startsWith('src/staff') || /^src\/core\/correction(?:\.ts)?$/.test(rel(target)) || /^src\/core\/index(?:\.ts)?$/.test(rel(target)) || rel(target) === 'src/core');
 
+/**
+ * File-specific exceptions (D-796, U-A6 — the reviewed route unit rule 1 anticipates). EXACT file, EXACT names, nothing else:
+ * the admin's sign-in route verifies a manager PIN, and its host-side boot creates the dev manager and sets its PIN
+ * from the TTY (PLAN-AUTH-UNITS §3.1, D-578). A different file, or any other banned name in these files, still fails.
+ */
+const ALLOWED_IN_FILE: Readonly<Record<string, ReadonlySet<string>>> = {
+  'apps/catalogue-admin/server.ts': new Set(['verifyEmployeePin']),
+  'apps/catalogue-admin/boot.ts': new Set(['bootstrapManagerPin', 'createManagerOnHost']),
+};
+
+/**
+ * MG-1 (review of cee3425): an exception must not be launderable. A file holding one may export NONE of its allowed
+ * names, under any alias or form, and may not `export *`; otherwise another `apps/`/`tools/` file could import the
+ * name from it and pass the guard. Returns the offending exports. Stated limit: a name smuggled through a wrapper
+ * function or object is a behaviour, not an export form; code review covers it.
+ */
+function launderingExports(allowed: ReadonlySet<string>, source: string): string[] {
+  const sf = ts.createSourceFile('exception.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const local = new Set(allowed); // the allowed names plus every local alias of them
+  for (const st of sf.statements) {
+    const bindings = ts.isImportDeclaration(st) ? st.importClause?.namedBindings : undefined;
+    if (bindings !== undefined && ts.isNamedImports(bindings)) {
+      for (const el of bindings.elements) if (allowed.has((el.propertyName ?? el.name).text)) local.add(el.name.text);
+    }
+  }
+  const out: string[] = [];
+  const exported = (text: string): boolean => local.has(text);
+  for (const st of sf.statements) {
+    if (ts.isExportDeclaration(st) && !st.isTypeOnly) {
+      if (st.exportClause === undefined || ts.isNamespaceExport(st.exportClause)) out.push('export *');
+      else for (const el of st.exportClause.elements) if (exported((el.propertyName ?? el.name).text) || exported(el.name.text)) out.push(`export of ${el.name.text}`);
+    } else if (ts.isExportAssignment(st) && ts.isIdentifier(st.expression) && exported(st.expression.text)) {
+      out.push(`export default ${st.expression.text}`);
+    } else if (ts.canHaveModifiers(st) && ts.getModifiers(st)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) === true) {
+      if (ts.isVariableStatement(st)) {
+        for (const d of st.declarationList.declarations) {
+          if ((ts.isIdentifier(d.name) && exported(d.name.text)) || (d.initializer !== undefined && ts.isIdentifier(d.initializer) && exported(d.initializer.text))) out.push(`export const ${d.name.getText(sf)}`);
+        }
+      } else if ((ts.isFunctionDeclaration(st) || ts.isClassDeclaration(st)) && st.name !== undefined && exported(st.name.text)) {
+        out.push(`export ${st.name.text}`);
+      }
+    }
+  }
+  return out;
+}
+
 /** Violations of rule 1 + 3 in one source. */
 function bannedImports(file: string, source: string): string[] {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -148,7 +194,7 @@ function bannedImports(file: string, source: string): string[] {
         if (bindings !== undefined && ts.isNamedImports(bindings)) {
           for (const el of bindings.elements) {
             const imported = (el.propertyName ?? el.name).text;
-            if (BANNED_NAMES.has(imported)) flag(`import of ${imported}`, spec);
+            if (BANNED_NAMES.has(imported) && ALLOWED_IN_FILE[rel(file)]?.has(imported) !== true) flag(`import of ${imported}`, spec);
           }
         }
         if (clause === undefined) flag('side-effect import', spec);
@@ -202,6 +248,44 @@ function importersOfBootstrap(file: string, source: string): string[] {
   return out;
 }
 
+/**
+ * The files holding an exception (ALLOWED_IN_FILE, RULE1_EXCEPTIONS) are not a relay: only files in their own app
+ * directory may import them (U-A6 review nit, added at integration, merge-queue row 46). Any `apps/`/`tools/` file
+ * elsewhere that imports one — statically, by re-export, dynamically or by `require` — fails. That closes cross-app
+ * relays; a wrapper exported to a file in the SAME directory (e.g. `bootAdmin`, `DevOperatorService`) remains code
+ * review's (stated limit).
+ */
+const EXCEPTION_FILE_HOME: Readonly<Record<string, string>> = {
+  'apps/catalogue-admin/server.ts': 'apps/catalogue-admin/',
+  'apps/catalogue-admin/boot.ts': 'apps/catalogue-admin/',
+  'apps/till/server/boot.ts': 'apps/till/server/',
+};
+function importsOfExceptionFiles(file: string, source: string): string[] {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const out: string[] = [];
+  const check = (spec: string): void => {
+    const target = resolveSpec(file, spec);
+    if (target === null) return;
+    const home = EXCEPTION_FILE_HOME[rel(target)];
+    if (home !== undefined && !rel(file).startsWith(home)) out.push(`${rel(file)}: imports ${rel(target)}`);
+  };
+  const visit = (node: ts.Node): void => {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier !== undefined && ts.isStringLiteral(node.moduleSpecifier)) {
+      check(node.moduleSpecifier.text);
+    } else if (ts.isCallExpression(node)) {
+      const isImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
+      const isRequire = ts.isIdentifier(node.expression) && node.expression.text === 'require';
+      const [first] = node.arguments;
+      if ((isImport || isRequire) && first !== undefined && ts.isStringLiteralLike(first)) check(first.text);
+    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && ts.isStringLiteral(node.moduleReference.expression)) {
+      check(node.moduleReference.expression.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+
 describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction entry points', () => {
   const trees = ['apps', 'tools'];
 
@@ -232,6 +316,19 @@ describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction 
   ])('the boot.ts exception is name- and specifier-exact: %s (%s) in boot.ts stays RED', (source) => {
     const boot = join(REPO_ROOT, 'apps/till/server/boot.ts');
     expect(bannedImports(boot, source).filter((v) => !RULE1_EXCEPTIONS.has(v)).length).toBeGreaterThan(0);
+  });
+
+  it('no apps/ or tools/ file outside an exception file\'s own app directory imports that file (exception files are not a relay)', () => {
+    for (const f of Object.keys(EXCEPTION_FILE_HOME)) expect(existsSync(join(REPO_ROOT, f)), f).toBe(true);
+    const offenders = trees.flatMap((tree) => filesUnder(tree).flatMap((f) => importsOfExceptionFiles(f, readFileSync(f, 'utf8'))));
+    expect(offenders).toEqual([]);
+    const planted = join(REPO_ROOT, 'apps/till/server/planted.ts');
+    expect(importsOfExceptionFiles(planted, "import { createAdminServer } from '../../catalogue-admin/server';")).toHaveLength(1);
+    expect(importsOfExceptionFiles(join(REPO_ROOT, 'tools/planted.ts'), "export * from '../apps/till/server/boot';")).toHaveLength(1);
+    expect(importsOfExceptionFiles(join(REPO_ROOT, 'apps/catalogue-admin/planted.ts'), "const m = await import('../till/server/boot');")).toHaveLength(1);
+    expect(importsOfExceptionFiles(join(REPO_ROOT, 'tools/planted.ts'), "const b = require('../apps/catalogue-admin/boot');")).toHaveLength(1);
+    expect(importsOfExceptionFiles(join(REPO_ROOT, 'tools/planted.ts'), "import b = require('../apps/catalogue-admin/server');")).toHaveLength(1);
+    expect(importsOfExceptionFiles(join(REPO_ROOT, 'apps/catalogue-admin/planted.ts'), "import { bootAdmin } from './boot';")).toEqual([]);
   });
 
   it('boot.ts uses the excepted names only as direct calls (it cannot hand them on to another apps/ module)', () => {
@@ -289,6 +386,41 @@ describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction 
       expect(v.join('\n')).toContain(needle);
     });
 
+    it('the U-A6 exceptions are exact: right file + right name passes; any other name, or the same name elsewhere, fails', () => {
+      const server = join(REPO_ROOT, 'apps/catalogue-admin/server.ts');
+      const boot = join(REPO_ROOT, 'apps/catalogue-admin/boot.ts');
+      expect(bannedImports(server, "import { verifyEmployeePin } from '../../src/staff/index';")).toEqual([]);
+      expect(bannedImports(boot, "import { bootstrapManagerPin } from '../../src/staff/bootstrap';")).toEqual([]);
+      expect(bannedImports(boot, "import { createManagerOnHost } from '../../src/staff/host-create';")).toEqual([]);
+      expect(bannedImports(server, "import { bootstrapManagerPin } from '../../src/staff/bootstrap';")).toHaveLength(1);
+      expect(bannedImports(boot, "import { verifyEmployeePin } from '../../src/staff/index';")).toHaveLength(1);
+      expect(bannedImports(boot, "import { recoverManagerPin, clearEmployeeLock } from '../../src/staff/bootstrap';")).toHaveLength(2);
+      expect(bannedImports(join(REPO_ROOT, 'apps/catalogue-admin/main.ts'), "import { verifyEmployeePin } from '../../src/staff/index';")).toHaveLength(1);
+      expect(bannedImports(join(REPO_ROOT, 'apps/till/server/boot.ts'), "import { verifyEmployeePin } from '../../../src/staff/index';")).toHaveLength(1);
+    });
+
+    it('MG-1 · the files holding an exception export none of their allowed names (any form), and every laundering form goes RED', () => {
+      for (const [file, allowed] of Object.entries(ALLOWED_IN_FILE)) {
+        expect(launderingExports(allowed, readFileSync(join(REPO_ROOT, file), 'utf8')), file).toEqual([]);
+      }
+      const allowed = new Set(['verifyEmployeePin']);
+      const head = "import { verifyEmployeePin as v } from '../../src/staff/index';\n";
+      for (const body of [
+        'export { verifyEmployeePin };',
+        'export { v };',
+        'export { v as check };',
+        "export { verifyEmployeePin } from '../../src/staff/index';",
+        "export * from '../../src/staff/index';",
+        'export default v;',
+        'export const check = v;',
+        'export const verifyEmployeePin = 1;',
+        'export function verifyEmployeePin() {}',
+      ]) {
+        expect(launderingExports(allowed, head + body), body).not.toEqual([]);
+      }
+      expect(launderingExports(allowed, head + 'export const unrelated = 1;\nexport function other() { return v; }')).toEqual([]);
+    });
+
     it('allows an import of a harmless name, and a comment that mentions a banned one', () => {
       expect(bannedImports(planted, "import { listEmployees } from '../../../src/staff';")).toEqual([]);
       expect(bannedImports(planted, "// import { signIn } from '../../../src/staff';")).toEqual([]);
@@ -297,10 +429,10 @@ describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction 
 });
 
 describe('the bootstrap/recover import boundary (D-512) stays', () => {
-  it('the only importers of src/staff/bootstrap and src/staff/host-create under src/, apps/, tools/ and db/ are cli.ts', () => {
+  it('the only importers of src/staff/bootstrap and src/staff/host-create under src/, apps/, tools/ and db/ are cli.ts and the catalogue admin\'s host-side boot (D-796)', () => {
     const files = [...filesUnder('src'), ...filesUnder('apps'), ...filesUnder('tools'), ...filesUnder('db')];
     const importers = files.flatMap((f) => importersOfBootstrap(f, readFileSync(f, 'utf8')));
-    expect([...new Set(importers)]).toEqual(['src/staff/cli.ts']);
+    expect([...new Set(importers)].sort()).toEqual(['apps/catalogue-admin/boot.ts', 'src/staff/cli.ts']);
   });
 
   it('cli-main.ts is the only importer of cli.ts, and the barrel exports neither', () => {

@@ -11,7 +11,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { bootAdmin, type AdminInstance } from '../../../apps/catalogue-admin/boot';
+import type { AdminInstance } from '../../../apps/catalogue-admin/boot';
 import { listArticles, listModifierGroups } from '../../../src/catalogue/index';
 import {
   categoryIdByName,
@@ -24,12 +24,13 @@ import {
   productIdByName,
   textOf,
 } from './pages-support';
+import { bootSignedIn } from './http';
 
 let admin: AdminInstance;
 let port: number;
 
 beforeAll(async () => {
-  admin = await bootAdmin(0);
+  admin = await bootSignedIn();
   port = admin.port;
 }, 90_000);
 

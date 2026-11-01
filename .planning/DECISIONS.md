@@ -7703,3 +7703,46 @@ It is written before the period closes (J-19).
 **Alternative not taken:** reporting S-R1 PASS outright. **Reversal cost:** cheap. **Confidence:** high.
 
 *(Note 2026-11-01, on D-830 and D-832, review fold-in:)* `DrawerError` now lives in `src/drawer/errors.ts` (same path and class as U-D4's, `lane/dayend-ud4` @ 81be240; `service.ts` re-exports it), which removes the `expected-cash` to `service` import cycle noted in the hand-off. The private leg validator is deleted: `legSum` calls U-D0's `cashLegsProblem` (now exported from `src/drawer/payload-checks.ts`), so leg input is checked by the same strict rule as the payloads (UUID ids included). Test refunds go through `correct()` with a genuine `AuthorityGrant` since contract 1.24.0 (U-A4a); arithmetic unchanged.
+## D-685 · U-A6: `bootAdmin(port, { obtainPin })` — the PIN source is a callback owned by the entry point, with a bounded re-prompt
+**Date:** 2026-10-31 · **Phase:** build (U-A6, `lane/staff-ua6`; appended on the unit branch because this lane has no planning branch, R-9) · **Would once have been:** a human gate (a PIN-handling interface shape)
+**Decided:** `bootAdmin` takes `{ obtainPin(previousRefusal?) → { pin, confirmation }, pepper?, sessions? }`. It creates the synthetic manager (`ADMIN-DEV`, "Leder – dev") and a dev pepper, then calls U-A5a's `bootstrapManagerPin` until it accepts (at most 10 tries, then throws). `main.ts` supplies a no-echo TTY reader (twice); `e2e-main.ts` supplies a fixed code-labelled test PIN. `pepper` and `sessions` exist for tests only (a counting pepper; a test clock) and `main.ts` passes neither.
+**Because:** D-578 says the PIN never comes from argv, env, a file or a default, and "re-prompts on a policy refusal"; a callback keeps every PIN source in the two entry files, so `boot.ts` and a source-scan test can prove it reads none itself.
+**Alternative not taken:** `bootAdmin(port, { pin })` — would put the PIN in the boot's signature and force `main.ts` to loop around a full re-boot on a refusal.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-686 · U-A6: `e2e-main.ts` prints its fixed test PIN (`830516`) and refuses unless `NODE_ENV === 'test'`
+**Date:** 2026-10-31 · **Phase:** build (U-A6) · **Would once have been:** a human gate (a credential-shaped constant in the repo)
+**Decided:** the fixed PIN is a synthetic test fixture in the admin's throwaway in-memory database, with the same standing as the dev pepper key (ESCALATION S-2: "generating a dev-only key the code itself labels as such" is not a stop). The entry prints it on start so the verifier can type it in the browser smoke. No production entry imports `e2e-main.ts` (source-scan test).
+**Because:** PLAN §3.1 asks for exactly this; the verifier needs the PIN and has no other channel.
+**Alternative not taken:** a random PIN printed at start — equally disclosed, but not repeatable across a verifier's restarts.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-687 · U-A6: the sign-in surface is handled in `server.ts`, outside `ROUTES`; every unauthenticated non-read answers 401 whatever the path
+**Date:** 2026-10-31 · **Phase:** build (U-A6) · **Would once have been:** a human gate (an auth ordering choice)
+**Decided:** `GET/POST /log-ind` and `POST /log-ud` are three explicit branches in `handle()`, after `guard()` and the CSS, before auth/routing; `ROUTES` stays catalogue-only (its D-107 rules and `ALLOWED_FIRST_SEGMENTS` are untouched, and a test pins that it holds no `log-` path). With no session, any GET/HEAD gets 303 `/log-ind` and any other method 401, for unknown paths too, so a probe learns nothing about the route table. A request whose cookie names no session (unknown, expired, duplicate, malformed) gets the cookie expired in the same response, the same for every cause.
+**Because:** PLAN §3.6 asks that auth sit before static-or-route dispatch; putting the sign-in routes in `ROUTES` would make them need a session or an exemption flag on every route.
+**Alternative not taken:** an `auth: 'none'` flag on `Route`. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-688 · U-A6: `Cache-Control: no-store` joins `SECURITY_HEADERS`, and existing admin tests sign in through `bootSignedIn`
+**Date:** 2026-10-31 · **Phase:** build (U-A6) · **Would once have been:** a human gate (none; scope of test edits)
+**Decided:** the header is added to the one shared `SECURITY_HEADERS` object, so it is on every response including the CSS, redirects, error pages and the `clientError` reply (PLAN §3.2 "every response"; `expectHardened` now checks it everywhere). The seven existing admin test files that drove the unauthenticated server now boot through `tests/catalogue/admin/http.ts`'s `bootSignedIn()`, which signs in with the real `POST /log-ind` and makes `send` attach the cookie unless a request says `anonymous: true`. The `pages/` file list in `text-da.test.ts` gains `sign-in.ts`; the 500-page test builds a real session for its failing-DB server and also asserts the log line carries no message.
+**Because:** these tests prove catalogue behaviour, not auth; routing them through a real sign-in keeps them true without 500 lines of cookie plumbing.
+**Alternative not taken:** a test-only auth bypass in the server — would be an unauthenticated path to ship.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-689 · U-A6: the operator bar is spliced in by `withOperatorBar` (html.ts); a sign-in body must have exactly `employeeId` (uuid shape) and `pin`
+**Date:** 2026-10-31 · **Phase:** build (U-A6) · **Would once have been:** a human gate (none)
+**Decided:** the operator's name and "Log ud" form are inserted after the reset banner on every authenticated page by `server.ts`, through a function inside `html.ts` (the only module allowed to build `SafeHtml`; the name is escaped), instead of threading the operator through the eight page builders. At `POST /log-ind` a non-uuid `employeeId`, a missing or repeated key, an extra key, or a `pin` not matching `^[0-9]{4,6}$` is 400 before the manager lookup and the core (SA-2); a non-form content type keeps `readForm`'s 415; the body cap is 1 KiB.
+**Because:** minimal diff; a malformed id never reaches `assertUuid` inside the core (which would throw a 500).
+**Alternative not taken:** `page()` taking the operator in every handler. **Reversal cost:** cheap. **Confidence:** high.
+
+**Review fix pass (2026-10-31, security review of `0cc8e65`):** N-3 decided: the `employeeId` shape check is **lower-case only** (ids come from `randomUUID`; an upper-case spelling now gets 400, no lookup). N-1: `withOperatorBar` now throws if the banner marker is missing (tested). N-4 left: `readHidden` drops the tail of a pasted `PIN\rPIN\r` chunk; UX only, no security effect. M-1 comments added in `server.ts` and `boot.ts`; I-1 in `BACKLOG.md`.
+
+## D-796 · U-A6: the admin dev boot mints its manager with the host-only creator, and the N-1 guard gets two exact file exceptions
+**Date:** 2026-11-01 · **Phase:** build (U-A6, merge of `66c52d8` U-A4a/U-A5b onto `lane/staff-ua6`) · **Would once have been:** a human gate (a security tripwire test edited)
+**Decided:** `createEmployee(role:'manager')` now refuses `authority-required` (D-530). `apps/catalogue-admin/boot.ts` creates "Leder – dev" with `createManagerOnHost` (`src/staff/host-create.ts`, the host-operator path of AUTH-DESIGN §6.3) and still sets the PIN only through `bootstrapManagerPin`; the PIN still comes from the TTY (`main.ts`) or the fixed `NODE_ENV=test` entry (`e2e-main.ts`, `830516`). No new route, no env PIN. `tests/staff/n1-guard.test.ts` gains `ALLOWED_IN_FILE`: `apps/catalogue-admin/server.ts` may import `verifyEmployeePin`; `apps/catalogue-admin/boot.ts` may import `bootstrapManagerPin` and `createManagerOnHost`; nothing else, in those files or any other (tested both ways), and the bootstrap-importer boundary now lists `boot.ts` next to `cli.ts`. The INVENTORY row for the test PIN is fixed to the 5 columns of §2 (review N-5).
+**Because:** the guard's own header says a reviewed route unit "carves out a file-specific exception"; U-A6 is that unit (PLAN-AUTH-UNITS §3, D-582), reviewed PASS. The coordinator asked for the bootstrap core; the core only sets a PIN on an existing row, so the row needs the host creator, the narrowest sanctioned way to make one.
+**Alternative not taken:** a raw `INSERT INTO employee` in `boot.ts` (no guard exception for `host-create`, but it would route around D-530 with nothing naming it); widening the exceptions to a directory.
+**Reversal cost:** cheap. **Confidence:** high.
+
+**Note 2026-11-01 (re-review of `cee3425`, MG-1/N-6):** the file exceptions in `ALLOWED_IN_FILE` cannot be laundered: a test asserts the two exception files export none of their allowed names in any form (`export {…}`, alias, `export default`, `export const x = alias`, `export *`) and plants each form RED. The "cli.ts is the only importer" comments in `host-create.ts`, `cli.ts` and the INVENTORY "Server host OS user" row now cite D-796 (comment-only edits to staff files).

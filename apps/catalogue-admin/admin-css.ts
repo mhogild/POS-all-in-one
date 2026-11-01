@@ -230,6 +230,12 @@ ul.groups.card { padding: 0.5rem 1.25rem; }
 .variant-prices tr.is-default th { font-weight: 800; }
 .till-panel-foot { margin-top: 0.75rem; }
 
+/* U-A6: sign-in. The PIN field is type=text (a password field would be offered for saving), masked here. */
+.pin { -webkit-text-security: disc; font-size: 1.5rem; letter-spacing: 0.3rem; width: 8rem; }
+.tiles { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.tile { display: inline-block; padding: 0.6rem 0.9rem; border: 1px solid #c9c3b6; border-radius: 0.4rem; background: #fff; }
+.operator { margin: 0; padding: 0.4rem 1rem; text-align: right; font-size: 0.95rem; }
+
 @media (max-width: 40rem) {
   main { padding: 0 0.75rem 3rem; }
   .card { padding: 1rem 0.75rem; }

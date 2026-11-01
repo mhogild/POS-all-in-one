@@ -3,8 +3,9 @@
  *
  * Pure. `server.ts` calls it FIRST on every request, before static files and before routing.
  *
- * The admin is unauthenticated (D-168), which is acceptable only because it binds to 127.0.0.1
- * (`server.ts`) AND this guard holds:
+ * The admin binds to 127.0.0.1 (`server.ts`) and sits behind a manager sign-in (U-A6); this guard stays
+ * as defence in depth, and it is the CSRF defence (cookies ignore ports, so SameSite does not separate
+ * loopback ports):
  *
  *   * HOST: the `Host` header must be exactly `127.0.0.1:<port>` or `localhost:<port>`, where
  *     `<port>` is the port the connection actually arrived on. Anything else is 403: a missing Host,
@@ -13,7 +14,7 @@
  *   * ORIGIN ON WRITES: any method other than GET/HEAD must carry an `Origin` that is the SAME origin
  *     as the Host it came with (`http://` + Host). A missing Origin, `null`, a foreign site, or the
  *     other loopback spelling (127.0.0.1 vs localhost are different origins to a browser) is 403.
- *     This is the CSRF defence; no cookie or token exists to protect.
+ *     This is the CSRF defence, with or without a session cookie.
  *
  * Method names are compared exactly as received (Node upper-cases nothing for us): a lowercase
  * `get` is not GET, so it is treated as a write and needs an Origin. That is the stricter reading.
