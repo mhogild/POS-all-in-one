@@ -207,4 +207,4 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - Already in BACKLOG from earlier rows (not repeated): U-D5b R-N1 (B-U-D5b), U-D4 session-10 nit (B-U-D4), U-D2 N-1/N-2 (B-U-D2). B-U-D3b's shared-module note is now U-D15 (D-907).
 
 ## B-process (integrator, 2026-11-01; merge-queue row 59)
-- Add a DECISIONS.md append-only check against the merge-base (no `## D-` heading ever removed) to the coder/reviewer gate. A lane (S-R2, `26eaf88`) dropped 34 entries and only the integrator's rebuild caught it; `lint:append-only` guards journal SQL only, not DECISIONS.md.
+- Add a DECISIONS.md append-only check against the merge-base (no `## D-` heading ever removed) to the coder/reviewer gate. A lane commit (S-R2, `26eaf88`, not on `main`) dropped 37 entries (D-861…D-872, D-876…D-889, D-900, D-906…D-915 — counted against its parent; the lane's own fix commit says 34) and only the integrator's rebuild caught it; `lint:append-only` guards journal SQL only, not DECISIONS.md.
