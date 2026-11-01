@@ -6828,3 +6828,10 @@ It is written before the period closes (J-19).
 **Because:** A first-count variance on an open session leaks expected cash before a confirm (TM-F8, P-12); the leaf guard stops a later import from making `src/reports` reach drawer behaviour through an allow-listed module.
 **Alternative not taken:** duplicating the reason-code list in `src/reports` (drift).
 **Reversal cost:** cheap now; no X/Z v1 payload is stored yet. **Confidence:** high.
+
+## D-843 · U-D3a: `PeriodScope` carries company and register; the layer takes a caller's `Db` and returns unsorted maps
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D3a) · **Would once have been:** a human gate (no)
+**Decided:** `src/reports/period-query.ts` exports `PeriodScope = { kind: 'date'; companyId; cashRegisterId; businessDate }` (the PLAN's sketch listed only `businessDate`, but the SQL needs `$1`/`$2`) and `queryPeriodFigures(tx: Db, scope)`, which returns the aggregated, unsorted maps (`totals`, `tenders`, `vat`, `training`, `voided`). `z-report.ts` keeps ingress, the root-driver refusal, the `REPEATABLE READ, READ ONLY` snapshot, the projection queries and cross-check, and the sorting/output shaping. SQL text is byte-identical (moved, not edited), so no migration test is needed.
+**Because:** Sorting and output are the formatting layer; U-D3b adds an `nr-range` kind plus new queries without touching it. `getOr`/`keyOf` moved with the aggregation and are exported.
+**Alternative not taken:** returning the final `ZReportCore` shapes from the layer (couples U-D3b's range figures to the per-date output).
+**Reversal cost:** cheap. **Confidence:** high.
