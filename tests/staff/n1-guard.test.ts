@@ -251,8 +251,9 @@ function importersOfBootstrap(file: string, source: string): string[] {
 /**
  * The files holding an exception (ALLOWED_IN_FILE, RULE1_EXCEPTIONS) are not a relay: only files in their own app
  * directory may import them (U-A6 review nit, added at integration, merge-queue row 46). Any `apps/`/`tools/` file
- * elsewhere that imports one — statically, by re-export, dynamically or by `require` — fails, which closes the
- * wrapper/closure laundering forms that the export-syntax checks cannot see.
+ * elsewhere that imports one — statically, by re-export, dynamically or by `require` — fails. That closes cross-app
+ * relays; a wrapper exported to a file in the SAME directory (e.g. `bootAdmin`, `DevOperatorService`) remains code
+ * review's (stated limit).
  */
 const EXCEPTION_FILE_HOME: Readonly<Record<string, string>> = {
   'apps/catalogue-admin/server.ts': 'apps/catalogue-admin/',
@@ -325,6 +326,8 @@ describe('N-1: nothing under apps/ or tools/ reaches the PIN/session/correction 
     expect(importsOfExceptionFiles(planted, "import { createAdminServer } from '../../catalogue-admin/server';")).toHaveLength(1);
     expect(importsOfExceptionFiles(join(REPO_ROOT, 'tools/planted.ts'), "export * from '../apps/till/server/boot';")).toHaveLength(1);
     expect(importsOfExceptionFiles(join(REPO_ROOT, 'apps/catalogue-admin/planted.ts'), "const m = await import('../till/server/boot');")).toHaveLength(1);
+    expect(importsOfExceptionFiles(join(REPO_ROOT, 'tools/planted.ts'), "const b = require('../apps/catalogue-admin/boot');")).toHaveLength(1);
+    expect(importsOfExceptionFiles(join(REPO_ROOT, 'tools/planted.ts'), "import b = require('../apps/catalogue-admin/server');")).toHaveLength(1);
     expect(importsOfExceptionFiles(join(REPO_ROOT, 'apps/catalogue-admin/planted.ts'), "import { bootAdmin } from './boot';")).toEqual([]);
   });
 
