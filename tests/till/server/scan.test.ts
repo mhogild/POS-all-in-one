@@ -19,8 +19,10 @@ const DIR = 'apps/till/server';
 const FILES = readdirSync(join(ROOT, DIR)).filter((f) => f.endsWith('.ts')).map((f) => `${DIR}/${f}`);
 const src = (f: string): ts.SourceFile => ts.createSourceFile(f, readFileSync(join(ROOT, f), 'utf8'), ts.ScriptTarget.Latest, true);
 const nodes = (sf: ts.SourceFile): ts.Node[] => { const out: ts.Node[] = []; const v = (n: ts.Node): void => { out.push(n); ts.forEachChild(n, v); }; v(sf); return out; };
-const specs = (sf: ts.SourceFile): string[] => nodes(sf).flatMap((n) =>
-  (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier !== undefined && ts.isStringLiteral(n.moduleSpecifier) ? [n.moduleSpecifier.text] : []);
+const specs = (sf: ts.SourceFile, valuesOnly = false): string[] => nodes(sf).flatMap((n) =>
+  (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier !== undefined && ts.isStringLiteral(n.moduleSpecifier)
+    && !(valuesOnly && ((ts.isImportDeclaration(n) && n.importClause?.isTypeOnly === true) || (ts.isExportDeclaration(n) && n.isTypeOnly)))
+    ? [n.moduleSpecifier.text] : []);
 
 describe('AC 11 · loopback, guard and headers are unchanged', () => {
   it('the files are the expected set (a new file in apps/till/server is a review event)', () => {
@@ -89,12 +91,12 @@ describe('SA-5 (5) / §5 item 15 · the one bearer parser; no Cookie read; no he
     expect(calls).toEqual([]);
   });
 
-  it('no file in apps/till/server stringifies a request body or header (JSON.stringify is only ever given a reply body)', () => {
+  it('no file in apps/till/server stringifies a request body or header (JSON.stringify is only ever given a reply body or a startup value)', () => {
     for (const f of FILES) {
       const sf = src(f);
       for (const n of nodes(sf)) {
         if (ts.isCallExpression(n) && n.expression.getText(sf) === 'JSON.stringify') {
-          expect(n.arguments[0]!.getText(sf), f).toMatch(/^r\.body$|^SECURITY|^manifest/);
+          expect(n.arguments[0]!.getText(sf), f).toMatch(/^(?:r\.body|nodeEnv|address|raw|f)$/); // a reply body, or an env/address/port/manifest value in a startup error
         }
       }
     }
@@ -129,7 +131,7 @@ describe('§5 items 2, 11, 12 · who may reach what', () => {
           const rel = `${dir}/${e.name}`;
           if (e.isDirectory()) walkDir(rel);
           else if (/\.(?:ts|tsx|mts)$/.test(e.name) && !rel.startsWith('tests/')) {
-            for (const s of specs(src(rel))) {
+            for (const s of specs(src(rel), true)) { // value imports: `main.ts`/`e2e-main.ts` take the `DevStaffKey` TYPE only
               if (s.startsWith('.') && relative(ROOT, resolve(dirname(join(ROOT, rel)), s)).replace(/\.(?:js|ts)$/, '') === target) out.push(rel);
             }
           }
