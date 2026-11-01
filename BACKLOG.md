@@ -160,6 +160,8 @@ as the source entries (nothing deleted); this list points at them and adds what 
 
 - [ ] U-D15 (item 7, D-907; trigger: a fourth copy of the payment-type list or the `nr` predicate): move the pure copies into one module under `src/contract/` and admit it in the three boundary tests (checkout, drawer, reports). Until then the copies stay, each with a guard test.
 
+- [ ] Item 7 (D-936, from D-925): after item 7 closes, extract the ≈ 40 lines of output shaping that `src/reports/z-report.ts` (per-date) and `src/reports/report-events.ts` (period) duplicate into one module, guarded by AC-Z.1…19's tests. Low; no behaviour change.
+
 **Owed to other items**
 - Item 10: terminal port idempotent on `saleEventId` (D-434 (C)).
 - Item 16: `basics` rows for `CASH`, `CARD_MANUAL`, `CASH_ROUNDING`, `lineType` `article` (D-413).
@@ -208,3 +210,6 @@ as the source entries (nothing deleted); this list points at them and adds what 
 
 ## B-process (integrator, 2026-11-01; merge-queue row 59)
 - Add a DECISIONS.md append-only check against the merge-base (no `## D-` heading ever removed) to the coder/reviewer gate. A lane commit (S-R2, `26eaf88`, not on `main`) dropped 37 entries (D-861…D-872, D-876…D-889, D-900, D-906…D-915 — counted against its parent; the lane's own fix commit says 34) and only the integrator's rebuild caught it; `lint:append-only` guards journal SQL only, not DECISIONS.md.
+
+## B-U-D7a1 (review N-3, 2026-11-01, low; merge-queue row 62)
+- Every period assembly (`src/reports/period-assembly.ts`) reads and strict-checks every `drawer.opened`/`drawer.closed` the register has ever written, plus one `legsFinalisedInWindow` per session over every close's held legs — fine at café scale, grows with the register's age. Same family as U-D8c's cheaper read (D-932).
