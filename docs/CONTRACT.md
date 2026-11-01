@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.28.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.29.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -643,6 +643,19 @@ event's `occurred_at`, Europe/Copenhagen), `reportReceiptCopyNum`/`reportReceipt
 (G-Z1), `reportPriceInquiries` (G-Z2) and `reportOtherCorrs` (G-Z3) — the rows `tests/reports/event-report-source-map.test.ts`
 already held. The released paragraph is replaced in place because it is the same content in another shape; this entry is its
 record. The writer that emits these elements is still item 16's.
+
+**Changed in 1.29.0** (item 7, build unit U-D3b, D-873; text from PLAN §3.1, numbered at integration, LANES R-2 — the PLAN's
+"1.28.0" was a placeholder). **No migration.** `ArtGroupFigureV1` (the elements of `XReportV1.artGroups[]` /
+`ZReportV1.artGroups[]`, payload v1, §7.17) gains two keys beside `lineCount`, which stays:
+`quantity` — the signed net Σ of `transaction_line.qnt` in the group (`C` lines add, `D` lines subtract), as canonical
+decimal text with at most 6 fraction digits, no trailing fraction zeros, no `-0` (the XSD's `Amount6decimals` scale);
+and `saleCount` — the number of distinct included transactions with at least one line in the group, counted like
+`lineCount` (both directions). The strict check (`src/reports/period-payload-checks.ts`) requires both. Payload stays
+`schemaVersion: 1` / `contentVersion: 1`: no `report.x_generated`/`report.z_generated` has ever been written (RESEARCH
+F6; U-D7b is unbuilt). Which of `lineCount`, `quantity` or `saleCount` feeds SAF-T `artGroupNum` is item 16's choice
+(SPEC §8 sub-table, D-858); its default is `saleCount` (D-873, v1.5.3 §5.5), on the advisor list for confirmation. The
+§7.17 source table's `reportArtGroups` row carries that note. Also in U-D3b (internal, no contract surface): the `nr`-range
+scope and sections in `src/reports/period-query.ts`, and an `invalid-nr` refusal on inverted bounds.
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
@@ -2063,7 +2076,7 @@ same map and reads this table):
 | `reportTime` | the event's `occurred_at`, rendered to Europe/Copenhagen | residue R-C |
 | `registerID` | `cashRegisterId` |  |
 | `reportTotalCashSales` | `totals[].sales.inclMinor` |  |
-| `reportArtGroups` | `artGroups[]` | G-Z5, G-Z7 |
+| `reportArtGroups` | `artGroups[]` | G-Z5, G-Z7; since 1.29.0 each element also carries `quantity` and `saleCount` — item 16's default mapping feeds `artGroupNum` from `saleCount` (D-873); `quantity` kept |
 | `reportPayments` | `tenders[]` | G-Z7 |
 | `reportEmpPayments` | `empPayments[]` | G-Z7 |
 | `reportCashSalesVat` | `vatRates[]` | G-Z7 |
