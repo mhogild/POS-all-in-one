@@ -160,6 +160,7 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - Item 10: terminal port idempotent on `saleEventId` (D-434 (C)).
 - Item 16: `basics` rows for `CASH`, `CARD_MANUAL`, `CASH_ROUNDING`, `lineType` `article` (D-413).
 - Item 5: guard test that nothing under `apps/` imports `signIn`/`verifyEmployeePin`/`resolveOperator`/`signOut` (B-U-A3 N-1); real operator sign-in replaces the `TEST-FIXTURE` dev employee (D-438).
+- Item 6 / refund SPEC (U-A7d), from D-787: the refund write path takes its payment type from checkout's `PAYMENT_TYPE` list, never a caller string (`recordCorrection` accepts any `payment_type`; item 7's U-D5 only backstops by refusing/flagging unknown types). Not a DB CHECK.
 - Items 6/7: open order persisted across restart (D-411); cash count from the journal (D-403).
 - U-A6 review I-1: admin sessions (`apps/catalogue-admin/auth.ts`) are not ended when their manager is deactivated or changes role. Harmless today (no employee management in the admin; the DB is private and in-memory). Any unit adding employee management to the admin, or a persistent/shared DB, must re-check active + manager per request or end sessions on those events (and journal admin sign-in/out first, SA-4/D-596).
 
