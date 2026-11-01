@@ -7633,12 +7633,6 @@ It is written before the period closes (J-19).
 **Alternative not taken:** duplicating the reason-code list in `src/reports` (drift).
 **Reversal cost:** cheap now; no X/Z v1 payload is stored yet. **Confidence:** high.
 
-## D-843 · U-D3a: `PeriodScope` carries company and register; the layer takes a caller's `Db` and returns unsorted maps
-**Date:** 2026-11-01 · **Phase:** build (item 7, U-D3a) · **Would once have been:** a human gate (no)
-**Decided:** `src/reports/period-query.ts` exports `PeriodScope = { kind: 'date'; companyId; cashRegisterId; businessDate }` (the PLAN's sketch listed only `businessDate`, but the SQL needs `$1`/`$2`) and `queryPeriodFigures(tx: Db, scope)`, which returns the aggregated, unsorted maps (`totals`, `tenders`, `vat`, `training`, `voided`). `z-report.ts` keeps ingress, the root-driver refusal, the `REPEATABLE READ, READ ONLY` snapshot, the projection queries and cross-check, and the sorting/output shaping. SQL text is byte-identical (moved, not edited), so no migration test is needed.
-**Because:** Sorting and output are the formatting layer; U-D3b adds an `nr-range` kind plus new queries without touching it. `getOr`/`keyOf` moved with the aggregation and are exported.
-**Alternative not taken:** returning the final `ZReportCore` shapes from the layer (couples U-D3b's range figures to the per-date output).
-**Reversal cost:** cheap. **Confidence:** high.
 ## D-794 · U-D0 (types-only contract stub): the verifier gate is satisfied by the reviewer's independent gate run
 **Date:** 2026-10-31 (19:50Z) · **Phase:** item 7 build (driver) · **Would once have been:** a verifier spawn by rote
 **Decided:** U-D0 (`lane/dayend-ud0` @ f05ed66) exports types, constants, strict payload checks and throwing stubs; it renders nothing and exposes nothing. Definition of Done's "verifier confirms the rendered artifact" has no artifact to confirm. The code-reviewer's independent run (20/20 tests, typecheck, boundary test, a probe script against the checks, re-run after the fix pass) stands as the verification. The unit is READY. Recorded as such in RUN.md, not as "verified".
@@ -7802,6 +7796,7 @@ It is written before the period closes (J-19).
 **Reversal cost:** cheap. **Confidence:** high.
 
 **Note 2026-11-01 (integrator, merge-queue row 48; review N-1):** the Decided line above describes the first version of the scan. Since the fix pass (`4812e1d`) `codeLiterals` flags string literals and template-literal pieces matching `(?<!\d)1\d{4}(?!\d)`, and numeric and BigInt literals 11000–19999; comments are still ignored and the DKK denominations still pass.
+
 ## D-820 · `lockCompanyCounter(tx, companyId): Promise<void>` lives in `src/numbering/counter-allocator.ts` and reuses the allocator's SQL without the increment
 **Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** a plan clarification
 **Decided:** It runs `SELECT next_value FROM consecutive_number_counter WHERE company_id = $1 FOR UPDATE`; if no row, `INSERT … (company_id, next_value) VALUES ($1, 1) ON CONFLICT (company_id) DO NOTHING` and selects again; still none is an Error. The module's existing constants are reused, so the two cannot drift. No value returned, no `UPDATE`, no transaction of its own, no advisory lock. Callers read `nr` after the lock.
@@ -7813,6 +7808,8 @@ It is written before the period closes (J-19).
 **Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** nothing
 **Decided:** Both drivers' `DbDriver` carries `close`, and the handle given to a `transaction()` callback does not (`src/db/pglite.ts`, `src/db/postgres.ts`). The check is before any SQL, so a refused call leaves no counter row behind (tested). The error is an exported class in the same module (house style: `AppConnectionRefusedError`). A future driver whose transaction handle gained a `close` would be refused wrongly; the test over both real drivers would catch it.
 **Because:** D-757: outside a transaction `FOR UPDATE` is released at statement end. **Alternative not taken:** a branded transaction type (a port change, out of scope). **Reversal cost:** cheap. **Confidence:** medium.
+
+**Note 2026-11-01 (integrator, merge-queue row 49; review M-1):** the root-driver refusal is `close`-method based; a wrapper that drops `close` (e.g. `appendOnly(db)`, `src/journal/append-only.ts:632`) passes, and the lock would then end with the statement. Every caller must pass the `tx` of a `transaction()` callback (the U-D3b, U-D4 and U-D7b reviews check this). Optional hardening: assert `pg_current_xact_id_if_assigned() IS NOT NULL` after the lock (PG13+; check PGlite).
 
 ## D-822 · `nrRangeSql`, `NR_DESC` and `compareNr` are exported from `src/journal/repository.ts`; `compareNr` wraps `src/receipt/render.ts`'s rule and returns -1 | 0 | 1; `column` is validated
 **Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** nothing
@@ -7828,3 +7825,12 @@ It is written before the period closes (J-19).
 **Date:** 2026-11-01 · **Phase:** build (U-D2, coder) · **Would once have been:** a reporting question
 **Decided:** What ran: PGlite (PG 18.3). What did not: the blocking test (lock holds an allocator off), and any behaviour of `FOR UPDATE` under real contention. The predicate and error-path tests are plain SQL and logic and are expected to hold on PG17 but are unproven (D-224).
 **Because:** CLAUDE.md reporting rule. **Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-843 · U-D3a: `PeriodScope` carries company and register; the layer takes a caller's `Db` and returns unsorted maps
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D3a) · **Would once have been:** a human gate (no)
+**Decided:** `src/reports/period-query.ts` exports `PeriodScope = { kind: 'date'; companyId; cashRegisterId; businessDate }` (the PLAN's sketch listed only `businessDate`, but the SQL needs `$1`/`$2`) and `queryPeriodFigures(tx: Db, scope)`, which returns the aggregated, unsorted maps (`totals`, `tenders`, `vat`, `training`, `voided`). `z-report.ts` keeps ingress, the root-driver refusal, the `REPEATABLE READ, READ ONLY` snapshot, the projection queries and cross-check, and the sorting/output shaping. SQL text is byte-identical (moved, not edited), so no migration test is needed.
+**Because:** Sorting and output are the formatting layer; U-D3b adds an `nr-range` kind plus new queries without touching it. `getOr`/`keyOf` moved with the aggregation and are exported.
+**Alternative not taken:** returning the final `ZReportCore` shapes from the layer (couples U-D3b's range figures to the per-date output).
+**Reversal cost:** cheap. **Confidence:** high.
+
+**Note 2026-11-01 (integrator, merge-queue row 49; review nit):** "behaviour unchanged" made exact — the aggregation now runs inside the read-only transaction, before the projection queries; on a throw the transaction rolls back. Callers see the same error and nothing is written.
