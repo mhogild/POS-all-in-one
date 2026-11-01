@@ -321,6 +321,20 @@ describe('D-748 stale count and P-1 attempts', () => {
     expect(res.payload.countAttempts).toHaveLength(21);
     expect(isDrawerClosedV1((await closedRows()).at(-1)!.payload)).toBe(true);
   });
+
+  it('L-1: after the 21st count a cash REFUND makes that attempt stale, so a 22nd is accepted; with no further change a 23rd is refused', async () => {
+    await open(STAFF, 10000n);
+    const op = await signed(STAFF);
+    for (let k = 1; k <= 20; k += 1) await svc.submitCount(op, { countedMinor: 10000n });
+    const sale = await direct(1000n, [['cash', 1000n]]);
+    expect((await svc.submitCount(op, { countedMinor: 11000n })).attempt).toBe(21);
+    await correct(h.db, aFullCancellation(sale, nextId(), { payments: cashRefund(1000n), ...RQ }));
+    expect(await svc.submitCount(op, { countedMinor: 10000n })).toEqual({ expectedMinor: 10000n, varianceMinor: 0n, attempt: 22 });
+    expect((await refused(svc.submitCount(op, { countedMinor: 10000n }))).code).toBe('count-attempts-exhausted');
+    const res = await close(STAFF);
+    expect(res.payload.countAttempts).toHaveLength(22);
+    expect(isDrawerClosedV1((await closedRows()).at(-1)!.payload)).toBe(true);
+  });
 });
 
 describe('F-2: a negative expected figure is carried as a signed figure (D-879)', () => {
