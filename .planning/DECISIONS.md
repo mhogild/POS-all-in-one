@@ -7765,3 +7765,10 @@ It is written before the period closes (J-19).
 **Decided:** The two lines D-819 left. `docs/CONTRACT.md` §4 and `docs/ERD.md` are U-D1's and are not touched here.
 **Because:** Scope is exactly U-D1s.
 **Reversal cost:** cheap. **Confidence:** high.
+
+## D-795 · U-D1 + U-D1s integrate although U-D1s's end-to-end SAF-T test is red on `main`: the cause predates the unit
+**Date:** 2026-11-01 · **Phase:** integration, merge-queue row 47 (integrator) · **Would once have been:** a hold on the merge queue until someone else's test fix lands
+**Decided:** `integrate/dayend-ud1` fast-forwards to `main` with `tests/export/end-to-end-drawer-events.test.ts` failing in suite setup (export refused, gap F-6 `empID 9001`). RUN row 47 records that test as failed and U-D1s's end-to-end proof as unproven on `main`; the export regression goes back to the staff lane.
+**Because:** the cause is on `main` since row 42 (U-A4a): the correction fixtures mint a grant from FIXTURE_MANAGER (empID `9001`), and the shared SAF-T journal fixture reuses those corrections, so eight `tests/export` files already fail on the integrated head for the same reason. This branch touches neither that fixture nor those tests (checked by diff; its only shared input, `src/export/mapping-defaults.ts`, gains two event-type keys). With `'9001'` added to `MASTER_KEYS` as a probe (reverted, not committed) the drawer test passes 4/4 with gate B skipped. Holding item 7 behind a staff-lane test fix would gain nothing.
+**Alternative not taken:** hold U-D1 + U-D1s until the export fixture is fixed; or commit the one-line `MASTER_KEYS` fix here (it fixes the refusals but not the seven files' count/list expectations, so it would be a partial, unreviewed test change in a day-end merge).
+**Reversal cost:** low — the unit's code is unaffected; once the fixture is fixed, the drawer test is re-run on `main` and the row's "unproven" cleared. **Confidence:** high.
