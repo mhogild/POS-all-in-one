@@ -6870,3 +6870,4 @@ It is written before the period closes (J-19).
 **Decided:** The two lines D-819 left. `docs/CONTRACT.md` §4 and `docs/ERD.md` are U-D1's and are not touched here.
 **Because:** Scope is exactly U-D1s.
 **Reversal cost:** cheap. **Confidence:** high.
+**Note 2026-11-01 (review L-3, N-1):** `src/journal/day-end-events.ts` now imports `src/drawer/payload-checks` and `src/reports/period-payload-checks` at runtime. They are pure (no I/O, no node), so the journal gains no new capability; the import direction journal -> reports/drawer is the only one (reports still may not import the journal). The helper also refuses a non-UUID row `cashRegisterId` with `invalid-payload` before any DB call.

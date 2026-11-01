@@ -121,11 +121,11 @@ export interface EventTime {
 }
 
 // ---------------------------------------------------------------------------
-// §4.3 — the fourteen event types, and the two SAF-T fields PLAN.md §4.3 conflated.
+// §4.3 — the sixteen event types, and the two SAF-T fields PLAN.md §4.3 conflated.
 // ---------------------------------------------------------------------------
 
 /**
- * The fourteen event types. `sale.discontinued` is the one RESEARCH §6 names as most likely to be
+ * The sixteen event types. `sale.discontinued` is the one RESEARCH §6 names as most likely to be
  * missed (J-01 + J-05) — it is here because an abandoned sale is itself a recordable event.
  *
  * `report.z_generated` is logged BEFORE the counter reset (J-19), not after.
