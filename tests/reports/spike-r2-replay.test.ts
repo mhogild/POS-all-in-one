@@ -257,6 +257,14 @@ const dump = (from: Db): Promise<unknown[]> => from.query(
   `SELECT event_id, event_type, cash_register_id, employee_id, occurred_at, schema_version, saft_event_type, payload::text AS payload_text
      FROM journal_event ORDER BY event_id`);
 const tableCount = async (from: Db, table: string): Promise<number> => Number((await from.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${table}`))[0]?.n);
+/** Row count of EVERY base table in `public` (from information_schema, so a table added later is counted too). */
+async function allCounts(from: Db): Promise<Record<string, number>> {
+  const tables = await from.query<{ table_name: string }>(
+    `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name`);
+  const out: Record<string, number> = {};
+  for (const t of tables) out[t.table_name] = await tableCount(from, `"${t.table_name}"`);
+  return out;
+}
 const registerQ = { companyId: ID.company, cashRegisterId: ID.regA };
 const codes = (d: Derived): string[] => d.findings.map((f) => f.code);
 
@@ -268,10 +276,14 @@ describe('S-R2 core R-2 criteria (PLAN-fix-3 / D-911)', () => {
     expect(source.map((e) => e.event_type).sort()).toEqual(
       Array(2).fill(['drawer.closed', 'drawer.opened', 'report.x_generated', 'report.x_generated', 'report.z_generated']).flat().sort());
     const target = await storeLike(db);
+    const countsBefore = await allCounts(target);
     const res = await replayCompany(db, target, ID.company);
-    expect(res).toMatchObject({ eventsRead: 10, eventsAppended: 10, eventsAlreadyPresent: 0, transactions: [] });
-    expect(await tableCount(target, 'journal_event')).toBe(10);
-    for (const t of ['journal_transaction', 'transaction_line', 'transaction_payment']) expect(await tableCount(target, t)).toBe(0);
+    expect(res).toMatchObject({ eventsRead: 10, eventsAppended: 10, eventsAlreadyPresent: 0, transactions: [], projectionStatements: 0 });
+    // every table (journal_transaction, lines, payments, rendered_receipt, proj_*, consecutive_number_counter, ...): only journal_event grew
+    const countsAfter = await allCounts(target);
+    expect(Object.keys(countsAfter).length).toBeGreaterThan(20);
+    expect(countsAfter).toEqual({ ...countsBefore, journal_event: 10 });
+    expect(countsBefore['journal_event']).toBe(0);
     expect(TRANSACTION_BEARING_EVENT_TYPES).toEqual(['sale.finalised', 'correction.recorded']);
   });
 
@@ -297,7 +309,7 @@ describe('S-R2 core R-2 criteria (PLAN-fix-3 / D-911)', () => {
     expect(await deriveDrawerState(t2, registerQ)).toEqual(await deriveDrawerState(db, registerQ));
   });
 
-  it('C3 [PGlite] Z numbers and every stored payload are byte-identical after replay (jsonb text, event_id, occurred_at, employee, saft pointer)', async () => {
+  it('C3 [PGlite] Z numbers and every stored row are byte-identical after replay (payload jsonb text, event_id, occurred_at, employee, saft_event_type; saft_predefined_basic_id is NULL here)', async () => {
     await day(1); await day(2);
     const target = await storeLike(db);
     await replayCompany(db, target, ID.company);
@@ -309,10 +321,12 @@ describe('S-R2 core R-2 criteria (PLAN-fix-3 / D-911)', () => {
     expect(derive(await load(db)).findings).toEqual([]);
   });
 
-  it('C4 [PGlite] a planted clock regression (close before its open, Z before its X) changes nothing - replay order differs, the derived model does not', async () => {
-    // twin A: sane clock. twin B (same db, other register): identical content, clock planted backwards.
+  it('C4 [PGlite] a planted clock regression (a close before its open; a day-2 open stamped a week early) changes nothing - replay order differs, the derived model does not', async () => {
+    // twin A: sane clock, captured first. twin B (after reset(): a separate database): identical content, clock planted backwards.
     await day(1); await day(2);
     const sane = derive(await load(db));
+    const saneState = await deriveDrawerState(db, registerQ);
+    const saneOpen = await isDrawerSessionOpen(db, registerQ);
     await reset();
     await day(1, { closeAt: new Date(BASE - 3_600_000) });                       // drawer.closed 9 h before its open
     await day(2, { openAt: new Date(BASE - 7 * 86_400_000), closeAt: at(2, -90) }); // day-2 open stamped a week before day-1's
@@ -322,10 +336,15 @@ describe('S-R2 core R-2 criteria (PLAN-fix-3 / D-911)', () => {
     const before = derive(await load(db));
     expect(before).toEqual(sane);
     expect(before.state).toEqual({ open: false, latestSessionId: sid(2), latestSeq: 2 });
-    expect(await isDrawerSessionOpen(db, registerQ)).toBe(false);
+    // the regressed journal against the sane-clock twin: ids and payloads are the same, only occurred_at differs, so state must be equal
+    // (NB `derive` is order-blind by construction - it sorts by payload numbers - so this alone cannot show the clock is ignored;
+    //  the U-D4 state queries below are the independent witnesses)
+    expect(await deriveDrawerState(db, registerQ)).toEqual(saneState);
+    expect(await isDrawerSessionOpen(db, registerQ)).toBe(saneOpen);
+    expect(saneOpen).toBe(false);
     const target = await storeLike(db);
     await replayCompany(db, target, ID.company);
-    expect(await deriveDrawerState(target, registerQ)).toEqual(await deriveDrawerState(db, registerQ));
+    expect(await deriveDrawerState(target, registerQ)).toEqual(saneState);
     expect(derive(await load(target))).toEqual(sane);
     expect(await dump(target)).toEqual(await dump(db));
   });
@@ -439,24 +458,15 @@ describe('S-R2 beyond R-2: helper detection and arithmetic', () => {
     expect(await tableCount(db, 'journal_event')).toBe(before);
   });
 
-  it('a negative expectedMinor (D-879) is refused by main\'s strict close check today, but a row carrying one replays and derives with signed BigInt arithmetic', async () => {
-    // Today (contract 1.28.0) `expectedMinor` is `minorText`: the appender refuses. This pin is expected to flip when U-D5b lands D-879.
-    await expect(day(1, { counted: '0', expected: '-2500' })).rejects.toBeInstanceOf(DayEndEventError);
-    await reset();
-    // the forward-compat row goes through `append` (no check, no trigger touched). The strict-check refusal is the finding, not a defect of the helper.
+  it('a drawer.closed row carrying a negative expectedMinor (legal under D-879) replays byte-identical', async () => {
+    // Written through `append` (no strict check, no trigger touched): valid or not on main today, replay carries payloads verbatim.
     await day(1, { counted: '0', expected: '-2500', rawClose: true, zNumber: null });
-    const raw = await load(db);
-    const closeRow = raw.find((r) => r.type === 'drawer.closed') as DayRow;
-    expect(drawerClosedV1Problem(closeRow.payload)).toMatch(/expectedMinor/);
-    // the helper uses main's strict check, so TODAY it reports payload-invalid and reads the session as unpaired; D-879 flips both
-    expect(codes(derive(raw))).toContain('payload-invalid');
-    expect(derive(raw).state.open).toBe(true);
-    // verbatim replay keeps the row byte for byte
+    const closeRow = (await load(db)).find((r) => r.type === 'drawer.closed') as DayRow;
+    expect((closeRow.payload as DrawerClosedV1).varianceMinor).toBe('2500');
     const target = await storeLike(db);
     await replayCompany(db, target, ID.company);
     expect(await dump(target)).toEqual(await dump(db));
-    // the arithmetic itself, on the numbers D-879 will allow
-    expect(BigInt('0') - BigInt('-2500')).toBe(2500n);
+    expect(BigInt('0') - BigInt('-2500')).toBe(2500n);   // the signed arithmetic the row encodes
   });
 
   it.runIf(ON_PG)('[PG, PG17-UNPROVEN, never run] replay app->app under pos_app appends nothing and keeps uuid event_id ordering = text ordering of the fixtures', async () => {

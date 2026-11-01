@@ -8079,8 +8079,8 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 **Because:** AC-Z.22 state reads opens only. **Alternative not taken:** widening `deriveDrawerState` (a U-D4 change, outside a spike).
 **Reversal cost:** cheap. **Confidence:** high.
 
-## D-918 · Negative `expectedMinor` is refused by main's strict close check; the spike pins the refusal and the verbatim replay, not the arithmetic on a valid row
-**Date:** 2026-11-01 · **Phase:** build (spike S-R2) · **Would once have been:** a contract question
-**Decided:** On main (contract 1.28.0) `drawer.closed.expectedMinor` is `minorText`, so `appendDrawerClosed` refuses `-2500` and the helper reports a raw row carrying it as `payload-invalid`. The test writes such a row through `append` (no check; no trigger touched), shows it replays byte-identical, and pins today's refusal; it flips when U-D5b lands D-879. D-878/D-879 are not in `DECISIONS.md` on `main` yet.
-**Because:** the spike cannot make the strict check signed (no `src/` change). **Alternative not taken:** weakening the helper's check.
-**Reversal cost:** cheap. **Confidence:** medium.
+## D-918 · A negative `expectedMinor` row replays verbatim; the spike does not pin main's refusal of it
+**Date:** 2026-11-01 · **Phase:** build (spike S-R2, review fix pass) · **Would once have been:** a contract question
+**Decided:** On `main` (contract 1.28.0) `drawer.closed.expectedMinor` is `minorText`, so `appendDrawerClosed` refuses `-2500`; D-879 (U-D5b, signed `expectedMinor`) makes a negative value legal. The spike therefore does NOT assert the refusal (it would go red when U-D5b merges). It writes such a row through `append` (no check, no trigger touched) and asserts only that replay keeps it byte-identical. The helper still validates with main's strict check, so until U-D5b it would call such a row `payload-invalid`; U-D9 follows the check it ships against. D-878/D-879 are not in `DECISIONS.md` on `main` yet.
+**Because:** merge order: U-D5b is ahead of this branch in the queue. **Alternative not taken:** pinning the refusal.
+**Reversal cost:** cheap. **Confidence:** high.
