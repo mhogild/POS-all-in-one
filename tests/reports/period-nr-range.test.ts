@@ -155,6 +155,10 @@ describe('nr-range figures — straddling midnight, another register, every sect
     // register B's own view
     const b = await figures(db, range(null, nr.a5, ID.registerB));
     expect([b.totals.get('DKK')!.sales.count, b.totals.get('DKK')!.sales.incl]).toEqual([1, 12_500n]);
+    // M-1: swapped bounds are refused, not read as an empty period; equal bounds stay legal
+    await expect(figures(db, range(nr.a5, nr.a2))).rejects.toMatchObject({ code: 'invalid-nr' });
+    await expect(figures(db, range('10', '9'))).rejects.toMatchObject({ code: 'invalid-nr' });   // numeric, not text, order
+    await expect(figures(db, range('9'.repeat(19), '9'))).rejects.toMatchObject({ code: 'invalid-nr' });
     // an empty period
     const empty = await figures(db, range(nr.a5, nr.a5));
     expect([empty.totals.size, empty.sellers.size, empty.vatReconciliation.size]).toEqual([0, 0, 0]);

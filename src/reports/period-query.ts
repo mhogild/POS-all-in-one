@@ -233,7 +233,12 @@ function scopeParams(scope: PeriodScope): string[] {
   if (scope.kind === 'date') return [scope.companyId, scope.cashRegisterId, scope.businessDate];
   const through = assertNr(scope.throughNr, 'throughNr');
   if (scope.afterNr === null) return [scope.companyId, scope.cashRegisterId, through];
-  return [scope.companyId, scope.cashRegisterId, assertNr(scope.afterNr, 'afterNr'), through];
+  const after = assertNr(scope.afterNr, 'afterNr');
+  // M-1: a swapped pair would read as an empty period (a silent zero, D-787). Same order as `compareNr`: shorter first, then code points.
+  if (after.length > through.length || (after.length === through.length && after > through)) {
+    throw new ZReportError('invalid-nr', 'afterNr is above throughNr (the bounds are swapped); afterNr == throughNr is the legal empty period.');
+  }
+  return [scope.companyId, scope.cashRegisterId, after, through];
 }
 
 /** The headers, tenders, lines, sellers, employee payments and art groups over `scope`, sequentially on `tx`, aggregated into the unsorted maps. */
