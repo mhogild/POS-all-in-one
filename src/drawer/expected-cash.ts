@@ -18,8 +18,8 @@
  * expected cash for an open session before a count) is the service's, which must not re-export this to a route.
  */
 import type { Db } from '../db/port';
-import { MINOR_TEXT_RE } from '../reports/strict-payload';
-import { DrawerError } from './service';
+import { DrawerError } from './errors';
+import { cashLegsProblem } from './payload-checks';
 import type { CashLegRef, MinorText, NrText, SignedMinorText } from './types';
 
 /** Payment types the drawer arithmetic knows. Anything else in range is refused (D-787 backstop). Kept in step with
@@ -79,16 +79,11 @@ SELECT p.payment_type AS payment_type
 
 const bad = (detail: string): DrawerError => new DrawerError('drawer-state-inconsistent', detail);
 
+/** Validates through U-D0's strict `cashLegsProblem` (UUID ids, canonical amount, no repeated `legEventId`), then sums. */
 function legSum(legs: readonly CashLegRef[], what: string): bigint {
-  const seen = new Set<string>();
-  let sum = 0n;
-  for (const l of legs) {
-    if (seen.has(l.legEventId)) throw bad(`${what} repeats leg ${l.legEventId}`);
-    seen.add(l.legEventId);
-    if (!MINOR_TEXT_RE.test(l.amountMinor)) throw bad(`${what} leg ${l.legEventId} has a non-canonical amountMinor`);
-    sum += BigInt(l.amountMinor);
-  }
-  return sum;
+  const problem = cashLegsProblem(legs, what);
+  if (problem !== null) throw bad(problem);
+  return legs.reduce((sum, l) => sum + BigInt(l.amountMinor), 0n);
 }
 
 /** C* = `carriedIn` ∩ `prevHeld` by `legEventId` (D-731). The leg's amount must agree in both snapshots. */

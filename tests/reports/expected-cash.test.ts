@@ -10,15 +10,14 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { cashPort, manualCardPort, PAYMENT_TYPE, toFinalisePayments, type TenderLeg } from '../../src/checkout/payment';
-import { recordCorrection } from '../../src/core/correction';
 import { finaliseSale } from '../../src/core/finalise';
 import { asPaymentType, asTransId, type MinorUnits } from '../../src/contract/types';
 import { computeExpectedCash, DRAWER_PAYMENT_TYPES, type ExpectedCashInput } from '../../src/drawer/expected-cash';
-import { DrawerError } from '../../src/drawer/service';
+import { DrawerError } from '../../src/drawer/errors';
 import type { CashLegRef } from '../../src/drawer/types';
 import { harness, type Harness } from '../checkout/checkout-fixture';
 import { aSale, closeAll, deps, eventId, ID } from '../core/finalise-fixture';
-import { aPartialRefund } from '../core/correction-fixture';
+import { aFullCancellation, aPartialRefund, correct } from '../core/correction-fixture';
 
 afterAll(closeAll);
 
@@ -98,7 +97,7 @@ describe('U-D5 expected cash (journal)', () => {
     await direct(3249n, [['cash', 3249n]]);                                          // 3200 CASH + 49 CASH_ROUNDING
     cardSale = await sellInService(['Hindbærsnitte', 'Danskvand'], 'card-manual');   // card 6000
     expect(await expectedMinor()).toBe(FLOAT + 4500n + 3200n);
-    await recordCorrection(h.db, deps(), aPartialRefund(original(sale1), nextId(),
+    await correct(h.db, aPartialRefund(original(sale1), nextId(),
       [{ lineId: await lineOf(sale1), inMinor: 1200n, exMinor: 960n }], { payments: cashRefund(1200n) }));
     await direct(2000n, [['cash', 2000n]], { training: true });
     await direct(1500n, [['cash', 1500n]], { void: true });
@@ -110,7 +109,7 @@ describe('U-D5 expected cash (journal)', () => {
   it('a mixed sale counts only its CASH leg; a card sale refunded in cash lowers expected', async () => {
     await direct(5000n, [['card', 3000n], ['cash', 2000n]]);
     expect(await expectedMinor()).toBe(108500n);
-    await recordCorrection(h.db, deps(), aPartialRefund(original(cardSale), nextId(),
+    await correct(h.db, aPartialRefund(original(cardSale), nextId(),
       [{ lineId: await lineOf(cardSale), inMinor: 1000n, exMinor: 800n }], { payments: cashRefund(1000n) }));
     expect(await expectedMinor()).toBe(107500n);
   });
@@ -118,11 +117,11 @@ describe('U-D5 expected cash (journal)', () => {
   it('refund shapes (D-653): plain CASH 3249 lowers expected by 3249; CASH 3200 + CASH_ROUNDING 49 by 3200', async () => {
     const s2 = await direct(3249n, [['cash', 3249n]]);
     const before = await expectedMinor();
-    await recordCorrection(h.db, deps(), (await import('../core/correction-fixture')).aFullCancellation(s2, nextId(), { payments: cashRefund(3249n) }));
+    await correct(h.db, aFullCancellation(s2, nextId(), { payments: cashRefund(3249n) }));
     expect(await expectedMinor() - before).toBe(-3249n);
     const s3 = await direct(3249n, [['cash', 3249n]]);
     const b2 = await expectedMinor();
-    await recordCorrection(h.db, deps(), (await import('../core/correction-fixture')).aFullCancellation(s3, nextId(), { payments: cashRefund(3200n, 49n) }));
+    await correct(h.db, aFullCancellation(s3, nextId(), { payments: cashRefund(3200n, 49n) }));
     expect(await expectedMinor() - b2).toBe(-3200n);
   });
 

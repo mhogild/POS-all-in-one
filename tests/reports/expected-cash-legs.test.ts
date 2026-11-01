@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { bankedSubset, cashOutsideSessionsMinor, expectedWithLegs } from '../../src/drawer/expected-cash';
-import { DrawerError } from '../../src/drawer/service';
+import { DrawerError } from '../../src/drawer/errors';
 import type { CashLegRef } from '../../src/drawer/types';
 
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;

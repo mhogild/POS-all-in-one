@@ -38,14 +38,14 @@ function denominationsProblem(v: unknown, f: string): Reason {
 const denominationsOrNull = (v: unknown, f: string): Reason => nullable(v, f, denominationsProblem);
 
 const LEG_KEYS = ['legEventId', 'saleEventId', 'amountMinor'] as const;
-function cashLegProblem(v: unknown, f: string): Reason {
+export function cashLegProblem(v: unknown, f: string): Reason {
   const { r, bad } = exactRecord(v, f, LEG_KEYS);
   if (r === undefined) return bad ?? `${f} is malformed`;
   return firstProblem(uuidText(r['legEventId'], `${f}.legEventId`), uuidText(r['saleEventId'], `${f}.saleEventId`),
     minorText(r['amountMinor'], `${f}.amountMinor`));
 }
 /** A leg appears at most once by `legEventId` (C* is a set over leg ids). */
-function cashLegsProblem(v: unknown, f: string): Reason {
+export function cashLegsProblem(v: unknown, f: string): Reason {
   const bad = arrayOf(v, f, cashLegProblem);
   if (bad !== null) return bad;
   const seen = new Set<string>();
