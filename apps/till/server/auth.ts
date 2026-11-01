@@ -53,12 +53,12 @@ export interface TillAuth {
   /** Active employees, first name + surname initial, ordered by display name. No role, no `empId`, no PIN flag (SA-5 (4)). */
   tiles(): Promise<StaffTileDto[]>;
   /** The tapped tile + the typed PIN. The caller has already checked the PIN's SHAPE (SA-2). */
-  signIn(employeeId: string, pin: string): Promise<SignInOutcome>;
+  startSession(employeeId: string, pin: string): Promise<SignInOutcome>;
   /** Bearer token -> the live operator (refreshing idle), or `undefined` (unknown, idle, other register: all one answer). */
   resolve(token: string): OperatorContext | undefined;
   session(operator: OperatorContext): Promise<SessionDto>;
   /** The lock button: ends the session (`locked`) and journals it. */
-  signOut(token: string): Promise<void>;
+  endSession(token: string): Promise<void>;
 }
 
 export interface TillAuthDeps {
@@ -85,7 +85,7 @@ export function createTillAuth(deps: TillAuthDeps): TillAuth {
         .map((e) => ({ employeeId: e.id, displayName: displayNameOf(e) }))
         .sort((a, b) => a.displayName.localeCompare(b.displayName, 'da') || (a.employeeId < b.employeeId ? -1 : 1));
     },
-    async signIn(employeeId, pin) {
+    async startSession(employeeId, pin) {
       const result = await signIn(db, sessions, { companyId, cashRegisterId, employeeId, pin, pepper });
       if (result.ok) return { kind: 'ok', token: result.token, session: await sessionOf(result.context) };
       if (result.reason === 'locked') return { kind: 'locked', lockedUntil: result.lockedUntil };
@@ -97,7 +97,7 @@ export function createTillAuth(deps: TillAuthDeps): TillAuth {
       return resolved.ok ? resolved.context : undefined;
     },
     session: sessionOf,
-    async signOut(token) {
+    async endSession(token) {
       await signOut(db, sessions, { token, cashRegisterId });
     },
   };

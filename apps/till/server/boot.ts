@@ -8,8 +8,8 @@
  *   -> an ephemeral dev key pair + certificate, in memory (`dev-key.ts`) -> its `signing_key` row
  *   -> `InMemoryPrivateKeyProvider` -> `createCheckoutService(…, { sessions }, ctx)`.
  *
- * U-A7b: there is NO dev operator any more. The D-438 `TEST-FIXTURE` employee, the per-boot random dev PIN and the arg-less
- * `DevOperatorService` adapter (D-691) are gone. Instead `dev-staff.ts` seeds one manager and two staff (synthetic, PINs
+ * U-A7b: there is NO dev operator any more. The D-438 single dev employee, the per-boot random dev PIN and the arg-less
+ * dev-operator adapter (D-691) are gone. Instead `dev-staff.ts` seeds one manager and two staff (synthetic, PINs
  * handed in by the caller: typed at the TTY by `main.ts`, fixed test PINs in `e2e-main.ts`), an in-memory dev pepper
  * (which refuses `NODE_ENV=production`) and an `OperatorSessionRegistry` back the REAL `signIn` behind
  * `POST /api/session/sign-in`. `TillInstance.checkout` is the raw operator-per-call service; the routes pass it the operator

@@ -134,11 +134,11 @@ function signInReply(outcome: SignInOutcome): SignInResponseDto {
 /** PLAN §3 U-K5b plus PLAN-AUTH-UNITS §4.2. `GET /` and `GET /assets/*` are the static site (`static.ts`). */
 export const ROUTES: readonly Route[] = Object.freeze([
   { method: 'GET', path: '/api/staff/tiles', auth: 'none', handler: async ({ auth }): Promise<StaffTilesDto> => ({ tiles: await auth.tiles() }) },
-  { method: 'POST', path: '/api/session/sign-in', auth: 'none', session: true, handler: async ({ auth, body }) => signInReply(await auth.signIn(...parseSignIn(body))) },
+  { method: 'POST', path: '/api/session/sign-in', auth: 'none', session: true, handler: async ({ auth, body }) => signInReply(await auth.startSession(...parseSignIn(body))) },
   { method: 'GET', path: '/api/session', auth: 'bearer', session: true, handler: async ({ auth, operator }): Promise<SessionDto> => auth.session(operator) },
   {
     method: 'POST', path: '/api/session/sign-out', auth: 'bearer', session: true,
-    handler: async ({ auth, token, body }): Promise<Record<string, never>> => (empty(body), await auth.signOut(token), {}),
+    handler: async ({ auth, token, body }): Promise<Record<string, never>> => (empty(body), await auth.endSession(token), {}),
   },
   { method: 'GET', path: '/api/view', auth: 'bearer', handler: async ({ checkout }): Promise<TillViewDto> => toViewDto(await checkout.view()) },
   { method: 'GET', path: '/api/order', auth: 'bearer', handler: async ({ checkout }): Promise<OrderDto> => toOrderDto(checkout.current()) },

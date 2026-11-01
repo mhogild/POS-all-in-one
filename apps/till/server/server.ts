@@ -198,6 +198,8 @@ async function handle(till: TillInstance, site: StaticSite, cache: IdempotencyCa
     operator = token === undefined ? undefined : till.auth.resolve(token);
     if (operator === undefined) return reply(req, res, fail(401, 'NOT_SIGNED_IN'));
   }
+  // A session route reads nothing from the URL, so a query string on one (e.g. one naming a register) is refused outright.
+  if (hit.route.session === true && raw.includes('?')) return reply(req, res, fail(400, 'BAD_REQUEST'));
   const run = (body: unknown): Promise<Reply> => {
     const base = { checkout: till.checkout, auth: till.auth, params: hit.params, body };
     const result = hit.route.auth === 'bearer'

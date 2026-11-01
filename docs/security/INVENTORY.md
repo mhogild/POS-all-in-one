@@ -18,11 +18,11 @@ Re-read against the code and the grants at every checkpoint; a drifted or missin
 
 | Identity | Where | Can do | Protections | Notes |
 |---|---|---|---|---|
-| Employee role `staff` | `employee.role` (`0009:44-45`) | sell under own name once sign-in is wired | PIN 4–6 digits, locks (D-471) | sign-in not exposed (D-499 h) |
+| Employee role `staff` | `employee.role` (`0009:44-45`) | sell under own name; signs in at the till through `POST /api/session/sign-in` (U-A7b, loopback dev server only) | PIN 4–6 digits, locks (D-471), per-register throttle (U-A2c) | `verifyEmployeePin` is reached only through `apps/till/server/auth.ts` (n1-guard file exception, D-867); the admin has its own (D-796) |
 | Employee role `manager` | same | `AuthorityAction`s incl. corrections, voids, `staff.manage` (AUTH-DESIGN §4.1) — **only once U-A4/U-A5 land**; today grants nothing | 6-digit PIN; self-approval allowed and flagged (D-474) | no "owner" role exists in item 5 |
-| Dev employee `TEST-FIXTURE` / "Test Medarbejder – dev" | `apps/till/server/boot.ts` (D-438, D-405) | attributed on every dev-till sale | in-memory, NODE_ENV allowlist | synthetic; never a person |
-| Well-known test PIN `830516` (manager "Leder – dev", catalogue admin) | `apps/catalogue-admin/e2e-main.ts` and `tests/catalogue/admin/*` only (D-686); the real `main.ts` reads the PIN from the TTY | signs in the admin's throwaway in-memory DB; protects nothing real | public in the repo; `e2e-main.ts` refuses unless `NODE_ENV=test`; no production entry imports it (source-scan test); the U-A7a dev boot does not use it | synthetic; never a person |
-| Operator session token | `src/staff/session.ts` (256-bit, SHA-256-keyed registry, 60 s idle, register-bound) | act as the signed-in operator | memory only; not exposed | — |
+| Dev people "Leder D." (manager, `DEV-MGR`), "Anna D." (`DEV-S1`), "Bo D." (`DEV-S2`) | `apps/till/server/dev-staff.ts`, seeded by `bootTill` (U-A7b, D-867; replace the D-438 `TEST-FIXTURE` employee) | sign in at the dev till and sell under their own name | in-memory; `NODE_ENV` exactly `development` or `test` (unset is refused); PINs typed at the TTY (`main.ts`) or fixed test PINs (`e2e-main.ts`) | synthetic; never a person |
+| Well-known test PINs: `830516` (manager "Leder – dev", catalogue admin) — and, since U-A7b, `830516` / `4827` / `7391` for the till's three dev people in `apps/till/server/e2e-main.ts` and `tests/checkout/till-server/helpers.ts` | `apps/catalogue-admin/e2e-main.ts` and `tests/catalogue/admin/*` only (D-686); the real `main.ts` reads the PIN from the TTY | signs in the admin's throwaway in-memory DB; protects nothing real | public in the repo; `e2e-main.ts` refuses unless `NODE_ENV=test`; no production entry imports it (source-scan test); the U-A7a dev boot does not use it | synthetic; never a person |
+| Operator session token | `src/staff/session.ts` (256-bit, SHA-256-keyed registry, 60 s idle, register-bound) | act as the signed-in operator | server: memory only, digest-keyed. Till: returned once by `POST /api/session/sign-in`, sent as `Authorization: Bearer` (never a cookie, query, body or log; the till server reads no `Cookie`); the page keeps it in memory (U-A7c). Loopback dev server only | a process on the same machine that can read the page's memory or sniff loopback could use it (D-168 local-process boundary) |
 | Authority grant / approval token | AUTH-DESIGN §4.2–4.2a | one action, 60 s, single use | **not on `main`** (U-A4) | — |
 | Server host OS user | AUTH-DESIGN §6.3 | bootstrap / recover a manager PIN (`src/staff/bootstrap.ts` + `host-create.ts`, not in the barrel; importers are the host CLI `cli.ts` and, since U-A6, the catalogue admin's dev boot `apps/catalogue-admin/boot.ts` only, D-796) | root of trust by design | journalled |
 
@@ -44,7 +44,7 @@ Re-read against the code and the grants at every checkpoint; a drifted or missin
 
 | Surface | Bind | Auth | Approved by | Widening is |
 |---|---|---|---|---|
-| Till server (`apps/till/server/server.ts:42`) | `127.0.0.1` literal; port via `TILL_PORT` (default 4318) | none; Host/Origin guard | D-421 (human) | new S-1 |
+| Till server (`apps/till/server/server.ts`) | `127.0.0.1` literal; port via `TILL_PORT` (default 4318) | Host/Origin guard; since U-A7b every `/api/*` route but tiles and sign-in needs `Authorization: Bearer` (PIN sign-in, `Retry-After` throttle) | D-421, D-229 (human) | new S-1 |
 | Catalogue admin (`apps/catalogue-admin/server.ts`) | `127.0.0.1` literal; `ADMIN_PORT` | none; Host/Origin guard | D-168 (human) | new S-1 |
 | Sync endpoint | does not exist | — | — | S-1 (transport) + B-saft-5 (trust) |
 | Export to authority | does not exist | — | — | S-4 |
