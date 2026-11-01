@@ -19,7 +19,7 @@ Detail: `.planning/retro/2026-11-01-item5-staff.md`. No decision id taken (none 
   caught absent controls (H-1) and the integrator's own overclaim; D-388 foreign-origin probes.
 - **Findings:** a never measured 4/4 `[RECURRING ≥2×]` → P2 · b memory rule `[RECURRING ≥2×]` → flock slot + P3
   (driver) · c gate scope 2× in one item (held, not graduated) → `vitest related` (driver) · d merge over red
-  `[RECURRING ≥2×]`, no change (logged §2) · e "Playwright cannot run" refuted: the libraries sit in session
+  `[RECURRING ≥2×]`, no change (logged §2) · e "Playwright cannot run": the browser launches with libraries from session scratch (`playwright test` never attempted); the libraries sit in session
   scratch; pessimistic environment default `[RECURRING ≥2×]` → P4 `skills/verify-changes/SKILL.md` · f PG17
   unproven `[RECURRING ≥2×]` → Waiting row + local PG option (driver) · g integrator hand fixes, all reviewed, no
   change · h limit cut-offs, handled · i merged with no review on record `[RECURRING ≥2×]` → P5
