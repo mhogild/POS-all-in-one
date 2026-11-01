@@ -85,7 +85,7 @@ const common = (o: { reg?: string; pz: number; from: string | null; through: str
   fromNrExclusive: o.from, throughNr: o.through, firstNr: o.through === null ? null : '1', lastNr: o.through, transDates: ['2026-11-01'],
   totals: [], tenders: [], vatRates: [], training: [], voided: [],
   vatReconciliation: [{ currency: 'DKK', diffExclMinor: '0', diffInclMinor: '0' }],
-  sellers: [], empPayments: [], artGroups: [{ artGroupId: null, currency: 'DKK', lineCount: 4, netInclMinor: '106500' }],
+  sellers: [], empPayments: [], artGroups: [{ artGroupId: null, currency: 'DKK', lineCount: 4, netInclMinor: '106500', quantity: '4', saleCount: 3 }],
   openingFloatMinor: '80000', drawerSessions: o.sessions, openCashBoxCount: 0,
   grandTotals: [{ currency: 'DKK', ...fig }], grandTotalCheck: [{ currency: 'DKK', ok: true, journal: fig, carried: fig }],
   zeroByAbsence: { receiptProformaCount: 0 as const, receiptProformaAmountMinor: '0' as const, discountCount: 0 as const, discountAmountMinor: '0' as const,
@@ -96,7 +96,7 @@ const common = (o: { reg?: string; pz: number; from: string | null; through: str
 interface Ids { open: string; xs: string[]; close: string; z: string | null }
 interface DayOpts {
   reg?: string; zNumber?: number | null; xNumbers?: number[]; openAt?: Date; closeAt?: Date; session?: number; seq?: number; pz?: number;
-  counted?: string; expected?: string; rawClose?: boolean;
+  counted?: string; expected?: string;
 }
 const at = (day: number, minute: number): Date => new Date(BASE + day * 86_400_000 + minute * 60_000);
 const ctx = (reg: string, eventId: string, occurredAt: Date): DayEndEventContext => ({
@@ -123,13 +123,7 @@ async function day(d: number, o: DayOpts = {}): Promise<Ids> {
   }
   ids.close = nextId();
   const closePayload = closed({ session, reg, counted, expected, xs: ids.xs });
-  if (o.rawClose === true) { // forward-compat rows main's strict check refuses (D-879 lands with U-D5b): straight to `append`, no trigger touched
-    await db.transaction(async (tx) => { await append(tx, { eventId: ids.close as EventId, companyId: ID.company, locationId: ID.location, cashRegisterId: reg,
-      employeeId: ID.emp, eventType: 'drawer.closed', occurredAt: o.closeAt ?? at(d, 30), payload: closePayload, schemaVersion: 1,
-      saftEventType: 'drawer.closed', saftPredefinedBasicId: null }); });
-  } else {
-    await db.transaction((tx) => appendDrawerClosed(tx, ctx(reg, ids.close, o.closeAt ?? at(d, 30)), closePayload));
-  }
+  await db.transaction((tx) => appendDrawerClosed(tx, ctx(reg, ids.close, o.closeAt ?? at(d, 30)), closePayload));
   if (o.zNumber !== null) {
     const zn = o.zNumber ?? d;
     ids.z = nextId();
@@ -458,15 +452,21 @@ describe('S-R2 beyond R-2: helper detection and arithmetic', () => {
     expect(await tableCount(db, 'journal_event')).toBe(before);
   });
 
-  it('a drawer.closed row carrying a negative expectedMinor (legal under D-879) replays byte-identical', async () => {
-    // Written through `append` (no strict check, no trigger touched): valid or not on main today, replay carries payloads verbatim.
-    await day(1, { counted: '0', expected: '-2500', rawClose: true, zNumber: null });
-    const closeRow = (await load(db)).find((r) => r.type === 'drawer.closed') as DayRow;
+  it('a drawer.closed with a negative expectedMinor (legal since D-879) goes through the real appender and replays byte-identical; derivation keeps signed arithmetic', async () => {
+    await day(1, { counted: '0', expected: '-2500', zNumber: null });
+    const rows = await load(db);
+    const closeRow = rows.find((r) => r.type === 'drawer.closed') as DayRow;
+    expect(drawerClosedV1Problem(closeRow.payload)).toBeNull();
     expect((closeRow.payload as DrawerClosedV1).varianceMinor).toBe('2500');
+    const d = derive(rows);
+    expect(d.findings).toEqual([]);
+    expect(d.sessions[0]).toMatchObject({ expectedMinor: -2500n, countedMinor: 0n, varianceMinor: 2500n });
+    expect(d.state.open).toBe(false);
     const target = await storeLike(db);
     await replayCompany(db, target, ID.company);
     expect(await dump(target)).toEqual(await dump(db));
-    expect(BigInt('0') - BigInt('-2500')).toBe(2500n);   // the signed arithmetic the row encodes
+    expect(derive(await load(target))).toEqual(d);
+    expect(await isDrawerSessionOpen(db, registerQ)).toBe(false);
   });
 
   it.runIf(ON_PG)('[PG, PG17-UNPROVEN, never run] replay app->app under pos_app appends nothing and keeps uuid event_id ordering = text ordering of the fixtures', async () => {
