@@ -63,6 +63,7 @@ const CHECKOUT_STATUS: Readonly<Partial<Record<CheckoutErrorCode, number>>> = {
   UNKNOWN_ORDER_LINE: 404,
   EMPTY_ORDER: 409, ORDER_LOCKED: 409, ORDER_NOT_FINALISED: 409,
   TENANT_MISMATCH: 409, RECEIPT_MISSING: 409, FINALISE_REFUSED: 409,
+  NOT_SIGNED_IN: 401,
 };
 
 interface Reply { readonly status: number; readonly body: unknown; readonly headers?: Readonly<Record<string, string>> }

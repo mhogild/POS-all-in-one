@@ -91,6 +91,7 @@ describe('U-4d · the correction path keeps the frozen order', () => {
       aPartialRefund(sale, eventId('b1'), [
         { lineId: 'L-BUN', inMinor: 7_500n, exMinor: 6_000n },
       ]),
+      db, // the grant is minted outside the recorder (U-A4a); only the write is logged
     );
 
     const allocate = indexOfMatch(log, ALLOCATE);
@@ -129,6 +130,15 @@ describe('U-4d · the correction path keeps the frozen order', () => {
     expect(employee).toBeGreaterThanOrEqual(0);
     expect(precheck).toBeLessThan(employee);
     expect(employee).toBeLessThan(allocate);
+
+    // U-A4a step A-1: the approver re-read and the approval append come after the policy reads and
+    // are the FIRST write — before the correction's own event (5a).
+    const approverRead = indexOfMatch(log, /FROM employee WHERE id = \$1 AND company_id = \$2 FOR SHARE/i);
+    const inserts = log.filter((sql) => ANY_INSERT.test(sql));
+    expect(approverRead).toBeGreaterThan(priors);
+    expect(approverRead).toBeLessThan(firstInsert);
+    expect(inserts.slice(0, 2).every((sql) => /^INSERT INTO journal_event /i.test(sql))).toBe(true);
+    expect(log.filter((sql) => /FOR SHARE/i.test(sql))).toHaveLength(1);
   });
 
   it('a-refused-correction-issues-no-insert-at-all', async () => {
@@ -142,7 +152,7 @@ describe('U-4d · the correction path keeps the frozen order', () => {
 
     // A full cancellation after a prior correction — refused inside the transaction, after allocate.
     const log: string[] = [];
-    await expect(correct(recordingDriver(db, log), aFullCancellation(sale, eventId('b3')))).rejects.toThrow(
+    await expect(correct(recordingDriver(db, log), aFullCancellation(sale, eventId('b3')), db)).rejects.toThrow(
       /full-cancellation-after-prior-correction/,
     );
 
@@ -156,7 +166,7 @@ describe('U-4d · the correction path keeps the frozen order', () => {
     const sale = await sell(db, aTwoLineSale({ eventId: eventId('a3') }));
 
     const log: string[] = [];
-    await correct(recordingDriver(db, log), aFullCancellation(sale, eventId('b4')));
+    await correct(recordingDriver(db, log), aFullCancellation(sale, eventId('b4')), db);
 
     const last = (pattern: RegExp): number =>
       log.reduce((found, sql, index) => (pattern.test(sql) ? index : found), -1);
