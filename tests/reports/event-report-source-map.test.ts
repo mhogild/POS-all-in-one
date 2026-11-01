@@ -188,10 +188,15 @@ const contractTable = ((): Map<string, string> => {
   }
   return rows;
 })();
-/** What a row's cells must name: the payload fields, the gap, or the master-data / event source. */
+/** Rows whose payload field is shared by a Num and an Amnt element: the cell must also say which figure it is. */
+const NUM_AMNT: Readonly<Record<string, string>> = {
+  reportVoidTransNum: '(count)', reportVoidTransAmnt: 'net incl. VAT', reportTrainingNum: '(count)', reportTrainingAmnt: 'net incl. VAT',
+};
+/** What a row's cells must name: the payload fields and any gap, or the master-data / event source. */
 const tableTokens = (r: Row): readonly string[] => {
   switch (r.src.kind) {
-    case 'payload': case 'zeroByAbsence': return r.src.fields;
+    case 'payload': return [...r.src.fields, ...(r.src.gap?.split(', ') ?? []), ...(NUM_AMNT[r.el] === undefined ? [] : [NUM_AMNT[r.el] as string])];
+    case 'zeroByAbsence': return r.src.fields;
     case 'gap': return [r.src.gap];
     case 'master': return ['company master data'];
     case 'event': return r.el === 'reportType' ? ['report.z_generated', 'report.x_generated'] : ['occurred_at', 'Europe/Copenhagen'];
@@ -290,6 +295,7 @@ describe('AC-Z.45 — pointers, not codes', () => {
 describe('AC-Z.45 — docs/CONTRACT.md holds the same map, one table row per mandatory element', () => {
   it('the table lists exactly the 35 mandatory elements, each once (none missing, none invented)', () => {
     expect(contractTable.size).toBe(35);
+    expect([...contractTable.keys()]).toEqual(mandatoryChildren); // XSD order, as the CONTRACT says
     expect(diffRows(mandatoryChildren, [...contractTable.keys()].map((el) => ({ el })))).toEqual({ missing: [], extra: [], duplicate: [] });
   });
   for (const r of SOURCE_MAP) {

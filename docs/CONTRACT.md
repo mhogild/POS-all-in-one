@@ -636,7 +636,8 @@ released). Still no route, IPC, UI or CLI writes these events.
 
 **Changed in 1.28.0** (item 7, AC-Z.45 — docs only; integrator, docs-10, per D-847's note; version assigned at integration,
 LANES R-2). No code, schema, payload or behaviour change. §7.17's "Source of each SAF-T `eventReport` element" paragraph
-(released in 1.25.0) becomes a table with one row per XSD-mandatory element (35): the 25 sources it named, unchanged, plus
+(released in 1.25.0) becomes a table with one row per XSD-mandatory element (35): the 25 sources it named, unchanged in meaning but spelled out to
+field level with SPEC §8's gap notes (G-Z5, G-Z7, residue R-C), plus
 `reportType` (the event type), `companyIdent` and `companyName` (company master data), `reportDate` and `reportTime` (the
 event's `occurred_at`, Europe/Copenhagen), `reportReceiptCopyNum`/`reportReceiptCopyAmnt` (gap G-Z4), `reportCorrLines`
 (G-Z1), `reportPriceInquiries` (G-Z2) and `reportOtherCorrs` (G-Z3) — the rows `tests/reports/event-report-source-map.test.ts`
