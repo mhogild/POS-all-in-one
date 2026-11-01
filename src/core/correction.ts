@@ -87,6 +87,7 @@ import type {
   TransId,
 } from '../contract/types';
 import type { Db, DbDriver } from '../db/port';
+import type { AuthorityGrant } from './authority';
 import { readTransactionById, readTransactionLines } from '../journal/repository';
 import {
   acceptRecordedLine,
@@ -211,6 +212,11 @@ export interface RecordCorrectionInput {
   readonly transAmntExMinor?: MinorUnits;
   /** The refund tenders. FREE in kind (§7 R-11), exact in total (§7 R-8). */
   readonly payments: readonly FinalisePaymentInput[];
+  /**
+   * **Required (U-A4a, AUTH-DESIGN §4.3, D-473).** A manager's grant for `correction.<correctionKind>`,
+   * bound to `{ correctsTransactionId }`, this `eventId`, company, register and `employeeId`.
+   */
+  readonly authority?: AuthorityGrant;
 }
 
 // ---------------------------------------------------------------------------
@@ -838,6 +844,15 @@ export async function recordCorrection(
   input: RecordCorrectionInput,
 ): Promise<FinalisationResult> {
   const plan = acceptCorrection(input);
+  // U-A4a: repeated here only for a clearer error; `recordTransaction` refuses the same before a connection.
+  if (input.authority === undefined) {
+    throw new CorrectionError(
+      'authority-required',
+      'authority',
+      "a correction needs a manager's AuthorityGrant (AUTH-DESIGN §4.3). Exposing a " +
+        'correction through any route needs its own S-1 approval (U-A7d).',
+    );
+  }
   const kind: TransactionKind = issueKind({
     transType:
       plan.kind === 'full_cancellation' ? TRANS_TYPE.fullCancellation : TRANS_TYPE.partialRefund,
@@ -869,6 +884,7 @@ export async function recordCorrection(
       voidTransaction: input.voidTransaction,
       startedAt: input.startedAt,
       payments: input.payments,
+      authority: input.authority,
       // Absent keys, not `undefined` values: `accept` refuses a stated header on a full
       // cancellation, and `exactOptionalPropertyTypes` would make an explicit `undefined` a
       // different thing from an absent key.

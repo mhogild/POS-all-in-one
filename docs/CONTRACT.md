@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.23.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.26.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -510,6 +510,118 @@ pre-finalisation events carry `journal_event.employee_id` "NULL until lane staff
 because the till boot passed `null`. Since 1.18.0 (S-U2), `finaliseSale` refuses a missing employee, so a till that
 finalises sets one; the dev boot seeds a synthetic employee for this (D-438; its supersession of D-427 (3) is recorded in D-662). NULL is
 still admitted by `TillContext` and is still gap F-7. The §7.15 sentence is corrected in place and cites this note.
+
+**Changed in 1.24.0** (item 5, staff & authority, build units U-A4a + U-A5b — authority grant and `staff.manage` lifecycle; version
+assigned at integration, LANES R-2; decisions D-473…D-478, D-516, D-524…D-532, D-660, D-736…D-740). **No migration** (`0011` stays the latest).
+The lane drafted these two blocks unnumbered; they are placed here and the shipped text above and in §7 is left as released
+(D-661, merge-queue row 35's precedent). This section supersedes, by name:
+- **§ U-A2b (1.17.0)**, "`clearLock` (internal, not in the barrel, ungated until U-A5) appends `{ change: 'unlocked', … }`": `clearLock`,
+  `clearLockAt` and `ClearLockInput` are **removed in 1.24.0**; the manager's lock clear is the grant-gated `clearEmployeeLock` (below).
+  Also in `pin-attempts.ts`: every attempt takes the **employee row first** (`FOR NO KEY UPDATE`), then the credential row `FOR UPDATE`,
+  one lock order across `verifyEmployeePin` and `manage.ts` (D-531). PG17-unproven (D-224).
+- **§ U-A3 (1.21.0)**, "No route, IPC, UI or CLI: `signIn` stays unexposed until the §2.2 throttle lands (D-499 h)" (already replaced
+  in 1.23.0): `signIn`, `verifyEmployeePin`, `authoriseAction` and `resolveOperator` may be exposed **only through a reviewed route unit
+  meeting PLAN-AUTH-UNITS §5** (D-499 (h) retired, D-582; D-499 (a)–(g) stand). Correction and void routes additionally need their own
+  S-1 exposure approval (AUTH-DESIGN §7, U-A7d).
+- **§7.8**, the in-transaction pipeline sentence ("… the **attributed employee** check … → **allocate** → the chain segment …"): see
+  **A-1 placement** below.
+- **§7.14**, the warning "No authority check on who may issue a refund … (D-107)": see **Corrections need a grant** below.
+
+**A-1 placement (§7.8, U-A4a).** Inside the one transaction the order is now: the idempotency pre-check → the company and register
+lookup → the attributed employee check → **allocate** → (a correction: the F-4 re-read and `resolveBody`) → **A-1** (only when a
+grant is carried: not expired on `deps.now()`, approver re-read `FOR SHARE` and still an active manager, append `authority.approved`
+with `event_id = grantId`) → the chain segment and its tip → format → sign → render → append the event → the journal row → lines and
+tenders → `rendered_receipt` → project. A plain `SALE` issues no A-1 statement.
+
+**Corrections need a grant (§7.14, U-A4a, AUTH-DESIGN §4.3).** `recordCorrection` refuses without an `AuthorityGrant`
+(`authority-required`), and the grant must be genuine, bound to this event, company, register, original and requester, unexpired,
+from a still-active manager and unspent (step A-1). Exposing a correction or void through any route, IPC, UI or CLI needs its own
+S-1 exposure approval (AUTH-DESIGN §7, U-A7d); exposing one without it is an ESCALATION S-1 stop. U-A4a + U-A5b close the D-107
+tripwire **in code**; **D-107 stays in force as a merge-queue tripwire until U-A4b** (the service layer and approval-token registry)
+is on `main`.
+
+**U-A4a** (no schema change; `src/core/authority.ts`, `src/staff/authority.ts`, `src/core/finalise.ts`,
+AUTH-DESIGN §4, D-473, D-474, D-477, D-478). The first writer of `authority.approved`, and the end of the D-107
+tripwire. `authoriseAction(db, { pepper, sessions }, { companyId, cashRegisterId, approverEmployeeId, pin, action,
+forEventId, requestedBy, bind })` checks `requestedBy` with `attributionFrom` (before any PIN attempt), the PIN with
+`verifyEmployeePin`, then the approver is active with role `manager`; it returns `{ ok: true, grant }` or
+`rejected` / `locked` / `not-a-manager` / `throttled` (`retryAfterMs`; U-A2c, D-660; no grant is minted and nothing is written). The `AuthorityGrant` is frozen and branded in a `src/core` registry whose
+one-shot issuer `src/staff/authority.ts` claims (`src/core` imports nothing from `src/staff`): `grantId` (UUID v7),
+`companyId`, `cashRegisterId`, `action` (closed: `correction.full_cancellation` · `correction.partial_refund` ·
+`sale.void` · `sale.discount` (reserved) · `staff.manage`), `forEventId`, `bind`, `approverEmployeeId`,
+`requestedByEmployeeId`, `selfApproved`, `issuedAt`, `expiresAt` (= issuedAt + 60 s, server clock). `FinaliseSaleInput`
+and `RecordCorrectionInput` gain `authority?`. **Required** for every non-`SALE` kind (refused at `recordTransaction`'s
+entry, before a connection) and for a `SALE` with `voidTransaction: true`; **refused** on a plain `SALE`. Refusal codes:
+`authority-required`, `authority-grant-not-issued`, `authority-mismatch` (`field` = `authority.<action|companyId|
+cashRegisterId|forEventId|bind|requestedByEmployeeId>`; bind is `{ correctsTransactionId }` for a correction, `{}` for a
+void), `authority-grant-expired`, `authority-approver-revoked`, `authority-grant-already-used`. A grant dated more than 5 s after the server clock is refused `authority-grant-not-issued` (D-736). Expiry is checked at A-1,
+after I-4, so a retry replays without spending or refusing. Approval event: `employee_id` = approver, `occurred_at` =
+`issuedAt`, payload v1 `{ action, forEventId, requestedByEmployeeId, selfApproved, bind }`, `saft_event_type`
+`'authority.approved'`, `saft_predefined_basic_id` NULL. It rolls back with a refused write. No PIN in any result,
+error or event. Not here (U-A4b): the service layer, the approval-token registry, `findRecordedTransaction`.
+
+**U-A5b** (no schema change; no migration; merges **together with U-A4a**,
+D-478; `src/staff/manage.ts`, `src/staff/cli.ts`, `src/staff/cli-main.ts`, AUTH-DESIGN §4.1, §6, D-516, D-524…D-532). Together with U-A4a it closes the D-107 tripwire **in code**; it opens no route, IPC, UI or CLI to
+`recordCorrection`, `authoriseAction`, `signIn` or `verifyEmployeePin`.
+- **`updateEmployee`** no longer changes a role: a patch carrying `role` is refused `StaffError` `authority-required` (field `role`) before
+  any read or write; `UpdateEmployeeInput` loses `role`. `StaffErrorCode` gains `authority-required` (additive). Names stay ungated.
+- **`deactivateEmployee`** moves to `manage.ts` and changes signature: `deactivateEmployee(db, { sessions }, { companyId, employeeId, eventId,
+  authority })`. **`changeEmployeeRole`**, **`startPinReset`**, **`clearEmployeeLock`**, **`setOwnPin`**, **`changeOwnPin`** are new
+  (barrel). The ungated `clearLock` of U-A2b is **removed**. Errors are `StaffManageError` (codes: `invalid-input`, `authority-required`,
+  `authority-grant-not-issued`, `authority-mismatch` (`field` = `authority.<action|companyId|forEventId|bind>`), `authority-grant-expired`,
+  `authority-approver-revoked`, `authority-grant-already-used`, `unknown-employee`, `employee-deactivated`, `role-unchanged`,
+  `last-manager`, `self-clear`, `no-pending-setup`, `setup-window-closed`, `journal-not-written`).
+- **The `staff.manage` grant** (action `staff.manage`; `forEventId` = the `staff.account_changed` event id the caller mints; `bind` exactly
+  `{ change, subjectEmployeeId }` plus `newRole` for `role_changed`; `change` ∈ `role_changed` · `deactivated` · `pin_reset_started` · `unlocked`)
+  is spent **in the same transaction as the change**: managers locked `FOR UPDATE` in id order → not expired on the server clock → approver
+  re-read, still an active manager → `authority.approved` appended with `event_id = grantId` (a second spend: `authority-grant-already-used`) →
+  the change → `staff.account_changed` (`event_id` = `forEventId`, `employee_id` = the approving manager, payload per §5; a promotion adds a
+  second `pin_reset_started`). A refusal rolls back the approval too. `clearEmployeeLock` with nothing to clear writes nothing and does not
+  spend the grant.
+- **`createEmployee`** refuses `role: 'manager'` (`StaffError` `authority-required`, field `role`; D-530); the host CLI creates a manager through the
+  non-barrel `createManagerOnHost`. Creating a `staff` employee stays ungated (D-737: no route may expose it before it is grant-gated).
+- **Future-dated and mis-wired (D-736, D-738).** A `staff.manage` grant dated more than 5 s ahead of the server clock is refused
+  `authority-grant-not-issued`. `deactivateEmployee` / `changeEmployeeRole` refuse a `deps.sessions` that is not a real registry (`invalid-input`)
+  before anything commits.
+- **Sessions (D-516).** Every deactivation and every role change calls `endSessionsForEmployee` after its commit (`deactivated` /
+  `role_changed`). `last-manager`: demoting or deactivating an active manager needs another active manager with a usable PIN.
+  Promotion drops any verifier and opens the 10-minute window; deactivation drops the verifier. Reactivation is not built (deactivation is one-way).
+- **PIN self-set / own change.** `setOwnPin` needs an open window (`no-pending-setup` / `setup-window-closed`); `changeOwnPin` needs a live
+  `OperatorContext` and the current PIN through `verifyEmployeePin` (counters apply). Neither is exposed to any route.
+  `ChangeOwnPinResult` = `SetPinResult` | `{ ok: false, refusal: 'wrong_current_pin' }` | `{ ok: false, refusal: 'locked', lockedUntil }` |
+  `{ ok: false, refusal: 'throttled', retryAfterMs }` (a register throttle is not reported as a wrong PIN).
+- **Host CLI** (`npm run staff:bootstrap` → `src/staff/cli-main.ts`): TTY only, `DATABASE_URL` must name this machine, PIN read twice with no echo,
+  never in argv/stdout/errors; the pepper comes from the host's configured source, and **none is configured** (S-2 open), so the command
+  stops with `pepper-source-not-configured`. Not exported from the barrel; `src/staff/cli.ts` is the only importer of `src/staff/bootstrap`.
+
+**Changed in 1.25.0** (item 7, day-end, build unit U-D0 — the day-end contract stub; version and section number assigned at
+integration, LANES R-2; decisions D-775…D-779, D-793, D-794). **No migration, no schema change, no released section edited.** Adds
+**§7.17** (payload v1 of `drawer.opened`, `drawer.closed`, `report.x_generated`, `report.z_generated`, host options, stated limits)
+and the U-D0 code it describes: types and constants (`src/drawer/types.ts`, `src/reports/period-types.ts`), strict payload checks
+(`src/drawer/payload-checks.ts`, `src/reports/period-payload-checks.ts`, `src/reports/strict-payload.ts`), Danish message strings
+(`src/drawer/messages.ts`) and signatures that throw or reject (`src/drawer/service.ts`, `src/drawer/open-orders-interim.ts`, `src/reports/day-end.ts`). Nothing writes
+these events yet: `drawer.opened` / `drawer.closed` are **not** in `EVENT_TYPES` or the `journal_event` CHECK until U-D1 (its
+migration takes the next free number at integration). No route, IPC, UI or CLI.
+
+**Changed in 1.26.0** (item 5, staff & authority, build unit U-A7a — checkout takes the signed-in operator; version assigned
+at integration, LANES R-2; decisions D-690…D-694). **No migration.**
+**U-A7a — checkout takes the signed-in operator.** `TillContext` no longer carries `employeeId`/`empId`, and
+`CheckoutDeps` gains `sessions: OperatorSessionRegistry`. Every `CheckoutService` method that changes or authorises the
+order — `addLine`, `updateLine`, `removeLine`, `clear`, `finalise`, `next` — takes an `OperatorContext` (U-A3) as its last
+argument, and attribution comes only from `attributionFrom`: the journal event's `employee_id`, the sale header's
+`emp_id` and every `transaction_payment.emp_id` are the operator of **that** call (mid-sale switch: `sale.started` carries
+the first operator, the sale the finalising one). `CheckoutErrorCode` gains `NOT_SIGNED_IN`: an ended, idle, foreign or
+look-alike context — or, under the D-516 F-1 fallback (temporary, D-690), a deactivated employee — is refused before
+anything is written and before the tender, and nothing is journalled.
+`FINALISE_REFUSED`'s "no attributed employee" branch is deleted (unreachable). `view`, `current` and `receipt` take no
+operator. D-405's process-config `empId` is retired. No route, IPC or UI exposes the service differently:
+`recordCorrection` stays uncalled (D-107).
+The F-1 fallback ships alongside U-A5b's session ending (1.24.0), which landed first: a deactivation through `manage.ts`
+revokes the employee's sessions after its commit, so `attributionFrom` already refuses; the fallback still covers the moment
+between that commit and the revocation, a deactivation whose `sessions` registry is not the till's (another process), and a
+deactivation written outside `manage.ts`. Kept at integration, not refactored; whether to remove it (D-690) is U-A7b's call.
+`apps/till/server/boot.ts` imports `signIn` and `resolveOperator` for the in-memory dev boot under a reviewed, file-specific
+exception in `tests/staff/n1-guard.test.ts` (rule 1); U-A7b deletes that adapter and the exception with it (D-691).
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
@@ -1837,6 +1949,84 @@ Version 2 is §7.7's version 1 **plus exactly two OPTIONAL keys on each line**, 
 - **Not signed.** Neither key is one of the eleven signed fields (§6), so v2 changes no signature.
 - ⚠️ `ppu`'s inclusive reading is a **format choice** with medium-low confidence (D-414): v1.5.3 p.93 says
   only "Price per unit." Re-check if the advisor or the authority reads it as exclusive.
+
+
+### 7.17 Day-end events: `drawer.opened`, `drawer.closed`, X and Z period reports — payload v1 (added in 1.25.0; item 7, U-D0)
+
+> **Added in 1.25.0** (numbered at integration, R-2; it changes **no released section**). The two new event-type names
+> are **not** in `EVENT_TYPES` and not in the `journal_event` CHECK: that is U-D1 with migration `0012` (an integrator may
+> renumber it). Source of truth until then: PLAN
+> `.planning/day-end-reporting/PLAN.md` §2.2 (P-1…P-12) over SPEC `01332a9` (the amended one; it supersedes `f47919b`). Types: `src/drawer/types.ts`,
+> `src/reports/period-types.ts`; strict checks: `src/drawer/payload-checks.ts`, `src/reports/period-payload-checks.ts`.
+
+Every row: `schemaVersion` 1, `saft_event_type` = the event type verbatim, `saft_predefined_basic_id` NULL (lane saft
+chooses the pointer; item 7 writes no SAF-T `1xxxx` value), one event per transaction, written under the company counter
+row lock (D-650). Money is canonical base-10 **text** of minor units; `nr` is text compared only through U-D2's helpers.
+Every payload is checked by a strict assert before `append`: an unknown key, a missing key, or a number where text is
+required is refused. `employee_id` on the row is the operator (AUTH-DESIGN §3); it is never a payload field.
+
+**`drawer.opened` v1**
+
+| Key | Type | Meaning |
+|---|---|---|
+| `schemaVersion` | `1` | |
+| `sessionId` | UUID | the session |
+| `sessionSeq` | int >= 1 | per register, assigned under the lock; replay orders by it, never by `occurred_at` (D-659, P-2) |
+| `periodZNumber` | int >= 1 | the last `zNumber` + 1 at the open (D-659, P-2) |
+| `cashRegisterId` | text | the till's own register (D-749) |
+| `floatMinor` | minor text | opening float |
+| `denominations` | `{denominationMinor, count}[]` or `null` | optional breakdown; DKK set only |
+| `openedAfterNr` | `nr` text or `null` | the register's highest `nr` under the lock |
+| `carriedInCashLegs` | `{legEventId, saleEventId, amountMinor}[]` | cash legs of orders still open at the open; `[]` under item 4 / V1 |
+| `standardFloatMinor` | minor text or `null` | host option as read at the open; `null` = not configured (D-658, D-720) |
+| `floatDeviationMinor` | signed text or `null` | `floatMinor` - `standardFloatMinor`; `null` exactly when the standard is `null` |
+
+**`drawer.closed` v1**
+
+| Key | Type | Meaning |
+|---|---|---|
+| `schemaVersion`, `sessionId`, `cashRegisterId`, `floatMinor` | | `floatMinor` equals the open's |
+| `countedMinor`, `expectedMinor` | minor text | the confirmed count and the expected figure recomputed at the confirm |
+| `varianceMinor` | signed text | `countedMinor` - `expectedMinor` |
+| `denominations` | array or `null` | the confirmed count's breakdown |
+| `reasonCode` | closed list or `null` | `COUNT_ERROR`, `CHANGE_GIVEN`, `TENDER_MISKEYED`, `PETTY_CASH`, `OTHER`, `UNKNOWN`; `null` exactly when the variance is 0 |
+| `closedThroughNr` | `nr` text or `null` | taken at the confirm |
+| `countAttempts` | `CountAttemptV1[]`, **length >= 1, no upper bound** | submission order; the last is the confirmed one; more than 20 is lawful via the `count-stale` exit (D-748, P-1) |
+| `heldCashLegs` | `{legEventId, saleEventId, amountMinor}[]` | cash legs of orders still open at the confirm; `[]` under item 4 / V1 |
+| `xReportsInSession` | UUID[] | `report.x_generated` events whose `drawerSessionId` is this session, by `xNumber` (D-719, P-2) |
+
+`CountAttemptV1` = `{ countedMinor, denominations | null, expectedMinor, varianceMinor, throughNr | null, submittedBy }`
+(`submittedBy` = the `employee_id` of the submitting operator, D-750, P-11). `varianceMinor` always equals counted -
+expected, in each attempt and in the close.
+
+**`report.x_generated` / `report.z_generated` v1** (event types already admitted): the keys of `ReportPayloadCommonV1` in
+`src/reports/period-types.ts`, plus `zNumber` (Z, equal to `periodZNumber`) or `xNumber` and `drawerSessionId` (X; the
+session open at the X, or `null`; P-2). `provisional` is `true` and `contentVersion` 1. **An X carries no `expectedMinor`
+and no count figure for an open session** (TM-F8, D-707): in `drawerSessions[]` a session with `closeEventId` `null` has
+`countedMinor`, `expectedMinor`, `varianceMinor` all `null` and `xReportsInSession` `[]`; only a confirmed close's figures
+appear (P-12). `drawerSessions[]` holds each session whose `drawer.opened.periodZNumber` equals the report's
+`periodZNumber` (P-2). `GET /api/drawer`, if it is ever built, returns `{ open }` alone (D-755): no float, opener or sequence.
+
+**Source of each SAF-T `eventReport` element** (SPEC §8, updated for P-1/P-2; gaps G-Z1…G-Z10 stay as the SPEC names them):
+`reportID` = Z: `zNumber`; X: `periodZNumber`-`xNumber` (format is item 16's). `registerID` = `cashRegisterId`.
+`reportTotalCashSales` = `totals[].sales.inclMinor`. `reportArtGroups` = `artGroups[]`; `reportPayments` = `tenders[]`;
+`reportEmpPayments` = `empPayments[]`; `reportCashSalesVat` = `vatRates[]`. `reportOpeningChangeFloat` = `openingFloatMinor`
+(the lowest `sessionSeq` in the period; `null` = gap G-Z8). `reportOpenCashBoxNum` = `openCashBoxCount` (session opens,
+G-Z6). `reportReceiptNum` = `totals[].sales.count`. `reportReturnNum/Amnt` = `totals[].returns`.
+`reportVoidTransNum/Amnt` = `voided[]`. `reportTrainingNum/Amnt` = `training[]`. `reportGrandTotal*` = `grandTotals[]`
+(checked by `grandTotalCheck[]`). `reportReceiptProforma*`, `reportDiscount*`, `reportReceiptDelivery*` = `zeroByAbsence`.
+Counted cash and the variance have no `eventReport` element (G-Z9): they live in `drawer.closed`.
+
+**Host options (machine-only, AC-Z.54, D-709, D-722).** `requireDrawerSession` (on the checkout service's deps, U-D8) and
+`standardFloatMinor` (on the **drawer** service's deps, P-7) are set by `apps/till/server/boot.ts` side by side. No route,
+IPC, UI or CLI reads or writes either. `companyId` and `cashRegisterId` on `DrawerDeps` and `ReportServiceDeps` are the
+till's **own** register; a write method attributes against it, never against the operator's register (D-749).
+
+**Limits stated (D-653, P-4, P-5).** (1) A cash refund written as `CASH` alone can leave a structural variance of 49 øre
+or less; refund rounding is a candidate S-5 for the advisor, and item 7 builds nothing for it. (2) On the shipped till the
+database is in-memory (D-421): Z numbering, grand totals, "since the previous Z" and carried-in legs hold **within one process
+lifetime** and are proven by in-process tests only. No artefact may say "since installation". (3) The Z stays
+`provisional: true`; nothing here is statutory, and "DB-protected" is not claimed.
 
 
 ---

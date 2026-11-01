@@ -13,7 +13,7 @@ import { receiptSourceFromPayload } from '../../src/core/receipt-source';
 import { receiptDigest, receiptText, render, RENDERER_VERSION } from '../../src/receipt/render';
 import { readRenderedReceipt, verifyStoredReceipt } from '../../src/receipt/store';
 import { closeAll, CVR, ID, LEG, SELLER_NAME } from '../core/finalise-fixture';
-import { CTX, harness, type Harness } from './checkout-fixture';
+import { CTX, harness, OPERATOR_EMP_ID, type Harness } from './checkout-fixture';
 
 let h: Harness;
 
@@ -43,7 +43,7 @@ describe(`U-K3b · receipt [${LEG}]`, () => {
     expect(text).toMatch(/MOMS\nMoms 25%\n {2}Grundlag\s+116,80\n {2}Moms\s+29,20/); // R-05
     expect(text).toMatch(/BETALING\nKontant \(CASH\)\s+146,00/);          // the tender (renderer prints label + pointer)
     expect(text).not.toContain('TRÆNING');
-    expect(rows).toContain(`Ekspedient  ${CTX.empId}`);                       // D-405: a fixture, never a person
+    expect(rows).toContain(`Ekspedient  ${OPERATOR_EMP_ID}`);                       // the finalising operator's emp_id (U-A7a)
   });
 
   it('AC-2: after rename, price and VAT-class changes, the re-rendered bytes and digest equal the issued ones', async () => {
@@ -85,7 +85,7 @@ describe(`U-K3b · receipt [${LEG}]`, () => {
     await h.db.query("INSERT INTO company (id, cvr, name) VALUES ($1, '87654321', 'Andet firma')", [other]);
     const [some] = await h.db.query<{ id: string }>('SELECT id FROM journal_transaction LIMIT 1');
     const foreign = createCheckoutService(
-      { db: h.db, finalise: undefined as never, clock: () => new Date(), payments: undefined as never }, { ...CTX, companyId: other });
+      { db: h.db, finalise: undefined as never, clock: () => new Date(), payments: undefined as never, sessions: h.kit.registry }, { ...CTX, companyId: other });
     expect(await foreign.receipt(some!.id)).toBeUndefined();
   });
 });

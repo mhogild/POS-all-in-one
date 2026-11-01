@@ -26,6 +26,7 @@ import {
   aFullCancellation,
   aTwoLineSale,
   closeAll,
+  correctionGrant,
   deps,
   eventId,
   ID,
@@ -131,12 +132,15 @@ describe('U-4d review F-2 · only issued kinds reach the frozen order', () => {
     // prove nothing. With the commit, unchanged journal counts and an unchanged counter `next_value`
     // show the refusal came before any write and before `allocate`.
     const sale = await sell(db, aTwoLineSale({ eventId: eventId('a3') }));
+    // U-A4a: a genuine grant, minted before the baseline, so the refusal below is F-6's and not the gate's.
+    const input = aFullCancellation(sale, eventId('b3'));
+    const authority = await correctionGrant(db, input);
     const before = await journalCounts();
     let refusal: unknown;
     const committed = await db.transaction(async (tx) => {
       try {
         // @ts-expect-error — F-6: a joined transaction handle is not a DbDriver.
-        await recordCorrection(tx, deps(), aFullCancellation(sale, eventId('b3')));
+        await recordCorrection(tx, deps(), { ...input, authority });
       } catch (error) {
         refusal = error;
       }

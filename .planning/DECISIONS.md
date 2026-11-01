@@ -7493,3 +7493,203 @@ It is written before the period closes (J-19).
 **Because:** U-D0's review (L-1, `review-dayend-ud0.md`) found the checks moved into U-D0 while the PLAN still assigned them to U-D4/U-D7a2, so their coders would have written a duplicate, possibly divergent, set. A pointer is the smallest fix and needs no code change.
 **Alternative not taken:** rewriting the two file lists (a larger in-place edit of a reviewed PLAN for the same effect); leaving it to the coders' briefs (lost if a brief omits it).
 **Reversal cost:** none (a note). **Confidence:** high.
+
+## D-524 · U-A5b: the `staff.manage` lifecycle lives in `src/staff/manage.ts`; the grant is spent in the change's own transaction
+**Date:** 2026-10-31 · **Phase:** build (lane worker, `lane/staff-ua5b`; source AUTH-DESIGN §4.1, §6.1–6.2, §8 (U-A5); D-478; D-516 merge-queue gate; R-7) · **Would once have been:** an S-1-adjacent design call on how a manager's authority is spent *(reformatted 2026-10-31 at fix pass, content unchanged)*
+**Decided:** Role change, deactivation, PIN reset and lock clear take a `staff.manage` `AuthorityGrant` and spend it inside the same transaction as the change (managers locked `FOR UPDATE` in id order → expiry → approver still an active manager → `authority.approved` with `event_id = grantId` → change → one `staff.account_changed` whose `event_id` is the grant's `forEventId`). The spend is written in `manage.ts` rather than shared with `src/core/finalise.ts`'s A-1 because `src/core` must not import `src/staff` and `finalise.ts`'s copy needs `FinaliseDeps`; the two are small and test-pinned to the same event shape. Bind is `{ change, subjectEmployeeId }` (+ `newRole`), compared exactly. `updateEmployee` refuses `role` (`authority-required`, `StaffErrorCode` widened additively); `deactivateEmployee` moves to `manage.ts` with a new signature; the ungated `clearLock` of U-A2b is deleted rather than left as a footgun (its tests ported).
+**Because:** it closes D-478 and the D-107 tripwire in code together with U-A4a.
+**Alternative not taken:** keep the S-U1b setters and add an optional trailing grant (an omitted grant would then be a silent bypass).
+**Reversal cost:** low.
+**Confidence:** high; the duplicated spend is medium (reviewer: compare against `spendAuthority`).
+
+## D-525 · U-A5b: `src/staff` may import exactly one `src/core` file, `src/core/authority.ts`
+**Date:** 2026-10-31 · **Phase:** build (lane worker; source U-A4a merged into this branch; `tests/staff/import-boundary.test.ts`) · **Would once have been:** a module-boundary call *(reformatted 2026-10-31 at fix pass, content unchanged)*
+**Decided:** U-A4a made `src/staff/authority.ts` import the grant brand registry from `src/core/authority.ts`, which broke the S-U1b rule "src/staff reaches nothing under src/core". The boundary test now allows that one file and pins that it imports nothing at all (so no transitive path into `src/core` opens); `src/core` still imports nothing from `src/staff`.
+**Because:** the grant brand has to be shared by the issuer (`src/staff`) and the spender (`src/core`), and one registry file is the smallest surface that does it.
+**Alternative not taken:** move the registry into a third shared module (a new import path for both sides; no gain over pinning one leaf file).
+**Reversal cost:** none (a test and one import).
+**Confidence:** high.
+
+## D-526 · U-A5b: the host CLI lives in `src/staff/`, refuses non-TTY / remote database, and ships INERT until S-2
+**Date:** 2026-10-31 · **Phase:** build (lane worker; source AUTH-DESIGN §6.3; the task's N-1 rule: nothing under `apps/` or `tools/` imports `bootstrap`) · **Would once have been:** a secrets (S-2) question about where the pepper comes from *(reformatted 2026-10-31 at fix pass, content unchanged)*
+**Decided:** `cli.ts` (`runStaffCli`, all logic, injected terminal/DB/pepper) + `cli-main.ts` (wiring) in `src/staff/`, because a `tools/` or `apps/` home would violate the N-1 rule. Refused before any PIN is read: unknown argv (a `--pin` flag is never echoed), stdin/stdout not a TTY, `DATABASE_URL` unset (it would open an empty in-memory database) or not loopback / unix-socket, no pepper. **`cli-main.ts` configures no pepper source** (S-2 open): the real command stops with `pepper-source-not-configured` and reads no key file or pepper variable. "Creates (or picks) a manager" is built as `--create-manager` (names typed by the operator) or `--employee`; a usable-manager check runs before the PIN prompt and again under row locks in `bootstrap.ts`. `package.json` gains `staff:bootstrap` (shared file, R-2).
+**Because:** inventing a key location is deciding S-2; the CLI therefore does the work and stops where the secret would be read.
+**Alternative not taken:** a default key-file path (rejected, as in the U-A2 pepper decision).
+**Reversal cost:** none.
+**Confidence:** high.
+**Residual:** an SSH shell on the host passes the TTY check; that is the §6.3 root of trust (OS access = DB + pepper access), not a new trust.
+
+## D-527 · U-A5b: what this unit deliberately does not do
+**Date:** 2026-10-31 · **Phase:** build (lane worker) · **Would once have been:** a scope call *(reformatted 2026-10-31 at fix pass, content unchanged)*
+**Decided:** (a) **no reactivation** — deactivation is one-way by trigger (D-453/D-463) although §6.1 says "same gate"; (b) **creating an ordinary (`staff`) employee stays ungated** (§4.1 lists "create an employee" as `staff.manage`: open, for the lane lead). *Correction by independent review:* the first text said `createEmployee` could only create `staff`; it could take `role: 'manager'`. That path is closed by D-530; (c) **first/last name edits stay ungated** (a name is not authority); (d) **no HTTP/IPC/UI** and `verifyEmployeePin`, `signIn`, `changeOwnPin`, `authoriseAction` stay unexposed — the §2.2 per-register throttle (D-499 h) is still unbuilt *(that rationale is superseded by D-740: the throttle exists and (h) is retired; the no-exposure stance stands for other reasons)*; (e) a correction route additionally needs its own exposure approval (AUTH-DESIGN §7).
+**Because:** each item is outside the unit's envelope (the trigger forbids (a); (c) grants nothing; (d) and (e) are route-unit and S-1 matters). (b) was a gap, now tracked by D-737.
+**Alternative not taken:** building reactivation (impossible under the trigger); gating names (adds ceremony for no authority gain).
+**Reversal cost:** low for each.
+**Confidence:** high.
+
+## D-528 · U-A5b: PIN-lifecycle judgement calls
+**Date:** 2026-10-31 · **Phase:** build (lane worker) · **Would once have been:** a small design call on the PIN lifecycle *(reformatted 2026-10-31 at fix pass, content unchanged)*
+**Decided:** promotion to manager drops any old verifier and opens the 10-minute window (journals `role_changed` then `pin_reset_started`); deactivation deletes the verifier (the credential row stays, FK); `last-manager` means "another active manager with a verifier and `must_set = false` remains"; `clearEmployeeLock` with nothing to clear writes nothing and does not spend the grant; a manager cannot clear their own lock (`self-clear`); `changeOwnPin` checks the NEW PIN's policy before verifying the current one (a bad new PIN costs no attempt) and takes the employee from the `OperatorContext`, never from a parameter; `setOwnPin` is authorised by the open window alone (anyone who can tap the tile inside 10 minutes — the approved design). Lock order is employee rows then credential row in every writer here.
+**Because:** each follows AUTH-DESIGN §6.1 or its stated intent; the promotion window is the one place the window design is applied to a promotion (see D-740 on L-2).
+**Alternative not taken:** a manager-typed PIN for the employee (forbidden: a manager never handles another person's PIN).
+**Reversal cost:** low.
+**Confidence:** medium-high.
+
+## D-529 · U-A5b: D-516's merge-queue gate is met by `endSessionsForEmployee` after commit
+**Date:** 2026-10-31 · **Phase:** build (lane worker) · **Would once have been:** a security-adjacent sequencing call on session revocation *(reformatted 2026-10-31 at fix pass, content unchanged)*
+**Decided:** `deactivateEmployeeAt` and `changeEmployeeRoleAt` call `endSessionsForEmployee` (reasons `deactivated` / `role_changed`) after their commit; U-A3 records the revocation before its journal flush, so a flush failure still leaves the sessions dead, and a sign-in in flight is refused by U-A3's epoch check. Pinned by behaviour (`manage.test.ts`) and by an AST tripwire (`n1-guard.test.ts`). The consumer-side re-check of `attributionFrom` (U-A3 review fix) stays as the second layer.
+**Because:** D-516 said no U-A5 merge until every deactivation and role change ends the employee's sessions; this is that, with two layers.
+**Alternative not taken:** ending sessions inside the transaction (the registry is in-process memory and cannot roll back with the database).
+**Reversal cost:** low.
+**Confidence:** high.
+**Residual:** the window between commit and `endSessionsForEmployee` in the same process is a few statements wide.
+
+## D-530 · U-A5b review fix: `createEmployee` refuses `role: 'manager'`; the host CLI has its own non-barrel creation path
+**Date:** 2026-10-31 · **Phase:** build (independent security review of `b2516b5`, finding 1, MEDIUM) · **Would once have been:** an S-1-adjacent permission call *(reformatted 2026-10-31 at fix pass, content unchanged)*
+**Decided:** a manager is authority, so no grant-free API may mint one. `createEmployee` throws `StaffError` `authority-required` (field `role`) for `role: 'manager'` before validation or any write. The CLI's `--create-manager` uses `createManagerOnHost` in `src/staff/host-create.ts`, not in the barrel; `cli.ts` is its only importer, pinned (with `bootstrap.ts`) by `n1-guard.test.ts` and `import-boundary.test.ts` for `src/`, `apps/`, `tools/` and `db/`, and both names are in the N-1 banned list. A promotion of an existing employee is `changeEmployeeRole` behind a `staff.manage` grant.
+**Because:** the reviewer found the barrel `createEmployee` could take `role: 'manager'`, a grant-free way to mint authority.
+**Alternative not taken:** gating it behind a grant (the host CLI has no operator or grant to present).
+**Reversal cost:** low.
+**Confidence:** high.
+
+## D-531 · U-A5b review fix: one lock order everywhere — employee row, then credential row
+**Date:** 2026-10-31 · **Phase:** build (review finding 3) · **Would once have been:** a concurrency design call *(reformatted 2026-10-31 at fix pass, content unchanged)*
+**Decided:** `verifyEmployeePinAt` (now its `attemptInTransaction`, after the U-A2c merge) takes the employee row `FOR NO KEY UPDATE` before the credential `FOR UPDATE` (it conflicts with `manage.ts`'s `FOR UPDATE` but not with the FK `KEY SHARE` its lock-event journal insert needs), matching every writer in `manage.ts`. Pinned as source order by `n1-guard.test.ts`. **PG17-UNPROVEN:** PGlite is one connection, so no deadlock or its absence has been observed; no `40P01` retry was added.
+**Because:** the old order (credential first) against a `manage.ts` writer (employee first) could deadlock (`40P01`) on Postgres.
+**Alternative not taken:** a `40P01` retry loop (hides the inversion instead of removing it).
+**Reversal cost:** low.
+**Confidence:** medium.
+
+## D-532 · U-A5b review fix: a session-end journal flush failing after COMMIT does not present as a failed change
+**Date:** 2026-10-31 · **Phase:** build (review finding 5) · **Would once have been:** a failure-semantics call *(reformatted 2026-10-31 at fix pass, content unchanged)*
+**Decided:** `endSessionsForEmployee` records the revocation in memory before it journals; `manage.ts` wraps it (`endSessionsAfterCommit`) and swallows a flush error, because the change is committed and the sessions are dead, and a retry would meet a spent grant. The `staff.signed_out` events stay queued and are written by the registry's next sign-in / sign-out / sweep. Tested with a database whose journal inserts fail after the commit. *Narrowed at the fix pass by D-738: a WIRING error (`OperatorSessionError`) is refused before the transaction and never swallowed; only the flush error is.*
+**Because:** the change is committed and the sessions are dead, so reporting failure would invite a retry that cannot succeed.
+**Alternative not taken:** propagating the flush error (a failed-looking change that is in fact done).
+**Reversal cost:** low.
+**Confidence:** high.
+**Residual:** until that next flush the journal lacks the sign-out (the `deactivated`/`role_changed` account event is there).
+
+## D-736 · Future-dated grants (> 5 s ahead of the server clock) ARE refused — implemented in both spends, so D-507's claim is now true
+**Date:** 2026-10-31 · **Phase:** build (coder, fix pass on `lane/staff-ua5b-fix`) · **Would once have been:** a question to the lane lead / driver
+**Decided:** `spendAuthority` (`src/core/finalise.ts`) and `spendInTx` (`src/staff/manage.ts`) refuse a grant whose `issuedAtMs` is more than 5 000 ms after the server clock with `authority-grant-not-issued`, before the approver is read. Exactly 5 s ahead is accepted. Tests: `tests/core/authority-gate.test.ts`, `tests/staff/manage.test.ts` (every gated function). This realises D-507, which stated the check but the code lacked it (review H-1).
+**Because:** a caller of a test-clock `…At` function could otherwise mint a grant valid long past 60 s; the check is eight lines per spend.
+**Alternative not taken:** correcting D-507 to say the check does not exist (leaves the record true but the control missing).
+**Reversal cost:** low.
+**Confidence:** high.
+
+## D-737 · Creating a `staff` employee stays ungated; merge-queue gate: no route, IPC or UI may expose employee creation before it is grant-gated
+**Date:** 2026-10-31 · **Phase:** build (coder, fix pass on `lane/staff-ua5b-fix`) · **Would once have been:** a question to the lane lead / driver
+**Decided:** Review M-1 (AUTH-DESIGN §6.1, PLAN-AUTH-UNITS §7.2): not gated in this unit. Gating needs a new grant `change` value, a bind, an event id, an employee-creation journal event and a spend in the creation transaction, and moves 37 call sites (tests, dev boot `apps/till/server/boot.ts`) — far over the 60-line budget. Today nothing outside the process calls it and no credential is created. Gate for the queue: **U-A6 (admin sign-in) and any route unit must gate `createEmployee` behind a `staff.manage` grant before it exposes employee creation**; a `// GATE:` comment sits on `createEmployee`. security-architect to confirm at U-A6 spec.
+**Because:** a `staff` row grants nothing by itself, so the risk becomes real only when a route can call it; the gate belongs with the unit that adds the route.
+**Alternative not taken:** gating now with a half-designed event shape that U-A6 would then have to rework.
+**Reversal cost:** medium (a signature change plus call-site edits).
+**Confidence:** medium-high.
+
+## D-738 · `manage.ts` refuses a mis-wired session registry before it commits; the swallow after commit covers the journal flush only
+**Date:** 2026-10-31 · **Phase:** build (coder, fix pass on `lane/staff-ua5b-fix`) · **Would once have been:** a question to the lane lead / driver
+**Decided:** `deactivateEmployeeAt` and `changeEmployeeRoleAt` call `assertSessionsWired` first (new `@internal` `assertOperatorSessionRegistry` in `session.ts`, not in the barrel): `sessions: {}` is `invalid-input` with nothing written and the grant unspent. `endSessionsAfterCommit` rethrows any `OperatorSessionError` and swallows only the remaining (flush) errors, which D-532 already decided. Test in `manage.test.ts` (review M-3).
+**Because:** a swallow-everything catch let a wiring mistake commit a deactivation while leaving the employee's sessions live, silently.
+**Alternative not taken:** throwing on every post-commit error (the D-532 retry-against-spent-grant problem).
+**Reversal cost:** low.
+**Confidence:** high.
+
+## D-739 · The N-1 banned list covers the `…At` variants and the grant-free internals, and a source scan confines them (D-508 now true)
+**Date:** 2026-10-31 · **Phase:** build (coder, fix pass on `lane/staff-ua5b-fix`) · **Would once have been:** a question to the lane lead / driver
+**Decided:** `tests/staff/n1-guard.test.ts` bans (in `apps/`, `tools/`) `verifyEmployeePinAt`, `authoriseActionAt`, `changeEmployeeRoleAt`, `deactivateEmployeeAt`, `startPinResetAt`, `setOwnPinAt`, `changeOwnPinAt`, `clearEmployeeLockAt`, `bootstrapManagerPinAt`, `recoverManagerPinAt`, `insertEmployee`, `lockCredentialRow`, `appendAccountChanged`, each with a planted RED case; and a TS-AST identifier scan over `src/`, `apps/`, `tools/`, `db/` confines each to its own module(s) (e.g. `insertEmployee` to `employees.ts` and `host-create.ts`). The lock-order test now reads `attemptInTransaction`. Realises D-508 (review H-1).
+**Because:** a test clock bypasses the escalating lock and grant expiry, and `insertEmployee` is the grant-free manager mint.
+**Alternative not taken:** amending D-508 to drop the claim.
+**Reversal cost:** none (tests).
+**Confidence:** high.
+
+## D-740 · Reconciliation with `main` (U-A2c, contract 1.23.0) and the review leftovers
+**Date:** 2026-10-31 · **Phase:** build (coder, fix pass on `lane/staff-ua5b-fix`) · **Would once have been:** a question to the lane lead / driver
+**Decided:** Merged `main` `a498dc3`. `pin-attempts.ts`: kept main's throttle wrapper, put the employee-before-credential order into `attemptInTransaction`, exported `lockCredentialRow` and `appendAccountChanged` `@internal`, `clearLock*` stay deleted. `AuthoriseActionResult` gains `throttled` (D-660); `ChangeOwnPinResult` gains `throttled` (a throttle no longer reads as a wrong PIN), both tested. D-499 (h) is retired (main, row 35, D-582): comments and CONTRACT say so, and **supersede D-527(d)'s rationale**. CONTRACT §7.14: exposure of a correction or void needs its own S-1 (U-A7d), not "until U-A5 is merged". The U-A4a/U-A5b CONTRACT paragraphs stay UNNUMBERED pending R-2; `CONTRACT_VERSION` unchanged. Deferred, low: **L-1** (a self-reset of the last usable manager leaves the company on the host `--recover` after 10 minutes; recovery exists and is approved), **L-2** (a promotion's open window is tappable by anyone at the till for 10 minutes — U-A7c's UI must complete a promotion with the promoted person present; threat-model note owed). Also fixed: N-1 comment at `finalise.ts`, `manage.ts` header, `readSecret` Ctrl-D and pasted-input handling. RUN.md row 23 is not on this branch's diff and is left to the integrator.
+**Because:** the integrator needs a branch that typechecks on top of U-A2c and says nothing false about D-499 (h).
+**Alternative not taken:** leaving the reconciliation to the integrator (it would then touch security code without a scoped review).
+**Reversal cost:** low.
+**Confidence:** high.
+
+## D-775 · U-D0 file placement follows the PLAN's paths; strict checks live in their own files, not in U-D4's `events.ts`
+**Date:** 2026-10-31 · **Phase:** build (item 7, U-D0) · **Would once have been:** a human gate (where code lives)
+**Decided:** Types are `src/drawer/types.ts` and `src/reports/period-types.ts`, as the PLAN §3 names them (not a new `src/reports/day-end/` directory). The strict checks (`isDrawerOpenedV1`, `isDrawerClosedV1`, `isXReportV1`, `isZReportV1` and `assert*` twins) are `src/drawer/payload-checks.ts` and `src/reports/period-payload-checks.ts`, sharing `src/reports/strict-payload.ts`. U-D4 still owns `src/drawer/events.ts` (builders) and U-D7a2 `src/reports/report-events.ts`, and call the checks before `append`. Danish refusal strings are `src/drawer/messages.ts` and `DAY_END_REPORT_ERROR_DA` in `src/reports/day-end.ts`, marked proposed (the product manager owns the wording).
+**Because:** The brief asks for checks in U-D0, the PLAN reserves `events.ts` for U-D4's builders; a separate file avoids two units editing one file.
+**Alternative not taken:** creating `events.ts` now (a merge collision with U-D4); a new `src/reports/day-end/` directory (diverges from the frozen file list).
+**Reversal cost:** cheap (a rename). **Confidence:** high.
+
+## D-776 · The `src/reports` import boundary gains two entries: `../drawer/types` (runtime) and `../staff/session` (type-only)
+**Date:** 2026-10-31 · **Phase:** build (item 7, U-D0) · **Would once have been:** a human gate (a guard test is loosened)
+**Decided:** `tests/reports/reports-boundary.test.ts` (AC-Z.16) is an allow-list that refuses any `src/reports` import outside `./*`, `../contract/types`, `../core/money`, `../core/tax` and type-only `../db/port`. The PLAN's frozen `period-types.ts`/`day-end.ts` import the drawer types, the reason-code constant and `OperatorContext`. I added `'../drawer/types'` to `ALLOWED` and `'../staff/session'` to `TYPE_ONLY`. `src/drawer/types.ts` is a pure leaf (types and constants; its only imports are type-only). The guard's purpose (no disk, socket or process reach from `src/reports`) is unchanged: the planted-violation cases still go red.
+**Because:** The PLAN's own file list cannot pass the test as written; the PLAN missed it. The two entries cannot reach I/O.
+**Alternative not taken:** moving the shared types into `src/reports/` (breaks the PLAN's names and puts drawer constants in the reports tree); duplicating them (two copies drift).
+**Reversal cost:** cheap. **Confidence:** medium-high. U-D7a1/U-D7a2 will import the same two modules and must not add others without the same note.
+
+## D-777 · Payload check strictness choices: version-agnostic UUIDs, denomination `count >= 0` and unique, cross-field arithmetic enforced
+**Date:** 2026-10-31 · **Phase:** build (item 7, U-D0) · **Would once have been:** a human gate (a spec gap)
+**Decided:** (1) Every id (`sessionId`, `legEventId`, `saleEventId`, `xReportsInSession[]`) is checked as a UUID of any version, not v7 only: a test or a host that injects `newId` must not be refused by a check whose job is shape. (2) A `DenominationCount.count` is an integer >= 0 and each denomination appears at most once; the sum against `countedMinor` and the 50-øre rule are U-D4/U-D5's behaviour, not the type's. (3) The checks enforce arithmetic the payload already implies, because it is cheap tamper evidence: attempt and close `varianceMinor` = counted - expected; `floatDeviationMinor` = float - standard, both null or both set; the last `countAttempts` element equals the close's counted/expected/variance (D-671); `reasonCode` is null exactly when the variance is 0 (AC-Z.27); a leg id appears once per array. (4) In an X/Z, a session with `closeEventId` null must carry no counted/expected/variance and `xReportsInSession` `[]` (TM-F8, P-12). (5) `totals`, `tenders`, `vatRates`, `training`, `voided` are checked shallowly (plain objects, no `bigint`, no `undefined`); U-D7a2 deepens them.
+**Because:** (1) over-strict shape checks break fixtures for no gain; (3)/(4) make the checks catch a builder bug or a leaked figure on the first append.
+**Alternative not taken:** v7-only ids; leaving arithmetic to the builders alone.
+**Reversal cost:** cheap now; after U-D4 merges, tightening a check can reject stored events (U-D4 should keep these as they are). **Confidence:** medium-high.
+
+## D-778 · `createDrawerService`, `createReportService`, `computePeriodReport`, `isDrawerSessionOpen` and `listOpenOrders` are declared with throwing/rejecting bodies; error classes are real
+**Date:** 2026-10-31 · **Phase:** build (item 7, U-D0) · **Would once have been:** a human gate (stub shape)
+**Decided:** The PLAN's "signatures that throw" are exported functions that throw (the factories) or return a rejected promise `not implemented — U-Dn` (the async ones). `DrawerError`, `DayEndReportError` and the Danish maps are real, since later units transcribe them. Nothing is exported from `src/reports/index.ts` (it re-exports only the per-date Z), so no existing import path sees the stubs. `DrawerStateRouteBody` (`{ open }`, D-755) is declared as a type only; no route exists.
+**Because:** A frozen stub that cannot be called wrongly: a unit that forgets to replace a body fails loudly in its own tests.
+**Alternative not taken:** `declare function` (no runtime export, so the later units cannot import it until they write it, and the type test could not reference `listOpenOrders`).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-779 · Item 6 and item 7 stubs agree by structure; item 6's names win, and the type test uses a local copy until its U-T0 lands
+**Date:** 2026-10-31 · **Phase:** build (item 7, U-D0) · **Would once have been:** a human gate (cross-lane contract)
+**Decided:** Item 6's `listOpenOrders(db, { companyId, cashRegisterId })` object form, `RegisterQuery { companyId, cashRegisterId }` and `OpenOrdersRead` are what item 7 conforms to; item 7 keeps its own consumer type `OpenOrdersView` (D-655) and declares the interim `listOpenOrders` in `src/drawer/open-orders-interim.ts` with the identical signature. There was no wording conflict to resolve: the two PLANs already agree on the object form and on `legEventId`/`saleEventId`/`paymentType`/`amountMinor` per leg. `tests/drawer/contract.typecheck.ts` holds a LOCAL COPY of item 6's `OpenOrdersRead` (transcribed from `plan/open-tabs` @ 462c846) and checks it is assignable to `OpenOrdersView`, and a reader of it to `OpenOrdersReader`; replace the copy with an import when item 6's U-T0 is on `main`. D-744's `approved-not-recorded` is item 6's and is not declared here.
+**Because:** One shape, two consumers; the type test fails at typecheck if either side drifts.
+**Alternative not taken:** importing item 6's types (not on `main`); renaming item 7's view to `OpenOrdersRead` (a second declaration of one name).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-793 · U-D0 review fix pass: open sessions carry no count residue, closed sessions are self-consistent, `src/drawer/types.ts` is guarded as a pure leaf
+**Date:** 2026-10-31 · **Phase:** build (item 7, U-D0 fix) · **Would once have been:** a human gate (a guard test is changed)
+**Decided:** (1) M-1: in an X/Z `drawerSessions[]` entry with `closeEventId` null, `firstCountVarianceMinor`, `reasonCode`, `closedBy` are null and `countAttemptCount` is 0, on top of counted/expected/variance; a closed entry needs counted/expected/variance/firstCountVariance/closedBy set, `countAttemptCount` >= 1, variance = counted - expected and `reasonCode` null exactly when variance is 0. (2) M-2: `reports-boundary.test.ts` also requires every import in `src/drawer/types.ts` to be type-only, with planted RED cases (value import of `./service`, `./messages`, `../staff/session`) and RED cases for `../drawer/service` and a value import of `../staff/session` from `src/reports`. D-776 names this guard. (3) Nits: id check is case-insensitive (supersedes D-777 (1)'s "any case" gap; the regex now has `/i`); dates are checked against the real calendar; CONTRACT cites SPEC `01332a9`. (4) `src/drawer` keeps importing the helpers from `src/reports/strict-payload.ts`: moving them would add another allow-list entry for `src/reports`; the file now says so. (5) The PLAN's name for the constants test is `tests/drawer/contract.test.ts`; it lives at `tests/reports/day-end-contract.test.ts` (the brief's name); U-D4 should look there. Also: the strict checks are U-D0's `payload-checks.ts`/`period-payload-checks.ts`; U-D4 and U-D7a2 call them before `append` and deepen the shallow figure arrays instead of writing a second set (the tech-lead should mirror this in the PLAN's U-D4/U-D7a2 file lists, review L-1).
+**Because:** A first-count variance on an open session leaks expected cash before a confirm (TM-F8, P-12); the leaf guard stops a later import from making `src/reports` reach drawer behaviour through an allow-listed module.
+**Alternative not taken:** duplicating the reason-code list in `src/reports` (drift).
+**Reversal cost:** cheap now; no X/Z v1 payload is stored yet. **Confidence:** high.
+
+## D-794 · U-D0 (types-only contract stub): the verifier gate is satisfied by the reviewer's independent gate run
+**Date:** 2026-10-31 (19:50Z) · **Phase:** item 7 build (driver) · **Would once have been:** a verifier spawn by rote
+**Decided:** U-D0 (`lane/dayend-ud0` @ f05ed66) exports types, constants, strict payload checks and throwing stubs; it renders nothing and exposes nothing. Definition of Done's "verifier confirms the rendered artifact" has no artifact to confirm. The code-reviewer's independent run (20/20 tests, typecheck, boundary test, a probe script against the checks, re-run after the fix pass) stands as the verification. The unit is READY. Recorded as such in RUN.md, not as "verified".
+**Because:** a verifier would re-run the same tests the reviewer ran; (id note: D-794 is taken from the unused part of D-813's U-D0 fix-pass range D-793…D-795 — the coder used D-793 only; D-795 stays free); the gate's purpose (an independent eye on the thing that ships) is met by the reviewer's probe. **Alternative not taken:** spawn a verifier anyway (~150k tokens, no new evidence). **Reversal cost:** none — U-D1…U-D7 each get a verifier when behaviour exists. **Confidence:** high.
+
+## D-690 · U-A7a builds the D-516 F-1 fallback, in one named function that every journalling method reaches
+**Date:** 2026-10-31 · **Phase:** build (U-A7a coder) · **Would once have been:** a human gate (security-adjacent shortcut)
+**Decided:** U-A5b is not on `main`, so the unit carries the PLAN §4.1 fallback, widened by SA-7 to every method that journals or moves money: `refuseIfDeactivated` in `src/checkout/service.ts`, called from `operatorOf` (the one place that calls `attributionFrom`), so `addLine`, `updateLine`, `removeLine`, `clear`, `finalise` and `next` all re-read `employee.deactivated_at` and refuse `NOT_SIGNED_IN` before any write or tender. Removal after U-A5b: delete `refuseIfDeactivated`, its one call line in `operatorOf`, and `tests/checkout/operator-fallback.test.ts`. The re-read is a `deps.db.query` just before the work, not inside `finaliseSale`'s transaction (core owns that transaction and already re-checks at commit, D-465, but after the tender); PLAN said "inside its transaction" — the point of the check (refuse before the tender) is met, the sub-millisecond window to commit remains and is the same one the in-memory session has.
+**Because:** F-1 says a consumer must never attribute to a deactivated employee. **Alternative not taken:** re-check inside each journal transaction. For `addLine`/`clear` that needs no core change (the read could sit in `journal()`'s own transaction) and would shrink the window for those methods; not done because no deactivation path is reachable and the fallback is temporary. For `finalise` an in-transaction read would come after the tender, so the pre-tender read is the stronger guard. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-691 · The dev boot signs its one dev employee in through the real `signIn`; routes keep an arg-less adapter until U-A7b
+**Date:** 2026-10-31 · **Phase:** build (U-A7a coder) · **Would once have been:** a human gate (a dev PIN is a credential)
+**Decided:** `bootTill` makes an in-memory dev pepper (random 32 bytes, never stored), a PIN credential for the D-438 `TEST-FIXTURE` employee (a PIN drawn per boot with `randomInt`, retried past PIN-policy refusals, held only in the adapter's closure, never printed or logged; the row exists only in the boot's own in-memory DB, behind the NODE_ENV allowlist; review F-3) and an operator-session registry. `TillInstance.service` becomes `DevOperatorService` (the old arg-less shape the routes call), which resolves the dev token on every call (refreshing idle) and signs in again when the session is gone; `TillInstance.checkout` is the raw service; `ctx.empId/employeeId` become `TillInstance.devEmployee`. `routes.ts` changes one type import, `server.ts` one status-map line (`NOT_SIGNED_IN: 401`); no route, header, bind or guard changed. Dev sign-ins are memoised (one in flight; review F-1) so a double tap cannot sign in twice. U-A7b deletes `devOperatorService`, the dev PIN and its `employee_credential` row, and threads the bearer-token operator into `RouteInput`; note `routes.ts:13` type-imports `DevOperatorService` from the dev boot module and U-A7b replaces that import (review F-8).
+**Because:** smallest edit that keeps the dev boot and all 23 till-server/boot tests unchanged, and it exercises the real sign-in path. Not an S-1: loopback-only, in-memory, throwaway data, nothing new reachable (the route table is unchanged). **Alternative not taken:** change every route handler now — U-A7b's. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-692 · Operator checked before the order state; the tenancy check runs first inside it
+**Date:** 2026-10-31 · **Phase:** build (U-A7a coder) · **Would once have been:** a spec-ambiguity question (which check wins, tenancy or session)
+**Decided:** every operator-taking method calls `operatorOf` first — before `assertOpen`, the F3 replay and the tender — so a finalised order's replay is also answered only to a live operator. `operatorOf` begins with `assertTenancy()` so a misconfigured till stays `TENANT_MISMATCH` (as before) rather than becoming `NOT_SIGNED_IN` through `attributionFrom`'s company check. All `OperatorSessionError` codes (look-alike, ended, idle, foreign company/register, bad ids) map to the one `NOT_SIGNED_IN`, whose Danish text is "Du er ikke logget ind. Log ind igen." and whose `detail` names the session code only.
+**Because:** authorisation precedes state. **Alternative not taken:** order check after `assertOpen` — would let a dead operator probe order state. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-693 · Test fixture: `tests/support/operator.ts` + a bound service in the checkout harness
+**Date:** 2026-10-31 · **Phase:** build (U-A7a coder) · **Would once have been:** a test-strategy question (rewrite ~190 call sites or bind an operator)
+**Decided:** `createOperatorKit(db)` (real `signIn`, private registry on a settable clock, dev pepper, credential INSERT as test support) is the only way a test obtains an `OperatorContext`. `harness()` signs employee 1002 in and returns `service()` as a `BoundService` (old arg-less shape, every call carrying `h.op`) and `raw()` as the real `CheckoutService`, so the existing suite proves the behaviour through the new path without 190 call-site edits. The S-U2 test ("till with no attributed employee") is deleted: its branch is unreachable; its guarantee is AC 3/4 in `operator.test.ts`. D-508's scan lives on the peer lane (not on `main`); the extended scan here is `operator.test.ts` AC-1/AC-6 (AST write-sites in `src/checkout`; no `OperatorContext` cast, brand forging, private registry or employee-carrying `TillContext` literal under `tests/checkout`).
+**Because:** keeps the diff small and the suite meaningful. **Alternative not taken:** pass an operator at every call site in the existing suite. **Reversal cost:** cheap. **Confidence:** medium-high (a peer-lane `tests/support/authority.ts` may want to share the kit; the integrator merges).
+
+## D-694 · `NOT_SIGNED_IN` maps to HTTP 401 on the till server's existing status map
+**Date:** 2026-10-31 · **Phase:** build (U-A7a coder) · **Would once have been:** an API-shape question (which status for a refused session)
+**Decided:** one line in `apps/till/server/server.ts` `CHECKOUT_STATUS` (PLAN §4.1 names it). Unreachable through today's routes (the dev adapter always signs in); U-A7b owns the response shape and body.
+**Because:** PLAN. **Alternative not taken:** 403 or 409 — a missing session is an authentication failure, and U-A7b owns the final shape. **Reversal cost:** trivial. **Confidence:** high.
+
+## D-785 · S-R1 file is `tests/reports/spike-r1-period-boundary.test.ts` (PLAN named `spike-r1-period-lock.test.ts`); the lock and the predicate are inlined in the test, nothing is exported
+**Date:** 2026-10-31 · **Phase:** build (spike S-R1, coder) · **Would once have been:** a plan amendment
+**Decided:** The spike file carries the name given in the coder brief; the lock (`SELECT … FOR UPDATE` on `consecutive_number_counter` after the allocator's lazy `INSERT … ON CONFLICT DO NOTHING`, no increment) and the `(char_length(nr), nr COLLATE "C")` tuple predicate live inside the test. No `src/` change, no helper, no migration. The double-open stand-in keeps its "session" in JS memory behind the lock, because the app role on PG cannot create tables and appending real `report.*` events needs signing machinery that is U-D4's.
+**Because:** the spike must not pre-empt U-D2's API; a state-in-memory stand-in still proves mutual exclusion on the one row, which is the only thing D-650 claims.
+**Alternative not taken:** appending `report.x_generated` stand-ins to the journal (PLAN §4 wording): needs the signer and CHECK-compliant payloads, which belong to U-D1/U-D7b.
+**Reversal cost:** cheap. **Confidence:** medium.
+
+## D-786 · S-R1 verdicts are reported per leg: PGlite "serialised by construction", every Postgres test PG17-unproven and never run
+**Date:** 2026-10-31 · **Phase:** build (spike S-R1, coder) · **Would once have been:** a reporting question
+**Decided:** Test names carry `[PGlite+PG] serialised, not a race proof` or `[PG, PG17-UNPROVEN, never run]`. The 20- and 36-digit `nr` predicate cases use a VALUES list, since `next_value` is `bigint` and cannot reach 20 digits. The PG race tests assert measured overlap (> 1) and include two negative controls (no lock → a sale slips between a Z's reads; no lock → two opens succeed).
+**Because:** D-224 (no CI, no local Postgres) means a PGlite pass must not be read as a race proof (RESEARCH F12).
+**Alternative not taken:** reporting S-R1 PASS outright. **Reversal cost:** cheap. **Confidence:** high.

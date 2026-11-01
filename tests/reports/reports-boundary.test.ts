@@ -15,8 +15,10 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 const REPORTS = fileURLToPath(new URL('../../src/reports/', import.meta.url));
-const ALLOWED = new Set(['../contract/types', '../core/money', '../core/tax']);
-const TYPE_ONLY = new Set(['../db/port']);
+// '../drawer/types' (item 7, U-D0, D-775): a pure constants+types leaf the day-end payload checks import at runtime.
+// '../staff/session' is type-only (the OperatorContext/registry types in day-end.ts).
+const ALLOWED = new Set(['../contract/types', '../core/money', '../core/tax', '../drawer/types']);
+const TYPE_ONLY = new Set(['../db/port', '../staff/session']);
 const BANNED_TOKENS = ['fetch', 'XMLHttpRequest', 'WebSocket', 'process.stdout', 'import(', 'require('];
 
 interface Edge { readonly spec: string; readonly typeOnly: boolean; readonly dynamic?: true }
@@ -72,7 +74,28 @@ function sources(dir: string, out: Array<[string, string]> = []): Array<[string,
   return out;
 }
 
+const DRAWER_TYPES = fileURLToPath(new URL('../../src/drawer/types.ts', import.meta.url));
+
+/** D-793: `src/drawer/types.ts` is allow-listed for `src/reports`, so it must stay a pure leaf: every import type-only. */
+function leafViolations(source: string): string[] {
+  return specifiers(source).filter((e) => e.dynamic === true || !e.typeOnly).map((e) => `types.ts: non-type import '${e.spec}'`);
+}
+
 describe('AC-Z.16: the src/reports S-4 boundary', () => {
+  it('src/drawer/types.ts stays a pure leaf (type-only imports), and the guard is RED on planted value imports', () => {
+    expect(leafViolations(readFileSync(DRAWER_TYPES, 'utf8'))).toEqual([]);
+    expect(leafViolations("import { createDrawerService } from './service';")).toEqual(["types.ts: non-type import './service'"]);
+    expect(leafViolations("import { OperatorSessionRegistry } from '../staff/session';")).toEqual(["types.ts: non-type import '../staff/session'"]);
+    expect(leafViolations("import { x } from './messages';")).toEqual(["types.ts: non-type import './messages'"]);
+    expect(leafViolations("import type { Db } from '../db/port';")).toEqual([]);
+  });
+
+  it('the D-776 entries are RED on planted misuse', () => {
+    expect(violations('plant.ts', "import { createDrawerService } from '../drawer/service';")).toEqual(["plant.ts: import '../drawer/service'"]);
+    expect(violations('plant.ts', "import { signIn } from '../staff/session';")).toEqual(["plant.ts: import '../staff/session'"]);
+    expect(violations('ok.ts', "import type { OperatorContext } from '../staff/session';\nimport { VARIANCE_REASON_CODES } from '../drawer/types';")).toEqual([]);
+  });
+
   it('every file in src/reports is on the allow-list and free of banned tokens', () => {
     const files = sources(REPORTS);
     expect(files.map(([f]) => f)).toEqual(expect.arrayContaining(['index.ts', 'z-report.ts', 'z-summary.ts']));
