@@ -7,7 +7,6 @@ import { DRAWER_ERROR_DA } from '../../src/drawer/messages';
 import {
   assertDrawerClosedV1, assertDrawerOpenedV1, drawerClosedV1Problem, drawerOpenedV1Problem, isDrawerClosedV1, isDrawerOpenedV1,
 } from '../../src/drawer/payload-checks';
-import { listOpenOrders } from '../../src/drawer/open-orders-interim';
 import { DrawerError } from '../../src/drawer/service';
 import {
   CASH_UNIT_MINOR, DAY_END_PAYLOAD_SCHEMA_VERSION, DKK_DENOMINATIONS_MINOR, DRAWER_EVENT_TYPES, MAX_COUNT_ATTEMPTS, VARIANCE_REASON_CODES,
