@@ -7719,3 +7719,42 @@ It is written before the period closes (J-19).
 **Reversal cost:** cheap. **Confidence:** high.
 
 **Note 2026-11-01 (re-review of `cee3425`, MG-1/N-6):** the file exceptions in `ALLOWED_IN_FILE` cannot be laundered: a test asserts the two exception files export none of their allowed names in any form (`export {…}`, alias, `export default`, `export const x = alias`, `export *`) and plants each form RED. The "cli.ts is the only importer" comments in `host-create.ts`, `cli.ts` and the INVENTORY "Server host OS user" row now cite D-796 (comment-only edits to staff files).
+
+## D-857 · Item 7 SPEC: the `DrawerService` calls in AC-Z.20, AC-Z.24 and AC-Z.27 follow the frozen CONTRACT §7.17 shape (no `db` argument)
+**Date:** 2026-11-01 · **Phase:** spec amendment (pass R, wording only) · **Would once have been:** nothing (alignment)
+**Decided:** `openDrawer(operator, input)`, `submitCount(operator, input)` and `confirmClose(operator, input)` replace the struck `(db, operator, …)` forms. A dated note says the frozen contract wins. The note also states that the database and the till's own register live on the service's deps (D-749), that `submitCount`'s extra `attempt` return is the contract's, and that the DB-level reads (`listOpenOrders`, `verifyZSequence`) keep `db` by design.
+**Because:** CONTRACT §7.17 (1.25.0, U-D0) and `src/drawer/types.ts` froze those signatures. A SPEC that disagrees with the frozen contract misleads the verifier.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-858 · Item 7 SPEC §8: each `eventReport` container's mandatory children are listed with a candidate payload source; figure choices are marked item 16's; `vatCode` is optional (`minOccurs=0`, `String20`) and a pointer only by our choice of source
+**Date:** 2026-11-01 · **Phase:** spec amendment (pass R, wording only) · **Would once have been:** nothing
+**Decided:** a dated sub-table under §8, which I re-read from the vendored XSD v1.0.4 (extracted from `tools/authority/saf-t.zip`, lines 359-835). The children are:
+- `totalCashSaleAmnt`;
+- `reportArtGroup`: `artGroupID`, `artGroupNum`, `artGroupAmnt`;
+- `reportPayment`: `paymentType`, `paymentNum`, `paymentAmnt`;
+- `reportEmpPayment`: `empID`, `paymentType`, `paymentNum`, `paymentAmnt`;
+- `reportCashSaleVat`: `vatPerc`, `cashSaleAmnt`, `vatAmnt`.
+
+Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/quantity is a reading, it is marked item 16's (S5-12). The `reportCashSalesVat` row's "pointer, never a code" carries a dated correction.
+**Because:** this is the build's finding R-2. The XSD differs from the brief in two places, and I wrote the table from the XSD. First, `reportPayment` has **no** `empID` (only `reportEmpPayment` does). Second, `reportArtGroup` also requires `artGroupID`. Choosing which figure fills an element decides what the authority file says, and that is item 16's call with the advisor, so item 7 does not decide it.
+**Alternative not taken:** picking the figures here. That would change what AC-Z.45's map means, and it is item 16's decision.
+**Reversal cost:** none. **Confidence:** high on the element list. The candidate sources are candidates.
+
+## D-859 · Item 7 AC-Z.45 carries a dated note: partial until the integrator's docs-10 adds the CONTRACT table (lane D-847)
+**Date:** 2026-11-01 · **Phase:** spec amendment (pass R) · **Would once have been:** nothing (honest status)
+**Decided:** the note says CONTRACT §7.17 has a prose paragraph naming 25 of the 35 mandatory elements, and lists the ten missing. U-D10 holds each missing element as an `it.todo`, never green. docs-10 adds the table and flips the todos. The AC text is unchanged.
+**Because:** this is lane D-847 (`lane/dayend-ud10`) with its review note F-2. Reporting AC-Z.45 as met while ten rows are missing is exactly what the AC exists to catch.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-860 · Item 7 SPEC pass R: no AC-Z.32/AC-Z.46-V1 slip in the SPEC (R-4); C* and AC-Z.33 are matched by `legEventId`, and AC-Z.33's input naming is separated from D-731's (R-5); three semantic points are left as open questions, not edits
+**Date:** 2026-11-01 · **Phase:** spec amendment (pass R) · **Would once have been:** a human gate (spec ambiguity)
+**Decided:**
+- **R-4:** every `AC-Z.32` reference in the SPEC (lines 384, 421, 511) means "Z needs a closed drawer", which is correct. The open-order refusal is cited as AC-Z.46 / AC-Z.46-V1 everywhere (§5.1 `err.openOrder`, AC-Z.37 `openOrders`, R-4). So the U-D6 slip is not in the SPEC, and no edit was made.
+- **R-5:** two wording-only notes. C* is "matched by `legEventId`". A leg in several closes' `heldCashLegs[]` is subtracted from AC-Z.33 once. The note also maps the SPEC's terms to the build's inputs: AC-Z.33's `heldLegsFinalisedOutside` (lane D-833) versus D-731's `carriedIn`/`prevHeld`/`held`/finalised-lookup (lane D-832). "3000, not 8000" already reads unambiguously.
+- **Open questions, not edited, because they would change meaning:**
+  1. Lane D-832 requires a C* leg's amounts to agree between `carriedIn` and `prevHeld`. The SPEC says nothing about a mismatch, so should it be refused, flagged or ignored?
+  2. Lane D-832 does not subtract a carried-in leg whose sale is training or void. The SPEC's AC-Z.25 base excludes those payment rows, so this looks consistent, but no AC states it.
+  3. `artGroupNum` (`Amount6decimals`) suggests a quantity, while payload v1 stores a line count (`artGroups[].lineCount`). If item 16 needs quantity, payload v1 lacks it, and fixing that costs a payload v2 if found after merge.
+**Because:** the brief limits pass R to wording. Each of these three changes what is computed or stored, so it belongs with the item-7 PLAN or the driver.
+**Alternative not taken:** deciding them in the SPEC now.
+**Reversal cost:** none. **Confidence:** high on R-4 and R-5. Question 3 is the one with a cost attached.

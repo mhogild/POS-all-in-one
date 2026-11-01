@@ -6,6 +6,8 @@ named below) · **Advisor questions:** S5-34…S5-38 (new at discovery), S5-11�
 **Amendment pass 2026-10-31** after the security-architect's threat-model read (THREAT-MODEL §9, TM-F8…TM-F11;
 S-1 asks 7-B/7-A) and item 7's RESEARCH (`research/day-end` @ `0249f70`, D-652): D-719…D-724, each dated inline
 beside the AC it changes; original wording kept struck or quoted. AC-Z.54 is new.
+**Pass R 2026-11-01 (wording only, from the build):** D-857…D-860. No AC changes meaning; open questions are
+listed in D-860 and the PM's report.
 **Third amendment pass 2026-10-31:** the security-architect's route confirmation for the manager download
 (`docs/security/ROUTE-CONFIRMATIONS.md` row 15, D-806, `security/route-confirmations-fix` @ ~~`c314bf3`~~ `115c03b`, re-cited 2026-10-31): D-810…D-812.
 **Second amendment pass 2026-10-31:** the item-7 PLAN's list P-1…P-12 (item-7 PLAN §2.2, `plan/day-end` @ ~~`19f7938`~~ `26c52f9`, cited per D-792), D-760…D-769, same
@@ -242,12 +244,21 @@ Common rules for every AC below:
 
 ### 6.1 Drawer session
 
-- **AC-Z.20 (T) Open.** `openDrawer(db, operator, { floatMinor, denominations? })` on a register with no open
+- **AC-Z.20 (T) Open.** ~~`openDrawer(db, operator, { floatMinor, denominations? })`~~ `openDrawer(operator, { floatMinor, denominations? })` *(D-857)* on a register with no open
   session writes exactly one `drawer.opened` with payload v1 `{ sessionId (UUID v7), cashRegisterId, floatMinor,
   denominations | null, openedAfterNr, carriedInCashLegs[] }` (`carriedInCashLegs[]`: AC-Z.46-V2's snapshot,
   empty under item 4 and V1). `openedAfterNr` is the highest `nr` among the register's transactions
   at the write (or `null` if none). `employee_id` is the operator's. *Falsifier:* no event, two events, a
   missing key, or an `employee_id` that is not the operator's.
+  > **Amendment 2026-11-01 (D-857), signatures follow the frozen contract.** CONTRACT §7.17 (1.25.0, U-D0) froze
+  > the `DrawerService` (`src/drawer/types.ts`) with **no `db` argument**: the database, `companyId` and
+  > `cashRegisterId` are on the service's deps (the till's own register, D-749). The SPEC's `openDrawer`,
+  > `submitCount` and `confirmClose` calls in AC-Z.20, AC-Z.24 and AC-Z.27 are re-written to that shape, with the
+  > old shape struck. The frozen contract wins. `submitCount` also returns `attempt`, which is the contract's
+  > addition and adds no field the SPEC forbids. `generateX(operator)` / `generateZ(operator)` (`src/reports/day-end.ts`)
+  > already match the SPEC's prose. The DB-level reads keep their `db` argument by design (`listOpenOrders(db, …)`,
+  > AC-Z.46; `verifyZSequence(db, …)`, AC-Z.40). Nothing about behaviour changes.
+  >
   > **Amendment 2026-10-31 (D-720, THREAT-MODEL TM-F9 / AC-22).** Nothing caught an opener who declares less float
   > than they put in and takes the surplus before the blind count (variance 0). Payload v1 gains two keys:
   > **`standardFloatMinor | null`**, the register's configured standard float **as read at the open** (frozen,
@@ -289,7 +300,7 @@ Common rules for every AC below:
 
 ### 6.2 Blind count, expected cash and variance
 
-- **AC-Z.24 (T) Blind.** The close is two steps. `submitCount(db, operator, { countedMinor, denominations? })`
+- **AC-Z.24 (T) Blind.** The close is two steps. ~~`submitCount(db, operator, { countedMinor, denominations? })`~~ `submitCount(operator, { countedMinor, denominations? })` *(D-857)*
   returns `{ expectedMinor, varianceMinor }` **only after** the count is given. No in-process function or (later)
   route returns the expected figure for an open session before a count is submitted (D-605). Re-counting before
   confirming is allowed (DISCOVERY §5.2): the **last** count is the confirmed one, and **every** attempt is kept in
@@ -354,7 +365,7 @@ Common rules for every AC below:
 - **AC-Z.26 (T) Variance.** `varianceMinor = countedMinor − expectedMinor`, signed (negative = short). On the
   fixture day with `countedMinor = 104500`, `varianceMinor = −2000` (the scripted −20,00 kr). *Falsifier:* the
   sign is flipped, or the variance is computed in floating point.
-- **AC-Z.27 (T) Reason required.** `confirmClose(db, operator, { reasonCode? })` with `varianceMinor ≠ 0` and
+- **AC-Z.27 (T) Reason required.** ~~`confirmClose(db, operator, { reasonCode? })`~~ `confirmClose(operator, { reasonCode? })` *(D-857)* with `varianceMinor ≠ 0` and
   no `reasonCode` is refused `reason-required` (`err.reasonRequired`), and nothing is written. With
   `varianceMinor = 0` a reason is refused `reason-not-applicable`. `reasonCode` is one of the six closed values
   in §5.1. **No free-text field exists in payload v1** (D-626). *Falsifier:* a non-zero close journals without a
@@ -440,6 +451,11 @@ Common rules for every AC below:
   > distinct cash legs (by `legEventId`) in any of the register's `drawer.closed.heldCashLegs[]` whose sale's
   > `journal_transaction` lies in this period with an `nr` in no session's range. That part of the payment row was
   > already counted in the expected cash of the session that held it, so it is not cash outside sessions.
+  > *(Note 2026-11-01, D-860, wording only:)* "distinct … by `legEventId`" means that a leg appearing in the
+  > `heldCashLegs[]` of **two or more** closes is subtracted **once**. In the build it is the deduplicated
+  > `heldLegsFinalisedOutside` input to AC-Z.33's pure function (U-D7a1 selects it; lane D-833). The expected-cash
+  > terms of D-731 (AC-Z.46-V2) are the build's separate inputs `carriedIn`, `prevHeld`, `held` and the
+  > finalised-in-session lookup (lane D-832), so those names do not belong to AC-Z.33.
   > *Added falsifier (setting off):* a 50,00 cash leg is taken in session 1 and held at its close, and the order is
   > then finalised with no session open for 30,00 more cash. Session 1's expected cash is float + 50,00 (variance
   > 0 on a correct count), and `cashOutsideSessionsMinor` = **3000, not 8000**. A cash leg taken with no drawer
@@ -570,6 +586,14 @@ Common rules for every AC below:
   XSD-mandatory `eventReport` element** (`SAF-T.xsd:359-835`): the payload field it is built from, or a named gap
   code from §8. A test parses the vendored XSD and fails if any mandatory element has no row. *Falsifier:* an
   element added to the table by hand that the XSD does not have, or a mandatory one missing.
+  > **Note 2026-11-01 (D-859, from U-D10's D-847): AC-Z.45 is partial.** The CONTRACT (§7.17) has a **prose
+  > paragraph**, "Source of each SAF-T `eventReport` element", not the table this AC names, and it names 25 of the
+  > 35 mandatory elements. The ten missing are `reportType`, `companyIdent`, `companyName`, `reportDate`,
+  > `reportTime`, `reportReceiptCopyNum/Amnt`, `reportCorrLines`, `reportPriceInquiries` and `reportOtherCorrs`.
+  > U-D10's test carries each missing row as an `it.todo`, never green. The integrator's next docs batch
+  > (docs-10) adds the table to §7.17 and flips the ten todos in the same reviewed change. **Until then this AC
+  > is partial, not met.** The AC's text is unchanged. The container children added to §8 by D-858 are a
+  > separate open question (D-860), not part of this AC as written.
 
 ### 6.6 Open orders at Z — two variants, choice pending item 6 (D-631)
 
@@ -637,7 +661,7 @@ is never auto-closed.
     while **no** drawer session was open (`requireDrawerSession` off) was never added by any close, yet it lands in
     the next open's `carriedInCashLegs[]` and was subtracted at finalisation. It then appeared in **no** figure, and
     a pocketed leg left variance 0, which made V2 weaker than V1 (D-653). Both terms now use the **banked** subset
-    **C\*** = the legs in this open's `carriedInCashLegs[]` that are **also** in the register's **previous**
+    **C\*** = the legs in this open's `carriedInCashLegs[]` that are **also** (matched by `legEventId`, D-860) in the register's **previous**
     `drawer.closed.heldCashLegs[]` (empty if there is no previous close):
     `expectedMinor` = AC-Z.25's figure **+** Σ `heldCashLegs` not in C\* **−** Σ legs in C\* whose sale was
     finalised in this session's `nr` range.
@@ -840,7 +864,7 @@ assigns the export's own gap codes.
 | `reportArtGroups` (≥ 1 `reportArtGroup`) | `artGroups[]` | **G-Z5** lines with no `artGroupID`; **G-Z7** an empty period |
 | `reportPayments` (≥ 1) | `tenders[]` | G-Z7 |
 | `reportEmpPayments` (≥ 1) | `empPayments[]` | G-Z7 |
-| `reportCashSalesVat` (≥ 1) | `vatRates[]` (`vatCode` pointer, never a code) | G-Z7 |
+| `reportCashSalesVat` (≥ 1) | `vatRates[]` (`vatCode` pointer, never a code; *corrected 2026-11-01, D-858: `vatCode` is optional, see below*) | G-Z7 |
 | `reportOpeningChangeFloat` | `openingFloatMinor` | **G-Z8** a period with no session (`null`) |
 | `reportReceiptNum` | `totals.sales.count` (S5-11) | — |
 | `reportOpenCashBoxNum` | `openCashBoxCount` | **G-Z6** session opens, not physical openings (S5-38) |
@@ -855,6 +879,34 @@ assigns the export's own gap codes.
 | `reportReceiptDeliveryNum/Amnt` | `zeroByAbsence` | — |
 | `reportTrainingNum/Amnt` | `training[]` | — |
 | `reportGrandTotalSales/Return/SalesNet` | `grandTotals` (S5-36) | — |
+
+**Amendment 2026-11-01 (D-858): the mandatory children of each container, and `vatCode`.** The table above names
+containers. Their mandatory children, re-read in the vendored XSD v1.0.4 (`SAF-T.xsd:359-835`), are listed here
+with the payload v1 field each one would come from. **Where the choice of figure (gross or net, incl. or excl. VAT,
+line count or quantity) is a reading, it is marked item 16's**: the item-16 writer picks it, with the advisor list
+(S5-12), and item 7 decides nothing here. `accID`/`accDesc` are optional everywhere and out of scope (§4.2).
+
+| XSD element (mandatory child) | Container | Candidate source in payload v1 | Whose choice |
+|---|---|---|---|
+| `totalCashSaleAmnt` | `reportTotalCashSales` | `totals[].sales.inclMinor` (already in the row above) | item 16's (gross or net, S5-12) |
+| `artGroupID` | `reportArtGroup` | `artGroups[].artGroupId` (`null` bucket = **G-Z5**) | pointer, as the column stores it |
+| `artGroupNum` (`Amount6decimals`) | `reportArtGroup` | `artGroups[].lineCount` holds a **line count**; the XSD type suggests a quantity | **item 16's**, open (D-860) |
+| `artGroupAmnt` | `reportArtGroup` | `artGroups[].netInclMinor` | item 16's (incl. or excl.) |
+| `paymentType` | `reportPayment` | `tenders[].paymentType` (a `basics` pointer, never a 12xxx code) | — |
+| `paymentNum` | `reportPayment` | `tenders[].net.count` (or `sales.count`) | item 16's |
+| `paymentAmnt` | `reportPayment` | `tenders[].net.amountMinor` (or `sales.amountMinor`) | item 16's |
+| `empID` | `reportEmpPayment` | `empPayments[].empId` | — |
+| `paymentType` | `reportEmpPayment` | `empPayments[].paymentType` | — |
+| `paymentNum` | `reportEmpPayment` | `empPayments[].count` | — |
+| `paymentAmnt` | `reportEmpPayment` | `empPayments[].netAmountMinor` | item 16's (net is what is stored) |
+| `vatPerc` (`Decimal8`) | `reportCashSaleVat` | `vatRates[].rateBasisPoints` ÷ 100 (formatting is item 16's) | — |
+| `cashSaleAmnt` | `reportCashSaleVat` | `vatRates[].net.exclMinor` (or incl., from the sales/returns figures) | item 16's |
+| `vatAmnt` | `reportCashSaleVat` | `vatRates[].net.vatMinor` | item 16's (net or sales) |
+
+`reportPayment` has **no** `empID`; only `reportEmpPayment` does. **`vatCode` is not mandatory**: in the XSD it is
+`minOccurs="0"`, type `String20`. Writing it as a pointer is **our choice of source field**: `vatRates[].vatCode`
+copies the line rule's pointer to a `vatCodeDetail` row (`src/reports/z-report.ts:95`). Item 16 may omit it or
+emit that pointer, but never a `standardVatCode`.
 
 Also named:
 - **G-Z7.** Several mandatory containers require ≥ 1 child. An empty period, or a period without a seller,
@@ -980,6 +1032,8 @@ S5-38 rather than given new numbers. The advisor-question owner numbers them.
 > `openCashBoxCount` / `drawerSessions[]`.
 > *Third pass (D-810…D-812):* AC-Z.51 (register from the till, 400 on a request register, read-only date selector,
 > new falsifiers) and US-4.
+> *Pass R (D-857…D-860, wording only):* AC-Z.20, AC-Z.24 and AC-Z.27 (signatures), AC-Z.45 (partial), §8 (container
+> children, `vatCode` optional), and AC-Z.33 / AC-Z.46-V2 (`legEventId` matching).
 
 ### 10.3 The human (S-3)
 - DISCOVERY §5.1's closing-time test in 2 cafés, bundled with KR3.1/KR3.2. Run on a **disposable** dataset (§2.1).
@@ -1018,6 +1072,10 @@ installation" (P-4) · D-764 held-leg exclusion from `cashOutsideSessionsMinor`,
 terms under V1 and V2 (P-6) · D-766 standard float on the drawer service's deps (P-7) · D-767 no projection
 cross-check for `nr` periods; empty-period Z (P-8, P-9) · D-768 six refusal strings (P-10) · D-769 `GET
 /api/drawer` returns `{ open }`; confirmed-close figures readable, pending SA (P-12); re-check list.
+**Pass R, 2026-11-01 (wording only):** D-857 `DrawerService` signatures follow CONTRACT §7.17 (no `db`) · D-858 §8
+lists each container's mandatory children with a candidate source, item 16's choices marked; `vatCode` is
+optional · D-859 AC-Z.45 is partial until docs-10 adds the CONTRACT table · D-860 R-4 cross-references checked (no
+slip in the SPEC), R-5 C\* and AC-Z.33 matched by `legEventId`, open questions listed.
 **Third amendment pass, 2026-10-31 (route confirmation row 15):** D-810 AC-Z.51's register comes from the till,
 400 if a request names one; the date or range is a read-only selector · D-811 US-4 wording and the re-check list ·
 D-812 "selects stored Zs" against the existing per-date file (adopted by the security-architect at `115c03b`).
