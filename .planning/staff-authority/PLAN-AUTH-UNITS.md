@@ -474,7 +474,7 @@ bearer only to same-origin `/api/` paths.
 **Verifier smoke — real browser (D-388), required:** Chromium (Playwright's, headed) or a real Chrome at 1180×820 with touch
 emulation, against `e2e-main.ts`. Tiles show → tap "Leder – dev" → type a wrong PIN → "Forkert PIN" → right PIN → the till
 shows "Leder – dev · Lås · Skift medarbejder". Add two items → "Skift medarbejder" → a staff tile plus PIN → the same basket
-shows → pay cash → the receipt names the staff member. Leave it untouched past the idle time → the tile screen with
+shows → pay cash → ~~the receipt names the staff member~~ the receipt's "Ekspedient" line shows **the staff member's employee number** (`empId`), not the manager's *(amended 2026-11-01, D-915: the paper receipt prints the number, `src/receipt/render.ts:1326`, and does not print a display name)*. Leave it untouched past the idle time → the tile screen with
 "Du er logget ud." DevTools → Application: no storage entries and no cookies. Network: the bearer appears only on `/api/`
 requests, and the PIN appears only in the sign-in request body. Screenshots: tiles, PIN pad, till header, idle return.
 

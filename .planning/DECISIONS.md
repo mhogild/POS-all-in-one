@@ -8038,3 +8038,43 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 **Because:** A hunk that is red on `main` would not fix main.
 **Alternative not taken:** leave the identical hunk and a red test.
 **Reversal cost:** cheap. **Confidence:** high.
+
+## D-912 · Item 7 SPEC pass S: expected cash can be negative and is carried signed; count attempts stay in memory until the confirm, and a restart means `count-required`; two §5.1 strings for frozen codes
+**Date:** 2026-11-01 · **Phase:** spec amendment (pass S, wording only) · **Would once have been:** nothing (alignment)
+**Decided:**
+- AC-Z.25 gets a dated note from lane D-879: expected cash may be below 0, carried signed and never clamped. The CONTRACT §7.17 amendment lands with U-D5b. A negative expected figure always gives a variance above 0, so it needs a reason. The arithmetic is unchanged.
+- AC-Z.24 gets a dated note from lane D-876: a count writes nothing, attempts live in the drawer service until `confirmClose`, and after a restart the next confirm is `count-required`.
+- §5.1 adopts the build's proposed `err.countRequired` "Tæl kassen, før dagen lukkes." and `err.invalidInput` "Ugyldig indtastning." (from `src/drawer/messages.ts`, `lane/dayend-ud5b`). With these, every frozen `DrawerErrorCode` has its Danish text in the SPEC (AC-Z.49).
+**Because:** this is what the build found, and it matches the SPEC's rules (P-11 already said attempts are journalled only at the confirm). The strings were the only gap AC-Z.49 would have hit.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high (the strings: medium-high, unread by a Danish user).
+
+## D-913 · `artGroupNum` goes on the item-7 advisor list (§10.1), default `saleCount`; the §8 row is updated; this closes pass R's open questions (D-860)
+**Date:** 2026-11-01 · **Phase:** spec amendment (pass S) · **Would once have been:** an S-5 question, routed not decided
+**Decided:** §10.1 gains a row: confirm that `artGroupNum` is the number of cash sales, not a quantity, despite its `Amount6decimals` type (v1.5.3 §5.5 p. 62, quoted in D-873). The default is `saleCount`, and `lineCount` and `quantity` are also stored, so a different answer needs no payload change. §8's row is updated, with the old text struck. The BACKLOG checklist line ("Carry into the SPEC §10.1 advisor register at the next PM pass") is now carried. D-860's three open questions are closed by the build: (1) a C* leg amount mismatch is refused `drawer-state-inconsistent` (lane D-874/D-881); (2) training and void legs are not "finalised in the session" (lane D-875); (3) `artGroupNum` is as above (D-873).
+**Because:** the wording is the authority's, but whether it binds against the XSD type is a legal reading (S-5), so it goes to the advisor. Storing all three counts keeps the cost of either answer at zero.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-914 · Item 7: open orders block the Z, never the drawer close; US-2's "told to finish it first" is the Z refusal; whether the till screen checks before the count is left open for U-D12
+**Date:** 2026-11-01 · **Phase:** spec amendment (pass S) · **Would once have been:** a human gate (spec ambiguity)
+**Decided:** I checked the SPEC for any wording that blocks the drawer close on open orders:
+- §4.1 item 3, AC-Z.46-V1/V2, §5.1 `err.openOrder`/`err.activeOrder` ("Z refused"), AC-Z.34's "no blocking order" and the R-4 notes all refuse the **Z**, consistent with P-6 and lane D-880.
+- The one implication was US-2 ("I tap 'Luk dagen'. If an order is open, I am told to finish it first"). It gets a dated note saying it is the Z refusal met in the day-close flow.
+- Whether the UI should check before the count (so that a closer cannot close the drawer, then be stuck at the Z) is a screen-ordering question for U-D12 and the product-designer. I leave it open.
+**Because:** a close-time refusal would change the frozen `DrawerErrorCode` (lane D-880). The UI ordering is a usability call best made with the screen in hand.
+**Alternative not taken:** writing a UI pre-check into US-2 now, which would decide the screen flow without the designer.
+**Reversal cost:** none. **Confidence:** high on the in-process rule. The UI question is open.
+
+## D-915 · The paper receipt keeps the employee number ("Ekspedient: <empId>") and does not print a display name; PLAN-AUTH-UNITS §4.3's smoke wording is amended; staff SPEC §4 gains the non-goal
+**Date:** 2026-11-01 · **Phase:** spec amendment (pass S, staff SPEC; raised by U-A7c's review) · **Would once have been:** a human gate (value and usability)
+**Decided:** no display name on the receipt.
+- The smoke step "the receipt names the staff member" becomes "the receipt's 'Ekspedient' line shows the staff member's employee number (`empId`), not the manager's", with a dated note. That still proves the switch attributed the sale.
+- The staff SPEC §4 lists "the employee's display name on the paper receipt" as a non-goal, with the reasons.
+**Because:** I checked the receipt obligations first.
+- `docs/COMPLIANCE-MAP.md` points §B receipt obligations at `.planning/danish-compliance-research/FIELD-CONTRACT.md` R-01…R-10. None requires an employee identifier on a kassebon. R-02's "seller" is the business: name and address, or CVR.
+- The employee obligations (J-07 which employee, J-25 per-seller totals) are journal obligations, met by `emp_id`.
+- So no legal reading is needed: this is a product call, not S-5.
+- On value: the number already identifies who served to the owner and to staff, and the guest gains little from a name.
+- On cost: a name puts staff personal data on every slip handed out, which the project avoids elsewhere (D-588; real staff data is S-3). Changing the receipt also changes the rendered bytes and their re-derivation rule (R-10, `receipt_renderer_version`).
+**Alternative not taken:** a later `src/receipt` unit printing the PIN-tile display name, perhaps first name only. That is cheap to build, but it adds staff PII to guest paper and a renderer version for a benefit nobody has asked for.
+**Reversal cost:** cheap. One renderer unit plus a version bump, if an owner asks for names.
+**Confidence:** medium-high. If the Danish advisor says a receipt must identify the serving employee, this flips. That reading is not on any list today, and nothing found suggests it.

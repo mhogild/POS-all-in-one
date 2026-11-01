@@ -53,6 +53,11 @@ edits employees · any route to `recordCorrection`, voids, refunds or discounts 
 `employee` in `src/export` (saft S-U-5) · a DB constraint that makes `journal_event.employee_id` NOT NULL
 (F-7 stays open: system events have no operator) · validating payment `empId` · reactivation · GDPR erasure
 or anonymisation · per-location staff · SAF-T `employeeRole` mapping (saft's).
+*Added 2026-11-01 (D-915):* · the employee's **display name on the paper receipt**. The receipt identifies the
+seller by employee **number** (`Ekspedient: <empId>`, `src/receipt/render.ts:1326`). No receipt obligation in
+`.planning/danish-compliance-research/FIELD-CONTRACT.md` (R-01…R-10) requires an employee identifier on a kassebon,
+and the per-employee record the law does require is in the journal (J-07, J-25). A name would put staff personal data
+on a paper slip handed to every guest.
 
 ## 5. Stop-list notes
 
