@@ -8337,3 +8337,48 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 **Date:** 2026-11-01 · **Phase:** build (item 7, U-D7a1 review) · **Would once have been:** a human gate (none)
 **Decided:** (N-2) `previousZOf` reads the top two `report.z_generated` rows and refuses `period-state-inconsistent` when both carry the same `zNumber` (was `LIMIT 1`). (N-1) the D-898 leaf guard also scans `leg-arithmetic.ts`, comments stripped, for `INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE`, `FOR UPDATE`, `pg_advisory` and `transaction(`, red on planted strings. (M-1) four new tests, each on its own register (the journal is append-only): an earlier-period session never closed, a `drawer.closed` without its open, a malformed previous Z (raw `append`, so the writer's own check is bypassed), two Zs sharing `zNumber`; plus AC-Z.34 past midnight with the exact `transDates` array `['2026-06-01','2026-06-02']` (sales at 23:30 and 00:30 Copenhagen). (N-4) the two `nr` order strings are now literals. *Dated notes:* D-895 gains "duplicate top `zNumber` is refused" and D-898 gains "no write or lock keyword". `nr` is the company counter, so the midnight test asserts shape, not absolute `nr` values.
 **Reversal cost:** cheap. **Confidence:** high.
+## D-927 · Item 5 (staff) is closed for build, not done in outcome terms; U-A7d, U-A4b and the other carried items stay parked as ROADMAP boxes
+**Date:** 2026-11-01 · **Phase:** checkpoint · **Would once have been:** a human gate (scope)
+**Decided:** lane `staff` is closed for build at `origin/main` `cf50bcb`. Every READY unit of `PLAN-AUTH-UNITS.md` (and the earlier S-U1a/S-U1b/U-A1/U-A2a/U-A2b/S-U2/U-A3/U-A5a/U-A4a/U-A5b) is on `main`. Parked, as unchecked boxes in `ROADMAP.md`: U-A7d (NOT READY), U-A4b (no PLAN section, D-509), M-1 (D-737), L-1/L-2 (D-740), BACKLOG I-1, D-915, removal of the D-516 F-1 fallback.
+**Because:** `git log --first-parent origin/main` shows rows 18, 19, 22, 23, 24, 29, 30, 35, 42, 44, 46, 57 for the units, and nothing READY is left on a lane branch. The remaining items each need something the lane cannot supply: a new S-1, a refund/void SPEC or a human answer.
+**Alternative not taken:** calling item 5 "done". PG17 has never run, the Playwright e2e has never run, and the browser proof is two headless smokes with notes; "done" would overclaim.
+**Reversal cost:** cheap (a documentation state). **Confidence:** high.
+
+## D-928 · Item 5 shipped with no KR instrument; the verdict is "never instrumented", flagged for retro
+**Date:** 2026-11-01 · **Phase:** checkpoint · **Would once have been:** a human gate (product)
+**Decided:** `OUTCOME.md` records KR2.1/KR2.3 as "too early" (enabler; no real SAF-T file yet) and KR1.1 (PIN cost per sale) as "never instrumented". I did not invent a metric after the fact.
+**Because:** SPEC s.1 says "no number moves here on its own", and AUTH-DESIGN names only the KR1.1 trade-off. Item 4 also closed with KRs unmeasured, so this is the second time, which `checkpoint` says is a retro candidate.
+**Alternative not taken:** adding a retroactive instrument (for example sign-in latency logging). It would measure a dev surface with synthetic staff and mean nothing.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-929 · docs/ARCHITECTURE.md gets an "As built - staff and authority" section with the sign-in sequence; the stale "unauthenticated, 9 routes" till text is corrected; ERD checked and left unchanged
+**Date:** 2026-11-01 · **Phase:** checkpoint · **Would once have been:** a human gate (documentation)
+**Decided:** added the section and a Mermaid sequence for PIN sign-in and an attributed sale, derived from `apps/till/server/routes.ts`, `auth.ts` and `src/staff/index.ts`. Corrected the item-4 till section's statements that are no longer true (9 routes, `TEST-FIXTURE`, no authentication). `docs/ERD.md` already covers `0009`, `0010`, `0011`, `0012`; item 5 added no migration after `0010`, so it is unchanged.
+**Because:** a stale diagram fails the checkpoint standard exactly like a stale SUMMARY. Route count (13: two unauthenticated, eleven bearer) was read from `routes.ts`, not from memory.
+**Alternative not taken:** leaving the diagram in the item-4 section. It would have shown a diagram that disagrees with `main`.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-930 · CLAUDE.md "Current state": the staff row is rewritten short; detail moves to the SUMMARY; tripwires stay
+**Date:** 2026-11-01 · **Phase:** checkpoint · **Would once have been:** a human gate (documentation)
+**Decided:** the staff row keeps only the load-bearing rules: D-107, D-499 (a)-(g), D-737, S-2/S-3 open, PG17-unproven, Playwright e2e NOT RUN, and points at `.planning/staff-authority/SUMMARY.md`. The "all 9 routes bearer-gated" wording in the old row was already contradicted by row 57's own review fix (13 routes; tiles and sign-in are unauthenticated); README and ARCHITECTURE's till section also still said "unauthenticated until item 5". All are corrected.
+**Because:** the row had grown past a screen and was repeating RUN.md. A resume surface that is too long to read is as bad as a stale one.
+**Alternative not taken:** moving the whole table out of CLAUDE.md. Other lanes' rows are not this checkpoint's to rewrite.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-916 · S-R2 follows PLAN-fix-3 (D-911): four core replay criteria, helper in the test file, extras labelled "beyond R-2"
+**Date:** 2026-11-01 · **Phase:** build (spike S-R2, coder) · **Would once have been:** a plan amendment
+**Decided:** `tests/reports/spike-r2-replay.test.ts` (one file, no `src/` change). Core tests C1–C4 = the D-911 pass list (nothing materialises and `TRANSACTION_BEARING_EVENT_TYPES` untouched; `deriveDrawerState` identical; Z numbers and every row byte-identical via `payload::text`; planted clock regression changes nothing). The replay helper `derive(rows)` is pure and sorts by payload numbers (`sessionSeq`, `zNumber`, `xNumber`), never by clock; event_id is only a tie-break. The fixture day has no sale (synthetic `throughNr`): a sale would materialise, which is not what the claim is about. "Recomputed figures equal frozen payload" is not tested (U-D9). The fresh-store tests use `storeLike` (a second PGlite) and are therefore not `runIf(ON_PG)`: on PG a second store would reset the shared database.
+**Because:** D-911; the helper must work whichever order a stream arrives in, because `readEventsForReplay` orders by `occurred_at, event_id`, which is what a clock regression perturbs.
+**Alternative not taken:** ordering the helper's input by event_id and trusting it (UUIDv7 is monotone per process only).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-917 · Helper findings: names and the checks U-D4's `deriveDrawerState` does not make
+**Date:** 2026-11-01 · **Phase:** build (spike S-R2) · **Would once have been:** a design question
+**Decided:** The spike's finding codes (U-D9 may rename): `duplicate-session-seq`, `session-seq-gap`, `duplicate-session-id`, `close-without-open`, `duplicate-close`, `unpaired-open-not-latest`, `period-z-regression`, `period-z-missing`, `z-over-open-session`, `z-number-gap`, `duplicate-z-number`, `z-chain-break`, `z-sessions-mismatch`, `x-number-gap`, `duplicate-x-number`, `x-session-mismatch`, `x-in-session-mismatch`, `variance-arithmetic`, `payload-invalid`. `deriveDrawerState` already refuses duplicate seq and unpaired-not-latest (both tested to agree); it does NOT see an orphan `drawer.closed` or a `sessionSeq` gap (tested): replay-level checks only.
+**Because:** AC-Z.22 state reads opens only. **Alternative not taken:** widening `deriveDrawerState` (a U-D4 change, outside a spike).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-918 · A negative `expectedMinor` is legal since D-879 (contract 1.30.0); the spike replays one through the real appender
+**Date:** 2026-11-01 · **Phase:** build (spike S-R2, review fix pass) · **Would once have been:** a contract question
+**Decided:** The first version of the spike pinned main 1.28.0's refusal of `expectedMinor: -2500` and wrote the row through `append`. U-D5b (D-879, signed `expectedMinor`) is now on main, so that pin is dropped. The test builds a `drawer.closed` with `counted 0`, `expected -2500` (variance 2500) through `appendDrawerClosed`, shows it passes the strict check, derives with signed BigInt arithmetic with no findings, and replays byte-identical into a fresh store. Fixture `artGroups[]` carries `quantity`/`saleCount` (1.29.0).
+**Because:** merge order; a pin of the old refusal would go red. **Alternative not taken:** keeping the raw-`append` path as well (no longer needed). **Reversal cost:** cheap. **Confidence:** high.

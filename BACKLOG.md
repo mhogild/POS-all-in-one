@@ -163,7 +163,7 @@ as the source entries (nothing deleted); this list points at them and adds what 
 **Owed to other items**
 - Item 10: terminal port idempotent on `saleEventId` (D-434 (C)).
 - Item 16: `basics` rows for `CASH`, `CARD_MANUAL`, `CASH_ROUNDING`, `lineType` `article` (D-413).
-- Item 5: guard test that nothing under `apps/` imports `signIn`/`verifyEmployeePin`/`resolveOperator`/`signOut` (B-U-A3 N-1); real operator sign-in replaces the `TEST-FIXTURE` dev employee (D-438).
+- ~~Item 5: guard test that nothing under `apps/` imports `signIn`/`verifyEmployeePin`/`resolveOperator`/`signOut` (B-U-A3 N-1); real operator sign-in replaces the `TEST-FIXTURE` dev employee (D-438).~~ **Closed 2026-11-01** (item-5 checkpoint): `n1-guard` / `import-boundary` on `main`; sign-in and removal of `TEST-FIXTURE` by U-A7b/U-A7c, merge-queue row 57, D-867.
 - Item 6 / refund SPEC (U-A7d), from D-787: the refund write path takes its payment type from checkout's `PAYMENT_TYPE` list, never a caller string (`recordCorrection` accepts any `payment_type`; item 7's U-D5 only backstops by refusing/flagging unknown types). Not a DB CHECK.
 - Items 6/7: open order persisted across restart (D-411); cash count from the journal (D-403).
 - Item 6 (binding, item 7 D-875 / PLAN-fix-2 addendum review A-3): a cash leg returned to a customer (void, abandoned order, the 6-B exit, U-T8b/U-T12) must be journalled as an **included cash payment row**; otherwise item 7's expected cash stays too high and an honest close shows a shortage.
@@ -205,3 +205,6 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - Coder follow-up: `src/drawer/messages.ts` comments "NOT in SPEC §5.1: proposed here" (e.g. `invalid-input`, `count-required`) go stale with the SPEC S-pass (D-912…D-915, row 58) — reword when the file is next touched.
 - PLAN edge list (`.planning/day-end-reporting/PLAN.md` §6 edge list, review P3-2 nit): add `S-R1 → U-D7b` (U-D7b is READY after U-D7a2 and S-R1 PASS); missing from the old drawing too.
 - Already in BACKLOG from earlier rows (not repeated): U-D5b R-N1 (B-U-D5b), U-D4 session-10 nit (B-U-D4), U-D2 N-1/N-2 (B-U-D2). B-U-D3b's shared-module note is now U-D15 (D-907).
+
+## B-process (integrator, 2026-11-01; merge-queue row 59)
+- Add a DECISIONS.md append-only check against the merge-base (no `## D-` heading ever removed) to the coder/reviewer gate. A lane commit (S-R2, `26eaf88`, not on `main`) dropped 37 entries (D-861…D-872, D-876…D-889, D-900, D-906…D-915 — counted against its parent; the lane's own fix commit says 34) and only the integrator's rebuild caught it; `lint:append-only` guards journal SQL only, not DECISIONS.md.
