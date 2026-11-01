@@ -24,6 +24,8 @@ import { xReportV1Problem, zReportV1Problem } from '../reports/period-payload-ch
 import type { XReportV1, ZReportV1 } from '../reports/period-types';
 import { append } from './repository';
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export type DayEndEventErrorCode = 'invalid-payload' | 'register-mismatch' | 'journal-not-written';
 
 export class DayEndEventError extends Error {
@@ -51,6 +53,8 @@ async function validateAndAppend(
   problem: string | null,
 ): Promise<void> {
   if (problem !== null) throw new DayEndEventError('invalid-payload', `${eventType} v1: ${problem}`);
+  // `cash_register_id` is a uuid column: a non-uuid would be a driver error that aborts the caller's PG transaction.
+  if (!UUID_RE.test(ctx.cashRegisterId)) throw new DayEndEventError('invalid-payload', `${eventType}: row cashRegisterId is not a UUID`);
   if (payload.cashRegisterId !== ctx.cashRegisterId) {
     throw new DayEndEventError('register-mismatch', `${eventType} payload cashRegisterId differs from the row's register`);
   }

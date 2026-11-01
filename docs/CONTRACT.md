@@ -1843,8 +1843,8 @@ Version 2 is §7.7's version 1 **plus exactly two OPTIONAL keys on each line**, 
 
 > **UNNUMBERED, PENDING R-2 AT INTEGRATION.** This is a draft carried in U-D0's diff. It takes a section number and
 > a `CONTRACT_VERSION` bump only when the integrator lands it (R-2). It changes **no released section** and no
-> `CONTRACT_VERSION`. The two new event-type names are **not** in `EVENT_TYPES` and not in the `journal_event` CHECK:
-> that is U-D1 with migration `0012` (an integrator may renumber it). Source of truth until then: PLAN
+> `CONTRACT_VERSION`. The two new event-type names (`drawer.opened`, `drawer.closed`) were added to `EVENT_TYPES` and the
+> `journal_event` CHECK by U-D1 with migration `0012` (an integrator may renumber it). Source of truth until then: PLAN
 > `.planning/day-end-reporting/PLAN.md` §2.2 (P-1…P-12) over SPEC `01332a9` (the amended one; it supersedes `f47919b`). Types: `src/drawer/types.ts`,
 > `src/reports/period-types.ts`; strict checks: `src/drawer/payload-checks.ts`, `src/reports/period-payload-checks.ts`.
 
@@ -1855,8 +1855,10 @@ Every payload is checked by a strict assert before `append`: an unknown key, a m
 required is refused. `employee_id` on the row is the operator (AUTH-DESIGN §3); it is never a payload field.
 
 **Event names to types (U-D1, migration `0012`; the CHECK and `EVENT_TYPES` are fourteen to sixteen).** The helpers in
-`src/journal/day-end-events.ts` run the strict check, then `append` in the caller's transaction; a failing payload throws
-`DayEndEventError` (`invalid-payload`, `register-mismatch`) before any write.
+`src/journal/day-end-events.ts` run the strict check (`drawerOpenedV1Problem`, `drawerClosedV1Problem`, `xReportV1Problem`,
+`zReportV1Problem`), then `append` in the caller's transaction. A refusal throws `DayEndEventError` before any write:
+`invalid-payload` (also a non-UUID row register), `register-mismatch`; `journal-not-written` is thrown when `append` reports a
+duplicate event id (nothing new written).
 
 | `event_type` | New in `0012` | Payload type | Strict check | `saft_event_type` | `saft_predefined_basic_id` |
 |---|---|---|---|---|---|

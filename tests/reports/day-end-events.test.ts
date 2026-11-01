@@ -1,6 +1,7 @@
 /**
  * Item 7, U-D1: migration `0012` (CHECK-only) and the validate-and-append helpers (AC-Z.43).
- * One PGlite (or the PG leg's database) per file.
+ * One PGlite (or the PG leg's database) per file. Covers: `EVENT_TYPES` shape; the migration on a fresh DB and on a DB at `0011`
+ * (rows kept, idempotent); the four helpers' rows; refusals with the journal count unchanged; no sale-chain row.
  */
 import { copyFile, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -182,6 +183,8 @@ describe('day-end append helpers', () => {
       expect(err, name).toBeInstanceOf(DayEndEventError);
       expect((err as DayEndEventError).code, name).toBe('invalid-payload');
     }
+    const notUuid = await appendDrawerOpened(app, { ...base, cashRegisterId: 'reg-1' }, { ...opened(), cashRegisterId: 'reg-1' }).then(() => null, (e: unknown) => e);
+    expect((notUuid as DayEndEventError).code).toBe('invalid-payload');
     const mismatch = await appendDrawerOpened(app, base, { ...opened(), cashRegisterId: REG2 }).then(() => null, (e: unknown) => e);
     expect((mismatch as DayEndEventError).code).toBe('register-mismatch');
     expect(await count(app)).toBe(0);
