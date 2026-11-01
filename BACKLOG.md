@@ -156,9 +156,12 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - [ ] Stale wording, comment-only, for the next unit touching these files (D-662 erratum, D-725): `src/checkout/service.ts:65` says `employeeId` is "null until lane staff's parameter lands", and the test name at `tests/checkout/spike-prefinal-events.test.ts:204` says "the till until lane staff lands". Reword both to match CONTRACT §7.15 as corrected: the till writes `TillContext.employeeId`, and NULL is still admitted as gap F-7.
 - [ ] Memory-gate scripts: parse locale decimals (the D-554 ~13 h stall was Windows' "3,02" GB read as an integer, so ≥ 4 GB was demanded) or use `FreePhysicalMemory` in KB — source: lane SUMMARY draft `5928bf2` §6 (superseded at row 34).
 
+- [ ] THREAT-MODEL follow-up (item 7 PLAN-fix-2 review F-7, D-852): an owner/superuser write through the O-4 bypass can permanently stop a register taking cash or closing (`drawer-state-inconsistent`); no recovery path exists. docs-10 carries it to `docs/security/THREAT-MODEL.md`.
+
 **Owed to other items**
 - Item 10: terminal port idempotent on `saleEventId` (D-434 (C)).
 - Item 16: `basics` rows for `CASH`, `CARD_MANUAL`, `CASH_ROUNDING`, `lineType` `article` (D-413).
 - Item 5: guard test that nothing under `apps/` imports `signIn`/`verifyEmployeePin`/`resolveOperator`/`signOut` (B-U-A3 N-1); real operator sign-in replaces the `TEST-FIXTURE` dev employee (D-438).
 - Items 6/7: open order persisted across restart (D-411); cash count from the journal (D-403).
+- Item 13 (precondition, D-852): before a stored till DB ships, security-architect prepares the drawer-state recovery S-1 (item 7 U-D14); until then a contradictory drawer journal has no exit but a restart.
 - U-A6 review I-1: admin sessions (`apps/catalogue-admin/auth.ts`) are not ended when their manager is deactivated or changes role. Harmless today (no employee management in the admin; the DB is private and in-memory). Any unit adding employee management to the admin, or a persistent/shared DB, must re-check active + manager per request or end sessions on those events (and journal admin sign-in/out first, SA-4/D-596).

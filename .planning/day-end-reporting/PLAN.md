@@ -169,7 +169,7 @@ pure), `src/drawer/open-orders-interim.ts` (new: signature only, throws `not imp
 (new: factory and method signatures that throw), `src/reports/period-types.ts` (new, pure), `src/reports/day-end.ts`
 (new: signatures that throw), `docs/CONTRACT.md` (new section **§7.x Day-end events, UNNUMBERED PENDING R-2**: the four
 payload v1 schemas, SPEC §8's source table updated for P-1/P-2, the `requireDrawerSession`/`standardFloatMinor` host
-options, the D-653 limit, P-4's statement), `tests/drawer/contract.typecheck.ts` (type-level: item 6's
+options, the D-653 limit, P-4's statement), ~~`tests/drawer/contract.typecheck.ts`~~ *(2026-11-01, PLAN-fix-2 review F-4: struck, see D-855)* (type-level: item 6's
 `OpenOrdersRead` shape assigns to `OpenOrdersView`, written against a local copy until item 6's U-T0 lands).
 *(Integrator note 2026-11-01, merge-queue row 43: the section landed as **CONTRACT §7.17**, contract 1.25.0.)*
 **Not owned:** `EVENT_TYPES`, migrations, `src/checkout/*` (U-D1, U-D8).
@@ -354,7 +354,7 @@ payload assert run on the built payload before append (unknown key, missing key,
 13xxx literal anywhere in `src/drawer/**` or `src/reports/**` (AC-Z.44). Every `nr` comparison uses U-D2's helpers.
 Tests: `tests/reports/` (D-837; the PLAN's earlier `tests/drawer/` paths read as `tests/reports/`), one PGlite per file, closed in `afterAll`, never `tests/core/` (B-4, D-435).
 
-**Tests:** typecheck file + `tests/drawer/contract.test.ts` (constants: six reason codes, eleven denominations, 20).
+**Tests:** typecheck file + ~~`tests/drawer/contract.test.ts`~~ `tests/reports/day-end-contract.test.ts` *(2026-11-01, PLAN-fix-2 review F-4: struck, see D-855)* (constants: six reason codes, eleven denominations, 20).
 **DoR:** none beyond this PLAN's review. **§1 check:** none (types). **Verifier smoke:** `npm run typecheck` and the
 CONTRACT §7.x table read against SPEC §8 + P-1/P-2 row by row.
 
@@ -448,12 +448,12 @@ as JSON; the verifier checks them by hand against SPEC AC-Z.25's fixture.
 
 > **2026-10-31 (integrator edit, docs-9, D-814):** the strict payload checks for `DrawerOpenedV1`/`DrawerClosedV1` already exist since U-D0 (`src/drawer/payload-checks.ts`; on `lane/dayend-ud0`, not yet on `main` at this edit). U-D4 calls them before append and deepens the shallow figure arrays; it does **not** write a second set of asserts in `src/drawer/events.ts` (U-D0 review L-1, `review-dayend-ud0.md`).
 
-**spec-ref:** AC-Z.20, 21, 22, 23 (open half); D-650, D-658, D-659. **Files:** `src/drawer/events.ts` (builders + strict
-asserts for `DrawerOpenedV1` and `DrawerClosedV1`; the `DrawerClosedV1` check requires ≥ 1 `countAttempts` and accepts
-more than 20, D-748), `src/drawer/state.ts` (derive: latest `drawer.opened` by `sessionSeq`;
+**spec-ref:** AC-Z.20, 21, 22, 23 (open half); D-650, D-658, D-659. **Files:** ~~`src/drawer/events.ts` (builders + strict
+asserts for `DrawerOpenedV1` and `DrawerClosedV1`)~~ *(2026-11-01, PLAN-fix-2 review F-4: struck, see D-855)* — U-D0's `src/drawer/payload-checks.ts`, whose `DrawerClosedV1` check requires ≥ 1 `countAttempts` and accepts
+more than 20 (D-748); `src/drawer/errors.ts`, `src/drawer/state.ts` (derive: latest `drawer.opened` by `sessionSeq`;
 open iff no `drawer.closed` with its `sessionId`; more than one unpaired open → `drawer-state-inconsistent`; never by
 `occurred_at`), `src/drawer/cash-amount.ts` (multiple-of-50, denominations, sum check), `src/drawer/service.ts`
-(`createDrawerService`, `state`, `openDrawer`, `isDrawerSessionOpen`), `tests/drawer/open.test.ts`.
+(`createDrawerService`, `state`, `openDrawer`, `isDrawerSessionOpen`), ~~`tests/drawer/open.test.ts`~~ `tests/reports/drawer-open.test.ts` *(2026-11-01, PLAN-fix-2 review F-4: struck, see D-855)*.
 **Behaviour:** under the lock: refuse if open; `sessionSeq` = last + 1; `periodZNumber` = last `zNumber` + 1 (by
 `zNumber`, not time); `openedAfterNr` by `NR_DESC`; `carriedInCashLegs` = CASH legs of `openOrders(...).orders[].legs`
 (empty under the interim; the leg terms apply whenever the reader returns legs, D-709); `standardFloatMinor` frozen as read
@@ -495,6 +495,12 @@ reason rules per AC-Z.27; `xReportsInSession` = the register's `report.x_generat
 propagate it with `err.drawerState` ("Kassens tilstand kan ikke læses. Kontakt support."); nothing is journalled; the
 drawer stays open and the Z stays refused (AC-Z.32). A tripwire test pins every `PAYMENT_TYPE` pointer in
 `src/checkout/payment.ts` to `DRAWER_PAYMENT_TYPES`, so a new tender breaks a test before it can reach a till.
+*(2026-11-01, review F-1:)* **After the refusal:** the till keeps selling (the U-D8 gate reads drawer events only, so
+the open session still takes cash; card is never affected), but the register cannot count, close or run a Z. Two
+causes, two exits: (i) an **unknown tender** in the window — a code fix that adds it to `DRAWER_PAYMENT_TYPES` ships, and
+the close then works with nothing lost; (ii) a **row or leg the arithmetic cannot explain** (a bug or a write outside the
+app) — on the shipped in-memory till the only exit is a process restart, which **discards that day's un-Z'd journal**
+(D-421); with a stored till DB (item 13) the exit is D-852's U-D14, which needs a new S-1 first.
 **Leg rules (D-874, D-875).** (a) A leg in C\* whose amount differs between this open's `carriedInCashLegs[]` and the
 previous close's `heldCashLegs[]` is **refused** `drawer-state-inconsistent` (U-D5a already throws it, D-831), never
 flagged or averaged: a leg is an immutable record, so a disagreement is a bug or a write outside the app (D-851, D-852).
@@ -557,7 +563,7 @@ a staff-role operator may run a Z (GA); an operator of another register is refus
 `employee_id`; verifier checks AC-Z.48's event sequence in-process.
 
 ### U-D8 · AC-Z.31 cash gate in the checkout service (≈ 180) — U-A7a is on `main` (row 44); READY after U-D4 and U-D6 on `main`
-> **2026-11-01 (PLAN-fix-2, tech-lead, D-854):** (1) `isDrawerSessionOpen` can **throw** `drawer-state-inconsistent` (D-827). The gate treats a throw as **no cash**, never as "closed" or "open": the cash tender is refused `CheckoutError('DRAWER_NOT_OPEN')` with `messageDa` = `err.drawerState` (not `err.cashNeedsDrawer`, which would send the operator to an open that also fails). Card is unaffected. With the option off the gate does not read drawer state at all. Test: a planted double open → cash refused with `err.drawerState`, card succeeds. (2) **Cost (review L-2):** the derivation scans the register's drawer events per call. U-D8 keeps it and its test prints the gate's time on a fixture of 365 closed sessions; if it exceeds 10 ms on the dev machine, a cheaper read (top two opens by `sessionSeq` plus one `NOT EXISTS`) is a follow-up unit that must land **before U-D12 turns the option on**.
+> **2026-11-01 (PLAN-fix-2, tech-lead, D-854):** (1) `isDrawerSessionOpen` can **throw** `drawer-state-inconsistent` (D-827). The gate treats a throw as **no cash**, never as "closed" or "open": the cash tender is refused `CheckoutError('DRAWER_NOT_OPEN')` with `messageDa` = `err.drawerState` (not `err.cashNeedsDrawer`, which would send the operator to an open that also fails). Card is unaffected. With the option off the gate does not read drawer state at all. Test: a planted double open → cash refused with `err.drawerState`, card succeeds. (2) **Cost (review L-2):** the derivation scans the register's drawer events per call. U-D8 keeps it and its test prints the gate's time on a fixture of 365 closed sessions; if it exceeds 10 ms on the dev machine (*2026-11-01, review F-2:* both numbers are an **arbitrary first threshold**, not derived: 365 is one register's daily sessions for a year, far more than an in-memory till ever holds; 10 ms is small beside a finalise round-trip; revisit with a real measurement), a cheaper read (top two opens by `sessionSeq` plus one `NOT EXISTS`) is a follow-up unit that must land **before U-D12 turns the option on**.
 
 **spec-ref:** AC-Z.31 (P-3), AC-Z.54 (type half), D-651, D-670, D-696, D-699, D-751. **Files:** `src/checkout/service.ts` (deps `requireDrawerSession?:
 boolean` default false, `serial?: SerialRunner`; inside the order's `serial()`, **after** the service's idempotent paths
@@ -611,7 +617,9 @@ and the route-table test extended (`tests/checkout/till-server/`). **§1:** this
 without the answer. **Smoke:** curl is not enough (D-388). U-D11 is **built** when its DoR holds but **integrates together
 with U-D12**, whose real-browser run is its smoke (D-754). Until then its state is "review pending, smoke not run".
 
-### U-D12 · till web UI: open, X, close day, Z; flip `requireDrawerSession` on (≈ 400, frontend-engineer) — **NOT READY: U-D11, U-A7c**
+### U-D12 · till web UI: open, X, close day, Z; flip `requireDrawerSession` on (≈ 400, frontend-engineer) — **NOT READY: U-D11, U-A7c, and U-D8's gate timing within its threshold or the cheaper read on `main` (D-854)**
+> *(2026-11-01, review F-6, D-854):* the UI must **not** offer "Åbn kasse" on `DRAWER_NOT_OPEN` alone, because the gate reuses that code for the inconsistent state. On that code it renders the server's `messageDa` and offers "Åbn kasse" only after a drawer-state read returns `{ open: false }` without error.
+
 **spec-ref:** AC-Z.48, 49, SPEC §5.1 strings incl. `z.floatDeviation` (f47919b D-720), D-670, D-711. **Files:** `apps/till/web/src/day-end/*`, `copy.ts` strings,
 the in-browser fake, e2e cases (one per §5.1 `err.*` trigger + AC-Z.48's day), `apps/till/server/boot.ts`
 (`requireDrawerSession: true` — allowed only in this unit's integration or later, D-670). **Binding:** the count screen
@@ -640,17 +648,20 @@ designed here.
 ## 6. Sequence, dependencies, concurrency
 
 ```
-U-D0 ──┬─► U-D1 ──(+ U-D1s, lane saft; one integration)──┬─► S-R2 ──────────────────────────────┐
-       │                                                  │                                       │
-S-R1 ──┼─► U-D2 ──► U-D3b ◄── U-D3a ◄── U-D0              └─► U-D4 ──► U-D5b ─┐                   │
-S-R3 ──┼──────────────────────────────────────────────────────────────┘ (S-R3)│                   │
-S-R4 ──┼─► U-D6 ───────────────────────────────────────────────────────────────┼─► U-D7a1 ─► U-D7a2 ─► U-D7b ─┴─► U-D9
-       └─► U-D10                                                    U-D3b ─────┘
-[main: U-A7a] + U-D4 ──► U-D8
+U-D0 ──┬─► U-D1 ──(+ U-D1s, lane saft; one integration)──┬─► S-R2 ─────────────────────────────────────────────┐
+       │                                                  └─► U-D4 ──┬─► U-D5b ──┐                            │
+       │                                         U-D6 ═(merge gate)═╪══► U-D5b  │                            │
+S-R1 ──┼─► U-D2 ──┬─► U-D4                                          │            │                            │
+       │          └─► U-D3b ◄── U-D3a ◄── U-D0                      │            │                            │
+S-R3 ──┼─► U-D5a ─────────────────────────────────────────────► U-D5b            │                            │
+S-R4 ──┼─► U-D6 ──► (U-D4 merge, U-D5b, U-D8, U-D7a1)                            │                            │
+       └─► U-D10        U-D3b + U-D5a + U-D5b + U-D6 ──► U-D7a1 ─► U-D7a2 ─► U-D7b ─────────────────────────┴─► U-D9
+[main: U-A7a ✓] + U-D4 + U-D6 ──► U-D8 ──► (timing ≤ threshold or cheaper read) ──► U-D12
 [7-A, 7-B, U-A7b] + U-D5b + U-D7b + U-D8 ──► U-D11 ══(one integration)══ U-D12 ◄── [U-A7c]  (U-D12 flips requireDrawerSession on)
 [7-A = A, U-A6 semantics, U-A7b] + U-D11 ──► U-D13
 ```
-**Critical path:** U-D0 → U-D1(+U-D1s) → U-D4 (+U-D6) → U-D5b → U-D7a1 → U-D7a2 → U-D7b → U-D9 (≈ 2 600 lines). U-D2 and U-D3a/b run beside it.
+*(2026-11-01, review F-3:)* U-D6 gates U-D4's merge (D-853), U-D5b, U-D7a1 and U-D8; U-D5a feeds U-D5b and U-D7a1.
+**Critical path:** U-D0 (380) → U-D1 + U-D1s (280) → U-D4 (380, merged with U-D6) → U-D5b (350) → U-D7a1 (350) → U-D7a2 (300) → U-D7b (350) → U-D9 (380) ≈ **2 770 lines** (recounted 2026-11-01, review F-3; U-D5a, U-D6, U-D2 and U-D3a/b run beside it).
 **Contract versions (PLAN-fix-2, 2026-11-01; numbered by the integrator, R-2):** U-D0 **1.25.0** (row 43, CONTRACT
 §7.17) · U-A7a 1.26.0 (row 44) · U-D1 + U-D1s **1.27.0** (landing) · each later item-7 unit that changes the contract
 (U-D4, U-D5b, U-D7b, U-D8, …) takes the next minor at its integration. CONTRACT §7.17's frozen `DrawerService`,
@@ -678,7 +689,7 @@ item 7's files and may run in parallel.
 | **Advisor** (S5-11…16, S5-32, S5-34…38, G-Z4, G-Z7, D-653's refund rounding) | nothing at build; GA; the Z stays provisional | open |
 | **CI billing** (D-224) | every PG leg; AC-Z.21/35 race proof | open (human, S-3) |
 | **Drawer-state recovery** (new S-1 ask, not prepared; D-852) | U-D14 (not designed) | not asked |
-| **Stored till DB** (new S-1, item 13) | the production meaning of Z numbering and grand totals (P-4) | not asked |
+| **Stored till DB** (new S-1, item 13) | the production meaning of Z numbering and grand totals (P-4); *(review F-7)* item 13 precondition: D-852's drawer-state recovery ask (U-D14) is prepared **before** a stored till DB ships (BACKLOG "Owed to other items") | not asked |
 
 ---
 
@@ -758,5 +769,5 @@ item 7's files and may run in parallel.
 | 12 | A drawer that can never close (count-stale vs the cap) | D-748's stale exit; P-1's falsifiers in U-D5b. |
 | 13 | Double report of held legs finalised between sessions | P-5 exclusion and its 3000 falsifier (D-747). |
 | 14 | A register in `drawer-state-inconsistent` can never open, close or (with U-D8) take cash again: the journal is append-only | Accepted residual (D-852): reachable only by owner/superuser writes outside the app (O-4) or a bug; on the in-memory till a restart clears it; a recovery write path is U-D14, NOT READY pending a new S-1 ask |
-| 15 | The U-D8 gate's drawer-event scan grows with the register's history | Timed in U-D8; a cheaper read before U-D12 flips the option if > 10 ms (D-854) |
+| 15 | The U-D8 gate's drawer-event scan grows with the register's history | Timed in U-D8 on 365 sessions; a cheaper read before U-D12 flips the option if > 10 ms (D-854). Both numbers are an arbitrary first threshold (review F-2), revisited with a real measurement |
 | 16 | `openDrawer` booted before U-D6 rolls back every open | U-D4 merges with or after U-D6 (D-853) |
