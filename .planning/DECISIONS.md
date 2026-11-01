@@ -6951,3 +6951,5 @@ It is written before the period closes (J-19).
 **Because:** the guard's own header says a reviewed route unit "carves out a file-specific exception"; U-A6 is that unit (PLAN-AUTH-UNITS §3, D-582), reviewed PASS. The coordinator asked for the bootstrap core; the core only sets a PIN on an existing row, so the row needs the host creator, the narrowest sanctioned way to make one.
 **Alternative not taken:** a raw `INSERT INTO employee` in `boot.ts` (no guard exception for `host-create`, but it would route around D-530 with nothing naming it); widening the exceptions to a directory.
 **Reversal cost:** cheap. **Confidence:** high.
+
+**Note 2026-11-01 (re-review of `cee3425`, MG-1/N-6):** the file exceptions in `ALLOWED_IN_FILE` cannot be laundered: a test asserts the two exception files export none of their allowed names in any form (`export {…}`, alias, `export default`, `export const x = alias`, `export *`) and plants each form RED. The "cli.ts is the only importer" comments in `host-create.ts`, `cli.ts` and the INVENTORY "Server host OS user" row now cite D-796 (comment-only edits to staff files).

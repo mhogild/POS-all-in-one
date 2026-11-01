@@ -24,7 +24,7 @@ Re-read against the code and the grants at every checkpoint; a drifted or missin
 | Well-known test PIN `830516` (manager "Leder – dev", catalogue admin) | `apps/catalogue-admin/e2e-main.ts` and `tests/catalogue/admin/*` only (D-686); the real `main.ts` reads the PIN from the TTY | signs in the admin's throwaway in-memory DB; protects nothing real | public in the repo; `e2e-main.ts` refuses unless `NODE_ENV=test`; no production entry imports it (source-scan test); the U-A7a dev boot does not use it | synthetic; never a person |
 | Operator session token | `src/staff/session.ts` (256-bit, SHA-256-keyed registry, 60 s idle, register-bound) | act as the signed-in operator | memory only; not exposed | — |
 | Authority grant / approval token | AUTH-DESIGN §4.2–4.2a | one action, 60 s, single use | **not on `main`** (U-A4) | — |
-| Server host OS user | AUTH-DESIGN §6.3 | bootstrap / recover a manager PIN (`src/staff/bootstrap.ts`, not in the barrel, no CLI yet) | root of trust by design | journalled |
+| Server host OS user | AUTH-DESIGN §6.3 | bootstrap / recover a manager PIN (`src/staff/bootstrap.ts` + `host-create.ts`, not in the barrel; importers are the host CLI `cli.ts` and, since U-A6, the catalogue admin's dev boot `apps/catalogue-admin/boot.ts` only, D-796) | root of trust by design | journalled |
 
 ## 3. Secrets, keys and certificates
 

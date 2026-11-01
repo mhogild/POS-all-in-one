@@ -3,8 +3,9 @@
  *
  * `createEmployee` refuses `role: 'manager'` (a manager is authority, and nothing grant-free may mint one). The host
  * CLI's `--create-manager` is the one exception, because whoever has OS access to the server is the root of trust
- * (§6.3). This module is NOT in the barrel, and `src/staff/cli.ts` is its only importer (`tests/staff/n1-guard.test.ts`
- * pins that for `src/`, `apps/` and `tools/`). It creates the row only; the PIN is `bootstrap.ts`'s.
+ * (§6.3). This module is NOT in the barrel, and its only importers are `src/staff/cli.ts` and, since U-A6 (D-796), the
+ * catalogue admin's host-side boot `apps/catalogue-admin/boot.ts` (`tests/staff/n1-guard.test.ts` pins that list for
+ * `src/`, `apps/` and `tools/`). It creates the row only; the PIN is `bootstrap.ts`'s.
  */
 import type { Db } from '../db/port';
 import { insertEmployee, type CreateEmployeeInput, type Employee } from './employees';
