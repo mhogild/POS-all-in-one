@@ -8066,24 +8066,6 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 **Decided:** the counter is `bigint` (19 digits), so the 20-digit `nr` and the unknown `payment_type` are written in `tests/reports/expected-cash.test.ts` by `ALTER TABLE … DISABLE TRIGGER ALL`, an UPDATE, and `ENABLE TRIGGER ALL` on the test's own PGlite. Test-only; no production path does this, and `lint:append-only` is unaffected (checked).
 **Because:** rows with these values cannot be produced by the shipped writers. **Reversal cost:** none. **Confidence:** high.
 
-## D-916 · S-R2 follows PLAN-fix-3 (D-911): four core replay criteria, helper in the test file, extras labelled "beyond R-2"
-**Date:** 2026-11-01 · **Phase:** build (spike S-R2, coder) · **Would once have been:** a plan amendment
-**Decided:** `tests/reports/spike-r2-replay.test.ts` (one file, no `src/` change). Core tests C1–C4 = the D-911 pass list (nothing materialises and `TRANSACTION_BEARING_EVENT_TYPES` untouched; `deriveDrawerState` identical; Z numbers and every row byte-identical via `payload::text`; planted clock regression changes nothing). The replay helper `derive(rows)` is pure and sorts by payload numbers (`sessionSeq`, `zNumber`, `xNumber`), never by clock; event_id is only a tie-break. The fixture day has no sale (synthetic `throughNr`): a sale would materialise, which is not what the claim is about. "Recomputed figures equal frozen payload" is not tested (U-D9). The fresh-store tests use `storeLike` (a second PGlite) and are therefore not `runIf(ON_PG)`: on PG a second store would reset the shared database.
-**Because:** D-911; the helper must work whichever order a stream arrives in, because `readEventsForReplay` orders by `occurred_at, event_id`, which is what a clock regression perturbs.
-**Alternative not taken:** ordering the helper's input by event_id and trusting it (UUIDv7 is monotone per process only).
-**Reversal cost:** cheap. **Confidence:** high.
-
-## D-917 · Helper findings: names and the checks U-D4's `deriveDrawerState` does not make
-**Date:** 2026-11-01 · **Phase:** build (spike S-R2) · **Would once have been:** a design question
-**Decided:** The spike's finding codes (U-D9 may rename): `duplicate-session-seq`, `session-seq-gap`, `duplicate-session-id`, `close-without-open`, `duplicate-close`, `unpaired-open-not-latest`, `period-z-regression`, `period-z-missing`, `z-over-open-session`, `z-number-gap`, `duplicate-z-number`, `z-chain-break`, `z-sessions-mismatch`, `x-number-gap`, `duplicate-x-number`, `x-session-mismatch`, `x-in-session-mismatch`, `variance-arithmetic`, `payload-invalid`. `deriveDrawerState` already refuses duplicate seq and unpaired-not-latest (both tested to agree); it does NOT see an orphan `drawer.closed` or a `sessionSeq` gap (tested): replay-level checks only.
-**Because:** AC-Z.22 state reads opens only. **Alternative not taken:** widening `deriveDrawerState` (a U-D4 change, outside a spike).
-**Reversal cost:** cheap. **Confidence:** high.
-
-## D-918 · A negative `expectedMinor` is legal since D-879 (contract 1.30.0); the spike replays one through the real appender
-**Date:** 2026-11-01 · **Phase:** build (spike S-R2, review fix pass) · **Would once have been:** a contract question
-**Decided:** The first version of the spike pinned main 1.28.0's refusal of `expectedMinor: -2500` and wrote the row through `append`. U-D5b (D-879, signed `expectedMinor`) is now on main, so that pin is dropped. The test builds a `drawer.closed` with `counted 0`, `expected -2500` (variance 2500) through `appendDrawerClosed`, shows it passes the strict check, derives with signed BigInt arithmetic with no findings, and replays byte-identical into a fresh store. Fixture `artGroups[]` carries `quantity`/`saleCount` (1.29.0).
-**Because:** merge order; a pin of the old refusal would go red. **Alternative not taken:** keeping the raw-`append` path as well (no longer needed). **Reversal cost:** cheap. **Confidence:** high.
-
 ## D-861 · U-D3b: the `nr` predicate and the known payment types are copied into `src/reports`, each guarded by a test, not imported
 **Date:** 2026-11-01 · **Phase:** build (item 7, U-D3b) · **Would once have been:** a human gate (no)
 **Decided:** `nrRangePredicate` (`src/reports/period-query.ts`) writes the tuple predicate `(char_length(t.nr), t.nr COLLATE "C") > / <= (char_length($n::text), $n::text COLLATE "C")` itself, and `KNOWN_PAYMENT_TYPES = ['CASH','CARD_MANUAL','CASH_ROUNDING']` is a local list. `tests/reports/period-nr-range.test.ts` asserts the predicate equals U-D2's `nrRangeSql('t.nr', …)` for both bound shapes (and the spike's text), and that the list equals the values of `PAYMENT_TYPE` (`src/checkout/payment.ts`).
@@ -8343,3 +8325,21 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 **Because:** the row had grown past a screen and was repeating RUN.md. A resume surface that is too long to read is as bad as a stale one.
 **Alternative not taken:** moving the whole table out of CLAUDE.md. Other lanes' rows are not this checkpoint's to rewrite.
 **Reversal cost:** cheap. **Confidence:** high.
+
+## D-916 · S-R2 follows PLAN-fix-3 (D-911): four core replay criteria, helper in the test file, extras labelled "beyond R-2"
+**Date:** 2026-11-01 · **Phase:** build (spike S-R2, coder) · **Would once have been:** a plan amendment
+**Decided:** `tests/reports/spike-r2-replay.test.ts` (one file, no `src/` change). Core tests C1–C4 = the D-911 pass list (nothing materialises and `TRANSACTION_BEARING_EVENT_TYPES` untouched; `deriveDrawerState` identical; Z numbers and every row byte-identical via `payload::text`; planted clock regression changes nothing). The replay helper `derive(rows)` is pure and sorts by payload numbers (`sessionSeq`, `zNumber`, `xNumber`), never by clock; event_id is only a tie-break. The fixture day has no sale (synthetic `throughNr`): a sale would materialise, which is not what the claim is about. "Recomputed figures equal frozen payload" is not tested (U-D9). The fresh-store tests use `storeLike` (a second PGlite) and are therefore not `runIf(ON_PG)`: on PG a second store would reset the shared database.
+**Because:** D-911; the helper must work whichever order a stream arrives in, because `readEventsForReplay` orders by `occurred_at, event_id`, which is what a clock regression perturbs.
+**Alternative not taken:** ordering the helper's input by event_id and trusting it (UUIDv7 is monotone per process only).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-917 · Helper findings: names and the checks U-D4's `deriveDrawerState` does not make
+**Date:** 2026-11-01 · **Phase:** build (spike S-R2) · **Would once have been:** a design question
+**Decided:** The spike's finding codes (U-D9 may rename): `duplicate-session-seq`, `session-seq-gap`, `duplicate-session-id`, `close-without-open`, `duplicate-close`, `unpaired-open-not-latest`, `period-z-regression`, `period-z-missing`, `z-over-open-session`, `z-number-gap`, `duplicate-z-number`, `z-chain-break`, `z-sessions-mismatch`, `x-number-gap`, `duplicate-x-number`, `x-session-mismatch`, `x-in-session-mismatch`, `variance-arithmetic`, `payload-invalid`. `deriveDrawerState` already refuses duplicate seq and unpaired-not-latest (both tested to agree); it does NOT see an orphan `drawer.closed` or a `sessionSeq` gap (tested): replay-level checks only.
+**Because:** AC-Z.22 state reads opens only. **Alternative not taken:** widening `deriveDrawerState` (a U-D4 change, outside a spike).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-918 · A negative `expectedMinor` is legal since D-879 (contract 1.30.0); the spike replays one through the real appender
+**Date:** 2026-11-01 · **Phase:** build (spike S-R2, review fix pass) · **Would once have been:** a contract question
+**Decided:** The first version of the spike pinned main 1.28.0's refusal of `expectedMinor: -2500` and wrote the row through `append`. U-D5b (D-879, signed `expectedMinor`) is now on main, so that pin is dropped. The test builds a `drawer.closed` with `counted 0`, `expected -2500` (variance 2500) through `appendDrawerClosed`, shows it passes the strict check, derives with signed BigInt arithmetic with no findings, and replays byte-identical into a fresh store. Fixture `artGroups[]` carries `quantity`/`saleCount` (1.29.0).
+**Because:** merge order; a pin of the old refusal would go red. **Alternative not taken:** keeping the raw-`append` path as well (no longer needed). **Reversal cost:** cheap. **Confidence:** high.
