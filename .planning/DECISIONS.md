@@ -7695,3 +7695,162 @@ It is written before the period closes (J-19).
 **Reversal cost:** cheap. **Confidence:** medium on (2) and (4): a bookkeeper may expect refunds under the group; that is a SPEC question for item 16.
 
 > **Dated note on D-862 (2026-11-01, review M-1).** `afterNr` strictly above `throughNr` (compared as `compareNr` does: length first, then code-point order) is refused `invalid-nr`; a swapped pair would otherwise read as an empty period, the silent zero D-787 forbids. `afterNr == throughNr` stays legal (P-9 empty period). `throughNr: null` (a register that never traded) is rejected by this layer; U-D7a1 must return empty figures without calling it.
+
+**Note 2026-11-01 (integrator, merge-queue row 47):** this decision also applies to U-D1 (validate-and-append helpers plus a CHECK-only migration): no rendered artefact, and the reviewer ran `migrate` fresh and from `0011` plus the append and refusal tests (`tests/reports/day-end-events.test.ts`), which stands as its verification. Recorded as such, not as "verified".
+
+## D-690 · U-A7a builds the D-516 F-1 fallback, in one named function that every journalling method reaches
+**Date:** 2026-10-31 · **Phase:** build (U-A7a coder) · **Would once have been:** a human gate (security-adjacent shortcut)
+**Decided:** U-A5b is not on `main`, so the unit carries the PLAN §4.1 fallback, widened by SA-7 to every method that journals or moves money: `refuseIfDeactivated` in `src/checkout/service.ts`, called from `operatorOf` (the one place that calls `attributionFrom`), so `addLine`, `updateLine`, `removeLine`, `clear`, `finalise` and `next` all re-read `employee.deactivated_at` and refuse `NOT_SIGNED_IN` before any write or tender. Removal after U-A5b: delete `refuseIfDeactivated`, its one call line in `operatorOf`, and `tests/checkout/operator-fallback.test.ts`. The re-read is a `deps.db.query` just before the work, not inside `finaliseSale`'s transaction (core owns that transaction and already re-checks at commit, D-465, but after the tender); PLAN said "inside its transaction" — the point of the check (refuse before the tender) is met, the sub-millisecond window to commit remains and is the same one the in-memory session has.
+**Because:** F-1 says a consumer must never attribute to a deactivated employee. **Alternative not taken:** re-check inside each journal transaction. For `addLine`/`clear` that needs no core change (the read could sit in `journal()`'s own transaction) and would shrink the window for those methods; not done because no deactivation path is reachable and the fallback is temporary. For `finalise` an in-transaction read would come after the tender, so the pre-tender read is the stronger guard. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-691 · The dev boot signs its one dev employee in through the real `signIn`; routes keep an arg-less adapter until U-A7b
+**Date:** 2026-10-31 · **Phase:** build (U-A7a coder) · **Would once have been:** a human gate (a dev PIN is a credential)
+**Decided:** `bootTill` makes an in-memory dev pepper (random 32 bytes, never stored), a PIN credential for the D-438 `TEST-FIXTURE` employee (a PIN drawn per boot with `randomInt`, retried past PIN-policy refusals, held only in the adapter's closure, never printed or logged; the row exists only in the boot's own in-memory DB, behind the NODE_ENV allowlist; review F-3) and an operator-session registry. `TillInstance.service` becomes `DevOperatorService` (the old arg-less shape the routes call), which resolves the dev token on every call (refreshing idle) and signs in again when the session is gone; `TillInstance.checkout` is the raw service; `ctx.empId/employeeId` become `TillInstance.devEmployee`. `routes.ts` changes one type import, `server.ts` one status-map line (`NOT_SIGNED_IN: 401`); no route, header, bind or guard changed. Dev sign-ins are memoised (one in flight; review F-1) so a double tap cannot sign in twice. U-A7b deletes `devOperatorService`, the dev PIN and its `employee_credential` row, and threads the bearer-token operator into `RouteInput`; note `routes.ts:13` type-imports `DevOperatorService` from the dev boot module and U-A7b replaces that import (review F-8).
+**Because:** smallest edit that keeps the dev boot and all 23 till-server/boot tests unchanged, and it exercises the real sign-in path. Not an S-1: loopback-only, in-memory, throwaway data, nothing new reachable (the route table is unchanged). **Alternative not taken:** change every route handler now — U-A7b's. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-692 · Operator checked before the order state; the tenancy check runs first inside it
+**Date:** 2026-10-31 · **Phase:** build (U-A7a coder) · **Would once have been:** a spec-ambiguity question (which check wins, tenancy or session)
+**Decided:** every operator-taking method calls `operatorOf` first — before `assertOpen`, the F3 replay and the tender — so a finalised order's replay is also answered only to a live operator. `operatorOf` begins with `assertTenancy()` so a misconfigured till stays `TENANT_MISMATCH` (as before) rather than becoming `NOT_SIGNED_IN` through `attributionFrom`'s company check. All `OperatorSessionError` codes (look-alike, ended, idle, foreign company/register, bad ids) map to the one `NOT_SIGNED_IN`, whose Danish text is "Du er ikke logget ind. Log ind igen." and whose `detail` names the session code only.
+**Because:** authorisation precedes state. **Alternative not taken:** order check after `assertOpen` — would let a dead operator probe order state. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-693 · Test fixture: `tests/support/operator.ts` + a bound service in the checkout harness
+**Date:** 2026-10-31 · **Phase:** build (U-A7a coder) · **Would once have been:** a test-strategy question (rewrite ~190 call sites or bind an operator)
+**Decided:** `createOperatorKit(db)` (real `signIn`, private registry on a settable clock, dev pepper, credential INSERT as test support) is the only way a test obtains an `OperatorContext`. `harness()` signs employee 1002 in and returns `service()` as a `BoundService` (old arg-less shape, every call carrying `h.op`) and `raw()` as the real `CheckoutService`, so the existing suite proves the behaviour through the new path without 190 call-site edits. The S-U2 test ("till with no attributed employee") is deleted: its branch is unreachable; its guarantee is AC 3/4 in `operator.test.ts`. D-508's scan lives on the peer lane (not on `main`); the extended scan here is `operator.test.ts` AC-1/AC-6 (AST write-sites in `src/checkout`; no `OperatorContext` cast, brand forging, private registry or employee-carrying `TillContext` literal under `tests/checkout`).
+**Because:** keeps the diff small and the suite meaningful. **Alternative not taken:** pass an operator at every call site in the existing suite. **Reversal cost:** cheap. **Confidence:** medium-high (a peer-lane `tests/support/authority.ts` may want to share the kit; the integrator merges).
+
+## D-694 · `NOT_SIGNED_IN` maps to HTTP 401 on the till server's existing status map
+**Date:** 2026-10-31 · **Phase:** build (U-A7a coder) · **Would once have been:** an API-shape question (which status for a refused session)
+**Decided:** one line in `apps/till/server/server.ts` `CHECKOUT_STATUS` (PLAN §4.1 names it). Unreachable through today's routes (the dev adapter always signs in); U-A7b owns the response shape and body.
+**Because:** PLAN. **Alternative not taken:** 403 or 409 — a missing session is an authentication failure, and U-A7b owns the final shape. **Reversal cost:** trivial. **Confidence:** high.
+
+## D-785 · S-R1 file is `tests/reports/spike-r1-period-boundary.test.ts` (PLAN named `spike-r1-period-lock.test.ts`); the lock and the predicate are inlined in the test, nothing is exported
+**Date:** 2026-10-31 · **Phase:** build (spike S-R1, coder) · **Would once have been:** a plan amendment
+**Decided:** The spike file carries the name given in the coder brief; the lock (`SELECT … FOR UPDATE` on `consecutive_number_counter` after the allocator's lazy `INSERT … ON CONFLICT DO NOTHING`, no increment) and the `(char_length(nr), nr COLLATE "C")` tuple predicate live inside the test. No `src/` change, no helper, no migration. The double-open stand-in keeps its "session" in JS memory behind the lock, because the app role on PG cannot create tables and appending real `report.*` events needs signing machinery that is U-D4's.
+**Because:** the spike must not pre-empt U-D2's API; a state-in-memory stand-in still proves mutual exclusion on the one row, which is the only thing D-650 claims.
+**Alternative not taken:** appending `report.x_generated` stand-ins to the journal (PLAN §4 wording): needs the signer and CHECK-compliant payloads, which belong to U-D1/U-D7b.
+**Reversal cost:** cheap. **Confidence:** medium.
+
+## D-786 · S-R1 verdicts are reported per leg: PGlite "serialised by construction", every Postgres test PG17-unproven and never run
+**Date:** 2026-10-31 · **Phase:** build (spike S-R1, coder) · **Would once have been:** a reporting question
+**Decided:** Test names carry `[PGlite+PG] serialised, not a race proof` or `[PG, PG17-UNPROVEN, never run]`. The 20- and 36-digit `nr` predicate cases use a VALUES list, since `next_value` is `bigint` and cannot reach 20 digits. The PG race tests assert measured overlap (> 1) and include two negative controls (no lock → a sale slips between a Z's reads; no lock → two opens succeed).
+**Because:** D-224 (no CI, no local Postgres) means a PGlite pass must not be read as a race proof (RESEARCH F12).
+**Alternative not taken:** reporting S-R1 PASS outright. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-685 · U-A6: `bootAdmin(port, { obtainPin })` — the PIN source is a callback owned by the entry point, with a bounded re-prompt
+**Date:** 2026-10-31 · **Phase:** build (U-A6, `lane/staff-ua6`; appended on the unit branch because this lane has no planning branch, R-9) · **Would once have been:** a human gate (a PIN-handling interface shape)
+**Decided:** `bootAdmin` takes `{ obtainPin(previousRefusal?) → { pin, confirmation }, pepper?, sessions? }`. It creates the synthetic manager (`ADMIN-DEV`, "Leder – dev") and a dev pepper, then calls U-A5a's `bootstrapManagerPin` until it accepts (at most 10 tries, then throws). `main.ts` supplies a no-echo TTY reader (twice); `e2e-main.ts` supplies a fixed code-labelled test PIN. `pepper` and `sessions` exist for tests only (a counting pepper; a test clock) and `main.ts` passes neither.
+**Because:** D-578 says the PIN never comes from argv, env, a file or a default, and "re-prompts on a policy refusal"; a callback keeps every PIN source in the two entry files, so `boot.ts` and a source-scan test can prove it reads none itself.
+**Alternative not taken:** `bootAdmin(port, { pin })` — would put the PIN in the boot's signature and force `main.ts` to loop around a full re-boot on a refusal.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-686 · U-A6: `e2e-main.ts` prints its fixed test PIN (`830516`) and refuses unless `NODE_ENV === 'test'`
+**Date:** 2026-10-31 · **Phase:** build (U-A6) · **Would once have been:** a human gate (a credential-shaped constant in the repo)
+**Decided:** the fixed PIN is a synthetic test fixture in the admin's throwaway in-memory database, with the same standing as the dev pepper key (ESCALATION S-2: "generating a dev-only key the code itself labels as such" is not a stop). The entry prints it on start so the verifier can type it in the browser smoke. No production entry imports `e2e-main.ts` (source-scan test).
+**Because:** PLAN §3.1 asks for exactly this; the verifier needs the PIN and has no other channel.
+**Alternative not taken:** a random PIN printed at start — equally disclosed, but not repeatable across a verifier's restarts.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-687 · U-A6: the sign-in surface is handled in `server.ts`, outside `ROUTES`; every unauthenticated non-read answers 401 whatever the path
+**Date:** 2026-10-31 · **Phase:** build (U-A6) · **Would once have been:** a human gate (an auth ordering choice)
+**Decided:** `GET/POST /log-ind` and `POST /log-ud` are three explicit branches in `handle()`, after `guard()` and the CSS, before auth/routing; `ROUTES` stays catalogue-only (its D-107 rules and `ALLOWED_FIRST_SEGMENTS` are untouched, and a test pins that it holds no `log-` path). With no session, any GET/HEAD gets 303 `/log-ind` and any other method 401, for unknown paths too, so a probe learns nothing about the route table. A request whose cookie names no session (unknown, expired, duplicate, malformed) gets the cookie expired in the same response, the same for every cause.
+**Because:** PLAN §3.6 asks that auth sit before static-or-route dispatch; putting the sign-in routes in `ROUTES` would make them need a session or an exemption flag on every route.
+**Alternative not taken:** an `auth: 'none'` flag on `Route`. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-688 · U-A6: `Cache-Control: no-store` joins `SECURITY_HEADERS`, and existing admin tests sign in through `bootSignedIn`
+**Date:** 2026-10-31 · **Phase:** build (U-A6) · **Would once have been:** a human gate (none; scope of test edits)
+**Decided:** the header is added to the one shared `SECURITY_HEADERS` object, so it is on every response including the CSS, redirects, error pages and the `clientError` reply (PLAN §3.2 "every response"; `expectHardened` now checks it everywhere). The seven existing admin test files that drove the unauthenticated server now boot through `tests/catalogue/admin/http.ts`'s `bootSignedIn()`, which signs in with the real `POST /log-ind` and makes `send` attach the cookie unless a request says `anonymous: true`. The `pages/` file list in `text-da.test.ts` gains `sign-in.ts`; the 500-page test builds a real session for its failing-DB server and also asserts the log line carries no message.
+**Because:** these tests prove catalogue behaviour, not auth; routing them through a real sign-in keeps them true without 500 lines of cookie plumbing.
+**Alternative not taken:** a test-only auth bypass in the server — would be an unauthenticated path to ship.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-689 · U-A6: the operator bar is spliced in by `withOperatorBar` (html.ts); a sign-in body must have exactly `employeeId` (uuid shape) and `pin`
+**Date:** 2026-10-31 · **Phase:** build (U-A6) · **Would once have been:** a human gate (none)
+**Decided:** the operator's name and "Log ud" form are inserted after the reset banner on every authenticated page by `server.ts`, through a function inside `html.ts` (the only module allowed to build `SafeHtml`; the name is escaped), instead of threading the operator through the eight page builders. At `POST /log-ind` a non-uuid `employeeId`, a missing or repeated key, an extra key, or a `pin` not matching `^[0-9]{4,6}$` is 400 before the manager lookup and the core (SA-2); a non-form content type keeps `readForm`'s 415; the body cap is 1 KiB.
+**Because:** minimal diff; a malformed id never reaches `assertUuid` inside the core (which would throw a 500).
+**Alternative not taken:** `page()` taking the operator in every handler. **Reversal cost:** cheap. **Confidence:** high.
+
+**Review fix pass (2026-10-31, security review of `0cc8e65`):** N-3 decided: the `employeeId` shape check is **lower-case only** (ids come from `randomUUID`; an upper-case spelling now gets 400, no lookup). N-1: `withOperatorBar` now throws if the banner marker is missing (tested). N-4 left: `readHidden` drops the tail of a pasted `PIN\rPIN\r` chunk; UX only, no security effect. M-1 comments added in `server.ts` and `boot.ts`; I-1 in `BACKLOG.md`.
+
+## D-796 · U-A6: the admin dev boot mints its manager with the host-only creator, and the N-1 guard gets two exact file exceptions
+**Date:** 2026-11-01 · **Phase:** build (U-A6, merge of `66c52d8` U-A4a/U-A5b onto `lane/staff-ua6`) · **Would once have been:** a human gate (a security tripwire test edited)
+**Decided:** `createEmployee(role:'manager')` now refuses `authority-required` (D-530). `apps/catalogue-admin/boot.ts` creates "Leder – dev" with `createManagerOnHost` (`src/staff/host-create.ts`, the host-operator path of AUTH-DESIGN §6.3) and still sets the PIN only through `bootstrapManagerPin`; the PIN still comes from the TTY (`main.ts`) or the fixed `NODE_ENV=test` entry (`e2e-main.ts`, `830516`). No new route, no env PIN. `tests/staff/n1-guard.test.ts` gains `ALLOWED_IN_FILE`: `apps/catalogue-admin/server.ts` may import `verifyEmployeePin`; `apps/catalogue-admin/boot.ts` may import `bootstrapManagerPin` and `createManagerOnHost`; nothing else, in those files or any other (tested both ways), and the bootstrap-importer boundary now lists `boot.ts` next to `cli.ts`. The INVENTORY row for the test PIN is fixed to the 5 columns of §2 (review N-5).
+**Because:** the guard's own header says a reviewed route unit "carves out a file-specific exception"; U-A6 is that unit (PLAN-AUTH-UNITS §3, D-582), reviewed PASS. The coordinator asked for the bootstrap core; the core only sets a PIN on an existing row, so the row needs the host creator, the narrowest sanctioned way to make one.
+**Alternative not taken:** a raw `INSERT INTO employee` in `boot.ts` (no guard exception for `host-create`, but it would route around D-530 with nothing naming it); widening the exceptions to a directory.
+**Reversal cost:** cheap. **Confidence:** high.
+
+**Note 2026-11-01 (re-review of `cee3425`, MG-1/N-6):** the file exceptions in `ALLOWED_IN_FILE` cannot be laundered: a test asserts the two exception files export none of their allowed names in any form (`export {…}`, alias, `export default`, `export const x = alias`, `export *`) and plants each form RED. The "cli.ts is the only importer" comments in `host-create.ts`, `cli.ts` and the INVENTORY "Server host OS user" row now cite D-796 (comment-only edits to staff files).
+
+## D-815 · U-D1: `0012` is CHECK-only and adds only two names; the X/Z event types were already admitted
+**Date:** 2026-11-01. **Unit:** U-D1 (lane `dayend-ud1`). **Decided:** `0012_drawer_event_types.sql` drops `journal_event_event_type_check` and `_chk` (`IF EXISTS`) and re-adds `_chk` with sixteen names. `report.x_generated` and `report.z_generated` have been in the CHECK since `0001`, so the new names are `drawer.opened` and `drawer.closed` only (`EVENT_TYPES` 14 to 16). No table, grants block or `PRIVILEGE_MATRIX` row; triggers untouched.
+**Because:** PLAN U-D1 says so; the brief's "plus the X/Z report event types" is already true.
+**Reversal cost:** a later migration. **Confidence:** high.
+
+## D-816 · U-D1: `saft_event_type` = the type name, `saft_predefined_basic_id` NULL; no placeholder needed
+**Decided:** the column is NOT NULL (`0008`) and holds the pointer (the name), exactly as `0010`'s events. The helpers write NULL for the basic id. No `1xxxx` code anywhere in U-D1. `src/export/mapping-defaults.ts` and `tests/export/contract.test.ts` are lane saft's (U-D1s) and are NOT edited here; `tests/export/contract.test.ts:97` (mapping keys equal `EVENT_TYPES`) is expected RED on this branch until U-D1s, which is why the two merge in one integration (PLAN risk 2). **Confidence:** high.
+
+## D-817 · U-D1: the append helpers live in `src/journal/day-end-events.ts`, not under `src/reports` or `src/drawer`
+**Decided:** `appendDrawerOpened/Closed`, `appendXReport/ZReport` validate with U-D0's `*Problem` checks, require payload `cashRegisterId` = the row's register, then `append` in the caller's transaction, and throw `DayEndEventError` (`invalid-payload`, `register-mismatch`, `journal-not-written`) before any write. No locking, id minting or figures.
+**Because:** `src/reports` may not import the journal (D-776 allow-list, not widened). U-D4/U-D7b call these.
+**Alternative not taken:** helpers in `src/reports/day-end.ts` (would widen the allow-list). **Confidence:** high.
+
+## D-818 · U-D1: no signature-chain entry for the new events
+**Decided:** the sale signature chain covers transaction-bearing events only (`TRANSACTION_BEARING_EVENT_TYPES`, `journal_transaction`); `0010`'s events and `report.*` are outside it. The drawer events are likewise outside it, so "verifies in the chain" is tested as: row appended, no `journal_transaction` row, the sale chain untouched, journal still append-only (the owner's UPDATE is refused). Tamper-evidence of the drawer events beyond `0003`'s triggers is not claimed (cf. O-4 qualifiers). **Confidence:** medium-high.
+
+## D-819 · U-D1: released docs lists left to R-2; only the ERD/CONTRACT draft touched
+**Decided:** the brief forbids editing released CONTRACT sections, so §4 "The fourteen event types" and `:341-343` keep their text; the draft section gains the names-to-types table. `docs/ERD.md` names `0012` (the field-contract test requires it) and its event-type column note. `docs/COMPLIANCE-MAP.md:37` and `docs/SAFT-SUFFICIENCY.md:456` (PLAN lists them) are left: they say "ten types" already (stale since `0010`) and the latter is lane saft's. Integrator: fix §4 and these at R-2. The PLAN's `field-contract.test.ts:512-536` pin needed no change (it checks a subset); `employee-credential.test.ts` needed a `slice(10, 14)` edit.
+**Confidence:** high.
+
+**Note 2026-11-01 (review L-3, N-1):** `src/journal/day-end-events.ts` now imports `src/drawer/payload-checks` and `src/reports/period-payload-checks` at runtime. They are pure (no I/O, no node), so the journal gains no new capability; the import direction journal -> reports/drawer is the only one (reports still may not import the journal). The helper also refuses a non-UUID row `cashRegisterId` with `invalid-payload` before any DB call.
+
+## D-840 · U-D1s: `drawer.opened` / `drawer.closed` map to `13999` on two distinct `basics` rows; the repo records no cash-drawer event code beyond the 13005/13006 candidates
+**Date:** 2026-11-01 · **Phase:** build (item 7, unit U-D1s, lane saft work done by the coder at the driver's assignment) · **Would once have been:** a human gate (S-5 adjacent mapping)
+**Decided:** `src/export/mapping-defaults.ts` gains `'drawer.opened'` and `'drawer.closed'`, both `predefinedBasicID: '13999'`, `pendingAdvisor`, with descriptions "Cash drawer session opened" / "Cash drawer session closed". The writer is generic: `assemble.ts` `event()` takes the `eventType` pointer from `journal_event.saft_event_type` (= the type name), looks up the mapping by that name and registers one type 13 `basics` row per pointer. So `basicID` is the type name (unique across types), `predefinedBasicID` holds `13999` on the `basics` row only, and `event/eventType` holds the name. No writer change was needed. 13999 is in neither `TRANS_ID_REQUIRED_EVENT_CODES` nor `EVENT_REPORT_REQUIRED_EVENT_CODES`, so a drawer event with no `transId` raises no gap. D-630's default stands; 13005/13006 stay candidates for the advisor.
+**Because:** The repo (CONTRACT §4.1, SAFT-SUFFICIENCY §5.2, D-630) records U10 as closed but names no authoritative statement that a drawer session open/close is the "open/close cash drawer" event; claiming a physical opening we cannot observe (S5-38) is a legal reading with liability.
+**Alternative not taken:** 13005/13006 now.
+**Reversal cost:** cheap (two mapping rows; events store the pointer, not the code).
+**Confidence:** medium.
+
+## D-841 · U-D1s proof is a dedicated end-to-end file, not a change to the shared signed-journal fixture
+**Date:** 2026-11-01 · **Phase:** build (item 7, unit U-D1s) · **Would once have been:** a coder call
+**Decided:** `tests/export/end-to-end-drawer-events.test.ts` builds the standard `buildSignedJournal` and appends one open/close pair through `append`, then asserts: XML (no gap), both pointers resolve to their own type 13 row, no `transID`/`eventReport`, `basicID` unique across all `basics`, XSD gate A valid, gate B (v1.0.9) on CI. `tests/export/contract.test.ts` gets the 13999 / not-in-the-required-sets pin; its 16/16 coverage test passes with the two keys.
+**Because:** Seven test files share `buildSignedJournal`; they pin event counts (`events: 6`, `events.length` 1 around the Z swap), so adding a pair there would touch files outside the unit for no extra proof.
+**Alternative not taken:** extending the shared fixture with an option.
+**Reversal cost:** cheap.
+**Confidence:** high.
+
+## D-842 · U-D1s docs: `SAFT-SUFFICIENCY.md` gets a drawer row, `COMPLIANCE-MAP.md` J-01 says sixteen types
+**Date:** 2026-11-01 · **Phase:** build (item 7, unit U-D1s) · **Would once have been:** a coder call
+**Decided:** The two lines D-819 left. `docs/CONTRACT.md` §4 and `docs/ERD.md` are U-D1's and are not touched here.
+**Because:** Scope is exactly U-D1s.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-795 · U-D1 + U-D1s integrate although U-D1s's end-to-end SAF-T test is red on `main`: the cause predates the unit
+**Date:** 2026-11-01 · **Phase:** integration, merge-queue row 47 (integrator) · **Would once have been:** a hold on the merge queue until someone else's test fix lands
+**Decided:** `integrate/dayend-ud1` fast-forwards to `main` with `tests/export/end-to-end-drawer-events.test.ts` failing in suite setup (export refused, gap F-6 `empID 9001`). RUN row 47 records that test as failed and U-D1s's end-to-end proof as unproven on `main`; the export regression goes back to the staff lane.
+**Because:** the cause is on `main` since row 42 (U-A4a): the correction fixtures mint a grant from FIXTURE_MANAGER (empID `9001`), and the shared SAF-T journal fixture reuses those corrections, so eight `tests/export` files already fail on the integrated head for the same reason. This branch touches neither that fixture nor those tests (checked by diff; its only shared input, `src/export/mapping-defaults.ts`, gains two event-type keys). With `'9001'` added to `MASTER_KEYS` as a probe (reverted, not committed) the drawer test passes 4/4 with gate B skipped. Holding item 7 behind a staff-lane test fix would gain nothing.
+**Alternative not taken:** hold U-D1 + U-D1s until the export fixture is fixed; or commit the one-line `MASTER_KEYS` fix here (it fixes the refusals but not the seven files' count/list expectations, so it would be a partial, unreviewed test change in a day-end merge).
+**Reversal cost:** low — the unit's code is unaffected; once the fixture is fixed, the drawer test is re-run on `main` and the row's "unproven" cleared. **Confidence:** high.
+
+## D-846 · U-D10 pins the `eventReport` source map in a test that holds the map itself, read against the vendored XSD, the payload types and the CONTRACT paragraph
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D10) · **Would once have been:** a human gate (a guard test is added)
+**Decided:** `tests/reports/event-report-source-map.test.ts` holds SPEC §8's source map as data (one row per mandatory `eventReport` child, 35 rows), parses the mandatory children out of `saf-t.zip` in memory, and requires set equality (missing, extra, duplicate rows all fail; the comparison is shown RED on a mutated map). Payload fields are pinned at compile time by typed probes over `ZReportV1`/`XReportV1` and at run time against `period-types.ts`'s declared keys. It reads no `.planning/**` (lane branches do not all carry it) and generates no XML.
+**Because:** The CONTRACT has prose, not a table, and omits some mandatory elements, so the test cannot take its expected set from the CONTRACT; the SPEC is not guaranteed on every branch. The XSD is the only fixed reference.
+**Alternative not taken:** editing `docs/CONTRACT.md` into a table inside this unit (PLAN allows "table fixes"; the lead scoped U-D10 test-only and U-D1/U-D1s also edit CONTRACT, so a doc edit here would collide).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-847 · Rows not named in the CONTRACT paragraph, and every writer-emission check, are `it.todo`, never green
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D10) · **Would once have been:** a human gate (a gate is left incomplete)
+**Decided:** 10 mandatory elements (`reportType`, `companyIdent`, `companyName`, `reportDate`, `reportTime`, `reportReceiptCopyNum/Amnt`, `reportCorrLines`, `reportPriceInquiries`, `reportOtherCorrs`) are not named in the CONTRACT's "Source of each SAF-T `eventReport` element" paragraph; each is an `it.todo` naming the missing row (clears: a CONTRACT docs fix, owner U-D10's follow-up or the docs lane). The writer emits no `eventReport` (gap `ITEM-7`, `assemble.ts`), so one `it.todo` per element stands for the item-16 report writer; one green test pins today's state (the `ITEM-7` gap, no `eventReport` in `xml.ts`) and is meant to be flipped by that writer.
+**Because:** A missing row is exactly what AC-Z.45 forbids; showing it green would be the failure the AC exists to catch.
+**Alternative not taken:** asserting only the rows that pass.
+**Note 2026-11-01 (review F-2):** owner of the 10 missing CONTRACT rows is the integrator in the next docs batch ("docs-10"): add the AC-Z.45 table to §7.17 under the then-current version and flip the 10 todos to green in the same reviewed change, after which the test reads the table instead of keeping its own copy. AC-Z.45 is **partial** until then.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-848 · The `1xxxx` literal scan is an AST scan over string and numeric literals, not a text grep
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D10) · **Would once have been:** a human gate (none)
+**Decided:** `codeLiterals` flags string literals containing `1dddd` and numeric literals 11000–14999 in `src/reports/**` and `src/drawer/**`; comments are ignored, `DKK_DENOMINATIONS_MINOR` (10000, 20000, 50000, 100000) is not a code and passes; the scanner is shown RED on planted sources.
+**Because:** A text grep flags the denominations and the "no 13009" comment in `z-report.ts`.
+**Alternative not taken:** allow-listing lines by hand.
+**Reversal cost:** cheap. **Confidence:** high.
+
+**Note 2026-11-01 (integrator, merge-queue row 48; review N-1):** the Decided line above describes the first version of the scan. Since the fix pass (`4812e1d`) `codeLiterals` flags string literals and template-literal pieces matching `(?<!\d)1\d{4}(?!\d)`, and numeric and BigInt literals 11000–19999; comments are still ignored and the DKK denominations still pass.

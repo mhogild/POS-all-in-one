@@ -61,6 +61,11 @@ export const PENDING_ADVISOR_MAPPING: SaftCodeMapping = Object.freeze({
     'staff.signed_out': Object.freeze({ predefinedBasicID: '13004', basicDesc: 'Employee signed out' }),
     'authority.approved': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Manager approval' }),
     'staff.account_changed': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Staff account changed' }),
+    // Item 7, U-D1s (D-630, D-840): a drawer SESSION open (float declared) and close (count taken). 13999, not
+    // 13005/13006: a session is not a physical drawer kick we can observe (S5-38). Own `basics` row each (basicID
+    // is unique across types), no transID, no eventReport — neither code is in the sets below.
+    'drawer.opened': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Cash drawer session opened' }),
+    'drawer.closed': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Cash drawer session closed' }),
   }),
   // S5-6. Code list v1.3.0 §3: 25 % → '1', 0 % → '0'. Any other rate → UNKNOWN_STANDARD_VAT_RATE.
   standardVatCode: Object.freeze({ '2500': '1', '0': '0' }),

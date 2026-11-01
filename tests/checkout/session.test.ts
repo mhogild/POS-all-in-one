@@ -18,17 +18,18 @@ import {
 } from '../../src/checkout/events';
 import { cashPort, manualCardPort } from '../../src/checkout/payment';
 import { JOURNAL_LINES_MAX } from '../../src/checkout/pricing';
-import { createCheckoutService, type CheckoutService, type TillContext } from '../../src/checkout/service';
+import { createCheckoutService, type TillContext } from '../../src/checkout/service';
 import { ORDER_LINES_MAX, type AddLineRequest } from '../../src/checkout/types';
 import type { DbDriver } from '../../src/db/port';
+import type { OperatorContext } from '../../src/staff';
 import { closeAll, deps, ID, LEG, migratedDb, uuid } from '../core/finalise-fixture';
+import { createOperatorKit, type OperatorKit } from '../support/operator';
+import { bindOperator, type BoundService } from './checkout-fixture';
 
 const CTX: TillContext = {
   companyId: ID.company,
   locationId: ID.location,
   cashRegisterId: ID.register,
-  empId: 'TEST-FIXTURE',           // D-405
-  employeeId: null,                // until lane staff's parameter lands
 };
 
 let db: DbDriver;
@@ -36,11 +37,15 @@ let view: TillView;
 let tick = Date.parse('2026-06-01T09:00:00.000Z');
 const clock = (): Date => new Date((tick += 1000));
 
-function service(ctx: TillContext = CTX): CheckoutService {
-  return createCheckoutService(
-    { db, finalise: deps(), clock, payments: { cash: cashPort(), 'card-manual': manualCardPort() } },
+let kit: OperatorKit;
+let op: OperatorContext;
+
+/** Bound to the signed-in default operator (employee 1002); the raw service is `createCheckoutService`. */
+function service(ctx: TillContext = CTX): BoundService {
+  return bindOperator(createCheckoutService(
+    { db, finalise: deps(), clock, payments: { cash: cashPort(), 'card-manual': manualCardPort() }, sessions: kit.registry },
     ctx,
-  );
+  ), op);
 }
 
 const product = (name: string): TillProduct => {
@@ -75,6 +80,9 @@ async function refusal(p: Promise<unknown>, code: CheckoutErrorCode): Promise<vo
 
 beforeAll(async () => {
   db = await migratedDb();
+  kit = createOperatorKit(db);
+  await kit.enrol({ companyId: ID.company, employeeId: ID.employee });
+  op = await kit.signInAs({ companyId: ID.company, cashRegisterId: ID.register, employeeId: ID.employee });
   expect(await seedCafeProve(db, ID.company)).toEqual({ loaded: true });
   // A product with 20 optional options, for the journal-line cap (D-422).
   const category = await createCategory(db, ID.company, { name: 'Cap test' });
@@ -97,7 +105,7 @@ describe(`U-K3a · AC-8 journalling (D-406) [${LEG}]`, () => {
     const events = await eventsOf(first.orderId);
     expect(events.map((e) => e.event_type)).toEqual(['sale.started', 'sale.line_added', 'sale.line_added']);
     for (const e of events) {
-      expect([e.saft_event_type, e.saft_predefined_basic_id, e.schema_version, e.employee_id]).toEqual([e.event_type, null, 1, null]);
+      expect([e.saft_event_type, e.saft_predefined_basic_id, e.schema_version, e.employee_id]).toEqual([e.event_type, null, 1, ID.employee]);
     }
     // D-427: the start names the sale it will become (eventId = transId, minted with the order).
     const started = assertSaleStartedV1(events[0]!.payload);
@@ -188,8 +196,8 @@ describe(`U-K3a · AC-8 journalling (D-406) [${LEG}]`, () => {
       },
       close: () => Promise.resolve(),
     };
-    const s = createCheckoutService(
-      { db: flaky, finalise: deps(), clock, payments: { cash: cashPort(), 'card-manual': manualCardPort() } }, CTX);
+    const s = bindOperator(createCheckoutService(
+      { db: flaky, finalise: deps(), clock, payments: { cash: cashPort(), 'card-manual': manualCardPort() }, sessions: kit.registry }, CTX), op);
     const id = s.current().orderId;
     await expect(s.addLine(croissant())).rejects.toThrow(/injected/);
     const after = s.current();
@@ -253,12 +261,11 @@ describe(`U-K3a · tenancy [${LEG}]`, () => {
     await refusal(s.view(), 'TENANT_MISMATCH');
     await refusal(s.addLine(croissant()), 'TENANT_MISMATCH');
     await refusal(service({ ...CTX, locationId: uuid() }).view(), 'TENANT_MISMATCH');
-    await refusal(service({ ...CTX, employeeId: uuid() }).addLine(croissant()), 'TENANT_MISMATCH');
     expect(await count('journal_event')).toBe(events);
   });
 
-  it('the till\'s own employee row is accepted and lands on journal_event.employee_id', async () => {
-    const s = service({ ...CTX, employeeId: ID.employee });
+  it('the signed-in operator lands on journal_event.employee_id', async () => {
+    const s = service();
     const o = await s.addLine(croissant());
     expect((await eventsOf(o.orderId)).map((e) => e.employee_id)).toEqual([ID.employee, ID.employee]);
   });

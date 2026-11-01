@@ -16,9 +16,6 @@ import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { bootTill, TILL_KEY_VERSION, type TillInstance } from '../../apps/till/server/boot';
 import { DEV_CERT_MARKER, generateTillDevKey, isDevEnvironment } from '../../apps/till/server/dev-key';
 import { SEED_COMPANY } from '../../src/catalogue/seed';
-import { cashPort, manualCardPort } from '../../src/checkout/payment';
-import { createCheckoutService } from '../../src/checkout/service';
-import { createCounterAllocator } from '../../src/numbering/counter-allocator';
 import type { createPGliteDriver } from '../../src/db/pglite';
 import { walkChain } from '../../src/signing/chain';
 import { verifyAgainstCertificate } from '../../src/signing/dev-key-driver';
@@ -184,10 +181,10 @@ describe('U-K5a · bootTill', () => {
     const till = await bootTill();
     let certificatePem: string;
     try {
-      expect(till.ctx.empId).toBe('TEST-FIXTURE'); // D-405
-      expect(till.ctx.employeeId).toMatch(/^[0-9a-f-]{36}$/); // D-438: the one synthetic dev employee
+      expect(till.devEmployee.empId).toBe('TEST-FIXTURE'); // D-405
+      expect(till.devEmployee.id).toMatch(/^[0-9a-f-]{36}$/); // D-438: the one synthetic dev employee
       const emps = await till.db.query<{ id: string; emp_id: string; first_name: string; sur_name: string }>('SELECT id, emp_id, first_name, sur_name FROM employee');
-      expect(emps).toEqual([{ id: till.ctx.employeeId, emp_id: 'TEST-FIXTURE', first_name: 'Test', sur_name: 'Medarbejder – dev' }]);
+      expect(emps).toEqual([{ id: till.devEmployee.id, emp_id: 'TEST-FIXTURE', first_name: 'Test', sur_name: 'Medarbejder – dev' }]);
       const sale = await oneCashSale(till);
       expect(await till.service.receipt(sale.transactionId)).toBe(sale.receiptText);
 
@@ -240,17 +237,33 @@ describe('U-K5a · bootTill', () => {
     }
   });
 
-  it('D-438: a service built without an employee still refuses to finalise (S-U2 is not weakened)', async () => {
+  it('F-1: three concurrent calls on a cold boot share ONE dev sign-in: all succeed, exactly one staff.signed_in, no sign-out', async () => {
     const till = await bootTill();
     try {
       const view = await till.service.view();
       const product = view.categories.flatMap((c) => c.products).find((p) => p.available && p.modifierGroups.every((g) => !g.required))!;
-      const bare = createCheckoutService(
-        { db: till.db, finalise: { allocator: createCounterAllocator(), signerFor: () => { throw new Error('unreachable'); }, now: () => new Date() },
-          clock: () => new Date(), payments: { cash: cashPort(), 'card-manual': manualCardPort() } },
-        { ...till.ctx, employeeId: null });
-      await bare.addLine({ productId: product.productId, variantId: product.defaultVariantId, optionIds: [], quantity: 1 });
-      await expect(bare.finalise({ method: 'cash' })).rejects.toThrow(/no attributed employee/);
+      const req = { productId: product.productId, variantId: product.defaultVariantId, optionIds: [], quantity: 1 };
+      const results = await Promise.allSettled([till.service.addLine(req), till.service.addLine(req), till.service.addLine(req)]);
+      expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled', 'fulfilled']);
+      expect(till.service.current().lines).toHaveLength(3);
+      const events = await till.db.query<{ event_type: string }>("SELECT event_type FROM journal_event WHERE event_type LIKE 'staff.%'");
+      expect(events.map((e) => e.event_type)).toEqual(['staff.signed_in']);
+    } finally {
+      await till.close();
+    }
+  });
+
+  it('U-A7a: the dev boot signs the one dev employee in through the real signIn; the raw service refuses a call with no live operator', async () => {
+    const till = await bootTill();
+    try {
+      await oneCashSale(till);   // through the dev operator adapter
+      const [tx] = await till.db.query<{ emp_id: string }>('SELECT emp_id FROM journal_transaction');
+      expect(tx?.emp_id).toBe('TEST-FIXTURE');
+      const events = await till.db.query<{ event_type: string; employee_id: string }>(
+        "SELECT event_type, employee_id FROM journal_event WHERE event_type = 'staff.signed_in'");
+      expect(events).toEqual([{ event_type: 'staff.signed_in', employee_id: till.devEmployee.id }]);
+      // A look-alike is not an operator: S-U2's "never default an employee" survives as NOT_SIGNED_IN.
+      await expect(till.checkout.finalise({ method: 'cash' }, {} as never)).rejects.toMatchObject({ code: 'NOT_SIGNED_IN' });
     } finally {
       await till.close();
     }

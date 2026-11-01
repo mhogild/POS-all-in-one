@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.25.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.27.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -603,6 +603,37 @@ and the U-D0 code it describes: types and constants (`src/drawer/types.ts`, `src
 these events yet: `drawer.opened` / `drawer.closed` are **not** in `EVENT_TYPES` or the `journal_event` CHECK until U-D1 (its
 migration takes the next free number at integration). No route, IPC, UI or CLI.
 
+**Changed in 1.26.0** (item 5, staff & authority, build unit U-A7a — checkout takes the signed-in operator; version assigned
+at integration, LANES R-2; decisions D-690…D-694). **No migration.**
+**U-A7a — checkout takes the signed-in operator.** `TillContext` no longer carries `employeeId`/`empId`, and
+`CheckoutDeps` gains `sessions: OperatorSessionRegistry`. Every `CheckoutService` method that changes or authorises the
+order — `addLine`, `updateLine`, `removeLine`, `clear`, `finalise`, `next` — takes an `OperatorContext` (U-A3) as its last
+argument, and attribution comes only from `attributionFrom`: the journal event's `employee_id`, the sale header's
+`emp_id` and every `transaction_payment.emp_id` are the operator of **that** call (mid-sale switch: `sale.started` carries
+the first operator, the sale the finalising one). `CheckoutErrorCode` gains `NOT_SIGNED_IN`: an ended, idle, foreign or
+look-alike context — or, under the D-516 F-1 fallback (temporary, D-690), a deactivated employee — is refused before
+anything is written and before the tender, and nothing is journalled.
+`FINALISE_REFUSED`'s "no attributed employee" branch is deleted (unreachable). `view`, `current` and `receipt` take no
+operator. D-405's process-config `empId` is retired. No route, IPC or UI exposes the service differently:
+`recordCorrection` stays uncalled (D-107).
+The F-1 fallback ships alongside U-A5b's session ending (1.24.0), which landed first: a deactivation through `manage.ts`
+revokes the employee's sessions after its commit, so `attributionFrom` already refuses; the fallback still covers the moment
+between that commit and the revocation, a deactivation whose `sessions` registry is not the till's (another process), and a
+deactivation written outside `manage.ts`. Kept at integration, not refactored; whether to remove it (D-690) is U-A7b's call.
+`apps/till/server/boot.ts` imports `signIn` and `resolveOperator` for the in-memory dev boot under a reviewed, file-specific
+exception in `tests/staff/n1-guard.test.ts` (rule 1); U-A7b deletes that adapter and the exception with it (D-691).
+
+**Changed in 1.27.0** (item 7, day-end, build units U-D1 + U-D1s — the drawer event types; version and migration number
+assigned at integration, LANES R-2; decisions D-815…D-819, D-840…D-842). **Migration `0012`** (CHECK-only: `journal_event`'s
+event-type CHECK widened from fourteen to sixteen; no table, column, index, grant or row). `EVENT_TYPES` gains
+`drawer.opened` and `drawer.closed` (§4 now lists sixteen). New validate-and-append helpers in `src/journal/day-end-events.ts`
+(strict `*V1Problem` check, then `append` in the caller's transaction; `DayEndEventError` codes `invalid-payload`,
+`register-mismatch`, `journal-not-written`) — §7.17 "Event names to types". U-D1s maps both types in the SAF-T mapping table
+(`src/export/mapping-defaults.ts`) to `13999` on their own `basics` rows, `pendingAdvisor` (D-630/D-840 default; 13005/13006 is
+an advisor question). Neither type is transaction-bearing or in `SAFT_PREDEFINED_BASIC_ID`. This supersedes §7.17's 1.25.0
+header sentence "The two new event-type names are **not** in `EVENT_TYPES` and not in the `journal_event` CHECK" (left as
+released). Still no route, IPC, UI or CLI writes these events.
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·
@@ -612,6 +643,7 @@ migration takes the next free number at integration). No route, IPC, UI or CLI.
 `db/migrations/0009_employee_master_data.sql` (`employee` names, role, deactivation; column-level grant; 1.15.0) ·
 `db/migrations/0010_employee_credential_and_auth_events.sql` (`employee_credential`; fourteen event types; 1.17.0) ·
 `db/migrations/0011_transaction_line_art_group_ppu.sql` (`art_group_id`, `ppu` on the line, 1.19.0) ·
+`db/migrations/0012_drawer_event_types.sql` (event-type CHECK widened to sixteen, drawer types; 1.27.0) ·
 `db/provision.ts` · `src/db/port.ts` · `src/db/role-check.ts`.
 
 > **What this document is.** The frozen agreement that units U-1 through U-6 build against, in
@@ -874,17 +906,18 @@ got its answer.
 
 ---
 
-## 4. The fourteen event types
+## 4. The sixteen event types
 
 `sale.started` · `sale.line_added` · **`sale.discontinued`** · `sale.finalised` ·
 `correction.recorded` · `void.recorded` · `report.x_generated` (J-20) · `report.z_generated`
 (J-19, logged **before** the counter reset) · `system.clock_adjusted` (J-22) ·
 `training.registration` (J-17) · since 1.17.0 (`0010`, item 5 AUTH-DESIGN §5): `staff.signed_in` ·
-`staff.signed_out` · `authority.approved` · `staff.account_changed`.
+`staff.signed_out` · `authority.approved` · `staff.account_changed` · since 1.27.0 (`0012`, item 7 U-D1): `drawer.opened` ·
+`drawer.closed`.
 
 `sale.discontinued` is the row `RESEARCH.md` §6 names as most likely to be missed (J-01 + J-05): an
 abandoned sale is itself a recordable event. The list is a `CHECK` constraint on `journal_event` and
-a `const` in `src/contract/types.ts`; adding a type is a migration, on purpose (ten until 1.17.0).
+a `const` in `src/contract/types.ts`; adding a type is a migration, on purpose (ten until 1.17.0, fourteen until 1.27.0).
 
 ### 4.1 `predefinedBasicID` and `eventType` are two different SAF-T fields
 
@@ -1933,6 +1966,9 @@ Version 2 is §7.7's version 1 **plus exactly two OPTIONAL keys on each line**, 
 
 ### 7.17 Day-end events: `drawer.opened`, `drawer.closed`, X and Z period reports — payload v1 (added in 1.25.0; item 7, U-D0)
 
+> *Since 1.27.0 the two drawer types ARE in `EVENT_TYPES` and the `journal_event` CHECK (`0012`) — see "Changed in 1.27.0"
+> and "Event names to types" below; the 1.25.0 sentence that follows is kept as released.*
+>
 > **Added in 1.25.0** (numbered at integration, R-2; it changes **no released section**). The two new event-type names
 > are **not** in `EVENT_TYPES` and not in the `journal_event` CHECK: that is U-D1 with migration `0012` (an integrator may
 > renumber it). Source of truth until then: PLAN
@@ -1944,6 +1980,21 @@ chooses the pointer; item 7 writes no SAF-T `1xxxx` value), one event per transa
 row lock (D-650). Money is canonical base-10 **text** of minor units; `nr` is text compared only through U-D2's helpers.
 Every payload is checked by a strict assert before `append`: an unknown key, a missing key, or a number where text is
 required is refused. `employee_id` on the row is the operator (AUTH-DESIGN §3); it is never a payload field.
+
+**Event names to types (added in 1.27.0; U-D1, migration `0012`; the CHECK and `EVENT_TYPES` go from fourteen to sixteen).** The helpers in
+`src/journal/day-end-events.ts` run the strict check (`drawerOpenedV1Problem`, `drawerClosedV1Problem`, `xReportV1Problem`,
+`zReportV1Problem`), then `append` in the caller's transaction. A refusal throws `DayEndEventError` before any write:
+`invalid-payload` (also a non-UUID row register), `register-mismatch`; `journal-not-written` is thrown when `append` reports a
+duplicate event id (nothing new written).
+
+| `event_type` | New in `0012` | Payload type | Strict check | `saft_event_type` | `saft_predefined_basic_id` |
+|---|---|---|---|---|---|
+| `drawer.opened` | yes | `DrawerOpenedV1` | `isDrawerOpenedV1` | `drawer.opened` | NULL (lane saft, U-D1s) |
+| `drawer.closed` | yes | `DrawerClosedV1` | `isDrawerClosedV1` | `drawer.closed` | NULL (lane saft, U-D1s) |
+| `report.x_generated` | no (since `0001`) | `XReportV1` | `isXReportV1` | `report.x_generated` | unchanged |
+| `report.z_generated` | no (since `0001`) | `ZReportV1` | `isZReportV1` | `report.z_generated` | unchanged |
+
+None is in `TRANSACTION_BEARING_EVENT_TYPES` or `SAFT_PREDEFINED_BASIC_ID`. §4 lists sixteen since 1.27.0.
 
 **`drawer.opened` v1**
 

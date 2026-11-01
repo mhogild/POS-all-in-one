@@ -110,7 +110,8 @@
   - **CLAUDE.md "Current state":** date it 2026-10-09; **items 1, 2a, 9, 2b and 3 done**; item 3 →
     "closed (build), U-C1…U-C7 on `main`, SUMMARY at `.planning/menu-catalogue/SUMMARY.md`; **KR1.3
     unmeasured (S-3)**; admin is localhost-only and unauthenticated until item 5 (D-168) — widening
-    it is S-1"; **next = item 4 can open**. Migrations: **through `0007`** (`origin/main`
+    it is S-1"; **next = item 4 can open**. *(Integrator note 2026-11-01, merge-queue row 46: "unauthenticated until
+    item 5" is retired — the admin is behind manager sign-in since U-A6; loopback, origin guard and no-CORS stay (D-168).)* Migrations: **through `0007`** (`origin/main`
     `db/migrations/` checked 2026-10-09: `0001`…`0007`, no `0008`; write `0008` only after saft
     S-U-6 merges). Add the D-388 lesson: a real-browser smoke is a required gate for a
     browser-facing surface.

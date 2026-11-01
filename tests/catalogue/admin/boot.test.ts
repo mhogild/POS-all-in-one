@@ -11,9 +11,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-import { bootAdmin, DEFAULT_ADMIN_PORT, parseAdminPort } from '../../../apps/catalogue-admin/boot';
+import { DEFAULT_ADMIN_PORT, parseAdminPort } from '../../../apps/catalogue-admin/boot';
 import { listCategories, SEED_COMPANY } from '../../../src/catalogue/index';
-import { expectHardened, send } from './http';
+import { bootSignedIn, expectHardened, send } from './http';
 
 const DIR = fileURLToPath(new URL('../../../apps/catalogue-admin/', import.meta.url));
 
@@ -22,7 +22,7 @@ describe('boot', () => {
     const saved = process.env['DATABASE_URL'];
     process.env['DATABASE_URL'] = 'postgres://invalid:invalid@invalid.invalid:1/invalid';
     try {
-      const admin = await bootAdmin(0);
+      const admin = await bootSignedIn();
       try {
         const [version] = await admin.db.query<{ v: string }>('SELECT pg_catalog.version() AS v');
         expect(version?.v).toMatch(/PGlite/);
@@ -45,8 +45,8 @@ describe('boot', () => {
   }, 90_000);
 
   it('two boots are two independent in-memory databases (nothing persists, nothing is shared)', async () => {
-    const a = await bootAdmin(0);
-    const b = await bootAdmin(0);
+    const a = await bootSignedIn({ signIn: false });
+    const b = await bootSignedIn({ signIn: false });
     try {
       expect(a.port).not.toBe(b.port);
       expect(a.companyId).not.toBe(b.companyId);

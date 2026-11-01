@@ -10,25 +10,53 @@ import type { TillProduct, TillView } from '../../src/catalogue/types';
 import { CheckoutError, type CheckoutErrorCode } from '../../src/checkout/errors';
 import { cashPort, manualCardPort, type CashTender, type ManualCardTender, type PaymentPort } from '../../src/checkout/payment';
 import { createCheckoutService, type CheckoutDeps, type CheckoutService, type TillContext } from '../../src/checkout/service';
+import type { OperatorContext } from '../../src/staff';
 import type { AddLineRequest } from '../../src/checkout/types';
 import type { DbDriver } from '../../src/db/port';
 import { JOURNAL_TABLES } from '../../src/journal/append-only';
 import { deps, ID, migratedDb } from '../core/finalise-fixture';
+import { createOperatorKit, type OperatorKit } from '../support/operator';
 
+/** The till: a company, a location, a register. NO employee (U-A7a) — the operator is signed in per call. */
 export const CTX: TillContext = {
   companyId: ID.company,
   locationId: ID.location,
   cashRegisterId: ID.register,
-  // S-U2: finaliseSale requires an attributed employee. This is the synthetic employee `migratedDb` seeds
-  // (`Test Medarbejder-1002`, tests/core/finalise-fixture.ts); empId must equal its emp_id (emp-id-mismatch).
-  empId: '1002',                   // D-405
-  employeeId: ID.employee,
 };
+/** The synthetic employee `migratedDb` seeds (`Test Medarbejder-1002`, tests/core/finalise-fixture.ts). */
+export const OPERATOR_EMP_ID = '1002';
+
+/** The service as most tests drive it: every call carries the harness's default operator. */
+export interface BoundService {
+  view: CheckoutService['view'];
+  current: CheckoutService['current'];
+  addLine(req: Parameters<CheckoutService['addLine']>[0]): ReturnType<CheckoutService['addLine']>;
+  updateLine(id: string, change: Parameters<CheckoutService['updateLine']>[1]): ReturnType<CheckoutService['updateLine']>;
+  removeLine(id: string): ReturnType<CheckoutService['removeLine']>;
+  clear(): ReturnType<CheckoutService['clear']>;
+  finalise(tender: Parameters<CheckoutService['finalise']>[0]): ReturnType<CheckoutService['finalise']>;
+  next(): ReturnType<CheckoutService['next']>;
+  receipt: CheckoutService['receipt'];
+}
+export function bindOperator(s: CheckoutService, op: OperatorContext): BoundService {
+  return {
+    view: () => s.view(), current: () => s.current(), receipt: (id) => s.receipt(id),
+    addLine: (r) => s.addLine(r, op), updateLine: (id, c) => s.updateLine(id, c, op), removeLine: (id) => s.removeLine(id, op),
+    clear: () => s.clear(op), finalise: (t) => s.finalise(t, op), next: () => s.next(op),
+  };
+}
 
 export interface Harness {
   readonly db: DbDriver;
   view: TillView;
-  service(overrides?: Partial<CheckoutDeps>, ctx?: TillContext): CheckoutService;
+  /** Signs operators in (the real `signIn`) on the registry every service of this harness shares. */
+  readonly kit: OperatorKit;
+  /** The default operator: employee `1002`, signed in on the harness register. */
+  op: OperatorContext;
+  /** The service bound to `op`. */
+  service(overrides?: Partial<CheckoutDeps>, ctx?: TillContext): BoundService;
+  /** The service itself: operator per call. */
+  raw(overrides?: Partial<CheckoutDeps>, ctx?: TillContext): CheckoutService;
   line(name: string, options?: readonly string[], quantity?: number, variant?: number): AddLineRequest;
   /** Every row of the five journal tables plus the counter: the "nothing written" witness. */
   snapshot(): Promise<string>;
@@ -51,11 +79,16 @@ export async function harness(): Promise<Harness> {
   expect(await seedCafeProve(db, ID.company)).toEqual({ loaded: true });
   let tick = Date.parse('2026-06-01T09:00:00.000Z');
   const clock = (): Date => new Date((tick += 1000));
+  const kit = createOperatorKit(db);
+  await kit.enrol({ companyId: ID.company, employeeId: ID.employee });
   const h: Harness = {
     db,
+    kit,
+    op: await kit.signInAs({ companyId: ID.company, cashRegisterId: ID.register, employeeId: ID.employee }),
     view: undefined as unknown as TillView,
-    service: (overrides = {}, ctx = CTX) => createCheckoutService(
-      { db, finalise: deps(), clock, payments: { cash: cashPort(), 'card-manual': manualCardPort() }, ...overrides }, ctx),
+    raw: (overrides = {}, ctx = CTX) => createCheckoutService(
+      { db, finalise: deps(), clock, payments: { cash: cashPort(), 'card-manual': manualCardPort() }, sessions: kit.registry, ...overrides }, ctx),
+    service: (overrides, ctx) => bindOperator(h.raw(overrides, ctx), h.op),
     line(name, options = [], quantity = 1, variant = 0) {
       const p: TillProduct | undefined = h.view.categories.flatMap((c) => c.products).find((x) => x.name === name);
       if (p === undefined) throw new Error(`no product ${name}`);
