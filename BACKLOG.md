@@ -205,3 +205,6 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - Coder follow-up: `src/drawer/messages.ts` comments "NOT in SPEC §5.1: proposed here" (e.g. `invalid-input`, `count-required`) go stale with the SPEC S-pass (D-912…D-915, row 58) — reword when the file is next touched.
 - PLAN edge list (`.planning/day-end-reporting/PLAN.md` §6 edge list, review P3-2 nit): add `S-R1 → U-D7b` (U-D7b is READY after U-D7a2 and S-R1 PASS); missing from the old drawing too.
 - Already in BACKLOG from earlier rows (not repeated): U-D5b R-N1 (B-U-D5b), U-D4 session-10 nit (B-U-D4), U-D2 N-1/N-2 (B-U-D2). B-U-D3b's shared-module note is now U-D15 (D-907).
+
+## B-process (integrator, 2026-11-01; merge-queue row 59)
+- Add a DECISIONS.md append-only check against the merge-base (no `## D-` heading ever removed) to the coder/reviewer gate. A lane (S-R2, `26eaf88`) dropped 34 entries and only the integrator's rebuild caught it; `lint:append-only` guards journal SQL only, not DECISIONS.md.
