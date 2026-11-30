@@ -83,9 +83,15 @@ for (const vp of VIEWPORTS) {
   // D-403), and must not use up a sale number (AC-7).
   test(`a double tap on Afslut keeps the locked state, the change and the receipt @ ${vp.width}x${vp.height}`, async ({ page }) => {
     const problems = await open(page, vp);
-    const rounds: { name: string; second(x: number, y: number): Promise<void> }[] = [
+    // focus: where focus must be once the sale is locked and the dust has settled. The second tap of a double
+    // tap lands at the old "Afslut" point, which is now the non-interactive locked message (the change row and
+    // message sit above "Næste ordre"); a tap on plain text blurs the focused control in every browser, so for
+    // those rounds focus is "Næste ordre" or the body, never another control. The focus-on-lock itself is
+    // asserted by the two rounds whose second tap or key leaves it alone (guard window, keyboard).
+    const rounds: { name: string; focus: 'next' | 'next-or-body'; second(x: number, y: number): Promise<void> }[] = [
       ...[80, 250, 600].map((ms) => ({
         name: `touch ${ms} ms`,
+        focus: 'next-or-body' as const,
         async second(x: number, y: number) {
           await page.touchscreen.tap(x, y);
           await page.waitForTimeout(ms);
@@ -94,15 +100,28 @@ for (const vp of VIEWPORTS) {
       })),
       ...[80, 250, 600].map((ms) => ({
         name: `mouse ${ms} ms`,
+        focus: 'next-or-body' as const,
         async second(x: number, y: number) {
           await page.mouse.click(x, y);
           await page.waitForTimeout(ms);
           await page.mouse.click(x, y);
         },
       })),
-      { name: 'mouse dblclick', second: (x: number, y: number) => page.mouse.dblclick(x, y) },
+      {
+        // The guard itself: the second tap lands on "Næste ordre" inside its arming window (D-432).
+        name: 'touch on Næste ordre inside the guard window',
+        focus: 'next',
+        async second(x: number, y: number) {
+          await page.touchscreen.tap(x, y);
+          await expect(page.getByTestId('next')).toBeFocused();
+          const nb = (await page.getByTestId('next').boundingBox())!;
+          await page.touchscreen.tap(nb.x + nb.width / 2, nb.y + nb.height / 2);
+        },
+      },
+      { name: 'mouse dblclick', focus: 'next-or-body', second: (x: number, y: number) => page.mouse.dblclick(x, y) },
       {
         name: 'keyboard Enter twice',
+        focus: 'next',
         async second() {
           await page.getByTestId('commit').focus();
           await page.keyboard.press('Enter');
@@ -129,7 +148,11 @@ for (const vp of VIEWPORTS) {
       await expect(page.getByTestId('change'), round.name).toHaveText('28,00 kr');
       await expect(page.getByTestId('receipt'), round.name).toBeVisible();
       await expect(page.getByTestId('live'), round.name).toHaveText('Registreret — kan ikke ændres. Byttepenge 28,00 kr');
-      await expect(page.getByTestId('next'), round.name).toBeFocused();
+      if (round.focus === 'next') await expect(page.getByTestId('next'), round.name).toBeFocused();
+      else {
+        const active = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid ?? document.activeElement?.tagName);
+        expect(['next', 'BODY'], `${round.name}: focus is on "Næste ordre" or nowhere, not on another control`).toContain(active);
+      }
       await page.getByTestId('next').click();
       await expect(page.getByTestId('final-head'), round.name).toHaveCount(0);
       await expect(page.getByTestId('tile').first(), round.name).toBeFocused();
