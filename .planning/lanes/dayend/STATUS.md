@@ -1,16 +1,17 @@
 # STATUS — lane `dayend`
 
 ## Now
-**Running (2026-11-30, local-only mode D-956).** `lane/dayend` at `7c3807a` (main moved: row 63 = U-D7a2 @ `6f50750` contract 1.31.0, row 64 = saft-p4basics; local `main` merged into `lane/dayend` and all open unit branches — fast-forwards/merges only, no push/fetch/gh).
-- U-D7b: READY below (content already contained in `main` @ `7c3807a` via row 63's lane/dayend planning merge — `lane/dayend-ud7b` has 0 unique commits vs `main`; gates re-run on that head anyway).
-- **U-D8: READY below** — `lane/dayend-ud8` head `519430b` (merged `main` @ `7c3807a` in `451fd75` after committing the stranded D-916 fix pass `6e388f9`; one gate failure fixed in `519430b`). Merges alone (`src/checkout/**`).
-- U-D9: `lane/dayend-ud9` has **0 unique commits** vs `main` — like U-D7b, its chain rode into `main` via row 63; its DoR deps (U-D7b content + S-R2 row 60) are satisfied on `main` @ `7c3807a`. U-D8c (`lane/dayend-ud8c`, 4 unique commits incl. `09b81c4` + review `064eaa7`) waits for U-D8 on `main`; U-D8b after U-D8 on `main`.
+**Running (2026-11-30, local-only mode D-956).** `lane/dayend` at `ec80e5e`; local `main` @ `28fbbc9` (driver: rows 63/64 reviewed PASS, row 63 carried U-D7b per D-1060, U-D9 still to build) merged into `lane/dayend`, `lane/dayend-ud8` (`e695d7a`), `lane/dayend-ud8c` (`af64ad2`), `lane/dayend-ud9` (FF to `28fbbc9`); `lane/dayend-ud7b` left alone (0 unique commits). No push/fetch/gh.
+- **U-D7b: VERIFIED at row 63** — verifier pass re-run on the `main` head `28fbbc9` (see Done); nothing to merge.
+- **U-D8: READY** — `lane/dayend-ud8` @ `519430b` (merged `main` again as `e695d7a`); driver integrating as row 65. After row 65 lands: U-D8c gates (`lane/dayend-ud8c` @ `af64ad2`), then U-D8b (new branch, `apps/` half).
+- **U-D9 is NOT on `main`** (correction accepted: `verifyZSequence` exists only in the S-R2 spike test on `main`) — building it per PLAN §U-D9 on new branch `lane/dayend-ud9b` off `main` `28fbbc9`. Highest priority (item-7 closing unit).
 - Gates are R-4a: independent review + verifier smoke + local PGlite; every READY line says **local-only mode, PG17-unproven**.
 - Machine budget: 9 GiB / 4 cores — one test process at a time (`--no-file-parallelism`; parallel vitest forks thrash on PGlite), targeted files while iterating.
 - Decisions: D-960 used; next free **D-961**.
 
 ## Done
 - 2026-11-30: `npm ci` in this worktree (node v24.22.1 at `~/.cache/node-v24.22.1/bin`; `npm` is not on the default PATH).
+- **U-D7b VERIFIED at row 63 (2026-11-30):** verifier pass re-run on the `main` head `28fbbc9` (temp harness smoke, deleted after): open → sell → X → close → Z → sell → X through the real `createReportService`; journal order `drawer.opened, sale.finalised, report.x_generated, drawer.closed, report.z_generated, sale.finalised, report.x_generated`, every drawer/report event attributed to the signed-in operator; x1 {xNumber 1, periodZNumber 1}, z1 {zNumber 1}, x2 {xNumber 1, periodZNumber 2, drawerSessionId null, fromNrExclusive = z1.throughNr = "1"}. PASS. Local-only, PG17-unproven.
 - **U-D7a2 gates on `lane/dayend-ud7a2` `020e452` (2026-11-30):**
   - Review: PASS-WITH-NITS → nits N-1/N-2 fixed `235f60b` (diff-only re-check; D-921…D-926 on the branch).
   - Local PGlite gate: `npx vitest run tests/reports/ --no-file-parallelism` on `020e452` — **20/20 files, 293 passed / 5 skipped / 35 todo / 0 failed** (~8 min serial; parallel forks thrash at 9 GiB, so the gate ran serial per the one-test-process budget). Unit file `period-payload.test.ts` 23/23 within it.
