@@ -94,6 +94,48 @@ for (const vp of VIEWPORTS) {
     expect(csp, 'CSP violations').toEqual([]);
     expect(problems).toEqual([]);
   });
+
+  // BACKLOG B-4 / AC-11 as written: O8 — qty 3 with modifiers across 3 categories — is the second sale the
+  // AC asks for. On the seed menu O8's shape is 3 × Caffè latte with Stor (Størrelse axis), Havre (Mælk) and
+  // Vaniljesirup (Ekstra): three modifier categories, qty 3, paid cash (O8's tender in SESSION-KIT §4.5).
+  test(`AC-11 (B-4): O8 — qty 3, modifiers across 3 categories, cash, end to end over HTTP @ ${vp.width}x${vp.height}`, async ({ page }) => {
+    const problems = watch(page);
+    await page.setViewportSize(vp);
+    await page.goto('/');
+    await resetRegister(page);
+
+    await tile(page, 'Caffè latte').click();
+    await chip(page, 'Stor').click();
+    await chip(page, 'Havre').click();
+    await chip(page, 'Vaniljesirup').click();
+    await page.getByTestId('qty-inc').click();
+    await page.getByTestId('qty-inc').click();
+    await expect(page.getByTestId('sheet-add')).toHaveText('Tilføj · 174,00 kr'); // 3 × (48,00 + 5,00 + 5,00)
+    await page.getByTestId('sheet-add').click();
+    const line = page.getByTestId('basket-line');
+    await expect(line).toHaveText(/3 × Caffè latte, Stor/);
+    await expect(line).toHaveText(/Havre, Vaniljesirup/);
+    await expect(line).toHaveText(/174,00 kr/);
+    await expect(page.getByTestId('total')).toHaveText('174,00 kr');
+
+    await page.getByTestId('tender-cash').click();
+    await page.getByTestId('cash-given').fill('200');
+    const sale = await commit(page);
+    expect(await saleNr(page)).toBe(Number(sale.nr));
+    await expect(page.getByTestId('locked-msg')).toBeVisible();
+    await expect(page.getByTestId('change')).toHaveText('26,00 kr');
+    expect(sale.change).toBe('2600');
+    await receiptMatchesStore(page, sale);
+    expect(sale.receiptText).toMatch(/Kontant \(CASH\) +174,00/);
+    expect(sale.receiptText).toContain('3 stk'); // the qty survives onto the journalled receipt line
+    expect(sale.receiptText).toContain('Havre');
+    expect(sale.receiptText).toContain('Vaniljesirup');
+    const fits = await page.getByTestId('receipt').evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+    expect(fits, 'the 40-column receipt fits its column').toBe(true);
+    await page.screenshot({ path: `e2e-screens/http-o8-${vp.width}.png` });
+    await next(page);
+    expect(problems).toEqual([]);
+  });
 }
 
 test('a page on another origin cannot write to the till', async ({ page }) => {
