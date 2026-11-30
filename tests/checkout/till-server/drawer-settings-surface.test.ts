@@ -49,8 +49,7 @@ describe('U-D8b · AC-Z.54 surface scan (source of truth, not a re-read of tests
     // boot.ts is the ONLY apps/till file that names the option, and only as the literal `false`
     const boot = readFileSync(`${ROOT}apps/till/server/boot.ts`, 'utf8');
     expect(boot).toContain('requireDrawerSession: false');
-    expect(boot.replace('requireDrawerSession: false', '')).not.toContain('requireDrawerSession');
-    expect(boot).not.toMatch(/requireDrawerSession\s*[:=]\s*(?!false)/);
+    expect(boot.replace('requireDrawerSession: false', '')).not.toContain('requireDrawerSession');   // every occurrence is the literal `false`
     expect(boot).not.toContain('standardFloatMinor:');   // the host option stays out of the till boot (AC-Z.54)
     // no route was added: the route table still has no drawer/report/correction route (D-421, D-107)
     const routes = readFileSync(`${ROOT}apps/till/server/routes.ts`, 'utf8');
