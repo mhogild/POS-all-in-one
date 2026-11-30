@@ -1,6 +1,14 @@
 # STATUS — lane `saft`
 
 ## Now
+
+**Phase 4 running (2026-11-30, local-only mode D-956 — no push/fetch/gh; gates R-4a, every READY line says PG17-unproven).** Lane `saft` at `f45a744`; decision IDs D-1010…D-1059 (D-1010 used, next free D-1011).
+
+1. **`saft-p4basics` READY (unit 1 — the `basics` rows for D-413/O-20):** branch `lane/saft-p4basics` @ `9b5356a`. Mapping gains `lineType` `article` + `paymentType` `CASH`/`CARD_MANUAL`/`CASH_ROUNDING` (basicDesc only, NO 12xxx — `PAYMENT_PREDEFINED` stays advisor-owned, B-saft-1); assembler resolves 05/12 basicDesc from `saft_basic` first, mapping fallback (D-1010). Review APPROVE-WITH-NITS → 2 nits fixed, diff-only pass CLOSED, no §1 finding. Verifier PASS: real export through the public API with empty `saft_basic` → no BASIC_DESC for `lineType article`; full document gate A (XSD v1.0.4) green with `05 article desc="Article line"` from the mapping in the XML; gate B v1.0.9 UNPROVEN locally (PYTHON_V109 unset). Local PGlite: tsc 0, lint 0, all of `tests/export` green file-by-file, `tests/compliance/saft-sufficiency.test.ts` 63 green. Run tests with `env -u CI` — CI=true in this shell breaks one unrelated gate-B availability assertion (pre-existing; fails on the base tree too). **PG17-unproven** (R-4a, no CI under D-956/D-224).
+2. **Gap-code sweep done (2026-11-30):** every remaining `SaftGapCode` is gated outside this lane's code — `PAYMENT_PREDEFINED` (advisor, S-5/B-saft-1: which 12xxx a tender carries; stays a named gap), `SOFTWARE_COMPANY_NAME` (the human, B-saft-2), `F-4`/`F-5`/`FISCAL_YEAR`/`PERIODS` (operator-entered 0006 master data — never fabricated), `CAT`/`BASIC_DESC`-artGroup (close from real catalogue data; A-U-1/D-336 readers merged), `PAYMENT_REF` (item 10 + advisor-gated codes), `QNT_MISSING`/`NO_PAYMENT`/`NO_REGISTER`/`TRANS_ID_REQUIRED`/`F-7`/`S5_MAPPING` (advisor S5-2/3/5/6; mapping coverage of `TRANS_TYPE`/`EVENT_TYPES` is pinned green), `ITEM-7` (item 7's eventReport). After `saft-p4basics`, the real vocabulary (`article`, `CASH`/`CARD_MANUAL`/`CASH_ROUNDING`) no longer reports BASIC_DESC — proven at assemble level (new D-413 tests) and end-to-end (verifier smoke: empty `saft_basic`, no BASIC_DESC for `lineType article`). v1.0.9 value check now resolves transType (11), eventType (13) and lineType (05); paymentType (12) resolves its row but keeps WRONG_PREDEFINED_BASIC_USED until the advisor's 12xxx lands. Sufficiency probes: none flipped by this unit (`tests/compliance/saft-sufficiency.test.ts` 63 green unchanged); `docs/SAFT-SUFFICIENCY.md` rows 13/F-4 updated in the same diff (R-2).
+3. **Hard stops standing:** B-saft-1 (no hard-wired `1xxxx`), B-saft-2 (`softwareCompanyName` is the human's), real OCES3 cert = S-2, sending any export = S-3 (D-608).
+
+## Now (superseded 2026-11-30 — phase 2/3 history)
 **Running (2026-10-11).** `lane/saft` is at `main` `17ac581` (batch-6: S-U-5 and SP-3 merged, contract 1.16.0, D-236). The next contract change is 1.17.0+.
 1. **SP-5 void closure: READY** (`9d6116b` = `ea6b8fe` + a merge of `main` `17ac581`; D-328).
 2. **SP-6 single-register offline: READY** (`886b1bd` = `1652ef6` + a merge of `main` `17ac581`; D-329). SP-5 and SP-6 are independent; integrate them in either order.
@@ -48,6 +56,7 @@
 - Merged `main` 0a0da3f (D-210) into `lane/saft` (`83fa54a`); union merge checked, nothing removed.
 
 ## READY TO MERGE
+- **`saft-p4basics` (phase-4 unit 1, D-1010):** branch `lane/saft-p4basics` head **`9b5356a`**; planning record D-1010 on `lane/saft` @ `599db89`. Files: `src/export/mapping-defaults.ts`, `src/export/assemble.ts`, `src/export/production-master-data.ts` (comment), `tests/export/{contract,assemble,production-gaps,production-master-data}.test.ts`, `docs/SAFT-SUFFICIENCY.md`. No migration, no contract-version bump, no shared-file renumber. **Local-only mode, PG17-unproven** (R-4a/D-956: no CI; gates = review + verifier + local PGlite, all green as in *Now* 1). Review: code-reviewer APPROVE-WITH-NITS → nits fixed → diff-only CLOSED, no §1 tripwire. Verify: PASS (gate A on the real generated file; gate B unproven locally).
 - **S-U-5: employee names in the SAF-T export (closes F-6)**. Branch `lane/saft-su5` head **`11ab8ef`** (pushed). Two commits on `main` `2187b95`: `6fb8732` (unit) and `11ab8ef` (review fixes). Planning record: PLAN §6.5 plus §6.5.6 SA-1…SA-7 on `lane/saft`; J-76 escalation screen (S-3: no stop, TEST-ONLY data).
   - **Files:**
     - new `src/export/employees.ts`, a narrow reader: `emp_id, first_name, sur_name, created_at WHERE company_id = $1`;
