@@ -22,6 +22,12 @@
  * predefined code a tender carries is an S5-1-family reading, not a schema gap. The seeded scenarios
  * (AC-16.12) live in `production-master-data.test.ts`.
  *
+ * Phase 4 (D-413, O-20): the basics rows for the till's own pointers (`lineType article`, payment
+ * `CASH`/`CARD_MANUAL`/`CASH_ROUNDING`) now carry their `basicDesc` from the S-5 mapping's built-in
+ * vocabulary, so `lineType article` left BASIC_DESC above. The fixture's `101`/`201` pointers are
+ * TEST-ONLY stand-ins outside that vocabulary and still gap; the real pointers would not. The 12xxx
+ * predefined codes remain the advisor's (B-saft-1): `PAYMENT_PREDEFINED` stays.
+ *
  * A-U-1 (PLAN §6.2.5 item 4, D-309): `productionMasterData` now also reads the catalogue's articles. This
  * file's journal carries `BUN`/`COFFEE`, which are not catalogue ids, so the expected set is UNCHANGED
  * (CAT ×2 stays). Only the SQL spy changed (J-32).
@@ -62,7 +68,10 @@ const EXPECTED_CODES = [
 
 const company = `company ${CVR}`;
 const EXPECTED_GAPS: readonly SaftGap[] = [
-  { code: 'BASIC_DESC', element: 'auditfile/company/basics/basic/basicDesc', subject: 'lineType article', owner: 'saft-schema' },
+  // D-413 (phase 4): `lineType article` left this list — the S-5 mapping's built-in vocabulary now
+  // describes it even with an empty `saft_basic`. The TEST-ONLY fixture pointers `101`/`201` are
+  // outside the till's vocabulary (CASH/CARD_MANUAL/CASH_ROUNDING), so they still gap; production
+  // pointers would not.
   { code: 'BASIC_DESC', element: 'auditfile/company/basics/basic/basicDesc', subject: 'paymentType 101', owner: 'saft-schema' },
   { code: 'BASIC_DESC', element: 'auditfile/company/basics/basic/basicDesc', subject: 'paymentType 201', owner: 'saft-schema' },
   { code: 'CAT', element: 'auditfile/company/articles/article', subject: 'artID BUN', owner: 'catalogue' },

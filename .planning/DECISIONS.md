@@ -8329,3 +8329,262 @@ Each has its candidate payload v1 field. Where gross/net, incl./excl. or count/q
 **Date:** 2026-11-01 · **Phase:** build (item 7, U-D8 review fixes M-1, L-1, L-2, N-1, N-2) · **Would once have been:** none
 **Decided:** (1) *Amends D-904:* `CheckoutDeps.serial?: SerialRunner` (PLAN §3, D-699) is in. Each call queues on the service's own chain, then runs inside the shared runner (default: run directly). A test proves two concurrent calls run through an injected runner one at a time, never nested. The close-vs-finalise race of D-901 stays OPEN until boot passes ONE runner to the checkout, drawer and report services (U-D8b); harmless while the option is off. (2) *Amends D-902:* only a `DrawerError` from the read becomes `DRAWER_NOT_OPEN`, with `DRAWER_ERROR_DA[e.code]` (today only `drawer-state-inconsistent` is thrown, so `err.drawerState`) and `cause` kept; a database or programming fault propagates as itself (a test proves it, and card still works). (3) The D-424 rounding-only sale (a due under 0,50) is not constructible from the café seed (cheapest product 25,00); the 47,25 `Skæv pris` rounding case is tested, and the gate keys on `method === 'cash'` before any due is known, so the due cannot change the outcome. (4) Test imports merged; the first test now asserts the payment port was not called.
 **Because:** review of 887fc2c. **Reversal cost:** low. **Confidence:** high.
+## D-927 · Item 5 (staff) is closed for build, not done in outcome terms; U-A7d, U-A4b and the other carried items stay parked as ROADMAP boxes
+**Date:** 2026-11-01 · **Phase:** checkpoint · **Would once have been:** a human gate (scope)
+**Decided:** lane `staff` is closed for build at `origin/main` `cf50bcb`. Every READY unit of `PLAN-AUTH-UNITS.md` (and the earlier S-U1a/S-U1b/U-A1/U-A2a/U-A2b/S-U2/U-A3/U-A5a/U-A4a/U-A5b) is on `main`. Parked, as unchecked boxes in `ROADMAP.md`: U-A7d (NOT READY), U-A4b (no PLAN section, D-509), M-1 (D-737), L-1/L-2 (D-740), BACKLOG I-1, D-915, removal of the D-516 F-1 fallback.
+**Because:** `git log --first-parent origin/main` shows rows 18, 19, 22, 23, 24, 29, 30, 35, 42, 44, 46, 57 for the units, and nothing READY is left on a lane branch. The remaining items each need something the lane cannot supply: a new S-1, a refund/void SPEC or a human answer.
+**Alternative not taken:** calling item 5 "done". PG17 has never run, the Playwright e2e has never run, and the browser proof is two headless smokes with notes; "done" would overclaim.
+**Reversal cost:** cheap (a documentation state). **Confidence:** high.
+
+## D-928 · Item 5 shipped with no KR instrument; the verdict is "never instrumented", flagged for retro
+**Date:** 2026-11-01 · **Phase:** checkpoint · **Would once have been:** a human gate (product)
+**Decided:** `OUTCOME.md` records KR2.1/KR2.3 as "too early" (enabler; no real SAF-T file yet) and KR1.1 (PIN cost per sale) as "never instrumented". I did not invent a metric after the fact.
+**Because:** SPEC s.1 says "no number moves here on its own", and AUTH-DESIGN names only the KR1.1 trade-off. Item 4 also closed with KRs unmeasured, so this is the second time, which `checkpoint` says is a retro candidate.
+**Alternative not taken:** adding a retroactive instrument (for example sign-in latency logging). It would measure a dev surface with synthetic staff and mean nothing.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-929 · docs/ARCHITECTURE.md gets an "As built - staff and authority" section with the sign-in sequence; the stale "unauthenticated, 9 routes" till text is corrected; ERD checked and left unchanged
+**Date:** 2026-11-01 · **Phase:** checkpoint · **Would once have been:** a human gate (documentation)
+**Decided:** added the section and a Mermaid sequence for PIN sign-in and an attributed sale, derived from `apps/till/server/routes.ts`, `auth.ts` and `src/staff/index.ts`. Corrected the item-4 till section's statements that are no longer true (9 routes, `TEST-FIXTURE`, no authentication). `docs/ERD.md` already covers `0009`, `0010`, `0011`, `0012`; item 5 added no migration after `0010`, so it is unchanged.
+**Because:** a stale diagram fails the checkpoint standard exactly like a stale SUMMARY. Route count (13: two unauthenticated, eleven bearer) was read from `routes.ts`, not from memory.
+**Alternative not taken:** leaving the diagram in the item-4 section. It would have shown a diagram that disagrees with `main`.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-930 · CLAUDE.md "Current state": the staff row is rewritten short; detail moves to the SUMMARY; tripwires stay
+**Date:** 2026-11-01 · **Phase:** checkpoint · **Would once have been:** a human gate (documentation)
+**Decided:** the staff row keeps only the load-bearing rules: D-107, D-499 (a)-(g), D-737, S-2/S-3 open, PG17-unproven, Playwright e2e NOT RUN, and points at `.planning/staff-authority/SUMMARY.md`. The "all 9 routes bearer-gated" wording in the old row was already contradicted by row 57's own review fix (13 routes; tiles and sign-in are unauthenticated); README and ARCHITECTURE's till section also still said "unauthenticated until item 5". All are corrected.
+**Because:** the row had grown past a screen and was repeating RUN.md. A resume surface that is too long to read is as bad as a stale one.
+**Alternative not taken:** moving the whole table out of CLAUDE.md. Other lanes' rows are not this checkpoint's to rewrite.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-916 · S-R2 follows PLAN-fix-3 (D-911): four core replay criteria, helper in the test file, extras labelled "beyond R-2"
+**Date:** 2026-11-01 · **Phase:** build (spike S-R2, coder) · **Would once have been:** a plan amendment
+**Decided:** `tests/reports/spike-r2-replay.test.ts` (one file, no `src/` change). Core tests C1–C4 = the D-911 pass list (nothing materialises and `TRANSACTION_BEARING_EVENT_TYPES` untouched; `deriveDrawerState` identical; Z numbers and every row byte-identical via `payload::text`; planted clock regression changes nothing). The replay helper `derive(rows)` is pure and sorts by payload numbers (`sessionSeq`, `zNumber`, `xNumber`), never by clock; event_id is only a tie-break. The fixture day has no sale (synthetic `throughNr`): a sale would materialise, which is not what the claim is about. "Recomputed figures equal frozen payload" is not tested (U-D9). The fresh-store tests use `storeLike` (a second PGlite) and are therefore not `runIf(ON_PG)`: on PG a second store would reset the shared database.
+**Because:** D-911; the helper must work whichever order a stream arrives in, because `readEventsForReplay` orders by `occurred_at, event_id`, which is what a clock regression perturbs.
+**Alternative not taken:** ordering the helper's input by event_id and trusting it (UUIDv7 is monotone per process only).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-917 · Helper findings: names and the checks U-D4's `deriveDrawerState` does not make
+**Date:** 2026-11-01 · **Phase:** build (spike S-R2) · **Would once have been:** a design question
+**Decided:** The spike's finding codes (U-D9 may rename): `duplicate-session-seq`, `session-seq-gap`, `duplicate-session-id`, `close-without-open`, `duplicate-close`, `unpaired-open-not-latest`, `period-z-regression`, `period-z-missing`, `z-over-open-session`, `z-number-gap`, `duplicate-z-number`, `z-chain-break`, `z-sessions-mismatch`, `x-number-gap`, `duplicate-x-number`, `x-session-mismatch`, `x-in-session-mismatch`, `variance-arithmetic`, `payload-invalid`. `deriveDrawerState` already refuses duplicate seq and unpaired-not-latest (both tested to agree); it does NOT see an orphan `drawer.closed` or a `sessionSeq` gap (tested): replay-level checks only.
+**Because:** AC-Z.22 state reads opens only. **Alternative not taken:** widening `deriveDrawerState` (a U-D4 change, outside a spike).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-918 · A negative `expectedMinor` is legal since D-879 (contract 1.30.0); the spike replays one through the real appender
+**Date:** 2026-11-01 · **Phase:** build (spike S-R2, review fix pass) · **Would once have been:** a contract question
+**Decided:** The first version of the spike pinned main 1.28.0's refusal of `expectedMinor: -2500` and wrote the row through `append`. U-D5b (D-879, signed `expectedMinor`) is now on main, so that pin is dropped. The test builds a `drawer.closed` with `counted 0`, `expected -2500` (variance 2500) through `appendDrawerClosed`, shows it passes the strict check, derives with signed BigInt arithmetic with no findings, and replays byte-identical into a fresh store. Fixture `artGroups[]` carries `quantity`/`saleCount` (1.29.0).
+**Because:** merge order; a pin of the old refusal would go red. **Alternative not taken:** keeping the raw-`append` path as well (no longer needed). **Reversal cost:** cheap. **Confidence:** high.
+
+## D-931 · U-D8 is split: the `src/checkout` half (U-D8) merges alone; the `apps/` half is U-D8b; records the driver's D-919
+**Date:** 2026-11-01 · **Phase:** plan fix 4 (item 7) · **Would once have been:** nothing (sequencing)
+**Decided:** U-D8 = `requireDrawerSession`, `DRAWER_NOT_OPEN`, `serial?: SerialRunner` on `CheckoutDeps` (chained through the service's own queue, review M-1 (a)), the gate in `finaliseOrder`, and `drawer-gate.test.ts`. U-D8b = `ApiErrorDto.code`, the 409 mapping, `boot.ts` passing `requireDrawerSession: false` and one shared `SerialRunner` to the checkout and drawer services (D-699, which closes D-901's race), `drawer-settings-surface.test.ts`, the CONTRACT "Changed in" paragraph at the next minor, and the real-browser smoke (D-388). U-D8b is READY after U-D8 is on `main`. U-A7b is on `main`, so the route file is stable. U-D11's NOT READY line now names U-D8b.
+**Because:** the checkout half is reviewed, and the `apps/` half needed a stable route file and boot (U-A7b). Splitting lets the reviewed half merge without waiting. The `serial` field must land in U-D8 itself, otherwise U-D8b would need a fourth writer of `src/checkout/service.ts` (D-695).
+**Alternative not taken:** hold U-D8 until the `apps/` half is built. **Reversal cost:** none. **Confidence:** high.
+
+## D-932 · The cheaper drawer-state read is its own unit, U-D8c, before U-D12; it answers D-827's three questions in SQL and also bounds the period assembly's drawer read
+**Date:** 2026-11-01 · **Phase:** plan fix 4 (item 7) · **Would once have been:** nothing (performance design)
+**Decided:** U-D8c rewrites `deriveDrawerState`/`isDrawerSessionOpen` in two steps.
+- **Step 1:** duplicate `sessionSeq` anywhere (count against count distinct); every unpaired open (`NOT EXISTS` on `drawer.closed`, refused if more than one, or if the one is not the latest); and a strict check of the latest open's payload only.
+- **U-D7a1's assembly read:** limited to the current `periodZNumber`'s sessions and the previous close (review N-3).
+- **Step 2, only if step 1 still records above the threshold:** an expression index on `journal_event`, as a migration with no grants change.
+Every D-827 refusal case keeps passing. The 365-session timing is recorded, never asserted. U-D12 may start only when the figure is within the threshold, or when the driver accepts the recorded figure in a logged decision.
+**Because:** the U-D8 review measured a median of 86–96 ms against D-854's 10 ms first threshold (driver D-920). The cost is reading and strict-checking every drawer payload in JS. Reading only the top two opens, as D-854 first suggested, would miss a duplicate lower down and an older unpaired open (U-D4 re-check M-1/L-1), so it is rejected. I made it a separate unit rather than folding it into U-D8b because it changes U-D4's and U-D7a1's files, while U-D8b is `apps/` only.
+**Alternative not taken:** fold it into U-D8b (mixes `apps/` wiring with two `src` files from other units); accept the measured cost (it grows with history, and a stored DB would make it real).
+**Reversal cost:** cheap (an index can be dropped). **Confidence:** medium-high that step 1 suffices; step 2 is the fallback.
+
+## D-933 · S-R2 corrections carried into the PLAN: U-D5a's window is `(openedAfterNr, throughNr]`, the X/Z field is `fromNrExclusive`, and U-D9's finding set grows to the integrity faults the appenders accept
+**Date:** 2026-11-01 · **Phase:** plan fix 4 (item 7) · **Would once have been:** nothing
+**Decided:**
+- **Window and field names:** U-D5a's text says `(openedAfterNr, throughNr]`, and the Z/X boundary field is `fromNrExclusive`.
+- **U-D9's findings:** `z-number-gap`, `duplicate-z-number`, `z-period-gap` (the spike's `z-chain-break`), `grand-total-mismatch`, `orphan-close`, `session-seq-gap`, `duplicate-close`, `x-number-gap`, `duplicate-x-number`, `x-reports-in-session-mismatch` (`xReportsInSession` holds X event ids ordered by `xNumber`), `z-sessions-mismatch`.
+- **How faults are found:** gaps and duplicates are compared with the predecessor, so a single fault does not cascade. Findings are deduplicated by (code, event id).
+- **Scope:** `deriveDrawerState` does not see an orphan close or a seq gap, by design (AC-Z.22, D-827). On a PGlite till, U-D9 is the only control.
+- **S-R2's negative-`expectedMinor` pin (D-918)** is updated in the same integration as D-879's change.
+**Because:** S-R2 wrote each of these faults through the real appenders on `main` and the appenders accepted them. The spike's helper showed cascade false positives, and the review confirmed every naming point against `period-types.ts` and `types.ts`.
+**Alternative not taken:** add checks to the appenders (an append-time refusal set the contract does not have, and still useless against writes outside the app). **Reversal cost:** none. **Confidence:** high.
+
+**Note 2026-11-01 (integrator, merge-queue row 61):** the last bullet above ("S-R2's negative-`expectedMinor` pin (D-918) is updated in the same integration as D-879's change") is superseded by what happened: S-R2 integrated after U-D5b (row 56), with the pin already flipped on its branch (`34dc206`), at row 60.
+
+## D-934 · Pure-leaf rule stated in the PLAN (read-only SELECT on a passed `Db` allowed; no writes, locks, transactions or imports of them); D-906's widening is two paths; U-D7a1's module is `period-assembly.ts`
+**Date:** 2026-11-01 · **Phase:** plan fix 4 (item 7) · **Would once have been:** nothing
+**Decided:** PLAN §3 gains the reviewer's ruling as a rule. A pure leaf may run a read-only SELECT on a caller-passed `Db`. It may not contain or import INSERT/UPDATE/DELETE/DDL, a lock or a transaction. Its guard test checks both imports and tokens (review N-1). `reports-boundary` admits `../drawer/leg-arithmetic` and `../drawer/payload-checks` (dated note on D-906). U-D7a1's files are `src/reports/period-assembly.ts` (`assemblePeriod`) and `tests/reports/period-assembly.test.ts`. Its two escaping error families are U-D7b's to handle (D-938).
+**Because:** U-D7a1 review checks 2–3, 7. The second path is a dependency `src/reports` already had through `leg-arithmetic`, and D-814 forbids a copy.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-935 · U-D7a2/U-D7b composition: `grand-totals.ts` + `report-events.ts`; U-D7b fills `computePeriodReport` as assemble → grand totals → build; AC-Z.53 is a counting rule; the "payment totals = Σ legs" check is U-D9's recomputation (D-924 accepted)
+**Date:** 2026-11-01 · **Phase:** plan fix 4 (item 7) · **Would once have been:** nothing
+**Decided:** as stated. An X is cumulative from the period start. The PLAN never carried a "Z = Σ X" sentence, so nothing was struck. No unit before U-D9 asserts payments against legs, because U-D9 recomputes every frozen payload from the journal, which covers it.
+**Because:** U-D7a2 coder report (review pending). The recomputation is a stronger check than a build-time cross-assert inside the same code path.
+**Alternative not taken:** require the cross-assert in U-D7b (it duplicates U-D9 and checks the code against itself). **Reversal cost:** cheap. **Confidence:** medium-high, pending U-D7a2's review.
+
+## D-936 · The per-date `z-report.ts` output shaping stays beside the period builders; extracting the shared ≈ 40 lines is a BACKLOG item after item 7 closes (from D-925)
+**Date:** 2026-11-01 · **Phase:** plan fix 4 (item 7) · **Would once have been:** nothing (code organisation)
+**Decided:** the per-date path is kept unchanged. It feeds the bookkeeper string (AC-Z.10…19) and the future download (U-D13). BACKLOG gains the extraction, guarded by AC-Z.1…19's tests.
+**Because:** the per-date path cannot be retired while the bookkeeper string uses it, and touching it mid-item risks a byte change in AC-Z.10…19's output for no behaviour gain.
+**Alternative not taken:** extract now (touches a frozen output on the critical path). **Reversal cost:** none. **Confidence:** high.
+
+## D-937 · Item 7 sequencing after PLAN-fix-4: the remaining critical path is U-D7a1 → U-D7a2 → U-D7b → U-D9; S-R1 → U-D7b edge added; U-D11/U-D12/U-D13 stay NOT READY
+**Date:** 2026-11-01 · **Phase:** plan fix 4 (item 7) · **Would once have been:** nothing (record)
+**Decided:**
+- **On `main`:** U-D0, U-D1+U-D1s, U-D2, U-D3a/b, U-D4, U-D5a/b, U-D6, U-D10, S-R1/S-R3/S-R4 (RUN rows 43–56).
+- **In review:** U-D7a1, U-D7a2, U-D8, S-R2.
+- **READY lines:** U-D7b after U-D7a2 (S-R1 on `main`); U-D9 after U-D7b plus S-R2 merged; U-D8b after U-D8; U-D8c after U-D8 and U-D7a1, and before U-D12.
+- **Still NOT READY:** U-D11/U-D12/U-D13 on asks 24/25 (U-D12 also on U-A7c and U-D8c).
+- **Edge list:** gains S-R1 → U-D7b.
+**Because:** the edge list and headings must match what is merged and what waits.
+**Alternative not taken:** none. **Reversal cost:** none. **Confidence:** high.
+
+## D-938 · U-D7b lets the assembly's `ZReportError` and `DrawerError('drawer-state-inconsistent')` propagate unchanged; no new `DayEndReportErrorCode`; U-D11 maps both to the support message
+**Date:** 2026-11-01 · **Phase:** plan fix 4 (item 7) · **Would once have been:** nothing (error contract)
+**Decided:** `generateX`/`generateZ` do not wrap the assembly's errors. The transaction rolls back and nothing is written. `DayEndReportErrorCode` (frozen in CONTRACT §7.17) is unchanged. U-D11's route layer maps both families to "Kassens tilstand kan ikke læses. Kontakt support." U-D7b gets a test with a planted unknown payment type.
+**Because:** both errors mean the journal says something the report cannot read. That is D-851's product answer at the Z too. Wrapping them would need a frozen-contract change for no caller benefit.
+**Alternative not taken:** a new `DayEndReportErrorCode` `'state-inconsistent'` (a contract change). **Reversal cost:** cheap. **Confidence:** high.
+
+## D-893 · U-D7a1: the leg arithmetic moves to `src/drawer/leg-arithmetic.ts`; `reports-boundary` widens by two entries, `expected-cash` stays unreachable
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7a1) · **Would once have been:** a human gate (none: no §1 surface)
+**Decided:** D-882 executed. `cashOutsideSessionsMinor`, `legsFinalisedInWindow`, `NrWindow`, `legSum`, `bad` and the window/INCLUDED SQL fragments move from `src/drawer/expected-cash.ts` to the new `src/drawer/leg-arithmetic.ts`; `expected-cash.ts` imports them and re-exports the first three, so U-D5a/U-D5b tests and `service.ts` are unchanged. No expected-cash figure is computed there. **Correction to the brief:** `legsFinalisedInWindow` contains one query (ids only, no money), so "no SQL" is not literally true; it moved because it is the D-875 "included sales only" selection and a second copy would drift. U-D5b's allow-list test needed **no edit** (it greps for `/expected-cash`, which only `service.ts` still imports). `tests/reports/reports-boundary.test.ts` ALLOWED gains **two** entries, not one: `../drawer/leg-arithmetic` and `../drawer/payload-checks` (the strict `drawer.opened`/`drawer.closed` checks U-D0 wrote; AC-Z.45 and the brief require them on every drawer event the assembly reads). Both are pure modules (payload-checks imports only `../reports/strict-payload` and `./types`; leg-arithmetic imports `../db/port` type-only, `./errors`, `./payload-checks`); a planted `../drawer/expected-cash` import is RED in the boundary test.
+**Because:** the alternative to the second entry is re-implementing the strict checks in `src/reports`, a drift risk on the one thing AC-Z.43 exists to prevent.
+**Alternative not taken:** a lenient JSON read of drawer events (accepts a corrupt row silently, against D-851).
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-894 · U-D7a1: sessions of a period are selected by `drawer.opened.periodZNumber`, then checked against the window; anything the rules cannot produce is refused
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7a1) · **Would once have been:** a human gate (none)
+**Decided:** `assemblePeriod` takes the sessions whose open carries `periodZNumber` = previous Z's `zNumber` + 1 (PLAN wording; the brief's "closedThroughNr lies in the window" is then a consistency check, not the selector, so a session closed with `closedThroughNr: null` is not lost). It refuses `ZReportError('period-state-inconsistent')` (new code) for: a drawer event failing its strict v1 check, a second open/close for one session, a close without an open, an open from an earlier period never closed, an open claiming a later period, an open below the period start or a close above its end, more than one unclosed session, an unclosed session that is not the latest, a missing employee on an open, and a previous Z that fails `zReportV1Problem`, names another register, has a malformed `zNumber`, or ends where the register has no transactions. The open session at period end is included in `drawerSessions` with close-side fields null and `xReportsInSession: []` (no expected figure, TM-F8); the refusal of a Z over it is U-D7b's.
+**Because:** refuse, never flag (D-851). **Alternative not taken:** select by `closedThroughNr` in the window (drops empty sessions; cannot see the open one).
+**Reversal cost:** cheap. **Confidence:** medium-high on the exact list; each case is a one-line check.
+
+## D-895 · U-D7a1: bounds and empty periods
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7a1) · **Would once have been:** a human gate (none)
+**Decided:** `afterNr` = the previous Z's `throughNr` (null before the first Z); `throughNr` = the register's highest `nr` (`char_length DESC, nr COLLATE "C" DESC`; the string is copied into the module and pinned equal to `NR_DESC` by a test, because `src/reports` may not import the repository). A register that never traded (`throughNr` null) returns empty figures and `neverTraded: true` and never calls `queryPeriodFigures` (P-9). `afterNr` above `throughNr` is `invalid-nr` (the figures layer's own refusal when a period exists; raised directly otherwise); `afterNr` set with no transactions at all is `period-state-inconsistent`. `afterNr == throughNr` is the legal empty period: figures empty, `firstNr`/`lastNr` null. The assembly also returns `firstNr`, `lastNr`, `transDates[]`, `openingFloatMinor` (lowest `sessionSeq`) and `openCashBoxCount` so U-D7a2 only maps them.
+**Because:** AC-Z.34 and P-9. **Alternative not taken:** none. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-896 · U-D7a1: `cashOutsideSessionsMinor` is computed as one SQL sum plus a set difference of legs
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7a1) · **Would once have been:** a human gate (cash arithmetic; no new rule)
+**Decided:** raw = the AC-Z.25 signed CASH sum (`amnt_tp` C minus D, `training_id = false`, `void_transaction = false`) over the period's rows whose `nr` is in **no** session's `(openedAfterNr, closedThroughNr]` (the open session's range ends at the period's `throughNr`); a session that closed with `closedThroughNr` null has no range. Legs: every `heldCashLegs[]` of **every** close of the register (not only this period's, D-747), those whose sale `legsFinalisedInWindow` finds in the period window, minus those it finds in any session's window; then `cashOutsideSessionsMinor(raw, legs)` (dedupe by `legEventId`, two amounts for one leg refused as `DrawerError('drawer-state-inconsistent')`). Falsifiers in `tests/reports/period-assembly.test.ts`: 3000 not 8000, a leg held at two closes subtracted once, a training-sale leg not subtracted (D-875).
+**Because:** reuses U-D5a's exact selection so the session and the period cannot disagree on "included". **Alternative not taken:** a second hand-written selection in `src/reports`. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-897 · U-D7a1: what the SPEC/PLAN left open
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7a1) · **Would once have been:** a human gate (none)
+**Decided:** (1) the module is `src/reports/period-assembly.ts` (`assemblePeriod`), not the PLAN's `period.ts` (U-D7a2 wires `period.ts`); tests are `tests/reports/period-assembly.test.ts`. (2) `PeriodAssembly.figures` is the raw `PeriodFigures` (mutable maps); sorting and `Wire` conversion are U-D7a2's. (3) `DrawerError` (from `cashOutsideSessionsMinor`/the leg checks) can escape `assemblePeriod` beside `ZReportError`; U-D7b maps both. (4) The never-traded and inverted-bound cases are asserted against the real figures layer, not a mock. (5) Not covered here: AC-Z.36/37's "payload completeness" and AC-Z.53's whole-day equality (they need the payload builders, U-D7a2) and the refusal for an open drawer/open order (U-D7b).
+**Reversal cost:** none. **Confidence:** high.
+
+*(Note 2026-11-01, review N-2, on D-879:)* The CONTRACT edit is explicit: at `docs/CONTRACT.md` line ~2005 the row "`countedMinor`, `expectedMinor` | minor text" is SPLIT: `countedMinor` stays minor text and `expectedMinor` becomes signed text (`^-?[0-9]+$`, never `-0`); at line ~2014 `CountAttemptV1`'s `expectedMinor` gets the same note (signed), and the `DrawerSessionSummaryV1` / X-Z `drawerSessions[]` description (~2020) likewise.
+
+## D-898 · U-D7a1: `leg-arithmetic.ts` is a guarded leaf (PLAN-fix-3 P3-1)
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7a1) · **Would once have been:** a human gate (none)
+**Decided:** `tests/reports/reports-boundary.test.ts` gains a leaf guard beside D-793's: `src/drawer/leg-arithmetic.ts` may import only `../db/port` **type-only** and the pure `./errors`, `./payload-checks`, `./types`; a planted `./service`, `./expected-cash` or runtime `../db/port` import is RED. **Deviation from the review's wording, stated:** the file still holds the one ids-only SQL string of `legsFinalisedInWindow` (D-893) and runs it on a caller-passed `Db`; it imports no database. `reports-boundary` allows `../drawer/leg-arithmetic` **and** `../drawer/payload-checks` (the latter is needed for the strict drawer checks; it imports only `reports/strict-payload` and `./types`). If the review wants the query out, it moves back to `expected-cash` and `src/reports` loses the D-875 selection, so the assembly would need a second copy.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-899 · U-D7a1 review fix pass: two Zs with one top `zNumber` are refused; leaf guard scans for write/lock keywords; tests for four impossible journals
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7a1 review) · **Would once have been:** a human gate (none)
+**Decided:** (N-2) `previousZOf` reads the top two `report.z_generated` rows and refuses `period-state-inconsistent` when both carry the same `zNumber` (was `LIMIT 1`). (N-1) the D-898 leaf guard also scans `leg-arithmetic.ts`, comments stripped, for `INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE`, `FOR UPDATE`, `pg_advisory` and `transaction(`, red on planted strings. (M-1) four new tests, each on its own register (the journal is append-only): an earlier-period session never closed, a `drawer.closed` without its open, a malformed previous Z (raw `append`, so the writer's own check is bypassed), two Zs sharing `zNumber`; plus AC-Z.34 past midnight with the exact `transDates` array `['2026-06-01','2026-06-02']` (sales at 23:30 and 00:30 Copenhagen). (N-4) the two `nr` order strings are now literals. *Dated notes:* D-895 gains "duplicate top `zNumber` is refused" and D-898 gains "no write or lock keyword". `nr` is the company counter, so the midnight test asserts shape, not absolute `nr` values.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-921 · U-D7a2: the strict payload checks now check the five per-date figure sections deeply
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7a2) · **Would once have been:** a human gate (none)
+**Decided:** `period-payload-checks.ts` replaces the shallow `figureElement` (plain object, no bigint) with exact-key, canonical-text checks for `totals`, `tenders`, `vatRates`, `training` and `voided` (the `Wire<ZTotals>` & co. shapes), as U-D0's header and the PLAN's U-D7a2 note promised. VAT/excl figures under `sales`/`returns`/`net` are checked as **signed** text although the type says `MinorUnits`: they are sums of `in - ex` per line, and a rounding oddity must not make a Z unissuable.
+**Note 2026-11-01 (review N-2):** `exclMinor` under `sales`/`returns` is checked non-negative again (line amounts carry `CHECK (>= 0)`); `vatMinor` stays signed, `net` both signed. The CONTRACT §7.17 "Changed in" note for signed `vatMinor` is applied by the integrator.
+**Because:** a shallow check lets a number-for-text or an unknown key through in exactly the sections the builder shapes. The existing stand-in Zs (empty arrays) and all 18+7 payload tests stay green. **Alternative not taken:** a second set of asserts in `report-events.ts` (U-D0 review L-1). **Reversal cost:** cheap. **Confidence:** high.
+
+## D-922 · U-D7a2: grand totals are the stored previous Z's carry plus the period; the check recomputes from the journal and never refuses
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7a2) · **Would once have been:** a human gate (none)
+**Decided:** `src/reports/grand-totals.ts`: `readCarriedGrandTotals` reads `previousZ.eventId`'s payload (re-checked strictly; unreadable or invalid is `period-state-inconsistent`, never a zero carry); `queryJournalGrandTotals` sums included `C`/`D` header incl for `nr <= throughNr`; `combineGrandTotals` (pure, exported for the planted-mismatch test) adds the period's `totals[].sales.incl`/`returns.incl` to the carry per currency and compares with the journal per currency. A currency present only in the journal appears with carry 0 and `ok:false`. `ok:false` keeps the carried values (AC-Z.38). Unsigned `sales`/`returns`, signed `net`. A never-traded register yields `[]`/`[]`.
+**Because:** AC-Z.38 verbatim. **Alternative not taken:** a carry argument supplied by U-D7b (it would have to re-read the payload anyway, and U-D7b should not own the check). **Reversal cost:** cheap. **Confidence:** high.
+
+## D-923 · U-D7a2: builders are pure functions of the assembly; no `period.ts`, `computePeriodReport` stays a stub
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7a2) · **Would once have been:** none
+**Decided:** `buildXReportV1(assembly, grand, openOrders, { xNumber })` and `buildZReportV1(assembly, grand, openOrders)` in `src/reports/report-events.ts`; `computeGrandTotals(tx, assembly)` is the one async step. U-D7a1 shipped `period-assembly.ts` (not `period.ts`) and the PLAN's `computePeriodReport` wiring is not needed: U-D7b calls the three in order. `day-end.ts`'s `computePeriodReport` stub is left for U-D7b to delete or implement as that composition. `xNumber` is U-D7b's input (Xs with this `periodZNumber` + 1); `drawerSessionId` is `assembly.openSessionId`. The builder calls `assertZReportV1`/`assertXReportV1` on its own output and sorts every list (sellers by empId, currency; empPayments by empId, paymentType, currency; artGroups null-first then currency; vatReconciliation, totals, tenders, vatRates (rate desc), sides by currency; drawerSessions by sessionSeq; transDates ascending). `period-assembly.ts` untouched.
+**Because:** keeps U-D7a1's interface frozen while in review. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-924 · U-D7a2: the asserts are cross-sections of the same rows, not business-state assumptions; a Z over an open drawer is refused in the builder too
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7a2) · **Would once have been:** none
+**Decided:** `assertAssemblyConsistent` refuses (`ZReportError('period-state-inconsistent')`): sellers vs totals (net, count); empPayments vs tenders (signed amount, row count); artGroups vs VAT lines (signed incl); a totals/VAT currency with no `vatReconciliation` row; `neverTraded` vs `throughNr`; `firstNr`/`lastNr`/`transDates` non-empty exactly for a non-empty period; an empty period carrying figures; session count, opening float, open-session id and `sessionSeq` order vs the session list. `buildZReportV1` additionally refuses an open session (U-D7b's `drawer-open` comes first). **Not asserted:** the VAT reconciliation difference and `grandTotalCheck.ok` (shown, AC-Z.36/38); "payment totals = cash outside sessions + session cash" (the payload carries no per-session cash, so it is not derivable here; the equality is U-D9's recomputation against the journal).
+**Because:** each asserted pair is one SQL row set grouped two ways, so a difference is a query or tamper fault; asserting a tender-vs-header equality would refuse legitimate states (e.g. rows from other writers). **Reversal cost:** cheap. **Confidence:** medium (the tender-vs-header equality may hold under V1 and could be added).
+
+## D-925 · U-D7a2: the provisional per-date Z core is untouched; its shaping is duplicated
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7a2) · **Would once have been:** none
+**Decided:** `z-report.ts` / `z-summary.ts` / `z-range.ts` stay as they are (the per-date day string and the bookkeeper range still use them). `report-events.ts` repeats the ~40 lines of totals/tenders/vat/side shaping in wire form instead of extracting a shared function, so the shipped per-date path and its tests are not edited under a memory-limited test slot. `z-report.ts` could later call a shared shaper; a follow-up, not a defect.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-926 · U-D7a2: AC-Z.53 is a counting rule, not "Z = sum of Xs"; tested as written, plus X = Z at the same journal head
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7a2) · **Would once have been:** none
+**Decided:** the AC states `journalTransactionCount = salesCount + returnCount` and, for whole days, equality with the sum of `proj_register_day_totals.transaction_count` over the covered dates; the test asserts both, against direct SQL. An X is cumulative from the period start (not incremental), so "Z figures = sum of the period's Xs" is not a property of the design; the test asserts instead that an X taken at the Z's journal head equals the Z in every figure section and that an earlier X never exceeds it.
+**Because:** the task text paraphrased the AC. **Reversal cost:** none. **Confidence:** high.
+## D-939 · U-D7b: `createReportService` lives in `src/day-end/report-service.ts`, guarded by its own boundary test
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7b) · **Would once have been:** a human gate (none)
+**Decided:** the writers go in the new `src/day-end/`, not in `src/reports/day-end.ts` as the PLAN names. `src/reports/day-end.ts` keeps the frozen interface (`ReportService`, `ReportServiceDeps`), `DayEndReportError`, the Danish strings and `computePeriodReport`; the throwing stub and U-D0's "not implemented" test are deleted. `buildReportCommonV1` is now exported from `report-events.ts` (was the private `common`).
+**Because:** the writer needs the journal appender, the counter lock, the operator registry and the drawer state; the S-4 boundary (AC-Z.16, D-776) forbids `src/reports` all of them, and D-776 names the journal. Five new allow-list entries would undo it. **Alternative not taken:** widen `reports-boundary`.
+**Note 2026-11-01 (review M-3, the rule):** `tests/reports/day-end-boundary.test.ts` fixes `src/day-end/**`'s imports to the modules in use (`contract/types`, `checkout/ids`, `drawer/{errors,open-orders-interim,state,types}`, `journal/day-end-events`, `numbering/counter-allocator`, `reports/{day-end,errors,grand-totals,period-assembly,report-events}`, type-only `db/port`, `staff/session` for `attributionFrom` and types only); bans `signIn`, `resolveOperator`, `verifyEmployeePin`, `authoriseAction`, `recordCorrection`, `expected-cash`, `core/correction*`, `node:*`, packages, dynamic imports; and nothing else under `src/` may import `src/day-end`. Each rule is RED on a planted source. The same pass adds the pure-leaf guard for `src/drawer/payload-checks.ts` to `reports-boundary` (PLAN-fix-4 F-1). **The CONTRACT §7.17 and PLAN file pointers need the integrator's one-line fix.** **Reversal cost:** cheap. **Confidence:** high.
+
+## D-940 · U-D7b: wrap every inconsistent-journal error in `DrawerError('drawer-state-inconsistent')` — SUPERSEDED by D-938
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7b) · **Would once have been:** a human gate (none)
+**Decided (first version):** a `mapReportError` wrapped any `ZReportError` in the drawer's support-message error.
+**Note 2026-11-01 (review M-1): superseded by D-938.** PLAN-fix-4 (not on `main` when this was written) says `ZReportError` and `DrawerError('drawer-state-inconsistent')` propagate unchanged; `mapReportError` and the `try/catch` are deleted. The transaction rolls back and nothing is written; U-D11 maps both families to the support message and logs the code. Tests: a planted unknown payment type -> `ZReportError('unknown-payment-type')` from `generateZ` and `generateX`, journal unchanged; a malformed stored `zNumber` -> `ZReportError('period-state-inconsistent')`.
+**Because:** the contract gains no code, and wrapping lost the error code the log needs. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-941 · U-D7b: Z order of checks, and what an X never refuses
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7b) · **Would once have been:** a human gate (none)
+**Decided:** inside one transaction after `lockCompanyCounter`: `deriveDrawerState` (open -> `drawer-open`, AC-Z.32; a contradictory journal throws first, D-827), then the open-orders read (count > 0 -> `open-order`, naming the order ids in the detail, AC-Z.46-V1, P-6), then `assemblePeriod`, `computeGrandTotals`, `buildZReportV1`, `appendZReport`. The drawer outranks the order. `generateX` never refuses on the drawer or on orders (AC-Z.39) and records the order view in `openOrders`. `grandTotalCheck.ok = false` and a VAT difference are shown, never refused (AC-Z.38). `generateZ`'s input is absent or `{}`; anything else is `invalid-input`.
+**Because:** AC-Z.32, AC-Z.46-V1, AC-Z.39 and PLAN U-D7b; the builder's open-session refusal is only a backstop. **Alternative not taken:** the order check first. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-942 · U-D7b: a second Z with nothing new is an empty-period Z; a never-traded register may issue
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7b) · **Would once have been:** a human gate (none)
+**Decided:** no idempotency token and no "already issued" refusal. Each `generateZ` that passes the refusals writes `zNumber` + 1 with `fromNrExclusive = throughNr` and empty arrays; a register that never traded gets a Z with null bounds.
+**Because:** AC-Z.36's amendment (D-706, D-767: two Zs with no sale between them, the second is written) and P-9. A double tap writes two Zs; U-D12 owns de-duplicating a double tap. **Alternative not taken:** refuse an empty second Z. **Reversal cost:** cheap now, hard once Zs exist. **Confidence:** medium-high.
+
+## D-943 · U-D7b: `xNumber` = the highest stored `xNumber` of this `periodZNumber` + 1
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7b) · **Would once have been:** a human gate (none)
+**Decided:** read from the register's `report.x_generated` rows with `payload->>'periodZNumber'` = the period, compared by (length, bytes), never cast; a malformed stored value is `ZReportError('period-state-inconsistent')`. Assigned under the company lock (P-2); restarts at 1 after a Z because the next period has a new `periodZNumber`.
+**Because:** a max never recycles a deleted X's number, which a count would. **Alternative not taken:** count + 1. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-944 · U-D7b: attribution, the GA path, and `computePeriodReport` as the one composition
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7b) · **Would once have been:** a human gate (none)
+**Decided:** `attributionFrom(deps.sessions, operator, own)` runs first (own register, D-749; another register's or a dead context is refused before any transaction, `context-mismatch` / `session-ended`); the row's `employee_id` is that operator. Any signed-in role may issue; no grant argument, no role check (7-B = B/C would add one). `computePeriodReport` is the plain composition (assemble, grand totals, common body, refusing a caller `openSessionId` that differs from the journal) and is tested against an X at the same journal state; the writers repeat its steps inline because they need the assembly for `xNumber` / `zNumber` (U-D7a2 review N-3).
+**Because:** AC-Z.47-GA. **Alternative not taken:** the writers calling `computePeriodReport` (it hides the assembly). **Reversal cost:** cheap. **Confidence:** high.
+
+## D-945 · U-D7b: test and gate status
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7b) · **Would once have been:** a human gate (none)
+**Decided:** `tests/reports/generate-xz.test.ts` 16 pass, 1 skipped (`it.runIf(ON_PG)`, five concurrent Zs, never run); `reports-boundary` 7, `day-end-boundary` 3, `day-end-contract` 17 pass; typecheck and `lint:append-only` clean. The in-process concurrency case uses one operator context and two service instances without a shared `serial`, and both Zs are written, consecutive, the second empty-period. **PGlite is one connection: that proves the calls serialise and number correctly, not that `lockCompanyCounter` blocks** (U-D2's PG-only test, also never run). All **PG17-unproven** (D-224). Not done: S-R2 byte-identical replay (U-D9), routes (U-D11), UI (U-D12).
+**Because:** the CLAUDE.md reporting rule: an unrun leg is unproven. **Reversal cost:** n/a. **Confidence:** high.
+## D-955 · Driver session of 2026-11-30 resumes the program after ~4 weeks idle; state is reconstructed from git, not from memory
+**Date:** 2026-11-30 · **Phase:** driver resume · **Would once have been:** nothing (housekeeping)
+**Decided:** `main` @ `a20dba6` (merge-queue row 62, U-D7a1, was the last integration on 2026-11-01). In-flight unit branches adopted by the new `dayend` lane: `lane/dayend-ud7a2` @ `020e452`, the U-D7b chain @ `022a2cd` (inside `lane/dayend-ud9` @ `c0534e0`), `lane/dayend-ud8` @ `ecb3b3b`, `lane/dayend-ud8c` @ `064eaa7`. Parked non-lane branches: `retro/item5-staff` @ `9c7ac2a`, `fix/till-e2e-triage` @ `956f090`, `verify/till-e2e` @ `814e5cb`.
+**Because:** RUN.md's rows 1–62 and the branch list are the durable record; the producing session ended 2026-11-01 ~07:11Z with no STATUS handoff, so the driver re-derived state from git (branch heads, ahead/behind counts vs `main`, max `## D-` heading per branch) instead of trusting any prompt.
+**Alternative not taken:** asking the human what state the program is in. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-956 · Local-only mode: with the GitHub credential invalid, all work proceeds on local branches; pushes, fetches and CI are suspended, not retried
+**Date:** 2026-11-30 · **Phase:** driver resume · **Would once have been:** a human gate (fixing the credential is the human's, S-2)
+**Decided:** `git ls-remote origin` and `gh auth status` fail ("Invalid username or token"), so no push, no fetch, no Actions. Lanes commit locally; the driver's integrations fast-forward **local** `main` only; gates run under R-4a (review + verifier + local PGlite) and every merge is labelled **PG17-unproven**. Lanes do not run `git push` / `git fetch` / `gh`. The wrong setting is reported once to the human (2026-11-30 session report); the team does not touch credentials.
+**Because:** ESCALATION §5 — report a wrong credential/permission setting once and work around it; refreshing the token is S-2 (the human's). Local git needs no network, so review, verify and integration still run; only the push/CI leg is lost, which D-224's outage mode already covers.
+**Alternative not taken:** alternate remotes or embedded tokens (handling credentials — S-2). **Reversal cost:** cheap — once the credential is refreshed, `git push origin <branch>` and `integrate/*:main` pushes resume unchanged. **Confidence:** high.
+
+## D-957 · Lane budget recomputed for this machine and two lanes opened: `dayend` (item 7 continuation) and `saft` (item 16 phase 4)
+**Date:** 2026-11-30 · **Phase:** driver resume · **Would once have been:** a human gate (opening lanes is §2 routine)
+**Decided:** `lanes = min(floor((9−3)/2.5), 4−1) = 2` on this 9 GiB / 4-core VM; the driver holds the remaining slot. Opened Herdr worktree lanes `lane/dayend` (at `c0534e0`, the U-D7a2+U-D7b chain head) and `lane/saft` (at `main`), briefs `.planning/lanes/dayend/BRIEF.md` and `.planning/lanes/saft/BRIEF-PHASE4.md` committed on `main`. Item 6/7 route units stay NOT READY (human asks 24–27 open since 2026-10-31), so the two slots go to the roadmap head (item 7) and the GA blocker (item 16) — the two fronts that can move without the human.
+**Because:** entelechy-lanes §1 budget formula; LANES.md §1 conflict map — `dayend` owns reports/drawer/day-end/checkout-half/apps-till, `saft` owns export/tools, disjoint file sets.
+**Alternative not taken:** a third lane (till-e2e triage or retro) — over budget at 9 GiB, and `fix/till-e2e-triage` touches `apps/till/web`, which lane `dayend`'s U-D8b owns. **Reversal cost:** cheap (close a lane at a phase boundary if RAM tightens). **Confidence:** high.
+
+## D-958 · Decision-ID allocation from D-955: driver D-955…D-959; lane `dayend` D-960…D-1009; lane `saft` D-1010…D-1059
+**Date:** 2026-11-30 · **Phase:** driver resume · **Would once have been:** nothing (housekeeping)
+**Decided:** Max `## D-` heading on `main` is D-938; max on any unmerged branch is D-954 (`fix/till-e2e-triage`), so new IDs start at D-955. Ranges as above; each lane appends on its planning branch only (R-9).
+**Because:** D-555/D-758 precedent — allocations are logged before use so a lane never takes another's ID.
+**Alternative not taken:** none. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-959 · Stale integration branch `integrate/saft-uo1a` @ `12094fa` is abandoned; it has 0 commits not on `main`
+**Date:** 2026-11-30 · **Phase:** driver resume · **Would once have been:** nothing (housekeeping)
+**Decided:** `git rev-list --count main..integrate/saft-uo1a` = 0 — its content reached `main` through another branch. Do not integrate it; leave the local branch for cleanup at the next checkpoint (deleting remote refs is S-4-shaped).
+**Because:** integrating it would be a no-op.
+**Alternative not taken:** deleting the branch now. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-960 · Lane `dayend` marks U-D7a2 READY under R-4a local-only: verifier smoke run as a throwaway harness test, PGlite gate serial
+**Date:** 2026-11-30 · **Phase:** build (item 7, U-D7a2 gates) · **Would once have been:** a human gate (none)
+**Decided:** on `lane/dayend-ud7a2` `020e452`: (a) the local PGlite gate is `vitest run tests/reports/ --no-file-parallelism` (parallel forks thrash at 9 GiB / 4 cores — a parallel run was killed after ~90 min without finishing; serial finished in ~8 min, 20/20 files, 293 passed / 0 failed); (b) the PLAN §U-D7a2 verifier smoke ("builds a Z payload from the fixture day and checks the grand totals by hand") ran as a temporary harness test in the ud7a2 worktree (deleted after; worktree clean), hand-checking sales 6500 / returns 1200 / net 5300, VAT 1060 on 4240 excl, grand totals carry 7500/1200/6300 into the second Z with `grandTotalCheck.ok` — PASS; (c) STATUS.md carries the READY TO MERGE line with **local-only mode, PG17-unproven** and names contract minor **1.31.0** (owed CONTRACT line: "`ZReportErrorCode` gains `period-state-inconsistent`", RUN row 62). No push/fetch/gh (D-956).
+**Because:** R-4a defines READY under the CI outage as review + verifier + local PGlite; the unit's review round closed with nits fixed in `235f60b` (D-921…D-926).
+**Alternative not taken:** waiting for CI (impossible, D-956/D-224) or a full-repo test run (unaffordable at this memory budget; `tests/reports/` covers every importer of the changed modules). **Reversal cost:** cheap. **Confidence:** high.
+## D-1010 · Phase 4 unit 1 (`saft-p4basics`): basics rows for the D-413 vocabulary come from the S-5 mapping; no 12xxx code is encoded
+**Date:** 2026-11-30 · **Phase:** lane saft phase 4 (BRIEF-PHASE4 unit 1) · **Would once have been:** an S-5 human gate for the tender→12xxx mapping
+**Decided:** `src/export/mapping-defaults.ts` gains `lineType` (`article`) and `paymentType` (`CASH`, `CARD_MANUAL`, `CASH_ROUNDING`) records carrying `basicDesc` only — NO `predefinedBasicID`, because which 12xxx a tender carries is S-5 and stays with the advisor (B-saft-1), so production keeps gap `PAYMENT_PREDEFINED` (NULL `saft_predefined_basic_id`). In `assemble.ts`, a 05/12 pointer's `basicDesc` resolves operator-entered `saft_basic` row first, then the mapping's built-in vocabulary; `BASIC_DESC` fires only when neither knows the pointer. U-D1s's two rows were the type-13 drawer events (D-840), so all four of these rows remained. Contract-test pins: paymentType keys = `PAYMENT_TYPE` values, lineType keys = `['article']`, no `1xxxx` on any of the four, basicIDs unique across all four records.
+**Because:** O-20/D-109 — v1.0.9 resolves every pointer (trans/line/payment/event/raise) against `basics` by `basicID` alone; the type-05/12 rows must exist with a description for the value check to pass those pointers. The descriptions describe OUR pointer values in our own words (not code-list names), same rule as the transType/eventType rows. The predefined codes remain the advisor's: encoding a 12xxx here would be the hard-wired S-5 reading B-saft-1 forbids.
+**Alternative not taken:** seeding `saft_basic` rows from a migration (operator-entered master data by design, 0006 §5/J-25; a migration would also be the next free `0013`, which lane `dayend` may need — avoided), or hard-wiring pendingAdvisor 12xxx codes on the paymentType rows (forbidden by B-saft-1; `PAYMENT_PREDEFINED` stays a named gap and is said so in STATUS).
+**Reversal cost:** cheap — the mapping is the injected table; an advisor answer edits it and nothing else. Descriptions can be overridden per company by a `saft_basic` row.
+**Confidence:** high on the mechanism; the absence of a 12xxx code is deliberate, not a gap in the unit.

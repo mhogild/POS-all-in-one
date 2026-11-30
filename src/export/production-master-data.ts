@@ -14,6 +14,10 @@
  * | `listArticles` (catalogue barrel)             | `articles` (artID → article)                  | zero rows   |
  * | `employee` (`0009`, via `./employees`)         | `employees` (empID → employee)                | zero rows   |
  *
+ * `basicDesc` is only the FIRST source for a 05/12 pointer's description: the assembler falls back to
+ * the S-5 mapping's built-in D-413 vocabulary (`article`; `CASH`/`CARD_MANUAL`/`CASH_ROUNDING`) when
+ * no `saft_basic` row exists, so those pointers never report BASIC_DESC in production (assemble.ts).
+ *
  * Everything else stays ABSENT and `assembleSaft` reports it as a named gap: `vatDesc` (optional element).
  * A referenced `empID` with no row here is still gap F-6 (fail-closed). There are **no defaults**
  * here (D-192): a value invented here would reach Skattestyrelsen as a fact. An optional XSD child

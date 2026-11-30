@@ -282,11 +282,13 @@ describe(`AC-16.12 — partial seeds: each missing fact is its own gap, and only
     expect(await gapsWith(seed)).toEqual(plus(gap('F-4', 'company/streetAddress', company, 'saft-schema')));
   });
 
-  it('no saft_basic rows → BASIC_DESC for the 05/12 pointers', async () => {
+  it('no saft_basic rows → BASIC_DESC only for 05/12 pointers outside the D-413 mapping vocabulary', async () => {
+    // D-413 (phase 4): `lineType article` is described by the S-5 mapping's built-in vocabulary even
+    // with zero saft_basic rows, so it no longer gaps. The TEST-ONLY fixture pointers `101`/`201`
+    // are outside the till's vocabulary (CASH/CARD_MANUAL/CASH_ROUNDING) and still do.
     const { lineTypes: _l, paymentTypes: _p, ...seed } = FULL_DB_SEED;
     expect(await gapsWith(seed)).toEqual(
       plus(
-        gap('BASIC_DESC', 'company/basics/basic/basicDesc', 'lineType article', 'saft-schema'),
         gap('BASIC_DESC', 'company/basics/basic/basicDesc', 'paymentType 101', 'saft-schema'),
         gap('BASIC_DESC', 'company/basics/basic/basicDesc', 'paymentType 201', 'saft-schema'),
       ),

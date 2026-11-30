@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.30.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.31.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -668,6 +668,18 @@ as before; `reasonCode` is null exactly when `varianceMinor = 0`. `countedMinor`
 U-D5b (in-process only; no route, IPC, UI or CLI): `submitCount` / `confirmClose` bodies in `src/drawer/service.ts` — count
 attempts held in memory until the close (D-876), the with-difference close needs no grant (D-877; ask 7-B open), a
 recomputed expected that differs makes the count stale (D-878), and open orders do not block the close (D-880).
+
+**Changed in 1.31.0** (item 7, build units U-D7a1 + U-D7a2, D-893…D-899, D-921…D-926; numbered at integration, LANES R-2,
+per the driver's instruction). **No migration.** In the X/Z payload v1 (§7.17), `vatRates[]` figures: `vatMinor` in the `sales`
+and `returns` sides is SIGNED text (`^-?[0-9]+$`, never `-0`) — it is Σ(incl − excl) per line, and a line-level rounding
+oddity must not make a Z unissuable (D-921); `exclMinor` on those sides stays non-negative minor text (a sum of line amounts
+under `CHECK (>= 0)`); `net` stays signed on both keys. The strict check (`src/reports/period-payload-checks.ts`) now checks
+the per-date figure sections deeply (D-921). `ZReportErrorCode` gains `period-state-inconsistent` (U-D7a1, raised by
+`assemblePeriod` on an impossible drawer journal; owed since merge-queue row 62). Also in these units, internal (no contract
+surface): `assemblePeriod` (`src/reports/period-assembly.ts`), grand totals (`src/reports/grand-totals.ts`, D-922) and the
+pure `buildXReportV1`/`buildZReportV1` builders (`src/reports/report-events.ts`). Nothing writes a report event yet (U-D7b);
+payload `schemaVersion`/`contentVersion` stay 1. The §7.17 source table needs no change (`tests/reports/event-report-source-map.test.ts`
+reads the same 35 rows; none names `vatMinor`'s sign).
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·

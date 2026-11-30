@@ -1,11 +1,17 @@
 /**
- * The X/Z report service for the day-end — signatures only (U-D0). Bodies: `computePeriodReport` in U-D7a1/U-D7a2,
- * `createReportService` in U-D7b. Frozen interface: PLAN `plan/day-end` §3.
+ * The X/Z report service's interface, refusals and the pure period read — item 7. Frozen interface: PLAN `plan/day-end` §3.
+ * `computePeriodReport` (U-D7b) = assemble -> grand totals -> common payload, read-only. The WRITER (`createReportService`, U-D7b) lives in
+ * `src/day-end/report-service.ts`: it needs the journal appender, the counter lock and the operator registry, none of which `src/reports`
+ * may import (AC-Z.16, D-776, D-939).
  */
 import type { Db, DbDriver } from '../db/port';
 import type { OpenOrdersReader, OpenOrdersView, RegisterQuery, SerialRunner } from '../drawer/types';
 import type { OperatorContext, OperatorSessionRegistry } from '../staff/session';
+import { ZReportError } from './errors';
+import { computeGrandTotals } from './grand-totals';
+import { assemblePeriod } from './period-assembly';
 import type { ReportPayloadCommonV1, XReportV1, ZReportV1 } from './period-types';
+import { buildReportCommonV1 } from './report-events';
 
 export type DayEndReportErrorCode = 'invalid-input' | 'drawer-open' | 'open-order' | 'active-order' /* reserved, V2 */;
 
@@ -44,12 +50,17 @@ export interface ReportService {
   generateZ(operator: OperatorContext, input?: Record<string, never>): Promise<{ eventId: string; payload: ZReportV1 }>;
 }
 
-export function createReportService(_deps: ReportServiceDeps): ReportService {
-  throw new Error('createReportService: not implemented — U-D7b');
-}
-
-/** Pure read inside the caller's (locked) transaction; U-D7a1 + U-D7a2. */
-export function computePeriodReport(_tx: Db, _q: RegisterQuery & { readonly openOrders: OpenOrdersView; readonly openSessionId: string | null }):
+/**
+ * Pure read inside the caller's (locked) transaction: assemble -> grand totals -> the common payload body (no `zNumber` / `xNumber`, no
+ * constants). `openSessionId` must be what the journal says, or the call is refused: the caller's idea of the drawer and the journal's cannot differ.
+ */
+export async function computePeriodReport(tx: Db, q: RegisterQuery & { readonly openOrders: OpenOrdersView; readonly openSessionId: string | null }):
   Promise<Omit<ReportPayloadCommonV1, 'schemaVersion' | 'contentVersion' | 'provisional'>> {
-  return Promise.reject(new Error('computePeriodReport: not implemented — U-D7a1/U-D7a2'));
+  const a = await assemblePeriod(tx, { companyId: q.companyId, cashRegisterId: q.cashRegisterId });
+  if (a.openSessionId !== q.openSessionId) {
+    throw new ZReportError('period-state-inconsistent', `the caller names open session ${String(q.openSessionId)}, the journal says ${String(a.openSessionId)}`);
+  }
+  const { schemaVersion: _s, contentVersion: _c, provisional: _p, ...body } = buildReportCommonV1(a, await computeGrandTotals(tx, a), q.openOrders);
+  void [_s, _c, _p];
+  return body;
 }
