@@ -8448,3 +8448,33 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Date:** 2026-11-01 · **Phase:** build (item 7, U-D7a1 review) · **Would once have been:** a human gate (none)
 **Decided:** (N-2) `previousZOf` reads the top two `report.z_generated` rows and refuses `period-state-inconsistent` when both carry the same `zNumber` (was `LIMIT 1`). (N-1) the D-898 leaf guard also scans `leg-arithmetic.ts`, comments stripped, for `INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE`, `FOR UPDATE`, `pg_advisory` and `transaction(`, red on planted strings. (M-1) four new tests, each on its own register (the journal is append-only): an earlier-period session never closed, a `drawer.closed` without its open, a malformed previous Z (raw `append`, so the writer's own check is bypassed), two Zs sharing `zNumber`; plus AC-Z.34 past midnight with the exact `transDates` array `['2026-06-01','2026-06-02']` (sales at 23:30 and 00:30 Copenhagen). (N-4) the two `nr` order strings are now literals. *Dated notes:* D-895 gains "duplicate top `zNumber` is refused" and D-898 gains "no write or lock keyword". `nr` is the company counter, so the midnight test asserts shape, not absolute `nr` values.
 **Reversal cost:** cheap. **Confidence:** high.
+
+## D-955 · Driver session of 2026-11-30 resumes the program after ~4 weeks idle; state is reconstructed from git, not from memory
+**Date:** 2026-11-30 · **Phase:** driver resume · **Would once have been:** nothing (housekeeping)
+**Decided:** `main` @ `a20dba6` (merge-queue row 62, U-D7a1, was the last integration on 2026-11-01). In-flight unit branches adopted by the new `dayend` lane: `lane/dayend-ud7a2` @ `020e452`, the U-D7b chain @ `022a2cd` (inside `lane/dayend-ud9` @ `c0534e0`), `lane/dayend-ud8` @ `ecb3b3b`, `lane/dayend-ud8c` @ `064eaa7`. Parked non-lane branches: `retro/item5-staff` @ `9c7ac2a`, `fix/till-e2e-triage` @ `956f090`, `verify/till-e2e` @ `814e5cb`.
+**Because:** RUN.md's rows 1–62 and the branch list are the durable record; the producing session ended 2026-11-01 ~07:11Z with no STATUS handoff, so the driver re-derived state from git (branch heads, ahead/behind counts vs `main`, max `## D-` heading per branch) instead of trusting any prompt.
+**Alternative not taken:** asking the human what state the program is in. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-956 · Local-only mode: with the GitHub credential invalid, all work proceeds on local branches; pushes, fetches and CI are suspended, not retried
+**Date:** 2026-11-30 · **Phase:** driver resume · **Would once have been:** a human gate (fixing the credential is the human's, S-2)
+**Decided:** `git ls-remote origin` and `gh auth status` fail ("Invalid username or token"), so no push, no fetch, no Actions. Lanes commit locally; the driver's integrations fast-forward **local** `main` only; gates run under R-4a (review + verifier + local PGlite) and every merge is labelled **PG17-unproven**. Lanes do not run `git push` / `git fetch` / `gh`. The wrong setting is reported once to the human (2026-11-30 session report); the team does not touch credentials.
+**Because:** ESCALATION §5 — report a wrong credential/permission setting once and work around it; refreshing the token is S-2 (the human's). Local git needs no network, so review, verify and integration still run; only the push/CI leg is lost, which D-224's outage mode already covers.
+**Alternative not taken:** alternate remotes or embedded tokens (handling credentials — S-2). **Reversal cost:** cheap — once the credential is refreshed, `git push origin <branch>` and `integrate/*:main` pushes resume unchanged. **Confidence:** high.
+
+## D-957 · Lane budget recomputed for this machine and two lanes opened: `dayend` (item 7 continuation) and `saft` (item 16 phase 4)
+**Date:** 2026-11-30 · **Phase:** driver resume · **Would once have been:** a human gate (opening lanes is §2 routine)
+**Decided:** `lanes = min(floor((9−3)/2.5), 4−1) = 2` on this 9 GiB / 4-core VM; the driver holds the remaining slot. Opened Herdr worktree lanes `lane/dayend` (at `c0534e0`, the U-D7a2+U-D7b chain head) and `lane/saft` (at `main`), briefs `.planning/lanes/dayend/BRIEF.md` and `.planning/lanes/saft/BRIEF-PHASE4.md` committed on `main`. Item 6/7 route units stay NOT READY (human asks 24–27 open since 2026-10-31), so the two slots go to the roadmap head (item 7) and the GA blocker (item 16) — the two fronts that can move without the human.
+**Because:** entelechy-lanes §1 budget formula; LANES.md §1 conflict map — `dayend` owns reports/drawer/day-end/checkout-half/apps-till, `saft` owns export/tools, disjoint file sets.
+**Alternative not taken:** a third lane (till-e2e triage or retro) — over budget at 9 GiB, and `fix/till-e2e-triage` touches `apps/till/web`, which lane `dayend`'s U-D8b owns. **Reversal cost:** cheap (close a lane at a phase boundary if RAM tightens). **Confidence:** high.
+
+## D-958 · Decision-ID allocation from D-955: driver D-955…D-959; lane `dayend` D-960…D-1009; lane `saft` D-1010…D-1059
+**Date:** 2026-11-30 · **Phase:** driver resume · **Would once have been:** nothing (housekeeping)
+**Decided:** Max `## D-` heading on `main` is D-938; max on any unmerged branch is D-954 (`fix/till-e2e-triage`), so new IDs start at D-955. Ranges as above; each lane appends on its planning branch only (R-9).
+**Because:** D-555/D-758 precedent — allocations are logged before use so a lane never takes another's ID.
+**Alternative not taken:** none. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-959 · Stale integration branch `integrate/saft-uo1a` @ `12094fa` is abandoned; it has 0 commits not on `main`
+**Date:** 2026-11-30 · **Phase:** driver resume · **Would once have been:** nothing (housekeeping)
+**Decided:** `git rev-list --count main..integrate/saft-uo1a` = 0 — its content reached `main` through another branch. Do not integrate it; leave the local branch for cleanup at the next checkpoint (deleting remote refs is S-4-shaped).
+**Because:** integrating it would be a no-op.
+**Alternative not taken:** deleting the branch now. **Reversal cost:** cheap. **Confidence:** high.
