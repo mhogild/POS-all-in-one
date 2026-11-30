@@ -91,7 +91,7 @@ export interface OrderDto { orderId: string; status: 'open' | 'finalised'; lines
   sale: SaleDto | null }
 export type TenderDto = { method: 'cash'; given?: Ore } | { method: 'card-manual'; confirmation: 'approved' | 'declined' };
 export type FinaliseDto = { status: 'finalised'; order: OrderDto } | { status: 'declined'; reasonDa: string; order: OrderDto };
-export interface ApiErrorDto { code: string; messageDa: string }   // CheckoutErrorCode; never a stack or SQL
+export interface ApiErrorDto { code: string; messageDa: string }   // CheckoutErrorCode (U-D8b: incl. DRAWER_NOT_OPEN, AC-Z.31) or a non-checkout edge code; never a stack or SQL
 export interface TillApi {
   view(): Promise<TillViewDto>;
   order(): Promise<OrderDto>;

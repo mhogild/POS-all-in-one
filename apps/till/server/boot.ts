@@ -31,6 +31,7 @@ import { finalisationSignerFor } from '../../../src/checkout/signer';
 import { createPGliteDriver } from '../../../src/db/pglite';
 import type { DbDriver } from '../../../src/db/port';
 import { createCounterAllocator } from '../../../src/numbering/counter-allocator';
+import type { SerialRunner } from '../../../src/drawer/types';
 import { InMemoryPrivateKeyProvider } from '../../../src/signing/key-store';
 import {
   createDevTestPepperPort, createOperatorSessionRegistry, generateDevTestPepperKey, sweepOperatorSessions,
@@ -66,6 +67,8 @@ export interface TillInstance {
   readonly sessions: OperatorSessionRegistry;
   /** The seeded dev people: ids and display names only, never a PIN. */
   readonly staff: readonly DevStaffRow[];
+  /** D-699: ONE runner shared by the checkout, drawer and report services (U-D11 wires the latter two to it). */
+  readonly serial: SerialRunner;
   close(): Promise<void>;
 }
 
@@ -114,12 +117,23 @@ export async function bootTill(opts: TillBootOptions): Promise<TillInstance> {
     );
     const privateKeys = new InMemoryPrivateKeyProvider().set(ctx.companyId, ctx.cashRegisterId, TILL_KEY_VERSION, key.privateKeyPem);
 
+    // D-699: one runner shared with the drawer and report services at boot, so a drawer close cannot commit
+    // between the checkout gate's read and `finaliseSale` (D-901's race). U-D8b: the option stays OFF here —
+    // no env var, argv flag or CLI turns it on (AC-Z.54).
+    let sharedChain: Promise<unknown> = Promise.resolve();
+    const serial: SerialRunner = (fn) => {
+      const run = sharedChain.then(fn);
+      sharedChain = run.catch(() => undefined);
+      return run;
+    };
     const checkout = createCheckoutService({
       db,
       finalise: { allocator: createCounterAllocator(), signerFor: finalisationSignerFor(privateKeys, clock), now: clock },
       clock,
       payments: { cash: cashPort(), 'card-manual': manualCardPort() },
       sessions,
+      requireDrawerSession: false,
+      serial,
     }, ctx);
     const auth = createTillAuth({ db, sessions, pepper, companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId });
 
@@ -135,7 +149,7 @@ export async function bootTill(opts: TillBootOptions): Promise<TillInstance> {
     }, opts.sweepMs ?? SESSION_SWEEP_MS);
     sweepTimer.unref();
     return {
-      checkout, auth, db, ctx, sessions, staff,
+      checkout, auth, db, ctx, sessions, staff, serial,
       close: async () => {
         clearInterval(sweepTimer);
         await inFlight;
