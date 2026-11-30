@@ -97,7 +97,32 @@ function legWriteViolations(source: string): string[] {
   return m === null ? [] : [`leg-arithmetic.ts: write/lock keyword '${m[0]}'`];
 }
 
+const PAYLOAD_CHECKS = fileURLToPath(new URL('../../src/drawer/payload-checks.ts', import.meta.url));
+/** D-939 note (PLAN-fix-4 F-1): `src/drawer/payload-checks.ts` is allow-listed for `src/reports`, so it stays a pure leaf: imports only `../reports/strict-payload` and `./types`. */
+function payloadLeafViolations(source: string): string[] {
+  return specifiers(source).filter((e) => e.dynamic === true || !['../reports/strict-payload', './types'].includes(e.spec)).map((e) => `payload-checks.ts: import '${e.spec}'`);
+}
+const PAYLOAD_BANNED = /\b(INSERT|UPDATE|DELETE)\b|FOR\s+UPDATE|transaction\s*\(|lockCompanyCounter|\bappend\w*\s*\(/i;
+function payloadTokenViolations(source: string): string[] {
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const m = PAYLOAD_BANNED.exec(code);
+  return m === null ? [] : [`payload-checks.ts: write/lock token '${m[0]}'`];
+}
+
 describe('AC-Z.16: the src/reports S-4 boundary', () => {
+  it('src/drawer/payload-checks.ts stays a pure leaf (strict-payload and types only; no write, lock or transaction token), RED on planted ones', () => {
+    const src = readFileSync(PAYLOAD_CHECKS, 'utf8');
+    expect(payloadLeafViolations(src)).toEqual([]);
+    expect(payloadTokenViolations(src)).toEqual([]);
+    expect(payloadLeafViolations("import { appendDrawerOpened } from '../journal/day-end-events';")).toEqual(["payload-checks.ts: import '../journal/day-end-events'"]);
+    expect(payloadLeafViolations("import type { Db } from '../db/port';")).toEqual(["payload-checks.ts: import '../db/port'"]);
+    expect(payloadLeafViolations("import { arrayOf } from '../reports/strict-payload';\nimport type { X } from './types';")).toEqual([]);
+    expect(payloadTokenViolations('await lockCompanyCounter(tx, c);')).toEqual(["payload-checks.ts: write/lock token 'lockCompanyCounter'"]);
+    expect(payloadTokenViolations("db.query('INSERT INTO t VALUES (1)')")).toEqual(["payload-checks.ts: write/lock token 'INSERT'"]);
+    expect(payloadTokenViolations('await db.transaction(async () => 1);')).toEqual(["payload-checks.ts: write/lock token 'transaction('"]);
+    expect(payloadTokenViolations('// INSERT is only named in a comment')).toEqual([]);
+  });
+
   it('src/drawer/leg-arithmetic.ts stays a leaf (no service, expected-cash or runtime db), and the guard is RED on planted imports', () => {
     expect(legLeafViolations(readFileSync(LEG_ARITHMETIC, 'utf8'))).toEqual([]);
     expect(legLeafViolations("import { createDrawerService } from './service';")).toEqual(["leg-arithmetic.ts: import './service'"]);

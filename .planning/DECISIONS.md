@@ -8479,3 +8479,79 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Date:** 2026-11-01 · **Phase:** build (item 7, U-D7a2) · **Would once have been:** none
 **Decided:** the AC states `journalTransactionCount = salesCount + returnCount` and, for whole days, equality with the sum of `proj_register_day_totals.transaction_count` over the covered dates; the test asserts both, against direct SQL. An X is cumulative from the period start (not incremental), so "Z figures = sum of the period's Xs" is not a property of the design; the test asserts instead that an X taken at the Z's journal head equals the Z in every figure section and that an earlier X never exceeds it.
 **Because:** the task text paraphrased the AC. **Reversal cost:** none. **Confidence:** high.
+## D-899 · U-D7a1 review fix pass: two Zs with one top `zNumber` are refused; leaf guard scans for write/lock keywords; tests for four impossible journals
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7a1 review) · **Would once have been:** a human gate (none)
+**Decided:** (N-2) `previousZOf` reads the top two `report.z_generated` rows and refuses `period-state-inconsistent` when both carry the same `zNumber` (was `LIMIT 1`). (N-1) the D-898 leaf guard also scans `leg-arithmetic.ts`, comments stripped, for `INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE`, `FOR UPDATE`, `pg_advisory` and `transaction(`, red on planted strings. (M-1) four new tests, each on its own register (the journal is append-only): an earlier-period session never closed, a `drawer.closed` without its open, a malformed previous Z (raw `append`, so the writer's own check is bypassed), two Zs sharing `zNumber`; plus AC-Z.34 past midnight with the exact `transDates` array `['2026-06-01','2026-06-02']` (sales at 23:30 and 00:30 Copenhagen). (N-4) the two `nr` order strings are now literals. *Dated notes:* D-895 gains "duplicate top `zNumber` is refused" and D-898 gains "no write or lock keyword". `nr` is the company counter, so the midnight test asserts shape, not absolute `nr` values.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-939 · U-D7b: `createReportService` lives in `src/day-end/report-service.ts`, guarded by its own boundary test
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7b) · **Would once have been:** a human gate (none)
+**Decided:** the writers go in the new `src/day-end/`, not in `src/reports/day-end.ts` as the PLAN names. `src/reports/day-end.ts` keeps the frozen interface (`ReportService`, `ReportServiceDeps`), `DayEndReportError`, the Danish strings and `computePeriodReport`; the throwing stub and U-D0's "not implemented" test are deleted. `buildReportCommonV1` is now exported from `report-events.ts` (was the private `common`).
+**Because:** the writer needs the journal appender, the counter lock, the operator registry and the drawer state; the S-4 boundary (AC-Z.16, D-776) forbids `src/reports` all of them, and D-776 names the journal. Five new allow-list entries would undo it. **Alternative not taken:** widen `reports-boundary`.
+**Note 2026-11-01 (review M-3, the rule):** `tests/reports/day-end-boundary.test.ts` fixes `src/day-end/**`'s imports to the modules in use (`contract/types`, `checkout/ids`, `drawer/{errors,open-orders-interim,state,types}`, `journal/day-end-events`, `numbering/counter-allocator`, `reports/{day-end,errors,grand-totals,period-assembly,report-events}`, type-only `db/port`, `staff/session` for `attributionFrom` and types only); bans `signIn`, `resolveOperator`, `verifyEmployeePin`, `authoriseAction`, `recordCorrection`, `expected-cash`, `core/correction*`, `node:*`, packages, dynamic imports; and nothing else under `src/` may import `src/day-end`. Each rule is RED on a planted source. The same pass adds the pure-leaf guard for `src/drawer/payload-checks.ts` to `reports-boundary` (PLAN-fix-4 F-1). **The CONTRACT §7.17 and PLAN file pointers need the integrator's one-line fix.** **Reversal cost:** cheap. **Confidence:** high.
+
+## D-940 · U-D7b: wrap every inconsistent-journal error in `DrawerError('drawer-state-inconsistent')` — SUPERSEDED by D-938
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7b) · **Would once have been:** a human gate (none)
+**Decided (first version):** a `mapReportError` wrapped any `ZReportError` in the drawer's support-message error.
+**Note 2026-11-01 (review M-1): superseded by D-938.** PLAN-fix-4 (not on `main` when this was written) says `ZReportError` and `DrawerError('drawer-state-inconsistent')` propagate unchanged; `mapReportError` and the `try/catch` are deleted. The transaction rolls back and nothing is written; U-D11 maps both families to the support message and logs the code. Tests: a planted unknown payment type -> `ZReportError('unknown-payment-type')` from `generateZ` and `generateX`, journal unchanged; a malformed stored `zNumber` -> `ZReportError('period-state-inconsistent')`.
+**Because:** the contract gains no code, and wrapping lost the error code the log needs. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-941 · U-D7b: Z order of checks, and what an X never refuses
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7b) · **Would once have been:** a human gate (none)
+**Decided:** inside one transaction after `lockCompanyCounter`: `deriveDrawerState` (open -> `drawer-open`, AC-Z.32; a contradictory journal throws first, D-827), then the open-orders read (count > 0 -> `open-order`, naming the order ids in the detail, AC-Z.46-V1, P-6), then `assemblePeriod`, `computeGrandTotals`, `buildZReportV1`, `appendZReport`. The drawer outranks the order. `generateX` never refuses on the drawer or on orders (AC-Z.39) and records the order view in `openOrders`. `grandTotalCheck.ok = false` and a VAT difference are shown, never refused (AC-Z.38). `generateZ`'s input is absent or `{}`; anything else is `invalid-input`.
+**Because:** AC-Z.32, AC-Z.46-V1, AC-Z.39 and PLAN U-D7b; the builder's open-session refusal is only a backstop. **Alternative not taken:** the order check first. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-942 · U-D7b: a second Z with nothing new is an empty-period Z; a never-traded register may issue
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7b) · **Would once have been:** a human gate (none)
+**Decided:** no idempotency token and no "already issued" refusal. Each `generateZ` that passes the refusals writes `zNumber` + 1 with `fromNrExclusive = throughNr` and empty arrays; a register that never traded gets a Z with null bounds.
+**Because:** AC-Z.36's amendment (D-706, D-767: two Zs with no sale between them, the second is written) and P-9. A double tap writes two Zs; U-D12 owns de-duplicating a double tap. **Alternative not taken:** refuse an empty second Z. **Reversal cost:** cheap now, hard once Zs exist. **Confidence:** medium-high.
+
+## D-943 · U-D7b: `xNumber` = the highest stored `xNumber` of this `periodZNumber` + 1
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7b) · **Would once have been:** a human gate (none)
+**Decided:** read from the register's `report.x_generated` rows with `payload->>'periodZNumber'` = the period, compared by (length, bytes), never cast; a malformed stored value is `ZReportError('period-state-inconsistent')`. Assigned under the company lock (P-2); restarts at 1 after a Z because the next period has a new `periodZNumber`.
+**Because:** a max never recycles a deleted X's number, which a count would. **Alternative not taken:** count + 1. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-944 · U-D7b: attribution, the GA path, and `computePeriodReport` as the one composition
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7b) · **Would once have been:** a human gate (none)
+**Decided:** `attributionFrom(deps.sessions, operator, own)` runs first (own register, D-749; another register's or a dead context is refused before any transaction, `context-mismatch` / `session-ended`); the row's `employee_id` is that operator. Any signed-in role may issue; no grant argument, no role check (7-B = B/C would add one). `computePeriodReport` is the plain composition (assemble, grand totals, common body, refusing a caller `openSessionId` that differs from the journal) and is tested against an X at the same journal state; the writers repeat its steps inline because they need the assembly for `xNumber` / `zNumber` (U-D7a2 review N-3).
+**Because:** AC-Z.47-GA. **Alternative not taken:** the writers calling `computePeriodReport` (it hides the assembly). **Reversal cost:** cheap. **Confidence:** high.
+
+## D-945 · U-D7b: test and gate status
+**Date:** 2026-11-01 · **Phase:** build (item 7, U-D7b) · **Would once have been:** a human gate (none)
+**Decided:** `tests/reports/generate-xz.test.ts` 16 pass, 1 skipped (`it.runIf(ON_PG)`, five concurrent Zs, never run); `reports-boundary` 7, `day-end-boundary` 3, `day-end-contract` 17 pass; typecheck and `lint:append-only` clean. The in-process concurrency case uses one operator context and two service instances without a shared `serial`, and both Zs are written, consecutive, the second empty-period. **PGlite is one connection: that proves the calls serialise and number correctly, not that `lockCompanyCounter` blocks** (U-D2's PG-only test, also never run). All **PG17-unproven** (D-224). Not done: S-R2 byte-identical replay (U-D9), routes (U-D11), UI (U-D12).
+**Because:** the CLAUDE.md reporting rule: an unrun leg is unproven. **Reversal cost:** n/a. **Confidence:** high.
+## D-955 · Driver session of 2026-11-30 resumes the program after ~4 weeks idle; state is reconstructed from git, not from memory
+**Date:** 2026-11-30 · **Phase:** driver resume · **Would once have been:** nothing (housekeeping)
+**Decided:** `main` @ `a20dba6` (merge-queue row 62, U-D7a1, was the last integration on 2026-11-01). In-flight unit branches adopted by the new `dayend` lane: `lane/dayend-ud7a2` @ `020e452`, the U-D7b chain @ `022a2cd` (inside `lane/dayend-ud9` @ `c0534e0`), `lane/dayend-ud8` @ `ecb3b3b`, `lane/dayend-ud8c` @ `064eaa7`. Parked non-lane branches: `retro/item5-staff` @ `9c7ac2a`, `fix/till-e2e-triage` @ `956f090`, `verify/till-e2e` @ `814e5cb`.
+**Because:** RUN.md's rows 1–62 and the branch list are the durable record; the producing session ended 2026-11-01 ~07:11Z with no STATUS handoff, so the driver re-derived state from git (branch heads, ahead/behind counts vs `main`, max `## D-` heading per branch) instead of trusting any prompt.
+**Alternative not taken:** asking the human what state the program is in. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-956 · Local-only mode: with the GitHub credential invalid, all work proceeds on local branches; pushes, fetches and CI are suspended, not retried
+**Date:** 2026-11-30 · **Phase:** driver resume · **Would once have been:** a human gate (fixing the credential is the human's, S-2)
+**Decided:** `git ls-remote origin` and `gh auth status` fail ("Invalid username or token"), so no push, no fetch, no Actions. Lanes commit locally; the driver's integrations fast-forward **local** `main` only; gates run under R-4a (review + verifier + local PGlite) and every merge is labelled **PG17-unproven**. Lanes do not run `git push` / `git fetch` / `gh`. The wrong setting is reported once to the human (2026-11-30 session report); the team does not touch credentials.
+**Because:** ESCALATION §5 — report a wrong credential/permission setting once and work around it; refreshing the token is S-2 (the human's). Local git needs no network, so review, verify and integration still run; only the push/CI leg is lost, which D-224's outage mode already covers.
+**Alternative not taken:** alternate remotes or embedded tokens (handling credentials — S-2). **Reversal cost:** cheap — once the credential is refreshed, `git push origin <branch>` and `integrate/*:main` pushes resume unchanged. **Confidence:** high.
+
+## D-957 · Lane budget recomputed for this machine and two lanes opened: `dayend` (item 7 continuation) and `saft` (item 16 phase 4)
+**Date:** 2026-11-30 · **Phase:** driver resume · **Would once have been:** a human gate (opening lanes is §2 routine)
+**Decided:** `lanes = min(floor((9−3)/2.5), 4−1) = 2` on this 9 GiB / 4-core VM; the driver holds the remaining slot. Opened Herdr worktree lanes `lane/dayend` (at `c0534e0`, the U-D7a2+U-D7b chain head) and `lane/saft` (at `main`), briefs `.planning/lanes/dayend/BRIEF.md` and `.planning/lanes/saft/BRIEF-PHASE4.md` committed on `main`. Item 6/7 route units stay NOT READY (human asks 24–27 open since 2026-10-31), so the two slots go to the roadmap head (item 7) and the GA blocker (item 16) — the two fronts that can move without the human.
+**Because:** entelechy-lanes §1 budget formula; LANES.md §1 conflict map — `dayend` owns reports/drawer/day-end/checkout-half/apps-till, `saft` owns export/tools, disjoint file sets.
+**Alternative not taken:** a third lane (till-e2e triage or retro) — over budget at 9 GiB, and `fix/till-e2e-triage` touches `apps/till/web`, which lane `dayend`'s U-D8b owns. **Reversal cost:** cheap (close a lane at a phase boundary if RAM tightens). **Confidence:** high.
+
+## D-958 · Decision-ID allocation from D-955: driver D-955…D-959; lane `dayend` D-960…D-1009; lane `saft` D-1010…D-1059
+**Date:** 2026-11-30 · **Phase:** driver resume · **Would once have been:** nothing (housekeeping)
+**Decided:** Max `## D-` heading on `main` is D-938; max on any unmerged branch is D-954 (`fix/till-e2e-triage`), so new IDs start at D-955. Ranges as above; each lane appends on its planning branch only (R-9).
+**Because:** D-555/D-758 precedent — allocations are logged before use so a lane never takes another's ID.
+**Alternative not taken:** none. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-959 · Stale integration branch `integrate/saft-uo1a` @ `12094fa` is abandoned; it has 0 commits not on `main`
+**Date:** 2026-11-30 · **Phase:** driver resume · **Would once have been:** nothing (housekeeping)
+**Decided:** `git rev-list --count main..integrate/saft-uo1a` = 0 — its content reached `main` through another branch. Do not integrate it; leave the local branch for cleanup at the next checkpoint (deleting remote refs is S-4-shaped).
+**Because:** integrating it would be a no-op.
+**Alternative not taken:** deleting the branch now. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-960 · Lane `dayend` marks U-D7a2 READY under R-4a local-only: verifier smoke run as a throwaway harness test, PGlite gate serial
+**Date:** 2026-11-30 · **Phase:** build (item 7, U-D7a2 gates) · **Would once have been:** a human gate (none)
+**Decided:** on `lane/dayend-ud7a2` `020e452`: (a) the local PGlite gate is `vitest run tests/reports/ --no-file-parallelism` (parallel forks thrash at 9 GiB / 4 cores — a parallel run was killed after ~90 min without finishing; serial finished in ~8 min, 20/20 files, 293 passed / 0 failed); (b) the PLAN §U-D7a2 verifier smoke ("builds a Z payload from the fixture day and checks the grand totals by hand") ran as a temporary harness test in the ud7a2 worktree (deleted after; worktree clean), hand-checking sales 6500 / returns 1200 / net 5300, VAT 1060 on 4240 excl, grand totals carry 7500/1200/6300 into the second Z with `grandTotalCheck.ok` — PASS; (c) STATUS.md carries the READY TO MERGE line with **local-only mode, PG17-unproven** and names contract minor **1.31.0** (owed CONTRACT line: "`ZReportErrorCode` gains `period-state-inconsistent`", RUN row 62). No push/fetch/gh (D-956).
+**Because:** R-4a defines READY under the CI outage as review + verifier + local PGlite; the unit's review round closed with nits fixed in `235f60b` (D-921…D-926).
+**Alternative not taken:** waiting for CI (impossible, D-956/D-224) or a full-repo test run (unaffordable at this memory budget; `tests/reports/` covers every importer of the changed modules). **Reversal cost:** cheap. **Confidence:** high.

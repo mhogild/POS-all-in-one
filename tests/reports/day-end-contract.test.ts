@@ -12,7 +12,7 @@ import {
   CASH_UNIT_MINOR, DAY_END_PAYLOAD_SCHEMA_VERSION, DKK_DENOMINATIONS_MINOR, DRAWER_EVENT_TYPES, MAX_COUNT_ATTEMPTS, VARIANCE_REASON_CODES,
   type DrawerClosedV1, type DrawerErrorCode, type DrawerOpenedV1,
 } from '../../src/drawer/types';
-import { computePeriodReport, createReportService, DAY_END_REPORT_ERROR_DA, DayEndReportError } from '../../src/reports/day-end';
+import { DAY_END_REPORT_ERROR_DA, DayEndReportError } from '../../src/reports/day-end';
 import { assertXReportV1, assertZReportV1, isXReportV1, isZReportV1 } from '../../src/reports/period-payload-checks';
 import type { XReportV1, ZReportV1 } from '../../src/reports/period-types';
 
@@ -229,13 +229,5 @@ describe('refusal codes and Danish strings (P-10; proposed, the product manager 
   it('the report service codes carry Danish strings', () => {
     expect(Object.keys(DAY_END_REPORT_ERROR_DA).sort()).toEqual(['active-order', 'drawer-open', 'invalid-input', 'open-order']);
     expect(new DayEndReportError('drawer-open', 'x').messageDa).toBe('Tæl kassen før Z-rapporten.');
-  });
-});
-
-describe('bodies are not implemented in U-D0', () => {
-  it('every body throws or rejects "not implemented"', async () => {
-    expect(() => createReportService({} as never)).toThrow(/not implemented/);
-    // listOpenOrders has a body since U-D6 (merged into this branch): its own tests live in open-orders-interim.test.ts
-    await expect(computePeriodReport({} as never, { companyId: 'c', cashRegisterId: 'r', openOrders: {} as never, openSessionId: null })).rejects.toThrow(/not implemented/);
   });
 });
