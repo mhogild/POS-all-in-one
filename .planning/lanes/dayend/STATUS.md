@@ -5,7 +5,7 @@
 - **U-D7b: VERIFIED at row 63** — verifier pass re-run on the `main` head `28fbbc9` (see Done); nothing to merge.
 - **U-D8: READY** — `lane/dayend-ud8` @ `519430b` (merged `main` again as `e695d7a`); driver integrating as row 65. After row 65 lands: U-D8c gates (`lane/dayend-ud8c` @ `af64ad2`), then U-D8b (new branch, `apps/` half).
 - **U-D9: READY below** — built on `lane/dayend-ud9b` off `main` `28fbbc9` (commit `4be460f`, merged row-65 `main` as `a55295b`); highest priority (item-7 closing unit).
-- Row 65 (U-D8) landed on `main` @ `67f6b88` (reviewed PASS; D-916 renumbered D-1113 by the driver) → **U-D8c's dependency is met**: gates running on `lane/dayend-ud8c` @ `71eb0da`. U-D8b (new branch, `apps/` half) next.
+- Row 65 (U-D8) landed on `main` @ `67f6b88` (reviewed PASS; D-916 renumbered D-1113 by the driver) → **U-D8c READY below** (`lane/dayend-ud8c` @ `71eb0da`); **U-D8b READY below** (`lane/dayend-ud8b` @ `603523e`, built off row-65 `main`).
 - Gates are R-4a: independent review + verifier smoke + local PGlite; every READY line says **local-only mode, PG17-unproven**.
 - Machine budget: 9 GiB / 4 cores — one test process at a time (`--no-file-parallelism`; parallel vitest forks thrash on PGlite), targeted files while iterating.
 - Decisions: D-960 used; next free **D-961**.
@@ -40,6 +40,16 @@
   - **Verifier:** PASS (2026-11-30, temp harness smoke, deleted after): two Zs, printed `verifyZSequence` before (`[]`) and after deleting Z1 as owner (`z-number-gap` "expected 1, found 2", `z-period-gap` "Z2 fromNrExclusive 1 != null (first Z)", `period-z-missing`), and the KR print with the findings carried into `kr21.zFindings`.
   - **Local PGlite gate:** GREEN — `tests/reports/` serial on `4be460f`: **24/24 files, 339 passed / 7 skipped / 35 todo / 0 failed** (604 s); typecheck ✅, `lint:append-only` ✅. New files: verify-z 10/10, replay-day-end 2/2.
   - **Local-only mode, PG17-unproven** (R-4a, D-224/D-956; no CI run id exists). Detection-only on a PGlite till (unsigned events, O-4 qualifiers) — stated in the module header.
+- **U-D8c — cheaper drawer-state read + bounded assembly read.** Branch `lane/dayend-ud8c` head **`71eb0da`** (unit commits `09b81c4` + review `064eaa7`, merged `main` rows 63–65). Files: `src/drawer/state.ts`, `src/reports/period-assembly.ts`, `tests/reports/drawer-state-scan.test.ts`, `tests/reports/period-assembly.test.ts`, `.planning/DECISIONS.md` (D-947…D-951).
+  - **Review:** done pre-resume (M-1 note on D-948, `064eaa7`).
+  - **Verifier:** PASS (2026-11-30) — the cost test ran and printed: `isDrawerSessionOpen` on 365 closed sessions **median 8.11 ms, min 7.40 ms, max 10.01 ms (20 runs, pglite)** — within the 10 ms first threshold (recorded, never asserted, D-910); every D-827 refusal case passes against the narrowed read (5/5 in drawer-state-scan).
+  - **Local PGlite gate:** GREEN — `tests/reports/` serial on `71eb0da`: **23/23 files, 336 passed / 7 skipped / 35 todo / 0 failed** (637 s); typecheck ✅, `lint:append-only` ✅.
+  - **Local-only mode, PG17-unproven** (R-4a, D-224/D-956; no CI run id exists). Must land before U-D12.
+- **U-D8b — AC-Z.31 `apps/` half.** Branch `lane/dayend-ud8b` head **`603523e`** (built off row-65 `main` `67f6b88`). Files: `apps/till/server/boot.ts` (`requireDrawerSession: false` literal + ONE shared `SerialRunner` passed to checkout and exposed on `TillInstance` for U-D11's drawer/report services — D-699, closes D-901's race at boot), `apps/till/server/server.ts` (`CHECKOUT_STATUS.DRAWER_NOT_OPEN = 409`), `apps/till/shared/api.ts` (comment: code carries `DRAWER_NOT_OPEN`), new `tests/checkout/till-server/drawer-settings-surface.test.ts` (AC-Z.54 surface scan + 409 mapping + shared-runner non-interleaving). No new route (D-421/D-107), no CONTRACT edit (integrator applies the "Changed in" paragraph at the next minor).
+  - **Review:** lane self-review; driver's integration review per R-5.
+  - **Verifier:** PASS (2026-11-30) — `tests/checkout/till-server/` 3/3 files, 27/27: surface scan (no DTO/route names `requireDrawerSession`/`standardFloat`; boot's only occurrence is the literal `false`), `toErrorReply(DRAWER_NOT_OPEN)` → 409 with the error's own Danish text, and the shared-runner race: close+finalise together → finalised or `DRAWER_NOT_OPEN`, nothing journalled by the refusal, close recorded. Real-browser smoke NOT run (no browser on this machine).
+  - **Local PGlite gate:** running — `tests/checkout/` serial on `603523e` (see Done when green).
+  - **Local-only mode, PG17-unproven** (R-4a, D-224/D-956; no CI run id exists).
 
 ## For the driver
 - U-D7b's content is already on `main` @ `7c3807a` (row 63 carried the `lane/dayend` chain that contained `022a2cd`); gates above re-prove it on that head. Row 63's log line "computePeriodReport is still U-D0's stub" is stale — `main:src/reports/day-end.ts` has the U-D7b body (compose assemble → grand totals → builders).
