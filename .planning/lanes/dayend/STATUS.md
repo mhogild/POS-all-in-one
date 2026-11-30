@@ -3,8 +3,8 @@
 ## Now
 **Running (2026-11-30, local-only mode D-956).** `lane/dayend` at `7c3807a` (main moved: row 63 = U-D7a2 @ `6f50750` contract 1.31.0, row 64 = saft-p4basics; local `main` merged into `lane/dayend` and all open unit branches — fast-forwards/merges only, no push/fetch/gh).
 - U-D7b: READY below (content already contained in `main` @ `7c3807a` via row 63's lane/dayend planning merge — `lane/dayend-ud7b` has 0 unique commits vs `main`; gates re-run on that head anyway).
-- U-D8: `lane/dayend-ud8` merged `main` in (`451fd75`, after committing the stranded D-916 review fix pass `6e388f9`); local PGlite gate `tests/checkout/` running serial now.
-- U-D9 needs U-D7b on `main` (satisfied — see U-D7b note), U-D8c needs U-D8 on `main`, U-D8b after U-D8 on `main`.
+- **U-D8: READY below** — `lane/dayend-ud8` head `519430b` (merged `main` @ `7c3807a` in `451fd75` after committing the stranded D-916 fix pass `6e388f9`; one gate failure fixed in `519430b`). Merges alone (`src/checkout/**`).
+- U-D9: `lane/dayend-ud9` has **0 unique commits** vs `main` — like U-D7b, its chain rode into `main` via row 63; its DoR deps (U-D7b content + S-R2 row 60) are satisfied on `main` @ `7c3807a`. U-D8c (`lane/dayend-ud8c`, 4 unique commits incl. `09b81c4` + review `064eaa7`) waits for U-D8 on `main`; U-D8b after U-D8 on `main`.
 - Gates are R-4a: independent review + verifier smoke + local PGlite; every READY line says **local-only mode, PG17-unproven**.
 - Machine budget: 9 GiB / 4 cores — one test process at a time (`--no-file-parallelism`; parallel vitest forks thrash on PGlite), targeted files while iterating.
 - Decisions: D-960 used; next free **D-961**.
@@ -28,10 +28,16 @@
   - **Verifier:** PASS (2026-11-30, temp harness smoke, deleted after): open → sell → X → close → Z → sell → X through the real `createReportService`; journal order `drawer.opened, sale.finalised, report.x_generated, drawer.closed, report.z_generated, sale.finalised, report.x_generated` with every drawer/report event attributed to the signed-in operator (AC-Z.48 in-process); x1 {xNumber 1, periodZNumber 1}, z1 {zNumber 1}, x2 {xNumber 1, periodZNumber 2, fromNrExclusive = z1.throughNr, drawerSessionId null} (AC-Z.41).
   - **Local PGlite gate:** GREEN — `tests/reports/` serial on `7c3807a`: **22/22 files, 327 passed / 7 skipped / 35 todo / 0 failed** (405 s), matching row 63's integration-gate numbers.
   - **Local-only mode, PG17-unproven** (R-4a, D-224/D-956; no CI run id exists). Nothing left to merge from the branch — the driver can mark U-D7b merged/proven at row 63 or re-run its own integration check.
+- **U-D8 — AC-Z.31 cash gate, checkout half.** Branch `lane/dayend-ud8` head **`519430b`**; planning record D-901…D-905 + D-916 on the branch. Files: `src/checkout/service.ts` (`requireDrawerSession?`, `serial?: SerialRunner`, gate before finalise), `src/checkout/errors.ts`, `tests/checkout/drawer-gate.test.ts`, `.planning/DECISIONS.md`. **Merges alone** (`src/checkout/**` only).
+  - **Review:** done pre-resume (D-901…D-905); stranded review fix pass D-916 committed as `6e388f9`; one broken test from that pass (referenced a `Skæv pris` product its own file never seeds) fixed in `519430b`.
+  - **Verifier:** PASS (2026-11-30, temp harness smoke, deleted after): option off → cash sale finalises unchanged; option on + no session → cash refused `DRAWER_NOT_OPEN` with da "Åbn kassen før kontant betaling.", snapshot byte-identical, payment port never called, then card finalises; option on + real open drawer → cash finalises. The PLAN's real-browser leg is NOT run (no browser on this machine — Chromium lacks libatk, D-388 history).
+  - **Local PGlite gate:** GREEN — `tests/checkout/` serial on `519430b`: **17/17 files, 235 passed / 0 failed** (213 s). First gate round had exactly the one known failure (the D-916 test), fixed and re-run.
+  - **Local-only mode, PG17-unproven** (R-4a, D-224/D-956; no CI run id exists).
 
 ## For the driver
 - U-D7b's content is already on `main` @ `7c3807a` (row 63 carried the `lane/dayend` chain that contained `022a2cd`); gates above re-prove it on that head. Row 63's log line "computePeriodReport is still U-D0's stub" is stale — `main:src/reports/day-end.ts` has the U-D7b body (compose assemble → grand totals → builders).
-- U-D8 (`lane/dayend-ud8` `451fd75`) merges alone (`src/checkout/**`); READY pending its gate below.
+- U-D8 (`lane/dayend-ud8` `519430b`) is READY above and merges alone (`src/checkout/**`); after it lands, U-D8c (`lane/dayend-ud8c` `1469266`) is READY, then U-D8b (new branch off `main`).
+- `lane/dayend-ud9` and `lane/dayend-ud7b` have 0 unique commits vs `main` — their chains are already on `main` via row 63; no merge needed from them.
 
 ## BLOCKED — needs human
 - None from this lane. The four S-1 asks 24–27 (Telegram, open since 2026-10-31) still gate U-D11/U-D12/U-D13/U-D14 — not built here per BRIEF.
