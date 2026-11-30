@@ -18,6 +18,12 @@ export interface SaftCodeMapping {
   readonly source: string;                                    // 'D-194' today
   readonly transType: Readonly<Record<string, { readonly predefinedBasicID: string; readonly basicDesc: string }>>;
   readonly eventType: Readonly<Record<string, { readonly predefinedBasicID: string; readonly basicDesc: string }>>;
+  // D-413: the till's OWN pointer vocabulary for basic types 05 and 12 (basicDesc only). A
+  // `predefinedBasicID` here would be a `1xxxx` code, and which 12xxx a tender carries is S-5
+  // (B-saft-1): it stays with the advisor, recorded per payment row — so these rows deliberately
+  // carry NO code and production keeps gap PAYMENT_PREDEFINED until the advisor answers.
+  readonly lineType: Readonly<Record<string, { readonly basicDesc: string }>>;
+  readonly paymentType: Readonly<Record<string, { readonly basicDesc: string }>>;
   readonly standardVatCode: Readonly<Record<string /* rateBasisPoints */, string /* Code list §3 */>>;
   readonly systemEmpId?: string;                              // S5-3; undefined → event without operator = gap F-7
   readonly scope: { readonly includeTraining: boolean; readonly includeVoided: boolean };   // S5-5
@@ -66,6 +72,21 @@ export const PENDING_ADVISOR_MAPPING: SaftCodeMapping = Object.freeze({
     // is unique across types), no transID, no eventReport — neither code is in the sets below.
     'drawer.opened': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Cash drawer session opened' }),
     'drawer.closed': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Cash drawer session closed' }),
+  }),
+  // D-413: the payment pointers the till writes (src/checkout/payment.ts `PAYMENT_TYPE`). Keys are
+  // the pointer values = the `basicID`s of the basicType 12 rows. `basicDesc` describes OUR pointer
+  // in our own words; NO `predefinedBasicID` — the 12xxx reading is S-5 and stays with the advisor
+  // (B-saft-1), so a production payment row (NULL `saft_predefined_basic_id`) keeps gap
+  // PAYMENT_PREDEFINED while its `basics` row still resolves for v1.0.9's basicID lookup (O-20).
+  paymentType: Object.freeze({
+    CASH: Object.freeze({ basicDesc: 'Cash payment' }),
+    CARD_MANUAL: Object.freeze({ basicDesc: 'Manual card payment (external terminal)' }),
+    CASH_ROUNDING: Object.freeze({ basicDesc: 'Cash rounding' }),
+  }),
+  // D-413: src/checkout/pricing.ts `LINE_TYPE`. basicType 05 is resolve-only in v1.0.9 (no
+  // predefined domain, RESEARCH §4), so this row needs no code either.
+  lineType: Object.freeze({
+    article: Object.freeze({ basicDesc: 'Article line' }),
   }),
   // S5-6. Code list v1.3.0 §3: 25 % → '1', 0 % → '0'. Any other rate → UNKNOWN_STANDARD_VAT_RATE.
   standardVatCode: Object.freeze({ '2500': '1', '0': '0' }),

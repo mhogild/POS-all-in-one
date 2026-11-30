@@ -13,6 +13,7 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { PAYMENT_TYPE } from '../../src/checkout/payment';
 import { EVENT_TYPES } from '../../src/contract/types';
 import { TRANS_TYPE } from '../../src/core/finalise';
 import {
@@ -104,6 +105,35 @@ describe('S-5 mapping — PENDING_ADVISOR_MAPPING (D-194, D-200)', () => {
       Object.values(TRANS_TYPE).sort(),
     );
     expect(Object.keys(PENDING_ADVISOR_MAPPING.eventType).sort()).toEqual([...EVENT_TYPES].sort());
+  });
+
+  it('D-413: covers every payment pointer the till writes, with a basicDesc and NO predefinedBasicID (S-5, B-saft-1)', () => {
+    const pt = PENDING_ADVISOR_MAPPING.paymentType;
+    expect(Object.keys(pt).sort()).toEqual(
+      Object.values(PAYMENT_TYPE).map((t) => t.paymentType).sort(),
+    );
+    for (const [pointer, row] of Object.entries(pt)) {
+      expect(row.basicDesc.length).toBeGreaterThan(0);
+      // The 12xxx reading stays with the advisor: no code is hard-wired here, so a production
+      // payment row (NULL saft_predefined_basic_id) keeps gap PAYMENT_PREDEFINED.
+      expect(row).not.toHaveProperty('predefinedBasicID');
+      expect(pointer).not.toMatch(/^1[0-4]\d{3}$/);
+    }
+  });
+
+  it('D-413: lineType covers the core\'s line pointer (`article`, src/checkout/pricing.ts LINE_TYPE); basicType 05 needs no code', () => {
+    expect(Object.keys(PENDING_ADVISOR_MAPPING.lineType).sort()).toEqual(['article']);
+    expect(PENDING_ADVISOR_MAPPING.lineType['article']?.basicDesc.length).toBeGreaterThan(0);
+  });
+
+  it('D-413: the four vocabulary pointers are distinct basicIDs across all basic types (v1.0.9 resolves by basicID alone, O-20)', () => {
+    const ids = [
+      ...Object.keys(PENDING_ADVISOR_MAPPING.transType),
+      ...Object.keys(PENDING_ADVISOR_MAPPING.eventType),
+      ...Object.keys(PENDING_ADVISOR_MAPPING.lineType),
+      ...Object.keys(PENDING_ADVISOR_MAPPING.paymentType),
+    ];
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it('TRANS_ID_REQUIRED_EVENT_CODES is exactly 13010–13016, 13019, 13028', () => {
