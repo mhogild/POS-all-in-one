@@ -186,3 +186,22 @@ link alone (`cmd /c rmdir <junction>`) before `git worktree remove`. (Found and 
   `basics` are schema; sequence them after, not alongside).
 - `o4`'s trigger migration merges as soon as it is READY — it is the smallest schema change and
   everyone else merges it in.
+
+---
+
+## 6. Fourth wave (D-957, 2026-11-30) — resume as Herdr lanes, local-only mode
+
+Machine: **9 GiB RAM / 4 cores** → budget `min(floor((9−3)/2.5), 4−1) = `**2 lanes** (driver holds the third slot).
+Two lanes opened:
+
+| Lane | Scope | Branch / worktree | Brief | Decision IDs |
+|---|---|---|---|---|
+| `dayend` | item 7 build continuation — adopt U-D7a2/U-D7b/U-D9/U-D8/U-D8b/U-D8c branches, then next READY units | `lane/dayend` @ `c0534e0` · `../POS-all-in-one-worktrees/lane-dayend` | `.planning/lanes/dayend/BRIEF.md` | D-960…D-1009 |
+| `saft` | item 16 phase 4 — remaining named export gaps, `basics` rows (D-413, O-20) | `lane/saft` @ `main` · `../POS-all-in-one-worktrees/lane-saft` | `.planning/lanes/saft/BRIEF-PHASE4.md` | D-1010…D-1059 |
+
+**Local-only mode (D-956, 2026-11-30):** the GitHub credential on this machine is invalid (`git ls-remote
+origin` → auth failed, `gh auth status` fails), so **push / fetch / CI are suspended**. Lanes commit on local
+branches; the driver integrates and fast-forwards **local** `main`; gates are R-4a (review + verifier + local
+PGlite) and every merge is labelled **PG17-unproven**. Lanes must not run `git push` / `git fetch` / `gh`.
+Reported to the human once (2026-11-30). When the credential is refreshed, pushes resume with no other change.
+`origin/*` remote-tracking refs are stale — lanes merge local `main`.
