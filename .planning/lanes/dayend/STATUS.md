@@ -13,6 +13,7 @@
 ## Done
 - 2026-11-30: `npm ci` in this worktree (node v24.22.1 at `~/.cache/node-v24.22.1/bin`; `npm` is not on the default PATH).
 - **U-D7b VERIFIED at row 63 (2026-11-30):** verifier pass re-run on the `main` head `28fbbc9` (temp harness smoke, deleted after): open → sell → X → close → Z → sell → X through the real `createReportService`; journal order `drawer.opened, sale.finalised, report.x_generated, drawer.closed, report.z_generated, sale.finalised, report.x_generated`, every drawer/report event attributed to the signed-in operator; x1 {xNumber 1, periodZNumber 1}, z1 {zNumber 1}, x2 {xNumber 1, periodZNumber 2, drawerSessionId null, fromNrExclusive = z1.throughNr = "1"}. PASS. Local-only, PG17-unproven.
+- **U-D8b gate (2026-11-30):** `tests/checkout/` serial on `603523e` — 18/18 files, 239 passed / 0 failed (299 s); typecheck ✅, lint ✅; till-server subset 3/3, 27/27 incl. the new surface scan, 409 mapping and shared-runner race test.
 - **U-D7a2 gates on `lane/dayend-ud7a2` `020e452` (2026-11-30):**
   - Review: PASS-WITH-NITS → nits N-1/N-2 fixed `235f60b` (diff-only re-check; D-921…D-926 on the branch).
   - Local PGlite gate: `npx vitest run tests/reports/ --no-file-parallelism` on `020e452` — **20/20 files, 293 passed / 5 skipped / 35 todo / 0 failed** (~8 min serial; parallel forks thrash at 9 GiB, so the gate ran serial per the one-test-process budget). Unit file `period-payload.test.ts` 23/23 within it.
@@ -48,7 +49,7 @@
 - **U-D8b — AC-Z.31 `apps/` half.** Branch `lane/dayend-ud8b` head **`603523e`** (built off row-65 `main` `67f6b88`). Files: `apps/till/server/boot.ts` (`requireDrawerSession: false` literal + ONE shared `SerialRunner` passed to checkout and exposed on `TillInstance` for U-D11's drawer/report services — D-699, closes D-901's race at boot), `apps/till/server/server.ts` (`CHECKOUT_STATUS.DRAWER_NOT_OPEN = 409`), `apps/till/shared/api.ts` (comment: code carries `DRAWER_NOT_OPEN`), new `tests/checkout/till-server/drawer-settings-surface.test.ts` (AC-Z.54 surface scan + 409 mapping + shared-runner non-interleaving). No new route (D-421/D-107), no CONTRACT edit (integrator applies the "Changed in" paragraph at the next minor).
   - **Review:** lane self-review; driver's integration review per R-5.
   - **Verifier:** PASS (2026-11-30) — `tests/checkout/till-server/` 3/3 files, 27/27: surface scan (no DTO/route names `requireDrawerSession`/`standardFloat`; boot's only occurrence is the literal `false`), `toErrorReply(DRAWER_NOT_OPEN)` → 409 with the error's own Danish text, and the shared-runner race: close+finalise together → finalised or `DRAWER_NOT_OPEN`, nothing journalled by the refusal, close recorded. Real-browser smoke NOT run (no browser on this machine).
-  - **Local PGlite gate:** running — `tests/checkout/` serial on `603523e` (see Done when green).
+  - **Local PGlite gate:** GREEN — `tests/checkout/` serial on `603523e`: **18/18 files, 239 passed / 0 failed** (299 s); typecheck ✅, `lint:append-only` ✅.
   - **Local-only mode, PG17-unproven** (R-4a, D-224/D-956; no CI run id exists).
 
 ## For the driver
