@@ -38,6 +38,10 @@ import { asEventId, asTransId, type CurrencyCode, type EventId, type EventType, 
 import { FinaliseError, finaliseSale, type FinaliseDeps, type FinalisationResult } from '../core/finalise';
 import { MoneyError, minorUnitsFromText } from '../core/money';
 import type { Db, DbDriver } from '../db/port';
+import { DrawerError } from '../drawer/errors';
+import { DRAWER_ERROR_DA } from '../drawer/messages';
+import { isDrawerSessionOpen } from '../drawer/service';
+import type { SerialRunner } from '../drawer/types';
 import { append } from '../journal/repository';
 import { attributionFrom, OperatorSessionError, type OperatorContext, type OperatorSessionRegistry } from '../staff/session';
 import { receiptText } from '../receipt/render';
@@ -76,6 +80,18 @@ export interface CheckoutDeps {
   readonly payments: { readonly cash: PaymentPort<CashTender>; readonly 'card-manual': PaymentPort<ManualCardTender> };
   readonly newId?: () => string;     // default uuidv7
   readonly sessions: OperatorSessionRegistry; // the registry operators sign in on (U-A7a)
+  /**
+   * AC-Z.31 (item 7, U-D8, D-651): refuse a CASH tender while the register has no open drawer session. Host
+   * machine configuration, off by default; no route, UI or CLI reads or sets it (AC-Z.54). Off = the drawer
+   * state is never read. A card tender never reads it.
+   */
+  readonly requireDrawerSession?: boolean;
+  /**
+   * D-699: one runner shared with the drawer service (and the report service) at till boot, so a drawer close cannot
+   * commit between the gate's read and `finaliseSale`. Each call of this service still queues on its own chain first
+   * and then runs inside the runner; default: run directly. Must not be re-entered from inside a call.
+   */
+  readonly serial?: SerialRunner;
 }
 export type FinaliseOutcome =
   | { readonly status: 'finalised'; readonly order: OrderState }   // order.sale.replayed tells a replay apart
@@ -120,6 +136,7 @@ const DA = {
   notFinalised: 'Ordren er ikke betalt endnu.',
   refused: 'Salget kunne ikke afsluttes. Prøv igen, eller kontakt ejeren.',
   receiptMissing: 'Salget er gemt, men kvitteringen mangler. Kontakt ejeren.',
+  cashNeedsDrawer: 'Åbn kassen før kontant betaling.',   // SPEC §5.1 err.cashNeedsDrawer
 } as const;
 
 const ZERO: OrderTotals = { inclMinor: 0n, exMinor: 0n };
@@ -139,7 +156,8 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
 
   let chain: Promise<unknown> = Promise.resolve();
   function serial<T>(fn: () => Promise<T>): Promise<T> {
-    const run = chain.then(fn);
+    const shared = deps.serial;
+    const run = chain.then(shared === undefined ? fn : () => shared(fn));
     chain = run.catch(() => undefined);
     return run;
   }
@@ -253,6 +271,26 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       : deps.payments['card-manual'].tender(parsed, context);
   }
 
+  /**
+   * AC-Z.31 / D-854. Option on and a cash tender: the register's drawer must be open. A read that throws
+   * (`drawer-state-inconsistent`, D-827) is "no cash", never "closed" and never "open": the same code, with
+   * the support text (`err.drawerState`) so the till does not send the operator to an open that also fails.
+   * Parsing first keeps a malformed tender `INVALID_TENDER`. Runs in the order's serial step; the read is its own
+   * statement set (a close racing this finalise is not detected; the sale then lands in `cashOutsideSessionsMinor`).
+   */
+  async function assertDrawerForCash(request: TenderRequest): Promise<void> {
+    if (deps.requireDrawerSession !== true || parseTenderRequest(request).method !== 'cash') return;
+    let open: boolean;
+    try {
+      open = await isDrawerSessionOpen(deps.db, { companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId });
+    } catch (e) {
+      if (!(e instanceof DrawerError)) throw e;   // a DB or programming fault stays visible as itself (review L-1)
+      throw new CheckoutError('DRAWER_NOT_OPEN', DRAWER_ERROR_DA[e.code],
+        `order ${order.orderId}: drawer state unreadable: ${e.message}`, { cause: e });
+    }
+    if (!open) throw new CheckoutError('DRAWER_NOT_OPEN', DA.cashNeedsDrawer, `order ${order.orderId}: cash tender with no open drawer session`);
+  }
+
   async function finaliseOrder(request: TenderRequest, operator: OperatorContext): Promise<FinaliseOutcome> {
     const { employeeId, empId } = await operatorOf(operator);   // before the F3 replay, the tender and anything else
     // F3: a finalised order answers with what is stored. The tender is ignored; no port is called.
@@ -268,6 +306,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       throw new CheckoutError('EMPTY_ORDER', DA.empty, `order ${order.orderId} has no lines`);
     }
     await assertTenancy();
+    await assertDrawerForCash(request);   // AC-Z.31: after every idempotent path above, before the port and before any number
     const result = await tender(request);
     if (result.status === 'declined') return { status: 'declined', reasonDa: result.reasonDa, order: state(order) };
 
