@@ -139,8 +139,8 @@ as the source entries (nothing deleted); this list points at them and adds what 
 
 **Proof gaps**
 - [ ] PG17: re-run all item-4 units (and `0011` grants/role-separation) when billing is fixed (D-224). Human's: money, S-3.
-- [ ] B-K5b: re-run the 5 failing e2e cases (Tilføj overflow, 40-col receipt fit x2, double-tap focus x2) with a monospace face and the design font; the same cases fail on base `bc85ccc`. Explain the double-tap focus case (focus drops to body when a human's second tap lands after the response; optional fix: restore focus to `next` on tap of `.final-block`).
-- [ ] AC-11 as written asks for O8 (qty 3, modifiers across 3 categories) as one of the two sales; the e2e rings O2 cash then a manual-card sale. Add O8.
+- [x] ~~B-K5b: re-run the 5 failing e2e cases (Tilføj overflow, 40-col receipt fit x2, double-tap focus x2)~~ — **done at row 67 (2026-11-30): full till Playwright suite 24/24 green on headless Chromium 153, local-only PG17-unproven (D-1063, E2E-REPORT)**; the double-tap focus case was a test defect (D-953), the overflow a real CSS defect fixed in `styles.css` (D-952).
+- [x] ~~AC-11 O8 (qty 3, modifiers across 3 categories)~~ — **done at row 67: O8 case added and green at both viewports (D-1063)**.
 - [ ] Heavy core test files (`finalise`, `finalise-ingress`, `finalise-signing-key`, `correction`, `offline/replay-interleaved`) leak PGlite memory (D-435); find the unclosed instance, then run the full suite one directory at a time.
 - [ ] `apps/till/web` vitest in CI: `npm ci --prefix apps/till/web && npm test --prefix apps/till/web` (shared workflow: driver's call).
 
