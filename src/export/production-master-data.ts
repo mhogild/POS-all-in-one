@@ -11,12 +11,12 @@
  * | `fiscal_year` containing the WHOLE window     | `fiscalYear`                                  | zero rows (≥ 2 → `Error`, J-19) |
  * | `accounting_period` overlapping the window    | `periods`                                     | zero rows   |
  * | `saft_basic` (basic types 05 / 12)            | `basicDesc.lineType` / `basicDesc.paymentType`| zero rows   |
+ * | `listArticles` (catalogue barrel)             | `articles` (artID → article)                  | zero rows   |
+ * | `employee` (`0009`, via `./employees`)         | `employees` (empID → employee)                | zero rows   |
  *
  * `basicDesc` is only the FIRST source for a 05/12 pointer's description: the assembler falls back to
  * the S-5 mapping's built-in D-413 vocabulary (`article`; `CASH`/`CARD_MANUAL`/`CASH_ROUNDING`) when
  * no `saft_basic` row exists, so those pointers never report BASIC_DESC in production (assemble.ts).
- * | `listArticles` (catalogue barrel)             | `articles` (artID → article)                  | zero rows   |
- * | `employee` (`0009`, via `./employees`)         | `employees` (empID → employee)                | zero rows   |
  *
  * Everything else stays ABSENT and `assembleSaft` reports it as a named gap: `vatDesc` (optional element).
  * A referenced `empID` with no row here is still gap F-6 (fail-closed). There are **no defaults**
