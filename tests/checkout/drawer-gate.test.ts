@@ -6,6 +6,8 @@
  * empty (D-828: nothing carries in). Timing at the end is printed, never asserted (PLAN D-854: an arbitrary first threshold).
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { createCategory } from '../../src/catalogue/categories';
+import { createProduct } from '../../src/catalogue/products';
 import { asEventId } from '../../src/contract/types';
 import { createDrawerService, isDrawerSessionOpen } from '../../src/drawer/service';
 import type { DrawerClosedV1, DrawerOpenedV1, OpenOrdersView } from '../../src/drawer/types';
@@ -78,6 +80,9 @@ describe(`U-D8 · AC-Z.31 cash gate [${LEG}]`, () => {
   });
 
   it('option on, no session: a cash sale that would carry rounding (Skæv pris, 47,25 -> 47,00 + 0,25) is refused too; nothing is journalled', async () => {
+    const category = await createCategory(h.db, ID.company, { name: 'Testvarer' });
+    await createProduct(h.db, ID.company, { categoryId: category.id, name: 'Skæv pris', priceInclMinor: 4725n });
+    h.view = await h.service().view();                       // the product is not in the café seed (D-916)
     const s = h.service({ requireDrawerSession: true });
     await s.addLine(h.line('Skæv pris'));
     const before = await journalRows();
