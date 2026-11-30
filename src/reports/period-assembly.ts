@@ -12,7 +12,9 @@
  * `nr` is compared only as (length, bytes), never `<` on text or `::bigint` (S-R1).
  *
  * Sessions: the register's `drawer.opened` with `periodZNumber` = the previous Z's number + 1. A closed one must lie inside the window;
- * an unclosed one from an earlier period, or two unclosed, is `period-state-inconsistent`. Strict v1 checks run on every drawer event read.
+ * an unclosed one from an earlier period, or two unclosed, is `period-state-inconsistent`. Strict v1 checks run on every drawer event read:
+ * the sessions of this and the previous period and any unpaired open (U-D8c); older history is guarded by SQL key checks (orphan close,
+ * duplicate session id) and verified in full by U-D9. Held legs come from those sessions' closes only.
  */
 import type { Db } from '../db/port';
 import { cashOutsideSessionsMinor, legsFinalisedInWindow, type NrWindow } from '../drawer/leg-arithmetic';
@@ -86,10 +88,39 @@ interface SessionRec { readonly openEventId: string; readonly openedBy: string; 
 async function sessionsOf(tx: Db, companyId: string, cashRegisterId: string, periodZNumber: number, win: NrWindow):
   Promise<{ inPeriod: SessionRec[]; allHeld: CashLegRef[] }> {
   const params = [companyId, cashRegisterId];
+  const ow = `company_id = $1 AND cash_register_id = $2 AND event_type = 'drawer.opened'`;
+  const cw = `company_id = $1 AND cash_register_id = $2 AND event_type = 'drawer.closed'`;
+  // History guards, answered in SQL over text keys only (U-D8c, D-932; review N-3): nothing here parses a payload or moves a row to JS.
+  // They keep the refusal families of the old whole-history read; the strict v1 check below runs on the rows READ (this period, the
+  // previous one, and any unpaired open), and whole-journal payload validation of older periods is U-D9's `verifyZSequence`.
+  const [orphan] = await tx.query<{ event_id: string; sid: string | null }>(
+    `SELECT event_id, payload->>'sessionId' AS sid FROM journal_event WHERE ${cw}
+        AND (payload->>'sessionId' IS NULL OR payload->>'sessionId' NOT IN
+              (SELECT payload->>'sessionId' FROM journal_event WHERE ${ow} AND payload->>'sessionId' IS NOT NULL))
+      LIMIT 1`, params);
+  if (orphan !== undefined) throw bad(orphan.sid === null ? `drawer.closed ${orphan.event_id} fails the v1 check` : `drawer.closed for session ${orphan.sid} has no drawer.opened`);
+  for (const t of ['opened', 'closed'] as const) {
+    const [dup] = await tx.query<{ sid: string }>(
+      `SELECT payload->>'sessionId' AS sid FROM journal_event WHERE ${t === 'opened' ? ow : cw} AND payload->>'sessionId' IS NOT NULL
+        GROUP BY 1 HAVING count(*) > 1 LIMIT 1`, params);
+    if (dup !== undefined) throw bad(`session ${dup.sid} has more than one drawer.${t}`);
+  }
+  // Rows read: opens of the current or the previous period (text compare by length then bytes, no numeric cast: a malformed value
+  // cannot raise a driver error) plus every unpaired open (a stale one must still be refused); the closes of those sessions.
+  const prev = String(periodZNumber - 1);
   const opens = await tx.query<OpenRow>(
-    `SELECT event_id, employee_id, payload FROM journal_event WHERE company_id = $1 AND cash_register_id = $2 AND event_type = 'drawer.opened'`, params);
+    `SELECT event_id, employee_id, payload FROM journal_event WHERE ${ow}
+        AND (char_length(COALESCE(payload->>'periodZNumber', '')) > char_length($3)
+             OR (char_length(COALESCE(payload->>'periodZNumber', '')) = char_length($3) AND COALESCE(payload->>'periodZNumber', '') COLLATE "C" >= $3 COLLATE "C")
+             OR payload->>'sessionId' IS NULL
+             OR payload->>'sessionId' NOT IN (SELECT c.payload->>'sessionId' FROM journal_event c
+                                               WHERE c.company_id = $1 AND c.cash_register_id = $2 AND c.event_type = 'drawer.closed'
+                                                 AND c.payload->>'sessionId' IS NOT NULL))`,
+    [...params, prev]);
+  const readIds = JSON.stringify(opens.map((o) => (o.payload as { sessionId?: unknown }).sessionId).filter((x): x is string => typeof x === 'string'));
   const closes = await tx.query<OpenRow>(
-    `SELECT event_id, employee_id, payload FROM journal_event WHERE company_id = $1 AND cash_register_id = $2 AND event_type = 'drawer.closed'`, params);
+    `SELECT event_id, employee_id, payload FROM journal_event WHERE ${cw}
+        AND payload->>'sessionId' IN (SELECT jsonb_array_elements_text($3::jsonb))`, [...params, readIds]);
   const closeBySession = new Map<string, { eventId: string; employeeId: string | null; payload: DrawerClosedV1 }>();
   const allHeld: CashLegRef[] = [];
   for (const c of closes) {

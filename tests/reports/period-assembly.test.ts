@@ -299,6 +299,44 @@ describe('refuse, never flag (D-894): impossible journals; AC-Z.34 past midnight
     expect((await inconsistent(reg)).message).toMatch(/share zNumber 1/);
   });
 
+  describe('the narrowed drawer read (U-D8c, D-950): history two Zs back', () => {
+    const twoZs = async (reg: string): Promise<void> => { await standInZ(1, null, null, reg); await standInZ(2, null, null, reg); };   // current period is 3
+    it('a period-1 session left unclosed behind Zs 1 and 2 is still refused (not read as history)', async () => {
+      const reg = await newRegister();
+      await h.db.transaction((tx) => appendDrawerOpened(tx, ctx(reg), opened(reg, randomUUID(), 1)));
+      await twoZs(reg);
+      expect((await inconsistent(reg)).message).toMatch(/never closed/);
+    });
+    it('an orphan close behind two Zs is still refused', async () => {
+      const reg = await newRegister();
+      await h.db.transaction((tx) => appendDrawerClosed(tx, ctx(reg), closedOf(reg, randomUUID())));
+      await twoZs(reg);
+      expect((await inconsistent(reg)).message).toMatch(/has no drawer\.opened/);
+    });
+    it('a session id opened twice (both closed, period 1) behind two Zs is still refused', async () => {
+      const reg = await newRegister();
+      const sid = randomUUID();
+      await h.db.transaction(async (tx) => {
+        await appendDrawerOpened(tx, ctx(reg), opened(reg, sid, 1));
+        await appendDrawerOpened(tx, ctx(reg), { ...opened(reg, sid, 1), sessionSeq: 2 });
+        await appendDrawerClosed(tx, ctx(reg), closedOf(reg, sid));
+      });
+      await twoZs(reg);
+      expect((await inconsistent(reg)).message).toMatch(/more than one drawer\.opened/);
+    });
+    it('a closed period-1 session with a malformed close payload behind two Zs is NOT refused here: the payload check on older history is U-D9\'s (D-950)', async () => {
+      const reg = await newRegister();
+      const sid = randomUUID();
+      await h.db.transaction((tx) => appendDrawerOpened(tx, ctx(reg), opened(reg, sid, 1)));
+      await h.db.transaction((tx) => append(tx, { ...ctx(reg), eventType: 'drawer.closed', payload: { schemaVersion: 1, sessionId: sid },
+        schemaVersion: 1, saftEventType: 'drawer.closed', saftPredefinedBasicId: null }));
+      await twoZs(reg);
+      const a = await h.db.transaction((tx) => assemblePeriod(tx, { companyId: ID.company, cashRegisterId: reg }));
+      expect(a.periodZNumber).toBe(3);
+      expect(a.drawerSessions).toEqual([]);
+    });
+  });
+
   it('AC-Z.34: a period trading past midnight lists both trans_dates, ascending (exact)', async () => {
     const reg = await newRegister(true);
     await direct(1000n, [['cash', 1000n]], { registerId: reg, at: new Date('2026-06-01T21:30:00.000Z') });   // 23:30 Copenhagen, 1 June
