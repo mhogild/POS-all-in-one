@@ -640,12 +640,57 @@ describe('assembleSaft — gaps (D-192: missing is a gap, never a default)', () 
     ]);
   });
 
-  it('BASIC_DESC: lineType and paymentType descriptions', () => {
+  it('BASIC_DESC: a pointer neither saft_basic nor the D-413 mapping vocabulary knows is still a gap', () => {
+    // `article` resolves from the mapping (D-413) even with no master basicDesc; TEST-ONLY `101` is
+    // outside the till's vocabulary, so only it stays gapped.
     const g = gapsOf('BASIC_DESC', gaps(undefined, withMaster({ basicDesc: undefined })));
     expect(g).toEqual([
-      { code: 'BASIC_DESC', element: 'auditfile/company/basics/basic/basicDesc', subject: 'lineType article', owner: 'saft-schema' },
       { code: 'BASIC_DESC', element: 'auditfile/company/basics/basic/basicDesc', subject: 'paymentType 101', owner: 'saft-schema' },
     ]);
+  });
+
+  it('D-413: the built-in payment/line vocabulary gets its basics rows from the mapping when saft_basic is empty — no BASIC_DESC', () => {
+    const snap = snapshot({
+      registers: [registerA([tx('1', REGISTER_A, '0', {
+        payments: [
+          payment({ paymentType: 'CASH', saftPredefinedBasicId: null }),
+          payment({ nr: '2', paymentType: 'CARD_MANUAL', saftPredefinedBasicId: null }),
+          payment({ nr: '3', paymentType: 'CASH_ROUNDING', saftPredefinedBasicId: null }),
+        ],
+      })])],
+      events: [event()],
+    });
+    const all = gaps(snap, withMaster({ basicDesc: undefined }));
+    expect(gapsOf('BASIC_DESC', all)).toEqual([]);
+    // The 12xxx code is still the advisor's: NULL saft_predefined_basic_id keeps gap PAYMENT_PREDEFINED.
+    expect(gapsOf('PAYMENT_PREDEFINED', all).map((g) => g.subject).sort()).toEqual([
+      'paymentType CARD_MANUAL', 'paymentType CASH', 'paymentType CASH_ROUNDING',
+    ]);
+  });
+
+  it('D-413: the basics rows carry the mapping basicDesc; an operator saft_basic row still wins when present', () => {
+    const snap = snapshot({
+      registers: [registerA([tx('1', REGISTER_A, '0', {
+        payments: [payment({ paymentType: 'CASH', saftPredefinedBasicId: PAYMENT_PREDEFINED_FROM_ROW })],
+      })])],
+      events: [event()],
+    });
+    const byId = new Map(doc(snap, withMaster({ basicDesc: undefined })).company.basics.map((b) => [b.basicID, b]));
+    expect(byId.get('CASH')).toEqual({
+      basicType: '12', basicID: 'CASH', predefinedBasicID: PAYMENT_PREDEFINED_FROM_ROW,
+      basicDesc: PENDING_ADVISOR_MAPPING.paymentType['CASH']?.basicDesc,
+    });
+    expect(byId.get('article')).toEqual({
+      basicType: '05', basicID: 'article', basicDesc: PENDING_ADVISOR_MAPPING.lineType['article']?.basicDesc,
+    });
+    const overridden = new Map(doc(snap, withMaster({
+      basicDesc: {
+        lineType: new Map([['article', 'TEST-ONLY operator line type']]),
+        paymentType: new Map([['CASH', 'TEST-ONLY operator payment type']]),
+      },
+    })).company.basics.map((b) => [b.basicID, b]));
+    expect(overridden.get('CASH')?.basicDesc).toBe('TEST-ONLY operator payment type');
+    expect(overridden.get('article')?.basicDesc).toBe('TEST-ONLY operator line type');
   });
 
   it('PAYMENT_PREDEFINED: a tender row with no saft_predefined_basic_id', () => {

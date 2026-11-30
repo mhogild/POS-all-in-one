@@ -728,7 +728,10 @@ class Assembly {
       this.artIds.add(l.artId);
     }
 
-    const desc = this.master.basicDesc?.lineType.get(l.lineType);
+    // D-413: the operator-entered `saft_basic` row (0006 §5) wins when present; the S-5 mapping's
+    // built-in vocabulary (lineType `article`) is the fallback, so a production export with an empty
+    // `saft_basic` still emits the basics row with a description. Neither → gap, never a default.
+    const desc = this.master.basicDesc?.lineType.get(l.lineType) ?? own(this.mapping.lineType, l.lineType)?.basicDesc;
     if (desc === undefined) this.gaps.add('BASIC_DESC', EL.basicDesc, `lineType ${l.lineType}`, 'saft-schema');
     this.basics.register({ basicType: BASIC_TYPE.lineType, basicID: l.lineType, predefinedBasicID: undefined, basicDesc: desc });
 
@@ -818,7 +821,11 @@ class Assembly {
       }
       this.paymentRefs.set(p.digitalPaymentRef, subject);
     }
-    const desc = this.master.basicDesc?.paymentType.get(p.paymentType);
+    // D-413: same precedence as lineType — the operator-entered `saft_basic` row first, the mapping's
+    // built-in vocabulary (CASH / CARD_MANUAL / CASH_ROUNDING) as fallback. The predefined CODE is
+    // not mapped here: it stays on the payment row (NULL in production → gap PAYMENT_PREDEFINED,
+    // advisor-owned), never invented (B-saft-1).
+    const desc = this.master.basicDesc?.paymentType.get(p.paymentType) ?? own(this.mapping.paymentType, p.paymentType)?.basicDesc;
     if (desc === undefined) this.gaps.add('BASIC_DESC', EL.basicDesc, `paymentType ${p.paymentType}`, 'saft-schema');
     this.basics.register({ basicType: BASIC_TYPE.paymentType, basicID: p.paymentType, predefinedBasicID: predefined, basicDesc: desc });
 
