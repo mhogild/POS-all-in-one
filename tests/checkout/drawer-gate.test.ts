@@ -7,12 +7,11 @@
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { asEventId } from '../../src/contract/types';
-import { createDrawerService } from '../../src/drawer/service';
-import { isDrawerSessionOpen } from '../../src/drawer/service';
+import { createDrawerService, isDrawerSessionOpen } from '../../src/drawer/service';
 import type { DrawerClosedV1, DrawerOpenedV1, OpenOrdersView } from '../../src/drawer/types';
 import { appendDrawerClosed, appendDrawerOpened } from '../../src/journal/day-end-events';
 import { closeAll, ID, LEG } from '../core/finalise-fixture';
-import { count, harness, refusal, type Harness } from './checkout-fixture';
+import { count, countingPorts, harness, refusal, type Harness } from './checkout-fixture';
 
 const CASH = { method: 'cash' } as const;
 const CARD = { method: 'card-manual', confirmation: 'approved' } as const;
@@ -48,11 +47,13 @@ const txRows = (): Promise<number> => count(h.db, 'journal_transaction');
 
 describe(`U-D8 · AC-Z.31 cash gate [${LEG}]`, () => {
   it('option on, no session: cash refused DRAWER_NOT_OPEN with err.cashNeedsDrawer; nothing journalled by the refusal, no port call, no number', async () => {
-    const s = h.service({ requireDrawerSession: true });
+    const ports = countingPorts();
+    const s = h.service({ requireDrawerSession: true, payments: ports.payments });
     await s.addLine(h.line('Croissant'));
     const before = await journalRows();
     const e = await refusal(s.finalise(CASH), 'DRAWER_NOT_OPEN');
     expect(e.messageDa).toBe(NEEDS_DRAWER);
+    expect(ports.calls).toEqual([]);   // the payment port was never reached
     expect(await journalRows()).toBe(before);
     expect(await txRows()).toBe(0);
     expect(await count(h.db, 'consecutive_number_counter')).toBe(0);
@@ -69,11 +70,52 @@ describe(`U-D8 · AC-Z.31 cash gate [${LEG}]`, () => {
     expect(await txRows()).toBe(1);
   });
 
-  it('option on: card is allowed with no session; cash rounding (cash only) is never reached without one', async () => {
+  it('option on: card is allowed with no session', async () => {
     const s = h.service({ requireDrawerSession: true });
     await s.addLine(h.line('Croissant'));
     expect((await s.finalise(CARD)).status).toBe('finalised');
     expect(await txRows()).toBe(1);
+  });
+
+  it('option on, no session: a cash sale that would carry rounding (Skæv pris, 47,25 -> 47,00 + 0,25) is refused too; nothing is journalled', async () => {
+    const s = h.service({ requireDrawerSession: true });
+    await s.addLine(h.line('Skæv pris'));
+    const before = await journalRows();
+    await refusal(s.finalise({ method: 'cash', givenMinor: 5000n }), 'DRAWER_NOT_OPEN');
+    expect(await journalRows()).toBe(before);
+    expect(await txRows()).toBe(0);
+    await drawer().openDrawer(h.op, { floatMinor: 80000n });
+    const out = await s.finalise({ method: 'cash', givenMinor: 5000n });
+    expect(out.order.sale?.cashRoundingMinor).toBe(25n);
+  });
+
+  it('option on: a failure that is not a DrawerError (the read hits a broken database) surfaces as itself, not as a drawer refusal (L-1)', async () => {
+    const broken = new Proxy(h.db, {
+      get: (t, k) => (k === 'query'
+        ? (sql: string, params?: unknown[]) => (sql.includes("'drawer.opened'") ? Promise.reject(new Error('boom: disk')) : t.query(sql, params))
+        : Reflect.get(t, k, t) as unknown),
+    });
+    const s = h.service({ requireDrawerSession: true, db: broken });
+    await s.addLine(h.line('Croissant'));
+    await expect(s.finalise(CASH)).rejects.toThrow('boom: disk');
+    expect((await s.finalise(CARD)).status).toBe('finalised');
+  });
+
+  it('serial: calls run inside the injected shared runner, in order, one at a time (D-699)', async () => {
+    const log: string[] = [];
+    let depth = 0;
+    const serial = async <T>(fn: () => Promise<T>): Promise<T> => {
+      log.push(`in${++depth}`);
+      try { return await fn(); } finally { log.push('out'); depth--; }
+    };
+    const s = h.raw({ serial });
+    const [a, b] = await Promise.all([s.addLine(h.line('Croissant'), h.op), s.addLine(h.line('Croissant'), h.op)]);
+    expect(a.lines).toHaveLength(1);
+    expect(b.lines).toHaveLength(2);
+    expect(log).toEqual(['in1', 'out', 'in1', 'out']);   // never nested, one per call
+    const [f1, f2] = await Promise.all([s.finalise(CARD, h.op), s.finalise(CARD, h.op)]);
+    expect([f1.status, f2.order.sale?.replayed]).toEqual(['finalised', true]);
+    expect(log.slice(4)).toEqual(['in1', 'out', 'in1', 'out']);
   });
 
   it('option on, drawer closed again: cash refused; the session that was closed does not count', async () => {

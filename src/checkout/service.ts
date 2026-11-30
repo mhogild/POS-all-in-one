@@ -38,8 +38,10 @@ import { asEventId, asTransId, type CurrencyCode, type EventId, type EventType, 
 import { FinaliseError, finaliseSale, type FinaliseDeps, type FinalisationResult } from '../core/finalise';
 import { MoneyError, minorUnitsFromText } from '../core/money';
 import type { Db, DbDriver } from '../db/port';
+import { DrawerError } from '../drawer/errors';
 import { DRAWER_ERROR_DA } from '../drawer/messages';
 import { isDrawerSessionOpen } from '../drawer/service';
+import type { SerialRunner } from '../drawer/types';
 import { append } from '../journal/repository';
 import { attributionFrom, OperatorSessionError, type OperatorContext, type OperatorSessionRegistry } from '../staff/session';
 import { receiptText } from '../receipt/render';
@@ -84,6 +86,12 @@ export interface CheckoutDeps {
    * state is never read. A card tender never reads it.
    */
   readonly requireDrawerSession?: boolean;
+  /**
+   * D-699: one runner shared with the drawer service (and the report service) at till boot, so a drawer close cannot
+   * commit between the gate's read and `finaliseSale`. Each call of this service still queues on its own chain first
+   * and then runs inside the runner; default: run directly. Must not be re-entered from inside a call.
+   */
+  readonly serial?: SerialRunner;
 }
 export type FinaliseOutcome =
   | { readonly status: 'finalised'; readonly order: OrderState }   // order.sale.replayed tells a replay apart
@@ -148,7 +156,8 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
 
   let chain: Promise<unknown> = Promise.resolve();
   function serial<T>(fn: () => Promise<T>): Promise<T> {
-    const run = chain.then(fn);
+    const shared = deps.serial;
+    const run = chain.then(shared === undefined ? fn : () => shared(fn));
     chain = run.catch(() => undefined);
     return run;
   }
@@ -275,8 +284,9 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     try {
       open = await isDrawerSessionOpen(deps.db, { companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId });
     } catch (e) {
-      throw new CheckoutError('DRAWER_NOT_OPEN', DRAWER_ERROR_DA['drawer-state-inconsistent'],
-        `order ${order.orderId}: drawer state unreadable: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+      if (!(e instanceof DrawerError)) throw e;   // a DB or programming fault stays visible as itself (review L-1)
+      throw new CheckoutError('DRAWER_NOT_OPEN', DRAWER_ERROR_DA[e.code],
+        `order ${order.orderId}: drawer state unreadable: ${e.message}`, { cause: e });
     }
     if (!open) throw new CheckoutError('DRAWER_NOT_OPEN', DA.cashNeedsDrawer, `order ${order.orderId}: cash tender with no open drawer session`);
   }
