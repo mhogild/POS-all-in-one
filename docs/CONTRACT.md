@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.31.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.32.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -680,6 +680,14 @@ surface): `assemblePeriod` (`src/reports/period-assembly.ts`), grand totals (`sr
 pure `buildXReportV1`/`buildZReportV1` builders (`src/reports/report-events.ts`). Nothing writes a report event yet (U-D7b);
 payload `schemaVersion`/`contentVersion` stay 1. The §7.17 source table needs no change (`tests/reports/event-report-source-map.test.ts`
 reads the same 35 rows; none names `vatMinor`'s sign).
+
+**Changed in 1.32.0** (item 7, build unit U-D8b, the AC-Z.31 `apps/` half; numbered at integration). **No migration.**
+Till server (`apps/till/server/`): boot passes `requireDrawerSession: false` (literal, present but OFF by default —
+AC-Z.31 + AC-Z.54; the option is accepted by the checkout service since 1.31.0-era U-D8 but no route or DTO surfaces it)
+and constructs ONE shared `SerialRunner` passed to checkout at boot and exposed on `TillInstance` for the drawer/report
+services — closing the D-699/D-901 close-vs-finalise race at boot. HTTP mapping: `CHECKOUT_STATUS` maps
+`DRAWER_NOT_OPEN` → **409** with the error's own Danish text (`Åbn kassen før kontant betaling.`) carried in the reply body;
+no new route (D-421/D-107). Internal only — no §-table changes.
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
