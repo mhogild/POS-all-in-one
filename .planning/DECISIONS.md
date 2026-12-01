@@ -8847,3 +8847,10 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Decided:** The driver's own ids reached D-1186 (D-1185 row-77 deviation, D-1186 row-78 merge judgement), colliding with the item6 lane's allocated D-1180…D-1229. Reallocated: the **item6 lane now uses D-1230…D-1279**; the driver keeps the next free id above max-in-use (currently D-1188+); dayend2's D-1130…D-1179 stays closed with the lane (its STATUS is final @ e99ac21, workspace wE being removed).
 **Because:** unique ids are the append-only invariant of this file; ranges must not overlap once the driver's own usage grew past the lane allocation boundary.
 **Alternative not taken:** renumbering the driver's D-1185/D-1186 — they are already committed on main and referenced from RUN.md; renumbering committed history is the expensive option. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-1188 · Communication format changed at the human's request: short, readable, visual briefings — Telegram milestones stay compact and a visual `.planning/BRIEFING.md` mirrors them
+**Date:** 2026-12-01 · **Phase:** driver comms · **Would once have been:** nothing (logged per §3)
+**Source:** the human's answer, 2026-12-01 (Telegram msg 820084885/820084886: "Create a visual documentation where I can see a briefing… much less text and much better format" + "Any updates for me?")
+**Decided:** Created `.planning/BRIEFING.md` (visual tree/tables, updated each milestone) and switched Telegram briefings to short formatted bullet blocks (first sent ~15:55Z). DECISIONS.md/RUN.md keep the full append-only record; the briefing is the human-facing summary, not a replacement.
+**Because:** the human reads the briefing, not the log; D-1129 requires naming delegated decisions in the briefing, so a durable visual artifact was needed.
+**Alternative not taken:** Telegram-only long texts — explicitly rejected by the human. **Reversal cost:** cheap. **Confidence:** high.
