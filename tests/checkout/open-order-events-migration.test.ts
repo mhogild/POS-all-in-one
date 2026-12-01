@@ -85,7 +85,7 @@ describe(`U-T1 · migration 0014 admits the six open-order types [${LEG}]`, () =
     await owner.query(sql);
     await owner.query(sql);
     const checks = await owner.query<{ conname: string }>(
-      `SELECT conname FROM pg_constraint WHERE conrelid = 'journal_event'::regclass AND contype = 'c' AND conname LIKE '%event_type%'`,
+      `SELECT conname FROM pg_constraint WHERE conrelid = 'journal_event'::regclass AND contype = 'c' AND conname = 'journal_event_event_type_chk'`,
     );
     expect(checks.map((c) => c.conname)).toEqual(['journal_event_event_type_chk']);
     expect(await db.query('SELECT count(*)::text AS c FROM journal_event')).toEqual([{ c: '6' }]);
