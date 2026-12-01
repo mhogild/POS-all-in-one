@@ -45,11 +45,16 @@ on long runs.
   **S-T2's PASS makes U-T0's freeze FINAL (D-646/D-712): U-T0 is READY and enters the merge queue** (driver
   integrates; this lane never pushes, D-956). Full gate on the branch head re-running serial/timeout-600
   (`/tmp/ut0gate2.log`); result appended when done.
-- **Next in this lane (stacked branches per the D-213 pattern, READY in order for the driver):** U-T1
-  (migration — NOTE: `0013` is TAKEN by item 7's U-D14, so U-T1 renumbers to **0014** per R-2; EVENT_TYPES +6,
-  export mapping pins, U-T1s saft rows) then U-T2 (promote the S-T1 prototype into `src/checkout/open-orders.ts`,
-  replace the body of item 7's interim `src/drawer/open-orders-interim.ts` listOpenOrders), then U-T6/U-T7.
-  U-T1's DoR wants U-T0 on `main` — stacked on the ut0 branch meanwhile, merged by the driver in order.
+- **Foundation progress (stacked branches, READY in order for the driver to integrate — D-213 pattern):**
+  - `lane/item6-ut0` @ `510c77b` — U-T0 + S-T1 PASS + S-T2 PASS → **READY for the merge queue** (freeze final, D-646/D-712).
+  - `lane/item6-ut1` @ `50b77f1` (stacked on ut0) — **U-T1 READY**: migration **0014** (0013 was taken by U-D14, R-2),
+    EVENT_TYPES 17→23, six saft mapping rows (U-T1s, 13999 each), pins updated, migration+replay tests 6/6, all pin
+    files green. Contract 1.35.0 at integration (UNNUMBERED block on the branch).
+  - `lane/item6-ut2` @ `b778b22` (stacked on ut1) — **U-T2 READY**: real projection in `src/checkout/open-orders.ts`
+    (S-T1 prototype promoted), interim `open-orders-interim.ts` delegates with a v1-fallback (removed with U-T3a),
+    `latestStartedOrderId` keeps item-7 semantics; gates 34+91 tests green, lint/tsc clean, all item-7 consumers green.
+  - **Next:** U-T6 (KR queries) ∥ U-T3a (v2 writer + journalled line edits, needs U-A7a on main — it is), then
+    U-T3b/U-T4a/U-T4b/U-T5, then U-T9 → U-T8c, and U-T8b after U-T4b. U-T6/U-T7 next per the driver's list.
 - **U-T8c / U-T8b** — still NOT buildable: U-T8c needs U-A7c + U-T9 + U-T8a on `main` (U-T8a is on via row 76;
   U-A7c/U-T9 are not), U-T8b needs U-T4b. Both follow the foundation. Not a human blocker (6-A=A/6-B=A, D-1128).
 
