@@ -30,12 +30,12 @@ import type {
   EventId,
   EventType,
   MinorUnits,
+  NrText,
   PaymentType,
   TransId,
 } from '../contract/types';
 import type { Db } from '../db/port';
 import { appendOnly } from './append-only';
-import type { NrText } from '../drawer/types';
 import { compareNr as renderCompareNr } from '../receipt/render';
 
 // ---------------------------------------------------------------------------

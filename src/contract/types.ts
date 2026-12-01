@@ -50,6 +50,13 @@ export type TransId = Brand<string, 'TransId'>;
  */
 export type ConsecutiveNumber = Brand<string, 'ConsecutiveNumber'>;
 
+/**
+ * The `nr` as TEXT (a `ConsecutiveNumber` rendered): `^[1-9][0-9]*$`. Compared ONLY via `nrRangeSql` /
+ * `compareNr` (U-D2), never `<` or `::bigint` — text order is not numeric order at 10 vs 9. Lives here,
+ * not in `src/drawer/types`, because the journal reads it too (B-U-D2 N-1).
+ */
+export type NrText = string;
+
 export const asEventId = (value: string): EventId => value as EventId;
 export const asTransId = (value: string): TransId => value as TransId;
 export const asConsecutiveNumber = (value: string): ConsecutiveNumber => value as ConsecutiveNumber;
