@@ -8812,3 +8812,10 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Source:** D-1128 (6-A = A, 6-B = A) + D-1129.
 **Because:** the answers unblocked the grant table immediately; the consumers physically depend on modules that do not exist yet (no open-order code on `main`).
 **Alternative not taken:** building the order-session policy against a speculative order-session module — that would be building on unmerged contracts (the exact integration risk lanes exist to avoid, LANES §1). **Reversal cost:** cheap (two enum entries + bind validation; consumers add the rest). **Confidence:** high. Local-only, PG17-unproven.
+
+## D-1184 · Lane item6: independent code review of the U-A4b diff returned PASS (4 non-blocking observations); full-gate result to follow in STATUS
+**Date:** 2026-12-01 · **Phase:** lane item6, review gate (R-4) · **Would once have been:** n/a (agent-run gate)
+**Decided:** An independent code-reviewer subagent reviewed `git diff bf87b8f..HEAD` on `lane/item6-ua4b` against PLAN-AUTH-UNITS §5/§8 + PLAN-U-A4B and returned **PASS**: the D-421 envelope is unchanged, bearer-before-body (SA-5 (1)), strict bodies with SA-2 PIN shape at the edge, one PIN path through `authoriseAction` (throttle+lock, proven through the route), read-only company-scoped replay lookup before any PIN, grant on the stack only and spent in core (A-1), PAYMENT_TYPE-only refund tenders (D-787), no secrets in logs/bodies, server-owned clock/register, exact allow-list pin amendments (not patterns), exactly one new route, root driver + shared serial runner, no injection/cross-tenant leaks. Four non-blocking observations recorded in STATUS (409-vs-400 on >36-char line ids; sale-row replay returns its receipt to a same-company operator; empty receiptText if the stored receipt is missing; any UUID version at the edge, UNIQUE still enforces dedup). No fixes required.
+**Source:** the reviewer subagent's verdict (R-4 independent review gate).
+**Because:** the gate is agent-run and the diff is the S-1 surface, it got a fresh pair of eyes, not a re-read.
+**Alternative not taken:** none. **Reversal cost:** n/a. **Confidence:** high.

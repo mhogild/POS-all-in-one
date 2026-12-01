@@ -62,8 +62,12 @@ issued (shape 2 not built); refund payment type from checkout's `PAYMENT_TYPE` l
 - **U-A4b** — branch `lane/item6-ua4b` @ `41cee8c`; planning branch `lane/item6` carries the decisions
   (D-1180…D-1183) + PLAN/SPEC. Gates R-4a, **local-only mode, PG17-unproven**: typecheck ✓, lint:append-only ✓,
   targeted suites ✓ (listed in Done), verifier real-HTTP smoke ✓ (listed in Done), full local PGlite gate
-  per-directory **running** (result appended here when done); review: self-review PASS vs PLAN-AUTH-UNITS §5,
-  independent pass pending. CI not run (billing outage, D-224) — PG17-unproven. Contract block UNNUMBERED,
+  per-directory **running** (result appended here when done); review: self-review PASS vs PLAN-AUTH-UNITS §5 +
+  **independent code-reviewer subagent PASS** (2026-12-01, verdict PASS, 4 non-blocking observations: a
+  >36-char correctsLineId is a 409 not a 400; a replayed eventId matching a sale returns that sale's receipt
+  (same-company operator only, already reachable via GET /api/receipts); empty receiptText if the stored
+  receipt is missing; any UUID version accepted at the edge, dedup still enforced by the UNIQUE key).
+  CI not run (billing outage, D-224) — PG17-unproven. Contract block UNNUMBERED,
   PENDING R-2 (next minor 1.33.0 at merge; coordinate with dayend2). No migration.
 - **U-T8a (grant-table slice)** — branch `lane/item6-ut8a` @ `b0093ce` (stacked on `41cee8c`; merge with or after
   U-A4b). Gates R-4a, **local-only mode, PG17-unproven**: typecheck ✓, lint ✓, authority-order-actions 12/12,
