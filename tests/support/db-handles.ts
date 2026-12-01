@@ -19,6 +19,8 @@
  * read them (asserted in `tests/db/role-separation.test.ts`). On the Postgres leg an unset one THROWS;
  * it never falls back to the app URL, which would silently run owner work as the app.
  */
+import { afterEach, beforeEach } from 'vitest';
+
 import { migrate } from '../../db/migrate';
 import { createDb, type Db, type DbDriver } from '../../src/db/port';
 import { resetPublicSchema } from './reset-schema';
@@ -33,6 +35,14 @@ export interface TestHandles {
 
 const registry = new WeakMap<Db, TestHandles>();
 const opened: DbDriver[] = [];
+/**
+ * Index into `opened` marking the start of the CURRENT TEST's handles. On the PGlite leg every
+ * `createDb()` is a whole in-process WASM Postgres; holding one per test until `afterAll` is what
+ * made the heavy core files grow past 4 GB (D-435, BACKLOG B-4). Handles opened in a `beforeAll`
+ * sit below the boundary and survive for the file; handles opened inside an `it`/`beforeEach` are
+ * closed by the `afterEach` below. Postgres-leg pools are small and bounded, so they are left alone.
+ */
+let boundary = 0;
 
 function requiredUrl(name: 'OWNER_DATABASE_URL' | 'ADMIN_DATABASE_URL'): string {
   const value = process.env[name] ?? '';
@@ -110,4 +120,21 @@ export async function closeTestHandles(): Promise<void> {
   while (opened.length > 0) {
     await opened.pop()?.close();
   }
+  boundary = 0;
 }
+
+/**
+ * Per-test lifecycle hooks. This module is imported only by files under `tests/` (the lint scan
+ * that keeps `src/` from importing `tests/` also keeps it out of non-test processes), so these
+ * register on the importing test file's suite at collection time.
+ */
+beforeEach(() => {
+  boundary = opened.length;
+});
+
+afterEach(async () => {
+  if (IS_POSTGRES_LEG) return;
+  while (opened.length > boundary) {
+    await opened.pop()?.close();
+  }
+});
