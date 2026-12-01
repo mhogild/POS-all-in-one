@@ -41,7 +41,10 @@ const say = (...parts: unknown[]): void => console.log(`[SP-5 ${LEG}]`, ...parts
 const A = ID.register;
 const B = ID.registerB;
 const MASTER = buildTestOnlyMasterData({
-  locationIds: [ID.location], empIds: ['1002'], artIds: ['COFFEE'], lineTypes: ['article'], paymentTypes: ['101'], vatCodes: ['VAT2500'],
+  // `9001` is the fixture manager (FIXTURE_MANAGER): every grant's `authority.approved` event names
+  // it, and the export's employees section gaps F-6 without it in the master data (D-1123; the shared
+  // TEST-ONLY-signed-journal fixture lists it too).
+  locationIds: [ID.location], empIds: ['1002', '9001'], artIds: ['COFFEE'], lineTypes: ['article'], paymentTypes: ['101'], vatCodes: ['VAT2500'],
 });
 const FULL: SaftExportRequest = { companyId: ID.company, fromDate: '2026-06-01', toDate: '2026-06-30', createdAt: new Date('2026-07-01T10:00:00.000Z') };
 const DAY = '2026-06-01';

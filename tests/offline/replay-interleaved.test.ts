@@ -41,13 +41,17 @@ import { buildTestOnlyMasterData } from '../export/fixtures/TEST-ONLY-master-dat
 import { gateBMode, gateBViolations, runV109 } from '../export/support/v109-gate';
 import { validateSaftXsd } from '../export/support/xsd-gate';
 import { freshTestDb } from '../support/db-handles';
+import { ensureManager } from '../support/authority';
 
 const say = (...parts: unknown[]): void => console.log(`[SP-3 ${LEG}]`, ...parts);
 const A = ID.register;
 const B = ID.registerB;
 const C = { id: '018f7b00-0004-7000-8000-0000000000c3', registerId: '123.45678-C', keyId: '018f7b00-0004-7000-8000-0000000000c5' } as const;
 const MASTER = buildTestOnlyMasterData({
-  locationIds: [ID.location], empIds: ['1002'], artIds: ['COFFEE'], lineTypes: ['article'], paymentTypes: ['101'], vatCodes: ['VAT2500'],
+  // `9001` is the fixture manager (FIXTURE_MANAGER): the cancellation grant's `authority.approved`
+  // event names it as employee_id, so the export needs it in the master data and replayed stores need
+  // the row (master data is not events, §7 R-6) — see ensureManager(server0) below (D-1123).
+  locationIds: [ID.location], empIds: ['1002', '9001'], artIds: ['COFFEE'], lineTypes: ['article'], paymentTypes: ['101'], vatCodes: ['VAT2500'],
 });
 const FULL: SaftExportRequest = { companyId: ID.company, fromDate: '2026-06-01', toDate: '2026-06-30', createdAt: new Date('2026-07-01T10:00:00.000Z') };
 const DAY = '2026-06-01';
@@ -173,6 +177,10 @@ beforeAll(async () => {
   if (ON_PG) return;
   work = mkdtempSync(join(tmpdir(), 'saft-sp3-'));
   server0 = await migratedDb({ withSecondRegister: true });
+  // U-A4a (D-1123): every store below derives from server0 via storeLike, and the cancellation grant's
+  // `authority.approved` event references the fixture manager as employee_id — replay refuses a stream
+  // whose master data lacks that row (§7 R-6), so provision it once at the root.
+  await ensureManager(server0, ID.company);
   await server0.query(`INSERT INTO cash_register (id, company_id, location_id, register_id, system_serial_number) VALUES ($1, $2, $3, $4, $5)`,
     [C.id, ID.company, ID.location, C.registerId, 'SN-00C3']);
   await installSigningKey(server0, { id: C.keyId, cashRegisterId: C.id, keyVersion: KEY_VERSION, key: devKey(), validFrom: '2024-01-01T00:00:00Z' });

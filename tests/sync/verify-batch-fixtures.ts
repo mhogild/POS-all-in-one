@@ -23,6 +23,7 @@ import {
 import { aFullCancellation, correctionGrant } from '../core/correction-fixture';
 import { aSale, deps, eventId, ID, LEG, migratedDb } from '../core/finalise-fixture';
 import { freshTestDb } from '../support/db-handles';
+import { ensureManager } from '../support/authority';
 
 export const say = (...parts: unknown[]): void => console.log(`[U-O1a ${LEG}]`, ...parts);
 export const A = ID.register;
@@ -359,6 +360,10 @@ export async function buildFixtures(options: { readonly withVerifyOnly: boolean 
 
   // -- W3: corrections (RA-13). Server holds A:1, B:2, A:3, A:6 (4–5 are B's offline numbers). ---------
   const till4 = await migratedDb({ withSecondRegister: true });
+  // U-A4a (D-1123): the W3 cancels' grants write `authority.approved` events naming the fixture manager;
+  // every store derived from till4 (w3, its copies, the rebuild probes) must carry that employee row,
+  // or replay refuses the upload with master-data-missing (§7 R-6 — master data is not events).
+  await ensureManager(till4, ID.company);
   await sell(till4, A, 0xa, 1);
   await sell(till4, B, 0xa, 2);
   const w3 = await storeLike(till4);
