@@ -123,7 +123,7 @@ O-4 units 1–2 merged — Postgres app role refused journal DML by privilege, b
 - [ ] **Item 5 follow-up:** run the till's Playwright e2e (needs `libatk-1.0.so.0` for Chromium on this machine), then cash tender in a browser, headed Chrome, a11y/axe, the 60 s production idle, and the U-A6 expiry in a browser.
 - [ ] **Item 5 follow-up (human, S-2/S-3):** pepper/key custody; the first real staff record; the AUTH-DESIGN §9 S-5 questions; a KR1.1 round with real baristas (no KR instrument shipped).
 - [ ] **U-A4b + U-A7d:** the manager-approval write path for refunds, voids and discounts — needs a PLAN section for U-A4b (D-509), a new S-1 and a refund/void SPEC. D-107 stays a tripwire until then.
-- [ ] **Staff nits:** M-1 employee-creation gate (D-737, standing); L-1/L-2 (D-740); BACKLOG I-1 (admin sessions not ended on deactivation/role change); remove the D-516 F-1 fallback in `src/checkout/service.ts`; D-915 (no display name on the receipt) if an advisor or owner asks.
+- [ ] **Staff nits:** M-1 employee-creation gate (D-737, standing); L-1/L-2 (D-740); BACKLOG I-1 (admin sessions not ended on deactivation/role change); ~~remove the D-516 F-1 fallback in `src/checkout/service.ts`~~ **done at row 74 (D-1120)**; D-915 (no display name on the receipt) if an advisor or owner asks.
 - [ ] **Item 6:** tabs and split tenders; the open order is in memory today (D-411), so persistence across restart.
 - [ ] **Item 7:** cash count and variance from the journal's tender totals (cash given/change are not persisted, D-403).
 - [ ] **Item 10:** the terminal `PaymentPort` must be idempotent on `saleEventId` (D-434 (C)).

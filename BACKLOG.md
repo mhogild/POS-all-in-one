@@ -117,6 +117,13 @@ also the natural place to make item 5's S-1 tripwire structural (no route may im
 - `basicDesc` is now never absent once any category exists (harmless; relevant when reading gap output).
 - `lane/saft` commit 510f0d9 (U-O2) is not in the repo; origin/lane/saft head is 8a10fa3 — check whether U-O2 content exists under another hash before treating it as lost.
 
+## B-backlog-failures (pre-existing test failures on `main`, proposed by lane `backlog` 2026-12-01, reproduced on `main` @ `ef13a7d` — none caused by the backlog units; all PG17-unproven local-only)
+
+- `tests/staff/authority-script.test.ts` AC-7 ×5; `tests/staff/import-boundary` ×2.
+- `tests/core/correction-refusals.test.ts` D-105 advertised-refusals ×1; `tests/core/finalise-attribution.test.ts` S-U2 ×2.
+- `tests/export` append-only export-names ×1; `tests/journal/lint` real-tree ×1.
+- SP-3/sync spikes calling `recordCorrection` without an authority grant (`authority-required`): `verify-batch` ×2, `replay-interleaved`, `void-closure`.
+
 ## B-batch-10 (review nits, 2026-10-28)
 - Checkout: share one constant for the 18-integer-digit bound between `src/core/events.ts` (PPU_MAX_INTEGER_DIGITS) and `src/core/finalise.ts` (AMOUNT6_MAX_INTEGER_DIGITS); D-442 bundles three unrelated changes.
 - Staff U-A5b must: refuse non-TTY/network use of bootstrap/recover in the CLI wrapper; a concurrent staff->manager role change is not covered by the bootstrap row lock (setters are ungated until U-A5b); FOR UPDATE serialisation and pos_app privileges argued, not run on PG17.
