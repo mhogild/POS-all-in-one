@@ -25,7 +25,7 @@ import { asConsecutiveNumber, asPaymentType, asTransId, type EventId, type Minor
 import { recordCorrection, type RecordCorrectionInput } from '../../src/core/correction';
 import { finaliseSale } from '../../src/core/finalise';
 import { projectionDump } from '../../src/core/projections';
-import { readReplayStream, replayEvents, type ReplayResult } from '../../src/core/replay';
+import { readReplayStream, replayEvents, TRANSACTION_BEARING_EVENT_TYPES, type ReplayResult } from '../../src/core/replay';
 import type { Db, DbDriver } from '../../src/db/port';
 import { saftFileName } from '../../src/export/file-name';
 import { PENDING_ADVISOR_MAPPING } from '../../src/export/mapping-defaults';
@@ -125,10 +125,13 @@ async function journalState(db: Db): Promise<unknown> {
      ORDER BY char_length(t.nr), t.nr`);
   const ev = (await db.query<{ event_id: string; event_type: string; cash_register_id: string; occurred_at: unknown; payload: string }>(
     `SELECT event_id, event_type, cash_register_id, occurred_at, payload::text AS payload FROM journal_event ORDER BY event_id`))
-    // The grant's `authority.approved` event carries a uuidv7 mint as its id (D-1123), fresh per
-    // grant, so cross-run equality cannot hold on it — like the child-row ids below, its id is only
-    // comparable within one store. Normalise the id; every other column still compares.
-    .map((row) => (row.event_type === 'authority.approved' ? { ...row, event_id: 'APPROVED' } : row));
+    // Non-transaction events written by the U-A4a fixture (the grant's `authority.approved`, the
+    // fixture sign-in's `staff.signed_in`) carry uuidv7 mints as their ids, fresh per grant (D-1123),
+    // so cross-run equality cannot hold on those ids — like the child-row ids below, they are only
+    // comparable within one store. Normalise them to their type; every other column still compares.
+    .map((row) => (TRANSACTION_BEARING_EVENT_TYPES.includes(row.event_type as never)
+      ? row
+      : { ...row, event_id: row.event_type.toUpperCase().replaceAll('.', '_') }));
   // Child rows by business key and content. Their `id`s are fresh uuids on EVERY write path (finalise and replay
   // both mint them, D-21), so id lists can only be compared within one store: see `childIds` and AC-SP3.1.
   const lines = await db.query(`SELECT transaction_id, nr, line_id, line_type, line_amnt_in_minor::text AS incl, line_amnt_ex_minor::text AS excl,
