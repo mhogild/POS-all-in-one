@@ -201,6 +201,8 @@ Two lanes opened:
 | `tille2e` | till Playwright e2e proof gap (B-K5b/D-440): run the suite for real, integrate `fix/till-e2e-triage` + `verify/till-e2e` | `lane/tille2e` @ `main` · `../POS-all-in-one-worktrees/lane-tille2e` | `.planning/lanes/tille2e/BRIEF.md` | D-1062…D-1111 — opened 2026-11-30 (D-1061); **closed at exit, row 67 merged 2026-11-30** |
 | `backlog` | P3 PGlite memory leak + queued BACKLOG nits | `lane/backlog` @ `main` · `../POS-all-in-one-worktrees/lane-backlog` | `.planning/lanes/backlog/BRIEF.md` | D-1117…D-1166 — opened 2026-12-01 (D-1117); **closed at exit, rows 71–74 merged 2026-12-01 (D-1121)** |
 | `testfix` | make the full local suite green on `main` (B-backlog-failures) | `lane/testfix` @ `main` · `../POS-all-in-one-worktrees/lane-testfix` | `.planning/lanes/testfix/BRIEF.md` | D-1123…D-1172 — **opened 2026-12-01 (D-1122)** |
+| `dayend2` | item 7 phase 2: U-D11/U-D12/U-D13 routes+UI+download, U-D14 recovery (7-A=A, U-D14=YES, D-1128) | `lane/dayend2` @ `main` · `../POS-all-in-one-worktrees/lane-dayend2` | `.planning/lanes/dayend2/BRIEF-PHASE2.md` | D-1130…D-1179 — **opened 2026-12-01 (D-1130)** |
+| `item6` | U-A4b correction route (YES, D-1128) + U-T8a/U-T8c/U-T8b grants (6-A/6-B=A) | `lane/item6` @ `main` · `../POS-all-in-one-worktrees/lane-item6` | `.planning/lanes/item6/BRIEF.md` | D-1180…D-1229 — **opened 2026-12-01 (D-1130)** |
 
 **Local-only mode (D-956, 2026-11-30):** the GitHub credential on this machine is invalid (`git ls-remote
 origin` → auth failed, `gh auth status` fails), so **push / fetch / CI are suspended**. Lanes commit on local

@@ -8779,3 +8779,8 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Source:** the human's answer, 2026-12-01, Telegram msg 41.
 **Because:** the human explicitly delegated; the digest is the review surface (ESCALATION §3: a batch, after the fact).
 **Alternative not taken:** stopping for every future ask — explicitly refused by the human. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-1130 · Two lanes reopened on the answered asks (D-1128): `dayend2` (U-D11/U-D12/U-D13/U-D14, D-1130…D-1179) and `item6` (U-A4b + U-T8a/U-T8c/U-T8b, D-1180…D-1229); budget 2 lanes
+**Date:** 2026-12-01 · **Phase:** driver, lanes · **Would once have been:** a human gate (opening lanes is §2 routine)
+**Decided:** With asks 7-A/7-B/6-A/6-B/U-A4b/U-D14 answered (D-1128), the roadmap's two unblocked fronts get the 2-lane budget: **`dayend2`** from `main` @ bb7d499 (brief `.planning/lanes/dayend2/BRIEF-PHASE2.md`) — U-D11 routes (READY; merges only with U-D12 per D-754), U-D12 till web UI + `requireDrawerSession` on, U-D13 manager download, U-D14 recovery (design then build); and **`item6`** from `main` (brief `.planning/lanes/item6/BRIEF.md`) — U-A4b PLAN section (D-509) + refund/void SPEC + build the approved correction route, then U-T8a/U-T8c/U-T8b (6-A/6-B=A). File ownership split on `apps/till/server` (dayend2 = drawer/X/Z/download route files, item6 = correction route file), coordinated via STATUS; both merge `main` before gates. Telegram briefing sent (msg 42).
+**Because:** D-591 (item 7 before item 6) and D-509/D-591 bindings — item 6's grant units needed U-A4b, now YES. **Alternative not taken:** one lane doing both — they share `apps/till/server` and the budget allows two. **Reversal cost:** cheap. **Confidence:** high.
