@@ -37,11 +37,11 @@ CI legs not run (credential + billing, D-956/D-224) → **PG17-unproven**, state
 | D-1187 | item6 lane decision ids reallocated to D-1230…D-1279 |
 | D-1188 | Human asked for this visual briefing + short readable Telegram texts (2026-12-01) |
 
-## Waiting on the human (non-blocking)
+## Waiting on the human (asked ONLY if it becomes blocking — D-1190)
 
 - [ ] softwareCompanyName · OCES3 certificate (S-2) · S5-*/U15 advisor bundle
 - [ ] CI billing fix · git credential refresh (unblocks push + CI, reverses D-956 cheaply)
 
 ## How to reach the team
 
-Telegram supervisor channel only (next ~20 h window from 2026-11-30 23:40Z). §1 stops go there as one-message §4 blocks; everything else is decided by the team and logged above.
+Telegram supervisor channel (window from 2026-11-30 23:40Z). **You only get a message when a true §1 stop blocks work — one question, reply YES/NO/letter (D-1190).** Status lives here and in DECISIONS.md/RUN.md; nothing else is sent.
