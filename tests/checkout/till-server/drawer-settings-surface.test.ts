@@ -54,7 +54,7 @@ describe('U-D8b · AC-Z.54 surface scan (source of truth, not a re-read of tests
     expect(boot).toContain('standardFloatMinor: null');
     expect(boot.replace('standardFloatMinor: null', '')).not.toContain('standardFloatMinor');
     // U-D11 (7-A = A): day-end routes exist, a correction route still does not (D-107)
-    for (const f of ['apps/till/server/routes.ts', 'apps/till/server/routes/day-end.ts']) {
+    for (const f of ['apps/till/server/routes.ts', 'apps/till/server/routes/day-end.ts', 'apps/till/server/routes/z-download.ts']) {
       const routes = readFileSync(`${ROOT}${f}`, 'utf8');
       expect(routes, f).not.toMatch(/\/api\/(correction|void|refund|discount)/);
       expect(routes, f).not.toContain('requireDrawerSession');

@@ -25,6 +25,8 @@ const PLAN_ROUTES = [
   // U-D11 (7-A = A, D-1128): the day-end route set, frozen by PLAN §U-D11
   'POST /api/drawer/open', 'POST /api/drawer/count', 'POST /api/drawer/close',
   'POST /api/reports/x', 'POST /api/reports/z', 'GET /api/drawer', 'GET /api/reports/:eventId',
+  // U-D13 (inside 7-A = A): the manager download, path named at assignment (SPEC §6.9)
+  'GET /api/reports/summary',
 ];
 const POSTS = ['/api/order/lines', `/api/order/lines/${randomUUID()}/update`, `/api/order/lines/${randomUUID()}/remove`,
   '/api/order/clear', '/api/order/finalise', '/api/order/next'];

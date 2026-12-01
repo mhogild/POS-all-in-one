@@ -21,6 +21,18 @@ import type { FinaliseDto, OrderDto, SessionDto, SignInResponseDto, StaffTilesDt
 import { toOrderDto, toTenderRequest, toViewDto } from '../shared/dto';
 import type { SignInOutcome, TillAuth } from './auth';
 import { dayEndRoutes, type DayEndInput } from './routes/day-end';
+import { zDownloadRoute } from './routes/z-download';
+
+/**
+ * U-D13: a handler's non-JSON answer (the manager download's CSV). `server.ts` sends it with its own
+ * content type and headers, the security headers still applied on top.
+ */
+export class RawReply extends Error {
+  constructor(readonly status: number, readonly contentType: string, readonly body: string, readonly headers: Readonly<Record<string, string>> = {}) {
+    super('RawReply');
+    this.name = 'RawReply';
+  }
+}
 
 /** A request the API refuses before the service sees it. `server.ts` maps it to a Danish ApiErrorDto. */
 export class RequestError extends Error {
@@ -37,6 +49,7 @@ interface BaseInput {
   /** U-D11: the drawer + report services and the till's own register, wired at boot (D-699's shared `serial` inside both). */
   readonly dayEnd: DayEndInput;
   readonly params: Readonly<Record<string, string>>;
+  readonly query: URLSearchParams; // U-D13: only the download route reads it; session routes refuse a query string outright
   readonly body: unknown; // the parsed JSON of a POST; undefined for a GET
 }
 export type PublicInput = BaseInput;
@@ -174,6 +187,9 @@ export const ROUTES: readonly Route[] = Object.freeze([
     method: 'POST', path: '/api/order/next', auth: 'bearer',
     handler: async ({ checkout, operator, body }): Promise<OrderDto> => (empty(body), toOrderDto(await checkout.next(operator))),
   },
+  // U-D13 (7-A = A included the manager download): the bookkeeper-summary download, managers only. BEFORE the
+  // parameterised /api/reports/:eventId, so the literal 'summary' segment is not captured as an event id.
+  zDownloadRoute(),
   // U-D11 (7-A = A, D-1128): the day-end routes live in their own module (disjoint from lane item6's correction route).
   ...dayEndRoutes(),
   {
