@@ -2,12 +2,13 @@
  * The till's API routes — item 4, U-K5b. ⛔ S-1 surface: sale writes over HTTP (D-421 under S-1-A).
  *
  * The table below is the WHOLE API: PLAN §3 U-K5b's list plus the four session routes of U-A7b (PLAN-AUTH-UNITS
- * §4.2; tests assert it, entry for entry) plus, since U-A4b (D-1128), the ONE reviewed correction route
- * `POST /api/corrections` from `./routes/correction` — loopback-only, combined request with the manager PIN, no
- * approval token (PLAN-U-A4B). Still no void, refund-by-other-means or discount route (D-107 as narrowed:
- * `sale.void` and `sale.discount` stay unexposed; U-A7d's own preconditions stand). No route creates, changes or
- * deactivates an employee, clears a lock, sets a PIN or reaches a bootstrap core (D-499, D-737). Adding a route
- * here is a review event; adding another post-sale route is an S-1 stop.
+ * §4.2; tests assert it, entry for entry) plus the day-end routes of U-D11 (7-A = A, D-1128; `routes/day-end.ts`) and,
+ * since U-A4b (D-1128), the ONE reviewed correction route `POST /api/corrections` from `./routes/correction` —
+ * loopback-only, combined request with the manager PIN, no approval token (PLAN-U-A4B). Still no void,
+ * refund-by-other-means or discount route (D-107 as narrowed: `sale.void` and `sale.discount` stay unexposed;
+ * U-A7d's own preconditions stand). No route creates, changes or deactivates an employee, clears a lock, sets a PIN
+ * or reaches a bootstrap core (D-499, D-737). Adding a route here is a review event; adding another post-sale route
+ * is an S-1 stop.
  *
  * AUTH. A route is `auth: 'none'` (tiles, sign-in) or `auth: 'bearer'`. `server.ts` resolves the bearer token BEFORE the
  * content type, the idempotency key or the body (SA-5 (1)) and hands a bearer route the live `OperatorContext`; a
@@ -24,6 +25,7 @@ import type { FinaliseDto, OrderDto, SessionDto, SignInResponseDto, StaffTilesDt
 import { toOrderDto, toTenderRequest, toViewDto } from '../shared/dto';
 import type { SignInOutcome, TillAuth } from './auth';
 import { CORRECTION_ROUTES } from './routes/correction';
+import { dayEndRoutes, type DayEndInput } from './routes/day-end';
 
 /** A request the API refuses before the service sees it. `server.ts` maps it to a Danish ApiErrorDto. */
 export class RequestError extends Error {
@@ -32,13 +34,15 @@ export class RequestError extends Error {
     this.name = 'RequestError';
   }
 }
-const bad = (): RequestError => new RequestError(400, 'BAD_REQUEST');
+export const bad = (): RequestError => new RequestError(400, 'BAD_REQUEST');
 
 interface BaseInput {
   readonly checkout: CheckoutService;
   /** U-A4b: the correction service (PLAN-U-A4B); only `routes/correction.ts` uses it. */
   readonly correction: CorrectionService;
   readonly auth: TillAuth;
+  /** U-D11: the drawer + report services and the till's own register, wired at boot (D-699's shared `serial` inside both). */
+  readonly dayEnd: DayEndInput;
   readonly params: Readonly<Record<string, string>>;
   readonly body: unknown; // the parsed JSON of a POST; undefined for a GET
 }
@@ -63,7 +67,7 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TEXT_MAX = 64;
 const OPTIONS_MAX = 64;
 
-function object(body: unknown, allowed: readonly string[]): Record<string, unknown> {
+export function object(body: unknown, allowed: readonly string[]): Record<string, unknown> {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) throw bad();
   const o = body as Record<string, unknown>;
   if (Object.keys(o).some((k) => !allowed.includes(k))) throw bad();
@@ -95,10 +99,10 @@ export function parseLineChange(body: unknown): LineChange {
   if (Object.keys(change).length === 0) throw bad(); // D-422 (2): an empty change never reaches the service
   return change;
 }
-function empty(body: unknown): void {
+export function empty(body: unknown): void {
   object(body, []);
 }
-function id(params: Readonly<Record<string, string>>, name: string): string {
+export function id(params: Readonly<Record<string, string>>, name: string): string {
   const v = params[name];
   if (v === undefined || !ID.test(v)) throw new RequestError(404, 'NOT_FOUND');
   return v.toLowerCase(); // ids are stored and compared as lower-case uuid text
@@ -177,6 +181,8 @@ export const ROUTES: readonly Route[] = Object.freeze([
     method: 'POST', path: '/api/order/next', auth: 'bearer',
     handler: async ({ checkout, operator, body }): Promise<OrderDto> => (empty(body), toOrderDto(await checkout.next(operator))),
   },
+  // U-D11 (7-A = A, D-1128): the day-end routes live in their own module (disjoint from lane item6's correction route).
+  ...dayEndRoutes(),
   {
     method: 'GET', path: '/api/receipts/:transactionId', auth: 'bearer',
     handler: async ({ checkout, params }): Promise<{ transactionId: string; receiptText: string }> => {

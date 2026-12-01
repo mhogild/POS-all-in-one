@@ -6,6 +6,11 @@
  * lowered to 15 s (the lowest the registry allows; U-A7c AC 3). It refuses unless `NODE_ENV` is exactly `test`, and no
  * production entry imports it. Same loopback bind, guard, headers and in-memory data as `main.ts`; nothing else differs.
  */
+// Import order matters (tsx quirk, hit 2026-12-01 on the U-D11 head): `routes/day-end.ts` must be
+// transformed via `routes.ts`'s import chain. Loaded directly through `server.ts` first, tsx's
+// keepNames transform emits `__name(...)` calls without the helper and the boot dies with
+// "__name is not a function". Loading `./routes` first puts a good transform in tsx's cache.
+import './routes';
 import { startTill, LISTEN_HOST } from './server';
 import type { DevStaffKey } from './dev-staff';
 

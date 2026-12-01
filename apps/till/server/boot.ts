@@ -32,6 +32,9 @@ import { finalisationSignerFor } from '../../../src/checkout/signer';
 import { createPGliteDriver } from '../../../src/db/pglite';
 import type { DbDriver } from '../../../src/db/port';
 import { createCounterAllocator } from '../../../src/numbering/counter-allocator';
+import { createReportService } from '../../../src/day-end/report-service';
+import { createDrawerService, type DrawerService } from '../../../src/drawer/service';
+import type { ReportService } from '../../../src/reports/day-end';
 import type { SerialRunner } from '../../../src/drawer/types';
 import { InMemoryPrivateKeyProvider } from '../../../src/signing/key-store';
 import {
@@ -72,6 +75,9 @@ export interface TillInstance {
   readonly staff: readonly DevStaffRow[];
   /** D-699: ONE runner shared by the checkout, drawer and report services (U-D11 wires the latter two to it). */
   readonly serial: SerialRunner;
+  /** U-D11: the day-end services, on the shared runner, the till's own register (D-749). */
+  readonly drawer: DrawerService;
+  readonly reports: ReportService;
   close(): Promise<void>;
 }
 
@@ -121,8 +127,8 @@ export async function bootTill(opts: TillBootOptions): Promise<TillInstance> {
     const privateKeys = new InMemoryPrivateKeyProvider().set(ctx.companyId, ctx.cashRegisterId, TILL_KEY_VERSION, key.privateKeyPem);
 
     // D-699: one runner shared with the drawer and report services at boot, so a drawer close cannot commit
-    // between the checkout gate's read and `finaliseSale` (D-901's race). U-D8b: the option stays OFF here —
-    // no env var, argv flag or CLI turns it on (AC-Z.54).
+    // between the checkout gate's read and `finaliseSale` (D-901's race). U-D12 (D-670/D-711): the drawer gate
+    // is ON here — the literal `true`, still no env var, argv flag or CLI turns it on or off (AC-Z.54).
     let sharedChain: Promise<unknown> = Promise.resolve();
     const serial: SerialRunner = (fn) => {
       const run = sharedChain.then(fn);
@@ -136,13 +142,24 @@ export async function bootTill(opts: TillBootOptions): Promise<TillInstance> {
       clock,
       payments: { cash: cashPort(), 'card-manual': manualCardPort() },
       sessions,
-      requireDrawerSession: false,
+      requireDrawerSession: true,
       serial,
     }, ctx);
     // U-A4b (D-1128): the correction service shares the same finalise deps, clock, sessions, pepper and serial
     // runner, so a correction cannot interleave a finalise on this till (D-699).
     const correction = createCorrectionService({ db, finalise, clock, sessions, pepper, serial }, ctx);
     const auth = createTillAuth({ db, sessions, pepper, companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId });
+
+    // U-D11: the drawer and report services on the SAME runner as the checkout (D-699/D-901), the till's own register.
+    // The standard float is NOT configured here (null, D-658); AC-Z.54: no route, env var or CLI sets either host option —
+    // only U-D12 may flip the checkout's drawer gate, and only in its own integration (D-670/D-711).
+    const drawer = createDrawerService({
+      companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId, db, sessions, locationId: ctx.locationId,
+      clock, standardFloatMinor: null, serial,
+    });
+    const reports = createReportService({
+      companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId, db, sessions, locationId: ctx.locationId, clock, serial,
+    });
 
     // PLAN §4.2 / D-502: idle sessions end lazily; this writes their `staff.signed_out` (reason `idle`) within one period.
     // One sweep at a time. A failure is logged by class name ONLY (never a message, which could carry an id).
@@ -156,7 +173,7 @@ export async function bootTill(opts: TillBootOptions): Promise<TillInstance> {
     }, opts.sweepMs ?? SESSION_SWEEP_MS);
     sweepTimer.unref();
     return {
-      checkout, correction, auth, db, ctx, sessions, staff, serial,
+      checkout, correction, auth, db, ctx, sessions, staff, serial, drawer, reports,
       close: async () => {
         clearInterval(sweepTimer);
         await inFlight;

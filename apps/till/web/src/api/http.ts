@@ -4,7 +4,11 @@
 // answers the retry from its cache and never journals a second sale.line_added (U-K3a review nit 6).
 // A rejected promise always carries an ApiErrorDto: the server's own { code, messageDa }, or a generic
 // Danish one. Nothing here can name an employee, a card number, or a post-sale action (D-107).
-import type { ApiErrorDto, FinaliseDto, OrderDto, TenderDto, TillApi, TillViewDto } from '../../../shared/api';
+import type {
+  ApiErrorDto, DrawerCloseRequestDto, DrawerCloseResponseDto, DrawerCountRequestDto, DrawerCountResponseDto,
+  DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto, FinaliseDto, OrderDto, ReportGeneratedResponseDto,
+  StoredReportDto, TenderDto, TillApi, TillViewDto,
+} from '../../../shared/api';
 import { COPY } from '../copy';
 import { bearerHeaders, signedOutByServer } from './session';
 
@@ -53,5 +57,14 @@ export function createHttpTillApi(fetchImpl: typeof fetch = (...a) => fetch(...a
     clear: () => post<OrderDto>('/api/order/clear'),
     finalise: (tender: TenderDto) => post<FinaliseDto>('/api/order/finalise', tender),
     next: () => post<OrderDto>('/api/order/next'),
+    // U-D12 (PLAN §U-D12): the day-end routes of U-D11 — same send() pattern, bearer attached per attempt,
+    // one Idempotency-Key per POST (re-sent unchanged on a retry after a lost response).
+    drawerState: () => get<DrawerStateDto>('/api/drawer'),
+    openDrawer: (req: DrawerOpenRequestDto) => post<DrawerOpenResponseDto>('/api/drawer/open', req),
+    submitCount: (req: DrawerCountRequestDto) => post<DrawerCountResponseDto>('/api/drawer/count', req),
+    confirmClose: (req: DrawerCloseRequestDto) => post<DrawerCloseResponseDto>('/api/drawer/close', req),
+    generateX: () => post<ReportGeneratedResponseDto>('/api/reports/x', {}),
+    generateZ: () => post<ReportGeneratedResponseDto>('/api/reports/z', {}),
+    report: (eventId: string) => get<StoredReportDto>(`/api/reports/${encodeURIComponent(eventId)}`),
   };
 }

@@ -22,6 +22,9 @@ const PLAN_ROUTES = [
   'POST /api/order/lines', 'POST /api/order/lines/:id/update', 'POST /api/order/lines/:id/remove',
   'POST /api/order/clear', 'POST /api/order/finalise', 'POST /api/order/next',
   'GET /api/receipts/:transactionId',
+  // U-D11 (7-A = A, D-1128): the day-end route set, frozen by PLAN §U-D11
+  'POST /api/drawer/open', 'POST /api/drawer/count', 'POST /api/drawer/close',
+  'POST /api/reports/x', 'POST /api/reports/z', 'GET /api/drawer', 'GET /api/reports/:eventId',
   'POST /api/corrections',   // U-A4b (D-1128): the one reviewed correction route (PLAN-U-A4B)
 ];
 const POSTS = ['/api/order/lines', `/api/order/lines/${randomUUID()}/update`, `/api/order/lines/${randomUUID()}/remove`,
@@ -36,6 +39,20 @@ let t: TestTill;
 beforeAll(async () => { t = await startTestTill(); });
 afterAll(async () => { await t.close(); });
 afterEach(() => { vi.restoreAllMocks(); });
+
+/**
+ * U-D12: the checkout drawer gate is ON in boot.ts (D-670/D-711), so a test that finalises CASH with no
+ * drawer open must open one first — in-process, through the till's own drawer service (U-D11), with the
+ * operator the DEFAULT bearer token already resolves to (a new sign-in would end that session).
+ */
+async function openDrawerFor(tt: TestTill, floatMinor = 100_000n): Promise<void> {
+  const header = bearerOf(tt.port).authorization;
+  const token = header?.startsWith('Bearer ') ? header.slice('Bearer '.length) : undefined;
+  if (token === undefined) throw new Error('test: no default bearer token');
+  const operator = tt.till.auth.resolve(token);
+  if (operator === undefined) throw new Error('test: the default token did not resolve');
+  await tt.till.drawer.openDrawer(operator, { floatMinor });
+}
 
 describe('S-1-A: bind, guard, headers', () => {
   it('binds 127.0.0.1 and nothing else: the literal, the bound address, and no answer on any other interface', async () => {
@@ -168,6 +185,7 @@ describe('the API', () => {
   });
 
   it('a double POST of finalise gives one nr; the receipt route serves the stored receipt; next starts a new order', async () => {
+    await openDrawerFor(t); // U-D12: the drawer gate is on — cash finalise needs an open session
     await post(t.port, '/api/order/lines', await simpleLine(t.port));
     const [a, b] = await Promise.all([post(t.port, '/api/order/finalise', { method: 'cash' }), post(t.port, '/api/order/finalise', { method: 'cash' })]);
     const sa = (a.json as { order: { sale: { nr: string; transactionId: string; receiptText: string } } }).order.sale;
@@ -249,6 +267,7 @@ describe('D-436 (3): a non-CheckoutError leaves as a generic DTO, with nothing l
     const own2 = await startTestTill();
     try {
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      await openDrawerFor(own2); // U-D12: the drawer gate is on — cash finalise needs an open session
       await post(own2.port, '/api/order/lines', await simpleLine(own2.port));
       await own2.till.db.query("UPDATE signing_key SET valid_to = valid_from + interval '1 millisecond'");
       const r = await post(own2.port, '/api/order/finalise', { method: 'cash' });

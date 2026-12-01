@@ -43,6 +43,7 @@ import type { ApiErrorDto } from '../shared/api';
 import { bearerToken } from './auth';
 import { bootTill, type TillBootOptions, type TillInstance } from './boot';
 import { SECURITY_HEADERS } from './headers';
+import { DayEndRefusal } from './routes/day-end';
 import { matchRoutes, RequestError, ROUTES, SessionRefusal } from './routes';
 import { loadSite, type StaticSite } from './static';
 
@@ -92,6 +93,8 @@ const fail = (status: number, code: string, headers?: Record<string, string>, ex
 /** D-436 (3): the one place an error leaves the process. Only a CheckoutError's own code and Danish text get out. */
 export function toErrorReply(error: unknown): Reply {
   if (error instanceof RequestError) return fail(error.status, error.code);
+  // U-D11: a day-end refusal carries its own wire code and SPEC §5.1 Danish text (routes/day-end.ts mapped it); nothing else leaves.
+  if (error instanceof DayEndRefusal) return { status: error.status, body: { code: error.code, messageDa: error.messageDa } satisfies ApiErrorDto };
   if (error instanceof SessionRefusal) {
     // 429 also carries `Retry-After` in whole seconds (the body has the exact ms). Nothing else leaves: no employee, no count.
     const retry = error.status === 429 && typeof error.extra['retryAfterMs'] === 'number' ? { 'Retry-After': String(Math.ceil(error.extra['retryAfterMs'] / 1000)) } : undefined;
@@ -217,7 +220,11 @@ async function handle(till: TillInstance, site: StaticSite, cache: IdempotencyCa
   // A session route reads nothing from the URL, so a query string on one (e.g. one naming a register) is refused outright.
   if (hit.route.session === true && raw.includes('?')) return reply(req, res, fail(400, 'BAD_REQUEST'));
   const run = (body: unknown): Promise<Reply> => {
-    const base = { checkout: till.checkout, correction: till.correction, auth: till.auth, params: hit.params, body };
+    const base = {
+      checkout: till.checkout, correction: till.correction, auth: till.auth, params: hit.params, body,
+      // U-D11: the drawer/report services + the till's own register (D-699's shared runner is inside both services).
+      dayEnd: { drawer: till.drawer, reports: till.reports, db: till.db, companyId: till.ctx.companyId, cashRegisterId: till.ctx.cashRegisterId },
+    };
     const result = hit.route.auth === 'bearer'
       ? hit.route.handler({ ...base, operator: operator!, token: token! })
       : hit.route.handler(base);

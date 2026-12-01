@@ -101,6 +101,17 @@ export interface TillApi {
   clear(): Promise<OrderDto>;
   finalise(tender: TenderDto): Promise<FinaliseDto>;
   next(): Promise<OrderDto>;
+  // U-D12 (PLAN §U-D12): the day-end calls — drawer state/open/count/close, X, Z and a stored report read.
+  // The DTOs are the U-D11 block appended at the end of this file. The till never sends an employee id,
+  // an expected figure, a period bound or a register: the server derives all of them (AC-Z.50). No DTO here
+  // carries either machine-only host option (AC-Z.54 type half); `drawerState()` answers `{ open }` only.
+  drawerState(): Promise<DrawerStateDto>;
+  openDrawer(req: DrawerOpenRequestDto): Promise<DrawerOpenResponseDto>;
+  submitCount(req: DrawerCountRequestDto): Promise<DrawerCountResponseDto>;
+  confirmClose(req: DrawerCloseRequestDto): Promise<DrawerCloseResponseDto>;
+  generateX(): Promise<ReportGeneratedResponseDto>;
+  generateZ(): Promise<ReportGeneratedResponseDto>;
+  report(eventId: string): Promise<StoredReportDto>;
 }   // a rejected promise carries ApiErrorDto
 
 // ── U-A7b: till sessions (PLAN-AUTH-UNITS §4.2, SA-2, SA-5; AUTH-DESIGN §3). Frozen. ─────────────────────────
@@ -118,3 +129,20 @@ export interface SignInResponseDto extends SessionDto { token: string }
 export interface EmployeeLockedDto extends ApiErrorDto { lockedUntil: string }
 /** 429 `REGISTER_THROTTLED`: `retryAfterMs` is an integer in [1, 2000]; the `Retry-After` header is the same in whole seconds. */
 export interface RegisterThrottledDto extends ApiErrorDto { retryAfterMs: number }
+
+// ── Item 7, U-D11: day-end wire DTOs (7-A = A, D-1128; PLAN §U-D11 frozen route set). ─────────────────────
+// The server derives the employee, register, expected figure and period from its own state, never from the
+// request (AC-Z.50); every body below is parsed STRICTLY — an extra key (employeeId, expectedMinor, throughNr,
+// cashRegisterId, grant, …) is a 400 before any service call. Amounts are canonical base-10 minor-unit strings.
+export interface DrawerStateDto { open: boolean }   // AC-Z.54 / D-755: the ONLY key this route returns
+export interface DenominationCountDto { denominationMinor: number; count: number }
+export interface DrawerOpenRequestDto { floatMinor: string; denominations?: DenominationCountDto[] }
+export interface DrawerOpenResponseDto { eventId: string }
+export interface DrawerCountRequestDto { countedMinor: string; denominations?: DenominationCountDto[] }
+/** The ONLY pre-confirm response that carries figures (7-A condition 3, D-769/P-12): after the count, with its variance. */
+export interface DrawerCountResponseDto { expectedMinor: string; varianceMinor: string; attempt: number }
+export interface DrawerCloseRequestDto { reasonCode?: string }   // 7-B = GA: no `grant` key exists (D-877)
+export interface DrawerCloseResponseDto { eventId: string; expectedMinor: string; countedMinor: string; varianceMinor: string; reasonCode: string | null }
+export interface ReportGeneratedResponseDto { eventId: string }
+/** A stored X/Z event of THIS register, read back (7-A condition 3 allows stored reports' figures). */
+export interface StoredReportDto { eventId: string; eventType: string; payload: unknown }

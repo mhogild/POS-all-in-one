@@ -2,7 +2,7 @@
  * Item 7, U-D8b: the `apps/` half of AC-Z.31/AC-Z.54 (D-699, D-901, D-931; PLAN §U-D8b).
  *  - AC-Z.54 type half: no request/response DTO in `apps/till/shared/` and no route handler names
  *    `requireDrawerSession` or `standardFloat`; the only place the option appears in `apps/till` is boot.ts's
- *    literal `requireDrawerSession: false` (no env var, argv flag or CLI — D-421 unchanged, no new route).
+ *    literal `requireDrawerSession: true` (flipped on by U-D12, D-670/D-711; no env var, argv flag or CLI — D-421 unchanged, no new route).
  *  - `ApiErrorDto.code` is the `CheckoutErrorCode` union, so it carries `DRAWER_NOT_OPEN`; server.ts maps it 409.
  *  - D-699: a confirm-close and a cash finalise issued together through ONE shared runner never interleave —
  *    the finalise either sees the open session or is refused `DRAWER_NOT_OPEN`; never a state inconsistency.
@@ -46,15 +46,24 @@ describe('U-D8b · AC-Z.54 surface scan (source of truth, not a re-read of tests
       expect(text, f).not.toContain('requireDrawerSession');
       expect(text, f).not.toContain('standardFloat');
     }
-    // boot.ts is the ONLY apps/till file that names the option, and only as the literal `false`
+    // boot.ts is the ONLY apps/till file that names the option, and only as the literal `true`
+    // (U-D12 flipped it on, D-670/D-711; still no env var, argv flag or CLI — AC-Z.54)
     const boot = readFileSync(`${ROOT}apps/till/server/boot.ts`, 'utf8');
-    expect(boot).toContain('requireDrawerSession: false');
-    expect(boot.replace('requireDrawerSession: false', '')).not.toContain('requireDrawerSession');   // every occurrence is the literal `false`
-    expect(boot).not.toContain('standardFloatMinor:');   // the host option stays out of the till boot (AC-Z.54)
-    // no drawer/report route (D-421, D-107); the ONE reviewed correction route is allowed (U-A4b, D-1128)
+    expect(boot).toContain('requireDrawerSession: true');
+    expect(boot.replace('requireDrawerSession: true', '')).not.toContain('requireDrawerSession');   // every occurrence is the literal `true`
+    // U-D11 passes the host option as the literal `null` (not configured, D-658); no other value may appear (AC-Z.54)
+    expect(boot).toContain('standardFloatMinor: null');
+    expect(boot.replace('standardFloatMinor: null', '')).not.toContain('standardFloatMinor');
+    // U-D11 (7-A = A): day-end routes exist; U-A4b's ONE reviewed correction route is allowed (D-1128); no void/refund/discount (D-107)
     const routes = readFileSync(`${ROOT}apps/till/server/routes.ts`, 'utf8');
-    expect(routes).not.toMatch(/\/api\/(drawer|reports)/);
+    expect(routes).toMatch(/\/api\/drawer/);
     expect(routes.match(/\/api\/corrections/g)).toHaveLength(1);
+    for (const f of ['apps/till/server/routes.ts', 'apps/till/server/routes/day-end.ts']) {
+      const text = readFileSync(`${ROOT}${f}`, 'utf8');
+      expect(text, f).not.toMatch(/\/api\/(void|refund|discount)/);
+      expect(text, f).not.toContain('requireDrawerSession');
+      expect(text, f).not.toContain('standardFloat');
+    }
   });
 
   it("ApiErrorDto.code carries DRAWER_NOT_OPEN: 'DRAWER_NOT_OPEN' is a CheckoutErrorCode (row 65) and a legal code value", () => {
