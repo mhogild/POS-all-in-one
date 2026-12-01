@@ -141,7 +141,7 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - [ ] PG17: re-run all item-4 units (and `0011` grants/role-separation) when billing is fixed (D-224). Human's: money, S-3.
 - [x] ~~B-K5b: re-run the 5 failing e2e cases (Tilføj overflow, 40-col receipt fit x2, double-tap focus x2)~~ — **done at row 67 (2026-11-30): full till Playwright suite 24/24 green on headless Chromium 153, local-only PG17-unproven (D-1063, E2E-REPORT)**; the double-tap focus case was a test defect (D-953), the overflow a real CSS defect fixed in `styles.css` (D-952).
 - [x] ~~AC-11 O8 (qty 3, modifiers across 3 categories)~~ — **done at row 67: O8 case added and green at both viewports (D-1063)**.
-- [ ] Heavy core test files (`finalise`, `finalise-ingress`, `finalise-signing-key`, `correction`, `offline/replay-interleaved`) leak PGlite memory (D-435); find the unclosed instance, then run the full suite one directory at a time.
+- [x] ~~Heavy core test files (`finalise`, `finalise-ingress`, `finalise-signing-key`, `correction`, `offline/replay-interleaved`) leak PGlite memory (D-435); find the unclosed instance, then run the full suite one directory at a time.~~ — **done at row 71 (2026-12-01): P3 root-caused to `tests/support/db-handles.ts` holding every PGlite WASM instance until `afterAll`; per-test `afterEach` closing now (D-1118); full suite per directory peaks <= 1.81 GB, failures all pre-existing on `main` (see B-backlog-failures)**.
 - [ ] `apps/till/web` vitest in CI: `npm ci --prefix apps/till/web && npm test --prefix apps/till/web` (shared workflow: driver's call).
 
 **Code nits** (all low, none blocking)
