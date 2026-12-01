@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { compareNr, nrRangeSql, NR_DESC } from '../../src/journal/repository';
+import { compareNr, nrRangeSql, NR_DESC } from '../../src/numbering/nr-order';
 import { closeAll, LEG, migratedDb } from '../core/finalise-fixture';
 
 afterEach(closeAll);

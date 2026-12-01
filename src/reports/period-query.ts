@@ -44,7 +44,7 @@ const assertNr = (value: unknown, field: string): string => {
 };
 
 /**
- * The `nr` predicate, byte-identical to `nrRangeSql` in `src/journal/repository.ts` (U-D2) and to the S-R1 spike's.
+ * The `nr` predicate, byte-identical to `nrRangeSql` in `src/numbering/nr-order.ts` (U-D2) and to the S-R1 spike's.
  * Written out here because `src/reports` may not import `../journal/repository` (the boundary test, D-776);
  * `tests/reports/period-nr-range.test.ts` asserts this string equals `nrRangeSql('t.nr', …)` for every bound shape.
  */

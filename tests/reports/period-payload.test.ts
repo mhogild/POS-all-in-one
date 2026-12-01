@@ -13,7 +13,7 @@ import { asEventId, asPaymentType, asTransId, type MinorUnits } from '../../src/
 import { listOpenOrders } from '../../src/drawer/open-orders-interim';
 import { createDrawerService } from '../../src/drawer/service';
 import type { OpenOrdersView } from '../../src/drawer/types';
-import { NR_DESC } from '../../src/journal/repository';
+import { NR_DESC } from '../../src/numbering/nr-order';
 import { appendZReport } from '../../src/journal/day-end-events';
 import { ZReportError } from '../../src/reports/errors';
 import { computeZReportCore } from '../../src/reports/z-report';

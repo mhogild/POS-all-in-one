@@ -12,7 +12,7 @@ import { asPaymentType, type MinorUnits } from '../../src/contract/types';
 import type { Db } from '../../src/db/port';
 import type { FinaliseSaleInput } from '../../src/core/finalise';
 import { PAYMENT_TYPE } from '../../src/checkout/payment';
-import { nrRangeSql } from '../../src/journal/repository';
+import { nrRangeSql } from '../../src/numbering/nr-order';
 import { computeZReportCore, ZReportError } from '../../src/reports';
 import {
   KNOWN_PAYMENT_TYPES, nrRangePredicate, quantityMicroToText, queryPeriodFigures, type PeriodFigures, type PeriodScope,

@@ -12,7 +12,7 @@ import type { Db } from '../db/port';
 import { PAYMENT_TYPE } from '../checkout/payment';
 import { uuidv7 } from '../checkout/ids';
 import { appendDrawerClosed, appendDrawerOpened } from '../journal/day-end-events';
-import { NR_DESC } from '../journal/repository';
+import { NR_DESC } from '../numbering/nr-order';
 import { lockCompanyCounter } from '../numbering/counter-allocator';
 import { attributionFrom, type OperatorContext } from '../staff/session';
 import { parseCashAmount, parseDenominations } from './cash-amount';
