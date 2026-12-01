@@ -53,8 +53,17 @@ on long runs.
   - `lane/item6-ut2` @ `b778b22` (stacked on ut1) — **U-T2 READY**: real projection in `src/checkout/open-orders.ts`
     (S-T1 prototype promoted), interim `open-orders-interim.ts` delegates with a v1-fallback (removed with U-T3a),
     `latestStartedOrderId` keeps item-7 semantics; gates 34+91 tests green, lint/tsc clean, all item-7 consumers green.
-  - **Next:** U-T6 (KR queries) ∥ U-T3a (v2 writer + journalled line edits, needs U-A7a on main — it is), then
-    U-T3b/U-T4a/U-T4b/U-T5, then U-T9 → U-T8c, and U-T8b after U-T4b. U-T6/U-T7 next per the driver's list.
+  - `lane/item6-ut6` @ `63ec977` (stacked on ut2) — **U-T6 READY**: the KR instrument under `src/reports/kr/`
+    (`re-ring-signature.ts` AC-23, `removals.ts` AC-24, both `QUERY_VERSION`'d, read-only). Fixtures A/B/C
+    assert R1 2 of 2 (day 2), R1 0/R2 1 (5-min re-ring), 0/0 (clear+unrelated); removals assert all nine
+    AC-24 columns + D-716 amount pair + foreign flag (latest `staff.signed_in`) + approving manager via
+    `authority.approved.forEventId`. Gates: 8/8 KR + 51 regression green, lint/tsc clean.
+  - **U-T7 (S-T3 perf measurement)**: NOT run — it is measure-only, env-flagged, runs alone on a quiet machine
+    (D-435), and its DoR wants U-T2+U-T6 on `main`. `tests/checkout/perf-open-orders.test.ts` remains to be
+    written with U-T7; recorded as pending, not skipped silently.
+  - **Next after the driver integrates the ut0→ut1→ut2→ut6 chain:** U-T3a (v2 writer + journalled line edits;
+    U-A7a is on main), then U-T3b/U-T4a/U-T4b/U-T5, then U-T9 → U-T8c (route+dialog; needs U-A7c too), and
+    U-T8b (exit) after U-T4b. U-T8c/U-T8b remain blocked on those lane-internal units, not on the human.
 - **U-T8c / U-T8b** — still NOT buildable: U-T8c needs U-A7c + U-T9 + U-T8a on `main` (U-T8a is on via row 76;
   U-A7c/U-T9 are not), U-T8b needs U-T4b. Both follow the foundation. Not a human blocker (6-A=A/6-B=A, D-1128).
 
