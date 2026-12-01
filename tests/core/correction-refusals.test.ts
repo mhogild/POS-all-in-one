@@ -676,7 +676,11 @@ describe('D-105 — the advertised refusals and the tests agree', () => {
   it('every-refusal-the-contract-advertises-has-a-test', async () => {
     const contract = await readFile(new URL('../../docs/CONTRACT.md', import.meta.url), 'utf8');
     const start = contract.indexOf('### 7.14');
-    const end = contract.indexOf('\n## ', start);
+    // Bound at the next SUBSECTION, not the next chapter: §7.15–§7.17 live under the same `## 7` and
+    // their payload tables carry all-lowercase first cells (U-D5b's `denominations`), which the scan
+    // regex below cannot tell apart from a refusal code. Scanning past §7.14 failed this test with
+    // `denominations` "advertised" (D-1123).
+    const end = contract.indexOf('\n### ', start);
     const section = contract.slice(start, end === -1 ? undefined : end);
 
     // §7.14's two refusal tables are the source of truth: every `| \`code\` |` cell in them.
