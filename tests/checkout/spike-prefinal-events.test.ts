@@ -12,9 +12,10 @@
  * The payloads are written here as literals in the frozen PLAN §3 shapes, independent of
  * `src/checkout/events.ts`, so this test pins the shape the export and replay have accepted.
  *
- * Operator: `journal_event.employee_id` is set here. The till writes NULL until lane staff's parameter
- * lands (TillContext.employeeId), and the export reports an operator-less event as the pre-existing
- * gap F-7 (mapping S5-3); the last test pins that, so the hand-off is visible rather than assumed.
+ * Operator: `journal_event.employee_id` is set here. The till writes `TillContext.employeeId`
+ * (CONTRACT §7.15 as corrected by the D-662 erratum), and the export reports an operator-less event
+ * as the pre-existing gap F-7 (mapping S5-3; NULL is still admitted); the last test pins that, so a
+ * NULL hand-off is visible rather than assumed.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -201,7 +202,7 @@ describe(`S-K1 · pre-finalisation events through replay and the SAF-T read path
     expect(eventsIn(exported)).toHaveLength(eventsIn(baseline).length + 3);
   });
 
-  it('hand-off: with employee_id NULL (the till until lane staff lands) each event is gap F-7, nothing else', async () => {
+  it('hand-off: with employee_id NULL (still admitted, gap F-7) each event is gap F-7, nothing else', async () => {
     const fresh = await migratedDb();
     await finaliseSale(fresh, deps(), aSale());
     await appendPrefinal(fresh, null);
