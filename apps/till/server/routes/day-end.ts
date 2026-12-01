@@ -5,6 +5,7 @@
  *   POST /api/drawer/open   { floatMinor, denominations? }
  *   POST /api/drawer/count  { countedMinor, denominations? }  → the ONLY pre-confirm response with figures (cond. 3)
  *   POST /api/drawer/close  { reasonCode? }                   → 7-B = GA: no `grant` key exists (D-877)
+ *   POST /api/drawer/recover { reasonCode }   (U-D14, YES D-1128: managers only, only from drawer-state-inconsistent)
  *   POST /api/reports/x     {}   ·   POST /api/reports/z  {}
  *   GET  /api/drawer        → { open } ONLY (cond. 4 / AC-Z.54 / D-755)
  *   GET  /api/reports/:eventId → a stored X/Z of THIS register
@@ -58,6 +59,7 @@ const upper = (kebab: string): string => kebab.replace(/-/g, '_').toUpperCase();
 
 const DRAWER_STATUS: Readonly<Partial<Record<DrawerErrorCode, number>>> = {
   'invalid-input': 400, 'not-a-cash-amount': 400, 'invalid-denomination': 400, 'denomination-sum-mismatch': 400,
+  'not-a-manager': 403,   // U-D14: the recovery is manager-only; the route checks the role first, this is the backstop
   // state refusals are 409, like the checkout's own state codes
 };
 const REPORT_STATUS: Readonly<Partial<Record<DayEndReportErrorCode, number>>> = { 'invalid-input': 400 };
@@ -142,6 +144,20 @@ export function dayEndRoutes(): Route[] {
           eventId: r.eventId, expectedMinor: r.payload.expectedMinor, countedMinor: r.payload.countedMinor,
           varianceMinor: r.payload.varianceMinor, reasonCode: r.payload.reasonCode,
         };
+      },
+    },
+    {
+      // U-D14 (YES, D-1128; D-1132): the recovery route. Managers only — the role on the RESOLVED OperatorContext is
+      // checked BEFORE any query (T7-11 pattern); the service refuses `not-inconsistent` unless the register is wedged,
+      // so the route is reachable only from `drawer-state-inconsistent`.
+      method: 'POST', path: '/api/drawer/recover', auth: 'bearer',
+      handler: async ({ dayEnd, operator, body }): Promise<{ eventId: string; reasonCode: string }> => {
+        if (operator.role !== 'manager') throw new DayEndRefusal(403, 'FORBIDDEN', 'Adgang nægtet.');
+        const o = object(body, ['reasonCode']); // required, closed list — an extra key (e.g. a grant) is a 400 above
+        const reason = o['reasonCode'];
+        if (typeof reason !== 'string') throw bad();
+        const r = await call(dayEnd.drawer.recoverState(operator, { reasonCode: reason as VarianceReasonCode }));
+        return { eventId: r.eventId, reasonCode: r.payload.reasonCode };
       },
     },
     {

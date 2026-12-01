@@ -17,4 +17,6 @@ export const DRAWER_ERROR_DA: Readonly<Record<DrawerErrorCode, string>> = {
   'reason-required': 'Vælg en årsag til differencen.',                                  // err.reasonRequired
   'reason-not-applicable': 'Der er ingen difference, så der skal ikke vælges en årsag.', // err.reasonNotApplicable (P-10)
   'drawer-state-inconsistent': 'Kassens tilstand kan ikke læses. Kontakt support.',     // err.drawerState (P-10)
+  'not-inconsistent': 'Kassens tilstand er ikke låst. Ingen gendannelse nødvendig.',     // U-D14 err.notInconsistent (proposed, PM owns)
+  'not-a-manager': 'Kun en leder kan gendanne kassen.',                                // U-D14 (proposed, PM owns)
 };

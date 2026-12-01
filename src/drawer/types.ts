@@ -16,7 +16,7 @@ export type SignedMinorText = string;    // canonical base-10, optional leading 
 // module. Re-exported so existing `../drawer/types` importers keep working.
 export type { NrText };
 
-export const DRAWER_EVENT_TYPES = ['drawer.opened', 'drawer.closed'] as const;
+export const DRAWER_EVENT_TYPES = ['drawer.opened', 'drawer.closed', 'drawer.state_corrected'] as const; // U-D14 adds the corrective event (1.34.0, migration 0013)
 export type DrawerEventType = (typeof DRAWER_EVENT_TYPES)[number];
 export const DAY_END_PAYLOAD_SCHEMA_VERSION = 1;
 export const VARIANCE_REASON_CODES = ['COUNT_ERROR', 'CHANGE_GIVEN', 'TENDER_MISKEYED', 'PETTY_CASH', 'OTHER', 'UNKNOWN'] as const;
@@ -49,6 +49,13 @@ export interface CountAttemptV1 {
   readonly varianceMinor: SignedMinorText;
   readonly throughNr: NrText | null;          // the snapshot the expected figure was computed at (D-657)
   readonly submittedBy: string;               // employee_id of the submitting operator (D-750, P-11)
+}
+
+/** U-D14 (1.34.0 at merge, migration `0013`): the manager-attributed corrective event. Append-only evidence that the pre-correction journal is waived; declares intent, never figures. */
+export interface DrawerStateCorrectedV1 {
+  readonly schemaVersion: 1;
+  readonly cashRegisterId: string;
+  readonly reasonCode: VarianceReasonCode;   // closed list, required — no free text (D-626 pattern)
 }
 
 export interface DrawerClosedV1 {
@@ -90,7 +97,9 @@ export type SerialRunner = <T>(fn: () => Promise<T>) => Promise<T>;
 export type DrawerErrorCode =
   | 'invalid-input' | 'drawer-already-open' | 'drawer-not-open' | 'not-a-cash-amount'
   | 'invalid-denomination' | 'denomination-sum-mismatch' | 'count-required' | 'count-attempts-exhausted' | 'count-stale'
-  | 'reason-required' | 'reason-not-applicable' | 'drawer-state-inconsistent';
+  | 'reason-required' | 'reason-not-applicable' | 'drawer-state-inconsistent'
+  | 'not-inconsistent'   // U-D14: recoverState on a readable state is refused, never guessed
+  | 'not-a-manager';     // U-D14: recoverState asserts the operator's role in the service too (the route checks first)
 
 export interface DrawerDeps {
   /** The till's OWN register (boot context), never the operator's (D-749). */
@@ -127,6 +136,14 @@ export interface DrawerService {
   /** Input object is strict; 7-B = B/C adds a `grant` key here (GB seam, SPEC §6.7). */
   confirmClose(operator: OperatorContext, input: { reasonCode?: VarianceReasonCode }):
     Promise<{ eventId: string; payload: DrawerClosedV1 }>;
+  /**
+   * U-D14 (D-1128 YES, D-1132): the ONLY recovery from `drawer-state-inconsistent`. Managers only (asserted here
+   * and at the route); refused `not-inconsistent` when the state currently reads — reachable only from the wedged
+   * state. Appends ONE `drawer.state_corrected` event attributed to the operator; never updates or deletes anything
+   * (append-only, D-852). After it, `state` reads again and the next open continues above `maxSessionSeq`.
+   */
+  recoverState(operator: OperatorContext, input: { reasonCode: VarianceReasonCode }):
+    Promise<{ eventId: string; payload: DrawerStateCorrectedV1 }>;
 }
 
 /** Read-only, for the checkout gate (U-D8). Derived from the journal; no table (AC-Z.22). */

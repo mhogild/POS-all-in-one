@@ -350,17 +350,20 @@ describe('AC 10, 13 · the route table, and what GET /api/staff/tiles shows and 
   it('the route table is exactly the frozen list plus U-A4b’s one correction route (exact allow-list, D-1128), and names nothing else an employee, lock, PIN or correction could hide behind', () => {
     expect([...ROUTE_TABLE].sort()).toEqual([
       'GET /', 'GET /api/drawer', 'GET /api/order', 'GET /api/receipts/:transactionId', 'GET /api/reports/:eventId',
+      'GET /api/reports/summary',   // U-D13 (7-A = A, D-1128)
       'GET /api/session', 'GET /api/staff/tiles', 'GET /api/view', 'GET /assets/*',
       'POST /api/corrections',   // U-A4b (D-1128, PLAN-U-A4B): the single allowed correction route (sorted position)
-      'GET /api/drawer', 'GET /api/reports/:eventId', 'GET /api/reports/summary',   // U-D11/U-D13 (7-A = A, D-1128)
-      'POST /api/drawer/close', 'POST /api/drawer/count', 'POST /api/drawer/open',
+      'POST /api/drawer/close', 'POST /api/drawer/count', 'POST /api/drawer/open',   // U-D11 (7-A = A, D-1128)
+      'POST /api/drawer/recover',   // U-D14 (YES, D-1128): manager-only recovery route (exempted below like U_A4B_ROUTE)
       'POST /api/order/clear', 'POST /api/order/finalise', 'POST /api/order/lines', 'POST /api/order/lines/:id/remove', 'POST /api/order/lines/:id/update',
       'POST /api/order/next', 'POST /api/reports/x', 'POST /api/reports/z', 'POST /api/session/sign-in', 'POST /api/session/sign-out',
     ]);
     // D-107 as narrowed: exactly this one entry is exempt; every other entry still matches nothing.
     const U_A4B_ROUTE = 'POST /api/corrections';
+    const U_D14_ROUTE = 'POST /api/drawer/recover';   // U-D14 YES (D-1128): the approved recovery route; the 'recover' denylist token is exempted for exactly this one
     expect(ROUTE_TABLE.filter((r) => r === U_A4B_ROUTE)).toEqual([U_A4B_ROUTE]);
-    for (const r of ROUTE_TABLE) if (r !== U_A4B_ROUTE) expect(r).not.toMatch(/correct|void|refund|discount|lock|pin|employee|bootstrap|recover|role|manage|grant|authori|annul|retur|rabat/i);
+    expect(ROUTE_TABLE.filter((r) => r === U_D14_ROUTE)).toEqual([U_D14_ROUTE]);
+    for (const r of ROUTE_TABLE) if (r !== U_A4B_ROUTE && r !== U_D14_ROUTE) expect(r).not.toMatch(/correct|void|refund|discount|lock|pin|employee|bootstrap|recover|role|manage|grant|authori|annul|retur|rabat/i);
   });
 
   it('no employee-creation, lock-clear, PIN-set or role route answers, whatever the method', async () => {

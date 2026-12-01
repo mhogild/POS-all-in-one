@@ -1,6 +1,11 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.33.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.34.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Changed in 1.34.0** (item 7, build unit U-D14, lane dayend2; S-1 asked and answered YES, D-1128; designed D-1132;
+numbered 1.34.0 at merge because row 76 took 1.33.0, R-2):
+migration **`0013`** admits a seventeenth event type **`drawer.state_corrected`** (§4, §7.17) — the manager-attributed
+corrective drawer event, the ONLY recovery from `drawer-state-inconsistent`, append-only. `DerivedDrawerState` gains
+`maxSessionSeq`; `DrawerService` gains `recoverState`; `DrawerErrorCode` gains `not-inconsistent` and `not-a-manager`.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -689,6 +694,15 @@ services — closing the D-699/D-901 close-vs-finalise race at boot. HTTP mappin
 `DRAWER_NOT_OPEN` → **409** with the error's own Danish text (`Åbn kassen før kontant betaling.`) carried in the reply body;
 no new route (D-421/D-107). Internal only — no §-table changes.
 
+**Changed in 1.34.0** (item 7, build unit U-D14, lane dayend2; S-1 YES D-1128; design D-1132; numbered 1.34.0 at merge, R-2). **Migration `0013`**
+(CHECK-only, seventeenth event type). `drawer.state_corrected` (§7.17): the manager-attributed corrective event, the ONLY
+recovery from `drawer-state-inconsistent` — append-only, unsigned like the other drawer events (D-818), no `transId`.
+`deriveDrawerState` waives every inconsistency among drawer events before the latest correction and applies the existing
+strict rules to the post-correction sub-journal only; `DerivedDrawerState` gains `maxSessionSeq` (max over ALL opens) and
+`openDrawer` continues above it. `DrawerService` gains `recoverState(operator, { reasonCode })` — managers only
+(`not-a-manager`), refused `not-inconsistent` unless the state currently throws; `DrawerErrorCode` gains both codes.
+Exposed only via the reviewed route `POST /api/drawer/recover` (apps/till/server, bearer + manager role before any query).
+
 **Changed in 1.33.0** (U-A4b, lane item6, D-1128 U-A4b = YES; numbered at integration)
 block on the then-current `main`). **No migration.** The till server gains exactly ONE
 post-sale route, `POST /api/corrections` (bearer; D-421's envelope unchanged: `127.0.0.1` literal, `guard()`
@@ -736,6 +750,7 @@ waits for its own DoR (U-A7c + U-T9 + U-T8a on `main`).
 `db/migrations/0010_employee_credential_and_auth_events.sql` (`employee_credential`; fourteen event types; 1.17.0) ·
 `db/migrations/0011_transaction_line_art_group_ppu.sql` (`art_group_id`, `ppu` on the line, 1.19.0) ·
 `db/migrations/0012_drawer_event_types.sql` (event-type CHECK widened to sixteen, drawer types; 1.27.0) ·
+`db/migrations/0013_drawer_state_corrected_event_type.sql` (event-type CHECK widened to seventeen, the corrective drawer event; 1.34.0) ·
 `db/provision.ts` · `src/db/port.ts` · `src/db/role-check.ts`.
 
 > **What this document is.** The frozen agreement that units U-1 through U-6 build against, in
@@ -998,18 +1013,18 @@ got its answer.
 
 ---
 
-## 4. The sixteen event types
+## 4. The seventeen event types
 
 `sale.started` · `sale.line_added` · **`sale.discontinued`** · `sale.finalised` ·
 `correction.recorded` · `void.recorded` · `report.x_generated` (J-20) · `report.z_generated`
 (J-19, logged **before** the counter reset) · `system.clock_adjusted` (J-22) ·
 `training.registration` (J-17) · since 1.17.0 (`0010`, item 5 AUTH-DESIGN §5): `staff.signed_in` ·
 `staff.signed_out` · `authority.approved` · `staff.account_changed` · since 1.27.0 (`0012`, item 7 U-D1): `drawer.opened` ·
-`drawer.closed`.
+`drawer.closed` · since 1.34.0 (`0013`, item 7 U-D14): **`drawer.state_corrected`** (manager-attributed recovery, D-1128/D-1132).
 
 `sale.discontinued` is the row `RESEARCH.md` §6 names as most likely to be missed (J-01 + J-05): an
 abandoned sale is itself a recordable event. The list is a `CHECK` constraint on `journal_event` and
-a `const` in `src/contract/types.ts`; adding a type is a migration, on purpose (ten until 1.17.0, fourteen until 1.27.0).
+a `const` in `src/contract/types.ts`; adding a type is a migration, on purpose (ten until 1.17.0, fourteen until 1.27.0, sixteen until 1.34.0).
 
 ### 4.1 `predefinedBasicID` and `eventType` are two different SAF-T fields
 
@@ -2083,10 +2098,11 @@ duplicate event id (nothing new written).
 |---|---|---|---|---|---|
 | `drawer.opened` | yes | `DrawerOpenedV1` | `isDrawerOpenedV1` | `drawer.opened` | NULL (lane saft, U-D1s) |
 | `drawer.closed` | yes | `DrawerClosedV1` | `isDrawerClosedV1` | `drawer.closed` | NULL (lane saft, U-D1s) |
+| `drawer.state_corrected` | 1.34.0 (`0013`) | `DrawerStateCorrectedV1` | `isDrawerStateCorrectedV1` | `drawer.state_corrected` | NULL (lane saft; 13999 pointer like the other drawer events) |
 | `report.x_generated` | no (since `0001`) | `XReportV1` | `isXReportV1` | `report.x_generated` | unchanged |
 | `report.z_generated` | no (since `0001`) | `ZReportV1` | `isZReportV1` | `report.z_generated` | unchanged |
 
-None is in `TRANSACTION_BEARING_EVENT_TYPES` or `SAFT_PREDEFINED_BASIC_ID`. §4 lists sixteen since 1.27.0.
+None is in `TRANSACTION_BEARING_EVENT_TYPES` or `SAFT_PREDEFINED_BASIC_ID`. §4 lists seventeen since 1.34.0.
 
 **`drawer.opened` v1**
 
@@ -2122,6 +2138,21 @@ None is in `TRANSACTION_BEARING_EVENT_TYPES` or `SAFT_PREDEFINED_BASIC_ID`. §4 
 `CountAttemptV1` = `{ countedMinor, denominations | null, expectedMinor, varianceMinor, throughNr | null, submittedBy }`
 (`submittedBy` = the `employee_id` of the submitting operator, D-750, P-11). `varianceMinor` always equals counted -
 expected, in each attempt and in the close. Since 1.30.0 `expectedMinor` in each attempt is signed text (D-879).
+
+**`drawer.state_corrected` v1** (since 1.34.0, `0013`; U-D14 — the human's YES, D-1128; design D-1132):
+
+| Key | Type | Meaning |
+|---|---|---|
+| `schemaVersion` | `1` | |
+| `cashRegisterId` | text | the till's own register (D-749); must equal the row's |
+| `reasonCode` | closed list, **required** | `COUNT_ERROR`, `CHANGE_GIVEN`, `TENDER_MISKEYED`, `PETTY_CASH`, `OTHER`, `UNKNOWN` — a recovery always names why; no free text (D-626 pattern) |
+
+Semantics: the latest `drawer.state_corrected` event C waives every inconsistency among drawer events with `event_id` < C
+(duplicate/malformed `sessionSeq`, unpaired opens, an invalid open payload); the existing strict rules apply to the
+post-C sub-journal only, and a post-C contradiction is still `drawer-state-inconsistent`. Right after a recovery the state
+is `{ open: false, latest: null, maxSessionSeq }`. The event is append-only evidence — no existing row is ever updated or
+deleted (D-852) — and carries no figures. Written only by `DrawerService.recoverState`, which asserts `operator.role ===
+'manager'` and refuses `not-inconsistent` when the state currently reads.
 
 **`report.x_generated` / `report.z_generated` v1** (event types already admitted): the keys of `ReportPayloadCommonV1` in
 `src/reports/period-types.ts`, plus `zNumber` (Z, equal to `periodZNumber`) or `xNumber` and `drawerSessionId` (X; the

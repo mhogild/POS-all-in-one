@@ -11,7 +11,7 @@ import {
 } from '../reports/strict-payload';
 import {
   DKK_DENOMINATIONS_MINOR, VARIANCE_REASON_CODES,
-  type CashLegRef, type CountAttemptV1, type DenominationCount, type DrawerClosedV1, type DrawerOpenedV1,
+  type CashLegRef, type CountAttemptV1, type DenominationCount, type DrawerClosedV1, type DrawerOpenedV1, type DrawerStateCorrectedV1,
 } from './types';
 
 const DENOM_KEYS = ['denominationMinor', 'count'] as const;
@@ -129,7 +129,22 @@ export function drawerClosedV1Problem(v: unknown): Reason {
   return null;
 }
 
+const CORRECTED_KEYS = ['schemaVersion', 'cashRegisterId', 'reasonCode'] as const;
+
+/** U-D14: `drawer.state_corrected` v1 — intent only: the register, and a closed-list reason. No figures, no free text. */
+export function drawerStateCorrectedV1Problem(v: unknown): Reason {
+  const { r, bad } = exactRecord(v, 'drawer.state_corrected', CORRECTED_KEYS);
+  if (r === undefined) return bad ?? 'drawer.state_corrected is malformed';
+  return firstProblem(
+    r['schemaVersion'] === 1 ? null : 'schemaVersion must be 1',
+    nonEmptyText(r['cashRegisterId'], 'cashRegisterId'),
+    (VARIANCE_REASON_CODES as readonly unknown[]).includes(r['reasonCode']) ? null : 'reasonCode must be a closed-list code',
+  );
+}
+
 export const isDrawerOpenedV1 = (v: unknown): v is DrawerOpenedV1 => drawerOpenedV1Problem(v) === null;
 export const isDrawerClosedV1 = (v: unknown): v is DrawerClosedV1 => drawerClosedV1Problem(v) === null;
 export const assertDrawerOpenedV1 = (v: unknown): DrawerOpenedV1 => assertNoProblem<DrawerOpenedV1>(v, drawerOpenedV1Problem(v), 'drawer.opened v1');
 export const assertDrawerClosedV1 = (v: unknown): DrawerClosedV1 => assertNoProblem<DrawerClosedV1>(v, drawerClosedV1Problem(v), 'drawer.closed v1');
+export const isDrawerStateCorrectedV1 = (v: unknown): v is DrawerStateCorrectedV1 => drawerStateCorrectedV1Problem(v) === null;
+export const assertDrawerStateCorrectedV1 = (v: unknown): DrawerStateCorrectedV1 => assertNoProblem<DrawerStateCorrectedV1>(v, drawerStateCorrectedV1Problem(v), 'drawer.state_corrected v1');

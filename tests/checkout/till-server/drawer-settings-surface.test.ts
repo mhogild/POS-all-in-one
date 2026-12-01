@@ -50,21 +50,21 @@ describe('U-D8b · AC-Z.54 surface scan (source of truth, not a re-read of tests
     // (U-D12 flipped it on, D-670/D-711; still no env var, argv flag or CLI — AC-Z.54)
     const boot = readFileSync(`${ROOT}apps/till/server/boot.ts`, 'utf8');
     expect(boot).toContain('requireDrawerSession: true');
-    expect(boot.replace('requireDrawerSession: true', '')).not.toContain('requireDrawerSession');   // every occurrence is the literal `true`
+    expect(boot.replace('requireDrawerSession: true', '')).not.toContain('requireDrawerSession');   // every occurrence is the literal `true` (AC-Z.31 live since row 77)
     // U-D11 passes the host option as the literal `null` (not configured, D-658); no other value may appear (AC-Z.54)
     expect(boot).toContain('standardFloatMinor: null');
     expect(boot.replace('standardFloatMinor: null', '')).not.toContain('standardFloatMinor');
-    // U-A4b (D-1128) owns the ONE correction route; U-D11 (7-A = A) owns the day-end routes in their own module
+    // U-A4b (D-1128) owns the ONE correction route; U-D11/U-D13/U-D14 (7-A = A, U-D14 YES, D-1128) own the day-end/download/recover routes
     const routes = readFileSync(`${ROOT}apps/till/server/routes.ts`, 'utf8');
     expect(routes.match(/\/api\/corrections/g)).toHaveLength(1);
     expect(routes).not.toMatch(/\/api\/(void|refund|discount)/);
-    for (const f of ['apps/till/server/routes/day-end.ts']) {
+    for (const f of ['apps/till/server/routes/day-end.ts', 'apps/till/server/routes/z-download.ts']) {
       const r = readFileSync(`${ROOT}${f}`, 'utf8');
       expect(r, f).not.toMatch(/\/api\/(correction|void|refund|discount)/);
       expect(r, f).not.toContain('requireDrawerSession');
       expect(r, f).not.toContain('standardFloat');
-      expect(r, f).toMatch(/\/api\/drawer/);
     }
+    expect(readFileSync(`${ROOT}apps/till/server/routes/day-end.ts`, 'utf8')).toMatch(/\/api\/drawer/);
   });
 
   it("ApiErrorDto.code carries DRAWER_NOT_OPEN: 'DRAWER_NOT_OPEN' is a CheckoutErrorCode (row 65) and a legal code value", () => {

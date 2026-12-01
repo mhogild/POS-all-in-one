@@ -11,7 +11,7 @@ import { asEventId } from '../contract/types';
 import type { Db } from '../db/port';
 import { PAYMENT_TYPE } from '../checkout/payment';
 import { uuidv7 } from '../checkout/ids';
-import { appendDrawerClosed, appendDrawerOpened } from '../journal/day-end-events';
+import { appendDrawerClosed, appendDrawerOpened, appendDrawerStateCorrected } from '../journal/day-end-events';
 import { NR_DESC } from '../numbering/nr-order';
 import { lockCompanyCounter } from '../numbering/counter-allocator';
 import { attributionFrom, type OperatorContext } from '../staff/session';
@@ -19,11 +19,11 @@ import { parseCashAmount, parseDenominations } from './cash-amount';
 import { DrawerError } from './errors';
 import { computeExpectedCash } from './expected-cash';
 import { listOpenOrders } from './open-orders-interim';
-import { assertDrawerClosedV1, assertDrawerOpenedV1, cashLegsProblem, isDrawerClosedV1 } from './payload-checks';
+import { assertDrawerClosedV1, assertDrawerOpenedV1, assertDrawerStateCorrectedV1, cashLegsProblem, isDrawerClosedV1 } from './payload-checks';
 import { deriveDrawerState, type DrawerSessionRow } from './state';
 import {
   MAX_COUNT_ATTEMPTS, VARIANCE_REASON_CODES,
-  type CashLegRef, type CountAttemptV1, type DrawerClosedV1, type DrawerDeps, type DrawerOpenedV1, type DrawerService, type DrawerStateView,
+  type CashLegRef, type CountAttemptV1, type DrawerClosedV1, type DrawerDeps, type DrawerOpenedV1, type DrawerService, type DrawerStateCorrectedV1, type DrawerStateView,
   type MinorText, type NrText, type RegisterQuery, type VarianceReasonCode,
 } from './types';
 
@@ -34,6 +34,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const OPEN_INPUT_KEYS = ['floatMinor', 'denominations'];
 const COUNT_INPUT_KEYS = ['countedMinor', 'denominations'];
 const CLOSE_INPUT_KEYS = ['reasonCode'];     // 7-B = B/C would add `grant` here (GB seam, SPEC §6.7); unanswered, so nothing wider (D-877)
+const RECOVER_INPUT_KEYS = ['reasonCode'];   // U-D14: required, closed list — a recovery always names why
 
 function strictInput(input: unknown, keys: readonly string[], shape: string): Record<string, unknown> {
   if (typeof input !== 'object' || input === null || Array.isArray(input) || Object.keys(input).some((k) => !keys.includes(k))) {
@@ -149,7 +150,7 @@ export function createDrawerService(deps: DrawerDeps): DrawerService {
         const payload: DrawerOpenedV1 = assertDrawerOpenedV1({
           schemaVersion: 1,
           sessionId: newId(),
-          sessionSeq: (derived.latest?.opened.sessionSeq ?? 0) + 1,
+          sessionSeq: derived.maxSessionSeq + 1,   // U-D14: continues above every waived pre-correction seq (D-1132); equals latest+1 in consistent states
           periodZNumber: Number(BigInt(zRow?.last ?? '0') + 1n),    // first period (no Z yet): 1
           cashRegisterId: own.cashRegisterId,
           floatMinor: floatMinor.toString(),
@@ -254,6 +255,46 @@ export function createDrawerService(deps: DrawerDeps): DrawerService {
           employeeId, occurredAt: deps.clock(),
         }, payload);
         attemptsOf.delete(sessionId);
+        return { eventId, payload };
+      }));
+    },
+
+    /**
+     * U-D14 (D-1128 YES, D-1132): the ONLY recovery from `drawer-state-inconsistent` — reachable only from the wedged
+     * state (`not-inconsistent` otherwise), managers only (asserted here; the route checks the role first). Appends ONE
+     * `drawer.state_corrected` event attributed to the operator inside serial + the counter lock; never updates or deletes
+     * anything (append-only, D-852). After it, `deriveDrawerState` waives the pre-correction journal and `state` reads again.
+     */
+    async recoverState(operator, input) {
+      const { employeeId } = attributionFrom(deps.sessions, operator, own);
+      if (operator.role !== 'manager') throw new DrawerError('not-a-manager', 'recoverState needs role manager');
+      const i = strictInput(input, RECOVER_INPUT_KEYS, '{ reasonCode }');
+      const reasonCode = i['reasonCode'];
+      if (typeof reasonCode !== 'string' || !(VARIANCE_REASON_CODES as readonly unknown[]).includes(reasonCode)) {
+        throw new DrawerError('invalid-input', 'reasonCode is required and from the closed list');
+      }
+
+      return serial(() => deps.db.transaction(async (tx) => {
+        await lockCompanyCounter(tx, own.companyId);
+        let wedged = false;
+        try {
+          await deriveDrawerState(tx, own);
+        } catch (error) {
+          if (error instanceof DrawerError && error.code === 'drawer-state-inconsistent') wedged = true;
+          else throw error;
+        }
+        if (!wedged) throw new DrawerError('not-inconsistent', `register ${own.cashRegisterId} reads fine; no recovery needed`);
+
+        const payload: DrawerStateCorrectedV1 = assertDrawerStateCorrectedV1({
+          schemaVersion: 1,
+          cashRegisterId: own.cashRegisterId,
+          reasonCode: reasonCode as VarianceReasonCode,
+        });
+        const eventId = newId();
+        await appendDrawerStateCorrected(tx, {
+          eventId: asEventId(eventId), companyId: own.companyId, locationId: deps.locationId, cashRegisterId: own.cashRegisterId,
+          employeeId, occurredAt: deps.clock(),
+        }, payload);
         return { eventId, payload };
       }));
     },

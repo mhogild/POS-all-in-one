@@ -254,3 +254,86 @@ describe('U-D11 · idempotency and the inconsistent state', () => {
     expect(await journalRows(t.till)).toBe(before); // reads and refusals journal nothing
   });
 });
+
+describe('U-D14 · POST /api/drawer/recover (YES, D-1128; design D-1132)', () => {
+  /** Plants a duplicate sessionSeq (owner write outside the app; PGlite test only) — inserted now, so before any recovery. */
+  const plantWedge = async (): Promise<void> => {
+    await t.till.db.transaction((tx) => appendDrawerOpened(tx, {
+      eventId: asEventId(randomUUID()), companyId: t.till.ctx.companyId, locationId: t.till.ctx.locationId,
+      cashRegisterId: t.till.ctx.cashRegisterId, employeeId: staffId(t.till, 'staff-1'), occurredAt: new Date(),
+    }, {
+      schemaVersion: 1, sessionId: randomUUID(), sessionSeq: 1, periodZNumber: 1,
+      cashRegisterId: t.till.ctx.cashRegisterId, floatMinor: '0', denominations: null,
+      openedAfterNr: null, carriedInCashLegs: [], standardFloatMinor: null, floatDeviationMinor: null,
+    }));
+  };
+  const asManager = async (): Promise<void> => {
+    const { token } = await signInAs(t.port, t.till, 'manager');
+    useToken(t.port, token);
+  };
+
+  it('401 without a bearer; 403 for a staff token (role checked before any query); 400 on a wrong body', async () => {
+    expect((await post(t.port, '/api/drawer/recover', { reasonCode: 'OTHER' }, { authorization: undefined })).status).toBe(401);
+    // staff-1 is the default token
+    const res = await post(t.port, '/api/drawer/recover', { reasonCode: 'OTHER' });
+    expect(res.status).toBe(403);
+    expect(res.json).toEqual({ code: 'FORBIDDEN', messageDa: 'Adgang nægtet.' });
+    await asManager();
+    expect((await post(t.port, '/api/drawer/recover', {})).status).toBe(400);          // reasonCode required
+    expect((await post(t.port, '/api/drawer/recover', { reasonCode: 'FREE TEXT' })).status).toBe(400);
+    expect((await post(t.port, '/api/drawer/recover', { reasonCode: 'OTHER', grant: {} })).status).toBe(400); // strict body
+    expect(await events(t.till, 'drawer.state_corrected')).toBe(0);
+  });
+
+  it('recover on a readable register: 409 NOT_INCONSISTENT, nothing appended', async () => {
+    await asManager();
+    const before = await journalRows(t.till);
+    const res = await post(t.port, '/api/drawer/recover', { reasonCode: 'OTHER' });
+    expect(res.status).toBe(409);
+    expect(res.json).toEqual({ code: 'NOT_INCONSISTENT', messageDa: 'Kassens tilstand er ikke låst. Ingen gendannelse nødvendig.' });
+    expect(await journalRows(t.till)).toBe(before);
+  });
+
+  it('the full recovery over HTTP: wedge → support message → manager recover → state reads → next open continues above the waived seq', async () => {
+    await openDrawer(); // sessionSeq 1 through the app
+    await plantWedge(); // duplicate sessionSeq 1, inserted after → the register is wedged
+    expect((await get(t.port, '/api/drawer')).json).toEqual({ code: 'DRAWER_STATE_INCONSISTENT', messageDa: SUPPORT_DA });
+    expect((await get(t.port, '/api/drawer')).status).toBe(409);
+    await asManager(); // the manager's sign-in journals staff.signed_in/out — measure AFTER it
+    const before = await journalRows(t.till);
+    const res = await post(t.port, '/api/drawer/recover', { reasonCode: 'UNKNOWN' });
+    expect(res.status).toBe(200);
+    expect(res.json).toMatchObject({ reasonCode: 'UNKNOWN' });
+    expect(await journalRows(t.till)).toBe(before + 1); // append-only: exactly the corrective event
+    const row = await t.till.db.query<{ employee_id: string; payload: { reasonCode: string; cashRegisterId: string } }>(
+      `SELECT employee_id, payload FROM journal_event WHERE event_type = 'drawer.state_corrected'`);
+    expect(row).toHaveLength(1);
+    expect(row[0]!.employee_id).toBe(staffId(t.till, 'manager'));
+    expect(row[0]!.payload).toMatchObject({ reasonCode: 'UNKNOWN', cashRegisterId: t.till.ctx.cashRegisterId });
+    // the state reads again, closed
+    expect((await get(t.port, '/api/drawer')).json).toEqual({ open: false });
+    // the next open continues above the waived seq (1), i.e. sessionSeq 2 — no re-wedge
+    const reopen = await post(t.port, '/api/drawer/open', { floatMinor: '50000' });
+    expect(reopen.status).toBe(200);
+    const openRow = await t.till.db.query<{ p: { sessionSeq: number } }>(
+      `SELECT payload AS p FROM journal_event WHERE event_type = 'drawer.opened' ORDER BY (payload->>'sessionSeq')::int DESC LIMIT 1`);
+    expect(openRow[0]!.p.sessionSeq).toBe(2);
+    expect((await get(t.port, '/api/drawer')).json).toEqual({ open: true });
+  });
+
+  it('a replayed recover is idempotent: same answer, one corrective event', async () => {
+    await openDrawer();
+    await plantWedge();
+    await asManager();
+    const key = randomUUID();
+    const mk = () => raw(t.port, {
+      method: 'POST', path: '/api/drawer/recover', body: JSON.stringify({ reasonCode: 'OTHER' }),
+      headers: { ...own(t.port), 'content-type': 'application/json', 'idempotency-key': key, ...bearerOf(t.port) },
+    });
+    const first = await mk();
+    const replay = await mk();
+    expect(first.status).toBe(200);
+    expect(replay.text).toBe(first.text);
+    expect(await events(t.till, 'drawer.state_corrected')).toBe(1);
+  });
+});

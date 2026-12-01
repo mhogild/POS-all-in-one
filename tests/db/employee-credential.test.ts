@@ -286,8 +286,8 @@ describe(`§1.3 — the employee_credential table [${LEG}]`, () => {
 });
 
 describe(`§5 — the four audit event types in journal_event [${LEG}]`, () => {
-  it('EVENT_TYPES is the sixteen (item 7 adds two after these); the design\'s four names sit at 10..13; none is transaction-bearing (replay materialises nothing)', () => {
-    expect(EVENT_TYPES).toHaveLength(16);
+  it('EVENT_TYPES is the seventeen (item 7 adds the drawer events after these); the design\'s four names sit at 10..13; none is transaction-bearing (replay materialises nothing)', () => {
+    expect(EVENT_TYPES).toHaveLength(17);
     expect(EVENT_TYPES.slice(10, 14)).toEqual([...AUTH_EVENT_TYPES]);
     for (const type of AUTH_EVENT_TYPES) {
       expect(TRANSACTION_BEARING_EVENT_TYPES).not.toContain(type);
