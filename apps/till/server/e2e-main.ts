@@ -6,6 +6,7 @@
  * lowered to 15 s (the lowest the registry allows; U-A7c AC 3). It refuses unless `NODE_ENV` is exactly `test`, and no
  * production entry imports it. Same loopback bind, guard, headers and in-memory data as `main.ts`; nothing else differs.
  */
+import './routes'; // FIRST: tsx keepNames workaround (route modules before server.ts evaluates them)
 import { startTill, LISTEN_HOST } from './server';
 import type { DevStaffKey } from './dev-staff';
 
