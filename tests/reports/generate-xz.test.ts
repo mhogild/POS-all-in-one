@@ -13,7 +13,7 @@ import { listOpenOrders } from '../../src/drawer/open-orders-interim';
 import { createDrawerService } from '../../src/drawer/service';
 import { deriveDrawerState } from '../../src/drawer/state';
 import type { OpenOrdersView } from '../../src/drawer/types';
-import { NR_DESC } from '../../src/journal/repository';
+import { NR_DESC } from '../../src/numbering/nr-order';
 import { computePeriodReport, DayEndReportError } from '../../src/reports/day-end';
 import { ZReportError } from '../../src/reports/errors';
 import { isXReportV1, isZReportV1 } from '../../src/reports/period-payload-checks';

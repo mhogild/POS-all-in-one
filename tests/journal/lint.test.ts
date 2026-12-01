@@ -189,8 +189,10 @@ describe("the real tree is clean — the fact a reviewer's read would confirm", 
   it('is clean including the module that DEFINES the patterns — no file is allowlisted', async () => {
     // `append-only.ts` keeps its verb fragments and its table names in separate lists precisely so
     // that it can be scanned like any other file. If someone joins them into a literal, this fails.
+    // The count is pinned, not derived: `day-end-events.ts` joined the directory at U-D1 (row 47),
+    // so a NEW file here must fail this test until someone confirms the lint covers it clean.
     const report = await scanTree(REPO_ROOT, ['src/journal']);
-    expect(report.filesScanned).toBe(2);
+    expect(report.filesScanned).toBe(3);
     expect(report.findings).toEqual([]);
   });
 

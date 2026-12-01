@@ -57,7 +57,7 @@ export interface PeriodAssembly {
 
 const bad = (detail: string): ZReportError => new ZReportError('period-state-inconsistent', detail);
 const SEQ_RE = '^[1-9][0-9]{0,14}$';
-/** Same rule as `NR_DESC` in `src/journal/repository.ts`; `src/reports` may not import it (D-776). Pinned equal by the test. */
+/** Same rule as `NR_DESC` in `src/numbering/nr-order.ts`; `src/reports` may not import it (D-776). Pinned equal by the test. */
 export const NR_DESC_SQL = 'char_length(nr) DESC, nr COLLATE "C" DESC';
 const T_NR_ASC = 'char_length(t.nr) ASC, t.nr COLLATE "C" ASC';
 const T_NR_DESC = 'char_length(t.nr) DESC, t.nr COLLATE "C" DESC';

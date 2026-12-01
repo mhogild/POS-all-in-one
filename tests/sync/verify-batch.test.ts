@@ -65,8 +65,11 @@ describe.skipIf(ON_PG)(`U-O1a — verifySyncBatch [${LEG}]`, () => {
     expect(F['rewind']!.events.map(nrOf)).toEqual([4]);
     expect(F['outOfOrder']!.events.map(nrOf).sort()).toEqual([4, 5, 6]);
     expect(F['belowTip']!.events.map(nrOf)).toEqual([4]);
-    expect(F['aboveOriginal']!.events.map(nrOf)).toEqual([4]);
-    expect(F['belowBatchOriginal']!.events.map(nrOf).sort()).toEqual([5, 8]);
+    // The W3 uploads also carry the grant's `authority.approved` event (U-A4a, D-1123) — a
+    // non-transaction event with no `nr`, hence the NaN filter on the correction fixtures only.
+    const txNrs = (events: readonly JournalEventRow[]): number[] => events.map(nrOf).filter((n) => !Number.isNaN(n));
+    expect(txNrs(F['aboveOriginal']!.events)).toEqual([4]);
+    expect(txNrs(F['belowBatchOriginal']!.events).sort()).toEqual([5, 8]);
   });
 
   it('AC-O1a.1: the honest in-order batch (SP-6: offline 4–9 onto the tip at 3) is accepted, and replay applies it unchanged', async () => {
