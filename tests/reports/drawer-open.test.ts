@@ -377,10 +377,12 @@ describe('state (AC-Z.22, AC-Z.24 shape) and isDrawerSessionOpen', () => {
         [nextId(), ID.company, ID.location, ID.register, ID.anna, T0]);
       await expectRefused();
     });
-    it('ten sessions order numerically (seq 10 is the latest, not 9)', async () => {
+    it('eleven sessions order numerically (the 11th derives its seq from 10, not from the text-max 9)', async () => {
+      // B-U-D4 R-N1: looping to 10 never exercises "10 > 9" — a text-ordered max over '1'…'10' is '9',
+      // which still yields seq 10. The 11th open only gets sessionSeq 11 if the max is numeric.
       const svc = service();
       const anna = await signedIn(ID.anna);
-      for (let i = 1; i <= 10; i += 1) { const r = await svc.openDrawer(anna, { floatMinor: 0n }); expect(r.payload.sessionSeq).toBe(i); await closeSession(r.payload.sessionId, '0'); }
+      for (let i = 1; i <= 11; i += 1) { const r = await svc.openDrawer(anna, { floatMinor: 0n }); expect(r.payload.sessionSeq).toBe(i); await closeSession(r.payload.sessionId, '0'); }
     });
   });
 
