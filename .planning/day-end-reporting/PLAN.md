@@ -741,8 +741,9 @@ the in-process string (`cmp`); a staff token gets 403; no token 401.
 > recovery always names why; `OTHER`/`UNKNOWN` exist). No `sessionId`, no figures: the event declares intent, not amounts.
 >
 > **Semantics (the part that must not be guessed).** Let C be the register's LATEST `drawer.state_corrected` event
-> (by `event_id`; uuidv7 text order is time order). `deriveDrawerState` (`src/drawer/state.ts`) then:
-> (a) **waives every inconsistency among drawer events with `event_id` < C** (malformed/duplicate `sessionSeq`,
+> (by INSERTION order: `recorded_at`, then `event_id` — `recorded_at` defaults to `now()`, so an owner's out-of-app write
+> lands where it was actually written). `deriveDrawerState` (`src/drawer/state.ts`) then:
+> (a) **waives every inconsistency among drawer events inserted BEFORE C** (malformed/duplicate `sessionSeq`,
 > unpaired opens, an invalid latest-open payload) — the pre-C journal is evidence, not state;
 > (b) applies the EXISTING strict rules to the post-C sub-journal only: if post-C events are themselves
 > contradictory, the state is still `drawer-state-inconsistent` (a bug after a recovery is never waived);
