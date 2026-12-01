@@ -3,6 +3,7 @@
 // comes from TillApi. Tender, finalise, the locked state and the receipt are U-K4b.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ApiErrorDto, OperatorDto, OrderDto, TenderDto, TillApi, TillProductDto, TillViewDto } from '../../../shared/api';
+import { DayEnd, type DayEndStart } from '../day-end/DayEnd';
 import { COPY } from '../copy';
 import { Basket } from './Basket';
 import { FinalBlock, FinalHead, Receipt, RecordedBlock } from './Final';
@@ -37,6 +38,12 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
   const [paidWith, setPaidWith] = useState<'cash' | 'card' | null>(null);
   // D-434 (B): recorded in the journal, receipt not available; holds the change from our own tender.
   const [recorded, setRecorded] = useState<{ change: string | null } | null>(null);
+  // U-D12: the day-end screens (Åbn kasse / X-rapport / Luk dagen) replace the main area while open.
+  const [dayEnd, setDayEnd] = useState<DayEndStart | null>(null);
+  // U-D12 (D-854 review F-6): a cash finalise refused DRAWER_NOT_OPEN offers "Åbn kasse" ONLY after a
+  // drawer-state read answered { open: false } without error — never on the code alone (the gate reuses
+  // the code for the inconsistent state, whose messageDa is the support text and gets no offer).
+  const [openOffer, setOpenOffer] = useState<string | null>(null);
   const inFlight = useRef(false); // the synchronous guard; `busy` is its rendered twin
   const opener = useRef<HTMLElement | null>(null);
   const nextRef = useRef<HTMLButtonElement | null>(null);
@@ -133,6 +140,18 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
         setTender(NO_TENDER);
         return null;
       }
+      if (e.code === 'DRAWER_NOT_OPEN') {
+        // F-6 (D-854): render the server's messageDa, and offer "Åbn kasse" only if GET /api/drawer
+        // answers { open: false } without error. A wedged register (drawer-state-inconsistent) gets the
+        // support message alone — no offer, no retry loop.
+        void api.drawerState().then(
+          (st) => {
+            if (!st.open) setOpenOffer(e.messageDa);
+          },
+          () => undefined,
+        );
+        return e.messageDa;
+      }
       return e.code === 'FINALISE_REFUSED' && t.method === 'card-manual' ? COPY.finaliseRefusedCard : e.messageDa;
     });
     if (!r) return;
@@ -211,6 +230,16 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
             <span className="operator-name" data-testid="operator" aria-label={`${COPY.operator}: ${operator.displayName}`}>
               {operator.displayName}
             </span>
+            {/* U-D12: the day-end entry points on the till screen (SPEC 5.1: Åbn kasse / X-rapport / Luk dagen). */}
+            <button type="button" className="btn secondary" data-testid="dayend-open" aria-disabled={dayEnd !== null} onClick={() => setDayEnd('open')}>
+              {COPY.deOpenTitle}
+            </button>
+            <button type="button" className="btn secondary" data-testid="dayend-x" aria-disabled={dayEnd !== null} onClick={() => setDayEnd('x')}>
+              {COPY.deXTitle}
+            </button>
+            <button type="button" className="btn secondary" data-testid="dayend-close" aria-disabled={dayEnd !== null} onClick={() => setDayEnd('close')}>
+              {COPY.deCloseTitle}
+            </button>
             <button type="button" className="btn secondary" data-testid="lock" onClick={onLock}>
               {COPY.lock}
             </button>
@@ -220,6 +249,9 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
           </div>
         ) : null}
       </header>
+      {dayEnd !== null ? (
+        <DayEnd api={api} start={dayEnd} onDone={() => setDayEnd(null)} />
+      ) : (
       <main className="till-main">
         <nav className={`tabs${sheetOpen || locked ? ' locked' : ''}`} aria-label={COPY.categories}>
           {view.categories.map((c, i) => (
@@ -335,6 +367,26 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
           )}
         </Basket>
       </main>
+      )}
+
+      {/* U-D12 (F-6, D-854): the "Åbn kasse" offer after a cash finalise was refused DRAWER_NOT_OPEN and the
+          drawer-state read answered { open: false } — never on the refusal code alone. */}
+      {openOffer !== null && dayEnd === null ? (
+        <div className="dayend-offer" role="alert" data-testid="dayend-offer">
+          <span>{openOffer}</span>
+          <button
+            type="button"
+            className="btn primary"
+            data-testid="offer-open-drawer"
+            onClick={() => {
+              setOpenOffer(null);
+              setDayEnd('open');
+            }}
+          >
+            {COPY.deOpenTitle}
+          </button>
+        </div>
+      ) : null}
 
       {/* Review 5: one persistent live region, so the lock is announced the moment it happens. */}
       <div className="sr-only" role="status" aria-live="polite" data-testid="live">

@@ -78,4 +78,64 @@ export const COPY = {
   switchOperator: 'Skift medarbejder', // (signin) PLAN §4.3
   operator: 'Medarbejder', // (signin) aria-label of the header name
   signingIn: 'Logger ind …', // (signin)
+
+  // U-D12 day-end (SPEC §5.1 is normative; keys follow it). Screen titles, labels and buttons; every
+  // REFUSAL text comes from the server's own `messageDa` (AC-Z.49), never from here — the strings below
+  // are also what the in-browser fake answers with, so the two surfaces cannot drift.
+  deOpenTitle: 'Åbn kasse', // SPEC 5.1 open.title
+  deOpenFloat: 'Byttepenge (startbeløb)', // SPEC 5.1 open.float
+  deOpenSubmit: 'Åbn kasse', // the open screen's submit button
+  deXTitle: 'X-rapport', // SPEC 5.1 x.title
+  deCloseTitle: 'Luk dagen', // SPEC 5.1 close.title
+  deCountTitle: 'Optælling af kassen', // SPEC 5.1 count.title (the blind count: NO expected figure is ever rendered)
+  deCountInput: 'Optalt beløb', // the count screen's single input
+  deCountSubmit: 'Tæl kassen',
+  deCountAgain: 'Tæl igen', // back to the count screen from the variance screen (err.countStale says this)
+  deExpected: 'Forventet', // SPEC 5.1 count.expected — variance screen only, from the count route's response
+  deCounted: 'Optalt', // SPEC 5.1 count.counted
+  deDiff: 'Difference', // SPEC 5.1 count.diff
+  deReasonTitle: 'Årsag til difference', // SPEC 5.1 count.reason
+  deConfirmClose: 'Bekræft lukning', // the close flow's confirm button
+  deZTitle: 'Z-rapport', // SPEC 5.1 z.title
+  deProvisional: 'Foreløbig – afventer rådgivers bekræftelse', // SPEC 5.1 z.provisional, on X and Z while payload.provisional
+  deBack: 'Tilbage', // leave the day-end screen, back to the till
+  deZNumber: (n: number | string) => `Z-nr. ${n}`,
+  deXNumber: (n: number | string) => `X-nr. ${n}`,
+  dePeriod: 'Periode', // report screen: firstNr..lastNr / transDates
+  deTenders: 'Betalingsmidler',
+  deVat: 'Moms',
+  deSellers: 'Sælgere',
+  deTenderName: (paymentType: string) => (paymentType === 'CASH' ? 'Kontant' : paymentType === 'CARD_MANUAL' ? 'Kort' : paymentType),
+  deVatLabel: (rateBasisPoints: string) => `Moms ${Number(rateBasisPoints) / 100}%`,
+  deFloatDeviation: (standard: string, difference: string) => `Byttepenge afviger fra standard (${standard}): ${difference}`, // SPEC 5.1 z.floatDeviation
+  deSeller: (empId: string) => `Sælger ${empId.slice(0, 8)}`,
+  // SPEC 5.1 reason codes (closed list, D-626; no free text exists in payload v1)
+  deReasons: {
+    COUNT_ERROR: 'Fejl i optælling',
+    CHANGE_GIVEN: 'Forkert byttepenge givet',
+    TENDER_MISKEYED: 'Forkert betalingsmiddel slået ind',
+    PETTY_CASH: 'Kontanter taget fra kassen (udlæg)',
+    OTHER: 'Anden årsag',
+    UNKNOWN: 'Ukendt årsag',
+  } as const,
+  // SPEC 5.1 err.* — the refusal texts. The HTTP surface renders the SERVER's messageDa verbatim
+  // (AC-Z.49); the in-browser fake answers with these, so both surfaces show the same Danish.
+  deErr: {
+    openOrder: 'Der er en åben ordre. Afslut eller ryd den før dagsafslutning.',
+    activeOrder: 'Parkér eller afslut den aktive ordre før dagsafslutning.',
+    drawerOpen: 'Kassen er allerede åben.',
+    drawerNotOpen: 'Kassen er ikke åben.',
+    cashNeedsDrawer: 'Åbn kassen før kontant betaling.',
+    countFirst: 'Tæl kassen før Z-rapporten.',
+    reasonRequired: 'Vælg en årsag til differencen.',
+    notCash: 'Beløbet skal gå op i 50 øre.',
+    countStale: 'Kassebeholdningen har ændret sig siden optællingen. Tæl igen.',
+    countExhausted: 'Der er talt 20 gange. Bekræft den seneste optælling.',
+    denominationSum: 'Mønter og sedler giver ikke det indtastede beløb.',
+    invalidDenomination: 'Ukendt mønt eller seddel.',
+    reasonNotApplicable: 'Der er ingen difference, så der skal ikke vælges en årsag.',
+    drawerState: 'Kassens tilstand kan ikke læses. Kontakt support.',
+    countRequired: 'Tæl kassen, før dagen lukkes.',
+    invalidInput: 'Ugyldig indtastning.',
+  } as const,
 } as const;

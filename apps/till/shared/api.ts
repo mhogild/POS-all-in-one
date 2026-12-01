@@ -101,6 +101,17 @@ export interface TillApi {
   clear(): Promise<OrderDto>;
   finalise(tender: TenderDto): Promise<FinaliseDto>;
   next(): Promise<OrderDto>;
+  // U-D12 (PLAN §U-D12): the day-end calls — drawer state/open/count/close, X, Z and a stored report read.
+  // The DTOs are the U-D11 block appended at the end of this file. The till never sends an employee id,
+  // an expected figure, a period bound or a register: the server derives all of them (AC-Z.50). No DTO here
+  // carries either machine-only host option (AC-Z.54 type half); `drawerState()` answers `{ open }` only.
+  drawerState(): Promise<DrawerStateDto>;
+  openDrawer(req: DrawerOpenRequestDto): Promise<DrawerOpenResponseDto>;
+  submitCount(req: DrawerCountRequestDto): Promise<DrawerCountResponseDto>;
+  confirmClose(req: DrawerCloseRequestDto): Promise<DrawerCloseResponseDto>;
+  generateX(): Promise<ReportGeneratedResponseDto>;
+  generateZ(): Promise<ReportGeneratedResponseDto>;
+  report(eventId: string): Promise<StoredReportDto>;
 }   // a rejected promise carries ApiErrorDto
 
 // ── U-A7b: till sessions (PLAN-AUTH-UNITS §4.2, SA-2, SA-5; AUTH-DESIGN §3). Frozen. ─────────────────────────

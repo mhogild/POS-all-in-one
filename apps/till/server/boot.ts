@@ -124,8 +124,8 @@ export async function bootTill(opts: TillBootOptions): Promise<TillInstance> {
     const privateKeys = new InMemoryPrivateKeyProvider().set(ctx.companyId, ctx.cashRegisterId, TILL_KEY_VERSION, key.privateKeyPem);
 
     // D-699: one runner shared with the drawer and report services at boot, so a drawer close cannot commit
-    // between the checkout gate's read and `finaliseSale` (D-901's race). U-D8b: the option stays OFF here —
-    // no env var, argv flag or CLI turns it on (AC-Z.54).
+    // between the checkout gate's read and `finaliseSale` (D-901's race). U-D12 (D-670/D-711): the drawer gate
+    // is ON here — the literal `true`, still no env var, argv flag or CLI turns it on or off (AC-Z.54).
     let sharedChain: Promise<unknown> = Promise.resolve();
     const serial: SerialRunner = (fn) => {
       const run = sharedChain.then(fn);
@@ -138,7 +138,7 @@ export async function bootTill(opts: TillBootOptions): Promise<TillInstance> {
       clock,
       payments: { cash: cashPort(), 'card-manual': manualCardPort() },
       sessions,
-      requireDrawerSession: false,
+      requireDrawerSession: true,
       serial,
     }, ctx);
     const auth = createTillAuth({ db, sessions, pepper, companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId });

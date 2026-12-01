@@ -1170,3 +1170,94 @@ button.tile:active {
 .pin-cancel {
   min-width: 160px;
 }
+
+/* ── U-D12 day-end screens (Åbn kasse / X-rapport / Luk dagen flow) ─────────────────────────── */
+.dayend {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  padding: var(--gap);
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+}
+.dayend-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+}
+.dayend-head h2 {
+  margin: 0;
+  font-size: 24px;
+}
+.dayend-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  background: var(--surface);
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: var(--gap);
+  max-width: 560px;
+}
+.dayend-panel h3 {
+  margin: 0;
+  font-size: 19px;
+}
+.dayend-panel h4 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  color: var(--ink-2);
+}
+.dayend-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: #fbe9e7;
+  border: 1.5px solid #c0392b;
+  color: #7b241c;
+  font-weight: 600;
+}
+.dayend-offer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  margin: 0 var(--gap) var(--gap);
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: #fbe9e7;
+  border: 1.5px solid #c0392b;
+  color: #7b241c;
+  font-weight: 600;
+}
+.provisional {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: #fef6e0;
+  border: 1.5px solid #b97f1e;
+  color: #6e4a10;
+  font-weight: 700;
+}
+.report-nr {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+.dayend-note {
+  margin: 0;
+  color: var(--ink-2);
+}
+.amount-rows {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.amount-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--gap);
+}

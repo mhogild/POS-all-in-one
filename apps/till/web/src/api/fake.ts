@@ -11,13 +11,25 @@ import { cashPort, manualCardPort, type TenderLeg, type TenderResult } from '../
 import { applyChange, orderTotals, snapshotLine, toFinaliseLines } from '../../../../../src/checkout/pricing';
 import type { EventId } from '../../../../../src/contract/types';
 import type { OrderLine } from '../../../../../src/checkout/types';
-import type { ApiErrorDto, FinaliseDto, OrderDto, SaleDto, TenderDto, TillApi } from '../../../shared/api';
+import type {
+  ApiErrorDto, DrawerCloseRequestDto, DrawerCloseResponseDto, DrawerCountRequestDto, DrawerCountResponseDto,
+  DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto, FinaliseDto, OrderDto, ReportGeneratedResponseDto,
+  SaleDto, StoredReportDto, TenderDto, TillApi,
+} from '../../../shared/api';
 import { toLineDto, toTenderRequest, toViewDto } from '../../../shared/dto';
 import { COPY } from '../copy';
 import { SEED_SELLER } from './fixture';
 import { renderFakeReceipt } from './receipt';
 
 const GENERIC: ApiErrorDto = { code: 'INTERNAL', messageDa: COPY.genericError };
+
+/** A refusal with exactly the wire shape (the fake never journals anything, so it has no server to copy from). */
+class FakeRefusal extends Error {
+  constructor(readonly code: string, readonly messageDa: string) {
+    super(code);
+    this.name = 'FakeRefusal';
+  }
+}
 
 /** CheckoutError, or U-K2's PaymentError (same shape until U-K3a merges them): code + Danish text only. */
 function toApiError(err: unknown): ApiErrorDto {
@@ -33,6 +45,8 @@ export interface FakeOptions {
   now?: () => Date;
   /** U-A7c: the signed-in employee's empId for the fake receipt's Ekspedient row (the real receipt prints empId, render.ts:1326). */
   empId?: string;
+  /** U-D12 test seam: a wedged register — every drawer read/write refuses DRAWER_STATE_INCONSISTENT (the support message, D-827). */
+  drawerWedged?: boolean;
 }
 
 export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillApi {
@@ -41,7 +55,53 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
   let sale: SaleDto | null = null; // set = finalised = locked (D-a12)
   let lastNr = 0;
   let finalising: Promise<FinaliseDto> | null = null;
+  // U-D12: the in-browser drawer/day-end model. No network, nothing journalled; the refusals are the
+  // SPEC §5.1 Danish texts (COPY.deErr) under the same wire codes the server sends.
+  const wedged = opts.drawerWedged ?? false;
+  let drawerOpen = false;
+  let floatMinor: bigint | null = null;
+  let cashSinceOpen = 0n; // cash legs banked since the open
+  let cashAtCount = 0n; // cashSinceOpen at the last accepted count (a later cash sale makes it stale, D-768)
+  let countRes: DrawerCountResponseDto | null = null;
+  let countAttempts = 0;
+  let xCount = 0;
+  let zCount = 0;
+  const reports = new Map<string, StoredReportDto>();
   const status = () => (sale ? 'finalised' : 'open') as OrderDto['status'];
+
+  const wedgedRefusal = (): never => {
+    throw new FakeRefusal('DRAWER_STATE_INCONSISTENT', COPY.deErr.drawerState);
+  };
+  const notCash = (): never => {
+    throw new FakeRefusal('NOT_A_CASH_AMOUNT', COPY.deErr.notCash);
+  };
+  /** A stored X/Z shaped like the wire payload (the subset the report screens read). */
+  const reportPayload = (kind: 'x' | 'z', n: number): Record<string, unknown> => {
+    const total = orderTotals(lines).inclMinor.toString();
+    const tenderType = kind === 'x' ? 'CASH' : 'CASH';
+    return {
+      schemaVersion: 1, contentVersion: 1, provisional: true,
+      cashRegisterId: 'FAKE', periodZNumber: n,
+      fromNrExclusive: null, throughNr: lastNr > 0 ? String(lastNr) : null,
+      firstNr: lastNr > 0 ? '1' : null, lastNr: lastNr > 0 ? String(lastNr) : null,
+      transDates: [(opts.now ?? (() => new Date()))().toISOString().slice(0, 10)],
+      totals: [{ currency: 'DKK', sales: { count: lastNr, amountMinor: total }, returns: { count: 0, amountMinor: '0', byKind: [] }, net: { count: lastNr, amountMinor: total }, journalTransactionCount: lastNr }],
+      tenders: [{ paymentType: tenderType, currency: 'DKK', sales: { count: lastNr, amountMinor: total }, returns: { count: 0, amountMinor: '0' }, net: { count: lastNr, amountMinor: total } }],
+      vatRates: [{ currency: 'DKK', rateBasisPoints: '2500', vatCode: '1', sales: { exclMinor: '0', vatMinor: '0' }, returns: { exclMinor: '0', vatMinor: '0' }, net: { exclMinor: '0', vatMinor: '0' } }],
+      training: [], voided: [],
+      vatReconciliation: [{ currency: 'DKK', diffExclMinor: '0', diffInclMinor: '0' }],
+      sellers: [{ empId: opts.empId ?? 'fake-employee', currency: 'DKK', count: lastNr, netInclMinor: total }],
+      empPayments: [], artGroups: [],
+      openingFloatMinor: floatMinor === null ? null : floatMinor.toString(),
+      drawerSessions: [], openCashBoxCount: drawerOpen ? 1 : 0,
+      grandTotals: [{ currency: 'DKK', salesInclMinor: total, returnsInclMinor: '0', netInclMinor: total }],
+      grandTotalCheck: [{ currency: 'DKK', ok: true, journal: { salesInclMinor: total, returnsInclMinor: '0', netInclMinor: total }, carried: { salesInclMinor: '0', returnsInclMinor: '0', netInclMinor: '0' } }],
+      zeroByAbsence: { receiptProformaCount: 0, receiptProformaAmountMinor: '0', discountCount: 0, discountAmountMinor: '0', receiptDeliveryCount: 0, receiptDeliveryAmountMinor: '0' },
+      openOrders: { count: 0, openValueMinor: '0', takenLegsMinor: '0' },
+      cashOutsideSessionsMinor: '0',
+      ...(kind === 'x' ? { xNumber: n, drawerSessionId: null } : { zNumber: n }),
+    };
+  };
 
   const orderDto = (): OrderDto => ({
     orderId,
@@ -87,6 +147,11 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
     if (result.status === 'declined') return { status: 'declined', reasonDa: result.reasonDa, order: orderDto() };
     const nr = String(++lastNr);
     const rounding = result.legs.find((l: TenderLeg) => l.paymentType === 'CASH_ROUNDING');
+    // U-D12: a cash sale while the drawer is open moves the expected figure (the next count sees it).
+    if (drawerOpen && request.method === 'cash') {
+      const cashLeg = result.legs.find((l: TenderLeg) => l.paymentType === 'CASH');
+      if (cashLeg) cashSinceOpen += cashLeg.amountMinor;
+    }
     sale = {
       nr,
       transactionId: uuidv7(),
@@ -132,6 +197,84 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
         lines = [];
         orderId = uuidv7();
         return orderDto();
+      }),
+    // ── U-D12: the day-end calls (in-browser model, no network, nothing journalled) ─────────────
+    drawerState: () =>
+      call((): DrawerStateDto => {
+        if (wedged) wedgedRefusal();
+        return { open: drawerOpen }; // { open } only (AC-Z.54 / D-755)
+      }),
+    openDrawer: (req: DrawerOpenRequestDto) =>
+      call((): DrawerOpenResponseDto => {
+        if (wedged) wedgedRefusal();
+        if (drawerOpen) throw new FakeRefusal('DRAWER_ALREADY_OPEN', COPY.deErr.drawerOpen);
+        const f = BigInt(req.floatMinor);
+        if (f < 0n || f % 50n !== 0n) notCash();
+        drawerOpen = true;
+        floatMinor = f;
+        cashSinceOpen = 0n;
+        cashAtCount = 0n;
+        countRes = null;
+        countAttempts = 0;
+        return { eventId: uuidv7() };
+      }),
+    submitCount: (req: DrawerCountRequestDto) =>
+      call((): DrawerCountResponseDto => {
+        if (wedged) wedgedRefusal();
+        if (!drawerOpen) throw new FakeRefusal('DRAWER_NOT_OPEN', COPY.deErr.drawerNotOpen);
+        const c = BigInt(req.countedMinor);
+        if (c < 0n || c % 50n !== 0n) notCash();
+        if (countAttempts >= 20) throw new FakeRefusal('COUNT_ATTEMPTS_EXHAUSTED', COPY.deErr.countExhausted);
+        const expected = (floatMinor ?? 0n) + cashSinceOpen;
+        countAttempts += 1;
+        cashAtCount = cashSinceOpen;
+        countRes = { expectedMinor: expected.toString(), varianceMinor: (c - expected).toString(), attempt: countAttempts };
+        return countRes; // the ONLY pre-confirm response with figures (7-A condition 3, D-769)
+      }),
+    confirmClose: (req: DrawerCloseRequestDto) =>
+      call((): DrawerCloseResponseDto => {
+        if (wedged) wedgedRefusal();
+        if (!drawerOpen) throw new FakeRefusal('DRAWER_NOT_OPEN', COPY.deErr.drawerNotOpen);
+        if (countRes === null) throw new FakeRefusal('COUNT_REQUIRED', COPY.deErr.countRequired);
+        if (cashSinceOpen !== cashAtCount) throw new FakeRefusal('COUNT_STALE', COPY.deErr.countStale);
+        const variance = BigInt(countRes.varianceMinor);
+        const reason = req.reasonCode ?? null;
+        if (reason !== null && !(reason in COPY.deReasons)) throw new FakeRefusal('INVALID_INPUT', COPY.deErr.invalidInput);
+        if (variance !== 0n && reason === null) throw new FakeRefusal('REASON_REQUIRED', COPY.deErr.reasonRequired);
+        if (variance === 0n && reason !== null) throw new FakeRefusal('REASON_NOT_APPLICABLE', COPY.deErr.reasonNotApplicable);
+        const r: DrawerCloseResponseDto = {
+          eventId: uuidv7(), expectedMinor: countRes.expectedMinor,
+          countedMinor: (BigInt(countRes.expectedMinor) + variance).toString(),
+          varianceMinor: countRes.varianceMinor, reasonCode: reason,
+        };
+        drawerOpen = false;
+        floatMinor = null;
+        countRes = null;
+        return r;
+      }),
+    generateX: () =>
+      call((): ReportGeneratedResponseDto => {
+        if (wedged) wedgedRefusal();
+        const eventId = uuidv7();
+        xCount += 1;
+        reports.set(eventId, { eventId, eventType: 'report.x_generated', payload: reportPayload('x', xCount) });
+        return { eventId };
+      }),
+    generateZ: () =>
+      call((): ReportGeneratedResponseDto => {
+        if (wedged) wedgedRefusal();
+        if (drawerOpen) throw new FakeRefusal('DRAWER_OPEN', COPY.deErr.countFirst); // err.countFirst
+        if (!sale && lines.length > 0) throw new FakeRefusal('OPEN_ORDER', COPY.deErr.openOrder); // err.openOrder (V1)
+        const eventId = uuidv7();
+        zCount += 1;
+        reports.set(eventId, { eventId, eventType: 'report.z_generated', payload: reportPayload('z', zCount) });
+        return { eventId };
+      }),
+    report: (eventId: string) =>
+      call((): StoredReportDto => {
+        const r = reports.get(eventId);
+        if (r === undefined) throw new FakeRefusal('NOT_FOUND', 'Rapporten blev ikke fundet.'); // (till) fake-only text
+        return r;
       }),
   };
 }
