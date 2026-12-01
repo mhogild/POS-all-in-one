@@ -12,6 +12,12 @@
  *      rule 2's name check holds in every file so reached (re-exports included, D-431 (4)) — except
  *      `src/core/finalise.ts`, which defines `recordTransaction`.
  * The DOM scan (U-K4b) and the route table (U-K5b) are the other two legs of AC-10.
+ *
+ * **U-A4b (D-1128, exact allow-list, D-107 lifted for the one reviewed route):** exactly ONE file,
+ * `src/checkout/correction.ts` (the correction service, PLAN-U-A4B), may import `src/core/correction` and
+ * name `recordCorrection`; its whole import subtree is exempt. Every other file under the scopes — including
+ * `apps/till/server/routes/correction.ts`, which must reach core only THROUGH the allowed service — stays
+ * fully scanned. The allow-list is asserted by its own test below.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -26,6 +32,8 @@ const SKIP = new Set(['node_modules', 'dist', '.git', 'test-results', 'playwrigh
 const FORBIDDEN_NAMES = new Set(['recordCorrection', 'recordTransaction', 'claimCorrectionKindIssuer']);
 const isCorrectionModule = (path: string): boolean => /(?:^|\/)src\/core\/correction[^/]*$/.test(path);
 const DEFINES_THE_NAMES = 'src/core/finalise.ts';
+/** U-A4b (D-1128): the single file allowed to import `src/core/correction` and name `recordCorrection`. */
+const ALLOWED_CORRECTION_FILES = new Set(['src/checkout/correction.ts']);
 
 const posix = (path: string): string => relative(ROOT, path).split('\\').join('/');
 
@@ -86,7 +94,10 @@ interface Violation { readonly file: string; readonly why: string }
 
 function violations(entries: readonly string[], read: (p: string) => string, exists: (p: string) => boolean): Violation[] {
   const out: Violation[] = [];
+  // U-A4b: an allowed file (and everything reached THROUGH it) is exempt from rules 1-3.
+  const allowedEntry = (file: string): boolean => ALLOWED_CORRECTION_FILES.has(posix(file));
   for (const file of entries) {
+    if (allowedEntry(file)) continue;
     const { specs, names } = scan(file, read(file));
     for (const spec of specs) {
       const target = resolveRelative(file, spec, exists);
@@ -97,22 +108,26 @@ function violations(entries: readonly string[], read: (p: string) => string, exi
     for (const name of names) out.push({ file: posix(file), why: `names ${name}` });
   }
   // Rule 3: the transitive closure over relative imports, with rule 2's name check on every file reached.
-  const seen = new Map<string, string>(entries.map((e) => [e, posix(e)]));
+  const seen = new Map<string, { why: string; allowed: boolean }>(entries.map((e) => [e, { why: posix(e), allowed: allowedEntry(e) }]));
   const queue = [...entries];
   while (queue.length > 0) {
     const file = queue.shift()!;
+    const via = seen.get(file)!;
     for (const spec of scan(file, read(file)).specs) {
       const target = resolveRelative(file, spec, exists);
       if (target === undefined || seen.has(target)) continue;
-      seen.set(target, `${seen.get(file)!} -> ${posix(target)}`);
+      // Strict: the exemption covers the allowed file itself and ONLY the correction module reached from it —
+      // not the allowed file's whole subtree (a hop sideways from it to core/correction stays RED).
+      const targetAllowed = ALLOWED_CORRECTION_FILES.has(posix(target)) || (via.allowed && isCorrectionModule(posix(target)));
+      seen.set(target, { why: `${via.why} -> ${posix(target)}`, allowed: targetAllowed });
       if (isCorrectionModule(posix(target))) {
-        out.push({ file: posix(target), why: `reached via ${seen.get(target)!}` });
+        if (!targetAllowed) out.push({ file: posix(target), why: `reached via ${seen.get(target)!.why}` });
         continue;
       }
       queue.push(target);
-      if (posix(target) === DEFINES_THE_NAMES) continue;
+      if (targetAllowed || posix(target) === DEFINES_THE_NAMES) continue;
       for (const name of scan(target, read(target)).names) {
-        out.push({ file: posix(target), why: `names ${name}, reached via ${seen.get(target)!}` });
+        out.push({ file: posix(target), why: `names ${name}, reached via ${seen.get(target)!.why}` });
       }
     }
   }
@@ -182,5 +197,20 @@ export const x = rt;`,
 
   it('comments and strings are not code: naming it in prose stays green', () => {
     expect(planted({ 'src/checkout/planted.ts': `// recordCorrection is unreachable (D-107)\nexport const s = 'recordCorrection';` })).toEqual([]);
+  });
+
+  it('U-A4b (D-1128): the allow-list is exactly src/checkout/correction.ts, and it is the only exemption', () => {
+    expect([...ALLOWED_CORRECTION_FILES]).toEqual(['src/checkout/correction.ts']);
+    // the real service file exists and is the one allowed file
+    const files = realEntries().map(posix);
+    expect(files).toContain('src/checkout/correction.ts');
+    // a SECOND src/checkout file importing core/correction is RED...
+    expect(planted({ 'src/checkout/planted2.ts': `import { recordCorrection } from '../core/correction';\nexport const x = recordCorrection;` }).length).toBeGreaterThan(0);
+    // ...and the till route file importing core/correction DIRECTLY (instead of through the service) is RED
+    expect(planted({ 'apps/till/server/routes/correction.ts': `import { recordCorrection } from '../../../../src/core/correction';\nexport const x = recordCorrection;` }).length).toBeGreaterThan(0);
+    // a hop from an apps/till file through the ALLOWED service file is green (that is the reviewed path)
+    expect(planted({
+      'apps/till/server/routes/correction.ts': `import { createCorrectionService } from '../../../../src/checkout/correction';\nexport const x = createCorrectionService;`,
+    }, ['apps/till/server/routes/correction.ts'])).toEqual([]);
   });
 });

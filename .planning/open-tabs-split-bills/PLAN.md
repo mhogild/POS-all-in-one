@@ -468,6 +468,15 @@ env flag, alone, on a quiet machine, D-435). **Pass:** `rebuildOpenOrders` < 2 s
 **before U-T9** (D-644's reversal). **DoR:** U-T2 and U-T6 on `main`. **READY after those.**
 
 ### U-T8a · `order.line_void` grant, service side (AC-26, AC-27). Size ≈ 350. **NOT READY.**
+> **2026-12-01 (D-1183, lane item6, 6-A = A per D-1128):** the grant-table half of U-T8a has LANDED on
+> `lane/item6-ut8a`: `order.line_void` (bind `{ orderId, orderLineId }` / `{ orderId }`) and, from 6-B = A,
+> `order.close_unpaid` (bind `{ orderId }`) are in the closed `AUTHORITY_ACTIONS` set, `acceptBind` validates
+> them before any PIN attempt, and `authoriseAction` mints genuine grants for them (tests/staff/
+> authority-order-actions.test.ts; an `order.*` grant cannot spend a correction — authority-gate). Both stay
+> RESERVED. The rest of this unit — the `order-session.ts` policy seam that accepts a grant (one
+> transaction, two events) and the AC-27 cross-check — waits on the item-6 foundation (U-T0…U-T3b), which
+> waits on item 7 per D-591; lane `dayend2` is doing item 7 phase 2. When the foundation lands, this unit
+> builds on top of it, in this order, per the brief.
 **spec-ref:** AC-26, AC-27, AC-22's gated clear (as amended by D-716), and the predicate the human picks in 6-A (A: another adder or rung before the last
 park; B: every lowering; C: not in the current session; D: no action is built and the removals list is the only control). **Files:** `src/core/authority.ts`
 (append `order.line_void` to `AUTHORITY_ACTIONS`; **this is a `src/core/` edit**, against the "core is not changed" claim in §1, so a shared-file change under LANES R-2;
@@ -481,6 +490,11 @@ assignment and a security-rubric code review. **DoR:** the 6-A answer logged and
 path, D-509) on `main`; U-T3b on `main`.
 
 ### U-T8c · the manager-PIN line-change route and dialog at the till. Size ≈ 350. **NOT READY.** (Review H-4, D-713.)
+> **2026-12-01 (D-1183, 6-A = A per D-1128):** unblocked by the answer but still waiting on its DoR —
+> U-A7c + U-T9 + U-T8a on `main`, and U-T9 waits on U-T3b/U-T4b, i.e. on the item-6 foundation after item 7
+> (D-591). The route will be the `order.line_void` instance of U-A7d's combined-request shape, carrying the
+> manager tile + PIN in the same request through `verifyEmployeePin` + the U-A2c throttle, amending U-A7b's
+> AC-10 pin to allow exactly that route (D-745). Not started: no open-order routes exist yet (U-T9's DoR).
 **What it is:** AC-26's grant has to reach the till, or a foreign-line change is refused there with no way through. U-T8c is the **`order.line_void`
 instance of U-A7d's combined-request shape** (PLAN-AUTH-UNITS §4.4): one route that carries the change plus the manager's tile and PIN (shape 1), and the
 dialog that collects them. **Relation to U-A7d (D-713):** U-A7d's precondition 4, a refund/void SPEC, exists because no SPEC defines what a correction takes.
@@ -501,6 +515,11 @@ as before. The driver adds a pointer to D-713/D-745 under PLAN-AUTH-UNITS §4.4 
 
 ### U-T8b · the stuck-order exit (AC-19's gated exit). Not sized. **NOT READY.**
 The shape (`order.tender_reversed` or a gated "close the remainder") is message 6-B's answer (D-592 item 3). tech-lead plans it when the answer arrives.
+> **2026-12-01 (D-1183, 6-B = A per D-1128):** the answer is A — a manager-gated close with the rest
+> recorded unpaid, no money out (fallback C, never reversal B), working name `order.close_unpaid`. Its grant
+> action is in the closed set (landed on `lane/item6-ut8a`, bind `{ orderId }`); the exit's service path
+> (the events that record the unpaid remainder, one transaction with the `authority.approved`) waits on
+> U-T4b on `main`, i.e. on the item-6 foundation after item 7 (D-591).
 **DoR:** the 6-B answer; U-A4a/U-A4b on `main`; U-T4b on `main`. Under D-648, V2 makes the Z independent of this unit. The order itself
 still has no end without it.
 

@@ -182,11 +182,16 @@ describe('U-A7a · AC-1 / AC-6 attribution has one source (source scans)', () =>
     expect(writes.filter((w) => w.key === 'empId' && w.file.endsWith('service.ts')).map((w) => w.value)).toEqual(['empId']);
     expect(writes.filter((w) => w.key === 'employeeId' && w.file.endsWith('service.ts')).map((w) => w.value)).toEqual(['employeeId', 'employeeId']);
     // no member access like `ctx.empId`, `deps.x.employeeId`, `process.env…`
-    expect(writes.filter((w) => w.value.includes('.'))).toEqual([]);
-    // those locals come from `operatorOf` and nowhere else; `attributionFrom` is called exactly once
+    // (src/checkout/correction.ts is the D-1180/D-1128 exception: its empId/employeeId are the RECORDING
+    // operator's, taken from its own `attributionFrom` call — pinned separately below)
+    const correction = files.find((f) => f.file.endsWith('checkout/correction.ts'))!;
+    expect(writes.filter((w) => w.value.includes('.') && w.file !== correction.file)).toEqual([]);
+    // those locals come from `operatorOf` and nowhere else; `attributionFrom` is called exactly once per service
     expect(service.text.match(/\{ employeeId, empId \} = await operatorOf\(/g)).toHaveLength(1);
     expect(service.text.match(/\{ employeeId \} = await operatorOf\(/g)?.length).toBeGreaterThanOrEqual(2);
-    expect(files.flatMap((f) => f.text.match(/\battributionFrom\(/g) ?? [])).toHaveLength(1);
+    expect(correction.text.match(/attributionFrom\(deps\.sessions, operator,/g)).toHaveLength(1);
+    expect(correction.text.match(/\{ employeeId, empId \} = attribution\;/g)).toHaveLength(1);
+    expect(files.flatMap((f) => f.text.match(/\battributionFrom\(/g) ?? [])).toHaveLength(2);
     const ctxInterface = /export interface TillContext \{([^}]*)\}/.exec(service.text)![1]!.replace(/\/\/.*$/gm, '');
     expect(ctxInterface).not.toMatch(/empId|employeeId/);
     expect(service.text).not.toMatch(/process\.env|\bctx\.(empId|employeeId)\b/);

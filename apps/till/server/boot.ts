@@ -26,6 +26,7 @@ import { randomUUID } from 'node:crypto';
 import { migrate } from '../../../db/migrate';
 import { SEED_COMPANY, seedCafeProve } from '../../../src/catalogue/seed';
 import { cashPort, manualCardPort } from '../../../src/checkout/payment';
+import { createCorrectionService, type CorrectionService } from '../../../src/checkout/correction';
 import { createCheckoutService, type CheckoutService, type TillContext } from '../../../src/checkout/service';
 import { finalisationSignerFor } from '../../../src/checkout/signer';
 import { createPGliteDriver } from '../../../src/db/pglite';
@@ -62,6 +63,8 @@ export interface TillBootOptions {
 export interface TillInstance {
   /** The raw operator-per-call service (U-A7a). The routes hand it the operator the bearer token resolves to. */
   readonly checkout: CheckoutService;
+  /** U-A4b: the correction service behind `POST /api/corrections` (PLAN-U-A4B; D-1128). */
+  readonly correction: CorrectionService;
   /** Sign-in, bearer resolve, sign-out and tiles (`auth.ts`). */
   readonly auth: TillAuth;
   readonly db: DbDriver;
@@ -132,15 +135,19 @@ export async function bootTill(opts: TillBootOptions): Promise<TillInstance> {
       sharedChain = run.catch(() => undefined);
       return run;
     };
+    const finalise = { allocator: createCounterAllocator(), signerFor: finalisationSignerFor(privateKeys, clock), now: clock };
     const checkout = createCheckoutService({
       db,
-      finalise: { allocator: createCounterAllocator(), signerFor: finalisationSignerFor(privateKeys, clock), now: clock },
+      finalise,
       clock,
       payments: { cash: cashPort(), 'card-manual': manualCardPort() },
       sessions,
       requireDrawerSession: false,
       serial,
     }, ctx);
+    // U-A4b (D-1128): the correction service shares the same finalise deps, clock, sessions, pepper and serial
+    // runner, so a correction cannot interleave a finalise on this till (D-699).
+    const correction = createCorrectionService({ db, finalise, clock, sessions, pepper, serial }, ctx);
     const auth = createTillAuth({ db, sessions, pepper, companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId });
 
     // U-D11: the drawer and report services on the SAME runner as the checkout (D-699/D-901), the till's own register.
@@ -166,7 +173,7 @@ export async function bootTill(opts: TillBootOptions): Promise<TillInstance> {
     }, opts.sweepMs ?? SESSION_SWEEP_MS);
     sweepTimer.unref();
     return {
-      checkout, auth, db, ctx, sessions, staff, serial, drawer, reports,
+      checkout, correction, auth, db, ctx, sessions, staff, serial, drawer, reports,
       close: async () => {
         clearInterval(sweepTimer);
         await inFlight;

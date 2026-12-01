@@ -81,6 +81,15 @@ function acceptBind(action: AuthorityAction, bind: unknown): AuthorityBind {
     return { correctsTransactionId: uuid((bind as { correctsTransactionId: unknown }).correctsTransactionId, 'bind.correctsTransactionId') };
   }
   if (action === 'sale.void' && keys !== '') throw new StaffAuthError('invalid-input', 'bind for sale.void is {}');
+  // U-T8a (6-A/6-B = A, D-1128): order.line_void binds { orderId, orderLineId } or { orderId } (a clear);
+  // order.close_unpaid binds { orderId }. All values uuids, validated here before any PIN attempt.
+  if (action === 'order.line_void' || action === 'order.close_unpaid') {
+    const expected = action === 'order.line_void' ? ['orderId', 'orderId,orderLineId'] : ['orderId'];
+    if (!expected.includes(keys)) throw new StaffAuthError('invalid-input', `bind for ${action} is ${expected.join(' or ')}`);
+    const bind: Record<string, string> = {};
+    for (const [k, v] of entries) bind[k] = uuid(v, `bind.${k}`);
+    return bind as AuthorityBind;
+  }
   return Object.fromEntries(entries) as AuthorityBind;
 }
 

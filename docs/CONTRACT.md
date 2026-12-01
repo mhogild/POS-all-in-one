@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.32.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.33.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -688,6 +688,43 @@ and constructs ONE shared `SerialRunner` passed to checkout at boot and exposed 
 services — closing the D-699/D-901 close-vs-finalise race at boot. HTTP mapping: `CHECKOUT_STATUS` maps
 `DRAWER_NOT_OPEN` → **409** with the error's own Danish text (`Åbn kassen før kontant betaling.`) carried in the reply body;
 no new route (D-421/D-107). Internal only — no §-table changes.
+
+**Changed in 1.33.0** (U-A4b, lane item6, D-1128 U-A4b = YES; numbered at integration)
+block on the then-current `main`). **No migration.** The till server gains exactly ONE
+post-sale route, `POST /api/corrections` (bearer; D-421's envelope unchanged: `127.0.0.1` literal, `guard()`
+first, strict headers, in-memory DB, never deployed or tunnelled). Combined request (AUTH-DESIGN §4.2 shape 1):
+the body carries the correction (`eventId` client-minted UUID v7 = the dedup key, `correctsTransactionId`,
+`kind` `'full_cancellation' | 'partial_refund'`, `lines?` for a partial refund naming the original's `lineId`s,
+`payments` as a method enum `'cash' | 'card-manual'`) AND the approving manager's tile + PIN
+(`approver: { employeeId, pin }`). The grant (`correction.<kind>`, bind `{ correctsTransactionId }`,
+`forEventId = eventId`) is minted by `authoriseAction` on the service's stack and spent by `recordCorrection`
+in core (U-A4a ingress + step A-1); **no approval token is issued or accepted**. The `authority.approved` event
+(step A-1) is journalled in the same transaction as the correction with `employee_id` = the approving manager;
+the correction's own `employee_id`/signed `empId` are the recording operator's (core ingress forces
+`requestedBy` = the operator — D-1180). The refund tender's `paymentType` comes from checkout's `PAYMENT_TYPE`
+list (`CASH`/`CARD_MANUAL`) mapped server-side — never a caller string (D-787); `CASH_ROUNDING` is not a refund
+tender. A partial refund's header is computed server-side as Σ of the requested lines. Replay: the service reads
+`findRecordedTransaction` (new, read-only) BEFORE any PIN check, so a recorded `eventId` replays with no grant;
+the HTTP `Idempotency-Key` reply cache (fingerprint includes SHA-256(token)) makes the retry replay-safe at the
+transport layer too; same key + different body → 409. The correction service lives in `src/checkout/correction.ts`
+— the single file the D-107 boundary scan allows to import `src/core/correction`; the route file
+`apps/till/server/routes/correction.ts` reaches core only through it. The D-107 tripwire is narrowed, not lifted:
+no void, discount, `sale.void`, `sale.discount` or other correction route exists; the route-table and boundary
+pins allow exactly this one. Cross-check: every `FULL_CANCELLATION`/`PARTIAL_REFUND` row has exactly one
+`authority.approved` with `payload->>'forEventId'` = its id (detection only on a PGlite till, O-4 qualifiers).
+
+**Changed in 1.33.0** (U-T8a grant-table slice, lane item6; numbered at merge with the
+U-A4b block above). No migration.** The closed `AUTHORITY_ACTIONS` set (`src/core/authority.ts`) gains two
+reserved members, per the human's answers 2026-12-01 (D-1128): **`order.line_void`** (6-A = A: a manager grant
+on any value-lowering change to a foreign line — foreign = another adder, or rung before the order's last
+park — and on a clear of an order holding one; bind `{ orderId, orderLineId }`, or `{ orderId }` for a clear)
+and **`order.close_unpaid`** (6-B = A: the stuck-order exit, a manager-gated close with the rest recorded
+unpaid, no money out, fallback C, never a reversal of taken legs; bind `{ orderId }`). `acceptBind`
+(`src/staff/authority.ts`) validates exactly those key sets, all values UUIDs, before any PIN attempt. Both
+actions are RESERVED: no write consumes them until item 6's foundation units (U-T0…U-T3b) and the U-T8a
+order-session policy / U-T8b exit land (D-591); an `order.*` grant cannot spend a correction
+(`authority-mismatch`). No route, IPC, UI or CLI exposes them yet — U-T8c's change-with-manager-PIN route
+waits for its own DoR (U-A7c + U-T9 + U-T8a on `main`).
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
