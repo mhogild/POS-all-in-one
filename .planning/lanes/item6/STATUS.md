@@ -25,10 +25,33 @@ on long runs.
   marked HUNG/superseded, not failures; the only real red ever seen from this lane was the 2 source-scan tests
   fixed in `d6ad5d1` (moot on `main`: integration amended the pins instead) plus the pre-existing
   `tests/catalogue/import-boundary.test.ts` 2-test red that exists on unmodified `main`.
-- **U-T8c and U-T8b remain NOT buildable** — they wait on the item-6 foundation (U-T0…U-T4b), which waits on
-  item 7 per D-591 (lane `dayend2` is building U-D11…U-D14; this lane does not build on its unmerged branches,
-  R-6/R-7). Not a human blocker. **Lane is idle: nothing else actionable until dayend2's units land on `main`;
-  the driver will re-task.**
+- **RE-TASKED 2026-12-01 ~15:45Z (driver):** item 7 is COMPLETE on `main` (rows 76/77/78, contract 1.34.0,
+  migration 0013; local `main` @ `1e47b5f`+driver docs, merged into this lane at `8d2f351`). D-591 is unblocked
+  on the item-7 side. Re-derived from what is actually on `main`: **U-A7c (till web UI) and U-T9 (till routes)
+  are NOT on `main`** — they are lane-internal/lane-staff units — so U-T8c/U-T8b still wait on the item-6
+  foundation itself (U-T3b/U-T4b/U-T9), not on item 7. Foundation build is now in progress:
+- **U-T0 contract stub BUILT on `lane/item6-ut0` @ `535a478`** (branched off `main`): frozen interface
+  transcribed (`src/checkout/orders.ts`, `open-orders.ts` stubs, `tendering.ts` evenShares signature,
+  7 candidate payload shapes + strict asserts in `events.ts`, 12 new error codes, optional
+  `TenderContext.legId`, `apps/till/shared/open-orders-api.ts` types-only, CONTRACT §7.18 UNNUMBERED
+  PENDING R-2, `tests/checkout/orders-contract.test.ts` 9 tests + `payment.typecheck.ts` legId pins).
+  tsc clean; gate 7 files/110 tests green.
+- **S-T1 PASS** (`spike-open-orders-rebuild.test.ts` 6/6, `/tmp/st1.log`): rebuild deep-equals, E/F absent,
+  snapshot-finalise + byte-identical replay, orderSeq-vs-occurred_at clock regression proven, V1 refusal,
+  listOpenOrders latest/active, legPaymentLinks per D-643 (4). Prototype: `tests/checkout/spike-support/rebuild-prototype.ts`
+  (U-T2 promotes it).
+- **S-T2 PASS** (`spike-multi-leg-crash.test.ts` 4/4, `/tmp/st2.log`): K1–K5 + invariant, counter FOR UPDATE
+  via item 7's `lockCompanyCounter` (D-684), port before/outside tx (D-714), K3 rollback leaves no nr gap.
+  **S-T2's PASS makes U-T0's freeze FINAL (D-646/D-712): U-T0 is READY and enters the merge queue** (driver
+  integrates; this lane never pushes, D-956). Full gate on the branch head re-running serial/timeout-600
+  (`/tmp/ut0gate2.log`); result appended when done.
+- **Next in this lane (stacked branches per the D-213 pattern, READY in order for the driver):** U-T1
+  (migration — NOTE: `0013` is TAKEN by item 7's U-D14, so U-T1 renumbers to **0014** per R-2; EVENT_TYPES +6,
+  export mapping pins, U-T1s saft rows) then U-T2 (promote the S-T1 prototype into `src/checkout/open-orders.ts`,
+  replace the body of item 7's interim `src/drawer/open-orders-interim.ts` listOpenOrders), then U-T6/U-T7.
+  U-T1's DoR wants U-T0 on `main` — stacked on the ut0 branch meanwhile, merged by the driver in order.
+- **U-T8c / U-T8b** — still NOT buildable: U-T8c needs U-A7c + U-T9 + U-T8a on `main` (U-T8a is on via row 76;
+  U-A7c/U-T9 are not), U-T8b needs U-T4b. Both follow the foundation. Not a human blocker (6-A=A/6-B=A, D-1128).
 
 **security-architect confirmation (D-1181, a STATUS line per the brief, not a new ask):** the U-A4b route
 `POST /api/corrections` sits inside the approved envelope — D-1128 (U-A4b = YES, Telegram msg 40): loopback-only
