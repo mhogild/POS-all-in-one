@@ -6,13 +6,15 @@
  * Contract text: `docs/CONTRACT.md` §7.17 "Day-end events" (added in 1.25.0).
  * No SAF-T `1xxxx` code appears in `src/drawer/**` or `src/reports/**` (AC-Z.44): lane saft assigns them.
  */
-import type { MinorUnits } from '../contract/types';
+import type { MinorUnits, NrText } from '../contract/types';
 import type { Db, DbDriver } from '../db/port';
 import type { OperatorContext, OperatorSessionRegistry } from '../staff/session';
 
 export type MinorText = string;          // canonical base-10, >= 0
 export type SignedMinorText = string;    // canonical base-10, optional leading '-', never '-0'
-export type NrText = string;             // ^[1-9][0-9]*$ ; compared ONLY via nrRangeSql / compareNr (U-D2), never < or ::bigint
+// `NrText` moved to `src/contract/types` (B-U-D2 N-1): the journal imports it from there, not from this
+// module. Re-exported so existing `../drawer/types` importers keep working.
+export type { NrText };
 
 export const DRAWER_EVENT_TYPES = ['drawer.opened', 'drawer.closed'] as const;
 export type DrawerEventType = (typeof DRAWER_EVENT_TYPES)[number];

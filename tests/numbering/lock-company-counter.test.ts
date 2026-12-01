@@ -41,7 +41,7 @@ describe(`U-D2 · lockCompanyCounter (${LEG})`, () => {
     const db = await migratedDb();
     await expect(
       db.transaction((tx) => lockCompanyCounter(tx, '018f7b00-0004-7000-8000-0000000000ff')),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/foreign key/);   // B-U-D2 N-2: the FK violation itself, not any throw
   });
 
   it('[PGlite+PG] serialised, not a race proof: allocate in another transaction after a lock gets the unchanged next value', async () => {
