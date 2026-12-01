@@ -151,9 +151,9 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - [ ] B-S-U2 F1/F3: document in CONTRACT §7.8 that an I-4 replay with a differing `employeeId` returns the original attribution, with a test; order-session events still accept `ctx.employeeId === null`.
 - [ ] B-K6 (S-5-shaped, advisor with U15): `ppu` is VAT-inclusive (D-414); confirm the SAF-T mapping before relying on the export.
 - [x] Record gap: D-437 and the lane's own D-438 are only on `origin/lane/checkout` (D-561). D-437/D-438 closed at row 32 (D-437 appended; the lane's D-438 is D-554); the lane planning branch and D-439/D-440 (→ D-556/D-557) closed at row 34.
-- [ ] `docs/security/THREAT-MODEL.md` TM-F5 still says `main` has no D-437; resolved by the docs-1 append (RUN row 32) — security-architect updates it at the next threat-model pass.
+- [x] ~~`docs/security/THREAT-MODEL.md` TM-F5 still says `main` has no D-437~~ — **done at row 73 (2026-12-01, `lane/backlog-tmf5` @ `5d3be34`)**.
 - [ ] `apps/till/web/src/ui/Till.tsx` (`finalise`, FINALISE_REFUSED) follows D-557, D-434 (B) says otherwise — decide at item 6/7.
-- [ ] Stale wording, comment-only, for the next unit touching these files (D-662 erratum, D-725): `src/checkout/service.ts:65` says `employeeId` is "null until lane staff's parameter lands", and the test name at `tests/checkout/spike-prefinal-events.test.ts:204` says "the till until lane staff lands". Reword both to match CONTRACT §7.15 as corrected: the till writes `TillContext.employeeId`, and NULL is still admitted as gap F-7.
+- [x] ~~Stale wording (D-662 erratum, D-725): `src/checkout/service.ts:65` and the test name at `tests/checkout/spike-prefinal-events.test.ts:204` reworded to match CONTRACT §7.15 as corrected~~ — **done at rows 73/74 (2026-12-01, `lane/backlog-wording` @ `123beb3` + `lane/backlog-d516` @ `e84d7a4`)**.
 - [ ] Memory-gate scripts: parse locale decimals (the D-554 ~13 h stall was Windows' "3,02" GB read as an integer, so ≥ 4 GB was demanded) or use `FreePhysicalMemory` in KB — source: lane SUMMARY draft `5928bf2` §6 (superseded at row 34).
 
 - [ ] THREAT-MODEL follow-up (item 7 PLAN-fix-2 review F-7, D-852): an owner/superuser write through the O-4 bypass can permanently stop a register taking cash or closing (`drawer-state-inconsistent`); no recovery path exists. docs-10 carries it to `docs/security/THREAT-MODEL.md`. — **carried 2026-11-01 (docs-10): THREAT-MODEL §9.4 TM-F12.**
@@ -180,10 +180,10 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - [x] ~~N-2: `tests/numbering/lock-company-counter.test.ts` unknown-company case asserts only `rejects.toThrow()`; match the FK error (`/foreign key/`)~~ — **done at row 72**.
 
 ## B-U-D4 (review nit, 2026-11-01, low; merge-queue row 52)
-- R-N1: `tests/reports/drawer-open.test.ts` "ten sessions order numerically" never derives a sequence with session 10 present, so it does not exercise "10 > 9" (a text ordering fails only at the 11th open). Fix on next touch: loop to 11, or leave session 10 open and assert `sessionSeq === 10`.
+- [x] ~~R-N1: `tests/reports/drawer-open.test.ts` loop to 11 so "10 > 9" is exercised~~ — **done at row 73 (2026-12-01, `lane/backlog-d4` @ `b256f1d`)**.
 
 ## B-fix-export (review L-1, 2026-11-01, low; merge-queue row 53)
-- L-1: `ensureManager` / `ensureCredential` in `tests/support/authority.ts` insert with `ON CONFLICT … DO NOTHING` on the row id alone, so a second company reusing the fixture manager's id silently gets no manager (and no credential), and the grant is then refused. Key the fixture on (company, id) or throw on a conflict.
+- [x] ~~L-1: `ensureManager` / `ensureCredential` in `tests/support/authority.ts` keyed on (company, id) instead of `ON CONFLICT … DO NOTHING` on the row id alone~~ — **done at row 73 (2026-12-01, `lane/backlog-fixexport` @ `ae370e4`)**.
 
 ## Owed to U-D5b (U-D5a review F-2, 2026-11-01)
 - ~~*(Taken up by U-D5b (D-879, on its branch; not yet on `main`): signed `expectedMinor` — integrator note 2026-11-01, merge-queue row 54.)*~~ **Closed 2026-11-01 by D-879 (contract 1.30.0, merge-queue row 56): `expectedMinor` is signed.** `computeExpectedCash` can return a negative `expectedMinor`; U-D0's frozen payload types and strict checks accept only >= 0. U-D5b must refuse it with a named code (or return to the contract) — *resolved by returning to the contract (D-879).* Falsifier: `tests/reports/expected-cash.test.ts` ("NEGATIVE expected figure"). See the D-830 note.
@@ -194,7 +194,7 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - Item 16: `SIGNED_DECIMAL_TEXT_RE` (`quantity`) caps fraction digits at 6 but not integer digits, unlike `Amount6decimals`' total-digits limit.
 
 ## B-U-D5b (review notes, 2026-11-01, low; merge-queue row 56)
-- R-N1: `tests/reports/drawer-count-close.test.ts` proves the stale exit (cash refund between the 21st count and the confirm) only through the accepted 22nd count; it never asserts that a confirm attempted right after the refund is refused `count-stale`. Fix on next touch.
+- [x] ~~R-N1: `tests/reports/drawer-count-close.test.ts` now asserts a confirm right after the refund is refused `count-stale`~~ — **done at row 73 (2026-12-01, `lane/backlog-d5b` @ `9037545`)**.
 - L-2 (item 13 note): `submitCount` sets the in-memory attempts map inside the transaction body before commit, and `confirmClose` deletes it after the append but before commit — a commit failure leaves the map and the journal apart. Harmless on the in-memory till DB (D-421); re-check before a stored till DB ships.
 - Nit (lane code): `src/drawer/types.ts:124` `submitCount` returns `expectedMinor: MinorUnits` (a `bigint`, can be negative since D-879); the name suggests otherwise — rename or document on next touch.
 
