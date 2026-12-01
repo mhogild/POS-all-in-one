@@ -117,8 +117,11 @@ const MAX = {
 const CANONICAL_NR = /^[1-9][0-9]*$/;
 /** SAF-T `Amount6decimals` as `numeric(24,6)` renders it. A STRING, never a number (C7). */
 const QUANTITY_TEXT = /^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,6})?$/;
-/** `numeric(24,6)`: at most 18 digits before the point (same bound as finalise's I-2). */
-const PPU_MAX_INTEGER_DIGITS = 18;
+/**
+ * `numeric(24,6)`: at most 18 digits before the point. ONE constant for the bound — finalise's I-2
+ * imports it from here (B-batch-10); `qnt` is deliberately not capped (D-441).
+ */
+export const AMOUNT6_MAX_INTEGER_DIGITS = 18;
 /** `0011`'s CHECK on `transaction_line.art_group_id`, mirroring `0005`'s on the category (D-161). */
 const ART_GROUP_ID_TEXT = /^G[0-9a-f]{32}$/;
 const DATE_TEXT = /^\d{4}-\d{2}-\d{2}$/;
@@ -502,10 +505,10 @@ function line(value: unknown, field: string, version: TransactionPayloadSchemaVe
     // The column is numeric(24,6): at most 18 digits before the point. Finalise ingress already
     // refuses more (I-2); this closes the same gap for a hand-built event read back through here
     // (B-K6, D-441), where it would otherwise only fail at INSERT. Mirrors the column, never tightens it.
-    if (ppu !== undefined && ppu.split('.')[0]!.length > PPU_MAX_INTEGER_DIGITS) {
+    if (ppu !== undefined && ppu.split('.')[0]!.length > AMOUNT6_MAX_INTEGER_DIGITS) {
       throw new PayloadError(
         `${field}.ppu`,
-        `is ${JSON.stringify(ppu)}; numeric(24,6) holds at most ${String(PPU_MAX_INTEGER_DIGITS)} digits before the point.`,
+        `is ${JSON.stringify(ppu)}; numeric(24,6) holds at most ${String(AMOUNT6_MAX_INTEGER_DIGITS)} digits before the point.`,
       );
     }
     put(out, 'ppu', ppu);
