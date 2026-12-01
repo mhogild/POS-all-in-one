@@ -24,6 +24,19 @@ export const AUTHORITY_ACTIONS = Object.freeze([
   /** Reserved: the value exists; no write consumes it until a discount concept exists (item 4/6). */
   'sale.discount',
   'staff.manage',
+  /**
+   * 6-A = A (D-1128, 2026-12-01): a manager grant on any value-lowering change to a FOREIGN line
+   * (foreign = another adder, or rung before the order's last park), and on "Ryd ordre" when the order
+   * holds one. Reserved until item 6's foundation (U-T0…U-T3b) lands and U-T8a's order-session policy
+   * consumes it — bind `{ orderId, orderLineId }`, or `{ orderId }` for a clear (D-591 sequencing, D-1183).
+   */
+  'order.line_void',
+  /**
+   * 6-B = A (D-1128, 2026-12-01): the stuck-order exit — a manager-gated close with the rest recorded
+   * unpaid, no money out (fallback C, never reversal B). Reserved until U-T8b's service path lands on the
+   * item-6 foundation — bind `{ orderId }` (D-591 sequencing, D-1183).
+   */
+  'order.close_unpaid',
 ] as const);
 
 export type AuthorityAction = (typeof AUTHORITY_ACTIONS)[number];

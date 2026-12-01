@@ -53,12 +53,15 @@ describe('U-D8b · AC-Z.54 surface scan (source of truth, not a re-read of tests
     // U-D11 passes the host option as the literal `null` (not configured, D-658); no other value may appear (AC-Z.54)
     expect(boot).toContain('standardFloatMinor: null');
     expect(boot.replace('standardFloatMinor: null', '')).not.toContain('standardFloatMinor');
-    // U-D11 (7-A = A): day-end routes exist, a correction route still does not (D-107)
-    for (const f of ['apps/till/server/routes.ts', 'apps/till/server/routes/day-end.ts', 'apps/till/server/routes/z-download.ts']) {
-      const routes = readFileSync(`${ROOT}${f}`, 'utf8');
-      expect(routes, f).not.toMatch(/\/api\/(correction|void|refund|discount)/);
-      expect(routes, f).not.toContain('requireDrawerSession');
-      expect(routes, f).not.toContain('standardFloat');
+    // U-A4b (D-1128) owns the ONE correction route; U-D11/U-D13/U-D14 (7-A = A, U-D14 YES) own the day-end/download/recover routes
+    const routes = readFileSync(`${ROOT}apps/till/server/routes.ts`, 'utf8');
+    expect(routes.match(/\/api\/corrections/g)).toHaveLength(1);
+    expect(routes).not.toMatch(/\/api\/(void|refund|discount)/);
+    for (const f of ['apps/till/server/routes/day-end.ts', 'apps/till/server/routes/z-download.ts']) {
+      const r = readFileSync(`${ROOT}${f}`, 'utf8');
+      expect(r, f).not.toMatch(/\/api\/(correction|void|refund|discount)/);
+      expect(r, f).not.toContain('requireDrawerSession');
+      expect(r, f).not.toContain('standardFloat');
     }
     expect(readFileSync(`${ROOT}apps/till/server/routes/day-end.ts`, 'utf8')).toMatch(/\/api\/drawer/);
   });

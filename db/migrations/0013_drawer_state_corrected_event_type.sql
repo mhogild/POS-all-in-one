@@ -1,6 +1,6 @@
 -- 0013_drawer_state_corrected_event_type.sql — item 7 (day-end & reporting), build unit U-D14 (D-1132).
 --
--- Frozen plan: `.planning/day-end-reporting/PLAN.md` §U-D14 (tech-lead design, 2026-12-01); the S-1 ask was
+-- Frozen plan: `.planning/day-end-reporting/PLAN.md` §U-D14 (tech-lead design, 2026-12-01); contract 1.34.0 at merge (main took 1.33.0 at row 76). The S-1 ask was
 -- answered YES (U-D14, D-1128, Telegram msg 38): a manager-attributed corrective drawer event, append-only.
 --
 -- NUMBERED AT MERGE (LANES R-2): drafted as `0013` on the `main` it branched from (through `0012`). A renumber

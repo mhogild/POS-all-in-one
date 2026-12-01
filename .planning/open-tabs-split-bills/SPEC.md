@@ -117,6 +117,11 @@ Z-report's presentation of open orders (item 7) · an **ungated** reversal of a 
 in the S-1 ask and is built only to its answer, D-637) ·
 **correcting a paid part**, which means `recordCorrection` (D-107: no route until U-A4 merges and the route is
 approved) · auto-closing or auto-discontinuing old open orders.
+> **Amendment 2026-12-01 (D-1128, U-A4b = YES; D-1180).** The quoted sentence is superseded for **one reviewed
+> route**: `POST /api/corrections` on the till server (U-A4b, PLAN-U-A4B) may record a manager-approved
+> correction of a recorded sale of the same company, under §4.8 below. Everything else in the quoted sentence
+> stands: no void, no discount, no `sale.discount` exposure, no UI dialog yet (U-A7d), and no widening of
+> D-421's transport conditions.
 
 **SAF-T routing:** row 15 `refID` is **not used** for the label (D-614). It stays a GAP and is re-routed to
 *unscheduled* at the item-6 checkpoint. Row 29 `receiptProformaNum` stays a GAP and is re-routed at the
@@ -352,6 +357,46 @@ rule (§4.7). "Operator" means the employee resolved from the request's `Operato
   > **Amendment 2026-10-31 (D-716).** "Meeting AC-26's condition" now includes every value-lowering
   > `sale.line_changed` on a qualifying line, not only removals and quantity drops. The fixture includes a cheaper
   > variant swap.
+
+### 4.8 Correcting a recorded sale — U-A4b, approved D-1128 (U-A4b = YES, 2026-12-01; PLAN-U-A4B)
+
+One reviewed route, `POST /api/corrections` on the till server (bearer, loopback-only, the D-421 envelope
+unchanged — no widening), carrying the correction **and** the approving manager's tile + PIN in the same
+request (AUTH-DESIGN §4.2 shape 1; the grant never leaves the process and no approval token is issued).
+
+- **AC-35 (T) What a correction may touch.** The `correctsTransactionId` must be a recorded **sale**
+  (`trans_type = 'SALE'`, not voided) of the **same company** — any of the company's registers may record it
+  (the series is per CVR, §7.6; the chain is the recording register's own). The correction's `trainingId` must
+  match the original's (core enforces). Two kinds only: `full_cancellation` (header and lines are the
+  original's, to the øre) and `partial_refund` (names original lines by their `lineId`, unsigned magnitudes;
+  the server computes the header as Σ of the requested lines — the request carries no header; Σ lines is held
+  to Σ refund tenders exactly, §7 R-8, core-enforced). A correction of a correction is not offered.
+- **AC-36 (T) Money back comes from checkout's list only (D-787 binding).** The request's tender is a method
+  enum `'cash' | 'card-manual'`, mapped through `PAYMENT_TYPE` to `CASH` / `CARD_MANUAL`; the wire never carries
+  a `payment_type` string, so a `'101'`-style supplier code can never reach a refund row (the D-787 gap). A
+  refund is money out: `CASH_ROUNDING` is not a refund tender. Any other `type` → 400 before the core.
+- **AC-37 (T) Approval and attribution.** The manager PIN goes through `verifyEmployeePin` (lockout) **and**
+  the U-A2c per-register throttle, with the PIN shape refused 400 at the edge (SA-2). The grant action is
+  `correction.full_cancellation` / `correction.partial_refund`, bound `{ correctsTransactionId }`,
+  `forEventId` = the request's `eventId`. `authority.approved` is journalled **in the same transaction** as the
+  correction with `employee_id` = the approving manager (step A-1); the correction event's `employee_id` and
+  signed `empId` are the recording operator's (core ingress forces `requestedBy` = the operator). A refused
+  correction leaves **no** approval row (the approval rolls back). The journal cross-check: every
+  `FULL_CANCELLATION`/`PARTIAL_REFUND` row has exactly one `authority.approved` with
+  `payload->>'forEventId'` = its id (detection only on a PGlite till, O-4 qualifiers).
+- **AC-38 (T) Replay-safe (D-1128 "idempotency key replay-safe").** `eventId` (client-minted UUID v7) is the
+  dedup key. The service looks it up read-only (`findRecordedTransaction`) **before any PIN check**: a recorded
+  correction replays as `{ status: 'replayed', … }` with no grant and no pepper call, including after a service
+  restart over the same database. The HTTP `Idempotency-Key` caches the first reply (fingerprint includes the
+  bearer token); same key + different body → 409. A retry never needs a second approval.
+- **AC-39 (T) Refusals write nothing.** No bearer → 401 before the body; foreign/missing Origin → 403; wrong
+  manager PIN → 401 `PIN_REJECTED` (one body for unknown/wrong/deactivated/no-PIN); staff approver → 403
+  `NOT_A_MANAGER`; locked → 423; throttled → 429 + `Retry-After` with zero pepper calls on the throttled
+  attempt; unknown `correctsTransactionId` → 404; a non-sale target or a Σ mismatch → 409 `CORRECTION_REFUSED`
+  with nothing journalled. Strict bodies; unknown keys 400.
+- **Still never a route (D-107 as narrowed):** void (`sale.void`), discount (`sale.discount` stays reserved),
+  any second correction path, any approval-token endpoint, and the U-A7d dialog. The route-table and boundary
+  pins allow exactly `POST /api/corrections` and exactly `src/checkout/correction.ts`.
 
 ### 4.6 Day boundary, contract and boundary scans
 

@@ -16,7 +16,19 @@ import { LISTEN_HOST } from '../../../apps/till/server/server';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const DIR = 'apps/till/server';
-const FILES = readdirSync(join(ROOT, DIR)).filter((f) => f.endsWith('.ts')).map((f) => `${DIR}/${f}`);
+// Recursive, so a new file in a subdirectory (e.g. U-A4b's routes/correction.ts) is scanned and pinned too.
+const FILES: string[] = [];
+{
+  const walk = (dir: string): void => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (e.name === 'node_modules' || e.name === 'dist') continue;
+      const full = join(dir, e.name);
+      if (e.isDirectory()) walk(full);
+      else if (e.name.endsWith('.ts')) FILES.push(relative(ROOT, full).split('\\').join('/'));
+    }
+  };
+  walk(join(ROOT, DIR));
+}
 const src = (f: string): ts.SourceFile => ts.createSourceFile(f, readFileSync(join(ROOT, f), 'utf8'), ts.ScriptTarget.Latest, true);
 const nodes = (sf: ts.SourceFile): ts.Node[] => { const out: ts.Node[] = []; const v = (n: ts.Node): void => { out.push(n); ts.forEachChild(n, v); }; v(sf); return out; };
 const specs = (sf: ts.SourceFile, valuesOnly = false): string[] => nodes(sf).flatMap((n) =>
@@ -27,7 +39,7 @@ const specs = (sf: ts.SourceFile, valuesOnly = false): string[] => nodes(sf).fla
 describe('AC 11 · loopback, guard and headers are unchanged', () => {
   it('the files are the expected set (a new file in apps/till/server is a review event)', () => {
     expect(FILES.map((f) => f.slice(DIR.length + 1)).sort()).toEqual(
-      ['auth.ts', 'boot.ts', 'dev-key.ts', 'dev-staff.ts', 'e2e-main.ts', 'headers.ts', 'main.ts', 'routes.ts', 'server.ts', 'static.ts']);
+      ['auth.ts', 'boot.ts', 'dev-key.ts', 'dev-staff.ts', 'e2e-main.ts', 'headers.ts', 'main.ts', 'routes.ts', 'routes/correction.ts', 'routes/day-end.ts', 'routes/z-download.ts', 'server.ts', 'static.ts']);
   });
 
   it('LISTEN_HOST is the literal 127.0.0.1, server.ts imports the admin\'s guard and SECURITY_HEADERS, and no file names a wider address', () => {
@@ -119,7 +131,22 @@ describe('§5 items 2, 11, 12 · who may reach what', () => {
       if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier)) continue;
       if (/src\/(?:staff|core)/.test(st.moduleSpecifier.text)) expect(st.importClause?.isTypeOnly, st.moduleSpecifier.text).toBe(true);
     }
-    for (const f of FILES) expect(specs(src(f)).filter((s) => /src\/core|correction|authority/.test(s)), f).toEqual([]);
+    // No file under apps/till/server imports src/core or an authority path, ever. U-A4b's one wiring is exact:
+    // routes.ts spreads CORRECTION_ROUTES from './routes/correction' (value), and that file reaches core ONLY
+    // through src/checkout/correction — the single file the D-107 boundary scan allows (tests/checkout/boundary).
+    for (const f of FILES) {
+      expect(specs(src(f)).filter((s) => /src\/core|authority/.test(s)), f).toEqual([]);
+      for (const s of specs(src(f), true)) {   // value imports only
+        if (/correction/.test(s)) {
+          expect([
+            `${DIR}/routes.ts|./routes/correction`,                              // spreads CORRECTION_ROUTES
+            `${DIR}/routes/correction.ts|../../../../src/checkout/correction`,   // the route talks to the service
+            `${DIR}/boot.ts|../../../src/checkout/correction`,                   // wires createCorrectionService
+            `${DIR}/server.ts|../../../src/checkout/correction`,                 // maps CorrectionRefusal in toErrorReply
+          ], `${f} value-imports ${s}`).toContain(`${f}|${s}`);
+        }
+      }
+    }
   });
 
   it('dev-only files: only boot.ts imports dev-staff.ts; nothing imports e2e-main.ts or main.ts; nothing under src/ or the other apps imports apps/till/server', () => {

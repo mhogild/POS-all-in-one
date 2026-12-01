@@ -1,7 +1,8 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.33.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
-**Changed in 1.33.0** (item 7, build unit U-D14, lane dayend2; S-1 asked and answered YES, D-1128; designed D-1132):
+**Version 1.34.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Changed in 1.34.0** (item 7, build unit U-D14, lane dayend2; S-1 asked and answered YES, D-1128; designed D-1132;
+numbered 1.34.0 at merge because row 76 took 1.33.0, R-2):
 migration **`0013`** admits a seventeenth event type **`drawer.state_corrected`** (§4, §7.17) — the manager-attributed
 corrective drawer event, the ONLY recovery from `drawer-state-inconsistent`, append-only. `DerivedDrawerState` gains
 `maxSessionSeq`; `DrawerService` gains `recoverState`; `DrawerErrorCode` gains `not-inconsistent` and `not-a-manager`.
@@ -693,7 +694,7 @@ services — closing the D-699/D-901 close-vs-finalise race at boot. HTTP mappin
 `DRAWER_NOT_OPEN` → **409** with the error's own Danish text (`Åbn kassen før kontant betaling.`) carried in the reply body;
 no new route (D-421/D-107). Internal only — no §-table changes.
 
-**Changed in 1.33.0** (item 7, build unit U-D14, lane dayend2; S-1 YES D-1128; design D-1132). **Migration `0013`**
+**Changed in 1.34.0** (item 7, build unit U-D14, lane dayend2; S-1 YES D-1128; design D-1132; numbered 1.34.0 at merge, R-2). **Migration `0013`**
 (CHECK-only, seventeenth event type). `drawer.state_corrected` (§7.17): the manager-attributed corrective event, the ONLY
 recovery from `drawer-state-inconsistent` — append-only, unsigned like the other drawer events (D-818), no `transId`.
 `deriveDrawerState` waives every inconsistency among drawer events before the latest correction and applies the existing
@@ -701,6 +702,43 @@ strict rules to the post-correction sub-journal only; `DerivedDrawerState` gains
 `openDrawer` continues above it. `DrawerService` gains `recoverState(operator, { reasonCode })` — managers only
 (`not-a-manager`), refused `not-inconsistent` unless the state currently throws; `DrawerErrorCode` gains both codes.
 Exposed only via the reviewed route `POST /api/drawer/recover` (apps/till/server, bearer + manager role before any query).
+
+**Changed in 1.33.0** (U-A4b, lane item6, D-1128 U-A4b = YES; numbered at integration)
+block on the then-current `main`). **No migration.** The till server gains exactly ONE
+post-sale route, `POST /api/corrections` (bearer; D-421's envelope unchanged: `127.0.0.1` literal, `guard()`
+first, strict headers, in-memory DB, never deployed or tunnelled). Combined request (AUTH-DESIGN §4.2 shape 1):
+the body carries the correction (`eventId` client-minted UUID v7 = the dedup key, `correctsTransactionId`,
+`kind` `'full_cancellation' | 'partial_refund'`, `lines?` for a partial refund naming the original's `lineId`s,
+`payments` as a method enum `'cash' | 'card-manual'`) AND the approving manager's tile + PIN
+(`approver: { employeeId, pin }`). The grant (`correction.<kind>`, bind `{ correctsTransactionId }`,
+`forEventId = eventId`) is minted by `authoriseAction` on the service's stack and spent by `recordCorrection`
+in core (U-A4a ingress + step A-1); **no approval token is issued or accepted**. The `authority.approved` event
+(step A-1) is journalled in the same transaction as the correction with `employee_id` = the approving manager;
+the correction's own `employee_id`/signed `empId` are the recording operator's (core ingress forces
+`requestedBy` = the operator — D-1180). The refund tender's `paymentType` comes from checkout's `PAYMENT_TYPE`
+list (`CASH`/`CARD_MANUAL`) mapped server-side — never a caller string (D-787); `CASH_ROUNDING` is not a refund
+tender. A partial refund's header is computed server-side as Σ of the requested lines. Replay: the service reads
+`findRecordedTransaction` (new, read-only) BEFORE any PIN check, so a recorded `eventId` replays with no grant;
+the HTTP `Idempotency-Key` reply cache (fingerprint includes SHA-256(token)) makes the retry replay-safe at the
+transport layer too; same key + different body → 409. The correction service lives in `src/checkout/correction.ts`
+— the single file the D-107 boundary scan allows to import `src/core/correction`; the route file
+`apps/till/server/routes/correction.ts` reaches core only through it. The D-107 tripwire is narrowed, not lifted:
+no void, discount, `sale.void`, `sale.discount` or other correction route exists; the route-table and boundary
+pins allow exactly this one. Cross-check: every `FULL_CANCELLATION`/`PARTIAL_REFUND` row has exactly one
+`authority.approved` with `payload->>'forEventId'` = its id (detection only on a PGlite till, O-4 qualifiers).
+
+**Changed in 1.33.0** (U-T8a grant-table slice, lane item6; numbered at merge with the
+U-A4b block above). No migration.** The closed `AUTHORITY_ACTIONS` set (`src/core/authority.ts`) gains two
+reserved members, per the human's answers 2026-12-01 (D-1128): **`order.line_void`** (6-A = A: a manager grant
+on any value-lowering change to a foreign line — foreign = another adder, or rung before the order's last
+park — and on a clear of an order holding one; bind `{ orderId, orderLineId }`, or `{ orderId }` for a clear)
+and **`order.close_unpaid`** (6-B = A: the stuck-order exit, a manager-gated close with the rest recorded
+unpaid, no money out, fallback C, never a reversal of taken legs; bind `{ orderId }`). `acceptBind`
+(`src/staff/authority.ts`) validates exactly those key sets, all values UUIDs, before any PIN attempt. Both
+actions are RESERVED: no write consumes them until item 6's foundation units (U-T0…U-T3b) and the U-T8a
+order-session policy / U-T8b exit land (D-591); an `order.*` grant cannot spend a correction
+(`authority-mismatch`). No route, IPC, UI or CLI exposes them yet — U-T8c's change-with-manager-PIN route
+waits for its own DoR (U-A7c + U-T9 + U-T8a on `main`).
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
@@ -712,7 +750,7 @@ Exposed only via the reviewed route `POST /api/drawer/recover` (apps/till/server
 `db/migrations/0010_employee_credential_and_auth_events.sql` (`employee_credential`; fourteen event types; 1.17.0) ·
 `db/migrations/0011_transaction_line_art_group_ppu.sql` (`art_group_id`, `ppu` on the line, 1.19.0) ·
 `db/migrations/0012_drawer_event_types.sql` (event-type CHECK widened to sixteen, drawer types; 1.27.0) ·
-`db/migrations/0013_drawer_state_corrected_event_type.sql` (event-type CHECK widened to seventeen, the corrective drawer event; 1.33.0) ·
+`db/migrations/0013_drawer_state_corrected_event_type.sql` (event-type CHECK widened to seventeen, the corrective drawer event; 1.34.0) ·
 `db/provision.ts` · `src/db/port.ts` · `src/db/role-check.ts`.
 
 > **What this document is.** The frozen agreement that units U-1 through U-6 build against, in
@@ -982,11 +1020,11 @@ got its answer.
 (J-19, logged **before** the counter reset) · `system.clock_adjusted` (J-22) ·
 `training.registration` (J-17) · since 1.17.0 (`0010`, item 5 AUTH-DESIGN §5): `staff.signed_in` ·
 `staff.signed_out` · `authority.approved` · `staff.account_changed` · since 1.27.0 (`0012`, item 7 U-D1): `drawer.opened` ·
-`drawer.closed` · since 1.33.0 (`0013`, item 7 U-D14): **`drawer.state_corrected`** (manager-attributed recovery, D-1128/D-1132).
+`drawer.closed` · since 1.34.0 (`0013`, item 7 U-D14): **`drawer.state_corrected`** (manager-attributed recovery, D-1128/D-1132).
 
 `sale.discontinued` is the row `RESEARCH.md` §6 names as most likely to be missed (J-01 + J-05): an
 abandoned sale is itself a recordable event. The list is a `CHECK` constraint on `journal_event` and
-a `const` in `src/contract/types.ts`; adding a type is a migration, on purpose (ten until 1.17.0, fourteen until 1.27.0, sixteen until 1.33.0).
+a `const` in `src/contract/types.ts`; adding a type is a migration, on purpose (ten until 1.17.0, fourteen until 1.27.0, sixteen until 1.34.0).
 
 ### 4.1 `predefinedBasicID` and `eventType` are two different SAF-T fields
 
@@ -2060,11 +2098,11 @@ duplicate event id (nothing new written).
 |---|---|---|---|---|---|
 | `drawer.opened` | yes | `DrawerOpenedV1` | `isDrawerOpenedV1` | `drawer.opened` | NULL (lane saft, U-D1s) |
 | `drawer.closed` | yes | `DrawerClosedV1` | `isDrawerClosedV1` | `drawer.closed` | NULL (lane saft, U-D1s) |
-| `drawer.state_corrected` | 1.33.0 (`0013`) | `DrawerStateCorrectedV1` | `isDrawerStateCorrectedV1` | `drawer.state_corrected` | NULL (lane saft; 13999 pointer like the other drawer events) |
+| `drawer.state_corrected` | 1.34.0 (`0013`) | `DrawerStateCorrectedV1` | `isDrawerStateCorrectedV1` | `drawer.state_corrected` | NULL (lane saft; 13999 pointer like the other drawer events) |
 | `report.x_generated` | no (since `0001`) | `XReportV1` | `isXReportV1` | `report.x_generated` | unchanged |
 | `report.z_generated` | no (since `0001`) | `ZReportV1` | `isZReportV1` | `report.z_generated` | unchanged |
 
-None is in `TRANSACTION_BEARING_EVENT_TYPES` or `SAFT_PREDEFINED_BASIC_ID`. §4 lists seventeen since 1.33.0.
+None is in `TRANSACTION_BEARING_EVENT_TYPES` or `SAFT_PREDEFINED_BASIC_ID`. §4 lists seventeen since 1.34.0.
 
 **`drawer.opened` v1**
 
@@ -2101,7 +2139,7 @@ None is in `TRANSACTION_BEARING_EVENT_TYPES` or `SAFT_PREDEFINED_BASIC_ID`. §4 
 (`submittedBy` = the `employee_id` of the submitting operator, D-750, P-11). `varianceMinor` always equals counted -
 expected, in each attempt and in the close. Since 1.30.0 `expectedMinor` in each attempt is signed text (D-879).
 
-**`drawer.state_corrected` v1** (since 1.33.0, `0013`; U-D14 — the human's YES, D-1128; design D-1132):
+**`drawer.state_corrected` v1** (since 1.34.0, `0013`; U-D14 — the human's YES, D-1128; design D-1132):
 
 | Key | Type | Meaning |
 |---|---|---|

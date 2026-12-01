@@ -163,7 +163,7 @@ export const EVENT_TYPES = [
   'staff.account_changed',
   'drawer.opened',
   'drawer.closed',
-  'drawer.state_corrected',   // U-D14 (1.33.0, migration 0013): manager-attributed recovery from drawer-state-inconsistent
+  'drawer.state_corrected',   // U-D14 (1.34.0 at merge, migration 0013; main took 1.33.0 at row 76): manager-attributed recovery from drawer-state-inconsistent
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];
@@ -331,4 +331,4 @@ export const AUTHORITY_PINS = {
  * The version of `docs/CONTRACT.md` this file corresponds to. Both move together or neither does,
  * and `tests/db/migrate.test.ts` asserts that mechanically rather than trusting the sentence.
  */
-export const CONTRACT_VERSION = '1.33.0';
+export const CONTRACT_VERSION = '1.34.0';

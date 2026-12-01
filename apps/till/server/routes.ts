@@ -2,10 +2,12 @@
  * The till's API routes — item 4, U-K5b. ⛔ S-1 surface: sale writes over HTTP (D-421 under S-1-A).
  *
  * The table below is the WHOLE API: PLAN §3 U-K5b's list, the four session routes of U-A7b (PLAN-AUTH-UNITS
- * §4.2; tests assert it, entry for entry) plus the day-end routes of U-D11 (7-A = A, D-1128; `routes/day-end.ts`). There is no route to `recordCorrection`, and no void, refund or discount
- * route (D-107): the checkout service has no method for any of them either. No route creates, changes or deactivates
- * an employee, clears a lock, sets a PIN or reaches a bootstrap core (D-499, D-737). Adding a route here is a review
- * event; adding a post-sale route before U-A7d's own S-1 is an S-1 stop.
+ * §4.2; tests assert it, entry for entry), plus the day-end routes of U-D11/U-D13/U-D14 (7-A = A + U-D14 YES, D-1128;
+ * `routes/day-end.ts`, `routes/z-download.ts`) and, since U-A4b (D-1128), the ONE reviewed correction route
+ * `POST /api/corrections` from `./routes/correction` — loopback-only, combined request with the manager PIN, no
+ * approval token (PLAN-U-A4B). Still no void, refund-by-other-means or discount route (D-107 as narrowed).
+ * No route creates, changes or deactivates an employee, clears a lock, sets a PIN or reaches a bootstrap core
+ * (D-499, D-737). Adding a route here is a review event; adding another post-sale route is an S-1 stop.
  *
  * AUTH. A route is `auth: 'none'` (tiles, sign-in) or `auth: 'bearer'`. `server.ts` resolves the bearer token BEFORE the
  * content type, the idempotency key or the body (SA-5 (1)) and hands a bearer route the live `OperatorContext`; a
@@ -15,11 +17,13 @@
  * documented types; anything else is a 400. Bodies are never logged (they are never even stringified).
  */
 import type { CheckoutService } from '../../../src/checkout/service';
+import type { CorrectionService } from '../../../src/checkout/correction';
 import type { AddLineRequest, LineChange } from '../../../src/checkout/types';
 import type { OperatorContext } from '../../../src/staff';
 import type { FinaliseDto, OrderDto, SessionDto, SignInResponseDto, StaffTilesDto, TillViewDto } from '../shared/api';
 import { toOrderDto, toTenderRequest, toViewDto } from '../shared/dto';
 import type { SignInOutcome, TillAuth } from './auth';
+import { CORRECTION_ROUTES } from './routes/correction';
 import { dayEndRoutes, type DayEndInput } from './routes/day-end';
 import { zDownloadRoute } from './routes/z-download';
 
@@ -45,6 +49,8 @@ export const bad = (): RequestError => new RequestError(400, 'BAD_REQUEST');
 
 interface BaseInput {
   readonly checkout: CheckoutService;
+  /** U-A4b: the correction service (PLAN-U-A4B); only `routes/correction.ts` uses it. */
+  readonly correction: CorrectionService;
   readonly auth: TillAuth;
   /** U-D11: the drawer + report services and the till's own register, wired at boot (D-699's shared `serial` inside both). */
   readonly dayEnd: DayEndInput;
@@ -201,6 +207,8 @@ export const ROUTES: readonly Route[] = Object.freeze([
       return { transactionId, receiptText };
     },
   },
+  // U-A4b (D-1128): the one reviewed correction route; its own file owns the parser and the DTOs.
+  ...CORRECTION_ROUTES,
 ] satisfies Route[]);
 
 /** Exact segment match; a `:name` segment captures one non-empty segment (validated by its handler). */

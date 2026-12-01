@@ -16,7 +16,7 @@ S-U1a; contract bump numbered at merge)** (2026-10-10) — `0009` adds four `emp
 event-type CHECK to fourteen ·
 **re-checked against v1.19.0 (U-K6)** (2026-10-10) — migration `0011`
 adds `transaction_line.art_group_id` and `transaction_line.ppu`, drawn in §2; no table added ·
-**re-checked against v1.33.0 (item 7, U-D14)** (2026-12-01) — migration `0013` widens `journal_event`'s event-type
+**re-checked against v1.34.0 (item 7, U-D14; numbered at merge, main took 1.33.0 at row 76)** (2026-12-01) — migration `0013` widens `journal_event`'s event-type
 CHECK to seventeen (`drawer.state_corrected`); no table or column added · **re-checked against v1.27.0 (item 7, U-D1)**
 (2026-11-01) — migration `0012` widens `journal_event`'s event-type
 CHECK to sixteen (`drawer.opened`, `drawer.closed`); no table or column added ·
@@ -36,7 +36,7 @@ trigger, a column-level UPDATE grant; drawn in §3) and
 as they actually stand.
 `db/migrations/0011_transaction_line_art_group_ppu.sql` (item 4, build unit U-K6; two nullable columns on
 `transaction_line`, drawn in §2) and
-`db/migrations/0013_drawer_state_corrected_event_type.sql` (item 7, build unit U-D14, 1.33.0; CHECK-only, seventeenth type) ·
+`db/migrations/0013_drawer_state_corrected_event_type.sql` (item 7, build unit U-D14, 1.34.0 at merge; CHECK-only, seventeenth type) ·
 `db/migrations/0012_drawer_event_types.sql` (item 7, build unit U-D1; CHECK-only, the event-type CHECK widened to
 sixteen types; no table or column) build together, as they actually stand.
 

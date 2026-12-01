@@ -51,6 +51,7 @@ describe('AC 1 · every API route but tiles and sign-in needs a bearer, resolved
     ['GET', '/api/view'], ['GET', '/api/order'], ['GET', `/api/receipts/${randomUUID()}`], ['GET', '/api/session'],
     ['POST', '/api/order/lines'], ['POST', `/api/order/lines/${lineId}/update`], ['POST', `/api/order/lines/${lineId}/remove`],
     ['POST', '/api/order/clear'], ['POST', '/api/order/finalise'], ['POST', '/api/order/next'], ['POST', '/api/session/sign-out'],
+    ['POST', '/api/corrections'],   // U-A4b (D-1128): bearer route like the rest
   ];
   it.each(protectedRoutes)('%s %s without a bearer is 401 NOT_SIGNED_IN and no service method runs', async (method, path) => {
     const spies = (['view', 'current', 'addLine', 'updateLine', 'removeLine', 'clear', 'finalise', 'next', 'receipt'] as const)
@@ -341,13 +342,40 @@ describe('AC 9 · SA-5 (2), (3): the reply cache and the session routes', () => 
 });
 
 describe('AC 10, 13 · the route table, and what GET /api/staff/tiles shows and to whom', () => {
-  it('the route table is exactly the frozen list and names nothing an employee, lock, PIN or correction could hide behind', () => {
-    expect([...ROUTE_TABLE].sort()).toEqual([
-      'GET /', 'GET /api/order', 'GET /api/receipts/:transactionId', 'GET /api/session', 'GET /api/staff/tiles', 'GET /api/view', 'GET /assets/*',
-      'POST /api/order/clear', 'POST /api/order/finalise', 'POST /api/order/lines', 'POST /api/order/lines/:id/remove', 'POST /api/order/lines/:id/update',
-      'POST /api/order/next', 'POST /api/session/sign-in', 'POST /api/session/sign-out',
+  it('the route table is exactly the frozen list plus U-A4b’s one correction route (exact allow-list, D-1128), and names nothing else an employee, lock, PIN or correction could hide behind', () => {
+        expect([...ROUTE_TABLE].sort()).toEqual([
+      'GET /',
+      'GET /api/drawer',   // U-D11 (7-A = A D-1128),
+      'GET /api/order',
+      'GET /api/receipts/:transactionId',
+      'GET /api/reports/:eventId',
+      'GET /api/reports/summary',   // U-D13 (inside 7-A = A)
+      'GET /api/session',
+      'GET /api/staff/tiles',
+      'GET /api/view',
+      'GET /assets/*',
+      'POST /api/corrections',   // U-A4b (D-1128): the single allowed correction route
+      'POST /api/drawer/close',   // U-D11 (7-A = A D-1128),
+      'POST /api/drawer/count',
+      'POST /api/drawer/open',
+      'POST /api/drawer/recover',   // U-D14 (YES D-1128; exempted below like U_A4B_ROUTE),
+      'POST /api/order/clear',
+      'POST /api/order/finalise',
+      'POST /api/order/lines',
+      'POST /api/order/lines/:id/remove',
+      'POST /api/order/lines/:id/update',
+      'POST /api/order/next',
+      'POST /api/reports/x',
+      'POST /api/reports/z',
+      'POST /api/session/sign-in',
+      'POST /api/session/sign-out',
     ]);
-    for (const r of ROUTE_TABLE) expect(r).not.toMatch(/correct|void|refund|discount|lock|pin|employee|bootstrap|recover|role|manage|grant|authori|annul|retur|rabat/i);
+    // D-107 as narrowed: exactly this one entry is exempt; every other entry still matches nothing.
+    const U_A4B_ROUTE = 'POST /api/corrections';
+    const U_D14_ROUTE = 'POST /api/drawer/recover';   // U-D14 YES (D-1128): the approved recovery route; the 'recover' denylist token is exempted for exactly this one
+    expect(ROUTE_TABLE.filter((r) => r === U_A4B_ROUTE)).toEqual([U_A4B_ROUTE]);
+    expect(ROUTE_TABLE.filter((r) => r === U_D14_ROUTE)).toEqual([U_D14_ROUTE]);
+    for (const r of ROUTE_TABLE) if (r !== U_A4B_ROUTE && r !== U_D14_ROUTE) expect(r).not.toMatch(/correct|void|refund|discount|lock|pin|employee|bootstrap|recover|role|manage|grant|authori|annul|retur|rabat/i);
   });
 
   it('no employee-creation, lock-clear, PIN-set or role route answers, whatever the method', async () => {
