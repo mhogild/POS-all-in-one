@@ -713,6 +713,19 @@ no void, discount, `sale.void`, `sale.discount` or other correction route exists
 pins allow exactly this one. Cross-check: every `FULL_CANCELLATION`/`PARTIAL_REFUND` row has exactly one
 `authority.approved` with `payload->>'forEventId'` = its id (detection only on a PGlite till, O-4 qualifiers).
 
+**Changed in 1.x.0 (UNNUMBERED, PENDING R-2 — U-T8a grant-table slice, lane item6; numbered at merge with the
+U-A4b block above). No migration.** The closed `AUTHORITY_ACTIONS` set (`src/core/authority.ts`) gains two
+reserved members, per the human's answers 2026-12-01 (D-1128): **`order.line_void`** (6-A = A: a manager grant
+on any value-lowering change to a foreign line — foreign = another adder, or rung before the order's last
+park — and on a clear of an order holding one; bind `{ orderId, orderLineId }`, or `{ orderId }` for a clear)
+and **`order.close_unpaid`** (6-B = A: the stuck-order exit, a manager-gated close with the rest recorded
+unpaid, no money out, fallback C, never a reversal of taken legs; bind `{ orderId }`). `acceptBind`
+(`src/staff/authority.ts`) validates exactly those key sets, all values UUIDs, before any PIN attempt. Both
+actions are RESERVED: no write consumes them until item 6's foundation units (U-T0…U-T3b) and the U-T8a
+order-session policy / U-T8b exit land (D-591); an `order.*` grant cannot spend a correction
+(`authority-mismatch`). No route, IPC, UI or CLI exposes them yet — U-T8c's change-with-manager-PIN route
+waits for its own DoR (U-A7c + U-T9 + U-T8a on `main`).
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·
