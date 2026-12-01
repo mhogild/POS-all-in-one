@@ -4,7 +4,7 @@
 
 ## Now
 
-All BRIEF units are built, locally gated and READY. Waiting on the independent review round (spawned as `backlog-reviewer`); then this lane is at its exit.
+**Lane at exit (D-1121).** Independent review round complete: `backlog-reviewer` returned **PASS on all nine unit diffs, no findings, §1 tripwire confirmed clean**. All units are READY below; the driver integrates per R-5.
 
 ## Done
 
@@ -38,7 +38,7 @@ Local-only mode (D-956), so gates are R-4a: review round (in flight, `backlog-re
 | `lane/backlog-d516` | `e84d7a4` | tests/checkout 236/236 + staff/manage 42/42 | D-1120 |
 | `lane/backlog-tmf5` | `5d3be34` | field-contract 75/75 (docs-only change) | |
 
-Lane planning branch: `lane/backlog` @ `e056f46` (STATUS + D-1118…D-1120). Merge with each unit branch per R-5 (unit + lane branch together; union-merge check on DECISIONS.md).
+Lane planning branch: `lane/backlog` @ `8cc3d4b` (STATUS + D-1118…D-1120). Merge with each unit branch per R-5 (unit + lane branch together; union-merge check on DECISIONS.md).
 
 ## For the driver
 
