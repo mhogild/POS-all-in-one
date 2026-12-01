@@ -1,0 +1,351 @@
+/**
+ * S-T1's rebuild prototype (item 6, RESEARCH §6; PLAN §5). TEST-ONLY: U-T2 promotes this into
+ * `src/checkout/open-orders.ts`. It imports U-T0's frozen types and asserts and reads `journal_event`,
+ * `journal_transaction`, `transaction_payment` and `employee` ONLY — never the catalogue.
+ *
+ * Rules exercised here (the spike's whole point):
+ *  - apply per order by `orderSeq` (D-641), NEVER by `occurred_at` — the clock-regression case in the
+ *    test proves why;
+ *  - a gap or duplicate `orderSeq` raises `OpenOrdersRebuildError` ('SEQ_GAP' / 'SEQ_DUPLICATE');
+ *  - a v1 `sale.line_added` (no `orderSeq` in the payload) on an open order raises 'V1_LINE_ON_OPEN_ORDER';
+ *  - settled iff `journal_transaction.id = saleEventId` (F16); discontinued orders are absent;
+ *  - read-only: this module only calls `query`.
+ */
+import type { EventId } from '../../../src/contract/types';
+import type { Db } from '../../../src/db/port';
+import {
+  assertSaleLineAddedV2,
+  assertSaleLineChangedV1,
+  assertSaleLineRemovedV1,
+  assertSaleParkedV1,
+  assertSalePartDeclaredV1,
+  assertSaleResumedV1,
+  assertSaleStartedV1,
+  assertSaleTenderTakenV1,
+  OPEN_ORDER_EVENT_TYPE,
+  PREFINAL_EVENT_TYPE,
+} from '../../../src/checkout/events';
+import { OpenOrdersRebuildError } from '../../../src/checkout/open-orders';
+import type {
+  DeclaredPart,
+  LegPaymentLink,
+  OpenLine,
+  OpenOrder,
+  OpenOrdersRead,
+  OpenOrderSummary,
+  PaidPart,
+  RegisterQuery,
+  TakenLeg,
+} from '../../../src/checkout/orders';
+import type { SnapshotOption } from '../../../src/checkout/types';
+
+const PREFINAL_TYPES = [
+  PREFINAL_EVENT_TYPE.started,
+  PREFINAL_EVENT_TYPE.lineAdded,
+  PREFINAL_EVENT_TYPE.discontinued,
+  ...Object.values(OPEN_ORDER_EVENT_TYPE),
+] as const;
+
+interface EventRow {
+  readonly event_id: string;
+  readonly employee_id: string | null;
+  readonly event_type: string;
+  readonly occurred_at: Date;
+  readonly payload: Record<string, unknown>;
+}
+
+const qntToNumber = (qnt: string): number => Number.parseFloat(qnt);
+
+function toOpenLine(payload: ReturnType<typeof assertSaleLineAddedV2>, employeeId: string, orderSeq: number): OpenLine {
+  return {
+    orderLineId: payload.orderLineId,
+    productId: payload.productId,
+    variantId: payload.variantId,
+    artId: payload.artId,
+    artGroupId: payload.artGroupId,
+    description: payload.description,
+    unitPriceInclMinor: BigInt(payload.unitPriceInclMinor),
+    taxRule: payload.taxRule,
+    options: payload.options.map((o): SnapshotOption => ({
+      optionId: o.optionId,
+      groupId: o.groupId,
+      artId: o.artId,
+      description: o.description,
+      deltaInclMinor: BigInt(o.deltaInclMinor),
+    })),
+    quantity: qntToNumber(payload.qnt),
+    addedBy: employeeId,
+    addedSeq: orderSeq,
+    declaredQuantity: 0,
+  };
+}
+
+/** The line's inclusive amount as journalled: main line + option lines (the interim SQL's sum). */
+const lineAmntInOf = (line: OpenLine, payloads: ReadonlyMap<string, Record<string, unknown>>): bigint => {
+  const p = payloads.get(line.orderLineId);
+  const main = BigInt(String(p?.['lineAmntInMinor'] ?? '0'));
+  const options = (p?.['options'] as { lineAmntInMinor: string }[] | undefined) ?? [];
+  return main + options.reduce((s, o) => s + BigInt(o.lineAmntInMinor), 0n);
+};
+
+export async function rebuildOpenOrdersPrototype(db: Db, q: RegisterQuery): Promise<readonly OpenOrder[]> {
+  const rows = await db.query<EventRow>(
+    `SELECT event_id::text AS event_id, employee_id, event_type, occurred_at, payload::jsonb AS payload
+       FROM journal_event
+      WHERE company_id = $1 AND cash_register_id = $2 AND event_type = ANY($3::text[])
+      ORDER BY event_id`,
+    [q.companyId, q.cashRegisterId, [...PREFINAL_TYPES]],
+  );
+  const transactions = await db.query<{ id: string; nr: string }>(
+    'SELECT id::text AS id, nr FROM journal_transaction WHERE company_id = $1',
+    [q.companyId],
+  );
+  const settled = new Map(transactions.map((t) => [t.id.toLowerCase(), t]));
+
+  // group by orderId; the sale.started row defines the order's saleEventId
+  const byOrder = new Map<string, EventRow[]>();
+  const startedOf = new Map<string, EventRow>();
+  for (const row of rows) {
+    const orderId = String(row.payload['orderId'] ?? '');
+    if (row.event_type === PREFINAL_EVENT_TYPE.started) {
+      startedOf.set(orderId, row);
+    }
+    const list = byOrder.get(orderId) ?? [];
+    list.push(row);
+    byOrder.set(orderId, list);
+  }
+
+  const orders: OpenOrder[] = [];
+  // orders ordered by the sale.started row's own event_id (UUID v7), like the interim (D-788)
+  const startedRows = [...startedOf.entries()].sort((a, b) => (a[1].event_id < b[1].event_id ? 1 : -1));
+  for (const [orderId, startedRow] of startedRows) {
+    const saleEventId = assertSaleStartedV1(startedRow.payload).saleEventId.toLowerCase();
+    if (settled.has(saleEventId)) continue;                       // finalised whole: absent (F16)
+    const events = byOrder.get(orderId) ?? [];
+    if (events.some((e) => e.event_type === PREFINAL_EVENT_TYPE.discontinued)) continue; // discontinued: absent
+
+    // D-641: apply by orderSeq, never by occurred_at. seq 0 = sale.started. A row without orderSeq is
+    // not seq-validated here — the lineAdded case raises V1_LINE_ON_OPEN_ORDER for it below.
+    const ops = events
+      .filter((e) => e.event_type !== PREFINAL_EVENT_TYPE.started)
+      .map((e) => ({ row: e, seq: 'orderSeq' in e.payload ? Number(e.payload['orderSeq']) : Number.NaN }));
+    const seqs = ops.map((o) => o.seq).filter((s) => Number.isInteger(s)).sort((a, b) => a - b);
+    for (let i = 0; i < seqs.length; i++) {
+      if (seqs[i]! < 1) throw new OpenOrdersRebuildError('SEQ_GAP', `order ${orderId}: orderSeq ${String(seqs[i])} is not a positive integer`);
+      if (i > 0 && seqs[i] === seqs[i - 1]) throw new OpenOrdersRebuildError('SEQ_DUPLICATE', `order ${orderId}: orderSeq ${String(seqs[i])} twice`);
+      if (seqs[i] !== i + 1) throw new OpenOrdersRebuildError('SEQ_GAP', `order ${orderId}: orderSeq gap at ${String(seqs[i])}`);
+    }
+    ops.sort((a, b) => (Number.isInteger(a.seq) ? a.seq : Number.POSITIVE_INFINITY) - (Number.isInteger(b.seq) ? b.seq : Number.POSITIVE_INFINITY));
+
+    let label: string | null = null;
+    let parked = false;
+    let lastParkedSeq: number | null = null;
+    const lines = new Map<string, OpenLine>();
+    const payloads = new Map<string, Record<string, unknown>>();   // lineId -> latest v2 payload (for amounts)
+    const parts = new Map<string, DeclaredPart>();
+    const legs: TakenLeg[] = [];
+
+    for (const { row, seq } of ops) {
+      const employeeId = row.employee_id ?? '';
+      switch (row.event_type) {
+        case PREFINAL_EVENT_TYPE.lineAdded: {
+          if (!('orderSeq' in row.payload)) {
+            throw new OpenOrdersRebuildError('V1_LINE_ON_OPEN_ORDER', `order ${orderId}: a v1 sale.line_added on an open order (seq would be unknown)`);
+          }
+          const p = assertSaleLineAddedV2(row.payload);
+          const line = toOpenLine(p, employeeId, seq);
+          lines.set(p.orderLineId, line);
+          payloads.set(p.orderLineId, row.payload);
+          break;
+        }
+        case OPEN_ORDER_EVENT_TYPE.lineChanged: {
+          const p = assertSaleLineChangedV1(row.payload);
+          const prev = lines.get(p.line.orderLineId);
+          if (prev === undefined) throw new OpenOrdersRebuildError('ORPHAN_EVENT', `order ${orderId}: line_changed for unknown line ${p.line.orderLineId}`);
+          // the v2 snapshot replaces the line's fields; addedBy/addedSeq stay the ORIGINAL add's (D-742)
+          lines.set(p.line.orderLineId, {
+            ...prev,
+            productId: p.line.productId,
+            variantId: p.line.variantId,
+            artId: p.line.artId,
+            artGroupId: p.line.artGroupId,
+            description: p.line.description,
+            unitPriceInclMinor: BigInt(p.line.unitPriceInclMinor),
+            taxRule: p.line.taxRule,
+            options: p.line.options.map((o): SnapshotOption => ({
+              optionId: o.optionId, groupId: o.groupId, artId: o.artId, description: o.description, deltaInclMinor: BigInt(o.deltaInclMinor),
+            })),
+            quantity: qntToNumber(p.line.qnt),
+          });
+          payloads.set(p.line.orderLineId, { lineAmntInMinor: p.line.lineAmntInMinor, lineAmntExMinor: p.line.lineAmntExMinor, options: p.line.options });
+          break;
+        }
+        case OPEN_ORDER_EVENT_TYPE.lineRemoved: {
+          const p = assertSaleLineRemovedV1(row.payload);
+          if (!lines.delete(p.orderLineId)) throw new OpenOrdersRebuildError('ORPHAN_EVENT', `order ${orderId}: line_removed for unknown line ${p.orderLineId}`);
+          payloads.delete(p.orderLineId);
+          break;
+        }
+        case OPEN_ORDER_EVENT_TYPE.parked: {
+          const p = assertSaleParkedV1(row.payload);
+          label = p.label; parked = true; lastParkedSeq = seq;
+          break;
+        }
+        case OPEN_ORDER_EVENT_TYPE.resumed: {
+          assertSaleResumedV1(row.payload);
+          parked = false;
+          break;
+        }
+        case OPEN_ORDER_EVENT_TYPE.partDeclared: {
+          const p = assertSalePartDeclaredV1(row.payload);
+          const partLines = p.lines.map((l) => ({ orderLineId: l.orderLineId, quantity: qntToNumber(l.qnt) }));
+          const dueInclMinor = partLines.reduce((s, l) => {
+            const line = lines.get(l.orderLineId);
+            if (line === undefined) throw new OpenOrdersRebuildError('ORPHAN_EVENT', `order ${orderId}: part ${p.partKey} declares unknown line ${l.orderLineId}`);
+            return s + lineAmntInOf(line, payloads) / BigInt(line.quantity || 1) * BigInt(l.quantity);
+          }, 0n);
+          for (const l of partLines) {
+            const line = lines.get(l.orderLineId)!;
+            lines.set(l.orderLineId, { ...line, declaredQuantity: line.declaredQuantity + l.quantity });
+          }
+          parts.set(p.partKey, { partKey: p.partKey, saleEventId: p.saleEventId as EventId, lines: partLines, legs: [], dueInclMinor });
+          break;
+        }
+        case OPEN_ORDER_EVENT_TYPE.tenderTaken: {
+          const p = assertSaleTenderTakenV1(row.payload);
+          const leg: TakenLeg = {
+            legEventId: row.event_id as EventId,
+            legId: p.legId,
+            saleEventId: p.saleEventId as EventId,
+            paymentType: p.paymentType,
+            amountMinor: BigInt(p.amountMinor),
+            takenBy: employeeId,
+            orderSeq: seq,
+          };
+          if (p.saleEventId.toLowerCase() === saleEventId) {
+            legs.push(leg);
+          } else {
+            const part = [...parts.values()].find((pt) => String(pt.saleEventId).toLowerCase() === p.saleEventId.toLowerCase());
+            if (part === undefined) throw new OpenOrdersRebuildError('ORPHAN_EVENT', `order ${orderId}: tender_taken for unknown sale ${p.saleEventId}`);
+            parts.set(part.partKey, { ...part, legs: [...part.legs, leg] });
+          }
+          break;
+        }
+        default:
+          throw new OpenOrdersRebuildError('ORPHAN_EVENT', `order ${orderId}: unexpected event ${row.event_type}`);
+      }
+    }
+
+    // paid parts: settled iff journal_transaction.id = part saleEventId (F16); their lines leave the open set
+    const paidParts: PaidPart[] = [];
+    const openParts: DeclaredPart[] = [];
+    for (const part of parts.values()) {
+      const tx = settled.get(String(part.saleEventId).toLowerCase());
+      if (tx !== undefined) {
+        paidParts.push({
+          saleEventId: part.saleEventId,
+          transactionId: tx.id,
+          nr: tx.nr as never,
+          lines: part.lines,
+          totalInclMinor: part.dueInclMinor,
+        });
+        for (const l of part.lines) lines.delete(l.orderLineId);
+      } else {
+        openParts.push(part);
+      }
+    }
+
+    orders.push({
+      orderId,
+      saleEventId: saleEventId as EventId,
+      startedAt: startedRow.occurred_at,
+      label,
+      parked,
+      lastParkedSeq,
+      seq: seqs.length > 0 ? seqs[seqs.length - 1]! : 0,
+      lines: [...lines.values()],
+      legs,
+      parts: openParts,
+      paidParts,
+    });
+  }
+  return orders;
+}
+
+export async function listOpenOrdersPrototype(db: Db, q: RegisterQuery): Promise<OpenOrdersRead> {
+  const orders = await rebuildOpenOrdersPrototype(db, q);
+  const transactions = await db.query<{ id: string }>('SELECT id::text AS id FROM journal_transaction WHERE company_id = $1', [q.companyId]);
+  const settledIds = new Set(transactions.map((t) => t.id.toLowerCase()));
+  const parkedRows = await db.query<{ order_id: string; employee_id: string | null }>(
+    `SELECT payload->>'orderId' AS order_id, employee_id FROM journal_event
+      WHERE company_id = $1 AND cash_register_id = $2 AND event_type = $3
+      ORDER BY event_id DESC`,
+    [q.companyId, q.cashRegisterId, OPEN_ORDER_EVENT_TYPE.parked],
+  );
+  const lastParkedBy = new Map<string, string | null>();
+  for (const r of parkedRows) if (!lastParkedBy.has(r.order_id)) lastParkedBy.set(r.order_id, r.employee_id);
+
+  const summaries: OpenOrderSummary[] = orders.map((o) => {
+    // open value from the rebuilt snapshot lines: unit×qty + Σ option deltas×qty (the interim SQL's sum)
+    const openValueMinor = o.lines.reduce(
+      (s, l) => s + l.unitPriceInclMinor * BigInt(l.quantity) + l.options.reduce((x, op) => x + op.deltaInclMinor * BigInt(l.quantity), 0n),
+      0n,
+    );
+    const unsettledLegs = (legsOf: readonly TakenLeg[]): readonly TakenLeg[] =>
+      legsOf.filter((l) => !settledIds.has(String(l.saleEventId).toLowerCase()));
+    const legs = [...unsettledLegs(o.legs), ...o.parts.flatMap((p) => unsettledLegs(p.legs))];
+    return {
+      orderId: o.orderId,
+      label: o.label,
+      parked: o.parked,
+      active: !o.parked && o.lines.length > 0,
+      lineCount: o.lines.length,
+      startedAt: o.startedAt,
+      parkedBy: lastParkedBy.get(o.orderId) ?? null,
+      openValueMinor,
+      takenLegsMinor: legs.reduce((s, l) => s + l.amountMinor, 0n),
+      legs,
+    };
+  });
+  // orders ordered by the sale.started row's event_id (UUID v7), newest first (D-788)
+  const startedOrder = await db.query<{ order_id: string; event_id: string }>(
+    `SELECT payload->>'orderId' AS order_id, event_id::text AS event_id FROM journal_event
+      WHERE company_id = $1 AND cash_register_id = $2 AND event_type = $3 ORDER BY event_id DESC`,
+    [q.companyId, q.cashRegisterId, PREFINAL_EVENT_TYPE.started],
+  );
+  const rank = new Map(startedOrder.map((r, i) => [r.order_id, i]));
+  summaries.sort((a, b) => (rank.get(a.orderId) ?? 0) - (rank.get(b.orderId) ?? 0));
+  return {
+    count: summaries.length,
+    openValueMinor: summaries.reduce((s, o) => s + o.openValueMinor, 0n),
+    takenLegsMinor: summaries.reduce((s, o) => s + o.takenLegsMinor, 0n),
+    latestStartedOrderId: summaries.length > 0 ? (summaries[0]?.orderId ?? null) : null,
+    orders: summaries,
+  };
+}
+
+/** D-643 (4): taken legs ordered by orderSeq take nr '1'…'k' of the settled transaction's payments. */
+export async function legPaymentLinksPrototype(
+  db: Db,
+  q: { companyId: string; saleEventId: EventId },
+): Promise<readonly LegPaymentLink[]> {
+  const legs = await db.query<{ event_id: string; order_seq: number; leg_id: string }>(
+    `SELECT event_id::text AS event_id, (payload->>'orderSeq')::int AS order_seq, payload->>'legId' AS leg_id
+       FROM journal_event
+      WHERE company_id = $1 AND event_type = $2 AND payload->>'saleEventId' = $3
+      ORDER BY (payload->>'orderSeq')::int`,
+    [q.companyId, OPEN_ORDER_EVENT_TYPE.tenderTaken, String(q.saleEventId)],
+  );
+  const tx = await db.query<{ id: string }>('SELECT id::text AS id FROM journal_transaction WHERE id = $1', [String(q.saleEventId)]);
+  if (tx.length === 0) return [];   // not settled: no links (F16)
+  const payments = await db.query<{ nr: string }>(
+    'SELECT nr FROM transaction_payment WHERE transaction_id = $1 ORDER BY nr::int',
+    [String(q.saleEventId)],
+  );
+  return legs.map((leg, i) => ({
+    legEventId: leg.event_id as EventId,
+    legId: leg.leg_id,
+    transactionId: String(q.saleEventId),
+    paymentNr: payments[i]?.nr ?? '',
+  }));
+}

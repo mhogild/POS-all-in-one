@@ -2218,6 +2218,34 @@ database is in-memory (D-421): Z numbering, grand totals, "since the previous Z"
 lifetime** and are proven by in-process tests only. No artefact may say "since installation". (3) The Z stays
 `provisional: true`; nothing here is statutory, and "DB-protected" is not claimed.
 
+### 7.18 Open-order events and payment legs — payload v1 (UNNUMBERED, PENDING R-2; item 6, U-T0)
+
+> **UNNUMBERED — numbered at integration, R-2.** It changes **no released section**; the six new event-type names are
+> **not** in `EVENT_TYPES` and not in the `journal_event` CHECK until U-T1's migration (an integrator may renumber it).
+> Source of truth until then: PLAN `.planning/open-tabs-split-bills/PLAN.md` §4. Types and strict asserts:
+> `src/checkout/orders.ts`, `src/checkout/events.ts` (U-T0); the projection: `src/checkout/open-orders.ts` (U-T2).
+
+Seven shapes, schema v1 unless named. Amounts are canonical base-10 **text** of minor units, `qnt` is `"N.000000"`,
+`orderSeq` is an integer ≥ 1; **`sale.started` is seq 0 and stays v1**:
+
+| Type | Payload |
+|---|---|
+| `sale.line_added` **v2** | v1's fields + `artGroupId` + `options[].groupId` + `orderSeq` (D-641). The writer emits v2 only, from U-T3a on. |
+| `sale.line_changed` | `{ orderId, orderSeq, qntBefore, lineAmntInBeforeMinor, line: <the v2 line snapshot without orderId/orderSeq> }` — `lineAmntInBeforeMinor` lets the AC-24 query (D-716) read a value drop from one row, with no snapshot replay (D-742). |
+| `sale.line_removed` | `{ orderId, orderSeq, orderLineId, description, qnt, lineAmntInMinor, lineAmntExMinor }` |
+| `sale.parked` | `{ orderId, orderSeq, label }` |
+| `sale.resumed` | `{ orderId, orderSeq }` |
+| `sale.part_declared` [C] | `{ orderId, orderSeq, partKey, saleEventId, lines: [{ orderLineId, qnt }] }` |
+| `sale.tender_taken` | `{ orderId, orderSeq, saleEventId, legId, paymentType: 'CASH'│'CARD_MANUAL', amountMinor }` — **no field can hold card data** (AC-20), and `paymentType` is never `CASH_ROUNDING`: rounding exists only on the closing leg. |
+
+**Settled iff `journal_transaction.id = saleEventId`** (F16). **Payment numbering** (D-643 (4)): taken legs ordered by
+`orderSeq` take `nr` `'1'…'k'`, then the closing leg's port legs; each taken leg's `empId` is `employee.emp_id` of its
+event's `employee_id`. `legPaymentLinks` derives from that rule: the `(transactionId, paymentNr)` a leg became.
+**`listOpenOrders` shape** (`OpenOrdersRead`): `{ count, openValueMinor, takenLegsMinor, latestStartedOrderId, orders[] }`
+ordered by the `sale.started` event id (UUID v7), newest first — item 7 consumes it (D-649, D-652). The D-653 limits above
+apply to carried legs exactly as to Z figures. The §7.15 "NULL until lane staff lands" erratum was applied 2026-10-31
+(D-662) — nothing here revives it.
+
 
 ---
 
