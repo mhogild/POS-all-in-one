@@ -1,7 +1,8 @@
 /**
  * U-A7a — checkout attribution from the operator (PLAN-AUTH-UNITS §4.1, SA-7; AUTH-DESIGN §3; D-477, D-690…).
- * Real PGlite, the real `signIn`, the real `attributionFrom`. ACs (1)–(4) and (6); AC (5) under the F-1 fallback is
- * `operator-fallback.test.ts` (removed with the fallback once U-A5b is on `main`).
+ * Real PGlite, the real `signIn`, the real `attributionFrom`. ACs (1)–(6); AC (5) — a deactivated operator is
+ * refused — is the session-ended cases below: U-A5b ends the employee's sessions on deactivation (D-516 gate),
+ * so `attributionFrom` refuses with NOT_SIGNED_IN. The old D-516 F-1 fallback and its test file are removed.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -205,28 +205,13 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       }
       throw e;
     }
-    await refuseIfDeactivated(attribution.employeeId);
     return attribution;
   }
 
-  /**
-   * D-516 F-1 FALLBACK (PLAN-AUTH-UNITS §4.1, SA-7; D-690) — TEMPORARY. Written before U-A5b (deactivation and role
-   * change end operator sessions) was on `main`; U-A5b landed first (contract 1.24.0) and this was kept at integration
-   * (merge-queue row 44): it still covers the commit-to-revocation moment, another process's registry, and any
-   * deactivation outside `manage.ts`. Whether to remove it is U-A7b's call (D-690). Every
-   * method that journals or moves money reaches this through `operatorOf`, before anything is written and
-   * before the tender. REMOVAL after U-A5b is on `main`: delete this function, its one call in `operatorOf`
-   * (the line `await refuseIfDeactivated(...)`), and the test file `tests/checkout/operator-fallback.test.ts`;
-   * then `operatorOf` is synchronous-in-spirit and may drop `async`. `finaliseSale` keeps its own commit-time
-   * `employee-deactivated` check (D-465), which is a different, later guard.
-   */
-  async function refuseIfDeactivated(employeeId: string): Promise<void> {
-    const rows = await deps.db.query<{ deactivated_at: unknown }>(
-      'SELECT deactivated_at FROM employee WHERE id::text = $1 AND company_id::text = $2', [employeeId, ctx.companyId]);
-    if (rows[0] === undefined || rows[0].deactivated_at !== null) {
-      throw new CheckoutError('NOT_SIGNED_IN', DA.notSignedIn, `operator ${employeeId} is deactivated or unknown (D-516 F-1 fallback)`);
-    }
-  }
+  // D-516 F-1: no deactivated-at re-read here. U-A5b (row 42/57) ends the employee's sessions on every
+  // deactivation and role change through `manage.ts` — after the commit — so `attributionFrom` already
+  // throws for them and AC-5 is the session-ended cases in `tests/checkout/operator.test.ts`.
+  // `finaliseSale` keeps its own commit-time `employee-deactivated` check (D-465), a different, later guard.
 
   async function tillView(): Promise<TillView> {
     await assertTenancy();
