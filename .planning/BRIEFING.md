@@ -1,11 +1,11 @@
-# Briefing — POS-all-in-one · updated 2026-12-01 ~15:55Z
+# Briefing — POS-all-in-one · updated 2026-12-01 ~17:00Z
 
 Short, visual status for the human. Full detail: `.planning/RUN.md` (rows + log), `.planning/DECISIONS.md` (D-1…D-1188), Telegram mirror of each milestone.
 
 ## Where we are
 
 ```
-main @ 88092f2 · contract 1.34.0 · migrations through 0013 · local-only (no push, D-956)
+main @ 1e47b5f · contract 1.34.0 · migrations through 0013 · local-only (no push, D-956)
 ├─ item 7 (day-end)  ██████████ DONE for build — rows 63–78, U-D14 landed row 78
 ├─ item 6 (open orders) ███░░░░░░░ U-A4b + U-T8a merged (row 76); lane item6 re-tasked: foundation → U-T8c/U-T8b
 └─ saft / export        █████░░░░░ earlier rows merged; S5-*/U15 advisor bundle waiting on the human
@@ -26,7 +26,7 @@ CI legs not run (credential + billing, D-956/D-224) → **PG17-unproven**, state
 | Lane | State | Next |
 |---|---|---|
 | `dayend2` (wE) | **closed** ~15:50Z — all units merged, STATUS final @ e99ac21 | — |
-| `item6` (wF) | **re-tasked** ~15:45Z | item-6 foundation (U-T0…U-T2 + spikes) → U-T8c → U-T8b |
+| `item6` (wF) | **re-tasked** ~15:45Z, nudged ~17:00Z after an API error page; merged main (9f4e194) | item-6 foundation (U-T0, S-T1/S-T2, U-T1, U-T2, U-T6, U-T7) → U-T8c → U-T8b |
 
 ## Decisions made under the standing delegation (D-1129 — "do what you recommend")
 
