@@ -44,7 +44,7 @@ import { bearerToken } from './auth';
 import { bootTill, type TillBootOptions, type TillInstance } from './boot';
 import { SECURITY_HEADERS } from './headers';
 import { DayEndRefusal } from './routes/day-end';
-import { matchRoutes, RequestError, ROUTES, SessionRefusal } from './routes';
+import { matchRoutes, RawReply, RequestError, ROUTES, SessionRefusal } from './routes';
 import { loadSite, type StaticSite } from './static';
 
 /** S-1-A (D-421). A literal, never computed, never read from the environment. */
@@ -86,7 +86,7 @@ const CHECKOUT_STATUS: Readonly<Partial<Record<CheckoutErrorCode, number>>> = {
   NOT_SIGNED_IN: 401,
 };
 
-interface Reply { readonly status: number; readonly body: unknown; readonly headers?: Readonly<Record<string, string>> }
+interface Reply { readonly status: number; readonly body: unknown; readonly headers?: Readonly<Record<string, string>>; readonly raw?: Buffer }
 const fail = (status: number, code: string, headers?: Record<string, string>, extra?: Readonly<Record<string, unknown>>): Reply =>
   ({ status, body: { code, messageDa: DA[code] ?? DA['INTERNAL']!, ...extra } satisfies ApiErrorDto, ...(headers ? { headers } : {}) });
 
@@ -132,7 +132,9 @@ function write(req: IncomingMessage, res: ServerResponse, status: number, header
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 function reply(req: IncomingMessage, res: ServerResponse, r: Reply): void {
-  write(req, res, r.status, { 'Content-Type': JSON_TYPE, ...r.headers }, Buffer.from(JSON.stringify(r.body), 'utf8'));
+  // U-D13: a RawReply (the manager download) carries its own content type and pre-encoded body; everything else is JSON.
+  const body = r.raw ?? Buffer.from(JSON.stringify(r.body), 'utf8');
+  write(req, res, r.status, { 'Content-Type': r.raw !== undefined ? 'text/plain; charset=utf-8' : JSON_TYPE, ...r.headers }, body);
 }
 
 /** At most BODY_MAX_BYTES, as text; `null` when it is larger. */
@@ -194,7 +196,9 @@ async function handle(till: TillInstance, site: StaticSite, cache: IdempotencyCa
     return;
   }
   const raw = req.url ?? '';
-  const path = raw.includes('?') ? raw.slice(0, raw.indexOf('?')) : raw;
+  const q = raw.indexOf('?');
+  const path = q === -1 ? raw : raw.slice(0, q);
+  const query = new URLSearchParams(q === -1 ? '' : raw.slice(q + 1)); // U-D13: handlers read the query (only /api/reports/summary uses it)
   const lookup = method === 'HEAD' ? 'GET' : method;
 
   const file = lookup === 'GET' ? site.get(path) : undefined;
@@ -221,14 +225,16 @@ async function handle(till: TillInstance, site: StaticSite, cache: IdempotencyCa
   if (hit.route.session === true && raw.includes('?')) return reply(req, res, fail(400, 'BAD_REQUEST'));
   const run = (body: unknown): Promise<Reply> => {
     const base = {
-      checkout: till.checkout, correction: till.correction, auth: till.auth, params: hit.params, body,
+      checkout: till.checkout, correction: till.correction, auth: till.auth, params: hit.params, body, query,
       // U-D11: the drawer/report services + the till's own register (D-699's shared runner is inside both services).
       dayEnd: { drawer: till.drawer, reports: till.reports, db: till.db, companyId: till.ctx.companyId, cashRegisterId: till.ctx.cashRegisterId },
     };
     const result = hit.route.auth === 'bearer'
       ? hit.route.handler({ ...base, operator: operator!, token: token! })
       : hit.route.handler(base);
-    return result.then((b) => ({ status: 200, body: b }), toErrorReply);
+    return result.then((b) => b instanceof RawReply
+      ? { status: b.status, body: undefined, raw: Buffer.from(b.body, 'utf8'), headers: { 'Content-Type': b.contentType, ...b.headers } }
+      : { status: 200, body: b }, toErrorReply);
   };
 
   if (hit.route.method === 'GET') {

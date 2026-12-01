@@ -54,16 +54,18 @@ describe('U-D8b · AC-Z.54 surface scan (source of truth, not a re-read of tests
     // U-D11 passes the host option as the literal `null` (not configured, D-658); no other value may appear (AC-Z.54)
     expect(boot).toContain('standardFloatMinor: null');
     expect(boot.replace('standardFloatMinor: null', '')).not.toContain('standardFloatMinor');
-    // U-D11 (7-A = A): day-end routes exist; U-A4b's ONE reviewed correction route is allowed (D-1128); no void/refund/discount (D-107)
+    // U-A4b (D-1128) owns the ONE correction route; U-D11/U-D13 (7-A = A) own the day-end + download routes in their own modules
     const routes = readFileSync(`${ROOT}apps/till/server/routes.ts`, 'utf8');
     expect(routes).toMatch(/\/api\/drawer/);
     expect(routes.match(/\/api\/corrections/g)).toHaveLength(1);
-    for (const f of ['apps/till/server/routes.ts', 'apps/till/server/routes/day-end.ts']) {
-      const text = readFileSync(`${ROOT}${f}`, 'utf8');
-      expect(text, f).not.toMatch(/\/api\/(void|refund|discount)/);
-      expect(text, f).not.toContain('requireDrawerSession');
-      expect(text, f).not.toContain('standardFloat');
+    expect(routes).not.toMatch(/\/api\/(void|refund|discount)/);
+    for (const f of ['apps/till/server/routes/day-end.ts', 'apps/till/server/routes/z-download.ts']) {
+      const r = readFileSync(`${ROOT}${f}`, 'utf8');
+      expect(r, f).not.toMatch(/\/api\/(correction|void|refund|discount)/);
+      expect(r, f).not.toContain('requireDrawerSession');
+      expect(r, f).not.toContain('standardFloat');
     }
+    expect(readFileSync(`${ROOT}apps/till/server/routes/day-end.ts`, 'utf8')).toMatch(/\/api\/drawer/);
   });
 
   it("ApiErrorDto.code carries DRAWER_NOT_OPEN: 'DRAWER_NOT_OPEN' is a CheckoutErrorCode (row 65) and a legal code value", () => {

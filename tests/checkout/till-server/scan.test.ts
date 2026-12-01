@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { listen, LISTEN_HOST } from '../../../apps/till/server/server';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
-const SERVER = ['main', 'server', 'routes', 'routes/day-end', 'static', 'headers', 'auth', 'dev-staff', 'e2e-main'].map((f) => `apps/till/server/${f}.ts`);
+const SERVER = ['main', 'server', 'routes', 'routes/day-end', 'routes/z-download', 'static', 'headers', 'auth', 'dev-staff', 'e2e-main'].map((f) => `apps/till/server/${f}.ts`);
 const src = (f: string): ts.SourceFile => ts.createSourceFile(f, readFileSync(`${ROOT}${f}`, 'utf8'), ts.ScriptTarget.Latest, true);
 
 function nodes(sf: ts.SourceFile): ts.Node[] {

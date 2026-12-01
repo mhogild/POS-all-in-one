@@ -352,6 +352,7 @@ describe('AC 10, 13 · the route table, and what GET /api/staff/tiles shows and 
       'GET /', 'GET /api/drawer', 'GET /api/order', 'GET /api/receipts/:transactionId', 'GET /api/reports/:eventId',
       'GET /api/session', 'GET /api/staff/tiles', 'GET /api/view', 'GET /assets/*',
       'POST /api/corrections',   // U-A4b (D-1128, PLAN-U-A4B): the single allowed correction route (sorted position)
+      'GET /api/drawer', 'GET /api/reports/:eventId', 'GET /api/reports/summary',   // U-D11/U-D13 (7-A = A, D-1128)
       'POST /api/drawer/close', 'POST /api/drawer/count', 'POST /api/drawer/open',
       'POST /api/order/clear', 'POST /api/order/finalise', 'POST /api/order/lines', 'POST /api/order/lines/:id/remove', 'POST /api/order/lines/:id/update',
       'POST /api/order/next', 'POST /api/reports/x', 'POST /api/reports/z', 'POST /api/session/sign-in', 'POST /api/session/sign-out',
