@@ -105,6 +105,7 @@ import { chainTipSignature } from '../signing/chain';
 import { verifyAgainstCertificate } from '../signing/dev-key-driver';
 import type { SigningPort } from '../signing/port';
 import {
+  AMOUNT6_MAX_INTEGER_DIGITS,
   assertTransactionPayload,
   assertTransactionPayloadCore,
   TRANSACTION_PAYLOAD_SCHEMA_VERSION,
@@ -1024,9 +1025,9 @@ export const QUANTITY_TEXT = /^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,6})?$/;
 /**
  * `numeric(24,6)` holds at most 18 digits before the point. A longer integer part matches
  * `QUANTITY_TEXT` but would be refused by Postgres only AFTER a number was drawn and the receipt
- * rendered, so I-2 refuses it first (U-K6 review nit; `qnt` and `ppu`).
+ * rendered, so I-2 refuses it first (U-K6 review nit; `qnt` and `ppu`). The bound itself is the one
+ * shared constant `AMOUNT6_MAX_INTEGER_DIGITS` in `./events` (B-batch-10).
  */
-const AMOUNT6_MAX_INTEGER_DIGITS = 18;
 
 /**
  * `Amount6decimals` TEXT → an exact integer count of millionths. Never a float (C7).
