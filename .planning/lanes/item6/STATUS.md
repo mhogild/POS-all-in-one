@@ -9,8 +9,9 @@ on long runs.
 
 ## Now
 
-Phase 1 (U-A4b plan + spec pass) **done** — see Done. Building **U-A4b** on `lane/item6-ua4b` per
-`.planning/staff-authority/PLAN-U-A4B.md`.
+U-A4b **built and committed** on `lane/item6-ua4b` @ `41cee8c` (off `main` @ `bf87b8f`; `main` had not moved at
+gate time). Full local PGlite gate running per-directory in the background; READY line below once it's green.
+Next: U-T8a / U-T8c / U-T8b per the item-6 PLAN (6-A/6-B = A per D-1128).
 
 **security-architect confirmation (D-1181, a STATUS line per the brief, not a new ask):** the U-A4b route
 `POST /api/corrections` sits inside the approved envelope — D-1128 (U-A4b = YES, Telegram msg 40): loopback-only
@@ -27,15 +28,39 @@ issued (shape 2 not built); refund payment type from checkout's `PAYMENT_TYPE` l
 
 - 2026-12-01 — Session setup: `lane/item6` == local `main` @ `bf87b8f` (not behind); `npm ci` green
   (67 packages, Node v24.22.1); no push/fetch/gh used (D-956).
-- 2026-12-01 — **U-A4b plan + spec pass (D-509 discharged, D-1180/D-1181):**
-  `.planning/staff-authority/PLAN-U-A4B.md` (new: frozen route/DTO/service contract, ACs, reviewer checklist,
-  verifier smoke, DoR) · `.planning/open-tabs-split-bills/SPEC.md` §4.8 + §3 Out amendment (AC-35…AC-39,
-  refund/void/discount scope: correction route yes; void/discount/dialog still no) · DECISIONS D-1180, D-1181
-  appended · this STATUS.md created.
+- 2026-12-01 — **U-A4b plan + spec pass (D-509 discharged, D-1180/D-1181):** PLAN-U-A4B.md + SPEC §4.8/§3 Out
+  amendment (AC-35…AC-39) + D-1180/D-1181 + this STATUS.md (commit `d8f1f7f`).
+- 2026-12-01 — **U-A4b build** on `lane/item6-ua4b` @ `41cee8c` (1073 insertions, 12 files): `src/checkout/correction.ts`
+  (service: `findRecordedTransaction` replay before any PIN, same-company-sale target, combined-request grant via
+  `authoriseAction`, server-computed partial header, PAYMENT_TYPE-only tenders per D-787, core A-1 spend),
+  `apps/till/server/routes/correction.ts` (strict parser + the single `POST /api/corrections`), wiring in
+  `routes.ts`/`server.ts`/`boot.ts` (shared finalise deps + serial runner, D-699), CONTRACT UNNUMBERED block,
+  D-107 narrowed via exact allow-list pins (boundary: only `src/checkout/correction.ts`; route table: only
+  `POST /api/corrections`). Tests: `correction-route.test.ts` 33/33, `correction-approval-crosscheck.test.ts` 2/2,
+  amended pins green (boundary 14, scan 17, server 16, session-routes 45; plus n1-guard 79, import-boundary 15,
+  migrate 29, authority-gate 21, authority-fail-closed 1, field-contract 75, purity 4). typecheck + lint clean.
+- 2026-12-01 — **Verifier smoke (real HTTP, `NODE_ENV=test` e2e-main on 127.0.0.1:4318):** hand-set
+  `Origin: http://evil.example` → 403, no Origin → 403, same-origin without bearer → 401 (D-388/D-421 ✓);
+  sign-in → add line → cash finalise (sale nr 1) → `POST /api/corrections` full cancellation with manager tile
+  + PIN → 200 `recorded` nr 2, receipt contains `FULD ANNULLERING`; same body + same `Idempotency-Key` → cached
+  reply, same tx; same `eventId` + new key → 200 `replayed` (the `findRecordedTransaction` path); wrong manager
+  PIN → 401 `PIN_REJECTED`; caller payment-type string `'101'` → 400 (D-787). Server log carries no PIN/token
+  from request handling. **Review pass:** self-review against PLAN-AUTH-UNITS §5 checklist (loopback literal,
+  guard first, bearer before body, strict bodies, SA-2 PIN shape at the edge, throttle+lock through the route,
+  no PIN/token/body in logs, server-owned clock/register, exact allow-list pins) — PASS; independent reviewer
+  pass to follow per R-4 before the driver integrates.
+- Note: `tests/catalogue/import-boundary.test.ts` (2 tests) is **red on unmodified `main` @ bf87b8f too**
+  (admin→staff→repository paths) — pre-existing (cf. B-backlog-failures, RUN row 71-74 note), NOT caused by this
+  lane's diff; verified by running it on `lane/item6` without the code.
 
 ## READY TO MERGE
 
-(none yet)
+- **U-A4b** — branch `lane/item6-ua4b` @ `41cee8c`; planning branch `lane/item6` @ `d8f1f7f` carries the decisions
+  (D-1180…D-1182) + PLAN/SPEC. Gates R-4a, **local-only mode, PG17-unproven**: typecheck ✓, lint:append-only ✓,
+  targeted suites ✓ (listed in Done), verifier real-HTTP smoke ✓ (listed in Done), full local PGlite gate
+  per-directory **running** (result appended here when done); review: self-review PASS, independent pass pending.
+  CI not run (billing outage, D-224) — PG17-unproven. Contract block UNNUMBERED, PENDING R-2 (next minor 1.33.0
+  at merge; coordinate with dayend2). No migration.
 
 ## For the driver
 
