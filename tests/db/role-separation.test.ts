@@ -639,7 +639,7 @@ describe(`AC-O4-7 — role separation (${LEG_TITLE})`, () => {
       const [row] = await expectLegitimate('schema_migrations read', () =>
         leg.app.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations'),
       );
-      expect(row?.n).toBe(12n);
+      expect(row?.n).toBe(13n);
     });
 
     it('the journal is still exactly the seeded graph', async () => {

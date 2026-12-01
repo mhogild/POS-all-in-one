@@ -14,6 +14,7 @@
  * read from an argument, an environment variable or a file, and never printed (a source-scan test holds that).
  * `TILL_PORT` and `NODE_ENV` are the only environment variables this file reads; the host is fixed in `server.ts`.
  */
+import './routes'; // FIRST: tsx keepNames workaround (route modules before server.ts evaluates them)
 import { LISTEN_HOST, startTill } from './server';
 import type { DevStaffKey } from './dev-staff';
 

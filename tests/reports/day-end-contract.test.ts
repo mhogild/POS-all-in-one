@@ -57,7 +57,7 @@ const without = (base: object, key: string): unknown => { const c = { ...base } 
 
 describe('constants (AC-Z.20…28, P-10)', () => {
   it('are the frozen sets', () => {
-    expect(DRAWER_EVENT_TYPES).toEqual(['drawer.opened', 'drawer.closed']);
+    expect(DRAWER_EVENT_TYPES).toEqual(['drawer.opened', 'drawer.closed', 'drawer.state_corrected']);   // U-D14 adds the corrective event (1.34.0, migration 0013)
     expect(DAY_END_PAYLOAD_SCHEMA_VERSION).toBe(1);
     expect(VARIANCE_REASON_CODES).toEqual(['COUNT_ERROR', 'CHANGE_GIVEN', 'TENDER_MISKEYED', 'PETTY_CASH', 'OTHER', 'UNKNOWN']);
     expect(DKK_DENOMINATIONS_MINOR).toHaveLength(11);
@@ -219,7 +219,7 @@ describe('X/Z period payload v1 strict check', () => {
 describe('refusal codes and Danish strings (P-10; proposed, the product manager owns the wording)', () => {
   const CODES: readonly DrawerErrorCode[] = ['invalid-input', 'drawer-already-open', 'drawer-not-open', 'not-a-cash-amount', 'invalid-denomination',
     'denomination-sum-mismatch', 'count-required', 'count-attempts-exhausted', 'count-stale', 'reason-required', 'reason-not-applicable',
-    'drawer-state-inconsistent'];
+    'drawer-state-inconsistent', 'not-a-manager', 'not-inconsistent'];   // U-D14 (1.34.0) adds the two recovery refusal codes
   it('every drawer code has a Danish string and DrawerError carries it', () => {
     expect(Object.keys(DRAWER_ERROR_DA).sort()).toEqual([...CODES].sort());
     for (const c of CODES) { const e = new DrawerError(c, 'detail'); expect(e.messageDa).toBe(DRAWER_ERROR_DA[c]); expect(e.code).toBe(c); expect(e.messageDa.length).toBeGreaterThan(0); }

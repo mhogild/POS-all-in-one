@@ -51,6 +51,8 @@ async function operatorFor(till: TillInstance, who: 'manager' | 'staff-1' | 'sta
 /** One cash sale of the first product that needs no modifier choice. */
 async function oneCashSale(till: TillInstance, operator?: OperatorContext) {
   const op = operator ?? await operatorFor(till);
+  // U-D12: the checkout drawer gate is ON in boot.ts (D-670/D-711), so the cash sale opens the drawer first.
+  await till.drawer.openDrawer(op, { floatMinor: 100_000n });
   const view = await till.checkout.view();
   const product = view.categories.flatMap((c) => c.products).find((p) => p.available && p.modifierGroups.every((g) => !g.required))!;
   await till.checkout.addLine({ productId: product.productId, variantId: product.defaultVariantId, optionIds: [], quantity: 1 }, op);

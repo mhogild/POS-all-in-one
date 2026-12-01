@@ -162,6 +162,29 @@ describe('AC-Z.16: the src/reports S-4 boundary', () => {
     expect(files.flatMap(([file, source]) => violations(file, source))).toEqual([]);
   });
 
+  it('AC-Z.52 (U-D13): the download handler module apps/till/server/routes/z-download.ts is inside the no-sending scan', () => {
+    const HANDLER = fileURLToPath(new URL('../../apps/till/server/routes/z-download.ts', import.meta.url));
+    const src = readFileSync(HANDLER, 'utf8');
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    // no network/sending token at all: the AC-Z.16 list plus SMTP and any HTTP client
+    for (const token of ['fetch', 'XMLHttpRequest', 'WebSocket', 'process.stdout', 'import(', 'require(', 'node:http', 'node:net', 'node:smtp', 'nodemailer', 'smtp']) {
+      expect(code.includes(token), `z-download.ts token '${token}'`).toBe(false);
+    }
+    // only reviewable imports: the pure report formatters, the route table and the day-end refusal class
+    for (const [, source] of [['handler', src]] as const) {
+      for (const spec of specifiers(source).map((e) => e.spec)) {
+        expect(spec, `z-download.ts import '${spec}'`).toMatch(/^(\.\.\/\.\.\/\.\.\/\.\.\/src\/reports\/|\.\.\/routes|\.\/day-end)/);
+        expect(specifiers(source).find((e) => e.spec === spec)?.dynamic === true, `dynamic import '${spec}'`).toBe(false);
+      }
+    }
+    // RED on a planted sender: the same stripping + token scan catches it
+    const planted = "import { createServer } from 'node:http';\nvoid fetch('/x');\n// fetch in a comment is stripped\n";
+    const plantedCode = planted.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    expect(plantedCode.includes('node:http')).toBe(true);
+    expect(plantedCode.includes('fetch')).toBe(true);
+    expect(plantedCode.includes('comment')).toBe(false);
+  });
+
   it('is RED on planted imports and tokens', () => {
     expect(violations('plant.ts', "import 'node:fs';")).toEqual(["plant.ts: import 'node:fs'"]);
     expect(violations('plant.ts', "import { readFile } from 'fs';")).toEqual(["plant.ts: import 'fs'"]);

@@ -72,6 +72,9 @@ export const PENDING_ADVISOR_MAPPING: SaftCodeMapping = Object.freeze({
     // is unique across types), no transID, no eventReport — neither code is in the sets below.
     'drawer.opened': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Cash drawer session opened' }),
     'drawer.closed': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Cash drawer session closed' }),
+    // Item 7, U-D14 (D-1132): the manager-attributed corrective event. Same 13999 pointer as the other drawer
+    // events (own `basics` row; the advisor answer is pending as for U-D1s), no transID, no eventReport.
+    'drawer.state_corrected': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Cash drawer state corrected (manager recovery)' }),
   }),
   // D-413: the payment pointers the till writes (src/checkout/payment.ts `PAYMENT_TYPE`). Keys are
   // the pointer values = the `basicID`s of the basicType 12 rows. `basicDesc` describes OUR pointer

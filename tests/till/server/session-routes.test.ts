@@ -329,6 +329,11 @@ describe('AC 9 · SA-5 (2), (3): the reply cache and the session routes', () => 
     await post(t.port, '/api/order/lines', await simpleLine(t.port), withToken(aTok));
     const bTok = tokenOf(await signIn(t, signInBody(t, 'manager')));
     expect(((await get(t.port, '/api/order', withToken(bTok))).json as { lines: unknown[] }).lines).toHaveLength(1);
+    // U-D12: the checkout drawer gate is ON in boot.ts (D-670/D-711) — the cash finalise needs an open
+    // session, opened through the till's own drawer service (U-D11) with the token's resolved operator.
+    const drawerOp = t.till.auth.resolve(bTok);
+    if (drawerOp === undefined) throw new Error('test: the token did not resolve');
+    await t.till.drawer.openDrawer(drawerOp, { floatMinor: 100_000n });
     const fin = await post(t.port, '/api/order/finalise', { method: 'cash' }, withToken(bTok));
     expect(fin.status).toBe(200);
     const nr = (fin.json as { order: { sale: { transactionId: string } } }).order.sale.transactionId;
@@ -344,15 +349,21 @@ describe('AC 9 · SA-5 (2), (3): the reply cache and the session routes', () => 
 describe('AC 10, 13 · the route table, and what GET /api/staff/tiles shows and to whom', () => {
   it('the route table is exactly the frozen list plus U-A4b’s one correction route (exact allow-list, D-1128), and names nothing else an employee, lock, PIN or correction could hide behind', () => {
     expect([...ROUTE_TABLE].sort()).toEqual([
-      'GET /', 'GET /api/order', 'GET /api/receipts/:transactionId', 'GET /api/session', 'GET /api/staff/tiles', 'GET /api/view', 'GET /assets/*',
+      'GET /', 'GET /api/drawer', 'GET /api/order', 'GET /api/receipts/:transactionId', 'GET /api/reports/:eventId',
+      'GET /api/reports/summary',   // U-D13 (7-A = A, D-1128)
+      'GET /api/session', 'GET /api/staff/tiles', 'GET /api/view', 'GET /assets/*',
       'POST /api/corrections',   // U-A4b (D-1128, PLAN-U-A4B): the single allowed correction route (sorted position)
+      'POST /api/drawer/close', 'POST /api/drawer/count', 'POST /api/drawer/open',   // U-D11 (7-A = A, D-1128)
+      'POST /api/drawer/recover',   // U-D14 (YES, D-1128): manager-only recovery route (exempted below like U_A4B_ROUTE)
       'POST /api/order/clear', 'POST /api/order/finalise', 'POST /api/order/lines', 'POST /api/order/lines/:id/remove', 'POST /api/order/lines/:id/update',
-      'POST /api/order/next', 'POST /api/session/sign-in', 'POST /api/session/sign-out',
+      'POST /api/order/next', 'POST /api/reports/x', 'POST /api/reports/z', 'POST /api/session/sign-in', 'POST /api/session/sign-out',
     ]);
     // D-107 as narrowed: exactly this one entry is exempt; every other entry still matches nothing.
     const U_A4B_ROUTE = 'POST /api/corrections';
+    const U_D14_ROUTE = 'POST /api/drawer/recover';   // U-D14 YES (D-1128): the approved recovery route; the 'recover' denylist token is exempted for exactly this one
     expect(ROUTE_TABLE.filter((r) => r === U_A4B_ROUTE)).toEqual([U_A4B_ROUTE]);
-    for (const r of ROUTE_TABLE) if (r !== U_A4B_ROUTE) expect(r).not.toMatch(/correct|void|refund|discount|lock|pin|employee|bootstrap|recover|role|manage|grant|authori|annul|retur|rabat/i);
+    expect(ROUTE_TABLE.filter((r) => r === U_D14_ROUTE)).toEqual([U_D14_ROUTE]);
+    for (const r of ROUTE_TABLE) if (r !== U_A4B_ROUTE && r !== U_D14_ROUTE) expect(r).not.toMatch(/correct|void|refund|discount|lock|pin|employee|bootstrap|recover|role|manage|grant|authori|annul|retur|rabat/i);
   });
 
   it('no employee-creation, lock-clear, PIN-set or role route answers, whatever the method', async () => {
