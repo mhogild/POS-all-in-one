@@ -1,5 +1,5 @@
 /**
- * Item 7, U-D14 (D-1128 YES, D-1132): drawer-state recovery — `drawer.state_corrected`, migration `0013`, contract 1.33.0.
+ * Item 7, U-D14 (D-1128 YES, D-1132): drawer-state recovery — `drawer.state_corrected`, migration `0013`, contract 1.34.0 at merge.
  * One PGlite per file (PG leg when CI runs it; PG17-unproven locally, D-224/D-956).
  *
  * Pinned here: every D-827 wedge is recoverable by a MANAGER's `recoverState` — after it the state reads `{ open: false }`,

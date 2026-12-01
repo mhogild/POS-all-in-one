@@ -5,7 +5,7 @@
  * `sessionId`. Anything the rules cannot produce is `drawer-state-inconsistent`: two events with one `sessionSeq`, an unpaired
  * open that is not the latest, a latest open whose payload fails the strict v1 check.
  *
- * U-D14 (1.33.0, D-1132): a `drawer.state_corrected` event C (manager-attributed, append-only) WAIVES every inconsistency
+ * U-D14 (1.34.0 at merge, D-1132): a `drawer.state_corrected` event C (manager-attributed, append-only) WAIVES every inconsistency
  * among drawer events inserted BEFORE C (`recorded_at`, `event_id` order) — the pre-C journal is evidence, not state. The existing strict rules then apply
  * to the post-C sub-journal only: post-C contradictions are still `drawer-state-inconsistent` (a bug after a recovery is
  * never waived). `maxSessionSeq` (max over ALL opens, pre- and post-C) is the baseline the next open continues above, so a

@@ -80,7 +80,7 @@ export const appendDrawerOpened = (tx: Db, ctx: DayEndEventContext, payload: Dra
 export const appendDrawerClosed = (tx: Db, ctx: DayEndEventContext, payload: DrawerClosedV1): Promise<void> =>
   validateAndAppend(tx, 'drawer.closed', ctx, payload as { cashRegisterId: string }, drawerClosedV1Problem(payload));
 
-/** U-D14 (1.33.0, migration `0013`): the manager-attributed corrective event — append-only, never an update. */
+/** U-D14 (1.34.0 at merge, migration `0013`): the manager-attributed corrective event — append-only, never an update. */
 export const appendDrawerStateCorrected = (tx: Db, ctx: DayEndEventContext, payload: DrawerStateCorrectedV1): Promise<void> =>
   validateAndAppend(tx, 'drawer.state_corrected', ctx, payload as { cashRegisterId: string }, drawerStateCorrectedV1Problem(payload));
 

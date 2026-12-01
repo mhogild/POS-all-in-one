@@ -51,7 +51,7 @@ export interface CountAttemptV1 {
   readonly submittedBy: string;               // employee_id of the submitting operator (D-750, P-11)
 }
 
-/** U-D14 (1.33.0, migration `0013`): the manager-attributed corrective event. Append-only evidence that the pre-correction journal is waived; declares intent, never figures. */
+/** U-D14 (1.34.0 at merge, migration `0013`): the manager-attributed corrective event. Append-only evidence that the pre-correction journal is waived; declares intent, never figures. */
 export interface DrawerStateCorrectedV1 {
   readonly schemaVersion: 1;
   readonly cashRegisterId: string;
