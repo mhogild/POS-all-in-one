@@ -8854,3 +8854,9 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Decided:** Created `.planning/BRIEFING.md` (visual tree/tables, updated each milestone) and switched Telegram briefings to short formatted bullet blocks (first sent ~15:55Z). DECISIONS.md/RUN.md keep the full append-only record; the briefing is the human-facing summary, not a replacement.
 **Because:** the human reads the briefing, not the log; D-1129 requires naming delegated decisions in the briefing, so a durable visual artifact was needed.
 **Alternative not taken:** Telegram-only long texts — explicitly rejected by the human. **Reversal cost:** cheap. **Confidence:** high.
+
+## D-1189 · The owed post-hoc independent review of the driver's row-77/row-78 pin edits returned PASS — the D-1185 open item is closed
+**Date:** 2026-12-01 · **Phase:** integration review (rows 77/78) · **Would once have been:** n/a (agent-run gate)
+**Decided:** code-reviewer child `review-driver-pins-77-78` reviewed the driver's own merge-resolution/pin edits in f800959 (row 77) and 13b9540 (row 78) against source at main HEAD: verdict **PASS, no findings** — every pin matches the actual `ROUTES`/`ROUTE_TABLE`/`DRAWER_EVENT_TYPES`/`DRAWER_ERROR_DA` at HEAD, the §1 route-surface tripwire is clean (exactly the D-1128-approved routes; recover is bearer + manager-only + strict body), no assertion weakened, append-only invariants hold. The "post-hoc review pending" named in D-1185/D-1186 is now done.
+**Because:** DoD requires independent review of the orchestrator's own edits too; the API outage that forced inline integration is over, so the gate ran for real.
+**Alternative not taken:** none. **Reversal cost:** n/a. **Confidence:** high.
