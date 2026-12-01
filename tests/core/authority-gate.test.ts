@@ -206,6 +206,22 @@ describe('U-A4a · ingress binding (no DB)', () => {
       expect(error.message, field).toContain(`authority.${field}`);
     }
   });
+
+  it('U-T8a (6-A/6-B = A, D-1128): an order.* grant cannot spend a correction — action mismatch, nothing written', async () => {
+    const { input } = await cancellationWithGrant('a9', 'b9');
+    const orderGrant = await grantFor(db, {
+      companyId: ID.company, cashRegisterId: ID.register, requesterEmployeeId: ID.employee,
+      action: 'order.line_void', forEventId: input.eventId.toString(),
+      bind: { orderId: '018f7b00-0004-7000-8000-0000000000d1', orderLineId: '018f7b00-0004-7000-8000-0000000000d2' },
+      now: FIXED_NOW,
+    });
+    expect(orderGrant.action).toBe('order.line_void');
+    // the bind and forEventId match the correction, but the ACTION does not: refused, nothing written
+    await refusedWithNothingWritten(
+      () => recordCorrection(db, deps(), { ...input, authority: orderGrant }),
+      /authority-mismatch/,
+    );
+  });
 });
 
 describe('U-A4a · step A-1 (under the transaction)', () => {
