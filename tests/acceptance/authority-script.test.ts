@@ -88,7 +88,9 @@ function runAuthorityScripts(certificatePem: string, cases: readonly Case[]): Re
  *
  * *** IN CI THIS MUST NEVER BE FALSE. *** A leg that did not execute is UNPROVEN, never passed, so
  * on CI an unavailable interpreter fails the suite rather than skipping quietly. Locally it skips
- * with a named reason, so a contributor without Python can still run `npm run check`.
+ * with a named reason, so a contributor without Python — or without the four pinned import-path
+ * packages ci.yml installs (`cryptography`, `loguru`, `pandas`, `lxml`) — can still run
+ * `npm run check` (D-1123).
  */
 function availability(): { ok: boolean; reason: string } {
   for (const archive of [
@@ -102,6 +104,24 @@ function availability(): { ok: boolean; reason: string } {
   const probe = spawnSync(pythonCommand(), ['--version'], { encoding: 'utf8' });
   if (probe.error !== undefined || probe.status !== 0) {
     return { ok: false, reason: `no usable Python interpreter (${pythonCommand()})` };
+  }
+  // The driver imports the scripts' own packages, not just the interpreter: the krypterings core
+  // needs `loguru`, v1.0.9's `modules.conventions.variables` needs `pandas` and `lxml`, and the
+  // harness itself needs `cryptography` (ci.yml installs exactly these four, pinned). A machine with
+  // Python but without them cannot run the leg — locally that SKIPS with a named reason (UNPROVEN
+  // here, as the header above says); in CI the packages are always installed, so this probe stays
+  // true there and the leg keeps failing the suite rather than skipping (D-1123).
+  const MODULES = ['cryptography', 'loguru', 'pandas', 'lxml'];
+  const missing = spawnSync(
+    pythonCommand(),
+    ['-c', `import ${MODULES.join(', ')}`],
+    { encoding: 'utf8' },
+  );
+  if (missing.error !== undefined || missing.status !== 0) {
+    return {
+      ok: false,
+      reason: `the interpreter (${pythonCommand()}) cannot import the driver's dependencies (${MODULES.join(', ')}): ${String(missing.stderr).split('\n')[0]}`,
+    };
   }
   return { ok: true, reason: '' };
 }

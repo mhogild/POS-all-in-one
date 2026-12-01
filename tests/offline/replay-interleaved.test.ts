@@ -22,10 +22,10 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { asConsecutiveNumber, asPaymentType, asTransId, type EventId, type MinorUnits } from '../../src/contract/types';
-import { recordCorrection } from '../../src/core/correction';
+import { recordCorrection, type RecordCorrectionInput } from '../../src/core/correction';
 import { finaliseSale } from '../../src/core/finalise';
 import { projectionDump } from '../../src/core/projections';
-import { readReplayStream, replayEvents, type ReplayResult } from '../../src/core/replay';
+import { readReplayStream, replayEvents, TRANSACTION_BEARING_EVENT_TYPES, type ReplayResult } from '../../src/core/replay';
 import type { Db, DbDriver } from '../../src/db/port';
 import { saftFileName } from '../../src/export/file-name';
 import { PENDING_ADVISOR_MAPPING } from '../../src/export/mapping-defaults';
@@ -36,17 +36,22 @@ import type { CounterNumberAllocator } from '../../src/numbering/counter-allocat
 import { computeZReportCore } from '../../src/reports/z-report';
 import { walkChain } from '../../src/signing/chain';
 import { aSale, closeAll, CVR, deps, devKey, DKK, eventId, ID, installSigningKey, KEY_VERSION, LEG, migratedDb } from '../core/finalise-fixture';
+import { correctionGrant } from '../core/correction-fixture';
 import { buildTestOnlyMasterData } from '../export/fixtures/TEST-ONLY-master-data';
 import { gateBMode, gateBViolations, runV109 } from '../export/support/v109-gate';
 import { validateSaftXsd } from '../export/support/xsd-gate';
 import { freshTestDb } from '../support/db-handles';
+import { ensureManager } from '../support/authority';
 
 const say = (...parts: unknown[]): void => console.log(`[SP-3 ${LEG}]`, ...parts);
 const A = ID.register;
 const B = ID.registerB;
 const C = { id: '018f7b00-0004-7000-8000-0000000000c3', registerId: '123.45678-C', keyId: '018f7b00-0004-7000-8000-0000000000c5' } as const;
 const MASTER = buildTestOnlyMasterData({
-  locationIds: [ID.location], empIds: ['1002'], artIds: ['COFFEE'], lineTypes: ['article'], paymentTypes: ['101'], vatCodes: ['VAT2500'],
+  // `9001` is the fixture manager (FIXTURE_MANAGER): the cancellation grant's `authority.approved`
+  // event names it as employee_id, so the export needs it in the master data and replayed stores need
+  // the row (master data is not events, §7 R-6) — see ensureManager(server0) below (D-1123).
+  locationIds: [ID.location], empIds: ['1002', '9001'], artIds: ['COFFEE'], lineTypes: ['article'], paymentTypes: ['101'], vatCodes: ['VAT2500'],
 });
 const FULL: SaftExportRequest = { companyId: ID.company, fromDate: '2026-06-01', toDate: '2026-06-30', createdAt: new Date('2026-07-01T10:00:00.000Z') };
 const DAY = '2026-06-01';
@@ -77,11 +82,16 @@ async function sell(db: DbDriver, sales: readonly Sale[], scripted: boolean): Pr
 /** A full cancellation of `nr`, recorded on `reg`; the real counter unless `allocator` is given. */
 async function cancel(db: DbDriver, reg: string, nr: number, allocator?: CounterNumberAllocator): Promise<string> {
   const id = idOf(nr, 0x3);
-  const r = await recordCorrection(db, deps(allocator === undefined ? {} : { allocator }), {
+  const input: RecordCorrectionInput = {
     eventId: id, transId: asTransId(String(id)), companyId: ID.company, cashRegisterId: reg, employeeId: ID.employee, empId: '1002',
     occurredAt: at(12, 0), currency: DKK, correctsTransactionId: idOf(nr), correctionKind: 'full_cancellation', trainingId: false, voidTransaction: false,
     payments: [{ nr: '1', paymentType: asPaymentType('101'), saftPredefinedBasicId: '12001', amountMinor: 12_500n as MinorUnits, empId: '1002', label: 'Kontant retur' }],
-  });
+  };
+  // U-A4a: a genuine grant first (D-1123). `deps()` here reports FIXED_NOW, which is also the
+  // fixture grant's default issue instant, so the 60 s TTL sees it fresh. The approval writes an
+  // `authority.approved` event (no `nr`) into the same store — see the normalisations below.
+  const authority = await correctionGrant(db, input);
+  const r = await recordCorrection(db, deps(allocator === undefined ? {} : { allocator }), { ...input, authority });
   return r.nr;
 }
 
@@ -113,7 +123,15 @@ async function journalState(db: Db): Promise<unknown> {
            t.previous_signature, t.signed_message, t.chain_segment_id, t.receipt_digest, o.nr AS corrects_nr
       FROM journal_transaction t LEFT JOIN journal_transaction o ON o.id = t.corrects_transaction_id
      ORDER BY char_length(t.nr), t.nr`);
-  const ev = await db.query(`SELECT event_id, event_type, cash_register_id, occurred_at, payload::text AS payload FROM journal_event ORDER BY event_id`);
+  const ev = (await db.query<{ event_id: string; event_type: string; cash_register_id: string; occurred_at: unknown; payload: string }>(
+    `SELECT event_id, event_type, cash_register_id, occurred_at, payload::text AS payload FROM journal_event ORDER BY event_id`))
+    // Non-transaction events written by the U-A4a fixture (the grant's `authority.approved`, the
+    // fixture sign-in's `staff.signed_in`) carry uuidv7 mints as their ids, fresh per grant (D-1123),
+    // so cross-run equality cannot hold on those ids — like the child-row ids below, they are only
+    // comparable within one store. Normalise them to their type; every other column still compares.
+    .map((row) => (TRANSACTION_BEARING_EVENT_TYPES.includes(row.event_type as never)
+      ? row
+      : { ...row, event_id: row.event_type.toUpperCase().replaceAll('.', '_') }));
   // Child rows by business key and content. Their `id`s are fresh uuids on EVERY write path (finalise and replay
   // both mint them, D-21), so id lists can only be compared within one store: see `childIds` and AC-SP3.1.
   const lines = await db.query(`SELECT transaction_id, nr, line_id, line_type, line_amnt_in_minor::text AS incl, line_amnt_ex_minor::text AS excl,
@@ -132,6 +150,15 @@ async function exportXml(db: DbDriver): Promise<string> {
   const r = await exportSaft(db, FULL, MASTER, PENDING_ADVISOR_MAPPING);
   if (r.kind !== 'xml') throw new Error(`expected XML, got gaps: ${JSON.stringify(r.gaps)}`);
   return r.xml;
+}
+/**
+ * Cross-run equality only. The SAF-T `<event>` section carries the U-A4a fixture events
+ * (`staff.signed_in`, `authority.approved`) with uuidv7-minted ids, fresh per grant (D-1123), so the
+ * raw XML can never be byte-equal across runs. Mask just those ids; the raw `exportXml` still feeds
+ * XSD and gate B below, which validate the uuid shape.
+ */
+async function exportXmlComparable(db: DbDriver): Promise<string> {
+  return (await exportXml(db)).replace(/(<event>[\s\S]*?<eventID>)[^<]*(<\/eventID>)/g, '$1MINTED$2');
 }
 
 // ---- the scenario ---------------------------------------------------------------------------------------
@@ -162,6 +189,10 @@ beforeAll(async () => {
   if (ON_PG) return;
   work = mkdtempSync(join(tmpdir(), 'saft-sp3-'));
   server0 = await migratedDb({ withSecondRegister: true });
+  // U-A4a (D-1123): every store below derives from server0 via storeLike, and the cancellation grant's
+  // `authority.approved` event references the fixture manager as employee_id — replay refuses a stream
+  // whose master data lacks that row (§7 R-6), so provision it once at the root.
+  await ensureManager(server0, ID.company);
   await server0.query(`INSERT INTO cash_register (id, company_id, location_id, register_id, system_serial_number) VALUES ($1, $2, $3, $4, $5)`,
     [C.id, ID.company, ID.location, C.registerId, 'SN-00C3']);
   await installSigningKey(server0, { id: C.keyId, cashRegisterId: C.id, keyVersion: KEY_VERSION, key: devKey(), validFrom: '2024-01-01T00:00:00Z' });
@@ -206,7 +237,9 @@ describe.skipIf(ON_PG)(`SP-3 — replay over interleaved synced data [${LEG}]`, 
   it('the scenario is the hard case: online C (11, 12) precedes offline A/B (4–10) in time, and sync is out of nr order', async () => {
     const s = await stream(runs.BA.db);
     // readEventsForReplay order (occurred_at): C's higher nrs come BEFORE the leased lower ones.
-    expect(s.map(nrOf)).toEqual([1, 2, 3, 11, 12, 4, 8, 5, 9, 6, 10, 7, 13]);
+    // The stream also carries the cancellation grant's `authority.approved` event (no `nr`, hence
+    // the NaN filter) — U-A4a, D-1123.
+    expect(s.map(nrOf).filter((n) => !Number.isNaN(n))).toEqual([1, 2, 3, 11, 12, 4, 8, 5, 9, 6, 10, 7, 13]);
     expect(runs.BA.syncs.map((r) => r.transactions.map((t) => t.nr))).toEqual([['8', '9', '10'], ['4', '5', '6', '7']]);
     for (const run of Object.values(runs)) expect(run.correctionNr).toBe('13'); // J-65: from the top
   });
@@ -235,16 +268,16 @@ describe.skipIf(ON_PG)(`SP-3 — replay over interleaved synced data [${LEG}]`, 
     expect(await projectionDump(runs.BA.db, ID.company)).toBe(await projectionDump(runs.online.db, ID.company));
     expect(await journalState(runs.BA.db)).toEqual(await journalState(runs.online.db));
     expect(await zReports(runs.BA.db)).toEqual(await zReports(runs.online.db));
-    expect(await exportXml(runs.BA.db)).toBe(await exportXml(runs.online.db));
+    expect(await exportXmlComparable(runs.BA.db)).toBe(await exportXmlComparable(runs.online.db));
   });
 
   it('AC-SP3.3: sync order does not matter — A-then-B, B-then-A and split batches give identical server state', async () => {
-    const ref = { dump: await projectionDump(runs.BA.db, ID.company), journal: await journalState(runs.BA.db), xml: await exportXml(runs.BA.db) };
+    const ref = { dump: await projectionDump(runs.BA.db, ID.company), journal: await journalState(runs.BA.db), xml: await exportXmlComparable(runs.BA.db) };
     const refZ = await zReports(runs.online.db);
     for (const run of [runs.BA, runs.AB, runs.split]) {
       expect(await projectionDump(run.db, ID.company)).toBe(ref.dump);
       expect(await journalState(run.db)).toEqual(ref.journal);
-      expect(await exportXml(run.db)).toBe(ref.xml);
+      expect(await exportXmlComparable(run.db)).toBe(ref.xml);
       expect(await zReports(run.db)).toEqual(refZ);
     }
     // Shuffle falsifier: the rebuild fed the server's stream REVERSED is unchanged. ⚠️ Degenerate by construction:

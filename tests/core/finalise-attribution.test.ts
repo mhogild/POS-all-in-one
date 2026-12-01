@@ -18,7 +18,7 @@ import { migrate } from '../../db/migrate';
 import { finaliseSale, FinaliseError } from '../../src/core/finalise';
 import { readReplayStream, replayEvents } from '../../src/core/replay';
 import type { Db, DbDriver } from '../../src/db/port';
-import { aFullCancellation, correct, sell } from './correction-fixture';
+import { aFullCancellation, correct, correctionGrant, sell } from './correction-fixture';
 import { ownerFor } from '../support/db-handles';
 import { resetPublicSchema } from '../support/reset-schema';
 import { aSale, closeAll, deps, eventId, ID, LEG, migratedDb } from './finalise-fixture';
@@ -108,7 +108,9 @@ describe(`S-U2 · attribution in the finalise path (${LEG})`, () => {
       eventId('a9'),
     );
     const counting = countingDb(db);
-    const error = await refusal(correct(counting.db, withoutEmployee as never));
+    // The grant is minted on the RAW handle (U-A4a): the assertion is that `recordCorrection`
+    // itself uses no connection, not that the fixture grant does (D-1123).
+    const error = await refusal(correct(counting.db, withoutEmployee as never, db));
     expect(error.code).toBe('employee-required');
     expect(counting.uses()).toBe(0);
   });
@@ -259,9 +261,14 @@ describe(`S-U2 · attribution in the finalise path (${LEG})`, () => {
   it('a correction by a deactivated employee is refused the same way, burning no number', async () => {
     const db = await migratedDb();
     const sale = await sell(db, aSale({ eventId: eventId('a8') }));
+    // U-A4a: the grant must be minted while the employee is still active — the fixture's sign-in
+    // itself refuses a deactivated employee, so minting after `deactivate` would test the fixture,
+    // not the correction (D-1123). The correction's own I-5 check then refuses at commit time.
+    const input = aFullCancellation(sale, eventId('b8'));
+    const authority = await correctionGrant(db, input);
     await deactivate(db, ID.employee);
 
-    const error = await refusal(correct(db as never, aFullCancellation(sale, eventId('b8'))));
+    const error = await refusal(correct(db as never, { ...input, authority }));
     expect(error.code).toBe('employee-deactivated');
     expect(await nextValue(db)).toBe(2n);
     expect(await transactionCount(db)).toBe(1);

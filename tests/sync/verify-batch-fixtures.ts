@@ -20,9 +20,10 @@ import {
   type SyncBatch,
   type SyncRefusalCode,
 } from '../../src/sync/verify-batch';
-import { aFullCancellation } from '../core/correction-fixture';
+import { aFullCancellation, correctionGrant } from '../core/correction-fixture';
 import { aSale, deps, eventId, ID, LEG, migratedDb } from '../core/finalise-fixture';
 import { freshTestDb } from '../support/db-handles';
+import { ensureManager } from '../support/authority';
 
 export const say = (...parts: unknown[]): void => console.log(`[U-O1a ${LEG}]`, ...parts);
 export const A = ID.register;
@@ -58,7 +59,13 @@ export async function sell(db: DbDriver, reg: string, prefix: number, nr: number
 export async function cancel(db: DbDriver, reg: string, prefix: number, nr: number, original: FinalisationResult): Promise<FinalisationResult> {
   const id = idOf(prefix, nr);
   const when = at(40 + nr);
-  return recordCorrection(db, deps({ allocator: one(nr), now: () => when }), aFullCancellation(original, id, { cashRegisterId: reg, occurredAt: when }));
+  const input = aFullCancellation(original, id, { cashRegisterId: reg, occurredAt: when });
+  // U-A4a: the correction needs a genuine grant (D-1123). Minted at the same instant `deps().now`
+  // reports, so the 60 s grant TTL (AUTHORITY_GRANT_TTL_MS) sees it fresh. The approval writes an
+  // `authority.approved` journal event next to the correction; the verifier treats it as a
+  // non-transaction event, like `sale.started` in the `appliedWithEvent` fixtures.
+  const authority = await correctionGrant(db, input, when);
+  return recordCorrection(db, deps({ allocator: one(nr), now: () => when }), { ...input, authority });
 }
 
 // ---- stores --------------------------------------------------------------------------------------------
@@ -353,6 +360,10 @@ export async function buildFixtures(options: { readonly withVerifyOnly: boolean 
 
   // -- W3: corrections (RA-13). Server holds A:1, B:2, A:3, A:6 (4–5 are B's offline numbers). ---------
   const till4 = await migratedDb({ withSecondRegister: true });
+  // U-A4a (D-1123): the W3 cancels' grants write `authority.approved` events naming the fixture manager;
+  // every store derived from till4 (w3, its copies, the rebuild probes) must carry that employee row,
+  // or replay refuses the upload with master-data-missing (§7 R-6 — master data is not events).
+  await ensureManager(till4, ID.company);
   await sell(till4, A, 0xa, 1);
   await sell(till4, B, 0xa, 2);
   const w3 = await storeLike(till4);
