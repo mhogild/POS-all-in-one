@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createDevTestPepperPort, createEmployee, generateDevTestPepperKey, type PepperPort } from '../../../src/staff';
-import { bearerOf, events, journalRows, own, post, raw, simpleLine, staffId, startTestTill, TEST_PINS, type Res, type TestTill } from './helpers';
+import { bearerOf, events, get, journalRows, own, post, raw, simpleLine, staffId, startTestTill, TEST_PINS, type Res, type TestTill } from './helpers';
 
 function countingPepper(): { port: PepperPort; calls(): number; reset(): void } {
   const inner = createDevTestPepperPort({ keys: new Map([[1, generateDevTestPepperKey()]]), currentVersion: 1 });
@@ -43,6 +43,11 @@ interface Sale { transactionId: string; nr: string; totalIncl: string; lines: { 
 
 /** Ring one line and pay cash; returns the sale's ids and the order's lines. */
 async function makeSale(t: TestTill): Promise<Sale> {
+  // AC-Z.31 is live since U-D12 (row 77): cash finalise needs an open drawer — open one if closed.
+  const drawerState = await get(t.port, '/api/drawer');
+  if ((drawerState.json as { open: boolean }).open === false) {
+    expect((await post(t.port, '/api/drawer/open', { floatMinor: '100000' })).status).toBe(200);
+  }
   const line = await simpleLine(t.port);
   const added = await post(t.port, '/api/order/lines', line);
   expect(added.status).toBe(200);

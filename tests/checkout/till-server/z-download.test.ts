@@ -39,6 +39,11 @@ const asManager = async (): Promise<void> => {
 
 /** One cash sale today, so the day's summary has figures. */
 const sellToday = async (): Promise<void> => {
+  // AC-Z.31 is live since U-D12 (row 77): cash finalise needs an open drawer — open one if closed.
+  const drawerState = await get(t.port, '/api/drawer');
+  if ((drawerState.json as { open: boolean }).open === false) {
+    expect((await post(t.port, '/api/drawer/open', { floatMinor: '100000' })).status).toBe(200);
+  }
   const line = await simpleLine(t.port);
   expect((await post(t.port, '/api/order/lines', line)).status).toBe(200);
   expect((await post(t.port, '/api/order/finalise', { method: 'cash' })).status).toBe(200);
