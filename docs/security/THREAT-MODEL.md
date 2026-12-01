@@ -103,7 +103,7 @@ what open question B-saft-5 needs (offline till → sync server signature trust)
 - **TM-F2 (high, latent):** our own verification (`verifyAgainstCertificate`, `src/signing/dev-key-driver.ts:128-139`; `walkSegment`, `src/signing/chain.ts:169`) checks only that a signature matches the certificate stored with the row: no issuer, validity, revocation or trust-list check. "Chain intact" from our tools therefore means "self-consistent", not "signed by a trusted key". This is the server-side twin of B-saft-5.
 - **TM-F3 (low):** dev pepper guard is a denylist (`src/staff/pepper.ts:86`) where the till dev key uses an allowlist. Fix in the production `PepperPort` unit.
 - **TM-F4 (low):** `.github/workflows/ci.yml` has no `permissions:` block; the token's scope is the repository default — unknown — to confirm.
-- **TM-F5 (documentation):** code cites D-437 (`apps/till/server/dev-key.ts`, `boot.ts`, `server.ts`) but `.planning/DECISIONS.md` has no D-437 (also noted in D-440). The dev-key allowlist rationale has no decision record.
+- **TM-F5 (documentation, resolved 2026-12-01):** code cites D-437 (`apps/till/server/dev-key.ts`, `boot.ts`, `server.ts`) and `.planning/DECISIONS.md` now carries it — appended on `main` at merge-queue row 32, which closed the record gap noted in D-440/D-561 (the lane-local `D-438` is D-554). The dev-key allowlist rationale has its decision record; nothing open here.
 - **TM-F6 (open, no owner):** on-device custody of a till's private signing key (V-10 §3.3: never plaintext at rest, ideally a secure module) and the key-compromise runbook (V-10 §3.5) have no decision. Both are S-2 when built.
 
 ## 8. Open S-1 / S-2 questions
