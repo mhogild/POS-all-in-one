@@ -1,6 +1,6 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.32.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.33.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
 **Changed in 1.1.0** (independent review, before any unit consumed this): the payment-code
 conflation in §3/§4.2 corrected — see §4.2 — plus the missing SAF-T `payment` children, three
 CHECK corrections, three new constraints, and `journal_transaction.event_id` documented (§3.4).
@@ -689,8 +689,8 @@ services — closing the D-699/D-901 close-vs-finalise race at boot. HTTP mappin
 `DRAWER_NOT_OPEN` → **409** with the error's own Danish text (`Åbn kassen før kontant betaling.`) carried in the reply body;
 no new route (D-421/D-107). Internal only — no §-table changes.
 
-**Changed in 1.x.0 (UNNUMBERED, PENDING R-2 — U-A4b, lane item6, D-1128 U-A4b = YES; the integrator numbers this
-block on the then-current `main`, next free minor 1.33.0). No migration.** The till server gains exactly ONE
+**Changed in 1.33.0** (U-A4b, lane item6, D-1128 U-A4b = YES; numbered at integration)
+block on the then-current `main`). **No migration.** The till server gains exactly ONE
 post-sale route, `POST /api/corrections` (bearer; D-421's envelope unchanged: `127.0.0.1` literal, `guard()`
 first, strict headers, in-memory DB, never deployed or tunnelled). Combined request (AUTH-DESIGN §4.2 shape 1):
 the body carries the correction (`eventId` client-minted UUID v7 = the dedup key, `correctsTransactionId`,
@@ -713,7 +713,7 @@ no void, discount, `sale.void`, `sale.discount` or other correction route exists
 pins allow exactly this one. Cross-check: every `FULL_CANCELLATION`/`PARTIAL_REFUND` row has exactly one
 `authority.approved` with `payload->>'forEventId'` = its id (detection only on a PGlite till, O-4 qualifiers).
 
-**Changed in 1.x.0 (UNNUMBERED, PENDING R-2 — U-T8a grant-table slice, lane item6; numbered at merge with the
+**Changed in 1.33.0** (U-T8a grant-table slice, lane item6; numbered at merge with the
 U-A4b block above). No migration.** The closed `AUTHORITY_ACTIONS` set (`src/core/authority.ts`) gains two
 reserved members, per the human's answers 2026-12-01 (D-1128): **`order.line_void`** (6-A = A: a manager grant
 on any value-lowering change to a foreign line — foreign = another adder, or rung before the order's last
