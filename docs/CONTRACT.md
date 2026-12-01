@@ -689,6 +689,30 @@ services — closing the D-699/D-901 close-vs-finalise race at boot. HTTP mappin
 `DRAWER_NOT_OPEN` → **409** with the error's own Danish text (`Åbn kassen før kontant betaling.`) carried in the reply body;
 no new route (D-421/D-107). Internal only — no §-table changes.
 
+**Changed in 1.x.0 (UNNUMBERED, PENDING R-2 — U-A4b, lane item6, D-1128 U-A4b = YES; the integrator numbers this
+block on the then-current `main`, next free minor 1.33.0). No migration.** The till server gains exactly ONE
+post-sale route, `POST /api/corrections` (bearer; D-421's envelope unchanged: `127.0.0.1` literal, `guard()`
+first, strict headers, in-memory DB, never deployed or tunnelled). Combined request (AUTH-DESIGN §4.2 shape 1):
+the body carries the correction (`eventId` client-minted UUID v7 = the dedup key, `correctsTransactionId`,
+`kind` `'full_cancellation' | 'partial_refund'`, `lines?` for a partial refund naming the original's `lineId`s,
+`payments` as a method enum `'cash' | 'card-manual'`) AND the approving manager's tile + PIN
+(`approver: { employeeId, pin }`). The grant (`correction.<kind>`, bind `{ correctsTransactionId }`,
+`forEventId = eventId`) is minted by `authoriseAction` on the service's stack and spent by `recordCorrection`
+in core (U-A4a ingress + step A-1); **no approval token is issued or accepted**. The `authority.approved` event
+(step A-1) is journalled in the same transaction as the correction with `employee_id` = the approving manager;
+the correction's own `employee_id`/signed `empId` are the recording operator's (core ingress forces
+`requestedBy` = the operator — D-1180). The refund tender's `paymentType` comes from checkout's `PAYMENT_TYPE`
+list (`CASH`/`CARD_MANUAL`) mapped server-side — never a caller string (D-787); `CASH_ROUNDING` is not a refund
+tender. A partial refund's header is computed server-side as Σ of the requested lines. Replay: the service reads
+`findRecordedTransaction` (new, read-only) BEFORE any PIN check, so a recorded `eventId` replays with no grant;
+the HTTP `Idempotency-Key` reply cache (fingerprint includes SHA-256(token)) makes the retry replay-safe at the
+transport layer too; same key + different body → 409. The correction service lives in `src/checkout/correction.ts`
+— the single file the D-107 boundary scan allows to import `src/core/correction`; the route file
+`apps/till/server/routes/correction.ts` reaches core only through it. The D-107 tripwire is narrowed, not lifted:
+no void, discount, `sale.void`, `sale.discount` or other correction route exists; the route-table and boundary
+pins allow exactly this one. Cross-check: every `FULL_CANCELLATION`/`PARTIAL_REFUND` row has exactly one
+`authority.approved` with `payload->>'forEventId'` = its id (detection only on a PGlite till, O-4 qualifiers).
+
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·
 `db/migrations/0001_event_core.sql` · `db/migrations/0002_saft_and_replay_corrections.sql` ·
