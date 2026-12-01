@@ -20,7 +20,7 @@ import {
   type SyncBatch,
   type SyncRefusalCode,
 } from '../../src/sync/verify-batch';
-import { aFullCancellation } from '../core/correction-fixture';
+import { aFullCancellation, correctionGrant } from '../core/correction-fixture';
 import { aSale, deps, eventId, ID, LEG, migratedDb } from '../core/finalise-fixture';
 import { freshTestDb } from '../support/db-handles';
 
@@ -58,7 +58,13 @@ export async function sell(db: DbDriver, reg: string, prefix: number, nr: number
 export async function cancel(db: DbDriver, reg: string, prefix: number, nr: number, original: FinalisationResult): Promise<FinalisationResult> {
   const id = idOf(prefix, nr);
   const when = at(40 + nr);
-  return recordCorrection(db, deps({ allocator: one(nr), now: () => when }), aFullCancellation(original, id, { cashRegisterId: reg, occurredAt: when }));
+  const input = aFullCancellation(original, id, { cashRegisterId: reg, occurredAt: when });
+  // U-A4a: the correction needs a genuine grant (D-1123). Minted at the same instant `deps().now`
+  // reports, so the 60 s grant TTL (AUTHORITY_GRANT_TTL_MS) sees it fresh. The approval writes an
+  // `authority.approved` journal event next to the correction; the verifier treats it as a
+  // non-transaction event, like `sale.started` in the `appliedWithEvent` fixtures.
+  const authority = await correctionGrant(db, input, when);
+  return recordCorrection(db, deps({ allocator: one(nr), now: () => when }), { ...input, authority });
 }
 
 // ---- stores --------------------------------------------------------------------------------------------

@@ -32,6 +32,7 @@ import type { CounterNumberAllocator } from '../../src/numbering/counter-allocat
 import { computeZReportCore, formatZDaySummary, type ZReportCore } from '../../src/reports';
 import { walkChain, walkSegment, type ChainLink } from '../../src/signing/chain';
 import { aSale, closeAll, CVR, deps, eventId, ID, LEG, migratedDb, REGISTER_ID, REGISTER_ID_B, STANDARD_RATE } from '../core/finalise-fixture';
+import { saleVoidGrant } from '../core/correction-fixture';
 import { buildTestOnlyMasterData } from '../export/fixtures/TEST-ONLY-master-data';
 import { gateBMode, gateBViolations, runV109, type V109Report } from '../export/support/v109-gate';
 import { validateSaftXsd } from '../export/support/xsd-gate';
@@ -131,7 +132,11 @@ async function build(steps: readonly Step[], beforeFirstVoid?: (db: DbDriver) =>
     const id = eventId((0x100 + nr).toString(16));
     const base = { eventId: id, transId: asTransId(String(id)), cashRegisterId: reg, occurredAt: when };
     try {
-      await finaliseSale(db, deps({ allocator }), kind === 'void' ? aVoid(base) : aSale(base));
+      const input = kind === 'void' ? aVoid(base) : aSale(base);
+      // U-A4a: a void SALE needs a genuine `sale.void` grant (D-1123); `deps()` here reports
+      // FIXED_NOW, the fixture grant's default issue instant, so the 60 s TTL sees it fresh.
+      const authority = input.voidTransaction ? await saleVoidGrant(db, input) : undefined;
+      await finaliseSale(db, deps({ allocator }), authority === undefined ? input : { ...input, authority });
     } catch (e) {
       threw += 1;
       say('finalisation threw', { reg, nr, kind }, e);
@@ -266,7 +271,10 @@ describe.skipIf(ON_PG)(`SP-5 — closing a register's unused numbers with signed
     await expect(finaliseSale(db, deps({ allocator }), empty)).rejects.toMatchObject({ name: 'FinaliseError', code: 'no-lines' });
     expect(allocator.allocated()).toBe(0); // a refusal at ingress costs no number
     // The smallest shape finalise accepts: one zero line WITHOUT artId, no tender, zero header (MIN_VOID_LINE).
-    await finaliseSale(db, deps({ allocator }), aVoid({ eventId: id, transId: asTransId(String(id)), cashRegisterId: B, lines: [MIN_VOID_LINE] }));
+    // U-A4a: the void needs a genuine `sale.void` grant (D-1123); `no-lines` above fired at ingress
+    // before the authority gate, this well-formed void passes ingress and needs the grant.
+    const smallest = aVoid({ eventId: id, transId: asTransId(String(id)), cashRegisterId: B, lines: [MIN_VOID_LINE] });
+    await finaliseSale(db, deps({ allocator }), { ...smallest, authority: await saleVoidGrant(db, smallest) });
     expect(allocator.allocated()).toBe(1);
     const rows = await db.query<{ void_transaction: boolean; incl: string; lines: string; tenders: string }>(
       `SELECT t.void_transaction, t.trans_amnt_in_minor::text AS incl,

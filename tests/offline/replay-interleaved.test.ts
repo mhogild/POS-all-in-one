@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { asConsecutiveNumber, asPaymentType, asTransId, type EventId, type MinorUnits } from '../../src/contract/types';
-import { recordCorrection } from '../../src/core/correction';
+import { recordCorrection, type RecordCorrectionInput } from '../../src/core/correction';
 import { finaliseSale } from '../../src/core/finalise';
 import { projectionDump } from '../../src/core/projections';
 import { readReplayStream, replayEvents, type ReplayResult } from '../../src/core/replay';
@@ -36,6 +36,7 @@ import type { CounterNumberAllocator } from '../../src/numbering/counter-allocat
 import { computeZReportCore } from '../../src/reports/z-report';
 import { walkChain } from '../../src/signing/chain';
 import { aSale, closeAll, CVR, deps, devKey, DKK, eventId, ID, installSigningKey, KEY_VERSION, LEG, migratedDb } from '../core/finalise-fixture';
+import { correctionGrant } from '../core/correction-fixture';
 import { buildTestOnlyMasterData } from '../export/fixtures/TEST-ONLY-master-data';
 import { gateBMode, gateBViolations, runV109 } from '../export/support/v109-gate';
 import { validateSaftXsd } from '../export/support/xsd-gate';
@@ -77,11 +78,16 @@ async function sell(db: DbDriver, sales: readonly Sale[], scripted: boolean): Pr
 /** A full cancellation of `nr`, recorded on `reg`; the real counter unless `allocator` is given. */
 async function cancel(db: DbDriver, reg: string, nr: number, allocator?: CounterNumberAllocator): Promise<string> {
   const id = idOf(nr, 0x3);
-  const r = await recordCorrection(db, deps(allocator === undefined ? {} : { allocator }), {
+  const input: RecordCorrectionInput = {
     eventId: id, transId: asTransId(String(id)), companyId: ID.company, cashRegisterId: reg, employeeId: ID.employee, empId: '1002',
     occurredAt: at(12, 0), currency: DKK, correctsTransactionId: idOf(nr), correctionKind: 'full_cancellation', trainingId: false, voidTransaction: false,
     payments: [{ nr: '1', paymentType: asPaymentType('101'), saftPredefinedBasicId: '12001', amountMinor: 12_500n as MinorUnits, empId: '1002', label: 'Kontant retur' }],
-  });
+  };
+  // U-A4a: a genuine grant first (D-1123). `deps()` here reports FIXED_NOW, which is also the
+  // fixture grant's default issue instant, so the 60 s TTL sees it fresh. The approval writes an
+  // `authority.approved` event (no `nr`) into the same store — see the normalisations below.
+  const authority = await correctionGrant(db, input);
+  const r = await recordCorrection(db, deps(allocator === undefined ? {} : { allocator }), { ...input, authority });
   return r.nr;
 }
 
@@ -113,7 +119,12 @@ async function journalState(db: Db): Promise<unknown> {
            t.previous_signature, t.signed_message, t.chain_segment_id, t.receipt_digest, o.nr AS corrects_nr
       FROM journal_transaction t LEFT JOIN journal_transaction o ON o.id = t.corrects_transaction_id
      ORDER BY char_length(t.nr), t.nr`);
-  const ev = await db.query(`SELECT event_id, event_type, cash_register_id, occurred_at, payload::text AS payload FROM journal_event ORDER BY event_id`);
+  const ev = (await db.query<{ event_id: string; event_type: string; cash_register_id: string; occurred_at: unknown; payload: string }>(
+    `SELECT event_id, event_type, cash_register_id, occurred_at, payload::text AS payload FROM journal_event ORDER BY event_id`))
+    // The grant's `authority.approved` event carries a uuidv7 mint as its id (D-1123), fresh per
+    // grant, so cross-run equality cannot hold on it — like the child-row ids below, its id is only
+    // comparable within one store. Normalise the id; every other column still compares.
+    .map((row) => (row.event_type === 'authority.approved' ? { ...row, event_id: 'APPROVED' } : row));
   // Child rows by business key and content. Their `id`s are fresh uuids on EVERY write path (finalise and replay
   // both mint them, D-21), so id lists can only be compared within one store: see `childIds` and AC-SP3.1.
   const lines = await db.query(`SELECT transaction_id, nr, line_id, line_type, line_amnt_in_minor::text AS incl, line_amnt_ex_minor::text AS excl,
@@ -206,7 +217,9 @@ describe.skipIf(ON_PG)(`SP-3 — replay over interleaved synced data [${LEG}]`, 
   it('the scenario is the hard case: online C (11, 12) precedes offline A/B (4–10) in time, and sync is out of nr order', async () => {
     const s = await stream(runs.BA.db);
     // readEventsForReplay order (occurred_at): C's higher nrs come BEFORE the leased lower ones.
-    expect(s.map(nrOf)).toEqual([1, 2, 3, 11, 12, 4, 8, 5, 9, 6, 10, 7, 13]);
+    // The stream also carries the cancellation grant's `authority.approved` event (no `nr`, hence
+    // the NaN filter) — U-A4a, D-1123.
+    expect(s.map(nrOf).filter((n) => !Number.isNaN(n))).toEqual([1, 2, 3, 11, 12, 4, 8, 5, 9, 6, 10, 7, 13]);
     expect(runs.BA.syncs.map((r) => r.transactions.map((t) => t.nr))).toEqual([['8', '9', '10'], ['4', '5', '6', '7']]);
     for (const run of Object.values(runs)) expect(run.correctionNr).toBe('13'); // J-65: from the top
   });
