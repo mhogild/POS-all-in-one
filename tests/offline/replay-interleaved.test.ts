@@ -151,6 +151,15 @@ async function exportXml(db: DbDriver): Promise<string> {
   if (r.kind !== 'xml') throw new Error(`expected XML, got gaps: ${JSON.stringify(r.gaps)}`);
   return r.xml;
 }
+/**
+ * Cross-run equality only. The SAF-T `<event>` section carries the U-A4a fixture events
+ * (`staff.signed_in`, `authority.approved`) with uuidv7-minted ids, fresh per grant (D-1123), so the
+ * raw XML can never be byte-equal across runs. Mask just those ids; the raw `exportXml` still feeds
+ * XSD and gate B below, which validate the uuid shape.
+ */
+async function exportXmlComparable(db: DbDriver): Promise<string> {
+  return (await exportXml(db)).replace(/(<event>[\s\S]*?<eventID>)[^<]*(<\/eventID>)/g, '$1MINTED$2');
+}
 
 // ---- the scenario ---------------------------------------------------------------------------------------
 const ON_PG = LEG !== 'PGlite';
@@ -259,16 +268,16 @@ describe.skipIf(ON_PG)(`SP-3 — replay over interleaved synced data [${LEG}]`, 
     expect(await projectionDump(runs.BA.db, ID.company)).toBe(await projectionDump(runs.online.db, ID.company));
     expect(await journalState(runs.BA.db)).toEqual(await journalState(runs.online.db));
     expect(await zReports(runs.BA.db)).toEqual(await zReports(runs.online.db));
-    expect(await exportXml(runs.BA.db)).toBe(await exportXml(runs.online.db));
+    expect(await exportXmlComparable(runs.BA.db)).toBe(await exportXmlComparable(runs.online.db));
   });
 
   it('AC-SP3.3: sync order does not matter — A-then-B, B-then-A and split batches give identical server state', async () => {
-    const ref = { dump: await projectionDump(runs.BA.db, ID.company), journal: await journalState(runs.BA.db), xml: await exportXml(runs.BA.db) };
+    const ref = { dump: await projectionDump(runs.BA.db, ID.company), journal: await journalState(runs.BA.db), xml: await exportXmlComparable(runs.BA.db) };
     const refZ = await zReports(runs.online.db);
     for (const run of [runs.BA, runs.AB, runs.split]) {
       expect(await projectionDump(run.db, ID.company)).toBe(ref.dump);
       expect(await journalState(run.db)).toEqual(ref.journal);
-      expect(await exportXml(run.db)).toBe(ref.xml);
+      expect(await exportXmlComparable(run.db)).toBe(ref.xml);
       expect(await zReports(run.db)).toEqual(refZ);
     }
     // Shuffle falsifier: the rebuild fed the server's stream REVERSED is unchanged. ⚠️ Degenerate by construction:
