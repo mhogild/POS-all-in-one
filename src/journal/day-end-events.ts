@@ -17,9 +17,9 @@
  */
 import type { EventId } from '../contract/types';
 import type { Db } from '../db/port';
-import { drawerClosedV1Problem, drawerOpenedV1Problem } from '../drawer/payload-checks';
+import { drawerClosedV1Problem, drawerOpenedV1Problem, drawerStateCorrectedV1Problem } from '../drawer/payload-checks';
 import { DAY_END_PAYLOAD_SCHEMA_VERSION } from '../drawer/types';
-import type { DrawerClosedV1, DrawerOpenedV1 } from '../drawer/types';
+import type { DrawerClosedV1, DrawerOpenedV1, DrawerStateCorrectedV1 } from '../drawer/types';
 import { xReportV1Problem, zReportV1Problem } from '../reports/period-payload-checks';
 import type { XReportV1, ZReportV1 } from '../reports/period-types';
 import { append } from './repository';
@@ -47,7 +47,7 @@ export interface DayEndEventContext {
 
 async function validateAndAppend(
   tx: Db,
-  eventType: 'drawer.opened' | 'drawer.closed' | 'report.x_generated' | 'report.z_generated',
+  eventType: 'drawer.opened' | 'drawer.closed' | 'drawer.state_corrected' | 'report.x_generated' | 'report.z_generated',
   ctx: DayEndEventContext,
   payload: { readonly cashRegisterId: string },
   problem: string | null,
@@ -79,6 +79,10 @@ export const appendDrawerOpened = (tx: Db, ctx: DayEndEventContext, payload: Dra
 
 export const appendDrawerClosed = (tx: Db, ctx: DayEndEventContext, payload: DrawerClosedV1): Promise<void> =>
   validateAndAppend(tx, 'drawer.closed', ctx, payload as { cashRegisterId: string }, drawerClosedV1Problem(payload));
+
+/** U-D14 (1.33.0, migration `0013`): the manager-attributed corrective event — append-only, never an update. */
+export const appendDrawerStateCorrected = (tx: Db, ctx: DayEndEventContext, payload: DrawerStateCorrectedV1): Promise<void> =>
+  validateAndAppend(tx, 'drawer.state_corrected', ctx, payload as { cashRegisterId: string }, drawerStateCorrectedV1Problem(payload));
 
 export const appendXReport = (tx: Db, ctx: DayEndEventContext, payload: XReportV1): Promise<void> =>
   validateAndAppend(tx, 'report.x_generated', ctx, payload as { cashRegisterId: string }, xReportV1Problem(payload));
