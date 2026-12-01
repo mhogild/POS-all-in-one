@@ -31,6 +31,9 @@ import { finalisationSignerFor } from '../../../src/checkout/signer';
 import { createPGliteDriver } from '../../../src/db/pglite';
 import type { DbDriver } from '../../../src/db/port';
 import { createCounterAllocator } from '../../../src/numbering/counter-allocator';
+import { createReportService } from '../../../src/day-end/report-service';
+import { createDrawerService, type DrawerService } from '../../../src/drawer/service';
+import type { ReportService } from '../../../src/reports/day-end';
 import type { SerialRunner } from '../../../src/drawer/types';
 import { InMemoryPrivateKeyProvider } from '../../../src/signing/key-store';
 import {
@@ -69,6 +72,9 @@ export interface TillInstance {
   readonly staff: readonly DevStaffRow[];
   /** D-699: ONE runner shared by the checkout, drawer and report services (U-D11 wires the latter two to it). */
   readonly serial: SerialRunner;
+  /** U-D11: the day-end services, on the shared runner, the till's own register (D-749). */
+  readonly drawer: DrawerService;
+  readonly reports: ReportService;
   close(): Promise<void>;
 }
 
@@ -137,6 +143,17 @@ export async function bootTill(opts: TillBootOptions): Promise<TillInstance> {
     }, ctx);
     const auth = createTillAuth({ db, sessions, pepper, companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId });
 
+    // U-D11: the drawer and report services on the SAME runner as the checkout (D-699/D-901), the till's own register.
+    // The standard float is NOT configured here (null, D-658); AC-Z.54: no route, env var or CLI sets either host option —
+    // only U-D12 may flip the checkout's drawer gate, and only in its own integration (D-670/D-711).
+    const drawer = createDrawerService({
+      companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId, db, sessions, locationId: ctx.locationId,
+      clock, standardFloatMinor: null, serial,
+    });
+    const reports = createReportService({
+      companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId, db, sessions, locationId: ctx.locationId, clock, serial,
+    });
+
     // PLAN §4.2 / D-502: idle sessions end lazily; this writes their `staff.signed_out` (reason `idle`) within one period.
     // One sweep at a time. A failure is logged by class name ONLY (never a message, which could carry an id).
     let inFlight: Promise<void> | undefined;
@@ -149,7 +166,7 @@ export async function bootTill(opts: TillBootOptions): Promise<TillInstance> {
     }, opts.sweepMs ?? SESSION_SWEEP_MS);
     sweepTimer.unref();
     return {
-      checkout, auth, db, ctx, sessions, staff, serial,
+      checkout, auth, db, ctx, sessions, staff, serial, drawer, reports,
       close: async () => {
         clearInterval(sweepTimer);
         await inFlight;

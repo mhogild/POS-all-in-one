@@ -50,10 +50,17 @@ describe('U-D8b · AC-Z.54 surface scan (source of truth, not a re-read of tests
     const boot = readFileSync(`${ROOT}apps/till/server/boot.ts`, 'utf8');
     expect(boot).toContain('requireDrawerSession: false');
     expect(boot.replace('requireDrawerSession: false', '')).not.toContain('requireDrawerSession');   // every occurrence is the literal `false`
-    expect(boot).not.toContain('standardFloatMinor:');   // the host option stays out of the till boot (AC-Z.54)
-    // no route was added: the route table still has no drawer/report/correction route (D-421, D-107)
-    const routes = readFileSync(`${ROOT}apps/till/server/routes.ts`, 'utf8');
-    expect(routes).not.toMatch(/\/api\/(drawer|reports|correction)/);
+    // U-D11 passes the host option as the literal `null` (not configured, D-658); no other value may appear (AC-Z.54)
+    expect(boot).toContain('standardFloatMinor: null');
+    expect(boot.replace('standardFloatMinor: null', '')).not.toContain('standardFloatMinor');
+    // U-D11 (7-A = A): day-end routes exist, a correction route still does not (D-107)
+    for (const f of ['apps/till/server/routes.ts', 'apps/till/server/routes/day-end.ts']) {
+      const routes = readFileSync(`${ROOT}${f}`, 'utf8');
+      expect(routes, f).not.toMatch(/\/api\/(correction|void|refund|discount)/);
+      expect(routes, f).not.toContain('requireDrawerSession');
+      expect(routes, f).not.toContain('standardFloat');
+    }
+    expect(readFileSync(`${ROOT}apps/till/server/routes/day-end.ts`, 'utf8')).toMatch(/\/api\/drawer/);
   });
 
   it("ApiErrorDto.code carries DRAWER_NOT_OPEN: 'DRAWER_NOT_OPEN' is a CheckoutErrorCode (row 65) and a legal code value", () => {

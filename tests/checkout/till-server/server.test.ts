@@ -22,6 +22,9 @@ const PLAN_ROUTES = [
   'POST /api/order/lines', 'POST /api/order/lines/:id/update', 'POST /api/order/lines/:id/remove',
   'POST /api/order/clear', 'POST /api/order/finalise', 'POST /api/order/next',
   'GET /api/receipts/:transactionId',
+  // U-D11 (7-A = A, D-1128): the day-end route set, frozen by PLAN §U-D11
+  'POST /api/drawer/open', 'POST /api/drawer/count', 'POST /api/drawer/close',
+  'POST /api/reports/x', 'POST /api/reports/z', 'GET /api/drawer', 'GET /api/reports/:eventId',
 ];
 const POSTS = ['/api/order/lines', `/api/order/lines/${randomUUID()}/update`, `/api/order/lines/${randomUUID()}/remove`,
   '/api/order/clear', '/api/order/finalise', '/api/order/next'];
