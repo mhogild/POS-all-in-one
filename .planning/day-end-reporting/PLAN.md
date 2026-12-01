@@ -724,12 +724,72 @@ before any query) and the AC-Z.16 scan in `tests/reports/reports-boundary.test.t
 **§1:** under 7-A; dedicated `code-reviewer` pass. **Smoke:** real browser: a manager downloads, the bytes equal
 the in-process string (`cmp`); a staff token gets 403; no token 401.
 
-### U-D14 · drawer-state recovery — **NOT READY: needs a new S-1 ask (not prepared); not designed** (D-852)
-Placeholder only. A register whose drawer events are contradictory (`drawer-state-inconsistent`, D-827) cannot be
-repaired through the app today. Any repair is a new journal write with a new authority and probably a new event type,
-which is a permission-model change (S-1). Security-architect prepares the ask when the first real occurrence is seen or
-before a stored till DB (item 13) makes the state survive a restart, whichever comes first. No route, event or UI is
-designed here.
+### U-D14 · drawer-state recovery — **READY (U-D14 = YES, D-1128, Telegram msg 38/40); designed below (tech-lead, 2026-12-01, lane dayend2)**
+> **2026-12-01 (tech-lead design, lane dayend2, D-1132):** the human answered YES to the U-D14 ask (D-1128): a
+> **manager-attributed corrective drawer event** as the recovery from `drawer-state-inconsistent` (TM-F12/D-852),
+> **append-only chain intact**, **reachable only from `drawer-state-inconsistent`**. This section is the design the
+> build follows; deviations are review findings.
+>
+> **Event type.** `drawer.state_corrected` — a seventeenth `journal_event.event_type`, admitted by migration
+> **`0013`** (next free; CHECK-only widen 16 → 17, the exact `0012` idiom and renumber checklist). Like the other
+> drawer events it is unsigned, not in the sale chain, carries no `transId` (D-818), and its `saft_event_type` holds
+> the type name (the `basics` row is lane saft's, as for U-D1s). Appender `appendDrawerStateCorrected` in
+> `src/journal/day-end-events.ts`; strict check `assertDrawerStateCorrectedV1` in `src/drawer/payload-checks.ts`.
+>
+> **Payload v1** (`DrawerStateCorrectedV1` in `src/drawer/types.ts`): `{ schemaVersion: 1, cashRegisterId, reasonCode:
+> VarianceReasonCode }` — the closed reason list, **no free text** (D-626 pattern); `reasonCode` is required (a
+> recovery always names why; `OTHER`/`UNKNOWN` exist). No `sessionId`, no figures: the event declares intent, not amounts.
+>
+> **Semantics (the part that must not be guessed).** Let C be the register's LATEST `drawer.state_corrected` event
+> (by INSERTION order: `recorded_at`, then `event_id` — `recorded_at` defaults to `now()`, so an owner's out-of-app write
+> lands where it was actually written). `deriveDrawerState` (`src/drawer/state.ts`) then:
+> (a) **waives every inconsistency among drawer events inserted BEFORE C** (malformed/duplicate `sessionSeq`,
+> unpaired opens, an invalid latest-open payload) — the pre-C journal is evidence, not state;
+> (b) applies the EXISTING strict rules to the post-C sub-journal only: if post-C events are themselves
+> contradictory, the state is still `drawer-state-inconsistent` (a bug after a recovery is never waived);
+> (c) right after a recovery (no post-C opens) the state is `{ open: false, latest: null }`;
+> (d) **`DerivedDrawerState` gains `maxSessionSeq: number`** — the max `sessionSeq` over ALL `drawer.opened` events,
+> pre- and post-C — and `openDrawer` assigns the next open `maxSessionSeq + 1` (was `latest + 1`; equal in every
+> consistent state, and the only correct baseline after a recovery, so a new open can never collide with a waived
+> seq). This is the ONLY change to the frozen `DrawerService`/`DrawerStateView`/`DerivedDrawerState` shapes, and the
+> reason the unit takes contract **1.33.0** (next free minor at merge, R-2).
+>
+> **Service.** `DrawerService` gains `recoverState(operator, input: { reasonCode: VarianceReasonCode })`:
+> refuses `DrawerError('not-inconsistent')` (new code; Danish `err.notInconsistent` = "Kassens tilstand er ikke låst.
+> Ingen gendannelse nødvendig.", PM owns wording) with 409 unless `deriveDrawerState` currently throws
+> `drawer-state-inconsistent` — **reachable only from the inconsistent state**; asserts `operator.role === 'manager'`
+> in the service too (the route checks first, defense in depth); inside `serial` + one transaction + `lockCompanyCounter`,
+> appends the corrective event attributed to the operator (`employee_id` from the `OperatorContext`, D-749) and returns
+> `{ eventId, payload }`. NOTHING existing is updated or deleted (append-only, D-852; O-4 qualifiers).
+>
+> **Route.** `POST /api/drawer/recover` in `apps/till/server/routes/day-end.ts` (the U-D14 ask's approved surface, so
+> the route-table test pins 8 day-end routes after this unit): bearer; `role === 'manager'` on the resolved
+> `OperatorContext` checked BEFORE any query (403 `FORBIDDEN`, T7-11 pattern); body strictly `{ reasonCode }` (string,
+> closed list — anything else 400). Refusals map through `DayEndRefusal` as in U-D11.
+>
+> **UI.** out of scope for the build (the wedge screen shows the support message with no retry loop, D-908); a
+> manager-only "Gendan kasse" entry on that screen is a follow-up listed in STATUS *For the driver*.
+>
+> **spec-ref:** AC-Z.22 (derivation), D-827/D-852/TM-F12, the U-D14 ask (Telegram msg 38, YES D-1128).
+> **Files:** migration `0013` + `tests/db/migrate.test.ts` + `tests/db/role-separation.test.ts` count + `docs/ERD.md`
+> (R-2 renumber checklist in `0012`'s header); `src/drawer/types.ts` (+`DrawerStateCorrectedV1`, `not-inconsistent` code,
+> `recoverState`, `DerivedDrawerState.maxSessionSeq`), `src/drawer/messages.ts` (+`err.notInconsistent`),
+> `src/drawer/payload-checks.ts` (+`assertDrawerStateCorrectedV1`/`isDrawerStateCorrectedV1`),
+> `src/journal/day-end-events.ts` (+`appendDrawerStateCorrected`), `src/drawer/state.ts` (waive-pre-C semantics +
+> `maxSessionSeq`), `src/drawer/service.ts` (`recoverState`, next-seq via `maxSessionSeq`), `src/day-end/report-service.ts`
+> (none — but its `deriveDrawerState` call inherits the waived semantics; its tests must not break),
+> `apps/till/server/routes/day-end.ts` (+`POST /api/drawer/recover`), `docs/CONTRACT.md` §7.17 (+event type, payload,
+> service method, error code, version 1.33.0), `src/contract/types.ts` `CONTRACT_VERSION` 1.33.0,
+> `tests/reports/drawer-state-recovery.test.ts`, `tests/checkout/till-server/day-end-routes.test.ts` (recover route cases +
+> route-table pin), `tests/db/migrate.test.ts`. **Tests:** every D-827 case (duplicate seq low/high, older unpaired
+> open, two unpaired opens, malformed seq) → after a manager `recoverState` the state reads `{open:false}` and a new
+> open gets `maxSessionSeq+1` and journals normally; `recoverState` on a CONSISTENT register → 409 `not-inconsistent`,
+> nothing appended; staff role → 403; non-manager at service → refusal; the corrective event carries the manager's
+> `employee_id`, append-only (row count +1, no row changed); post-C contradiction → still inconsistent; replay
+> (S-R2 pattern) survives the new event; route: 401/403/400 shapes, idempotent replay journals once. **§1:** covered by
+> the U-D14 YES (D-1128). **Smoke:** the verifier replays a wedged register end to end: plant a double open (owner write,
+> test-only), GET /api/drawer → 409 support message, manager POST /api/drawer/recover → 200, GET /api/drawer →
+> `{open:false}`, open again → `sessionSeq` continues above the waived max, journal append-only.
 
 ---
 
@@ -783,7 +843,7 @@ item 7's files and may run in parallel.
 | **Lane saft** U-D1s | U-D1's merge, so everything that writes a drawer event | to schedule (driver) |
 | **Advisor** (S5-11…16, S5-32, S5-34…38, G-Z4, G-Z7, D-653's refund rounding) | nothing at build; GA; the Z stays provisional | open |
 | **CI billing** (D-224) | every PG leg; AC-Z.21/35 race proof | open (human, S-3) |
-| **Drawer-state recovery** (new S-1 ask, not prepared; D-852) | U-D14 (not designed) | not asked |
+| **Drawer-state recovery** (S-1 ask, Telegram msg 38) | U-D14 (designed, tech-lead 2026-12-01, D-1132) | **YES (D-1128)** |
 | **Stored till DB** (new S-1, item 13) | the production meaning of Z numbering and grand totals (P-4); *(PLAN-fix-3, D-910)* item 13 precondition: count-attempt bookkeeping must be commit-ordered (a failed commit may otherwise leave a phantom attempt or lose attempts, U-D5b review L-2); *(review F-7)* item 13 precondition: D-852's drawer-state recovery ask (U-D14) is prepared **before** a stored till DB ships (BACKLOG "Owed to other items") | not asked |
 
 ---
