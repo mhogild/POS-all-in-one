@@ -147,7 +147,7 @@ as the source entries (nothing deleted); this list points at them and adds what 
 **Code nits** (all low, none blocking)
 - [ ] B-batch-9: `apps/till/server/dev-key.ts` loads a helper from `tests/`; move to a shared dev-only module. The 24 h dev-certificate expiry is not enforced by the signer.
 - [ ] B-K5b: `server.test.ts:44` use a scoped fe80 probe instead of skipping (D-439); `server.ts:101` explicit Content-Length validation; comment that cached 4xx/5xx replies are replayed per Idempotency-Key; raw parser-error replies lack Content-Type; idempotency cache is memory-only.
-- [ ] B-batch-10: share one constant for the 18-integer-digit bound between `src/core/events.ts` (`PPU_MAX_INTEGER_DIGITS`) and `src/core/finalise.ts` (`AMOUNT6_MAX_INTEGER_DIGITS`). `qnt` is deliberately not capped (D-441).
+- [x] ~~B-batch-10: share one constant for the 18-integer-digit bound between `src/core/events.ts` (`PPU_MAX_INTEGER_DIGITS`) and `src/core/finalise.ts` (`AMOUNT6_MAX_INTEGER_DIGITS`). `qnt` is deliberately not capped (D-441).~~ — **done at row 72 (2026-12-01, `lane/backlog-batch10` @ `85ba837`: shared `AMOUNT6_MAX_INTEGER_DIGITS`)**.
 - [ ] B-S-U2 F1/F3: document in CONTRACT §7.8 that an I-4 replay with a differing `employeeId` returns the original attribution, with a test; order-session events still accept `ctx.employeeId === null`.
 - [ ] B-K6 (S-5-shaped, advisor with U15): `ppu` is VAT-inclusive (D-414); confirm the SAF-T mapping before relying on the export.
 - [x] Record gap: D-437 and the lane's own D-438 are only on `origin/lane/checkout` (D-561). D-437/D-438 closed at row 32 (D-437 appended; the lane's D-438 is D-554); the lane planning branch and D-439/D-440 (→ D-556/D-557) closed at row 34.
@@ -176,8 +176,8 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - U-A6 review I-1: admin sessions (`apps/catalogue-admin/auth.ts`) are not ended when their manager is deactivated or changes role. Harmless today (no employee management in the admin; the DB is private and in-memory). Any unit adding employee management to the admin, or a persistent/shared DB, must re-check active + manager per request or end sessions on those events (and journal admin sign-in/out first, SA-4/D-596).
 
 ## B-U-D2 (review nits, 2026-11-01, low, not blocking; merge-queue row 49)
-- N-1: move `NrText` from `src/drawer/types` to `src/contract/types` — `src/journal/repository.ts` now imports a drawer type (journal → drawer layering).
-- N-2: `tests/numbering/lock-company-counter.test.ts` unknown-company case asserts only `rejects.toThrow()`; match the FK error (`/foreign key/`).
+- [x] ~~N-1: move `NrText` from `src/drawer/types` to `src/contract/types`~~ — **done at row 72 (2026-12-01, `lane/backlog-d2` @ `3b71a47`)**.
+- [x] ~~N-2: `tests/numbering/lock-company-counter.test.ts` unknown-company case asserts only `rejects.toThrow()`; match the FK error (`/foreign key/`)~~ — **done at row 72**.
 
 ## B-U-D4 (review nit, 2026-11-01, low; merge-queue row 52)
 - R-N1: `tests/reports/drawer-open.test.ts` "ten sessions order numerically" never derives a sequence with session 10 present, so it does not exercise "10 > 9" (a text ordering fails only at the 11th open). Fix on next touch: loop to 11, or leave session 10 open and assert `sessionSeq === 10`.
