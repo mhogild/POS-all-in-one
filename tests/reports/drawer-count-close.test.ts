@@ -329,6 +329,13 @@ describe('D-748 stale count and P-1 attempts', () => {
     const sale = await direct(1000n, [['cash', 1000n]]);
     expect((await svc.submitCount(op, { countedMinor: 11000n })).attempt).toBe(21);
     await correct(h.db, aFullCancellation(sale, nextId(), { payments: cashRefund(1000n), ...RQ }));
+    // B-U-D5b R-N1: the stale exit is not proven only through the accepted 22nd count — a confirm
+    // attempted right after the refund is already refused count-stale, and writes nothing. Uses the
+    // existing `op`: `close(STAFF)` would re-sign in and end that session (a sign-in ends whoever was
+    // signed in on the register), breaking the rest of this test.
+    const beforeStale = await journalCount();
+    expect((await refused(svc.confirmClose(op, {}))).code).toBe('count-stale');
+    expect(await journalCount()).toBe(beforeStale);
     expect(await svc.submitCount(op, { countedMinor: 10000n })).toEqual({ expectedMinor: 10000n, varianceMinor: 0n, attempt: 22 });
     expect((await refused(svc.submitCount(op, { countedMinor: 10000n }))).code).toBe('count-attempts-exhausted');
     const res = await close(STAFF);
