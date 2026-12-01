@@ -1,4 +1,4 @@
-# Briefing — POS-all-in-one · updated 2026-12-01 ~17:00Z
+# Briefing — POS-all-in-one · updated 2026-12-01 ~17:45Z
 
 Short, visual status for the human. Full detail: `.planning/RUN.md` (rows + log), `.planning/DECISIONS.md` (D-1…D-1188), Telegram mirror of each milestone.
 
@@ -26,7 +26,8 @@ CI legs not run (credential + billing, D-956/D-224) → **PG17-unproven**, state
 | Lane | State | Next |
 |---|---|---|
 | `dayend2` (wE) | **closed** ~15:50Z — all units merged, STATUS final @ e99ac21 | — |
-| `item6` (wF) | **re-tasked** ~15:45Z, nudged ~17:00Z after an API error page; merged main (9f4e194) | item-6 foundation (U-T0, S-T1/S-T2, U-T1, U-T2, U-T6, U-T7) → U-T8c → U-T8b |
+| `item6` (wF) | **building** — U-T0, S-T1/S-T2, U-T1 (migration 0014), U-T2, U-T6 READY on lane branches | next: integration rows, then U-T7 → U-T8c → U-T8b |
+| `saft2` (wG) | **opened** ~17:40Z (D-1191) | item 16 SAF-T writer: basics rows, addresses, periods, vatCodeDetails, employee children → XSD-valid export |
 
 ## Decisions made under the standing delegation (D-1129 — "do what you recommend")
 
