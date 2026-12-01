@@ -51,9 +51,10 @@ describe('U-D8b · AC-Z.54 surface scan (source of truth, not a re-read of tests
     expect(boot).toContain('requireDrawerSession: false');
     expect(boot.replace('requireDrawerSession: false', '')).not.toContain('requireDrawerSession');   // every occurrence is the literal `false`
     expect(boot).not.toContain('standardFloatMinor:');   // the host option stays out of the till boot (AC-Z.54)
-    // no route was added: the route table still has no drawer/report/correction route (D-421, D-107)
+    // no drawer/report route (D-421, D-107); the ONE reviewed correction route is allowed (U-A4b, D-1128)
     const routes = readFileSync(`${ROOT}apps/till/server/routes.ts`, 'utf8');
-    expect(routes).not.toMatch(/\/api\/(drawer|reports|correction)/);
+    expect(routes).not.toMatch(/\/api\/(drawer|reports)/);
+    expect(routes.match(/\/api\/corrections/g)).toHaveLength(1);
   });
 
   it("ApiErrorDto.code carries DRAWER_NOT_OPEN: 'DRAWER_NOT_OPEN' is a CheckoutErrorCode (row 65) and a legal code value", () => {

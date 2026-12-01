@@ -7,7 +7,9 @@
  *   * `guard()` — IMPORTED from the catalogue admin, never copied (D-417) — runs first on every request:
  *     a loopback `Host` only, and a same-origin `Origin` on every write;
  *   * `SECURITY_HEADERS` (strict CSP, nosniff, same-origin referrer, no CORS ever) on every response;
- *   * the route table is the sale endpoints only — no correction, void, refund or discount (D-107);
+ *   * the route table is the sale endpoints plus U-A7b's session routes plus, since U-A4b (D-1128), the ONE
+ *     reviewed correction route `POST /api/corrections` — still no void, discount or other post-sale route
+ *     (D-107 as narrowed by PLAN-U-A4B);
  *   * the data is `bootTill()`'s in-memory PGlite and its throwaway in-memory dev key (U-K5a, 1–9);
  *   * it is never deployed or tunnelled. Widening ANY of this (LAN, another address, a stored DB) is a
  *     new S-1 question for the human, not a change to make here.
@@ -33,6 +35,7 @@ import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 
+import { CorrectionRefusal } from '../../../src/checkout/correction';
 import { CheckoutError, type CheckoutErrorCode } from '../../../src/checkout/errors';
 import { OperatorSessionError, PinInputError, StaffAuthError, type OperatorContext } from '../../../src/staff';
 import { guard } from '../../catalogue-admin/guard';
@@ -66,6 +69,11 @@ const DA: Readonly<Record<string, string>> = {
   PIN_REJECTED: 'Forkert PIN.',
   EMPLOYEE_LOCKED: 'Medarbejderen er låst.',
   REGISTER_THROTTLED: 'Vent et øjeblik, og prøv igen.',
+  // U-A4b (PLAN-U-A4B): the correction route's refusals.
+  NOT_A_MANAGER: 'Kun en leder kan godkende handlingen.',
+  CORRECTION_REFUSED: 'Retten kunne ikke gemmes. Prøv igen, eller kontakt ejeren.',
+  RECEIPT_MISSING: 'Handlingen er gemt, men kvitteringen mangler. Kontakt ejeren.',
+  TENANT_MISMATCH: 'Kassen er sat forkert op. Kontakt ejeren.',
 };
 
 /** HTTP status per CheckoutError code: a refusal of the request (400), a missing line (404), or the order's state (409). */
@@ -91,6 +99,13 @@ export function toErrorReply(error: unknown): Reply {
   }
   // The session ended between the bearer check and the service (switch, idle, deactivation): the same 401 as no token.
   if (error instanceof OperatorSessionError) return fail(401, 'NOT_SIGNED_IN');
+  // U-A4b: the correction route's refusals carry their own stable code and status; `extra` holds only
+  // non-sensitive fields (a core refusal's `reason`, `lockedUntil`, `retryAfterMs`). Never the message.
+  if (error instanceof CorrectionRefusal) {
+    // 429 also carries `Retry-After` in whole seconds (the body has the exact ms), as SessionRefusal does.
+    const retry = error.status === 429 && typeof error.extra['retryAfterMs'] === 'number' ? { 'Retry-After': String(Math.ceil(error.extra['retryAfterMs'] / 1000)) } : undefined;
+    return fail(error.status, error.code, retry, error.extra);
+  }
   // A malformed PIN or id that got past the edge (it cannot; SA-2): the generic 400, never the value.
   if (error instanceof PinInputError || (error instanceof StaffAuthError && error.code === 'invalid-input')) return fail(400, 'BAD_REQUEST');
   if (error instanceof CheckoutError) {
@@ -202,7 +217,7 @@ async function handle(till: TillInstance, site: StaticSite, cache: IdempotencyCa
   // A session route reads nothing from the URL, so a query string on one (e.g. one naming a register) is refused outright.
   if (hit.route.session === true && raw.includes('?')) return reply(req, res, fail(400, 'BAD_REQUEST'));
   const run = (body: unknown): Promise<Reply> => {
-    const base = { checkout: till.checkout, auth: till.auth, params: hit.params, body };
+    const base = { checkout: till.checkout, correction: till.correction, auth: till.auth, params: hit.params, body };
     const result = hit.route.auth === 'bearer'
       ? hit.route.handler({ ...base, operator: operator!, token: token! })
       : hit.route.handler(base);
