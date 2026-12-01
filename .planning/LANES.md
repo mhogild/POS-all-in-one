@@ -199,7 +199,8 @@ Two lanes opened:
 | `dayend` | item 7 build continuation — adopt U-D7a2/U-D7b/U-D9/U-D8/U-D8b/U-D8c branches, then next READY units | `lane/dayend` @ `c0534e0` · `../POS-all-in-one-worktrees/lane-dayend` | `.planning/lanes/dayend/BRIEF.md` | D-960…D-1009 |
 | `saft` | item 16 phase 4 — remaining named export gaps, `basics` rows (D-413, O-20) | `lane/saft` @ `main` · `../POS-all-in-one-worktrees/lane-saft` | `.planning/lanes/saft/BRIEF-PHASE4.md` | D-1010…D-1059 — **closed 2026-11-30 at exit criteria** (saft-p4basics merged row 64; rest waits on the human); workspace removed, branch kept (D-1061) |
 | `tille2e` | till Playwright e2e proof gap (B-K5b/D-440): run the suite for real, integrate `fix/till-e2e-triage` + `verify/till-e2e` | `lane/tille2e` @ `main` · `../POS-all-in-one-worktrees/lane-tille2e` | `.planning/lanes/tille2e/BRIEF.md` | D-1062…D-1111 — opened 2026-11-30 (D-1061); **closed at exit, row 67 merged 2026-11-30** |
-| `backlog` | P3 PGlite memory leak + queued BACKLOG nits (no human answer needed) | `lane/backlog` @ `main` · `../POS-all-in-one-worktrees/lane-backlog` | `.planning/lanes/backlog/BRIEF.md` | D-1117…D-1166 — **opened 2026-12-01 (D-1117)** |
+| `backlog` | P3 PGlite memory leak + queued BACKLOG nits | `lane/backlog` @ `main` · `../POS-all-in-one-worktrees/lane-backlog` | `.planning/lanes/backlog/BRIEF.md` | D-1117…D-1166 — opened 2026-12-01 (D-1117); **closed at exit, rows 71–74 merged 2026-12-01 (D-1121)** |
+| `testfix` | make the full local suite green on `main` (B-backlog-failures) | `lane/testfix` @ `main` · `../POS-all-in-one-worktrees/lane-testfix` | `.planning/lanes/testfix/BRIEF.md` | D-1123…D-1172 — **opened 2026-12-01 (D-1122)** |
 
 **Local-only mode (D-956, 2026-11-30):** the GitHub credential on this machine is invalid (`git ls-remote
 origin` → auth failed, `gh auth status` fails), so **push / fetch / CI are suspended**. Lanes commit on local
