@@ -56,6 +56,14 @@ export async function ensureCredential(db: Db, companyId: string, employeeId: st
     credential = encodePinCredential(made.credential);
     encoded.set(`${key}/${role}`, credential);
   }
+  // B-fix-export L-1: the PK is `employee_id` alone, so `ON CONFLICT (employee_id) DO NOTHING` would
+  // silently skip when the id is already credentialed under ANOTHER company — the fixture would then
+  // have no credential here and the grant refused for a misleading reason. Throw on that conflict.
+  const [existing] = await db.query<{ company_id: string }>(
+    'SELECT company_id FROM employee_credential WHERE employee_id = $1', [employeeId]);
+  if (existing !== undefined && existing.company_id !== companyId) {
+    throw new Error(`fixture credential conflict: employee ${employeeId} already has a credential in company ${existing.company_id}, not ${companyId} (B-fix-export L-1)`);
+  }
   await db.query(
     `INSERT INTO employee_credential (employee_id, company_id, pin_credential, set_at, must_set)
      VALUES ($1, $2, $3, '2026-05-01T08:00:00Z', false) ON CONFLICT (employee_id) DO NOTHING`,
@@ -66,9 +74,12 @@ export async function ensureCredential(db: Db, companyId: string, employeeId: st
 
 /** The synthetic manager (idempotent). Created only in databases that need an approval. */
 export async function ensureManager(db: Db, companyId: string, manager: { readonly id: string; readonly empId: string } = FIXTURE_MANAGER): Promise<void> {
+  // B-fix-export L-1: keyed on (company, id) — the unique index `employee_company_id_id_key` — so a
+  // second company reusing the fixture manager's id gets a loud PK violation instead of a silently
+  // skipped insert (which left no manager here and a misleadingly refused grant).
   await db.query(
     `INSERT INTO employee (id, company_id, emp_id, first_name, sur_name, role, created_at)
-     VALUES ($1, $2, $3, 'Test', 'Leder', 'manager', '2026-05-01T08:00:00Z') ON CONFLICT (id) DO NOTHING`,
+     VALUES ($1, $2, $3, 'Test', 'Leder', 'manager', '2026-05-01T08:00:00Z') ON CONFLICT (company_id, id) DO NOTHING`,
     [manager.id, companyId, manager.empId],
   );
   await ensureCredential(db, companyId, manager.id, 'manager');
