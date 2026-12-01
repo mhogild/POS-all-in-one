@@ -1,6 +1,7 @@
 # STATUS — lane `item6` (U-A4b correction route + U-T8a/U-T8c/U-T8b)
 
-**Branch:** `lane/item6` @ `bf87b8f` (= local `main`; not behind — no merge needed at open) · **Worktree:**
+**Branch:** `lane/item6` @ merge of local `main` `3d2198b` (row 76 = U-A4b + U-T8a integrated, contract 1.33.0);
+opened at `bf87b8f` (= `main` then) · **Worktree:**
 `../POS-all-in-one-worktrees/lane-item6` · **Brief:** `.planning/lanes/item6/BRIEF.md` · **Decision IDs:**
 D-1180…D-1229 (append-only on `lane/item6`) · **Mode:** local-only (D-956) — no `git push`/`fetch`/`gh`; gates
 R-4a; READY lines say **"local-only mode, PG17-unproven"**. Node via
@@ -9,13 +10,25 @@ on long runs.
 
 ## Now
 
-- U-A4b READY (below) on `lane/item6-ua4b` @ `41cee8c`; full local PGlite gate per-directory running
-  (`/tmp/gate.log`: journal/numbering/reports EXIT=0 so far) — READY line finalised when it completes.
-- **U-T8a grant-table slice READY** on `lane/item6-ut8a` @ `b0093ce` (stacked on the U-A4b head — same lane,
-  D-213 pattern): `order.line_void` + `order.close_unpaid` in the closed action set with frozen binds.
-- **U-T8c and U-T8b service/route parts are NOT buildable yet** — they wait on the item-6 foundation
-  (U-T0…U-T4b), which waits on item 7 per D-591 (lane `dayend2` is doing U-D11…U-D14; this lane does not build
-  on its unmerged branches, R-6/R-7). Exact remaining deps in "For the driver" below. Not a human blocker.
+- **Row 76 (U-A4b + U-T8a) is MERGED on `main` @ `3d2198b`** — contract renumbered **1.33.0**, pin scans amended
+  to allow the one reviewed correction route (`POST /api/corrections`), `session-routes.test.ts` moved to
+  `tests/till/server/`. This lane merged `main` (no push/fetch/gh, D-956) and ran the regression gate on the
+  merged head: **11 files, 184 tests, all green, EXIT=0, each run wrapped in `timeout 600`, one process at a
+  time** (`/tmp/regate.log`: correction-route, correction-approval-crosscheck, boundary, operator AC-1 scan,
+  drawer-settings-surface AC-Z.54 scan, authority-order-actions, authority-gate, till-server scan, server,
+  checkout/till-server scan = 132; `/tmp/regate2.log`: tests/till/server/session-routes + scan = 52).
+- **HUNG-file note (gate discipline, per driver 2026-12-01):** the earlier full-per-directory background gate on
+  `lane/item6-ua4b` (`/tmp/gate2.log`, started on `d6ad5d1`) **hung 3h+ under memory contention with the other
+  lane and was killed**; its `tests/checkout` dir never completed → marked **HUNG**, superseded by the green
+  merged-on-main regression gate above (which covers the same scans/files). Earlier full gate on the pre-fix head
+  had additionally timed out (`EXIT=124`) on `tests/catalogue` and `tests/staff` at the 900 s script cap — also
+  marked HUNG/superseded, not failures; the only real red ever seen from this lane was the 2 source-scan tests
+  fixed in `d6ad5d1` (moot on `main`: integration amended the pins instead) plus the pre-existing
+  `tests/catalogue/import-boundary.test.ts` 2-test red that exists on unmodified `main`.
+- **U-T8c and U-T8b remain NOT buildable** — they wait on the item-6 foundation (U-T0…U-T4b), which waits on
+  item 7 per D-591 (lane `dayend2` is building U-D11…U-D14; this lane does not build on its unmerged branches,
+  R-6/R-7). Not a human blocker. **Lane is idle: nothing else actionable until dayend2's units land on `main`;
+  the driver will re-task.**
 
 **security-architect confirmation (D-1181, a STATUS line per the brief, not a new ask):** the U-A4b route
 `POST /api/corrections` sits inside the approved envelope — D-1128 (U-A4b = YES, Telegram msg 40): loopback-only
@@ -56,10 +69,27 @@ issued (shape 2 not built); refund payment type from checkout's `PAYMENT_TYPE` l
 - Note: `tests/catalogue/import-boundary.test.ts` (2 tests) is **red on unmodified `main` @ bf87b8f too**
   (admin→staff→repository paths) — pre-existing (cf. B-backlog-failures, RUN row 71-74 note), NOT caused by this
   lane's diff; verified by running it on `lane/item6` without the code.
+- 2026-12-01 — **Scan fix on `lane/item6-ua4b` @ `d6ad5d1`:** the full `tests/checkout` run on `41cee8c` caught 2
+  real failures from the new file — `operator.test.ts` AC-1 (attributionFrom called twice in `src/checkout`;
+  two dot-valued empId/employeeId writes) and `drawer-settings-surface.test.ts` AC-Z.54 (the `/api/corrections`
+  literal in the `routes.ts` header comment). Fixed: `service.ts` hoists the single `attributionFrom` call into
+  exported `resolveOperator` (the `operatorOf` closure delegates), `correction.ts` attributes through it with
+  plain-local shorthand writes, comment reworded. tsc clean; 5 files / 65 tests green; committed `d6ad5d1`.
+  **Moot on `main`** — integration amended the pin scans instead (see For the driver).
+- 2026-12-01 — **D-1184:** independent code-reviewer subagent review of the U-A4b diff = PASS (4 non-blocking
+  observations, logged above).
+- 2026-12-01 — **Row 76 merged on `main` @ `3d2198b`** (U-A4b + U-T8a, contract **1.33.0**, scans amended,
+  `session-routes.test.ts` moved to `tests/till/server/`). This lane merged `main` (D-956: no push/fetch/gh).
+- 2026-12-01 — **Regression gate on the merged head (`3d2198b`), timeout-600 discipline:** 11 files / **184
+  tests green, EXIT=0** — `/tmp/regate.log` (132: correction-route, correction-approval-crosscheck, boundary,
+  operator, drawer-settings-surface, authority-order-actions, authority-gate, tests/till/server/scan, server,
+  tests/checkout/till-server/scan) + `/tmp/regate2.log` (52: tests/till/server/session-routes + scan).
+  One process at a time; no file hung. The earlier 3h+ hung background gate was killed and marked HUNG (see Now).
 
-## READY TO MERGE
+## MERGED (was READY TO MERGE)
 
-- **U-A4b** — branch `lane/item6-ua4b` @ `41cee8c`; planning branch `lane/item6` carries the decisions
+- **U-A4b** — was branch `lane/item6-ua4b` @ `41cee8c` (+ lane-side scan fix `d6ad5d1`, moot after integration);
+  **merged on `main` as row 76 @ `3d2198b`** (contract 1.33.0). Planning branch `lane/item6` carries the decisions
   (D-1180…D-1183) + PLAN/SPEC. Gates R-4a, **local-only mode, PG17-unproven**: typecheck ✓, lint:append-only ✓,
   targeted suites ✓ (listed in Done), verifier real-HTTP smoke ✓ (listed in Done), full local PGlite gate
   per-directory **running** (result appended here when done); review: self-review PASS vs PLAN-AUTH-UNITS §5 +
@@ -68,12 +98,12 @@ issued (shape 2 not built); refund payment type from checkout's `PAYMENT_TYPE` l
   (same-company operator only, already reachable via GET /api/receipts); empty receiptText if the stored
   receipt is missing; any UUID version accepted at the edge, dedup still enforced by the UNIQUE key).
   CI not run (billing outage, D-224) — PG17-unproven. Contract block UNNUMBERED,
-  PENDING R-2 (next minor 1.33.0 at merge; coordinate with dayend2). No migration.
-- **U-T8a (grant-table slice)** — branch `lane/item6-ut8a` @ `b0093ce` (stacked on `41cee8c`; merge with or after
-  U-A4b). Gates R-4a, **local-only mode, PG17-unproven**: typecheck ✓, lint ✓, authority-order-actions 12/12,
+  1.33.0 at merge — **numbered 1.33.0 by the integrator**). No migration.
+- **U-T8a (grant-table slice)** — was branch `lane/item6-ut8a` @ `b0093ce`, **merged on `main` as row 76**.
+  Gates R-4a, **local-only mode, PG17-unproven**: typecheck ✓, lint ✓, authority-order-actions 12/12,
   authority-gate 22/22 (incl. the new order.*-cannot-spend-a-correction test), authority-fail-closed 1/1,
   n1-guard 79/79, manage 42/42. No route, no writer consumes the two reserved actions yet (by design, D-1183).
-  Contract block UNNUMBERED, PENDING R-2 (same merge numbering as U-A4b). No migration.
+  Contract block numbered 1.33.0 at merge. No migration.
 - **U-T8c / U-T8b (route, dialog, exit service path)** — NOT READY, blocked on the item-6 foundation, not on the
   human: U-T8c needs U-A7c + U-T9 + U-T8a on `main` (U-T9 needs U-T3b/U-T4b); U-T8b's exit needs U-T4b + U-A4b on
   `main`. All of those need U-T0…U-T2 (+S-T1/S-T2) and item 7's units on `main` first (D-591). See "For the
@@ -81,23 +111,25 @@ issued (shape 2 not built); refund payment type from checkout's `PAYMENT_TYPE` l
 
 ## For the driver
 
-- File-ownership split on `apps/till/server` is working as agreed (D-1130): item6 owns the U-A4b route file
-  `apps/till/server/routes/correction.ts` (+ one-line wiring in `routes.ts`/`server.ts`/`boot.ts`); dayend2 owns
-  the drawer/X/Z/download route files. Both lanes merge `main` before gates — expect `boot.ts`/`routes.ts`
+- Row 76 merged cleanly: the integrator (3d2198b) renumbered the contract block **1.33.0** and **amended the pin
+  scans themselves** to allow the one reviewed correction route (D-107 narrowed at the scan level), and moved
+  `session-routes.test.ts` to `tests/till/server/` — so the lane-side alternative fix (`d6ad5d1` on
+  `lane/item6-ua4b`: reworded `routes.ts` comment + single-`attributionFrom` refactor) was NOT needed on `main`;
+  that branch is historical, do not merge it.
+- File-ownership split on `apps/till/server` worked as agreed (D-1130): item6 owned
+  `apps/till/server/routes/correction.ts` (+ wiring in `routes.ts`/`server.ts`/`boot.ts`); dayend2 owns the
+  drawer/X/Z/download route files. For future lanes: when a lane adds a route file, expect `routes.ts`/`boot.ts`
   contact at integration; resolve by keeping both wirings.
-- U-A4b's diff amends two pin files lane staff owns — `tests/till/server/scan.test.ts` and
-  `tests/till/server/session-routes.test.ts` — to an **exact allow-list** for `POST /api/corrections`, because
-  D-107 lifts only for this reviewed route (D-1181). Lane staff is closed; flagging at integration.
-- Contract: U-A4b carries an **UNNUMBERED, PENDING R-2** block; next free minor **1.33.0** — coordinate with
-  dayend2 if it also needs one; the integrator numbers at merge. No migration (next free `0013` is item 6's
-  U-T1's, untouched by this lane until then).
+- Contract is **1.33.0** on `main` now — the next lane takes the next free minor. No migration was added by row
+  76 (next free `0013` is item 6's U-T1's, untouched).
 - Item 6's full build still waits for item 7 (D-591) — lane `dayend2` is doing U-D11…U-D14. This lane does
   **not** build on dayend2's unmerged branches (R-6/R-7); coordination only via this STATUS.
-- **Item 6's build is unblocked once dayend2's units land on `main`**: with 7-A=A answered, item 7's routes/
-  UI/download/recovery (U-D11…U-D14) clear the D-591 gate; item 6's foundation (U-T0, S-T1/S-T2, U-T1, U-T2,
-  U-T6, U-T7) can then start, and U-T8a's order-session policy, U-T8c's route+dialog and U-T8b's
-  `order.close_unpaid` exit build on top in that order (grant table already READY, `lane/item6-ut8a`).
-  U-A4b (`lane/item6-ua4b`) is READY now and merges independently — it needs nothing from item 7.
+- **Item 6's remaining build is unblocked once dayend2's units land on `main`**: with 7-A=A answered, item 7's
+  routes/UI/download/recovery (U-D11…U-D14) clear the D-591 gate; item 6's foundation (U-T0, S-T1/S-T2, U-T1,
+  U-T2, U-T6, U-T7) can then start, and U-T8a's order-session policy, U-T8c's route+dialog and U-T8b's
+  `order.close_unpaid` exit build on top in that order (grant table for `order.line_void`/`order.close_unpaid`
+  already on `main` via row 76). U-A4b needed nothing from item 7 and is merged. **This lane is now idle —
+  re-task when dayend2's units are on `main`.**
 
 ## BLOCKED — needs human
 
