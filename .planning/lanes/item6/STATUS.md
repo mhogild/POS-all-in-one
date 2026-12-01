@@ -9,9 +9,13 @@ on long runs.
 
 ## Now
 
-U-A4b **built and committed** on `lane/item6-ua4b` @ `41cee8c` (off `main` @ `bf87b8f`; `main` had not moved at
-gate time). Full local PGlite gate running per-directory in the background; READY line below once it's green.
-Next: U-T8a / U-T8c / U-T8b per the item-6 PLAN (6-A/6-B = A per D-1128).
+- U-A4b READY (below) on `lane/item6-ua4b` @ `41cee8c`; full local PGlite gate per-directory running
+  (`/tmp/gate.log`: journal/numbering/reports EXIT=0 so far) — READY line finalised when it completes.
+- **U-T8a grant-table slice READY** on `lane/item6-ut8a` @ `b0093ce` (stacked on the U-A4b head — same lane,
+  D-213 pattern): `order.line_void` + `order.close_unpaid` in the closed action set with frozen binds.
+- **U-T8c and U-T8b service/route parts are NOT buildable yet** — they wait on the item-6 foundation
+  (U-T0…U-T4b), which waits on item 7 per D-591 (lane `dayend2` is doing U-D11…U-D14; this lane does not build
+  on its unmerged branches, R-6/R-7). Exact remaining deps in "For the driver" below. Not a human blocker.
 
 **security-architect confirmation (D-1181, a STATUS line per the brief, not a new ask):** the U-A4b route
 `POST /api/corrections` sits inside the approved envelope — D-1128 (U-A4b = YES, Telegram msg 40): loopback-only
@@ -55,12 +59,21 @@ issued (shape 2 not built); refund payment type from checkout's `PAYMENT_TYPE` l
 
 ## READY TO MERGE
 
-- **U-A4b** — branch `lane/item6-ua4b` @ `41cee8c`; planning branch `lane/item6` @ `d8f1f7f` carries the decisions
-  (D-1180…D-1182) + PLAN/SPEC. Gates R-4a, **local-only mode, PG17-unproven**: typecheck ✓, lint:append-only ✓,
+- **U-A4b** — branch `lane/item6-ua4b` @ `41cee8c`; planning branch `lane/item6` carries the decisions
+  (D-1180…D-1183) + PLAN/SPEC. Gates R-4a, **local-only mode, PG17-unproven**: typecheck ✓, lint:append-only ✓,
   targeted suites ✓ (listed in Done), verifier real-HTTP smoke ✓ (listed in Done), full local PGlite gate
-  per-directory **running** (result appended here when done); review: self-review PASS, independent pass pending.
-  CI not run (billing outage, D-224) — PG17-unproven. Contract block UNNUMBERED, PENDING R-2 (next minor 1.33.0
-  at merge; coordinate with dayend2). No migration.
+  per-directory **running** (result appended here when done); review: self-review PASS vs PLAN-AUTH-UNITS §5,
+  independent pass pending. CI not run (billing outage, D-224) — PG17-unproven. Contract block UNNUMBERED,
+  PENDING R-2 (next minor 1.33.0 at merge; coordinate with dayend2). No migration.
+- **U-T8a (grant-table slice)** — branch `lane/item6-ut8a` @ `b0093ce` (stacked on `41cee8c`; merge with or after
+  U-A4b). Gates R-4a, **local-only mode, PG17-unproven**: typecheck ✓, lint ✓, authority-order-actions 12/12,
+  authority-gate 22/22 (incl. the new order.*-cannot-spend-a-correction test), authority-fail-closed 1/1,
+  n1-guard 79/79, manage 42/42. No route, no writer consumes the two reserved actions yet (by design, D-1183).
+  Contract block UNNUMBERED, PENDING R-2 (same merge numbering as U-A4b). No migration.
+- **U-T8c / U-T8b (route, dialog, exit service path)** — NOT READY, blocked on the item-6 foundation, not on the
+  human: U-T8c needs U-A7c + U-T9 + U-T8a on `main` (U-T9 needs U-T3b/U-T4b); U-T8b's exit needs U-T4b + U-A4b on
+  `main`. All of those need U-T0…U-T2 (+S-T1/S-T2) and item 7's units on `main` first (D-591). See "For the
+  driver".
 
 ## For the driver
 
@@ -76,6 +89,11 @@ issued (shape 2 not built); refund payment type from checkout's `PAYMENT_TYPE` l
   U-T1's, untouched by this lane until then).
 - Item 6's full build still waits for item 7 (D-591) — lane `dayend2` is doing U-D11…U-D14. This lane does
   **not** build on dayend2's unmerged branches (R-6/R-7); coordination only via this STATUS.
+- **Item 6's build is unblocked once dayend2's units land on `main`**: with 7-A=A answered, item 7's routes/
+  UI/download/recovery (U-D11…U-D14) clear the D-591 gate; item 6's foundation (U-T0, S-T1/S-T2, U-T1, U-T2,
+  U-T6, U-T7) can then start, and U-T8a's order-session policy, U-T8c's route+dialog and U-T8b's
+  `order.close_unpaid` exit build on top in that order (grant table already READY, `lane/item6-ut8a`).
+  U-A4b (`lane/item6-ua4b`) is READY now and merges independently — it needs nothing from item 7.
 
 ## BLOCKED — needs human
 
