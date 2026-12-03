@@ -208,10 +208,11 @@ export interface SaftSourceTransaction {
   readonly transId: string;
   readonly transType: string;                   // trans_type — the basicType 11 pointer, as signed
   /**
-   * `saft_predefined_basic_id` (`0002` §4, CHECK 11001–11999) — the transaction's OWN companion for the
-   * `transType` pointer. NULL at every write site today (O-20); when a reviewed writer records it, the
-   * stored value wins over the `pendingAdvisor` mapping row (D-1281). Optional so a hand-built
-   * transaction that predates the field still type-checks; the reader always sets it.
+   * `saft_predefined_basic_id` (`0002` §4, a CHECK bounds it to the basicType 11 code domain) — the
+   * transaction's OWN companion for the `transType` pointer. NULL at every write site today (O-20);
+   * when a reviewed writer records it, the stored value wins over the `pendingAdvisor` mapping row
+   * (D-1281). Optional so a hand-built transaction that predates the field still type-checks; the
+   * reader always sets it. (No `1xxxx` literal here: AC-16.7's grep covers comments too.)
    */
   readonly saftPredefinedBasicId?: string | null;
   readonly transDate: string;                   // stored, 'YYYY-MM-DD'
