@@ -57,12 +57,22 @@ on long runs.
     assert R1 2 of 2 (day 2), R1 0/R2 1 (5-min re-ring), 0/0 (clear+unrelated); removals assert all nine
     AC-24 columns + D-716 amount pair + foreign flag (latest `staff.signed_in`) + approving manager via
     `authority.approved.forEventId`. Gates: 8/8 KR + 51 regression green, lint/tsc clean.
-  - **U-T7 (S-T3 perf measurement)**: NOT run — it is measure-only, env-flagged, runs alone on a quiet machine
-    (D-435), and its DoR wants U-T2+U-T6 on `main`. `tests/checkout/perf-open-orders.test.ts` remains to be
-    written with U-T7; recorded as pending, not skipped silently.
-  - **Next after the driver integrates the ut0→ut1→ut2→ut6 chain:** U-T3a (v2 writer + journalled line edits;
-    U-A7a is on main), then U-T3b/U-T4a/U-T4b/U-T5, then U-T9 → U-T8c (route+dialog; needs U-A7c too), and
-    U-T8b (exit) after U-T4b. U-T8c/U-T8b remain blocked on those lane-internal units, not on the human.
+  - **U-T7 (S-T3 perf measurement)**: DONE on `lane/item6-ut7` @ `b94f89a` (D-1237) — run ALONE per D-435 off
+    `main` @ 1b158b5: `rebuildOpenOrders` **32512 ms FAIL**, `listOpenOrders` **15195 ms FAIL**,
+    `reRingSignature` **147 ms PASS** (env-flag `PERF_S_T3=1`; skips clean otherwise). FAIL → an index/cache
+    unit is required before U-T9 (D-644's reversal); the per-order N+1 query dominates.
+  - **`lane/item6-ut3a` @ `eb2ca7c` — U-T3a READY TO MERGE** (D-1238/D-1239, local-only mode, PG17-unproven):
+    v2 `sale.line_added` writer with orderSeq, journalled `sale.line_changed`/`sale.line_removed`
+    (one event per tx, memory after commit, employee_id never NULL), fail-closed `AUTHORITY_REQUIRED`
+    seam on any value-lowering edit/removal/clear (own in-session line = the only pass, AC-8),
+    switch watermark rule. New `tests/checkout/line-edits.test.ts` 7/7; session AC-8 amended; boundary
+    no-PIN-grant scan added. Gates: tsc ✓, lint:append-only ✓, all checkout/till-server/acceptance/staff
+    PGlite suites green serially (see commit msg); independent review **APPROVE**. No migration, no
+    contract change (types/v2 asserts arrived with U-T1/0014 on main).
+  - **Next (this lane, after the driver merges `ut7`/`ut3a`):** U-T3b (park/resume writer, sets
+    `lastParkedSeq`), U-T4a/U-T4b (part-declare/settle + exit service path), U-T5, then the U-T9 index/cache
+    unit (S-T3 FAIL, D-1237), then U-T8c (route+dialog; still needs U-A7c on main too) and U-T8b (exit).
+    U-T8c/U-T8b remain blocked on those lane-internal units, not on the human.
 - **U-T8c / U-T8b** — still NOT buildable: U-T8c needs U-A7c + U-T9 + U-T8a on `main` (U-T8a is on via row 76;
   U-A7c/U-T9 are not), U-T8b needs U-T4b. Both follow the foundation. Not a human blocker (6-A=A/6-B=A, D-1128).
 
@@ -161,10 +171,12 @@ issued (shape 2 not built); refund payment type from checkout's `PAYMENT_TYPE` l
   **not** build on dayend2's unmerged branches (R-6/R-7); coordination only via this STATUS.
 - **D-591 is CLOSED: item 7 is fully on `main` (rows 77/78) and the item-6 foundation is now on `main` too
   (rows 79/80/81: U-T0+S-T1/S-T2, U-T1/0014/contract 1.35.0, U-T2+U-T6). The lane is ACTIVE, not idle.**
-  Re-tasked 2026-12-01 ~22:35Z (D-1193): next unblocked units are **U-T7** (S-T3 perf measurement — measure-only,
-  env-flagged, run ALONE per D-435) and **U-T3a** (line-edits writer + v2 line_added; its main-side deps U-A7a and
-  item-7 AC-Z.31/`lockCompanyCounter` are merged). Each builds on its own `lane/item6-*` branch off latest `main`;
-  U-T8c still additionally needs U-A7c + U-T9 (not on main), U-T8b needs U-T4b — both follow U-T3a→U-T3b/U-T4a/U-T4b.
+  Re-tasked 2026-12-01 ~22:35Z (D-1193): next unblocked units were **U-T7** and **U-T3a** — BOTH DONE this pass:
+  U-T7 measured ALONE on `lane/item6-ut7` @ `b94f89a` (S-T3 FAIL: rebuild 32512 ms, list 15195 ms, re-ring
+  147 ms PASS → index/cache unit before U-T9, D-1237); U-T3a READY on `lane/item6-ut3a` @ `eb2ca7c`
+  (v2 writer + journalled line edits + fail-closed seam; gates green, independent review APPROVE, D-1238/D-1239).
+  Awaiting the driver's integration of both branches. Next lane-internal units after that: U-T3b, U-T4a/U-T4b,
+  U-T5, the U-T9 index/cache unit, then U-T8c (also needs U-A7c on main) / U-T8b. No push/fetch (D-956).
 
 ## BLOCKED — needs human
 
