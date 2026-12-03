@@ -29,6 +29,7 @@ export interface TenderContext {
   readonly dueInclMinor: MinorUnits; // the order total, the signed header
   readonly currency: 'DKK';
   readonly saleEventId: EventId; // item 10's idempotency key at the terminal
+  readonly legId?: string | null; // item 6 U-T0 (D-643): a taken leg's client-minted idempotency key; OPTIONAL, so the existing call in service.ts compiles unchanged (D-712)
 }
 
 export interface TenderLeg {

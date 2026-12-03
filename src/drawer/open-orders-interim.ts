@@ -1,7 +1,10 @@
 /**
  * Item 4's interim open-orders read (U-D6; D-652, D-723). Read-only: one or two SELECTs, nothing written, no
  * startup sweep, no `system` employee. Usable on a `Db` or inside a transaction handle (it only calls `query`).
- * Item 6's `src/checkout/open-orders.ts` declares the SAME signature (its U-T0) and replaces only the body (U-T2).
+ * U-T2 (item 6): the body below is now the REAL projection — `src/checkout/open-orders.ts`'s
+ * `listOpenOrders` (promoted from S-T1's prototype), which this function delegates to. The interim's
+ * single-order SQL semantics are replaced by the full open-orders read; `OpenOrdersRead` is a superset
+ * of `OpenOrdersView`, so item 7's readers are untouched (D-652 shape kept).
  *
  * Rule (D-652): the register's most recent `sale.started` is open iff it has at least one `sale.line_added`, no
  * `sale.discontinued` for its `orderId` and no `journal_transaction.id = saleEventId`. At most one order is ever
@@ -23,10 +26,19 @@
  * ATOMICITY: on a plain `Db` the two queries are not one snapshot. Intended callers read inside U-D7b's locked
  * transaction / the serial runner (a `Db` transaction handle works).
  */
+import { listOpenOrders as realListOpenOrders, OpenOrdersRebuildError } from '../checkout/open-orders';
 import type { Db } from '../db/port';
 import type { OpenOrdersView, RegisterQuery } from './types';
 
 /** From the S-R4 spike (`tests/reports/spike-r4-open-orders.test.ts` @ 4501b5e), verbatim. */
+/** Only run when no order is open: the register's latest started order id, open or not. */
+const LATEST_STARTED_SQL = `
+SELECT payload->>'orderId' AS order_id FROM journal_event
+ WHERE company_id = $1 AND cash_register_id = $2 AND event_type = 'sale.started'
+ ORDER BY event_id DESC LIMIT 1`;
+
+interface OpenRow { order_id: string; sale_event_id: string; line_count: bigint | number; open_value: bigint | number | string }
+
 export const OPEN_ORDER_SQL = `
 WITH latest AS (
   SELECT payload->>'orderId' AS order_id, payload->>'saleEventId' AS sale_event_id
@@ -48,15 +60,22 @@ SELECT l.order_id, l.sale_event_id,
                   AND d.payload->>'orderId' = l.order_id)
    AND NOT EXISTS (SELECT 1 FROM journal_transaction t WHERE t.id = l.sale_event_id::uuid)`;
 
-/** Only run when no order is open: the register's latest started order id, open or not. */
-const LATEST_STARTED_SQL = `
-SELECT payload->>'orderId' AS order_id FROM journal_event
- WHERE company_id = $1 AND cash_register_id = $2 AND event_type = 'sale.started'
- ORDER BY event_id DESC LIMIT 1`;
-
-interface OpenRow { order_id: string; sale_event_id: string; line_count: bigint | number; open_value: bigint | number | string }
-
 export async function listOpenOrders(db: Db, q: RegisterQuery): Promise<OpenOrdersView> {
+  // U-T2: delegate to the real projection (src/checkout/open-orders.ts). OpenOrdersRead ⊇ OpenOrdersView.
+  try {
+    return await realListOpenOrders(db, { companyId: q.companyId, cashRegisterId: q.cashRegisterId });
+  } catch (e) {
+    // Until U-T3a flips the checkout writer to v2, the till still journals v1 `sale.line_added` rows and
+    // the strict projection refuses them (V1_LINE_ON_OPEN_ORDER, D-641). In that v1 world at most one order
+    // is ever open (item 4's single-order service), so the legacy single-order SQL below is exact. From U-T3a
+    // on this fallback is dead code and is removed with it (note for the integrator).
+    if (e instanceof OpenOrdersRebuildError && e.code === 'V1_LINE_ON_OPEN_ORDER') return legacyV1(db, q);
+    throw e;
+  }
+}
+
+/** The pre-U-T2 body, kept ONLY for the v1-writer fallback above (removed with U-T3a). */
+async function legacyV1(db: Db, q: RegisterQuery): Promise<OpenOrdersView> {
   const params = [q.companyId, q.cashRegisterId];
   const rows = await db.query<OpenRow>(OPEN_ORDER_SQL, params);
   const open = rows[0];

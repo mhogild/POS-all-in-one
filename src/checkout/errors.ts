@@ -13,7 +13,12 @@ export type CheckoutErrorCode =
   | 'INVALID_TENDER' | 'CASH_GIVEN_TOO_LITTLE'
   | 'TENANT_MISMATCH' | 'RECEIPT_MISSING' | 'FINALISE_REFUSED'
   | 'NOT_SIGNED_IN'
-  | 'DRAWER_NOT_OPEN';   // item 7 U-D8 (AC-Z.31, D-651): a cash tender while no drawer session is open (or its state is unreadable)
+  | 'DRAWER_NOT_OPEN'   // item 7 U-D8 (AC-Z.31, D-651): a cash tender while no drawer session is open (or its state is unreadable)
+  // item 6 U-T0 (PLAN §4): open orders, legs and parts. The till DTO maps AUTHORITY_REQUIRED to the
+  // SPEC §4.6 'authority-required' code string; the Danish strings are SPEC §4.6's.
+  | 'OPEN_ORDERS_FULL' | 'ORDER_NOT_ON_REGISTER' | 'UNKNOWN_ORDER' | 'LABEL_IN_USE'
+  | 'ORDER_NOT_PARKED' | 'PART_LOCKED' | 'ORDER_TENDERING' | 'TENDER_TAKEN'
+  | 'CASH_LEG_NOT_50' | 'LEG_EXCEEDS_DUE' | 'INVALID_PARTITION' | 'AUTHORITY_REQUIRED';
 
 export class CheckoutError extends Error {
   constructor(readonly code: CheckoutErrorCode, readonly messageDa: string, detail: string, options?: { cause?: unknown }) {

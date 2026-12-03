@@ -128,11 +128,11 @@ export interface EventTime {
 }
 
 // ---------------------------------------------------------------------------
-// §4.3 — the sixteen event types, and the two SAF-T fields PLAN.md §4.3 conflated.
+// §4.3 — the event types (twenty-three since item 6 U-T1 / migration 0014), and the two SAF-T fields PLAN.md §4.3 conflated.
 // ---------------------------------------------------------------------------
 
 /**
- * The sixteen event types. `sale.discontinued` is the one RESEARCH §6 names as most likely to be
+ * The event types (twenty-three since 1.35.0, item 6 U-T1 / migration `0014`). `sale.discontinued` is the one RESEARCH §6 names as most likely to be
  * missed (J-01 + J-05) — it is here because an abandoned sale is itself a recordable event.
  *
  * `report.z_generated` is logged BEFORE the counter reset (J-19), not after.
@@ -145,6 +145,9 @@ export interface EventTime {
  *
  * The last two are item 7's drawer events (day-end PLAN U-D1, AC-Z.43; migration `…_drawer_event_types`): fourteen to
  * sixteen. Not transaction-bearing, no `transId`, `saft_event_type` = the name. Payloads: `src/drawer/types.ts`.
+ *
+ * The last six are item 6's open-order events (U-T1, migration `0014`): seventeen to twenty-three.
+ * Not transaction-bearing, no `transId`. Payloads: `src/checkout/events.ts` (U-T0's shapes, U-T3a's writers).
  */
 export const EVENT_TYPES = [
   'sale.started',
@@ -164,6 +167,15 @@ export const EVENT_TYPES = [
   'drawer.opened',
   'drawer.closed',
   'drawer.state_corrected',   // U-D14 (1.34.0 at merge, migration 0013; main took 1.33.0 at row 76): manager-attributed recovery from drawer-state-inconsistent
+  // Item 6 U-T1 (migration 0014, numbered 1.35.0 at integration, R-2): the open-order candidate names (U-T0's
+  // OPEN_ORDER_EVENT_TYPE in src/checkout/events.ts must agree — tests/checkout/open-order-events-migration.test.ts pins it).
+  // None is transaction-bearing; `sale.line_added` stays v1 in payload until U-T3a's writer.
+  'sale.line_changed',
+  'sale.line_removed',
+  'sale.parked',
+  'sale.resumed',
+  'sale.part_declared',
+  'sale.tender_taken',
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];
@@ -331,4 +343,4 @@ export const AUTHORITY_PINS = {
  * The version of `docs/CONTRACT.md` this file corresponds to. Both move together or neither does,
  * and `tests/db/migrate.test.ts` asserts that mechanically rather than trusting the sentence.
  */
-export const CONTRACT_VERSION = '1.34.0';
+export const CONTRACT_VERSION = '1.35.0';

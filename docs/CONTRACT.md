@@ -1,6 +1,9 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.34.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.35.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Changed in 1.35.0** (item 6, build unit U-T1, lane item6; numbered 1.35.0 at integration because row 78 took 1.34.0, R-2):
+migration **`0014`** admits six open-order event types — `sale.line_changed` · `sale.line_removed` · `sale.parked` ·
+`sale.resumed` · `sale.part_declared` · `sale.tender_taken` (§7.18) — CHECK-only, none transaction-bearing.
 **Changed in 1.34.0** (item 7, build unit U-D14, lane dayend2; S-1 asked and answered YES, D-1128; designed D-1132;
 numbered 1.34.0 at merge because row 76 took 1.33.0, R-2):
 migration **`0013`** admits a seventeenth event type **`drawer.state_corrected`** (§4, §7.17) — the manager-attributed
@@ -1013,18 +1016,20 @@ got its answer.
 
 ---
 
-## 4. The seventeen event types
+## 4. The event types (seventeen through 1.34.0; twenty-three once item 6's `0014` merges)
 
 `sale.started` · `sale.line_added` · **`sale.discontinued`** · `sale.finalised` ·
 `correction.recorded` · `void.recorded` · `report.x_generated` (J-20) · `report.z_generated`
 (J-19, logged **before** the counter reset) · `system.clock_adjusted` (J-22) ·
 `training.registration` (J-17) · since 1.17.0 (`0010`, item 5 AUTH-DESIGN §5): `staff.signed_in` ·
 `staff.signed_out` · `authority.approved` · `staff.account_changed` · since 1.27.0 (`0012`, item 7 U-D1): `drawer.opened` ·
-`drawer.closed` · since 1.34.0 (`0013`, item 7 U-D14): **`drawer.state_corrected`** (manager-attributed recovery, D-1128/D-1132).
+`drawer.closed` · since 1.34.0 (`0013`, item 7 U-D14): **`drawer.state_corrected`** (manager-attributed recovery, D-1128/D-1132) ·
+since 1.35.0 (`0014`, item 6 U-T1): `sale.line_changed` · `sale.line_removed` · `sale.parked` ·
+`sale.resumed` · `sale.part_declared` · `sale.tender_taken` (payloads: §7.18).
 
 `sale.discontinued` is the row `RESEARCH.md` §6 names as most likely to be missed (J-01 + J-05): an
 abandoned sale is itself a recordable event. The list is a `CHECK` constraint on `journal_event` and
-a `const` in `src/contract/types.ts`; adding a type is a migration, on purpose (ten until 1.17.0, fourteen until 1.27.0, sixteen until 1.34.0).
+a `const` in `src/contract/types.ts`; adding a type is a migration, on purpose (ten until 1.17.0, fourteen until 1.27.0, sixteen until 1.34.0, twenty-three since 1.35.0 (`0014`)).
 
 ### 4.1 `predefinedBasicID` and `eventType` are two different SAF-T fields
 
@@ -2217,6 +2222,34 @@ or less; refund rounding is a candidate S-5 for the advisor, and item 7 builds n
 database is in-memory (D-421): Z numbering, grand totals, "since the previous Z" and carried-in legs hold **within one process
 lifetime** and are proven by in-process tests only. No artefact may say "since installation". (3) The Z stays
 `provisional: true`; nothing here is statutory, and "DB-protected" is not claimed.
+
+### 7.18 Open-order events and payment legs — payload v1 (item 6, U-T0; numbered 1.35.0 at integration with U-T1, R-2)
+
+> **Numbered 1.35.0 at integration, R-2**, together with U-T1's migration `0014`, which puts the six new event-type
+> names into `EVENT_TYPES` and the `journal_event` CHECK. It changes **no released section** of the payloads.
+> Source of truth until then: PLAN `.planning/open-tabs-split-bills/PLAN.md` §4. Types and strict asserts:
+> `src/checkout/orders.ts`, `src/checkout/events.ts` (U-T0); the projection: `src/checkout/open-orders.ts` (U-T2).
+
+Seven shapes, schema v1 unless named. Amounts are canonical base-10 **text** of minor units, `qnt` is `"N.000000"`,
+`orderSeq` is an integer ≥ 1; **`sale.started` is seq 0 and stays v1**:
+
+| Type | Payload |
+|---|---|
+| `sale.line_added` **v2** | v1's fields + `artGroupId` + `options[].groupId` + `orderSeq` (D-641). The writer emits v2 only, from U-T3a on. |
+| `sale.line_changed` | `{ orderId, orderSeq, qntBefore, lineAmntInBeforeMinor, line: <the v2 line snapshot without orderId/orderSeq> }` — `lineAmntInBeforeMinor` lets the AC-24 query (D-716) read a value drop from one row, with no snapshot replay (D-742). |
+| `sale.line_removed` | `{ orderId, orderSeq, orderLineId, description, qnt, lineAmntInMinor, lineAmntExMinor }` |
+| `sale.parked` | `{ orderId, orderSeq, label }` |
+| `sale.resumed` | `{ orderId, orderSeq }` |
+| `sale.part_declared` [C] | `{ orderId, orderSeq, partKey, saleEventId, lines: [{ orderLineId, qnt }] }` |
+| `sale.tender_taken` | `{ orderId, orderSeq, saleEventId, legId, paymentType: 'CASH'│'CARD_MANUAL', amountMinor }` — **no field can hold card data** (AC-20), and `paymentType` is never `CASH_ROUNDING`: rounding exists only on the closing leg. |
+
+**Settled iff `journal_transaction.id = saleEventId`** (F16). **Payment numbering** (D-643 (4)): taken legs ordered by
+`orderSeq` take `nr` `'1'…'k'`, then the closing leg's port legs; each taken leg's `empId` is `employee.emp_id` of its
+event's `employee_id`. `legPaymentLinks` derives from that rule: the `(transactionId, paymentNr)` a leg became.
+**`listOpenOrders` shape** (`OpenOrdersRead`): `{ count, openValueMinor, takenLegsMinor, latestStartedOrderId, orders[] }`
+ordered by the `sale.started` event id (UUID v7), newest first — item 7 consumes it (D-649, D-652). The D-653 limits above
+apply to carried legs exactly as to Z figures. The §7.15 "NULL until lane staff lands" erratum was applied 2026-10-31
+(D-662) — nothing here revives it.
 
 
 ---
