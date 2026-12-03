@@ -1013,18 +1013,20 @@ got its answer.
 
 ---
 
-## 4. The seventeen event types
+## 4. The event types (seventeen through 1.34.0; twenty-three once item 6's `0014` merges)
 
 `sale.started` · `sale.line_added` · **`sale.discontinued`** · `sale.finalised` ·
 `correction.recorded` · `void.recorded` · `report.x_generated` (J-20) · `report.z_generated`
 (J-19, logged **before** the counter reset) · `system.clock_adjusted` (J-22) ·
 `training.registration` (J-17) · since 1.17.0 (`0010`, item 5 AUTH-DESIGN §5): `staff.signed_in` ·
 `staff.signed_out` · `authority.approved` · `staff.account_changed` · since 1.27.0 (`0012`, item 7 U-D1): `drawer.opened` ·
-`drawer.closed` · since 1.34.0 (`0013`, item 7 U-D14): **`drawer.state_corrected`** (manager-attributed recovery, D-1128/D-1132).
+`drawer.closed` · since 1.34.0 (`0013`, item 7 U-D14): **`drawer.state_corrected`** (manager-attributed recovery, D-1128/D-1132) ·
+pending `0014` (item 6 U-T1, UNNUMBERED at merge): `sale.line_changed` · `sale.line_removed` · `sale.parked` ·
+`sale.resumed` · `sale.part_declared` · `sale.tender_taken` (payloads: §7.18).
 
 `sale.discontinued` is the row `RESEARCH.md` §6 names as most likely to be missed (J-01 + J-05): an
 abandoned sale is itself a recordable event. The list is a `CHECK` constraint on `journal_event` and
-a `const` in `src/contract/types.ts`; adding a type is a migration, on purpose (ten until 1.17.0, fourteen until 1.27.0, sixteen until 1.34.0).
+a `const` in `src/contract/types.ts`; adding a type is a migration, on purpose (ten until 1.17.0, fourteen until 1.27.0, sixteen until 1.34.0, twenty-three once `0014` merges).
 
 ### 4.1 `predefinedBasicID` and `eventType` are two different SAF-T fields
 

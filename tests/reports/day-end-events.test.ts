@@ -78,13 +78,14 @@ const checks = (db: Db) => db.query<{ conname: string; def: string }>(
 );
 
 describe('migration 0012 (CHECK-only)', () => {
-  it('EVENT_TYPES is seventeen, ends in the drawer names, none transaction-bearing (U-D14 adds drawer.state_corrected)', () => {
-    expect(EVENT_TYPES).toHaveLength(17);
-    expect(EVENT_TYPES.slice(14)).toEqual([...DRAWER_EVENT_TYPES]);
+  it('EVENT_TYPES is twenty-three: drawer names at 14..16, the six open-order types appended by U-T1 (0014); none of the six transaction-bearing', () => {
+    expect(EVENT_TYPES).toHaveLength(23);   // U-T1 (0014) adds the six; drawer names still at 14..
+    expect(EVENT_TYPES.slice(14, 17)).toEqual([...DRAWER_EVENT_TYPES]);
+    expect(EVENT_TYPES.slice(17)).toHaveLength(6);   // U-T1's six open-order types
     for (const t of DRAWER_EVENT_TYPES) expect(TRANSACTION_BEARING_EVENT_TYPES).not.toContain(t);
   });
 
-  it('on a fresh database: one event-type CHECK lists the seventeen; unknown names are refused; no table was added', async () => {
+  it('on a fresh database: one event-type CHECK lists all 23; unknown names are refused; no table was added', async () => {
     const { app, owner } = await freshTestDb();
     await seed(app);
     const found = await checks(owner);
