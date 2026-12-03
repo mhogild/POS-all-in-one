@@ -8,7 +8,7 @@
  * schema can supply is supplied, so only the deliberate gaps can fire.
  *
  * Run C (control): `kind: 'xml'`; gate A valid; gate B (local venv) zero violations, offline; the
- * file's single `employees/employee` is the referenced `empID` 1002 read from the staff table
+ * file's `employees/employee` elements are the referenced empIDs read from the staff table
  * (`employee`, `0009` — S-U-5): `firstName` 'Test', `surName` 'Medarbejder-1002' VERBATIM from the DB
  * row, `dateOfEntry`/`timeOfEntry` = `created_at` (2026-05-01T08:00:00Z) rendered in Europe/Copenhagen
  * (CEST → 2026-05-01 10:00:00, D-450/J-73) — never a UTC slice, never derived from `name`.
