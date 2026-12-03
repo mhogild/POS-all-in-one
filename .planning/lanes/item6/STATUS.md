@@ -1,7 +1,6 @@
 # STATUS — lane `item6` (U-A4b correction route + U-T8a/U-T8c/U-T8b)
 
-**Branch:** `lane/item6` @ merge of local `main` `3d2198b` (row 76 = U-A4b + U-T8a integrated, contract 1.33.0);
-opened at `bf87b8f` (= `main` then) · **Worktree:**
+**Branch:** `lane/item6` @ `7be7e24` (main `1b158b5`: rows 79/80/81 merged the item-6 foundation — U-T0+S-T1/S-T2, U-T1 (migration 0014, contract 1.35.0), U-T2+U-T6; plus row 76 U-A4b+U-T8a at 1.33.0) · **Worktree:**
 `../POS-all-in-one-worktrees/lane-item6` · **Brief:** `.planning/lanes/item6/BRIEF.md` · **Decision IDs:**
 D-1180…D-1229 (append-only on `lane/item6`) · **Mode:** local-only (D-956) — no `git push`/`fetch`/`gh`; gates
 R-4a; READY lines say **"local-only mode, PG17-unproven"**. Node via
@@ -148,11 +147,10 @@ issued (shape 2 not built); refund payment type from checkout's `PAYMENT_TYPE` l
 
 ## For the driver
 
-- Row 76 merged cleanly: the integrator (3d2198b) renumbered the contract block **1.33.0** and **amended the pin
-  scans themselves** to allow the one reviewed correction route (D-107 narrowed at the scan level), and moved
-  `session-routes.test.ts` to `tests/till/server/` — so the lane-side alternative fix (`d6ad5d1` on
-  `lane/item6-ua4b`: reworded `routes.ts` comment + single-`attributionFrom` refactor) was NOT needed on `main`;
-  that branch is historical, do not merge it.
+- Rows 79/80/81 merged the foundation cleanly off this lane's stacked branches (ut0→ut1→ut2→ut6); the integrator
+  renumbered the contract **1.35.0** (U-T1's 0014 block). Lane-side branch heads: ut0 `510c77b`, ut1 `50b77f1`,
+  ut2 `b778b22`, ut6 `63ec977` — all historical now, do not merge them again. (Row 76 note kept: the integrator
+  amended the pin scans for the correction route at 3d2198b; the ua4b branch is historical.)
 - File-ownership split on `apps/till/server` worked as agreed (D-1130): item6 owned
   `apps/till/server/routes/correction.ts` (+ wiring in `routes.ts`/`server.ts`/`boot.ts`); dayend2 owns the
   drawer/X/Z/download route files. For future lanes: when a lane adds a route file, expect `routes.ts`/`boot.ts`
@@ -161,12 +159,12 @@ issued (shape 2 not built); refund payment type from checkout's `PAYMENT_TYPE` l
   76 (next free `0013` is item 6's U-T1's, untouched).
 - Item 6's full build still waits for item 7 (D-591) — lane `dayend2` is doing U-D11…U-D14. This lane does
   **not** build on dayend2's unmerged branches (R-6/R-7); coordination only via this STATUS.
-- **Item 6's remaining build is unblocked once dayend2's units land on `main`**: with 7-A=A answered, item 7's
-  routes/UI/download/recovery (U-D11…U-D14) clear the D-591 gate; item 6's foundation (U-T0, S-T1/S-T2, U-T1,
-  U-T2, U-T6, U-T7) can then start, and U-T8a's order-session policy, U-T8c's route+dialog and U-T8b's
-  `order.close_unpaid` exit build on top in that order (grant table for `order.line_void`/`order.close_unpaid`
-  already on `main` via row 76). U-A4b needed nothing from item 7 and is merged. **This lane is now idle —
-  re-task when dayend2's units are on `main`.**
+- **D-591 is CLOSED: item 7 is fully on `main` (rows 77/78) and the item-6 foundation is now on `main` too
+  (rows 79/80/81: U-T0+S-T1/S-T2, U-T1/0014/contract 1.35.0, U-T2+U-T6). The lane is ACTIVE, not idle.**
+  Re-tasked 2026-12-01 ~22:35Z (D-1193): next unblocked units are **U-T7** (S-T3 perf measurement — measure-only,
+  env-flagged, run ALONE per D-435) and **U-T3a** (line-edits writer + v2 line_added; its main-side deps U-A7a and
+  item-7 AC-Z.31/`lockCompanyCounter` are merged). Each builds on its own `lane/item6-*` branch off latest `main`;
+  U-T8c still additionally needs U-A7c + U-T9 (not on main), U-T8b needs U-T4b — both follow U-T3a→U-T3b/U-T4a/U-T4b.
 
 ## BLOCKED — needs human
 
