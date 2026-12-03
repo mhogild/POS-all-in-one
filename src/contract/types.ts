@@ -132,7 +132,7 @@ export interface EventTime {
 // ---------------------------------------------------------------------------
 
 /**
- * The event types (seventeen through 1.34.0). `sale.discontinued` is the one RESEARCH §6 names as most likely to be
+ * The event types (twenty-three since 1.35.0, item 6 U-T1 / migration `0014`). `sale.discontinued` is the one RESEARCH §6 names as most likely to be
  * missed (J-01 + J-05) — it is here because an abandoned sale is itself a recordable event.
  *
  * `report.z_generated` is logged BEFORE the counter reset (J-19), not after.
@@ -167,7 +167,7 @@ export const EVENT_TYPES = [
   'drawer.opened',
   'drawer.closed',
   'drawer.state_corrected',   // U-D14 (1.34.0 at merge, migration 0013; main took 1.33.0 at row 76): manager-attributed recovery from drawer-state-inconsistent
-  // Item 6 U-T1 (migration 0014, UNNUMBERED at merge): the open-order candidate names (U-T0's
+  // Item 6 U-T1 (migration 0014, numbered 1.35.0 at integration, R-2): the open-order candidate names (U-T0's
   // OPEN_ORDER_EVENT_TYPE in src/checkout/events.ts must agree — tests/checkout/open-order-events-migration.test.ts pins it).
   // None is transaction-bearing; `sale.line_added` stays v1 in payload until U-T3a's writer.
   'sale.line_changed',
@@ -343,4 +343,4 @@ export const AUTHORITY_PINS = {
  * The version of `docs/CONTRACT.md` this file corresponds to. Both move together or neither does,
  * and `tests/db/migrate.test.ts` asserts that mechanically rather than trusting the sentence.
  */
-export const CONTRACT_VERSION = '1.34.0';
+export const CONTRACT_VERSION = '1.35.0';

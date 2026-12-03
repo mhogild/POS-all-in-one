@@ -1,6 +1,9 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.34.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.35.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Changed in 1.35.0** (item 6, build unit U-T1, lane item6; numbered 1.35.0 at integration because row 78 took 1.34.0, R-2):
+migration **`0014`** admits six open-order event types — `sale.line_changed` · `sale.line_removed` · `sale.parked` ·
+`sale.resumed` · `sale.part_declared` · `sale.tender_taken` (§7.18) — CHECK-only, none transaction-bearing.
 **Changed in 1.34.0** (item 7, build unit U-D14, lane dayend2; S-1 asked and answered YES, D-1128; designed D-1132;
 numbered 1.34.0 at merge because row 76 took 1.33.0, R-2):
 migration **`0013`** admits a seventeenth event type **`drawer.state_corrected`** (§4, §7.17) — the manager-attributed
@@ -1021,12 +1024,12 @@ got its answer.
 `training.registration` (J-17) · since 1.17.0 (`0010`, item 5 AUTH-DESIGN §5): `staff.signed_in` ·
 `staff.signed_out` · `authority.approved` · `staff.account_changed` · since 1.27.0 (`0012`, item 7 U-D1): `drawer.opened` ·
 `drawer.closed` · since 1.34.0 (`0013`, item 7 U-D14): **`drawer.state_corrected`** (manager-attributed recovery, D-1128/D-1132) ·
-pending `0014` (item 6 U-T1, UNNUMBERED at merge): `sale.line_changed` · `sale.line_removed` · `sale.parked` ·
+since 1.35.0 (`0014`, item 6 U-T1): `sale.line_changed` · `sale.line_removed` · `sale.parked` ·
 `sale.resumed` · `sale.part_declared` · `sale.tender_taken` (payloads: §7.18).
 
 `sale.discontinued` is the row `RESEARCH.md` §6 names as most likely to be missed (J-01 + J-05): an
 abandoned sale is itself a recordable event. The list is a `CHECK` constraint on `journal_event` and
-a `const` in `src/contract/types.ts`; adding a type is a migration, on purpose (ten until 1.17.0, fourteen until 1.27.0, sixteen until 1.34.0, twenty-three once `0014` merges).
+a `const` in `src/contract/types.ts`; adding a type is a migration, on purpose (ten until 1.17.0, fourteen until 1.27.0, sixteen until 1.34.0, twenty-three since 1.35.0 (`0014`)).
 
 ### 4.1 `predefinedBasicID` and `eventType` are two different SAF-T fields
 
@@ -2220,10 +2223,10 @@ database is in-memory (D-421): Z numbering, grand totals, "since the previous Z"
 lifetime** and are proven by in-process tests only. No artefact may say "since installation". (3) The Z stays
 `provisional: true`; nothing here is statutory, and "DB-protected" is not claimed.
 
-### 7.18 Open-order events and payment legs — payload v1 (UNNUMBERED, PENDING R-2; item 6, U-T0)
+### 7.18 Open-order events and payment legs — payload v1 (item 6, U-T0; numbered 1.35.0 at integration with U-T1, R-2)
 
-> **UNNUMBERED — numbered at integration, R-2.** It changes **no released section**; the six new event-type names are
-> **not** in `EVENT_TYPES` and not in the `journal_event` CHECK until U-T1's migration (an integrator may renumber it).
+> **Numbered 1.35.0 at integration, R-2**, together with U-T1's migration `0014`, which puts the six new event-type
+> names into `EVENT_TYPES` and the `journal_event` CHECK. It changes **no released section** of the payloads.
 > Source of truth until then: PLAN `.planning/open-tabs-split-bills/PLAN.md` §4. Types and strict asserts:
 > `src/checkout/orders.ts`, `src/checkout/events.ts` (U-T0); the projection: `src/checkout/open-orders.ts` (U-T2).
 
