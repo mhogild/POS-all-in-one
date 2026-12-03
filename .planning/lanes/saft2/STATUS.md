@@ -6,7 +6,9 @@
 
 ## Now
 
-**Unit 1 in progress — `lane/saft2-basics` (basics rows, D-413 / O-20).** Branch created off `main` @ `9ec4d46`. Scope: `read.ts` carries `journal_transaction.saft_predefined_basic_id` into `SaftSourceTransaction` (today only payments get it, `read.ts:271`); `assemble.ts` lets the stored journal code win over the `pendingAdvisor` mapping row for the `basicType` 11 `basics` row (payments already do this at `assemble.ts:805`), mapping supplying only `basicDesc` and the NULL fallback; tests in `tests/export/` (assemble + read + an end-to-end run with gate B), so `transType` passes Skattestyrelsen v1.0.9's value check with real journal values. Never fabricated: NULL column → mapping fallback (unchanged production behaviour, no new gap code).
+**Unit 2 in progress — `lane/saft2-address` (company/location address, F-4/F-5).** Branch created off `main` @ `9ec4d46`. Unit 1 (`lane/saft2-basics`) is READY (below); waiting on the driver's merge, then unit 2 continues off the new `main` if the driver says it moved.
+
+Unit 2 scope: prove + harden the F-4/F-5 emission path from the company record (`company.tax_registration_country`, `company_address`, `location_address` via `productionMasterData`, emitted by `assemble.ts`): a production-composition test with the till's REAL pointer vocabulary (CASH/CARD_MANUAL/CASH_ROUNDING, real catalogue art ids) asserting the gap list shrinks to exactly the human/advisor/data-owned set; `taxRegIdent` stays omitted (J-8 / `assemble.ts:46`).
 
 ## Done
 
@@ -32,7 +34,7 @@ Gates per unit (R-4a, serial, one test process at a time — lane item6 shares t
 
 ## READY TO MERGE
 
-(none yet — unit 1 building)
+- **Unit 1 — `lane/saft2-basics` @ `df72c11`** (base `main` `9ec4d46`; +74/−3 across `src/export/{types,read,assemble}.ts`, `tests/export/{assemble,read}.test.ts`; D-1281). Basics rows (D-413/O-20): stored `journal_transaction.saft_predefined_basic_id` wins over the `pendingAdvisor` mapping on the `basicType` 11 row; NULL → mapping fallback (production unchanged); fail-closed `S5_MAPPING` on `basicDesc` when no mapping row; `BASIC_ID_COLLISION` on two stored codes for one `transType`. Gates R-4a: `tsc --noEmit` ✅ · `lint:append-only` ✅ · `env -u CI PYTHON_V109=/tmp/v109venv/bin/python timeout 600 npx vitest run tests/export --no-file-parallelism` ✅ **19/19 files, 545 passed / 1 skipped** (skip = CI-availability probe; gate B EXECUTED on generated files, value check clean, `networkAttempts=[]`) · independent code review `fb870da` **PASS, no findings**; fix `df72c11` (AC-16.7 comment fence) reviewed diff-only, contract.test.ts 28/28 ✅ · verifier smoke: pending child run on `df72c11`. CI: **not run — local-only mode, PG17-unproven** (D-956/D-224). Lane branch carrying decisions: `lane/saft2` @ (this commit, D-1281).
 
 ## For the driver
 
