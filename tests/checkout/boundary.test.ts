@@ -214,3 +214,31 @@ export const x = rt;`,
     }, ['apps/till/server/routes/correction.ts'])).toEqual([]);
   });
 });
+
+describe('U-T3a (D-647/D-742) · no grant path at the till yet: src/checkout never reaches PIN verification', () => {
+  const PIN_NAMES = new Set(['verifyEmployeePin', 'verifyEmployeePinAt', 'verifyPin']);
+  const pinScan = (file: string, source: string): string[] => {
+    const names: string[] = [];
+    const visit = (node: ts.Node): void => {
+      if (ts.isIdentifier(node) && PIN_NAMES.has(node.text)) names.push(node.text);
+      ts.forEachChild(node, visit);
+    };
+    visit(parse(file, source));
+    return names;
+  };
+
+  it('the real src/checkout tree names no PIN-verification entry point', () => {
+    const offenders = realEntries().map(posix).filter((f) => f.startsWith('src/checkout/'))
+      .filter((f) => pinScan(f, disk(join(ROOT, f))).length > 0);
+    expect(offenders).toEqual([]);
+  });
+
+  it.each([
+    ['a direct import', `import { verifyEmployeePin } from '../staff/pin-attempts';\nexport const v = verifyEmployeePin;`],
+    ['a namespace call', `import * as p from '../staff/pin';\nexport const v = p.verifyPin;`],
+  ])('planted in src/checkout: %s is RED (the grant path is U-T8a/U-T8c, not here)', (_label, source) => {
+    const virtual = new Map([[join(ROOT, 'src/checkout/planted-pin.ts'), source]]);
+    const f = 'src/checkout/planted-pin.ts';
+    expect(pinScan(f, virtual.get(join(ROOT, f))!)).not.toEqual([]);
+  });
+});
