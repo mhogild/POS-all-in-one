@@ -57,3 +57,14 @@ declare const cashOnly: PaymentPort<CashTender>;
 declare const context: TenderContext;
 // @ts-expect-error -- a card tender cannot be handed to the cash port
 void cashOnly.tender({ method: 'card-manual', confirmation: 'approved' }, context);
+
+// ---- item 6 U-T0 (D-643, D-712): TenderContext.legId is OPTIONAL — the existing call compiles unchanged ----
+import type { EventId } from '../../src/contract/types';
+declare const saleEvent: EventId;
+export const ctxNoLeg: TenderContext = { dueInclMinor: 100n, currency: 'DKK', saleEventId: saleEvent };
+export const ctxLeg: TenderContext = { dueInclMinor: 100n, currency: 'DKK', saleEventId: saleEvent, legId: '018f7b00-0004-7000-8000-0000000000c1' };
+export const ctxLegNull: TenderContext = { dueInclMinor: 100n, currency: 'DKK', saleEventId: saleEvent, legId: null };
+// @ts-expect-error -- legId is a UUID text, never a number
+export const ctxLegNumber: TenderContext = { dueInclMinor: 100n, currency: 'DKK', saleEventId: saleEvent, legId: 7 };
+// @ts-expect-error -- legId cannot hold card data or a free-text reference: it is a plain string id, and no other member grows one
+export const ctxCard: TenderContext = { dueInclMinor: 100n, currency: 'DKK', saleEventId: saleEvent, pan: '4111' };

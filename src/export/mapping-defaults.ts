@@ -75,6 +75,15 @@ export const PENDING_ADVISOR_MAPPING: SaftCodeMapping = Object.freeze({
     // Item 7, U-D14 (D-1132): the manager-attributed corrective event. Same 13999 pointer as the other drawer
     // events (own `basics` row; the advisor answer is pending as for U-D1s), no transID, no eventReport.
     'drawer.state_corrected': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Cash drawer state corrected (manager recovery)' }),
+    // Item 6, U-T1s (D-677): the six open-order types, each on its OWN `basics` row (basicID is unique across
+    // types), all 13999 pending the advisor — the item-6 coder writes no 1xxxx value and infers none
+    // (no 13010/13011 until S5-31). No transID, no eventReport for any of them.
+    'sale.line_changed': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Order line changed' }),
+    'sale.line_removed': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Order line removed' }),
+    'sale.parked': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Order parked (open tab)' }),
+    'sale.resumed': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Order resumed' }),
+    'sale.part_declared': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Split part declared' }),
+    'sale.tender_taken': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Payment leg taken' }),
   }),
   // D-413: the payment pointers the till writes (src/checkout/payment.ts `PAYMENT_TYPE`). Keys are
   // the pointer values = the `basicID`s of the basicType 12 rows. `basicDesc` describes OUR pointer
