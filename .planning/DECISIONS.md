@@ -8888,3 +8888,37 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Alternative not taken:** halting all work until a human message arrives — rejected, it contradicts D-1129 and §2.
 **Reversal cost:** cheap — every row is a local ff-merge, revertable commit-by-commit; nothing pushed (D-956).
 **Confidence:** high.
+
+## D-1194 · Adopted the human's 4-point direction (2026-12-04): Hermes trial on the Mistral subscription, a work-pc→server clipboard bridge, a readable what/why/decisions overview, and true 24/7 operation
+**Date:** 2026-12-04 · **Phase:** driver setup · **Would once have been:** four separate human gates (tooling, infra, comms, run mode)
+**Source:** the human's message, 2026-12-04 (terminal: "We seriously need to update the way we develop…" — 4 numbered points)
+**Decided:** Implemented all four as D-1195 (Hermes), D-1196 (clipboard), D-1198 (overview), D-1197 (24/7 watchdog+dashboard). Nothing here is a §1 stop: no secrets handled (keys referenced by env name only), no money moved, all changes local and reversible.
+**Because:** §2 — the team decides everything except §1; the human asked for exactly these.
+**Alternative not taken:** asking which one first — they are independent and all cheap. **Reversal cost:** cheap (each is a systemd unit / pane / file). **Confidence:** high.
+
+## D-1195 · Hermes trial on the Mistral subscription: hermes-agent v0.19.0 installed (uv), custom provider `custom:mistral` → https://api.mistral.ai/v1 with the key taken from env MISTRAL_API_KEY (never stored or printed); default model mistral-medium-latest because mistral-large-latest is rejected by Mistral (HTTP 400 invalid_request_assistant_message — hermes's request shape vs the agentic large model); trial runs in Herdr pane `hermes` (w8); Vibe remains the driver until the human says switch
+**Date:** 2026-12-04 · **Phase:** tooling trial · **Would once have been:** a tooling/vendor decision (human asked for it directly)
+**Source:** the human's message, 2026-12-04 (terminal point 1: "I wanna try Hermes with my Mistral subscription… included in my 255euro")
+**Decided:** `uv tool install hermes-agent`; `~/.hermes/config.yaml` with `providers.mistral` (base_url, key_env: MISTRAL_API_KEY, default_model mistral-medium-latest) and `model.provider: custom:mistral`; verified with one-shot `hermes chat -q` — mistral-medium-latest / -small / magistral-* answer OK; mistral-large-latest returns HTTP 400. Interactive trial pane opened in w8. No lane branches or repo files touched by Hermes.
+**Because:** the human wants agent runtime cost inside the existing Mistral subscription instead of per-token API billing; a pane trial proves it without risking the running driver.
+**Alternative not taken:** switching the driver to Hermes now — expensive to reverse mid-integration-queue; also large-latest as default (fails against Mistral's API with hermes v0.19.0 request shape). **Reversal cost:** cheap (close the pane, `uv tool uninstall hermes-agent`). **Confidence:** medium — depends on which models the subscription includes and on hermes/Mistral compatibility for tool-calling workloads.
+
+## D-1196 · Clipboard bridge work-pc → server: `clip-recv` service on 0.0.0.0:8787 (systemd --user, lingers) stores payloads in `~/.clipboard/latest.txt` (+ timestamped inbox); auth via `X-Clip-Token` header, token in `~/.config/clip-recv/token` (never printed); in any Herdr pane the `cv` alias bracketed-pastes the latest payload at the cursor via `herdr pane send-text`
+**Date:** 2026-12-04 · **Phase:** infra · **Would once have been:** an infra choice
+**Source:** the human's message, 2026-12-04 (terminal point 2: ctrl+alt+v on work-pc sends to the server, then ctrl+v here)
+**Decided:** Server is headless (no DISPLAY) and Herdr panes are direct PTYs (no tmux socket), so there is no X clipboard or tmux buffer to fill — hence receiver-to-file plus a `cv` command that pastes into the current pane with bracketed-paste markers (multi-line safe, not executed). Work-pc side: `curl -X POST -H "X-Clip-Token: $(cat ~/.config/clip-recv/token)" --data-binary @- http://<server>:8787/clip < local-clipboard`. Tested end-to-end locally (POST → GET round-trip OK).
+**Because:** the human already has the sender on work-pc; only the server side was missing. **Alternative not taken:** xclip/xsel over ssh X-forwarding (no X on the server); auto-typing into the pane on receive (would corrupt a running agent's prompt — `cv` is explicit). **Reversal cost:** cheap (disable the unit). **Confidence:** high.
+
+## D-1197 · True 24/7: `pos-watchdog.service` (systemd --user + enable-linger) runs a 60s flock loop independent of any chat session — polls the Telegram supervisor channel, logs real answers as new D-<n> entries + RUN.md line + commit on local main (no push, D-956), files non-answer messages in ~/.config/pos-watchdog/inbox.log, and refreshes `.planning/STATUS-now.md`; plus `pos-dashboard.service` (http.server :8791 over .planning/) and a w8 status pane. Root cause of "nothing is running when I open the session": Vibe chat sessions and their cron prompts only live while a session is open; Herdr panes and user services persist
+**Date:** 2026-12-04 · **Phase:** run mode · **Would once have been:** a run-mode decision (human complained directly)
+**Source:** the human's message, 2026-12-04 (terminal point 4: "Every time I open this session nothing is running… supposed to run 24/7")
+**Decided:** Three always-on user services (clip-recv, pos-watchdog, pos-dashboard) + `loginctl enable-linger claude` + a `watch`-pane in w8 showing STATUS-now.md. Lanes (wF/wG) already persist in Herdr; the watchdog now also keeps polling/logging when no driver chat is attached.
+**Because:** cron prompts fire only while a session is live, so poll-only turns did nothing between messages; systemd --user with linger survives session close.
+**Alternative not taken:** cron @reboot entries — no periodic poll, and reboot timing uncertain. **Reversal cost:** cheap (`systemctl --user disable --now …`). **Confidence:** high.
+
+## D-1198 · Morning-overview format: `.planning/BRIEFING.md` restructured as the single readable overview — NOW (what+why+architecture), merged-rows table, lane table, "decisions you can still veto" table (alternatives live in each DECISIONS.md entry), open asks, live endpoints (:8791 dashboard, w8 status pane, watchdog inbox)
+**Date:** 2026-12-04 · **Phase:** comms · **Would once have been:** a comms decision (human asked for it directly)
+**Source:** the human's message, 2026-12-04 (terminal point 3: "something very easy to read… what is being built and the architecture and why… bullets of what you decided and what other options… so I can say 'no, go with #2'")
+**Decided:** BRIEFING.md rewritten in that exact shape (see file header); served at http://<server>:8791/BRIEFING.md by pos-dashboard and shown live in a w8 pane; every veto-able decision is a row with its D-id so the human can reply "D-<n> no / option 2" in the morning; Telegram stays for true §1 asks only (D-1190).
+**Because:** the human reads status in the morning from a browser or the terminal, not from Telegram (unreliable for them).
+**Alternative not taken:** Telegram-only status — explicitly rejected by the human. **Reversal cost:** cheap (edit the file). **Confidence:** high.
