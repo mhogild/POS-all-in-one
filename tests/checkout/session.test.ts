@@ -13,9 +13,11 @@ import { CheckoutError, type CheckoutErrorCode } from '../../src/checkout/errors
 import {
   assertSaleDiscontinuedV1,
   assertSaleLineAddedV1,
+  assertSaleLineAddedV2,
   assertSaleStartedV1,
   saleLineAddedV1,
 } from '../../src/checkout/events';
+import { saleLineAddedV2Payload } from '../../src/checkout/order-session';
 import { cashPort, manualCardPort } from '../../src/checkout/payment';
 import { JOURNAL_LINES_MAX } from '../../src/checkout/pricing';
 import { createCheckoutService, type TillContext } from '../../src/checkout/service';
@@ -115,25 +117,26 @@ describe(`U-K3a · AC-8 journalling (D-406) [${LEG}]`, () => {
     expect(first.startedAt).toEqual(second.startedAt);
 
     const line = first.lines[0]!;
-    const payload = assertSaleLineAddedV1(events[1]!.payload);
-    expect(payload).toEqual(saleLineAddedV1(first.orderId, line));
+    // U-T3a (D-641): the writer is v2 — the payload carries orderId AND orderSeq (1, 2, ...)
+    const payload = assertSaleLineAddedV2(events[1]!.payload);
+    expect(payload).toEqual(saleLineAddedV2Payload(first.orderId, 1, line));
+    expect(assertSaleLineAddedV2(events[2]!.payload).orderSeq).toBe(2);
     // Cappuccino 38,00 × 2 with Havre 5,00 × 2, at 25 %: amounts as text, never numbers.
     expect(payload).toMatchObject({
       orderLineId: line.orderLineId, artId: line.artId, description: 'Cappuccino', qnt: '2.000000',
       unitPriceInclMinor: '3800', lineAmntInMinor: '7600', lineAmntExMinor: '6080', taxRule: line.taxRule,
     });
     expect(payload.options).toEqual([{
-      optionId: line.options[0]!.optionId, artId: line.options[0]!.artId, description: 'Havre',
+      optionId: line.options[0]!.optionId, groupId: line.options[0]!.groupId, artId: line.options[0]!.artId, description: 'Havre',
       deltaInclMinor: '500', lineAmntInMinor: '1000', lineAmntExMinor: '800',
     }]);
     expect(second.totals).toEqual({ inclMinor: 7600n + 1000n + 2800n, exMinor: 6080n + 800n + 2240n });
   });
 
-  it('update and remove write nothing (D-406); totals follow; an unknown line is UNKNOWN_ORDER_LINE', async () => {
+  it('update and remove journal sale.line_changed / sale.line_removed (U-T3a); totals follow; an unknown line is UNKNOWN_ORDER_LINE', async () => {
     const s = service();
     const a = await s.addLine(cappuccino());
     await s.addLine(croissant());
-    const before = await eventsOf(a.orderId);
     const lineId = a.lines[0]!.orderLineId;
     const updated = await s.updateLine(lineId, { quantity: 3, optionIds: [optionId(product('Cappuccino'), 'Sødmælk')] });
     expect(updated.lines[0]).toMatchObject({ orderLineId: lineId, quantity: 3 });
@@ -141,9 +144,18 @@ describe(`U-K3a · AC-8 journalling (D-406) [${LEG}]`, () => {
     const removed = await s.removeLine(lineId);
     expect(removed.lines.map((l) => l.description)).toEqual(['Croissant']);
     expect(removed.totals.inclMinor).toBe(2800n);
-    expect(await eventsOf(a.orderId)).toEqual(before);
+    // U-T3a: both edits are journalled, one event each, orderSeq 3 and 4, operator attributed
+    const events = await eventsOf(a.orderId);
+    expect(events.map((e) => e.event_type)).toEqual(
+      ['sale.started', 'sale.line_added', 'sale.line_added', 'sale.line_changed', 'sale.line_removed']);
+    expect(events[3]!.payload['orderSeq']).toBe(3);
+    expect(events[3]!.payload['qntBefore']).toBe('1.000000');
+    expect(events[4]!.payload['orderSeq']).toBe(4);
+    expect(events[4]!.payload['orderLineId']).toBe(lineId);
+    expect(events.slice(3).every((e) => e.employee_id === ID.employee)).toBe(true);
     await refusal(s.updateLine(lineId, { quantity: 1 }), 'UNKNOWN_ORDER_LINE');
     await refusal(s.removeLine(lineId), 'UNKNOWN_ORDER_LINE');
+    expect(await eventsOf(a.orderId)).toHaveLength(5);   // the refusals wrote nothing
   });
 
   it('clear with lines writes sale.discontinued and no transaction, then a new order; clear on an empty order writes nothing', async () => {
@@ -171,8 +183,9 @@ describe(`U-K3a · AC-8 journalling (D-406) [${LEG}]`, () => {
     await s.removeLine(o.lines[0]!.orderLineId);
     await s.clear();
     const events = await eventsOf(o.orderId);
-    expect(events.map((e) => e.event_type)).toEqual(['sale.started', 'sale.line_added', 'sale.discontinued']);
-    expect(events[2]!.payload).toEqual({ orderId: o.orderId, orderLineCount: 0, totalInclMinor: '0' });
+    // U-T3a: the removal is journalled too — the discontinued is seq 4, not 3
+    expect(events.map((e) => e.event_type)).toEqual(['sale.started', 'sale.line_added', 'sale.line_removed', 'sale.discontinued']);
+    expect(events[3]!.payload).toEqual({ orderId: o.orderId, orderLineCount: 0, totalInclMinor: '0' });
   });
 
   it('a refused add writes nothing, not even sale.started', async () => {

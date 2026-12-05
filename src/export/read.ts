@@ -48,6 +48,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 interface TransactionExtraRow {
   readonly id: string;
   readonly event_id: string;
+  readonly saft_predefined_basic_id: string | null;
   readonly trans_date: string;
   readonly trans_time: string;
   readonly currency: string;
@@ -161,6 +162,7 @@ async function readRegisterTransactions(
   const extras = await q.query<TransactionExtraRow>(
     `SELECT t.id,
             t.event_id,
+            t.saft_predefined_basic_id,
             t.trans_date::text AS trans_date,
             t.trans_time::text AS trans_time,
             t.currency,
@@ -226,6 +228,7 @@ async function readRegisterTransactions(
       nr: link.nr,
       transId: link.transId,
       transType: link.transType,
+      saftPredefinedBasicId: extra.saft_predefined_basic_id,
       transDate: extra.trans_date,
       transTime: extra.trans_time,
       empId: link.empId,

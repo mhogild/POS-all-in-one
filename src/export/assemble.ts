@@ -628,13 +628,24 @@ class Assembly {
     this.signedSelfCheck(t, registerId, subject);
 
     const mapped = own(this.mapping.transType, t.transType);
+    // D-1281 / O-20: the stored journal code is the record and wins over the `pendingAdvisor` mapping
+    // row; the mapping still supplies `basicDesc` and is the fallback while the column is NULL (every
+    // write site today). A stored code with no mapping row has no description source — `saft_basic`
+    // holds types 05/12 only (J-23) — so that fails closed as S5_MAPPING, never an invented desc.
+    const stored = t.saftPredefinedBasicId ?? undefined;
+    const predefined = stored ?? mapped?.predefinedBasicID;
     if (mapped === undefined) {
-      this.gaps.add('S5_MAPPING', EL.predefinedBasicID, `transType ${t.transType}`, 'advisor');
+      this.gaps.add(
+        'S5_MAPPING',
+        stored === undefined ? EL.predefinedBasicID : EL.basicDesc,
+        `transType ${t.transType}`,
+        'advisor',
+      );
     }
     this.basics.register({
       basicType: BASIC_TYPE.transType,
       basicID: t.transType,
-      predefinedBasicID: mapped?.predefinedBasicID,
+      predefinedBasicID: predefined,
       basicDesc: mapped?.basicDesc,
     });
 
@@ -643,7 +654,8 @@ class Assembly {
 
     // v1.0.9 mandatory-if-available rules keyed on the transType code, waived for a void transaction
     // (variables_value_test.py:447-456, :467-471). Missing data, so gaps (J-13), never a default.
-    const code = mapped?.predefinedBasicID;
+    // D-1281: the effective code is the stored one when present, else the mapping's.
+    const code = predefined;
     if (code !== undefined && !t.voidTransaction) {
       if (QNT_REQUIRED_TRANS_CODES.has(code)) {
         for (const l of t.lines) {

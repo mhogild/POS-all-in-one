@@ -14,10 +14,12 @@
  * - **The locked state (F3).** Once finalised, the mutators throw `ORDER_LOCKED` and `finalise` returns
  *   the stored outcome with `replayed: true`, ignoring its tender: never a second sale. Only `next`
  *   leaves it.
- * - **Journalling (SPEC D-406, PLAN D-415).** The first add of an order writes `sale.started`, every add
- *   writes `sale.line_added` (the full snapshot), and `clear` on a started order writes
- *   `sale.discontinued`. `updateLine` and `removeLine` write nothing. Each event is its own
- *   `db.transaction`, and memory changes only after the event is in.
+ * - **Journalling (SPEC D-406, PLAN D-415, U-T3a D-641/D-647).** The first add of an order writes
+ *   `sale.started` (orderSeq 0), every add writes `sale.line_added` as a **v2** event carrying its
+ *   `orderSeq`, and `updateLine`/`removeLine` journal `sale.line_changed`/`sale.line_removed` (one event
+ *   per transaction, memory after commit, `employee_id` never NULL). `clear` on a started order holding
+ *   lines fires the policy seam first (fail-closed default unless every held line is the operator's own
+ *   in-session line) and then writes `sale.discontinued`.
  * - **Caps (D-422).** Every add or change is checked against BOTH caps (`ORDER_LINES_MAX`,
  *   `JOURNAL_LINES_MAX`) on the CANDIDATE order before anything is written or committed.
  * - **Serialised.** Every call runs through one promise chain per service, so a double tap cannot
@@ -48,10 +50,10 @@ import { receiptText } from '../receipt/render';
 import { readRenderedReceipt } from '../receipt/store';
 import { CheckoutError } from './errors';
 import {
+  OPEN_ORDER_EVENT_TYPE,
   PREFINAL_EVENT_SCHEMA_VERSION,
   PREFINAL_EVENT_TYPE,
   saleDiscontinuedV1,
-  saleLineAddedV1,
   saleStartedV1,
 } from './events';
 import { uuidv7 } from './ids';
@@ -65,6 +67,15 @@ import {
   type TenderRequest,
   type TenderResult,
 } from './payment';
+import { lowersLineValue } from './orders';
+import {
+  defaultOrderActionPolicy,
+  lineAmntInMinorOf,
+  saleLineAddedV2Payload,
+  saleLineChangedPayload,
+  saleLineRemovedPayload,
+  type TrackedLine,
+} from './order-session';
 import { applyChange, orderTotals, snapshotLine, toFinaliseLines } from './pricing';
 import type { AddLineRequest, LineChange, OrderLine, OrderState, OrderTotals, SaleResult } from './types';
 
@@ -101,8 +112,8 @@ export interface CheckoutService {
   view(): Promise<TillView>;
   current(): OrderState;                                    // the register's one order
   addLine(req: AddLineRequest, operator: OperatorContext): Promise<OrderState>;        // sale.started (first line) + sale.line_added
-  updateLine(orderLineId: string, change: LineChange, operator: OperatorContext): Promise<OrderState>; // not journalled (D-406); still needs a live operator
-  removeLine(orderLineId: string, operator: OperatorContext): Promise<OrderState>;     // not journalled (D-406); still needs a live operator
+  updateLine(orderLineId: string, change: LineChange, operator: OperatorContext): Promise<OrderState>; // sale.line_changed; policy seam on value-lowering (U-T3a)
+  removeLine(orderLineId: string, operator: OperatorContext): Promise<OrderState>;     // sale.line_removed; policy seam always fires (U-T3a)
   clear(operator: OperatorContext): Promise<OrderState>;                               // sale.discontinued if sale.started was written; new order
   finalise(tender: TenderRequest, operator: OperatorContext): Promise<FinaliseOutcome>;
   next(operator: OperatorContext): Promise<OrderState>;                                // leaves 'finalised' (D-a12); new empty order
@@ -144,8 +155,18 @@ const DKK = 'DKK' as 'DKK' & CurrencyCode;   // the till sells in kroner only (P
 
 export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): CheckoutService {
   const newId = deps.newId ?? ((): string => uuidv7());
+  let orderSeq = 0;                            // U-T3a: orderSeq allocation (sale.started is seq 0)
+  let sessionSeqWatermark: number | null = null;  // D-745: null until the order starts in-session; set to seq on a switch
+  let starterEmployeeId: string | null = null;    // the employee who started the current order
+  let lastParkedSeq: number | null = null;        // U-T3b parks set it; null until then
+  const tracked = new Map<string, TrackedLine>(); // orderLineId -> line + its sale.line_added attribution
   const fresh = (): Order => {
     const saleId = newId();
+    orderSeq = 0;
+    sessionSeqWatermark = null;
+    starterEmployeeId = null;
+    lastParkedSeq = null;
+    tracked.clear();
     return {
       orderId: newId(), saleEventId: asEventId(saleId), saleTransId: asTransId(saleId),
       lines: [], totals: ZERO, startedAt: null, sale: null, recorded: false,
@@ -153,6 +174,11 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
   };
   let order = fresh();
   let tenancyChecked = false;
+
+  /** D-745: on a switch (a different operator than the order's starter), the held order's watermark is its current seq. */
+  function noteOperator(employeeId: string): void {
+    if (starterEmployeeId !== null && employeeId !== starterEmployeeId) sessionSeqWatermark = orderSeq;
+  }
 
   let chain: Promise<unknown> = Promise.resolve();
   function serial<T>(fn: () => Promise<T>): Promise<T> {
@@ -373,48 +399,85 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
 
     addLine: (req, operator) => serial(async () => {
       const { employeeId } = await operatorOf(operator);
+      noteOperator(employeeId);
       assertOpen();
       const view = await tillView();
       const line = snapshotLine(view, req, newId());
       const candidate = [...order.lines, line];
       const totals = orderTotals(candidate);   // D-422: both caps, before any write
-      const payload = saleLineAddedV1(order.orderId, line);   // built (and asserted) before any write
+      const seq = orderSeq + 1;
       if (order.startedAt === null) {
         order.startedAt = await journal(PREFINAL_EVENT_TYPE.started, saleStartedV1(order.orderId, String(order.saleEventId)), employeeId);
+        starterEmployeeId = employeeId;
+        sessionSeqWatermark = 0;   // the order STARTED in the current operator session (D-745): its lines from seq 1 count as in-session
       }
+      const payload = saleLineAddedV2Payload(order.orderId, seq, line);   // v2 writer (D-641): built (and asserted) before any write
       await journal(PREFINAL_EVENT_TYPE.lineAdded, payload, employeeId);
+      orderSeq = seq;
+      tracked.set(line.orderLineId, { line, addedBy: employeeId, addedSeq: seq });
       order.lines = candidate;
       order.totals = totals;
       return state(order);
     }),
 
     updateLine: (orderLineId, change, operator) => serial(async () => {
-      await operatorOf(operator);   // authorisation, not attribution: nothing is journalled
+      const { employeeId } = await operatorOf(operator);
+      noteOperator(employeeId);
       assertOpen();
       const i = indexOf(orderLineId);
       const view = await tillView();
+      const before = order.lines[i]!;
+      const beforeAmntIn = lineAmntInMinorOf(before);
       const candidate = order.lines.map((l, j) => (j === i ? applyChange(view, l, change) : l));
-      order.totals = orderTotals(candidate);   // D-422: both caps, before the commit
+      const after = candidate[i]!;
+      const afterAmntIn = lineAmntInMinorOf(after);
+      if (lowersLineValue(beforeAmntIn, afterAmntIn)) {
+        // D-647/D-742: any value-lowering change fires the seam; the default fails closed unless the line
+        // is the operator's own in-session line. Throws BEFORE any write.
+        defaultOrderActionPolicy({ kind: 'change', lineId: orderLineId }, tracked, lastParkedSeq, employeeId, sessionSeqWatermark);
+      }
+      const totals = orderTotals(candidate);   // D-422: both caps, before the commit
+      const seq = orderSeq + 1;
+      const prev = tracked.get(orderLineId);
+      await journal(OPEN_ORDER_EVENT_TYPE.lineChanged,
+        saleLineChangedPayload(order.orderId, seq, { qnt: toFinaliseLines([before])[0]!.qnt!, amntInMinor: beforeAmntIn }, after),
+        employeeId);
+      orderSeq = seq;
+      tracked.set(orderLineId, { line: after, addedBy: prev?.addedBy ?? employeeId, addedSeq: prev?.addedSeq ?? seq });
       order.lines = candidate;
+      order.totals = totals;
       return state(order);
     }),
 
     removeLine: (orderLineId, operator) => serial(async () => {
-      await operatorOf(operator);   // authorisation, not attribution: nothing is journalled
+      const { employeeId } = await operatorOf(operator);
+      noteOperator(employeeId);
       assertOpen();
       const i = indexOf(orderLineId);
+      const before = order.lines[i]!;
+      // a removal lowers the line to nothing: the seam fires (D-716) and fails closed unless own
+      defaultOrderActionPolicy({ kind: 'remove', lineId: orderLineId }, tracked, lastParkedSeq, employeeId, sessionSeqWatermark);
       const candidate = order.lines.filter((_, j) => j !== i);
-      order.totals = orderTotals(candidate);   // D-422: both caps, before the commit
+      const totals = orderTotals(candidate);   // D-422: both caps, before the commit
+      const seq = orderSeq + 1;
+      await journal(OPEN_ORDER_EVENT_TYPE.lineRemoved, saleLineRemovedPayload(order.orderId, seq, before), employeeId);
+      orderSeq = seq;
+      tracked.delete(orderLineId);
       order.lines = candidate;
+      order.totals = totals;
       return state(order);
     }),
 
     clear: (operator) => serial(async () => {
       const { employeeId } = await operatorOf(operator);
+      noteOperator(employeeId);
       assertOpen();
       // A started order is discontinued in the journal even if every line was since removed: the
       // journal holds its sale.started and line_added events, and they must not be left open.
       if (order.startedAt !== null) {
+        // D-647/D-742: a clear holding lines lowers each of them — the seam fires; default fails closed
+        // unless every held line is the operator's own in-session line. Throws BEFORE any write.
+        if (tracked.size > 0) defaultOrderActionPolicy({ kind: 'clear' }, tracked, lastParkedSeq, employeeId, sessionSeqWatermark);
         await assertTenancy();
         await journal(PREFINAL_EVENT_TYPE.discontinued,
           saleDiscontinuedV1(order.orderId, order.lines.length, order.totals.inclMinor), employeeId);

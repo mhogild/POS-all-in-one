@@ -399,6 +399,9 @@ describe(`readSaftSnapshot — transactions [${LEG}]`, () => {
       expect(t.nr).toBe(String(r.nr));
       expect(t.transId).toBe(String(r.transId));
       expect(t.transType).toBe(r.transType);
+      // D-1281 / O-20: the reader carries the transaction's own predefined column; every write site
+      // stores NULL today, and the snapshot passes that NULL through (the mapping is the fallback).
+      expect(t.saftPredefinedBasicId).toBeNull();
       expect(t.signature).toBe(r.signature);
       expect(t.previousSignature).toBe(r.previousSignature);
       expect(t.signedMessage).toBe(r.signedMessage);
