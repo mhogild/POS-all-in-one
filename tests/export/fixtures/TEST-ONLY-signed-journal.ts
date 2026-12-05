@@ -104,10 +104,12 @@ const bun = {
 
 type Tender = FinaliseSaleInput['payments'][number];
 
-function cash(nr: string, amount: bigint, predefined: boolean): Tender {
+function cash(nr: string, amount: bigint, predefined: boolean, real = false): Tender {
   return {
     nr,
-    paymentType: asPaymentType('101'),
+    // `real`: the pointer the till actually writes (`PAYMENT_TYPE.cash`, D-413) instead of the
+    // TEST-ONLY stand-in '101' — so the D-413 vocabulary (not `saft_basic`) describes the row.
+    paymentType: asPaymentType(real ? 'CASH' : '101'),
     saftPredefinedBasicId: predefined ? '12001' : null,
     amountMinor: amount as MinorUnits,
     empId: '1002',
@@ -115,10 +117,10 @@ function cash(nr: string, amount: bigint, predefined: boolean): Tender {
   };
 }
 
-function cardTender(nr: string, amount: bigint, predefined: boolean, ref: string | null): Tender {
+function cardTender(nr: string, amount: bigint, predefined: boolean, ref: string | null, real = false): Tender {
   return {
     nr,
-    paymentType: asPaymentType('201'),
+    paymentType: asPaymentType(real ? 'CARD_MANUAL' : '201'),
     saftPredefinedBasicId: predefined ? '12002' : null,
     amountMinor: amount as MinorUnits,
     empId: '1002',
@@ -192,16 +194,19 @@ export async function buildSignedJournal(options: {
   readonly paymentPredefined: boolean;
   /** Creates catalogue articles through the public services before the sales; returns the lines' `artId`s. */
   readonly catalogue?: (db: DbDriver) => Promise<JournalArtIds>;
+  /** Use the till's REAL payment pointers (CASH / CARD_MANUAL, D-413) instead of the '101'/'201' stand-ins. */
+  readonly realTenders?: boolean;
 }): Promise<SignedJournal> {
   const p = options.paymentPredefined;
+  const real = options.realTenders ?? false;
   const db = await migratedDb();
   await seedLocationB(db);
   const ids = options.catalogue === undefined ? DEFAULT_ART_IDS : await options.catalogue(db);
 
-  const a1 = await sell(db, oneCoffee('a1', ID.register, '2026-06-01T08:00:00.000Z', [cash('1', 12_500n, p)], ids));
+  const a1 = await sell(db, oneCoffee('a1', ID.register, '2026-06-01T08:00:00.000Z', [cash('1', 12_500n, p, real)], ids));
   const b1 = await sell(
     db,
-    oneCoffee('b1', REGISTER_B.id, '2026-06-01T08:30:00.000Z', [cardTender('1', 12_500n, p, 'TEST-ONLY-REF-b1')], ids),
+    oneCoffee('b1', REGISTER_B.id, '2026-06-01T08:30:00.000Z', [cardTender('1', 12_500n, p, 'TEST-ONLY-REF-b1', real)], ids),
   );
   const a2 = await sell(
     db,
@@ -209,19 +214,19 @@ export async function buildSignedJournal(options: {
       'a2',
       ID.register,
       '2026-06-01T09:00:00.000Z',
-      [cash('1', 10_000n, p), cardTender('2', 10_000n, p, 'TEST-ONLY-REF-a2')],
+      [cash('1', 10_000n, p, real), cardTender('2', 10_000n, p, 'TEST-ONLY-REF-a2', real)],
       ids,
     ),
   );
-  const b2 = await sell(db, coffeeAndBun('b2', REGISTER_B.id, '2026-06-01T09:30:00.000Z', [cash('1', 20_000n, p)], ids));
+  const b2 = await sell(db, coffeeAndBun('b2', REGISTER_B.id, '2026-06-01T09:30:00.000Z', [cash('1', 20_000n, p, real)], ids));
 
   const refund = aPartialRefund(a2, eventId('c1'), [{ lineId: 'L-BUN', inMinor: 7_500n, exMinor: 6_000n, qnt: '1.000000' }]);
-  const correction = await correct(db, { ...refund, payments: [{ ...cash('1', 7_500n, p), label: 'Kontant retur' }] });
+  const correction = await correct(db, { ...refund, payments: [{ ...cash('1', 7_500n, p, real), label: 'Kontant retur' }] });
 
   const cancel = aFullCancellation(b1, eventId('c2'), {
     cashRegisterId: REGISTER_B.id,
     occurredAt: new Date('2026-06-01T11:15:00.000Z'),
-    payments: [{ ...cash('1', 12_500n, p), label: 'Kontant retur' }],
+    payments: [{ ...cash('1', 12_500n, p, real), label: 'Kontant retur' }],
   });
   const cancellation = await correct(db, cancel);
 
