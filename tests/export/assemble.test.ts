@@ -714,6 +714,47 @@ describe('assembleSaft — gaps (D-192: missing is a gap, never a default)', () 
     ]);
   });
 
+  it('D-1281 / O-20: a stored journal saft_predefined_basic_id wins over the pendingAdvisor mapping on the basicType 11 row', () => {
+    const snap = snapshot({
+      registers: [
+        registerA([tx('1', REGISTER_A, '0', { saftPredefinedBasicId: '11009' })]),
+        registerB([tx('2', REGISTER_B, '0', { saftPredefinedBasicId: '11009' })]),
+      ],
+      events: [event()],
+    });
+    const row = doc(snap).company.basics.find((b) => b.basicType === '11');
+    expect(row).toEqual({ basicType: '11', basicID: 'SALE', predefinedBasicID: '11009', basicDesc: 'Sale' });
+  });
+
+  it('D-1281: a NULL column falls back to the mapping code — production today, every write site stores NULL (O-20)', () => {
+    const row = doc().company.basics.find((b) => b.basicType === '11');
+    expect(row?.predefinedBasicID).toBe(PENDING_ADVISOR_MAPPING.transType['SALE']?.predefinedBasicID);
+  });
+
+  it('D-1281: a stored code with no mapping row fails closed as S5_MAPPING on basicDesc (saft_basic holds 05/12 only, J-23) — never an invented description', () => {
+    const snap = snapshot({
+      registers: [
+        registerA([tx('1', REGISTER_A, '0', { transType: 'MYSTERY', saftPredefinedBasicId: '11001' })]),
+        registerB([tx('2', REGISTER_B, '0', { transType: 'MYSTERY', saftPredefinedBasicId: '11001' })]),
+      ],
+      events: [event()],
+    });
+    expect(gapsOf('S5_MAPPING', gaps(snap))).toEqual([
+      { code: 'S5_MAPPING', element: 'auditfile/company/basics/basic/basicDesc', subject: 'transType MYSTERY', owner: 'advisor' },
+    ]);
+  });
+
+  it('D-1281: two stored codes for one transType in one file is BASIC_ID_COLLISION (one basic row carries one code)', () => {
+    const snap = snapshot({
+      registers: [
+        registerA([tx('1', REGISTER_A, '0', { saftPredefinedBasicId: '11001' })]),
+        registerB([tx('2', REGISTER_B, '0', { saftPredefinedBasicId: '11009' })]),
+      ],
+      events: [event()],
+    });
+    expectRefusal('BASIC_ID_COLLISION', () => assemble(snap));
+  });
+
   it('S5_MAPPING: a hand-built snapshot event with a NULL saftEventType has no pointer to map (unreachable from a DB past S-U-6; guard kept, J-37)', () => {
     const snap = snapshot({ events: [event(), event({ eventId: 'ev-null', saftEventType: null, transId: null })] });
     expect(gapsOf('S5_MAPPING', gaps(snap))).toEqual([
