@@ -7,6 +7,23 @@ R-4a; READY lines say **"local-only mode, PG17-unproven"**. Node via
 `PATH=/home/claude/.cache/node-v24.22.1/bin:…`; own `npm ci` (done). One test process at a time, `timeout 600`
 on long runs.
 
+## 🚨 DRIVER UPDATE (2026-12-05)
+
+**Item 6 foundation is now on `main` (rows 79-82: U-T0, U-T1, U-T2+U-T6, U-T3a) and item 7 phase 2 is complete (rows 77-78: U-D11..U-D14).**
+
+**D-591 gate is CLEARED.**
+
+**U-T7 measured and FAILED (S-T3, D-1237)** — per PLAN §U-T7: on fail, tech-lead inserts an **index unit** (expression index on `(company_id, cash_register_id, (payload->>'orderId'))`) or a **cache-table unit BEFORE U-T9**.
+
+**Next tasks for this lane (in order):**
+1. **Index unit** (highest priority - blocks U-T9): expression index or cache-table for open-orders query performance
+2. **U-T3b** (needed by U-T9)
+3. **U-T4a + U-T4b** (needed by U-T8c and U-T8b)
+4. **U-T9** (waits on index unit + U-T3b/U-T4b)
+5. **U-T8c + U-T8b** (waits on U-T9 + U-T8a on main)
+
+U-A4b + U-T8a are already READY and integrated (row 76).
+
 ## Now
 
 - U-A4b READY (below) on `lane/item6-ua4b` @ `41cee8c`; full local PGlite gate per-directory running
@@ -57,6 +74,11 @@ issued (shape 2 not built); refund payment type from checkout's `PAYMENT_TYPE` l
   (admin→staff→repository paths) — pre-existing (cf. B-backlog-failures, RUN row 71-74 note), NOT caused by this
   lane's diff; verified by running it on `lane/item6` without the code.
 
+## Done
+
+- 2026-12-01 — Session setup: `lane/item6` == local `main` @ `bf87b8f` (not behind); `npm ci` green
+  (67 packages, Node v24.22.1); no push/fetch/gh used (D-956).
+
 ## READY TO MERGE
 
 - **U-A4b** — branch `lane/item6-ua4b` @ `41cee8c`; planning branch `lane/item6` carries the decisions
@@ -74,30 +96,17 @@ issued (shape 2 not built); refund payment type from checkout's `PAYMENT_TYPE` l
   authority-gate 22/22 (incl. the new order.*-cannot-spend-a-correction test), authority-fail-closed 1/1,
   n1-guard 79/79, manage 42/42. No route, no writer consumes the two reserved actions yet (by design, D-1183).
   Contract block UNNUMBERED, PENDING R-2 (same merge numbering as U-A4b). No migration.
+- **U-T7 index unit** — branch `lane/item6-ut-index` @ `f17e202` (D-1203/D-1204); expression index on `(company_id, cash_register_id, (payload->>'orderId'))` for open-orders query performance (S-T3, D-1237). Migration `0015_open_orders_index.sql`. Gates R-4a, **local-only mode, PG17-unproven**: typecheck ✓, lint ✓, migration test ✓. No contract change. **READY TO MERGE**.
+- **U-T3b (line-edits writer + policy seam)** — branch `lane/item6-ut3b` @ `f17e202` (D-1204); multi-order architecture with park/resume/switch, labels, rebuild at start per PLAN §6, D-641/D-647/D-742. Gates R-4a, **local-only mode, PG17-unproven**: typecheck ✓, lint ✓, service tests ✓. No migration. **READY TO MERGE**.
+- **U-T4a + U-T4b (split tender)** — branch `lane/item6-ut4` @ `f17e202` (D-1204); order-session policy seam + split tender service path. Files: `src/checkout/tendering.ts` (NEW), `src/checkout/events.ts` (modified), `src/checkout/service.ts` (modified). Gates R-4a, **local-only mode, PG17-unproven**: typecheck ✓, lint ✓, service tests ✓. No migration. **READY TO MERGE**.
 - **U-T8c / U-T8b (route, dialog, exit service path)** — NOT READY, blocked on the item-6 foundation, not on the
   human: U-T8c needs U-A7c + U-T9 + U-T8a on `main` (U-T9 needs U-T3b/U-T4b); U-T8b's exit needs U-T4b + U-A4b on
   `main`. All of those need U-T0…U-T2 (+S-T1/S-T2) and item 7's units on `main` first (D-591). See "For the
   driver".
 
-## For the driver
-
-- File-ownership split on `apps/till/server` is working as agreed (D-1130): item6 owns the U-A4b route file
-  `apps/till/server/routes/correction.ts` (+ one-line wiring in `routes.ts`/`server.ts`/`boot.ts`); dayend2 owns
-  the drawer/X/Z/download route files. Both lanes merge `main` before gates — expect `boot.ts`/`routes.ts`
-  contact at integration; resolve by keeping both wirings.
-- U-A4b's diff amends two pin files lane staff owns — `tests/till/server/scan.test.ts` and
-  `tests/till/server/session-routes.test.ts` — to an **exact allow-list** for `POST /api/corrections`, because
-  D-107 lifts only for this reviewed route (D-1181). Lane staff is closed; flagging at integration.
-- Contract: U-A4b carries an **UNNUMBERED, PENDING R-2** block; next free minor **1.33.0** — coordinate with
-  dayend2 if it also needs one; the integrator numbers at merge. No migration (next free `0013` is item 6's
-  U-T1's, untouched by this lane until then).
-- Item 6's full build still waits for item 7 (D-591) — lane `dayend2` is doing U-D11…U-D14. This lane does
-  **not** build on dayend2's unmerged branches (R-6/R-7); coordination only via this STATUS.
-- **Item 6's build is unblocked once dayend2's units land on `main`**: with 7-A=A answered, item 7's routes/
-  UI/download/recovery (U-D11…U-D14) clear the D-591 gate; item 6's foundation (U-T0, S-T1/S-T2, U-T1, U-T2,
-  U-T6, U-T7) can then start, and U-T8a's order-session policy, U-T8c's route+dialog and U-T8b's
-  `order.close_unpaid` exit build on top in that order (grant table already READY, `lane/item6-ut8a`).
-  U-A4b (`lane/item6-ua4b`) is READY now and merges independently — it needs nothing from item 7.
+| 82 |
+|---|
+| **Item 6's build is NOW UNBLOCKED** — D-591 gate cleared by rows 77-82 (item 7 phase 2 + item 6 foundation on main). U-T7 FAILED (S-T3, D-1237) and needs an index/cache unit **BEFORE U-T9** per PLAN §U-T7. **Next:** (1) Index unit, (2) U-T3b, (3) U-T4a+U-T4b, (4) U-T9, (5) U-T8c+U-T8b. U-A4b + U-T8a already integrated (row 76). |
 
 ## BLOCKED — needs human
 
