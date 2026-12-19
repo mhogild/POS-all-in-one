@@ -3,8 +3,8 @@
  * through the checkout harness (one cash sale, drawer open/close, X, Z via the real report service), then a
  * `replayCompany` into a fresh store: verifyZSequence findings, Z numbering, drawer state and every stored row
  * are identical before and after — and each Z's figures RECOMPUTED from the replayed journal deep-equal the
- * frozen payload (the criterion D-911 moved from S-R2 to U-D9, needs U-D7a1/U-D7a2/U-D7b). PGlite only
- * (PG17-unproven, D-224). Detection-only qualifiers of O-4 apply.
+ * frozen payload (the criterion D-911 moved from S-R2 to U-D9, needs U-D7a1/U-D7a2/U-D7b). PGlite only:
+ * it needs two stores at once (D-1292), so replay is PG17-unproven. Detection-only qualifiers of O-4 apply.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -25,6 +25,7 @@ import { harness, type Harness } from '../checkout/checkout-fixture';
 import { sell } from '../core/correction-fixture';
 import { aSale, closeAll, eventId, ID } from '../core/finalise-fixture';
 import { ensureCredential } from '../support/authority';
+import { IS_POSTGRES_LEG } from '../support/db-handles';
 import { storeLike } from '../sync/verify-batch-fixtures';
 
 afterAll(closeAll);
@@ -67,6 +68,7 @@ const dump = (db: typeof h.db): Promise<unknown[]> => db.query(
      FROM journal_event WHERE company_id = $1 ORDER BY event_id`, [ID.company]);
 
 beforeAll(async () => {
+  if (IS_POSTGRES_LEG) return;
   h = await harness();
   drawer = createDrawerService({ ...REG, db: h.db, sessions: h.kit.registry, locationId: ID.location, clock: () => T0, standardFloatMinor: null, openOrders: (db, q) => listOpenOrders(db, q) });
   rpt = createReportService({ ...REG, db: h.db, sessions: h.kit.registry, locationId: ID.location, clock: () => T0, openOrders: (db, q) => listOpenOrders(db, q) });
@@ -76,7 +78,8 @@ beforeAll(async () => {
   await ensureCredential(h.db, ID.company, RQ.employeeId, 'staff');
 }, 240_000);
 
-describe('U-D9 replay-day-end (AC-Z.42, S-R2 promoted)', () => {
+// Two independent stores at once; the Postgres leg has ONE shared database, and `freshTestDb` resets it. PGlite leg only.
+describe.skipIf(IS_POSTGRES_LEG)('U-D9 replay-day-end (AC-Z.42, S-R2 promoted)', () => {
   it('a real sale day: findings, state, numbering and rows identical after replay; recomputed figures deep-equal the frozen Z', async () => {
     // fixture day: open, cash sale 4500, X, close, Z
     await drawer.openDrawer(await signed(), { floatMinor: 10000n });

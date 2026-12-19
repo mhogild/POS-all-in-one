@@ -3,7 +3,7 @@
  * One PGlite (or the PG leg's database) per file. Operators come from the real `signIn` (synthetic PINs, TEST ONLY).
  * Double-open uses REAL `drawer.opened` events (D-785). Closes and Zs are simulated: a `drawer.closed` through U-D1's helper,
  * and a `report.z_generated` STAND-IN row (only `zNumber` is read) until U-D7b writes real ones.
- * The concurrent double-open is `it.runIf(ON_PG)`: written, never run (PG17-unproven, D-224).
+ * The concurrent double-open is `it.runIf(ON_PG)`: first run and passed on Postgres 17 in CI run 50522446137, 2026-12-19.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asEventId } from '../../src/contract/types';
@@ -209,7 +209,7 @@ describe('one session at a time (AC-Z.21) and numbering (D-659)', () => {
     expect((await drawerRows()).length).toBe(1);
   });
 
-  it.runIf(ON_PG)('[PG, PG17-UNPROVEN, never run] concurrent opens through two service instances: exactly one drawer.opened', async () => {
+  it.runIf(ON_PG)('[PG] concurrent opens through two service instances: exactly one drawer.opened', async () => {
     const a = await signedIn(ID.anna);
     const out = await Promise.allSettled([service().openDrawer(a, { floatMinor: 50000n }), service().openDrawer(a, { floatMinor: 50000n })]);
     expect(out.filter((r) => r.status === 'fulfilled')).toHaveLength(1);

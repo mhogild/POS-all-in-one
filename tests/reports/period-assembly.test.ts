@@ -26,6 +26,7 @@ import type { DrawerClosedV1, DrawerOpenedV1 } from '../../src/drawer/types';
 import { aPartialRefund, correct, sell } from '../core/correction-fixture';
 import { aSale, closeAll, eventId, ID, installSigningKey, devKey, KEY_VERSION, REGISTER_ID_B } from '../core/finalise-fixture';
 import { ensureCredential } from '../support/authority';
+import { asOwnerWithJournalTriggersDisabled } from '../support/journal-tamper';
 
 afterAll(closeAll);
 
@@ -231,13 +232,9 @@ describe('refusals (D-787, D-851): last, because they plant bad rows', () => {
     const [row] = await h.db.query<{ transaction_id: string }>(
       `SELECT p.transaction_id FROM transaction_payment p JOIN journal_transaction t ON t.id = p.transaction_id
         WHERE t.cash_register_id = $1 AND p.payment_type = 'CASH' AND t.training_id = false AND t.void_transaction = false ORDER BY char_length(t.nr) DESC, t.nr COLLATE "C" DESC LIMIT 1`, [ID.register]);
-    await h.db.query('ALTER TABLE transaction_payment DISABLE TRIGGER ALL');
-    await h.db.query(`UPDATE transaction_payment SET payment_type = 'MOBILEPAY' WHERE transaction_id = $1`, [row!.transaction_id]);
-    await h.db.query('ALTER TABLE transaction_payment ENABLE TRIGGER ALL');
+    await asOwnerWithJournalTriggersDisabled(h.db, 'transaction_payment', (o) => o.query(`UPDATE transaction_payment SET payment_type = 'MOBILEPAY' WHERE transaction_id = $1`, [row!.transaction_id]));
     expect((await refused(assemble())).code).toBe('unknown-payment-type');
-    await h.db.query('ALTER TABLE transaction_payment DISABLE TRIGGER ALL');
-    await h.db.query(`UPDATE transaction_payment SET payment_type = 'CASH' WHERE transaction_id = $1`, [row!.transaction_id]);
-    await h.db.query('ALTER TABLE transaction_payment ENABLE TRIGGER ALL');
+    await asOwnerWithJournalTriggersDisabled(h.db, 'transaction_payment', (o) => o.query(`UPDATE transaction_payment SET payment_type = 'CASH' WHERE transaction_id = $1`, [row!.transaction_id]));
     await expect(assemble()).resolves.toBeDefined();
   });
 

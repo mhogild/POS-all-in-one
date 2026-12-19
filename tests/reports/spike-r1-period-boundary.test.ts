@@ -9,11 +9,11 @@
  *  * **PGlite leg (what runs locally): "serialised by construction", NOT a race proof.** PGlite is a
  *    single connection, so every "concurrent" call is a queue. Those tests pass without telling us
  *    anything about a race; their names say `serialised`.
- *  * **Postgres leg (`it.runIf(ON_PG)`, DATABASE_URL set): the real race proof - PG17-UNPROVEN.**
+ *  * **Postgres leg (`it.runIf(ON_PG)`, DATABASE_URL set): the real race proof; first run in CI run 50522446137, 2026-12-19.**
  *    GitHub Actions has been down since 2026-10-09 (D-224) and this machine has no Postgres, so
  *    every `[PG]` test below was WRITTEN and has NEVER BEEN RUN. Do not report them as passed.
  *  * Numbering follows RESEARCH R-1: 1 partition, 2 Z vs finalise, 3 double open, 4 lock-removed negative
- *    control (PG only, never run), 5 = 1-3 as a queue on PGlite. The `nr` predicate is NOT an R-1 criterion;
+ *    control (PG only), 5 = 1-3 as a queue on PGlite. The `nr` predicate is NOT an R-1 criterion;
  *    it is D-654 L-2. It is pure SQL over a VALUES list, so it IS proven on PGlite (PG 18.3);
  *    on PG 17 it is unproven like everything else (D-224).
  *  * The 20- and 36-digit `nr` values are seeded inline, not through the counter: the counter's
@@ -137,7 +137,7 @@ describe(`S-R1 criteria 2 + 5 · lock vs finalisation (${LEG})`, () => {
     console.log(`[S-R1/${LEG}] criterion 2 (serialised) observed: throughNr=${z.throughNr}, next sale nr=${s3.nr}`);
   }, 240_000);
 
-  it.runIf(ON_PG)('[PG, PG17-UNPROVEN, never run] a sale started while the Z-like tx holds the lock blocks until commit, then commits with nr > throughNr', async () => {
+  it.runIf(ON_PG)('[PG] a sale started while the Z-like tx holds the lock blocks until commit, then commits with nr > throughNr', async () => {
     const db = await migratedDb();
     await sale(db, 'c0');
     let saleDone = false;
@@ -164,7 +164,7 @@ describe(`S-R1 criteria 2 + 5 · lock vs finalisation (${LEG})`, () => {
     console.log(`[S-R1/PG] criterion 2 observed: throughNr=${z.throughNr}, blocked sale nr=${s.nr}`);
   }, 240_000);
 
-  it.runIf(ON_PG)('[PG, PG17-UNPROVEN, never run] N=20 Z-like reads racing sales: every Z is a gap-free prefix; overlap printed and asserted', async () => {
+  it.runIf(ON_PG)('[PG] N=20 Z-like reads racing sales: every Z is a gap-free prefix; overlap printed and asserted', async () => {
     const db = await migratedDb();
     const N = 20;
     const spans: Array<{ start: number; end: number }> = [];
@@ -210,7 +210,7 @@ describe(`S-R1 criteria 2 + 5 · lock vs finalisation (${LEG})`, () => {
     expect(overlap).toBeGreaterThan(1);
   }, 240_000);
 
-  it.runIf(ON_PG)('[PG, PG17-UNPROVEN, never run] criterion 4 NEGATIVE CONTROL: without the lock a concurrent sale slips between the Z reads (a miss)', async () => {
+  it.runIf(ON_PG)('[PG] criterion 4 NEGATIVE CONTROL: without the lock a concurrent sale slips between the Z reads (a miss)', async () => {
     const db = await migratedDb();
     await sale(db, 'e0');
     const z = await db.transaction(async (tx) => {
@@ -311,7 +311,7 @@ describe(`S-R1 criteria 3 + 5 · double open on the same lock (${LEG})`, () => {
     expect(state.opened).toBe(1);
   }, 240_000);
 
-  it.runIf(ON_PG)('[PG, PG17-UNPROVEN, never run] criterion 4 NEGATIVE CONTROL: the same two opens without the lock both succeed', async () => {
+  it.runIf(ON_PG)('[PG] criterion 4 NEGATIVE CONTROL: the same two opens without the lock both succeed', async () => {
     const db = await migratedDb();
     const state = { opened: 0 };
     const out = await Promise.all([standInOpen(db, state, false), standInOpen(db, state, false)]);

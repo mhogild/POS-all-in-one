@@ -2,8 +2,8 @@
  * U-D2 · `lockCompanyCounter` (item 7, D-650, D-757).
  *
  * PGlite is a single connection, so "lock then allocate in another transaction" is SERIALISED BY
- * CONSTRUCTION there, not a race proof. The blocking test is `it.runIf(ON_PG)`: written, never run,
- * PG17-UNPROVEN (D-224).
+ * CONSTRUCTION there, not a race proof. The blocking test is `it.runIf(ON_PG)`: first run and
+ * passed on Postgres 17 in CI run 50522446137, 2026-12-19.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -53,7 +53,7 @@ describe(`U-D2 · lockCompanyCounter (${LEG})`, () => {
     expect(await nextValue(db)).toBe(2n);
   });
 
-  it.runIf(ON_PG)('[PG, PG17-UNPROVEN, never run] allocate blocks while the lock is held, then gets the unchanged value', async () => {
+  it.runIf(ON_PG)('[PG] allocate blocks while the lock is held, then gets the unchanged value', async () => {
     const db = await migratedDb();
     await db.transaction((tx) => lockCompanyCounter(tx, ID.company)); // ensure the row exists
     let done = false;

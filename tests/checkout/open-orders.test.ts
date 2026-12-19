@@ -16,8 +16,6 @@ import { append } from '../../src/journal/repository';
 import { aSale, closeAll, deps, eventId, ID, LEG, migratedDb, STANDARD_RATE } from '../core/finalise-fixture';
 import { legPaymentLinks, listOpenOrders, rebuildOpenOrders } from '../../src/checkout/open-orders';
 
-const itP = LEG === 'PGlite' ? it : it.skip;   // PGlite leg only (DATABASE_URL unset)
-
 const E1 = ID.employee;                                   // emp_id 1002
 const E2 = '018f7b00-0004-7000-8000-000000000006';        // emp_id 1003, inserted below
 
@@ -84,7 +82,6 @@ const snap = (orderId: string, lineId: string, over: Record<string, unknown> = {
 const q = (register: string) => ({ companyId: ID.company, cashRegisterId: register });
 
 beforeAll(async () => {
-  if (LEG !== 'PGlite') return;
   db = await migratedDb();
   await db.query(
     `INSERT INTO employee (id, company_id, emp_id, first_name, sur_name, created_at)

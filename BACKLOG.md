@@ -235,3 +235,6 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - **Reachable today** (the manager's refusal was reproduced 2026-12-19 in Chromium, where it broke two day-end e2e cases; Anna's later refusal is from reading the code): A adds a line, B signs in and tries to clear: refused, and `noteOperator` (`src/checkout/service.ts`) moves the watermark, so A is refused too. The order can then only be sold, and the Z stays blocked until it is. After a switch, B cannot remove even a line B just added.
 - **Looser than D-745:** A signing out and back in with no action by B between keeps A's old lines "own".
 - **U-T8c:** decide the HTTP status of `AUTHORITY_REQUIRED`; today it is the unmapped 400 default.
+
+## B-pg-two-stores (D-1292, 2026-12-19; owner: next test-infrastructure unit)
+- On the Postgres leg give `storeLike`/`migratedDb` callers that need several coexisting stores a database each (`ADMIN_DATABASE_URL` can create them), then remove the `skipIf(ON_PG)` in `tests/offline/{chain-offline,lease-export,replay-interleaved,single-register-offline,void-closure}`, `tests/sync/verify-batch*`, `tests/reports/replay-day-end` and `tests/reports/spike-r2-replay`. Until then replay into a second store is PG17-unproven for them.

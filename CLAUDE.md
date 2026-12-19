@@ -196,7 +196,10 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 
 **Standing facts — still true:**
 
-- **No Postgres, Docker or `psql` on this machine.** Local green is PGlite-only; CI is the only place
+- **No system Postgres, Docker or `psql` on this machine.** Since 2026-12-19 a throwaway Postgres 17.12
+  (npm `@embedded-postgres/linux-x64`, no root) sits in `~/.cache/pos-pg17`: start it as D-1292 says, then
+  `source ~/.cache/pos-pg17/env.sh && npx vitest run <files>`. It is a fast check, not the gate. Without it
+  local green is PGlite-only; CI is the only place
   a PGlite-vs-Postgres divergence surfaces, so a unit is not proven until its push is green. (CI on
   real Postgres 17 has been proven since 2026-09-03, run `33795038506` — a closed risk, not an open
   one.)

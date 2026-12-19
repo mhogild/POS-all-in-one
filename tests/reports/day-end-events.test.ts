@@ -11,13 +11,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { migrate } from '../../db/migrate';
 import { asEventId, EVENT_TYPES } from '../../src/contract/types';
 import { TRANSACTION_BEARING_EVENT_TYPES } from '../../src/core/replay';
-import { createDb, type Db } from '../../src/db/port';
+import type { Db } from '../../src/db/port';
 import { DRAWER_EVENT_TYPES, type DrawerClosedV1, type DrawerOpenedV1 } from '../../src/drawer/types';
 import {
   appendDrawerClosed, appendDrawerOpened, appendXReport, appendZReport, DayEndEventError, type DayEndEventContext,
 } from '../../src/journal/day-end-events';
 import type { XReportV1, ZReportV1 } from '../../src/reports/period-types';
-import { closeTestHandles, freshTestDb } from '../support/db-handles';
+import { closeTestHandles, freshTestDb, openTestHandles } from '../support/db-handles';
+import { resetPublicSchema } from '../support/reset-schema';
 
 const MIGRATIONS_DIR = fileURLToPath(new URL('../../db/migrations/', import.meta.url));
 const U = (n: number): string => `01930000-0000-7000-8000-${String(n).padStart(12, '0')}`;
@@ -101,7 +102,9 @@ describe('migration 0012 (CHECK-only)', () => {
 
   it('on a database at 0011: applying 0012 keeps rows and widens the CHECK; re-applying is a no-op', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'ud1-mig-'));
-    const db = await createDb();
+    // On the OWNER handle: migrations are refused to the app role on Postgres (O-4 unit 2).
+    const { owner: db } = await openTestHandles();
+    await resetPublicSchema(db);
     try {
       for (const f of (await readdir(MIGRATIONS_DIR)).filter((n) => n.endsWith('.sql') && n < '0012').sort()) {
         await copyFile(join(MIGRATIONS_DIR, f), join(dir, f));
@@ -124,7 +127,6 @@ describe('migration 0012 (CHECK-only)', () => {
                       VALUES ($1, $2, 'drawer.closed', now(), '{}'::jsonb, 1, 'drawer.closed')`, [U(602), COMPANY]);
       expect(await count(db)).toBe(2);
     } finally {
-      await db.close();
       await rm(dir, { recursive: true, force: true });
     }
   });

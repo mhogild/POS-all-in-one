@@ -54,28 +54,6 @@ describe('U-D6 interim listOpenOrders', () => {
     await svc.clear();
   });
 
-  it('after a restart the orphan stays reported, also beside the next order (it is still open in the journal); no sweep', async () => {
-    const shared = h;
-    h = await harness();                                           // own database: the orphan can never be cleared
-    try {
-      const orphan = await h.service().addLine(h.line('Espresso'));
-      const started = await events('sale.started');
-      const discontinued = await events('sale.discontinued');
-      const total = await count(h.db, 'journal_event');
-      const second = h.service();                                    // restart: same DB, new in-memory order
-      await second.view();
-      second.current();
-      expect((await read()).orders.map((o) => o.orderId)).toEqual([orphan.orderId]);
-      expect(await events('sale.discontinued')).toBe(discontinued);
-      expect(await count(h.db, 'journal_event')).toBe(total);        // restarting and viewing wrote nothing
-      const fresh = await second.addLine(h.line('Te'));
-      expect(await events('sale.started')).toBe(started + 1);
-      expect((await read()).orders.map((o) => o.orderId)).toEqual([fresh.orderId, orphan.orderId]);   // newest sale.started first
-      await second.clear();
-      expect((await read()).orders.map((o) => o.orderId)).toEqual([orphan.orderId]);
-    } finally { h = shared; }
-  });
-
   it('an order whose only line was removed stays reported until cleared, with no line, no value and not active', async () => {
     const svc = h.service();
     const o = await svc.addLine(h.line('Cola'));
@@ -131,5 +109,24 @@ describe('U-D6 interim listOpenOrders', () => {
     expect(await gate()).toEqual({ open: true });
     await svc.clear();
     expect(await gate()).toEqual({ open: false });
+  });
+
+  it('after a restart the orphan stays reported, also beside the next order (it is still open in the journal); no sweep', async () => {
+    h = await harness();   // own database: the orphan can never be cleared. LAST in the file: on Postgres this resets the shared one
+    const orphan = await h.service().addLine(h.line('Espresso'));
+    const started = await events('sale.started');
+    const discontinued = await events('sale.discontinued');
+    const total = await count(h.db, 'journal_event');
+    const second = h.service();                                    // restart: same DB, new in-memory order
+    await second.view();
+    second.current();
+    expect((await read()).orders.map((o) => o.orderId)).toEqual([orphan.orderId]);
+    expect(await events('sale.discontinued')).toBe(discontinued);
+    expect(await count(h.db, 'journal_event')).toBe(total);        // restarting and viewing wrote nothing
+    const fresh = await second.addLine(h.line('Te'));
+    expect(await events('sale.started')).toBe(started + 1);
+    expect((await read()).orders.map((o) => o.orderId)).toEqual([fresh.orderId, orphan.orderId]);   // newest sale.started first
+    await second.clear();
+    expect((await read()).orders.map((o) => o.orderId)).toEqual([orphan.orderId]);
   });
 });

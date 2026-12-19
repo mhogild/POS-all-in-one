@@ -26,6 +26,7 @@ import { bindOperator, harness, type Harness } from '../checkout/checkout-fixtur
 import { aFullCancellation, aPartialRefund, correct, sell } from '../core/correction-fixture';
 import { aSale, closeAll, eventId, ID } from '../core/finalise-fixture';
 import { ensureCredential } from '../support/authority';
+import { asOwnerWithJournalTriggersDisabled } from '../support/journal-tamper';
 
 afterAll(closeAll);
 
@@ -427,9 +428,7 @@ describe('refuse, never flag (D-851, D-874): the register cannot count or close;
     await open(STAFF, 10000n);
     const tx = await direct(400n, [['cash', 400n]]);
     await count(STAFF, 10400n);
-    await h.db.query('ALTER TABLE transaction_payment DISABLE TRIGGER ALL');
-    await h.db.query(`UPDATE transaction_payment SET payment_type = 'MOBILEPAY' WHERE transaction_id = $1`, [tx.transactionId]);
-    await h.db.query('ALTER TABLE transaction_payment ENABLE TRIGGER ALL');
+    await asOwnerWithJournalTriggersDisabled(h.db, 'transaction_payment', (o) => o.query(`UPDATE transaction_payment SET payment_type = 'MOBILEPAY' WHERE transaction_id = $1`, [tx.transactionId]));
     const before = await journalCount();
     for (const call of [() => count(STAFF, 10400n), () => close(STAFF)]) {
       const e = await refused(call());
@@ -439,9 +438,7 @@ describe('refuse, never flag (D-851, D-874): the register cannot count or close;
     }
     expect(await journalCount()).toBe(before);
     expect(await isOpen()).toBe(true);                                                  // the till keeps selling (the gate reads drawer events only)
-    await h.db.query('ALTER TABLE transaction_payment DISABLE TRIGGER ALL');
-    await h.db.query(`UPDATE transaction_payment SET payment_type = 'CASH' WHERE transaction_id = $1`, [tx.transactionId]);
-    await h.db.query('ALTER TABLE transaction_payment ENABLE TRIGGER ALL');
+    await asOwnerWithJournalTriggersDisabled(h.db, 'transaction_payment', (o) => o.query(`UPDATE transaction_payment SET payment_type = 'CASH' WHERE transaction_id = $1`, [tx.transactionId]));
     await count(STAFF, 10400n);
     await close(STAFF);                                                                 // nothing was lost
     expect(await isOpen()).toBe(false);
