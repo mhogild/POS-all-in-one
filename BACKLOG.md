@@ -248,3 +248,12 @@ as the source entries (nothing deleted); this list points at them and adds what 
 ## B-payterm — for item 10 (2026-12-19)
 
 - `src/checkout/payment.ts` (`TenderContext.saleEventId`) and `.planning/checkout/SUMMARY.md` still call `saleEventId` the terminal's idempotency key. The rule is now one reference per attempt (`.planning/payment-terminal/SPIKE.md`, D-1401). Change the comment when item 10 edits that file.
+- **Cash can slip in just before the card attempt is written.** The card request reads "no sale", a cash sale is recorded, then the attempt is written and the card is charged. The customer pays twice; it is reported as `paid-twice`, not prevented. The checkout service's queue prevents it within one service instance only. Suggested rule: write the attempt in a transaction that locks and re-checks the sale, and have every other tender take the same lock. (Review of `c9daaff`, confirmed by running.)
+- **Allow attempt n+1 only after `declined` or `cancelled`.** The prototype blocks only `approved`, so a future manager-approved outcome would let a second charge start.
+
+## B-sku (reviews of `lane/sku`, 2026-12-19; all low; owner: whoever first runs the admin on a multi-connection database)
+
+- **One narrow deadlock is left in the price form.** Each `setVariantSku` locks the categories again and can pick up one created since the form's first lock; with a product being moved at the same moment, Postgres aborts one request (500, nothing saved). Fix: an inner SKU write that assumes the locks are held. By reading, not reproduced.
+- **No test proves the form takes `lockProductForSave`.** Deleting that line in `setPricesWrite` leaves the page tests green; only the service-level test covers the lock.
+- **`setPricesWrite` reads the product before it locks it.** If an axis is added in between, prices and SKUs land on variants that were just archived, and the page still says saved. Prices did this before too. Fix: read again after the lock.
+- The SKU is not searchable anywhere yet. Item 12 (scanner) is its first reader.
