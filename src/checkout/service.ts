@@ -40,7 +40,8 @@
  */
 import { getTillView } from '../catalogue/till-view';
 import type { TillView } from '../catalogue/types';
-import { asEventId, asTransId, type CurrencyCode, type EventId, type EventType, type TransId } from '../contract/types';
+import { asEventId, asTransId, type ConsecutiveNumber, type CurrencyCode, type EventId, type EventType, type TransId } from '../contract/types';
+import { assertTransactionPayload } from '../core/events';
 import { FinaliseError, finaliseSale, type FinaliseDeps, type FinalisationResult } from '../core/finalise';
 import { MoneyError, minorUnitsFromText } from '../core/money';
 import type { Db, DbDriver } from '../db/port';
@@ -50,7 +51,7 @@ import { isDrawerSessionOpen } from '../drawer/service';
 import type { SerialRunner } from '../drawer/types';
 import { append } from '../journal/repository';
 import { attributionFrom, OperatorSessionError, type OperatorContext, type OperatorSessionRegistry } from '../staff/session';
-import { receiptText } from '../receipt/render';
+import { receiptDigest, receiptText } from '../receipt/render';
 import { readRenderedReceipt } from '../receipt/store';
 import { CheckoutError } from './errors';
 import { loadOpenOrders } from './open-orders';
@@ -350,6 +351,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     if (order.lines.length === 0 || order.startedAt === null) {
       throw new CheckoutError('EMPTY_ORDER', DA.empty, `order ${order.orderId} has no lines`);
     }
+    if (!book.isOpen(order)) return reportSold(order);   // sold by a call that was reported as failed: never tendered again
     assertNoTender(order);
     await assertDrawerForCash(order, request);   // AC-Z.31: after every idempotent path above, before the port and before any number
     const result = await tender(order, request);
@@ -411,6 +413,32 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       replayed: finalised.replayed,
     };
     order.sale = sale;
+    return { status: 'finalised', order: state(order) };
+  }
+
+  /**
+   * The sale the journal holds for an order whose finalise was reported as failed. Everything comes from the journal; the
+   * retry's tender is ignored, so there is no change to show (D-403: change is never stored).
+   */
+  async function reportSold(order: HeldOrder): Promise<FinaliseOutcome> {
+    const id = String(order.saleEventId).toLowerCase();
+    const [row] = await deps.db.query<{ nr: ConsecutiveNumber; version: string | null; payload: unknown }>(
+      `SELECT t.nr, t.receipt_renderer_version AS version, e.payload::jsonb AS payload
+         FROM journal_transaction t JOIN journal_event e ON e.event_id = t.event_id
+        WHERE t.id::text = $1 AND t.company_id::text = $2`, [id, ctx.companyId]);
+    if (row === undefined) throw new Error(`order ${order.orderId}: no transaction ${id}`);
+    const payload = assertTransactionPayload(row.payload);
+    const totalInclMinor = minorUnitsFromText(payload.transAmntInMinor, 'payload.transAmntInMinor');
+    const stored = row.version === null ? undefined : await readRenderedReceipt(deps.db, id, row.version);
+    if (stored === undefined) throw new CheckoutError('RECEIPT_MISSING', DA.receiptMissing, `transaction ${id} has no receipt at the issued version`);
+    const rounding = payload.payments.find((p) => p.paymentType === PAYMENT_TYPE.cashRounding.paymentType);
+    order.recorded = true;
+    order.sale = {
+      transactionId: id, eventId: order.saleEventId, transId: order.saleTransId, nr: row.nr, totalInclMinor,
+      cashRoundingMinor: rounding === undefined ? null : BigInt(rounding.amountMinor),
+      changeMinor: null,
+      receiptText: receiptText(stored.bytes), receiptDigest: receiptDigest(stored.bytes), replayed: true,
+    };
     return { status: 'finalised', order: state(order) };
   }
 

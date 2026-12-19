@@ -240,15 +240,37 @@ describe(`U-T3b · a commit that succeeded but was reported as failed [${LEG}]`,
     await inStep(s);
   });
 
-  it('the sale itself: it is not parked or edited; a retry reports the one sale, and next leaves it', async () => {
-    const s = h.raw({ db: lostCommit('sale.finalised') });
+  it('sale.started: the order is started once, and the lines rung on it stay own', async () => {
+    const s = h.raw({ db: lostCommit('sale.started') });
+    await expect(s.addLine(h.line('Te'), h.op)).rejects.toThrow(/reported as failed/);
+    const a = await s.addLine(h.line('Te'), h.op);
+    expect(await count(h.db, `journal_event WHERE event_type = 'sale.started'`)).toBe(1);
+    await s.addLine(h.line('Croissant'), h.op);
+    await s.removeLine(a.lines[0]!.orderLineId, h.op);
+    await s.clear(h.op);
+    await inStep(s);
+  });
+
+  it.each([
+    ['the same card', CARD],
+    ['a declined card', { method: 'card-manual', confirmation: 'declined' }],
+    ['cash, with the drawer closed', { method: 'cash', givenMinor: 100_000n }],
+  ] as const)('the sale itself: not parked or edited; a retry with %s reports it and takes no payment', async (_name, tender) => {
+    const ports = countingPorts();
+    const s = h.raw({ db: lostCommit('sale.finalised'), payments: ports.payments, requireDrawerSession: true });
     const a = await s.addLine(h.line('Te'), h.op);
     await expect(s.finalise(CARD, h.op)).rejects.toThrow(/reported as failed/);
     expect(s.openOrders().count).toBe(0);
     await refusal(s.addLine(h.line('Te'), h.op), 'ORDER_LOCKED');
     await refusal(s.park(h.op), 'ORDER_LOCKED');
-    const retry = await s.finalise(CARD, h.op);
-    expect(retry.order).toMatchObject({ orderId: a.orderId, sale: { replayed: true, totalInclMinor: a.totals.inclMinor } });
+    const retry = await s.finalise(tender, h.op);
+    expect(retry).toMatchObject({ status: 'finalised', order: { orderId: a.orderId, sale: { replayed: true, totalInclMinor: a.totals.inclMinor, changeMinor: null, cashRoundingMinor: null } } });
+    const sale = retry.order.sale!;
+    const [row] = await h.db.query<{ nr: string }>('SELECT nr FROM journal_transaction WHERE id::text = $1', [sale.transactionId]);
+    expect(sale.nr).toBe(row!.nr);
+    expect(sale.receiptText).toBe(await s.receipt(sale.transactionId));
+    expect((await s.finalise(tender, h.op)).order.sale).toEqual(sale);
+    expect(ports.calls).toEqual(['card-manual']);
     expect(await count(h.db, 'journal_transaction')).toBe(1);
     await s.next(h.op);
     await inStep(s);

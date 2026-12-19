@@ -294,7 +294,7 @@ export function createOrderBook(labels: readonly string[], newId: () => string):
     },
     isOpen: (order) => open.includes(order),
     load: (orders, read, isSold) => {
-      const watermarks = new Map(open.map((o) => [o.orderId, o.watermark]));
+      const watermarks = new Map([active, ...open].map((o) => [o.orderId, o.watermark]))   // the active one: its sale.started may be in the journal only;
       const parkedBy = new Map(read.orders.map((o) => [o.orderId, o.parkedBy]));
       open = orders.map((o): HeldOrder => {
         const lines = o.lines.map(toOrderLine);
