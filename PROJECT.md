@@ -178,6 +178,28 @@ selling through a network outage and reconciles with zero double-charges and zer
 
 ---
 
+## Pre-authorised — decided, never asked
+
+Source: the owner's standing delegation on Telegram, 2026-12-01 (msgs 40–41, logged as D-1128):
+*"I am not gonna read all this text. Thus do what you recommend in every step and note it in the briefing to me."*
+Restated 2026-12-19: "Why don't they just do what they recommend or build around it until I bring my insights?"
+
+Therefore:
+
+1. **Every decision with a team recommendation is taken on that recommendation**, including S-1 *design* choices
+   (grant tables, which routes exist, manager-PIN gates, threat-model residuals at the recommended option).
+   Log it in `.planning/DECISIONS.md` with how to undo it, and list it under "decisions you can still veto" in
+   `.planning/BRIEFING.md`. The owner vetoes after the fact; work never waits for the answer.
+2. **When something genuinely needs the owner's knowledge** (market insight, a business preference), build around
+   it: pick the reversible default, put it behind a seam or flag, keep building, and add one line to
+   `.planning/OPEN-ASKS.md` (`- <question> · default taken: <X> · where: <file/flag>`). Never block a unit on it.
+3. **Still hard stops** — prepare them, park them in `.planning/OPEN-ASKS.md`, keep every other unit moving:
+   spending real money or signing up for paid services; contacting real people/customers; real customer data or
+   real production credentials/certificates leaving the machine; publishing anything to the public internet beyond
+   the existing GitHub Pages previews; deleting data or rewriting git history.
+4. Pushing to this repo's branches and `main` (through the merge gate), preview deploys, tool installs in the VM,
+   and approving your own SPEC/PLAN are pre-authorised.
+
 ## Sign-off
 
 | Gate | Owner | Status |
