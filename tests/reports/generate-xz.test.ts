@@ -1,7 +1,7 @@
 /**
  * Item 7, U-D7b: the X and Z writers (AC-Z.32, 35, 39, 41, 46-V1, 47-GA; AC-Z.21/22; D-706, D-748, D-939…D-945). ONE PGlite per file (the
  * checkout harness). Real sales through `sell`, the real drawer service for open/count/close, the real operator sign-in. The last describe tampers
- * with the journal (owner bypass on PGlite) and therefore runs LAST. Nothing here runs on Postgres (PG17-unproven, D-224); the PG race is
+ * with the journal (through the owner handle) and therefore runs LAST. Runs on both legs; the PG race is
  * `it.runIf(ON_PG)` and first ran, and passed, in CI run 50522446137, 2026-12-19.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -212,7 +212,7 @@ describe('the lock (AC-Z.35)', () => {
     expect(second!.payload.fromNrExclusive).toBe(first!.payload.throughNr);
     expect(second!.payload).toMatchObject({ firstNr: null, lastNr: null, totals: [] });
     expect(await count('report.z_generated')).toBe(last + 2);
-    // PGlite is ONE connection: this proves the two calls serialise and number correctly, NOT that lockCompanyCounter blocks (U-D2's PG-only test, never run).
+    // PGlite is ONE connection: this proves the two calls serialise and number correctly, NOT that lockCompanyCounter blocks (that is U-D2's PG-only test).
   });
   it.runIf(ON_PG)('[PG] five concurrent Zs on separate pooled connections come out as five consecutive Zs', async () => {
     const svcs = Array.from({ length: 5 }, () => createReportService({ ...REG, db: h.db, sessions: h.kit.registry, locationId: ID.location, clock: () => T0, openOrders: reader }));

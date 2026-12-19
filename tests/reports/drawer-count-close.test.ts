@@ -5,7 +5,7 @@
  * Operators are signed in by the real `signIn` (synthetic PIN, TEST ONLY) and re-signed before each drawer call: a sign-in on the register
  * ends whoever was signed in there. Held legs (item 6) do not exist in the database, so the open-orders reader is injected where a test
  * needs a leg, and otherwise the real interim `listOpenOrders` runs. The wedged-register cases (D-851, D-874) run LAST: they leave a session open.
- * Nothing here runs on Postgres (PG17-unproven, D-224).
+ * Runs on both legs.
  */
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';

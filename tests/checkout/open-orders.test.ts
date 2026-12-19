@@ -2,7 +2,7 @@
  * U-T2 · the open-orders projection against the REAL CHECK (migration 0014 admits the six types, so no
  * D-645 widening here — unlike the spike). S-T1's fixture as a permanent test, plus the day boundary
  * (AC-28: started 23:58, read at 00:02 — still open, startedAt unchanged) and register isolation.
- * PGlite leg, plus PG when DATABASE_URL is set (PG17-unproven, D-224).
+ * Runs on both legs.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 

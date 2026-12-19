@@ -10,12 +10,9 @@
  *    single connection, so every "concurrent" call is a queue. Those tests pass without telling us
  *    anything about a race; their names say `serialised`.
  *  * **Postgres leg (`it.runIf(ON_PG)`, DATABASE_URL set): the real race proof; first run in CI run 50522446137, 2026-12-19.**
- *    GitHub Actions has been down since 2026-10-09 (D-224) and this machine has no Postgres, so
- *    every `[PG]` test below was WRITTEN and has NEVER BEEN RUN. Do not report them as passed.
  *  * Numbering follows RESEARCH R-1: 1 partition, 2 Z vs finalise, 3 double open, 4 lock-removed negative
  *    control (PG only), 5 = 1-3 as a queue on PGlite. The `nr` predicate is NOT an R-1 criterion;
- *    it is D-654 L-2. It is pure SQL over a VALUES list, so it IS proven on PGlite (PG 18.3);
- *    on PG 17 it is unproven like everything else (D-224).
+ *    it is D-654 L-2. It is pure SQL over a VALUES list, and runs on both legs.
  *  * The 20- and 36-digit `nr` values are seeded inline, not through the counter: the counter's
  *    `next_value` is `bigint` (19 digits at most).
  *
@@ -327,7 +324,7 @@ describe(`S-R1 D-654 L-2 (not an R-1 criterion) · the nr range predicate (${LEG
   const VALUES = ['9', '10', D19_MAX, '1000000000000000000', D20, D36, D36_MAX];
   const SRC = `(VALUES ${VALUES.map((_, i) => `($${i + 2}::text)`).join(',')}) AS v(nr)`;
 
-  it('[PGlite-proven (PG 18.3); PG17-unproven] tuple predicate with COLLATE "C" is numerically correct for 19-, 20- and 36-digit nr; plain text < is wrong (negative control)', async () => {
+  it('[PGlite+PG] tuple predicate with COLLATE "C" is numerically correct for 19-, 20- and 36-digit nr; plain text < is wrong (negative control)', async () => {
     const db = await migratedDb();
     const fromSql = async (where: string, bound: string) =>
       (await db.query<{ nr: string }>(`SELECT nr FROM ${SRC} WHERE ${where} ORDER BY char_length(nr) ASC, nr COLLATE "C" ASC`, [bound, ...VALUES])).map((r) => r.nr);

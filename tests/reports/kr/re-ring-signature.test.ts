@@ -1,6 +1,5 @@
 /**
- * U-T6 · AC-23: the re-ring signature query (SPEC §2) on fixtures A/B/C. PGlite leg, plus PG when
- * DATABASE_URL is set (PG17-unproven, D-224).
+ * U-T6 · AC-23: the re-ring signature query (SPEC §2) on fixtures A/B/C. Runs on both legs.
  *
  * Fixture A (day 1): S1–S3 rung the ITEM-6 way — park/part events and finalised parts, NO
  * sale.discontinued → 0 on R1 and R2. Fixture B (day 2): S1 (qty-3 line re-rung 1+1+1 within 120 s) and S2
@@ -16,7 +15,6 @@ import { append } from '../../../src/journal/repository';
 import { QUERY_VERSION, reRingSignature } from '../../../src/reports/kr/re-ring-signature';
 import { aSale, closeAll, deps, eventId, ID, LEG, migratedDb, STANDARD_RATE } from '../../core/finalise-fixture';
 
-const itP = LEG === 'PGlite' ? it : it.skip;
 const E1 = ID.employee;
 
 let db: Awaited<ReturnType<typeof migratedDb>>;
@@ -46,7 +44,6 @@ const sale = (suffix: string, artId: string, qnt: number, unit: bigint, at: stri
   }));
 
 beforeAll(async () => {
-  if (LEG !== 'PGlite') return;
   db = await migratedDb();
 
   // ── Fixture A, day 2026-06-01: the item-6 way — park + part, finalised part, NO discontinued ──
@@ -87,33 +84,33 @@ beforeAll(async () => {
 afterAll(closeAll);
 
 describe(`U-T6 · AC-23 re-ring signature [${LEG}]`, () => {
-  itP('QUERY_VERSION is exported and the query is read-only', async () => {
+  it('QUERY_VERSION is exported and the query is read-only', async () => {
     expect(QUERY_VERSION).toBe('1');
     const before = await db.query('SELECT count(*)::text AS c FROM journal_event');
     await reRingSignature(db, { companyId: ID.company, fromDay: '2026-06-01', toDay: '2026-06-04' });
     expect(await db.query('SELECT count(*)::text AS c FROM journal_event')).toEqual(before);
   });
 
-  itP('fixture A (item-6 way, no discontinued): 0 on R1 and R2, ratios null', async () => {
+  it('fixture A (item-6 way, no discontinued): 0 on R1 and R2, ratios null', async () => {
     const rows = await reRingSignature(db, { companyId: ID.company, fromDay: '2026-06-01', toDay: '2026-06-01' });
     expect(rows).toEqual([]);   // no discontinued events at all → no bucket
   });
 
-  itP('fixture B: S1 (1+1+1 re-ring) and S2 (smaller re-ring) within 120 s → R1 2 of 2', async () => {
+  it('fixture B: S1 (1+1+1 re-ring) and S2 (smaller re-ring) within 120 s → R1 2 of 2', async () => {
     const rows = await reRingSignature(db, { companyId: ID.company, fromDay: '2026-06-02', toDay: '2026-06-02' });
     expect(rows).toEqual([{
       cashRegisterId: ID.register, day: '2026-06-02', discontinued: 2, r1: 2, r2: 0, r1Ratio: 1, r2Ratio: 0,   // R2 needs EQUAL units; the re-rings are contained, not equal
     }]);
   });
 
-  itP('S3: re-ring after 5 min with an unrelated sale between → R1 0, R2 1', async () => {
+  it('S3: re-ring after 5 min with an unrelated sale between → R1 0, R2 1', async () => {
     const rows = await reRingSignature(db, { companyId: ID.company, fromDay: '2026-06-03', toDay: '2026-06-03' });
     expect(rows).toEqual([{
       cashRegisterId: ID.register, day: '2026-06-03', discontinued: 1, r1: 0, r2: 1, r1Ratio: 0, r2Ratio: 1,
     }]);
   });
 
-  itP('fixture C: clear + unrelated sale, no re-ring → 0 on both', async () => {
+  it('fixture C: clear + unrelated sale, no re-ring → 0 on both', async () => {
     const rows = await reRingSignature(db, { companyId: ID.company, fromDay: '2026-06-04', toDay: '2026-06-04' });
     expect(rows).toEqual([{
       cashRegisterId: ID.register, day: '2026-06-04', discontinued: 1, r1: 0, r2: 0, r1Ratio: 0, r2Ratio: 0,

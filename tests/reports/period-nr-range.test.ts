@@ -1,10 +1,10 @@
 /**
  * U-D3b — the `nr-range` scope of `queryPeriodFigures` and the Z's extra sections (item 7; SPEC AC-Z.34…Z.40, AC-Z.53;
- * D-861…D-866). TEST-ONLY fixture values (øre). PGlite (PG 18.3) only; PG17-UNPROVEN (D-224).
+ * D-861…D-866). TEST-ONLY fixture values (øre). Runs on both legs.
  *
  * Fixture-mechanics note (as U-D5a's D-834): a 20-digit `nr` and a planted line/header mismatch cannot be produced by the
- * shipped writers (the counter is `bigint`; `finaliseSale` checks the sums), so they are written by
- * `ALTER TABLE … DISABLE TRIGGER ALL`, an UPDATE, `ENABLE TRIGGER ALL` on the test's own PGlite. Test-only.
+ * shipped writers (the counter is `bigint`; `finaliseSale` checks the sums), so they are written
+ * as the owner through `asOwnerWithJournalTriggersDisabled`. Test-only.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 

@@ -4,7 +4,7 @@
  * cash 300 outside; S2 float 50000 with a card sale of 2000, left OPEN. Period 2 (after a stand-in Z): P-9 empty period, then the AC-Z.33
  * falsifier (a 50,00 leg held at a close, its order finalised between sessions for 80,00 of cash: 3000, not 8000), a leg held at TWO closes
  * (subtracted once), a leg whose sale is training (not subtracted, D-875), another register excluded, an unknown tender, inverted bounds.
- * Order matters: the destructive cases run last. Nothing here runs on Postgres (PG17-unproven, D-224).
+ * Order matters: the destructive cases run last. Runs on both legs.
  */
 import { randomUUID } from 'node:crypto';
 
