@@ -9071,3 +9071,9 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Still unproven on Postgres 17:** replay of day-end events into a second store, the lease export scenario, and the already skipped offline/sync files.
 **Local Postgres:** `cd ~/.cache/pos-pg17 && node_modules/@embedded-postgres/linux-x64/native/bin/pg_ctl -D data -o "-p 54329 -c listen_addresses=127.0.0.1 -c unix_socket_directories=$PWD" -l server.log -w start`. Loopback only, CI's throwaway passwords, test data only. CI stays the gate.
 **Reversal cost:** cheap. **Confidence:** high.
+
+## D-1402 · P0 item 2 closes: Postgres 17 and the till's browser suite are both green
+**Date:** 2026-12-19 · **Phase:** driver · **Would once have been:** a human gate
+**Decided:** `integrate/ci-green-pg17` @ `879dc97` was fast-forwarded to `main` after CI passed on both legs for that head (run 50527737010) and an independent review passed it. The till's Playwright suite then ran locally on the same till code: 33 of 33 in headless Chromium, with `~/.cache/pos-chromium-libs/env.sh` loaded. This is the `main` run D-1291 asked for, so the PG17-unproven labels on rows merged before it are superseded for everything the Postgres leg runs.
+**Still unproven on Postgres 17:** the two-store tests D-1292 lists (`B-pg-two-stores`) and other files that skip themselves there. The browser suite is not in CI and has not been run headed.
+**Reversal cost:** cheap. **Confidence:** high.

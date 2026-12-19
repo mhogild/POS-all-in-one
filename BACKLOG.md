@@ -238,3 +238,9 @@ as the source entries (nothing deleted); this list points at them and adds what 
 
 ## B-pg-two-stores (D-1292, 2026-12-19; owner: next test-infrastructure unit)
 - On the Postgres leg give `storeLike`/`migratedDb` callers that need several coexisting stores a database each (`ADMIN_DATABASE_URL` can create them), then remove the `skipIf(ON_PG)` in `tests/offline/{chain-offline,lease-export,replay-interleaved,single-register-offline,void-closure}`, `tests/sync/verify-batch*`, `tests/reports/replay-day-end` and `tests/reports/spike-r2-replay`. Until then replay into a second store is PG17-unproven for them.
+
+## B-ci-green-review — low findings from the review of `879dc97` (2026-12-19)
+
+- **The catalogue import-boundary exemption checks how `append` is called, not which event is written.** A hard-coded `sale.*` event added to one of the four exempted `src/staff` files would pass the guard. Require a literal `staff.*` or `authority.approved` type (`session.ts` passes `e.type` and needs a named exception), or widen the stated limit (`tests/catalogue/import-boundary.test.ts`, D-1289).
+- Stale headers saying Postgres never ran: `tests/reports/verify-z.test.ts`, `tests/reports/period-payload.test.ts`, `tests/journal/nr-range.test.ts`. `ci.yml`'s comment on the hidden Postgres verdict overstates the history.
+- **`B-orphan-z` needs scheduling in item 6:** after an operator switch and a refused clear, neither operator can clear the order, so it must be sold before a Z can run.

@@ -8,14 +8,14 @@ Existing roadmap items are reused, not duplicated. Human-gated items are marked.
 | # | Action | Covers | Owner | Human needed? |
 |---|---|---|---|---|
 | 1 | Answer the 6 open asks (S-1/S-2 security, U-A4b, decision letters) via supervisor channel | A5 | human | **YES — S-1/S-2** |
-| 2 | Run till Playwright e2e + PG17 leg (billing permitting); record verdict — **unit leg DONE: 77/77 vitest pass, typecheck green (214bec0); e2e + PG17 still open** | S5 | verifier | no |
+| 2 | Run till Playwright e2e + PG17 leg (billing permitting); record verdict — **unit leg DONE: 77/77 vitest pass, typecheck green (214bec0); ** **DONE 2026-12-19 @ 879dc97: CI green on PGlite and Postgres 17 (run 50527737010); till Playwright suite 33/33, headless Chromium, run locally (D-1402)** | S5 | verifier | no |
 | 3 | Finish item 16 SAF-T writer (basics/periods/vatCodeDetails/addresses) + dev OCES3 signing path — **DONE 2026-12-19: lane saft2 units 1–5 (basics/address/periods-vat/employees/harness) merged rows 83–87, lane exit D-1286, lane records integrated to main @ f11fab3; residual gaps are exactly the human/advisor set (SOFTWARE_COMPANY_NAME, PAYMENT_PREDEFINED, FISCAL_YEAR/PERIODS when unseeded); real OCES3 path stays S-2 human** | S3 | coder lanes (rows 85–87 pattern) | no (dev-cert path done; real cert = S-2) |
 
 ## P1 — make the differentiator real (next)
 
 | # | Action | Covers | Notes |
 |---|---|---|---|
-| 4 | Payment provider spike (Stripe Terminal vs Nets/Verifone vs MobilePay), end-to-end, behind payment port | S2, C2 | own risk-retiring milestone per C2 |
+| 4 | Payment provider spike (Stripe Terminal vs Nets/Verifone vs MobilePay), end-to-end, behind payment port | S2, C2 | own risk-retiring milestone per C2 — **PARTLY DONE 2026-12-19: providers compared (Stripe Terminal first, Vibrant runner-up, D-1400) and the till-side crash and double-charge rules proven on our own simulator (`.planning/payment-terminal/SPIKE.md`). NOT end-to-end: no real provider called; that half needs a sandbox account from the owner (OPEN-ASKS)** |
 | 5 | Catalogue variants (size×colour SKU) — unblocks retail ambition | S4, A3 | D-89 requirement |
 | 6 | Till UX gaps: park/resume = item 6 (in flight), reprint receipt, 86-item, refund/void UI | S1 | items 6/8 own parts |
 | 7 | Real till build on Pages — **DONE 214bec0: /preview/till/ (fake-data mode, interactive), proto kept at /preview/app/** | S6 | docs/preview/till/ |

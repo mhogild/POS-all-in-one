@@ -126,7 +126,7 @@ O-4 units 1–2 merged — Postgres app role refused journal DML by privilege, b
 - [ ] **Staff nits:** M-1 employee-creation gate (D-737, standing); L-1/L-2 (D-740); BACKLOG I-1 (admin sessions not ended on deactivation/role change); ~~remove the D-516 F-1 fallback in `src/checkout/service.ts`~~ **done at row 74 (D-1120)**; D-915 (no display name on the receipt) if an advisor or owner asks.
 - [ ] **Item 6:** tabs and split tenders; the open order is in memory today (D-411), so persistence across restart.
 - [ ] **Item 7:** cash count and variance from the journal's tender totals (cash given/change are not persisted, D-403).
-- [ ] **Item 10:** the terminal `PaymentPort` must be idempotent on `saleEventId` (D-434 (C)).
+- [ ] **Item 10:** the terminal `PaymentPort` follows the attempt rules in `.planning/payment-terminal/SPIKE.md` (amends D-434 (C)). The till-side rules are proven on our own simulator (2026-12-19). The real-provider spike is still open and needs a sandbox account (OPEN-ASKS).
 - [ ] **Item 16:** `basics` rows for `CASH`, `CARD_MANUAL`, `CASH_ROUNDING` and `lineType` `article` (D-413).
 - [ ] **Driver/CI:** add `apps/till/web` vitest to CI; investigate PGlite test-memory growth (D-435).
 
