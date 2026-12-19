@@ -1,0 +1,33 @@
+# PLAN — fixes from market-critic REVIEW.md (2026-12-19)
+
+Ordered by "shortest path to sellable". Findings cross-referenced to REVIEW.md.
+Existing roadmap items are reused, not duplicated. Human-gated items are marked.
+
+## P0 — unblock (this week)
+
+| # | Action | Covers | Owner | Human needed? |
+|---|---|---|---|---|
+| 1 | Answer the 6 open asks (S-1/S-2 security, U-A4b, decision letters) via supervisor channel | A5 | human | **YES — S-1/S-2** |
+| 2 | Run till Playwright e2e + PG17 leg (billing permitting); record verdict | S5 | verifier | no |
+| 3 | Finish item 16 SAF-T writer (basics/periods/vatCodeDetails/addresses) + dev OCES3 signing path | S3 | coder lanes (rows 85–87 pattern) | no |
+
+## P1 — make the differentiator real (next)
+
+| # | Action | Covers | Notes |
+|---|---|---|---|
+| 4 | Payment provider spike (Stripe Terminal vs Nets/Verifone vs MobilePay), end-to-end, behind payment port | S2, C2 | own risk-retiring milestone per C2 |
+| 5 | Catalogue variants (size×colour SKU) — unblocks retail ambition | S4, A3 | D-89 requirement |
+| 6 | Till UX gaps: park/resume = item 6 (in flight), reprint receipt, 86-item, refund/void UI | S1 | items 6/8 own parts |
+| 7 | Replace proto preview with the real till build on Pages; keep proto link | S6 | docs/preview/app/ |
+
+## P2 — prove value with the market (the actual kill-risk)
+
+| # | Action | Covers | Human needed? |
+|---|---|---|---|
+| 8 | KR instrument: queue-speed + accuracy measurement on the till (O1), shipped in-product or as e2e timing | A6, S7 | no |
+| 9 | 5 café + 3 retail owner interviews (screener/script/consent prepared by team) | A1, A3, O3 | **YES — S-3 contact** |
+| 10 | Pricing model: 2–3 price points benchmarked vs Zettle/SumUp/Sitoo; pick one | A2 | team drafts, human decides |
+
+## Out of scope here (already roadmap-owned)
+
+Item 6 open tabs/split bills, item 7 day-end/Z, item 8 kitchen routing, offline-first (C3 later milestone) — tracked on ROADMAP.md, not duplicated.
