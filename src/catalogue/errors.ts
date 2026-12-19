@@ -16,7 +16,8 @@ export type CatalogueErrorCode =
   | 'NOT_FOUND' | 'INVALID_NAME' | 'INVALID_PRICE' | 'INVALID_VAT_CLASS' | 'AXIS_LIMIT'
   | 'AXIS_VALUES_REQUIRED' | 'INVALID_RULE' | 'RULE_EXCEEDS_OPTIONS' | 'ARCHIVE_BREAKS_MIN'
   | 'REORDER_MISMATCH' | 'PARENT_ARCHIVED' | 'ALREADY_ATTACHED' | 'VARIANT_SUPERSEDED'    // D-167
-  | 'DEFAULT_NOT_ALLOWED' | 'REMOVAL_PRICED';                                             // RECONCILE-PROTO §6.2
+  | 'DEFAULT_NOT_ALLOWED' | 'REMOVAL_PRICED'                                              // RECONCILE-PROTO §6.2
+  | 'INVALID_SKU' | 'SKU_TAKEN';                                                          // D-1410
 
 export class CatalogueError extends Error {
   readonly code: CatalogueErrorCode;

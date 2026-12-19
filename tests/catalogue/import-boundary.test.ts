@@ -1084,7 +1084,7 @@ describe('the barrel (src/catalogue/index.ts)', () => {
   it('re-exports none of the @internal helpers of categories.ts (DC-9), and uses no export *', async () => {
     const categories = await readFile(join(REPO_ROOT, 'src/catalogue/categories.ts'), 'utf8');
     const internal = [...categories.matchAll(/@internal[^\n]*\n(?:\s*\*[^\n]*\n)*?\s*export\s+(?:async\s+)?function\s+(\w+)/g)].map((m) => m[1]!);
-    expect(internal.sort()).toEqual(['assertSameSet', 'isUuid', 'lockCategory', 'notFound', 'reorderMismatch', 'requireCompany', 'single']);
+    expect(internal.sort()).toEqual(['assertSameSet', 'isUuid', 'lockCategory', 'lockCategorySet', 'notFound', 'reorderMismatch', 'requireCompany', 'single']);
 
     const barrel = await import('../../src/catalogue/index');
     for (const name of internal) expect(Object.keys(barrel), name).not.toContain(name);

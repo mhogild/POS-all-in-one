@@ -155,7 +155,7 @@ describe('KR1.3 tasks through the real admin (DISCOVERY §8)', () => {
     const final = await postOk(port, '/akse/opret', { productId: tshirt, name: 'Farve', value: ['Sort', 'Hvid', '', '', '', ''] });
 
     const page = await getOk(port, final);
-    expect(page).toContain('Priser pr. variant');
+    expect(page).toContain('Pris og SKU pr. variant');
     const rows = [...page.matchAll(/<td class="muted mono">(V[0-9a-f]{32})<\/td>/g)].map((m) => m[1]);
     expect(rows).toHaveLength(6);
     expect(new Set(rows).size).toBe(6);

@@ -9056,3 +9056,12 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Still unproven on Postgres 17:** replay of day-end events into a second store, the lease export scenario, and the already skipped offline/sync files.
 **Local Postgres:** `cd ~/.cache/pos-pg17 && node_modules/@embedded-postgres/linux-x64/native/bin/pg_ctl -D data -o "-p 54329 -c listen_addresses=127.0.0.1 -c unix_socket_directories=$PWD" -l server.log -w start`. Loopback only, CI's throwaway passwords, test data only. CI stays the gate.
 **Reversal cost:** cheap. **Confidence:** high.
+
+## D-1410 · Retail variants were already built; the missing piece was the shop's own SKU per variant
+**Date:** 2026-12-19 · **Phase:** build (market-critic P1 item 5, D-89) · **Would once have been:** a human gate (scope)
+**Decided:** REVIEW S4 ("no variant support") is wrong: item 3 shipped up to three axes per product, one priced variant per combination, the owner's pages for it and the till's picker (`tests/catalogue/admin/tasks.test.ts` T4 builds S/M/L × sort/hvid). What D-89 asked for and the item-3 SPEC left out (D-150) is an owner-entered SKU. Migration `0016` adds `catalogue_variant.sku`; the owner types it next to the price, and one save covers both.
+**Rules:** optional; stored in upper case; letters, digits and `. _ / -`, at most 40; unique in the company. An active holder refuses a duplicate; an archived holder loses the code to the new one, because adding an axis archives the old variants and the owner cannot edit those. The SAF-T `artID` stays the system-assigned `art_id`, and the SKU is never journalled or printed.
+**Not built:** finding a variant by SKU or barcode at the till. The scanner is item 12; until then the SKU is visible only in the admin. Stock counts are also out.
+**Contract:** unchanged. It covers the event core, and `0005`/`0007`'s catalogue columns are not in it either.
+**Alternative not taken:** letting the owner edit `art_id`. Sold lines point at it, so it must never change.
+**Reversal cost:** cheap while nothing reads the column. **Confidence:** high on the model, low on whether shop owners want this before a scanner (no interviews yet, OPEN-ASKS).

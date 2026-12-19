@@ -155,6 +155,7 @@ table.list th, table.list td { text-align: left; padding: 0.55rem 0.5rem; border
 table.list thead th { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
 table.list td.num, table.list th.num { text-align: right; }
 table.prices .price-input { max-width: 9rem; text-align: right; }
+table.prices .sku-input { min-width: 9rem; max-width: 14rem; text-transform: uppercase; }
 tr.is-unavailable th, tr.is-unavailable td { color: var(--muted); }
 .badge { display: inline-block; font-size: 0.8rem; font-weight: 700; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); }
 .badge-default { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }

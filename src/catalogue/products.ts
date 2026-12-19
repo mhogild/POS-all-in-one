@@ -49,6 +49,9 @@
  *                                            or VAT; reorderAxisValues locks the axis's values)
  *    5. one variant row alone               (setVariantPrice, setVariantVatOverride: no other lock)
  *
+ * `setVariantSku` takes 1, 3 and 4, and may then lock ONE archived variant of another product, whose
+ * SKU it takes over. Step 1 keeps two SKU writes from doing that to each other.
+ *
  * The company row is never locked. A function that only knows a child id reads the parent id
  * unlocked, locks parent then child, and re-checks the parent: on a mismatch (a concurrent move) the
  * whole transaction is retried ONCE, and a second mismatch is refused as a developer error.
@@ -64,18 +67,22 @@ import {
   assertSameSet,
   isUuid,
   lockCategory,
+  lockCategorySet,
   notFound,
   single,
 } from './categories';
 import { CatalogueError } from './errors';
 import { normaliseName } from './names';
 import { SHORT_LABEL_MAX } from './presentation';
+import { normaliseSku } from './sku';
 import type { PriceHistoryRow, VatClassCode } from './types';
 import { DEFAULT_VAT_CODE, isVatClassCode } from './vat';
 
 export interface VariantRow {
   id: string;
   artId: string;
+  /** The shop's own code, upper case; `null` when none was given. Not the SAF-T artID. */
+  sku: string | null;
   axisValueIds: string[];
   vatCodeOverride: VatClassCode | null;
   priceInclMinor: MinorUnits;
@@ -191,6 +198,7 @@ interface VariantDbRow {
   id: string;
   product_id: string;
   art_id: string;
+  sku: string | null;
   axis_value_1_id: string | null;
   axis_value_2_id: string | null;
   axis_value_3_id: string | null;
@@ -202,7 +210,7 @@ interface VariantDbRow {
 const PRODUCT_COLUMNS = 'id, category_id, name, vat_code, sort_order, archived_at, short_label, available';
 const VALUE_COLUMNS = 'id, axis_id, name, sort_order, archived_at, short_label, is_default';
 const VARIANT_COLUMNS =
-  'id, product_id, art_id, axis_value_1_id, axis_value_2_id, axis_value_3_id, vat_code, sort_order, archived_at';
+  'id, product_id, art_id, sku, axis_value_1_id, axis_value_2_id, axis_value_3_id, vat_code, sort_order, archived_at';
 
 async function lockProduct(tx: Db, companyId: string, productId: string): Promise<ProductDbRow> {
   if (!isUuid(companyId) || !isUuid(productId)) throw notFound('product', productId);
@@ -790,6 +798,7 @@ async function loadDetails(db: Db, companyId: string, products: readonly Product
       .map((v) => ({
         id: v.id,
         artId: v.art_id,
+        sku: v.sku,
         axisValueIds: valueIdsOf(v),
         vatCodeOverride: v.vat_code,
         priceInclMinor: prices.get(v.id) ?? missingPrice(v.id),
@@ -1076,6 +1085,39 @@ export async function setVariantVatOverride(
   await db.transaction(async (tx) => {
     const variant = await lockVariant(tx, companyId, variantId);
     await tx.query('UPDATE catalogue_variant SET vat_code = $3 WHERE company_id = $1 AND id = $2', [companyId, variant.id, code]);
+  });
+}
+
+/**
+ * Sets (or, with `null` or an empty text, clears) the variant's SKU. Unique in the company:
+ * `SKU_TAKEN` when another ACTIVE variant has it. An ARCHIVED variant loses it to this one, because
+ * the owner cannot edit an archived variant, and adding an axis archives every variant that had one.
+ * If that variant is restored later it comes back without an SKU.
+ */
+export async function setVariantSku(db: Db, companyId: string, variantId: string, sku: string | null): Promise<void> {
+  const clean = sku === null ? null : normaliseSku(sku);
+  await db.transaction(async (tx) => {
+    if (!isUuid(companyId) || !isUuid(variantId)) throw notFound('variant', variantId);
+    await lockCategorySet(tx, companyId);
+    const { variant } = await lockVariantViaProduct(tx, companyId, variantId);
+    if (variant.sku === clean) return;
+    if (clean !== null) {
+      const [holder] = await tx.query<{ id: string; archived_at: Date | null; product_name: string }>(
+        `SELECT v.id, v.archived_at, p.name AS product_name
+           FROM catalogue_variant v
+           JOIN catalogue_product p ON p.company_id = v.company_id AND p.id = v.product_id
+          WHERE v.company_id = $1 AND v.sku = $2 AND v.id <> $3
+            FOR UPDATE OF v`,
+        [companyId, clean, variant.id],
+      );
+      if (holder !== undefined && holder.archived_at === null) {
+        throw new CatalogueError('SKU_TAKEN', `SKU ${clean} bruges allerede på ${holder.product_name}.`, `sku held by variant ${holder.id}`);
+      }
+      if (holder !== undefined) {
+        await tx.query('UPDATE catalogue_variant SET sku = NULL WHERE company_id = $1 AND id = $2', [companyId, holder.id]);
+      }
+    }
+    await tx.query('UPDATE catalogue_variant SET sku = $3 WHERE company_id = $1 AND id = $2', [companyId, variant.id, clean]);
   });
 }
 

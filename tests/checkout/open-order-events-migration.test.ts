@@ -29,11 +29,11 @@ describe(`U-T1 · migration 0014 admits the six open-order types [${LEG}]`, () =
   });
   afterAll(closeAll);
 
-  it('the migration file exists by its suffix and 0014 is applied; schema_migrations has 15 rows (0015 is the D-1203 open-orders index)', async () => {
+  it('the migration file exists by its suffix and 0014 is applied; schema_migrations has 16 rows (0015 is the D-1203 open-orders index, 0016 the variant SKU)', async () => {
     const files = readdirSync(MIGRATIONS_DIR).filter((n) => n.endsWith('_open_order_event_types.sql'));
     expect(files).toEqual(['0014_open_order_event_types.sql']);
     const rows = await db.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations');
-    expect(rows[0]?.n).toBe(15n);
+    expect(rows[0]?.n).toBe(16n);
   });
 
   it('EVENT_TYPES is 23, contains the six, and agrees with OPEN_ORDER_EVENT_TYPE; none is transaction-bearing', () => {
