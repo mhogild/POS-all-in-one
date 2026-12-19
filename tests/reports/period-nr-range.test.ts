@@ -1,10 +1,10 @@
 /**
  * U-D3b — the `nr-range` scope of `queryPeriodFigures` and the Z's extra sections (item 7; SPEC AC-Z.34…Z.40, AC-Z.53;
- * D-861…D-866). TEST-ONLY fixture values (øre). PGlite (PG 18.3) only; PG17-UNPROVEN (D-224).
+ * D-861…D-866). TEST-ONLY fixture values (øre). Runs on both legs.
  *
  * Fixture-mechanics note (as U-D5a's D-834): a 20-digit `nr` and a planted line/header mismatch cannot be produced by the
- * shipped writers (the counter is `bigint`; `finaliseSale` checks the sums), so they are written by
- * `ALTER TABLE … DISABLE TRIGGER ALL`, an UPDATE, `ENABLE TRIGGER ALL` on the test's own PGlite. Test-only.
+ * shipped writers (the counter is `bigint`; `finaliseSale` checks the sums), so they are written
+ * as the owner through `asOwnerWithJournalTriggersDisabled`. Test-only.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -18,6 +18,7 @@ import {
   KNOWN_PAYMENT_TYPES, nrRangePredicate, quantityMicroToText, queryPeriodFigures, type PeriodFigures, type PeriodScope,
 } from '../../src/reports/period-query';
 import { aPartialRefund, aSale, aTwoLineSale, closeAll, correct, eventId, ID, migratedDb, sell } from '../core/correction-fixture';
+import { asOwnerWithJournalTriggersDisabled } from '../support/journal-tamper';
 
 afterEach(closeAll);
 
@@ -181,9 +182,7 @@ describe('nr-range ordering — numeric, never text', () => {
     const db = await migratedDb();
     for (const s of ['d1', 'd2', 'd3']) await sell(db, cashSale(s));
     const big = `1${'0'.repeat(19)}`; // 20 digits
-    await db.query('ALTER TABLE journal_transaction DISABLE TRIGGER ALL');
-    await db.query("UPDATE journal_transaction SET nr = $1 WHERE nr = '3'", [big]);
-    await db.query('ALTER TABLE journal_transaction ENABLE TRIGGER ALL');
+    await asOwnerWithJournalTriggersDisabled(db, 'journal_transaction', (o) => o.query("UPDATE journal_transaction SET nr = $1 WHERE nr = '3'", [big]));
     expect((await figures(db, range(null, '9'.repeat(19)))).totals.get('DKK')!.sales.count).toBe(2);
     expect((await figures(db, range(null, big))).totals.get('DKK')!.sales.count).toBe(3);
     expect((await figures(db, range('9'.repeat(19), big))).totals.get('DKK')!.sales.count).toBe(1);
@@ -225,9 +224,7 @@ describe('VAT reconciliation and unknown payment types', () => {
     const db = await migratedDb();
     await sell(db, cashSale('f1'));
     await sell(db, cashSale('f2'));
-    await db.query('ALTER TABLE transaction_line DISABLE TRIGGER ALL');
-    await db.query("UPDATE transaction_line SET line_amnt_ex_minor = line_amnt_ex_minor + 3, line_amnt_in_minor = line_amnt_in_minor + 5 WHERE line_id = 'L1' AND transaction_id = (SELECT id FROM journal_transaction WHERE nr = '1')");
-    await db.query('ALTER TABLE transaction_line ENABLE TRIGGER ALL');
+    await asOwnerWithJournalTriggersDisabled(db, 'transaction_line', (o) => o.query("UPDATE transaction_line SET line_amnt_ex_minor = line_amnt_ex_minor + 3, line_amnt_in_minor = line_amnt_in_minor + 5 WHERE line_id = 'L1' AND transaction_id = (SELECT id FROM journal_transaction WHERE nr = '1')"));
     const f = await figures(db, range(null, '2'));
     expect(f.vatReconciliation.get('DKK')).toEqual({ currency: 'DKK', diffExcl: 3n, diffIncl: 5n });
     // the header totals are untouched
@@ -238,9 +235,7 @@ describe('VAT reconciliation and unknown payment types', () => {
     const db = await migratedDb();
     await sell(db, cashSale('91'));
     await sell(db, cashSale('92'));
-    await db.query('ALTER TABLE transaction_payment DISABLE TRIGGER ALL');
-    await db.query("UPDATE transaction_payment SET payment_type = '201' WHERE transaction_id = (SELECT id FROM journal_transaction WHERE nr = '2')");
-    await db.query('ALTER TABLE transaction_payment ENABLE TRIGGER ALL');
+    await asOwnerWithJournalTriggersDisabled(db, 'transaction_payment', (o) => o.query("UPDATE transaction_payment SET payment_type = '201' WHERE transaction_id = (SELECT id FROM journal_transaction WHERE nr = '2')"));
     const err = await figures(db, range(null, '2')).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ZReportError);
     expect(err).toMatchObject({ code: 'unknown-payment-type' });

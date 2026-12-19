@@ -145,7 +145,7 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 | `checkout` | item 4 — order entry & checkout | **closed for build (checkpoint 2026-10-31)** — every PLAN unit on `main`: U-K1 pricing, U-K2 payment port (cash 50-øre round-down, manual card — no card data), U-K3a/U-K3b order session, §7.15 pre-finalisation events and in-process finalise/next/receipt, U-K4a/U-K4b Danish till web UI (`apps/till/web`, own package; **its tests are not in CI**), U-K5a dev signer + in-memory dev boot (the `TEST-FIXTURE` employee is gone since U-A7b — D-867 removes D-438's fixture), U-K5b local till HTTP server (**127.0.0.1 only, 9 routes, no `recordCorrection`/`verifyEmployeePin` route**; human S-1 yes D-229/D-421; **since U-A7b + U-A7c (row 57) 13 routes: the 9 checkout routes plus `GET /api/session` and sign-out need a bearer from a PIN sign-in; `GET /api/staff/tiles` (public by design, G-5) and `POST /api/session/sign-in` are unauthenticated**; widening it is a new S-1), U-K6 `artGroupID`+`ppu` on `transaction_line`, payload v2 (`0011`, CONTRACT §7.16). ACs 11 met / 2 with notes / 0 unmet — **all PG17-unproven (D-224); U-K5b real-browser smoke **superseded — full Playwright suite ran green 24/24 on 2026-11-30 headless Chromium 153 (local-only, row 67, D-1063; the D-440 caveat is closed)**; KR1.1/KR1.2 unmeasured, UQ-1/UQ-2 and any barista round are the human's (S-3)**. `finaliseSale` now requires `employeeId` (S-U2); since U-A7a (row 44, a staff unit editing `src/checkout/service.ts`, D-510 precedent) every journalling `CheckoutService` method takes an `OperatorContext` and attributes from it — since row 57 the operator signs in at the till (PIN pad, bearer session), no dev adapter. Record: `.planning/checkout/SUMMARY.md`; follow-ups: `BACKLOG.md` → B-4. Item 10 must make its terminal port idempotent on `saleEventId` (D-434 C) |
 | `staff` | item 5 — staff & authority | **closed for build (checkpoint 2026-11-01)** — every READY unit on `main` (RUN rows 18–57: employee master data `0009`, PIN hashing, `employee_credential` `0010`, `verifyEmployeePin` + locks, per-register throttle, operator sessions, sale attribution, authority grant + core gate U-A4a, `staff.manage` U-A5b, admin sign-in U-A6, till PIN sign-in U-A7a/b/c: 13 routes, tiles + sign-in unauthenticated, the rest bearer). SPEC ACs 12 met / 2 with notes / 0 unmet. Record: `.planning/staff-authority/SUMMARY.md`, `OUTCOME.md`. **Tripwires that stand:** **D-107** — narrowed, not lifted (row 76): the ONE reviewed route `POST /api/corrections` may expose `recordCorrection`; any void/discount/other correction route is still a merge-queue tripwire (pinned by boundary + route-table tests); **D-499 (a)–(g)** — `verifyEmployeePin` only through a reviewed route unit meeting PLAN-AUTH-UNITS §5 (h retired, row 35); **D-737** — no route may expose employee creation until it needs a grant; n1-guard exceptions are `apps/till/server/{auth,dev-staff}.ts` (D-867) and the D-796 admin ones — widening is S-1. **Open:** S-2 pepper/key custody, S-3 real staff data, AUTH-DESIGN §9 S-5 questions; **all PG17-unproven (D-224); the till's Playwright e2e **superseded — suite ran green 24/24 on 2026-11-30 headless Chromium 153 (local-only, row 67, D-1063)**; earlier browser proof = two VERIFIED-WITH-NOTES smokes (cash tender, headed Chrome, a11y, 60 s idle unproven); no KR instrument shipped. Parked: ~~U-A7d NOT READY (needs U-A4b — unplanned, D-509 — a new S-1, a refund/void SPEC)~~ **U-A4b on `main` (row 76) — U-A7d unblocked**, L-1/L-2 (D-740), BACKLOG I-1, D-915 (no display name on the receipt). |
 
-- Contract **v1.32.0** (item 7 U-D8b, merge-queue row 69, 2026-12-01; moved from 1.31.0 set at row 63), migrations through `0012`. Lanes' merges each go through review + CI (local PGlite + PG17-unproven under R-4a) on an
+- Contract **v1.32.0** (item 7 U-D8b, merge-queue row 69, 2026-12-01; moved from 1.31.0 set at row 63), migrations through `0012`. Lanes' merges each go through review + CI on both legs (R-4; R-4a's local gate only in an outage) on an
   `integrate/*` branch; `main` only fast-forwards.
 - `docs/security/THREAT-MODEL.md` + `INVENTORY.md` exist since 2026-10-31 (v0), plus `docs/security/ROUTE-CONFIRMATIONS.md` (D-774: the 15 planned item-6/7 routes against asks 6-A/7-A, conditional on the human's unanswered answers, Telegram ids 26/25; reviewed 2026-10-31 (post-merge)); open: TM-F1/TM-F2 server-side certificate trust (answer in U-O1b's design, before any server deployment), on-device key/pepper custody (S-2), key-compromise procedure (before GA).
 - **Committed rule: lane sessions need human clicks for every `git push`** (D-210). On *this machine* the human
@@ -159,10 +159,12 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 
 - ~~**`tests/export` had 8 failing files on `main` since row 42 (U-A4a)**~~ — **resolved 2026-11-01 at row 53** (test-only fixture fix, D-890…D-892; cause: U-A4a's correction fixtures mint a grant from FIXTURE_MANAGER `9001`, which the shared SAF-T fixture inherited; `import-boundary` green too, on an interim assertion until U-A7b).
 
-- **GitHub Actions is blocked by a billing failure (since 2026-10-09 ~19:50Z, D-224).** Every job fails "not
-  started because recent account payments have failed". While it lasts, merges ride a **local PGlite gate** and are
-  marked **PG17-unproven** in `.planning/RUN.md`; re-run CI on `main` the moment billing is fixed. Fixing billing
-  is the human's (money, S-3).
+- ~~**GitHub Actions is blocked by a billing failure (since 2026-10-09, D-224).**~~ **Jobs run again (seen 2026-12-19), and
+  pushes work (D-956's local-only mode is over).** Merges gate on CI again (R-5). The Postgres 17 leg now runs even when the
+  PGlite leg is red, so read both (D-1291). Every row marked unproven in `.planning/RUN.md` (**PG17-unproven**, or row 13's
+  "combination unproven") was merged without a green CI run of its merged head and keeps that label until a run of `main`
+  with both legs green is recorded there. **Exception:** the `pos-integrator` service still merges READY units into local
+  `main` on its local gate, without CI and without pushing: after a READY line, check local `main` against `origin/main`.
 
 - **Offline tills — a tamper blind spot, found by spike SP-2 (D-320, D-321).** If an offline till may hand unused
   receipt numbers back for reuse, its last offline sales can be hidden — when the till rewinds its own signature chain
@@ -194,7 +196,10 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 
 **Standing facts — still true:**
 
-- **No Postgres, Docker or `psql` on this machine.** Local green is PGlite-only; CI is the only place
+- **No system Postgres, Docker or `psql` on this machine.** Since 2026-12-19 a throwaway Postgres 17.12
+  (npm `@embedded-postgres/linux-x64`, no root) sits in `~/.cache/pos-pg17`: start it as D-1292 says, then
+  `source ~/.cache/pos-pg17/env.sh && npx vitest run <files>`. It is a fast check, not the gate. Without it
+  local green is PGlite-only; CI is the only place
   a PGlite-vs-Postgres divergence surfaces, so a unit is not proven until its push is green. (CI on
   real Postgres 17 has been proven since 2026-09-03, run `33795038506` — a closed risk, not an open
   one.)

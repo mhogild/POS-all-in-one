@@ -9044,3 +9044,30 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Because:** opening a provider account means accepting terms and holding a key on the owner's behalf (S-2/S-3). The double-charge rules can be tested without it.
 **Alternative not taken:** calling P1 #4 "end-to-end" on simulator evidence.
 **Reversal cost:** cheap (tests and planning only). **Confidence:** high on the rules, none on provider behaviour.
+## D-1289 · The catalogue import boundary lets four named `src/staff` files call the journal's `append`, and nothing more
+**Date:** 2026-12-19 · **Phase:** fix (`fix/ci-green-pg17`) · **Would once have been:** a human gate (a D-107 guard narrowed)
+**Decided:** `tests/catalogue/import-boundary.test.ts` exempts one edge for the admin rule only: `src/staff/{bootstrap,manage,pin-attempts,session}.ts` -> `src/journal/repository.ts`. The exemption holds only while the file has exactly one plain static `import { append }` and uses `append` only as a direct call (AST, resolved target); any misuse restores the edge and the admin goes RED. Six misuse forms are planted RED. No runtime code, route, right or secret changes.
+**Because:** the admin's reviewed manager sign-in (U-A6, D-796) journals PIN attempts and locks, so it must reach `append`; the guard predates it and has been red on `main` since at least `bf87b8f`. The first version of this fix matched text and the code-reviewer showed four bypasses; this one fails closed.
+**Alternative not taken:** exempting `repository.ts` as a target (would let any admin file write sales); splitting `append` into its own module (cleaner, but a `src/journal` refactor with many importers, not a CI fix).
+**Reversal cost:** cheap (test-only). **Confidence:** high. **Residual:** a wrapper in one of the four files that forwards a caller's event type is code review's.
+
+## D-1290 · Stale expectations follow item 6's merged behaviour; the orphan/Z gap is recorded, not fixed here
+**Date:** 2026-12-19 · **Phase:** fix (`fix/ci-green-pg17`) · **Would once have been:** a spec question
+**Decided:** The open-orders, session-route, migration-count, ERD and reports-boundary tests are brought to what U-T1…U-T3a, U-T6, the U-T7 index (`0015`) and U-D12 (drawer gate) merged. SPEC AC-Z.46 gets a dated amendment, and the reviewer's pre-existing findings go to BACKLOG `B-orphan-z`. CI's Postgres leg now runs even when the PGlite leg is red.
+**Because:** the item-6 PLAN replaced the interim read on purpose; the old pins described the code before it. A red PGlite leg had hidden the Postgres verdict on every `main` push seen on 2026-12-19.
+**Alternative not taken:** fixing the watermark and orphan behaviour here; that is item-6 design (U-T3b/U-T8c), not a CI fix.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-1291 · Local-only mode (D-956) and CI outage mode (D-224, R-4a) end: merges gate on CI again
+**Date:** 2026-12-19 · **Phase:** driver · **Would once have been:** nothing
+**Decided:** Pushes from this machine work and GitHub Actions jobs execute real steps (e.g. run 50518210466), so R-4/R-5 apply as written: push, then CI green on both legs for the exact head. R-4a is for a new outage only. The billing line leaves OPEN-ASKS. PG17-unproven labels in RUN.md stay until a `main` run with both legs green is recorded there.
+**Because:** the outage notes were stale and lanes were still told not to push. When the outage ended is not known; Actions already ran on 2026-11-01 for row 62 (run 41279654444, red on PGlite, Postgres skipped).
+**Not changed:** the `pos-integrator` service still merges READY units on its local gate without pushing (D-956). Its rows stay PG17-unproven until CI has run on them; moving it to the CI gate is a follow-up.
+**Reversal cost:** cheap. **Confidence:** high.
+
+## D-1292 — 2026-12-19 — driver — Postgres 17 failures were test wiring; two-store tests stay PGlite-only
+**Decided:** The first Postgres 17 leg to finish since the outage (CI run 50522446137, on `main` @ `0b4fca8` plus the workflow fix) had 38 failing tests. The 15 also red on PGlite are D-1289/D-1290. The other 23, and the `lease-export` file, fail on how the tests are written; no file under `src/`, `apps/*/server` or `db/` changes. (a) Tests that plant bad journal rows now do it through `asOwnerWithJournalTriggersDisabled` (the app role may not, which is O-4 working). (b) The `0012` migration test runs as owner. (c) `open-orders.test.ts` skipped its own setup on Postgres; it now runs there. (d) `open-orders-interim` would have kept failing there: this branch's own rewrite (8905474, not in that run) rebuilt the shared database halfway through, so that test is now last. (e) `lease-export`, `replay-day-end` and five `spike-r2-replay` tests need two databases at once and are skipped on Postgres, as their siblings in `tests/offline` and `tests/sync` already are. (f) Four more files skipped themselves on Postgres without needing two databases: `tests/reports/kr/{removals,re-ring-signature}` and `tests/checkout/spike-{multi-leg-crash,open-orders-rebuild}`. They now run on both legs; the two spikes widen their CHECK as owner.
+**Because:** the Postgres leg has one shared database that `freshTestDb` resets. Giving each store its own database there would un-skip all of them; that is `B-pg-two-stores` in BACKLOG.
+**Still unproven on Postgres 17:** replay of day-end events into a second store, the lease export scenario, and the already skipped offline/sync files.
+**Local Postgres:** `cd ~/.cache/pos-pg17 && node_modules/@embedded-postgres/linux-x64/native/bin/pg_ctl -D data -o "-p 54329 -c listen_addresses=127.0.0.1 -c unix_socket_directories=$PWD" -l server.log -w start`. Loopback only, CI's throwaway passwords, test data only. CI stays the gate.
+**Reversal cost:** cheap. **Confidence:** high.

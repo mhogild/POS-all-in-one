@@ -20,6 +20,9 @@ adds `transaction_line.art_group_id` and `transaction_line.ppu`, drawn in §2; n
 CHECK to seventeen (`drawer.state_corrected`); no table or column added · **re-checked against v1.27.0 (item 7, U-D1)**
 (2026-11-01) — migration `0012` widens `journal_event`'s event-type
 CHECK to sixteen (`drawer.opened`, `drawer.closed`); no table or column added ·
+**re-checked against v1.35.0 (item 6, U-T1 and the U-T7 index)** (2026-12-19) — migration `0014` widens `journal_event`'s
+event-type CHECK to twenty-three (the six open-order types) and `0015` adds one partial expression index on
+`journal_event`; no table or column added ·
 **checked against:** the schema `db/migrations/0001_event_core.sql`,
 `db/migrations/0002_saft_and_replay_corrections.sql`, `db/migrations/0003_journal_immutability.sql`,
 `db/migrations/0004_role_grants.sql` (neither adds a table or column),
@@ -38,7 +41,10 @@ as they actually stand.
 `transaction_line`, drawn in §2) and
 `db/migrations/0013_drawer_state_corrected_event_type.sql` (item 7, build unit U-D14, 1.34.0 at merge; CHECK-only, seventeenth type) ·
 `db/migrations/0012_drawer_event_types.sql` (item 7, build unit U-D1; CHECK-only, the event-type CHECK widened to
-sixteen types; no table or column) build together, as they actually stand.
+sixteen types; no table or column) and
+`db/migrations/0014_open_order_event_types.sql` (item 6, build unit U-T1, 1.35.0 at merge; CHECK-only, twenty-three types) ·
+`db/migrations/0015_open_orders_index.sql` (item 6, the U-T7 index unit, D-1203; index-only) build together, as they
+actually stand.
 
 > **This file is machine-checked.** `tests/compliance/field-contract.test.ts` parses **every**
 > migration, applies each later `ALTER TABLE` to the tables `0001` creates, and asserts:

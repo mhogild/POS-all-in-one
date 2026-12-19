@@ -1,6 +1,6 @@
 /**
  * S-T1 (item 6, RESEARCH §6 / PLAN §5): the journal rebuild of open orders (C3). TEST-ONLY spike on
- * U-T0's branch — no `src/` change. PGlite leg only (skips when DATABASE_URL is set); the real CHECK
+ * U-T0's branch — no `src/` change. Runs on both legs; the real CHECK
  * belongs to U-T1's migration. Per D-645 the spike drops and re-creates `journal_event_event_type_chk`
  * in its OWN test DB from `EVENT_TYPES` (whatever main carries) plus the six candidate names, and casts
  * the candidate type names locally at its `append` calls.
@@ -23,10 +23,10 @@ import { OPEN_ORDER_EVENT_TYPE, PREFINAL_EVENT_TYPE } from '../../src/checkout/e
 import { OpenOrdersRebuildError } from '../../src/checkout/open-orders';
 import type { OpenLine } from '../../src/checkout/orders';
 import { append } from '../../src/journal/repository';
-import { aSale, closeAll, deps, eventId, ID, LEG, migratedDb, STANDARD_RATE } from '../core/finalise-fixture';
+import { aSale, closeAll, deps, eventId, ID, migratedDb, STANDARD_RATE } from '../core/finalise-fixture';
+import { ownerFor } from '../support/db-handles';
 import { legPaymentLinksPrototype, listOpenOrdersPrototype, rebuildOpenOrdersPrototype } from './spike-support/rebuild-prototype';
 
-const itP = LEG === 'PGlite' ? it : it.skip;   // PGlite leg only (DATABASE_URL unset)
 
 const E1 = ID.employee;                                   // emp_id 1002
 const E2 = '018f7b00-0004-7000-8000-000000000006';        // emp_id 1003, inserted below
@@ -94,7 +94,6 @@ const snap = (orderId: string, lineId: string, over: Record<string, unknown> = {
 const q = (register: string) => ({ companyId: ID.company, cashRegisterId: register });
 
 beforeAll(async () => {
-  if (LEG !== 'PGlite') return;
   db = await migratedDb();
   await db.query(
     `INSERT INTO employee (id, company_id, emp_id, first_name, sur_name, created_at)
@@ -103,8 +102,8 @@ beforeAll(async () => {
   );
   // D-645: widen the CHECK in THIS test DB only, re-created from EVENT_TYPES + the six candidates
   const names = [...EVENT_TYPES, ...Object.values(OPEN_ORDER_EVENT_TYPE)];
-  await db.query('ALTER TABLE journal_event DROP CONSTRAINT IF EXISTS journal_event_event_type_chk');
-  await db.query(
+  await ownerFor(db).query('ALTER TABLE journal_event DROP CONSTRAINT IF EXISTS journal_event_event_type_chk');
+  await ownerFor(db).query(
     `ALTER TABLE journal_event ADD CONSTRAINT journal_event_event_type_chk CHECK (event_type IN (${names.map((n) => `'${n}'`).join(',')}))`,
   );
 
@@ -207,8 +206,8 @@ const expLine = (lineId: string, addedBy: string, addedSeq: number, over: Partia
   ...over,
 });
 
-describe('S-T1 · journal rebuild of open orders (C3) — PGlite leg only', () => {
-  itP('(1) the rebuilt OpenOrder[] deep-equals the writer-held state; (2) E and F are absent', async () => {
+describe('S-T1 · journal rebuild of open orders (C3)', () => {
+  it('(1) the rebuilt OpenOrder[] deep-equals the writer-held state; (2) E and F are absent', async () => {
     const rebuilt = await rebuildOpenOrdersPrototype(db, q(ID.register));
     const byId = new Map(rebuilt.map((o) => [o.orderId, o]));
     expect([...byId.keys()].sort()).toEqual([OA, OB, OC, OD, OG].sort());   // E discontinued, F settled
@@ -261,7 +260,7 @@ describe('S-T1 · journal rebuild of open orders (C3) — PGlite leg only', () =
     expect(D.lines.map((l) => l.orderLineId)).toEqual(['L_D1']);
   });
 
-  itP('(3) finalising rebuilt order A whole: transaction lines = the snapshots; replay re-derives byte-identically (AC-7, R-10)', async () => {
+  it('(3) finalising rebuilt order A whole: transaction lines = the snapshots; replay re-derives byte-identically (AC-7, R-10)', async () => {
     const rebuilt = await rebuildOpenOrdersPrototype(db, q(ID.register));
     const A = rebuilt.find((o) => o.orderId === OA)!;
     const total = A.lines.reduce((s, l) => s + l.unitPriceInclMinor * BigInt(l.quantity) + l.options.reduce((x, o) => x + o.deltaInclMinor * BigInt(l.quantity), 0n), 0n);
@@ -296,7 +295,7 @@ describe('S-T1 · journal rebuild of open orders (C3) — PGlite leg only', () =
     ]);
   });
 
-  itP('(4) clock regression: rebuilt by orderSeq; an occurred_at-ordered replay mis-orders (D-641)', async () => {
+  it('(4) clock regression: rebuilt by orderSeq; an occurred_at-ordered replay mis-orders (D-641)', async () => {
     const rebuilt = await rebuildOpenOrdersPrototype(db, q(ID.register));
     const G = rebuilt.find((o) => o.orderId === OG)!;
     expect(G.lines[0]!.quantity).toBe(2);            // the seq-2 change applied AFTER the seq-1 add
@@ -312,7 +311,7 @@ describe('S-T1 · journal rebuild of open orders (C3) — PGlite leg only', () =
     expect(G.lines[0]!.quantity).not.toBe(naive);
   });
 
-  itP('(5) a v1 sale.line_added on an open order is refused with the named error', async () => {
+  it('(5) a v1 sale.line_added on an open order is refused with the named error', async () => {
     // order H lives on its OWN register (the journal is append-only, O-4 — nothing is deleted):
     // started + a v1 line_added (no orderSeq in the payload)
     const RH = '018f7b00-0004-7000-8000-0000000000aa';
@@ -337,7 +336,7 @@ describe('S-T1 · journal rebuild of open orders (C3) — PGlite leg only', () =
     expect(OpenOrdersRebuildError).toBeDefined();
   });
 
-  itP('(6) listOpenOrders: latestStartedOrderId and active for A–D (item 7 D-652/D-673)', async () => {
+  it('(6) listOpenOrders: latestStartedOrderId and active for A–D (item 7 D-652/D-673)', async () => {
     const read = await listOpenOrdersPrototype(db, q(ID.register));
     expect(read.count).toBe(5);
     // newest started first: G (started event id …f05 is the max uuid) — event_id ordering, not occurred_at (D-788)
@@ -368,7 +367,7 @@ describe('S-T1 · journal rebuild of open orders (C3) — PGlite leg only', () =
     expect(none.takenLegsMinor).toBe(0n);
   });
 
-  itP('(7) legPaymentLinks maps order C part P2\'s leg to (transactionId, nr) after the real finaliseSale (D-643 (4))', async () => {
+  it('(7) legPaymentLinks maps order C part P2\'s leg to (transactionId, nr) after the real finaliseSale (D-643 (4))', async () => {
     const linksBefore = await legPaymentLinksPrototype(db, { companyId: ID.company, saleEventId: P2 });
     expect(linksBefore).toEqual([]);         // P2 not settled yet: no transaction_payment rows
     await finaliseSale(db, deps(), aSale({

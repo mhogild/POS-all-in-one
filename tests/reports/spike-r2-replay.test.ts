@@ -12,7 +12,7 @@
  *  idempotence, negative `expectedMinor`).
  *
  *  Honest limits: no sale is in the fixture day (synthetic `throughNr` values) - a sale would materialise, which is not the claim.
- *  Drawer events are unsigned (D-818): nothing here assumes a signature. PGlite only has run; `[PG, never run]` tests are PG17-unproven (D-224).
+ *  Drawer events are unsigned (D-818): nothing here assumes a signature. Tests that replay into a second store are PGlite only (D-1292); the rest run on both legs.
  *  No trigger is disabled anywhere: every "corrupt" journal below is reachable through the appenders or `append`.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -263,7 +263,8 @@ const registerQ = { companyId: ID.company, cashRegisterId: ID.regA };
 const codes = (d: Derived): string[] => d.findings.map((f) => f.code);
 
 // ===========================================================================================================================
-describe('S-R2 core R-2 criteria (PLAN-fix-3 / D-911)', () => {
+// Two independent stores at once; the Postgres leg has ONE shared database, and `freshTestDb` resets it. PGlite leg only.
+describe.skipIf(ON_PG)('S-R2 core R-2 criteria (PLAN-fix-3 / D-911)', () => {
   it('C1 [PGlite] the four types are appended in the stream pass and materialise nothing; TRANSACTION_BEARING_EVENT_TYPES is untouched', async () => {
     await day(1); await day(2);
     const source = await readReplayStream(db, ID.company);
@@ -452,7 +453,7 @@ describe('S-R2 beyond R-2: helper detection and arithmetic', () => {
     expect(await tableCount(db, 'journal_event')).toBe(before);
   });
 
-  it('a drawer.closed with a negative expectedMinor (legal since D-879) goes through the real appender and replays byte-identical; derivation keeps signed arithmetic', async () => {
+  it.skipIf(ON_PG)('a drawer.closed with a negative expectedMinor (legal since D-879) goes through the real appender and replays byte-identical; derivation keeps signed arithmetic', async () => {
     await day(1, { counted: '0', expected: '-2500', zNumber: null });
     const rows = await load(db);
     const closeRow = rows.find((r) => r.type === 'drawer.closed') as DayRow;
@@ -469,7 +470,7 @@ describe('S-R2 beyond R-2: helper detection and arithmetic', () => {
     expect(await isDrawerSessionOpen(db, registerQ)).toBe(false);
   });
 
-  it.runIf(ON_PG)('[PG, PG17-UNPROVEN, never run] replay app->app under pos_app appends nothing and keeps uuid event_id ordering = text ordering of the fixtures', async () => {
+  it.runIf(ON_PG)('[PG] replay app->app under pos_app appends nothing and keeps uuid event_id ordering = text ordering of the fixtures', async () => {
     await day(1); await day(2);
     const ids = (await db.query<{ event_id: string }>('SELECT event_id FROM journal_event ORDER BY event_id')).map((r) => r.event_id);
     expect(ids).toEqual([...ids].sort());

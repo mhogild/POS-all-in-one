@@ -14,6 +14,8 @@
  *   3. THE ADMIN CANNOT SELL. Nothing under `apps/catalogue-admin/` (when it exists) IS a write path,
  *      imports one directly (type-only included), or loads one at runtime transitively. Every leaf it
  *      or its runtime closure imports is `node:*` or a package declared in `package.json` (R-2).
+ *      ONE exemption (D-1289): the `AUTH_EVENT_WRITERS` in `src/staff` may call the repository's `append`,
+ *      because the admin's own sign-in is journalled; it is withdrawn the moment such a file does more.
  *
  * The catalogue and admin rules test the file ITSELF too, not only what it reaches (R-1).
  *
@@ -283,6 +285,8 @@ interface Graph {
   readonly correctionExporters: ReadonlySet<string>;
   /** Parsed files that write the journal, derived (DC-18, R-3). */
   readonly journalWriters: ReadonlySet<string>;
+  /** `AUTH_EVENT_WRITERS` that pass `authWriterMisuse`: only these get the U-A6 exemption. */
+  readonly cleanAuthWriters: ReadonlySet<string>;
 }
 
 function walk(root: string, dir: string, out: string[]): void {
@@ -303,6 +307,7 @@ async function buildGraph(root: string): Promise<Graph> {
   const edges = new Map<string, Target[]>();
   const correctionExporters = new Set<string>();
   const journalWriters = new Set<string>();
+  const cleanAuthWriters = new Set<string>();
   const queue = [...files];
   while (queue.length > 0) {
     const file = queue.shift()!;
@@ -310,11 +315,12 @@ async function buildGraph(root: string): Promise<Graph> {
     const source = await readFile(join(root, file), 'utf8');
     if (exportsRecordCorrection(source, file)) correctionExporters.add(file);
     if (writesJournal(source, file)) journalWriters.add(file);
+    if (AUTH_EVENT_WRITERS.has(file) && authWriterMisuse(root, file, source).length === 0) cleanAuthWriters.add(file);
     const targets = importSpecifiers(source, file).map((s) => resolveSpecifier(root, file, s));
     edges.set(file, targets);
     for (const t of targets) if (t.kind === 'file' && !edges.has(t.path)) queue.push(t.path);
   }
-  return { files, edges, correctionExporters, journalWriters };
+  return { files, edges, correctionExporters, journalWriters, cleanAuthWriters };
 }
 
 /**
@@ -402,6 +408,62 @@ function describeTarget(target: Target): string {
   return target.kind === 'file' ? target.path : target.kind === 'external' ? target.id : `unresolved ${target.spec}`;
 }
 
+/**
+ * U-A6 (D-796), D-1289: the admin signs its manager in, and every PIN attempt, lock and dev-boot credential is
+ * journalled (`staff.*` and `authority.approved` events). So exactly these `src/staff` files may hand the admin ONE
+ * edge, to `src/journal/repository.ts`. The edge is cut, not the target: any other route to the repository is RED.
+ *
+ * FAIL-CLOSED: the edge is cut only while `authWriterMisuse` finds nothing, i.e. the file takes `append` (one event
+ * row) by one plain static import and only ever CALLS it. `appendTransaction*`, a dynamic import, a second specifier
+ * or handing `append` on restores the edge, and the admin goes RED. Stated limit: a wrapper function in one of these
+ * files that forwards a caller's event type is code review's.
+ */
+const AUTH_EVENT_WRITERS: ReadonlySet<string> = new Set([
+  'src/staff/bootstrap.ts', 'src/staff/manage.ts', 'src/staff/pin-attempts.ts', 'src/staff/session.ts',
+]);
+const JOURNAL_REPOSITORY = 'src/journal/repository.ts';
+
+function authWriterMisuse(root: string, file: string, source: string): string[] {
+  const out: string[] = [];
+  let imports = 0;
+  const isRepository = (spec: string): boolean => {
+    const target = resolveSpecifier(root, file, { spec, typeOnly: false });
+    return target.kind === 'file' && target.path === JOURNAL_REPOSITORY;
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && isRepository(node.moduleSpecifier.text)) {
+      imports += 1;
+      const named = node.importClause?.namedBindings;
+      const plain = node.importClause?.name === undefined && named !== undefined && ts.isNamedImports(named) &&
+        named.elements.length === 1 && named.elements[0]!.propertyName === undefined && named.elements[0]!.name.text === 'append';
+      if (!plain) out.push('imports something other than plain `append`');
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier !== undefined && ts.isStringLiteral(node.moduleSpecifier) && isRepository(node.moduleSpecifier.text)) {
+      out.push('re-exports from the repository');
+    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+      out.push('import = require');
+    } else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+      (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) {
+      const [first] = node.arguments;
+      if (first === undefined || !ts.isStringLiteralLike(first) || isRepository(first.text)) out.push('dynamic import or require');
+    } else if (ts.isIdentifier(node) && node.text === 'append') {
+      const p = node.parent;
+      if (!ts.isImportSpecifier(p) && !(ts.isCallExpression(p) && p.expression === node)) out.push('`append` used other than as a direct call');
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(parse(file, source));
+  if (imports !== 1) out.push(`${String(imports)} imports of the repository, expected 1`);
+  return out;
+}
+
+function withoutAuthEventEdges(graph: Graph): Graph {
+  const edges = new Map(graph.edges);
+  for (const file of graph.cleanAuthWriters) {
+    edges.set(file, (edges.get(file) ?? []).filter((t) => !(t.kind === 'file' && t.path === JOURNAL_REPOSITORY)));
+  }
+  return { ...graph, edges };
+}
+
 type Rule =
   | 'CORE_REACHES_CATALOGUE'
   | 'CATALOGUE_ALLOW_LIST'
@@ -412,6 +474,7 @@ interface Violation { readonly rule: Rule; readonly detail: string }
 
 function violations(graph: Graph): Violation[] {
   const out: Violation[] = [];
+  const adminGraph = withoutAuthEventEdges(graph);
   for (const file of graph.files) {
     const direct = graph.edges.get(file) ?? [];
     if (isCoreSide(file)) {
@@ -432,7 +495,7 @@ function violations(graph: Graph): Violation[] {
     if (isAdmin(file)) {
       // R-1: the file itself.
       if (isWritePath(graph, file)) out.push({ rule: 'ADMIN_REACHES_SALE_PATH', detail: `${file} (itself)` });
-      const runtime = reach(graph, file, 'runtime');
+      const runtime = reach(adminGraph, file, 'runtime');
       const hits = new Map<string, string[]>(runtime);
       for (const t of direct) if (t.kind === 'file' && !hits.has(t.path)) hits.set(t.path, [file, t.path]);
       for (const [hit, chain] of hits) {
@@ -640,6 +703,43 @@ describe('DC-17 · write paths only: the guard is reachable, the writers are not
     expect(found).toContainEqual({
       rule: 'ADMIN_REACHES_SALE_PATH',
       detail: 'apps/catalogue-admin/main.ts -> apps/catalogue-admin/hop.ts -> src/journal/repository.ts',
+    });
+  });
+
+  it('U-A6: only the auth-event writers may hand the admin the repository; they take `append` alone, and it loads no other write path', async () => {
+    const graph = await buildGraph(REPO_ROOT);
+    for (const file of AUTH_EVENT_WRITERS) {
+      expect(authWriterMisuse(REPO_ROOT, file, await readFile(join(REPO_ROOT, file), 'utf8')), file).toEqual([]);
+    }
+    expect([...graph.cleanAuthWriters].sort()).toEqual([...AUTH_EVENT_WRITERS].sort());
+    expect([...reach(graph, JOURNAL_REPOSITORY, 'runtime').keys()].filter((p) => isWritePath(graph, p))).toEqual([]);
+    // RED: another src/staff file, and an admin file next to a sanctioned chain
+    const found = await plant({
+      'src/staff/planted.ts': "import { append } from '../journal/repository';\nexport const a = append;\n",
+      'apps/catalogue-admin/main.ts': "export { a } from '../../src/staff/planted';\nexport { verifyEmployeePin } from '../../src/staff/index';\n",
+      'apps/catalogue-admin/direct.ts': "import { append } from '../../src/journal/repository';\nexport { verifyEmployeePin } from '../../src/staff/index';\nexport const b = append;\n",
+    });
+    expect(found.map((v) => v.detail).sort()).toEqual([
+      'apps/catalogue-admin/direct.ts -> src/journal/repository.ts',
+      'apps/catalogue-admin/main.ts -> src/staff/planted.ts -> src/journal/repository.ts',
+    ]);
+  });
+
+  it.each([
+    ["a second import by another specifier", "import { appendTransaction } from '../journal/repository.js';\nexport const z = appendTransaction;\n"],
+    ['a dynamic import', 'export const z = () => import("../journal/repository");\n'],
+    ['a computed dynamic import', "export const z = (p: string) => import(p);\n"],
+    ['a re-export of append', 'export { append };\n'],
+    ['an alias of append', 'export const z = append;\n'],
+    ['a re-export from the repository', "export { appendTransaction } from '../journal/repository';\n"],
+  ])('U-A6: an auth-event writer loses its exemption on misuse: %s is RED', async (_what, added) => {
+    const file = 'src/staff/session.ts';
+    const found = await plant({
+      [file]: `${await readFile(join(REPO_ROOT, file), 'utf8')}\n${added}`,
+      'apps/catalogue-admin/main.ts': "export * from '../../src/staff/session';\n",
+    });
+    expect(found).toContainEqual({
+      rule: 'ADMIN_REACHES_SALE_PATH', detail: `apps/catalogue-admin/main.ts -> ${file} -> ${JOURNAL_REPOSITORY}`,
     });
   });
 

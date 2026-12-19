@@ -632,6 +632,7 @@ Both variants carry **S5-32** (what a Z says about open orders, and which day a 
 as the advisor question. Item 6's default (D-619): a straddling order belongs to its **finalisation** day and
 is never auto-closed.
 
+- *(Read amended 2026-12-19, D-1290: see the note at the end of this file.)*
 - **AC-Z.46-V1 (T) Refuse (D-606 as written). The build default** while item 6 has not decided, because item 7
   builds first (D-591). `generateZ` asks the open-orders read (below) for open orders on the register and refuses
   `open-order` (`err.openOrder`) if there are any, before computing anything. Under item 4 that means the one
@@ -1118,3 +1119,9 @@ slip in the SPEC), R-5 C\* and AC-Z.33 matched by `legEventId`, open questions l
 **Third amendment pass, 2026-10-31 (route confirmation row 15):** D-810 AC-Z.51's register comes from the till,
 400 if a request names one; the date or range is a read-only selector · D-811 US-4 wording and the re-check list ·
 D-812 "selects stored Zs" against the existing per-date file (adopted by the security-architect at `115c03b`).
+
+> **Amended 2026-12-19 (D-1290), AC-Z.46 read.** Since item 6's U-T2/U-T3a the read is the full open-orders projection.
+> D-723's residual (1) is replaced: an order orphaned by a restart stays open beside later orders, not just until the next
+> order's first line. Residual (2) stands: an order whose lines were all removed still counts, and still refuses the Z,
+> until it is cleared; its value is now 0, because values are as edited. Under V1 an
+> orphan refuses every later Z on that register, which today's in-memory till DB cannot reach; BACKLOG `B-orphan-z` must land before a stored till DB.

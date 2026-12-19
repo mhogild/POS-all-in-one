@@ -43,7 +43,7 @@ async function nextOrder(page: Page): Promise<void> {
 async function open(page: Page): Promise<string[]> {
   const problems = watch(page, ORIGIN);
   await page.goto(`${ORIGIN}/`);
-  await resetRegister(page, 'anna', { openDrawer: false });
+  await resetRegister(page, 'anna', { openDrawer: false, sellForeignOrder: true }); // two cases leave Anna's order open
   return problems;
 }
 

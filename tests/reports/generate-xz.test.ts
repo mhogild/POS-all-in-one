@@ -1,8 +1,8 @@
 /**
  * Item 7, U-D7b: the X and Z writers (AC-Z.32, 35, 39, 41, 46-V1, 47-GA; AC-Z.21/22; D-706, D-748, D-939…D-945). ONE PGlite per file (the
  * checkout harness). Real sales through `sell`, the real drawer service for open/count/close, the real operator sign-in. The last describe tampers
- * with the journal (owner bypass on PGlite) and therefore runs LAST. Nothing here runs on Postgres (PG17-unproven, D-224); the PG race is
- * `it.runIf(ON_PG)` and has never run.
+ * with the journal (through the owner handle) and therefore runs LAST. Runs on both legs; the PG race is
+ * `it.runIf(ON_PG)` and first ran, and passed, in CI run 50522446137, 2026-12-19.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -212,9 +212,9 @@ describe('the lock (AC-Z.35)', () => {
     expect(second!.payload.fromNrExclusive).toBe(first!.payload.throughNr);
     expect(second!.payload).toMatchObject({ firstNr: null, lastNr: null, totals: [] });
     expect(await count('report.z_generated')).toBe(last + 2);
-    // PGlite is ONE connection: this proves the two calls serialise and number correctly, NOT that lockCompanyCounter blocks (U-D2's PG-only test, never run).
+    // PGlite is ONE connection: this proves the two calls serialise and number correctly, NOT that lockCompanyCounter blocks (that is U-D2's PG-only test).
   });
-  it.runIf(ON_PG)('[PG, PG17-UNPROVEN, never run] five concurrent Zs on separate pooled connections come out as five consecutive Zs', async () => {
+  it.runIf(ON_PG)('[PG] five concurrent Zs on separate pooled connections come out as five consecutive Zs', async () => {
     const svcs = Array.from({ length: 5 }, () => createReportService({ ...REG, db: h.db, sessions: h.kit.registry, locationId: ID.location, clock: () => T0, openOrders: reader }));
     const last = Number((await h.db.query<{ z: string }>(`SELECT max((payload->>'zNumber')::int)::text AS z FROM journal_event WHERE event_type = 'report.z_generated' AND cash_register_id = $1`, [ID.register]))[0]!.z);
     const op = await signed();
@@ -243,9 +243,7 @@ describe('errors propagate unchanged (D-938)', () => {
       `SELECT p.transaction_id FROM transaction_payment p JOIN journal_transaction t ON t.id = p.transaction_id
         WHERE t.cash_register_id = $1 AND p.payment_type = 'CASH' AND t.training_id = false AND t.void_transaction = false ORDER BY char_length(t.nr) DESC, t.nr COLLATE "C" DESC LIMIT 1`, [ID.register]);
     const plant = async (type: string): Promise<void> => {
-      await h.db.query('ALTER TABLE transaction_payment DISABLE TRIGGER ALL');
-      await h.db.query(`UPDATE transaction_payment SET payment_type = $2 WHERE transaction_id = $1`, [row!.transaction_id, type]);
-      await h.db.query('ALTER TABLE transaction_payment ENABLE TRIGGER ALL');
+      await asOwnerWithJournalTriggersDisabled(h.db, 'transaction_payment', (o) => o.query(`UPDATE transaction_payment SET payment_type = $2 WHERE transaction_id = $1`, [row!.transaction_id, type]));
     };
     await plant('MOBILEPAY');
     try {

@@ -18,6 +18,7 @@ import { harness, type Harness } from '../checkout/checkout-fixture';
 import { aSale, closeAll, eventId, ID } from '../core/finalise-fixture';
 import { ensureCredential } from '../support/authority';
 import { aFullCancellation, aPartialRefund, correct, sell } from '../core/correction-fixture';
+import { asOwnerWithJournalTriggersDisabled } from '../support/journal-tamper';
 
 afterAll(closeAll);
 
@@ -154,25 +155,19 @@ describe('U-D5 expected cash (journal)', () => {
     const tx = await direct(300n, [['cash', 300n]]);
     const id = tx.transactionId;
     const origNr = await nrOf(id);
-    await h.db.query('ALTER TABLE journal_transaction DISABLE TRIGGER ALL');
-    await h.db.query(`UPDATE journal_transaction SET nr = '10000000000000000000' WHERE id = $1`, [id]);
-    await h.db.query('ALTER TABLE journal_transaction ENABLE TRIGGER ALL');
+    await asOwnerWithJournalTriggersDisabled(h.db, 'journal_transaction', (o) => o.query(`UPDATE journal_transaction SET nr = '10000000000000000000' WHERE id = $1`, [id]));
     const base = await expectedMinor({ throughNr: '999999999999999999' });                // 18 digits: below the 20-digit row
     expect(await expectedMinor({ afterNr: '999999999999999999', throughNr: '10000000000000000000' })).toBe(FLOAT + 300n);
     expect(await expectedMinor({ throughNr: '10000000000000000000' })).toBe(base + 300n);
     expect(await expectedMinor({ afterNr: '10000000000000000000', throughNr: '10000000000000000001' })).toBe(FLOAT);
     // restore a short nr so later cases are not mixed with it
-    await h.db.query('ALTER TABLE journal_transaction DISABLE TRIGGER ALL');
-    await h.db.query(`UPDATE journal_transaction SET nr = $2 WHERE id = $1`, [id, origNr]);
-    await h.db.query('ALTER TABLE journal_transaction ENABLE TRIGGER ALL');
+    await asOwnerWithJournalTriggersDisabled(h.db, 'journal_transaction', (o) => o.query(`UPDATE journal_transaction SET nr = $2 WHERE id = $1`, [id, origNr]));
   });
 
   it('D-787 backstop: a payment type outside {CASH, CARD_MANUAL, CASH_ROUNDING} in the window is REFUSED, not counted as 0', async () => {
     const tx = await direct(400n, [['cash', 400n]]);
     const through = (await maxNr())!;
-    await h.db.query('ALTER TABLE transaction_payment DISABLE TRIGGER ALL');
-    await h.db.query(`UPDATE transaction_payment SET payment_type = 'MOBILEPAY' WHERE transaction_id = $1`, [tx.transactionId]);
-    await h.db.query('ALTER TABLE transaction_payment ENABLE TRIGGER ALL');
+    await asOwnerWithJournalTriggersDisabled(h.db, 'transaction_payment', (o) => o.query(`UPDATE transaction_payment SET payment_type = 'MOBILEPAY' WHERE transaction_id = $1`, [tx.transactionId]));
     const err = await expectedMinor({ throughNr: through }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(DrawerError);
     expect((err as DrawerError).code).toBe('drawer-state-inconsistent');
@@ -181,9 +176,7 @@ describe('U-D5 expected cash (journal)', () => {
     const lower = (await nrOf(tx.transactionId));
     expect(await expectedMinor({ afterNr: null, throughNr: String(Number(lower) - 1) })).toBeGreaterThan(0n);
     // a training/void row of an unknown type is not in the arithmetic either
-    await h.db.query('ALTER TABLE journal_transaction DISABLE TRIGGER ALL');
-    await h.db.query(`UPDATE journal_transaction SET training_id = true WHERE id = $1`, [tx.transactionId]);
-    await h.db.query('ALTER TABLE journal_transaction ENABLE TRIGGER ALL');
+    await asOwnerWithJournalTriggersDisabled(h.db, 'journal_transaction', (o) => o.query(`UPDATE journal_transaction SET training_id = true WHERE id = $1`, [tx.transactionId]));
     await expect(expectedMinor({ throughNr: through })).resolves.toBeGreaterThan(0n);
   });
 });

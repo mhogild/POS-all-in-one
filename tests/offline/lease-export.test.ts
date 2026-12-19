@@ -186,11 +186,14 @@ const logReport = (label: string, report: V109Report): void => {
   for (const f of report.findings) if (f.status !== 'OK') say(`   v1.0.9 [${f.check}] status=${f.status} type=${f.type} element=${f.element} row=${f.row}`);
 };
 
+// Two independent stores at once; the Postgres leg has ONE shared database, and `freshTestDb` resets it. PGlite leg only.
+const ON_PG = LEG !== 'PGlite';
 let on: Built;
 let off: Built;
 let fullXml: string;
 
 beforeAll(async () => {
+  if (ON_PG) return;
   work = mkdtempSync(join(tmpdir(), 'saft-sp1-'));
   on = await build(true);
   off = await build(false);
@@ -204,7 +207,7 @@ afterAll(async () => {
   if (process.env['SP1_KEEP_XML'] === undefined && work !== undefined) rmSync(work, { recursive: true, force: true });
 });
 
-describe(`SP-1b — the scripted lease scenario through finaliseSale → exportSaft [${LEG}]`, () => {
+describe.skipIf(ON_PG)(`SP-1b — the scripted lease scenario through finaliseSale → exportSaft [${LEG}]`, () => {
   it('the script is the hard case: A is refilled below numbers it already used', () => {
     expect(on.sim.chains[0]).toEqual([1, 2, 3, 4, 5, 16, 17, 18, 19, 20, 9, 10]);
     expect(on.sim.chains[1]).toEqual([6, 7, 8, 14, 15]);
@@ -249,7 +252,7 @@ if (mode.kind === 'skip') {
   process.stderr.write(`\n[SP-1b ${LEG}] *** GATE B (v1.0.9) SKIPPED for AC-SP1.6/1.7 and the falsifier: ${mode.reason}. UNPROVEN. ***\n\n`);
 }
 
-describe.runIf(mode.kind === 'run')(`SP-1b — gate B (v1.0.9) [${LEG}]`, () => {
+describe.runIf(!ON_PG && mode.kind === 'run')(`SP-1b — gate B (v1.0.9) [${LEG}]`, () => {
   it('AC-SP1.6: the full-period file passes gate B (Value/Structure/Signature OK, certificate allow-list only)', async () => {
     const report = await runV109(writeFile('full', fullXml));
     logReport('AC-SP1.6 full period', report);

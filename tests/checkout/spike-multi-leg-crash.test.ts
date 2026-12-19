@@ -1,6 +1,6 @@
 /**
  * S-T2 (item 6, RESEARCH §6 / PLAN §5): crash safety across several payments. TEST-ONLY spike on U-T0's
- * branch — no `src/` change. PGlite leg only (skips when DATABASE_URL is set); same D-645 CHECK widening
+ * branch — no `src/` change. Runs on both legs; same D-645 CHECK widening
  * in its own test DB. Mechanism: a fault-injecting `DbDriver` wrapper (precedent
  * tests/checkout/session.test.ts:179-205) and a counting port. "Restart" = drop the prototype service
  * instance and rebuild over the SAME driver (D-640). After each kill: restart, rebuild, assert, retry.
@@ -23,10 +23,10 @@ import type { Db, DbDriver } from '../../src/db/port';
 import { OPEN_ORDER_EVENT_TYPE, PREFINAL_EVENT_TYPE } from '../../src/checkout/events';
 import { lockCompanyCounter } from '../../src/numbering/counter-allocator';
 import { append } from '../../src/journal/repository';
-import { aSale, closeAll, deps, eventId, ID, LEG, migratedDb, STANDARD_RATE } from '../core/finalise-fixture';
+import { aSale, closeAll, deps, eventId, ID, migratedDb, STANDARD_RATE } from '../core/finalise-fixture';
+import { ownerFor } from '../support/db-handles';
 import { rebuildOpenOrdersPrototype } from './spike-support/rebuild-prototype';
 
-const itP = LEG === 'PGlite' ? it : it.skip;
 
 const E1 = ID.employee;
 const OA = '018f7b00-00bb-7000-8000-0000000000a1'; const SA = eventId('1a0');
@@ -60,11 +60,10 @@ const lineV2 = (orderId: string, seq: number, lineId: string, amnt: string) => (
 });
 
 beforeAll(async () => {
-  if (LEG !== 'PGlite') return;
   db = await migratedDb();
   const names = [...EVENT_TYPES, ...Object.values(OPEN_ORDER_EVENT_TYPE)];
-  await db.query('ALTER TABLE journal_event DROP CONSTRAINT IF EXISTS journal_event_event_type_chk');
-  await db.query(`ALTER TABLE journal_event ADD CONSTRAINT journal_event_event_type_chk CHECK (event_type IN (${names.map((n) => `'${n}'`).join(',')}))`);
+  await ownerFor(db).query('ALTER TABLE journal_event DROP CONSTRAINT IF EXISTS journal_event_event_type_chk');
+  await ownerFor(db).query(`ALTER TABLE journal_event ADD CONSTRAINT journal_event_event_type_chk CHECK (event_type IN (${names.map((n) => `'${n}'`).join(',')}))`);
   // Order A: L1 3500 + L2 2000 = 5500 due. Order B: one 1025 line (10,25 — AC-17's rounding-only close).
   await put('101', PREFINAL_EVENT_TYPE.started, { orderId: OA, saleEventId: String(SA) });
   await put('102', PREFINAL_EVENT_TYPE.lineAdded, lineV2(OA, 1, 'L1', '3500'));
@@ -192,8 +191,8 @@ async function invariant(orderId: string, lineIds: readonly string[]): Promise<v
   }
 }
 
-describe('S-T2 · crash safety across several payments — PGlite leg only', () => {
-  itP('K1: after part_declared commits, the next transaction is refused; retry attaches the leg to the part\'s saleEventId', async () => {
+describe('S-T2 · crash safety across several payments', () => {
+  it('K1: after part_declared commits, the next transaction is refused; retry attaches the leg to the part\'s saleEventId', async () => {
     const before = portCalls;
     await expect(takeLeg(flaky({ throwOnTx: 1 }), { legId: LEG1, orderId: OA, saleEventId: P1, paymentType: 'CARD_MANUAL', amountMinor: 500n, seq: 4 })).rejects.toThrow(/K1/);
     // restart + rebuild: the part's lines are frozen to it
@@ -212,7 +211,7 @@ describe('S-T2 · crash safety across several payments — PGlite leg only', () 
     await invariant(OA, ['L1', 'L2']);
   });
 
-  itP('K2: non-closing leg commits, answer lost; retry with the same legId writes nothing and the port is not called again (D-643)', async () => {
+  it('K2: non-closing leg commits, answer lost; retry with the same legId writes nothing and the port is not called again (D-643)', async () => {
     const before = portCalls;
     await expect(takeLeg(flaky({ throwAfterCommitTx: 1 }), { legId: LEG2, orderId: OA, saleEventId: SA, paymentType: 'CASH', amountMinor: 1000n, seq: 5 })).rejects.toThrow(/K2/);
     const legsAfterKill = await db.query<{ c: string }>('SELECT count(*)::text AS c FROM journal_event WHERE event_type = $1 AND payload->>\'legId\' = $2', [OPEN_ORDER_EVENT_TYPE.tenderTaken, LEG2]);
@@ -226,7 +225,7 @@ describe('S-T2 · crash safety across several payments — PGlite leg only', () 
     expect(rebuilt.find((o) => o.orderId === OA)!.legs.map((l) => l.legId)).toEqual([LEG2]);
   });
 
-  itP('K3: closing leg approved, finalise fails inside the transaction → rollback: counter unchanged, leg untaken, no nr gap', async () => {
+  it('K3: closing leg approved, finalise fails inside the transaction → rollback: counter unchanged, leg untaken, no nr gap', async () => {
     const counterBefore = await counterValue();
     const before = portCalls;
     const closing = saleFor(OA, SA, [{ ...A_LINES[1]!, nr: '1' }], 2000n, [pay('1', 'CASH', 1000n), pay('2', '101', 1000n)]);
@@ -244,7 +243,7 @@ describe('S-T2 · crash safety across several payments — PGlite leg only', () 
     await invariant(OA, ['L1', 'L2']);   // L1 on the declared part, L2 on the finalised sale
   });
 
-  itP('K4/K5: finalise commits, then the answer is lost; retry finds the transaction BEFORE the port, replayed, same nr', async () => {
+  it('K4/K5: finalise commits, then the answer is lost; retry finds the transaction BEFORE the port, replayed, same nr', async () => {
     const before = portCalls;
     const counterBefore = await counterValue();
     // a second whole sale on order B… use a fresh sale event for the K4 leg: order B, card leg then close

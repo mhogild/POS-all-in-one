@@ -2,7 +2,7 @@
  * U-T2 · the open-orders projection against the REAL CHECK (migration 0014 admits the six types, so no
  * D-645 widening here — unlike the spike). S-T1's fixture as a permanent test, plus the day boundary
  * (AC-28: started 23:58, read at 00:02 — still open, startedAt unchanged) and register isolation.
- * PGlite leg, plus PG when DATABASE_URL is set (PG17-unproven, D-224).
+ * Runs on both legs.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -15,8 +15,6 @@ import type { OpenLine } from '../../src/checkout/orders';
 import { append } from '../../src/journal/repository';
 import { aSale, closeAll, deps, eventId, ID, LEG, migratedDb, STANDARD_RATE } from '../core/finalise-fixture';
 import { legPaymentLinks, listOpenOrders, rebuildOpenOrders } from '../../src/checkout/open-orders';
-
-const itP = LEG === 'PGlite' ? it : it.skip;   // PGlite leg only (DATABASE_URL unset)
 
 const E1 = ID.employee;                                   // emp_id 1002
 const E2 = '018f7b00-0004-7000-8000-000000000006';        // emp_id 1003, inserted below
@@ -84,7 +82,6 @@ const snap = (orderId: string, lineId: string, over: Record<string, unknown> = {
 const q = (register: string) => ({ companyId: ID.company, cashRegisterId: register });
 
 beforeAll(async () => {
-  if (LEG !== 'PGlite') return;
   db = await migratedDb();
   await db.query(
     `INSERT INTO employee (id, company_id, emp_id, first_name, sur_name, created_at)

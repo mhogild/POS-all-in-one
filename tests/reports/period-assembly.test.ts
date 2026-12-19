@@ -4,7 +4,7 @@
  * cash 300 outside; S2 float 50000 with a card sale of 2000, left OPEN. Period 2 (after a stand-in Z): P-9 empty period, then the AC-Z.33
  * falsifier (a 50,00 leg held at a close, its order finalised between sessions for 80,00 of cash: 3000, not 8000), a leg held at TWO closes
  * (subtracted once), a leg whose sale is training (not subtracted, D-875), another register excluded, an unknown tender, inverted bounds.
- * Order matters: the destructive cases run last. Nothing here runs on Postgres (PG17-unproven, D-224).
+ * Order matters: the destructive cases run last. Runs on both legs.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -26,6 +26,7 @@ import type { DrawerClosedV1, DrawerOpenedV1 } from '../../src/drawer/types';
 import { aPartialRefund, correct, sell } from '../core/correction-fixture';
 import { aSale, closeAll, eventId, ID, installSigningKey, devKey, KEY_VERSION, REGISTER_ID_B } from '../core/finalise-fixture';
 import { ensureCredential } from '../support/authority';
+import { asOwnerWithJournalTriggersDisabled } from '../support/journal-tamper';
 
 afterAll(closeAll);
 
@@ -231,13 +232,9 @@ describe('refusals (D-787, D-851): last, because they plant bad rows', () => {
     const [row] = await h.db.query<{ transaction_id: string }>(
       `SELECT p.transaction_id FROM transaction_payment p JOIN journal_transaction t ON t.id = p.transaction_id
         WHERE t.cash_register_id = $1 AND p.payment_type = 'CASH' AND t.training_id = false AND t.void_transaction = false ORDER BY char_length(t.nr) DESC, t.nr COLLATE "C" DESC LIMIT 1`, [ID.register]);
-    await h.db.query('ALTER TABLE transaction_payment DISABLE TRIGGER ALL');
-    await h.db.query(`UPDATE transaction_payment SET payment_type = 'MOBILEPAY' WHERE transaction_id = $1`, [row!.transaction_id]);
-    await h.db.query('ALTER TABLE transaction_payment ENABLE TRIGGER ALL');
+    await asOwnerWithJournalTriggersDisabled(h.db, 'transaction_payment', (o) => o.query(`UPDATE transaction_payment SET payment_type = 'MOBILEPAY' WHERE transaction_id = $1`, [row!.transaction_id]));
     expect((await refused(assemble())).code).toBe('unknown-payment-type');
-    await h.db.query('ALTER TABLE transaction_payment DISABLE TRIGGER ALL');
-    await h.db.query(`UPDATE transaction_payment SET payment_type = 'CASH' WHERE transaction_id = $1`, [row!.transaction_id]);
-    await h.db.query('ALTER TABLE transaction_payment ENABLE TRIGGER ALL');
+    await asOwnerWithJournalTriggersDisabled(h.db, 'transaction_payment', (o) => o.query(`UPDATE transaction_payment SET payment_type = 'CASH' WHERE transaction_id = $1`, [row!.transaction_id]));
     await expect(assemble()).resolves.toBeDefined();
   });
 
