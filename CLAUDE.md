@@ -159,10 +159,10 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 
 - ~~**`tests/export` had 8 failing files on `main` since row 42 (U-A4a)**~~ — **resolved 2026-11-01 at row 53** (test-only fixture fix, D-890…D-892; cause: U-A4a's correction fixtures mint a grant from FIXTURE_MANAGER `9001`, which the shared SAF-T fixture inherited; `import-boundary` green too, on an interim assertion until U-A7b).
 
-- **GitHub Actions is blocked by a billing failure (since 2026-10-09 ~19:50Z, D-224).** Every job fails "not
-  started because recent account payments have failed". While it lasts, merges ride a **local PGlite gate** and are
-  marked **PG17-unproven** in `.planning/RUN.md`; re-run CI on `main` the moment billing is fixed. Fixing billing
-  is the human's (money, S-3).
+- ~~**GitHub Actions is blocked by a billing failure (since 2026-10-09, D-224).**~~ **Jobs run again (seen 2026-12-19), and
+  pushes work (D-956's local-only mode is over).** Merges gate on CI again (R-5). The Postgres 17 leg now runs even when the
+  PGlite leg is red, so read both. Rows 18–87 were merged without CI; their **PG17-unproven** labels stand until a run of
+  `main` with both legs green is recorded in `.planning/RUN.md`.
 
 - **Offline tills — a tamper blind spot, found by spike SP-2 (D-320, D-321).** If an offline till may hand unused
   receipt numbers back for reuse, its last offline sales can be hidden — when the till rewinds its own signature chain

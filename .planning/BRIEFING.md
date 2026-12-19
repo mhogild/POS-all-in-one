@@ -62,7 +62,7 @@ Older veto-able decisions: D-1185…D-1193 in the table above and in DECISIONS.m
 ## Waiting on the human (asked ONLY if it becomes blocking — D-1190)
 
 - [ ] softwareCompanyName · OCES3 certificate (S-2) · S5-*/U15 advisor bundle
-- [ ] CI billing fix · git credential refresh (unblocks push + CI, reverses D-956 cheaply)
+- [x] CI billing fix · git credential refresh — both work again (seen 2026-12-19)
 - [ ] open ask answers on Telegram: 24=7-B, 25=7-A, 26=6-A, 27=6-B, U-A4b, U-D14 (reply YES/NO/letter)
 
 ## New tooling on the server today (2026-12-04)
