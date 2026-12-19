@@ -232,6 +232,6 @@ as the source entries (nothing deleted); this list points at them and adds what 
 
 ## B-orphan-z (review of `fix/ci-green-pg17`, 2026-12-19; pre-existing since U-T2/U-T3a; owner: item 6)
 - **Must land before any stored till DB (D-640):** an order orphaned by a restart can never be cleared, so `count > 0` refuses every later Z on that register. U-T3b's rebuild alone does not fix it: after a rebuild no line counts as "own", so the clear is still refused (D-742).
-- **Reachable today (from reading the code, not reproduced):** A adds a line, B signs in and tries to clear: refused, and `noteOperator` (`src/checkout/service.ts`) moves the watermark, so A is refused too. The order can then only be sold, and the Z stays blocked until it is. After a switch, B cannot remove even a line B just added.
+- **Reachable today** (first half reproduced 2026-12-19 in Chromium: the manager's clear of Anna's order was refused, which broke two day-end e2e cases until `resetRegister` sold the order instead; the rest is from reading the code): A adds a line, B signs in and tries to clear: refused, and `noteOperator` (`src/checkout/service.ts`) moves the watermark, so A is refused too. The order can then only be sold, and the Z stays blocked until it is. After a switch, B cannot remove even a line B just added.
 - **Looser than D-745:** A signing out and back in with no action by B between keeps A's old lines "own".
 - **U-T8c:** decide the HTTP status of `AUTHORITY_REQUIRED`; today it is the unmapped 400 default.

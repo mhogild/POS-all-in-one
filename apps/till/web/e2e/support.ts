@@ -80,6 +80,15 @@ export async function resetRegister(page: Page, who: Who = 'manager', opts: { op
     else if (order.lines.length > 0) {
       const r = await post('/api/order/clear');
       if (r.status === 409) await post('/api/order/next'); // recorded without a receipt (D-434)
+      else if (!r.ok) {
+        // Another operator's line: since U-T3a nobody may clear it, the manager included (D-647/D-742; BACKLOG B-orphan-z).
+        // Sell it by manual card, which needs no drawer and leaves the cash count alone.
+        const { code } = (await r.json()) as { code: string };
+        if (code !== 'AUTHORITY_REQUIRED') throw new Error(`reset: clear was refused with ${code}`);
+        const sold = await post('/api/order/finalise', { method: 'card-manual', confirmation: 'approved' });
+        if (!sold.ok) throw new Error(`reset: the leftover order could not be sold (${sold.status})`);
+        await post('/api/order/next');
+      }
     }
     // U-D12: leave the drawer in a known state — close an open one (count it exactly, then close), then open if wanted.
     const drawer = (await (await fetch('/api/drawer', { headers: auth })).json()) as { open: boolean };

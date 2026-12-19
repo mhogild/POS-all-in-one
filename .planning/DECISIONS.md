@@ -9038,7 +9038,7 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 
 ## D-1290 · Stale expectations follow item 6's merged behaviour; the orphan/Z gap is recorded, not fixed here
 **Date:** 2026-12-19 · **Phase:** fix (`fix/ci-green-pg17`) · **Would once have been:** a spec question
-**Decided:** The open-orders, session-route, migration-count, ERD and reports-boundary tests are brought to what U-T1…U-T3a and U-T6 merged. SPEC AC-Z.46 gets a dated amendment, and the reviewer's pre-existing findings go to BACKLOG `B-orphan-z`. CI's Postgres leg now runs even when the PGlite leg is red.
+**Decided:** The open-orders, session-route, migration-count, ERD and reports-boundary tests are brought to what U-T1…U-T3a, U-T6, the U-T7 index (`0015`) and U-D12 (drawer gate) merged. SPEC AC-Z.46 gets a dated amendment, and the reviewer's pre-existing findings go to BACKLOG `B-orphan-z`. CI's Postgres leg now runs even when the PGlite leg is red.
 **Because:** the item-6 PLAN replaced the interim read on purpose; the old pins described the code before it. A red PGlite leg had hidden the Postgres verdict on every `main` push seen on 2026-12-19.
 **Alternative not taken:** fixing the watermark and orphan behaviour here; that is item-6 design (U-T3b/U-T8c), not a CI fix.
 **Reversal cost:** cheap. **Confidence:** high.
