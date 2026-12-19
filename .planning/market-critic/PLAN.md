@@ -8,7 +8,7 @@ Existing roadmap items are reused, not duplicated. Human-gated items are marked.
 | # | Action | Covers | Owner | Human needed? |
 |---|---|---|---|---|
 | 1 | Answer the 6 open asks (S-1/S-2 security, U-A4b, decision letters) via supervisor channel | A5 | human | **YES — S-1/S-2** |
-| 2 | Run till Playwright e2e + PG17 leg (billing permitting); record verdict | S5 | verifier | no |
+| 2 | Run till Playwright e2e + PG17 leg (billing permitting); record verdict — **unit leg DONE: 77/77 vitest pass, typecheck green (214bec0); e2e + PG17 still open** | S5 | verifier | no |
 | 3 | Finish item 16 SAF-T writer (basics/periods/vatCodeDetails/addresses) + dev OCES3 signing path | S3 | coder lanes (rows 85–87 pattern) | no |
 
 ## P1 — make the differentiator real (next)
@@ -18,7 +18,7 @@ Existing roadmap items are reused, not duplicated. Human-gated items are marked.
 | 4 | Payment provider spike (Stripe Terminal vs Nets/Verifone vs MobilePay), end-to-end, behind payment port | S2, C2 | own risk-retiring milestone per C2 |
 | 5 | Catalogue variants (size×colour SKU) — unblocks retail ambition | S4, A3 | D-89 requirement |
 | 6 | Till UX gaps: park/resume = item 6 (in flight), reprint receipt, 86-item, refund/void UI | S1 | items 6/8 own parts |
-| 7 | Replace proto preview with the real till build on Pages; keep proto link | S6 | docs/preview/app/ |
+| 7 | Real till build on Pages — **DONE 214bec0: /preview/till/ (fake-data mode, interactive), proto kept at /preview/app/** | S6 | docs/preview/till/ |
 
 ## P2 — prove value with the market (the actual kill-risk)
 
