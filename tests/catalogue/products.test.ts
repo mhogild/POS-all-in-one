@@ -59,7 +59,7 @@ describe('createProduct', () => {
     const p = await getProduct(db, A, created.productId);
     expect(p).toMatchObject({ id: created.productId, categoryId, name: 'Chai latte', vatCode: '1', archivedAt: null, axes: [] });
     expect(p.variants).toEqual([
-      { id: created.variantId, artId: created.artId, axisValueIds: [], vatCodeOverride: null, priceInclMinor: 4200n, archivedAt: null },
+      { id: created.variantId, artId: created.artId, sku: null, axisValueIds: [], vatCodeOverride: null, priceInclMinor: 4200n, archivedAt: null },
     ]);
     expect(typeof p.variants[0]?.priceInclMinor).toBe('bigint');
 

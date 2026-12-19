@@ -49,6 +49,11 @@
  *                                            or VAT; reorderAxisValues locks the axis's values)
  *    5. one variant row alone               (setVariantPrice, setVariantVatOverride: no other lock)
  *
+ * `lockProductForSave` takes 1 to 4 in one go (every category, the product, all its variants); the price
+ * form calls it before its per-variant writes, and `setVariantSku` calls it itself. Taking a code over
+ * then locks the archived holder's product and that product's variants too. Step 1 covers every
+ * category, so two such takeovers never overlap.
+ *
  * The company row is never locked. A function that only knows a child id reads the parent id
  * unlocked, locks parent then child, and re-checks the parent: on a mismatch (a concurrent move) the
  * whole transaction is retried ONCE, and a second mismatch is refused as a developer error.
@@ -70,12 +75,15 @@ import {
 import { CatalogueError } from './errors';
 import { normaliseName } from './names';
 import { SHORT_LABEL_MAX } from './presentation';
+import { normaliseSku } from './sku';
 import type { PriceHistoryRow, VatClassCode } from './types';
 import { DEFAULT_VAT_CODE, isVatClassCode } from './vat';
 
 export interface VariantRow {
   id: string;
   artId: string;
+  /** The shop's own code, upper case; `null` when none was given. Not the SAF-T artID. */
+  sku: string | null;
   axisValueIds: string[];
   vatCodeOverride: VatClassCode | null;
   priceInclMinor: MinorUnits;
@@ -191,6 +199,7 @@ interface VariantDbRow {
   id: string;
   product_id: string;
   art_id: string;
+  sku: string | null;
   axis_value_1_id: string | null;
   axis_value_2_id: string | null;
   axis_value_3_id: string | null;
@@ -202,7 +211,7 @@ interface VariantDbRow {
 const PRODUCT_COLUMNS = 'id, category_id, name, vat_code, sort_order, archived_at, short_label, available';
 const VALUE_COLUMNS = 'id, axis_id, name, sort_order, archived_at, short_label, is_default';
 const VARIANT_COLUMNS =
-  'id, product_id, art_id, axis_value_1_id, axis_value_2_id, axis_value_3_id, vat_code, sort_order, archived_at';
+  'id, product_id, art_id, sku, axis_value_1_id, axis_value_2_id, axis_value_3_id, vat_code, sort_order, archived_at';
 
 async function lockProduct(tx: Db, companyId: string, productId: string): Promise<ProductDbRow> {
   if (!isUuid(companyId) || !isUuid(productId)) throw notFound('product', productId);
@@ -790,6 +799,7 @@ async function loadDetails(db: Db, companyId: string, products: readonly Product
       .map((v) => ({
         id: v.id,
         artId: v.art_id,
+        sku: v.sku,
         axisValueIds: valueIdsOf(v),
         vatCodeOverride: v.vat_code,
         priceInclMinor: prices.get(v.id) ?? missingPrice(v.id),
@@ -1077,6 +1087,59 @@ export async function setVariantVatOverride(
     const variant = await lockVariant(tx, companyId, variantId);
     await tx.query('UPDATE catalogue_variant SET vat_code = $3 WHERE company_id = $1 AND id = $2', [companyId, variant.id, code]);
   });
+}
+
+/**
+ * Locks what a save of several variants of one product touches, in lock order: every category of the
+ * company by id (archived ones too, so the set is never empty), the product, then all its variants by
+ * id. A transaction that calls the per-variant setters below more than once calls this first; then
+ * the order it visits the variants in cannot deadlock. It also serialises every SKU write.
+ */
+export async function lockProductForSave(tx: Db, companyId: string, productId: string): Promise<void> {
+  if (!isUuid(companyId) || !isUuid(productId)) throw notFound('product', productId);
+  await tx.query('SELECT id FROM catalogue_category WHERE company_id = $1 ORDER BY id FOR UPDATE', [companyId]);
+  await lockProduct(tx, companyId, productId);
+  await lockVariantsOf(tx, companyId, productId);
+}
+
+/**
+ * Sets (or, with `null` or an empty text, clears) the variant's SKU. Unique in the company:
+ * `SKU_TAKEN` when another ACTIVE variant has it. An ARCHIVED variant loses it to this one, because
+ * the owner's page has no field for an archived variant, and adding an axis archives every variant
+ * that had one. If that variant is restored later it comes back without an SKU.
+ */
+export async function setVariantSku(db: Db, companyId: string, variantId: string, sku: string | null): Promise<void> {
+  const clean = sku === null ? null : normaliseSku(sku);
+  await db.transaction(async (tx) => {
+    if (!isUuid(companyId) || !isUuid(variantId)) throw notFound('variant', variantId);
+    const [own] = await tx.query<{ product_id: string }>(
+      'SELECT product_id FROM catalogue_variant WHERE company_id = $1 AND id = $2',
+      [companyId, variantId],
+    );
+    if (own === undefined) throw notFound('variant', variantId);
+    await lockProductForSave(tx, companyId, own.product_id);
+    const variant = await lockVariant(tx, companyId, variantId);
+    if (variant.sku === clean) return;
+    if (clean !== null) await releaseSku(tx, companyId, clean);
+    await tx.query('UPDATE catalogue_variant SET sku = $3 WHERE company_id = $1 AND id = $2', [companyId, variant.id, clean]);
+  });
+}
+
+/** Takes `sku` from the archived variant that has it; refuses when an active one has it. */
+async function releaseSku(tx: Db, companyId: string, sku: string): Promise<void> {
+  const [found] = await tx.query<{ id: string; product_id: string }>(
+    'SELECT id, product_id FROM catalogue_variant WHERE company_id = $1 AND sku = $2',
+    [companyId, sku],
+  );
+  if (found === undefined) return;
+  // Product before variants, then read again: it may have been restored since.
+  const product = await lockProduct(tx, companyId, found.product_id);
+  const holder = (await lockVariantsOf(tx, companyId, product.id)).find((v) => v.id === found.id);
+  if (holder === undefined) throw new Error(`variant ${found.id} disappeared; variants are never deleted`);
+  if (holder.archived_at === null) {
+    throw new CatalogueError('SKU_TAKEN', `SKU ${sku} bruges allerede på ${product.name}.`, `sku held by variant ${holder.id}`);
+  }
+  await tx.query('UPDATE catalogue_variant SET sku = NULL WHERE company_id = $1 AND id = $2', [companyId, holder.id]);
 }
 
 export async function getVariantPriceHistory(db: Db, companyId: string, variantId: string): Promise<PriceHistoryRow[]> {

@@ -23,6 +23,8 @@ CHECK to sixteen (`drawer.opened`, `drawer.closed`); no table or column added ·
 **re-checked against v1.35.0 (item 6, U-T1 and the U-T7 index)** (2026-12-19) — migration `0014` widens `journal_event`'s
 event-type CHECK to twenty-three (the six open-order types) and `0015` adds one partial expression index on
 `journal_event`; no table or column added ·
+**re-checked against the variant SKU migration (market-critic P1 item 5)** (2026-12-19) — `0016` adds
+`catalogue_variant.sku` and its partial unique index, drawn in §7; contract unchanged ·
 **checked against:** the schema `db/migrations/0001_event_core.sql`,
 `db/migrations/0002_saft_and_replay_corrections.sql`, `db/migrations/0003_journal_immutability.sql`,
 `db/migrations/0004_role_grants.sql` (neither adds a table or column),
@@ -43,7 +45,8 @@ as they actually stand.
 `db/migrations/0012_drawer_event_types.sql` (item 7, build unit U-D1; CHECK-only, the event-type CHECK widened to
 sixteen types; no table or column) and
 `db/migrations/0014_open_order_event_types.sql` (item 6, build unit U-T1, 1.35.0 at merge; CHECK-only, twenty-three types) ·
-`db/migrations/0015_open_orders_index.sql` (item 6, the U-T7 index unit, D-1203; index-only) build together, as they
+`db/migrations/0015_open_orders_index.sql` (item 6, the U-T7 index unit, D-1203; index-only) and
+`db/migrations/0016_variant_sku.sql` (market-critic P1 item 5; one `catalogue_variant` column) build together, as they
 actually stand.
 
 > **This file is machine-checked.** `tests/compliance/field-contract.test.ts` parses **every**
@@ -682,6 +685,7 @@ erDiagram
         uuid        axis_value_2_id  FK "nullable; only when value 1 is set (CHECK)"
         uuid        axis_value_3_id  FK "nullable; only when value 2 is set (CHECK)"
         text        vat_code            "nullable override of the product class. CHECK 1 or 0"
+        text        sku                 "nullable. The shop's own code, upper case, CHECK. Unique per company (partial index)"
         integer     sort_order          ">= 0"
         timestamptz archived_at         "nullable"
         timestamptz created_at          ""

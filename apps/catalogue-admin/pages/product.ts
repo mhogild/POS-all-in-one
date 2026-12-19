@@ -23,6 +23,8 @@ import {
   getTillView,
   listCategories,
   listModifierGroups,
+  lockProductForSave,
+  normaliseSku,
   renameAxis,
   renameAxisValue,
   restoreAxisValue,
@@ -31,7 +33,9 @@ import {
   setProductAvailable,
   setProductShortLabel,
   setVariantPrice,
+  setVariantSku,
   SHORT_LABEL_MAX,
+  SKU_MAX,
   updateProduct,
   type AxisRow,
   type GroupDetail,
@@ -207,18 +211,23 @@ function pricesCard(product: ProductDetail, state: FormState | undefined, disabl
     const id = domId(PRICES_FORM, `price-${v.id}`);
     const error = errorOf(state, PRICES_FORM, name);
     const label = single ? T.price : variantLabel(product, v.axisValueIds);
-    return html`<tr${error === undefined ? '' : html` class="has-error"`}>
+    const skuName = `sku.${v.id}`;
+    const skuId = domId(PRICES_FORM, `sku-${v.id}`);
+    const skuError = errorOf(state, PRICES_FORM, skuName);
+    return html`<tr${error === undefined && skuError === undefined ? '' : html` class="has-error"`}>
 <th scope="row"><label for="${id}">${label}</label></th>
 <td class="muted mono">${v.artId}</td>
 <td>${error === undefined ? '' : html`<p class="field-error" id="${id}-error">${error}</p>`}<input type="text" id="${id}" name="${name}" value="${valueOf(state, PRICES_FORM, name, priceInputValue(v.priceInclMinor))}" inputmode="decimal" autocomplete="off" maxlength="14" required class="price-input" aria-describedby="prices-hint${error === undefined ? '' : ` ${id}-error`}"${error === undefined ? '' : html` aria-invalid="true" autofocus`}${disabled ? html` disabled` : ''}> <span aria-hidden="true">${T.krSuffix}</span></td>
+<td><label for="${skuId}"${single ? '' : html` class="visually-hidden"`}>${single ? T.sku : T.skuFor(label)}</label>${skuError === undefined ? '' : html`<p class="field-error" id="${skuId}-error">${skuError}</p>`}<input type="text" id="${skuId}" name="${skuName}" value="${valueOf(state, PRICES_FORM, skuName, v.sku ?? '')}" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="${SKU_MAX}" class="sku-input" aria-describedby="sku-hint${skuError === undefined ? '' : ` ${skuId}-error`}"${skuError === undefined ? '' : html` aria-invalid="true" autofocus`}${disabled ? html` disabled` : ''}></td>
 </tr>`;
   });
   return html`<form method="post" action="/variant/priser" class="stack">
 <input type="hidden" name="productId" value="${product.id}">
 <p class="hint" id="prices-hint">${T.pricesHint}</p>
+<p class="hint" id="sku-hint">${T.skuHint}</p>
 ${errorSummary(state, PRICES_FORM)}
 <div class="table-scroll"><table class="list prices">
-<thead${single ? html` class="visually-hidden"` : ''}><tr><th scope="col">${single ? T.colProduct : T.previewVariantsHeading}</th><th scope="col">${T.articleId}</th><th scope="col">${T.colPrice}</th></tr></thead>
+<thead${single ? html` class="visually-hidden"` : ''}><tr><th scope="col">${single ? T.colProduct : T.previewVariantsHeading}</th><th scope="col">${T.articleId}</th><th scope="col">${T.colPrice}</th><th scope="col">${T.sku}</th></tr></thead>
 <tbody>${rows}</tbody>
 </table></div>
 ${disabled ? '' : html`<div><button type="submit">${single ? T.savePrice : T.savePrices}</button></div>`}
@@ -492,23 +501,43 @@ export async function setProductAvailableWrite({ deps, form }: HandlerContext): 
 /**
  * Every price on the form is parsed FIRST; one bad price refuses the whole form and nothing is saved.
  * Then each variant whose price changed is saved (an unchanged price appends no history, AC-8).
- * Only variants of THIS product are read from the form: other `price.*` keys are ignored.
+ * The SKU column is saved by the same form, under the same rule (D-1410).
+ * Only variants of THIS product are read from the form: other `price.*` and `sku.*` keys are ignored.
  */
 export async function setPricesWrite({ deps, form, query }: HandlerContext): Promise<HandlerResult> {
   const productId = field(form, 'productId');
   const product = await getProduct(deps.db, deps.companyId, productId);
   const errors = new FieldErrors();
   const updates: { variantId: string; price: bigint }[] = [];
+  const skus: { variantId: string; from: string | null; to: string | null }[] = [];
+  const typed = new Set<string>();
   for (const variant of product.variants.filter((v) => v.archivedAt === null)) {
     const name = `price.${variant.id}`;
-    if (form?.has(name) !== true) continue;
-    const price = await errors.attempt(name, () => parsePriceInput(field(form, name)));
-    if (price !== undefined) updates.push({ variantId: variant.id, price });
+    if (form?.has(name) === true) {
+      const price = await errors.attempt(name, () => parsePriceInput(field(form, name)));
+      if (price !== undefined) updates.push({ variantId: variant.id, price });
+    }
+    const skuName = `sku.${variant.id}`;
+    if (form?.has(skuName) === true) {
+      const sku = await errors.attempt(skuName, () => normaliseSku(field(form, skuName)));
+      if (sku === undefined) continue;
+      if (sku !== null && typed.has(sku)) errors.set(skuName, T.skuTwice);
+      if (sku !== null) typed.add(sku);
+      if (sku !== variant.sku) skus.push({ variantId: variant.id, from: variant.sku, to: sku });
+    }
   }
   if (errors.any) return refuse(deps, product.id, query, errors, PRICES_FORM, form);
   // All prices in ONE transaction: a refusal of any (e.g. a variant archived meanwhile) saves none
   // (review N1).
   await errors.allOrNothing(deps.db, async (tx, step) => {
+    await lockProductForSave(tx, deps.companyId, product.id);
+    // Every changed code is cleared first, so two variants can swap.
+    for (const s of skus.filter((x) => x.from !== null)) {
+      await step(`sku.${s.variantId}`, () => setVariantSku(tx, deps.companyId, s.variantId, null));
+    }
+    for (const s of skus.filter((x) => x.to !== null)) {
+      await step(`sku.${s.variantId}`, () => setVariantSku(tx, deps.companyId, s.variantId, s.to));
+    }
     for (const u of updates) {
       await step(`price.${u.variantId}`, () => setVariantPrice(tx, deps.companyId, u.variantId, u.price));
     }

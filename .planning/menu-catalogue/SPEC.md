@@ -50,7 +50,7 @@ admin under `apps/catalogue-admin/`.
 - combos and bundles
 - discounts
 - VAT configuration or rate editing
-- barcode/SKU entry by the owner
+- barcode/SKU entry by the owner (SKU entry added 2026-12-19, D-1410; barcodes still out)
 - **per-store prices.** These are item 14, and must **not be precluded**.
 - **auth.** Item 5.
 - **any sale, refund or correction function or route** (D-107)

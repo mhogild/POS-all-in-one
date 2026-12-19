@@ -101,6 +101,8 @@ function cases(): Case[] {
     ['archiveVariant', 'NOT_FOUND', () => P.archiveVariant(db, A, b.variantId)],
     ['restoreVariant', 'NOT_FOUND', () => P.restoreVariant(db, A, b.variantId)],
     ['setVariantPrice', 'NOT_FOUND', () => P.setVariantPrice(db, A, b.variantId, 1n)],
+    ['setVariantSku', 'NOT_FOUND', () => P.setVariantSku(db, A, b.variantId, 'X')],
+    ['lockProductForSave', 'NOT_FOUND', () => db.transaction((tx) => P.lockProductForSave(tx, A, b.productId))],
     ['setVariantVatOverride', 'NOT_FOUND', () => P.setVariantVatOverride(db, A, b.variantId, '0')],
     ['getVariantPriceHistory', 'NOT_FOUND', () => P.getVariantPriceHistory(db, A, b.variantId)],
 

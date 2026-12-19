@@ -245,6 +245,49 @@ describe('product page fields (AC-35)', () => {
     const unchanged = (await getProduct(admin.db, admin.companyId, id)).variants.filter((v) => v.archivedAt === null).map((v) => v.priceInclMinor);
     expect(unchanged).toEqual(variants.map((v) => v.priceInclMinor));
   });
+
+  it('SKUs are saved by the price form: set, swapped, refused whole on a clash, and cleared', async () => {
+    const id = productIdByName(await getOk(port, '/'), 'Smoothie');
+    const active = async (): Promise<{ id: string; sku: string | null; priceInclMinor: bigint }[]> =>
+      (await getProduct(admin.db, admin.companyId, id)).variants.filter((v) => v.archivedAt === null);
+    const [a, b] = await active();
+    const save = (skuA: string, skuB: string, price = '50'): ReturnType<typeof postForm> =>
+      postForm(port, '/variant/priser', {
+        productId: id, [`price.${a!.id}`]: price, [`price.${b!.id}`]: price, [`sku.${a!.id}`]: skuA, [`sku.${b!.id}`]: skuB,
+      });
+    const skus = async (): Promise<(string | null)[]> => (await active()).map((v) => v.sku);
+
+    expect((await save('sm-1', 'SM-2')).status).toBe(303);
+    expect(await skus()).toEqual(['SM-1', 'SM-2']);
+    expect(await getOk(port, `/vare?id=${id}`)).toContain(`name="sku.${a!.id}" value="SM-1"`);
+    expect((await save('SM-2', 'SM-1')).status).toBe(303);
+    expect(await skus()).toEqual(['SM-2', 'SM-1']);
+
+    const twice = await save('SM-9', 'sm-9', '60');
+    expect(twice.status).toBe(400);
+    expect(twice.body).toContain('Koden står ved mere end én variant.');
+    const bad = await save('SM 9', 'SM-1', '60');
+    expect(bad.status).toBe(400);
+    expect(bad.body).toContain('uden mellemrum');
+    const other = productIdByName(await getOk(port, '/'), 'Cappuccino');
+    const otherVariant = (await getProduct(admin.db, admin.companyId, other)).variants.find((v) => v.archivedAt === null)!;
+    expect((await postForm(port, '/variant/priser', { productId: other, [`sku.${otherVariant.id}`]: 'CAP' })).status).toBe(303);
+    const taken = await save('SM-3', 'cap', '60');
+    expect(taken.status).toBe(400);
+    expect(taken.body).toContain('SKU CAP bruges allerede på Cappuccino.');
+    // The refusal sits on b's SKU field, and only there.
+    const refused = [...taken.body.matchAll(/<input[^>]*aria-invalid="true"[^>]*>/g)].map((m) => /name="([^"]+)"/.exec(m[0])?.[1]);
+    expect(refused).toEqual([`sku.${b!.id}`]);
+    // Nothing from the three refused forms was saved, prices included.
+    expect(await skus()).toEqual(['SM-2', 'SM-1']);
+    expect((await active()).map((v) => v.priceInclMinor)).toEqual([5000n, 5000n]);
+
+    // A form without SKU fields leaves them alone; empty fields clear them.
+    expect((await postForm(port, '/variant/priser', { productId: id, [`price.${a!.id}`]: '50' })).status).toBe(303);
+    expect(await skus()).toEqual(['SM-2', 'SM-1']);
+    expect((await save('', '')).status).toBe(303);
+    expect(await skus()).toEqual([null, null]);
+  });
 });
 
 describe('tilvalgsgrupper (UA-1, UA-3, AC-30, AC-35)', () => {

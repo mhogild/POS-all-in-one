@@ -86,7 +86,7 @@ const PRIVILEGE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
     table: ['SELECT', 'INSERT'],
     updateColumns: ['name', 'sort_order', 'archived_at', 'short_label', 'is_default'],
   },
-  catalogue_variant: { table: ['SELECT', 'INSERT'], updateColumns: ['vat_code', 'sort_order', 'archived_at'] },
+  catalogue_variant: { table: ['SELECT', 'INSERT'], updateColumns: ['vat_code', 'sort_order', 'archived_at', 'sku'] },
   catalogue_modifier_group: {
     table: ['SELECT', 'INSERT'],
     updateColumns: ['name', 'min_select', 'max_select', 'archived_at'],
@@ -639,7 +639,7 @@ describe(`AC-O4-7 — role separation (${LEG_TITLE})`, () => {
       const [row] = await expectLegitimate('schema_migrations read', () =>
         leg.app.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations'),
       );
-      expect(row?.n).toBe(15n);
+      expect(row?.n).toBe(16n);
     });
 
     it('the journal is still exactly the seeded graph', async () => {

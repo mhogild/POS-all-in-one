@@ -23,7 +23,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import { listCategories } from '../../src/catalogue/categories';
 import { attachModifierGroup, listModifierGroups, renameModifierOption } from '../../src/catalogue/modifiers';
-import { archiveProduct, createProduct, setVariantPrice } from '../../src/catalogue/products';
+import { addAxis, archiveProduct, createProduct, getProduct, setVariantPrice, setVariantSku } from '../../src/catalogue/products';
 import { seedCafeProve } from '../../src/catalogue/seed';
 import { validateModifierSelection } from '../../src/catalogue/selection';
 import { getTillView } from '../../src/catalogue/till-view';
@@ -275,5 +275,49 @@ ${text}
     expect(Buffer.from(stored!.bytes).equals(Buffer.from(issued.bytes))).toBe(true);
     expect((await verifyStoredReceipt(db, result.transactionId)).status).toBe('intact');
     expect(await journalSnapshot(db, result.transactionId, result.eventId, 2)).toBe(journalBefore);
+  });
+});
+
+describe(`size × colour retail grid: one combination is sold as itself (${LEG}, D-89)`, () => {
+  it('a T-shirt in M, hvid sells with that variant\'s own article id, price and text; the SKU stays out of the journal', async () => {
+    const db = await migratedDb();
+    await seedCafeProve(db, ID.company);
+    const category = (await listCategories(db, ID.company))[0]!;
+    const tee = await createProduct(db, ID.company, { categoryId: category.id, name: 'T-shirt', priceInclMinor: 19900n });
+    await addAxis(db, ID.company, tee.productId, { name: 'Størrelse', values: ['S', 'M', 'L'] });
+    await addAxis(db, ID.company, tee.productId, { name: 'Farve', values: ['sort', 'hvid'] });
+
+    const pick = (view: TillView): TillVariant => {
+      const p = product(view, 'T-shirt');
+      const ids = ['M', 'hvid'].map((name) => p.axes.flatMap((a) => a.values).find((v) => v.name === name)!.valueId);
+      const match = p.variants.filter((v) => ids.every((id) => v.axisValueIds.includes(id)));
+      expect(p.variants).toHaveLength(6);
+      expect(match).toHaveLength(1);
+      return match[0]!;
+    };
+    const chosen = pick(await getTillView(db, ID.company));
+    await setVariantPrice(db, ID.company, chosen.variantId, 17900n);
+    await setVariantSku(db, ID.company, chosen.variantId, 'TS-M-HVID');
+    const variant = pick(await getTillView(db, ID.company));
+    const row = (await getProduct(db, ID.company, tee.productId)).variants.find((v) => v.id === variant.variantId);
+    expect(row).toMatchObject({ artId: variant.artId, sku: 'TS-M-HVID', priceInclMinor: 17900n });
+
+    const lines = linesFor([{ variant, options: [] }]);
+    const base = aSale();
+    const id = eventId('c4a89');
+    const result = await finaliseSale(db, deps(), aSale({
+      eventId: id,
+      transId: asTransId(String(id)),
+      transAmntInMinor: lines[0]!.lineAmntInMinor,
+      transAmntExMinor: lines[0]!.lineAmntExMinor,
+      lines,
+      payments: [{ ...base.payments[0]!, amountMinor: lines[0]!.lineAmntInMinor }],
+    }));
+    const text = receiptText(result.receipt!.bytes);
+    expect(text).toContain('T-shirt, M, hvid');
+    expect(text).toContain('179,00');
+    const journal = await journalSnapshot(db, result.transactionId, result.eventId, 1);
+    expect(journal).toContain(variant.artId);
+    expect(journal).not.toContain('TS-M-HVID');
   });
 });

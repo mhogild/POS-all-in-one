@@ -37,6 +37,7 @@ export type {
 export { DEFAULT_VAT_CODE, VAT_CLASSES, isVatClassCode, taxRuleFor } from './vat';
 export { CatalogueError, type CatalogueErrorCode } from './errors';
 export { formatDanishPrice, parseDanishPrice } from './price';
+export { normaliseSku, SKU_MAX } from './sku';
 
 export {
   archiveCategory,
@@ -58,6 +59,7 @@ export {
   createProduct,
   getProduct,
   getVariantPriceHistory,
+  lockProductForSave,
   listProducts,
   renameAxis,
   renameAxisValue,
@@ -71,6 +73,7 @@ export {
   setProductAvailable,
   setProductShortLabel,
   setVariantPrice,
+  setVariantSku,
   setVariantVatOverride,
   updateProduct,
   type AxisRow,
