@@ -61,13 +61,17 @@ export async function apiPost<T>(page: Page, path: string, body: unknown = {}): 
  * U-D12: the checkout drawer gate is ON (boot.ts literal `true`, D-670/D-711), so the reset also leaves the drawer
  * OPEN (float 1 000,00) unless `openDrawer: false` — every cash sale in the suite needs an open session. An already
  * open session is counted and closed first, so each reset starts from a clean drawer state.
+ *
+ * `sellForeignOrder`: the manager may not clear an order holding another operator's line (U-T3a, D-647/D-742; BACKLOG
+ * B-orphan-z). A spec that leaves such orders behind opts in to selling them instead. Without it a refused clear throws,
+ * so the reset still notices when clearing an own order breaks.
  */
-export async function resetRegister(page: Page, who: Who = 'manager', opts: { openDrawer?: boolean } = {}): Promise<void> {
+export async function resetRegister(page: Page, who: Who = 'manager', opts: { openDrawer?: boolean; sellForeignOrder?: boolean } = {}): Promise<void> {
   const openDrawer = opts.openDrawer ?? true;
   await page.reload(); // drops any token the page held (memory only)
   await expect(page.getByTestId('staff-tile').first()).toBeVisible();
-  await page.evaluate(async (arg: { m: typeof STAFF.manager; wantOpen: boolean }) => {
-    const { m, wantOpen } = arg;
+  await page.evaluate(async (arg: { m: typeof STAFF.manager; wantOpen: boolean; sellForeign: boolean }) => {
+    const { m, wantOpen, sellForeign } = arg;
     const json = { 'Content-Type': 'application/json' };
     const tiles = ((await (await fetch('/api/staff/tiles')).json()) as { tiles: { employeeId: string; displayName: string }[] }).tiles;
     const id = tiles.find((t) => t.displayName === m.name)!.employeeId;
@@ -81,10 +85,9 @@ export async function resetRegister(page: Page, who: Who = 'manager', opts: { op
       const r = await post('/api/order/clear');
       if (r.status === 409) await post('/api/order/next'); // recorded without a receipt (D-434)
       else if (!r.ok) {
-        // Another operator's line: since U-T3a nobody may clear it, the manager included (D-647/D-742; BACKLOG B-orphan-z).
-        // Sell it by manual card, which needs no drawer and leaves the cash count alone.
         const { code } = (await r.json()) as { code: string };
-        if (code !== 'AUTHORITY_REQUIRED') throw new Error(`reset: clear was refused with ${code}`);
+        if (code !== 'AUTHORITY_REQUIRED' || !sellForeign) throw new Error(`reset: clear was refused with ${code}`);
+        // manual card: needs no drawer and leaves the cash count alone
         const sold = await post('/api/order/finalise', { method: 'card-manual', confirmation: 'approved' });
         if (!sold.ok) throw new Error(`reset: the leftover order could not be sold (${sold.status})`);
         await post('/api/order/next');
@@ -99,7 +102,7 @@ export async function resetRegister(page: Page, who: Who = 'manager', opts: { op
     }
     if (wantOpen) await post('/api/drawer/open', { floatMinor: '100000' });
     await fetch('/api/session/sign-out', { method: 'POST', headers: { ...json, ...auth }, body: '{}' });
-  }, { m: STAFF.manager, wantOpen: openDrawer });
+  }, { m: STAFF.manager, wantOpen: openDrawer, sellForeign: opts.sellForeignOrder ?? false });
   await page.reload();
   await signInAs(page, who);
   await expect(page.getByTestId('basket-line')).toHaveCount(0);
