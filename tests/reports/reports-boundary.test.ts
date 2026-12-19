@@ -9,7 +9,7 @@
  * The checker is shown RED on planted sources.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
@@ -52,6 +52,12 @@ function specifiers(source: string): Edge[] {
   return out;
 }
 
+/**
+ * The allow-lists are spelled from `src/reports/`. A file in a subdirectory (`kr/`) names the same module one `../`
+ * deeper, so a relative specifier is judged by where it points, not by its text.
+ */
+const fromReportsRoot = (file: string, spec: string): string => (spec.startsWith('.') && file.includes('/') ? posix.join(posix.dirname(file), spec) : spec);
+
 /** Every violation in one `src/reports` file; empty means clean. */
 function violations(file: string, source: string): string[] {
   const found: string[] = [];
@@ -61,7 +67,8 @@ function violations(file: string, source: string): string[] {
       continue;
     }
     const sibling = /^\.\/[A-Za-z0-9_-]+(?:\.js|\.ts)?$/.test(spec);
-    if (!(sibling || ALLOWED.has(spec) || (TYPE_ONLY.has(spec) && typeOnly))) found.push(`${file}: import '${spec}'`);
+    const target = fromReportsRoot(file, spec);
+    if (!(sibling || ALLOWED.has(target) || (TYPE_ONLY.has(target) && typeOnly))) found.push(`${file}: import '${spec}'`);
   }
   for (const token of BANNED_TOKENS) if (source.includes(token)) found.push(`${file}: token '${token}'`);
   return found;
@@ -183,6 +190,13 @@ describe('AC-Z.16: the src/reports S-4 boundary', () => {
     expect(plantedCode.includes('node:http')).toBe(true);
     expect(plantedCode.includes('fetch')).toBe(true);
     expect(plantedCode.includes('comment')).toBe(false);
+  });
+
+  it('a file in a subdirectory gets the same allow-list, resolved from its own directory', () => {
+    expect(violations('kr/ok.ts', "import type { Db } from '../../db/port';")).toEqual([]);
+    expect(violations('kr/plant.ts', "import { createDb } from '../../db/port';")).toEqual(["kr/plant.ts: import '../../db/port'"]);
+    expect(violations('kr/plant.ts', "import { finaliseSale } from '../../core/finalise';")).toEqual(["kr/plant.ts: import '../../core/finalise'"]);
+    expect(violations('kr/plant.ts', "import type { Db } from '../db/port';")).toEqual(["kr/plant.ts: import '../db/port'"]);
   });
 
   it('is RED on planted imports and tokens', () => {

@@ -402,6 +402,25 @@ function describeTarget(target: Target): string {
   return target.kind === 'file' ? target.path : target.kind === 'external' ? target.id : `unresolved ${target.spec}`;
 }
 
+/**
+ * U-A6 (D-796): the admin signs its manager in, and every PIN attempt, lock and dev-boot credential is journalled
+ * (`staff.*` and `authority.approved` events). So exactly these `src/staff` files may hand the admin ONE edge, to
+ * `src/journal/repository.ts`. The edge is cut, not the target: any other route from the admin to the repository is
+ * still RED. A real-tree test below pins that each of them takes only `append` (one event row) from it, never
+ * `appendTransaction*` (a sale), and that the repository itself loads no other write path.
+ */
+const AUTH_EVENT_WRITERS: ReadonlySet<string> = new Set([
+  'src/staff/bootstrap.ts', 'src/staff/manage.ts', 'src/staff/pin-attempts.ts', 'src/staff/session.ts',
+]);
+const JOURNAL_REPOSITORY = 'src/journal/repository.ts';
+function withoutAuthEventEdges(graph: Graph): Graph {
+  const edges = new Map(graph.edges);
+  for (const file of AUTH_EVENT_WRITERS) {
+    edges.set(file, (edges.get(file) ?? []).filter((t) => !(t.kind === 'file' && t.path === JOURNAL_REPOSITORY)));
+  }
+  return { ...graph, edges };
+}
+
 type Rule =
   | 'CORE_REACHES_CATALOGUE'
   | 'CATALOGUE_ALLOW_LIST'
@@ -412,6 +431,7 @@ interface Violation { readonly rule: Rule; readonly detail: string }
 
 function violations(graph: Graph): Violation[] {
   const out: Violation[] = [];
+  const adminGraph = withoutAuthEventEdges(graph);
   for (const file of graph.files) {
     const direct = graph.edges.get(file) ?? [];
     if (isCoreSide(file)) {
@@ -432,7 +452,7 @@ function violations(graph: Graph): Violation[] {
     if (isAdmin(file)) {
       // R-1: the file itself.
       if (isWritePath(graph, file)) out.push({ rule: 'ADMIN_REACHES_SALE_PATH', detail: `${file} (itself)` });
-      const runtime = reach(graph, file, 'runtime');
+      const runtime = reach(adminGraph, file, 'runtime');
       const hits = new Map<string, string[]>(runtime);
       for (const t of direct) if (t.kind === 'file' && !hits.has(t.path)) hits.set(t.path, [file, t.path]);
       for (const [hit, chain] of hits) {
@@ -641,6 +661,34 @@ describe('DC-17 · write paths only: the guard is reachable, the writers are not
       rule: 'ADMIN_REACHES_SALE_PATH',
       detail: 'apps/catalogue-admin/main.ts -> apps/catalogue-admin/hop.ts -> src/journal/repository.ts',
     });
+  });
+
+  it('U-A6: only the auth-event writers may hand the admin the repository; they take `append` alone, and it loads no other write path', async () => {
+    const graph = await buildGraph(REPO_ROOT);
+    for (const file of AUTH_EVENT_WRITERS) {
+      const sf = parse(file, await readFile(join(REPO_ROOT, file), 'utf8'));
+      const names = sf.statements.flatMap((st) => {
+        if (!(ts.isImportDeclaration(st) || ts.isExportDeclaration(st)) || st.moduleSpecifier === undefined) return [];
+        if (!ts.isStringLiteral(st.moduleSpecifier) || !st.moduleSpecifier.text.endsWith('journal/repository')) return [];
+        const named = ts.isImportDeclaration(st) ? st.importClause?.namedBindings : undefined;
+        return named !== undefined && ts.isNamedImports(named) && st.getText().startsWith('import {')
+          ? named.elements.map((e) => (e.propertyName ?? e.name).text) : ['<not a plain named import>'];
+      });
+      expect(names, file).toEqual(['append']);
+      // the one static import is the only edge: no dynamic import() or require() of it besides
+      expect((await readFile(join(REPO_ROOT, file), 'utf8')).split("journal/repository'").length - 1, file).toBe(1);
+    }
+    expect([...reach(graph, JOURNAL_REPOSITORY, 'runtime').keys()].filter((p) => isWritePath(graph, p))).toEqual([]);
+    // RED: another src/staff file, and an admin file next to a sanctioned chain
+    const found = await plant({
+      'src/staff/planted.ts': "import { append } from '../journal/repository';\nexport const a = append;\n",
+      'apps/catalogue-admin/main.ts': "export { a } from '../../src/staff/planted';\nexport { verifyEmployeePin } from '../../src/staff/index';\n",
+      'apps/catalogue-admin/direct.ts': "import { append } from '../../src/journal/repository';\nexport { verifyEmployeePin } from '../../src/staff/index';\nexport const b = append;\n",
+    });
+    expect(found.map((v) => v.detail).sort()).toEqual([
+      'apps/catalogue-admin/direct.ts -> src/journal/repository.ts',
+      'apps/catalogue-admin/main.ts -> src/staff/planted.ts -> src/journal/repository.ts',
+    ]);
   });
 
   it('the admin reaching src/core/correction.ts is RED, and so is any other file exporting recordCorrection', async () => {

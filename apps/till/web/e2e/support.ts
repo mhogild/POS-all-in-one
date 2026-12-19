@@ -2,7 +2,6 @@
 // test starts by bringing the register back to an empty open order through the page's own origin.
 import { expect, type Page } from '@playwright/test';
 import { startTill, type RunningTill } from '../../server/server';
-import type { DevStaffKey } from '../../server/dev-staff';
 import { BASE_URL } from '../playwright.config';
 
 /** The synthetic dev people of `apps/till/server/e2e-main.ts` (NODE_ENV=test; fixed fixture PINs, nothing real). */
@@ -123,7 +122,7 @@ export async function saleNr(page: Page): Promise<number> {
 export async function startInProcessTill(port: number): Promise<RunningTill> {
   process.env['NODE_ENV'] ??= 'test'; // bootTill's dev-only gate (the webServer sets it for e2e-main.ts; the worker needs it too)
   return startTill(port, {
-    obtainPin: async (who: DevStaffKey) => {
+    obtainPin: async (who) => {
       const pin = who === 'manager' ? STAFF.manager.pin : who === 'staff-1' ? STAFF.anna.pin : STAFF.bo.pin;
       return { pin, confirmation: pin };
     },

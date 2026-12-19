@@ -15,13 +15,10 @@
  * within one process. Across processes a clock step-back could mis-order the "latest" `sale.started`; that matters
  * only once a stored till DB exists (a new S-1, D-640) — revisit then.
  *
- * TWO RESIDUALS, asserted in tests, not hidden (D-652):
- *  (i)  After a service restart over the same DB an orphan order (started, with lines, never cleared) is still
- *       reported until the next order's first line writes a newer `sale.started`. No sweep exists, by decision.
- *  (ii) `openValueMinor` is the sum of line amounts AS ADDED (incl. option lines). D-406 journals neither
- *       `removeLine` nor `updateLine`, so after any edit it can drift either way (a removal over-states it; a
- *       quantity 1->3 still reports one unit). An order whose lines were all removed stays reported until cleared.
- *       Nothing shows the figure under V1: `err.openOrder` carries no amount and the V1 payload is zero.
+ * NO RESIDUALS since U-T3a: the writer journals v2 lines, `sale.line_removed` and `sale.line_changed`, so the value is
+ * as edited, not as added. An order whose lines were all removed stays reported (no line, value 0, not active) until
+ * cleared, and an order orphaned by a restart stays reported beside later ones until item 6 resumes it (U-T3b).
+ * The two D-652 residuals apply only to the `legacyV1` fallback below.
  *
  * ATOMICITY: on a plain `Db` the two queries are not one snapshot. Intended callers read inside U-D7b's locked
  * transaction / the serial runner (a `Db` transaction handle works).

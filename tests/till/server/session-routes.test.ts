@@ -37,6 +37,13 @@ const count = async (t: TestTill, sql: string, params: unknown[] = []): Promise<
   Number((await t.till.db.query<{ n: bigint }>(`SELECT count(*) AS n FROM ${sql}`, params))[0]!.n);
 
 let t: TestTill;
+/** Cash needs an open drawer session (U-D12). The tests share one till, so whichever sells first opens it. */
+async function ensureDrawerOpen(token: string): Promise<void> {
+  if (((await get(t.port, '/api/drawer', withToken(token))).json as { open: boolean }).open) return;
+  const operator = t.till.auth.resolve(token);
+  if (operator === undefined) throw new Error('test: the token did not resolve');
+  await t.till.drawer.openDrawer(operator, { floatMinor: 100_000n });
+}
 const pepper = countingPepper();
 let clock = new Date();
 const registry = createOperatorSessionRegistryWithClock(() => clock);
@@ -318,22 +325,26 @@ describe('AC 9 · SA-5 (2), (3): the reply cache and the session routes', () => 
     const one = await post(t.port, '/api/order/lines', line, { 'idempotency-key': bKey, ...withToken(bTok) });
     const two = await post(t.port, '/api/order/lines', line, { 'idempotency-key': bKey, ...withToken(bTok) });
     expect(two.text).toBe(one.text);
-    await post(t.port, '/api/order/clear', {}, withToken(bTok));
+    // the order now holds A's line too, so B may not clear it without a manager PIN (D-647/D-742, U-T3a); sell it instead
+    const refused = await post(t.port, '/api/order/clear', {}, withToken(bTok));
+    expect([refused.status, (refused.json as { code: string }).code]).toEqual([400, 'AUTHORITY_REQUIRED']);
+    expect(((await get(t.port, '/api/order', withToken(bTok))).json as { lines: unknown[] }).lines).toHaveLength(2);
+    await ensureDrawerOpen(bTok);
+    expect((await post(t.port, '/api/order/finalise', { method: 'cash' }, withToken(bTok))).status).toBe(200);
+    expect((await post(t.port, '/api/order/next', {}, withToken(bTok))).status).toBe(200);
     useToken(t.port, tokenOf(await signIn(t, signInBody(t, 'staff-1'))));
   });
 
   it('attribution comes from the signed-in operator and an order survives a switch (sale.started = A, the signed transaction = B)', async () => {
     const aTok = tokenOf(await signIn(t, signInBody(t, 'staff-1')));
     useToken(t.port, aTok);
-    await post(t.port, '/api/order/clear', {}, withToken(aTok));
+    expect((await post(t.port, '/api/order/clear', {}, withToken(aTok))).status).toBe(200);
     await post(t.port, '/api/order/lines', await simpleLine(t.port), withToken(aTok));
     const bTok = tokenOf(await signIn(t, signInBody(t, 'manager')));
     expect(((await get(t.port, '/api/order', withToken(bTok))).json as { lines: unknown[] }).lines).toHaveLength(1);
     // U-D12: the checkout drawer gate is ON in boot.ts (D-670/D-711) — the cash finalise needs an open
     // session, opened through the till's own drawer service (U-D11) with the token's resolved operator.
-    const drawerOp = t.till.auth.resolve(bTok);
-    if (drawerOp === undefined) throw new Error('test: the token did not resolve');
-    await t.till.drawer.openDrawer(drawerOp, { floatMinor: 100_000n });
+    await ensureDrawerOpen(bTok);
     const fin = await post(t.port, '/api/order/finalise', { method: 'cash' }, withToken(bTok));
     expect(fin.status).toBe(200);
     const nr = (fin.json as { order: { sale: { transactionId: string } } }).order.sale.transactionId;

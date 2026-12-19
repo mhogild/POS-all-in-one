@@ -1,5 +1,7 @@
 /**
- * U-D6: the interim `listOpenOrders` (D-652, D-723) against the real checkout service on a real PGlite.
+ * U-D6: the drawer's `listOpenOrders` (D-652, D-723) against the real checkout service on a real PGlite. Since U-T2 it
+ * delegates to item 6's projection and since U-T3a the service journals v2 lines, removals and changes, so the two
+ * residuals D-652 recorded are gone: what is pinned here is the projection's answer, not the interim SQL's.
  * Ports the S-R4 spike's cases to the shipped function and its `OpenOrdersView` shape. The Z-gate itself
  * (AC-Z.46-V1, `count > 0` refuses) belongs to U-D7b; the last test only pins the shape it will read.
  */
@@ -25,7 +27,10 @@ describe('U-D6 interim listOpenOrders', () => {
     const o1 = await svc.addLine(h.line('Chokoladekage'));         // 4500
     expect(await read()).toEqual({
       count: 1, openValueMinor: 4500n, takenLegsMinor: 0n, latestStartedOrderId: o1.orderId,
-      orders: [{ orderId: o1.orderId, active: true, legs: [] }],
+      orders: [{
+        orderId: o1.orderId, active: true, legs: [], label: null, parked: false, parkedBy: null,
+        lineCount: 1, openValueMinor: 4500n, takenLegsMinor: 0n, startedAt: expect.any(Date) as Date,
+      }],
     });
     const before = await h.snapshot();
     await read();
@@ -49,32 +54,37 @@ describe('U-D6 interim listOpenOrders', () => {
     await svc.clear();
   });
 
-  it('residual (i): after a restart the orphan is still reported until the next order\'s first line; no sweep', async () => {
-    const orphan = await h.service().addLine(h.line('Espresso'));
-    const started = await events('sale.started');
-    const discontinued = await events('sale.discontinued');
-    const total = await count(h.db, 'journal_event');
-    const second = h.service();                                    // restart: same DB, new in-memory order
-    await second.view();
-    second.current();
-    expect((await read()).orders.map((o) => o.orderId)).toEqual([orphan.orderId]);
-    expect(await events('sale.discontinued')).toBe(discontinued);
-    expect(await count(h.db, 'journal_event')).toBe(total);        // restarting and viewing wrote nothing
-    const fresh = await second.addLine(h.line('Te'));
-    expect(await events('sale.started')).toBe(started + 1);
-    expect((await read()).orders.map((o) => o.orderId)).toEqual([fresh.orderId]);   // ordered by the started row's event_id
-    await second.clear();
-    expect((await read()).count).toBe(0);
+  it('after a restart the orphan stays reported, also beside the next order (it is still open in the journal); no sweep', async () => {
+    const shared = h;
+    h = await harness();                                           // own database: the orphan can never be cleared
+    try {
+      const orphan = await h.service().addLine(h.line('Espresso'));
+      const started = await events('sale.started');
+      const discontinued = await events('sale.discontinued');
+      const total = await count(h.db, 'journal_event');
+      const second = h.service();                                    // restart: same DB, new in-memory order
+      await second.view();
+      second.current();
+      expect((await read()).orders.map((o) => o.orderId)).toEqual([orphan.orderId]);
+      expect(await events('sale.discontinued')).toBe(discontinued);
+      expect(await count(h.db, 'journal_event')).toBe(total);        // restarting and viewing wrote nothing
+      const fresh = await second.addLine(h.line('Te'));
+      expect(await events('sale.started')).toBe(started + 1);
+      expect((await read()).orders.map((o) => o.orderId)).toEqual([fresh.orderId, orphan.orderId]);   // newest sale.started first
+      await second.clear();
+      expect((await read()).orders.map((o) => o.orderId)).toEqual([orphan.orderId]);
+    } finally { h = shared; }
   });
 
-  it('residual (ii): an order whose only line was removed stays reported, over-stated, until cleared (D-406)', async () => {
+  it('an order whose only line was removed stays reported until cleared, with no line, no value and not active', async () => {
     const svc = h.service();
     const o = await svc.addLine(h.line('Cola'));
     await svc.removeLine(o.lines[0]!.orderLineId);
     expect(svc.current().lines).toHaveLength(0);
     const seen = await read();
     expect(seen.count).toBe(1);
-    expect(seen.openValueMinor).toBe(2800n);
+    expect(seen.openValueMinor).toBe(0n);
+    expect(seen.orders[0]).toMatchObject({ lineCount: 0, active: false });
     await svc.clear();
     expect((await read()).count).toBe(0);
   });
@@ -90,14 +100,14 @@ describe('U-D6 interim listOpenOrders', () => {
     await svc.clear();
   });
 
-  it('residual (ii): updateLine is not journalled, so quantity 1 -> 3 still reports one unit (D-406)', async () => {
+  it('updateLine is journalled (sale.line_changed), so quantity 1 -> 3 reports three units', async () => {
     const svc = h.service();
     const o = await svc.addLine(h.line('Chokoladekage'));          // 4500
     const after = await svc.updateLine(o.lines[0]!.orderLineId, { quantity: 3 });
     expect(after.totals.inclMinor).toBe(13500n);
     const seen = await read();
     expect(seen.count).toBe(1);
-    expect(seen.openValueMinor).toBe(4500n);                       // as added, not as edited
+    expect(seen.openValueMinor).toBe(13500n);                      // as edited
     await svc.clear();
   });
 
