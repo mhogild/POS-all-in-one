@@ -325,9 +325,10 @@ describe('AC 9 · SA-5 (2), (3): the reply cache and the session routes', () => 
     const one = await post(t.port, '/api/order/lines', line, { 'idempotency-key': bKey, ...withToken(bTok) });
     const two = await post(t.port, '/api/order/lines', line, { 'idempotency-key': bKey, ...withToken(bTok) });
     expect(two.text).toBe(one.text);
-    // the order now holds A's line too, so B may not clear it without a manager PIN (D-647/D-742, U-T3a); sell it instead
+    // the order now holds A's line too, so the interim policy refuses B's clear, manager or not (D-647/D-742;
+    // no approval path until U-T8c, which also decides the HTTP status: today's is the unmapped default). Sell it instead
     const refused = await post(t.port, '/api/order/clear', {}, withToken(bTok));
-    expect([refused.status, (refused.json as { code: string }).code]).toEqual([400, 'AUTHORITY_REQUIRED']);
+    expect((refused.json as { code: string }).code).toBe('AUTHORITY_REQUIRED');
     expect(((await get(t.port, '/api/order', withToken(bTok))).json as { lines: unknown[] }).lines).toHaveLength(2);
     await ensureDrawerOpen(bTok);
     expect((await post(t.port, '/api/order/finalise', { method: 'cash' }, withToken(bTok))).status).toBe(200);

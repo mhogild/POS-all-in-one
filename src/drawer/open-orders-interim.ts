@@ -6,19 +6,21 @@
  * single-order SQL semantics are replaced by the full open-orders read; `OpenOrdersRead` is a superset
  * of `OpenOrdersView`, so item 7's readers are untouched (D-652 shape kept).
  *
- * Rule (D-652): the register's most recent `sale.started` is open iff it has at least one `sale.line_added`, no
- * `sale.discontinued` for its `orderId` and no `journal_transaction.id = saleEventId`. At most one order is ever
- * reported (`active: true`, `legs: []`, `takenLegsMinor` 0n: item 4 has no part-payments).
+ * Rule (item 6's projection): every order with a `sale.started` is open until a `sale.discontinued` for its `orderId` or
+ * a `journal_transaction.id = saleEventId`. Several can be open at once. The D-652 rule (only the register's most
+ * recent `sale.started`, at most one order) now describes the `legacyV1` fallback alone.
  *
  * ORDERING KEY: the `sale.started` row's own `event_id` (UUID v7), NOT the payload's `saleEventId` (minted at order
  * creation, so it can predate the started row) and never `occurred_at` (D-788). CAVEAT: `event_id` is time order only
  * within one process. Across processes a clock step-back could mis-order the "latest" `sale.started`; that matters
  * only once a stored till DB exists (a new S-1, D-640) — revisit then.
  *
- * NO RESIDUALS since U-T3a: the writer journals v2 lines, `sale.line_removed` and `sale.line_changed`, so the value is
- * as edited, not as added. An order whose lines were all removed stays reported (no line, value 0, not active) until
- * cleared, and an order orphaned by a restart stays reported beside later ones until item 6 resumes it (U-T3b).
- * The two D-652 residuals apply only to the `legacyV1` fallback below.
+ * VALUE: as edited, since U-T3a journals v2 lines, `sale.line_removed` and `sale.line_changed`. An order whose lines were
+ * all removed stays reported (no line, value 0, not active) until cleared.
+ *
+ * KNOWN GAP (BACKLOG B-orphan-z): after a restart over the same DB an orphan order stays open for good, beside later
+ * ones, and nothing can clear it, so it blocks every later Z on that register. Not reachable while the till DB is in
+ * memory; it must be solved before a stored till DB (D-640).
  *
  * ATOMICITY: on a plain `Db` the two queries are not one snapshot. Intended callers read inside U-D7b's locked
  * transaction / the serial runner (a `Db` transaction handle works).

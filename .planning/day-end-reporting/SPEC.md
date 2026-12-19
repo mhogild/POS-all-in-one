@@ -1118,3 +1118,8 @@ slip in the SPEC), R-5 C\* and AC-Z.33 matched by `legEventId`, open questions l
 **Third amendment pass, 2026-10-31 (route confirmation row 15):** D-810 AC-Z.51's register comes from the till,
 400 if a request names one; the date or range is a read-only selector · D-811 US-4 wording and the re-check list ·
 D-812 "selects stored Zs" against the existing per-date file (adopted by the security-architect at `115c03b`).
+
+> **Amended 2026-12-19 (D-1290), AC-Z.46 read.** D-723's two residuals no longer describe the read. Since item 6's U-T2/U-T3a
+> the read is the full open-orders projection: values are as edited, and an order orphaned by a restart stays open beside
+> later orders instead of until the next order's first line. Under V1 such an orphan refuses every later Z. Unreachable with
+> today's in-memory till DB; BACKLOG `B-orphan-z` must land before a stored till DB.
