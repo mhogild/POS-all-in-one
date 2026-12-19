@@ -9028,3 +9028,19 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Alternative not taken:** Starting P1 item 4 (payment spike) — lower priority than P0 by the dispatch order.
 **Reversal cost:** Cheap.
 **Confidence:** high.
+
+## D-1400 · Payment terminal: Stripe Terminal is the first adapter to try, Vibrant the runner-up
+**Date:** 2026-12-19 · **Phase:** research (market-critic P1 #4, ROADMAP item 10) · **Would once have been:** a human gate (provider choice)
+**Decided:** Item 10's first real spike targets Stripe Terminal, server-driven and polled from the till's local server. Vibrant is the runner-up. Nothing is signed up for, bought or integrated. The port stays provider-neutral.
+**Because:** Stripe documents its failure and recovery behaviour best and has a simulator that needs no hardware (`.planning/payment-terminal/RESEARCH.md`).
+**Known weakness:** Stripe does not run on the Dankort network. Co-badged Visa/Dankort cards are charged as Visa, and Dankort-only cards presumably fail (inference). How many café customers carry Dankort-only cards was not found.
+**Alternative not taken:** Vibrant first. It fits a small Danish café better (real Dankort), but its public docs do not show key lifetime or lookup by our own reference.
+**Flips if:** a pilot café needs Dankort-only cards or Dankort pricing, or Vibrant answers those questions in writing.
+**Reversal cost:** cheap until an adapter is built. **Confidence:** medium. Many provider facts come from automated page extracts and need rechecking before coding.
+
+## D-1401 · The payment spike runs against our own simulator, and item 10 stays open
+**Date:** 2026-12-19 · **Phase:** build (S-PT1) · **Would once have been:** a human gate
+**Decided:** S-PT1 is test-only, with a loopback simulator and the real `finaliseSale`. It settles the till-side rules (`SPIKE.md`) and amends D-434 (C): the terminal's key is one reference per attempt, not `saleEventId` alone. A real provider leg waits for a sandbox account, listed in OPEN-ASKS.
+**Because:** opening a provider account means accepting terms and holding a key on the owner's behalf (S-2/S-3). The double-charge rules can be tested without it.
+**Alternative not taken:** calling P1 #4 "end-to-end" on simulator evidence.
+**Reversal cost:** cheap (tests and planning only). **Confidence:** high on the rules, none on provider behaviour.

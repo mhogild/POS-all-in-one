@@ -232,4 +232,29 @@ describe('S-PT1 · card terminal attempts against a provider simulator', () => {
     expect((await post(12_500)).status).toBe(200);                      // the same request again is the same charge
     expect(sim.approved().map((c) => c.amountMinor)).toEqual([12_500]);
   });
+
+  it('PT-13 the order changes while an attempt is unresolved: the old charge is never recorded against the new amount', async () => {
+    sim.inject({ on: 'charge', kind: 'drop-response' });
+    sim.inject({ on: 'lookup', kind: 'down' });
+    const s = cardSale('b13'); const id = String(s.eventId);
+    const g = gw();
+    expect(await g.tender(s)).toEqual({ status: 'unknown' });
+    const edited: FinaliseSaleInput = {   // balanced, so only the attempt rule can refuse it
+      ...s, transAmntInMinor: 13_500n, transAmntExMinor: 10_800n,
+      lines: [{ ...s.lines[0]!, lineAmntInMinor: 13_500n, lineAmntExMinor: 10_800n }],
+    };
+    expect(await g.tender(edited)).toEqual({ status: 'refused-mismatch' });
+    expect(await sales(id)).toBe(0);
+    expect(await g.tender(s)).toMatchObject({ status: 'recorded' });     // the order as it was charged still resolves
+    expect(sim.approved()).toHaveLength(1);
+  });
+
+  it('PT-14 two pay requests at once for one sale: one attempt, one charge, one sale', async () => {
+    const s = cardSale('b14'); const id = String(s.eventId);
+    const both = await Promise.all([gw().tender(s), gw().tender(s)]);
+    expect(both.map((r) => r.status)).toEqual(['recorded', 'recorded']);
+    expect((await gw().attempts(id)).map((a) => a.n)).toEqual([1]);
+    expect(sim.approved()).toHaveLength(1);
+    expect(await sales(id)).toBe(1);
+  });
 });

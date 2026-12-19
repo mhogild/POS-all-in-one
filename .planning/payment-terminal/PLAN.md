@@ -31,6 +31,8 @@ No new route, no provider SDK, no key, no outbound network call.
 
 ## Acceptance criteria
 
+Added during the build: PT-13 (order edited while an attempt is unresolved) and PT-14 (two pay requests at once).
+
 Invariant, asserted after every case: what the simulator's own ledger says was charged for a sale equals the card payments
 the journal holds for that sale, **or** the journal shows an unresolved attempt for it. Never two charges for one sale.
 

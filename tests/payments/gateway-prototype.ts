@@ -126,7 +126,8 @@ export class Gateway {
       return { status: o.kind };
     }
     if (o.kind !== 'approved') return { status: o.kind };
-    if (o.chargedMinor !== a.amountMinor) return { status: 'refused-mismatch' };   // left unresolved
+    // left unresolved: the provider charged another amount (PT-10), or the order changed since the attempt (PT-13)
+    if (o.chargedMinor !== a.amountMinor || BigInt(a.amountMinor) !== sale.transAmntInMinor) return { status: 'refused-mismatch' };
     const recorded = { ...sale, payments: toFinalisePayments([{
       paymentType: asPaymentType('CARD_MANUAL'), label: 'Kort', amountMinor: sale.transAmntInMinor, digitalPaymentRef: o.providerRef,
     }], sale.empId) };
