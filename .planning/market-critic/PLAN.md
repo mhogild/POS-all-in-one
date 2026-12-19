@@ -16,7 +16,7 @@ Existing roadmap items are reused, not duplicated. Human-gated items are marked.
 | # | Action | Covers | Notes |
 |---|---|---|---|
 | 4 | Payment provider spike (Stripe Terminal vs Nets/Verifone vs MobilePay), end-to-end, behind payment port | S2, C2 | own risk-retiring milestone per C2 — **PARTLY DONE 2026-12-19 @ c9daaff: providers compared (Stripe Terminal first, Vibrant runner-up, D-1400) and the till-side crash and double-charge rules proven on our own simulator (`.planning/payment-terminal/SPIKE.md`). NOT end-to-end: no real provider called; that half needs a sandbox account from the owner (OPEN-ASKS)** |
-| 5 | Catalogue variants (size×colour SKU) — unblocks retail ambition | S4, A3 | D-89 requirement — **DONE 2026-12-19 @ fe79eac: the size×colour grid was already built in item 3 (REVIEW S4 was wrong); added the shop's own SKU per variant (migration `0016`) and a test selling one combination through `finaliseSale` (D-1410). Finding a variant by SKU or barcode at the till is not built; the scanner is item 12** |
+| 5 | Catalogue variants (size×colour SKU) — unblocks retail ambition | S4, A3 | D-89 requirement — **DONE 2026-12-19 @ 8274f69 (unit fe79eac): the size×colour grid was already built in item 3 (REVIEW S4 was wrong); added the shop's own SKU per variant (migration `0016`) and a test selling one combination through `finaliseSale` (D-1410). Finding a variant by SKU or barcode at the till is not built; the scanner is item 12** |
 | 6 | Till UX gaps: park/resume = item 6 (in flight), reprint receipt, 86-item, refund/void UI | S1 | items 6/8 own parts |
 | 7 | Real till build on Pages — **DONE 214bec0: /preview/till/ (fake-data mode, interactive), proto kept at /preview/app/** | S6 | docs/preview/till/ |
 
