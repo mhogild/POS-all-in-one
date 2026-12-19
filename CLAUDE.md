@@ -161,8 +161,10 @@ it alone integrates READY units into `main` (R-5). Items 1, 2a, 9 and 2b are clo
 
 - ~~**GitHub Actions is blocked by a billing failure (since 2026-10-09, D-224).**~~ **Jobs run again (seen 2026-12-19), and
   pushes work (D-956's local-only mode is over).** Merges gate on CI again (R-5). The Postgres 17 leg now runs even when the
-  PGlite leg is red, so read both (D-1291). Every row marked **PG17-unproven** in `.planning/RUN.md` was merged without a
-  green CI run and keeps that label until a run of `main` with both legs green is recorded there.
+  PGlite leg is red, so read both (D-1291). Every row marked unproven in `.planning/RUN.md` (**PG17-unproven**, or row 13's
+  "combination unproven") was merged without a green CI run of its merged head and keeps that label until a run of `main`
+  with both legs green is recorded there. **Exception:** the `pos-integrator` service still merges READY units into local
+  `main` on its local gate, without CI and without pushing: after a READY line, check local `main` against `origin/main`.
 
 - **Offline tills — a tamper blind spot, found by spike SP-2 (D-320, D-321).** If an offline till may hand unused
   receipt numbers back for reuse, its last offline sales can be hidden — when the till rewinds its own signature chain

@@ -206,7 +206,8 @@ Two lanes opened:
 | `saft2` | item 16 SAF-T writer gaps: basics rows (D-413), company/location address, periods, vatCodeDetails, employee children; XSD v1.0.4 validation | `lane/saft2` @ `main` · `../POS-all-in-one-worktrees/lane-saft2` | `.planning/lanes/saft2/BRIEF.md` | D-1280…D-1329 — **opened 2026-12-01 ~17:40Z (D-1191, human: "build more vast")** |
 
 **ENDED 2026-12-19 (D-1291): pushes and CI work again, so R-4 and R-5 apply as written: push the branch, and merge on CI green on
-both legs. The text below is history.**
+both legs. Exception: the `pos-integrator` service still merges a unit into local `main` within minutes of its READY line,
+without CI, so write READY only after CI is green on the unit's head. The text below is history.**
 
 **Local-only mode (D-956, 2026-11-30):** the GitHub credential on this machine is invalid (`git ls-remote
 origin` → auth failed, `gh auth status` fails), so **push / fetch / CI are suspended**. Lanes commit on local
