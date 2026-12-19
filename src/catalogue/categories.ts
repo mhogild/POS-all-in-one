@@ -219,9 +219,8 @@ export async function requireCompany(tx: Db, companyId: string): Promise<void> {
  * Locks the company's ACTIVE categories `ORDER BY id FOR UPDATE` — the serialisation point for every
  * change to the active set's order (create, reorder, archive, restore). The company row itself is
  * never locked. See the lock order at the top of `products.ts`.
- * @internal Also the serialisation point for SKU writes (`setVariantSku`).
  */
-export async function lockCategorySet(tx: Db, companyId: string): Promise<{ id: string }[]> {
+async function lockCategorySet(tx: Db, companyId: string): Promise<{ id: string }[]> {
   return tx.query<{ id: string }>(
     `SELECT id FROM catalogue_category
       WHERE company_id = $1 AND archived_at IS NULL

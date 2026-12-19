@@ -59,6 +59,7 @@ export {
   createProduct,
   getProduct,
   getVariantPriceHistory,
+  lockProductForSave,
   listProducts,
   renameAxis,
   renameAxisValue,

@@ -95,7 +95,7 @@ describe('KR1.3 tasks through the real admin (DISCOVERY §8)', () => {
 
     const saved = await postOk(port, '/variant/priser', { productId: cappuccinoId, [`price.${variant![1]}`]: '40' });
     const after = await getOk(port, saved);
-    expect(after).toContain('Prisen er gemt. Den gælder fra næste salg.');
+    expect(after).toContain('Ændringerne er gemt. En ny pris gælder fra næste salg.');
     expect(after).toContain('value="40,00"');
     expect(after).toContain(`href="/forhaandsvisning#vare-${cappuccinoId}"`);
   });

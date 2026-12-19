@@ -23,6 +23,7 @@ import {
   getTillView,
   listCategories,
   listModifierGroups,
+  lockProductForSave,
   normaliseSku,
   renameAxis,
   renameAxisValue,
@@ -529,8 +530,8 @@ export async function setPricesWrite({ deps, form, query }: HandlerContext): Pro
   // All prices in ONE transaction: a refusal of any (e.g. a variant archived meanwhile) saves none
   // (review N1).
   await errors.allOrNothing(deps.db, async (tx, step) => {
-    // SKUs before prices: `setVariantSku` locks the product, which must come before its variants
-    // (lock order in products.ts). Every changed code is cleared first, so two variants can swap.
+    await lockProductForSave(tx, deps.companyId, product.id);
+    // Every changed code is cleared first, so two variants can swap.
     for (const s of skus.filter((x) => x.from !== null)) {
       await step(`sku.${s.variantId}`, () => setVariantSku(tx, deps.companyId, s.variantId, null));
     }

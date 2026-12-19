@@ -49,8 +49,10 @@
  *                                            or VAT; reorderAxisValues locks the axis's values)
  *    5. one variant row alone               (setVariantPrice, setVariantVatOverride: no other lock)
  *
- * `setVariantSku` takes 1, 3 and 4, and may then lock ONE archived variant of another product, whose
- * SKU it takes over. Step 1 keeps two SKU writes from doing that to each other.
+ * `lockProductForSave` takes 1 to 4 in one go (every category, the product, all its variants); the price
+ * form calls it before its per-variant writes, and `setVariantSku` calls it itself. Taking a code over
+ * then locks the archived holder's product and that product's variants too. Step 1 covers every
+ * category, so two such takeovers never overlap.
  *
  * The company row is never locked. A function that only knows a child id reads the parent id
  * unlocked, locks parent then child, and re-checks the parent: on a mismatch (a concurrent move) the
@@ -67,7 +69,6 @@ import {
   assertSameSet,
   isUuid,
   lockCategory,
-  lockCategorySet,
   notFound,
   single,
 } from './categories';
@@ -1089,36 +1090,56 @@ export async function setVariantVatOverride(
 }
 
 /**
+ * Locks what a save of several variants of one product touches, in lock order: every category of the
+ * company by id (archived ones too, so the set is never empty), the product, then all its variants by
+ * id. A transaction that calls the per-variant setters below more than once calls this first; then
+ * the order it visits the variants in cannot deadlock. It also serialises every SKU write.
+ */
+export async function lockProductForSave(tx: Db, companyId: string, productId: string): Promise<void> {
+  if (!isUuid(companyId) || !isUuid(productId)) throw notFound('product', productId);
+  await tx.query('SELECT id FROM catalogue_category WHERE company_id = $1 ORDER BY id FOR UPDATE', [companyId]);
+  await lockProduct(tx, companyId, productId);
+  await lockVariantsOf(tx, companyId, productId);
+}
+
+/**
  * Sets (or, with `null` or an empty text, clears) the variant's SKU. Unique in the company:
  * `SKU_TAKEN` when another ACTIVE variant has it. An ARCHIVED variant loses it to this one, because
- * the owner cannot edit an archived variant, and adding an axis archives every variant that had one.
- * If that variant is restored later it comes back without an SKU.
+ * the owner's page has no field for an archived variant, and adding an axis archives every variant
+ * that had one. If that variant is restored later it comes back without an SKU.
  */
 export async function setVariantSku(db: Db, companyId: string, variantId: string, sku: string | null): Promise<void> {
   const clean = sku === null ? null : normaliseSku(sku);
   await db.transaction(async (tx) => {
     if (!isUuid(companyId) || !isUuid(variantId)) throw notFound('variant', variantId);
-    await lockCategorySet(tx, companyId);
-    const { variant } = await lockVariantViaProduct(tx, companyId, variantId);
+    const [own] = await tx.query<{ product_id: string }>(
+      'SELECT product_id FROM catalogue_variant WHERE company_id = $1 AND id = $2',
+      [companyId, variantId],
+    );
+    if (own === undefined) throw notFound('variant', variantId);
+    await lockProductForSave(tx, companyId, own.product_id);
+    const variant = await lockVariant(tx, companyId, variantId);
     if (variant.sku === clean) return;
-    if (clean !== null) {
-      const [holder] = await tx.query<{ id: string; archived_at: Date | null; product_name: string }>(
-        `SELECT v.id, v.archived_at, p.name AS product_name
-           FROM catalogue_variant v
-           JOIN catalogue_product p ON p.company_id = v.company_id AND p.id = v.product_id
-          WHERE v.company_id = $1 AND v.sku = $2 AND v.id <> $3
-            FOR UPDATE OF v`,
-        [companyId, clean, variant.id],
-      );
-      if (holder !== undefined && holder.archived_at === null) {
-        throw new CatalogueError('SKU_TAKEN', `SKU ${clean} bruges allerede på ${holder.product_name}.`, `sku held by variant ${holder.id}`);
-      }
-      if (holder !== undefined) {
-        await tx.query('UPDATE catalogue_variant SET sku = NULL WHERE company_id = $1 AND id = $2', [companyId, holder.id]);
-      }
-    }
+    if (clean !== null) await releaseSku(tx, companyId, clean);
     await tx.query('UPDATE catalogue_variant SET sku = $3 WHERE company_id = $1 AND id = $2', [companyId, variant.id, clean]);
   });
+}
+
+/** Takes `sku` from the archived variant that has it; refuses when an active one has it. */
+async function releaseSku(tx: Db, companyId: string, sku: string): Promise<void> {
+  const [found] = await tx.query<{ id: string; product_id: string }>(
+    'SELECT id, product_id FROM catalogue_variant WHERE company_id = $1 AND sku = $2',
+    [companyId, sku],
+  );
+  if (found === undefined) return;
+  // Product before variants, then read again: it may have been restored since.
+  const product = await lockProduct(tx, companyId, found.product_id);
+  const holder = (await lockVariantsOf(tx, companyId, product.id)).find((v) => v.id === found.id);
+  if (holder === undefined) throw new Error(`variant ${found.id} disappeared; variants are never deleted`);
+  if (holder.archived_at === null) {
+    throw new CatalogueError('SKU_TAKEN', `SKU ${sku} bruges allerede på ${product.name}.`, `sku held by variant ${holder.id}`);
+  }
+  await tx.query('UPDATE catalogue_variant SET sku = NULL WHERE company_id = $1 AND id = $2', [companyId, holder.id]);
 }
 
 export async function getVariantPriceHistory(db: Db, companyId: string, variantId: string): Promise<PriceHistoryRow[]> {

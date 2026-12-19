@@ -275,6 +275,9 @@ describe('product page fields (AC-35)', () => {
     const taken = await save('SM-3', 'cap', '60');
     expect(taken.status).toBe(400);
     expect(taken.body).toContain('SKU CAP bruges allerede på Cappuccino.');
+    // The refusal sits on b's SKU field, and only there.
+    const refused = [...taken.body.matchAll(/<input[^>]*aria-invalid="true"[^>]*>/g)].map((m) => /name="([^"]+)"/.exec(m[0])?.[1]);
+    expect(refused).toEqual([`sku.${b!.id}`]);
     // Nothing from the three refused forms was saved, prices included.
     expect(await skus()).toEqual(['SM-2', 'SM-1']);
     expect((await active()).map((v) => v.priceInclMinor)).toEqual([5000n, 5000n]);

@@ -263,7 +263,7 @@ export const T = Object.freeze({
     oprettet: 'Varen er oprettet.',
     kategori: 'Kategorien er oprettet.',
     gemt: 'Ændringen er gemt.',
-    pris: 'Prisen er gemt. Den gælder fra næste salg.',
+    pris: 'Ændringerne er gemt. En ny pris gælder fra næste salg.',
     varianter: 'Varianterne er oprettet med den hidtidige pris. Ret priserne herunder, hvis de skal være forskellige.',
     tilknyttet: 'Tilvalgsgruppen er tilføjet varen.',
     fjernet: 'Tilvalgsgruppen er fjernet fra varen. Selve gruppen findes stadig.',

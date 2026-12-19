@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { createCategory } from '../../src/catalogue/categories';
+import { archiveCategory, createCategory, listCategories } from '../../src/catalogue/categories';
 import { CatalogueError, type CatalogueErrorCode } from '../../src/catalogue/errors';
 import {
   addAxis,
@@ -16,7 +16,9 @@ import {
   archiveVariant,
   createProduct,
   getProduct,
+  lockProductForSave,
   restoreVariant,
+  setVariantPrice,
   setVariantSku,
 } from '../../src/catalogue/products';
 import { normaliseSku } from '../../src/catalogue/sku';
@@ -128,6 +130,30 @@ describe('setVariantSku', () => {
     expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
     const lost = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
     expect((lost.reason as CatalogueError).code).toBe('SKU_TAKEN');
+  });
+
+  it('that holds with every category archived too (the lock must not depend on an active one)', async () => {
+    const made = [await product('A'), await product('B'), await product('C')];
+    for (const c of await listCategories(db, A)) await archiveCategory(db, A, c.id);
+    const results = await Promise.allSettled(made.map((p) => setVariantSku(db, A, p.variantId, 'K')));
+    const lost = results.filter((r) => r.status === 'rejected').map((r) => (r.reason as CatalogueError).code);
+    expect(lost).toEqual(['SKU_TAKEN', 'SKU_TAKEN']);
+  });
+
+  it('saves that visit the same variants in opposite orders both finish (a deadlock on Postgres without the lock)', async () => {
+    const tee = await product('T-shirt');
+    await addAxis(db, A, tee.productId, { name: 'Størrelse', values: ['S', 'M', 'L'] });
+    const ids = (await getProduct(db, A, tee.productId)).variants.filter((v) => v.archivedAt === null).map((v) => v.id);
+    const save = (order: readonly string[], price: bigint): Promise<void> =>
+      db.transaction(async (tx) => {
+        await lockProductForSave(tx, A, tee.productId);
+        for (const id of order) await setVariantPrice(tx, A, id, price);
+      });
+    for (let i = 0; i < 10; i += 1) {
+      await Promise.all([save(ids, BigInt(1000 + i)), save([...ids].reverse(), BigInt(2000 + i))]);
+    }
+    const prices = (await getProduct(db, A, tee.productId)).variants.filter((v) => v.archivedAt === null).map((v) => v.priceInclMinor);
+    expect(new Set(prices).size).toBe(1);
   });
 
   it('tenants: the same code is fine in two companies, and a foreign variant is NOT_FOUND', async () => {
