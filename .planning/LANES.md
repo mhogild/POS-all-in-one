@@ -205,6 +205,9 @@ Two lanes opened:
 | `item6` | U-A4b correction route (YES, D-1128) + U-T8a/U-T8c/U-T8b grants (6-A/6-B=A) | `lane/item6` @ `main` · `../POS-all-in-one-worktrees/lane-item6` | `.planning/lanes/item6/BRIEF.md` | D-1180…D-1229 → **reallocated D-1230…D-1279 (D-1187)** — opened 2026-12-01 (D-1130); U-A4b+U-T8a merged row 76; **re-tasked 2026-12-01 ~15:45Z: item-6 foundation then U-T8c/U-T8b** |
 | `saft2` | item 16 SAF-T writer gaps: basics rows (D-413), company/location address, periods, vatCodeDetails, employee children; XSD v1.0.4 validation | `lane/saft2` @ `main` · `../POS-all-in-one-worktrees/lane-saft2` | `.planning/lanes/saft2/BRIEF.md` | D-1280…D-1329 — **opened 2026-12-01 ~17:40Z (D-1191, human: "build more vast")** |
 
+**ENDED 2026-12-19 (D-1291): pushes and CI work again, so R-4 and R-5 apply as written: push the branch, and merge on CI green on
+both legs. The text below is history.**
+
 **Local-only mode (D-956, 2026-11-30):** the GitHub credential on this machine is invalid (`git ls-remote
 origin` → auth failed, `gh auth status` fails), so **push / fetch / CI are suspended**. Lanes commit on local
 branches; the driver integrates and fast-forwards **local** `main`; gates are R-4a (review + verifier + local

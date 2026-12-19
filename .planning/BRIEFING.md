@@ -20,7 +20,7 @@ Architecture in one breath: **event-sourced journal** (append-only, migrations 0
 ## Where we are
 
 ```
-main @ 9ec4d46 · contract 1.35.0 · migrations through 0014 · local-only (no push, D-956)
+main @ 9ec4d46 · contract 1.35.0 · migrations through 0014 · local-only then (no push, D-956; ended 2026-12-19, D-1291)
 ├─ item 7 (day-end)  ██████████ DONE for build — rows 63–78, U-D14 landed row 78
 ├─ item 6 (open orders) ██████░░░░ foundation DONE rows 79–81 (U-T0→U-T1→U-T2→U-T6); lane wF building U-T3a → U-T7 → … → U-T8c/U-T8b
 └─ item 16 SAF-T export █████░░░░░ lane saft2 (wG) building writer gaps (basics branch exists) → XSD-valid export
@@ -37,7 +37,7 @@ main @ 9ec4d46 · contract 1.35.0 · migrations through 0014 · local-only (no p
 | 80 | U-T1 migration 0014 (6 open-order event types) | **1.35.0** (R-2 renumber at merge) | db/reports/checkout EXIT=0, checkout 318/0 |
 | 81 | U-T2 projection + U-T6 KR instrument (one row, D-754) | 1.35.0 | checkout 325/0 · reports 328/0 |
 
-CI legs not run (credential + billing, D-956/D-224) → **PG17-unproven**, stated on every row.
+CI legs not run for these rows (credential + billing, D-956/D-224) → **PG17-unproven**, stated on every row. CI runs again since 2026-12-19 (D-1291).
 
 ## Lanes (Herdr workspaces)
 

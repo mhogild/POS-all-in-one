@@ -9042,3 +9042,10 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Because:** the item-6 PLAN replaced the interim read on purpose; the old pins described the code before it. A red PGlite leg had hidden the Postgres verdict on every `main` push seen on 2026-12-19.
 **Alternative not taken:** fixing the watermark and orphan behaviour here; that is item-6 design (U-T3b/U-T8c), not a CI fix.
 **Reversal cost:** cheap. **Confidence:** high.
+
+## D-1291 · Local-only mode (D-956) and CI outage mode (D-224, R-4a) end: merges gate on CI again
+**Date:** 2026-12-19 · **Phase:** driver · **Would once have been:** nothing
+**Decided:** Pushes from this machine work and GitHub Actions jobs execute real steps (e.g. run 50518210466), so R-4/R-5 apply as written: push, then CI green on both legs for the exact head. R-4a is for a new outage only. The billing line leaves OPEN-ASKS. PG17-unproven labels in RUN.md stay until a `main` run with both legs green is recorded there.
+**Because:** the outage notes were stale and lanes were still told not to push. When the outage ended is not known; Actions already ran on 2026-11-01 for row 62 (run 41279654444, red on PGlite, Postgres skipped).
+**Not changed:** the `pos-integrator` service still merges READY units on its local gate without pushing (D-956). Its rows stay PG17-unproven until CI has run on them; moving it to the CI gate is a follow-up.
+**Reversal cost:** cheap. **Confidence:** high.
