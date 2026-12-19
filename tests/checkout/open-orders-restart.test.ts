@@ -5,6 +5,7 @@
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { setVariantPrice } from '../../src/catalogue/products';
 import { OPEN_ORDER_EVENT_TYPE, saleStartedV1 } from '../../src/checkout/events';
 import { listOpenOrders } from '../../src/checkout/open-orders';
 import type { CheckoutService } from '../../src/checkout/service';
@@ -70,8 +71,10 @@ describe(`U-T3b · the open orders after a restart (AC-6, A-1) [${LEG}]`, () => 
     expect(await count(h.db, `journal_event WHERE event_type = 'sale.discontinued'`)).toBe(0);
     expect(again.openOrders()).toEqual(await listOpenOrders(h.db, REGISTER));
 
-    // AC-7/AC-8: finalised whole from the rebuilt snapshot, keeping the original start.
+    // Finalised whole from the rebuilt snapshot, keeping the original start; a price change since the add does not reach it.
+    await setVariantPrice(h.db, ID.company, twoState.lines[0]!.variantId, 9900n);
     const out = await again.finalise(CARD, op);
+    expect(out.order.sale!.totalInclMinor).toBe(twoState.totals.inclMinor);
     expect(out.order).toMatchObject({ status: 'finalised', lines: twoState.lines, totals: twoState.totals, startedAt: twoState.startedAt });
   });
 
@@ -172,5 +175,95 @@ describe(`U-T3b · the open orders after a restart (AC-6, A-1) [${LEG}]`, () => 
     await again.park(op);
     expect(await again.resume(a.orderId, op)).toMatchObject({ remainingMinor: a.totals.inclMinor - 1000n, legs: [{ amountMinor: 1000n }] });
     expect(again.openOrders()).toEqual(await listOpenOrders(h.db, REGISTER));
+  });
+});
+
+/** Commits the first transaction that writes `eventType`, then reports it as failed: a connection lost during the commit. */
+function lostCommit(eventType: string): DbDriver {
+  let armed = true;
+  return {
+    ...h.db,
+    query: (sql, params) => h.db.query(sql, params),
+    transaction: async (fn) => {
+      const written = (): Promise<number> => count(h.db, `journal_event WHERE event_type = '${eventType}'`);
+      const before = await written();
+      const out = await h.db.transaction(fn);
+      if (armed && (await written()) > before) { armed = false; throw new Error('injected: commit reported as failed'); }
+      return out;
+    },
+  };
+}
+
+describe(`U-T3b · a commit that succeeded but was reported as failed [${LEG}]`, () => {
+  const inStep = async (s: CheckoutService): Promise<void> => {
+    expect(s.openOrders()).toEqual(await listOpenOrders(h.db, REGISTER));   // also: the rebuild accepts the journal
+  };
+
+  it('sale.line_added: the line is there once, is still own, and the next one takes the next orderSeq', async () => {
+    const s = h.raw({ db: lostCommit('sale.line_added') });
+    await expect(s.addLine(h.line('Te'), h.op)).rejects.toThrow(/reported as failed/);
+    expect(s.current().lines).toHaveLength(1);
+    const two = await s.addLine(h.line('Croissant'), h.op);
+    expect(two.lines).toHaveLength(2);
+    await s.removeLine(two.lines[0]!.orderLineId, h.op);
+    await inStep(s);
+  });
+
+  it('sale.parked: the order is parked, the till is empty, and the order can be resumed', async () => {
+    const s = h.raw({ db: lostCommit('sale.parked') });
+    const a = await s.addLine(h.line('Te'), h.op);
+    await expect(s.park(h.op)).rejects.toThrow(/reported as failed/);
+    expect(s.current()).toMatchObject({ lines: [], startedAt: null });
+    await inStep(s);
+    expect(await s.resume(a.orderId, h.op)).toMatchObject({ label: '1', lines: a.lines });
+    await s.park(h.op);
+    await inStep(s);
+  });
+
+  it('sale.resumed: the order is the active one', async () => {
+    const s = h.raw({ db: lostCommit('sale.resumed') });
+    const a = await s.addLine(h.line('Te'), h.op);
+    await s.park(h.op);
+    await expect(s.resume(a.orderId, h.op)).rejects.toThrow(/reported as failed/);
+    expect(s.current().orderId).toBe(a.orderId);
+    await s.addLine(h.line('Croissant'), h.op);
+    await inStep(s);
+  });
+
+  it('sale.discontinued: the order is gone and cannot be sold', async () => {
+    const s = h.raw({ db: lostCommit('sale.discontinued') });
+    const a = await s.addLine(h.line('Te'), h.op);
+    await expect(s.clear(h.op)).rejects.toThrow(/reported as failed/);
+    expect(s.current()).toMatchObject({ lines: [], startedAt: null });
+    expect(s.current().orderId).not.toBe(a.orderId);
+    await refusal(s.finalise(CARD, h.op), 'EMPTY_ORDER');
+    await inStep(s);
+  });
+
+  it('the sale itself: it is not parked or edited; a retry reports the one sale, and next leaves it', async () => {
+    const s = h.raw({ db: lostCommit('sale.finalised') });
+    const a = await s.addLine(h.line('Te'), h.op);
+    await expect(s.finalise(CARD, h.op)).rejects.toThrow(/reported as failed/);
+    expect(s.openOrders().count).toBe(0);
+    await refusal(s.addLine(h.line('Te'), h.op), 'ORDER_LOCKED');
+    await refusal(s.park(h.op), 'ORDER_LOCKED');
+    const retry = await s.finalise(CARD, h.op);
+    expect(retry.order).toMatchObject({ orderId: a.orderId, sale: { replayed: true, totalInclMinor: a.totals.inclMinor } });
+    expect(await count(h.db, 'journal_transaction')).toBe(1);
+    await s.next(h.op);
+    await inStep(s);
+  });
+
+  it('the sale itself, when the operator moves on instead: newOrder writes nothing for the sold order', async () => {
+    const ports = countingPorts();
+    const s = h.raw({ db: lostCommit('sale.finalised'), payments: ports.payments });
+    const a = await s.addLine(h.line('Te'), h.op);
+    await expect(s.finalise(CARD, h.op)).rejects.toThrow(/reported as failed/);
+    const before = await h.snapshot();
+    expect(await s.newOrder(h.op)).toMatchObject({ lines: [], startedAt: null });
+    expect(await h.snapshot()).toBe(before);
+    await refusal(s.resume(a.orderId, h.op), 'UNKNOWN_ORDER');
+    expect(ports.calls).toEqual(['card-manual']);
+    await inStep(s);
   });
 });

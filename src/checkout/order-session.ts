@@ -208,7 +208,7 @@ export interface OrderBook {
   /** The register's active order: the one item 4's methods act on. Never parked; may be empty and unstarted. */
   active(): HeldOrder;
   activate(order: HeldOrder): void;
-  /** Leaves the active order for an empty one: a started, un-parked order without lines if one is held, else a fresh one. */
+  /** Leaves the active order for a fresh, empty one. */
   activateEmpty(): void;
   find(orderId: string): HeldOrder | undefined;
   /** `sale.started` is in the journal: the order is open from now on. */
@@ -221,7 +221,14 @@ export interface OrderBook {
   labelFor(order: HeldOrder, requested?: string): string;
   /** D-745: a different operator than the last one re-stamps every held order's watermark. */
   operator(employeeId: string): void;
-  load(orders: readonly OpenOrder[], read: OpenOrdersRead): void;
+  /** Is the order started and unfinished? False for one not started, sold or discontinued. */
+  isOpen(order: HeldOrder): boolean;
+  /**
+   * Takes the journal's orders in place of the ones in memory. An order that was already held keeps its own-line
+   * watermark; one that was not gets none (D-745). `isSold` answers for the active order when the journal no longer
+   * holds it open: a sale that was committed but reported as failed stays active, so a retry can report it.
+   */
+  load(orders: readonly OpenOrder[], read: OpenOrdersRead, isSold: (order: HeldOrder) => boolean): void;
   read(): OpenOrdersRead;
 }
 
@@ -249,16 +256,10 @@ export function createOrderBook(labels: readonly string[], newId: () => string):
   let lastEmployeeId: string | null = null;
   let active = fresh();
 
-  /**
-   * A started, un-parked order whose lines were all removed. Reusing it keeps it from being left behind in the
-   * journal: a switch never discontinues (AC-5), and an order with no lines is not parked (AC-3).
-   */
-  const emptyStarted = (): HeldOrder | undefined => open.find((o) => !o.parked && !isClosed(o) && o.lines.length === 0 && !hasTender(o));
-
   return {
     active: () => active,
     activate: (order) => { active = order; },
-    activateEmpty: () => { active = emptyStarted() ?? fresh(); },
+    activateEmpty: () => { active = fresh(); },
     find: (orderId) => open.find((o) => o.orderId === orderId),
     started: (order) => { open.push(order); latestStartedOrderId = order.orderId; },
     close: (order) => { open = open.filter((o) => o !== order); },
@@ -291,23 +292,29 @@ export function createOrderBook(labels: readonly string[], newId: () => string):
       for (const o of open) o.watermark = o.seq;
       lastEmployeeId = employeeId;
     },
-    load: (orders, read) => {
+    isOpen: (order) => open.includes(order),
+    load: (orders, read, isSold) => {
+      const watermarks = new Map(open.map((o) => [o.orderId, o.watermark]));
       const parkedBy = new Map(read.orders.map((o) => [o.orderId, o.parkedBy]));
       open = orders.map((o): HeldOrder => {
         const lines = o.lines.map(toOrderLine);
         return {
           orderId: o.orderId, saleEventId: o.saleEventId, saleTransId: asTransId(String(o.saleEventId)),
           lines, totals: orderTotals(lines), startedAt: o.startedAt, sale: null, recorded: false,
-          seq: o.seq, watermark: null,
+          seq: o.seq, watermark: watermarks.get(o.orderId) ?? null,
           tracked: new Map(o.lines.map((l, i) => [l.orderLineId, { line: lines[i]!, addedBy: l.addedBy, addedSeq: l.addedSeq }])),
           label: o.label, parked: o.parked, lastParkedSeq: o.lastParkedSeq, parkedBy: parkedBy.get(o.orderId) ?? null,
           legs: o.legs, parts: o.parts, paidParts: o.paidParts,
         };
       }).reverse();                           // the journal read is newest first
       latestStartedOrderId = read.latestStartedOrderId;
-      // The order that was on the counter: the newest un-parked one with lines, else an empty one. Nothing can have
-      // been added to `active` before the load, so its ids (which `current()` may have shown) are kept.
-      active = open.filter((o) => !o.parked && o.lines.length > 0).at(-1) ?? emptyStarted() ?? active;
+      if (isClosed(active) || (active.startedAt !== null && isSold(active))) return;   // finished: `next` leaves it
+      // The order on the counter: the one that was active, else the newest un-parked one (with lines first). An
+      // active order that was never started keeps its ids, which `current()` may have shown.
+      const unparked = open.filter((o) => !o.parked);
+      const same = unparked.find((o) => o.orderId === active.orderId);
+      if (same !== undefined) active = same;
+      else active = unparked.filter((o) => o.lines.length > 0).at(-1) ?? unparked.at(-1) ?? (active.startedAt === null ? active : fresh());
     },
     read: () => openOrdersReadOf(
       open.map((o) => summariseOpenOrder(toOpenOrder(o, o.startedAt!), o.parkedBy)).reverse(),

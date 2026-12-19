@@ -184,18 +184,26 @@ describe(`U-T3b · switching [${LEG}]`, () => {
     await expectInStep(s);
   });
 
-  it('an order whose lines were all removed is taken up again, not orphaned and not discontinued', async () => {
+  it.each(['resume', 'newOrder'] as const)('D-1420: an order whose lines were all removed is discontinued by %s, and the next sale keeps its own start', async (leave) => {
     const s = h.raw();
     const a = await s.addLine(h.line('Te'), h.op);
     await s.park(h.op);
     const b = await s.addLine(h.line('Croissant'), h.op);
     await s.removeLine(b.lines[0]!.orderLineId, h.op);
-    await s.resume(a.orderId, h.op);                               // b has no lines: it is not parked
-    await expectInStep(s);
-    expect((await s.newOrder(h.op)).orderId).toBe(b.orderId);
-    await s.addLine(h.line('Espresso'), h.op);
-    expect(s.openOrders().count).toBe(2);
-    expect(await discontinued()).toBe(0);
+    if (leave === 'resume') { await s.resume(a.orderId, h.op); await s.finalise(CARD, h.op); await s.next(h.op); }
+    else await s.newOrder(h.op);
+    expect((await eventsOf(b.orderId)).at(-1)).toMatchObject({
+      event_type: 'sale.discontinued', employee_id: ID.employee, payload: { orderLineCount: 0, totalInclMinor: '0' },
+    });
+    expect(await discontinued()).toBe(1);
+    const c = await s.addLine(h.line('Espresso'), h.op);
+    expect(c.orderId).not.toBe(b.orderId);
+    const sale = (await s.finalise(CARD, h.op)).order.sale!;
+    const [row] = await h.db.query<{ started_at: Date }>('SELECT started_at FROM journal_transaction WHERE id::text = $1', [sale.transactionId]);
+    const [own] = await h.db.query<{ occurred_at: Date }>(
+      `SELECT occurred_at FROM journal_event WHERE event_type = 'sale.started' AND payload->>'orderId' = $1`, [c.orderId]);
+    expect(row!.started_at).toEqual(own!.occurred_at);
+    expect(c.startedAt!.getTime()).toBeGreaterThan(b.startedAt!.getTime());
     await expectInStep(s);
   });
 

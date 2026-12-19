@@ -6,7 +6,7 @@
  *   submit; the price and tax rule are snapshotted at `addLine` (SPEC §3.2) and never re-read.
  * - **Many open orders (item 6, U-T3b).** One service per register. Item 4's methods act on the ACTIVE order;
  *   `park`, `resume` and `newOrder` change which order that is, and journal `sale.parked`/`sale.resumed`. A switch
- *   never writes `sale.discontinued`. The first call that needs the orders (or `ready`) rebuilds them from the
+ *   never discontinues an order that has a line. The first call that needs the orders (or `ready`) rebuilds them from the
  *   journal alone (D-640/A-1). The book is `order-session.ts`'s.
  * - **Ids at creation (D-412).** An order mints `orderId` and the sale's `eventId` and `transId` (UUID
  *   v7) when it is created; every finalise attempt for it reuses them, so a retry replays through 2b's
@@ -173,18 +173,34 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     return run;
   }
 
-  /** A failed rebuild is retried by the next call; until one succeeds no order is served or changed (fail closed). */
+  /**
+   * Also the recovery after an unexpected failure. A failed rebuild is retried by the next call; until one succeeds no
+   * order is changed (fail closed).
+   */
   async function ensureRebuilt(): Promise<void> {
     if (rebuilt) return;
     await assertTenancy();
     const { orders, read } = await loadOpenOrders(deps.db, { companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId });
-    book.load(orders, read);
+    const sold = await deps.db.query('SELECT 1 FROM journal_transaction WHERE id::text = $1', [String(book.active().saleEventId).toLowerCase()]);
+    book.load(orders, read, () => sold.length > 0);
     rebuilt = true;
   }
-  /** A call on the register's orders: serialised, after the rebuild. */
+  /**
+   * A call on the register's orders: serialised, after the rebuild. A refusal (`CheckoutError`) leaves memory and journal
+   * in step. Anything else may be a commit that succeeded but was reported as failed, so the orders are read again from
+   * the journal: otherwise a retry would write the same `orderSeq` twice, which no later rebuild accepts.
+   */
   const onOrders = <T>(fn: () => Promise<T>): Promise<T> => serial(async () => {
     await ensureRebuilt();
-    return fn();
+    try {
+      return await fn();
+    } catch (e) {
+      if (!(e instanceof CheckoutError)) {
+        rebuilt = false;
+        await ensureRebuilt().catch(() => undefined);   // the next call tries again; the caller gets the first error
+      }
+      throw e;
+    }
   });
 
   const state = (o: HeldOrder): OrderState => ({
@@ -205,6 +221,9 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
   function assertOpen(order: HeldOrder): void {
     if (order.sale !== null) throw new CheckoutError('ORDER_LOCKED', DA.locked, `order ${order.orderId} is finalised`);
     if (order.recorded) throw new CheckoutError('ORDER_LOCKED', DA.locked, `order ${order.orderId} is recorded in the journal`);
+    if (order.startedAt !== null && !book.isOpen(order)) {
+      throw new CheckoutError('ORDER_LOCKED', DA.locked, `order ${order.orderId} is sold; a retried finalise reports it`);
+    }
   }
 
   /**
@@ -410,11 +429,28 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     book.activateEmpty();
   }
 
-  /** Leaves the active order for an empty one: a finished order as `next` does, an open one by parking it (AC-5). */
+  const isFinished = (order: HeldOrder): boolean =>
+    order.sale !== null || order.recorded || (order.startedAt !== null && !book.isOpen(order));
+
+  /**
+   * Leaves the active order for an empty one: a finished order as `next` does, one with lines by parking it (AC-5).
+   * An order whose lines were all removed is discontinued (D-1420): there is nothing to park, and handing it to the
+   * next customer would give their sale this order's start time.
+   */
   async function leaveActive(employeeId: string): Promise<void> {
     const order = book.active();
-    if (order.sale !== null || order.recorded) book.activateEmpty();
-    else await parkActive(employeeId);
+    if (isFinished(order)) return book.activateEmpty();
+    if (order.startedAt !== null && order.lines.length === 0 && !hasTender(order)) return discontinueActive(employeeId);
+    return parkActive(employeeId);
+  }
+
+  /** `sale.discontinued` for the active order, whose lines (if any) the caller has cleared with the policy seam. */
+  async function discontinueActive(employeeId: string): Promise<void> {
+    const order = book.active();
+    await journal(PREFINAL_EVENT_TYPE.discontinued,
+      saleDiscontinuedV1(order.orderId, order.lines.length, order.totals.inclMinor), employeeId);
+    book.close(order);
+    book.activateEmpty();
   }
 
   /** Why an order id cannot be resumed here. Another company's order is unknown, like one that never existed. */
@@ -534,10 +570,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
         // D-647/D-742: a clear holding lines lowers each of them — the seam fires; default fails closed
         // unless every held line is the operator's own in-session line. Throws BEFORE any write.
         if (order.tracked.size > 0) defaultOrderActionPolicy({ kind: 'clear' }, order.tracked, order.lastParkedSeq, employeeId, order.watermark);
-        await journal(PREFINAL_EVENT_TYPE.discontinued,
-          saleDiscontinuedV1(order.orderId, order.lines.length, order.totals.inclMinor), employeeId);
-        book.close(order);
-        book.activateEmpty();
+        await discontinueActive(employeeId);
       }
       return state(book.active());
     }),
@@ -547,7 +580,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     next: (operator) => onOrders(async () => {
       await operatorOf(operator);
       const order = book.active();
-      if (order.sale === null && !order.recorded) {
+      if (!isFinished(order)) {
         throw new CheckoutError('ORDER_NOT_FINALISED', DA.notFinalised, `order ${order.orderId} is not finalised`);
       }
       book.activateEmpty();
