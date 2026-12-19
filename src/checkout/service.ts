@@ -51,7 +51,7 @@ import { isDrawerSessionOpen } from '../drawer/service';
 import type { SerialRunner } from '../drawer/types';
 import { append } from '../journal/repository';
 import { attributionFrom, OperatorSessionError, type OperatorContext, type OperatorSessionRegistry } from '../staff/session';
-import { receiptDigest, receiptText } from '../receipt/render';
+import { receiptText } from '../receipt/render';
 import { readRenderedReceipt } from '../receipt/store';
 import { CheckoutError } from './errors';
 import { loadOpenOrders } from './open-orders';
@@ -422,8 +422,8 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
    */
   async function reportSold(order: HeldOrder): Promise<FinaliseOutcome> {
     const id = String(order.saleEventId).toLowerCase();
-    const [row] = await deps.db.query<{ nr: ConsecutiveNumber; version: string | null; payload: unknown }>(
-      `SELECT t.nr, t.receipt_renderer_version AS version, e.payload::jsonb AS payload
+    const [row] = await deps.db.query<{ nr: ConsecutiveNumber; version: string | null; digest: string; payload: unknown }>(
+      `SELECT t.nr, t.receipt_renderer_version AS version, t.receipt_digest AS digest, e.payload::jsonb AS payload
          FROM journal_transaction t JOIN journal_event e ON e.event_id = t.event_id
         WHERE t.id::text = $1 AND t.company_id::text = $2`, [id, ctx.companyId]);
     if (row === undefined) throw new Error(`order ${order.orderId}: no transaction ${id}`);
@@ -437,7 +437,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       transactionId: id, eventId: order.saleEventId, transId: order.saleTransId, nr: row.nr, totalInclMinor,
       cashRoundingMinor: rounding === undefined ? null : BigInt(rounding.amountMinor),
       changeMinor: null,
-      receiptText: receiptText(stored.bytes), receiptDigest: receiptDigest(stored.bytes), replayed: true,
+      receiptText: receiptText(stored.bytes), receiptDigest: row.digest, replayed: true,
     };
     return { status: 'finalised', order: state(order) };
   }

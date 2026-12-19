@@ -5,7 +5,8 @@
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { setVariantPrice } from '../../src/catalogue/products';
+import { createCategory } from '../../src/catalogue/categories';
+import { createProduct, setVariantPrice } from '../../src/catalogue/products';
 import { OPEN_ORDER_EVENT_TYPE, saleStartedV1 } from '../../src/checkout/events';
 import { listOpenOrders } from '../../src/checkout/open-orders';
 import type { CheckoutService } from '../../src/checkout/service';
@@ -274,6 +275,21 @@ describe(`U-T3b · a commit that succeeded but was reported as failed [${LEG}]`,
     expect(await count(h.db, 'journal_transaction')).toBe(1);
     await s.next(h.op);
     await inStep(s);
+  });
+
+  it('a cash sale that rounds: the retry shows the recorded rounding and digest, and no change', async () => {
+    const category = await createCategory(h.db, ID.company, { name: 'Testvarer' });
+    await createProduct(h.db, ID.company, { categoryId: category.id, name: 'Skæv pris', priceInclMinor: 4725n });
+    h.view = await h.service().view();
+    const s = h.raw({ db: lostCommit('sale.finalised') });
+    await s.addLine(h.line('Skæv pris'), h.op);
+    await expect(s.finalise({ method: 'cash', givenMinor: 5000n }, h.op)).rejects.toThrow(/reported as failed/);
+    const sale = (await s.finalise({ method: 'cash', givenMinor: 5000n }, h.op)).order.sale!;
+    const [row] = await h.db.query<{ digest: string; rounding: bigint }>(
+      `SELECT t.receipt_digest AS digest, p.amount_minor AS rounding FROM journal_transaction t
+         JOIN transaction_payment p ON p.transaction_id = t.id AND p.payment_type = 'CASH_ROUNDING' WHERE t.id::text = $1`, [sale.transactionId]);
+    expect(row!.rounding).not.toBe(0n);
+    expect(sale).toMatchObject({ totalInclMinor: 4725n, cashRoundingMinor: row!.rounding, receiptDigest: row!.digest, changeMinor: null, replayed: true });
   });
 
   it('the sale itself, when the operator moves on instead: newOrder writes nothing for the sold order', async () => {

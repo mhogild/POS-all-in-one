@@ -111,22 +111,24 @@ describe('U-D6 interim listOpenOrders', () => {
     expect(await gate()).toEqual({ open: false });
   });
 
-  it('after a restart the orphan stays reported, also beside the next order (it is still open in the journal); no sweep', async () => {
-    h = await harness();   // own database: the orphan can never be cleared. LAST in the file: on Postgres this resets the shared one
-    const orphan = await h.service().addLine(h.line('Espresso'));
+  it('after a restart the open order stays reported and is the new service\'s active order (item 6 U-T3b, AC-6); no sweep', async () => {
+    h = await harness();   // own database; LAST in the file: on Postgres this resets the shared one
+    const left = await h.service().addLine(h.line('Espresso'));
     const started = await events('sale.started');
     const discontinued = await events('sale.discontinued');
     const total = await count(h.db, 'journal_event');
-    const second = h.service();                                    // restart: same DB, new in-memory order
+    const second = h.service();                                    // restart: same DB, nothing in memory
     await second.view();
     second.current();
-    expect((await read()).orders.map((o) => o.orderId)).toEqual([orphan.orderId]);
+    expect((await read()).orders.map((o) => o.orderId)).toEqual([left.orderId]);
     expect(await events('sale.discontinued')).toBe(discontinued);
     expect(await count(h.db, 'journal_event')).toBe(total);        // restarting and viewing wrote nothing
-    const fresh = await second.addLine(h.line('Te'));
-    expect(await events('sale.started')).toBe(started + 1);
-    expect((await read()).orders.map((o) => o.orderId)).toEqual([fresh.orderId, orphan.orderId]);   // newest sale.started first
-    await second.clear();
-    expect((await read()).orders.map((o) => o.orderId)).toEqual([orphan.orderId]);
+    const more = await second.addLine(h.line('Te'));               // rung on the same order: no second sale.started, no orphan
+    expect(more.orderId).toBe(left.orderId);
+    expect(more.lines.map((l) => l.description)).toEqual(['Espresso', 'Te']);
+    expect(await events('sale.started')).toBe(started);
+    expect((await read()).orders).toMatchObject([{ orderId: left.orderId, lineCount: 2 }]);
+    expect((await second.finalise({ method: 'card-manual', confirmation: 'approved' })).status).toBe('finalised');
+    expect((await read()).count).toBe(0);                          // selling it unblocks the Z
   });
 });

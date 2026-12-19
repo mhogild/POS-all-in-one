@@ -22,7 +22,7 @@ import { listOpenOrders } from '../../src/drawer/open-orders-interim';
 import { isDrawerClosedV1 } from '../../src/drawer/payload-checks';
 import { createDrawerService, isDrawerSessionOpen } from '../../src/drawer/service';
 import type { CashLegRef, DrawerClosedV1, OpenOrdersView, VarianceReasonCode } from '../../src/drawer/types';
-import { bindOperator, harness, type Harness } from '../checkout/checkout-fixture';
+import { bindOperator, endLeftoverOrders, harness, type Harness } from '../checkout/checkout-fixture';
 import { aFullCancellation, aPartialRefund, correct, sell } from '../core/correction-fixture';
 import { aSale, closeAll, eventId, ID } from '../core/finalise-fixture';
 import { ensureCredential } from '../support/authority';
@@ -249,7 +249,7 @@ describe('the register is the service\'s own (D-749) and the service holds the a
     const res = await close(STAFF);
     expect(res.payload.heldCashLegs).toEqual([]);
     expect((await listOpenOrders(h.db, REG)).count).toBe(1);
-    await bindOperator(h.raw(), await signed(STAFF)).clear();
+    await endLeftoverOrders(h.db);   // the close signed STAFF in afresh; a new service would take the order up, not clear it (U-T3b)
   });
 
   it('xReportsInSession lists this session\'s Xs by xNumber (10 after 2), not other sessions\' and not this register\'s unattached Xs', async () => {

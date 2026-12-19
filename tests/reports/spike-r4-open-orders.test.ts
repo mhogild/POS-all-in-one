@@ -70,17 +70,17 @@ describe('S-R4 open orders under item 4', () => {
     expect(await open()).toEqual([]);
   });
 
-  it('(b-i) criteria 2/3: after an instance restart the orphan still blocks until the next order\'s first line', async () => {
+  it('(b-i) criteria 2/3, as item 6 U-T3b changed them: after a restart the order still blocks, and is taken up instead of orphaned', async () => {
     const first = h.service();
-    const orphan = await first.addLine(h.line('Espresso'));
+    const left = await first.addLine(h.line('Espresso'));
     const startedBefore = await events('sale.started');
-    const second = h.service();                                    // restart: same DB, new in-memory order
+    const second = h.service();                                    // restart: same DB, nothing in memory
     await second.view();
-    expect((await open()).map((o) => o.orderId)).toEqual([orphan.orderId]);   // residual (i), asserted
-    const fresh = await second.addLine(h.line('Te'));
-    expect(await events('sale.started')).toBe(startedBefore + 1);
-    expect((await open()).map((o) => o.orderId)).toEqual([fresh.orderId]);    // the orphan no longer blocks
-    await second.clear();
+    expect((await open()).map((o) => o.orderId)).toEqual([left.orderId]);
+    expect((await second.addLine(h.line('Te'))).orderId).toBe(left.orderId);
+    expect(await events('sale.started')).toBe(startedBefore);
+    expect((await open()).map((o) => [o.orderId, o.lineCount])).toEqual([[left.orderId, 2]]);
+    await second.finalise({ method: 'cash' });
     expect(await open()).toEqual([]);
   });
 
