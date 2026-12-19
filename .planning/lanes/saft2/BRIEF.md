@@ -1,13 +1,30 @@
-# Lane brief — saft2 (item 16, SAF-T Cash Register writer — the GA blocker)
+# Lane `saft2` — item 16 SAF-T writer gaps (second lane, D-1191 "build more vast")
 
-Opened by the driver 2026-12-01 ~17:40Z after the human asked to "build more vast" (D-1191). Lane budget 2/2 now: item6 (wF) + saft2 (wG).
+**Read first, in order:** `CLAUDE.md`, `.planning/LANES.md` (R-1…R-10 binding), `.planning/lanes/_COMMON.md`, `.planning/lanes/saft/BRIEF.md` (the original item-16 lane brief — boundaries still apply), `.planning/saft-export/` (SPEC/RESEARCH/PLAN), `docs/SAFT-SUFFICIENCY.md`, then this brief.
+**Lane branch:** `lane/saft2` — created 2026-12-01 from `main`. **Decision IDs:** **D-1280…D-1329** (append-only, on `lane/saft2` only).
+**Live state:** `.planning/lanes/saft2/STATUS.md`.
 
-**Scope:** roadmap item 16 — make a generated SAF-T export validate against XSD v1.0.4 (`tools/authority/saf-t.zip`) and emit every mandatory element in `docs/SAFT-SUFFICIENCY.md` from real data. Known buildable gaps (ROADMAP "Where we are" + BACKLOG):
-- `basics` rows: `basicType` 11 for `CASH`, `CARD_MANUAL`, `CASH_ROUNDING` and `lineType` `article` (D-413) — unblocks Skattestyrelsen v1.0.9 value check (`NO_RELATION_TO_BASICS_FOUND` / `WRONG_PREDEFINED_BASIC_USED`, O-20).
-- `company`/`location` address + `taxRegistrationCountry`; `periods`; `vatCodeDetails`.
-- `employee` mandatory children (`dateOfEntry`, `timeOfEntry`, `firstName`, `surName`) — item 5 data is on main now.
+## Mode: local-only (D-956)
 
-**Blocked on the human (do NOT ask repeatedly — D-1190; mark BLOCKED in STATUS, proceed around):**
-- supplier/software legal name (`softwareCompanyName`) — S-5/advisor; OCES3 VOCES certificate path — S-2. Only a dev certificate has signed.
+No `git push` / `git fetch` / `gh`. Commit locally; driver integrates; `git merge main` when told. Gates R-4a; READY lines say **"local-only mode, PG17-unproven"**. Node: `export PATH=/home/claude/.cache/node-v24.22.1/bin:$PATH`; own `npm ci`. 9 GiB / 4 cores shared with lane item6: one test process at a time, `--no-file-parallelism`, `timeout 600`. **Standing delegation (D-1129):** new §1 triggers proceed on the team's documented recommendation, logged with the delegation source.
 
-**Rules:** local-only, no push/fetch/gh (D-956). Branch `lane/saft2`, unit branches `lane/saft2-*`. Decision ids **D-1280…D-1329**. DECISIONS.md append-only, unique `## D-` headings. Gates serial, one process, `timeout 600 npx vitest run <dir> --no-file-parallelism`; typecheck + `lint:append-only`; worktree `node_modules` must resolve tsx (symlink to `/home/claude/projects/POS-all-in-one/.claude/worktrees/integrate-dayend-ud7a2/node_modules` if spawn-based tests fail MODULE_NOT_FOUND). SAF-T validation: `tools/authority/saf-t.zip` XSD; SAF-T gate B v1.0.9 needs `PYTHON_V109` (skip if unset, say so). Contract: adding event types = migration + CONTRACT bump (next free version after 1.34.0; next migration after 0014 is 0015 — item6's U-T1 took 0014 on its lane branch, coordinate via STATUS, renumber at integration per R-2). Report in `.planning/lanes/saft2/STATUS.md`; commit locally, never push.
+## Scope — the named writer gaps (O-20 & co.), one build unit per branch off latest `main`
+
+1. **`basics` rows (D-413):** basicType 11 rows so `transType` passes Skattestyrelsen's value check — writer under `src/export/`, real values from config/journal only, never fabricated.
+2. **Company/location address** (F-4/F-5): `taxRegistrationCountry`, address blocks from the company record.
+3. **`periods` + `vatCodeDetails`**: derived from the journal's Z-report periods and the VAT config.
+4. **Employee children**: depend on item 5 (staff) — already merged; read from the staff tables.
+5. **XSD v1.0.4 validation harness** in tests: generate → validate against `tools/authority/saf-t.zip`; keep the Skattestyrelsen v1.0.9 pipeline check where runnable (as 2b's V-2 did).
+
+Each unit: own branch `lane/saft2-*` off latest `main`, gates R-4a, independent review, READY TO MERGE line in STATUS.
+
+## Boundaries (from the original saft lane — still binding)
+
+- **Never use a real certificate or read a key file** (S-2). Only the dev certificate path 2b used. Real OCES3 VOCES path stays the human's.
+- Legal-meaning questions are S-5: write the question in STATUS *BLOCKED — needs human*, keep building the rest.
+- **Owned paths:** `src/export/**`, `tests/export/**`, `.planning/saft-export/**`, `.planning/lanes/saft2/**`, `.planning/DECISIONS.md` (your range). Do NOT touch `src/checkout/**`, `src/reports/**`, `src/drawer/**`, `apps/till/**` (item6's), driver-only files (R-3).
+- No schema changes; the writer is schema-free until told otherwise.
+
+## Gates & exit
+
+R-4/R-4a per `_COMMON.md`. 3 failed gate rounds → park (R-8). **Exit:** the four gap units READY-or-merged, validation harness green locally, STATUS final with a *For the driver* note.
