@@ -35,7 +35,7 @@ type Outcome =
 export type TenderResult =
   | { status: 'recorded'; nr: string; replayed: boolean }
   | { status: 'declined' | 'cancelled' | 'unknown' | 'pending' | 'refused-mismatch' | 'paid-twice' };
-interface Attempt { ref: string; n: number; amountMinor: number; resolved: boolean }
+interface Attempt { ref: string; n: number; amountMinor: number; resolved: boolean; outcome: string | null }
 
 export class Gateway {
   constructor(private readonly db: DbDriver, private readonly url: string,
@@ -44,7 +44,7 @@ export class Gateway {
   private async call(method: 'GET' | 'POST', path: string, body?: unknown): Promise<{ code: number; json: any } | 'net-error'> {
     try {
       const r = await fetch(this.url + path, {
-        method, signal: AbortSignal.timeout(this.o.timeoutMs ?? 500),
+        method, signal: AbortSignal.timeout(this.o.timeoutMs ?? 2000),
         ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
       });
       return { code: r.status, json: await r.json() };
@@ -60,12 +60,12 @@ export class Gateway {
   }
 
   async attempts(saleEventId: string): Promise<Attempt[]> {
-    const rows = await this.db.query<{ ref: string; n: string; amt: string; done: boolean }>(
+    const rows = await this.db.query<{ ref: string; n: string; amt: string; outcome: string | null }>(
       `SELECT a.payload->>'attemptRef' AS ref, a.payload->>'n' AS n, a.payload->>'amountMinor' AS amt,
-              EXISTS (SELECT 1 FROM journal_event r WHERE r.event_type = $1 AND r.payload->>'attemptRef' = a.payload->>'attemptRef') AS done
+              (SELECT r.payload->>'outcome' FROM journal_event r WHERE r.event_type = $1 AND r.payload->>'attemptRef' = a.payload->>'attemptRef') AS outcome
          FROM journal_event a WHERE a.event_type = $2 AND a.payload->>'saleEventId' = $3 ORDER BY (a.payload->>'n')::int`,
       [RESOLVED_EVENT, ATTEMPT_EVENT, saleEventId]);
-    return rows.map((r) => ({ ref: r.ref, n: Number(r.n), amountMinor: Number(r.amt), resolved: r.done }));
+    return rows.map((r) => ({ ref: r.ref, n: Number(r.n), amountMinor: Number(r.amt), resolved: r.outcome !== null, outcome: r.outcome }));
   }
 
   /** Refuses any other tender while an attempt is unresolved (PT-6). */
@@ -97,19 +97,23 @@ export class Gateway {
 
   async tender(sale: FinaliseSaleInput, customerPresent = true): Promise<TenderResult> {
     const id = String(sale.eventId);
-    const done = await this.db.query<{ nr: string }>('SELECT nr FROM journal_transaction WHERE event_id = $1', [id]);
+    // Attempts FIRST, then the sale. They commit together on approval, so an approved attempt read here means the sale
+    // read below exists; the other order lets a request overtaken between the two reads start attempt n+1 (PT-18).
     const all = await this.attempts(id);
     const last = all[all.length - 1];
     const open = last !== undefined && !last.resolved;
+    const done = await this.db.query<{ nr: string }>('SELECT nr FROM journal_transaction WHERE event_id = $1', [id]);
     // D-434 (C): before any terminal call. A recorded sale with an OPEN attempt is not finished (PT-17)
     if (done[0] !== undefined && !open) return { status: 'recorded', nr: done[0].nr, replayed: true };
+    if (last?.outcome === 'approved') throw new Error(`attempt ${last.ref} is approved but its sale is missing`);
+    if (!open && !customerPresent) return { status: last?.outcome === 'declined' ? 'declined' : 'cancelled' };   // never START one (PT-19)
     let a: Attempt;
     let outcome: Outcome;
     if (last !== undefined && open) {
       a = last;
       outcome = await this.recover(a, customerPresent && done[0] === undefined && BigInt(a.amountMinor) === sale.transAmntInMinor);
     } else {
-      a = { ref: attemptRef(id, (last?.n ?? 0) + 1), n: (last?.n ?? 0) + 1, amountMinor: Number(sale.transAmntInMinor), resolved: false };
+      a = { ref: attemptRef(id, (last?.n ?? 0) + 1), n: (last?.n ?? 0) + 1, amountMinor: Number(sale.transAmntInMinor), resolved: false, outcome: null };
       if (this.o.writeAttempt !== false) {
         await this.db.transaction((tx) => this.put(tx, ATTEMPT_EVENT, a.ref, { attemptRef: a.ref, saleEventId: id, n: a.n, amountMinor: a.amountMinor, registerId: ID.register }));
       }
@@ -161,14 +165,14 @@ export class Gateway {
   }
 
   /** Restart recovery from the journal alone: every unresolved attempt is looked up and resolved. */
-  async recoverAll(saleFor: (saleEventId: string) => FinaliseSaleInput | undefined): Promise<TenderResult[]> {
+  async recoverAll(saleFor: (saleEventId: string) => FinaliseSaleInput | undefined | Promise<FinaliseSaleInput | undefined>): Promise<TenderResult[]> {
     const rows = await this.db.query<{ sid: string }>(
       `SELECT DISTINCT a.payload->>'saleEventId' AS sid FROM journal_event a WHERE a.event_type = $1 AND NOT EXISTS
          (SELECT 1 FROM journal_event r WHERE r.event_type = $2 AND r.payload->>'attemptRef' = a.payload->>'attemptRef')`,
       [ATTEMPT_EVENT, RESOLVED_EVENT]);
     const out: TenderResult[] = [];
     for (const r of rows) {
-      const sale = saleFor(r.sid);   // an order that cannot be rebuilt stays unresolved, and so visible
+      const sale = await saleFor(r.sid);   // an order that cannot be rebuilt stays unresolved, and so visible
       if (sale !== undefined) out.push(await this.tender(sale, false));   // nobody is at the terminal
     }
     return out;

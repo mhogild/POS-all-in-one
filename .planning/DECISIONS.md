@@ -9040,10 +9040,11 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 
 ## D-1401 · The payment spike runs against our own simulator, and item 10 stays open
 **Date:** 2026-12-19 · **Phase:** build (S-PT1) · **Would once have been:** a human gate
-**Decided:** S-PT1 is test-only, with a loopback simulator and the real `finaliseSale`. It settles the till-side rules (`SPIKE.md`) and amends D-434 (C): the terminal's key is one reference per attempt, not `saleEventId` alone. A real provider leg waits for a sandbox account, listed in OPEN-ASKS.
+**Decided:** S-PT1 is test-only, with a loopback simulator and the real `finaliseSale`. It settles the till-side rules (`SPIKE.md`) and amends D-434 (C)'s first option: the terminal's key is one reference per attempt, not `saleEventId` alone. Its second option, asking the journal before charging, is kept. A real provider leg waits for a sandbox account, listed in OPEN-ASKS.
 **Because:** opening a provider account means accepting terms and holding a key on the owner's behalf (S-2/S-3). The double-charge rules can be tested without it.
 **Alternative not taken:** calling P1 #4 "end-to-end" on simulator evidence.
 **Reversal cost:** cheap (tests and planning only). **Confidence:** high on the rules, none on provider behaviour.
+
 ## D-1289 · The catalogue import boundary lets four named `src/staff` files call the journal's `append`, and nothing more
 **Date:** 2026-12-19 · **Phase:** fix (`fix/ci-green-pg17`) · **Would once have been:** a human gate (a D-107 guard narrowed)
 **Decided:** `tests/catalogue/import-boundary.test.ts` exempts one edge for the admin rule only: `src/staff/{bootstrap,manage,pin-attempts,session}.ts` -> `src/journal/repository.ts`. The exemption holds only while the file has exactly one plain static `import { append }` and uses `append` only as a direct call (AST, resolved target); any misuse restores the edge and the admin goes RED. Six misuse forms are planted RED. No runtime code, route, right or secret changes.

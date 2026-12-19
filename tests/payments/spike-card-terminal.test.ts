@@ -6,7 +6,8 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { EVENT_TYPES } from '../../src/contract/types';
+import { asPaymentType, EVENT_TYPES } from '../../src/contract/types';
+import { toFinalisePayments } from '../../src/checkout/payment';
 import type { FinaliseSaleInput } from '../../src/core/finalise';
 import { finaliseSale } from '../../src/core/finalise';
 import type { Db, DbDriver } from '../../src/db/port';
@@ -18,6 +19,7 @@ import { startSim, type Sim } from './provider-sim';
 
 let db: DbDriver;
 let sim: Sim;
+const mine: string[] = [];
 let control = false;   // a control case expects the invariant to FAIL; it asserts that itself
 
 beforeAll(async () => {
@@ -27,21 +29,23 @@ beforeAll(async () => {
   await ownerFor(db).query(`ALTER TABLE journal_event ADD CONSTRAINT journal_event_event_type_chk CHECK (event_type IN (${names.map((n) => `'${n}'`).join(',')}))`);
 }, 120_000);
 afterAll(async () => { await closeAll(); });
-beforeEach(async () => { sim = await startSim(); control = false; });
+beforeEach(async () => { sim = await startSim(); control = false; mine.length = 0; });
 afterEach(async () => {
-  const bad = await ledgerViolations(db, sim);
+  const bad = await violations();
   await sim.close();
   if (!control) expect(bad, 'invariant: simulator ledger vs journal').toEqual([]);
 });
 
 const AMOUNT = 12_500n;
-const cardSale = (suffix: string): FinaliseSaleInput => aSale({ eventId: eventId(suffix) });   // the gateway builds the card payment
+/** A sale of this case; the gateway builds the card payment. Its id is registered, so the invariant checks it even if the provider never heard of it. */
+const cardSale = (suffix: string): FinaliseSaleInput => { const s = aSale({ eventId: eventId(suffix) }); mine.push(String(s.eventId)); return s; };
+const violations = (): Promise<string[]> => ledgerViolations(db, sim, mine);
 /** The same order with a balanced new total, so only the attempt rules can refuse it. */
 const edited = (s: FinaliseSaleInput): FinaliseSaleInput => ({
   ...s, transAmntInMinor: 13_500n, transAmntExMinor: 10_800n,
   lines: [{ ...s.lines[0]!, lineAmntInMinor: 13_500n, lineAmntExMinor: 10_800n }],
 });
-const gw = (o: ConstructorParameters<typeof Gateway>[2] = {}): Gateway => new Gateway(db, sim.url, { timeoutMs: 150, ...o });
+const gw = (o: ConstructorParameters<typeof Gateway>[2] = {}): Gateway => new Gateway(db, sim.url, o);
 const counter = async (): Promise<string> =>
   (await db.query<{ v: string }>('SELECT next_value::text AS v FROM consecutive_number_counter WHERE company_id = $1', [ID.company]))[0]!.v;
 const sales = async (id: string): Promise<number> =>
@@ -136,7 +140,7 @@ describe('S-PT1 · card terminal attempts against a provider simulator', () => {
     expect((await g.attempts(id)).map((a) => a.n)).toEqual([1]);
     expect(posts()).toBe(1);
     await expect(g.assertCanTakeOtherTender(id)).rejects.toThrow(/unresolved/);
-    expect(await ledgerViolations(db, sim)).toEqual([]);              // charged + unresolved attempt is allowed ...
+    expect(await violations()).toEqual([]);              // charged + unresolved attempt is allowed ...
     expect(await g.tender(s)).toMatchObject({ status: 'recorded' });  // ... and resolves once lookup returns
     expect(sim.approved()).toHaveLength(1);
   });
@@ -149,7 +153,7 @@ describe('S-PT1 · card terminal attempts against a provider simulator', () => {
     await expect(new Gateway(driver, sim.url).tender(s)).rejects.toThrow(/before commit/);
     expect(await sales(id)).toBe(0);
     expect(await counter()).toBe(before);                              // the allocation rolled back with the sale
-    expect(await ledgerViolations(db, sim)).toEqual([]);              // charge exists, attempt unresolved
+    expect(await violations()).toEqual([]);              // charge exists, attempt unresolved
     st.failInsert = false;
     const r = await new Gateway(driver, sim.url).tender(s);
     expect(r).toMatchObject({ status: 'recorded', nr: before });
@@ -191,7 +195,7 @@ describe('S-PT1 · card terminal attempts against a provider simulator', () => {
     await expect(gw({ crashAfterSend: true, writeAttempt: false }).tender(s)).rejects.toThrow(/crash/);
     expect(await gw().recoverAll(() => s)).toEqual([]);              // nothing to recover from
     expect(sim.approved()).toHaveLength(1);
-    expect(await ledgerViolations(db, sim)).toEqual([expect.stringMatching(/provider charged .* no attempt is unresolved/)]);
+    expect(await violations()).toEqual([expect.stringMatching(/provider charged .* no attempt is unresolved/)]);
   });
 
   it('PT-10 approved amount differs from the requested amount: no sale, refused, left unresolved', async () => {
@@ -207,7 +211,7 @@ describe('S-PT1 · card terminal attempts against a provider simulator', () => {
   it('PT-11 lookup says not found, then the delayed first request arrives: no second charge', async () => {
     sim.inject({ on: 'charge', kind: 'hold' });
     const s = cardSale('b11'); const id = String(s.eventId);
-    expect(await gw().tender(s)).toMatchObject({ status: 'recorded' });   // timeout -> lookup 404 -> same reference -> approved
+    expect(await gw({ timeoutMs: 150 }).tender(s)).toMatchObject({ status: 'recorded' });   // timeout -> lookup 404 -> same reference -> approved
     sim.release();                                                         // the delayed first request lands now
     await new Promise((ok) => setTimeout(ok, 50));
     expect(sim.requests.filter((r) => r.on === 'charge').map((r) => r.ref)).toEqual([attemptRef(id, 1), attemptRef(id, 1)]);
@@ -218,14 +222,14 @@ describe('S-PT1 · card terminal attempts against a provider simulator', () => {
     control = true;
     sim.inject({ on: 'charge', kind: 'hold' });
     const s = cardSale('c11'); const id = String(s.eventId);
-    const g = gw({ resendOnNotFound: false });
+    const g = gw({ resendOnNotFound: false, timeoutMs: 150 });
     expect(await g.tender(s)).toEqual({ status: 'unknown' });              // timeout, then lookup says not found
     await g.naiveAbandon(id);                                              // naive: "not found" = dead, so take cash
     await finaliseSale(db, deps(), s);                                     // the default aSale is a cash sale
     sim.release();                                                         // ... then the delayed request charges the card
     await new Promise((ok) => setTimeout(ok, 50));
     expect(sim.approved()).toHaveLength(1);
-    expect(await ledgerViolations(db, sim)).toEqual([expect.stringMatching(/provider charged .* no attempt is unresolved/)]);
+    expect(await violations()).toEqual([expect.stringMatching(/provider charged .* no attempt is unresolved/)]);
   });
 
   it('invariant control: a card payment recorded for another amount than was charged is flagged', async () => {
@@ -233,7 +237,7 @@ describe('S-PT1 · card terminal attempts against a provider simulator', () => {
     const s = cardSale('c10');
     expect(await gw().tender(s)).toMatchObject({ status: 'recorded' });
     sim.approved()[0]!.amountMinor = 99_900;                            // the provider's ledger says otherwise
-    expect(await ledgerViolations(db, sim)).toContainEqual(expect.stringMatching(/provider charged .*99900/));
+    expect(await violations()).toContainEqual(expect.stringMatching(/provider charged .*99900/));
   });
 
   it('PT-12 same reference, different amount: the provider refuses; nothing more is charged', async () => {
@@ -304,7 +308,59 @@ describe('S-PT1 · card terminal attempts against a provider simulator', () => {
       expect((await g.attempts(id))[0]!.resolved).toBe(false);           // visible until someone refunds it
       // the attempt stays open on purpose; close it so later cases' restart recovery starts clean
       control = true;
-      expect(await ledgerViolations(db, sim)).toEqual([]);
+      expect(await violations()).toEqual([]);
       await g.naiveAbandon(id);
+    });
+
+  it('PT-17 the sale was recorded as cash and the card request never arrived: paying again cancels it and charges nothing', async () => {
+    sim.inject({ on: 'charge', kind: 'drop-request' });
+    sim.inject({ on: 'lookup', kind: 'down' });
+    const s = cardSale('b19');
+    expect(await gw().tender(s)).toEqual({ status: 'unknown' });
+    await finaliseSale(db, deps(), s);
+    expect(await gw().tender(s)).toEqual({ status: 'cancelled' });
+    expect(await gw().tender(s)).toMatchObject({ status: 'recorded', replayed: true });
+    expect(sim.approved()).toEqual([]);
+  });
+
+  it.each([[1, 'b21'], [2, 'b22']])(
+    'PT-18 a second pay request overtaken by the first after its read no. %i: one attempt, one charge', async (reads, suffix) => {
+      const s = cardSale(suffix); const id = String(s.eventId);
+      let n = 0;
+      const slow = {
+        query: async <R>(sql: string, p?: unknown[]) => {
+          const out = await db.query<R>(sql, p);
+          if (++n === reads) expect(await gw().tender(s)).toMatchObject({ status: 'recorded', replayed: false });   // the first request, start to end
+          return out;
+        },
+        transaction: <T>(fn: (tx: Db) => Promise<T>) => db.transaction(fn),
+      } as unknown as DbDriver;
+      expect(await new Gateway(slow, sim.url).tender(s)).toMatchObject({ status: 'recorded', replayed: true });
+      expect(n).toBeGreaterThanOrEqual(reads);
+      expect(sim.approved().map((c) => c.reference)).toEqual([attemptRef(id, 1)]);
+      expect((await gw().attempts(id)).map((a) => a.n)).toEqual([1]);
+    });
+
+  it('PT-19 the cashier cancels while restart recovery is about to run: recovery never starts a new attempt', async () => {
+    sim.inject({ on: 'charge', kind: 'pending' });
+    const s = cardSale('b23'); const id = String(s.eventId);
+    expect(await gw().tender(s)).toEqual({ status: 'pending' });
+    const out = await gw().recoverAll(async (sid) => {                   // recovery has listed the attempt; now the cancel lands
+      if (sid !== id) return undefined;
+      expect(await gw().cancel(s)).toEqual({ status: 'cancelled' });
+      return s;
+    });
+    expect(out).toEqual([{ status: 'cancelled' }]);
+    expect(posts()).toBe(1);
+    expect(sim.approved()).toEqual([]);
+  });
+
+  it.each([['a reference the provider never issued', 'ch-999', 'c21'], ['no reference at all', null, 'c22']])(
+    'invariant control: a recorded card payment with %s is flagged, though the provider was never called', async (_what, ref, suffix) => {
+      control = true;
+      const s = cardSale(suffix);
+      await finaliseSale(db, deps(), { ...s, payments: toFinalisePayments([{
+        paymentType: asPaymentType('CARD_MANUAL'), label: 'Kort', amountMinor: s.transAmntInMinor, digitalPaymentRef: ref }], s.empId) });
+      expect(await violations()).toContainEqual(expect.stringMatching(/the provider never charged/));
     });
 });

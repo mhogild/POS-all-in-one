@@ -244,3 +244,7 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - **The catalogue import-boundary exemption checks how `append` is called, not which event is written.** A hard-coded `sale.*` event added to one of the four exempted `src/staff` files would pass the guard. Require a literal `staff.*` or `authority.approved` type (`session.ts` passes `e.type` and needs a named exception), or widen the stated limit (`tests/catalogue/import-boundary.test.ts`, D-1289).
 - Stale headers saying Postgres never ran: `tests/reports/verify-z.test.ts`, `tests/reports/period-payload.test.ts`, `tests/journal/nr-range.test.ts`. `ci.yml`'s comment on the hidden Postgres verdict overstates the history.
 - **`B-orphan-z` needs scheduling in item 6:** after an operator switch and a refused clear, neither operator can clear the order, so it must be sold before a Z can run.
+
+## B-payterm — for item 10 (2026-12-19)
+
+- `src/checkout/payment.ts` (`TenderContext.saleEventId`) and `.planning/checkout/SUMMARY.md` still call `saleEventId` the terminal's idempotency key. The rule is now one reference per attempt (`.planning/payment-terminal/SPIKE.md`, D-1401). Change the comment when item 10 edits that file.
