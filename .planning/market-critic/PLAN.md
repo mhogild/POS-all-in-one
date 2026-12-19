@@ -8,7 +8,7 @@ Existing roadmap items are reused, not duplicated. Human-gated items are marked.
 | # | Action | Covers | Owner | Human needed? |
 |---|---|---|---|---|
 | 1 | Answer the 6 open asks (S-1/S-2 security, U-A4b, decision letters) via supervisor channel | A5 | human | **YES — S-1/S-2** |
-| 2 | Run till Playwright e2e + PG17 leg (billing permitting); record verdict — **unit leg DONE: 77/77 vitest pass, typecheck green (214bec0); ** **DONE 2026-12-19 @ 879dc97: CI green on PGlite and Postgres 17 (run 50527737010); till Playwright suite 33/33, headless Chromium, run locally (D-1402)** | S5 | verifier | no |
+| 2 | Run till Playwright e2e + PG17 leg (billing permitting); record verdict — **unit leg DONE: 77/77 vitest pass, typecheck green (214bec0).** **DONE 2026-12-19 @ 879dc97: CI green on PGlite and Postgres 17 (run 50527737010); till Playwright suite 33/33, headless Chromium, run locally (D-1402)** | S5 | verifier | no |
 | 3 | Finish item 16 SAF-T writer (basics/periods/vatCodeDetails/addresses) + dev OCES3 signing path — **DONE 2026-12-19: lane saft2 units 1–5 (basics/address/periods-vat/employees/harness) merged rows 83–87, lane exit D-1286, lane records integrated to main @ f11fab3; residual gaps are exactly the human/advisor set (SOFTWARE_COMPANY_NAME, PAYMENT_PREDEFINED, FISCAL_YEAR/PERIODS when unseeded); real OCES3 path stays S-2 human** | S3 | coder lanes (rows 85–87 pattern) | no (dev-cert path done; real cert = S-2) |
 
 ## P1 — make the differentiator real (next)

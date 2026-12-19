@@ -4,7 +4,8 @@
  *    declined/cancelled; `unknown` is never a decline;
  *  - the attempt is journalled in its OWN transaction BEFORE the terminal is called (candidate event names below,
  *    the test DB's CHECK is widened, as S-T2 does);
- *  - recovery = lookup; approved -> record; pending -> wait/cancel; not found -> send the SAME reference, never move on;
+ *  - recovery = lookup; approved -> record; pending -> wait/cancel; not found -> send the SAME reference while
+ *    the customer is there and the order is unchanged, otherwise cancel it; never move on;
  *  - the sale goes through the real `finaliseSale`, the provider's reference in `digitalPaymentRef`.
  */
 import { createHash } from 'node:crypto';
@@ -33,7 +34,7 @@ type Outcome =
   | { kind: 'declined' | 'cancelled' | 'unknown' | 'pending' };
 export type TenderResult =
   | { status: 'recorded'; nr: string; replayed: boolean }
-  | { status: 'declined' | 'cancelled' | 'unknown' | 'pending' | 'refused-mismatch' };
+  | { status: 'declined' | 'cancelled' | 'unknown' | 'pending' | 'refused-mismatch' | 'paid-twice' };
 interface Attempt { ref: string; n: number; amountMinor: number; resolved: boolean }
 
 export class Gateway {
@@ -80,27 +81,33 @@ export class Gateway {
     return s === 'declined' || s === 'cancelled' || s === 'pending' ? { kind: s } : { kind: 'unknown' };
   }
 
-  /** Lookup; not found -> the SAME reference again. Never a new reference, never a decline. */
-  private async recover(a: Attempt): Promise<Outcome> {
+  /**
+   * Lookup. Not found -> the SAME reference again, but only when `resend` (customer present, order unchanged: PT-3,
+   * PT-11); otherwise cancel it, so a late request cannot charge either (PT-15, PT-16). Never a new reference.
+   */
+  private async recover(a: Attempt, resend: boolean): Promise<Outcome> {
     const found = await this.call('GET', `/charges/${a.ref}`);
     if (found !== 'net-error' && found.code === 404) {
       if (this.o.resendOnNotFound === false) return { kind: 'unknown' };   // CONTROL ONLY: the naive till gives up
+      if (!resend) return this.interpret(await this.call('POST', `/charges/${a.ref}/cancel`));
       return this.interpret(await this.call('POST', '/charges', { reference: a.ref, amountMinor: a.amountMinor }));
     }
     return this.interpret(found);
   }
 
-  async tender(sale: FinaliseSaleInput): Promise<TenderResult> {
+  async tender(sale: FinaliseSaleInput, customerPresent = true): Promise<TenderResult> {
     const id = String(sale.eventId);
     const done = await this.db.query<{ nr: string }>('SELECT nr FROM journal_transaction WHERE event_id = $1', [id]);
-    if (done[0] !== undefined) return { status: 'recorded', nr: done[0].nr, replayed: true };   // D-434 (C): before any terminal call
     const all = await this.attempts(id);
     const last = all[all.length - 1];
+    const open = last !== undefined && !last.resolved;
+    // D-434 (C): before any terminal call. A recorded sale with an OPEN attempt is not finished (PT-17)
+    if (done[0] !== undefined && !open) return { status: 'recorded', nr: done[0].nr, replayed: true };
     let a: Attempt;
     let outcome: Outcome;
-    if (last !== undefined && !last.resolved) {
+    if (last !== undefined && open) {
       a = last;
-      outcome = await this.recover(a);
+      outcome = await this.recover(a, customerPresent && done[0] === undefined && BigInt(a.amountMinor) === sale.transAmntInMinor);
     } else {
       a = { ref: attemptRef(id, (last?.n ?? 0) + 1), n: (last?.n ?? 0) + 1, amountMinor: Number(sale.transAmntInMinor), resolved: false };
       if (this.o.writeAttempt !== false) {
@@ -108,7 +115,7 @@ export class Gateway {
       }
       const sent = await this.call('POST', '/charges', { reference: a.ref, amountMinor: a.amountMinor });
       if (this.o.crashAfterSend === true) throw new Error('crash: process died after the request was sent');
-      outcome = sent === 'net-error' ? await this.recover(a) : this.interpret(sent);
+      outcome = sent === 'net-error' ? await this.recover(a, true) : this.interpret(sent);
     }
     return this.settle(sale, a, outcome);
   }
@@ -132,10 +139,17 @@ export class Gateway {
       paymentType: asPaymentType('CARD_MANUAL'), label: 'Kort', amountMinor: sale.transAmntInMinor, digitalPaymentRef: o.providerRef,
     }], sale.empId) };
     // the resolution and the sale commit together: a sale without a resolved attempt cannot exist
+    const paidTwice = new Error('the sale is already recorded without this charge');
     const r = await this.db.transaction(async (tx) => {
       await this.put(tx, RESOLVED_EVENT, a.ref, { attemptRef: a.ref, outcome: 'approved', providerRef: o.providerRef });
-      return finaliseSale(tx, deps(), recorded);
-    });
+      const done = await finaliseSale(tx, deps(), recorded);
+      // a replay does not compare payments: check that the recorded sale holds THIS charge, else roll back (PT-17)
+      if (done.replayed && (await tx.query(
+        `SELECT 1 FROM transaction_payment p JOIN journal_transaction t ON t.id = p.transaction_id
+          WHERE t.event_id = $1 AND p.digital_payment_ref = $2`, [String(sale.eventId), o.providerRef])).length === 0) throw paidTwice;
+      return done;
+    }).catch((e: unknown) => { if (e === paidTwice) return undefined; throw e; });
+    if (r === undefined) return { status: 'paid-twice' };   // left unresolved: it needs a refund
     return { status: 'recorded', nr: String(r.nr), replayed: r.replayed };
   }
 
@@ -147,13 +161,16 @@ export class Gateway {
   }
 
   /** Restart recovery from the journal alone: every unresolved attempt is looked up and resolved. */
-  async recoverAll(saleFor: (saleEventId: string) => FinaliseSaleInput): Promise<TenderResult[]> {
+  async recoverAll(saleFor: (saleEventId: string) => FinaliseSaleInput | undefined): Promise<TenderResult[]> {
     const rows = await this.db.query<{ sid: string }>(
       `SELECT DISTINCT a.payload->>'saleEventId' AS sid FROM journal_event a WHERE a.event_type = $1 AND NOT EXISTS
          (SELECT 1 FROM journal_event r WHERE r.event_type = $2 AND r.payload->>'attemptRef' = a.payload->>'attemptRef')`,
       [ATTEMPT_EVENT, RESOLVED_EVENT]);
     const out: TenderResult[] = [];
-    for (const r of rows) out.push(await this.tender(saleFor(r.sid)));
+    for (const r of rows) {
+      const sale = saleFor(r.sid);   // an order that cannot be rebuilt stays unresolved, and so visible
+      if (sale !== undefined) out.push(await this.tender(sale, false));   // nobody is at the terminal
+    }
     return out;
   }
 }

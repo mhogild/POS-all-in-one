@@ -36,6 +36,11 @@ afterEach(async () => {
 
 const AMOUNT = 12_500n;
 const cardSale = (suffix: string): FinaliseSaleInput => aSale({ eventId: eventId(suffix) });   // the gateway builds the card payment
+/** The same order with a balanced new total, so only the attempt rules can refuse it. */
+const edited = (s: FinaliseSaleInput): FinaliseSaleInput => ({
+  ...s, transAmntInMinor: 13_500n, transAmntExMinor: 10_800n,
+  lines: [{ ...s.lines[0]!, lineAmntInMinor: 13_500n, lineAmntExMinor: 10_800n }],
+});
 const gw = (o: ConstructorParameters<typeof Gateway>[2] = {}): Gateway => new Gateway(db, sim.url, { timeoutMs: 150, ...o });
 const counter = async (): Promise<string> =>
   (await db.query<{ v: string }>('SELECT next_value::text AS v FROM consecutive_number_counter WHERE company_id = $1', [ID.company]))[0]!.v;
@@ -175,7 +180,7 @@ describe('S-PT1 · card terminal attempts against a provider simulator', () => {
     expect(await sales(id)).toBe(0);
     expect(sim.approved()).toHaveLength(1);
     const restarted = gw();                                           // no memory of the crashed instance
-    expect(await restarted.recoverAll((sid) => sid === id ? s : (() => { throw new Error('unknown sale'); })())).toEqual([expect.objectContaining({ status: 'recorded' })]);
+    expect(await restarted.recoverAll((sid) => sid === id ? s : undefined)).toEqual([expect.objectContaining({ status: 'recorded' })]);
     expect(sim.approved()).toHaveLength(1);
     expect(await sales(id)).toBe(1);
   });
@@ -223,6 +228,14 @@ describe('S-PT1 · card terminal attempts against a provider simulator', () => {
     expect(await ledgerViolations(db, sim)).toEqual([expect.stringMatching(/provider charged .* no attempt is unresolved/)]);
   });
 
+  it('invariant control: a card payment recorded for another amount than was charged is flagged', async () => {
+    control = true;
+    const s = cardSale('c10');
+    expect(await gw().tender(s)).toMatchObject({ status: 'recorded' });
+    sim.approved()[0]!.amountMinor = 99_900;                            // the provider's ledger says otherwise
+    expect(await ledgerViolations(db, sim)).toContainEqual(expect.stringMatching(/provider charged .*99900/));
+  });
+
   it('PT-12 same reference, different amount: the provider refuses; nothing more is charged', async () => {
     control = true;   // provider-level case: no till involved, so the journal rightly knows nothing of this charge
     const ref = attemptRef(String(eventId('b12')), 1);
@@ -239,11 +252,7 @@ describe('S-PT1 · card terminal attempts against a provider simulator', () => {
     const s = cardSale('b13'); const id = String(s.eventId);
     const g = gw();
     expect(await g.tender(s)).toEqual({ status: 'unknown' });
-    const edited: FinaliseSaleInput = {   // balanced, so only the attempt rule can refuse it
-      ...s, transAmntInMinor: 13_500n, transAmntExMinor: 10_800n,
-      lines: [{ ...s.lines[0]!, lineAmntInMinor: 13_500n, lineAmntExMinor: 10_800n }],
-    };
-    expect(await g.tender(edited)).toEqual({ status: 'refused-mismatch' });
+    expect(await g.tender(edited(s))).toEqual({ status: 'refused-mismatch' });
     expect(await sales(id)).toBe(0);
     expect(await g.tender(s)).toMatchObject({ status: 'recorded' });     // the order as it was charged still resolves
     expect(sim.approved()).toHaveLength(1);
@@ -257,4 +266,45 @@ describe('S-PT1 · card terminal attempts against a provider simulator', () => {
     expect(sim.approved()).toHaveLength(1);
     expect(await sales(id)).toBe(1);
   });
+
+  it('PT-15 restart when the request never arrived: recovery cancels it and never starts a charge with no customer there', async () => {
+    sim.inject({ on: 'charge', kind: 'drop-request' });
+    const s = cardSale('b15'); const id = String(s.eventId);
+    await expect(gw({ crashAfterSend: true }).tender(s)).rejects.toThrow(/crash/);
+    await gw().recoverAll((sid) => sid === id ? s : undefined);
+    expect(sim.approved()).toEqual([]);
+    expect(posts()).toBe(1);                                             // the crashed one only
+    expect((await gw().attempts(id)).map((a) => a.resolved)).toEqual([true]);
+    expect(await gw().tender(s)).toMatchObject({ status: 'recorded' });  // the customer is back: a new attempt
+    expect(sim.approved().map((c) => c.reference)).toEqual([attemptRef(id, 2)]);
+  });
+
+  it('PT-16 the request never arrived and the order changed: the old amount is cancelled, not charged', async () => {
+    sim.inject({ on: 'charge', kind: 'drop-request' });
+    sim.inject({ on: 'lookup', kind: 'down' });
+    const s = cardSale('b16'); const id = String(s.eventId);
+    expect(await gw().tender(s)).toEqual({ status: 'unknown' });
+    expect(await gw().tender(edited(s))).toEqual({ status: 'cancelled' });
+    expect(sim.approved()).toEqual([]);
+    expect(await gw().tender(edited(s))).toMatchObject({ status: 'recorded' });
+    expect(sim.approved().map((c) => [c.reference, c.amountMinor])).toEqual([[attemptRef(id, 2), 13_500]]);
+  });
+
+  it.each([['cancel', 'b17'], ['restart recovery', 'b18']])(
+    'PT-17 the sale was recorded as cash and the card is approved as well: %s reports it and leaves it unresolved', async (how, suffix) => {
+      sim.inject({ on: 'charge', kind: 'pending' });
+      const s = cardSale(suffix); const id = String(s.eventId);
+      const g = gw();
+      expect(await g.tender(s)).toEqual({ status: 'pending' });
+      await finaliseSale(db, deps(), s);                                 // something got past the guard: a cash sale
+      sim.ledger()[0]!.status = 'approved';                              // and the customer's card goes through
+      const out = how === 'cancel' ? [await g.cancel(s)]
+        : await gw().recoverAll((sid) => sid === id ? s : undefined);
+      expect(out).toEqual([{ status: 'paid-twice' }]);
+      expect((await g.attempts(id))[0]!.resolved).toBe(false);           // visible until someone refunds it
+      // the attempt stays open on purpose; close it so later cases' restart recovery starts clean
+      control = true;
+      expect(await ledgerViolations(db, sim)).toEqual([]);
+      await g.naiveAbandon(id);
+    });
 });
