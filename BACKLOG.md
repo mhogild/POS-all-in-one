@@ -232,8 +232,8 @@ as the source entries (nothing deleted); this list points at them and adds what 
 
 ## B-orphan-z (review of `fix/ci-green-pg17`, 2026-12-19; pre-existing since U-T2/U-T3a; owner: item 6)
 - **Must land before any stored till DB (D-640):** an order orphaned by a restart can never be cleared, so `count > 0` refuses every later Z on that register. U-T3b's rebuild alone does not fix it: after a rebuild no line counts as "own", so the clear is still refused (D-742).
-- **Reachable today** (the manager's refusal was reproduced 2026-12-19 in Chromium, where it broke two day-end e2e cases; Anna's later refusal is from reading the code): A adds a line, B signs in and tries to clear: refused, and `noteOperator` (`src/checkout/service.ts`) moves the watermark, so A is refused too. The order can then only be sold, and the Z stays blocked until it is. After a switch, B cannot remove even a line B just added.
-- **Looser than D-745:** A signing out and back in with no action by B between keeps A's old lines "own".
+- **Partly fixed by U-T3b (2026-12-19, D-1420):** after a switch, B can now remove a line B just added. Still open: A adds a line, B signs in and tries to clear: refused, and the switch makes A's line foreign to A too. Neither can clear the order, so it must be sold before a Z can run. U-T8a (the human's 6-A = A predicate: a colleague's line, or one rung before the last park) gives A that back; U-T8c brings the manager's grant to the till.
+- **Looser than D-745, kept on purpose (D-1420):** the same operator signing out and back in, with no one else acting between, keeps their lines "own". 6-A = A allows it.
 - **U-T8c:** decide the HTTP status of `AUTHORITY_REQUIRED`; today it is the unmapped 400 default.
 
 ## B-pg-two-stores (D-1292, 2026-12-19; owner: next test-infrastructure unit)

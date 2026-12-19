@@ -2,7 +2,7 @@
  * U-K3b — finalise: tender -> `finaliseSale`, idempotency and the locked state (PLAN §3 U-K3b; SPEC AC-1,
  * AC-3, AC-5, AC-6, AC-7; D-403, D-405, D-412, F3). Real migrated DB, real `finaliseSale`, test signer.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCategory } from '../../src/catalogue/categories';
 import { createProduct } from '../../src/catalogue/products';
@@ -11,7 +11,7 @@ import { uuidv7 } from '../../src/checkout/ids';
 import { FinaliseError } from '../../src/core/finalise';
 import type { Db, DbDriver } from '../../src/db/port';
 import { closeAll, deps, ID, LEG } from '../core/finalise-fixture';
-import { count, countingPorts, harness, OPERATOR_EMP_ID, refusal, type Harness } from './checkout-fixture';
+import { count, countingPorts, endLeftoverOrders, harness, OPERATOR_EMP_ID, refusal, type Harness } from './checkout-fixture';
 
 let h: Harness;
 const CARD = { method: 'card-manual', confirmation: 'approved' } as const;
@@ -24,6 +24,7 @@ beforeAll(async () => {
   h.view = await h.service().view();
 }, 120_000);
 
+beforeEach(() => endLeftoverOrders(h.db));
 afterAll(closeAll);
 
 describe(`U-K3b · finalise [${LEG}]`, () => {

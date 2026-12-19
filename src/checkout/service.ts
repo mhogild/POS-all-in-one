@@ -2,8 +2,12 @@
  * The checkout service — item 4. The contract is FROZEN (PLAN §3, U-K3a lands it whole); this file holds
  * U-K3a's half (the order session up to tender) and U-K3b's (`finalise`, `next`, `receipt`).
  *
- * - **One open order per register, in memory, server-side (D-411).** The UI holds no price it could
+ * - **The register's orders, in memory, server-side (D-411).** The UI holds no price it could
  *   submit; the price and tax rule are snapshotted at `addLine` (SPEC §3.2) and never re-read.
+ * - **Many open orders (item 6, U-T3b).** One service per register. Item 4's methods act on the ACTIVE order;
+ *   `park`, `resume` and `newOrder` change which order that is, and journal `sale.parked`/`sale.resumed`. A switch
+ *   never writes `sale.discontinued`. The first call that needs the orders (or `ready`) rebuilds them from the
+ *   journal alone (D-640/A-1). The book is `order-session.ts`'s.
  * - **Ids at creation (D-412).** An order mints `orderId` and the sale's `eventId` and `transId` (UUID
  *   v7) when it is created; every finalise attempt for it reuses them, so a retry replays through 2b's
  *   idempotency and a declined tender leaves them free (no number drawn).
@@ -49,6 +53,7 @@ import { attributionFrom, OperatorSessionError, type OperatorContext, type Opera
 import { receiptText } from '../receipt/render';
 import { readRenderedReceipt } from '../receipt/store';
 import { CheckoutError } from './errors';
+import { loadOpenOrders } from './open-orders';
 import {
   OPEN_ORDER_EVENT_TYPE,
   PREFINAL_EVENT_SCHEMA_VERSION,
@@ -67,17 +72,21 @@ import {
   type TenderRequest,
   type TenderResult,
 } from './payment';
-import { lowersLineValue } from './orders';
+import { lowersLineValue, OPEN_ORDER_LABELS_DEFAULT, type OpenOrdersRead, type OpenOrderState } from './orders';
 import {
+  createOrderBook,
   defaultOrderActionPolicy,
+  hasTender,
   lineAmntInMinorOf,
   saleLineAddedV2Payload,
   saleLineChangedPayload,
   saleLineRemovedPayload,
-  type TrackedLine,
+  saleParkedPayload,
+  saleResumedPayload,
+  type HeldOrder,
 } from './order-session';
 import { applyChange, orderTotals, snapshotLine, toFinaliseLines } from './pricing';
-import type { AddLineRequest, LineChange, OrderLine, OrderState, OrderTotals, SaleResult } from './types';
+import type { AddLineRequest, LineChange, OrderState, SaleResult } from './types';
 
 export interface TillContext {
   readonly companyId: string;
@@ -103,6 +112,8 @@ export interface CheckoutDeps {
    * and then runs inside the runner; default: run directly. Must not be re-entered from inside a call.
    */
   readonly serial?: SerialRunner;
+  /** The preset park labels (D-614), which also cap the register's open orders (D-675). Default '1'…'20'. */
+  readonly openOrderLabels?: readonly string[];
 }
 export type FinaliseOutcome =
   | { readonly status: 'finalised'; readonly order: OrderState }   // order.sale.replayed tells a replay apart
@@ -110,32 +121,23 @@ export type FinaliseOutcome =
 
 export interface CheckoutService {
   view(): Promise<TillView>;
-  current(): OrderState;                                    // the register's one order
+  /**
+   * Rebuilds the register's open orders from the journal, once. Every call that needs them does this first; a host
+   * awaits it at boot so that the synchronous reads (`current`, `openOrders`) are right before any other call.
+   */
+  ready(): Promise<void>;
+  current(): OrderState;                                    // the register's active order
   addLine(req: AddLineRequest, operator: OperatorContext): Promise<OrderState>;        // sale.started (first line) + sale.line_added
   updateLine(orderLineId: string, change: LineChange, operator: OperatorContext): Promise<OrderState>; // sale.line_changed; policy seam on value-lowering (U-T3a)
   removeLine(orderLineId: string, operator: OperatorContext): Promise<OrderState>;     // sale.line_removed; policy seam always fires (U-T3a)
   clear(operator: OperatorContext): Promise<OrderState>;                               // sale.discontinued if sale.started was written; new order
   finalise(tender: TenderRequest, operator: OperatorContext): Promise<FinaliseOutcome>;
   next(operator: OperatorContext): Promise<OrderState>;                                // leaves 'finalised' (D-a12); new empty order
+  openOrders(): OpenOrdersRead;                             // from memory; equals listOpenOrders. Throws before `ready`
+  newOrder(operator: OperatorContext): Promise<OpenOrderState>;                        // AC-5: parks the active order if it has lines
+  park(operator: OperatorContext, label?: string): Promise<OpenOrderState>;            // AC-3: sale.parked; returns the new empty active order
+  resume(orderId: string, operator: OperatorContext): Promise<OpenOrderState>;         // AC-4: sale.resumed; parks the active order first (AC-5)
   receipt(transactionId: string): Promise<string | undefined>; // stored bytes at the issued renderer version, reprint
-}
-
-/** The order as the service holds it: the frozen `OrderState` plus the sale ids minted with it (D-412). */
-interface Order {
-  readonly orderId: string;
-  readonly saleEventId: EventId;     // U-K3b passes these to finaliseSale on every attempt
-  readonly saleTransId: TransId;
-  lines: readonly OrderLine[];
-  totals: OrderTotals;
-  startedAt: Date | null;            // set once sale.started is in the journal
-  sale: SaleResult | null;
-  /**
-   * The journal holds this order's sale, but the service could not report it (D-431 (4)): the issued
-   * receipt is missing, or a replay's stored payload disagrees with the order. The order is locked
-   * (`ORDER_LOCKED` on every mutator, `clear` and `finalise`) so it can never be discontinued or tendered
-   * again; only `next` leaves it.
-   */
-  recorded: boolean;
 }
 
 const DA = {
@@ -147,38 +149,21 @@ const DA = {
   notFinalised: 'Ordren er ikke betalt endnu.',
   refused: 'Salget kunne ikke afsluttes. Prøv igen, eller kontakt ejeren.',
   receiptMissing: 'Salget er gemt, men kvitteringen mangler. Kontakt ejeren.',
+  unknownOrder: 'Ordren findes ikke (længere).',
+  otherRegister: 'Ordren hører til en anden kasse.',
+  notParked: 'Ordren er allerede åben.',
+  tendering: 'Der er taget betaling, varerne kan ikke ændres',            // SPEC §4.7
+  tenderTaken: 'Der er taget betaling på ordren, den kan ikke ryddes',    // SPEC §4.7
   cashNeedsDrawer: 'Åbn kassen før kontant betaling.',   // SPEC §5.1 err.cashNeedsDrawer
 } as const;
 
-const ZERO: OrderTotals = { inclMinor: 0n, exMinor: 0n };
 const DKK = 'DKK' as 'DKK' & CurrencyCode;   // the till sells in kroner only (PLAN U-K3b step 5)
 
 export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): CheckoutService {
   const newId = deps.newId ?? ((): string => uuidv7());
-  let orderSeq = 0;                            // U-T3a: orderSeq allocation (sale.started is seq 0)
-  let sessionSeqWatermark: number | null = null;  // D-745: null until the order starts in-session; set to seq on a switch
-  let starterEmployeeId: string | null = null;    // the employee who started the current order
-  let lastParkedSeq: number | null = null;        // U-T3b parks set it; null until then
-  const tracked = new Map<string, TrackedLine>(); // orderLineId -> line + its sale.line_added attribution
-  const fresh = (): Order => {
-    const saleId = newId();
-    orderSeq = 0;
-    sessionSeqWatermark = null;
-    starterEmployeeId = null;
-    lastParkedSeq = null;
-    tracked.clear();
-    return {
-      orderId: newId(), saleEventId: asEventId(saleId), saleTransId: asTransId(saleId),
-      lines: [], totals: ZERO, startedAt: null, sale: null, recorded: false,
-    };
-  };
-  let order = fresh();
+  const book = createOrderBook(deps.openOrderLabels ?? OPEN_ORDER_LABELS_DEFAULT, newId);
   let tenancyChecked = false;
-
-  /** D-745: on a switch (a different operator than the order's starter), the held order's watermark is its current seq. */
-  function noteOperator(employeeId: string): void {
-    if (starterEmployeeId !== null && employeeId !== starterEmployeeId) sessionSeqWatermark = orderSeq;
-  }
+  let rebuilt = false;
 
   let chain: Promise<unknown> = Promise.resolve();
   function serial<T>(fn: () => Promise<T>): Promise<T> {
@@ -188,7 +173,21 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     return run;
   }
 
-  const state = (o: Order): OrderState => ({
+  /** A failed rebuild is retried by the next call; until one succeeds no order is served or changed (fail closed). */
+  async function ensureRebuilt(): Promise<void> {
+    if (rebuilt) return;
+    await assertTenancy();
+    const { orders, read } = await loadOpenOrders(deps.db, { companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId });
+    book.load(orders, read);
+    rebuilt = true;
+  }
+  /** A call on the register's orders: serialised, after the rebuild. */
+  const onOrders = <T>(fn: () => Promise<T>): Promise<T> => serial(async () => {
+    await ensureRebuilt();
+    return fn();
+  });
+
+  const state = (o: HeldOrder): OrderState => ({
     orderId: o.orderId,
     status: o.sale === null ? 'open' : 'finalised',
     lines: o.lines,
@@ -197,9 +196,23 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     sale: o.sale,
   });
 
-  function assertOpen(): void {
+  const openState = (o: HeldOrder): OpenOrderState => ({
+    ...state(o),
+    label: o.label, parked: o.parked, legs: o.legs, parts: o.parts, paidParts: o.paidParts,
+    remainingMinor: o.totals.inclMinor - o.legs.reduce((s, l) => s + l.amountMinor, 0n),
+  });
+
+  function assertOpen(order: HeldOrder): void {
     if (order.sale !== null) throw new CheckoutError('ORDER_LOCKED', DA.locked, `order ${order.orderId} is finalised`);
     if (order.recorded) throw new CheckoutError('ORDER_LOCKED', DA.locked, `order ${order.orderId} is recorded in the journal`);
+  }
+
+  /**
+   * An order the journal holds money or a part for (only a rebuild can produce one before U-T4a/U-T5): its lines are
+   * frozen, and item 4's whole-order finalise would charge the part already paid a second time.
+   */
+  function assertNoTender(order: HeldOrder): void {
+    if (hasTender(order)) throw new CheckoutError('ORDER_TENDERING', DA.tendering, `order ${order.orderId} has a taken leg or a part`);
   }
 
   async function assertTenancy(): Promise<void> {
@@ -231,6 +244,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       }
       throw e;
     }
+    book.operator(attribution.employeeId);   // D-745: a switch of operator re-stamps every held order
     return attribution;
   }
 
@@ -267,14 +281,14 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     return occurredAt;
   }
 
-  function indexOf(orderLineId: string): number {
+  function indexOf(order: HeldOrder, orderLineId: string): number {
     const i = order.lines.findIndex((l) => l.orderLineId === orderLineId);
     if (i < 0) throw new CheckoutError('UNKNOWN_ORDER_LINE', DA.unknownLine, `order line ${orderLineId} is not on order ${order.orderId}`);
     return i;
   }
 
   /** The tender, through the port for its method. Throws `INVALID_TENDER` on a malformed request. */
-  function tender(request: TenderRequest): Promise<TenderResult> {
+  function tender(order: HeldOrder, request: TenderRequest): Promise<TenderResult> {
     const parsed = parseTenderRequest(request);
     const context = { dueInclMinor: order.totals.inclMinor, currency: DKK, saleEventId: order.saleEventId };
     return parsed.method === 'cash'
@@ -289,7 +303,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
    * Parsing first keeps a malformed tender `INVALID_TENDER`. Runs in the order's serial step; the read is its own
    * statement set (a close racing this finalise is not detected; the sale then lands in `cashOutsideSessionsMinor`).
    */
-  async function assertDrawerForCash(request: TenderRequest): Promise<void> {
+  async function assertDrawerForCash(order: HeldOrder, request: TenderRequest): Promise<void> {
     if (deps.requireDrawerSession !== true || parseTenderRequest(request).method !== 'cash') return;
     let open: boolean;
     try {
@@ -304,6 +318,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
 
   async function finaliseOrder(request: TenderRequest, operator: OperatorContext): Promise<FinaliseOutcome> {
     const { employeeId, empId } = await operatorOf(operator);   // before the F3 replay, the tender and anything else
+    const order = book.active();
     // F3: a finalised order answers with what is stored. The tender is ignored; no port is called.
     if (order.sale !== null) {
       return { status: 'finalised', order: state({ ...order, sale: { ...order.sale, replayed: true } }) };
@@ -316,9 +331,9 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     if (order.lines.length === 0 || order.startedAt === null) {
       throw new CheckoutError('EMPTY_ORDER', DA.empty, `order ${order.orderId} has no lines`);
     }
-    await assertTenancy();
-    await assertDrawerForCash(request);   // AC-Z.31: after every idempotent path above, before the port and before any number
-    const result = await tender(request);
+    assertNoTender(order);
+    await assertDrawerForCash(order, request);   // AC-Z.31: after every idempotent path above, before the port and before any number
+    const result = await tender(order, request);
     if (result.status === 'declined') return { status: 'declined', reasonDa: result.reasonDa, order: state(order) };
 
     const lines = toFinaliseLines(order.lines);
@@ -349,6 +364,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     }
     // From here the journal holds the sale: whatever is thrown, the order is locked (D-431 (4)).
     order.recorded = true;
+    book.close(order);
     // The order's sale was never reported locally, so a replay here means core found this event id
     // already recorded. Its stored payload must be this order, or the cashier would be shown figures
     // that are not the recorded sale.
@@ -379,6 +395,40 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     return { status: 'finalised', order: state(order) };
   }
 
+  /** Parks the active order and leaves an empty one active. An order with no lines is left as it is: nothing to park (AC-3). */
+  async function parkActive(employeeId: string, requested?: string): Promise<void> {
+    const order = book.active();
+    if (order.lines.length === 0) return;
+    const label = book.labelFor(order, requested);   // refuses before any write
+    const seq = order.seq + 1;
+    await journal(OPEN_ORDER_EVENT_TYPE.parked, saleParkedPayload(order.orderId, seq, label), employeeId);
+    order.seq = seq;
+    order.label = label;
+    order.parked = true;
+    order.lastParkedSeq = seq;
+    order.parkedBy = employeeId;
+    book.activateEmpty();
+  }
+
+  /** Leaves the active order for an empty one: a finished order as `next` does, an open one by parking it (AC-5). */
+  async function leaveActive(employeeId: string): Promise<void> {
+    const order = book.active();
+    if (order.sale !== null || order.recorded) book.activateEmpty();
+    else await parkActive(employeeId);
+  }
+
+  /** Why an order id cannot be resumed here. Another company's order is unknown, like one that never existed. */
+  async function notOpenHere(orderId: string): Promise<CheckoutError> {
+    const elsewhere = await deps.db.query(
+      `SELECT 1 FROM journal_event
+        WHERE company_id = $1 AND cash_register_id <> $2 AND event_type = $3 AND payload->>'orderId' = $4 LIMIT 1`,
+      [ctx.companyId, ctx.cashRegisterId, PREFINAL_EVENT_TYPE.started, orderId],
+    );
+    return elsewhere.length > 0
+      ? new CheckoutError('ORDER_NOT_ON_REGISTER', DA.otherRegister, `order ${orderId} was started on another register`)
+      : new CheckoutError('UNKNOWN_ORDER', DA.unknownOrder, `order ${orderId} is not open on this register`);
+  }
+
   /**
    * The stored document at the renderer version the sale was issued with (as core reads it on a
    * replay), for this company only; never re-rendered, so a renderer bump orphans no receipt (D-431 (4)).
@@ -395,36 +445,40 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
   return {
     view: () => serial(tillView),
 
-    current: () => state(order),
+    ready: () => serial(ensureRebuilt),
 
-    addLine: (req, operator) => serial(async () => {
+    current: () => state(book.active()),
+
+    addLine: (req, operator) => onOrders(async () => {
       const { employeeId } = await operatorOf(operator);
-      noteOperator(employeeId);
-      assertOpen();
+      const order = book.active();
+      assertOpen(order);
+      assertNoTender(order);
       const view = await tillView();
       const line = snapshotLine(view, req, newId());
       const candidate = [...order.lines, line];
       const totals = orderTotals(candidate);   // D-422: both caps, before any write
-      const seq = orderSeq + 1;
+      if (order.lines.length === 0) book.assertRoom(order);   // AC-1: an order's first line makes it count (D-675)
+      const seq = order.seq + 1;
       if (order.startedAt === null) {
         order.startedAt = await journal(PREFINAL_EVENT_TYPE.started, saleStartedV1(order.orderId, String(order.saleEventId)), employeeId);
-        starterEmployeeId = employeeId;
-        sessionSeqWatermark = 0;   // the order STARTED in the current operator session (D-745): its lines from seq 1 count as in-session
+        book.started(order);
       }
       const payload = saleLineAddedV2Payload(order.orderId, seq, line);   // v2 writer (D-641): built (and asserted) before any write
       await journal(PREFINAL_EVENT_TYPE.lineAdded, payload, employeeId);
-      orderSeq = seq;
-      tracked.set(line.orderLineId, { line, addedBy: employeeId, addedSeq: seq });
+      order.seq = seq;
+      order.tracked.set(line.orderLineId, { line, addedBy: employeeId, addedSeq: seq });
       order.lines = candidate;
       order.totals = totals;
       return state(order);
     }),
 
-    updateLine: (orderLineId, change, operator) => serial(async () => {
+    updateLine: (orderLineId, change, operator) => onOrders(async () => {
       const { employeeId } = await operatorOf(operator);
-      noteOperator(employeeId);
-      assertOpen();
-      const i = indexOf(orderLineId);
+      const order = book.active();
+      assertOpen(order);
+      assertNoTender(order);
+      const i = indexOf(order, orderLineId);
       const view = await tillView();
       const before = order.lines[i]!;
       const beforeAmntIn = lineAmntInMinorOf(before);
@@ -434,67 +488,106 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       if (lowersLineValue(beforeAmntIn, afterAmntIn)) {
         // D-647/D-742: any value-lowering change fires the seam; the default fails closed unless the line
         // is the operator's own in-session line. Throws BEFORE any write.
-        defaultOrderActionPolicy({ kind: 'change', lineId: orderLineId }, tracked, lastParkedSeq, employeeId, sessionSeqWatermark);
+        defaultOrderActionPolicy({ kind: 'change', lineId: orderLineId }, order.tracked, order.lastParkedSeq, employeeId, order.watermark);
       }
       const totals = orderTotals(candidate);   // D-422: both caps, before the commit
-      const seq = orderSeq + 1;
-      const prev = tracked.get(orderLineId);
+      const seq = order.seq + 1;
+      const prev = order.tracked.get(orderLineId)!;
       await journal(OPEN_ORDER_EVENT_TYPE.lineChanged,
         saleLineChangedPayload(order.orderId, seq, { qnt: toFinaliseLines([before])[0]!.qnt!, amntInMinor: beforeAmntIn }, after),
         employeeId);
-      orderSeq = seq;
-      tracked.set(orderLineId, { line: after, addedBy: prev?.addedBy ?? employeeId, addedSeq: prev?.addedSeq ?? seq });
+      order.seq = seq;
+      order.tracked.set(orderLineId, { ...prev, line: after });   // who added it, and when, stay the add's (D-742)
       order.lines = candidate;
       order.totals = totals;
       return state(order);
     }),
 
-    removeLine: (orderLineId, operator) => serial(async () => {
+    removeLine: (orderLineId, operator) => onOrders(async () => {
       const { employeeId } = await operatorOf(operator);
-      noteOperator(employeeId);
-      assertOpen();
-      const i = indexOf(orderLineId);
+      const order = book.active();
+      assertOpen(order);
+      assertNoTender(order);
+      const i = indexOf(order, orderLineId);
       const before = order.lines[i]!;
       // a removal lowers the line to nothing: the seam fires (D-716) and fails closed unless own
-      defaultOrderActionPolicy({ kind: 'remove', lineId: orderLineId }, tracked, lastParkedSeq, employeeId, sessionSeqWatermark);
+      defaultOrderActionPolicy({ kind: 'remove', lineId: orderLineId }, order.tracked, order.lastParkedSeq, employeeId, order.watermark);
       const candidate = order.lines.filter((_, j) => j !== i);
       const totals = orderTotals(candidate);   // D-422: both caps, before the commit
-      const seq = orderSeq + 1;
+      const seq = order.seq + 1;
       await journal(OPEN_ORDER_EVENT_TYPE.lineRemoved, saleLineRemovedPayload(order.orderId, seq, before), employeeId);
-      orderSeq = seq;
-      tracked.delete(orderLineId);
+      order.seq = seq;
+      order.tracked.delete(orderLineId);
       order.lines = candidate;
       order.totals = totals;
       return state(order);
     }),
 
-    clear: (operator) => serial(async () => {
+    clear: (operator) => onOrders(async () => {
       const { employeeId } = await operatorOf(operator);
-      noteOperator(employeeId);
-      assertOpen();
+      const order = book.active();
+      assertOpen(order);
+      if (hasTender(order)) throw new CheckoutError('TENDER_TAKEN', DA.tenderTaken, `order ${order.orderId} has a taken leg or a part`);
       // A started order is discontinued in the journal even if every line was since removed: the
       // journal holds its sale.started and line_added events, and they must not be left open.
       if (order.startedAt !== null) {
         // D-647/D-742: a clear holding lines lowers each of them — the seam fires; default fails closed
         // unless every held line is the operator's own in-session line. Throws BEFORE any write.
-        if (tracked.size > 0) defaultOrderActionPolicy({ kind: 'clear' }, tracked, lastParkedSeq, employeeId, sessionSeqWatermark);
-        await assertTenancy();
+        if (order.tracked.size > 0) defaultOrderActionPolicy({ kind: 'clear' }, order.tracked, order.lastParkedSeq, employeeId, order.watermark);
         await journal(PREFINAL_EVENT_TYPE.discontinued,
           saleDiscontinuedV1(order.orderId, order.lines.length, order.totals.inclMinor), employeeId);
-        order = fresh();
+        book.close(order);
+        book.activateEmpty();
       }
-      return state(order);
+      return state(book.active());
     }),
 
-    finalise: (request, operator) => serial(() => finaliseOrder(request, operator)),
+    finalise: (request, operator) => onOrders(() => finaliseOrder(request, operator)),
 
-    next: (operator) => serial(async () => {
+    next: (operator) => onOrders(async () => {
       await operatorOf(operator);
+      const order = book.active();
       if (order.sale === null && !order.recorded) {
         throw new CheckoutError('ORDER_NOT_FINALISED', DA.notFinalised, `order ${order.orderId} is not finalised`);
       }
-      order = fresh();
-      return state(order);
+      book.activateEmpty();
+      return state(book.active());
+    }),
+
+    openOrders: () => {
+      if (!rebuilt) throw new Error('openOrders() before the open orders were rebuilt: await ready() first');
+      return book.read();
+    },
+
+    newOrder: (operator) => onOrders(async () => {
+      const { employeeId } = await operatorOf(operator);
+      await leaveActive(employeeId);
+      return openState(book.active());
+    }),
+
+    park: (operator, label) => onOrders(async () => {
+      const { employeeId } = await operatorOf(operator);
+      const order = book.active();
+      assertOpen(order);
+      await parkActive(employeeId, label);
+      return openState(book.active());
+    }),
+
+    resume: (orderId, operator) => onOrders(async () => {
+      const { employeeId } = await operatorOf(operator);
+      const target = book.find(orderId);
+      if (target === undefined) throw await notOpenHere(orderId);
+      if (target === book.active()) throw new CheckoutError('ORDER_NOT_PARKED', DA.notParked, `order ${orderId} is the active order`);
+      await leaveActive(employeeId);   // refused here = nothing written, the active order stays active (AC-5)
+      // Two events, two transactions: if the resume fails, the old order is parked, the target still is, and the till is empty.
+      if (target.parked) {
+        const seq = target.seq + 1;
+        await journal(OPEN_ORDER_EVENT_TYPE.resumed, saleResumedPayload(target.orderId, seq), employeeId);
+        target.seq = seq;
+        target.parked = false;
+      }
+      book.activate(target);
+      return openState(target);
     }),
 
     receipt: (transactionId) => serial(() => storedReceipt(transactionId)),

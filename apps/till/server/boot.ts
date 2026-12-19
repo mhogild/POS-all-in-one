@@ -28,6 +28,7 @@ import { SEED_COMPANY, seedCafeProve } from '../../../src/catalogue/seed';
 import { cashPort, manualCardPort } from '../../../src/checkout/payment';
 import { createCorrectionService, type CorrectionService } from '../../../src/checkout/correction';
 import { createCheckoutService, type CheckoutService, type TillContext } from '../../../src/checkout/service';
+import { OPEN_ORDER_LABELS_DEFAULT } from '../../../src/checkout/orders';
 import { finalisationSignerFor } from '../../../src/checkout/signer';
 import { createPGliteDriver } from '../../../src/db/pglite';
 import type { DbDriver } from '../../../src/db/port';
@@ -144,7 +145,9 @@ export async function bootTill(opts: TillBootOptions): Promise<TillInstance> {
       sessions,
       requireDrawerSession: true,
       serial,
+      openOrderLabels: OPEN_ORDER_LABELS_DEFAULT,
     }, ctx);
+    await checkout.ready();   // U-T3b: the register's open orders, from the journal (none in a new in-memory database)
     // U-A4b (D-1128): the correction service shares the same finalise deps, clock, sessions, pepper and serial
     // runner, so a correction cannot interleave a finalise on this till (D-699).
     const correction = createCorrectionService({ db, finalise, clock, sessions, pepper, serial }, ctx);

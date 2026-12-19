@@ -33,7 +33,7 @@ import type {
   RegisterQuery,
   TakenLeg,
 } from './orders';
-import type { SnapshotOption } from './types';
+import type { OrderLine, SnapshotOption } from './types';
 
 const PREFINAL_TYPES = [
   PREFINAL_EVENT_TYPE.started,
@@ -268,10 +268,45 @@ export async function rebuildOpenOrders(db: Db, q: RegisterQuery): Promise<reado
   return orders;
 }
 
-export async function listOpenOrders(db: Db, q: RegisterQuery): Promise<OpenOrdersRead> {
-  const orders = await rebuildOpenOrders(db, q);
-  const transactions = await db.query<{ id: string }>('SELECT id::text AS id FROM journal_transaction WHERE company_id = $1', [q.companyId]);
-  const settledIds = new Set(transactions.map((t) => t.id.toLowerCase()));
+/** The open value of a set of lines: unit × qty + Σ option deltas × qty. */
+const openValueOf = (lines: readonly OrderLine[]): bigint => lines.reduce(
+  (s, l) => s + l.unitPriceInclMinor * BigInt(l.quantity) + l.options.reduce((x, op) => x + op.deltaInclMinor * BigInt(l.quantity), 0n),
+  0n,
+);
+
+/** One order's summary. Shared by the journal read below and the checkout service's in-memory read (U-T3b), so they cannot drift. */
+export function summariseOpenOrder(o: OpenOrder, parkedBy: string | null): OpenOrderSummary {
+  const legs = [...o.legs, ...o.parts.flatMap((p) => p.legs)];   // settled orders and paid parts are already out (F16)
+  return {
+    orderId: o.orderId,
+    label: o.label,
+    parked: o.parked,
+    active: !o.parked && o.lines.length > 0,
+    lineCount: o.lines.length,
+    startedAt: o.startedAt,
+    parkedBy,
+    openValueMinor: openValueOf(o.lines),
+    takenLegsMinor: legs.reduce((s, l) => s + l.amountMinor, 0n),
+    legs,
+  };
+}
+
+/** The register's read from its summaries, newest started first. */
+export function openOrdersReadOf(orders: readonly OpenOrderSummary[], latestStartedOrderId: string | null): OpenOrdersRead {
+  return {
+    count: orders.length,
+    openValueMinor: orders.reduce((s, o) => s + o.openValueMinor, 0n),
+    takenLegsMinor: orders.reduce((s, o) => s + o.takenLegsMinor, 0n),
+    latestStartedOrderId,
+    orders,
+  };
+}
+
+/** The rebuild and its read in one pass: what the checkout service loads at start (U-T3b, A-1). */
+export async function loadOpenOrders(
+  db: Db, q: RegisterQuery,
+): Promise<{ readonly orders: readonly OpenOrder[]; readonly read: OpenOrdersRead }> {
+  const orders = await rebuildOpenOrders(db, q);   // newest started first, by the sale.started event_id (D-788)
   const parkedRows = await db.query<{ order_id: string; employee_id: string | null }>(
     `SELECT payload->>'orderId' AS order_id, employee_id FROM journal_event
       WHERE company_id = $1 AND cash_register_id = $2 AND event_type = $3
@@ -280,37 +315,6 @@ export async function listOpenOrders(db: Db, q: RegisterQuery): Promise<OpenOrde
   );
   const lastParkedBy = new Map<string, string | null>();
   for (const r of parkedRows) if (!lastParkedBy.has(r.order_id)) lastParkedBy.set(r.order_id, r.employee_id);
-
-  const summaries: OpenOrderSummary[] = orders.map((o) => {
-    // open value from the rebuilt snapshot lines: unit×qty + Σ option deltas×qty (the interim SQL's sum)
-    const openValueMinor = o.lines.reduce(
-      (s, l) => s + l.unitPriceInclMinor * BigInt(l.quantity) + l.options.reduce((x, op) => x + op.deltaInclMinor * BigInt(l.quantity), 0n),
-      0n,
-    );
-    const unsettledLegs = (legsOf: readonly TakenLeg[]): readonly TakenLeg[] =>
-      legsOf.filter((l) => !settledIds.has(String(l.saleEventId).toLowerCase()));
-    const legs = [...unsettledLegs(o.legs), ...o.parts.flatMap((p) => unsettledLegs(p.legs))];
-    return {
-      orderId: o.orderId,
-      label: o.label,
-      parked: o.parked,
-      active: !o.parked && o.lines.length > 0,
-      lineCount: o.lines.length,
-      startedAt: o.startedAt,
-      parkedBy: lastParkedBy.get(o.orderId) ?? null,
-      openValueMinor,
-      takenLegsMinor: legs.reduce((s, l) => s + l.amountMinor, 0n),
-      legs,
-    };
-  });
-  // orders ordered by the sale.started row's event_id (UUID v7), newest first (D-788)
-  const startedOrder = await db.query<{ order_id: string; event_id: string }>(
-    `SELECT payload->>'orderId' AS order_id, event_id::text AS event_id FROM journal_event
-      WHERE company_id = $1 AND cash_register_id = $2 AND event_type = $3 ORDER BY event_id DESC`,
-    [q.companyId, q.cashRegisterId, PREFINAL_EVENT_TYPE.started],
-  );
-  const rank = new Map(startedOrder.map((r, i) => [r.order_id, i]));
-  summaries.sort((a, b) => (rank.get(a.orderId) ?? 0) - (rank.get(b.orderId) ?? 0));
   // item 7 D-652's semantics (pinned by its tests): latest STARTED order id, open or not — not just unfinished
   const latest = await db.query<{ order_id: string }>(
     `SELECT payload->>'orderId' AS order_id FROM journal_event
@@ -318,13 +322,12 @@ export async function listOpenOrders(db: Db, q: RegisterQuery): Promise<OpenOrde
       ORDER BY event_id DESC LIMIT 1`,
     [q.companyId, q.cashRegisterId, PREFINAL_EVENT_TYPE.started],
   );
-  return {
-    count: summaries.length,
-    openValueMinor: summaries.reduce((s, o) => s + o.openValueMinor, 0n),
-    takenLegsMinor: summaries.reduce((s, o) => s + o.takenLegsMinor, 0n),
-    latestStartedOrderId: latest[0]?.order_id ?? null,
-    orders: summaries,
-  };
+  const summaries = orders.map((o) => summariseOpenOrder(o, lastParkedBy.get(o.orderId) ?? null));
+  return { orders, read: openOrdersReadOf(summaries, latest[0]?.order_id ?? null) };
+}
+
+export async function listOpenOrders(db: Db, q: RegisterQuery): Promise<OpenOrdersRead> {
+  return (await loadOpenOrders(db, q)).read;
 }
 
 /** D-643 (4): taken legs ordered by orderSeq take nr '1'…'k' of the settled transaction's payments. */

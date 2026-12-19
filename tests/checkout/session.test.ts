@@ -2,7 +2,7 @@
  * U-K3a — the order session and pre-finalisation journalling (PLAN §3; SPEC AC-8, D-406; D-411, D-415,
  * D-422). A real migrated DB with the café catalogue (`seedCafeProve`), the real `append` path.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { attachModifierGroup, createModifierGroup } from '../../src/catalogue/modifiers';
 import { createCategory } from '../../src/catalogue/categories';
@@ -26,7 +26,7 @@ import type { DbDriver } from '../../src/db/port';
 import type { OperatorContext } from '../../src/staff';
 import { closeAll, deps, ID, LEG, migratedDb, uuid } from '../core/finalise-fixture';
 import { createOperatorKit, type OperatorKit } from '../support/operator';
-import { bindOperator, type BoundService } from './checkout-fixture';
+import { bindOperator, endLeftoverOrders, type BoundService } from './checkout-fixture';
 
 const CTX: TillContext = {
   companyId: ID.company,
@@ -97,6 +97,7 @@ beforeAll(async () => {
   view = await service().view();
 }, 120_000);
 
+beforeEach(() => endLeftoverOrders(db));
 afterAll(closeAll);
 
 describe(`U-K3a · AC-8 journalling (D-406) [${LEG}]`, () => {

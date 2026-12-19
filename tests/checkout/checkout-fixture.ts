@@ -12,9 +12,13 @@ import { cashPort, manualCardPort, type CashTender, type ManualCardTender, type 
 import { createCheckoutService, type CheckoutDeps, type CheckoutService, type TillContext } from '../../src/checkout/service';
 import type { OperatorContext } from '../../src/staff';
 import type { AddLineRequest } from '../../src/checkout/types';
+import { PREFINAL_EVENT_TYPE, saleDiscontinuedV1 } from '../../src/checkout/events';
+import { listOpenOrders } from '../../src/checkout/open-orders';
+import { asEventId } from '../../src/contract/types';
 import type { DbDriver } from '../../src/db/port';
+import { append } from '../../src/journal/repository';
 import { JOURNAL_TABLES } from '../../src/journal/append-only';
-import { deps, ID, migratedDb } from '../core/finalise-fixture';
+import { deps, ID, migratedDb, uuid } from '../core/finalise-fixture';
 import { createOperatorKit, type OperatorKit } from '../support/operator';
 
 /** The till: a company, a location, a register. NO employee (U-A7a) — the operator is signed in per call. */
@@ -116,3 +120,19 @@ export async function refusal(p: Promise<unknown>, code: CheckoutErrorCode): Pro
 
 export const count = async (db: DbDriver, sql: string, params: unknown[] = []): Promise<number> =>
   Number((await db.query<{ n: bigint }>(`SELECT count(*) AS n FROM ${sql}`, params))[0]!.n);
+
+/**
+ * For files that share one database across tests: ends every order earlier tests left open on the default register.
+ * Since U-T3b a new service takes up the register's open orders, so a leftover would become the next test's order.
+ */
+export async function endLeftoverOrders(db: DbDriver): Promise<void> {
+  const { orders } = await listOpenOrders(db, { companyId: ID.company, cashRegisterId: ID.register });
+  for (const o of orders) {
+    await db.transaction((tx) => append(tx, {
+      eventId: asEventId(uuid()), companyId: ID.company, locationId: ID.location, cashRegisterId: ID.register, employeeId: ID.employee,
+      eventType: PREFINAL_EVENT_TYPE.discontinued, occurredAt: new Date('2026-06-01T09:00:00.000Z'),
+      payload: saleDiscontinuedV1(o.orderId, o.lineCount, o.openValueMinor), schemaVersion: 1,
+      saftEventType: PREFINAL_EVENT_TYPE.discontinued, saftPredefinedBasicId: null,
+    }));
+  }
+}
