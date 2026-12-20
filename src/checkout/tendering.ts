@@ -173,23 +173,23 @@ const isCash = (p: RecordedPayment): boolean => p.paymentType === 'CASH' || p.pa
  * are given the recorded amounts to compare with the terminal or the drawer.
  */
 export function lateLegError(tender: TenderRequest, recorded: readonly RecordedPayment[]): CheckoutError {
+  const da = latePaymentDa(tender, recorded);
+  return new CheckoutError('ORDER_LOCKED', da ?? 'Ordren er allerede betalt.', `a ${legPaymentType(tender)} leg on a sold order${da === null ? ' (declined)' : ''}`);
+}
+
+/** The same judgement as Danish text, for item 4's `finalise` too (U-T4c). Null: the card was declined, so no money was taken. */
+export function latePaymentDa(tender: TenderRequest, recorded: readonly RecordedPayment[]): string | null {
   const type = legPaymentType(tender);
-  if (tender.method === 'card-manual' && tender.confirmation === 'declined') {
-    return new CheckoutError('ORDER_LOCKED', 'Ordren er allerede betalt.', 'a declined card leg on a sold order');
-  }
+  if (tender.method === 'card-manual' && tender.confirmation === 'declined') return null;
   const same = recorded.filter((p) => (type === 'CASH' ? isCash(p) : p.paymentType === 'CARD_MANUAL'));
   if (same.length === 0) {
-    return new CheckoutError('ORDER_LOCKED',
-      `Ordren er allerede betalt, og denne betaling er ikke registreret på salget. ${undoDa(type)}.`,
-      `a ${type} leg on a sold order that holds none`);
+    return `Ordren er allerede betalt, og denne betaling er ikke registreret på salget. ${undoDa(type)}.`;
   }
   const list = same.map((p) => `${p.paymentType === 'CASH_ROUNDING' ? 'afrunding' : type === 'CASH' ? 'kontant' : 'kort'} ${formatDanishPrice(p.amountMinor)}`).join(', ');
   const [more, undo] = type === 'CASH' ? ['der er kommet mere i kassen end det', 'giv det ekstra beløb tilbage']
     : ['der er trukket mere på kortterminalen end det', 'annullér den ekstra betaling'];
-  return new CheckoutError('ORDER_LOCKED',
-    `Ordren er allerede betalt, men det kan ikke ses, om denne betaling er en af dem, der er registreret på salget (${list}). `
-    + `Hvis ${more}, så ${undo}.`,
-    `a ${type} leg on a sold order that holds ${same.length} of that type`);
+  return `Ordren er allerede betalt, men det kan ikke ses, om denne betaling er en af dem, der er registreret på salget (${list}). `
+    + `Hvis ${more}, så ${undo}.`;
 }
 
 /**
@@ -205,7 +205,7 @@ export function closedElsewhereError(paymentType: LegPaymentType, state: 'sold' 
 }
 
 const NOT_RECORDED_CODE: Readonly<Record<NotRecordedReason, CheckoutErrorCode>> = {
-  LEG_ALREADY_TAKEN: 'ORDER_CHANGED', SALE_SETTLED: 'ORDER_LOCKED', ORDER_CHANGED: 'ORDER_CHANGED', DRAWER_CLOSED: 'DRAWER_NOT_OPEN',
+  LEG_ALREADY_TAKEN: 'ORDER_CHANGED', SALE_SETTLED: 'CHECK_PAYMENT', ORDER_CHANGED: 'ORDER_CHANGED', DRAWER_CLOSED: 'DRAWER_NOT_OPEN',
 };
 
 /**

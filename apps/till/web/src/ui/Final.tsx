@@ -55,15 +55,26 @@ function ChangeRow({ change }: { change: string | null }) {
   ) : null;
 }
 
-export function FinalBlock({ sale, paidWith, busy, nextRef, onNext }: {
+/** U-T4c: the service's own text about a payment offered on an order that was already sold. */
+function PaymentNotice({ text }: { text: string | null }) {
+  return text !== null ? (
+    <p className="payment-notice" role="alert" data-testid="payment-notice">
+      {text}
+    </p>
+  ) : null;
+}
+
+export function FinalBlock({ sale, paidWith, notice, busy, nextRef, onNext }: {
   sale: SaleDto;
   paidWith: 'cash' | 'card' | null;
+  notice: string | null;
   busy: boolean;
   nextRef: RefObject<HTMLButtonElement | null>;
   onNext(): void;
 }) {
   return (
     <div className="final-block" data-testid="final-block">
+      <PaymentNotice text={notice} />
       {paidWith ? <p className="paid">{COPY.paidWith(paidWith === 'cash' ? COPY.cash : COPY.card)}</p> : null}
       {sale.cashRounding !== null ? (
         <div className="amount-row sub">
@@ -84,14 +95,16 @@ export function FinalBlock({ sale, paidWith, busy, nextRef, onNext }: {
  * D-434 (B): the journal holds the sale but the till could not show it (RECEIPT_MISSING, or ORDER_LOCKED
  * when finalising). The change comes from the till's own tender call, so the cashier still sees it.
  */
-export function RecordedBlock({ change, busy, nextRef, onNext }: {
+export function RecordedBlock({ change, notice, busy, nextRef, onNext }: {
   change: string | null;
+  notice: string | null;
   busy: boolean;
   nextRef: RefObject<HTMLButtonElement | null>;
   onNext(): void;
 }) {
   return (
     <div className="final-block" data-testid="recorded-block">
+      <PaymentNotice text={notice} />
       <ChangeRow change={change} />
       <div className="locked-msg" role="alert" data-testid="recorded-msg">
         <strong>{COPY.recordedNoReceipt}</strong>

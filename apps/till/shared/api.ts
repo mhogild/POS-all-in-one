@@ -90,7 +90,8 @@ export interface SaleDto { nr: string; transactionId: string; totalIncl: Ore; ca
 export interface OrderDto { orderId: string; status: 'open' | 'finalised'; lines: OrderLineDto[]; totalIncl: Ore;
   sale: SaleDto | null }
 export type TenderDto = { method: 'cash'; given?: Ore } | { method: 'card-manual'; confirmation: 'approved' | 'declined' };
-export type FinaliseDto = { status: 'finalised'; order: OrderDto } | { status: 'declined'; reasonDa: string; order: OrderDto };
+// noticeDa (U-T4c): the order was already sold when this payment was offered; what staff must do about the money.
+export type FinaliseDto = { status: 'finalised'; order: OrderDto; noticeDa?: string } | { status: 'declined'; reasonDa: string; order: OrderDto };
 export interface ApiErrorDto { code: string; messageDa: string }   // CheckoutErrorCode (U-D8b: incl. DRAWER_NOT_OPEN, AC-Z.31) or a non-checkout edge code; never a stack or SQL
 export interface TillApi {
   view(): Promise<TillViewDto>;

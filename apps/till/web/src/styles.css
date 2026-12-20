@@ -760,6 +760,18 @@ button.tile:active {
   padding: 0 6px;
 }
 
+.payment-notice {
+  margin: 0;
+  border: 2px solid var(--danger);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  background: var(--surface);
+  color: var(--danger);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
 .locked-msg {
   border: 1.5px solid var(--line-strong);
   border-radius: var(--radius);

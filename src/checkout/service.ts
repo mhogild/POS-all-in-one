@@ -100,8 +100,8 @@ import {
 } from './order-session';
 import { applyChange, orderTotals, snapshotLine, toFinaliseLines } from './pricing';
 import {
-  assertApprovedAsAsked, assertSameLeg, closedElsewhereError, lateLegError, legIdReused, legAmount, legPaymentType, notRecordedDa, notRecordedError, orderChangedError,
-  parseTakeLegRequest, refusedAfterApprovalDa, remainingOf, saleTenderTakenPayload, type NotRecordedReason, type RecordedLeg,
+  assertApprovedAsAsked, assertSameLeg, closedElsewhereError, lateLegError, latePaymentDa, legIdReused, legAmount, legPaymentType, notRecordedDa, notRecordedError, orderChangedError,
+  parseTakeLegRequest, refusedAfterApprovalDa, remainingOf, saleTenderTakenPayload, type NotRecordedReason, type RecordedLeg, type RecordedPayment,
 } from './tendering';
 import type { AddLineRequest, LineChange, OrderState, SaleResult } from './types';
 
@@ -132,7 +132,11 @@ export interface CheckoutDeps {
   /** The preset park labels (D-614), which also cap the register's open orders (D-675). Default '1'…'20'. */
   readonly openOrderLabels?: readonly string[];
 }
-type FinalisedOutcome = { readonly status: 'finalised'; readonly order: OrderState };   // order.sale.replayed tells a replay apart
+/**
+ * `order.sale.replayed` tells a replay apart. `noticeDa` (U-T4c): the order was already sold when this payment was offered, so
+ * the payment is not on the sale, or may not be. Staff must see it until they leave the order.
+ */
+type FinalisedOutcome = { readonly status: 'finalised'; readonly order: OrderState; readonly noticeDa?: string };
 export type FinaliseOutcome =
   | FinalisedOutcome
   | { readonly status: 'declined'; readonly reasonDa: string; readonly order: OrderState };
@@ -517,10 +521,36 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     return { status: 'finalised', order: state(order) };
   }
 
+  /** The payments the journal holds on the order's sale. */
+  async function recordedPayments(order: HeldOrder): Promise<RecordedPayment[]> {
+    const rows = await deps.db.query<{ payment_type: string; amount: string }>(
+      'SELECT payment_type, amount_minor::text AS amount FROM transaction_payment WHERE transaction_id::text = $1 ORDER BY nr::int',
+      [String(order.saleEventId).toLowerCase()]);
+    return rows.map((r) => ({ paymentType: r.payment_type, amountMinor: minorUnitsFromText(r.amount, 'amount') }));
+  }
+
+  /**
+   * `soldOrOpen` for `finalise` (U-T4c). Its payment has no id, so an approved one on a sold order is a retry or a second
+   * payment, and staff are told which by what the sale holds. If the sale cannot be shown, the money is still answered for.
+   */
+  async function soldForFinalise(order: HeldOrder, request: TenderRequest): Promise<FinalisedOutcome | undefined> {
+    let sold: FinalisedOutcome | undefined;
+    try {
+      sold = await soldOrOpen(order, request);
+    } catch (e) {
+      if (!(e instanceof CheckoutError) || (e.code !== 'ORDER_LOCKED' && e.code !== 'RECEIPT_MISSING')) throw e;
+      const da = latePaymentDa(request, await recordedPayments(order));
+      throw da === null ? e : new CheckoutError('CHECK_PAYMENT', da, e.message, { cause: e });
+    }
+    if (sold === undefined) return undefined;
+    const noticeDa = latePaymentDa(request, await recordedPayments(order));
+    return noticeDa === null ? sold : { ...sold, noticeDa };
+  }
+
   async function finaliseOrder(request: TenderRequest, operator: OperatorContext): Promise<FinaliseOutcome> {
     await operatorOf(operator);   // before the F3 replay, the tender and anything else
     const order = book.active();
-    const sold = await soldOrOpen(order, request);
+    const sold = await soldForFinalise(order, request);
     if (sold !== undefined) return sold;
     if (order.parts.length > 0 || order.paidParts.length > 0) assertNoTender(order);   // its lines are split: U-T5
     await assertDrawerForCash(order, request);   // AC-Z.31: after every idempotent path above, before the port and before any number
@@ -542,15 +572,20 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     if (row === undefined) throw new Error(`order ${order.orderId}: no transaction ${id}`);
     const payload = assertTransactionPayload(row.payload);
     const totalInclMinor = minorUnitsFromText(payload.transAmntInMinor, 'payload.transAmntInMinor');
-    order.recorded = true;   // the journal holds this order's sale: whatever is thrown below, it is never tendered again (D-431 (4))
     // Its stored payload must be this order, or the cashier would be shown figures that are not the recorded sale.
     if (totalInclMinor !== order.totals.inclMinor || payload.lines.length !== toFinaliseLines(order.lines).length) {
+      order.recorded = true;   // never tendered again (D-431 (4))
       throw new CheckoutError('FINALISE_REFUSED', DA.refused,
         `order ${order.orderId}: transaction ${id} is recorded with ${payload.transAmntInMinor} minor units over ${payload.lines.length} lines, `
         + `but the order holds ${order.totals.inclMinor} over ${toFinaliseLines(order.lines).length}`);
     }
     const stored = row.version === null ? undefined : await readRenderedReceipt(deps.db, id, row.version);
-    if (stored === undefined) throw new CheckoutError('RECEIPT_MISSING', DA.receiptMissing, `transaction ${id} has no receipt at the issued version`);
+    if (stored === undefined) {
+      order.recorded = true;
+      throw new CheckoutError('RECEIPT_MISSING', DA.receiptMissing, `transaction ${id} has no receipt at the issued version`);
+    }
+    // Set only now: a failed read above leaves the next retry to read again. The order is out of the book, so it is never tendered.
+    order.recorded = true;
     const rounding = payload.payments.find((p) => p.paymentType === PAYMENT_TYPE.cashRounding.paymentType);
     order.sale = {
       transactionId: id, eventId: order.saleEventId, transId: order.saleTransId, nr: row.nr, totalInclMinor,
@@ -615,10 +650,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       }
       return;
     }
-    const rows = await deps.db.query<{ payment_type: string; amount: string }>(
-      'SELECT payment_type, amount_minor::text AS amount FROM transaction_payment WHERE transaction_id::text = $1 ORDER BY nr::int',
-      [String(order.saleEventId).toLowerCase()]);
-    throw lateLegError(req.tender, rows.map((r) => ({ paymentType: r.payment_type, amountMinor: minorUnitsFromText(r.amount, 'amount') })));
+    throw lateLegError(req.tender, await recordedPayments(order));
   }
 
   async function takeLegOnOrder(request: TakeLegRequest, operator: OperatorContext): Promise<LegOutcome> {

@@ -37,7 +37,8 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
   const [tender, setTender] = useState<TenderState>(NO_TENDER);
   const [paidWith, setPaidWith] = useState<'cash' | 'card' | null>(null);
   // D-434 (B): recorded in the journal, receipt not available; holds the change from our own tender.
-  const [recorded, setRecorded] = useState<{ change: string | null } | null>(null);
+  const [recorded, setRecorded] = useState<{ change: string | null; notice?: string } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null); // U-T4c: money that may be on no record; shown until "Næste ordre"
   // U-D12: the day-end screens (Åbn kasse / X-rapport / Luk dagen) replace the main area while open.
   const [dayEnd, setDayEnd] = useState<DayEndStart | null>(null);
   // U-D12 (D-854 review F-6): a cash finalise refused DRAWER_NOT_OPEN offers "Åbn kasse" ONLY after a
@@ -140,6 +141,12 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
         setTender(NO_TENDER);
         return null;
       }
+      // U-T4c: the order is sold, and this payment is not on the sale, or may not be. No change: it may have to go back.
+      if (e.code === 'CHECK_PAYMENT') {
+        setRecorded({ change: null, notice: e.messageDa });
+        setTender(NO_TENDER);
+        return null;
+      }
       if (e.code === 'DRAWER_NOT_OPEN') {
         // F-6 (D-854): render the server's messageDa, and offer "Åbn kasse" only if GET /api/drawer
         // answers { open: false } without error. A wedged register (drawer-state-inconsistent) gets the
@@ -160,7 +167,9 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
       say(r.reasonDa);
       setTender((cur) => ({ ...cur, approved: false }));
     } else {
-      setPaidWith(t.method === 'cash' ? 'cash' : 'card');
+      // With a notice this payment did not pay the sale, or may not have: do not say it did.
+      setNotice(r.noticeDa ?? null);
+      setPaidWith(r.noticeDa !== undefined ? null : t.method === 'cash' ? 'cash' : 'card');
       setTender(NO_TENDER);
     }
   };
@@ -336,6 +345,7 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
           {recorded ? (
             <RecordedBlock
               change={recorded.change}
+              notice={recorded.notice ?? null}
               busy={busy}
               nextRef={nextRef}
               onNext={async () => {
@@ -346,10 +356,14 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
             <FinalBlock
               sale={sale}
               paidWith={paidWith}
+              notice={notice}
               busy={busy}
               nextRef={nextRef}
               onNext={async () => {
-                if (await run(() => api.next())) setPaidWith(null);
+                if (await run(() => api.next())) {
+                  setPaidWith(null);
+                  setNotice(null);
+                }
               }}
             />
           ) : (

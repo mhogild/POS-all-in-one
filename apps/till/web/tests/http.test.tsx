@@ -87,6 +87,39 @@ describe('D-434 (B): recorded in the journal, receipt unavailable', () => {
     });
   }
 
+  for (const shown of [true, false]) {
+    it(`U-T4c: cash on an order already sold (${shown ? 'the sale shown' : 'CHECK_PAYMENT'}): the notice stays until Næste ordre, with no change and no "Betalt: Kontant"`, async () => {
+      const fake = createFakeTillApi(TEST_VIEW);
+      const text = 'Giv kontantbeløbet tilbage.';
+      let sold = true;
+      await mount({ ...fake, finalise: async () => {
+        if (!sold) return fake.finalise({ method: 'card-manual', confirmation: 'approved' });
+        sold = false;
+        if (!shown) return Promise.reject({ code: 'CHECK_PAYMENT', messageDa: text });
+        const r = await fake.finalise({ method: 'card-manual', confirmation: 'approved' });
+        return r.status === 'finalised' ? { ...r, noticeDa: text } : r;
+      }, next: shown ? fake.next : fake.clear });
+      const payCash = async () => {
+        await tap(tile('Kage'));
+        await tap(screen.getByTestId('tender-cash'));
+        await act(async () => void fireEvent.change(screen.getByTestId('cash-given'), { target: { value: '50' } }));
+        await tap(screen.getByTestId('commit'));
+      };
+      await payCash();
+      expect(screen.getByTestId('payment-notice').textContent).toBe(text);
+      expect(screen.getByTestId('payment-notice').getAttribute('role')).toBe('alert');
+      expect(screen.queryByTestId('change')).toBeNull();
+      expect(screen.queryByText('Betalt: Kontant')).toBeNull();
+      expect(screen.queryByTestId('receipt') !== null).toBe(shown);
+      await act(() => new Promise((r) => setTimeout(r, NEXT_GUARD_MS + 50)));
+      expect(screen.getByTestId('payment-notice')).toBeTruthy();
+      await tap(screen.getByTestId('next'));
+      expect(screen.queryByTestId('payment-notice')).toBeNull();
+      await payCash();                                   // the next sale carries nothing over
+      expect(screen.queryByTestId('payment-notice')).toBeNull();
+    });
+  }
+
   it('card: the recorded state has no change row (R-6 FINALISE_REFUSED copy stays in tender.test)', async () => {
     const fake = createFakeTillApi(TEST_VIEW);
     await mount({ ...fake, finalise: () => Promise.reject({ code: 'RECEIPT_MISSING', messageDa: 'x' }) });
