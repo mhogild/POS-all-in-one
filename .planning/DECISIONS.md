@@ -9257,3 +9257,15 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **What this does not decide:** the legal question. The team does not interpret § 19 (S-5), and the GA gate in `ROADMAP.md` is unchanged.
 **Open work:** the question exists in `.planning/vendor-registration-regime/FINDINGS.md` §8, but not as a pack an advisor can read alone. It is being written.
 **Reversal cost:** cheap.
+
+## D-1430 · Owner's decision: Stripe Terminal first, and live card work waits
+**Date:** 2026-12-20 · **Phase:** market-critic P1 item 4, roadmap item 10 · **Source:** the owner's answer in the Agent Lobby, 2026-12-20: "Keep the default you are building on: Stripe Terminal first, Vibrant if Dankort-only cards matter; till-side rules proven on our own simulator, live card work waits. Treat it as decided."
+**Decided:** D-1400's order stands. Card work continues only on our own simulator. The question is off `OPEN-ASKS.md`.
+**What this does not allow:** opening an account, accepting terms or handling a provider key; those stay the owner's (S-2, S-3). Until a real provider has been called, nothing may be described as working with one.
+**Reversal cost:** cheap.
+
+## D-1431 · Owner's decision: the dev certificate and a throwaway pepper stay in use, and nothing real is stored
+**Date:** 2026-12-20 · **Phase:** security (S-2) · **Source:** the owner's answer in the Agent Lobby, 2026-12-20: "Keep the default you are building on: dev certificate and throwaway pepper, nothing real stored. Treat it as decided."
+**Decided:** building and testing go on with the dev certificate and the throwaway pepper. The question is off `OPEN-ASKS.md`.
+**What this does not decide:** where the real OCES3 certificate and PIN pepper will live, and who holds them. `docs/security/INVENTORY.md` keeps both as unknown. That must be answered before the first real sale, and it will be asked again then, with security-architect's design.
+**Reversal cost:** cheap.
