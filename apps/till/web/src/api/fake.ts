@@ -125,6 +125,11 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
     if (sale) throw new CheckoutError('ORDER_LOCKED', 'Salget er afsluttet og kan ikke ændres.', 'order is finalised'); // (till)
   };
 
+  /** U-T9: the order the caller's screen shows must be the open one, as on the server. */
+  const shown = (id: string): void => {
+    if (id !== orderId) throw new CheckoutError('ORDER_CHANGED', 'Ordren på skærmen er ikke længere den, der er åben på kassen. Se ordren igennem, og prøv igen.', 'another order is active'); // (till)
+  };
+
   const commit = (next: OrderLine[]): OrderDto => {
     unlocked();
     orderTotals(next); // TOO_MANY_LINES and every line check, before anything is kept
@@ -178,14 +183,16 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
         find(id);
         return commit(lines.filter((l) => l.orderLineId !== id));
       }),
-    clear: () =>
+    clear: (id) =>
       call(() => {
+        shown(id);
         unlocked();
         lines = [];
         return orderDto();
       }),
     // AC-7: a finalised order returns its stored outcome (replayed); a concurrent call shares the first.
-    finalise: (tender) => {
+    finalise: (id, tender) => {
+      if (id !== orderId) return call(() => { shown(id); throw new Error('unreachable'); });
       if (sale) return call(() => ({ status: 'finalised' as const, order: { ...orderDto(), sale: { ...sale!, replayed: true } } }));
       finalising ??= call(() => finaliseOnce(tender)).finally(() => (finalising = null));
       return finalising;

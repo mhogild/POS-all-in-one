@@ -5,7 +5,8 @@
  * §4.2; tests assert it, entry for entry), plus the day-end routes of U-D11/U-D13/U-D14 (7-A = A + U-D14 YES, D-1128;
  * `routes/day-end.ts`, `routes/z-download.ts`) and, since U-A4b (D-1128), the ONE reviewed correction route
  * `POST /api/corrections` from `./routes/correction` — loopback-only, combined request with the manager PIN, no
- * approval token (PLAN-U-A4B). Still no void, refund-by-other-means or discount route (D-107 as narrowed).
+ * approval token (PLAN-U-A4B). Since U-T9 (6-A = A, D-1128; ROUTE-CONFIRMATIONS rows 1–5) also the five open-order routes:
+ * list, new, park, resume and a payment leg. `finalise`, `clear` and `legs` name the order the screen shows (D-1420). Still no void, refund-by-other-means or discount route (D-107 as narrowed).
  * No route creates, changes or deactivates an employee, clears a lock, sets a PIN or reaches a bootstrap core
  * (D-499, D-737). Adding a route here is a review event; adding another post-sale route is an S-1 stop.
  *
@@ -21,7 +22,9 @@ import type { CorrectionService } from '../../../src/checkout/correction';
 import type { AddLineRequest, LineChange } from '../../../src/checkout/types';
 import type { OperatorContext } from '../../../src/staff';
 import type { FinaliseDto, OrderDto, SessionDto, SignInResponseDto, StaffTilesDto, TillViewDto } from '../shared/api';
-import { toOrderDto, toTenderRequest, toViewDto } from '../shared/dto';
+import { toOrderDto, toViewDto } from '../shared/dto';
+import type { OpenOrderDto, OpenOrdersDto } from '../shared/open-orders-api';
+import { parseFinalise, parseTakeLeg, toLegOutcomeDto, toOpenOrderDto, toOpenOrdersDto } from '../shared/open-orders-dto';
 import type { SignInOutcome, TillAuth } from './auth';
 import { CORRECTION_ROUTES } from './routes/correction';
 import { dayEndRoutes, type DayEndInput } from './routes/day-end';
@@ -37,6 +40,16 @@ export class RawReply extends Error {
     this.name = 'RawReply';
   }
 }
+
+/** A JSON answer with a 2xx status other than 200. */
+export class StatusReply {
+  constructor(readonly status: 202, readonly body: unknown) {}
+}
+/**
+ * D-744: the payment was approved and is on no record. Its own status, so it is never read as taken (200) or as a refusal
+ * before any money moved (4xx); 2xx because the body is an outcome the screen must show, not an error.
+ */
+export const APPROVED_NOT_RECORDED_STATUS = 202;
 
 /** A request the API refuses before the service sees it. `server.ts` maps it to a Danish ApiErrorDto. */
 export class RequestError extends Error {
@@ -111,6 +124,17 @@ export function parseLineChange(body: unknown): LineChange {
   if (Object.keys(change).length === 0) throw bad(); // D-422 (2): an empty change never reaches the service
   return change;
 }
+/** `POST /api/order/clear`: exactly `{ orderId }`, the order the screen shows. */
+function parseClear(body: unknown): string {
+  const orderId = object(body, ['orderId'])['orderId'];
+  if (typeof orderId !== 'string' || !LOWER_UUID.test(orderId)) throw bad();
+  return orderId;
+}
+/** `POST /api/orders/park`: `{ label? }`; the service takes only a preset label (D-614). */
+function parsePark(body: unknown): string | undefined {
+  const { label } = object(body, ['label']);
+  return label === undefined ? undefined : text(label);
+}
 export function empty(body: unknown): void {
   object(body, []);
 }
@@ -163,7 +187,7 @@ export const ROUTES: readonly Route[] = Object.freeze([
     handler: async ({ auth, token, body }): Promise<Record<string, never>> => (empty(body), await auth.endSession(token), {}),
   },
   { method: 'GET', path: '/api/view', auth: 'bearer', handler: async ({ checkout }): Promise<TillViewDto> => toViewDto(await checkout.view()) },
-  { method: 'GET', path: '/api/order', auth: 'bearer', handler: async ({ checkout }): Promise<OrderDto> => toOrderDto(checkout.current()) },
+  { method: 'GET', path: '/api/order', auth: 'bearer', handler: async ({ checkout }): Promise<OrderDto> => (await checkout.ready(), toOrderDto(checkout.current())) },
   {
     method: 'POST', path: '/api/order/lines', auth: 'bearer',
     handler: async ({ checkout, operator, body }): Promise<OrderDto> => toOrderDto(await checkout.addLine(parseAddLine(body), operator)),
@@ -178,12 +202,13 @@ export const ROUTES: readonly Route[] = Object.freeze([
   },
   {
     method: 'POST', path: '/api/order/clear', auth: 'bearer',
-    handler: async ({ checkout, operator, body }): Promise<OrderDto> => (empty(body), toOrderDto(await checkout.clear(operator))),
+    handler: async ({ checkout, operator, body }): Promise<OrderDto> => toOrderDto(await checkout.clear(operator, undefined, parseClear(body))),
   },
   {
     method: 'POST', path: '/api/order/finalise', auth: 'bearer',
     handler: async ({ checkout, operator, body }): Promise<FinaliseDto> => {
-      const outcome = await checkout.finalise(toTenderRequest(body), operator); // strict: a `pan` (or any unknown key) is INVALID_TENDER
+      const { orderId, tender } = parseFinalise(body); // strict: a `pan` (or any unknown key) is INVALID_TENDER
+      const outcome = await checkout.finalise(tender, operator, orderId);
       return outcome.status === 'finalised'
         ? { status: 'finalised', order: toOrderDto(outcome.order) }
         : { status: 'declined', reasonDa: outcome.reasonDa, order: toOrderDto(outcome.order) };
@@ -192,6 +217,37 @@ export const ROUTES: readonly Route[] = Object.freeze([
   {
     method: 'POST', path: '/api/order/next', auth: 'bearer',
     handler: async ({ checkout, operator, body }): Promise<OrderDto> => (empty(body), toOrderDto(await checkout.next(operator))),
+  },
+  // U-T9: open orders and payment legs (6-A = A; ROUTE-CONFIRMATIONS rows 1–5).
+  {
+    method: 'GET', path: '/api/orders', auth: 'bearer',
+    handler: async ({ checkout, auth }): Promise<OpenOrdersDto> => {
+      await checkout.ready();
+      const read = checkout.openOrders();
+      const names = new Map<string, string | null>();
+      for (const { parkedBy } of read.orders) if (parkedBy !== null && !names.has(parkedBy)) names.set(parkedBy, await auth.displayName(parkedBy));
+      return toOpenOrdersDto(read, (employeeId) => names.get(employeeId) ?? null);
+    },
+  },
+  {
+    method: 'POST', path: '/api/orders/new', auth: 'bearer',
+    handler: async ({ checkout, operator, body }): Promise<OpenOrderDto> => (empty(body), toOpenOrderDto(await checkout.newOrder(operator))),
+  },
+  {
+    method: 'POST', path: '/api/orders/park', auth: 'bearer',
+    handler: async ({ checkout, operator, body }): Promise<OpenOrderDto> => toOpenOrderDto(await checkout.park(operator, parsePark(body))),
+  },
+  {
+    method: 'POST', path: '/api/orders/:orderId/resume', auth: 'bearer',
+    handler: async ({ checkout, operator, params, body }): Promise<OpenOrderDto> => (empty(body), toOpenOrderDto(await checkout.resume(id(params, 'orderId'), operator))),
+  },
+  {
+    method: 'POST', path: '/api/order/legs', auth: 'bearer',
+    handler: async ({ checkout, operator, body }): Promise<unknown> => {
+      const { orderId, request } = parseTakeLeg(body);
+      const outcome = toLegOutcomeDto(await checkout.takeLeg(request, operator, orderId));
+      return outcome.status === 'approved-not-recorded' ? new StatusReply(APPROVED_NOT_RECORDED_STATUS, outcome) : outcome;
+    },
   },
   // U-D13 (7-A = A included the manager download): the bookkeeper-summary download, managers only. BEFORE the
   // parameterised /api/reports/:eventId, so the literal 'summary' segment is not captured as an event id.

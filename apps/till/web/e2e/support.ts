@@ -79,16 +79,16 @@ export async function resetRegister(page: Page, who: Who = 'manager', opts: { op
     const { token } = (await si.json()) as { token: string };
     const auth = { Authorization: `Bearer ${token}` };
     const post = (path: string, body: unknown = {}) => fetch(path, { method: 'POST', headers: { ...json, ...auth, 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify(body) });
-    const order = (await (await fetch('/api/order', { headers: auth })).json()) as { status: string; lines: unknown[] };
+    const order = (await (await fetch('/api/order', { headers: auth })).json()) as { orderId: string; status: string; lines: unknown[] };
     if (order.status === 'finalised') await post('/api/order/next');
     else if (order.lines.length > 0) {
-      const r = await post('/api/order/clear');
+      const r = await post('/api/order/clear', { orderId: order.orderId });
       if (r.status === 409) await post('/api/order/next'); // recorded without a receipt (D-434)
       else if (!r.ok) {
         const { code } = (await r.json()) as { code: string };
-        if (code !== 'AUTHORITY_REQUIRED' || !sellForeign) throw new Error(`reset: clear was refused with ${code}`);
+        if (code !== 'authority-required' || !sellForeign) throw new Error(`reset: clear was refused with ${code}`);
         // manual card: needs no drawer and leaves the cash count alone
-        const sold = await post('/api/order/finalise', { method: 'card-manual', confirmation: 'approved' });
+        const sold = await post('/api/order/finalise', { orderId: order.orderId, tender: { method: 'card-manual', confirmation: 'approved' } });
         if (!sold.ok) throw new Error(`reset: the leftover order could not be sold (${sold.status})`);
         await post('/api/order/next');
       }

@@ -106,7 +106,7 @@ import {
 } from './order-session';
 import { applyChange, orderTotals, snapshotLine, toFinaliseLines } from './pricing';
 import {
-  assertApprovedAsAsked, assertSameLeg, closedElsewhereError, lateLegError, latePaymentDa, legIdReused, legAmount, legPaymentType, notRecordedDa, notRecordedError, orderChangedError,
+  assertApprovedAsAsked, assertSameLeg, closedElsewhereError, lateLegError, latePaymentDa, legIdReused, legAmount, legPaymentType, notRecordedDa, notRecordedError, orderChangedError, otherOrderError,
   parseTakeLegRequest, refusedAfterApprovalDa, remainingOf, saleTenderTakenPayload, type NotRecordedReason, type RecordedLeg, type RecordedPayment,
 } from './tendering';
 import type { AddLineRequest, LineChange, OrderState, SaleResult } from './types';
@@ -175,8 +175,15 @@ export interface CheckoutService {
    */
   updateLine(orderLineId: string, change: LineChange, operator: OperatorContext, approval?: OrderApproval): Promise<OrderState>;
   removeLine(orderLineId: string, operator: OperatorContext, approval?: OrderApproval): Promise<OrderState>;     // sale.line_removed; a foreign line needs `approval`
-  clear(operator: OperatorContext, approval?: OrderApproval): Promise<OrderState>;     // sale.discontinued if sale.started was written; a foreign line on it needs `approval`; new order
-  finalise(tender: TenderRequest, operator: OperatorContext): Promise<FinaliseOutcome>;
+  /**
+   * sale.discontinued if sale.started was written; a foreign line on it needs `approval`; new order.
+   *
+   * `expectedOrderId` (here, on `finalise` and on `takeLeg`; U-T9, D-1420) is the order the caller's screen shows. If another
+   * order is on the counter the call is refused `ORDER_CHANGED` before anything is written or any payment is asked for:
+   * otherwise a request that arrives late, after a switch, would clear or charge another customer's order. Every route passes it.
+   */
+  clear(operator: OperatorContext, approval?: OrderApproval, expectedOrderId?: string): Promise<OrderState>;
+  finalise(tender: TenderRequest, operator: OperatorContext, expectedOrderId?: string): Promise<FinaliseOutcome>;
   next(operator: OperatorContext): Promise<OrderState>;                                // leaves 'finalised' (D-a12); new empty order
   openOrders(): OpenOrdersRead;                             // from memory; equals listOpenOrders. Throws before `ready`
   newOrder(operator: OperatorContext): Promise<OpenOrderState>;                        // AC-5: parks the active order if it has lines
@@ -186,7 +193,7 @@ export interface CheckoutService {
    * AC-15…AC-19: one payment on the active order. A `legId` the journal already holds is answered with its order and takes
    * no payment; with another amount or type it is refused `LEG_ID_REUSED`. `approved-not-recorded` means the money was taken and is on no record (D-744).
    */
-  takeLeg(req: TakeLegRequest, operator: OperatorContext): Promise<LegOutcome>;
+  takeLeg(req: TakeLegRequest, operator: OperatorContext, expectedOrderId?: string): Promise<LegOutcome>;
   receipt(transactionId: string): Promise<string | undefined>; // stored bytes at the issued renderer version, reprint
 }
 
@@ -206,6 +213,7 @@ const DA = {
   tenderTaken: 'Der er taget betaling på ordren, den kan ikke ryddes',    // SPEC §4.7
   cashNeedsDrawer: 'Åbn kassen før kontant betaling.',   // SPEC §5.1 err.cashNeedsDrawer
   approvalOrderChanged: 'Ordren er blevet ændret et andet sted. Se ordren igennem, og prøv igen.',
+  notOnScreen: 'Ordren på skærmen er ikke længere den, der er åben på kassen. Se ordren igennem, og prøv igen.',
   approvalOtherOrder: 'Godkendelsen gælder en anden ordre end den på skærmen. Se ordren igennem, og prøv igen.',
   pinRejected: 'Forkert PIN. Prøv igen.',
   notManager: 'Den valgte er ikke leder. Vælg en leder.',
@@ -677,11 +685,11 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     return { status: 'finalised', order: state(order) };
   }
 
-  /** The payments the journal holds on the order's sale. */
-  async function recordedPayments(order: HeldOrder): Promise<RecordedPayment[]> {
+  /** The payments the journal holds on a sale. */
+  async function recordedPayments(saleEventId: string): Promise<RecordedPayment[]> {
     const rows = await deps.db.query<{ payment_type: string; amount: string }>(
       'SELECT payment_type, amount_minor::text AS amount FROM transaction_payment WHERE transaction_id::text = $1 ORDER BY nr::int',
-      [String(order.saleEventId).toLowerCase()]);
+      [saleEventId.toLowerCase()]);
     return rows.map((r) => ({ paymentType: r.payment_type, amountMinor: minorUnitsFromText(r.amount, 'amount') }));
   }
 
@@ -699,7 +707,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
    */
   async function soldForFinalise(order: HeldOrder, request: TenderRequest): Promise<FinalisedOutcome | undefined> {
     const moneyTaken = !(request.method === 'card-manual' && request.confirmation === 'declined');
-    const late = async (): Promise<string> => addNotice(order, latePaymentDa(request, await recordedPayments(order))!);
+    const late = async (): Promise<string> => addNotice(order, latePaymentDa(request, await recordedPayments(String(order.saleEventId)))!);
     try {
       const sold = await soldOrOpen(order, request);
       if (sold === undefined) return undefined;
@@ -711,9 +719,30 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     }
   }
 
-  async function finaliseOrder(request: TenderRequest, operator: OperatorContext): Promise<FinaliseOutcome> {
+  const isExpected = (order: HeldOrder, expectedOrderId: string | undefined): boolean =>
+    expectedOrderId === undefined || expectedOrderId.toLowerCase() === order.orderId.toLowerCase();
+
+  /**
+   * A payment meant for another order than the active one (a late request after a switch). No port is called, but cash may be
+   * in hand and a manual card is confirmed after the terminal took it, so staff are told what to do by what became of that order.
+   */
+  async function assertPaymentForActive(order: HeldOrder, expectedOrderId: string | undefined, request: TenderRequest): Promise<void> {
+    if (expectedOrderId === undefined || isExpected(order, expectedOrderId)) return;
+    const meant = expectedOrderId.toLowerCase();
+    const tender = parseTenderRequest(request);
+    const [sale] = await deps.db.query<{ id: string }>(
+      `SELECT t.id::text AS id FROM journal_event e JOIN journal_transaction t ON t.id::text = lower(e.payload->>'saleEventId')
+        WHERE e.company_id = $1 AND e.cash_register_id = $2 AND e.event_type = $3 AND e.payload->>'orderId' = $4`,
+      [ctx.companyId, ctx.cashRegisterId, PREFINAL_EVENT_TYPE.started, meant]);
+    const recorded = sale === undefined ? undefined : await recordedPayments(sale.id);
+    throw otherOrderError(tender, recorded ?? (book.find(meant) !== undefined ? 'open' : 'gone'),
+      `the payment is for order ${meant}, but order ${order.orderId} is active`);
+  }
+
+  async function finaliseOrder(request: TenderRequest, operator: OperatorContext, expectedOrderId?: string): Promise<FinaliseOutcome> {
     await operatorOf(operator);   // before the F3 replay, the tender and anything else
     const order = book.active();
+    await assertPaymentForActive(order, expectedOrderId, request);
     const sold = await soldForFinalise(order, request);
     if (sold !== undefined) return sold;
     if (order.parts.length > 0 || order.paidParts.length > 0) assertNoTender(order);   // its lines are split: U-T5
@@ -815,10 +844,10 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       }
       return;
     }
-    throw lateLegError(req.tender, await recordedPayments(order));
+    throw lateLegError(req.tender, await recordedPayments(String(order.saleEventId)));
   }
 
-  async function takeLegOnOrder(request: TakeLegRequest, operator: OperatorContext): Promise<LegOutcome> {
+  async function takeLegOnOrder(request: TakeLegRequest, operator: OperatorContext, expectedOrderId?: string): Promise<LegOutcome> {
     const { employeeId } = await operatorOf(operator);
     const req = parseTakeLegRequest(request);
     // A retry, first of all: the leg may be on an order that is no longer the active one.
@@ -842,6 +871,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       const sold = (await deps.db.query('SELECT 1 FROM journal_transaction WHERE id::text = $1', [String(by.saleEventId).toLowerCase()])).length > 0;
       throw closedElsewhereError(by.paymentType, sold ? 'sold' : book.find(orderId) !== undefined ? 'open' : 'cleared');
     }
+    await assertPaymentForActive(order, expectedOrderId, req.tender);
     const sold = await soldOrOpen(order, req.tender);
     if (sold !== undefined) {
       if (recorded === undefined) await assertRetryOfClosing(order, req);   // a journalled leg is on this sale: its retry is answered by it
@@ -1060,9 +1090,12 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       return state(order);
     }),
 
-    clear: (operator, approval) => onOrders(async () => {
+    clear: (operator, approval, expectedOrderId) => onOrders(async () => {
       const { employeeId } = await operatorOf(operator);
       const order = book.active();
+      if (!isExpected(order, expectedOrderId)) {
+        throw new CheckoutError('ORDER_CHANGED', DA.notOnScreen, `clear is for order ${expectedOrderId}, but order ${order.orderId} is active`);
+      }
       await assertApprovalNamesOrder(order, approval);
       assertOpen(order);
       if (hasTender(order)) throw new CheckoutError('TENDER_TAKEN', DA.tenderTaken, `order ${order.orderId} has a taken leg or a part`);
@@ -1080,7 +1113,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       return state(book.active());
     }),
 
-    finalise: (request, operator) => onOrders(() => finaliseOrder(request, operator)),
+    finalise: (request, operator, expectedOrderId) => onOrders(() => finaliseOrder(request, operator, expectedOrderId)),
 
     next: (operator) => onOrders(async () => {
       await operatorOf(operator);
@@ -1128,7 +1161,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       return openState(target);
     }),
 
-    takeLeg: (req, operator) => onOrders(() => takeLegOnOrder(req, operator)),
+    takeLeg: (req, operator, expectedOrderId) => onOrders(() => takeLegOnOrder(req, operator, expectedOrderId)),
 
     receipt: (transactionId) => serial(() => storedReceipt(transactionId)),
   };

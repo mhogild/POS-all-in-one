@@ -91,6 +91,8 @@ export interface OrderDto { orderId: string; status: 'open' | 'finalised'; lines
   sale: SaleDto | null;
   noticeDa?: string }   // U-T4c: money offered when the order was already sold; shown until "Næste ordre". 'open' with a notice = sold, but not showable
 export type TenderDto = { method: 'cash'; given?: Ore } | { method: 'card-manual'; confirmation: 'approved' | 'declined' };
+/** `POST /api/order/finalise` body, strict. */
+export interface FinaliseRequestDto { orderId: string; tender: TenderDto }
 export type FinaliseDto = { status: 'finalised'; order: OrderDto } | { status: 'declined'; reasonDa: string; order: OrderDto };
 export interface ApiErrorDto { code: string; messageDa: string }   // CheckoutErrorCode (U-D8b: incl. DRAWER_NOT_OPEN, AC-Z.31) or a non-checkout edge code; never a stack or SQL
 export interface TillApi {
@@ -99,8 +101,9 @@ export interface TillApi {
   addLine(req: { productId: string; variantId: string; optionIds: string[]; quantity: number }): Promise<OrderDto>;
   updateLine(orderLineId: string, change: { quantity?: number; variantId?: string; optionIds?: string[] }): Promise<OrderDto>;
   removeLine(orderLineId: string): Promise<OrderDto>;
-  clear(): Promise<OrderDto>;
-  finalise(tender: TenderDto): Promise<FinaliseDto>;
+  // U-T9 (D-1420): `orderId` is the order the screen shows; if another is active the server refuses with ORDER_CHANGED.
+  clear(orderId: string): Promise<OrderDto>;
+  finalise(orderId: string, tender: TenderDto): Promise<FinaliseDto>;
   next(): Promise<OrderDto>;
   // U-D12 (PLAN §U-D12): the day-end calls — drawer state/open/count/close, X, Z and a stored report read.
   // The DTOs are the U-D11 block appended at the end of this file. The till never sends an employee id,

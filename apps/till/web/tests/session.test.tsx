@@ -208,7 +208,7 @@ describe('App flow', () => {
       let sold: Awaited<ReturnType<typeof fake.order>> | null = null;
       const api = { ...fake, order: async () => sold ?? fake.order(), finalise: async () => {
         const open = await fake.order();
-        const r = await fake.finalise({ method: 'card-manual', confirmation: 'approved' });
+        const r = await fake.finalise((await fake.order()).orderId, { method: 'card-manual', confirmation: 'approved' });
         sold = shown ? { ...r.order, sale: { ...r.order.sale!, replayed: true }, noticeDa: text } : { ...open, noticeDa: text };
         if (!shown) return Promise.reject({ code: 'CHECK_PAYMENT', messageDa: text });
         return { ...r, order: sold } as typeof r;
@@ -311,7 +311,7 @@ describe('the fake receipt prints the empId', () => {
     const a = createFakeTillApi(TEST_VIEW, { empId: 'EMP-ANNA' });
     const p = TEST_VIEW.categories[0]!.products[0]!;
     await a.addLine({ productId: p.productId, variantId: p.variants[0]!.variantId, optionIds: [], quantity: 1 });
-    const r = await a.finalise({ method: 'cash' });
+    const r = await a.finalise((await a.order()).orderId, { method: 'cash' });
     if (r.status !== 'finalised') throw new Error('declined');
     expect(r.order.sale!.receiptText).toContain(`${'Ekspedient'.padEnd(12)}EMP-ANNA`);
   });

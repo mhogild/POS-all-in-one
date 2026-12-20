@@ -29,7 +29,7 @@ describe('fake TillApi', () => {
     o = await api.removeLine(id);
     expect(o.lines).toEqual([]);
     await api.addLine({ productId: 'p-cola', variantId: 'v-cola', optionIds: [], quantity: 1 });
-    expect((await api.clear()).totalIncl).toBe('0');
+    expect((await api.clear((await api.order()).orderId)).totalIncl).toBe('0');
   });
 
   it('a refusal carries only code and the Danish message, and changes nothing', async () => {
@@ -63,7 +63,7 @@ describe('fake TillApi', () => {
   it('D-429: the fake receipt names a test clerk, keeps Kasse 1, and claims no OCES3 signature', async () => {
     const api = createFakeTillApi(TEST_VIEW);
     await api.addLine({ productId: 'p-cola', variantId: 'v-cola', optionIds: [], quantity: 1 });
-    const text = (await api.finalise({ method: 'cash' })).order.sale!.receiptText;
+    const text = (await api.finalise((await api.order()).orderId, { method: 'cash' })).order.sale!.receiptText;
     const lines = text.split('\n');
     expect(lines).toContain(`${'Ekspedient'.padEnd(12)}TEST-FIXTURE`);
     expect(lines).toContain(`${'Kasse'.padEnd(12)}1`);
@@ -75,9 +75,10 @@ describe('fake TillApi', () => {
   it('AC-7: concurrent finalise calls make one sale; a later call replays it, whatever its tender', async () => {
     const api = createFakeTillApi(TEST_VIEW);
     await api.addLine({ productId: 'p-kage', variantId: 'v-kage', optionIds: [], quantity: 1 });
-    const [a, b] = await Promise.all([api.finalise({ method: 'cash' }), api.finalise({ method: 'cash' })]);
+    const { orderId } = await api.order();
+    const [a, b] = await Promise.all([api.finalise(orderId, { method: 'cash' }), api.finalise(orderId, { method: 'cash' })]);
     expect(a).toEqual(b);
-    const again = await api.finalise({ method: 'card-manual', confirmation: 'approved' });
+    const again = await api.finalise((await api.order()).orderId, { method: 'card-manual', confirmation: 'approved' });
     expect(again.status).toBe('finalised');
     expect(again.order.sale).toEqual({ ...a.order.sale, replayed: true });
     expect(a.order.sale).toMatchObject({ nr: '1', totalIncl: '2725', cashRounding: '25', change: '0', replayed: false });
@@ -87,13 +88,13 @@ describe('fake TillApi', () => {
     const api = createFakeTillApi(TEST_VIEW);
     expect(await api.next().catch((e: { code: string }) => e.code)).toBe('ORDER_NOT_FINALISED');
     const o = await api.addLine({ productId: 'p-cola', variantId: 'v-cola', optionIds: [], quantity: 1 });
-    await api.finalise({ method: 'card-manual', confirmation: 'approved' });
+    await api.finalise((await api.order()).orderId, { method: 'card-manual', confirmation: 'approved' });
     const line = o.lines[0]!.orderLineId;
     for (const attempt of [
       api.addLine({ productId: 'p-cola', variantId: 'v-cola', optionIds: [], quantity: 1 }),
       api.updateLine(line, { quantity: 2 }),
       api.removeLine(line),
-      api.clear(),
+      api.clear((await api.order()).orderId),
     ]) expect(await attempt.catch((e: { code: string }) => e.code)).toBe('ORDER_LOCKED');
     const next = await api.next();
     expect(next).toMatchObject({ status: 'open', lines: [], sale: null });
@@ -103,19 +104,19 @@ describe('fake TillApi', () => {
   it('a declined card writes nothing and leaves the order open (AC-6)', async () => {
     const api = createFakeTillApi(TEST_VIEW);
     await api.addLine({ productId: 'p-cola', variantId: 'v-cola', optionIds: [], quantity: 1 });
-    const r = await api.finalise({ method: 'card-manual', confirmation: 'declined' });
+    const r = await api.finalise((await api.order()).orderId, { method: 'card-manual', confirmation: 'declined' });
     expect(r).toMatchObject({ status: 'declined', reasonDa: 'Kortbetalingen blev afvist.', order: { status: 'open', sale: null } });
-    const ok = await api.finalise({ method: 'card-manual', confirmation: 'approved' });
+    const ok = await api.finalise((await api.order()).orderId, { method: 'card-manual', confirmation: 'approved' });
     expect(ok.order.sale?.nr).toBe('1'); // the decline used no number
   });
 
   it('refuses card data and malformed cash with code + Danish text only', async () => {
     const api = createFakeTillApi(TEST_VIEW);
     await api.addLine({ productId: 'p-cola', variantId: 'v-cola', optionIds: [], quantity: 1 });
-    const pan = await api.finalise({ method: 'card-manual', confirmation: 'approved', pan: '4111111111111111' } as never).catch((e: unknown) => e);
+    const pan = await api.finalise((await api.order()).orderId, { method: 'card-manual', confirmation: 'approved', pan: '4111111111111111' } as never).catch((e: unknown) => e);
     expect(pan).toEqual({ code: 'INVALID_TENDER', messageDa: 'Betalingen kunne ikke gennemføres.' });
-    const bad = await api.finalise({ method: 'cash', given: '12.50' }).catch((e: unknown) => e);
+    const bad = await api.finalise((await api.order()).orderId, { method: 'cash', given: '12.50' }).catch((e: unknown) => e);
     expect(bad).toEqual({ code: 'INVALID_TENDER', messageDa: 'Betalingen kunne ikke gennemføres.' });
-    expect(await api.finalise({ method: 'card-manual' } as never).catch((e: { code: string }) => e.code)).toBe('INVALID_TENDER');
+    expect(await api.finalise((await api.order()).orderId, { method: 'card-manual' } as never).catch((e: { code: string }) => e.code)).toBe('INVALID_TENDER');
   });
 });

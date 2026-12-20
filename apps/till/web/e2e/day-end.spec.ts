@@ -315,7 +315,8 @@ test('AC-Z.49 · API-level SPEC 5.1 refusals (err.countRequired, countFirst, inv
   const view = await apiGet<{ categories: { products: { productId: string; defaultVariantId: string; available: boolean; modifierGroups: { required: boolean }[] }[] }[] }>(page, '/api/view');
   const p = view.categories.flatMap((c) => c.products).find((x) => x.available && x.modifierGroups.every((g) => !g.required))!;
   expect((await apiPost(page, '/api/order/lines', { productId: p.productId, variantId: p.defaultVariantId, optionIds: [], quantity: 1 })).status).toBe(200);
-  expect((await apiPost(page, '/api/order/finalise', { method: 'cash' })).status).toBe(200); // the drawer is open: the gate lets it through
+  const { orderId } = await apiGet<{ orderId: string }>(page, '/api/order');
+  expect((await apiPost(page, '/api/order/finalise', { orderId, tender: { method: 'cash' } })).status).toBe(200); // the drawer is open: the gate lets it through
   r = await da('/api/drawer/close', { reasonCode: 'OTHER' });
   expect(r.status).toBe(409);
   expect(r.json).toMatchObject({ code: 'COUNT_STALE', messageDa: 'Kassebeholdningen har ændret sig siden optællingen. Tæl igen.' });

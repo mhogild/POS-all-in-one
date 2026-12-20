@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { asEventId } from '../../../src/contract/types';
 import { appendDrawerOpened } from '../../../src/journal/day-end-events';
-import { bearerOf, events, get, journalRows, own, post, raw, signInAs, simpleLine, staffId, startTestTill, useToken, type TestTill } from './helpers';
+import { bearerOf, events, get, journalRows, own, post, raw, signInAs, simpleLine, staffId, startTestTill, useToken, type TestTill, finalise } from './helpers';
 
 const SUPPORT_DA = 'Kassens tilstand kan ikke læses. Kontakt support.';
 
@@ -38,7 +38,7 @@ const openDrawer = async (floatMinor = '100000'): Promise<string> => {
 const sellCash = async (): Promise<void> => {
   const line = await simpleLine(t.port);
   expect((await post(t.port, '/api/order/lines', line)).status).toBe(200);
-  const fin = await post(t.port, '/api/order/finalise', { method: 'cash' });
+  const fin = await finalise(t.port, { method: 'cash' });
   expect(fin.status).toBe(200);
   expect((fin.json as { status: string }).status).toBe('finalised');
 };

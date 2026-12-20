@@ -30,7 +30,7 @@ const shows = async (id: string, t: string): Promise<void> => {
 const openDrawer = async (api: TillApi, float = '100000') => api.openDrawer({ floatMinor: float });
 const sellCashCola = async (api: TillApi) => {
   await api.addLine({ productId: 'p-cola', variantId: 'v-cola', optionIds: [], quantity: 1 }); // 28,00
-  return api.finalise({ method: 'cash' });
+  return api.finalise((await api.order()).orderId, { method: 'cash' });
 };
 /** A TillApi that refuses one method with a wire-shaped { code, messageDa }. */
 const refuse = (base: TillApi, method: keyof TillApi, code: string, messageDa: string): TillApi => ({

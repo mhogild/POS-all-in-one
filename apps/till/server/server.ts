@@ -7,7 +7,7 @@
  *   * `guard()` — IMPORTED from the catalogue admin, never copied (D-417) — runs first on every request:
  *     a loopback `Host` only, and a same-origin `Origin` on every write;
  *   * `SECURITY_HEADERS` (strict CSP, nosniff, same-origin referrer, no CORS ever) on every response;
- *   * the route table is the sale endpoints plus U-A7b's session routes plus, since U-A4b (D-1128), the ONE
+ *   * the route table is the sale endpoints, the five open-order routes of U-T9 (6-A = A, D-1128), plus U-A7b's session routes plus, since U-A4b (D-1128), the ONE
  *     reviewed correction route `POST /api/corrections` — still no void, discount or other post-sale route
  *     (D-107 as narrowed by PLAN-U-A4B);
  *   * the data is `bootTill()`'s in-memory PGlite and its throwaway in-memory dev key (U-K5a, 1–9);
@@ -44,7 +44,7 @@ import { bearerToken } from './auth';
 import { bootTill, type TillBootOptions, type TillInstance } from './boot';
 import { SECURITY_HEADERS } from './headers';
 import { DayEndRefusal } from './routes/day-end';
-import { matchRoutes, RawReply, RequestError, ROUTES, SessionRefusal } from './routes';
+import { matchRoutes, RawReply, RequestError, ROUTES, SessionRefusal, StatusReply } from './routes';
 import { loadSite, type StaticSite } from './static';
 
 /** S-1-A (D-421). A literal, never computed, never read from the environment. */
@@ -75,6 +75,7 @@ const DA: Readonly<Record<string, string>> = {
   CORRECTION_REFUSED: 'Retten kunne ikke gemmes. Prøv igen, eller kontakt ejeren.',
   RECEIPT_MISSING: 'Handlingen er gemt, men kvitteringen mangler. Kontakt ejeren.',
   TENANT_MISMATCH: 'Kassen er sat forkert op. Kontakt ejeren.',
+  ORDER_NOT_ON_REGISTER: 'Ordren er ikke åben på denne kasse.',
 };
 
 /** HTTP status per CheckoutError code: a refusal of the request (400), a missing line (404), or the order's state (409). */
@@ -84,7 +85,12 @@ const CHECKOUT_STATUS: Readonly<Partial<Record<CheckoutErrorCode, number>>> = {
   TENANT_MISMATCH: 409, RECEIPT_MISSING: 409, FINALISE_REFUSED: 409,
   DRAWER_NOT_OPEN: 409,   // U-D8b (AC-Z.31): a cash tender with no drawer session is a state refusal, not a bad request
   NOT_SIGNED_IN: 401,
+  // U-T9: open orders and legs. What is not listed (a label outside the presets, an amount, a partition) is a 400.
+  OPEN_ORDERS_FULL: 409, LABEL_IN_USE: 409, ORDER_NOT_PARKED: 409, PART_LOCKED: 409, ORDER_TENDERING: 409,
+  TENDER_TAKEN: 409, ORDER_CHANGED: 409, LEG_ID_REUSED: 409, LEG_EXCEEDS_DUE: 409,
 };
+/** The one CheckoutErrorCode spelt differently on the wire (SPEC item 6 §4.6; PLAN §4 U-T0). */
+const AUTHORITY_REQUIRED_WIRE = 'authority-required';
 
 interface Reply { readonly status: number; readonly body: unknown; readonly headers?: Readonly<Record<string, string>>; readonly raw?: Buffer }
 const fail = (status: number, code: string, headers?: Record<string, string>, extra?: Readonly<Record<string, unknown>>): Reply =>
@@ -111,6 +117,11 @@ export function toErrorReply(error: unknown): Reply {
   }
   // A malformed PIN or id that got past the edge (it cannot; SA-2): the generic 400, never the value.
   if (error instanceof PinInputError || (error instanceof StaffAuthError && error.code === 'invalid-input')) return fail(400, 'BAD_REQUEST');
+  // ROUTE-CONFIRMATIONS row 4: an order on another register and an id that never existed are the same bytes.
+  if (error instanceof CheckoutError && (error.code === 'UNKNOWN_ORDER' || error.code === 'ORDER_NOT_ON_REGISTER')) return fail(404, 'ORDER_NOT_ON_REGISTER');
+  if (error instanceof CheckoutError && error.code === 'AUTHORITY_REQUIRED') {
+    return { status: 403, body: { code: AUTHORITY_REQUIRED_WIRE, messageDa: error.messageDa } satisfies ApiErrorDto };
+  }
   if (error instanceof CheckoutError) {
     return { status: CHECKOUT_STATUS[error.code] ?? 400, body: { code: error.code, messageDa: error.messageDa } satisfies ApiErrorDto };
   }
@@ -234,7 +245,7 @@ async function handle(till: TillInstance, site: StaticSite, cache: IdempotencyCa
       : hit.route.handler(base);
     return result.then((b) => b instanceof RawReply
       ? { status: b.status, body: undefined, raw: Buffer.from(b.body, 'utf8'), headers: { 'Content-Type': b.contentType, ...b.headers } }
-      : { status: 200, body: b }, toErrorReply);
+      : b instanceof StatusReply ? { status: b.status, body: b.body } : { status: 200, body: b }, toErrorReply);
   };
 
   if (hit.route.method === 'GET') {

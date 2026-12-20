@@ -1,7 +1,7 @@
 /**
  * The open-orders wire contract — item 6 U-T0 (PLAN §4). TYPES ONLY: a separate interface, NOT `TillApi`
- * additions (U-A7b owns `api.ts` first, PLAN-AUTH-UNITS:401; D-712). U-T9 makes `createHttpTillApi`
- * return `TillApi & OpenOrdersApi` only from U-T9 on; the web UI renders open-order controls only when
+ * additions (U-A7b owns `api.ts` first, PLAN-AUTH-UNITS:401; D-712). Since U-T9 `createHttpTillApi`
+ * returns `TillApi & OpenOrdersApi`; the web UI renders open-order controls only when
  * the api object implements `OpenOrdersApi` (M-7, D-715). U-T10a's in-browser fake implements it too.
  *
  * JSON-safe like `api.ts`: money is base-10 øre TEXT (`Ore`), `qnt` is "N.000000" text, `startedAt` is ISO.
@@ -61,6 +61,7 @@ export type LegTargetDto =
   | { kind: 'order' }
   | { kind: 'part'; partKey: string; lines: { orderLineId: string; qnt: string }[] };
 export interface TakeLegDto {
+  orderId: string;     // the order the screen shows (U-T9, D-1420): a late request never pays another customer's order
   legId: string;
   target: LegTargetDto;
   amount: { kind: 'remaining' } | { kind: 'amount'; minor: Ore };

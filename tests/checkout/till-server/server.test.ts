@@ -14,7 +14,7 @@ import { CSP, SECURITY_HEADERS } from '../../../apps/till/server/headers';
 import { loadSite } from '../../../apps/till/server/static';
 import { CheckoutError } from '../../../src/checkout/errors';
 import { SigningKeyUnusableError } from '../../../src/signing/port';
-import { bearerOf, events, fakeDist, get, JS_BODY, journalRows, own, post, raw, simpleLine, startTestTill, type Res, type TestTill } from './helpers';
+import { bearerOf, events, fakeDist, get, JS_BODY, journalRows, own, post, raw, simpleLine, startTestTill, type Res, type TestTill, clearOrder, finalise } from './helpers';
 
 const PLAN_ROUTES = [
   'GET /', 'GET /assets/*',
@@ -23,6 +23,8 @@ const PLAN_ROUTES = [
   'POST /api/order/lines', 'POST /api/order/lines/:id/update', 'POST /api/order/lines/:id/remove',
   'POST /api/order/clear', 'POST /api/order/finalise', 'POST /api/order/next',
   'GET /api/receipts/:transactionId',
+  // U-T9 (6-A = A, D-1128; ROUTE-CONFIRMATIONS rows 1–5): open orders and payment legs
+  'GET /api/orders', 'POST /api/orders/new', 'POST /api/orders/park', 'POST /api/orders/:orderId/resume', 'POST /api/order/legs',
   // U-D11/U-D13/U-D14 (7-A = A + U-D14 YES, D-1128): the day-end routes + the manager download + the recovery route
   'POST /api/drawer/open', 'POST /api/drawer/count', 'POST /api/drawer/close', 'POST /api/drawer/recover',
   'POST /api/reports/x', 'POST /api/reports/z', 'GET /api/drawer', 'GET /api/reports/:eventId',
@@ -30,7 +32,8 @@ const PLAN_ROUTES = [
   'POST /api/corrections',   // U-A4b (D-1128): the one reviewed correction route (PLAN-U-A4B)
 ];
 const POSTS = ['/api/order/lines', `/api/order/lines/${randomUUID()}/update`, `/api/order/lines/${randomUUID()}/remove`,
-  '/api/order/clear', '/api/order/finalise', '/api/order/next', '/api/corrections'];
+  '/api/order/clear', '/api/order/finalise', '/api/order/next', '/api/corrections',
+  '/api/orders/new', '/api/orders/park', `/api/orders/${randomUUID()}/resume`, '/api/order/legs'];
 
 function expectSecurityHeaders(r: Res): void {
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) expect(r.headers[name.toLowerCase()], name).toBe(value);
@@ -156,7 +159,7 @@ describe('the route table (AC-10, D-107)', () => {
 describe('the API', () => {
   it('GET never writes: the journal row count is unchanged after every GET route', async () => {
     const before = await journalRows(t.till);
-    for (const path of ['/', '/assets/index-abc.js', '/api/view', '/api/order', `/api/receipts/${randomUUID()}`]) await get(t.port, path);
+    for (const path of ['/', '/assets/index-abc.js', '/api/view', '/api/order', '/api/orders', `/api/receipts/${randomUUID()}`]) await get(t.port, path);
     expect(await journalRows(t.till)).toBe(before);
   });
 
@@ -179,17 +182,17 @@ describe('the API', () => {
     for (const m of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, m).mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(' ')); });
     const PAN = '4111111111111111';
     await post(t.port, '/api/order/lines', await simpleLine(t.port));
-    const r = await post(t.port, '/api/order/finalise', { method: 'card-manual', confirmation: 'approved', pan: PAN });
+    const r = await finalise(t.port, { method: 'card-manual', confirmation: 'approved', pan: PAN });
     expect(r.status).toBe(400);
     expect(r.text).not.toContain(PAN);
     expect(logs.join('\n')).not.toContain(PAN);
-    expect((await post(t.port, '/api/order/clear')).status).toBe(200);
+    expect((await clearOrder(t.port)).status).toBe(200);
   });
 
   it('a double POST of finalise gives one nr; the receipt route serves the stored receipt; next starts a new order', async () => {
     await openDrawerFor(t); // U-D12: the drawer gate is on — cash finalise needs an open session
     await post(t.port, '/api/order/lines', await simpleLine(t.port));
-    const [a, b] = await Promise.all([post(t.port, '/api/order/finalise', { method: 'cash' }), post(t.port, '/api/order/finalise', { method: 'cash' })]);
+    const [a, b] = await Promise.all([finalise(t.port, { method: 'cash' }), finalise(t.port, { method: 'cash' })]);
     const sa = (a.json as { order: { sale: { nr: string; transactionId: string; receiptText: string } } }).order.sale;
     const sb = (b.json as { order: { sale: { nr: string } } }).order.sale;
     expect(sa.nr).toBe(sb.nr);
@@ -239,7 +242,7 @@ describe('U-K3a nit 6: a retried add after a lost response journals ONE sale.lin
     const reused = await post(t.port, '/api/order/clear', {}, { 'idempotency-key': key });
     expect(reused.status).toBe(409);
     expect(await events(t.till, 'sale.line_added')).toBe(base + 3);
-    expect((await post(t.port, '/api/order/clear')).status).toBe(200);
+    expect((await clearOrder(t.port)).status).toBe(200);
   });
 });
 
@@ -248,15 +251,15 @@ describe('U-T4c: money offered on an order that is already sold', () => {
     const own3 = await startTestTill();
     try {
       await post(own3.port, '/api/order/lines', await simpleLine(own3.port));
-      const first = await post(own3.port, '/api/order/finalise', { method: 'card-manual', confirmation: 'approved' });
+      const first = await finalise(own3.port, { method: 'card-manual', confirmation: 'approved' });
       expect(first.json).toMatchObject({ status: 'finalised' });
       expect(first.text).not.toContain('noticeDa');
       const text = 'Ordren er allerede betalt, og denne betaling er ikke registreret på salget. Giv kontantbeløbet tilbage.';
-      expect((await post(own3.port, '/api/order/finalise', { method: 'cash' })).json).toMatchObject({ status: 'finalised', order: { noticeDa: text } });
+      expect((await finalise(own3.port, { method: 'cash' })).json).toMatchObject({ status: 'finalised', order: { noticeDa: text } });
       expect((await get(own3.port, '/api/order')).json).toMatchObject({ status: 'finalised', noticeDa: text });
       expect((await post(own3.port, '/api/order/next')).text).not.toContain('noticeDa');
       vi.spyOn(own3.till.checkout, 'finalise').mockRejectedValue(new CheckoutError('CHECK_PAYMENT', text, 'detail that must not leave'));
-      const refused = await post(own3.port, '/api/order/finalise', { method: 'cash' });
+      const refused = await finalise(own3.port, { method: 'cash' });
       expect(refused.status).toBe(409);
       expect(refused.json).toEqual({ code: 'CHECK_PAYMENT', messageDa: text });
     } finally {
@@ -275,7 +278,7 @@ describe('D-436 (3): a non-CheckoutError leaves as a generic DTO, with nothing l
     (planted as Error & { cause?: unknown }).cause = new Error(PEM);
     vi.spyOn(t.till.checkout, 'finalise').mockRejectedValue(planted);
     await post(t.port, '/api/order/lines', await simpleLine(t.port));
-    const r = await post(t.port, '/api/order/finalise', { method: 'cash' });
+    const r = await finalise(t.port, { method: 'cash' });
     expect(r.status).toBe(500);
     expect(r.json).toEqual({ code: 'INTERNAL', messageDa: 'Der skete en fejl. Prøv igen.' });
     expectSecurityHeaders(r);
@@ -285,7 +288,7 @@ describe('D-436 (3): a non-CheckoutError leaves as a generic DTO, with nothing l
     }
     expect(logs.join('\n')).toBe('till-server: internal error (SigningKeyUnusableError)');
     vi.restoreAllMocks();
-    expect((await post(t.port, '/api/order/clear')).status).toBe(200);
+    expect((await clearOrder(t.port)).status).toBe(200);
   });
 
   it('a REAL signing failure (the dev key row expired before the sale) is generic too, and records no sale', async () => {
@@ -295,7 +298,7 @@ describe('D-436 (3): a non-CheckoutError leaves as a generic DTO, with nothing l
       await openDrawerFor(own2); // U-D12: the drawer gate is on — cash finalise needs an open session
       await post(own2.port, '/api/order/lines', await simpleLine(own2.port));
       await own2.till.db.query("UPDATE signing_key SET valid_to = valid_from + interval '1 millisecond'");
-      const r = await post(own2.port, '/api/order/finalise', { method: 'cash' });
+      const r = await finalise(own2.port, { method: 'cash' });
       expect(r.status).toBe(500);
       expect(r.json).toEqual({ code: 'INTERNAL', messageDa: 'Der skete en fejl. Prøv igen.' });
       expect(r.text).not.toMatch(/PRIVATE KEY|signing|key/i);

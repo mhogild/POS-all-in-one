@@ -131,15 +131,24 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
     return o !== null;
   };
 
-  const finalise = async (t: TenderDto) => {
+  /** U-T9: the server refused because another order is open there than the one on screen: show that one, with no tender chosen. */
+  const showOpenOrder = (e: ApiErrorDto): string => {
+    if (e.code === 'ORDER_CHANGED') {
+      setTender(NO_TENDER);
+      void api.order().then(setOrder, () => undefined);
+    }
+    return e.messageDa;
+  };
+
+  const finalise = async (shown: OrderDto, t: TenderDto) => {
     // R-6: a refusal after the terminal approved the card leaves money taken and no sale; say so.
     // D-434 (B): RECEIPT_MISSING, or ORDER_LOCKED on finalise, means the journal holds this sale but it
     // cannot be shown. Lock the screen on "registered, receipt unavailable" with our own tender's change.
     // FINALISE_REFUSED stays R-6's "not completed" (the core refused before committing, or a retry answers
     // ORDER_LOCKED if it had committed, CHECK_PAYMENT if money was taken); D-557 (U-K5b hand-off).
-    const r = await call(() => api.finalise(t), (e) => {
+    const r = await call(() => api.finalise(shown.orderId, t), (e) => {
       if (e.code === 'RECEIPT_MISSING' || e.code === 'ORDER_LOCKED') {
-        setRecorded({ change: changeOf(t, order) });
+        setRecorded({ change: changeOf(t, shown) });
         setTender(NO_TENDER);
         return null;
       }
@@ -161,7 +170,7 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
         );
         return e.messageDa;
       }
-      return e.code === 'FINALISE_REFUSED' && t.method === 'card-manual' ? COPY.finaliseRefusedCard : e.messageDa;
+      return e.code === 'FINALISE_REFUSED' && t.method === 'card-manual' ? COPY.finaliseRefusedCard : showOpenOrder(e);
     });
     if (!r) return;
     setOrder(r.order);
@@ -341,7 +350,7 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
           products={products}
           head={sale ? <FinalHead sale={sale} /> : null}
           onLine={tapLine}
-          onClear={() => (sheetOpen ? blocked() : recorded ? say(COPY.toastFinalisedGrid) : void run(() => api.clear()))}
+          onClear={() => (sheetOpen ? blocked() : recorded ? say(COPY.toastFinalisedGrid) : void call(() => api.clear(order.orderId), showOpenOrder).then((o) => o && setOrder(o)))}
         >
           {recorded ? (
             <RecordedBlock
@@ -373,8 +382,8 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
               state={tender}
               onChange={setTender}
               onBlocked={blocked}
-              onFinalise={(t) => void finalise(t)}
-              onDeclined={() => void finalise({ method: 'card-manual', confirmation: 'declined' })}
+              onFinalise={(t) => void finalise(order, t)}
+              onDeclined={() => void finalise(order, { method: 'card-manual', confirmation: 'declined' })}
             />
           )}
         </Basket>

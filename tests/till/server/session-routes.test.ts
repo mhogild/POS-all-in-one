@@ -11,7 +11,7 @@ import { SESSION_SWEEP_MS } from '../../../apps/till/server/boot';
 import { ROUTE_TABLE } from '../../../apps/till/server/server';
 import { createDevTestPepperPort, createEmployee, generateDevTestPepperKey, type PepperPort } from '../../../src/staff';
 import { createOperatorSessionRegistryWithClock } from '../../../src/staff/session';
-import { bearerOf, get, own, post, raw, simpleLine, staffId, startTestTill, TEST_PINS, useToken, type Res, type TestTill } from '../../checkout/till-server/helpers';
+import { bearerOf, get, own, post, raw, simpleLine, staffId, startTestTill, TEST_PINS, useToken, type Res, type TestTill, clearOrder, finalise } from '../../checkout/till-server/helpers';
 
 const SIGN_IN = '/api/session/sign-in';
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -57,11 +57,12 @@ describe('AC 1 · every API route but tiles and sign-in needs a bearer, resolved
   const protectedRoutes: [string, string][] = [
     ['GET', '/api/view'], ['GET', '/api/order'], ['GET', `/api/receipts/${randomUUID()}`], ['GET', '/api/session'],
     ['POST', '/api/order/lines'], ['POST', `/api/order/lines/${lineId}/update`], ['POST', `/api/order/lines/${lineId}/remove`],
-    ['POST', '/api/order/clear'], ['POST', '/api/order/finalise'], ['POST', '/api/order/next'], ['POST', '/api/session/sign-out'],
+    ['POST', '/api/order/clear'], ['POST', '/api/order/finalise'], ['POST', '/api/order/next'],
+    ['GET', '/api/orders'], ['POST', '/api/orders/new'], ['POST', '/api/orders/park'], ['POST', `/api/orders/${randomUUID()}/resume`], ['POST', '/api/order/legs'], ['POST', '/api/session/sign-out'],
     ['POST', '/api/corrections'],   // U-A4b (D-1128): bearer route like the rest
   ];
   it.each(protectedRoutes)('%s %s without a bearer is 401 NOT_SIGNED_IN and no service method runs', async (method, path) => {
-    const spies = (['view', 'current', 'addLine', 'updateLine', 'removeLine', 'clear', 'finalise', 'next', 'receipt'] as const)
+    const spies = (['view', 'ready', 'current', 'addLine', 'updateLine', 'removeLine', 'clear', 'finalise', 'next', 'receipt', 'openOrders', 'newOrder', 'park', 'resume', 'takeLeg'] as const)
       .map((m) => vi.spyOn(t.till.checkout, m));
     const before = await count(t, 'journal_event');
     // No Content-Type, no Idempotency-Key, no body: the 401 must win over 415 and 400.
@@ -326,12 +327,13 @@ describe('AC 9 · SA-5 (2), (3): the reply cache and the session routes', () => 
     const two = await post(t.port, '/api/order/lines', line, { 'idempotency-key': bKey, ...withToken(bTok) });
     expect(two.text).toBe(one.text);
     // the order now holds A's line too, so B's clear needs a manager's approval (6-A = A, D-647; the route
-    // takes none until U-T8c, which also decides the HTTP status: today's is the unmapped default). Sell it instead
-    const refused = await post(t.port, '/api/order/clear', {}, withToken(bTok));
-    expect((refused.json as { code: string }).code).toBe('AUTHORITY_REQUIRED');
+    // takes none until U-T8c). Sell it instead
+    const refused = await clearOrder(t.port, withToken(bTok));
+    expect((refused.json as { code: string }).code).toBe('authority-required');
+    expect(refused.status).toBe(403);
     expect(((await get(t.port, '/api/order', withToken(bTok))).json as { lines: unknown[] }).lines).toHaveLength(2);
     await ensureDrawerOpen(bTok);
-    expect((await post(t.port, '/api/order/finalise', { method: 'cash' }, withToken(bTok))).status).toBe(200);
+    expect((await finalise(t.port, { method: 'cash' }, withToken(bTok))).status).toBe(200);
     expect((await post(t.port, '/api/order/next', {}, withToken(bTok))).status).toBe(200);
     useToken(t.port, tokenOf(await signIn(t, signInBody(t, 'staff-1'))));
   });
@@ -339,14 +341,14 @@ describe('AC 9 · SA-5 (2), (3): the reply cache and the session routes', () => 
   it('attribution comes from the signed-in operator and an order survives a switch (sale.started = A, the signed transaction = B)', async () => {
     const aTok = tokenOf(await signIn(t, signInBody(t, 'staff-1')));
     useToken(t.port, aTok);
-    expect((await post(t.port, '/api/order/clear', {}, withToken(aTok))).status).toBe(200);
+    expect((await clearOrder(t.port, withToken(aTok))).status).toBe(200);
     await post(t.port, '/api/order/lines', await simpleLine(t.port), withToken(aTok));
     const bTok = tokenOf(await signIn(t, signInBody(t, 'manager')));
     expect(((await get(t.port, '/api/order', withToken(bTok))).json as { lines: unknown[] }).lines).toHaveLength(1);
     // U-D12: the checkout drawer gate is ON in boot.ts (D-670/D-711) — the cash finalise needs an open
     // session, opened through the till's own drawer service (U-D11) with the token's resolved operator.
     await ensureDrawerOpen(bTok);
-    const fin = await post(t.port, '/api/order/finalise', { method: 'cash' }, withToken(bTok));
+    const fin = await finalise(t.port, { method: 'cash' }, withToken(bTok));
     expect(fin.status).toBe(200);
     const nr = (fin.json as { order: { sale: { transactionId: string } } }).order.sale.transactionId;
     const tx = await t.till.db.query<{ emp_id: string }>('SELECT emp_id FROM journal_transaction WHERE id = $1', [nr]);
@@ -367,6 +369,7 @@ describe('AC 10, 13 · the route table, and what GET /api/staff/tiles shows and 
       'POST /api/corrections',   // U-A4b (D-1128, PLAN-U-A4B): the single allowed correction route (sorted position)
       'POST /api/drawer/close', 'POST /api/drawer/count', 'POST /api/drawer/open',   // U-D11 (7-A = A, D-1128)
       'POST /api/drawer/recover',   // U-D14 (YES, D-1128): manager-only recovery route (exempted below like U_A4B_ROUTE)
+      'GET /api/orders', 'POST /api/orders/new', 'POST /api/orders/park', 'POST /api/orders/:orderId/resume', 'POST /api/order/legs', // U-T9
       'POST /api/order/clear', 'POST /api/order/finalise', 'POST /api/order/lines', 'POST /api/order/lines/:id/remove', 'POST /api/order/lines/:id/update',
       'POST /api/order/next', 'POST /api/reports/x', 'POST /api/reports/z', 'POST /api/session/sign-in', 'POST /api/session/sign-out',
     ]);
@@ -416,7 +419,7 @@ describe('§5 item 5 · CSRF rests on the exact-Origin guard: a valid credential
     const p = t.port;
     const spy = vi.spyOn(t.till.checkout, 'addLine');
     for (const origin of ['http://evil.example', 'null', undefined, `http://127.0.0.1:${p + 1}`, `http://localhost:${p}`, `https://127.0.0.1:${p}`]) {
-      for (const path of [SIGN_IN, '/api/session/sign-out', '/api/order/lines', '/api/order/finalise']) {
+      for (const path of [SIGN_IN, '/api/session/sign-out', '/api/order/lines', '/api/order/finalise', '/api/orders/new', '/api/orders/park', '/api/order/legs']) {
         const r = await raw(p, { method: 'POST', path, body: JSON.stringify(path === SIGN_IN ? signInBody(t, 'staff-1') : {}),
           headers: { host: `127.0.0.1:${p}`, origin, 'content-type': 'application/json', 'idempotency-key': randomUUID(), ...withToken(token) } });
         expect(r.status, `${path} ${String(origin)}`).toBe(403);

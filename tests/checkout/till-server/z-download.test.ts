@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { computeZReportCore } from '../../../src/reports/z-report';
 import { formatZDaySummary } from '../../../src/reports/z-summary';
 import { computeZReportRange, formatZRangeSummary, Z_RANGE_MAX_DAYS } from '../../../src/reports/z-range';
-import { events, get, journalRows, post, signInAs, simpleLine, startTestTill, useToken, type TestTill } from './helpers';
+import { events, get, journalRows, post, signInAs, simpleLine, startTestTill, useToken, type TestTill, finalise } from './helpers';
 
 /** The till's current business date in Europe/Copenhagen (same rule as the route). */
 const cphToday = (): string =>
@@ -46,7 +46,7 @@ const sellToday = async (): Promise<void> => {
   }
   const line = await simpleLine(t.port);
   expect((await post(t.port, '/api/order/lines', line)).status).toBe(200);
-  expect((await post(t.port, '/api/order/finalise', { method: 'cash' })).status).toBe(200);
+  expect((await finalise(t.port, { method: 'cash' })).status).toBe(200);
 };
 
 describe('U-D13 · AC-Z.51 download', () => {

@@ -141,6 +141,16 @@ export function post(port: number, path: string, body: unknown = {}, extra: Reco
   });
 }
 
+/** The order the till's screen would show. */
+export const shownOrderId = async (port: number, extra: Record<string, string | undefined> = {}): Promise<string> =>
+  ((await get(port, '/api/order', extra)).json as { orderId: string }).orderId;
+/** "Afslut salg" for the order on screen (U-T9: the body names it). */
+export const finalise = async (port: number, tender: unknown = { method: 'cash' }, extra: Record<string, string | undefined> = {}): Promise<Res> =>
+  post(port, '/api/order/finalise', { orderId: await shownOrderId(port, extra), tender }, extra);
+/** "Ryd ordre" for the order on screen. */
+export const clearOrder = async (port: number, extra: Record<string, string | undefined> = {}): Promise<Res> =>
+  post(port, '/api/order/clear', { orderId: await shownOrderId(port, extra) }, extra);
+
 export async function journalRows(till: TillInstance): Promise<number> {
   let n = 0;
   for (const t of JOURNAL_TABLES) n += Number((await till.db.query<{ n: bigint }>(`SELECT count(*) AS n FROM ${t}`))[0]!.n);

@@ -125,6 +125,20 @@ export function orderChangedError(tender: TenderRequest, detail: string): Checko
   return new CheckoutError('ORDER_CHANGED', `${money} Se ordren igennem, før du tager betaling igen.`, detail);
 }
 
+/**
+ * A payment whose order is not the one on the counter, asked for before any port was called (U-T9). It is put on no order.
+ * What staff do with the money depends on the order it was for: sold (judged by the payments on that sale, as
+ * `latePaymentDa`), still open (register it there), or gone (undo it). A declined card has no money to answer for.
+ */
+export function otherOrderError(tender: TenderRequest, meant: readonly RecordedPayment[] | 'open' | 'gone', detail: string): CheckoutError {
+  const type = legPaymentType(tender);
+  const messageDa = tender.method === 'card-manual' && tender.confirmation === 'declined' ? 'Betalingen hører til en anden ordre end den, der er åben på kassen.'
+    : meant === 'open' ? 'Betalingen er ikke registreret. Åbn den ordre, den hører til, og registrér betalingen dér uden at tage pengene igen.'
+      : meant === 'gone' ? `Betalingen er ikke registreret, og den ordre, den hørte til, er ikke åben længere. ${undoDa(type)}.`
+        : latePaymentDa(tender, meant)!;
+  return new CheckoutError('ORDER_CHANGED', messageDa, detail);
+}
+
 /** A leg as the journal holds it. */
 export interface RecordedLeg {
   readonly orderId: string;

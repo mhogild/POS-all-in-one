@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createDevTestPepperPort, createEmployee, generateDevTestPepperKey, type PepperPort } from '../../../src/staff';
-import { bearerOf, events, get, journalRows, own, post, raw, simpleLine, staffId, startTestTill, TEST_PINS, type Res, type TestTill } from './helpers';
+import { bearerOf, events, get, journalRows, own, post, raw, simpleLine, staffId, startTestTill, TEST_PINS, type Res, type TestTill, finalise } from './helpers';
 
 function countingPepper(): { port: PepperPort; calls(): number; reset(): void } {
   const inner = createDevTestPepperPort({ keys: new Map([[1, generateDevTestPepperKey()]]), currentVersion: 1 });
@@ -51,7 +51,7 @@ async function makeSale(t: TestTill): Promise<Sale> {
   const line = await simpleLine(t.port);
   const added = await post(t.port, '/api/order/lines', line);
   expect(added.status).toBe(200);
-  const fin = await post(t.port, '/api/order/finalise', { method: 'cash' });
+  const fin = await finalise(t.port, { method: 'cash' });
   expect(fin.status).toBe(200);
   const order = (fin.json as { order: { lines: Sale['lines']; sale: { transactionId: string; nr: string; totalIncl: string } } }).order;
   await post(t.port, '/api/order/next');   // leave the register on a fresh empty order for the next sale

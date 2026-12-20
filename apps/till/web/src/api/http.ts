@@ -9,6 +9,7 @@ import type {
   DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto, FinaliseDto, OrderDto, ReportGeneratedResponseDto,
   StoredReportDto, TenderDto, TillApi, TillViewDto,
 } from '../../../shared/api';
+import type { LegOutcomeDto, OpenOrderDto, OpenOrdersApi, OpenOrdersDto, TakeLegDto } from '../../../shared/open-orders-api';
 import { COPY } from '../copy';
 import { bearerHeaders, signedOutByServer } from './session';
 
@@ -24,7 +25,7 @@ function key(): string {
 const isApiError = (v: unknown): v is ApiErrorDto =>
   typeof v === 'object' && v !== null && typeof (v as ApiErrorDto).code === 'string' && typeof (v as ApiErrorDto).messageDa === 'string';
 
-export function createHttpTillApi(fetchImpl: typeof fetch = (...a) => fetch(...a)): TillApi {
+export function createHttpTillApi(fetchImpl: typeof fetch = (...a) => fetch(...a)): TillApi & OpenOrdersApi {
   async function send<T>(path: string, init: RequestInit): Promise<T> {
     let res: Response | undefined;
     for (let attempt = 0; res === undefined; attempt++) {
@@ -54,9 +55,15 @@ export function createHttpTillApi(fetchImpl: typeof fetch = (...a) => fetch(...a
     addLine: (req) => post<OrderDto>('/api/order/lines', req),
     updateLine: (id, change) => post<OrderDto>(`${line(id)}/update`, change),
     removeLine: (id) => post<OrderDto>(`${line(id)}/remove`),
-    clear: () => post<OrderDto>('/api/order/clear'),
-    finalise: (tender: TenderDto) => post<FinaliseDto>('/api/order/finalise', tender),
+    clear: (orderId) => post<OrderDto>('/api/order/clear', { orderId }),
+    finalise: (orderId, tender: TenderDto) => post<FinaliseDto>('/api/order/finalise', { orderId, tender }),
     next: () => post<OrderDto>('/api/order/next'),
+    // U-T9: open orders and payment legs. A leg that was paid and not recorded answers 202, with the outcome to show (D-744).
+    openOrders: () => get<OpenOrdersDto>('/api/orders'),
+    newOrder: () => post<OpenOrderDto>('/api/orders/new'),
+    park: (label) => post<OpenOrderDto>('/api/orders/park', label === undefined ? {} : { label }),
+    resume: (orderId) => post<OpenOrderDto>(`/api/orders/${encodeURIComponent(orderId)}/resume`),
+    takeLeg: (req: TakeLegDto) => post<LegOutcomeDto>('/api/order/legs', req),
     // U-D12 (PLAN §U-D12): the day-end routes of U-D11 — same send() pattern, bearer attached per attempt,
     // one Idempotency-Key per POST (re-sent unchanged on a retry after a lost response).
     drawerState: () => get<DrawerStateDto>('/api/drawer'),

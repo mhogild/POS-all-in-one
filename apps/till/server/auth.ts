@@ -57,6 +57,8 @@ export interface TillAuth {
   /** Bearer token -> the live operator (refreshing idle), or `undefined` (unknown, idle, other register: all one answer). */
   resolve(token: string): OperatorContext | undefined;
   session(operator: OperatorContext): Promise<SessionDto>;
+  /** The tile name of one of the company's employees, active or not (who parked an order); null if unknown. */
+  displayName(employeeId: string): Promise<string | null>;
   /** The lock button: ends the session (`locked`) and journals it. */
   endSession(token: string): Promise<void>;
 }
@@ -97,6 +99,10 @@ export function createTillAuth(deps: TillAuthDeps): TillAuth {
       return resolved.ok ? resolved.context : undefined;
     },
     session: sessionOf,
+    async displayName(employeeId) {
+      const employee = await getEmployee(db, companyId, employeeId);
+      return employee === null ? null : displayNameOf(employee);
+    },
     async endSession(token) {
       await signOut(db, sessions, { token, cashRegisterId });
     },
