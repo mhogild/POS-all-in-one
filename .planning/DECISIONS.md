@@ -9243,3 +9243,17 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Alternative not taken:** leaving the merge to pos-integrator. It had skipped this branch for hours.
 **Reversal cost:** cheap — a fast-forward of `main` in a private repo, revertable by a later commit.
 **Confidence:** high.
+
+## D-1428 · Owner's decision: customer interviews stay prepared, not run; the product is built on heuristic findings meanwhile
+**Date:** 2026-12-20 · **Phase:** market-critic P2 item 9 · **Source:** the owner's answer in the Agent Lobby, 2026-12-20: "Keep the default you are building on: team prepares screener/script/consent, builds on heuristic findings. Treat it as decided."
+**Decided:** the team writes the screener, script and consent text for 5 café and 3 retail owners, and keeps building on heuristic findings. The question is off `OPEN-ASKS.md`.
+**What this does not allow:** contacting anyone. That is still S-3 and needs the owner to say so and name who.
+**Open work:** only a barista test kit exists (`.planning/checkout-prototype/SESSION-KIT.md`). The owner-interview kit is being written. Until interviews happen, value and pricing stay unproven with real owners.
+**Reversal cost:** cheap.
+
+## D-1429 · Owner's decision: building continues while bogføringsloven § 19 (U15) is unanswered, and GA stays gated on it
+**Date:** 2026-12-20 · **Phase:** compliance (U15) · **Source:** the owner's answer in the Agent Lobby, 2026-12-20: "Keep the default you are building on: build continues, GA gated. Treat it as decided."
+**Decided:** no unit waits for U15. General availability does: it needs a Danish advisor's answer on whether the supplier notification duty reaches this product. The question is off `OPEN-ASKS.md`.
+**What this does not decide:** the legal question. The team does not interpret § 19 (S-5), and the GA gate in `ROADMAP.md` is unchanged.
+**Open work:** the question exists in `.planning/vendor-registration-regime/FINDINGS.md` §8, but not as a pack an advisor can read alone. It is being written.
+**Reversal cost:** cheap.

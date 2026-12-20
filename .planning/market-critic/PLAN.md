@@ -25,7 +25,7 @@ Existing roadmap items are reused, not duplicated. Human-gated items are marked.
 | # | Action | Covers | Human needed? |
 |---|---|---|---|
 | 8 | KR instrument: queue-speed + accuracy measurement on the till (O1), shipped in-product or as e2e timing | A6, S7 | no |
-| 9 | 5 café + 3 retail owner interviews (screener/script/consent prepared by team) | A1, A3, O3 | **YES — S-3 contact** |
+| 9 | 5 café + 3 retail owner interviews (screener/script/consent prepared by team) | A1, A3, O3 | **Owner decided 2026-12-20 (D-1428): the team prepares the screener, script and consent text and builds on heuristic findings meanwhile. OPEN: the kit is not written yet. The team contacts nobody (S-3)** |
 | 10 | Pricing model: 2–3 price points benchmarked vs Zettle/SumUp/Sitoo; pick one | A2 | team drafts, human decides |
 
 ## Out of scope here (already roadmap-owned)
