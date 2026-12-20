@@ -411,7 +411,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
    * How each order this service sold was closed, in memory only: the closing payment's leg id (null for a whole-order
    * finalise). The journal does not hold it, so after a restart or for a sale by another instance it is unknown.
    */
-  const closedBy = new Map<string, { readonly legId: string | null; readonly paymentType: LegPaymentType; readonly amountMinor: MinorUnits }>();
+  const closedBy = new Map<string, { readonly legId: string | null; readonly paymentType: LegPaymentType; readonly amountMinor: MinorUnits; readonly saleEventId: EventId }>();
 
   /** The legs already taken, by `orderSeq`, each with its taker's `emp_id` (immutable, D-463), read before any money is taken. */
   async function takenPayments(order: HeldOrder): Promise<TakenPayment[]> {
@@ -446,9 +446,10 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     const result = await tender(order, request, { legId, amountMinor });
     if (result.status === 'declined') return { status: 'declined', reasonDa: result.reasonDa, order: state(order) };
 
-    // A cash leg under 50 øre is all rounding: no cash was taken, so there is nothing to give back if the sale is refused.
-    const undo = !(paymentType === 'CASH' && result.legs.every((l) => l.paymentType === PAYMENT_TYPE.cashRounding.paymentType));
-    closedBy.set(order.orderId, { legId, paymentType, amountMinor });
+    // A cash leg under 50 øre is all rounding: cash is in hand only if staff were given some to change.
+    const roundingOnly = paymentType === 'CASH' && result.legs.every((l) => l.paymentType === PAYMENT_TYPE.cashRounding.paymentType);
+    const undo = !roundingOnly || (request.method === 'cash' && (request.givenMinor ?? 0n) > 0n);
+    closedBy.set(order.orderId, { legId, paymentType, amountMinor, saleEventId: order.saleEventId });
     const notRecorded = async (reason: NotRecordedReason): Promise<NotRecorded> => {
       closedBy.delete(order.orderId);   // another writer's sale: this payment closed nothing
       rebuilt = false;
@@ -605,7 +606,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
    * closing payment only if this service closed the order with that leg id. Another id is not proof of a second charge (the
    * same terminal charge may have been confirmed again), so staff are told what to check, never to undo.
    */
-  function assertRetryOfClosing(order: HeldOrder, req: TakeLegRequest): void {
+  async function assertRetryOfClosing(order: HeldOrder, req: TakeLegRequest): Promise<void> {
     const by = closedBy.get(order.orderId);
     if (by?.legId === req.legId) {
       // The same id with another amount or type is another payment (`remaining` is the closing leg's own words).
@@ -614,7 +615,10 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       }
       return;
     }
-    throw lateLegError(req.tender);
+    const rows = await deps.db.query<{ payment_type: string; amount: string }>(
+      'SELECT payment_type, amount_minor::text AS amount FROM transaction_payment WHERE transaction_id::text = $1 ORDER BY nr::int',
+      [String(order.saleEventId).toLowerCase()]);
+    throw lateLegError(req.tender, rows.map((r) => ({ paymentType: r.payment_type, amountMinor: minorUnitsFromText(r.amount, 'amount') })));
   }
 
   async function takeLegOnOrder(request: TakeLegRequest, operator: OperatorContext): Promise<LegOutcome> {
@@ -636,10 +640,14 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     }
     const order = book.active();
     // A closing leg id this service closed another order with: never put on this one, whoever's order is on the counter.
-    for (const [orderId, by] of closedBy) if (by.legId === req.legId && orderId !== order.orderId) throw closedElsewhereError(req.tender);
+    for (const [orderId, by] of closedBy) {
+      if (by.legId !== req.legId || orderId === order.orderId) continue;
+      const sold = (await deps.db.query('SELECT 1 FROM journal_transaction WHERE id::text = $1', [String(by.saleEventId).toLowerCase()])).length > 0;
+      throw closedElsewhereError(by.paymentType, sold ? 'sold' : book.find(orderId) !== undefined ? 'open' : 'cleared');
+    }
     const sold = await soldOrOpen(order, req.tender);
     if (sold !== undefined) {
-      if (recorded === undefined) assertRetryOfClosing(order, req);   // a journalled leg is on this sale: its retry is answered by it
+      if (recorded === undefined) await assertRetryOfClosing(order, req);   // a journalled leg is on this sale: its retry is answered by it
       return { status: 'finalised', order: { ...openState(order), sale: sold.order.sale }, sale: sold.order.sale! };
     }
     if (order.parts.length > 0 || order.paidParts.length > 0) assertNoTender(order);   // its lines are split: U-T5

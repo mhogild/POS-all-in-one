@@ -203,8 +203,9 @@ describe(`U-T4a · refused before the port: nothing is written and nothing is ch
     ports.calls.length = 0;
     const before = await h.snapshot();
     await refusal(s.takeLeg(leg(1010n, CASH), h.op), 'CASH_LEG_NOT_50');
-    await refusal(s.takeLeg(leg(2726n), h.op), 'LEG_EXCEEDS_DUE');      // 27,25 is left, not 47,25
-    await refusal(s.takeLeg(leg(2750n, CASH), h.op), 'LEG_EXCEEDS_DUE');
+    expect((await refusal(s.takeLeg(leg(2726n), h.op), 'LEG_EXCEEDS_DUE')).messageDa)      // 27,25 is left, not 47,25; the card may be charged
+      .toBe('Beløbet er større end det, der mangler at blive betalt. Annullér denne betaling på kortterminalen.');
+    expect((await refusal(s.takeLeg(leg(2750n, CASH), h.op), 'LEG_EXCEEDS_DUE')).messageDa).toBe('Beløbet er større end det, der mangler at blive betalt.');
     await refusal(s.takeLeg(leg(1000n, { method: 'cash', givenMinor: 900n }), h.op), 'CASH_GIVEN_TOO_LITTLE');
     expect(ports.calls).toEqual(['cash']);                              // only the cash port judges what was handed over
     expect(await h.snapshot()).toBe(before);
@@ -243,7 +244,7 @@ describe(`U-T4a · refused before the port: nothing is written and nothing is ch
     const { s } = await order4725({ payments: ports.payments });
     await s.finalise(CARD, h.op);
     const e = await refusal(s.takeLeg(leg(1000n), h.op), 'ORDER_LOCKED');
-    expect(e.messageDa).toContain('kan ikke ses');
+    expect(e.messageDa).toMatch(/\(kort 47,25.*\)\. Hvis der er trukket mere på kortterminalen end det/);
     expect(ports.calls).toHaveLength(1);
     expect(await legRows()).toEqual([]);
   });
@@ -341,8 +342,8 @@ describe(`U-T4a · D-744: approved, but not recorded [${LEG}]`, () => {
     expect(out).toMatchObject({ reason: 'SALE_SETTLED', paymentType: 'CARD_MANUAL', amountMinor: 1000n, order: { orderId, remainingMinor: 0n } });
     expect(out.reasonDa).toBe('Ordren var allerede betalt, så beløbet hører ikke til noget salg. Annullér denne betaling på kortterminalen.');
     expect(await legRows()).toEqual([]);
-    // It cannot be told from a retry of the rival's closing payment, so staff are told what to check (U-T4b).
-    expect((await refusal(s.takeLeg(req, h.op), 'ORDER_LOCKED')).messageDa).toContain('kan ikke ses');
+    // The rival's sale holds no card payment, so this card charge is certainly on no record (U-T4b).
+    expect((await refusal(s.takeLeg(req, h.op), 'ORDER_LOCKED')).messageDa).toBe('Ordren er allerede betalt, og denne betaling er ikke registreret på salget. Annullér denne betaling på kortterminalen.');
     expect(charges).toBe(1);
     expect(await count(h.db, 'journal_transaction')).toBe(1);
   });

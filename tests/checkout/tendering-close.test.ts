@@ -279,7 +279,7 @@ describe(`U-T4b · D-744: the closing payment approved, but not recorded [${LEG}
     expect(await count(h.db, 'journal_transaction')).toBe(1);   // the rival's, once
     // A retry cannot tell its own close from the rival's: staff are told what to check, never "paid".
     const e = await refusal(s.takeLeg(closing, h.op), 'ORDER_LOCKED');
-    expect(e.messageDa).toContain('kan ikke ses');
+    expect(e.messageDa).toBe('Ordren er allerede betalt, og denne betaling er ikke registreret på salget. Annullér denne betaling på kortterminalen.');
     expect(charges).toBe(1);
   });
 
@@ -314,6 +314,14 @@ describe(`U-T4b · D-744: the closing payment approved, but not recorded [${LEG}
     await t.takeLeg(leg(1000n), h.op);
     expect((await refusal(t.takeLeg(leg('remaining', CASH), h.op), 'FINALISE_REFUSED')).messageDa)
       .toBe('Salget kunne ikke registreres, så betalingen er ikke registreret.');
+  });
+
+  it('a rounding-only cash close with money handed over (given above 0) is told to give it back', async () => {
+    const bad: PaymentPort<CashTender> = { method: 'cash', tender: (r, c) => cashPort().tender(r, { ...c, dueInclMinor: c.dueInclMinor - 1n }) };
+    const { s } = await orderOf('Lille pris', { payments: { cash: bad, 'card-manual': manualCardPort() } });
+    await s.takeLeg(leg(1000n), h.op);
+    expect((await refusal(s.takeLeg(leg('remaining', { method: 'cash', givenMinor: 100n }), h.op), 'FINALISE_REFUSED')).messageDa)
+      .toBe('Salget kunne ikke registreres, så betalingen er ikke registreret. Giv kontantbeløbet tilbage.');
   });
 
   it('the same refusals reach item 4\'s finalise as errors with the same undo text', async () => {
@@ -355,11 +363,12 @@ describe(`U-T4b · a leg on an order that is already sold [${LEG}]`, () => {
     expect(retry.sale).toEqual({ ...sale, replayed: true });
     expect(ports.calls).toHaveLength(2);
 
-    // Another id does not prove a second charge (a terminal charge confirmed again after a lost answer): check, never undo.
+    // Judged by what the sale holds: two card payments are recorded, so a third card leg may be one of them. Check, with the amounts.
     const second = await refusal(s.takeLeg(leg(2725n), h.op), 'ORDER_LOCKED');
-    expect(second.messageDa).toBe('Ordren er allerede betalt, men det kan ikke ses, om denne betaling er den, der betalte den. Tjek kortterminalens kvitteringer: er pengene taget to gange, så annullér den sidste betaling.');
-    expect(second.messageDa).not.toContain('Annullér denne');
-    expect((await refusal(s.takeLeg(leg('remaining', CASH), h.op), 'ORDER_LOCKED')).messageDa).toContain('Tjek kassen');
+    expect(second.messageDa).toMatch(/^Ordren er allerede betalt, men det kan ikke ses, om denne betaling er en af dem, der er registreret på salget \(kort 20,00.*, kort 27,25.*\)\. Hvis der er trukket mere på kortterminalen end det, så annullér den ekstra betaling\.$/);
+    // No cash is recorded, so cash offered now is certainly on no record.
+    expect((await refusal(s.takeLeg(leg('remaining', CASH), h.op), 'ORDER_LOCKED')).messageDa)
+      .toBe('Ordren er allerede betalt, og denne betaling er ikke registreret på salget. Giv kontantbeløbet tilbage.');
     expect((await refusal(s.takeLeg(leg('remaining', NO_CARD), h.op), 'ORDER_LOCKED')).messageDa).toBe('Ordren er allerede betalt.');
     await refusal(s.takeLeg({ ...closing, tender: CASH }, h.op), 'LEG_ID_REUSED');   // the same id for another type
     expect(ports.calls).toHaveLength(2);
@@ -382,14 +391,37 @@ describe(`U-T4b · a leg on an order that is already sold [${LEG}]`, () => {
     await refusal(s.takeLeg(leg('remaining'), h.op), 'ORDER_LOCKED');
   });
 
-  it('closed by another instance: no memory of how, so staff are told to check and never to undo', async () => {
+  it('closed by card, then cash offered under a new id: the sale holds no cash, so it is certainly on no record', async () => {
+    const { s } = await orderOf('Skæv pris');
+    finalised(await s.takeLeg(leg('remaining'), h.op));
+    expect((await refusal(s.takeLeg(leg('remaining', { method: 'cash', givenMinor: 5000n }), h.op), 'ORDER_LOCKED')).messageDa)
+      .toBe('Ordren er allerede betalt, og denne betaling er ikke registreret på salget. Giv kontantbeløbet tilbage.');
+  });
+
+  it('closed by cash, then a card offered under a new id: the sale holds no card, so it is certainly on no record', async () => {
+    const { s } = await orderOf('Skæv pris');
+    finalised(await s.takeLeg(leg('remaining', CASH), h.op));
+    expect((await refusal(s.takeLeg(leg('remaining'), h.op), 'ORDER_LOCKED')).messageDa)
+      .toBe('Ordren er allerede betalt, og denne betaling er ikke registreret på salget. Annullér denne betaling på kortterminalen.');
+  });
+
+  it('a card part and a cash close, then another card: it may be the part again, so staff compare with the recorded amount', async () => {
+    const { s } = await orderOf('Skæv pris');
+    await s.takeLeg(leg(2350n), h.op);
+    finalised(await s.takeLeg(leg('remaining', CASH), h.op));
+    const e = await refusal(s.takeLeg(leg(2350n), h.op), 'ORDER_LOCKED');
+    expect(e.messageDa).toMatch(/\(kort 23,50.*\)\. Hvis der er trukket mere på kortterminalen end det, så annullér den ekstra betaling\.$/);
+    expect(e.messageDa).not.toContain('Annullér denne');
+  });
+
+  it('closed by another instance: the same rule, read from the sale', async () => {
     const { s } = await orderOf('Skæv pris');
     const rival = h.raw();
     await rival.ready();
     await rival.finalise(CASH, h.op);
-    const card = await refusal(s.takeLeg(leg('remaining'), h.op), 'ORDER_LOCKED');
-    expect(card.messageDa).toBe('Ordren er allerede betalt, men det kan ikke ses, om denne betaling er den, der betalte den. Tjek kortterminalens kvitteringer: er pengene taget to gange, så annullér den sidste betaling.');
-    expect(card.messageDa).not.toContain('Annullér denne');
-    expect((await refusal(s.takeLeg(leg('remaining', CASH), h.op), 'ORDER_LOCKED')).messageDa).toContain('Tjek kassen');
+    expect((await refusal(s.takeLeg(leg('remaining'), h.op), 'ORDER_LOCKED')).messageDa)
+      .toBe('Ordren er allerede betalt, og denne betaling er ikke registreret på salget. Annullér denne betaling på kortterminalen.');
+    expect((await refusal(s.takeLeg(leg('remaining', CASH), h.op), 'ORDER_LOCKED')).messageDa)
+      .toMatch(/\(kontant 47,00.*, afrunding 0,25.*\)\. Hvis der er kommet mere i kassen end det, så giv det ekstra beløb tilbage\.$/);
   });
 });

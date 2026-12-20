@@ -67,7 +67,8 @@ export const legPaymentType = (tender: TenderRequest): LegPaymentType => (tender
  */
 export function legAmount(req: TakeLegRequest, remainingMinor: MinorUnits): { readonly amountMinor: MinorUnits; readonly closing: boolean } {
   const amountMinor = req.amount.kind === 'remaining' ? remainingMinor : req.amount.minor;
-  if (amountMinor > remainingMinor) throw new CheckoutError('LEG_EXCEEDS_DUE', DA.exceeds, `leg ${req.legId} is above the remaining due`);
+  if (amountMinor > remainingMinor) throw new CheckoutError('LEG_EXCEEDS_DUE',
+      req.tender.method === 'card-manual' && req.tender.confirmation === 'approved' ? `${DA.exceeds} ${undoDa('CARD_MANUAL')}.` : DA.exceeds, `leg ${req.legId} is above the remaining due`);
   const closing = amountMinor === remainingMinor;
   if (!closing && req.tender.method === 'cash' && amountMinor % COIN_MINOR !== 0n) {
     throw new CheckoutError('CASH_LEG_NOT_50', DA.notCoin, `cash leg ${req.legId} is not a multiple of 50 øre`);
@@ -158,29 +159,51 @@ export function legIdReused(req: TakeLegRequest, held: Omit<RecordedLeg, 'orderI
 export const refusedAfterApprovalDa = (paymentType: LegPaymentType, undo = true): string =>
   `Salget kunne ikke registreres, så betalingen er ikke registreret.${undo ? ` ${undoDa(paymentType)}.` : ''}`;
 
+/** A payment as the journal holds it on a sale (`transaction_payment`). */
+export interface RecordedPayment {
+  readonly paymentType: string;
+  readonly amountMinor: MinorUnits;
+}
+
+const isCash = (p: RecordedPayment): boolean => p.paymentType === 'CASH' || p.paymentType === 'CASH_ROUNDING';
+
 /**
  * A payment with another leg id on an order that is already sold, asked for before any port was called. Another id does not
- * prove a second charge: staff may have confirmed the same terminal charge again after the closing commit was reported as
- * failed. So staff are told what to check, never to undo.
+ * prove a second charge, so it is judged by what the sale holds. No recorded payment of this type: the money is certainly on
+ * no record, and staff are told to undo it. One or more of this type: it cannot be known whether this is one of them, so staff
+ * are given the recorded amounts to compare with the terminal or the drawer.
  */
-export function lateLegError(tender: TenderRequest): CheckoutError {
+export function lateLegError(tender: TenderRequest, recorded: readonly RecordedPayment[]): CheckoutError {
   const type = legPaymentType(tender);
   if (tender.method === 'card-manual' && tender.confirmation === 'declined') {
     return new CheckoutError('ORDER_LOCKED', 'Ordren er allerede betalt.', 'a declined card leg on a sold order');
   }
+  const same = recorded.filter((p) => (type === 'CASH' ? isCash(p) : p.paymentType === 'CARD_MANUAL'));
+  if (same.length === 0) {
+    return new CheckoutError('ORDER_LOCKED',
+      `Ordren er allerede betalt, og denne betaling er ikke registreret på salget. ${undoDa(type)}.`,
+      `a ${type} leg on a sold order that holds none`);
+  }
+  const list = same.map((p) => `${p.paymentType === 'CASH_ROUNDING' ? 'afrunding' : type === 'CASH' ? 'kontant' : 'kort'} ${formatDanishPrice(p.amountMinor)}`).join(', ');
+  const [more, undo] = type === 'CASH' ? ['der er kommet mere i kassen end det', 'giv det ekstra beløb tilbage']
+    : ['der er trukket mere på kortterminalen end det', 'annullér den ekstra betaling'];
   return new CheckoutError('ORDER_LOCKED',
-    `Ordren er allerede betalt, men det kan ikke ses, om denne betaling er den, der betalte den. ${checkDa(type)}`,
-    `a ${type} leg on a sold order`);
+    `Ordren er allerede betalt, men det kan ikke ses, om denne betaling er en af dem, der er registreret på salget (${list}). `
+    + `Hvis ${more}, så ${undo}.`,
+    `a ${type} leg on a sold order that holds ${same.length} of that type`);
 }
 
-const checkDa = (type: LegPaymentType): string =>
-  `Tjek ${type === 'CASH' ? 'kassen' : 'kortterminalens kvitteringer'}: er pengene taget to gange, så ${type === 'CASH' ? 'giv det ene beløb tilbage' : 'annullér den sidste betaling'}.`;
-
-/** The closing leg id of an order that is already sold, offered again on another order: it is not put on this one. */
-export const closedElsewhereError = (tender: TenderRequest): CheckoutError => new CheckoutError('ORDER_LOCKED',
-  tender.method === 'card-manual' && tender.confirmation === 'declined' ? 'Betalingen hører til en anden ordre, som allerede er betalt.'
-    : `Betalingen hører til en anden ordre, som allerede er betalt, og er ikke lagt på denne. ${checkDa(legPaymentType(tender))}`,
-  'a closing leg id was offered for another order');
+/**
+ * The closing leg id of an order this service took money for, offered again while another order is on the counter. It is
+ * never put on this one. What staff are told depends on the first order: sold (the money is on its sale), still open (it is
+ * on no record: register it there) or cleared (on no record: undo it).
+ */
+export function closedElsewhereError(paymentType: LegPaymentType, state: 'sold' | 'open' | 'cleared'): CheckoutError {
+  const messageDa = state === 'sold' ? 'Betalingen hører til en anden ordre, som er betalt og registreret. Den er ikke lagt på denne.'
+    : state === 'open' ? 'Betalingen er ikke registreret, og pengene er taget. Åbn den ordre, den hører til, og registrér betalingen dér uden at tage pengene igen.'
+      : `Betalingen er ikke registreret, og den ordre, den hørte til, er ryddet. ${undoDa(paymentType)}.`;
+  return new CheckoutError('ORDER_LOCKED', messageDa, `a closing leg id was offered for another order (${state})`);
+}
 
 const NOT_RECORDED_CODE: Readonly<Record<NotRecordedReason, CheckoutErrorCode>> = {
   LEG_ALREADY_TAKEN: 'ORDER_CHANGED', SALE_SETTLED: 'ORDER_LOCKED', ORDER_CHANGED: 'ORDER_CHANGED', DRAWER_CLOSED: 'DRAWER_NOT_OPEN',

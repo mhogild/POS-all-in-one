@@ -205,7 +205,7 @@ describe(`U-T4b · kill points around the payments [${LEG}]`, () => {
     await s.addLine(h.line('Skæv pris'), h.op);
     await expect(s.takeLeg(leg('remaining'), h.op)).rejects.toThrow(/reported as failed/);
     const e = await refusal(s.takeLeg(leg('remaining'), h.op), 'ORDER_LOCKED');
-    expect(e.messageDa).toContain('kan ikke ses');
+    expect(e.messageDa).toMatch(/\(kort 47,25.*\)\. Hvis der er trukket mere på kortterminalen end det/);   // one card payment is recorded: compare
     expect(e.messageDa).not.toContain('Annullér denne');
     expect(ports.calls).toEqual(['card-manual']);
   });
@@ -219,10 +219,28 @@ describe(`U-T4b · kill points around the payments [${LEG}]`, () => {
     await s.next(h.op);
     const next = await s.addLine(h.line('Lille pris'), h.op);
     const e = await refusal(s.takeLeg(x, h.op), 'ORDER_LOCKED');
-    expect(e.messageDa).toContain('er ikke lagt på denne');
-    expect(e.messageDa).not.toContain('Annullér denne');
+    expect(e.messageDa).toBe('Betalingen hører til en anden ordre, som er betalt og registreret. Den er ikke lagt på denne.');
     expect(ports.calls).toEqual(['card-manual']);
     expect(s.current()).toMatchObject({ orderId: next.orderId, status: 'open' });
     expect(await sales()).toHaveLength(1);
+  });
+
+  it.each(['open', 'cleared'] as const)('a card approved for an order whose sale rolled back, offered again on another order (the first is %s)', async (state) => {
+    const ports = countingPorts();
+    const s = h.raw({ db: failingSale(), payments: ports.payments });
+    const a = await s.addLine(h.line('Skæv pris'), h.op);
+    const x = leg('remaining');
+    await expect(s.takeLeg(x, h.op)).rejects.toThrow(/fails before commit/);
+    expect(await sales()).toEqual([]);
+    if (state === 'open') await s.park(h.op); else await s.clear(h.op);
+    const b = await s.addLine(h.line('Lille pris'), h.op);
+    const e = await refusal(s.takeLeg(x, h.op), 'ORDER_LOCKED');
+    expect(e.messageDa).toBe(state === 'open'
+      ? 'Betalingen er ikke registreret, og pengene er taget. Åbn den ordre, den hører til, og registrér betalingen dér uden at tage pengene igen.'
+      : 'Betalingen er ikke registreret, og den ordre, den hørte til, er ryddet. Annullér denne betaling på kortterminalen.');
+    expect(e.messageDa).not.toContain('allerede betalt');
+    expect(ports.calls).toEqual(['card-manual']);
+    expect(s.current()).toMatchObject({ orderId: b.orderId, status: 'open' });
+    expect(a.orderId).not.toBe(b.orderId);
   });
 });
