@@ -70,7 +70,7 @@ export type LegOutcomeDto =
   | { status: 'taken'; order: OpenOrderDto }
   | { status: 'finalised'; order: OpenOrderDto; sale: SaleDto }
   | { status: 'declined'; reasonDa: string; order: OpenOrderDto }
-  | { status: 'approved-not-recorded'; reason: 'LEG_ALREADY_TAKEN' | 'SALE_SETTLED' | 'DRAWER_CLOSED';
+  | { status: 'approved-not-recorded'; reason: 'LEG_ALREADY_TAKEN' | 'SALE_SETTLED' | 'ORDER_CHANGED' | 'DRAWER_CLOSED';
       paymentType: 'CASH' | 'CARD_MANUAL'; amountIncl: Ore; reasonDa: string; order: OpenOrderDto };
 
 export interface OpenOrdersApi {

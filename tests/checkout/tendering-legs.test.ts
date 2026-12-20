@@ -7,7 +7,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCategory } from '../../src/catalogue/categories';
 import { createProduct } from '../../src/catalogue/products';
-import { OPEN_ORDER_EVENT_TYPE } from '../../src/checkout/events';
+import { OPEN_ORDER_EVENT_TYPE, saleDiscontinuedV1 } from '../../src/checkout/events';
 import { listOpenOrders } from '../../src/checkout/open-orders';
 import type { LegOutcome, TakeLegRequest } from '../../src/checkout/orders';
 import { manualCardPort, type PaymentPort, type ManualCardTender, type TenderContext, type TenderRequest } from '../../src/checkout/payment';
@@ -324,12 +324,38 @@ describe(`U-T4a · D-744: approved, but not recorded [${LEG}]`, () => {
     const { s, orderId } = await order4725({ payments: { ...countingPorts().payments, 'card-manual': slow } });
     const req = leg(1000n);
     const out = notRecorded(await s.takeLeg(req, h.op));
-    expect(out).toMatchObject({ reason: 'SALE_SETTLED', paymentType: 'CARD_MANUAL', amountMinor: 1000n, order: { orderId } });
+    expect(out).toMatchObject({ reason: 'SALE_SETTLED', paymentType: 'CARD_MANUAL', amountMinor: 1000n, order: { orderId, remainingMinor: 0n } });
     expect(out.reasonDa).toBe('Ordren var allerede betalt, så beløbet hører ikke til noget salg. Annullér denne betaling på kortterminalen.');
     expect(await legRows()).toEqual([]);
     expect(await s.takeLeg(req, h.op)).toMatchObject({ status: 'finalised', sale: { replayed: true, totalInclMinor: 4725n } });
     expect(charges).toBe(1);
     expect(await count(h.db, 'journal_transaction')).toBe(1);
+  });
+
+  it.each(['another leg', 'a clear'] as const)('ORDER_CHANGED: %s was written meanwhile; nothing is overcharged and the journal still rebuilds', async (what) => {
+    const at = { orderId: '', saleEventId: '' };
+    const db = underTheLock((tx) => (what === 'a clear'
+      ? put(tx, 'sale.discontinued', saleDiscontinuedV1(at.orderId, 1, 4725n))
+      : put(tx, OPEN_ORDER_EVENT_TYPE.tenderTaken, { ...at, orderSeq: 2, legId: uuidv7(), paymentType: 'CASH', amountMinor: '3000' })));
+    const { s, orderId } = await order4725({ db });
+    at.orderId = orderId;
+    at.saleEventId = (await h.db.query<{ id: string }>(`SELECT payload->>'saleEventId' AS id FROM journal_event WHERE event_type = 'sale.started'`))[0]!.id;
+    const out = notRecorded(await s.takeLeg(leg(3000n), h.op));
+    expect(out).toMatchObject({ reason: 'ORDER_CHANGED', amountMinor: 3000n, order: { orderId, remainingMinor: what === 'a clear' ? 0n : 1725n } });
+    expect(out.reasonDa).toBe('Ordren blev ændret imens, så betalingen er ikke registreret. Annullér denne betaling på kortterminalen.');
+    expect(await legRows()).toHaveLength(what === 'a clear' ? 0 : 1);
+    await expectInStep(s);
+  });
+
+  it('a retry of a leg another instance recorded is answered from the journal, so the rest is right', async () => {
+    const { s } = await order4725();
+    const rival = h.raw();
+    await rival.ready();
+    const req = leg(3000n);
+    await rival.takeLeg(req, h.op);
+    expect(await s.takeLeg(req, h.op)).toMatchObject({ status: 'taken', order: { remainingMinor: 1725n, legs: [{ legId: req.legId }] } });
+    await refusal(s.takeLeg(leg(3000n), h.op), 'LEG_EXCEEDS_DUE');
+    await expectInStep(s);
   });
 
   it('DRAWER_CLOSED: the cash goes back, nothing is recorded, and the leg can be taken after an open', async () => {

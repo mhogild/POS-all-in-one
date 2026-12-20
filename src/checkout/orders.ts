@@ -152,7 +152,7 @@ export type LegOutcome =
   | { readonly status: 'finalised'; readonly order: OpenOrderState; readonly sale: SaleResult } // closing leg; replayed tells a replay apart
   | { readonly status: 'declined'; readonly reasonDa: string; readonly order: OpenOrderState }   // the port declined; nothing written
   | { readonly status: 'approved-not-recorded';                                                // D-744: the port APPROVED, a re-check under the lock failed
-      readonly reason: 'LEG_ALREADY_TAKEN' | 'SALE_SETTLED' | 'DRAWER_CLOSED';
+      readonly reason: 'LEG_ALREADY_TAKEN' | 'SALE_SETTLED' | 'ORDER_CHANGED' | 'DRAWER_CLOSED';
       readonly paymentType: LegPaymentType;
       readonly amountMinor: MinorUnits;  // the money that was taken and is on no record
       readonly reasonDa: string;         // tells staff exactly what to do: hand the cash back, or cancel the charge on the terminal

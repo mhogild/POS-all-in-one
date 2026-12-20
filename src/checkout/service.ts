@@ -234,7 +234,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
   const openState = (o: HeldOrder): OpenOrderState => ({
     ...state(o),
     label: o.label, parked: o.parked, legs: o.legs, parts: o.parts, paidParts: o.paidParts,
-    remainingMinor: o.sale === null ? remainingOf(o.totals.inclMinor, o.legs) : 0n,
+    remainingMinor: isFinished(o) ? 0n : remainingOf(o.totals.inclMinor, o.legs),
   });
 
   function assertOpen(order: HeldOrder): void {
@@ -493,6 +493,14 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     if (await legOrderId(tx, legId) !== undefined) return 'LEG_ALREADY_TAKEN';
     const settled = await tx.query('SELECT 1 FROM journal_transaction WHERE id::text = $1', [String(order.saleEventId).toLowerCase()]);
     if (settled.length > 0) return 'SALE_SETTLED';
+    // Another writer moved the order on: what it owes, and the next orderSeq, are no longer what this leg was checked
+    // against. Ids are UUID v7 and the sale's is minted before the order's first event, so only newer rows are read.
+    const moved = await tx.query(
+      `SELECT 1 FROM journal_event
+        WHERE event_id > $1::uuid AND company_id = $2 AND cash_register_id = $3 AND payload->>'orderId' = $4
+          AND (event_type = $5 OR (payload->>'orderSeq')::int > $6) LIMIT 1`,
+      [String(order.saleEventId), ctx.companyId, ctx.cashRegisterId, order.orderId, PREFINAL_EVENT_TYPE.discontinued, order.seq]);
+    if (moved.length > 0) return 'ORDER_CHANGED';
     if (!cash || deps.requireDrawerSession !== true) return undefined;
     try {
       return await isDrawerSessionOpen(tx, { companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId }) ? undefined : 'DRAWER_CLOSED';
@@ -508,6 +516,10 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     // A retry, first of all: the leg may be on an order that is no longer the active one.
     const takenOn = await legOrderId(deps.db, req.legId);
     if (takenOn !== undefined) {
+      if (book.find(takenOn)?.legs.some((l) => l.legId === req.legId) === false) {
+        rebuilt = false;   // another writer took it: answer from the journal, never from a memory that lacks the payment
+        await ensureRebuilt();
+      }
       const holder = book.find(takenOn);
       if (holder !== undefined) return { status: 'taken', order: openState(holder) };
       const active = book.active();

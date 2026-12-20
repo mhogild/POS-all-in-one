@@ -92,11 +92,12 @@ export function assertApprovedAsAsked(
   }
 }
 
-export type NotRecordedReason = 'LEG_ALREADY_TAKEN' | 'SALE_SETTLED' | 'DRAWER_CLOSED';
+export type NotRecordedReason = 'LEG_ALREADY_TAKEN' | 'SALE_SETTLED' | 'ORDER_CHANGED' | 'DRAWER_CLOSED';
 
 const WHY_DA: Readonly<Record<NotRecordedReason, string>> = {
   LEG_ALREADY_TAKEN: 'Delbetalingen var allerede registreret, så der er betalt to gange.',
   SALE_SETTLED: 'Ordren var allerede betalt, så beløbet hører ikke til noget salg.',
+  ORDER_CHANGED: 'Ordren blev ændret imens, så betalingen er ikke registreret.',
   DRAWER_CLOSED: 'Kassen blev lukket imens, så betalingen er ikke registreret.',
 };
 
