@@ -9269,3 +9269,15 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Decided:** building and testing go on with the dev certificate and the throwaway pepper. The question is off `OPEN-ASKS.md`.
 **What this does not decide:** where the real OCES3 certificate and PIN pepper will live, and who holds them. `docs/security/INVENTORY.md` keeps both as unknown. That must be answered before the first real sale, and it will be asked again then, with security-architect's design.
 **Reversal cost:** cheap.
+
+## D-1432 · The owner-interview kit and the U15 advisor pack are written; one new question goes to the owner
+**Date:** 2026-12-20 · **Phase:** market-critic P2 item 9, compliance (U15) · **Would once have been:** a human gate
+**Decided:**
+- This closes the open work named in D-1428 and D-1429: `.planning/market-critic/INTERVIEW-KIT.md` and `.planning/vendor-registration-regime/ADVISOR-PACK-U15.md`. Nothing was sent and nobody was contacted.
+- New question for the owner: the § 19 text we hold places the duty before a system is marketed, and D-1429 gates general availability. A till demo with made-up data is on the public GitHub Pages site (checked 2026-12-20). The team does not interpret this (S-5). Until the owner answers, the demo stays as it is and the team publishes no new public page and no sales text.
+- Kit: after the 30 minutes the owner may show the till, then asks for a dated second meeting with the bookkeeper. It never offers a trial day, which is an open legal question (STRATEGY §8). No recording, no signature, no copies of bills; only totals go into git.
+- Kit: the decision rules STRATEGY does not cover are ours and low-confidence. Exactly 2 of 8 gives no verdict.
+- Pack: our own provisional readings are left out and the pack says so, so that they do not steer the advisor. The order of the smaller questions is our judgement.
+**Not done:** the Danish wording and the 30 minutes are untested. Six data protection points in the consent text are marked unchecked and need a lawyer. The law text was last read on 2026-08-27.
+**Left open:** STRATEGY KR3.1 says "before building items 5 to 8", which is out of date, and does not say what 2 of 8 means.
+**Reversal cost:** cheap. **Confidence:** medium.

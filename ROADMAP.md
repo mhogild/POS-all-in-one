@@ -162,6 +162,10 @@ units, the evidence and every open item with its route. Then `docs/CONTRACT.md` 
 
 > ### ⚠️ The one that travels to GA: **U15**
 >
+> **2026-12-20:** the owner decided that building continues and GA waits for an advisor (D-1429). The question is ready to send:
+> `.planning/vendor-registration-regime/ADVISOR-PACK-U15.md`. Its question 1c asks whether a public demo already counts as marketing (D-1432).
+>
+>
 > Searching the supplier-facing surface finds no vendor regime; searching Danish law finds
 > **bogføringsloven § 19** — a pre-market notification duty for suppliers of digital *bookkeeping*
 > systems. Whether a POS is caught is **genuinely ambiguous**. **Priced, not resolved.** It is an
