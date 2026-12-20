@@ -9269,3 +9269,15 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Alternative not taken:** a new index on every order event type, replacing `0015`'s. Built and measured: 1.4 to 1.7 s with it, 1.25 s without.
 **Known limits:** the read still grows with the number of orders ever started, so a till about a quarter slower than this machine, or more than about a year of orders, can pass 2 s. The open-orders read runs at till start, at drawer open and close, and at X and Z, not per sale. The limit was measured on this machine, not on till hardware or Postgres. Whether anything still uses `0015`'s index was not checked.
 **Reversal cost:** cheap (one query). **Confidence:** high on the result, medium on the margin on real till hardware.
+
+## D-1430 · Owner's decision: Stripe Terminal first, and live card work waits
+**Date:** 2026-12-20 · **Phase:** market-critic P1 item 4, roadmap item 10 · **Source:** the owner's answer in the Agent Lobby, 2026-12-20: "Keep the default you are building on: Stripe Terminal first, Vibrant if Dankort-only cards matter; till-side rules proven on our own simulator, live card work waits. Treat it as decided."
+**Decided:** D-1400's order stands. Card work continues only on our own simulator. The question is off `OPEN-ASKS.md`.
+**What this does not allow:** opening an account, accepting terms or handling a provider key; those stay the owner's (S-2, S-3). Until a real provider has been called, nothing may be described as working with one.
+**Reversal cost:** cheap.
+
+## D-1431 · Owner's decision: the dev certificate and a throwaway pepper stay in use, and nothing real is stored
+**Date:** 2026-12-20 · **Phase:** security (S-2) · **Source:** the owner's answer in the Agent Lobby, 2026-12-20: "Keep the default you are building on: dev certificate and throwaway pepper, nothing real stored. Treat it as decided."
+**Decided:** building and testing go on with the dev certificate and the throwaway pepper. The question is off `OPEN-ASKS.md`.
+**What this does not decide:** where the real OCES3 certificate and PIN pepper will live, and who holds them. `docs/security/INVENTORY.md` keeps both as unknown. That must be answered before the first real sale, and it will be asked again then, with security-architect's design.
+**Reversal cost:** cheap.
