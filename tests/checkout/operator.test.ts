@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { uuidv7 } from '../../src/checkout/ids';
 import type { OperatorContext } from '../../src/staff';
 import { closeAll, ID, LEG } from '../core/finalise-fixture';
 import { count, countingPorts, harness, OPERATOR_EMP_ID, refusal, type Harness } from './checkout-fixture';
@@ -74,6 +75,7 @@ describe(`U-A7a · AC-3 / AC-4 a dead operator is refused before anything is wri
     await refusal(s.finalise(CARD, dead), 'NOT_SIGNED_IN');
     await refusal(s.finalise({ method: 'cash' }, dead), 'NOT_SIGNED_IN');
     await refusal(s.next(dead), 'NOT_SIGNED_IN');
+    await refusal(s.takeLeg({ legId: uuidv7(), target: { kind: 'order' }, amount: { kind: 'amount', minor: 500n }, tender: CARD }, dead), 'NOT_SIGNED_IN');
   }
 
   it.each([

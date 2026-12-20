@@ -340,7 +340,7 @@ flowchart TB
     end
 
     subgraph chk["src/checkout — in-process service"]
-        SVC["createCheckoutService<br/>view · addLine · update/remove · clear · finalise · next · receipt<br/>park · resume · newOrder (no route yet)<br/>many open orders per register, rebuilt from the journal (U-T3b)"]
+        SVC["createCheckoutService<br/>view · addLine · update/remove · clear · finalise · next · receipt<br/>park · resume · newOrder · takeLeg (no route yet)<br/>many open orders per register, rebuilt from the journal (U-T3b)"]
         PRC["pricing.ts · line snapshot, amounts rounded once per line"]
         PAY["payment.ts · PaymentPort: cashPort (round down to 50 øre) · manualCardPort<br/>no card-data field"]
         EVT["events.ts · sale.started / line_added / discontinued (§7.15)"]

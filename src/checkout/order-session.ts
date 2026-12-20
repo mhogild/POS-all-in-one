@@ -177,8 +177,8 @@ export interface HeldOrder {
   parked: boolean;
   lastParkedSeq: number | null;
   parkedBy: string | null;           // employee_id of the latest sale.parked
-  // Rebuilt from the journal only: nothing writes legs or parts before U-T4a/U-T5.
-  readonly legs: readonly TakenLeg[];
+  legs: readonly TakenLeg[];         // order-level payments that did not close the order (U-T4a)
+  // Rebuilt from the journal only: nothing writes parts before U-T5.
   readonly parts: readonly DeclaredPart[];
   readonly paidParts: readonly PaidPart[];
 }

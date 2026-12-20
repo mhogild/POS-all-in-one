@@ -235,7 +235,7 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - **Partly fixed by U-T3b (2026-12-19, D-1420):** after a switch, B can now remove a line B just added. Still open: A adds a line, B signs in and tries to clear: refused, and the switch makes A's line foreign to A too. Neither can clear the order, so it must be sold before a Z can run. U-T8a (the human's 6-A = A predicate: a colleague's line, or one rung before the last park) gives A that back; U-T8c brings the manager's grant to the till.
 - **Looser than D-745, kept on purpose (D-1420):** the same operator signing out and back in, with no one else acting between, keeps their lines "own". 6-A = A allows it.
 - **Before any stored till DB (U-T3b review):** on Postgres a lost connection can leave a commit in flight when the orders are reloaded, so a retry could still write an `orderSeq` twice. A unique constraint on (order, `orderSeq`) closes it.
-- **U-T9:** `finalise` and `clear` must carry the expected `orderId` and refuse a mismatch (PLAN U-T9, D-1420).
+- **U-T9:** `finalise`, `clear` and `takeLeg` (U-T4a) must carry the expected `orderId` and refuse a mismatch (PLAN U-T9, D-1420).
 - **Re-ring query:** exclude a `sale.discontinued` with 0 lines from the denominator (new `QUERY_VERSION`); it can never match, so it makes both ratios look better than they are.
 - **U-T8c:** decide the HTTP status of `AUTHORITY_REQUIRED`; today it is the unmapped 400 default.
 

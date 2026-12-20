@@ -56,9 +56,9 @@ function resolveLocal(from: string, specifier: string): string {
 
 const isLocal = (specifier: string): boolean => specifier.startsWith('.');
 
-function runtimeClosure(): Map<string, Edge[]> {
+function runtimeClosure(roots: readonly string[] = ROOTS): Map<string, Edge[]> {
   const seen = new Map<string, Edge[]>();
-  const queue = [...ROOTS];
+  const queue = [...roots];
   while (queue.length > 0) {
     const file = queue.pop()!;
     if (seen.has(file)) continue;
@@ -88,6 +88,12 @@ describe('R-9: U-K1 is bundleable for the browser', () => {
     expect(files).toEqual([
       'src/catalogue/selection.ts', 'src/checkout/errors.ts', 'src/checkout/ids.ts', 'src/checkout/pricing.ts', 'src/checkout/types.ts',
     ]);
+  });
+
+  it('U-T4a: the split arithmetic (tendering.ts) is bundleable too: no node: module, no package, no DB', () => {
+    const closure = runtimeClosure([resolve(REPO_ROOT, 'src/checkout/tendering.ts')]);
+    expect([...closure.values()].flat().filter((e) => !e.typeOnly && !isLocal(e.specifier))).toEqual([]);
+    expect([...closure.keys()].filter((f) => /src\/(db|journal|numbering)\//.test(f))).toEqual([]);
   });
 
   it('D-107: no correction module in the closure, and no U-K1 file names recordCorrection', () => {
