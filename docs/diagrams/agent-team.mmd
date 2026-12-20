@@ -1,0 +1,33 @@
+%% How the agent team works on this repo — 2026-12-20
+%% Interactive page: agent-team.html (generated from agent-team.archify.json)
+flowchart TB
+    OWNER(["Owner — Agent Lobby<br/>answers OPEN-ASKS.md · vetoes via BRIEFING.md"])
+    WATCH["pos-watchdog (systemd, 24/7)<br/>rewrites STATUS-now.md · serves BRIEFING.md on :8791 · polls human inbox"]
+    KEEPER["24/7 keeper<br/>starts a fresh driver session per item"]
+
+    subgraph driver["Driver session (this repo, main)"]
+        READ["reads .planning/*<br/>STATUS-now · ROADMAP · DECISIONS · LANES · PLAN"]
+        PICK["picks highest unfinished no-human item<br/>market-critic P0→P1→P2, then ROADMAP"]
+        QUEUE["merge queue R-5<br/>integrate/* → review → CI both legs → ff main → push"]
+    end
+
+    subgraph lanes["Herdr lanes (parallel worktrees, lane/* branches)"]
+        LANE["lane/item6 etc.<br/>runs spec→plan→build→review→verify<br/>spawns coder / code-reviewer / verifier subagents"]
+        INTEGRATOR["pos-integrator service<br/>auto-merges READY units within minutes"]
+    end
+
+    CI["GitHub Actions CI<br/>PGlite leg + Postgres 17 leg · green on exact head required"]
+    GATES["Gates R-4<br/>independent review + verifier smoke + local PGlite + CI both legs"]
+    ESC["ESCALATION §1 — S-1..S-6 only<br/>security · secrets · money · real people · irreversible · legal<br/>→ supervisor channel, one §4 message"]
+
+    OWNER -->|"answers"| KEEPER
+    KEEPER --> DRIVER
+    WATCH -.->|"state"| DRIVER
+    DRIVER --> READ --> PICK
+    PICK --> LANES
+    LANES --> GATES --> QUEUE
+    INTEGRATOR --> QUEUE
+    QUEUE --> CI
+    CI -->|"green both legs"| MAIN[("main<br/>private repo · ff-only · pushed")]
+    LANES -->|"S-1..S-6 trigger"| ESC
+    ESC -->|"APPROVAL NEEDED §4"| OWNER

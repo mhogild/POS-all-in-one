@@ -45,3 +45,9 @@ Thumbs.db
 # Claude Code local overrides (keep shared settings.json tracked)
 .claude/settings.local.json
 .claude/worktrees/
+
+# Archify work folders and receipts (committed: only *.archify.json, *.html, *.mmd under docs/diagrams/)
+.archify/
+*.finalize*.json
+*.delivery.json
+*.browser-check.json

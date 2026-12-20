@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "How the agent team works on this repo (2026-12-20)",
+    "subtitle": "24/7 keeper → driver sessions → Herdr lanes → reviewed, CI-green units → fast-forward main; the human is reached only for ESCALATION §1",
+    "locale": "en",
+    "output": "docs/diagrams/agent-team.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/mhogild/POS-all-in-one",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "9562e15c70aca8fa9014a4a16ce6c0469010156c"
+    }
+  },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "owner", "type": "external", "label": "Owner", "sublabel": "Agent Lobby · OPEN-ASKS.md · BRIEFING.md vetoes", "detail": "Answers §1 questions only, in a phone-readable format; reviews DECISIONS.md as a batch after the fact.", "sources": [{ "path": ".planning/OPEN-ASKS.md", "label": "open asks" }] },
+    { "id": "watch", "type": "cloud", "label": "pos-watchdog", "sublabel": "systemd --user, 24/7", "detail": "Rewrites .planning/STATUS-now.md, serves the BRIEFING.md dashboard on :8791, polls the human inbox.", "sources": [{ "path": ".planning/BRIEFING.md", "label": "dashboard" }] },
+    { "id": "keeper", "type": "backend", "label": "24/7 keeper", "sublabel": "starts a fresh driver per item", "detail": "Each shipped item ends a session with a one-line summary; the next session resumes from disk state.", "sources": [{ "path": ".planning/RUN.md", "label": "run log" }] },
+    { "id": "driver", "type": "backend", "label": "Driver session", "sublabel": "reads .planning/* · picks next item · merge queue R-5", "detail": "Priority: market-critic PLAN P0→P1→P2, then ROADMAP. Never builds inline; integrates READY branches only.", "sources": [{ "path": ".planning/LANES.md", "label": "lane rules" }] },
+    { "id": "lane", "type": "frontend", "label": "Herdr lanes", "sublabel": "lane/* branches · own worktrees · 2-lane RAM budget", "detail": "Each lane runs spec→plan→build→review→verify and spawns coder / code-reviewer / verifier subagents in their own worktrees.", "sources": [{ "path": ".planning/lanes/item6/STATUS.md", "label": "lane status" }] },
+    { "id": "integrator", "type": "backend", "label": "pos-integrator", "sublabel": "systemd service · auto-merge queue", "detail": "Merges one READY lane unit per run with the full gate flow; ff-merges main.", "sources": [{ "path": ".planning/RUN.md", "label": "rows" }] },
+    { "id": "gates", "type": "security", "label": "Gates (R-4)", "sublabel": "review + verifier smoke + local PGlite + CI both legs", "detail": "A lane is READY TO MERGE only when all four hold on the exact head; 'review pending' is never silently 'done'.", "sources": [{ "path": ".planning/LANES.md", "label": "R-4" }] },
+    { "id": "ci", "type": "cloud", "label": "GitHub Actions CI", "sublabel": "PGlite leg + Postgres 17 leg", "detail": "The only real Postgres on the program; a unit is not proven until its push is green on both legs.", "sources": [{ "path": ".github/workflows", "label": "workflows" }] },
+    { "id": "main", "type": "database", "label": "main", "sublabel": "private repo · fast-forward only · pushed", "detail": "integrate/* branch per unit: --no-ff merge, R-2 renumbering, DECISIONS union check, CI green, then ff main.", "sources": [{ "path": ".planning/RUN.md", "label": "merge rows" }] },
+    { "id": "esc", "type": "security", "label": "ESCALATION §1", "sublabel": "S-1..S-6 only → supervisor channel", "detail": "Security, secrets, money/real people, irreversible, legal, abuse. One §4-format message per decision; everything else the team decides and logs.", "sources": [{ "path": ".planning/DECISIONS.md", "label": "decisions" }] }
+  ],
+  "connections": [
+    { "id": "k1", "from": "owner", "to": "keeper", "label": "answers / standing notes", "variant": "dashed" },
+    { "id": "k2", "from": "keeper", "to": "driver", "label": "dispatch", "variant": "emphasis" },
+    { "id": "k3", "from": "watch", "to": "driver", "label": "durable state", "variant": "dashed" },
+    { "id": "k4", "from": "driver", "to": "lane", "label": "tasks lanes", "variant": "emphasis" },
+    { "id": "k5", "from": "integrator", "to": "lane", "label": "picks READY units", "variant": "dashed" },
+    { "id": "k6", "from": "lane", "to": "gates", "label": "unit must pass" },
+    { "id": "k7", "from": "gates", "to": "ci", "label": "push for both legs" },
+    { "id": "k8", "from": "ci", "to": "main", "label": "green → ff main → push", "variant": "emphasis" },
+    { "id": "k9", "from": "lane", "to": "esc", "label": "S-1..S-6 trigger", "variant": "dashed" },
+    { "id": "k10", "from": "esc", "to": "owner", "label": "APPROVAL NEEDED §4", "variant": "dashed" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "The rule that makes it safe", "items": ["Stop for security (S-1…S-6). Decide everything else.", "Every judgement call is appended to .planning/DECISIONS.md — the human reviews a batch, not an interruption."] },
+    { "dot": "amber", "title": "Lane discipline", "items": ["Never push main, never force, never rebase a pushed branch (R-1).", "Shared files (migrations, contract, DECISIONS) are serialized at merge time (R-2/R-3)."] },
+    { "dot": "emerald", "title": "Where to look first", "items": [".planning/STATUS-now.md — live state · .planning/RUN.md — merge rows · ROADMAP.md — what is next.", "docs/diagrams/architecture.html — what the product itself looks like."] }
+  ]
+}

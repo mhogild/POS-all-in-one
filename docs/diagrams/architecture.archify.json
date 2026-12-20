@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "POS-all-in-one — system architecture (as built 2026-12-20)",
+    "subtitle": "A Danish café till: append-only signed journal, projections, loopback HTTP API, ports for payments/devices/exports",
+    "locale": "en",
+    "output": "docs/diagrams/architecture.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/mhogild/POS-all-in-one",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "9562e15c70aca8fa9014a4a16ce6c0469010156c"
+    }
+  },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "till", "type": "frontend", "label": "Till web app", "sublabel": "apps/till/web · order · park/resume · split · pay", "detail": "Tablet-first browser UI; PIN sign-in; park/resume/switch and split tenders (item 6, rows 91–96).", "sources": [{ "path": "apps/till/web", "label": "till UI" }] },
+    { "id": "admin", "type": "frontend", "label": "Catalogue admin", "sublabel": "apps/catalogue-admin · menu · prices · VAT · SKU variants", "detail": "Owner manages categories, products, variants and VAT classes (item 3, closed for build).", "sources": [{ "path": "apps/catalogue-admin", "label": "admin UI" }] },
+    { "id": "http", "type": "backend", "label": "Till server (loopback)", "sublabel": "apps/till/server · 127.0.0.1 literal · bearer · origin guard", "detail": "All routes behind staff bearer sessions; corrections route gated by manager PIN (U-A4b/U-T8a).", "sources": [{ "path": "apps/till/server", "label": "HTTP API" }] },
+    { "id": "cmd", "type": "backend", "label": "Checkout service", "sublabel": "src/checkout · validate → append", "detail": "Open orders rebuilt from the journal; part payments journalled before the next (U-T4a/b/c).", "sources": [{ "path": "src/checkout", "label": "commands" }] },
+    { "id": "auth", "type": "security", "label": "Staff & authority", "sublabel": "src/staff · PIN · per-action grants", "detail": "Hashed PINs, per-register throttle and locks, operator sessions, sale attribution, manager grants.", "sources": [{ "path": "src/staff", "label": "auth" }] },
+    { "id": "sign", "type": "security", "label": "Signing + numbering", "sublabel": "RSA-SHA512-3072 · chain per (company, register)", "detail": "Gap-free nr per CVR; each signature covers the previous one — mandated by mombek. § 64. Dev OCES3 cert today; real VOCES is owner-gated (S-2).", "sources": [{ "path": "src/journal", "label": "signing" }] },
+    { "id": "log", "type": "database", "label": "Journal", "sublabel": "append-only · idempotent replay", "detail": "journal_event / journal_transaction / lines / payments; UPDATE/DELETE refused by guard, triggers and pos_app privilege (O-4).", "sources": [{ "path": "db/migrations/0001_event_core.sql", "label": "schema" }] },
+    { "id": "proj", "type": "backend", "label": "Projections", "sublabel": "open orders · tender totals · reports", "detail": "Byte-identical on replay; day-end X/Z with held cash counted once across closes (U-T12).", "sources": [{ "path": "src/reports", "label": "reports" }] },
+    { "id": "db", "type": "database", "label": "Storage", "sublabel": "PGlite on till · Postgres 17 in CI", "detail": "Migrations 0001–0016, sha256-checksummed; app-role separation since 0004.", "sources": [{ "path": "db/migrations", "label": "migrations" }] },
+    { "id": "pay", "type": "messagebus", "label": "Payment port", "sublabel": "cash + manual card now", "detail": "Terminal/MobilePay later; live card work waits on the owner's sandbox account (D-1430).", "sources": [{ "path": ".planning/payment-terminal/SPIKE.md", "label": "spike" }] },
+    { "id": "exp", "type": "messagebus", "label": "Export port", "sublabel": "two distinct outputs", "detail": "Statutory SAF-T and commercial bookkeeper export are different artifacts (E-08).", "sources": [{ "path": "docs/SAFT-SUFFICIENCY.md", "label": "SAF-T gaps" }] },
+    { "id": "saft", "type": "external", "label": "SAF-T Cash Register XML", "sublabel": "statutory · XSD v1.0.4 harness", "detail": "Item 16 writer; validates against Skattestyrelsen's schema; gates any real export and GA.", "sources": [{ "path": "tools/authority", "label": "authority tools" }] }
+  ],
+  "connections": [
+    { "id": "c1", "from": "till", "to": "http", "label": "HTTPS calls", "variant": "emphasis" },
+    { "id": "c2", "from": "admin", "to": "http", "label": "admin calls" },
+    { "id": "c3", "from": "http", "to": "cmd", "label": "commands", "variant": "emphasis" },
+    { "id": "c4", "from": "http", "to": "auth", "label": "verify PIN / grants" },
+    { "id": "c5", "from": "cmd", "to": "sign", "label": "finalise signs" },
+    { "id": "c6", "from": "sign", "to": "log", "label": "append signed tx", "variant": "emphasis" },
+    { "id": "c7", "from": "log", "to": "proj", "label": "project" },
+    { "id": "c8", "from": "log", "to": "db", "label": "store" },
+    { "id": "c9", "from": "proj", "to": "db", "label": "read/write" },
+    { "id": "c10", "from": "cmd", "to": "pay", "label": "tender", "variant": "dashed" },
+    { "id": "c11", "from": "proj", "to": "exp", "label": "export", "variant": "dashed" },
+    { "id": "c12", "from": "exp", "to": "saft", "label": "SAF-T file" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "The statutory spine", "items": ["Every sale is one signed, chained, gap-free transaction in the journal.", "Receipts and reports re-derive byte-identically from it — replay is the acceptance test."] },
+    { "dot": "amber", "title": "What is deliberately not built yet", "items": ["Card terminal / MobilePay driver — owner-gated sandbox (D-1430).", "Real OCES3 VOCES certificate path — S-2, owner's key custody (D-1431).", "Kitchen routing (item 8) and offline-first (item 13)."] },
+    { "dot": "emerald", "title": "Trust boundaries", "items": ["Till server binds 127.0.0.1 only; bearer before body; origin guard.", "Journal immutability: app guard + DB triggers + pos_app privilege (O-4); owner/superuser bypass remains."] }
+  ]
+}

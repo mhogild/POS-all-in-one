@@ -1,0 +1,50 @@
+%% System architecture of POS-all-in-one — as built 2026-12-20 (main @ 9562e15)
+%% Interactive page: architecture.html (generated from architecture.archify.json)
+flowchart TB
+    subgraph client["Clients — browser, tablet-first"]
+        TILL["Till web app<br/>apps/till/web · order · park/resume · split · pay · PIN sign-in"]
+        ADMIN["Catalogue admin<br/>apps/catalogue-admin · menu · prices · VAT class · SKU variants"]
+    end
+
+    subgraph server["Till server — loopback only"]
+        HTTP["HTTP API<br/>apps/till/server · bearer sessions · 127.0.0.1 literal · origin guard"]
+        CMD["Checkout service<br/>src/checkout · validate → append · corrections (manager PIN)"]
+        AUTH["Staff & authority<br/>src/staff · PIN hash+pepper · per-action grants · throttle/locks"]
+    end
+
+    subgraph core["Event core — the bet (item 2b)"]
+        LOG[("Journal<br/>append-only · gap-free nr per CVR · signature chain per (company, register)<br/>OCES3 dev cert today · real VOCES is the owner's S-2")]
+        PROJ["Projections<br/>open orders · tender totals · reports · rebuilt byte-identical on replay"]
+        SIGN["Signing + numbering<br/>RSA-SHA512-3072 double-hash · mandated (mombek. § 64)"]
+    end
+
+    subgraph data["Storage"]
+        DB[("PGlite on the till<br/>Postgres 17 in CI · migrations 0001–0016<br/>pos_app refused journal DML by privilege + triggers")]
+    end
+
+    subgraph ports["Ports — boundaries fixed now, drivers later"]
+        PAY["Payment port"]
+        EXP["Export port"]
+    end
+
+    subgraph drivers["Drivers"]
+        CASH["cash + manual card (M1)"]
+        TERM["card terminal / MobilePay<br/>later — owner-gated sandbox (D-1430)"]
+        SAFT["SAF-T Cash Register XML<br/>statutory writer (item 16) · XSD v1.0.4 harness"]
+        BOOK["bookkeeper export (item 7)"]
+    end
+
+    TILL --> HTTP
+    ADMIN --> HTTP
+    HTTP --> CMD
+    HTTP --> AUTH
+    CMD --> SIGN --> LOG
+    LOG --> PROJ
+    LOG --> DB
+    PROJ --> DB
+    CMD --> PAY
+    PAY -.-> CASH
+    PAY -.-> TERM
+    PROJ --> EXP
+    EXP --> SAFT
+    EXP --> BOOK

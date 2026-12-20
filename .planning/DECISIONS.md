@@ -9289,3 +9289,13 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Alternative not taken:** Discard the branch and re-integrate from `lane/item6-ut7b`. Same diff, extra hour, no extra signal.
 **Reversal cost:** Cheap locally; the push is one-way as usual (private repo, fast-forward).
 **Confidence:** high.
+
+## D-1433 · N-pfm5i done: interactive Archify pages for the system architecture and the agent team, Mermaid sources kept next to them; OPEN-ASKS phone-decision format adopted
+**Date:** 2026-12-20 · **Phase:** docs (owner standing note N-pfm5i) · **Would once have been:** n/a
+**Decided:** Built `docs/diagrams/architecture.html` + `architecture.archify.json` + `architecture.mmd` (POS system as built @ 9562e15) and `docs/diagrams/agent-team.html` + `agent-team.archify.json` + `agent-team.mmd` (keeper → driver → Herdr lanes → R-4 gates → CI → ff main, ESCALATION §1 to the owner), with `docs/diagrams/README.md` covering regeneration. Archify finalize gates validate/deliver/check PASS on both (showcase); browser-check skipped — no Chrome libs (`libatk-1.0.so.0`) on this machine, not claimed as passed. Receipts gitignored. Standing format for every future OPEN-ASKS question (context, options A/B, recommendation, if-nothing sub-bullets) is now written into `.planning/OPEN-ASKS.md`'s header; the list itself is empty since 2026-12-20.
+**Because:** Owner note N-pfm5i (Agent Lobby) outranks roadmap order and asks for exactly this; the diagrams skill mandates Mermaid as source of truth with the Archify page alongside.
+**Alternative not taken:** Planning it into ROADMAP instead of doing it now — the note says "act on it now or plan it", and the pages are cheap and immediately owner-facing.
+**Reversal cost:** Cheap — docs only, regenerate in the same PR as any architecture change.
+**Confidence:** high.
+
+*N-pfm5i done: two Archify pages shipped in docs/diagrams/ (architecture + agent-team, .mmd sources alongside, README with regen command); OPEN-ASKS phone-format rule written into .planning/OPEN-ASKS.md header.*
