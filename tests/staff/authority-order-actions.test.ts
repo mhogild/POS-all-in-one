@@ -1,12 +1,9 @@
 /**
  * U-T8a (grant-table slice) — 6-A = A and 6-B = A (D-1128): the two open-order actions enter the CLOSED
  * `AUTHORITY_ACTIONS` set with their frozen bind shapes, and `authoriseAction` mints genuine grants for them
- * through the real PIN path. Both stay RESERVED — no write consumes them until item 6's foundation
- * (U-T0…U-T3b) and the U-T8a order-session policy / U-T8b exit land (D-591 sequencing, D-1183); this file
- * pins the enum, the binds, and that a bad shape is refused BEFORE any PIN attempt.
- *
- * The service-side consumers (order-session.ts policy seam, U-T8c's route+dialog, U-T8b's exit) are NOT
- * built here: they wait on the item-6 foundation units, which wait on item 7 (D-591) — see STATUS.
+ * through the real PIN path. This file pins the enum, the binds, and that a bad shape is refused BEFORE any
+ * PIN attempt. `order.line_void` is spent by `src/checkout/service.ts` (tests/checkout/line-void.test.ts);
+ * `order.close_unpaid` has no writer until U-T8b.
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -25,7 +22,7 @@ const ORDER_ID = '018f7b00-0004-7000-8000-0000000000d1';
 const LINE_ID = '018f7b00-0004-7000-8000-0000000000d2';
 
 describe('U-T8a · the closed action set (6-A/6-B = A, D-1128)', () => {
-  it('is exactly the seven members, the two new ones reserved for item 6', () => {
+  it('is exactly the seven members, with the two open-order actions', () => {
     expect([...AUTHORITY_ACTIONS].sort()).toEqual([
       'correction.full_cancellation',
       'correction.partial_refund',

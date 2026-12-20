@@ -252,6 +252,13 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - **U-T9 (U-T4a third review):** map `LEG_ID_REUSED` and `ORDER_CHANGED` to 409 in `CHECKOUT_STATUS`; unmapped they go out as 400.
 - **U-T8c:** decide the HTTP status of `AUTHORITY_REQUIRED`; today it is the unmapped 400 default.
 
+## B-line-void (security review of U-T8a, 2026-12-20; owner: U-T8c unless named)
+- **Cleared orders are not in the removals list** (AC-24), only in the journal and the cross-check test. The 6-A message told the owner that deletions of own lines show up there. Add clears to the list.
+- If B raises A's line, A can lower it again without a manager, because the line still counts as A's.
+- Own lines removed before a park need no manager: the removals list is the only control (accepted in 6-A = A).
+- A wrong **manager** PIN must not sign the operator out when U-T8c maps it to HTTP, and the dialog must show which order and change is approved and empty the PIN after each try.
+- The removals query reads every line, park and approval of the company, with no date limit.
+
 ## B-pg-two-stores (D-1292, 2026-12-19; owner: next test-infrastructure unit)
 - On the Postgres leg give `storeLike`/`migratedDb` callers that need several coexisting stores a database each (`ADMIN_DATABASE_URL` can create them), then remove the `skipIf(ON_PG)` in `tests/offline/{chain-offline,lease-export,replay-interleaved,single-register-offline,void-closure}`, `tests/sync/verify-batch*`, `tests/reports/replay-day-end` and `tests/reports/spike-r2-replay`. Until then replay into a second store is PG17-unproven for them.
 
