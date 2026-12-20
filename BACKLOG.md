@@ -245,6 +245,7 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - **Low:** `movedOn` compares `id::text` and so misses the primary key, and `recordedLeg` reads every `sale.tender_taken` of the company, both under the counter lock; not measured. A leg id recorded on another register is refused with the text for a closed order.
 - **U-T9/U-T10b (U-T4a review):** `LegOutcome` carries no change; the till must show `given − amount` for a cash leg.
 - **Re-ring query:** exclude a `sale.discontinued` with 0 lines from the denominator (new `QUERY_VERSION`); it can never match, so it makes both ratios look better than they are.
+- **U-T9 (U-T4a third review):** map `LEG_ID_REUSED` and `ORDER_CHANGED` to 409 in `CHECKOUT_STATUS`; unmapped they go out as 400.
 - **U-T8c:** decide the HTTP status of `AUTHORITY_REQUIRED`; today it is the unmapped 400 default.
 
 ## B-pg-two-stores (D-1292, 2026-12-19; owner: next test-infrastructure unit)
