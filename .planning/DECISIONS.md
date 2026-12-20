@@ -9316,3 +9316,10 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Confidence:** high.
 
 *N-p8s4i done: item-4 CI-restore box ticked in ROADMAP.md — Postgres 17 leg verified green on main (CI run 50656402503, all PG17 steps success); D-1436.*
+
+## D-1437 · N-3d2ho acknowledged: the October "waiting on action minutes" note is obsolete; CI minutes are healthy
+**Date:** 2026-12-20 · **Phase:** owner note N-3d2ho (GitHub Actions minutes) · **Would once have been:** n/a
+**Decided:** No build action taken — the note itself retires the October concern. Verified the premise instead of assuming it: Actions billing was fixed 2026-12-19 (D-1291) and every push since runs the full CI (PGlite + real Postgres 17 legs) to green, e.g. run 50656402503 on `main`; current dispatch run 50668558407 in progress. The team keeps treating CI minutes as a shared resource (one push per unit branch, no redundant re-runs) but nothing is blocked on minutes.
+**Reversal cost:** n/a. **Confidence:** high.
+
+*N-3d2ho done: acknowledged and recorded — October action-minutes concern is obsolete (billing fixed 2026-12-19, D-1291; CI green on both legs since, run 50656402503); no roadmap change needed; D-1437.*
