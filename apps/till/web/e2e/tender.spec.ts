@@ -4,7 +4,7 @@
 // locked state until "Næste ordre", the receipt, axe 0, no page scroll, targets >= 44 px.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { resetRegister, saleNr, watch } from './support';
+import { apiGet, resetRegister, saleNr, signInAs, watch } from './support';
 
 const VIEWPORTS = [
   { width: 1180, height: 820 },
@@ -202,5 +202,50 @@ for (const vp of VIEWPORTS) {
       return { opacity: cs.opacity, bg: cs.backgroundColor, color: cs.color, parentOpacity: getComputedStyle(el.parentElement!).opacity };
     });
     expect(s).toEqual({ opacity: '1', parentOpacity: '1', bg: 'rgb(91, 102, 112)', color: 'rgb(255, 255, 255)' }); // 5.9:1
+  });
+}
+
+for (const vp of VIEWPORTS) {
+  test(`U-T4c: a card sale whose answer is lost, then cash: staff are told to give the cash back, also after Lås @ ${vp.width}x${vp.height}`, async ({ page }) => {
+    await open(page, vp);   // its problem list is not asserted: the dropped answers are console errors
+    await page.locator('.tab', { hasText: 'Kage' }).click();
+    await tile(page, 'Cookie').click();
+    await page.getByTestId('tender-card').click();
+    await page.getByTestId('card-approved').click();
+    let dropped = 0;
+    await page.route('**/api/order/finalise', async (route) => {
+      await route.fetch();                               // the server records the sale …
+      dropped += 1;
+      await route.abort();                               // … and the till never hears of it
+    });
+    await page.getByTestId('commit').click();
+    await expect(page.locator('.toast')).toHaveText('Noget gik galt. Prøv igen.');
+    expect(dropped).toBe(3);
+    await page.unroute('**/api/order/finalise');
+
+    await page.getByTestId('tender-cash').click();
+    await page.getByTestId('cash-given').fill('50');
+    await page.getByTestId('commit').click();
+    const text = 'Ordren er allerede betalt, og denne betaling er ikke registreret på salget. Giv kontantbeløbet tilbage.';
+    const shown = async () => {
+      await expect(page.getByTestId('payment-notice')).toHaveText(text);
+      await expect(page.getByTestId('change')).toHaveCount(0);
+      await expect(page.locator('.paid')).toHaveCount(0);
+      await expect(page.getByTestId('receipt')).toContainText('CARD_MANUAL');
+      await expect(page.getByTestId('next')).toBeInViewport({ ratio: 1 });
+    };
+    await shown();
+    const nr = await saleNr(page);
+    await checks(page, 'payment notice');
+    await page.screenshot({ path: `e2e-screens/payment-notice-${vp.width}.png` });
+
+    await page.getByTestId('lock').click();
+    await signInAs(page, 'anna');                        // not Bo: sign-in.spec.ts leaves them locked for a while
+    await shown();
+    expect(await saleNr(page)).toBe(nr);
+    await page.waitForTimeout(800);                      // NEXT_GUARD_MS
+    await page.getByTestId('next').click();
+    await expect(page.getByTestId('payment-notice')).toHaveCount(0);
+    expect(await apiGet<{ status: string; lines: unknown[] }>(page, '/api/order')).toMatchObject({ status: 'open', lines: [] });
   });
 }

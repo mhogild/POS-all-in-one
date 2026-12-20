@@ -136,7 +136,7 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
     // D-434 (B): RECEIPT_MISSING, or ORDER_LOCKED on finalise, means the journal holds this sale but it
     // cannot be shown. Lock the screen on "registered, receipt unavailable" with our own tender's change.
     // FINALISE_REFUSED stays R-6's "not completed" (the core refused before committing, or a retry answers
-    // ORDER_LOCKED if it had committed); D-557 (U-K5b hand-off).
+    // ORDER_LOCKED if it had committed, CHECK_PAYMENT if money was taken); D-557 (U-K5b hand-off).
     const r = await call(() => api.finalise(t), (e) => {
       if (e.code === 'RECEIPT_MISSING' || e.code === 'ORDER_LOCKED') {
         setRecorded({ change: changeOf(t, order) });
