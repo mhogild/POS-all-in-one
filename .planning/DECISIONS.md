@@ -9299,3 +9299,19 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Confidence:** high.
 
 *N-pfm5i done: two Archify pages shipped in docs/diagrams/ (architecture + agent-team, .mmd sources alongside, README with regen command); OPEN-ASKS phone-format rule written into .planning/OPEN-ASKS.md header.*
+
+## D-1434 · U-T9: the till can list, park, resume and start orders and take part payments over its local server; paying and clearing name the order on screen
+**Date:** 2026-12-20 · **Phase:** build (market-critic P1 item 6, roadmap item 6) · **Would once have been:** a human gate (new till routes) · **Source for the routes:** the owner's answer 6-A = A (D-1128); security-architect confirmed all five inside it (`docs/security/ROUTE-CONFIRMATIONS.md` §6)
+**Decided:**
+- Five routes: `GET /api/orders`, `POST /api/orders/new`, `/api/orders/park`, `/api/orders/:orderId/resume` and `/api/order/legs`. There are no buttons for them yet (U-T10a, U-T10b).
+- `finalise`, `clear` and also `legs` carry the order id the screen shows. D-1420 asked for the first two; a late part payment can charge another customer's order in the same way. A mismatch is refused `ORDER_CHANGED` before any payment or write.
+- A refused payment says what to do with the money by what became of the order it was for: sold, still open, or gone. If that order holds a payment of the same type, staff are told to compare first, because it may be the same charge (D-1422's rule). The first version told them to register it again; the review reproduced the customer underpaying.
+- A leg id on record is refused `LEG_ID_REUSED` when the request names another order, or asks for another type or amount. This narrows D-1421.
+- `approved-not-recorded` answers HTTP 202: not 200 (taken) and not 4xx (refused before money moved).
+- An order on another register and an id that never existed get the same 404.
+- `AUTHORITY_REQUIRED` goes out as 403 `authority-required`, the SPEC's spelling. It was an unmapped 400.
+- A leg on one part of a split order is parsed and refused `INVALID_PARTITION` until U-T5.
+- On the till, the text about money covers the screen until staff press "Det er gjort". That label and the new Danish texts are proposals.
+**Not changed (BACKLOG `B-orphan-z`):** adding a line, parking and "Ny ordre" carry no order id, so a late request acts on the order then open. It can never charge or clear. To be settled before U-T10a adds the switch buttons.
+**Known limits:** the notice is lost on a reload, a lock or an idle sign-out, which must be fixed before U-T10a. The 202 is tested with a stubbed service answer, not a real race.
+**Reversal cost:** cheap. **Confidence:** high.

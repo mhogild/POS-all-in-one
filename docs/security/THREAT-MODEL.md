@@ -132,7 +132,7 @@ code is built.
 
 | # | Change | Pending |
 |---|---|---|
-| TB-1 | **Crossings grow** once U-A7b's bearer is on `main`. Open-order sale actions: park, resume, switch, split, take leg, plus a line change/clear that carries a **manager tile + PIN** in the same request (shape 1). Day-end: drawer open, count, confirm close, X, Z, drawer-state read, stored-report read, and a **manager-role** download of `pos-z-day-summary/1`. Still must not cross: corrections/refunds/voids (D-107), expected cash before a count, the `requireDrawerSession` / standard-float settings, any employee id, register, period bound or expected figure from the client | 6-A (open-order routes), 7-A (day-end routes and download); manager PIN on close/Z only if 7-B = B or C |
+| TB-1 | **Crossings grow** once U-A7b's bearer is on `main`. Open-order sale actions: park, resume, switch, split, take leg, plus a line change/clear that carries a **manager tile + PIN** in the same request (shape 1). Day-end: drawer open, count, confirm close, X, Z, drawer-state read, stored-report read, and a **manager-role** download of `pos-z-day-summary/1`. Still must not cross: corrections/refunds/voids (D-107), expected cash before a count, the `requireDrawerSession` / standard-float settings, any employee id, register, period bound or expected figure from the client | 6-A = A (D-1128): the open-order routes are built in U-T9, and the line change/clear with a manager PIN waits for U-T8c. 7-A = A (D-1128): day-end routes and download. 7-B = GA (D-1128): no manager PIN on close/Z |
 | TB-2 | **Unchanged.** The day-summary download does **not** go on the catalogue admin: its database is separate and in-memory (`apps/catalogue-admin/boot.ts:4,42`), and pointing it at the till's journal is a new S-1 (D-168, SA-4) | — (team decision, D-668) |
 
 ### 9.2 Abuse cases (proposed; numbering continues §5)
@@ -149,6 +149,7 @@ code is built.
 | AC-23 | **Shortage explained away** with a plausible reason code | A1, A2 | recommended (GA): closer named, closed reason list, every attempt journalled, owner review. GB would add a manager at the time | **R-10** (proposed) | 7-B |
 | AC-24 | **Cash outside drawer sessions**: `requireDrawerSession` off | A1, operator error | setting is host configuration only, no route; `cashOutsideSessionsMinor` on X/Z (AC-Z.33) | — | 7-A |
 | AC-25 | **Local process with a live operator token** writes day-end events or open-order changes in that operator's name; staff who learned a manager PIN download the day summary | A5, A1 | D-421 envelope + bearer (U-A7b, SA-5 order); strict bodies (AC-Z.50); manager role checked server-side for the download; no CORS, `no-store`, attachment | R-5 widened in scope, not kind | 7-A, 6-A |
+| AC-26 | **Late request after a switch of orders** charges, finishes or clears another customer's order | operator error, A5 | since U-T9 `legs`, `finalise` and `clear` name the order on screen; a mismatch is refused before any payment or write (`ORDER_CHANGED`, or `LEG_ID_REUSED` for a leg id already used) (D-1420) | `lines`, `park` and `new` carry no order id: a late first arrival can add to or park the open order, never charge or clear it | none (inside 6-A = A) |
 
 ### 9.3 Residual risks (proposed — **not accepted** until the human answers)
 
@@ -186,6 +187,6 @@ code is built.
 |---|---|---|
 | 7-B — grant for a close with a difference / for the Z | S-1 | prepared 2026-10-31; recommendation **A** (no grant + two detection records) |
 | 7-A — day-end routes + manager download on the till server | S-1 | prepared 2026-10-31; recommendation **A** |
-| 6-A — open-order grant table (value-lowering change to a foreign line; "Ryd ordre"; resume/finalise ungated) + routes | S-1 | prepared 2026-10-31; recommendation **A** |
+| 6-A — open-order grant table (value-lowering change to a foreign line; "Ryd ordre"; resume/finalise ungated) + routes | S-1 | **answered 2026-12-01: A** (D-1128) |
 | 6-B — exit for a part-paid order whose payer has gone | S-1 | prepared 2026-10-31; recommendation **A** (manager-gated, rest unpaid, no money out) |
 | Stored till database (D-640) | S-1 | **future**, not prepared; with item 13 or when a PLAN needs persistence |

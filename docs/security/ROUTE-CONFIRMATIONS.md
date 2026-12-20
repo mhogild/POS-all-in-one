@@ -121,3 +121,78 @@ The existing D-421 routes (`/api/order/*`) may only narrow (refuse more, journal
 grant or token on any of them is a new route for this file's purposes. A new route or method; a changed path, unless only renamed with identical behaviour (re-check anyway); a response
 field that carries expected cash or variance for a drawer session that is still open, outside what Z24 allows, or another register's data; a request field naming an employee, register, Z period bound (`throughNr`), expected figure or grant (row 15's business-date/range selector is the one narrowed exception, D-806 as corrected 2026-10-31); any change to the envelope (E); a PIN path without the throttle; or any
 `recordCorrection` reachability. Each of these is a new S-1 (D-421), not a re-reading of this file.
+
+## 6. Re-check of rows 1–5 against the built code (U-T9, 2026-12-20)
+
+**By:** security-architect · **Code read at:** `lane/item6-ut9-v2` @ `165676d` (first read at `5fd50e1`; redone for the review
+fixes, see 6.3 item 7), base `main` @ `1725505` · **Owner's answer:**
+6-A = A (D-1128), so the "conditional" note at the top of this file is met for rows 1–7.
+**Method:** reading only. I ran no test, build or browser. "Test" below means a test that asserts it exists; I did not see it run.
+
+**Verdict: rows 1–5 are inside 6-A = A. Nothing needs a new ask.** This is the written route confirmation in U-T9's Definition
+of Ready. It does not make the unit READY: the code review (SR) and the real-browser run (RB) are pending.
+
+### 6.1 Per row
+
+| # | Route | Verdict | Row-specific conditions |
+|---|---|---|---|
+| 1 | `GET /api/orders` | inside | **Code:** company and register come from the till context in every read (`open-orders.ts` `loadOpenOrders`). The response has the parker's name and no employee id (`toOpenOrdersDto`). **Test:** no employee id in the response; the GET writes nothing |
+| 2 | `POST /api/orders/new` | inside, **with the row's text amended (6.3)** | **Code:** parks an order with lines. **Test:** exactly one `sale.parked` and no `sale.discontinued` for an order with a line; one `sale.discontinued` and no `sale.parked` when all its lines were removed; an empty till writes nothing |
+| 3 | `POST /api/orders/park` | inside | **Code:** strict `{label?}`; the service refuses a label outside the preset '1'…'20', so no free text is stored. **Test:** free text gives 400 `UNKNOWN_LABEL` and nothing is written |
+| 4 | `POST /api/orders/:orderId/resume` | inside | **Code:** `UNKNOWN_ORDER` and `ORDER_NOT_ON_REGISTER` become one 404 in `toErrorReply`. **Test:** same status and bytes for both. A malformed id gets a different 404 (`NOT_FOUND`), which reveals nothing about any order |
+| 5 | `POST /api/order/legs` | inside | **Code:** exact keys at every level; `CASH` and `CARD_MANUAL` only; an amount can only be at most what is owed; `saleEventId` is not accepted; a recorded `legId` is answered before any port call, and one that names another order or is another payment is refused `LEG_ID_REUSED`. **Test:** a `pan` at any level is 400 `INVALID_TENDER`, not echoed, not logged, and reaches no service call; a retry takes nothing more. A part target is refused `INVALID_PARTITION` until U-T5; re-check this row when U-T5 lands |
+
+### 6.2 Common conditions
+
+| Condition | State | Basis |
+|---|---|---|
+| **E** envelope | met | **Code:** `LISTEN_HOST`, `guard()`, the headers, the in-memory boot and the body cap are unchanged; every reply, 202 included, goes through `write()`, which adds the security headers. **Test:** the Host/Origin matrix covers all four new POSTs. No test checks the headers on a 202 itself |
+| **S** after sign-in | met | **Code:** all five are `auth: 'bearer'`; the bearer is resolved before content type, key, body and cache; the fingerprint includes SHA-256(token). **Test:** each gives 401 without a bearer, and no service method runs |
+| **O** server-owned | met | **Code:** no body takes an employee, register, clock, expected figure or grant; the operator comes from the session. **Test:** an added `employeeId`, `cashRegisterId` or `saleEventId` is 400. The new `orderId` is discussed in 6.3 |
+| **D107** | met | **Code:** no new correction, void, refund or PIN route; no route passes an `approval` to the checkout service. **Test:** two exact route lists, the name denylist, the import boundary scans, and since `165676d` a scan that no `apps/till/server` file passes an `approval` (`tests/checkout/boundary.test.ts`) |
+| **SR** security review | met | independent code review with the security rubric: changes requested at `5fd50e1`, APPROVE-WITH-NITS at `165676d` (entered by the driver) |
+| **RB** real browser | **PENDING** | running separately. `apps/till/web/e2e/open-orders.spec.ts` exists for it (own Origin, cross-origin refusal); a written spec is not a run |
+
+### 6.3 Changes since the rows were written (§5 re-check)
+
+1. **`orderId` in `legs`, `finalise` and `clear` (D-1420): allowed.** §5 lets the existing `/api/order/*` routes only narrow. The id
+   never selects an order to act on; it can only cause a refusal before any port call or write (`ORDER_CHANGED`, or
+   `LEG_ID_REUSED` for a leg id already used). It also decides what the refusal tells staff (item 7). It closes a
+   real risk: a late retry charging or clearing another customer's order. Both old body shapes are now refused 400.
+   **Code and test.**
+2. **202 for `approved-not-recorded`: meets row 5.** It is separate from 200 and from every refusal. The status mapping is
+   tested with a stubbed service result, not a real race. After a 202, a new request with the same `legId` is a **new payment
+   attempt**, because nothing was recorded. **Condition on U-T10b:** show the outcome and never re-send after a 202.
+3. **403 `authority-required`: allowed.** It is a refusal. No route accepts a manager tile, PIN or grant; that stays row 6/7 (U-T8c).
+4. **One 404 for unknown and other-register ids: this is what row 4 asked for.**
+5. **`parkedByName` for a deactivated employee: allowed.** Same format as the tile (first name and initial), to a signed-in operator,
+   for orders open on this register only. The id is read from the journal, never from the request. Removing the name would hide who parked the
+   order. It is personal data once staff are real, so the S-3 check must cover it.
+6. **Row 2's text is amended.** It said "never writes `sale.discontinued`". Leaving an order whose lines were **all removed** writes
+   `sale.discontinued` with 0 lines, through `new` and `resume` (D-1420; SPEC AC-5 amended 2026-12-20). This stays inside 6-A: the
+   PIN rule covers an order that *holds* a colleague's line, and removing such a line already needed a manager. **Row 2 now reads:**
+   "never writes `sale.discontinued` for an order with lines". The service test covers both leave paths; a route test covers `new`.
+7. **Refusal texts with amounts and an order label (`165676d`): allowed.** `ORDER_CHANGED` can name the label of the order the
+   payment was for and list its recorded payments of the same type; `LEG_EXCEEDS_DUE` lists those on the open order.
+   - **Row 5:** they are refusals, sent before any port call or write. No card data: type and amount only.
+   - **Condition O:** it limits what a request may supply, and no request field was added. The named order is looked up by the
+     till's own company and register. The label is a preset number, never free text.
+   - A signed-in operator can already see the same order's label and money taken in `GET /api/orders`. A list of single
+     payments is not an expected-cash figure.
+   - **One exception, low, already present at `5fd50e1` and missed in my first read:** `LEG_ID_REUSED` prints the type and amount of
+     the recorded payment, and `recordedLeg` looks the leg id up in the whole **company**, not the register. With two registers in one
+     database, a caller who knew a leg id from the other one would see that payment's amount, which §5 does not allow. **It cannot happen today:**
+     the till boots its own in-memory database with one register. See 6.4.
+
+### 6.4 Open, none of them outside 6-A
+
+- **SR and RB** (above) must pass before READY.
+- **Closed at `165676d`:** the scan that no `approval` is passed from `apps/till/server` exists, with planted cases. U-T8c narrows it
+  to its own route and must not remove it.
+- **Low, must be fixed before two registers share a database:** a `legId` recorded on another register must be refused without its
+  amount or type (6.3 item 7). Keep the company-wide lookup: it is what stops an id being used twice (D-1421).
+- **Low, residual:** `lines`, `park` and `new` carry no order id, so a request that first arrives after a switch acts on the order then
+  open. It can add or park, never charge or clear, and it is journalled under the operator's name.
+- **Known limit:** until U-T8c the till cannot approve a foreign-line change. Such an order can be paid or parked, not cleared.
+
+**This confirmation lapses** for a route if its path, body or response changes after `165676d`, including fixes from the review.

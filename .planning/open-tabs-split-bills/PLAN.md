@@ -554,6 +554,7 @@ and act on the active order. The route-table test pins that no correction, void,
 `order.line_void` route before U-T8c. **§1 check:** inside 6-A. **security-architect confirms in writing, not the human, that these five routes fall within
 6-A's wording** before U-T9 is READY. A separate D-421 ask is needed **only** if the table grows beyond what 6-A names (a new kind of route, or any change to the
 transport conditions). An answer of **D** triggers no separate ask: it still approves these routes, and only the PIN route is moot (D-743).
+**As built (D-1434):** `legs` carries the `orderId` too, for the same reason; `finalise` is `{orderId, tender}`, `clear` is `{orderId}`; `approved-not-recorded` is HTTP 202; a part target is parsed and refused `INVALID_PARTITION` until U-T5.
 **Order id on `finalise` and `clear` (D-1420, binding):** the routes carry the `orderId` the screen shows and the service refuses a mismatch; otherwise a late retry after a switch charges or clears another order. `GET /api/order` awaits `ready()`.
 **Verifier smoke:** a real-browser smoke (D-388): the web app on the real server parks, resumes and takes a leg with a real `Origin`. **DoR:** U-A7b on `main`;
 **the 6-A answer (any of A–D) logged**, plus security-architect's written route confirmation; U-T3b and U-T4b on `main` (and U-T5 for the part target); U-T7 PASS or its follow-up
