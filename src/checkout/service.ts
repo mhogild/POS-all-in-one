@@ -106,8 +106,8 @@ import {
 } from './order-session';
 import { applyChange, orderTotals, snapshotLine, toFinaliseLines } from './pricing';
 import {
-  assertApprovedAsAsked, assertSameLeg, closedElsewhereError, lateLegError, latePaymentDa, legIdReused, legAmount, legPaymentType, notRecordedDa, notRecordedError, orderChangedError, otherOrderError,
-  parseTakeLegRequest, refusedAfterApprovalDa, remainingOf, saleTenderTakenPayload, type NotRecordedReason, type RecordedLeg, type RecordedPayment,
+  assertApprovedAsAsked, assertSameLeg, closedElsewhereError, lateLegError, latePaymentDa, legIdReused, legIdReusedUnrecorded, legRecordedElsewhere, legAmount, legPaymentType, notRecordedDa, notRecordedError, orderChangedError, otherOrderError,
+  parseTakeLegRequest, refusedAfterApprovalDa, remainingOf, saleTenderTakenPayload, type MeantOrder, type NotRecordedReason, type RecordedLeg, type RecordedPayment,
 } from './tendering';
 import type { AddLineRequest, LineChange, OrderState, SaleResult } from './types';
 
@@ -719,23 +719,26 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     }
   }
 
-  const isExpected = (order: HeldOrder, expectedOrderId: string | undefined): boolean =>
-    expectedOrderId === undefined || expectedOrderId.toLowerCase() === order.orderId.toLowerCase();
+  /** Whether the caller's order id, if it gave one, is this order. */
+  const names = (expectedOrderId: string | undefined, orderId: string): boolean =>
+    expectedOrderId === undefined || expectedOrderId.toLowerCase() === orderId.toLowerCase();
 
   /**
    * A payment meant for another order than the active one (a late request after a switch). No port is called, but cash may be
    * in hand and a manual card is confirmed after the terminal took it, so staff are told what to do by what became of that order.
    */
   async function assertPaymentForActive(order: HeldOrder, expectedOrderId: string | undefined, request: TenderRequest): Promise<void> {
-    if (expectedOrderId === undefined || isExpected(order, expectedOrderId)) return;
+    if (expectedOrderId === undefined || names(expectedOrderId, order.orderId)) return;
     const meant = expectedOrderId.toLowerCase();
     const tender = parseTenderRequest(request);
     const [sale] = await deps.db.query<{ id: string }>(
       `SELECT t.id::text AS id FROM journal_event e JOIN journal_transaction t ON t.id::text = lower(e.payload->>'saleEventId')
         WHERE e.company_id = $1 AND e.cash_register_id = $2 AND e.event_type = $3 AND e.payload->>'orderId' = $4`,
       [ctx.companyId, ctx.cashRegisterId, PREFINAL_EVENT_TYPE.started, meant]);
-    const recorded = sale === undefined ? undefined : await recordedPayments(sale.id);
-    throw otherOrderError(tender, recorded ?? (book.find(meant) !== undefined ? 'open' : 'gone'),
+    const open = book.find(meant);
+    const state: MeantOrder = sale !== undefined ? { state: 'sold', payments: await recordedPayments(sale.id) }
+      : open !== undefined ? { state: 'open', payments: open.legs, label: open.label } : { state: 'gone' };
+    throw otherOrderError(tender, state,
       `the payment is for order ${meant}, but order ${order.orderId} is active`);
   }
 
@@ -854,6 +857,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     const recorded = await recordedLeg(deps.db, req.legId);
     if (recorded !== undefined) {
       assertSameLeg(req, recorded);
+      if (!names(expectedOrderId, recorded.orderId)) throw legIdReused(req, recorded);   // another order's payment, with an id already used
       const takenOn = recorded.orderId;
       if (book.find(takenOn)?.legs.some((l) => l.legId === req.legId) !== true) {
         rebuilt = false;   // another writer took it: answer from the journal, never from a memory that lacks the payment or the order
@@ -862,13 +866,16 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       const holder = book.find(takenOn);
       if (holder !== undefined) return { status: 'taken', order: openState(holder) };
       const active = book.active();
-      if (takenOn !== active.orderId) throw new CheckoutError('ORDER_LOCKED', DA.locked, `leg ${req.legId} is on order ${takenOn}, which is closed`);
+      if (takenOn !== active.orderId) throw legRecordedElsewhere(`leg ${req.legId} is on order ${takenOn}, which is not open here`);
     }
     const order = book.active();
     // A closing leg id this service closed another order with: never put on this one, whoever's order is on the counter.
     for (const [orderId, by] of closedBy) {
       if (by.legId !== req.legId || orderId === order.orderId) continue;
       const sold = (await deps.db.query('SELECT 1 FROM journal_transaction WHERE id::text = $1', [String(by.saleEventId).toLowerCase()])).length > 0;
+      const samePayment = names(expectedOrderId, orderId) && by.paymentType === legPaymentType(req.tender)
+        && (req.amount.kind === 'remaining' || req.amount.minor === by.amountMinor);
+      if (!samePayment) throw sold ? legIdReused(req, by) : legIdReusedUnrecorded(req);
       throw closedElsewhereError(by.paymentType, sold ? 'sold' : book.find(orderId) !== undefined ? 'open' : 'cleared');
     }
     await assertPaymentForActive(order, expectedOrderId, req.tender);
@@ -879,7 +886,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     }
     if (order.parts.length > 0 || order.paidParts.length > 0) assertNoTender(order);   // its lines are split: U-T5
     await assertDrawerForCash(order, req.tender);
-    const { amountMinor, closing } = legAmount(req, remainingOf(order.totals.inclMinor, order.legs));
+    const { amountMinor, closing } = legAmount(req, remainingOf(order.totals.inclMinor, order.legs), order.legs);
     if (closing) {
       const out = await closeOrder(order, req.tender, req.legId, operator);
       if (out.status === 'finalised') return { status: 'finalised', order: openState(order), sale: out.order.sale! };
@@ -1093,7 +1100,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     clear: (operator, approval, expectedOrderId) => onOrders(async () => {
       const { employeeId } = await operatorOf(operator);
       const order = book.active();
-      if (!isExpected(order, expectedOrderId)) {
+      if (!names(expectedOrderId, order.orderId)) {
         throw new CheckoutError('ORDER_CHANGED', DA.notOnScreen, `clear is for order ${expectedOrderId}, but order ${order.orderId} is active`);
       }
       await assertApprovalNamesOrder(order, approval);

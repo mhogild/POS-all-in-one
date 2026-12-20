@@ -1273,3 +1273,22 @@ button.tile:active {
   justify-content: space-between;
   gap: var(--gap);
 }
+
+/* U-T9: covers the till until staff confirm what they did with the money. */
+.money-notice {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(0 0 0 / 55%);
+}
+.money-notice > div {
+  display: grid;
+  gap: 16px;
+  max-width: 520px;
+  padding: 20px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}

@@ -44,6 +44,9 @@ async function open(page: Page): Promise<string[]> {
   const problems = watch(page, ORIGIN);
   await page.goto(`${ORIGIN}/`);
   await resetRegister(page, 'anna', { openDrawer: false, sellForeignOrder: true }); // two cases leave Anna's order open
+  // That reset's one "Ryd ordre" is refused 403 (a manager must approve). Only that one is expected: a 403 later is a failure.
+  const refused = problems.findIndex((p) => /status of 403/.test(p));
+  if (refused !== -1) problems.splice(refused, 1);
   return problems;
 }
 

@@ -47,6 +47,8 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
   // drawer-state read answered { open: false } without error — never on the code alone (the gate reuses
   // the code for the inconsistent state, whose messageDa is the support text and gets no offer).
   const [openOffer, setOpenOffer] = useState<string | null>(null);
+  // U-T9: what staff must do with money the server refused for this screen's order. Over the till until they confirm it.
+  const [moneyNotice, setMoneyNotice] = useState<string | null>(null);
   const inFlight = useRef(false); // the synchronous guard; `busy` is its rendered twin
   const opener = useRef<HTMLElement | null>(null);
   const nextRef = useRef<HTMLButtonElement | null>(null);
@@ -140,6 +142,14 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
     return e.messageDa;
   };
 
+  /** A refused payment for an order that is no longer the open one: a declined card has no money to answer for, anything else may. */
+  const refusedPayment = (e: ApiErrorDto, t: TenderDto): string | null => {
+    const text = showOpenOrder(e);
+    if (e.code !== 'ORDER_CHANGED' || (t.method === 'card-manual' && t.confirmation === 'declined')) return text;
+    setMoneyNotice(text);
+    return null;
+  };
+
   const finalise = async (shown: OrderDto, t: TenderDto) => {
     // R-6: a refusal after the terminal approved the card leaves money taken and no sale; say so.
     // D-434 (B): RECEIPT_MISSING, or ORDER_LOCKED on finalise, means the journal holds this sale but it
@@ -170,7 +180,7 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
         );
         return e.messageDa;
       }
-      return e.code === 'FINALISE_REFUSED' && t.method === 'card-manual' ? COPY.finaliseRefusedCard : showOpenOrder(e);
+      return e.code === 'FINALISE_REFUSED' && t.method === 'card-manual' ? COPY.finaliseRefusedCard : refusedPayment(e, t);
     });
     if (!r) return;
     setOrder(r.order);
@@ -392,6 +402,16 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
 
       {/* U-D12 (F-6, D-854): the "Åbn kasse" offer after a cash finalise was refused DRAWER_NOT_OPEN and the
           drawer-state read answered { open: false } — never on the refusal code alone. */}
+      {moneyNotice !== null ? (
+        <div className="money-notice" role="alertdialog" aria-modal="true" aria-describedby="money-notice-text" data-testid="money-notice">
+          <div>
+            <p id="money-notice-text" className="payment-notice">{moneyNotice}</p>
+            <button type="button" className="btn primary" autoFocus data-testid="money-notice-done" onClick={() => setMoneyNotice(null)}>
+              {COPY.moneyNoticeDone}
+            </button>
+          </div>
+        </div>
+      ) : null}
       {openOffer !== null && dayEnd === null ? (
         <div className="dayend-offer" role="alert" data-testid="dayend-offer">
           <span>{openOffer}</span>

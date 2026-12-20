@@ -12,6 +12,7 @@ export const COPY = {
 
   newOrder: 'Ny ordre',
   clearOrder: 'Ryd ordre',
+  moneyNoticeDone: 'Det er gjort', // PROPOSED (U-T9)
   total: 'I alt',
   emptyBasket: 'Tryk på en vare for at starte.', // (proto)
 

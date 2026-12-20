@@ -185,6 +185,15 @@ describe('U-T9: the server has another order open than the one on screen', () =>
         await tap(screen.getByTestId('clear'));
       }
       expect(await screen.findByText(/Ordren på skærmen er ikke længere den/)).toBeTruthy();
+      // money may have been taken: the text stays over the till until staff confirm it; "Ryd ordre" only needs the toast
+      expect(screen.queryByTestId('money-notice') !== null).toBe(how === 'finalise');
+      if (how === 'finalise') {
+        await tap(screen.getByTestId('money-notice-done'));
+        expect(screen.queryByTestId('money-notice')).toBeNull();
+      }
+      await tap(tile('Kage'));   // a line again, so the tender shows
+      expect(screen.queryByTestId('card-approved'), 'no tender is chosen').toBeNull();
+      await tap(screen.getByTestId('clear'));
       expect(screen.queryAllByTestId('basket-line')).toHaveLength(0);
       expect(screen.queryByTestId('recorded-block')).toBeNull();
       expect(screen.queryByTestId('final-block')).toBeNull();

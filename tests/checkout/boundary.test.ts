@@ -242,3 +242,32 @@ describe('U-T3a (D-647/D-742) · no grant path at the till yet: src/checkout nev
     expect(pinScan(f, virtual.get(join(ROOT, f))!)).not.toEqual([]);
   });
 });
+
+describe('SECURITY-REVIEW-U-T8A · no till route hands the checkout service a manager approval before U-T8c', () => {
+  /** The argument that is the `approval`, by method (`CheckoutService`). */
+  const APPROVAL_AT: Readonly<Record<string, number>> = { updateLine: 3, removeLine: 2, clear: 1 };
+  const approvals = (file: string, source: string): string[] => {
+    const found: string[] = [];
+    const visit = (node: ts.Node): void => {
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+        const at = Object.hasOwn(APPROVAL_AT, node.expression.name.text) ? APPROVAL_AT[node.expression.name.text]! : undefined;
+        const arg = at === undefined ? undefined : node.arguments[at];
+        if (arg !== undefined && !(ts.isIdentifier(arg) && arg.text === 'undefined')) found.push(node.getText());
+        if (at !== undefined && node.arguments.some(ts.isSpreadElement)) found.push(node.getText());
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(parse(file, source));
+    return found;
+  };
+
+  it('the real till server passes none, and the scan sees its calls', () => {
+    const files = realEntries().map(posix).filter((f) => f.startsWith('apps/till/server/'));
+    expect(files).toContain('apps/till/server/routes.ts');
+    expect(files.flatMap((f) => approvals(f, disk(join(ROOT, f))))).toEqual([]);
+    expect(disk(join(ROOT, 'apps/till/server/routes.ts'))).toContain('checkout.clear(operator, undefined, ');
+  });
+
+  it.each(['c.clear(op, body.approval, id)', 'c.removeLine(id, op, { orderId })', 'c.updateLine(id, change, op, approval)', 'c.clear(...args)'])(
+    'planted: %s is RED', (call) => { expect(approvals('apps/till/server/planted.ts', call)).not.toEqual([]); });
+});

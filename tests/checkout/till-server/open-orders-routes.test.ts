@@ -85,6 +85,14 @@ describe('park, list, resume, new', () => {
     expect((await list()).orders.map((o) => o.orderId)).toEqual([first.orderId]);
   });
 
+  it('leaving an order whose lines were all removed discontinues it with 0 lines (D-1420)', async () => {
+    const o = await add();
+    await post(t.port, `/api/order/lines/${o.lines[0]!.orderLineId}/remove`);
+    expect((await post(t.port, '/api/orders/new')).status).toBe(200);
+    expect([await events(t.till, 'sale.discontinued'), await events(t.till, 'sale.parked')]).toEqual([1, 0]);
+    expect((await list()).count).toBe(0);
+  });
+
   it('refusals: their statuses and codes, and nothing written', async () => {
     const a = await add();
     await post(t.port, '/api/orders/park', { label: '3' });

@@ -62,12 +62,24 @@ export function parseTakeLegRequest(req: TakeLegRequest): TakeLegRequest {
 export const legPaymentType = (tender: TenderRequest): LegPaymentType => (tender.method === 'cash' ? 'CASH' : 'CARD_MANUAL');
 
 /**
+ * Above the rest. A manual card is confirmed after the terminal took the money, so the text answers for it; the charge may
+ * also be a part payment the order already holds, so then staff compare instead of cancelling (D-1422).
+ */
+function exceedsDa(tender: TenderRequest, taken: readonly RecordedPayment[]): string {
+  if (isDeclined(tender)) return DA.exceeds;
+  const undo = undoDa(legPaymentType(tender));
+  const same = sameType(tender, taken);
+  if (same.length === 0) return `${DA.exceeds} Betalingen er ikke registreret. Er pengene taget: ${undo}.`;
+  return `${DA.exceeds} Ordren har allerede registreret ${listDa(same)}. Er denne betaling en af dem, skal du ikke gøre mere. Er den ikke, og er pengene taget: ${undo}.`;
+}
+
+/**
  * The amount the leg covers, and whether it closes the order. A non-closing cash leg must be payable in coins (AC-16); a
  * closing one may be rounded (AC-17), so it may be any amount.
  */
-export function legAmount(req: TakeLegRequest, remainingMinor: MinorUnits): { readonly amountMinor: MinorUnits; readonly closing: boolean } {
+export function legAmount(req: TakeLegRequest, remainingMinor: MinorUnits, taken: readonly RecordedPayment[] = []): { readonly amountMinor: MinorUnits; readonly closing: boolean } {
   const amountMinor = req.amount.kind === 'remaining' ? remainingMinor : req.amount.minor;
-  if (amountMinor > remainingMinor) throw new CheckoutError('LEG_EXCEEDS_DUE', DA.exceeds, `leg ${req.legId} is above the remaining due`);
+  if (amountMinor > remainingMinor) throw new CheckoutError('LEG_EXCEEDS_DUE', exceedsDa(req.tender, taken), `leg ${req.legId} is above the remaining due`);
   const closing = amountMinor === remainingMinor;
   if (!closing && req.tender.method === 'cash' && amountMinor % COIN_MINOR !== 0n) {
     throw new CheckoutError('CASH_LEG_NOT_50', DA.notCoin, `cash leg ${req.legId} is not a multiple of 50 øre`);
@@ -128,15 +140,27 @@ export function orderChangedError(tender: TenderRequest, detail: string): Checko
 /**
  * A payment whose order is not the one on the counter, asked for before any port was called (U-T9). It is put on no order.
  * What staff do with the money depends on the order it was for: sold (judged by the payments on that sale, as
- * `latePaymentDa`), still open (register it there), or gone (undo it). A declined card has no money to answer for.
+ * `latePaymentDa`), still open (register it there, but if it holds a payment of this type, compare first: this may be that
+ * one), or gone (undo it). A declined card has no money to answer for.
  */
-export function otherOrderError(tender: TenderRequest, meant: readonly RecordedPayment[] | 'open' | 'gone', detail: string): CheckoutError {
+export type MeantOrder =
+  | { readonly state: 'sold' | 'open'; readonly payments: readonly RecordedPayment[]; readonly label?: string | null }
+  | { readonly state: 'gone' };
+export function otherOrderError(tender: TenderRequest, meant: MeantOrder, detail: string): CheckoutError {
   const type = legPaymentType(tender);
-  const messageDa = tender.method === 'card-manual' && tender.confirmation === 'declined' ? 'Betalingen hører til en anden ordre end den, der er åben på kassen.'
-    : meant === 'open' ? 'Betalingen er ikke registreret. Åbn den ordre, den hører til, og registrér betalingen dér uden at tage pengene igen.'
-      : meant === 'gone' ? `Betalingen er ikke registreret, og den ordre, den hørte til, er ikke åben længere. ${undoDa(type)}.`
-        : latePaymentDa(tender, meant)!;
+  const messageDa = isDeclined(tender) ? 'Betalingen hører til en anden ordre end den, der er åben på kassen.'
+    : meant.state === 'open' ? openElsewhereDa(sameType(tender, meant.payments), meant.label ?? null)
+      : meant.state === 'gone' ? `Betalingen er ikke registreret, og den ordre, den hørte til, er ikke åben længere. ${undoDa(type)}.`
+        : latePaymentDa(tender, meant.payments)!;
   return new CheckoutError('ORDER_CHANGED', messageDa, detail);
+}
+
+function openElsewhereDa(same: readonly RecordedPayment[], label: string | null): string {
+  const order = label === null ? 'den ordre, den hører til' : `ordre ${label}`;
+  return same.length === 0
+    ? `Betalingen er ikke registreret. Åbn ${order}, og registrér betalingen dér uden at tage pengene igen.`
+    : `Betalingen hører til en anden ordre, som allerede har registreret ${listDa(same)}. Det kan ikke ses, om denne betaling er en af dem. `
+      + `Åbn ${order}, og sammenlign. Registrér kun betalingen, hvis den mangler, og tag ikke pengene igen.`;
 }
 
 /** A leg as the journal holds it. */
@@ -165,6 +189,14 @@ export function legIdReused(req: TakeLegRequest, held: Omit<RecordedLeg, 'orderI
     `leg ${req.legId} is recorded with another amount or payment type`);
 }
 
+/** The same refusal when the payment the id stands for was never recorded: nothing is held, and this one is on no record. */
+export const legIdReusedUnrecorded = (req: TakeLegRequest): CheckoutError => new CheckoutError('LEG_ID_REUSED',
+  `Denne betaling er ikke registreret. Er pengene taget: ${undoDa(legPaymentType(req.tender))}.`, `leg ${req.legId} stands for another payment, which is not recorded`);
+
+/** The retry of a leg the journal holds on an order that is no longer open here: the payment is recorded, and none is taken. */
+export const legRecordedElsewhere = (detail: string): CheckoutError => new CheckoutError('ORDER_LOCKED',
+  'Betalingen er allerede registreret på en anden ordre. Tag ikke pengene igen.', detail);
+
 /**
  * A port approved and `finaliseSale` then refused the sale. Nothing is recorded, so the money must be given back: this is
  * said first, so a refusal after the money was taken is never read as "try again".
@@ -178,6 +210,12 @@ export interface RecordedPayment {
   readonly amountMinor: MinorUnits;
 }
 
+const isDeclined = (t: TenderRequest): boolean => t.method === 'card-manual' && t.confirmation === 'declined';
+/** The recorded payments a tender could be one of. */
+const sameType = (t: TenderRequest, recorded: readonly RecordedPayment[]): readonly RecordedPayment[] =>
+  recorded.filter((p) => (t.method === 'cash' ? isCash(p) : p.paymentType === 'CARD_MANUAL'));
+const listDa = (payments: readonly RecordedPayment[]): string => payments
+  .map((p) => `${p.paymentType === 'CASH_ROUNDING' ? 'afrunding' : p.paymentType === 'CASH' ? 'kontant' : 'kort'} ${formatDanishPrice(p.amountMinor)}`).join(', ');
 const isCash = (p: RecordedPayment): boolean => p.paymentType === 'CASH' || p.paymentType === 'CASH_ROUNDING';
 
 /**
@@ -194,12 +232,12 @@ export function lateLegError(tender: TenderRequest, recorded: readonly RecordedP
 /** The same judgement as Danish text, for item 4's `finalise` too (U-T4c). Null: the card was declined, so no money was taken. */
 export function latePaymentDa(tender: TenderRequest, recorded: readonly RecordedPayment[]): string | null {
   const type = legPaymentType(tender);
-  if (tender.method === 'card-manual' && tender.confirmation === 'declined') return null;
-  const same = recorded.filter((p) => (type === 'CASH' ? isCash(p) : p.paymentType === 'CARD_MANUAL'));
+  if (isDeclined(tender)) return null;
+  const same = sameType(tender, recorded);
   if (same.length === 0) {
     return `Ordren er allerede betalt, og denne betaling er ikke registreret på salget. ${undoDa(type)}.`;
   }
-  const list = same.map((p) => `${p.paymentType === 'CASH_ROUNDING' ? 'afrunding' : type === 'CASH' ? 'kontant' : 'kort'} ${formatDanishPrice(p.amountMinor)}`).join(', ');
+  const list = listDa(same);
   const [more, undo] = type === 'CASH' ? ['der er kommet mere i kassen end det', 'giv det ekstra beløb tilbage']
     : ['der er trukket mere på kortterminalen end det', 'annullér den ekstra betaling'];
   return `Ordren er allerede betalt, men det kan ikke ses, om denne betaling er en af dem, der er registreret på salget (${list}). `

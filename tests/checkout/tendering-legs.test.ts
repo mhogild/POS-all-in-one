@@ -30,6 +30,7 @@ const NO_CARD = { method: 'card-manual', confirmation: 'declined' } as const;
 const CASH = { method: 'cash' } as const;
 const REGISTER = { companyId: ID.company, cashRegisterId: ID.register };
 
+const ABOVE = 'Beløbet er større end det, der mangler at blive betalt.';
 let h: Harness;
 beforeEach(async () => {
   h = await harness();
@@ -204,8 +205,8 @@ describe(`U-T4a · refused before the port: nothing is written and nothing is ch
     const before = await h.snapshot();
     await refusal(s.takeLeg(leg(1010n, CASH), h.op), 'CASH_LEG_NOT_50');
     // 27,25 is left, not 47,25. No "cancel it": the charge may be a part payment the journal already holds.
-    expect((await refusal(s.takeLeg(leg(2726n), h.op), 'LEG_EXCEEDS_DUE')).messageDa).toBe('Beløbet er større end det, der mangler at blive betalt.');
-    expect((await refusal(s.takeLeg(leg(2750n, CASH), h.op), 'LEG_EXCEEDS_DUE')).messageDa).toBe('Beløbet er større end det, der mangler at blive betalt.');
+    expect((await refusal(s.takeLeg(leg(2726n), h.op), 'LEG_EXCEEDS_DUE')).messageDa).toContain(ABOVE);
+    expect((await refusal(s.takeLeg(leg(2750n, CASH), h.op), 'LEG_EXCEEDS_DUE')).messageDa).toContain(ABOVE);
     await refusal(s.takeLeg(leg(1000n, { method: 'cash', givenMinor: 900n }), h.op), 'CASH_GIVEN_TOO_LITTLE');
     expect(ports.calls).toEqual(['cash']);                              // only the cash port judges what was handed over
     expect(await h.snapshot()).toBe(before);
