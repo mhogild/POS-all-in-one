@@ -13,7 +13,7 @@ import type { LegOutcome, TakeLegRequest } from '../../src/checkout/orders';
 import { manualCardPort, type PaymentPort, type ManualCardTender, type TenderContext, type TenderRequest } from '../../src/checkout/payment';
 import type { CheckoutDeps, CheckoutService } from '../../src/checkout/service';
 import { evenShares } from '../../src/checkout/tendering';
-import { uuidv7 } from '../../src/checkout/ids';
+import { uuidv7, uuidv7Floor } from '../../src/checkout/ids';
 import { asEventId, type EventType } from '../../src/contract/types';
 import type { Db, DbDriver } from '../../src/db/port';
 import { createDrawerService } from '../../src/drawer/service';
@@ -286,8 +286,8 @@ function underTheLock(between: (tx: Db) => Promise<unknown>): DbDriver {
 }
 
 describe(`U-T4a · D-744: approved, but not recorded [${LEG}]`, () => {
-  const put = (tx: Db, eventType: EventType, payload: unknown): Promise<unknown> => append(tx, {
-    eventId: asEventId(uuidv7()), ...REGISTER, locationId: ID.location, employeeId: SECOND, eventType,
+  const put = (tx: Db, eventType: EventType, payload: unknown, eventId = uuidv7()): Promise<unknown> => append(tx, {
+    eventId: asEventId(eventId), ...REGISTER, locationId: ID.location, employeeId: SECOND, eventType,
     occurredAt: new Date('2026-06-01T09:30:00.000Z'), payload, schemaVersion: 1, saftEventType: eventType, saftPredefinedBasicId: null,
   });
   const notRecorded = (out: LegOutcome): Extract<LegOutcome, { status: 'approved-not-recorded' }> => {
@@ -345,6 +345,68 @@ describe(`U-T4a · D-744: approved, but not recorded [${LEG}]`, () => {
     expect(out.reasonDa).toBe('Ordren blev ændret imens, så betalingen er ikke registreret. Annullér denne betaling på kortterminalen.');
     expect(await legRows()).toHaveLength(what === 'a clear' ? 0 : 1);
     await expectInStep(s);
+  });
+
+  it('ORDER_CHANGED: also when the other writer\'s clock runs an hour behind, so its event id sorts before the sale\'s', async () => {
+    const at = { orderId: '', saleEventId: '' };
+    const db = underTheLock((tx) => put(tx, OPEN_ORDER_EVENT_TYPE.tenderTaken,
+      { ...at, orderSeq: 2, legId: uuidv7(), paymentType: 'CASH', amountMinor: '3000' }, uuidv7Floor(at.saleEventId, 3_600_000)));
+    const { s, orderId } = await order4725({ db });
+    at.orderId = orderId;
+    at.saleEventId = (await h.db.query<{ id: string }>(`SELECT payload->>'saleEventId' AS id FROM journal_event WHERE event_type = 'sale.started'`))[0]!.id;
+    expect(notRecorded(await s.takeLeg(leg(1000n), h.op))).toMatchObject({ reason: 'ORDER_CHANGED', order: { remainingMinor: 1725n } });
+    expect(await legRows()).toHaveLength(1);
+    await expectInStep(s);
+  });
+
+  describe('another instance wrote before this one asked for money: nothing is charged', () => {
+    async function pair(): Promise<{ s: CheckoutService; rival: CheckoutService; orderId: string; calls: unknown[] }> {
+      const ports = countingPorts();
+      const { s, orderId } = await order4725({ payments: ports.payments });
+      const rival = h.raw();
+      await rival.ready();
+      return { s, rival, orderId, calls: ports.calls };
+    }
+
+    it('sold: the answer is the sale', async () => {
+      const { s, rival, calls } = await pair();
+      await rival.finalise(CASH, h.op);
+      expect(await s.takeLeg(leg(1000n), h.op)).toMatchObject({ status: 'finalised', order: { remainingMinor: 0n }, sale: { replayed: true, totalInclMinor: 4725n } });
+      expect(calls).toHaveLength(0);
+      expect(await legRows()).toEqual([]);
+    });
+
+    it('part paid: refused, the order shows the other payment, and the next leg is measured against what is left', async () => {
+      const { s, rival, calls } = await pair();
+      await rival.takeLeg(leg(3000n), h.op);
+      await refusal(s.takeLeg(leg(3000n), h.op), 'ORDER_CHANGED');
+      expect(calls).toHaveLength(0);
+      await expectInStep(s);
+      await refusal(s.takeLeg(leg(3000n), h.op), 'LEG_EXCEEDS_DUE');
+      expect(await s.takeLeg(leg(1000n), h.op)).toMatchObject({ status: 'taken', order: { remainingMinor: 725n } });
+      expect(calls).toHaveLength(1);
+      await expectInStep(s);
+    });
+
+    it('cleared: refused, and no other order is charged in its place', async () => {
+      const { s, orderId, calls } = await pair();
+      await h.db.transaction((tx) => put(tx, 'sale.discontinued', saleDiscontinuedV1(orderId, 1, 4725n)));
+      await refusal(s.takeLeg(leg(1000n), h.op), 'ORDER_CHANGED');
+      await refusal(s.takeLeg(leg(1000n), h.op), 'EMPTY_ORDER');
+      expect(calls).toHaveLength(0);
+      await expectInStep(s);
+    });
+
+    it('a retry of a leg on an order this instance never loaded answers with that order', async () => {
+      const ports = countingPorts();
+      const s = h.raw({ payments: ports.payments });
+      await s.ready();
+      const { s: rival, orderId } = await order4725();
+      const req = leg(1000n);
+      await rival.takeLeg(req, h.op);
+      expect(await s.takeLeg(req, h.op)).toMatchObject({ status: 'taken', order: { orderId, remainingMinor: 3725n } });
+      expect(ports.calls).toHaveLength(0);
+    });
   });
 
   it('a retry of a leg another instance recorded is answered from the journal, so the rest is right', async () => {

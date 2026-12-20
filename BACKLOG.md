@@ -237,6 +237,7 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - **Before any stored till DB (U-T3b review):** on Postgres a lost connection can leave a commit in flight when the orders are reloaded, so a retry could still write an `orderSeq` twice. A unique constraint on (order, `orderSeq`) closes it.
 - **U-T9:** `finalise`, `clear` and `takeLeg` (U-T4a) must carry the expected `orderId` and refuse a mismatch (PLAN U-T9, D-1420).
 - **Item 10 (U-T4a review):** a port that approves another amount than it was asked for throws after the money is taken. Give it an `approved-not-recorded` answer before a real terminal is plugged in.
+- **U-T4b (U-T4a second review, reproduced):** the whole-order finalise looks for part payments in memory only, so a second instance that has not seen one sells the order for the full amount and the part payment is on no sale. Check the journal (`movedOn`) before the port and again under the counter lock.
 - **U-T9/U-T10b (U-T4a review):** `LegOutcome` carries no change; the till must show `given − amount` for a cash leg.
 - **Re-ring query:** exclude a `sale.discontinued` with 0 lines from the denominator (new `QUERY_VERSION`); it can never match, so it makes both ratios look better than they are.
 - **U-T8c:** decide the HTTP status of `AUTHORITY_REQUIRED`; today it is the unmapped 400 default.

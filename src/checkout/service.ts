@@ -66,7 +66,7 @@ import {
   saleDiscontinuedV1,
   saleStartedV1,
 } from './events';
-import { uuidv7 } from './ids';
+import { uuidv7, uuidv7Floor } from './ids';
 import {
   PAYMENT_TYPE,
   parseTenderRequest,
@@ -173,8 +173,12 @@ const DA = {
   notParked: 'Ordren er allerede åben.',
   tendering: 'Der er taget betaling, varerne kan ikke ændres',            // SPEC §4.7
   tenderTaken: 'Der er taget betaling på ordren, den kan ikke ryddes',    // SPEC §4.7
+  changed: 'Ordren blev ændret et andet sted. Se den igennem, og prøv igen.',
   cashNeedsDrawer: 'Åbn kassen før kontant betaling.',   // SPEC §5.1 err.cashNeedsDrawer
 } as const;
+
+/** How far behind another writer's clock may run and its events still be found by id (`movedOn`). */
+const CLOCK_MARGIN_MS = 24 * 60 * 60 * 1000;
 
 const DKK = 'DKK' as 'DKK' & CurrencyCode;   // the till sells in kroner only (PLAN U-K3b step 5)
 
@@ -488,19 +492,27 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     return row?.order_id;
   }
 
-  /** The checks before the port, again under the counter lock: what no longer holds now that the money is taken (D-744). */
-  async function whyNotRecorded(tx: Db, order: HeldOrder, legId: string, cash: boolean): Promise<NotRecordedReason | undefined> {
-    if (await legOrderId(tx, legId) !== undefined) return 'LEG_ALREADY_TAKEN';
-    const settled = await tx.query('SELECT 1 FROM journal_transaction WHERE id::text = $1', [String(order.saleEventId).toLowerCase()]);
+  /**
+   * What another writer did to the order since this one read it, from the journal: what it owes, and the next orderSeq,
+   * are then no longer what a leg was checked against.
+   */
+  async function movedOn(db: Db, order: HeldOrder): Promise<'SALE_SETTLED' | 'ORDER_CHANGED' | undefined> {
+    const settled = await db.query('SELECT 1 FROM journal_transaction WHERE id::text = $1', [String(order.saleEventId).toLowerCase()]);
     if (settled.length > 0) return 'SALE_SETTLED';
-    // Another writer moved the order on: what it owes, and the next orderSeq, are no longer what this leg was checked
-    // against. Ids are UUID v7 and the sale's is minted before the order's first event, so only newer rows are read.
-    const moved = await tx.query(
+    // Ids are UUID v7 and the sale's is minted before the order's first event, so older rows need not be read.
+    const moved = await db.query(
       `SELECT 1 FROM journal_event
         WHERE event_id > $1::uuid AND company_id = $2 AND cash_register_id = $3 AND payload->>'orderId' = $4
           AND (event_type = $5 OR (payload->>'orderSeq')::int > $6) LIMIT 1`,
-      [String(order.saleEventId), ctx.companyId, ctx.cashRegisterId, order.orderId, PREFINAL_EVENT_TYPE.discontinued, order.seq]);
-    if (moved.length > 0) return 'ORDER_CHANGED';
+      [uuidv7Floor(String(order.saleEventId), CLOCK_MARGIN_MS), ctx.companyId, ctx.cashRegisterId, order.orderId, PREFINAL_EVENT_TYPE.discontinued, order.seq]);
+    return moved.length > 0 ? 'ORDER_CHANGED' : undefined;
+  }
+
+  /** The checks before the port, again under the counter lock: what no longer holds now that the money is taken (D-744). */
+  async function whyNotRecorded(tx: Db, order: HeldOrder, legId: string, cash: boolean): Promise<NotRecordedReason | undefined> {
+    if (await legOrderId(tx, legId) !== undefined) return 'LEG_ALREADY_TAKEN';
+    const moved = await movedOn(tx, order);
+    if (moved !== undefined) return moved;
     if (!cash || deps.requireDrawerSession !== true) return undefined;
     try {
       return await isDrawerSessionOpen(tx, { companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId }) ? undefined : 'DRAWER_CLOSED';
@@ -516,8 +528,8 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     // A retry, first of all: the leg may be on an order that is no longer the active one.
     const takenOn = await legOrderId(deps.db, req.legId);
     if (takenOn !== undefined) {
-      if (book.find(takenOn)?.legs.some((l) => l.legId === req.legId) === false) {
-        rebuilt = false;   // another writer took it: answer from the journal, never from a memory that lacks the payment
+      if (book.find(takenOn)?.legs.some((l) => l.legId === req.legId) !== true) {
+        rebuilt = false;   // another writer took it: answer from the journal, never from a memory that lacks the payment or the order
         await ensureRebuilt();
       }
       const holder = book.find(takenOn);
@@ -526,7 +538,16 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       if (takenOn !== active.orderId) throw new CheckoutError('ORDER_LOCKED', DA.locked, `leg ${req.legId} is on order ${takenOn}, which is closed`);
     }
     const order = book.active();
-    const sold = await answerIfSold(order);
+    let sold = await answerIfSold(order);
+    if (sold === undefined) {
+      const moved = await movedOn(deps.db, order);   // the journal, not only memory, before any money is taken
+      if (moved !== undefined) {
+        rebuilt = false;
+        await ensureRebuilt();
+        if (moved === 'SALE_SETTLED') sold = await answerIfSold(order);
+        if (sold === undefined) throw new CheckoutError('ORDER_CHANGED', DA.changed, `order ${order.orderId}: another writer moved it on`);
+      }
+    }
     if (sold !== undefined) return { status: 'finalised', order: { ...openState(order), sale: sold.order.sale }, sale: sold.order.sale! };
     if (order.parts.length > 0 || order.paidParts.length > 0) assertNoTender(order);   // its lines are split: U-T5
     await assertDrawerForCash(order, req.tender);

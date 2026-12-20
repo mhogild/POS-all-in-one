@@ -51,3 +51,10 @@ export function uuidv7(now: () => number = Date.now): string {
   const time = hex(lastMs, 12);
   return `${time.slice(0, 8)}-${time.slice(8)}-7${hex(counter, 3)}-${randB.slice(0, 4)}-${randB.slice(4)}`;
 }
+
+/** The lowest UUID whose v7 timestamp is `marginMs` before `id`'s: a lower bound for ids minted around or after it. */
+export function uuidv7Floor(id: string, marginMs: number): string {
+  const ms = Number.parseInt(id.slice(0, 8) + id.slice(9, 13), 16);
+  const time = hex(Math.max(0, ms - marginMs), 12);
+  return `${time.slice(0, 8)}-${time.slice(8)}-0000-0000-000000000000`;
+}
