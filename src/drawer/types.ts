@@ -37,7 +37,7 @@ export interface DrawerOpenedV1 {
   readonly floatMinor: MinorText;
   readonly denominations: readonly DenominationCount[] | null;
   readonly openedAfterNr: NrText | null;      // register's highest nr under the lock
-  readonly carriedInCashLegs: readonly CashLegRef[];    // [] under item 4 / V1
+  readonly carriedInCashLegs: readonly CashLegRef[];    // cash legs on orders open at the open (D-731)
   readonly standardFloatMinor: MinorText | null;        // host option; null = not configured (D-658)
   readonly floatDeviationMinor: SignedMinorText | null; // floatMinor - standardFloatMinor, null when not configured
 }
@@ -71,7 +71,7 @@ export interface DrawerClosedV1 {
   readonly closedThroughNr: NrText | null;
   /** length >= 1, NO upper bound in the type or the strict check: > 20 via the stale exit (D-748). Submission order; last = confirmed (D-671). */
   readonly countAttempts: readonly CountAttemptV1[];
-  readonly heldCashLegs: readonly CashLegRef[];       // [] under item 4 / V1
+  readonly heldCashLegs: readonly CashLegRef[];       // cash legs on orders still open at the close (D-731)
   readonly xReportsInSession: readonly string[];      // report.x_generated with drawerSessionId = sessionId, by xNumber (D-719, P-2)
 }
 

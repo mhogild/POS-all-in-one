@@ -113,6 +113,18 @@ describe('U-D12 · entry points and the full close-day flow (fake)', () => {
     await visible('de-x-report');
     expect(text('de-report-nr')).toContain('X-nr. 1');
     expect(text('de-provisional')).toContain('Foreløbig – afventer rådgivers bekræftelse');
+    expect(screen.queryByTestId('de-open-orders')).toBeNull(); // nothing open: no block
+  });
+
+  it('a stored report shows its open orders, their value and what is already paid on them', async () => {
+    const base = createFakeTillApi(TEST_VIEW);
+    const api: TillApi = { ...base, report: async (id) => { const r = await base.report(id); return { ...r, payload: { ...(r.payload as object), openOrders: { count: 2, openValueMinor: '16000', takenLegsMinor: '5000' } } }; } };
+    render(<DayEnd api={api} start="x" onDone={() => undefined} />);
+    await visible('de-open-orders');
+    expect(text('de-open-orders')).toContain('Åbne ordrer (2)');
+    expect(text('de-open-orders')).toContain('160,00 kr');
+    expect(text('de-open-orders')).toContain('Allerede betalt på åbne ordrer');
+    expect(text('de-open-orders')).toContain('50,00 kr');
   });
 });
 
@@ -209,7 +221,7 @@ describe('U-D12 · each SPEC 5.1 err.* renders the server messageDa (AC-Z.49)', 
     await visible('de-count'); // still on the count screen, no loop
   });
 
-  it('err.openOrder: the Z refusal names the open order (D-914)', async () => {
+  it('err.activeOrder: the Z refusal says what to do with the active order (D-914)', async () => {
     const api = createFakeTillApi(TEST_VIEW);
     await openDrawer(api);
     await api.addLine({ productId: 'p-cola', variantId: 'v-cola', optionIds: [], quantity: 1 }); // open order, never finalised
@@ -220,7 +232,7 @@ describe('U-D12 · each SPEC 5.1 err.* renders the server messageDa (AC-Z.49)', 
     await screen.findByTestId('de-variance');
     expect(text('de-diff')).toContain('0,00 kr');
     await tap(screen.getByTestId('de-confirm')); // the close succeeds; the Z is refused
-    await shows('dayend-error', 'Der er en åben ordre. Afslut eller ryd den før dagsafslutning.');
+    await shows('dayend-error', 'Afslut eller ryd den aktive ordre før dagsafslutning.');
   });
 
   it('err.countFirst: a Z answered DRAWER_OPEN renders "Tæl kassen før Z-rapporten."', async () => {

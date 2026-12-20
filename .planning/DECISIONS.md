@@ -9167,3 +9167,17 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Known limits:** BACKLOG `B-line-void`; mainly, a cleared order is not in the removals report.
 **Alternative not taken:** keeping the session rule beside the new one. It would ask for a manager after every change of operator, which teaches staff to share the manager's PIN (D-666).
 **Reversal cost:** cheap while no route uses it. **Confidence:** high on the rule and the transaction, low on the Danish wording (no staff have read it).
+
+## D-1425 · U-T12: a Z runs while orders are parked; only an un-parked order with lines refuses it, and the old rule is removed
+**Date:** 2026-12-20 · **Phase:** build (market-critic P1 item 6, roadmap item 6) · **Would once have been:** a human gate (statutory report). D-648 and D-673 had already chosen this rule.
+**Decided:**
+- `generateZ` refuses `active-order` only for an un-parked order that has lines, and never parks it. Parked orders, with or without money taken, are listed on the Z (`openOrders`) and belong to the period they are sold in.
+- The old refusal of any open order is gone, with its code `open-order` and its text. No route named that code in a contract; the till shows the server's text.
+- The refusal text is "Afslut eller ryd den aktive ordre før dagsafslutning." The SPEC's text said "Parkér", but the till has no park button. The unit that shows the button on the real till (U-T10a with U-T9) adds the word.
+- An order whose lines were all removed no longer refuses the Z. It is still counted on it, with value 0.
+- Cash held at a drawer close is now looked up in every close of the register, as AC-Z.33 says, not only in this and the previous period's. The review reproduced a Z showing 50,00 too much "cash outside sessions" when an order rolled over a period with no drawer session; the old rule could not reach that. This replaces the held-legs part of D-950, which relied on open orders refusing a Z. A damaged old close that lists held cash now refuses the X and the Z; one whose list is missing is not caught here (`verifyZSequence` checks it).
+- The X and Z screens show open orders (count, value, money already taken) when there are any. The age of an order is not in the payload, so the threat model no longer claims it.
+**Already on `main`, so not built again:** the drawer's lists of cash held at a close and carried into an open, the expected-cash rule (D-731), and the drawer check on cash part payments (U-T4a). This unit proves them end to end with the real services for the first time.
+**Not changed:** no route, migration, payload or contract version. The S5-32 question to the advisor (how a Z should show open orders) stands; this is its interim default.
+**Alternative not taken:** keeping `open-order` as an unused code.
+**Reversal cost:** cheap (one check). **Confidence:** high on the rule and the cash arithmetic, low on the Danish wording (no staff have read it).

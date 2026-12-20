@@ -105,6 +105,8 @@ export const COPY = {
   deTenders: 'Betalingsmidler',
   deVat: 'Moms',
   deSellers: 'Sælgere',
+  deOpenOrders: 'Åbne ordrer', // SPEC 5.1 z.openOrders: orders not sold yet, never part of the takings
+  deOpenOrdersTaken: 'Allerede betalt på åbne ordrer',
   deTenderName: (paymentType: string) => (paymentType === 'CASH' ? 'Kontant' : paymentType === 'CARD_MANUAL' ? 'Kort' : paymentType),
   deVatLabel: (rateBasisPoints: string) => `Moms ${Number(rateBasisPoints) / 100}%`,
   deFloatDeviation: (standard: string, difference: string) => `Byttepenge afviger fra standard (${standard}): ${difference}`, // SPEC 5.1 z.floatDeviation
@@ -121,8 +123,7 @@ export const COPY = {
   // SPEC 5.1 err.* — the refusal texts. The HTTP surface renders the SERVER's messageDa verbatim
   // (AC-Z.49); the in-browser fake answers with these, so both surfaces show the same Danish.
   deErr: {
-    openOrder: 'Der er en åben ordre. Afslut eller ryd den før dagsafslutning.',
-    activeOrder: 'Parkér eller afslut den aktive ordre før dagsafslutning.',
+    activeOrder: 'Afslut eller ryd den aktive ordre før dagsafslutning.',
     drawerOpen: 'Kassen er allerede åben.',
     drawerNotOpen: 'Kassen er ikke åben.',
     cashNeedsDrawer: 'Åbn kassen før kontant betaling.',

@@ -227,7 +227,7 @@ describe('refusal codes and Danish strings (P-10; proposed, the product manager 
     expect(DRAWER_ERROR_DA['count-attempts-exhausted']).toBe('Der er talt 20 gange. Bekræft den seneste optælling.');
   });
   it('the report service codes carry Danish strings', () => {
-    expect(Object.keys(DAY_END_REPORT_ERROR_DA).sort()).toEqual(['active-order', 'drawer-open', 'invalid-input', 'open-order']);
+    expect(Object.keys(DAY_END_REPORT_ERROR_DA).sort()).toEqual(['active-order', 'drawer-open', 'invalid-input']);
     expect(new DayEndReportError('drawer-open', 'x').messageDa).toBe('Tæl kassen før Z-rapporten.');
   });
 });

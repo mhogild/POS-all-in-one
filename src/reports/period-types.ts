@@ -47,7 +47,7 @@ export interface ReportPayloadCommonV1 {
   readonly grandTotals: readonly GrandTotalsV1[]; readonly grandTotalCheck: readonly GrandTotalCheckV1[];
   readonly zeroByAbsence: { readonly receiptProformaCount: 0; readonly receiptProformaAmountMinor: '0'; readonly discountCount: 0;
     readonly discountAmountMinor: '0'; readonly receiptDeliveryCount: 0; readonly receiptDeliveryAmountMinor: '0' };
-  readonly openOrders: { readonly count: number; readonly openValueMinor: MinorText; readonly takenLegsMinor: MinorText }; // all 0 under V1
+  readonly openOrders: { readonly count: number; readonly openValueMinor: MinorText; readonly takenLegsMinor: MinorText }; // a Z lists the parked orders it rolls forward (AC-Z.46-V2)
   readonly cashOutsideSessionsMinor: SignedMinorText;
 }
 export interface ZReportV1 extends ReportPayloadCommonV1 { readonly zNumber: number }   // zNumber === periodZNumber

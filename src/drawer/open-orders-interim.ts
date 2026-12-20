@@ -19,7 +19,7 @@
  * all removed stays reported (no line, value 0, not active) until cleared.
  *
  * KNOWN GAP (BACKLOG B-orphan-z): after a restart over the same DB an orphan order stays open for good, beside later
- * ones, and nothing can clear it, so it blocks every later Z on that register. Not reachable while the till DB is in
+ * ones, and nothing can clear it, so if it has lines and was not parked it blocks every later Z on that register. Not reachable while the till DB is in
  * memory; it must be solved before a stored till DB (D-640).
  *
  * ATOMICITY: on a plain `Db` the two queries are not one snapshot. Intended callers read inside U-D7b's locked

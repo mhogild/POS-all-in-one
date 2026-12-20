@@ -1,5 +1,5 @@
 /**
- * Item 7, U-D7b: the X and Z writers (AC-Z.32, 35, 39, 41, 46-V1, 47-GA; AC-Z.21/22; D-706, D-748, D-939…D-945). ONE PGlite per file (the
+ * Item 7, U-D7b: the X and Z writers (AC-Z.32, 35, 39, 41, 46-V2, 47-GA; AC-Z.21/22; D-706, D-748, D-939…D-945). ONE PGlite per file (the
  * checkout harness). Real sales through `sell`, the real drawer service for open/count/close, the real operator sign-in. The last describe tampers
  * with the journal (through the owner handle) and therefore runs LAST. Runs on both legs; the PG race is
  * `it.runIf(ON_PG)` and first ran, and passed, in CI run 50522446137, 2026-12-19.
@@ -38,7 +38,7 @@ let orders: OpenOrdersView | null = null;
 const nextId = (): ReturnType<typeof eventId> => eventId((n++).toString(16));
 const m = (x: bigint): MinorUnits => x as MinorUnits;
 const reader = async (db: Parameters<typeof listOpenOrders>[0], q: Parameters<typeof listOpenOrders>[1]): Promise<OpenOrdersView> => orders ?? listOpenOrders(db, q);
-const oneOrder = (id: string): OpenOrdersView => ({ count: 1, openValueMinor: 0n, takenLegsMinor: 0n, latestStartedOrderId: id, orders: [{ orderId: id, active: false, legs: [] }] });
+const oneOrder = (id: string): OpenOrdersView => ({ count: 1, openValueMinor: 0n, takenLegsMinor: 0n, latestStartedOrderId: id, orders: [{ orderId: id, active: true, legs: [] }] });
 
 let drawer: ReturnType<typeof createDrawerService>;
 let rpt: ReturnType<typeof createReportService>;
@@ -142,15 +142,15 @@ describe('a full day: open, sell, X, Z refused over the open drawer, X, count, c
 });
 
 describe('Z refusals write nothing', () => {
-  it('open orders refuse the Z naming the order, with the drawer closed (AC-Z.46-V1)', async () => {
+  it('an active order refuses the Z naming the order, with the drawer closed (AC-Z.46-V2; real orders: tests/checkout/open-orders-z.test.ts)', async () => {
     orders = oneOrder('order-42');
     const rows = await dayEndRows();
     const e = await refusal(gz());
     expect(e).toBeInstanceOf(DayEndReportError);
-    expect(e).toMatchObject({ code: 'open-order', messageDa: 'Der er en åben ordre. Afslut eller ryd den før dagsafslutning.' });
+    expect(e).toMatchObject({ code: 'active-order', messageDa: 'Afslut eller ryd den aktive ordre før dagsafslutning.' });
     expect((e as Error).message).toContain('order-42');
     expect(await dayEndRows()).toBe(rows);
-    // The X is not refused by an open order (AC-Z.39) and reports it.
+    // The X is not refused by an active order (AC-Z.39) and reports it.
     const x = (await gx()).payload;
     expect(x.openOrders.count).toBe(1);
     orders = null;

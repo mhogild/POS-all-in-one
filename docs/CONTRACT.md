@@ -2128,7 +2128,7 @@ None is in `TRANSACTION_BEARING_EVENT_TYPES` or `SAFT_PREDEFINED_BASIC_ID`. §4 
 | `floatMinor` | minor text | opening float |
 | `denominations` | `{denominationMinor, count}[]` or `null` | optional breakdown; DKK set only |
 | `openedAfterNr` | `nr` text or `null` | the register's highest `nr` under the lock |
-| `carriedInCashLegs` | `{legEventId, saleEventId, amountMinor}[]` | cash legs of orders still open at the open; `[]` under item 4 / V1 |
+| `carriedInCashLegs` | `{legEventId, saleEventId, amountMinor}[]` | cash legs of orders still open at the open (D-731) |
 | `standardFloatMinor` | minor text or `null` | host option as read at the open; `null` = not configured (D-658, D-720) |
 | `floatDeviationMinor` | signed text or `null` | `floatMinor` - `standardFloatMinor`; `null` exactly when the standard is `null` |
 
@@ -2144,7 +2144,7 @@ None is in `TRANSACTION_BEARING_EVENT_TYPES` or `SAFT_PREDEFINED_BASIC_ID`. §4 
 | `reasonCode` | closed list or `null` | `COUNT_ERROR`, `CHANGE_GIVEN`, `TENDER_MISKEYED`, `PETTY_CASH`, `OTHER`, `UNKNOWN`; `null` exactly when the variance is 0 |
 | `closedThroughNr` | `nr` text or `null` | taken at the confirm |
 | `countAttempts` | `CountAttemptV1[]`, **length >= 1, no upper bound** | submission order; the last is the confirmed one; more than 20 is lawful via the `count-stale` exit (D-748, P-1) |
-| `heldCashLegs` | `{legEventId, saleEventId, amountMinor}[]` | cash legs of orders still open at the confirm; `[]` under item 4 / V1 |
+| `heldCashLegs` | `{legEventId, saleEventId, amountMinor}[]` | cash legs of orders still open at the confirm (D-731) |
 | `xReportsInSession` | UUID[] | `report.x_generated` events whose `drawerSessionId` is this session, by `xNumber` (D-719, P-2) |
 
 `CountAttemptV1` = `{ countedMinor, denominations | null, expectedMinor, varianceMinor, throughNr | null, submittedBy }`
