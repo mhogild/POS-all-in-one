@@ -9235,3 +9235,11 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Not changed:** no route, migration, payload or contract version. The S5-32 question to the advisor (how a Z should show open orders) stands; this is its interim default.
 **Alternative not taken:** keeping `open-order` as an unused code.
 **Reversal cost:** cheap (one check). **Confidence:** high on the rule and the cash arithmetic, low on the Danish wording (no staff have read it).
+
+## D-1426 · Driver integrates U-T12 (lane/item6-ut12-v2) manually through the R-5 gate
+**Date:** 2026-12-20 · **Phase:** build (market-critic P1 item 6, roadmap item 6) · **Would once have been:** a human gate
+**Decided:** pos-integrator never picked up `lane/item6-ut12-v2` (its log skips only other branches), so the driver ran the R-5 merge gate itself: `integrate/item6-ut12-96` off `origin/main`, `--no-ff` merge of the unit head `74b94bc` plus the `lane/item6` planning branch, DECISIONS union check clean (no removed content lines, no duplicate `## D-` headings), typecheck green locally, CI green on both legs at the unit head (run 50623591014) and re-run green on the integrate head (run 50644686903), then fast-forwarded `main` to `2f5ae02` and pushed.
+**Because:** the unit was READY by every R-4 gate (independent review done in-lane per the "U-T12 review/re-review" commits, CI success at `74b94bc`, no migration and no contract-version change, so no R-2 renumbering was needed). Waiting on the auto-integrator would idle a green unit indefinitely.
+**Alternative not taken:** leaving the merge to pos-integrator. It had skipped this branch for hours.
+**Reversal cost:** cheap — a fast-forward of `main` in a private repo, revertable by a later commit.
+**Confidence:** high.
