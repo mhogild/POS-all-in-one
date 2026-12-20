@@ -183,4 +183,46 @@ describe(`U-T4b · kill points around the payments [${LEG}]`, () => {
     ]);
     expect(ports.calls).toEqual(['card-manual', 'card-manual']);
   });
+
+  it.each(['takeLeg', 'finalise'] as const)('K4 with an option line (%s): each option is its own journal line, and the retry still shows the sale', async (how) => {
+    const ports = countingPorts();
+    const s = h.raw({ db: lostCommit('journal_transaction'), payments: ports.payments });
+    const o = await s.addLine(h.line('Cappuccino', ['Havre']), h.op);
+    const closing = leg('remaining');
+    const close = (): Promise<unknown> => (how === 'takeLeg' ? s.takeLeg(closing, h.op) : s.finalise(CARD, h.op));
+    await expect(close()).rejects.toThrow(/reported as failed/);
+    const retry = await close();
+    const sale = how === 'takeLeg' ? finalised(retry as LegOutcome).sale : (retry as { order: { sale: unknown } }).order.sale;
+    expect(sale).toMatchObject({ totalInclMinor: o.totals.inclMinor, replayed: true });
+    expect(ports.calls).toEqual(['card-manual']);
+    expect(await sales()).toHaveLength(1);
+    expect(await count(h.db, 'transaction_line')).toBeGreaterThan(o.lines.length);   // the option is a line of its own
+  });
+
+  it('K4 then the same terminal charge confirmed again under a new leg id: staff are told to check, never to cancel the payment that paid', async () => {
+    const ports = countingPorts();
+    const s = h.raw({ db: lostCommit('journal_transaction'), payments: ports.payments });
+    await s.addLine(h.line('Skæv pris'), h.op);
+    await expect(s.takeLeg(leg('remaining'), h.op)).rejects.toThrow(/reported as failed/);
+    const e = await refusal(s.takeLeg(leg('remaining'), h.op), 'ORDER_LOCKED');
+    expect(e.messageDa).toContain('kan ikke ses');
+    expect(e.messageDa).not.toContain('Annullér denne');
+    expect(ports.calls).toEqual(['card-manual']);
+  });
+
+  it('a closing leg id of a sold order is not put on the next customer\'s order', async () => {
+    const ports = countingPorts();
+    const s = h.raw({ payments: ports.payments });
+    await s.addLine(h.line('Skæv pris'), h.op);
+    const x = leg('remaining');
+    finalised(await s.takeLeg(x, h.op));
+    await s.next(h.op);
+    const next = await s.addLine(h.line('Lille pris'), h.op);
+    const e = await refusal(s.takeLeg(x, h.op), 'ORDER_LOCKED');
+    expect(e.messageDa).toContain('er ikke lagt på denne');
+    expect(e.messageDa).not.toContain('Annullér denne');
+    expect(ports.calls).toEqual(['card-manual']);
+    expect(s.current()).toMatchObject({ orderId: next.orderId, status: 'open' });
+    expect(await sales()).toHaveLength(1);
+  });
 });

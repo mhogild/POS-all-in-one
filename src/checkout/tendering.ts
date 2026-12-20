@@ -105,8 +105,13 @@ const WHY_DA: Readonly<Record<NotRecordedReason, string>> = {
 const undoDa = (paymentType: LegPaymentType): string =>
   (paymentType === 'CASH' ? 'Giv kontantbeløbet tilbage' : 'Annullér denne betaling på kortterminalen');
 
-/** D-744: the money was taken and is on no record. Says what staff must do about it. */
-export function notRecordedDa(reason: NotRecordedReason, paymentType: LegPaymentType): string {
+/**
+ * D-744: the money was taken and is on no record. Says what staff must do about it. `undo` is false when nothing was taken
+ * (a cash leg under 50 øre is all rounding), so there is nothing to give back.
+ */
+export function notRecordedDa(reason: NotRecordedReason, paymentType: LegPaymentType, undo = true): string {
+  const retake = reason === 'DRAWER_CLOSED' ? ' Åbn kassen, og tag betalingen igen.' : '';
+  if (!undo) return `${WHY_DA[reason]}${retake}`;
   return `${WHY_DA[reason]} ${undoDa(paymentType)}${reason === 'DRAWER_CLOSED' ? ', åbn kassen, og tag betalingen igen.' : '.'}`;
 }
 
@@ -150,26 +155,32 @@ export function legIdReused(req: TakeLegRequest, held: Omit<RecordedLeg, 'orderI
  * A port approved and `finaliseSale` then refused the sale. Nothing is recorded, so the money must be given back: this is
  * said first, so a refusal after the money was taken is never read as "try again".
  */
-export const refusedAfterApprovalDa = (paymentType: LegPaymentType): string =>
-  `Salget kunne ikke registreres, så betalingen er ikke registreret. ${undoDa(paymentType)}.`;
+export const refusedAfterApprovalDa = (paymentType: LegPaymentType, undo = true): string =>
+  `Salget kunne ikke registreres, så betalingen er ikke registreret.${undo ? ` ${undoDa(paymentType)}.` : ''}`;
 
 /**
- * A payment on an order that is already sold, asked for before any port was called. `ours`: this service closed it with
- * another payment, so this one is on no record. Otherwise it may be a retry of the payment that closed it, which a restart
- * or another instance leaves no trace of: staff are told what to check, never to undo the one that closed the sale.
+ * A payment with another leg id on an order that is already sold, asked for before any port was called. Another id does not
+ * prove a second charge: staff may have confirmed the same terminal charge again after the closing commit was reported as
+ * failed. So staff are told what to check, never to undo.
  */
-export function lateLegError(tender: TenderRequest, ours: boolean): CheckoutError {
+export function lateLegError(tender: TenderRequest): CheckoutError {
   const type = legPaymentType(tender);
   if (tender.method === 'card-manual' && tender.confirmation === 'declined') {
     return new CheckoutError('ORDER_LOCKED', 'Ordren er allerede betalt.', 'a declined card leg on a sold order');
   }
-  const check = type === 'CASH' ? 'kassen' : 'kortterminalens kvitteringer';
-  const messageDa = ours
-    ? `${WHY_DA.SALE_SETTLED} ${undoDa(type)}.`
-    : `Ordren er allerede betalt, men det kan ikke ses, om denne betaling er den, der betalte den. Tjek ${check}: `
-      + `er pengene taget to gange, så ${type === 'CASH' ? 'giv det ene beløb tilbage' : 'annullér den sidste betaling'}.`;
-  return new CheckoutError('ORDER_LOCKED', messageDa, `a ${type} leg on a sold order${ours ? ' that another leg closed' : ''}`);
+  return new CheckoutError('ORDER_LOCKED',
+    `Ordren er allerede betalt, men det kan ikke ses, om denne betaling er den, der betalte den. ${checkDa(type)}`,
+    `a ${type} leg on a sold order`);
 }
+
+const checkDa = (type: LegPaymentType): string =>
+  `Tjek ${type === 'CASH' ? 'kassen' : 'kortterminalens kvitteringer'}: er pengene taget to gange, så ${type === 'CASH' ? 'giv det ene beløb tilbage' : 'annullér den sidste betaling'}.`;
+
+/** The closing leg id of an order that is already sold, offered again on another order: it is not put on this one. */
+export const closedElsewhereError = (tender: TenderRequest): CheckoutError => new CheckoutError('ORDER_LOCKED',
+  tender.method === 'card-manual' && tender.confirmation === 'declined' ? 'Betalingen hører til en anden ordre, som allerede er betalt.'
+    : `Betalingen hører til en anden ordre, som allerede er betalt, og er ikke lagt på denne. ${checkDa(legPaymentType(tender))}`,
+  'a closing leg id was offered for another order');
 
 const NOT_RECORDED_CODE: Readonly<Record<NotRecordedReason, CheckoutErrorCode>> = {
   LEG_ALREADY_TAKEN: 'ORDER_CHANGED', SALE_SETTLED: 'ORDER_LOCKED', ORDER_CHANGED: 'ORDER_CHANGED', DRAWER_CLOSED: 'DRAWER_NOT_OPEN',
@@ -179,5 +190,5 @@ const NOT_RECORDED_CODE: Readonly<Record<NotRecordedReason, CheckoutErrorCode>> 
  * D-744 for a whole-order finalise, whose frozen outcome has no `approved-not-recorded`: the same reason and the same
  * Danish undo text, as an error. The port approved, so the error says the money is on no record.
  */
-export const notRecordedError = (reason: NotRecordedReason, paymentType: LegPaymentType, detail: string): CheckoutError =>
-  new CheckoutError(NOT_RECORDED_CODE[reason], notRecordedDa(reason, paymentType), detail);
+export const notRecordedError = (reason: NotRecordedReason, paymentType: LegPaymentType, detail: string, undo = true): CheckoutError =>
+  new CheckoutError(NOT_RECORDED_CODE[reason], notRecordedDa(reason, paymentType, undo), detail);

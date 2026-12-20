@@ -10,7 +10,7 @@ import { createProduct, setVariantPrice, updateProduct } from '../../src/catalog
 import { OPEN_ORDER_EVENT_TYPE } from '../../src/checkout/events';
 import { legPaymentLinks } from '../../src/checkout/open-orders';
 import type { LegOutcome, TakeLegRequest } from '../../src/checkout/orders';
-import { cashPort, manualCardPort, type ManualCardTender, type PaymentPort, type TenderRequest } from '../../src/checkout/payment';
+import { cashPort, manualCardPort, type CashTender, type ManualCardTender, type PaymentPort, type TenderRequest } from '../../src/checkout/payment';
 import type { CheckoutDeps, CheckoutService } from '../../src/checkout/service';
 import { evenShares } from '../../src/checkout/tendering';
 import { uuidv7 } from '../../src/checkout/ids';
@@ -296,6 +296,26 @@ describe(`U-T4b · D-744: the closing payment approved, but not recorded [${LEG}
     await noSale(nr);
   });
 
+  it('a rounding-only cash close that is refused says nothing about giving cash back: none was taken', async () => {
+    const { s: first, orderId, saleEventId } = await orderOf('Lille pris');
+    await first.takeLeg(leg(1000n), h.op);
+    const at = { orderId, saleEventId };
+    const s = h.raw({ db: underTheLock((tx) => put(tx, OPEN_ORDER_EVENT_TYPE.tenderTaken,
+      { ...at, orderSeq: 3, legId: uuidv7(), paymentType: 'CASH', amountMinor: '50' })) });
+    await s.ready();
+    const out = notRecorded(await s.takeLeg(leg('remaining', CASH), h.op));
+    expect(out).toMatchObject({ reason: 'ORDER_CHANGED', paymentType: 'CASH', amountMinor: 25n });
+    expect(out.reasonDa).toBe('Ordren blev ændret imens, så betalingen er ikke registreret.');
+  });
+
+  it('a rounding-only cash close that finaliseSale refuses says the same', async () => {
+    const bad: PaymentPort<CashTender> = { method: 'cash', tender: (r, c) => cashPort().tender(r, { ...c, dueInclMinor: c.dueInclMinor - 1n }) };
+    const { s: t } = await orderOf('Lille pris', { payments: { cash: bad, 'card-manual': manualCardPort() } });
+    await t.takeLeg(leg(1000n), h.op);
+    expect((await refusal(t.takeLeg(leg('remaining', CASH), h.op), 'FINALISE_REFUSED')).messageDa)
+      .toBe('Salget kunne ikke registreres, så betalingen er ikke registreret.');
+  });
+
   it('the same refusals reach item 4\'s finalise as errors with the same undo text', async () => {
     const at = { orderId: '', saleEventId: '' };
     const { s, orderId, saleEventId } = await orderOf('Skæv pris', { db: underTheLock((tx) => put(tx, OPEN_ORDER_EVENT_TYPE.tenderTaken,
@@ -335,9 +355,11 @@ describe(`U-T4b · a leg on an order that is already sold [${LEG}]`, () => {
     expect(retry.sale).toEqual({ ...sale, replayed: true });
     expect(ports.calls).toHaveLength(2);
 
-    const second = await refusal(s.takeLeg(leg(2725n), h.op), 'ORDER_LOCKED');   // another leg id: a second charge
-    expect(second.messageDa).toBe('Ordren var allerede betalt, så beløbet hører ikke til noget salg. Annullér denne betaling på kortterminalen.');
-    expect((await refusal(s.takeLeg(leg('remaining', CASH), h.op), 'ORDER_LOCKED')).messageDa).toContain('Giv kontantbeløbet tilbage');
+    // Another id does not prove a second charge (a terminal charge confirmed again after a lost answer): check, never undo.
+    const second = await refusal(s.takeLeg(leg(2725n), h.op), 'ORDER_LOCKED');
+    expect(second.messageDa).toBe('Ordren er allerede betalt, men det kan ikke ses, om denne betaling er den, der betalte den. Tjek kortterminalens kvitteringer: er pengene taget to gange, så annullér den sidste betaling.');
+    expect(second.messageDa).not.toContain('Annullér denne');
+    expect((await refusal(s.takeLeg(leg('remaining', CASH), h.op), 'ORDER_LOCKED')).messageDa).toContain('Tjek kassen');
     expect((await refusal(s.takeLeg(leg('remaining', NO_CARD), h.op), 'ORDER_LOCKED')).messageDa).toBe('Ordren er allerede betalt.');
     await refusal(s.takeLeg({ ...closing, tender: CASH }, h.op), 'LEG_ID_REUSED');   // the same id for another type
     expect(ports.calls).toHaveLength(2);

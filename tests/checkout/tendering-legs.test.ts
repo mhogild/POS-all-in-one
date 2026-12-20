@@ -238,12 +238,12 @@ describe(`U-T4a · refused before the port: nothing is written and nothing is ch
     expect(ports.calls).toEqual([]);
   });
 
-  it('an order that is already sold takes no payment, and says this one is on no record (U-T4b tells a retry from a new leg)', async () => {
+  it('an order that is already sold takes no payment, and says what to check (U-T4b)', async () => {
     const ports = countingPorts();
     const { s } = await order4725({ payments: ports.payments });
     await s.finalise(CARD, h.op);
     const e = await refusal(s.takeLeg(leg(1000n), h.op), 'ORDER_LOCKED');
-    expect(e.messageDa).toContain('Annullér denne betaling');
+    expect(e.messageDa).toContain('kan ikke ses');
     expect(ports.calls).toHaveLength(1);
     expect(await legRows()).toEqual([]);
   });

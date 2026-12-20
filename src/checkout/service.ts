@@ -100,7 +100,7 @@ import {
 } from './order-session';
 import { applyChange, orderTotals, snapshotLine, toFinaliseLines } from './pricing';
 import {
-  assertApprovedAsAsked, assertSameLeg, lateLegError, legIdReused, legAmount, legPaymentType, notRecordedDa, notRecordedError, orderChangedError,
+  assertApprovedAsAsked, assertSameLeg, closedElsewhereError, lateLegError, legIdReused, legAmount, legPaymentType, notRecordedDa, notRecordedError, orderChangedError,
   parseTakeLegRequest, refusedAfterApprovalDa, remainingOf, saleTenderTakenPayload, type NotRecordedReason, type RecordedLeg,
 } from './tendering';
 import type { AddLineRequest, LineChange, OrderState, SaleResult } from './types';
@@ -355,7 +355,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
    * (`drawer-state-inconsistent`, D-827) is "no cash", never "closed" and never "open": the same code, with
    * the support text (`err.drawerState`) so the till does not send the operator to an open that also fails.
    * Parsing first keeps a malformed tender `INVALID_TENDER`. Runs in the order's serial step; the read is its own
-   * statement set (a close racing this finalise is not detected; the sale then lands in `cashOutsideSessionsMinor`).
+   * statement set (a close racing the closing finalise is caught under the counter lock, `closeOrder`).
    */
   async function assertDrawerForCash(order: HeldOrder, request: TenderRequest): Promise<void> {
     if (deps.requireDrawerSession !== true || parseTenderRequest(request).method !== 'cash') return;
@@ -429,7 +429,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
   class LateRefusal extends Error {
     constructor(readonly reason: NotRecordedReason) { super(`approved but not recorded: ${reason}`); }
   }
-  type NotRecorded = { readonly status: 'not-recorded'; readonly reason: NotRecordedReason; readonly paymentType: LegPaymentType; readonly amountMinor: MinorUnits };
+  type NotRecorded = { readonly status: 'not-recorded'; readonly reason: NotRecordedReason; readonly paymentType: LegPaymentType; readonly amountMinor: MinorUnits; readonly undo: boolean };
 
   /**
    * The payment that closes the order, for `takeLeg` (a leg id) and item 4's `finalise` (none): the port for what is left,
@@ -446,12 +446,14 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     const result = await tender(order, request, { legId, amountMinor });
     if (result.status === 'declined') return { status: 'declined', reasonDa: result.reasonDa, order: state(order) };
 
+    // A cash leg under 50 øre is all rounding: no cash was taken, so there is nothing to give back if the sale is refused.
+    const undo = !(paymentType === 'CASH' && result.legs.every((l) => l.paymentType === PAYMENT_TYPE.cashRounding.paymentType));
     closedBy.set(order.orderId, { legId, paymentType, amountMinor });
     const notRecorded = async (reason: NotRecordedReason): Promise<NotRecorded> => {
       closedBy.delete(order.orderId);   // another writer's sale: this payment closed nothing
       rebuilt = false;
       await ensureRebuilt().catch(() => undefined);   // a failed read must not hide the answer about the money
-      return { status: 'not-recorded', reason, paymentType, amountMinor };
+      return { status: 'not-recorded', reason, paymentType, amountMinor, undo };
     };
     const lines = toFinaliseLines(order.lines);
     const counter = deps.finalise.allocator;
@@ -484,7 +486,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       if (e instanceof LateRefusal) return notRecorded(e.reason);
       if (e instanceof FinaliseError || e instanceof MoneyError) {
         closedBy.delete(order.orderId);
-        throw new CheckoutError('FINALISE_REFUSED', refusedAfterApprovalDa(paymentType), `order ${order.orderId}: ${e.message}`, { cause: e });
+        throw new CheckoutError('FINALISE_REFUSED', refusedAfterApprovalDa(paymentType, undo), `order ${order.orderId}: ${e.message}`, { cause: e });
       }
       throw e;   // a commit may have succeeded: `onOrders` reads the journal again and the retry is answered with the sale
     }
@@ -523,7 +525,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     await assertDrawerForCash(order, request);   // AC-Z.31: after every idempotent path above, before the port and before any number
     const out = await closeOrder(order, request, null, operator);
     if (out.status !== 'not-recorded') return out;
-    throw notRecordedError(out.reason, out.paymentType, `order ${order.orderId}: the payment was approved and not recorded (${out.reason})`);
+    throw notRecordedError(out.reason, out.paymentType, `order ${order.orderId}: the payment was approved and not recorded (${out.reason})`, out.undo);
   }
 
   /**
@@ -541,10 +543,10 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     const totalInclMinor = minorUnitsFromText(payload.transAmntInMinor, 'payload.transAmntInMinor');
     order.recorded = true;   // the journal holds this order's sale: whatever is thrown below, it is never tendered again (D-431 (4))
     // Its stored payload must be this order, or the cashier would be shown figures that are not the recorded sale.
-    if (totalInclMinor !== order.totals.inclMinor || payload.lines.length !== order.lines.length) {
+    if (totalInclMinor !== order.totals.inclMinor || payload.lines.length !== toFinaliseLines(order.lines).length) {
       throw new CheckoutError('FINALISE_REFUSED', DA.refused,
         `order ${order.orderId}: transaction ${id} is recorded with ${payload.transAmntInMinor} minor units over ${payload.lines.length} lines, `
-        + `but the order holds ${order.totals.inclMinor} over ${order.lines.length}`);
+        + `but the order holds ${order.totals.inclMinor} over ${toFinaliseLines(order.lines).length}`);
     }
     const stored = row.version === null ? undefined : await readRenderedReceipt(deps.db, id, row.version);
     if (stored === undefined) throw new CheckoutError('RECEIPT_MISSING', DA.receiptMissing, `transaction ${id} has no receipt at the issued version`);
@@ -600,8 +602,8 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
 
   /**
    * A leg on an order that is already sold, and not a payment the journal holds (that is answered above). It is a retry of the
-   * closing payment only if this service closed the order with that leg id; another leg id is a new payment, on no record.
-   * With no memory of the close (a restart, another instance) staff are told what to check.
+   * closing payment only if this service closed the order with that leg id. Another id is not proof of a second charge (the
+   * same terminal charge may have been confirmed again), so staff are told what to check, never to undo.
    */
   function assertRetryOfClosing(order: HeldOrder, req: TakeLegRequest): void {
     const by = closedBy.get(order.orderId);
@@ -612,7 +614,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       }
       return;
     }
-    throw lateLegError(req.tender, by !== undefined);
+    throw lateLegError(req.tender);
   }
 
   async function takeLegOnOrder(request: TakeLegRequest, operator: OperatorContext): Promise<LegOutcome> {
@@ -633,6 +635,8 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       if (takenOn !== active.orderId) throw new CheckoutError('ORDER_LOCKED', DA.locked, `leg ${req.legId} is on order ${takenOn}, which is closed`);
     }
     const order = book.active();
+    // A closing leg id this service closed another order with: never put on this one, whoever's order is on the counter.
+    for (const [orderId, by] of closedBy) if (by.legId === req.legId && orderId !== order.orderId) throw closedElsewhereError(req.tender);
     const sold = await soldOrOpen(order, req.tender);
     if (sold !== undefined) {
       if (recorded === undefined) assertRetryOfClosing(order, req);   // a journalled leg is on this sale: its retry is answered by it
@@ -645,9 +649,9 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       const out = await closeOrder(order, req.tender, req.legId, operator);
       if (out.status === 'finalised') return { status: 'finalised', order: openState(order), sale: out.order.sale! };
       if (out.status === 'declined') return { status: 'declined', reasonDa: out.reasonDa, order: openState(order) };
-      const { status: _s, ...why } = out;
+      const { status: _s, undo, ...why } = out;
       void _s;
-      return { status: 'approved-not-recorded', ...why, reasonDa: notRecordedDa(why.reason, why.paymentType), order: openState(book.find(order.orderId) ?? order) };
+      return { status: 'approved-not-recorded', ...why, reasonDa: notRecordedDa(why.reason, why.paymentType, undo), order: openState(book.find(order.orderId) ?? order) };
     }
 
     // Built and asserted before the port: nothing about the event may fail once the money is taken.
