@@ -50,6 +50,9 @@ const PREFINAL_TYPES = [
  * It must stay fast with no table statistics: PGlite, the till's database, never collects them, so the planner
  * expects one row everywhere. `EXCEPT` compares the started and the discontinued orders in one pass whatever
  * the planner expects; as `NOT EXISTS` it read every discontinued order again for each started one.
+ *
+ * A `sale.started` with no order id matches nothing, so it is read as well: the payload check below then stops
+ * the read, instead of a Z silently missing an order.
  */
 const OPEN_ORDER_EVENTS_SQL = `
   WITH unfinished AS MATERIALIZED (
@@ -67,7 +70,8 @@ const OPEN_ORDER_EVENTS_SQL = `
     FROM journal_event e
    WHERE e.company_id = $1 AND e.cash_register_id = $2
      AND e.event_type IN (${PREFINAL_TYPES.map((t) => `'${t}'`).join(', ')})
-     AND e.payload->>'orderId' = ANY(ARRAY(SELECT order_id FROM unfinished))
+     AND (e.payload->>'orderId' = ANY(ARRAY(SELECT order_id FROM unfinished))
+          OR (e.event_type = '${PREFINAL_EVENT_TYPE.started}' AND e.payload->>'orderId' IS NULL))
    ORDER BY e.event_id`;
 
 interface EventRow {

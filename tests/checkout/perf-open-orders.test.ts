@@ -32,13 +32,13 @@ describe.skipIf(!RUN)('U-T7 · S-T3: rebuild at a year\'s size (PERF_S_T3=1, run
 
   beforeAll(async () => {
     db = await migratedDb();
-    // g = day*1000 + i, i in 1..300 — a stable uuid per (order, event-slot)
+    // order g is on day g / 300; a stable uuid per (order, event-slot)
     // sale.started + 2 × sale.line_added v2 for every order
     await db.query(
       `INSERT INTO journal_event (event_id, company_id, location_id, cash_register_id, employee_id, event_type, occurred_at, payload, schema_version, saft_event_type)
        SELECT ('018f7b00-0000-7000-8000-' || lpad(to_hex(g * 10), 12, '0'))::uuid,
               $1, $2, $3, $4, 'sale.started',
-              (date '2026-01-01' + (g / 1000)) + interval '10 hours',
+              (date '2026-01-01' + (g / 300)) + interval '10 hours',
               jsonb_build_object('orderId', '018f7b00-0000-7000-8000-' || lpad(to_hex(g), 12, '0'),
                                  'saleEventId', '018f7b00-0000-7000-8000-' || lpad(to_hex(g), 12, '0')),
               1, 'sale.started'
@@ -50,7 +50,7 @@ describe.skipIf(!RUN)('U-T7 · S-T3: rebuild at a year\'s size (PERF_S_T3=1, run
         `INSERT INTO journal_event (event_id, company_id, location_id, cash_register_id, employee_id, event_type, occurred_at, payload, schema_version, saft_event_type)
          SELECT ('018f7b00-0000-7000-8000-' || lpad(to_hex(g * 10 + ${slot}), 12, '0'))::uuid,
                 $1, $2, $3, $4, 'sale.line_added',
-                (date '2026-01-01' + (g / 1000)) + interval '10 hours' + interval '${slot} minute',
+                (date '2026-01-01' + (g / 300)) + interval '10 hours' + interval '${slot} minute',
                 jsonb_build_object(
                   'orderId', '018f7b00-0000-7000-8000-' || lpad(to_hex(g), 12, '0'),
                   'orderLineId', 'L' || g || '-' || ${slot},
@@ -76,7 +76,7 @@ describe.skipIf(!RUN)('U-T7 · S-T3: rebuild at a year\'s size (PERF_S_T3=1, run
       `INSERT INTO journal_event (event_id, company_id, location_id, cash_register_id, employee_id, event_type, occurred_at, payload, schema_version, saft_event_type)
        SELECT ('018f7b00-0000-7000-8000-' || lpad(to_hex(g * 10 + 3), 12, '0'))::uuid,
               $1, $2, $3, $4, 'sale.discontinued',
-              (date '2026-01-01' + (g / 1000)) + interval '11 hours',
+              (date '2026-01-01' + (g / 300)) + interval '11 hours',
               jsonb_build_object('orderId', '018f7b00-0000-7000-8000-' || lpad(to_hex(g), 12, '0'),
                                  'orderLineCount', 2, 'totalInclMinor', '5000'),
               1, 'sale.discontinued'
@@ -88,7 +88,8 @@ describe.skipIf(!RUN)('U-T7 · S-T3: rebuild at a year\'s size (PERF_S_T3=1, run
       `INSERT INTO journal_event
        SELECT r.* FROM journal_event e, generate_series(0, $2::int - 1 - $3::int) g,
               LATERAL jsonb_populate_record(e, jsonb_build_object(
-                'event_id', '018f7b00-0000-7000-8000-' || lpad(to_hex(g * 10 + 4), 12, '0'))) r
+                'event_id', '018f7b00-0000-7000-8000-' || lpad(to_hex(g * 10 + 4), 12, '0'),
+                'occurred_at', (date '2026-01-01' + (g / 300)) + interval '11 hours')) r
         WHERE e.event_id = $1::uuid AND g % 10 <> 0`,
       [template, TOTAL, OPEN_ORDERS],
     );
@@ -100,6 +101,15 @@ describe.skipIf(!RUN)('U-T7 · S-T3: rebuild at a year\'s size (PERF_S_T3=1, run
                 'event_id', '018f7b00-0000-7000-8000-' || lpad(to_hex(g * 10 + 4), 12, '0'),
                 'nr', (1000 + g)::text, 'trans_id', 'seed-' || g, 'previous_signature', 'seed-' || g)) r
         WHERE t.id = $1::uuid AND g % 10 <> 0`,
+      [template, TOTAL, OPEN_ORDERS],
+    );
+    await db.query(
+      `INSERT INTO transaction_line
+       SELECT r.* FROM transaction_line l, generate_series(0, $2::int - 1 - $3::int) g,
+              LATERAL jsonb_populate_record(l, jsonb_build_object(
+                'id', gen_random_uuid(),
+                'transaction_id', '018f7b00-0000-7000-8000-' || lpad(to_hex(g), 12, '0'))) r
+        WHERE l.transaction_id = $1::uuid AND g % 10 <> 0`,
       [template, TOTAL, OPEN_ORDERS],
     );
   }, 300_000);
@@ -129,6 +139,7 @@ describe.skipIf(!RUN)('U-T7 · S-T3: rebuild at a year\'s size (PERF_S_T3=1, run
     const rows = await reRingSignature(db, { companyId: ID.company, fromDay: '2026-06-01', toDay: '2026-06-01' });
     const ms = performance.now() - t0;
     process.stdout.write(`\n[S-T3] reRingSignature(2026-06-01): ${ms.toFixed(0)} ms, rows=${rows.length}\n`);
+    expect(rows.map((r) => r.discontinued)).toEqual([ORDERS_PER_DAY / 10]);   // an empty day would prove nothing
     expect(ms).toBeLessThan(1_000);
   });
 });
