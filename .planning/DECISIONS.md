@@ -9307,3 +9307,12 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Alternative not taken:** Waiting for the item-6 lane to finish before starting anything. Idling on another lane's work is exactly the failure the dispatch forbids; the budget (2 lanes) allows one more unit.
 **Reversal cost:** Cheap — a test/doc-only unit, no migration, no contract change.
 **Confidence:** high.
+
+## D-1436 · N-p8s4i done: the CI-restore roadmap item is verified done — Postgres 17 leg green on main
+**Date:** 2026-12-20 · **Phase:** owner note N-p8s4i (roadmap item 4 "CI-restore" box) · **Would once have been:** n/a
+**Decided:** Marked the item-4 CI-restore box in ROADMAP.md done. Verified on live CI rather than assumed: GitHub Actions billing has been fixed since 2026-12-19 (D-1291), and the workflow's Postgres 17 service leg now runs on every push — latest green on `main` CI run 50656402503 (`c73b82d`) with steps "Provision roles on Postgres 17", "Migrate on Postgres 17 (as pos_migrator → pos_owner)" and "Test on Postgres 17 (as pos_app)" all `success`, plus PGlite leg success. Every unit merged since (rows 83–97, incl. all item-4-era follow-ups U-T4a…U-T12) went through those green both-leg runs, so "PG17-unproven" no longer applies to them. Nothing was re-run by hand; nothing human-gated was touched.
+**Because:** The note's only human dependency (Actions billing, S-3) was already resolved; what remained was to check reality and record it, which needed no human.
+**Reversal cost:** Cheap — re-open the box if a future run goes red.
+**Confidence:** high.
+
+*N-p8s4i done: item-4 CI-restore box ticked in ROADMAP.md — Postgres 17 leg verified green on main (CI run 50656402503, all PG17 steps success); D-1436.*
