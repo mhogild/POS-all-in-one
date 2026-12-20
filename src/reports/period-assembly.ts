@@ -14,7 +14,8 @@
  * Sessions: the register's `drawer.opened` with `periodZNumber` = the previous Z's number + 1. A closed one must lie inside the window;
  * an unclosed one from an earlier period, or two unclosed, is `period-state-inconsistent`. Strict v1 checks run on every drawer event read:
  * the sessions of this and the previous period and any unpaired open (U-D8c); older history is guarded by SQL key checks (orphan close,
- * duplicate session id) and verified in full by U-D9. Held legs come from those sessions' closes only.
+ * duplicate session id) and verified in full by U-D9. Held legs come from EVERY close of the
+ * register that has any (AC-Z.33, D-747): a parked order can roll over several Zs, also ones with no session (U-T12).
  */
 import type { Db } from '../db/port';
 import { cashOutsideSessionsMinor, legsFinalisedInWindow, type NrWindow } from '../drawer/leg-arithmetic';
@@ -127,6 +128,11 @@ async function sessionsOf(tx: Db, companyId: string, cashRegisterId: string, per
     if (!isDrawerClosedV1(c.payload)) throw bad(`drawer.closed ${c.event_id} fails the v1 check`);
     if (closeBySession.has(c.payload.sessionId)) throw bad(`session ${c.payload.sessionId} has more than one drawer.closed`);
     closeBySession.set(c.payload.sessionId, { eventId: c.event_id, employeeId: c.employee_id, payload: c.payload });
+  }
+  const holding = await tx.query<OpenRow>(
+    `SELECT event_id, employee_id, payload FROM journal_event WHERE ${cw} AND payload->'heldCashLegs' <> '[]'::jsonb`, params);
+  for (const c of holding) {
+    if (!isDrawerClosedV1(c.payload)) throw bad(`drawer.closed ${c.event_id} fails the v1 check`);
     allHeld.push(...c.payload.heldCashLegs);
   }
   const seen = new Set<string>();

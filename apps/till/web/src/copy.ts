@@ -105,6 +105,8 @@ export const COPY = {
   deTenders: 'Betalingsmidler',
   deVat: 'Moms',
   deSellers: 'Sælgere',
+  deOpenOrders: 'Åbne ordrer', // SPEC 5.1 z.openOrders: orders not sold yet, never part of the takings
+  deOpenOrdersTaken: 'Allerede betalt på åbne ordrer',
   deTenderName: (paymentType: string) => (paymentType === 'CASH' ? 'Kontant' : paymentType === 'CARD_MANUAL' ? 'Kort' : paymentType),
   deVatLabel: (rateBasisPoints: string) => `Moms ${Number(rateBasisPoints) / 100}%`,
   deFloatDeviation: (standard: string, difference: string) => `Byttepenge afviger fra standard (${standard}): ${difference}`, // SPEC 5.1 z.floatDeviation

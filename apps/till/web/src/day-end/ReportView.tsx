@@ -17,6 +17,7 @@ interface ReportPayload {
   readonly tenders?: readonly { readonly paymentType: string; readonly net?: { readonly count: number; readonly amountMinor: string } }[];
   readonly vatRates?: readonly { readonly rateBasisPoints: string; readonly net?: { readonly exclMinor: string; readonly vatMinor: string } }[];
   readonly sellers?: readonly { readonly empId: string; readonly count: number; readonly netInclMinor: string }[];
+  readonly openOrders?: { readonly count: number; readonly openValueMinor: string; readonly takenLegsMinor: string };
   readonly drawerSessions?: readonly { readonly sessionSeq?: number; readonly standardFloatMinor?: string | null; readonly floatDeviationMinor?: string | null }[];
 }
 
@@ -79,6 +80,18 @@ export function ReportView({ report, onDone }: { report: StoredReportDto; onDone
                 <dd className="num">{formatKr(s.netInclMinor)}</dd>
               </div>
             ))}
+          </dl>
+        </div>
+      ) : null}
+
+      {p.openOrders && p.openOrders.count > 0 ? (
+        <div data-testid="de-open-orders">
+          <h4>{COPY.deOpenOrders}</h4>
+          <dl className="amount-rows">
+            <div className="amount-row"><dt>{COPY.deOpenOrders} ({p.openOrders.count})</dt><dd className="num">{formatKr(p.openOrders.openValueMinor)}</dd></div>
+            {p.openOrders.takenLegsMinor !== '0' ? (
+              <div className="amount-row"><dt>{COPY.deOpenOrdersTaken}</dt><dd className="num">{formatKr(p.openOrders.takenLegsMinor)}</dd></div>
+            ) : null}
           </dl>
         </div>
       ) : null}

@@ -97,7 +97,7 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
       grandTotals: [{ currency: 'DKK', salesInclMinor: total, returnsInclMinor: '0', netInclMinor: total }],
       grandTotalCheck: [{ currency: 'DKK', ok: true, journal: { salesInclMinor: total, returnsInclMinor: '0', netInclMinor: total }, carried: { salesInclMinor: '0', returnsInclMinor: '0', netInclMinor: '0' } }],
       zeroByAbsence: { receiptProformaCount: 0, receiptProformaAmountMinor: '0', discountCount: 0, discountAmountMinor: '0', receiptDeliveryCount: 0, receiptDeliveryAmountMinor: '0' },
-      openOrders: { count: 0, openValueMinor: '0', takenLegsMinor: '0' },
+      openOrders: !sale && lines.length > 0 ? { count: 1, openValueMinor: total, takenLegsMinor: '0' } : { count: 0, openValueMinor: '0', takenLegsMinor: '0' },
       cashOutsideSessionsMinor: '0',
       ...(kind === 'x' ? { xNumber: n, drawerSessionId: null } : { zNumber: n }),
     };

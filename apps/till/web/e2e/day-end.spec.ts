@@ -236,6 +236,9 @@ test('AC-Z.49 · err.activeOrder: the close succeeds but the Z is refused while 
   await apiPost(page, '/api/drawer/open', { floatMinor: '100000' });
   await tile(page, 'Espresso').click(); // an OPEN order (a line, never finalised)
   await expect(page.getByTestId('basket-line')).toHaveCount(1);
+  await page.getByTestId('dayend-x').click(); // an X is never refused, and shows the order as open
+  await expect(page.getByTestId('de-open-orders')).toContainText('Åbne ordrer (1)');
+  await page.getByTestId('de-report-done').click();
   await page.getByTestId('dayend-close').click();
   await page.getByTestId('de-count-input').fill('1000'); // expected is exactly the float: no cash sales
   await page.getByTestId('de-count-submit').click();

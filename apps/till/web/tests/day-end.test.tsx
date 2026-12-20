@@ -113,6 +113,18 @@ describe('U-D12 · entry points and the full close-day flow (fake)', () => {
     await visible('de-x-report');
     expect(text('de-report-nr')).toContain('X-nr. 1');
     expect(text('de-provisional')).toContain('Foreløbig – afventer rådgivers bekræftelse');
+    expect(screen.queryByTestId('de-open-orders')).toBeNull(); // nothing open: no block
+  });
+
+  it('a stored report shows its open orders, their value and what is already paid on them', async () => {
+    const base = createFakeTillApi(TEST_VIEW);
+    const api: TillApi = { ...base, report: async (id) => { const r = await base.report(id); return { ...r, payload: { ...(r.payload as object), openOrders: { count: 2, openValueMinor: '16000', takenLegsMinor: '5000' } } }; } };
+    render(<DayEnd api={api} start="x" onDone={() => undefined} />);
+    await visible('de-open-orders');
+    expect(text('de-open-orders')).toContain('Åbne ordrer (2)');
+    expect(text('de-open-orders')).toContain('160,00 kr');
+    expect(text('de-open-orders')).toContain('Allerede betalt på åbne ordrer');
+    expect(text('de-open-orders')).toContain('50,00 kr');
   });
 });
 

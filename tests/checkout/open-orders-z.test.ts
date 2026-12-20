@@ -15,7 +15,9 @@ import { createReportService } from '../../src/day-end/report-service';
 import { createDrawerService } from '../../src/drawer/service';
 import type { DrawerClosedV1 } from '../../src/drawer/types';
 import type { ReportService } from '../../src/reports/day-end';
+import { krDayEnd } from '../../src/reports/kr-day-end';
 import type { XReportV1, ZReportV1 } from '../../src/reports/period-types';
+import { verifyZSequence } from '../../src/reports/verify-z';
 import { closeAll, ID, LEG } from '../core/finalise-fixture';
 import { count, harness, type Harness } from './checkout-fixture';
 
@@ -181,6 +183,50 @@ describe(`U-T12 · part-paid orders across drawer sessions and Zs (D-731, D-764)
     const second = await z();
     expect(second.cashOutsideSessionsMinor).toBe('3000');
     expect(cashOf(second)).toBe('8000');
+  });
+
+  it('held over a Z whose period had no session, then sold by card with no drawer open: nothing is cash outside sessions', async () => {
+    const s = h.raw({ requireDrawerSession: true });
+    await open();
+    const orderId = await partPaid(s);
+    await closeWith(FLOAT + 5000n);
+    await z();
+    await z();   // a day nobody opened the drawer
+    await s.resume(orderId, h.op);
+    expect(await s.takeLeg(leg('remaining', CARD), h.op)).toMatchObject({ status: 'finalised' });
+    expect((await z()).cashOutsideSessionsMinor).toBe('0');
+    expect((await krDayEnd(h.db, REGISTER)).kr22a.cashOutsideSessionsMinor).toBe(0n);
+    expect(await verifyZSequence(h.db, REGISTER)).toEqual([]);
+  });
+
+  it('the same with the setting off and the rest in cash: only the new 30,00 is cash outside sessions', async () => {
+    const s = h.raw();
+    await open();
+    const orderId = await partPaid(s);
+    await closeWith(FLOAT + 5000n);
+    await z();
+    await z();
+    await payRest(s, orderId);
+    expect((await z()).cashOutsideSessionsMinor).toBe('3000');
+  });
+
+  it('held over two sessions and two Zs, sold in a third: no variance, the Z check finds nothing, the KR figures are 0', async () => {
+    const s = h.raw({ requireDrawerSession: true });
+    await open();
+    const orderId = await partPaid(s);
+    await closeWith(FLOAT + 5000n);
+    await z();
+    await open();
+    await closeWith(FLOAT);
+    await z();
+    await open();
+    await payRest(s, orderId);
+    await closeWith(FLOAT + 3000n);
+    const third = await z();
+    expect([takings(third), cashOf(third), third.cashOutsideSessionsMinor]).toEqual(['8000', '8000', '0']);
+    expect(third.grandTotalCheck.every((g) => g.ok)).toBe(true);
+    expect(await verifyZSequence(h.db, REGISTER)).toEqual([]);
+    expect((await krDayEnd(h.db, REGISTER)).kr22a).toMatchObject({ cashOutsideSessionsMinor: 0n, cashLegsTakenOutsideSessionsMinor: 0n, unexplainedVarianceMinor: 0n });
   });
 
   it('a part payment by card is listed on the Z and never enters the drawer', async () => {

@@ -205,6 +205,7 @@ is possible in-process (close + reopen) but gets no UI in M1.
 | z.provisional | **Foreløbig – afventer rådgivers bekræftelse** | Z and X header, while `provisional: true` |
 | ~~err.openOrder~~ (retired with V1, D-1425) | **Der er en åben ordre. Afslut eller ryd den før dagsafslutning.** Under item 6 (labels exist): **Åbne ordrer: {labels}. Afslut dem før dagsafslutning.** | Z refused, V1 |
 | err.activeOrder | **Afslut eller ryd den aktive ordre før dagsafslutning.** Once the real till shows "Parkér" (U-T10a with U-T9): **Parkér, afslut eller ryd den aktive ordre før dagsafslutning.** (D-1425; was *"Parkér eller afslut …"*) | Z refused, V2 (D-673) |
+| z.openOrders | **Åbne ordrer ({count})** {value} / **Allerede betalt på åbne ordrer** {taken} | X and Z, when any order is open (D-1425) |
 | err.drawerOpen | **Kassen er allerede åben.** | second open refused |
 | err.drawerNotOpen | **Kassen er ikke åben.** | close without a session |
 | err.cashNeedsDrawer | **Åbn kassen før kontant betaling.** | cash tender without a session |
