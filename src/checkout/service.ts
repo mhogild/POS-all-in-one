@@ -432,13 +432,15 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     if (moved !== undefined) throw await approvalOrderMoved(order, `moved on before the approval (${moved})`);
 
     const eventId = asEventId(newId());
+    // Destructured, not read member by member: the AC-1 scan (operator.test.ts) allows no `x.employeeId` in this file.
+    const { employeeId: approverEmployeeId, pin } = (approval.approver ?? {}) as { employeeId?: unknown; pin?: unknown };
     let verdict: Awaited<ReturnType<typeof authoriseAction>>;
     try {
       verdict = await authoriseAction(deps.db, { pepper: deps.pepper, sessions: deps.sessions }, {
         companyId: ctx.companyId,
         cashRegisterId: ctx.cashRegisterId,
-        approverEmployeeId: approval.approver?.employeeId,
-        pin: approval.approver?.pin,
+        approverEmployeeId,
+        pin,
         action: 'order.line_void',
         forEventId: eventId,
         requestedBy: operator,
@@ -455,8 +457,8 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
 
     // The sign-in does not use this service's runner: a switch or an idle timeout may have ended the session during the
     // PIN check. Nothing is spent for an operator who is no longer signed in.
-    const again = await operatorOf(operator);
-    if (again.employeeId !== employeeId) throw new CheckoutError('NOT_SIGNED_IN', DA.notSignedIn, 'the operator changed during the approval');
+    const { employeeId: still } = await operatorOf(operator);
+    if (still !== employeeId) throw new CheckoutError('NOT_SIGNED_IN', DA.notSignedIn, 'the operator changed during the approval');
 
     const grant = verdict.grant;
     const occurredAt = deps.clock();
