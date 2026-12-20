@@ -18,6 +18,7 @@ import { setVariantPrice } from '../../src/catalogue/products';
 import type { TillProduct } from '../../src/catalogue/types';
 import { ApprovalRefusal, CheckoutError, type CheckoutErrorCode } from '../../src/checkout/errors';
 import { OPEN_ORDER_EVENT_TYPE, PREFINAL_EVENT_TYPE } from '../../src/checkout/events';
+import { uuidv7 } from '../../src/checkout/ids';
 import { DA_AUTHORITY_REQUIRED } from '../../src/checkout/order-session';
 import type { CheckoutService, OrderApproval } from '../../src/checkout/service';
 import { AuthoritySpendError, matchAndSpend, type GrantExpectation } from '../../src/core/authority-spend';
@@ -442,6 +443,47 @@ describe(`U-T8a · atomicity (conditions 7, 8, 10) [${LEG}]`, () => {
     expect(failing.current().lines).toHaveLength(1);
     await failing.removeLine(lineId, b, approval(orderId));      // the retry needs its own approval, and has it
     expect(await approvals()).toHaveLength(1);
+  });
+
+  it('an order event that was not inserted (its id is taken) rolls the approval back', async () => {
+    const { orderId, lineId, b } = await foreignLine();
+    const taken = (await eventsOfType(PREFINAL_EVENT_TYPE.lineAdded))[0]!.event_id;
+    let forced = false;
+    const clashing = service({ newId: () => (forced ? taken : uuidv7()) });
+    await clashing.ready();
+    forced = true;
+    await expect(clashing.removeLine(lineId, b, approval(orderId))).rejects.toThrow(/was not inserted/);
+    forced = false;
+    expect(await approvals()).toHaveLength(0);
+    expect(await eventsOfType(OPEN_ORDER_EVENT_TYPE.lineRemoved)).toHaveLength(0);
+    expect(clashing.current().lines).toHaveLength(1);
+  });
+
+  it('the approval transaction: counter lock, another writer?, the manager row, the approval, the order event, in that order', async () => {
+    const { orderId, lineId, b } = await foreignLine();
+    const perTransaction: string[][] = [];
+    const stepOf = (sql: string, params: readonly unknown[]): string | undefined => {
+      if (/consecutive_number_counter/.test(sql) && /FOR UPDATE/.test(sql)) return 'counter lock';
+      if (/FROM employee\b/.test(sql) && /FOR SHARE/.test(sql)) return 'manager row';
+      if (/INSERT INTO journal_event/.test(sql)) return params.includes('authority.approved') ? 'approval' : 'order event';
+      return /FROM journal_event/.test(sql) ? 'another writer?' : undefined;
+    };
+    const recording = service({ db: {
+      ...h.db,
+      transaction: <T>(fn: (tx: Db) => Promise<T>): Promise<T> => h.db.transaction((tx) => {
+        const seen: string[] = [];
+        perTransaction.push(seen);
+        return fn({ ...tx, query: (sql: string, params?: readonly unknown[]) => {
+          const step = stepOf(sql, params ?? []);
+          if (step !== undefined && step !== seen.at(-1)) seen.push(step);
+          return tx.query(sql, params as unknown[] | undefined);
+        } } as Db);
+      }),
+    } });
+    await recording.ready();
+    await recording.removeLine(lineId, b, approval(orderId));
+    expect(perTransaction.filter((t) => t.includes('approval'))).toEqual(
+      [['counter lock', 'another writer?', 'manager row', 'approval', 'order event']]);
   });
 
   it('a lost commit leaves both events; the retry needs no second approval and no PIN', async () => {

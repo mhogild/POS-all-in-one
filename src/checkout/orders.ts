@@ -6,7 +6,7 @@
  * bodies (`open-orders.ts` signatures, `order-session.ts`, `tendering.ts`) land in U-T2/U-T3b/U-T4a;
  * this file is the one both sides compile against (D-712).
  *
- * SPEC §5 AC-20/AC-28/AC-29 (shapes only); RESEARCH D-641…D-643, D-649, D-675…D-678, D-742/D-745, D-716.
+ * SPEC §5 AC-20/AC-28/AC-29 (shapes only); RESEARCH D-641…D-643, D-649, D-675…D-678, D-716; whose line it is: 6-A = A (D-1128, D-1424).
  */
 import type { ConsecutiveNumber, EventId, MinorUnits } from '../contract/types';
 import type { TenderRequest } from './payment';

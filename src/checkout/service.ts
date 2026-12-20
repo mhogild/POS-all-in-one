@@ -61,7 +61,7 @@ import { isDrawerSessionOpen } from '../drawer/service';
 import type { SerialRunner } from '../drawer/types';
 import { append } from '../journal/repository';
 import { attributionFrom, OperatorSessionError, type OperatorContext, type OperatorSessionRegistry } from '../staff/session';
-import { authoriseAction, PinInputError, StaffAuthError, type PepperPort } from '../staff';
+import { authoriseAction, PinInputError, type PepperPort } from '../staff';
 import { lockCompanyCounter } from '../numbering/counter-allocator';
 import { receiptText } from '../receipt/render';
 import { readRenderedReceipt } from '../receipt/store';
@@ -206,6 +206,7 @@ const DA = {
   tenderTaken: 'Der er taget betaling på ordren, den kan ikke ryddes',    // SPEC §4.7
   cashNeedsDrawer: 'Åbn kassen før kontant betaling.',   // SPEC §5.1 err.cashNeedsDrawer
   approvalOrderChanged: 'Ordren er blevet ændret et andet sted. Se ordren igennem, og prøv igen.',
+  approvalOtherOrder: 'Godkendelsen gælder en anden ordre end den på skærmen. Se ordren igennem, og prøv igen.',
   pinRejected: 'Forkert PIN. Prøv igen.',
   notManager: 'Den valgte er ikke leder. Vælg en leder.',
   employeeLocked: 'Lederens PIN er låst. Vent lidt, eller vælg en anden leder.',
@@ -213,9 +214,11 @@ const DA = {
   invalidApproval: 'Godkendelsen mangler leder eller PIN. Vælg en leder, og indtast PIN.',
 } as const;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const DA_NOT_VALID: Readonly<Record<ApprovalNotValidReason, string>> = {
   expired: 'Godkendelsen er udløbet. Bed lederen godkende igen.',
-  'future-dated': 'Godkendelsen er udløbet. Bed lederen godkende igen.',
+  'future-dated': 'Kassens ur passer ikke, så godkendelsen kan ikke bruges. Kontakt ejeren.',
   revoked: 'Lederen kan ikke længere godkende. Vælg en anden leder.',
   spent: 'Godkendelsen er allerede brugt. Bed lederen godkende igen.',
 };
@@ -386,10 +389,10 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
    * Another writer moved the order on (a leg, a park, a discontinue, a sale): nothing was spent. The orders are read
    * again, because `onOrders` does not do that for a `CheckoutError`. A failed read is retried by the next call.
    */
-  async function approvalOrderMoved(order: HeldOrder, why: string): Promise<CheckoutError> {
+  async function approvalOrderMoved(order: HeldOrder, why: string, messageDa: string = DA.approvalOrderChanged): Promise<CheckoutError> {
     rebuilt = false;
     await ensureRebuilt().catch(() => undefined);
-    return new CheckoutError('ORDER_CHANGED', DA.approvalOrderChanged, `order ${order.orderId}: ${why}`);
+    return new CheckoutError('ORDER_CHANGED', messageDa, `order ${order.orderId}: ${why}`);
   }
 
   /** An approval names the order it is for. One for another order than the active one is refused before anything else. */
@@ -400,7 +403,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     }
     if (approval.orderId.toLowerCase() !== order.orderId.toLowerCase()) {
       // the till is showing another order than the one on the counter: read the journal again
-      throw await approvalOrderMoved(order, `the approval is for order ${approval.orderId}, which is not the active order`);
+      throw await approvalOrderMoved(order, `the approval is for order ${approval.orderId}, which is not the active order`, DA.approvalOtherOrder);
     }
   }
 
@@ -434,6 +437,10 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     const eventId = asEventId(newId());
     // Destructured, not read member by member: the AC-1 scan (operator.test.ts) allows no `x.employeeId` in this file.
     const { employeeId: approverEmployeeId, pin } = (approval.approver ?? {}) as { employeeId?: unknown; pin?: unknown };
+    // Only the manager's own input is INVALID_APPROVAL; any other invalid input below is a wiring fault and stays raw.
+    if (typeof approverEmployeeId !== 'string' || !UUID.test(approverEmployeeId) || typeof pin !== 'string') {
+      throw new ApprovalRefusal('INVALID_APPROVAL', DA.invalidApproval, 'the approver or the PIN was not valid input');
+    }
     let verdict: Awaited<ReturnType<typeof authoriseAction>>;
     try {
       verdict = await authoriseAction(deps.db, { pepper: deps.pepper, sessions: deps.sessions }, {
@@ -445,10 +452,10 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
         forEventId: eventId,
         requestedBy: operator,
         bind,
-      } as Parameters<typeof authoriseAction>[2]);
+      });
     } catch (e) {
       if (e instanceof OperatorSessionError) throw new CheckoutError('NOT_SIGNED_IN', DA.notSignedIn, `operator context refused: ${e.code}`);
-      if (e instanceof PinInputError || (e instanceof StaffAuthError && e.code === 'invalid-input')) {
+      if (e instanceof PinInputError) {
         throw new ApprovalRefusal('INVALID_APPROVAL', DA.invalidApproval, 'the approver or the PIN was not valid input');
       }
       throw e;

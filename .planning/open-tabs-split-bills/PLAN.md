@@ -163,6 +163,7 @@ export interface OpenLine extends OrderLine {                   // OrderLine = i
   readonly addedSeq: number;                                    // orderSeq of its sale.line_added
   readonly declaredQuantity: number;                            // Σ over declared, unsettled parts [C]; 0 without parts
 }
+// SUPERSEDED by D-1424 (U-T8a): no watermark; own = added by this operator and after the last park.
 // "Your own line" (D-742, watermark rule completed by D-745). The service keeps, per order and in memory only, `sessionSeqWatermark`:
 //   - an order STARTED in the current operator session gets watermark 0, so its lines from orderSeq 1 count as in-session;
 //   - on a sign-in or a switch on this register, EVERY order held in memory sets its watermark to its current `seq`;
@@ -367,6 +368,7 @@ seed S-T1's fixture through `append`, run `listOpenOrders`, print the JSON, and 
 S-T1 PASS. **READY after those.**
 
 ### U-T3a · journalled line edits and the v2 writer on the active order. Size ≈ 300.
+> **Superseded 2026-12-20 (D-1424, U-T8a):** the session watermark is gone. A line is foreign if another employee added it or it was rung before the order's last park (6-A = A).
 **spec-ref:** AC-2, AC-30 (scan half), AC-8 (item 4 still green). **Files:** `src/checkout/order-session.ts` (new: `orderSeq`
 allocation, `line_changed`/`line_removed` writers, v2 `line_added`), `src/checkout/service.ts` (delegates; `updateLine`/`removeLine`
 now journal, D-406 reversed for open orders), `src/checkout/pricing.ts` (only if a snapshot helper must emit v2),
