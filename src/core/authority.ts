@@ -27,8 +27,9 @@ export const AUTHORITY_ACTIONS = Object.freeze([
   /**
    * 6-A = A (D-1128, 2026-12-01): a manager grant on any value-lowering change to a FOREIGN line
    * (foreign = another adder, or rung before the order's last park), and on "Ryd ordre" when the order
-   * holds one. Reserved until item 6's foundation (U-T0…U-T3b) lands and U-T8a's order-session policy
-   * consumes it — bind `{ orderId, orderLineId }`, or `{ orderId }` for a clear (D-591 sequencing, D-1183).
+   * holds one. Spent by the order session (`src/checkout/service.ts`, U-T8a) through `authority-spend.ts`, in
+   * one transaction with the change; bind `{ orderId, orderLineId }`, or `{ orderId }` for a clear. No route
+   * hands the service an approval until U-T8c.
    */
   'order.line_void',
   /**

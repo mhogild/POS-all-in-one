@@ -28,8 +28,11 @@
  *   `sale.started` (orderSeq 0), every add writes `sale.line_added` as a **v2** event carrying its
  *   `orderSeq`, and `updateLine`/`removeLine` journal `sale.line_changed`/`sale.line_removed` (one event
  *   per transaction, memory after commit, `employee_id` never NULL). `clear` on a started order holding
- *   lines fires the policy seam first (fail-closed default unless every held line is the operator's own
- *   in-session line) and then writes `sale.discontinued`.
+ *   lines first asks whether any held line is a colleague's (`needsApproval`; 6-A = A: another adder, or rung
+ *   before the order's latest park). A change that lowers such a line's value, a removal of it and a clear holding it
+ *   need the approving manager's `OrderApproval` (U-T8a): the PIN is checked first, then one transaction writes the
+ *   manager's `authority.approved` and the order's own event. Without one they are `AUTHORITY_REQUIRED` and nothing is
+ *   written. There is no session watermark: your own un-parked lines stay yours across a colleague's sign-in and a restart.
  * - **Caps (D-422).** Every add or change is checked against BOTH caps (`ORDER_LINES_MAX`,
  *   `JOURNAL_LINES_MAX`) on the CANDIDATE order before anything is written or committed.
  * - **Serialised.** Every call runs through one promise chain per service, so a double tap cannot

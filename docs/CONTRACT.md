@@ -737,11 +737,18 @@ on any value-lowering change to a foreign line — foreign = another adder, or r
 park — and on a clear of an order holding one; bind `{ orderId, orderLineId }`, or `{ orderId }` for a clear)
 and **`order.close_unpaid`** (6-B = A: the stuck-order exit, a manager-gated close with the rest recorded
 unpaid, no money out, fallback C, never a reversal of taken legs; bind `{ orderId }`). `acceptBind`
-(`src/staff/authority.ts`) validates exactly those key sets, all values UUIDs, before any PIN attempt. Both
-actions are RESERVED: no write consumes them until item 6's foundation units (U-T0…U-T3b) and the U-T8a
-order-session policy / U-T8b exit land (D-591); an `order.*` grant cannot spend a correction
-(`authority-mismatch`). No route, IPC, UI or CLI exposes them yet — U-T8c's change-with-manager-PIN route
-waits for its own DoR (U-A7c + U-T9 + U-T8a on `main`).
+(`src/staff/authority.ts`) validates exactly those key sets, all values UUIDs, before any PIN attempt. `order.line_void` is
+**consumed** since U-T8a's service side: `updateLine`, `removeLine` and `clear` on `CheckoutService` take an optional
+`OrderApproval { orderId, approver: { employeeId, pin } }`, check the manager's PIN (`authoriseAction`) after every other
+refusal, and write the manager's `authority.approved` and the order's own event in one transaction
+(`src/core/authority-spend.ts` matches and spends the grant; `finalise.ts` uses the same code). Foreign = another adder,
+or rung before the order's latest park (by `orderSeq`); there is no session watermark, so one's own un-parked lines stay
+one's own across a colleague's sign-in and a restart. A change that alters nothing returns the current state and writes no
+event. `CheckoutErrorCode` gains `PIN_REJECTED`, `NOT_A_MANAGER`, `EMPLOYEE_LOCKED`, `REGISTER_THROTTLED`,
+`INVALID_APPROVAL` and `APPROVAL_NOT_VALID`, and `CheckoutDeps.pepper` is required. `order.close_unpaid` stays RESERVED until
+U-T8b's service path lands (D-591); an `order.*` grant cannot spend a correction (`authority-mismatch`). No route, IPC, UI or
+CLI hands the service an approval yet — U-T8c's change-with-manager-PIN route waits for its own DoR (U-A7c + U-T9 + U-T8a
+on `main`).
 
 **Authoritative plan:** `.planning/event-core-sale-contract/PLAN.md` §4.
 **In code:** `src/contract/types.ts` (`CONTRACT_VERSION` must equal the version above) ·

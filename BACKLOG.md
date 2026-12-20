@@ -273,3 +273,6 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - **No test proves the form takes `lockProductForSave`.** Deleting that line in `setPricesWrite` leaves the page tests green; only the service-level test covers the lock.
 - **`setPricesWrite` reads the product before it locks it.** If an axis is added in between, prices and SKUs land on variants that were just archived, and the page still says saved. Prices did this before too. Fix: read again after the lock.
 - The SKU is not searchable anywhere yet. Item 12 (scanner) is its first reader.
+
+## B-spend-dup (U-T8a, 2026-12-20; owner: staff lane, low)
+`src/staff/manage.ts` still holds its own grant spend, with different locking. `src/core/authority-spend.ts` is now the one copy for `finalise.ts` and the order session (SECURITY-REVIEW-U-T8A condition 12), so `manage.ts` is a second copy that can drift. `src/staff` may import only `src/core/authority.ts` (`tests/staff/import-boundary.test.ts`), so merging them needs that rule and the `manage.ts` locking looked at together. Left alone on purpose.
