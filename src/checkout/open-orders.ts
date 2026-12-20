@@ -42,6 +42,34 @@ const PREFINAL_TYPES = [
   ...Object.values(OPEN_ORDER_EVENT_TYPE),
 ] as const;
 
+/**
+ * The events of the register's unfinished orders only (U-T7b): a till has a handful of open orders among a
+ * year's hundred thousand, so the database picks them before any row is read into memory. One statement, so
+ * the picked orders and their events come from one snapshot.
+ *
+ * It must stay fast with no table statistics: PGlite, the till's database, never collects them, so the planner
+ * expects one row everywhere. `EXCEPT` compares the started and the discontinued orders in one pass whatever
+ * the planner expects; as `NOT EXISTS` it read every discontinued order again for each started one.
+ */
+const OPEN_ORDER_EVENTS_SQL = `
+  WITH unfinished AS MATERIALIZED (
+    SELECT s.payload->>'orderId' AS order_id
+      FROM journal_event s
+     WHERE s.company_id = $1 AND s.cash_register_id = $2 AND s.event_type = '${PREFINAL_EVENT_TYPE.started}'
+       AND NOT EXISTS (SELECT 1 FROM journal_transaction t
+                        WHERE t.company_id = $1 AND t.id = (s.payload->>'saleEventId')::uuid)
+    EXCEPT
+    SELECT d.payload->>'orderId'
+      FROM journal_event d
+     WHERE d.company_id = $1 AND d.cash_register_id = $2 AND d.event_type = '${PREFINAL_EVENT_TYPE.discontinued}'
+  )
+  SELECT e.event_id::text AS event_id, e.employee_id, e.event_type, e.occurred_at, e.payload::jsonb AS payload
+    FROM journal_event e
+   WHERE e.company_id = $1 AND e.cash_register_id = $2
+     AND e.event_type IN (${PREFINAL_TYPES.map((t) => `'${t}'`).join(', ')})
+     AND e.payload->>'orderId' = ANY(ARRAY(SELECT order_id FROM unfinished))
+   ORDER BY e.event_id`;
+
 interface EventRow {
   readonly event_id: string;
   readonly employee_id: string | null;
@@ -85,16 +113,15 @@ const lineAmntInOf = (line: OpenLine, payloads: ReadonlyMap<string, Record<strin
 };
 
 export async function rebuildOpenOrders(db: Db, q: RegisterQuery): Promise<readonly OpenOrder[]> {
-  const rows = await db.query<EventRow>(
-    `SELECT event_id::text AS event_id, employee_id, event_type, occurred_at, payload::jsonb AS payload
-       FROM journal_event
-      WHERE company_id = $1 AND cash_register_id = $2 AND event_type = ANY($3::text[])
-      ORDER BY event_id`,
-    [q.companyId, q.cashRegisterId, [...PREFINAL_TYPES]],
-  );
-  const transactions = await db.query<{ id: string; nr: string }>(
-    'SELECT id::text AS id, nr FROM journal_transaction WHERE company_id = $1',
-    [q.companyId],
+  const rows = await db.query<EventRow>(OPEN_ORDER_EVENTS_SQL, [q.companyId, q.cashRegisterId]);
+  // Read after the events, so a sale that settled in between counts as settled. Only the sales these orders
+  // name: the order's own (`sale.started`) and its parts' (`sale.part_declared`).
+  const saleIds = [...new Set(rows
+    .filter((r) => r.event_type === PREFINAL_EVENT_TYPE.started || r.event_type === OPEN_ORDER_EVENT_TYPE.partDeclared)
+    .map((r) => String(r.payload['saleEventId'])))];
+  const transactions = saleIds.length === 0 ? [] : await db.query<{ id: string; nr: string }>(
+    'SELECT id::text AS id, nr FROM journal_transaction WHERE company_id = $1 AND id = ANY($2::uuid[])',
+    [q.companyId, saleIds],
   );
   const settled = new Map(transactions.map((t) => [t.id.toLowerCase(), t]));
 
@@ -307,11 +334,12 @@ export async function loadOpenOrders(
   db: Db, q: RegisterQuery,
 ): Promise<{ readonly orders: readonly OpenOrder[]; readonly read: OpenOrdersRead }> {
   const orders = await rebuildOpenOrders(db, q);   // newest started first, by the sale.started event_id (D-788)
-  const parkedRows = await db.query<{ order_id: string; employee_id: string | null }>(
+  const parkedRows = orders.length === 0 ? [] : await db.query<{ order_id: string; employee_id: string | null }>(
     `SELECT payload->>'orderId' AS order_id, employee_id FROM journal_event
-      WHERE company_id = $1 AND cash_register_id = $2 AND event_type = $3
+      WHERE company_id = $1 AND cash_register_id = $2 AND event_type = '${OPEN_ORDER_EVENT_TYPE.parked}'
+        AND payload->>'orderId' = ANY($3::text[])
       ORDER BY event_id DESC`,
-    [q.companyId, q.cashRegisterId, OPEN_ORDER_EVENT_TYPE.parked],
+    [q.companyId, q.cashRegisterId, orders.map((o) => o.orderId)],
   );
   const lastParkedBy = new Map<string, string | null>();
   for (const r of parkedRows) if (!lastParkedBy.has(r.order_id)) lastParkedBy.set(r.order_id, r.employee_id);
