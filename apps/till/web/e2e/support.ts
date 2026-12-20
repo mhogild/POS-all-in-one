@@ -62,8 +62,8 @@ export async function apiPost<T>(page: Page, path: string, body: unknown = {}): 
  * OPEN (float 1 000,00) unless `openDrawer: false` — every cash sale in the suite needs an open session. An already
  * open session is counted and closed first, so each reset starts from a clean drawer state.
  *
- * `sellForeignOrder`: the manager may not clear an order holding another operator's line (U-T3a, D-647/D-742; BACKLOG
- * B-orphan-z). A spec that leaves such orders behind opts in to selling them instead. Without it a refused clear throws,
+ * `sellForeignOrder`: the manager may not clear an order holding another operator's line, or one rung before its last park, without a
+ * manager's approval (6-A = A, U-T8a; the till has no way to give one until U-T8c; BACKLOG B-orphan-z). A spec that leaves such orders behind opts in to selling them instead. Without it a refused clear throws,
  * so the reset still notices when clearing an own order breaks.
  */
 export async function resetRegister(page: Page, who: Who = 'manager', opts: { openDrawer?: boolean; sellForeignOrder?: boolean } = {}): Promise<void> {

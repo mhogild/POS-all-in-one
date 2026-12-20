@@ -9,7 +9,7 @@
  *  3. A value-LOWERING edit on the operator's OWN in-session line passes with no grant (AC-8 mistap).
  *  4. A colleague's (post-switch) value-lowering edit or removal is refused `AUTHORITY_REQUIRED`
  *     (DA message) and writes NOTHING (snapshot witness) and changes NO memory.
- *  5. After a switch the watermark makes even the starter's own earlier lines foreign.
+ *  5. After a switch the starter's own un-parked lines stay theirs (no session watermark, 6-A = A).
  *  6. `removeLine` on an own line journals `sale.line_removed`.
  *  7. `clear` holding only own lines journals `sale.discontinued`; holding a foreign line it is
  *     refused and writes nothing.
@@ -141,19 +141,20 @@ describe(`U-T3a · the line-edits writer and the seam [${LEG}]`, () => {
     expect(s.current().lines[0]!.variantId).toBe(variantIdOf('Americano', 1));
   });
 
-  it('after a switch the watermark makes even the starter\'s earlier lines foreign', async () => {
+  it('after a colleague signs in and the starter returns, the starter\'s own un-parked lines are theirs again (6-A = A; was foreign under the D-745 watermark)', async () => {
     await h.kit.addEmployee({ companyId: ID.company, ...SECOND });
     const s = h.raw();
-    const a = await s.addLine(h.line('Espresso', [], 2), h.op);   // A starts; watermark 0; line seq 1
+    const a = await s.addLine(h.line('Espresso', [], 2), h.op);   // A starts; line seq 1
     const lineId = a.lines[0]!.orderLineId;
     const b = await signInSecond();
-    await s.addLine(h.line('Te'), b);                              // the switch: watermark := 1
+    await s.addLine(h.line('Te'), b);                              // the switch
     const a2 = await signInFirst();                                // A signs back in on the register
-    const before = await h.snapshot();   // after all sign-ins: staff events already in
-    await refusal(s.updateLine(lineId, { quantity: 1 }, a2), 'AUTHORITY_REQUIRED');   // addedSeq 1 !> watermark 1
-    await refusal(s.removeLine(lineId, a2), 'AUTHORITY_REQUIRED');
-    expect(await h.snapshot()).toBe(before);
-    expect(s.current().lines[0]!.quantity).toBe(2);
+    const lowered = await s.updateLine(lineId, { quantity: 1 }, a2);   // lowers; own, no approval
+    expect(lowered.lines[0]!.quantity).toBe(1);
+    const removed = await s.removeLine(lineId, a2);
+    expect(removed.lines.map((l) => l.orderLineId)).not.toContain(lineId);
+    const bLine = removed.lines[0]!.orderLineId;                   // B's line is foreign to A
+    await refusal(s.removeLine(bLine, a2), 'AUTHORITY_REQUIRED');
   });
 
   it('removeLine on an own line journals sale.line_removed with orderSeq and operator', async () => {
@@ -182,7 +183,7 @@ describe(`U-T3a · the line-edits writer and the seam [${LEG}]`, () => {
     expect(s.current().startedAt).toBe(null);
 
     const b0 = await s.addLine(h.line('Te'), h.op);                // a fresh order holding one own line
-    const b = await signInSecond();                                // the switch makes it foreign
+    const b = await signInSecond();                                // B did not add it: foreign to B
     const snap = await h.snapshot();
     await refusal(s.clear(b), 'AUTHORITY_REQUIRED');
     expect(await h.snapshot()).toBe(snap);                         // nothing written

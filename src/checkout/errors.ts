@@ -20,11 +20,36 @@ export type CheckoutErrorCode =
   | 'ORDER_NOT_PARKED' | 'PART_LOCKED' | 'ORDER_TENDERING' | 'TENDER_TAKEN'
   | 'ORDER_CHANGED'   // D-1421: another writer moved the order on; no port was called, but a manual card may already be charged
   | 'LEG_ID_REUSED'   // D-1421: the leg id is recorded with another amount or payment type
-  | 'CASH_LEG_NOT_50' | 'LEG_EXCEEDS_DUE' | 'INVALID_PARTITION' | 'AUTHORITY_REQUIRED';
+  | 'CASH_LEG_NOT_50' | 'LEG_EXCEEDS_DUE' | 'INVALID_PARTITION' | 'AUTHORITY_REQUIRED'
+  // item 6 U-T8a (SECURITY-REVIEW-U-T8A condition 13): the manager's approval of a change to a colleague's line.
+  | 'PIN_REJECTED' | 'NOT_A_MANAGER' | 'EMPLOYEE_LOCKED' | 'REGISTER_THROTTLED' | 'INVALID_APPROVAL' | 'APPROVAL_NOT_VALID';
 
 export class CheckoutError extends Error {
   constructor(readonly code: CheckoutErrorCode, readonly messageDa: string, detail: string, options?: { cause?: unknown }) {
     super(`${code}: ${detail}`, options);
     this.name = 'CheckoutError';
+  }
+}
+
+/** Why a grant could not be spent (`APPROVAL_NOT_VALID`). */
+export type ApprovalNotValidReason = 'expired' | 'future-dated' | 'revoked' | 'spent';
+
+/**
+ * A refusal of the manager's approval (U-T8a). The extras are typed and carry no PIN, no grant and no `cause`:
+ * nothing about the PIN attempt can leave through an error. The route (U-T8c) maps `code` to a status.
+ */
+export class ApprovalRefusal extends CheckoutError {
+  constructor(
+    code: 'PIN_REJECTED' | 'NOT_A_MANAGER' | 'EMPLOYEE_LOCKED' | 'REGISTER_THROTTLED' | 'INVALID_APPROVAL' | 'APPROVAL_NOT_VALID',
+    messageDa: string,
+    detail: string,
+    readonly extra: {
+      readonly lockedUntil?: Date;
+      readonly retryAfterMs?: number;
+      readonly reason?: ApprovalNotValidReason;
+    } = {},
+  ) {
+    super(code, messageDa, detail);
+    this.name = 'ApprovalRefusal';
   }
 }

@@ -91,7 +91,7 @@ export async function harness(): Promise<Harness> {
     op: await kit.signInAs({ companyId: ID.company, cashRegisterId: ID.register, employeeId: ID.employee }),
     view: undefined as unknown as TillView,
     raw: (overrides = {}, ctx = CTX) => createCheckoutService(
-      { db, finalise: deps(), clock, payments: { cash: cashPort(), 'card-manual': manualCardPort() }, sessions: kit.registry, ...overrides }, ctx),
+      { db, finalise: deps(), clock, payments: { cash: cashPort(), 'card-manual': manualCardPort() }, sessions: kit.registry, pepper: kit.pepper, ...overrides }, ctx),
     service: (overrides, ctx) => bindOperator(h.raw(overrides, ctx), h.op),
     line(name, options = [], quantity = 1, variant = 0) {
       const p: TillProduct | undefined = h.view.categories.flatMap((c) => c.products).find((x) => x.name === name);

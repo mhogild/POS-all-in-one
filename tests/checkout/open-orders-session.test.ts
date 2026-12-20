@@ -1,6 +1,6 @@
 /**
  * U-T3b (item 6, PLAN §6) — many open orders on one register: park, resume, switch, labels, cap.
- * AC-1, AC-3, AC-4, AC-5, AC-8, AC-21 (park/resume/switch), AC-22 (no-leg clear), AC-25, and D-745's watermark.
+ * AC-1, AC-3, AC-4, AC-5, AC-8, AC-21 (park/resume/switch), AC-22 (no-leg clear), AC-25, and 6-A = A's own-line rule (no session watermark).
  * The restart half (AC-6) is in `open-orders-restart.test.ts`.
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
@@ -299,7 +299,7 @@ describe(`U-T3b · own lines and the clear [${LEG}]`, () => {
     await expectInStep(s);
   });
 
-  it('D-745: after a switch B can undo the line B just added, and not A\'s; a switch re-stamps parked orders too', async () => {
+  it('6-A = A: after a switch B can undo the line B just added, and not A\'s; when A returns A\'s own un-parked line is A\'s again', async () => {
     const s = h.raw();
     const a = await s.addLine(h.line('Te'), h.op);
     const b = await signInB();
@@ -307,7 +307,7 @@ describe(`U-T3b · own lines and the clear [${LEG}]`, () => {
     await refusal(s.removeLine(a.lines[0]!.orderLineId, b), 'AUTHORITY_REQUIRED');
     expect((await s.removeLine(withB.lines[1]!.orderLineId, b)).lines).toEqual(a.lines);
     const a2 = await signInA();
-    await refusal(s.removeLine(a.lines[0]!.orderLineId, a2), 'AUTHORITY_REQUIRED');   // A's line predates the switch
+    expect((await s.removeLine(a.lines[0]!.orderLineId, a2)).lines).toEqual([]);   // inverted from D-745: no watermark
     await expectInStep(s);
   });
 });

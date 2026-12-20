@@ -325,8 +325,8 @@ describe('AC 9 · SA-5 (2), (3): the reply cache and the session routes', () => 
     const one = await post(t.port, '/api/order/lines', line, { 'idempotency-key': bKey, ...withToken(bTok) });
     const two = await post(t.port, '/api/order/lines', line, { 'idempotency-key': bKey, ...withToken(bTok) });
     expect(two.text).toBe(one.text);
-    // the order now holds A's line too, so the interim policy refuses B's clear, manager or not (D-647/D-742;
-    // no approval path until U-T8c, which also decides the HTTP status: today's is the unmapped default). Sell it instead
+    // the order now holds A's line too, so B's clear needs a manager's approval (6-A = A, D-647; the route
+    // takes none until U-T8c, which also decides the HTTP status: today's is the unmapped default). Sell it instead
     const refused = await post(t.port, '/api/order/clear', {}, withToken(bTok));
     expect((refused.json as { code: string }).code).toBe('AUTHORITY_REQUIRED');
     expect(((await get(t.port, '/api/order', withToken(bTok))).json as { lines: unknown[] }).lines).toHaveLength(2);

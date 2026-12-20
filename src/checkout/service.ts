@@ -47,6 +47,7 @@
 import { getTillView } from '../catalogue/till-view';
 import type { TillView } from '../catalogue/types';
 import { asEventId, asTransId, type ConsecutiveNumber, type CurrencyCode, type EventId, type EventType, type MinorUnits, type TransId } from '../contract/types';
+import { AuthoritySpendError, matchAndSpend } from '../core/authority-spend';
 import { assertTransactionPayload } from '../core/events';
 import { FinaliseError, finaliseSale, type FinaliseDeps, type FinalisationResult } from '../core/finalise';
 import { MoneyError, minorUnitsFromText } from '../core/money';
@@ -57,10 +58,11 @@ import { isDrawerSessionOpen } from '../drawer/service';
 import type { SerialRunner } from '../drawer/types';
 import { append } from '../journal/repository';
 import { attributionFrom, OperatorSessionError, type OperatorContext, type OperatorSessionRegistry } from '../staff/session';
+import { authoriseAction, PinInputError, StaffAuthError, type PepperPort } from '../staff';
 import { lockCompanyCounter } from '../numbering/counter-allocator';
 import { receiptText } from '../receipt/render';
 import { readRenderedReceipt } from '../receipt/store';
-import { CheckoutError } from './errors';
+import { ApprovalRefusal, CheckoutError, type ApprovalNotValidReason } from './errors';
 import { loadOpenOrders } from './open-orders';
 import {
   OPEN_ORDER_EVENT_TYPE,
@@ -88,9 +90,10 @@ import {
 } from './orders';
 import {
   createOrderBook,
-  defaultOrderActionPolicy,
+  DA_AUTHORITY_REQUIRED,
   hasTender,
   lineAmntInMinorOf,
+  needsApproval,
   saleLineAddedV2Payload,
   saleLineChangedPayload,
   saleLineRemovedPayload,
@@ -118,6 +121,11 @@ export interface CheckoutDeps {
   readonly newId?: () => string;     // default uuidv7
   readonly sessions: OperatorSessionRegistry; // the registry operators sign in on (U-A7a)
   /**
+   * The pepper the approving manager's PIN is checked with (U-T8a). Required: with none, a change to a colleague's
+   * line could never be approved. Shared with the till's sign-in and the correction service; never logged.
+   */
+  readonly pepper: PepperPort;
+  /**
    * AC-Z.31 (item 7, U-D8, D-651): refuse a CASH tender while the register has no open drawer session. Host
    * machine configuration, off by default; no route, UI or CLI reads or sets it (AC-Z.54). Off = the drawer
    * state is never read. A card tender never reads it.
@@ -137,6 +145,18 @@ export type FinaliseOutcome =
   | FinalisedOutcome
   | { readonly status: 'declined'; readonly reasonDa: string; readonly order: OrderState };
 
+/**
+ * A manager's approval of a change to a colleague's line (6-A = A, U-T8a). `orderId` is the order the change is for:
+ * a retried request can reach another order than the one the person saw (a resume may have made another one active),
+ * so a mismatch is refused `ORDER_CHANGED` before the PIN. The manager's tile and PIN arrive in the same request
+ * (AUTH-DESIGN §4.2 shape 1); no method accepts or returns a grant. Ignored, and never verified, when the change
+ * needs no approval. The PIN is used once and is in no event, error or log.
+ */
+export interface OrderApproval {
+  readonly orderId: string;
+  readonly approver: { readonly employeeId: string; readonly pin: string };
+}
+
 export interface CheckoutService {
   view(): Promise<TillView>;
   /**
@@ -146,9 +166,13 @@ export interface CheckoutService {
   ready(): Promise<void>;
   current(): OrderState;                                    // the register's active order
   addLine(req: AddLineRequest, operator: OperatorContext): Promise<OrderState>;        // sale.started (first line) + sale.line_added
-  updateLine(orderLineId: string, change: LineChange, operator: OperatorContext): Promise<OrderState>; // sale.line_changed; policy seam on value-lowering (U-T3a)
-  removeLine(orderLineId: string, operator: OperatorContext): Promise<OrderState>;     // sale.line_removed; policy seam always fires (U-T3a)
-  clear(operator: OperatorContext): Promise<OrderState>;                               // sale.discontinued if sale.started was written; new order
+  /**
+   * sale.line_changed. Lowering a FOREIGN line's value needs `approval` (`AUTHORITY_REQUIRED` without it; U-T8a). A change
+   * that alters nothing returns the current state and writes no event.
+   */
+  updateLine(orderLineId: string, change: LineChange, operator: OperatorContext, approval?: OrderApproval): Promise<OrderState>;
+  removeLine(orderLineId: string, operator: OperatorContext, approval?: OrderApproval): Promise<OrderState>;     // sale.line_removed; a foreign line needs `approval`
+  clear(operator: OperatorContext, approval?: OrderApproval): Promise<OrderState>;     // sale.discontinued if sale.started was written; a foreign line on it needs `approval`; new order
   finalise(tender: TenderRequest, operator: OperatorContext): Promise<FinaliseOutcome>;
   next(operator: OperatorContext): Promise<OrderState>;                                // leaves 'finalised' (D-a12); new empty order
   openOrders(): OpenOrdersRead;                             // from memory; equals listOpenOrders. Throws before `ready`
@@ -178,7 +202,20 @@ const DA = {
   tendering: 'Der er taget betaling, varerne kan ikke ændres',            // SPEC §4.7
   tenderTaken: 'Der er taget betaling på ordren, den kan ikke ryddes',    // SPEC §4.7
   cashNeedsDrawer: 'Åbn kassen før kontant betaling.',   // SPEC §5.1 err.cashNeedsDrawer
+  approvalOrderChanged: 'Ordren er blevet ændret et andet sted. Se ordren igennem, og prøv igen.',
+  pinRejected: 'Forkert PIN. Prøv igen.',
+  notManager: 'Den valgte er ikke leder. Vælg en leder.',
+  employeeLocked: 'Lederens PIN er låst. Vent lidt, eller vælg en anden leder.',
+  throttled: 'For mange forsøg på denne kasse. Vent lidt, og prøv igen.',
+  invalidApproval: 'Godkendelsen mangler leder eller PIN. Vælg en leder, og indtast PIN.',
 } as const;
+
+const DA_NOT_VALID: Readonly<Record<ApprovalNotValidReason, string>> = {
+  expired: 'Godkendelsen er udløbet. Bed lederen godkende igen.',
+  'future-dated': 'Godkendelsen er udløbet. Bed lederen godkende igen.',
+  revoked: 'Lederen kan ikke længere godkende. Vælg en anden leder.',
+  spent: 'Godkendelsen er allerede brugt. Bed lederen godkende igen.',
+};
 
 /** How far behind another writer's clock may run and its events still be found by id (`movedOn`). */
 const CLOCK_MARGIN_MS = 24 * 60 * 60 * 1000;
@@ -297,7 +334,6 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       }
       throw e;
     }
-    book.operator(attribution.employeeId);   // D-745: a switch of operator re-stamps every held order
     return attribution;
   }
 
@@ -324,8 +360,8 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
 
   async function appendEvent(
     tx: Db, eventId: EventId, eventType: EventType, payload: unknown, employeeId: string, occurredAt: Date,
-  ): Promise<void> {
-    await append(tx, {
+  ): Promise<{ readonly inserted: boolean }> {
+    return append(tx, {
       eventId,
       companyId: ctx.companyId,
       locationId: ctx.locationId,
@@ -338,6 +374,110 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       saftEventType: eventType,
       saftPredefinedBasicId: null,
     });
+  }
+
+  /** Thrown inside the approval's transaction when the journal shows another writer got to the order first. */
+  class MovedOn extends Error {}
+
+  /**
+   * Another writer moved the order on (a leg, a park, a discontinue, a sale): nothing was spent. The orders are read
+   * again, because `onOrders` does not do that for a `CheckoutError`. A failed read is retried by the next call.
+   */
+  async function approvalOrderMoved(order: HeldOrder, why: string): Promise<CheckoutError> {
+    rebuilt = false;
+    await ensureRebuilt().catch(() => undefined);
+    return new CheckoutError('ORDER_CHANGED', DA.approvalOrderChanged, `order ${order.orderId}: ${why}`);
+  }
+
+  /** An approval names the order it is for. One for another order than the active one is refused before anything else. */
+  async function assertApprovalNamesOrder(order: HeldOrder, approval: OrderApproval | undefined): Promise<void> {
+    if (approval === undefined) return;
+    if (typeof approval !== 'object' || approval === null || typeof approval.orderId !== 'string') {
+      throw new ApprovalRefusal('INVALID_APPROVAL', DA.invalidApproval, 'the approval does not name an order');
+    }
+    if (approval.orderId.toLowerCase() !== order.orderId.toLowerCase()) {
+      // the till is showing another order than the one on the counter: read the journal again
+      throw await approvalOrderMoved(order, `the approval is for order ${approval.orderId}, which is not the active order`);
+    }
+  }
+
+  /** The refusal for a manager approval that did not become a grant. No PIN, grant or cause in it. */
+  function approvalRefusal(verdict: Exclude<Awaited<ReturnType<typeof authoriseAction>>, { readonly ok: true }>): ApprovalRefusal {
+    switch (verdict.reason) {
+      case 'rejected': return new ApprovalRefusal('PIN_REJECTED', DA.pinRejected, 'the approver was not accepted');
+      case 'not-a-manager': return new ApprovalRefusal('NOT_A_MANAGER', DA.notManager, 'the approver is not a manager');
+      case 'locked': return new ApprovalRefusal('EMPLOYEE_LOCKED', DA.employeeLocked, 'the approver is locked', { lockedUntil: verdict.lockedUntil });
+      case 'throttled': return new ApprovalRefusal('REGISTER_THROTTLED', DA.throttled, 'the register is throttled', { retryAfterMs: verdict.retryAfterMs });
+    }
+  }
+
+  const NOT_VALID_REASON: Readonly<Record<string, ApprovalNotValidReason>> = {
+    expired: 'expired', 'future-dated': 'future-dated', 'approver-revoked': 'revoked', 'already-spent': 'spent',
+  };
+
+  /**
+   * A change to a foreign line (6-A = A, SECURITY-REVIEW-U-T8A): the manager's PIN, then ONE transaction with the grant's
+   * `authority.approved` and the order's own event. The caller has already run every refusal, built and asserted `payload`,
+   * and checked there is an approval. Order: another writer? (nothing spent) → PIN (`authoriseAction`, never the `At` form)
+   * → the operator's session still alive → counter lock, `movedOn`, match and spend, append. Memory changes only after commit.
+   */
+  async function writeWithApproval(
+    order: HeldOrder, operator: OperatorContext, employeeId: string, approval: OrderApproval,
+    eventType: EventType, payload: unknown, bind: Readonly<Record<string, string>>,
+  ): Promise<void> {
+    const moved = await movedOn(deps.db, order);
+    if (moved !== undefined) throw await approvalOrderMoved(order, `moved on before the approval (${moved})`);
+
+    const eventId = asEventId(newId());
+    let verdict: Awaited<ReturnType<typeof authoriseAction>>;
+    try {
+      verdict = await authoriseAction(deps.db, { pepper: deps.pepper, sessions: deps.sessions }, {
+        companyId: ctx.companyId,
+        cashRegisterId: ctx.cashRegisterId,
+        approverEmployeeId: approval.approver?.employeeId,
+        pin: approval.approver?.pin,
+        action: 'order.line_void',
+        forEventId: eventId,
+        requestedBy: operator,
+        bind,
+      } as Parameters<typeof authoriseAction>[2]);
+    } catch (e) {
+      if (e instanceof OperatorSessionError) throw new CheckoutError('NOT_SIGNED_IN', DA.notSignedIn, `operator context refused: ${e.code}`);
+      if (e instanceof PinInputError || (e instanceof StaffAuthError && e.code === 'invalid-input')) {
+        throw new ApprovalRefusal('INVALID_APPROVAL', DA.invalidApproval, 'the approver or the PIN was not valid input');
+      }
+      throw e;
+    }
+    if (!verdict.ok) throw approvalRefusal(verdict);
+
+    // The sign-in does not use this service's runner: a switch or an idle timeout may have ended the session during the
+    // PIN check. Nothing is spent for an operator who is no longer signed in.
+    const again = await operatorOf(operator);
+    if (again.employeeId !== employeeId) throw new CheckoutError('NOT_SIGNED_IN', DA.notSignedIn, 'the operator changed during the approval');
+
+    const grant = verdict.grant;
+    const occurredAt = deps.clock();
+    try {
+      await deps.db.transaction(async (tx: Db) => {
+        await lockCompanyCounter(tx, ctx.companyId);   // before the employee row, as finalise does
+        if (await movedOn(tx, order) !== undefined) throw new MovedOn();
+        await matchAndSpend(tx, deps.finalise, grant, {
+          action: 'order.line_void',
+          companyId: ctx.companyId.toLowerCase(),
+          cashRegisterId: ctx.cashRegisterId.toLowerCase(),
+          forEventId: eventId.toLowerCase(),
+          bind,
+          requestedByEmployeeId: employeeId.toLowerCase(),
+        }, ctx.locationId);
+        const written = await appendEvent(tx, eventId, eventType, payload, employeeId, occurredAt);
+        if (!written.inserted) throw new Error(`order event ${eventId} was not inserted`);   // rolls back the approval too
+      });
+    } catch (e) {
+      if (e instanceof MovedOn) throw await approvalOrderMoved(order, 'moved on while the approval was being recorded');
+      const reason = e instanceof AuthoritySpendError ? NOT_VALID_REASON[e.reason] : undefined;
+      if (reason !== undefined) throw new ApprovalRefusal('APPROVAL_NOT_VALID', DA_NOT_VALID[reason], `the approval was not valid: ${reason}`, { reason });
+      throw e;   // a database error stays raw: the commit may have succeeded, so `onOrders` reads the journal again
+    }
   }
 
   function indexOf(order: HeldOrder, orderLineId: string): number {
@@ -756,6 +896,8 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     book.activateEmpty();
   }
 
+  const authorityRequired = (detail: string): CheckoutError => new CheckoutError('AUTHORITY_REQUIRED', DA_AUTHORITY_REQUIRED, detail);
+
   const isFinished = (order: HeldOrder): boolean =>
     order.sale !== null || order.recorded || (order.startedAt !== null && !book.isOpen(order));
 
@@ -771,11 +913,15 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     return parkActive(employeeId);
   }
 
-  /** `sale.discontinued` for the active order, whose lines (if any) the caller has cleared with the policy seam. */
-  async function discontinueActive(employeeId: string): Promise<void> {
+  /** `sale.discontinued` for the active order, whose lines (if any) the caller has checked; `approved` when a foreign line is on it. */
+  async function discontinueActive(employeeId: string, approved?: { readonly operator: OperatorContext; readonly approval: OrderApproval }): Promise<void> {
     const order = book.active();
-    await journal(PREFINAL_EVENT_TYPE.discontinued,
-      saleDiscontinuedV1(order.orderId, order.lines.length, order.totals.inclMinor), employeeId);
+    const payload = saleDiscontinuedV1(order.orderId, order.lines.length, order.totals.inclMinor);
+    if (approved === undefined) {
+      await journal(PREFINAL_EVENT_TYPE.discontinued, payload, employeeId);
+    } else {
+      await writeWithApproval(order, approved.operator, employeeId, approved.approval, PREFINAL_EVENT_TYPE.discontinued, payload, { orderId: order.orderId });
+    }
     book.close(order);
     book.activateEmpty();
   }
@@ -836,9 +982,10 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       return state(order);
     }),
 
-    updateLine: (orderLineId, change, operator) => onOrders(async () => {
+    updateLine: (orderLineId, change, operator, approval) => onOrders(async () => {
       const { employeeId } = await operatorOf(operator);
       const order = book.active();
+      await assertApprovalNamesOrder(order, approval);
       assertOpen(order);
       assertNoTender(order);
       const i = indexOf(order, orderLineId);
@@ -847,18 +994,25 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       const beforeAmntIn = lineAmntInMinorOf(before);
       const candidate = order.lines.map((l, j) => (j === i ? applyChange(view, l, change) : l));
       const after = candidate[i]!;
-      const afterAmntIn = lineAmntInMinorOf(after);
-      if (lowersLineValue(beforeAmntIn, afterAmntIn)) {
-        // D-647/D-742: any value-lowering change fires the seam; the default fails closed unless the line
-        // is the operator's own in-session line. Throws BEFORE any write.
-        defaultOrderActionPolicy({ kind: 'change', lineId: orderLineId }, order.tracked, order.lastParkedSeq, employeeId, order.watermark);
+      // Nothing differs (a retried update): the current state, no event, no approval.
+      if (JSON.stringify(saleLineAddedV2Payload(order.orderId, 1, before)) === JSON.stringify(saleLineAddedV2Payload(order.orderId, 1, after))) {
+        return state(order);
       }
+      const afterAmntIn = lineAmntInMinorOf(after);
+      // D-647/6-A = A: a value-lowering change to a FOREIGN line needs a manager's approval. Throws BEFORE any write.
+      const gated = lowersLineValue(beforeAmntIn, afterAmntIn)
+        && needsApproval({ kind: 'change', lineId: orderLineId }, order.tracked, order.lastParkedSeq, employeeId);
+      if (gated && approval === undefined) throw authorityRequired(`change of line ${orderLineId}: a colleague's line`);
       const totals = orderTotals(candidate);   // D-422: both caps, before the commit
       const seq = order.seq + 1;
       const prev = order.tracked.get(orderLineId)!;
-      await journal(OPEN_ORDER_EVENT_TYPE.lineChanged,
-        saleLineChangedPayload(order.orderId, seq, { qnt: toFinaliseLines([before])[0]!.qnt!, amntInMinor: beforeAmntIn }, after),
-        employeeId);
+      const payload = saleLineChangedPayload(order.orderId, seq, { qnt: toFinaliseLines([before])[0]!.qnt!, amntInMinor: beforeAmntIn }, after);
+      if (gated) {
+        await writeWithApproval(order, operator, employeeId, approval!, OPEN_ORDER_EVENT_TYPE.lineChanged, payload,
+          { orderId: order.orderId, orderLineId });
+      } else {
+        await journal(OPEN_ORDER_EVENT_TYPE.lineChanged, payload, employeeId);
+      }
       order.seq = seq;
       order.tracked.set(orderLineId, { ...prev, line: after });   // who added it, and when, stay the add's (D-742)
       order.lines = candidate;
@@ -866,19 +1020,27 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       return state(order);
     }),
 
-    removeLine: (orderLineId, operator) => onOrders(async () => {
+    removeLine: (orderLineId, operator, approval) => onOrders(async () => {
       const { employeeId } = await operatorOf(operator);
       const order = book.active();
+      await assertApprovalNamesOrder(order, approval);
       assertOpen(order);
       assertNoTender(order);
       const i = indexOf(order, orderLineId);
       const before = order.lines[i]!;
-      // a removal lowers the line to nothing: the seam fires (D-716) and fails closed unless own
-      defaultOrderActionPolicy({ kind: 'remove', lineId: orderLineId }, order.tracked, order.lastParkedSeq, employeeId, order.watermark);
+      // a removal lowers the line to nothing (D-716): a FOREIGN line needs a manager's approval (6-A = A)
+      const gated = needsApproval({ kind: 'remove', lineId: orderLineId }, order.tracked, order.lastParkedSeq, employeeId);
+      if (gated && approval === undefined) throw authorityRequired(`removal of line ${orderLineId}: a colleague's line`);
       const candidate = order.lines.filter((_, j) => j !== i);
       const totals = orderTotals(candidate);   // D-422: both caps, before the commit
       const seq = order.seq + 1;
-      await journal(OPEN_ORDER_EVENT_TYPE.lineRemoved, saleLineRemovedPayload(order.orderId, seq, before), employeeId);
+      const payload = saleLineRemovedPayload(order.orderId, seq, before);
+      if (gated) {
+        await writeWithApproval(order, operator, employeeId, approval!, OPEN_ORDER_EVENT_TYPE.lineRemoved, payload,
+          { orderId: order.orderId, orderLineId });
+      } else {
+        await journal(OPEN_ORDER_EVENT_TYPE.lineRemoved, payload, employeeId);
+      }
       order.seq = seq;
       order.tracked.delete(orderLineId);
       order.lines = candidate;
@@ -886,18 +1048,22 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       return state(order);
     }),
 
-    clear: (operator) => onOrders(async () => {
+    clear: (operator, approval) => onOrders(async () => {
       const { employeeId } = await operatorOf(operator);
       const order = book.active();
+      await assertApprovalNamesOrder(order, approval);
       assertOpen(order);
       if (hasTender(order)) throw new CheckoutError('TENDER_TAKEN', DA.tenderTaken, `order ${order.orderId} has a taken leg or a part`);
       // A started order is discontinued in the journal even if every line was since removed: the
       // journal holds its sale.started and line_added events, and they must not be left open.
       if (order.startedAt !== null) {
-        // D-647/D-742: a clear holding lines lowers each of them — the seam fires; default fails closed
-        // unless every held line is the operator's own in-session line. Throws BEFORE any write.
-        if (order.tracked.size > 0) defaultOrderActionPolicy({ kind: 'clear' }, order.tracked, order.lastParkedSeq, employeeId, order.watermark);
-        await discontinueActive(employeeId);
+        // D-647/6-A = A: a clear holding a FOREIGN line needs a manager's approval. Throws BEFORE any write.
+        if (order.tracked.size > 0 && needsApproval({ kind: 'clear' }, order.tracked, order.lastParkedSeq, employeeId)) {
+          if (approval === undefined) throw authorityRequired(`clear of order ${order.orderId}: it holds a colleague's line`);
+          await discontinueActive(employeeId, { operator, approval });
+        } else {
+          await discontinueActive(employeeId);
+        }
       }
       return state(book.active());
     }),

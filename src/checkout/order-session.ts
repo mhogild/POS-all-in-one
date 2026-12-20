@@ -6,12 +6,13 @@
  * Rules: one event per transaction (the caller's `journal` fn); memory changes only after the commit;
  * `employee_id` is the operator from `operatorOf`, never NULL. The policy seam fires on ANY change that
  * lowers the line's `lineAmntIn` (quantity down, a cheaper option or variant, removal — `lowersLineValue`,
- * D-716) and on a clear holding lines; its interim default FAILS CLOSED with `AUTHORITY_REQUIRED` unless
- * `isOwnLine` (U-T0) holds: added by this operator, in-session by the order-sequence watermark, and after
- * the last park. No grant path exists until U-T8a; none at the till until U-T8c.
+ * D-716) and on a clear holding lines. `needsApproval` says whether the change touches a FOREIGN line
+ * (`isOwnLine` is false: another adder, or rung before the latest park, 6-A = A); such a change needs a
+ * manager's approval (U-T8a, `service.ts`) and is refused `AUTHORITY_REQUIRED` without one. No route passes
+ * an approval before U-T8c.
  *
- * U-T3b adds the order book: every open order of one register, in memory, with its labels, its cap and
- * its own-line watermarks. The book holds no DB handle; the service journals first and then updates it.
+ * U-T3b adds the order book: every open order of one register, in memory, with its labels and its cap.
+ * The book holds no DB handle; the service journals first and then updates it.
  */
 import { asEventId, asTransId, type EventId, type EventType, type MinorUnits, type TransId } from '../contract/types';
 import {
@@ -126,29 +127,20 @@ export const DA_AUTHORITY_REQUIRED = 'Leder skal godkende: indtast leder-PIN';  
 export type OrderActionOp = { readonly kind: 'change' | 'remove'; readonly lineId: string } | { readonly kind: 'clear' };
 
 /**
- * The OrderActionPolicy seam's interim default (D-647/D-742): fails closed with AUTHORITY_REQUIRED unless
- * every affected line is the operator's OWN in-session line (`isOwnLine`: added by this operator, addedSeq
- * above the session watermark, after the last park). For a clear, every held line must be own.
- * No grant-accepting path exists here (that is U-T8a); the reviewer confirms it.
+ * The OrderActionPolicy seam (D-647, 6-A = A): does the change touch a line that is not the operator's own
+ * (`isOwnLine`)? For a clear, every held line counts. Pure: it throws nothing and reads no clock.
  */
-export function defaultOrderActionPolicy(
+export function needsApproval(
   op: OrderActionOp,
   tracked: ReadonlyMap<string, TrackedLine>,
   lastParkedSeq: number | null,
   operatorEmployeeId: string,
-  sessionSeqWatermark: number | null,
-): void {
+): boolean {
   const affected: readonly TrackedLine[] = op.kind === 'clear'
     ? [...tracked.values()]
     : [tracked.get(op.lineId)].filter((t): t is TrackedLine => t !== undefined);
-  const orderStub = { lastParkedSeq } as OpenOrder;
-  for (const t of affected) {
-    const openLine: OpenLine = { ...t.line, addedBy: t.addedBy, addedSeq: t.addedSeq, declaredQuantity: 0 };
-    if (!isOwnLine(openLine, orderStub, operatorEmployeeId, sessionSeqWatermark)) {
-      throw new CheckoutError('AUTHORITY_REQUIRED', DA_AUTHORITY_REQUIRED,
-        `${op.kind} of line ${t.line.orderLineId}: not the operator's own in-session line (fail-closed default, D-742)`);
-    }
-  }
+  return affected.some((t) => !isOwnLine(
+    { ...t.line, addedBy: t.addedBy, addedSeq: t.addedSeq, declaredQuantity: 0 }, { lastParkedSeq }, operatorEmployeeId));
 }
 
 // ── the order book (U-T3b) ────────────────────────────────────────────────────────────────────────
@@ -170,8 +162,6 @@ export interface HeldOrder {
    */
   recorded: boolean;
   seq: number;                       // the highest orderSeq journalled (sale.started is 0)
-  /** D-745: lines with addedSeq above it were added in the current operator session; null = none were. */
-  watermark: number | null;
   readonly tracked: Map<string, TrackedLine>;   // orderLineId -> line + its sale.line_added attribution
   label: string | null;              // taken at the first park, kept until the order closes (D-675)
   parked: boolean;
@@ -219,13 +209,10 @@ export interface OrderBook {
   assertRoom(order: HeldOrder): void;
   /** The label `order` parks under: its own, the requested one, or the lowest free one. */
   labelFor(order: HeldOrder, requested?: string): string;
-  /** D-745: a different operator than the last one re-stamps every held order's watermark. */
-  operator(employeeId: string): void;
   /** Is the order started and unfinished? False for one not started, sold or discontinued. */
   isOpen(order: HeldOrder): boolean;
   /**
-   * Takes the journal's orders in place of the ones in memory. An order that was already held keeps its own-line
-   * watermark; one that was not gets none (D-745). `isSold` answers for the active order when the journal no longer
+   * Takes the journal's orders in place of the ones in memory. `isSold` answers for the active order when the journal no longer
    * holds it open: a sale that was committed but reported as failed stays active, so a retry can report it.
    */
   load(orders: readonly OpenOrder[], read: OpenOrdersRead, isSold: (order: HeldOrder) => boolean): void;
@@ -247,13 +234,12 @@ export function createOrderBook(labels: readonly string[], newId: () => string):
     return {
       orderId: newId(), saleEventId: asEventId(saleId), saleTransId: asTransId(saleId),
       lines: [], totals: { inclMinor: 0n, exMinor: 0n }, startedAt: null, sale: null, recorded: false,
-      seq: 0, watermark: 0, tracked: new Map(), label: null, parked: false, lastParkedSeq: null, parkedBy: null,
+      seq: 0, tracked: new Map(), label: null, parked: false, lastParkedSeq: null, parkedBy: null,
       legs: [], parts: [], paidParts: [],
     };
   };
   let open: HeldOrder[] = [];                 // started and unfinished, oldest started first
   let latestStartedOrderId: string | null = null;
-  let lastEmployeeId: string | null = null;
   let active = fresh();
 
   return {
@@ -287,22 +273,16 @@ export function createOrderBook(labels: readonly string[], newId: () => string):
       if (free === undefined) throw new CheckoutError('OPEN_ORDERS_FULL', DA_BOOK.full, 'no free label');
       return free;
     },
-    operator: (employeeId) => {
-      if (employeeId === lastEmployeeId) return;
-      for (const o of open) o.watermark = o.seq;
-      lastEmployeeId = employeeId;
-    },
     isOpen: (order) => open.includes(order),
     load: (orders, read, isSold) => {
       // The active order too: after a lost commit its sale.started may be in the journal only.
-      const watermarks = new Map([active, ...open].map((o) => [o.orderId, o.watermark]));
       const parkedBy = new Map(read.orders.map((o) => [o.orderId, o.parkedBy]));
       open = orders.map((o): HeldOrder => {
         const lines = o.lines.map(toOrderLine);
         return {
           orderId: o.orderId, saleEventId: o.saleEventId, saleTransId: asTransId(String(o.saleEventId)),
           lines, totals: orderTotals(lines), startedAt: o.startedAt, sale: null, recorded: false,
-          seq: o.seq, watermark: watermarks.get(o.orderId) ?? null,
+          seq: o.seq,
           tracked: new Map(o.lines.map((l, i) => [l.orderLineId, { line: lines[i]!, addedBy: l.addedBy, addedSeq: l.addedSeq }])),
           label: o.label, parked: o.parked, lastParkedSeq: o.lastParkedSeq, parkedBy: parkedBy.get(o.orderId) ?? null,
           legs: o.legs, parts: o.parts, paidParts: o.paidParts,

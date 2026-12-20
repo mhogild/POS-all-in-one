@@ -45,7 +45,7 @@ let op: OperatorContext;
 /** Bound to the signed-in default operator (employee 1002); the raw service is `createCheckoutService`. */
 function service(ctx: TillContext = CTX): BoundService {
   return bindOperator(createCheckoutService(
-    { db, finalise: deps(), clock, payments: { cash: cashPort(), 'card-manual': manualCardPort() }, sessions: kit.registry },
+    { db, finalise: deps(), clock, payments: { cash: cashPort(), 'card-manual': manualCardPort() }, sessions: kit.registry, pepper: kit.pepper },
     ctx,
   ), op);
 }
@@ -211,7 +211,7 @@ describe(`U-K3a · AC-8 journalling (D-406) [${LEG}]`, () => {
       close: () => Promise.resolve(),
     };
     const s = bindOperator(createCheckoutService(
-      { db: flaky, finalise: deps(), clock, payments: { cash: cashPort(), 'card-manual': manualCardPort() }, sessions: kit.registry }, CTX), op);
+      { db: flaky, finalise: deps(), clock, payments: { cash: cashPort(), 'card-manual': manualCardPort() }, sessions: kit.registry, pepper: kit.pepper }, CTX), op);
     const id = s.current().orderId;
     await expect(s.addLine(croissant())).rejects.toThrow(/injected/);
     const after = s.current();

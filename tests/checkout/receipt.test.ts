@@ -85,7 +85,7 @@ describe(`U-K3b · receipt [${LEG}]`, () => {
     await h.db.query("INSERT INTO company (id, cvr, name) VALUES ($1, '87654321', 'Andet firma')", [other]);
     const [some] = await h.db.query<{ id: string }>('SELECT id FROM journal_transaction LIMIT 1');
     const foreign = createCheckoutService(
-      { db: h.db, finalise: undefined as never, clock: () => new Date(), payments: undefined as never, sessions: h.kit.registry }, { ...CTX, companyId: other });
+      { db: h.db, finalise: undefined as never, clock: () => new Date(), payments: undefined as never, sessions: h.kit.registry, pepper: h.kit.pepper }, { ...CTX, companyId: other });
     expect(await foreign.receipt(some!.id)).toBeUndefined();
   });
 });

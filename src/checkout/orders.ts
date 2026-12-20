@@ -29,26 +29,15 @@ export interface OpenLine extends OrderLine {
 }
 
 /**
- * "Your own line" (D-742, watermark rule completed by D-745). The service keeps, per order and in memory
- * only, `sessionSeqWatermark`:
- *   - an order STARTED in the current operator session gets watermark 0, so its lines from orderSeq 1
- *     count as in-session;
- *   - on a sign-in or a switch on this register, EVERY order held in memory sets its watermark to its
- *     current `seq`;
- *   - after an A-1 rebuild every rebuilt order has watermark null until the next sign-in/switch sets it,
- *     so pre-rebuild lines stay foreign.
- * A line is in-session iff addedBy === operator.employeeId && addedSeq > sessionSeqWatermark. It is never
- * compared by occurred_at (D-641).
+ * "Your own line" (6-A = A, D-1128; SECURITY-REVIEW-U-T8A condition 1). A line is the operator's own iff the
+ * operator added it (`sale.line_added.employee_id`) AND it was rung after the order's latest park, by `orderSeq`
+ * (never `occurred_at`, D-641). Foreign = another adder, or rung before the latest park.
+ *
+ * There is no session watermark: a colleague signing in and the first person returning does not make the first
+ * person's un-parked lines foreign, and a restart does not either. The rule is the same from the journal alone.
  */
-export function isOwnLine(
-  line: OpenLine,
-  order: OpenOrder,
-  operatorEmployeeId: string,
-  sessionSeqWatermark: number | null,
-): boolean {
+export function isOwnLine(line: OpenLine, order: Pick<OpenOrder, 'lastParkedSeq'>, operatorEmployeeId: string): boolean {
   return line.addedBy === operatorEmployeeId
-    && sessionSeqWatermark !== null
-    && line.addedSeq > sessionSeqWatermark
     && (order.lastParkedSeq === null || line.addedSeq > order.lastParkedSeq);
 }
 

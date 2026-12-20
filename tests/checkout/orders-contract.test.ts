@@ -144,15 +144,15 @@ describe('U-T0 · pure helpers (frozen rules D-742/D-745, D-716, D-614)', () => 
     addedBy, addedSeq, declaredQuantity: 0,
   });
 
-  it('isOwnLine: addedBy === operator && addedSeq > watermark && not before the last park; null watermark owns nothing', () => {
+  it('isOwnLine (6-A = A): addedBy === operator && not rung before the last park; there is no session watermark', () => {
     const o = order(null);
-    expect(isOwnLine(line('E1', 3), o, 'E1', 0)).toBe(true);      // order started this session: watermark 0
-    expect(isOwnLine(line('E2', 3), o, 'E1', 0)).toBe(false);     // another employee's line
-    expect(isOwnLine(line('E1', 2), o, 'E1', 2)).toBe(false);     // watermark set on sign-in/switch: seq ≤ watermark is foreign
-    expect(isOwnLine(line('E1', 3), o, 'E1', null)).toBe(false);  // rebuilt order: pre-rebuild lines stay foreign (fail-closed)
+    expect(isOwnLine(line('E1', 3), o, 'E1')).toBe(true);
+    expect(isOwnLine(line('E2', 3), o, 'E1')).toBe(false);     // another employee's line
+    expect(isOwnLine(line('E1', 1), o, 'E1')).toBe(true);      // a colleague signing in and the first person returning changes nothing (was foreign under D-745)
     const parked = order(4);
-    expect(isOwnLine(line('E1', 3), parked, 'E1', 0)).toBe(false); // line added before the last park is not own
-    expect(isOwnLine(line('E1', 5), parked, 'E1', 0)).toBe(true);
+    expect(isOwnLine(line('E1', 3), parked, 'E1')).toBe(false); // line added before the last park is not own
+    expect(isOwnLine(line('E1', 5), parked, 'E1')).toBe(true);
+    expect(isOwnLine(line('E2', 5), parked, 'E1')).toBe(false);
   });
 
   it('lowersLineValue (D-716): a removal or a strictly smaller amount lowers the value', () => {

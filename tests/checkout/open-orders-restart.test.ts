@@ -105,15 +105,17 @@ describe(`U-T3b · the open orders after a restart (AC-6, A-1) [${LEG}]`, () => 
     expect((await again.addLine(h.line('Te'), h.op)).lines).toHaveLength(2);
   });
 
-  it('D-745: no line rung before the restart is own, not even for the one who rang it; a new one is', async () => {
+  it('6-A = A: after a restart the adder\'s own un-parked line is still theirs, and another employee\'s is not (was foreign under D-745)', async () => {
     const s = h.raw();
     const a = await s.addLine(h.line('Te'), h.op);
     const { s: again, signIn } = await restart();
+    const other = await signIn(SECOND);
+    await refusal(again.removeLine(a.lines[0]!.orderLineId, other), 'AUTHORITY_REQUIRED');
+    await refusal(again.clear(other), 'AUTHORITY_REQUIRED');
     const op = await signIn(ID.employee);
-    await refusal(again.removeLine(a.lines[0]!.orderLineId, op), 'AUTHORITY_REQUIRED');
-    await refusal(again.clear(op), 'AUTHORITY_REQUIRED');
     const more = await again.addLine(h.line('Croissant'), op);
     expect((await again.removeLine(more.lines[1]!.orderLineId, op)).lines).toEqual(a.lines);
+    expect((await again.removeLine(a.lines[0]!.orderLineId, op)).lines).toEqual([]);
   });
 
   it('AC-5: a smaller label set with none free refuses the switch, and the active order stays active', async () => {
