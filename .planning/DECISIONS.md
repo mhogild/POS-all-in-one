@@ -9299,3 +9299,11 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Confidence:** high.
 
 *N-pfm5i done: two Archify pages shipped in docs/diagrams/ (architecture + agent-team, .mmd sources alongside, README with regen command); OPEN-ASKS phone-format rule written into .planning/OPEN-ASKS.md header.*
+
+## D-1435 · Keeper session picks market-critic PLAN P2 item 8 (the KR instrument) as the next no-human item, leaving item 6 to the active lane
+**Date:** 2026-12-20 · **Phase:** dispatch (market-critic PLAN P2 item 8 / STRATEGY O1, KR1.1–KR1.2) · **Would once have been:** n/a (routine sequencing)
+**Decided:** Of the open no-human PLAN items, item 6 (till UX) is actively owned by lane `item6` (U-T9 on `lane/item6-ut9-v2`, D-1434), so this session takes **item 8: the KR instrument** — queue-speed and accuracy measurement on the till, shipped as a Playwright e2e timing harness (`apps/till/web/e2e/kr-instrument.spec.ts`) that runs a scripted set of 10 counter orders, measures first-tap → tender-confirmed per order, diffs every receipt against the script key, and writes a machine-readable JSON report. It is the "e2e timing" half of PLAN item 8; the participant-baseline half of KR1.1 stays the human's (S-3, item 9 / D-1428) and is not attempted.
+**Because:** The dispatch order is P0 → P1 → P2 then ROADMAP. P0 items 2–3 and P1 items 5/7 are DONE; item 4's remainder needs an owner-opened sandbox account (D-1430); item 6 is in flight on a lane, and duplicating it would collide on the same files. Item 8 is the highest open item that needs no human and touches only new files under `apps/till/web/e2e/` plus a `.planning/kr-instrument/` doc — disjoint from the lane.
+**Alternative not taken:** Waiting for the item-6 lane to finish before starting anything. Idling on another lane's work is exactly the failure the dispatch forbids; the budget (2 lanes) allows one more unit.
+**Reversal cost:** Cheap — a test/doc-only unit, no migration, no contract change.
+**Confidence:** high.
