@@ -433,6 +433,7 @@ with its leg. **DoR:** U-T3b on `main`; S-T2 PASS; **item 7's `lockCompanyCounte
 on `main` when U-T4a starts, U-T4a wires the cash-leg drawer check; otherwise U-T12 does (D-681). **NOT READY** until those land.
 
 ### U-T4b · the closing leg, payments, crash safety. Size ≈ 250.
+> **DONE 2026-12-20 @ `37a326a` (D-1422).** `finalise` has no `approved-not-recorded`; it throws with the same undo text. A new leg id on a sold order is `ORDER_LOCKED`.
 **spec-ref:** AC-17 (as A-3), AC-18 (closing half), AC-12 (K3–K5, order-level), AC-8, AC-21 (S2 end to end), AC-14's rule for a whole order, AC-7 (finalise after
 catalogue edits). **Files:** `src/checkout/tendering.ts` (the closing leg → `finaliseSale` with taken legs first by `orderSeq`, per-leg `empId` from `employee.emp_id`,
 header `empId` = the finaliser), `src/checkout/payment.ts` (`toFinalisePayments` gains a per-leg `empId` variant; implementations unchanged), `src/checkout/service.ts`

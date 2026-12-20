@@ -9119,3 +9119,35 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Known limits, all needing two services on one register, which the till does not have:** `finalise`, `clear`, `park` and the line edits do not look in the journal for another writer's part payment (BACKLOG `B-orphan-z`).
 **Alternative not taken:** returning `approved-not-recorded` for the two early refusals. No port approved anything there, and D-744 reserves that outcome for when one did.
 **Reversal cost:** cheap while nothing calls it. **Confidence:** high.
+
+## D-1422 · U-T4b (the payment that closes an order): checked again under the counter lock, and what staff are told about a late payment follows what the sale recorded
+**Date:** 2026-12-20 · **Phase:** build (market-critic P1 item 6, roadmap item 6) · **Would once have been:** a human gate (money path)
+**Decided:**
+- `takeLeg` with the remaining amount and the whole-order `finalise` share one closing path. `finalise` may now close an order that is already part-paid and takes only the rest. This replaces D-1420's refusal. An order split into parts is still refused until U-T5.
+- The journal is checked before the port and again in the sale's own transaction, after the counter lock. The service wraps the injected allocator for this, so `src/core` is unchanged. A refusal rolls the whole sale back and uses no receipt number.
+- If the port approved and the sale turns out to be recorded already, the answer is "not recorded, undo this payment" (`SALE_SETTLED`). D-431 (4) returned the recorded sale there. Both paths look in the journal before the port, so a retry after a commit that was wrongly reported as failed is answered with its own sale and takes no payment.
+- `finalise` has no `approved-not-recorded` outcome, so it throws `ORDER_LOCKED`, `ORDER_CHANGED` or `DRAWER_NOT_OPEN` with the same undo text.
+- A payment with a new leg id on an order already sold is refused `ORDER_LOCKED`. This replaces D-1421's answer `finalised`. The text follows the payments recorded on the sale. If none has this payment's type, the money is on no record and staff are told to undo it. If one has, it cannot be known, because staff may have confirmed the same terminal charge twice; the recorded amounts are listed for them to compare. Two simpler rules failed review: "always cancel" left a recorded sale with no money, and "always check" let a second payment by another method be kept.
+- The closing leg id is kept in memory only. The same id again on the same service answers with the sale. On another order it is refused before any payment, so a late retry cannot pay the next customer's order; the text says whether the first order is sold, still open or cleared.
+**Stopped after three failed review rounds (LANES R-8), then narrowed instead of reworded again:**
+- A text the coder had added in round three, telling staff to cancel a card above the remaining amount, is removed. The charge may be a part payment the journal already holds. That refusal reads as it did on `main`.
+- `finalise` answers an order already sold with its sale, whatever tender it was given, so a second payment by another method is not mentioned. It was on `main` before this unit and has a till route. It becomes the next unit, U-T4c, with its own review.
+**Why the rounds failed:** all three were about what staff are told when a payment's fate is unknown. One table of every such path, made before the first build, would have caught them.
+**Known limits:** after a restart a retried closing leg cannot be told from a new payment; it finds an empty order and gets `EMPTY_ORDER`, with no charge. The rest is in BACKLOG `B-orphan-z`.
+**Alternative not taken:** journalling the closing leg id. It changes a recorded payload, and the expected `orderId` that U-T9 adds covers most of the need.
+**Slightly worse than before:** a lost commit followed by a failed receipt read now leaves the receipt unshown on the till (BACKLOG, fixed in U-T4c).
+**Not exposed:** no route and no screen for legs. The existing `finalise` route gets the new checks.
+**Reversal cost:** cheap while no route takes legs. **Confidence:** high.
+
+## D-1423 · U-T4c: money offered on an order that is already sold is answered for, and the answer stays on the order
+**Date:** 2026-12-20 · **Phase:** build (market-critic P1 item 6, roadmap item 6) · **Would once have been:** a human gate (money path)
+**Decided:**
+- A whole-order `finalise` on a sold order still shows the sale and takes no payment. If money was taken (cash, or a card that was not declined), the order now carries `noticeDa`, judged by the payments the sale holds (D-1422's rule): none of this type, undo it; one or more, compare with the recorded amounts.
+- The notice is on the order, not on the one answer, so it survives the till's idle lock, Lås and a new sign-in, until "Næste ordre". A second such payment adds to it. It is in memory only; after a restart there is no order on screen.
+- New error code `CHECK_PAYMENT` (409) when the sale cannot be shown, or another writer settled the order while the port was asked. It replaces `ORDER_LOCKED` there, whose text the till never showed. A declined card keeps the old codes.
+- The till hides "Betalt: ..." for every replayed sale, and hides change beside a notice, because change and "give it back" together could be paid out twice.
+- A recorded sale that is not this order stays `FINALISE_REFUSED` the first time and is `CHECK_PAYMENT` after that. Accepted: it means a damaged journal.
+**Not changed:** no new route, no contract or migration change. `OrderDto` has one new optional field.
+**Alternative not taken:** a field on the finalise answer only. It was built first; review showed the idle lock would lose it.
+**Left open:** BACKLOG `B-orphan-z`, U-T4c lines.
+**Reversal cost:** cheap. **Confidence:** high on the money path, low on the Danish wording (no staff have read it).
