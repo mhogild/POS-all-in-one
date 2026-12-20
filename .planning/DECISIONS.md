@@ -9281,3 +9281,11 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Decided:** building and testing go on with the dev certificate and the throwaway pepper. The question is off `OPEN-ASKS.md`.
 **What this does not decide:** where the real OCES3 certificate and PIN pepper will live, and who holds them. `docs/security/INVENTORY.md` keeps both as unknown. That must be answered before the first real sale, and it will be asked again then, with security-architect's design.
 **Reversal cost:** cheap.
+
+## D-1432 · Keeper session finishes the in-flight U-T7b integration (row 97) instead of re-doing it
+**Date:** 2026-12-20 · **Phase:** integrate (market-critic P1 item 6, roadmap item 6) · **Would once have been:** n/a (routine merge-gate work)
+**Decided:** The previous driver session died after creating `integrate/item6-ut7b-97` @ `a07cdba` (merge of `lane/item6-ut7b` @ `7291de6`, D-1427) but before its CI finished and before the ff of `main`. This session re-verified every gate on that exact head — DECISIONS union clean (0 removed lines, D-1427 unique), typecheck + lint:append-only + the affected suites (open-orders, perf-open-orders, tests/reports: 29 files passed, 1 skipped, EXIT=0) locally, CI run 50656406523 **success on both legs** on `a07cdba` — then fast-forwarded `main` to `a07cdba` and pushed. No re-merge, no new commits on the integration branch; the diff is exactly the lane's reviewed diff (no migration, contract stays 1.35.0, so no R-2 renumbering and no separate integration-edit review beyond the lane's own review rounds).
+**Because:** R-5's gate is defined on the integrate head, and every clause held on `a07cdba`; rebuilding the branch would have produced the same diff with new shas and a fresh CI wait for no additional evidence.
+**Alternative not taken:** Discard the branch and re-integrate from `lane/item6-ut7b`. Same diff, extra hour, no extra signal.
+**Reversal cost:** Cheap locally; the push is one-way as usual (private repo, fast-forward).
+**Confidence:** high.
