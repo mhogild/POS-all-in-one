@@ -88,13 +88,17 @@ export async function reRingSignature(db: Db, q: ReRingQuery): Promise<readonly 
       ORDER BY event_id`,
     [q.companyId, q.fromDay, q.toDay],
   );
-  // finalised sales S in the day range, with their lines
+  // finalised sales S in the day range, with their lines. The day's events are picked first (MATERIALIZED), so the
+  // joins touch that day's sales only, also without table statistics (PGlite never collects them)
   const sales = await db.query<{ id: string; register: string; at: Date; art_id: string | null; qnt: string }>(
-    `SELECT t.id::text AS id, t.cash_register_id::text AS register, e.occurred_at AS at, l.art_id, l.qnt::text AS qnt
-       FROM journal_transaction t
-       JOIN journal_event e ON e.event_id = t.event_id AND e.event_type = 'sale.finalised'
-       JOIN transaction_line l ON l.transaction_id = t.id
-      WHERE t.company_id = $1 AND (e.occurred_at AT TIME ZONE 'Europe/Copenhagen')::date BETWEEN $2::date AND $3::date`,
+    `WITH day_sales AS MATERIALIZED (
+       SELECT event_id, occurred_at FROM journal_event
+        WHERE company_id = $1 AND event_type = 'sale.finalised' AND ${DAY_SQL} BETWEEN $2::date AND $3::date
+     )
+     SELECT t.id::text AS id, t.cash_register_id::text AS register, e.occurred_at AS at, l.art_id, l.qnt::text AS qnt
+       FROM day_sales e
+       JOIN journal_transaction t ON t.event_id = e.event_id AND t.company_id = $1
+       JOIN transaction_line l ON l.transaction_id = t.id`,
     [q.companyId, q.fromDay, q.toDay],
   );
   const saleUnits = new Map<string, { register: string; at: Date; units: Map<string, number> }>();
@@ -107,20 +111,23 @@ export async function reRingSignature(db: Db, q: ReRingQuery): Promise<readonly 
     if (s.art_id !== null) entry.units.set(s.art_id, (entry.units.get(s.art_id) ?? 0) + Number.parseFloat(s.qnt));
   }
 
+  // every E's line events in one read: no index serves a lookup by order id, so one read per E is a scan per E
+  const lineEvents = es.length === 0 ? [] : await db.query<EvRow>(
+    `SELECT event_id::text AS event_id, cash_register_id, occurred_at, payload->>'orderId' AS order_id, payload::jsonb AS payload,
+            event_type
+       FROM journal_event
+      WHERE company_id = $1 AND payload->>'orderId' = ANY($2::text[])
+        AND event_type IN ('sale.line_added','sale.line_changed','sale.line_removed')
+      ORDER BY event_id`,
+    [q.companyId, [...new Set(es.map((e) => e.order_id))]],
+  );
+  const linesOf = new Map<string, EvRow[]>();
+  for (const row of lineEvents) linesOf.set(row.order_id, [...(linesOf.get(row.order_id) ?? []), row]);
+
   // per register+day buckets
   const buckets = new Map<string, { cashRegisterId: string; day: string; e: { at: Date; register: string; units: Map<string, number> }[] }>();
   for (const e of es) {
-    // reconstruct E's lines from its order's line events
-    const lineEvents = await db.query<EvRow>(
-      `SELECT event_id::text AS event_id, cash_register_id, occurred_at, payload->>'orderId' AS order_id, payload::jsonb AS payload,
-              event_type
-         FROM journal_event
-        WHERE company_id = $1 AND payload->>'orderId' = $2
-          AND event_type IN ('sale.line_added','sale.line_changed','sale.line_removed')
-        ORDER BY event_id`,
-      [q.companyId, e.order_id],
-    );
-    const units = unitsPerArtId(lineEvents);
+    const units = unitsPerArtId(linesOf.get(e.order_id) ?? []);
     const day = e.day;
     const key = `${e.cash_register_id}|${day}`;
     const bucket = buckets.get(key) ?? { cashRegisterId: e.cash_register_id!, day, e: [] };

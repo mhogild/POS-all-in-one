@@ -9257,3 +9257,15 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **What this does not decide:** the legal question. The team does not interpret § 19 (S-5), and the GA gate in `ROADMAP.md` is unchanged.
 **Open work:** the question exists in `.planning/vendor-registration-regime/FINDINGS.md` §8, but not as a pack an advisor can read alone. It is being written.
 **Reversal cost:** cheap.
+## D-1427 · U-T7b: the open-orders read picks the unfinished orders in the database; the re-ring report is made faster too; the year-size limits (S-T3) are met, with no index and no migration
+**Date:** 2026-12-20 · **Phase:** build (market-critic P1 item 6, roadmap item 6) · **Would once have been:** n/a
+**Decided:**
+- U-T9 was blocked on D-1237. Migration `0015` was meant to fix it and did not: with it on `main`, `rebuildOpenOrders` took 13.2 s and `listOpenOrders` 12.5 s (limit 2 s; PGlite, 109 500 orders, 5 open, run alone). The read loaded every order event the register ever wrote and filtered them in memory.
+- The read now picks the orders with no sale and no discontinue in SQL, and loads only their events. It looks up only the sales those orders name. Measured alone on the final seed: 1.50 s and 1.66 s.
+- The measurement is on `main` as `tests/checkout/perf-open-orders.test.ts` (skipped unless `PERF_S_T3=1`). Nine in ten finished orders in its seed are now settled sales; before, all were discontinued, which no real till looks like. The 13.2 s, and the index comparison below, were measured on earlier seeds.
+- The till's database never collects table statistics, so the query is written to stay fast without them. A first version with `NOT EXISTS` for discontinued orders did not finish in 9 minutes.
+- The re-ring report's earlier pass (147 ms in D-1237, and 23 ms here at first) was wrong: the seed had no discontinued order on the measured day, so the query had nothing to do. The review found it. With 30 discontinued orders that day and one line query for all of them it took 1.1 s, over its 1 s limit. It now also picks the day's sales before joining: 0.41 s. The test asserts the 30. Its results and `QUERY_VERSION` are unchanged.
+- A `sale.started` with no order id still stops the read. The first version of the new query left it out silently. No writer can produce one.
+**Alternative not taken:** a new index on every order event type, replacing `0015`'s. Built and measured: 1.4 to 1.7 s with it, 1.25 s without.
+**Known limits:** the read still grows with the number of orders ever started, so a till about a quarter slower than this machine, or more than about a year of orders, can pass 2 s. The open-orders read runs at till start, at drawer open and close, and at X and Z, not per sale. The limit was measured on this machine, not on till hardware or Postgres. Whether anything still uses `0015`'s index was not checked.
+**Reversal cost:** cheap (one query). **Confidence:** high on the result, medium on the margin on real till hardware.

@@ -468,6 +468,9 @@ query's columns are exactly AC-24's nine. "Added in this session" uses the lates
 R2 = 1 for the park re-ring. **DoR:** U-T1 on `main`. **READY after U-T1.**
 
 ### U-T7 · S-T3 measurement at a year's size (measure only). Size ≈ 150 test lines.
+> **PASS 2026-12-20 after U-T7b (D-1427):** 1.50 s and 1.66 s against 2 s; re-ring 0.41 s against 1 s, on a day with 30
+> discontinued orders. The open-orders read failed on 2026-12-01 (D-1237) and again with `0015`'s index; the re-ring pass of D-1237 measured an empty day.
+> U-T7b rewrote both reads. This part of U-T9's DoR is met.
 **spec-ref:** SPEC DoR item 7 (5); RESEARCH §6 S-T3; D-679. **File:** `tests/checkout/perf-open-orders.test.ts` (skipped by default; run with an
 env flag, alone, on a quiet machine, D-435). **Pass:** `rebuildOpenOrders` < 2 s with ≈ 5 open among ≈ 110 k orders; re-ring per register-day
 < 1 s. **On fail:** tech-lead inserts an index unit (an expression index on `(company_id, cash_register_id, (payload->>'orderId'))`) or a cache-table unit (grants + matrix)

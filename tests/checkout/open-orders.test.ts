@@ -318,6 +318,17 @@ describe(`U-T2 · the open-orders projection on the real CHECK (S-T1's fixture, 
     expect(OpenOrdersRebuildError).toBeDefined();
   });
 
+  it('(5b) a started order with no order id stops the read; it is never left out silently (U-T7b)', async () => {
+    const RN = '018f7b00-0004-7000-8000-0000000000ab';
+    await db.query(
+      `INSERT INTO cash_register (id, company_id, location_id, register_id, system_serial_number)
+       VALUES ($1, $2, $3, '123.45678-N', 'SN-00N') ON CONFLICT (id) DO NOTHING`,
+      [RN, ID.company, ID.location],
+    );
+    await put('a21', PREFINAL_EVENT_TYPE.started, { saleEventId: String(eventId('a22')) }, E1, '2026-06-01T09:00:00.000Z', RN);
+    await expect(rebuildOpenOrders(db, q(RN))).rejects.toThrow(/orderId/);
+  });
+
   it('(6) listOpenOrders: latestStartedOrderId and active for A–D (item 7 D-652/D-673)', async () => {
     const read = await listOpenOrders(db, q(ID.register));
     expect(read.count).toBe(5);
