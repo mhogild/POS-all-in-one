@@ -17,7 +17,7 @@ import type { OrderApproval } from '../../src/checkout/service';
 import { asEventId } from '../../src/contract/types';
 import type { DbDriver } from '../../src/db/port';
 import { append } from '../../src/journal/repository';
-import { closeAll, ID, LEG, uuid } from '../core/finalise-fixture';
+import { closeAll, deps, ID, LEG, uuid } from '../core/finalise-fixture';
 import { TEST_PIN } from '../support/operator';
 import { harness, type Harness } from './checkout-fixture';
 
@@ -44,7 +44,8 @@ const amountOf = (p: { lineAmntInMinor: string; options?: { lineAmntInMinor: str
 export async function violations(db: DbDriver): Promise<string[]> {
   const rows = await db.query<Row>(
     `SELECT event_id::text AS event_id, event_type, employee_id::text AS employee_id, payload FROM journal_event
-      WHERE event_type = ANY($1) ORDER BY payload->>'orderId', COALESCE((payload->>'orderSeq')::int, 0), occurred_at`,
+      WHERE event_type = ANY($1) ORDER BY payload->>'orderId',
+              CASE WHEN event_type = 'sale.discontinued' THEN 2147483647 ELSE COALESCE((payload->>'orderSeq')::int, 0) END, occurred_at`,
     [[PREFINAL_EVENT_TYPE.started, PREFINAL_EVENT_TYPE.lineAdded, PREFINAL_EVENT_TYPE.discontinued, ...Object.values(OPEN_ORDER_EVENT_TYPE)]],
   );
   const approvals = await db.query<Row>(
@@ -60,7 +61,8 @@ export async function violations(db: DbDriver): Promise<string[]> {
     const lines = new Map<string, { addedBy: string; addedSeq: number; amount: bigint }>();
     let lastParked: number | null = null;
     const foreign = (lineId: string, operator: string): boolean => {
-      const l = lines.get(lineId)!;
+      const l = lines.get(lineId);
+      if (l === undefined) { out.push(`order ${orderId}: a change names line ${lineId}, which is not on the order`); return false; }
       return l.addedBy !== operator || (lastParked !== null && l.addedSeq < lastParked);
     };
     const expect1 = (e: Row, bind: Record<string, string>, gated: boolean): void => {
@@ -106,7 +108,7 @@ export async function violations(db: DbDriver): Promise<string[]> {
 
 describe(`U-T8a · AC-27: every gated change has exactly one matching approval [${LEG}]`, () => {
   it('a day of mixed work (gated and free changes, parks, clears) passes; the approvals are exactly the gated changes', async () => {
-    const s = h.raw();
+    const s = h.raw({ finalise: deps({ now: () => new Date() }) });   // the spend reads the grant's age on the real clock
     const a = h.op;
     // A rings three lines; B takes over and works on them
     const o1 = await s.addLine(h.line('Americano', [], 1, 1), a);
@@ -117,7 +119,7 @@ describe(`U-T8a · AC-27: every gated change has exactly one matching approval [
     await s.updateLine(cappuccino, { quantity: 1 }, b, approval(o1.orderId));                                   // gated
     await s.updateLine(americano, { variantId: h.view.categories.flatMap((c) => c.products).find((p) => p.name === 'Americano')!.variants[0]!.variantId }, b, approval(o1.orderId));   // gated
     await s.updateLine(cappuccino, { quantity: 3 }, b);                                                          // a raise: free
-    await s.updateLine(cappuccino, { optionIds: [] }, b, approval(o1.orderId));                                  // gated: the option counted
+    await s.updateLine(cappuccino, { optionIds: [h.view.categories.flatMap((c) => c.products).find((p) => p.name === 'Cappuccino')!.modifierGroups.flatMap((g) => g.options).find((o) => o.name === 'Sødmælk')!.optionId] }, b, approval(o1.orderId));                                  // gated: the option counted
     const mine = await s.addLine(h.line('Croissant', [], 2), b);                                                 // B's own
     await s.updateLine(mine.lines.at(-1)!.orderLineId, { quantity: 1 }, b);                                      // free
     await s.removeLine(mine.lines.at(-1)!.orderLineId, b);                                                       // free
@@ -140,15 +142,15 @@ describe(`U-T8a · AC-27: every gated change has exactly one matching approval [
   });
 
   it('a planted removal of a colleague\'s line with no approval is found; so is an approval nothing needed, and a stolen one', async () => {
-    const s = h.raw();
-    const o = await s.addLine(h.line('Americano', [], 1, 1), h.op);
-    const line = o.lines[0]!;
+    const s = h.raw({ finalise: deps({ now: () => new Date() }) });   // the spend reads the grant's age on the real clock
+    await s.addLine(h.line('Americano', [], 1, 1), h.op);
+    const o = await s.addLine(h.line('Te'), h.op);
+    const [first, line] = o.lines as [typeof o.lines[0], typeof o.lines[0]];
     const b = await h.kit.signInAs({ ...REGISTER, employeeId: SECOND.employeeId });
-    await s.addLine(h.line('Te'), b);
     expect(await violations(h.db)).toEqual([]);
 
     // an approved removal, then the same journal with one more removal written around the service, with no approval
-    await s.removeLine(o.lines[0]!.orderLineId, b, approval(o.orderId));
+    await s.removeLine(first.orderLineId, b, approval(o.orderId));
     expect(await violations(h.db)).toEqual([]);
 
     const planted = asEventId(uuid());
@@ -162,7 +164,7 @@ describe(`U-T8a · AC-27: every gated change has exactly one matching approval [
   });
 
   it('an approval written for an own-line change, or one reused for a second change, is found', async () => {
-    const s = h.raw();
+    const s = h.raw({ finalise: deps({ now: () => new Date() }) });   // the spend reads the grant's age on the real clock
     const o = await s.addLine(h.line('Americano', [], 2, 1), h.op);
     await s.updateLine(o.lines[0]!.orderLineId, { quantity: 1 }, h.op);              // own, free
     const [change] = await h.db.query<{ event_id: string }>("SELECT event_id::text AS event_id FROM journal_event WHERE event_type = 'sale.line_changed'");
