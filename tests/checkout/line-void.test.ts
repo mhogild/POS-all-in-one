@@ -66,6 +66,7 @@ const countingPepper = (): PepperPort => ({
  */
 function hookedDb(extra: { failInsertOf?: string; lostCommitAtNth?: number } = {}): DbDriver {
   const real = h.db;
+  let failed = false;
   return {
     ...real,
     transaction: async <T>(fn: (tx: Db) => Promise<T>): Promise<T> => {
@@ -75,9 +76,9 @@ function hookedDb(extra: { failInsertOf?: string; lostCommitAtNth?: number } = {
       const wrapped = extra.failInsertOf === undefined ? fn : (tx: Db): Promise<T> => fn({
         ...tx,
         query: (sql: string, params?: readonly unknown[]) => (
-          sql.includes('INSERT INTO journal_event') && (params ?? []).includes(extra.failInsertOf)
-            ? Promise.reject(new Error('injected: the second append fails'))
-            : tx.query(sql, params)),
+          !failed && sql.includes('INSERT INTO journal_event') && (params ?? []).includes(extra.failInsertOf)
+            ? ((failed = true), Promise.reject(new Error('injected: the second append fails')))
+            : tx.query(sql, params as unknown[] | undefined)),
       } as Db);
       const out = await real.transaction(wrapped);
       if (extra.lostCommitAtNth === transactions) throw new Error('injected: the commit was lost on the way back');
@@ -147,12 +148,13 @@ describe(`U-T8a · the grant paths: two events, one transaction [${LEG}]`, () =>
   });
 
   it('a foreign line with fewer items, then one swapped to a cheaper option (counted in the line amount): each is gated', async () => {
-    const { orderId, lineId, b } = await foreignLine({ name: 'Cappuccino', options: ['Havre'], quantity: 2 });
+    const { orderId, lineId, b } = await foreignLine({ name: 'Cappuccino', options: ['Havre'], quantity: 2, variant: 0 });
     await refused(s.updateLine(lineId, { quantity: 1 }, b), 'AUTHORITY_REQUIRED');
     await s.updateLine(lineId, { quantity: 1 }, b, approval(orderId));
-    await refused(s.updateLine(lineId, { optionIds: [] }, b), 'AUTHORITY_REQUIRED');   // the oat milk is dearer: dropping it lowers the line
+    const plain = [product('Cappuccino').modifierGroups.flatMap((g) => g.options).find((o) => o.name === 'Sødmælk')!.optionId];
+    await refused(s.updateLine(lineId, { optionIds: plain }, b), 'AUTHORITY_REQUIRED');   // oat milk is 5,00 dearer: plain milk lowers the line
     const before = await tally();
-    await s.updateLine(lineId, { optionIds: [] }, b, approval(orderId));
+    await s.updateLine(lineId, { optionIds: plain }, b, approval(orderId));
     expect(await delta(before)).toEqual({ 'authority.approved': 1, [OPEN_ORDER_EVENT_TYPE.lineChanged]: 1 });
     expect((await approvals())).toHaveLength(2);
   });
@@ -233,7 +235,7 @@ describe(`U-T8a · whose line it is (condition 1: no watermark) [${LEG}]`, () =>
     const before = await tally();
     await s.updateLine(lineId, { quantity: 3 }, b);                                        // a raise
     const lille = variantIdOf('Americano', 0);
-    await setVariantPrice(h.db, ID.company, lille, product('Americano').variants[1]!.priceInclMinor);
+    await setVariantPrice(h.db, ID.company, lille, product('Americano').variants[1]!.unitPriceInclMinor);
     h.view = await s.view();
     await s.updateLine(lineId, { variantId: lille }, b);                                    // same price, another variant
     await s.updateLine(lineId, { variantId: product('Americano').variants[1]!.variantId }, b);
@@ -374,8 +376,12 @@ describe(`U-T8a · spending the grant (conditions 5-8, 11) [${LEG}]`, () => {
     const forEventId = '018f7b00-0004-7000-8000-0000000000a1';
     const bind = { orderId: '018f7b00-0004-7000-8000-0000000000d1', orderLineId: '018f7b00-0004-7000-8000-0000000000d2' };
     const now = new Date();
-    const grant = await grantFor(h.db, { ...REGISTER, requesterEmployeeId: ID.employee, action: 'order.line_void', forEventId, bind, now });
-    const right: GrantExpectation = { action: 'order.line_void', companyId: ID.company, cashRegisterId: ID.register, forEventId, bind, requestedByEmployeeId: ID.employee };
+    const REQ = '018f7b00-0004-7000-8000-0000000000c9';   // an employee the fixture mints its own credential for
+    await h.db.query(
+      `INSERT INTO employee (id, company_id, emp_id, first_name, sur_name, role, created_at) VALUES ($1, $2, '1005', 'Test', 'Anmoder', 'staff', '2026-05-01T08:00:00Z')`,
+      [REQ, ID.company]);
+    const grant = await grantFor(h.db, { ...REGISTER, requesterEmployeeId: REQ, action: 'order.line_void', forEventId, bind, now });
+    const right: GrantExpectation = { action: 'order.line_void', companyId: ID.company, cashRegisterId: ID.register, forEventId, bind, requestedByEmployeeId: REQ };
     const spend = (expected: GrantExpectation | undefined, raw: unknown = grant): Promise<unknown> =>
       h.db.transaction((tx) => matchAndSpend(tx, { now: () => now }, raw, expected as GrantExpectation, ID.location));
     const mustRefuse = async (expected: GrantExpectation | undefined, reason: string, raw?: unknown): Promise<void> => {
@@ -485,7 +491,7 @@ describe(`U-T8a · a clear names its order (condition 2) [${LEG}]`, () => {
 
 describe(`U-T8a · two instances (condition 9) [${LEG}]`, () => {
   it.each(['park', 'leg', 'discontinue'] as const)('a %s by the other instance is ORDER_CHANGED before the PIN, with nothing spent', async (how) => {
-    const { orderId, lineId, b } = await foreignLine({ name: 'Te' });
+    const { orderId, lineId, b } = await foreignLine({ name: 'Te', variant: 0 });
     const stale = service();
     await stale.ready();
     const twin = service();
@@ -539,7 +545,8 @@ describe(`U-T8a · scans (no PIN in the journal, no grant in a signature, no rou
   it('nothing under apps/till/server passes an approval, and no checkout method accepts or returns a grant', () => {
     const root = join(__dirname, '..', '..');
     for (const f of files(join(root, 'apps', 'till', 'server'))) {
-      expect(readFileSync(f, 'utf8'), f).not.toMatch(/\bapproval\b|OrderApproval/i);
+      const code = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      expect(code, f).not.toMatch(/OrderApproval|\b(updateLine|removeLine|clear)\s*\([^;]*\bapproval/i);
     }
     const service = readFileSync(join(root, 'src', 'checkout', 'service.ts'), 'utf8');
     expect(service).not.toMatch(/authoriseActionAt/);

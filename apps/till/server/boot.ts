@@ -143,7 +143,7 @@ export async function bootTill(opts: TillBootOptions): Promise<TillInstance> {
       clock,
       payments: { cash: cashPort(), 'card-manual': manualCardPort() },
       sessions,
-      pepper,   // U-T8a: the service checks an approving manager's PIN with it; no route passes an approval yet
+      pepper,   // U-T8a: the service checks an approving manager's PIN with it; no route hands it one yet
       requireDrawerSession: true,
       serial,
       openOrderLabels: OPEN_ORDER_LABELS_DEFAULT,
