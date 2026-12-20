@@ -9173,7 +9173,7 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Decided:**
 - `generateZ` refuses `active-order` only for an un-parked order that has lines, and never parks it. Parked orders, with or without money taken, are listed on the Z (`openOrders`) and belong to the period they are sold in.
 - The old refusal of any open order is gone, with its code `open-order` and its text. No route named that code in a contract; the till shows the server's text.
-- The refusal text is "Afslut eller ryd den aktive ordre før dagsafslutning." The SPEC's text said "Parkér", but the till has no park button. U-T10b adds the word with the button.
+- The refusal text is "Afslut eller ryd den aktive ordre før dagsafslutning." The SPEC's text said "Parkér", but the till has no park button. The unit that shows the button on the real till (U-T10a with U-T9) adds the word.
 - An order whose lines were all removed no longer refuses the Z. It is still counted on it, with value 0.
 **Already on `main`, so not built again:** the drawer's lists of cash held at a close and carried into an open, the expected-cash rule (D-731), and the drawer check on cash part payments (U-T4a). This unit proves them end to end with the real services for the first time.
 **Not changed:** no route, migration, payload or contract version. The S5-32 question to the advisor (how a Z should show open orders) stands; this is its interim default.
