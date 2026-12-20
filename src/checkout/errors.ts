@@ -18,7 +18,8 @@ export type CheckoutErrorCode =
   // SPEC §4.6 'authority-required' code string; the Danish strings are SPEC §4.6's.
   | 'OPEN_ORDERS_FULL' | 'UNKNOWN_LABEL' | 'ORDER_NOT_ON_REGISTER' | 'UNKNOWN_ORDER' | 'LABEL_IN_USE'
   | 'ORDER_NOT_PARKED' | 'PART_LOCKED' | 'ORDER_TENDERING' | 'TENDER_TAKEN'
-  | 'ORDER_CHANGED'   // D-1421: another writer moved the order on; nothing was charged, look at it again
+  | 'ORDER_CHANGED'   // D-1421: another writer moved the order on; no port was called, but a manual card may already be charged
+  | 'LEG_ID_REUSED'   // D-1421: the leg id is recorded with another amount or payment type
   | 'CASH_LEG_NOT_50' | 'LEG_EXCEEDS_DUE' | 'INVALID_PARTITION' | 'AUTHORITY_REQUIRED';
 
 export class CheckoutError extends Error {

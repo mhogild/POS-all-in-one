@@ -3,6 +3,7 @@
  * Pure: no `node:`, no DB, so the till's in-browser fake can bundle it (R-9).
  */
 import type { EventId, MinorUnits } from '../contract/types';
+import { formatDanishPrice } from '../catalogue/price';
 import { assertMinorUnits } from '../core/money';
 import { CheckoutError } from './errors';
 import { assertSaleTenderTakenV1, type SaleTenderTakenV1 } from './events';
@@ -101,8 +102,40 @@ const WHY_DA: Readonly<Record<NotRecordedReason, string>> = {
   DRAWER_CLOSED: 'Kassen blev lukket imens, så betalingen er ikke registreret.',
 };
 
+const undoDa = (paymentType: LegPaymentType): string =>
+  (paymentType === 'CASH' ? 'Giv kontantbeløbet tilbage' : 'Annullér denne betaling på kortterminalen');
+
 /** D-744: the money was taken and is on no record. Says what staff must do about it. */
 export function notRecordedDa(reason: NotRecordedReason, paymentType: LegPaymentType): string {
-  const undo = paymentType === 'CASH' ? 'Giv kontantbeløbet tilbage' : 'Annullér denne betaling på kortterminalen';
-  return `${WHY_DA[reason]} ${undo}${reason === 'DRAWER_CLOSED' ? ', åbn kassen, og tag betalingen igen.' : '.'}`;
+  return `${WHY_DA[reason]} ${undoDa(paymentType)}${reason === 'DRAWER_CLOSED' ? ', åbn kassen, og tag betalingen igen.' : '.'}`;
+}
+
+/**
+ * The order was moved on before any port was called. A manual card is confirmed after the terminal took the money, and cash
+ * may be in the cashier's hand, so the answer still says how to undo it. A card the terminal declined has nothing to undo.
+ */
+export function orderChangedError(tender: TenderRequest, detail: string): CheckoutError {
+  const money = tender.method === 'card-manual' && tender.confirmation === 'declined'
+    ? 'Ordren blev ændret imens.' : notRecordedDa('ORDER_CHANGED', legPaymentType(tender));
+  return new CheckoutError('ORDER_CHANGED', `${money} Se ordren igennem, før du tager betaling igen.`, detail);
+}
+
+/** A leg as the journal holds it. */
+export interface RecordedLeg {
+  readonly orderId: string;
+  readonly paymentType: LegPaymentType;
+  readonly amountMinor: MinorUnits;
+}
+
+/**
+ * A repeated `legId` is the same payment only if it asks for the same amount and type. Anything else is another payment, and
+ * answering "taken" would hide money that is on no record. `remaining` is the closing leg, which is never recorded as one.
+ */
+export function assertSameLeg(req: TakeLegRequest, recorded: RecordedLeg): void {
+  const paymentType = legPaymentType(req.tender);
+  if (req.amount.kind === 'amount' && req.amount.minor === recorded.amountMinor && paymentType === recorded.paymentType) return;
+  const held = `${formatDanishPrice(recorded.amountMinor)} ${recorded.paymentType === 'CASH' ? 'kontant' : 'med kort'}`;
+  throw new CheckoutError('LEG_ID_REUSED',
+    `Der er allerede registreret ${held}. Denne betaling er ikke registreret. Er pengene taget: ${undoDa(paymentType)}.`,
+    `leg ${req.legId} is recorded with another amount or payment type`);
 }

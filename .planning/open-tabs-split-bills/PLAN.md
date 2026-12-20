@@ -402,6 +402,7 @@ A parks order 1 (label "1"), starts order 2, parks it ("2"), B resumes "1" and a
 and `openOrders()` deep-equals the pre-restart read; the journal holds zero `sale.discontinued`. **DoR:** U-T3a on `main`; **U-A7b on `main`** (it owns `apps/till/server/boot.ts` first). **NOT READY** until then.
 
 ### U-T4a · legs: take a non-closing leg, even split, by amount, the lock and the drawer check. Size ≈ 250.
+> **Amended 2026-12-20 (D-1421).** Rule 1: a known `legId` returns the current state only for the same amount and type, otherwise `LEG_ID_REUSED`; a settled sale answers `finalised`. Rule 4 has a fourth reason, `ORDER_CHANGED`, which is also refused before the port.
 **Split point pre-declared (review L-2, D-714):** U-T4 is two units. U-T4a covers the legs, the lock and the drawer check. U-T4b covers the closing finalise,
 per-leg `empId` and the crash file.
 **spec-ref:** AC-15, AC-16, AC-18 (the non-closing half), AC-19 (the freeze), AC-20, AC-6 (taken leg), AC-12 (K2). **Files:** `src/checkout/tendering.ts` (new:

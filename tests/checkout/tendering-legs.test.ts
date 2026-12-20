@@ -142,6 +142,23 @@ describe(`U-T4a · a leg is journalled before the next one [${LEG}]`, () => {
     expect(await legRows()).toHaveLength(1);
   });
 
+  it.each([
+    ['another amount', leg(2000n), 'Annullér denne betaling på kortterminalen.'],
+    ['another payment type', leg(1000n, CASH), 'Giv kontantbeløbet tilbage.'],
+    ['the rest of the order', leg('remaining'), 'Annullér denne betaling på kortterminalen.'],
+  ] as const)('a leg id used again for %s is refused: it is not the payment on record, and staff are told what to undo', async (_what, other, undo) => {
+    const ports = countingPorts();
+    const { s, orderId } = await order4725({ payments: ports.payments });
+    const req = leg(1000n);
+    await s.takeLeg(req, h.op);
+    const before = await h.snapshot();
+    const e = await refusal(s.takeLeg({ ...other, legId: req.legId }, h.op), 'LEG_ID_REUSED');
+    expect(e.messageDa).toBe(`Der er allerede registreret 10,00 kr med kort. Denne betaling er ikke registreret. Er pengene taget: ${undo}`);
+    expect(ports.calls).toEqual(['card-manual']);
+    expect(await h.snapshot()).toBe(before);
+    expect(await s.takeLeg(req, h.op)).toMatchObject({ status: 'taken', order: { orderId, remainingMinor: 3725n } });
+  });
+
   it('two taps at once with one leg id take one payment', async () => {
     const ports = countingPorts();
     const { s } = await order4725({ payments: ports.payments });
@@ -379,7 +396,8 @@ describe(`U-T4a · D-744: approved, but not recorded [${LEG}]`, () => {
     it('part paid: refused, the order shows the other payment, and the next leg is measured against what is left', async () => {
       const { s, rival, calls } = await pair();
       await rival.takeLeg(leg(3000n), h.op);
-      await refusal(s.takeLeg(leg(3000n), h.op), 'ORDER_CHANGED');
+      const e = await refusal(s.takeLeg(leg(3000n), h.op), 'ORDER_CHANGED');
+      expect(e.messageDa).toBe('Ordren blev ændret imens, så betalingen er ikke registreret. Annullér denne betaling på kortterminalen. Se ordren igennem, før du tager betaling igen.');
       expect(calls).toHaveLength(0);
       await expectInStep(s);
       await refusal(s.takeLeg(leg(3000n), h.op), 'LEG_EXCEEDS_DUE');
@@ -391,7 +409,8 @@ describe(`U-T4a · D-744: approved, but not recorded [${LEG}]`, () => {
     it('cleared: refused, and no other order is charged in its place', async () => {
       const { s, orderId, calls } = await pair();
       await h.db.transaction((tx) => put(tx, 'sale.discontinued', saleDiscontinuedV1(orderId, 1, 4725n)));
-      await refusal(s.takeLeg(leg(1000n), h.op), 'ORDER_CHANGED');
+      const e = await refusal(s.takeLeg(leg(1000n, NO_CARD), h.op), 'ORDER_CHANGED');
+      expect(e.messageDa).toBe('Ordren blev ændret imens. Se ordren igennem, før du tager betaling igen.');
       await refusal(s.takeLeg(leg(1000n), h.op), 'EMPTY_ORDER');
       expect(calls).toHaveLength(0);
       await expectInStep(s);

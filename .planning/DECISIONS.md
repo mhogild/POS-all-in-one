@@ -9102,3 +9102,20 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Handed to U-T9:** `finalise` and `clear` act on whatever order is active, so a late retry after a switch could charge another order (reproduced in-process by the review). The routes must carry the expected `orderId` and the service must refuse a mismatch.
 **Not exposed:** no route and no screen. Those are U-T9 and U-T10a.
 **Reversal cost:** cheap. **Confidence:** high.
+
+## D-1421 · U-T4a (part payments): a leg id stands for one payment, and an order another writer moved on takes no money
+**Date:** 2026-12-20 · **Phase:** build (market-critic P1 item 6, roadmap item 6) · **Would once have been:** a human gate (money path)
+**Decided:**
+- `takeLeg` adds two things to D-744's contract. `ORDER_CHANGED` is a fourth reason for `approved-not-recorded`: the order was part-paid, edited or cleared by another writer while the port was asked. It is also an error code for the same finding before the port is called.
+- A repeated `legId` is the same payment only with the same amount and type. Otherwise it is refused `LEG_ID_REUSED`. PLAN rule 1 said "return the current state"; that would answer "taken" for a second charge that is on no record (third review, reproduced).
+- Both refusals tell staff what to undo. A manual card is confirmed after the terminal took the money, so "nothing was charged" is never certain, although no port was called.
+- A `legId` is unique in the company, not per order. A retry is answered with the order that holds it, even if another order is on the counter.
+- A leg on an order already sold answers `finalised` with that sale (`replayed: true`), where PLAN rule 1 says `replayed`. `LegOutcome` has no such status.
+- Another writer's events are found by id, reading from 24 hours before the sale's id. A clock further behind than that is not caught (BACKLOG `B-orphan-z`).
+- The leg that closes an order is refused `FINALISE_REFUSED` until U-T4b.
+- Even shares can be 0 when there are fewer 50-øre coins than payers; the screen must skip those. `remainingMinor` is 0 for a sold or cleared order.
+- A port that approves another amount than it was asked for throws. The two ports today cannot; item 10's terminal must not reach it (BACKLOG).
+**Not exposed:** no route and no screen. Those are U-T9 and U-T10b.
+**Known limits, all needing two services on one register, which the till does not have:** `finalise`, `clear`, `park` and the line edits do not look in the journal for another writer's part payment (BACKLOG `B-orphan-z`).
+**Alternative not taken:** returning `approved-not-recorded` for the two early refusals. No port approved anything there, and D-744 reserves that outcome for when one did.
+**Reversal cost:** cheap while nothing calls it. **Confidence:** high.

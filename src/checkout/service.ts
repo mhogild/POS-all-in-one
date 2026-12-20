@@ -80,7 +80,7 @@ import {
 } from './payment';
 import {
   lowersLineValue, OPEN_ORDER_LABELS_DEFAULT,
-  type LegOutcome, type OpenOrdersRead, type OpenOrderState, type TakeLegRequest, type TakenLeg,
+  type LegOutcome, type LegPaymentType, type OpenOrdersRead, type OpenOrderState, type TakeLegRequest, type TakenLeg,
 } from './orders';
 import {
   createOrderBook,
@@ -96,8 +96,8 @@ import {
 } from './order-session';
 import { applyChange, orderTotals, snapshotLine, toFinaliseLines } from './pricing';
 import {
-  assertApprovedAsAsked, legAmount, legPaymentType, notRecordedDa, parseTakeLegRequest, remainingOf, saleTenderTakenPayload,
-  type NotRecordedReason,
+  assertApprovedAsAsked, assertSameLeg, legAmount, legPaymentType, notRecordedDa, orderChangedError, parseTakeLegRequest,
+  remainingOf, saleTenderTakenPayload, type NotRecordedReason, type RecordedLeg,
 } from './tendering';
 import type { AddLineRequest, LineChange, OrderState, SaleResult } from './types';
 
@@ -153,7 +153,7 @@ export interface CheckoutService {
   resume(orderId: string, operator: OperatorContext): Promise<OpenOrderState>;         // AC-4: sale.resumed; parks the active order first (AC-5)
   /**
    * AC-15…AC-19: one payment on the active order. A `legId` the journal already holds is answered with its order and takes
-   * no payment. `approved-not-recorded` means the money was taken and is on no record (D-744).
+   * no payment; with another amount or type it is refused `LEG_ID_REUSED`. `approved-not-recorded` means the money was taken and is on no record (D-744).
    */
   takeLeg(req: TakeLegRequest, operator: OperatorContext): Promise<LegOutcome>;
   receipt(transactionId: string): Promise<string | undefined>; // stored bytes at the issued renderer version, reprint
@@ -173,7 +173,6 @@ const DA = {
   notParked: 'Ordren er allerede åben.',
   tendering: 'Der er taget betaling, varerne kan ikke ændres',            // SPEC §4.7
   tenderTaken: 'Der er taget betaling på ordren, den kan ikke ryddes',    // SPEC §4.7
-  changed: 'Ordren blev ændret et andet sted. Se den igennem, og prøv igen.',
   cashNeedsDrawer: 'Åbn kassen før kontant betaling.',   // SPEC §5.1 err.cashNeedsDrawer
 } as const;
 
@@ -483,13 +482,14 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     return { status: 'finalised', order: state(order) };
   }
 
-  /** Where the journal has this leg, if anywhere in the company: a `legId` is used once. */
-  async function legOrderId(db: Db, legId: string): Promise<string | undefined> {
-    const [row] = await db.query<{ order_id: string }>(
-      `SELECT payload->>'orderId' AS order_id FROM journal_event
+  /** The leg as the journal holds it, wherever it is in the company: a `legId` is used once. */
+  async function recordedLeg(db: Db, legId: string): Promise<RecordedLeg | undefined> {
+    const [row] = await db.query<{ order_id: string; payment_type: LegPaymentType; amount_minor: string }>(
+      `SELECT payload->>'orderId' AS order_id, payload->>'paymentType' AS payment_type, payload->>'amountMinor' AS amount_minor
+         FROM journal_event
         WHERE company_id = $1 AND event_type = $2 AND payload->>'legId' = $3 LIMIT 1`,
       [ctx.companyId, OPEN_ORDER_EVENT_TYPE.tenderTaken, legId]);
-    return row?.order_id;
+    return row && { orderId: row.order_id, paymentType: row.payment_type, amountMinor: minorUnitsFromText(row.amount_minor, 'amountMinor') };
   }
 
   /**
@@ -510,7 +510,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
 
   /** The checks before the port, again under the counter lock: what no longer holds now that the money is taken (D-744). */
   async function whyNotRecorded(tx: Db, order: HeldOrder, legId: string, cash: boolean): Promise<NotRecordedReason | undefined> {
-    if (await legOrderId(tx, legId) !== undefined) return 'LEG_ALREADY_TAKEN';
+    if (await recordedLeg(tx, legId) !== undefined) return 'LEG_ALREADY_TAKEN';
     const moved = await movedOn(tx, order);
     if (moved !== undefined) return moved;
     if (!cash || deps.requireDrawerSession !== true) return undefined;
@@ -526,8 +526,10 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     const { employeeId } = await operatorOf(operator);
     const req = parseTakeLegRequest(request);
     // A retry, first of all: the leg may be on an order that is no longer the active one.
-    const takenOn = await legOrderId(deps.db, req.legId);
-    if (takenOn !== undefined) {
+    const recorded = await recordedLeg(deps.db, req.legId);
+    if (recorded !== undefined) {
+      assertSameLeg(req, recorded);
+      const takenOn = recorded.orderId;
       if (book.find(takenOn)?.legs.some((l) => l.legId === req.legId) !== true) {
         rebuilt = false;   // another writer took it: answer from the journal, never from a memory that lacks the payment or the order
         await ensureRebuilt();
@@ -545,7 +547,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
         rebuilt = false;
         await ensureRebuilt();
         if (moved === 'SALE_SETTLED') sold = await answerIfSold(order);
-        if (sold === undefined) throw new CheckoutError('ORDER_CHANGED', DA.changed, `order ${order.orderId}: another writer moved it on`);
+        if (sold === undefined) throw orderChangedError(req.tender, `order ${order.orderId}: another writer moved it on`);
       }
     }
     if (sold !== undefined) return { status: 'finalised', order: { ...openState(order), sale: sold.order.sale }, sale: sold.order.sale! };

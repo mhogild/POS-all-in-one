@@ -258,6 +258,8 @@ rule (§4.7). "Operator" means the employee resolved from the request's `Operato
   > into session 1, held at its close and finalised in session 2 is therefore counted in session 1, and session 2
   > nets it out. Read without this qualifier, the sentence above contradicted item 7 for that case. D-718 itself is
   > append-only and is not edited.
+  > **Amendment 2026-12-20 (D-1421).** A retried leg (same `legId`, amount and type) takes no second payment. A `legId`
+  > used again for another amount or type is refused, and staff are told to undo that payment.
 - **AC-19 (T) A taken leg freezes the money side.** While an order, or a declared part [C], has a taken leg: its
   lines cannot be changed or removed (`ORDER_TENDERING`), [C] its part cannot be re-partitioned, and "Ryd ordre"
   is refused (`TENDER_TAKEN`). It **can** be parked, resumed by another operator, and survive a restart (AC-6).
