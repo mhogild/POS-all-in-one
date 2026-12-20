@@ -13,7 +13,10 @@
  *   idempotency and a declined tender leaves them free (no number drawn).
  * - **Part payments (item 6, U-T4a).** `takeLeg` takes a payment that does not close the order and journals it as
  *   `sale.tender_taken`, keyed on the client's `legId`. The port is called outside any transaction; the write takes the
- *   company's counter lock and checks again under it. The payment that closes the order is U-T4b.
+ *   company's counter lock and checks again under it. The payment that closes the order (U-T4b) calls the port the same
+ *   way, then `finaliseSale` with the taken legs first; the check under the lock runs inside `finaliseSale`'s own
+ *   transaction, right after its `allocate`, and a refusal there rolls the number back. Item 4's `finalise` is that same
+ *   path with no leg id.
  * - **Finalise (PLAN U-K3b).** Tender through the `PaymentPort`; only an approved tender reaches
  *   `finaliseSale`, with the lines and the instant of `sale.started` snapshotted on the order — the
  *   catalogue is never re-read. `empId` is the finalising operator's (U-A7a, retiring D-405) and
@@ -74,6 +77,7 @@ import {
   type CashTender,
   type ManualCardTender,
   type PaymentPort,
+  type TakenPayment,
   type TenderContext,
   type TenderRequest,
   type TenderResult,
@@ -96,8 +100,8 @@ import {
 } from './order-session';
 import { applyChange, orderTotals, snapshotLine, toFinaliseLines } from './pricing';
 import {
-  assertApprovedAsAsked, assertSameLeg, legAmount, legPaymentType, notRecordedDa, orderChangedError, parseTakeLegRequest,
-  remainingOf, saleTenderTakenPayload, type NotRecordedReason, type RecordedLeg,
+  assertApprovedAsAsked, assertSameLeg, lateLegError, legIdReused, legAmount, legPaymentType, notRecordedDa, notRecordedError, orderChangedError,
+  parseTakeLegRequest, refusedAfterApprovalDa, remainingOf, saleTenderTakenPayload, type NotRecordedReason, type RecordedLeg,
 } from './tendering';
 import type { AddLineRequest, LineChange, OrderState, SaleResult } from './types';
 
@@ -335,11 +339,11 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
   }
 
   /** The tender, through the port for its method: the whole order, or one leg of it. Throws `INVALID_TENDER` on a malformed request. */
-  function tender(order: HeldOrder, request: TenderRequest, leg?: { readonly legId: string; readonly amountMinor: MinorUnits }): Promise<TenderResult> {
+  function tender(order: HeldOrder, request: TenderRequest, leg?: { readonly legId: string | null; readonly amountMinor: MinorUnits }): Promise<TenderResult> {
     const parsed = parseTenderRequest(request);
     const context: TenderContext = {
       dueInclMinor: leg?.amountMinor ?? order.totals.inclMinor, currency: DKK, saleEventId: order.saleEventId,
-      ...(leg === undefined ? {} : { legId: leg.legId }),
+      ...(leg?.legId == null ? {} : { legId: leg.legId }),
     };
     return parsed.method === 'cash'
       ? deps.payments.cash.tender(parsed, context)
@@ -387,26 +391,85 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     return undefined;
   }
 
-  async function finaliseOrder(request: TenderRequest, operator: OperatorContext): Promise<FinaliseOutcome> {
-    const { employeeId, empId } = await operatorOf(operator);   // before the F3 replay, the tender and anything else
-    const order = book.active();
+  /**
+   * Before any port: the sale, if the order is sold (here, or by another writer the journal shows); undefined if it can be
+   * paid. An order another writer moved on is refused, so no money is taken for what it no longer owes.
+   */
+  async function soldOrOpen(order: HeldOrder, request: TenderRequest): Promise<FinalisedOutcome | undefined> {
     const sold = await answerIfSold(order);
     if (sold !== undefined) return sold;
-    assertNoTender(order);
-    await assertDrawerForCash(order, request);   // AC-Z.31: after every idempotent path above, before the port and before any number
-    const result = await tender(order, request);
+    const moved = await movedOn(deps.db, order);   // the journal, not only memory, before any money is taken
+    if (moved === undefined) return undefined;
+    rebuilt = false;
+    await ensureRebuilt();
+    const now = moved === 'SALE_SETTLED' ? await answerIfSold(order) : undefined;
+    if (now === undefined) throw orderChangedError(request, `order ${order.orderId}: another writer moved it on`);
+    return now;
+  }
+
+  /**
+   * How each order this service sold was closed, in memory only: the closing payment's leg id (null for a whole-order
+   * finalise). The journal does not hold it, so after a restart or for a sale by another instance it is unknown.
+   */
+  const closedBy = new Map<string, { readonly legId: string | null; readonly paymentType: LegPaymentType; readonly amountMinor: MinorUnits }>();
+
+  /** The legs already taken, by `orderSeq`, each with its taker's `emp_id` (immutable, D-463), read before any money is taken. */
+  async function takenPayments(order: HeldOrder): Promise<TakenPayment[]> {
+    const empIds = new Map<string, string>();
+    for (const employeeId of new Set(order.legs.map((l) => l.takenBy))) {
+      const [row] = await deps.db.query<{ emp_id: string }>('SELECT emp_id FROM employee WHERE company_id = $1 AND id::text = $2', [ctx.companyId, employeeId]);
+      if (row === undefined) throw new CheckoutError('FINALISE_REFUSED', DA.refused, `employee ${employeeId} who took a leg is not an employee of the company`);
+      empIds.set(employeeId, row.emp_id);
+    }
+    return [...order.legs].sort((a, b) => a.orderSeq - b.orderSeq)
+      .map((l) => ({ paymentType: l.paymentType, amountMinor: l.amountMinor, takerEmpId: empIds.get(l.takenBy)! }));
+  }
+
+  /** Thrown from inside `finaliseSale`'s transaction, so that it rolls back (and with it the number just drawn). */
+  class LateRefusal extends Error {
+    constructor(readonly reason: NotRecordedReason) { super(`approved but not recorded: ${reason}`); }
+  }
+  type NotRecorded = { readonly status: 'not-recorded'; readonly reason: NotRecordedReason; readonly paymentType: LegPaymentType; readonly amountMinor: MinorUnits };
+
+  /**
+   * The payment that closes the order, for `takeLeg` (a leg id) and item 4's `finalise` (none): the port for what is left,
+   * then one sale with the taken legs first, each paid-by its taker, and the closing legs under the finaliser. The checks
+   * under the counter lock run inside the finalisation, right after its `allocate`; a refusal there is rolled back whole.
+   */
+  async function closeOrder(
+    order: HeldOrder, request: TenderRequest, legId: string | null, operator: OperatorContext,
+  ): Promise<FinaliseOutcome | NotRecorded> {
+    const { employeeId, empId } = await operatorOf(operator);   // checked again right before the money is taken
+    const amountMinor = remainingOf(order.totals.inclMinor, order.legs);
+    const paymentType = legPaymentType(request);
+    const before = await takenPayments(order);
+    const result = await tender(order, request, { legId, amountMinor });
     if (result.status === 'declined') return { status: 'declined', reasonDa: result.reasonDa, order: state(order) };
 
+    closedBy.set(order.orderId, { legId, paymentType, amountMinor });
+    const notRecorded = async (reason: NotRecordedReason): Promise<NotRecorded> => {
+      closedBy.delete(order.orderId);   // another writer's sale: this payment closed nothing
+      rebuilt = false;
+      await ensureRebuilt().catch(() => undefined);   // a failed read must not hide the answer about the money
+      return { status: 'not-recorded', reason, paymentType, amountMinor };
+    };
     const lines = toFinaliseLines(order.lines);
+    const counter = deps.finalise.allocator;
+    const guarded: FinaliseDeps = { ...deps.finalise, allocator: { ...counter, allocate: async (tx, companyId) => {
+      const nr = await counter.allocate(tx, companyId);   // takes the counter lock
+      const why = await whyNotRecorded(tx, order, legId, paymentType === 'CASH');
+      if (why !== undefined) throw new LateRefusal(why);
+      return nr;
+    } } };
     let finalised: FinalisationResult;
     try {
-      finalised = await finaliseSale(deps.db, deps.finalise, {
+      finalised = await finaliseSale(deps.db, guarded, {
         eventId: order.saleEventId,              // D-412: the same ids on every attempt
         transId: order.saleTransId,
         companyId: ctx.companyId,
         cashRegisterId: ctx.cashRegisterId,
         employeeId,
-        empId,                                   // the finalising operator's, from attributionFrom (U-A7a)
+        empId,                                   // the finaliser's, from attributionFrom (U-A7a)
         occurredAt: deps.clock(),
         currency: DKK,
         transAmntInMinor: order.totals.inclMinor,
@@ -415,27 +478,22 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
         voidTransaction: false,
         startedAt: order.startedAt,
         lines,
-        payments: toFinalisePayments(result.legs, empId),
+        payments: toFinalisePayments(result.legs, empId, before),
       });
     } catch (e) {
+      if (e instanceof LateRefusal) return notRecorded(e.reason);
       if (e instanceof FinaliseError || e instanceof MoneyError) {
-        throw new CheckoutError('FINALISE_REFUSED', DA.refused, `order ${order.orderId}: ${e.message}`, { cause: e });
+        closedBy.delete(order.orderId);
+        throw new CheckoutError('FINALISE_REFUSED', refusedAfterApprovalDa(paymentType), `order ${order.orderId}: ${e.message}`, { cause: e });
       }
-      throw e;
+      throw e;   // a commit may have succeeded: `onOrders` reads the journal again and the retry is answered with the sale
     }
+    // The pre-check saw no sale and a replay is a sale this call did not create: its payment closed nothing.
+    if (finalised.replayed) return notRecorded('SALE_SETTLED');
     // From here the journal holds the sale: whatever is thrown, the order is locked (D-431 (4)).
     order.recorded = true;
     book.close(order);
-    // The order's sale was never reported locally, so a replay here means core found this event id
-    // already recorded. Its stored payload must be this order, or the cashier would be shown figures
-    // that are not the recorded sale.
     const storedInclMinor = minorUnitsFromText(finalised.payload.transAmntInMinor, 'payload.transAmntInMinor');
-    if (finalised.replayed
-      && (storedInclMinor !== order.totals.inclMinor || finalised.payload.lines.length !== lines.length)) {
-      throw new CheckoutError('FINALISE_REFUSED', DA.refused,
-        `order ${order.orderId}: transaction ${finalised.transactionId} is recorded with ${finalised.payload.transAmntInMinor} `
-        + `minor units over ${finalised.payload.lines.length} lines, but the order holds ${order.totals.inclMinor} over ${lines.length}`);
-    }
     if (finalised.receipt === undefined) {
       throw new CheckoutError('RECEIPT_MISSING', DA.receiptMissing, `transaction ${finalised.transactionId} has no receipt at the issued version`);
     }
@@ -445,15 +503,27 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       eventId: finalised.eventId,
       transId: finalised.transId,
       nr: finalised.nr,
-      totalInclMinor: storedInclMinor,       // the recorded figure, also on a replay (D-431 (4))
+      totalInclMinor: storedInclMinor,       // the recorded figure (D-431 (4))
       cashRoundingMinor: rounding?.amountMinor ?? null,
       changeMinor: result.changeMinor,         // D-403: for the screen; on no leg, in no row
       receiptText: receiptText(finalised.receipt.bytes),
       receiptDigest: finalised.receipt.digest,
-      replayed: finalised.replayed,
+      replayed: false,
     };
     order.sale = sale;
     return { status: 'finalised', order: state(order) };
+  }
+
+  async function finaliseOrder(request: TenderRequest, operator: OperatorContext): Promise<FinaliseOutcome> {
+    await operatorOf(operator);   // before the F3 replay, the tender and anything else
+    const order = book.active();
+    const sold = await soldOrOpen(order, request);
+    if (sold !== undefined) return sold;
+    if (order.parts.length > 0 || order.paidParts.length > 0) assertNoTender(order);   // its lines are split: U-T5
+    await assertDrawerForCash(order, request);   // AC-Z.31: after every idempotent path above, before the port and before any number
+    const out = await closeOrder(order, request, null, operator);
+    if (out.status !== 'not-recorded') return out;
+    throw notRecordedError(out.reason, out.paymentType, `order ${order.orderId}: the payment was approved and not recorded (${out.reason})`);
   }
 
   /**
@@ -469,10 +539,16 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     if (row === undefined) throw new Error(`order ${order.orderId}: no transaction ${id}`);
     const payload = assertTransactionPayload(row.payload);
     const totalInclMinor = minorUnitsFromText(payload.transAmntInMinor, 'payload.transAmntInMinor');
+    order.recorded = true;   // the journal holds this order's sale: whatever is thrown below, it is never tendered again (D-431 (4))
+    // Its stored payload must be this order, or the cashier would be shown figures that are not the recorded sale.
+    if (totalInclMinor !== order.totals.inclMinor || payload.lines.length !== order.lines.length) {
+      throw new CheckoutError('FINALISE_REFUSED', DA.refused,
+        `order ${order.orderId}: transaction ${id} is recorded with ${payload.transAmntInMinor} minor units over ${payload.lines.length} lines, `
+        + `but the order holds ${order.totals.inclMinor} over ${order.lines.length}`);
+    }
     const stored = row.version === null ? undefined : await readRenderedReceipt(deps.db, id, row.version);
     if (stored === undefined) throw new CheckoutError('RECEIPT_MISSING', DA.receiptMissing, `transaction ${id} has no receipt at the issued version`);
     const rounding = payload.payments.find((p) => p.paymentType === PAYMENT_TYPE.cashRounding.paymentType);
-    order.recorded = true;
     order.sale = {
       transactionId: id, eventId: order.saleEventId, transId: order.saleTransId, nr: row.nr, totalInclMinor,
       cashRoundingMinor: rounding === undefined ? null : BigInt(rounding.amountMinor),
@@ -509,8 +585,8 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
   }
 
   /** The checks before the port, again under the counter lock: what no longer holds now that the money is taken (D-744). */
-  async function whyNotRecorded(tx: Db, order: HeldOrder, legId: string, cash: boolean): Promise<NotRecordedReason | undefined> {
-    if (await recordedLeg(tx, legId) !== undefined) return 'LEG_ALREADY_TAKEN';
+  async function whyNotRecorded(tx: Db, order: HeldOrder, legId: string | null, cash: boolean): Promise<NotRecordedReason | undefined> {
+    if (legId !== null && await recordedLeg(tx, legId) !== undefined) return 'LEG_ALREADY_TAKEN';
     const moved = await movedOn(tx, order);
     if (moved !== undefined) return moved;
     if (!cash || deps.requireDrawerSession !== true) return undefined;
@@ -520,6 +596,23 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       if (!(e instanceof DrawerError)) throw e;
       return 'DRAWER_CLOSED';   // an unreadable state is never "open", and the money must be answered for
     }
+  }
+
+  /**
+   * A leg on an order that is already sold, and not a payment the journal holds (that is answered above). It is a retry of the
+   * closing payment only if this service closed the order with that leg id; another leg id is a new payment, on no record.
+   * With no memory of the close (a restart, another instance) staff are told what to check.
+   */
+  function assertRetryOfClosing(order: HeldOrder, req: TakeLegRequest): void {
+    const by = closedBy.get(order.orderId);
+    if (by?.legId === req.legId) {
+      // The same id with another amount or type is another payment (`remaining` is the closing leg's own words).
+      if (by.paymentType !== legPaymentType(req.tender) || (req.amount.kind === 'amount' && req.amount.minor !== by.amountMinor)) {
+        throw legIdReused(req, by);
+      }
+      return;
+    }
+    throw lateLegError(req.tender, by !== undefined);
   }
 
   async function takeLegOnOrder(request: TakeLegRequest, operator: OperatorContext): Promise<LegOutcome> {
@@ -540,21 +633,22 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       if (takenOn !== active.orderId) throw new CheckoutError('ORDER_LOCKED', DA.locked, `leg ${req.legId} is on order ${takenOn}, which is closed`);
     }
     const order = book.active();
-    let sold = await answerIfSold(order);
-    if (sold === undefined) {
-      const moved = await movedOn(deps.db, order);   // the journal, not only memory, before any money is taken
-      if (moved !== undefined) {
-        rebuilt = false;
-        await ensureRebuilt();
-        if (moved === 'SALE_SETTLED') sold = await answerIfSold(order);
-        if (sold === undefined) throw orderChangedError(req.tender, `order ${order.orderId}: another writer moved it on`);
-      }
+    const sold = await soldOrOpen(order, req.tender);
+    if (sold !== undefined) {
+      if (recorded === undefined) assertRetryOfClosing(order, req);   // a journalled leg is on this sale: its retry is answered by it
+      return { status: 'finalised', order: { ...openState(order), sale: sold.order.sale }, sale: sold.order.sale! };
     }
-    if (sold !== undefined) return { status: 'finalised', order: { ...openState(order), sale: sold.order.sale }, sale: sold.order.sale! };
     if (order.parts.length > 0 || order.paidParts.length > 0) assertNoTender(order);   // its lines are split: U-T5
     await assertDrawerForCash(order, req.tender);
     const { amountMinor, closing } = legAmount(req, remainingOf(order.totals.inclMinor, order.legs));
-    if (closing) throw new CheckoutError('FINALISE_REFUSED', DA.refused, `order ${order.orderId}: the leg that closes an order is U-T4b`);
+    if (closing) {
+      const out = await closeOrder(order, req.tender, req.legId, operator);
+      if (out.status === 'finalised') return { status: 'finalised', order: openState(order), sale: out.order.sale! };
+      if (out.status === 'declined') return { status: 'declined', reasonDa: out.reasonDa, order: openState(order) };
+      const { status: _s, ...why } = out;
+      void _s;
+      return { status: 'approved-not-recorded', ...why, reasonDa: notRecordedDa(why.reason, why.paymentType), order: openState(book.find(order.orderId) ?? order) };
+    }
 
     // Built and asserted before the port: nothing about the event may fail once the money is taken.
     const paymentType = legPaymentType(req.tender);

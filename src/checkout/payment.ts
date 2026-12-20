@@ -161,18 +161,36 @@ export function parseTenderRequest(value: unknown): TenderRequest {
   return { method, confirmation };
 }
 
-/** Legs → the core's payment input: nr '1'..'n', no 12xxx code (D-413), no currency fields. */
-export function toFinalisePayments(legs: readonly TenderLeg[], empId: string): FinalisePaymentInput[] {
-  if (legs.length === 0) throw invalid('a sale needs at least one tender');
-  return legs.map((l, i) => ({
+/** A payment already taken on the order (a `sale.tender_taken` leg), with the `emp_id` of the employee who took it. */
+export interface TakenPayment {
+  readonly paymentType: 'CASH' | 'CARD_MANUAL';
+  readonly amountMinor: MinorUnits;
+  readonly takerEmpId: string;
+}
+
+/**
+ * Legs → the core's payment input: nr '1'..'n', no 12xxx code (D-413), no currency fields. `taken` are the legs staff took
+ * earlier, numbered first in the order given, each under its own taker's `emp_id` (D-643 (4)). The legs the port just
+ * approved follow them under `empId`, the finaliser's.
+ */
+export function toFinalisePayments(legs: readonly TenderLeg[], empId: string, taken: readonly TakenPayment[] = []): FinalisePaymentInput[] {
+  if (legs.length + taken.length === 0) throw invalid('a sale needs at least one tender');
+  const row = (i: number, l: TenderLeg, owner: string): FinalisePaymentInput => ({
     nr: String(i + 1),
     paymentType: l.paymentType,
     saftPredefinedBasicId: null,
     amountMinor: l.amountMinor,
-    empId,
+    empId: owner,
     curCode: null,
     exchRt: null,
     digitalPaymentRef: l.digitalPaymentRef,
     label: l.label,
-  }));
+  });
+  return [
+    ...taken.map(({ paymentType, amountMinor, takerEmpId }, i) => {
+      const { paymentType: code, label } = PAYMENT_TYPE[paymentType === 'CASH' ? 'cash' : 'cardManual'];
+      return row(i, { paymentType: asPaymentType(code), label, amountMinor, digitalPaymentRef: null }, takerEmpId);
+    }),
+    ...legs.map((l, i) => row(taken.length + i, l, empId)),
+  ];
 }

@@ -1,7 +1,7 @@
 /**
  * U-T4a (item 6, PLAN §6) — a payment that does not close the order: even shares (AC-15), by amount (AC-16), the durable
  * leg (AC-18's first half), the freeze (AC-19), no card data (AC-20), a lost answer or commit (AC-12 K2), the drawer check
- * (D-718) and D-744's `approved-not-recorded`. The leg that closes an order is U-T4b.
+ * (D-718) and D-744's `approved-not-recorded`. The leg that closes an order is `tendering-close.test.ts`'s.
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -178,7 +178,7 @@ describe(`U-T4a · a leg is journalled before the next one [${LEG}]`, () => {
     expect((await s.takeLeg(leg(2350n, CARD, legId), h.op)).status).toBe('taken');
   });
 
-  it('AC-19: a taken leg freezes the lines, the clear and the whole-order payment; park and resume still work', async () => {
+  it('AC-19: a taken leg freezes the lines and the clear; park and resume still work', async () => {
     const ports = countingPorts();
     const { s, orderId, lineId } = await order4725({ payments: ports.payments });
     await s.takeLeg(leg(1000n), h.op);
@@ -187,7 +187,6 @@ describe(`U-T4a · a leg is journalled before the next one [${LEG}]`, () => {
     await refusal(s.updateLine(lineId, { quantity: 2 }, h.op), 'ORDER_TENDERING');
     await refusal(s.removeLine(lineId, h.op), 'ORDER_TENDERING');
     await refusal(s.clear(h.op), 'TENDER_TAKEN');
-    await refusal(s.finalise(CARD, h.op), 'ORDER_TENDERING');
     expect(await h.snapshot()).toBe(before);
     expect(ports.calls).toHaveLength(1);
     await s.park(h.op);
@@ -197,7 +196,7 @@ describe(`U-T4a · a leg is journalled before the next one [${LEG}]`, () => {
 });
 
 describe(`U-T4a · refused before the port: nothing is written and nothing is charged [${LEG}]`, () => {
-  it('AC-16: not a coin amount, above the rest, and the leg that would close the order', async () => {
+  it('AC-16: not a coin amount, and above the rest', async () => {
     const ports = countingPorts();
     const { s } = await order4725({ payments: ports.payments });
     await s.takeLeg(leg(2000n), h.op);
@@ -206,8 +205,6 @@ describe(`U-T4a · refused before the port: nothing is written and nothing is ch
     await refusal(s.takeLeg(leg(1010n, CASH), h.op), 'CASH_LEG_NOT_50');
     await refusal(s.takeLeg(leg(2726n), h.op), 'LEG_EXCEEDS_DUE');      // 27,25 is left, not 47,25
     await refusal(s.takeLeg(leg(2750n, CASH), h.op), 'LEG_EXCEEDS_DUE');
-    await refusal(s.takeLeg(leg(2725n), h.op), 'FINALISE_REFUSED');     // U-T4b
-    await refusal(s.takeLeg(leg('remaining', CASH), h.op), 'FINALISE_REFUSED');
     await refusal(s.takeLeg(leg(1000n, { method: 'cash', givenMinor: 900n }), h.op), 'CASH_GIVEN_TOO_LITTLE');
     expect(ports.calls).toEqual(['cash']);                              // only the cash port judges what was handed over
     expect(await h.snapshot()).toBe(before);
@@ -241,12 +238,12 @@ describe(`U-T4a · refused before the port: nothing is written and nothing is ch
     expect(ports.calls).toEqual([]);
   });
 
-  it('an order that is already sold answers with its sale and takes no payment', async () => {
+  it('an order that is already sold takes no payment, and says this one is on no record (U-T4b tells a retry from a new leg)', async () => {
     const ports = countingPorts();
     const { s } = await order4725({ payments: ports.payments });
-    const sale = (await s.finalise(CARD, h.op)).order.sale!;
-    expect(await s.takeLeg(leg(1000n), h.op)).toMatchObject({
-      status: 'finalised', sale: { nr: sale.nr, replayed: true }, order: { status: 'finalised', remainingMinor: 0n, sale: { replayed: true } } });
+    await s.finalise(CARD, h.op);
+    const e = await refusal(s.takeLeg(leg(1000n), h.op), 'ORDER_LOCKED');
+    expect(e.messageDa).toContain('Annullér denne betaling');
     expect(ports.calls).toHaveLength(1);
     expect(await legRows()).toEqual([]);
   });
@@ -344,7 +341,8 @@ describe(`U-T4a · D-744: approved, but not recorded [${LEG}]`, () => {
     expect(out).toMatchObject({ reason: 'SALE_SETTLED', paymentType: 'CARD_MANUAL', amountMinor: 1000n, order: { orderId, remainingMinor: 0n } });
     expect(out.reasonDa).toBe('Ordren var allerede betalt, så beløbet hører ikke til noget salg. Annullér denne betaling på kortterminalen.');
     expect(await legRows()).toEqual([]);
-    expect(await s.takeLeg(req, h.op)).toMatchObject({ status: 'finalised', sale: { replayed: true, totalInclMinor: 4725n } });
+    // It cannot be told from a retry of the rival's closing payment, so staff are told what to check (U-T4b).
+    expect((await refusal(s.takeLeg(req, h.op), 'ORDER_LOCKED')).messageDa).toContain('kan ikke ses');
     expect(charges).toBe(1);
     expect(await count(h.db, 'journal_transaction')).toBe(1);
   });
@@ -385,10 +383,11 @@ describe(`U-T4a · D-744: approved, but not recorded [${LEG}]`, () => {
       return { s, rival, orderId, calls: ports.calls };
     }
 
-    it('sold: the answer is the sale', async () => {
+    it('sold: refused, and the answer says what to check', async () => {
       const { s, rival, calls } = await pair();
       await rival.finalise(CASH, h.op);
-      expect(await s.takeLeg(leg(1000n), h.op)).toMatchObject({ status: 'finalised', order: { remainingMinor: 0n }, sale: { replayed: true, totalInclMinor: 4725n } });
+      await refusal(s.takeLeg(leg(1000n), h.op), 'ORDER_LOCKED');
+      expect(s.current()).toMatchObject({ status: 'finalised', sale: { replayed: true, totalInclMinor: 4725n } });
       expect(calls).toHaveLength(0);
       expect(await legRows()).toEqual([]);
     });

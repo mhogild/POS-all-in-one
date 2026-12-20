@@ -153,7 +153,7 @@ describe(`U-T3b · the open orders after a restart (AC-6, A-1) [${LEG}]`, () => 
     expect(await count(h.db, `journal_event WHERE event_type = 'sale.resumed'`)).toBe(0);   // it was never parked
   });
 
-  it('an order the journal holds a payment for is never charged whole, edited or cleared; it can be parked', async () => {
+  it('an order the journal holds a payment for is never edited or cleared (finalising takes only the rest: tendering-crash.test.ts); it can be parked', async () => {
     const s = h.raw();
     const a = await s.addLine(h.line('Cappuccino', ['Havre']), h.op);
     const saleEventId = (await h.db.query<{ id: string }>(
@@ -165,7 +165,6 @@ describe(`U-T3b · the open orders after a restart (AC-6, A-1) [${LEG}]`, () => 
     const { s: again, signIn } = await restart({ payments: ports.payments });
     const op = await signIn(ID.employee);
     const before = await h.snapshot();
-    await refusal(again.finalise(CARD, op), 'ORDER_TENDERING');
     await refusal(again.addLine(h.line('Te'), op), 'ORDER_TENDERING');
     await refusal(again.updateLine(a.lines[0]!.orderLineId, { quantity: 2 }, op), 'ORDER_TENDERING');
     await refusal(again.removeLine(a.lines[0]!.orderLineId, op), 'ORDER_TENDERING');

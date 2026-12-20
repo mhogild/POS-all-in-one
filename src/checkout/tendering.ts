@@ -5,7 +5,7 @@
 import type { EventId, MinorUnits } from '../contract/types';
 import { formatDanishPrice } from '../catalogue/price';
 import { assertMinorUnits } from '../core/money';
-import { CheckoutError } from './errors';
+import { CheckoutError, type CheckoutErrorCode } from './errors';
 import { assertSaleTenderTakenV1, type SaleTenderTakenV1 } from './events';
 import { SPLIT_WAYS_MAX, SPLIT_WAYS_MIN, type LegPaymentType, type TakeLegRequest, type TakenLeg } from './orders';
 import { parseTenderRequest, type TenderRequest, type TenderResult } from './payment';
@@ -134,8 +134,50 @@ export interface RecordedLeg {
 export function assertSameLeg(req: TakeLegRequest, recorded: RecordedLeg): void {
   const paymentType = legPaymentType(req.tender);
   if (req.amount.kind === 'amount' && req.amount.minor === recorded.amountMinor && paymentType === recorded.paymentType) return;
-  const held = `${formatDanishPrice(recorded.amountMinor)} ${recorded.paymentType === 'CASH' ? 'kontant' : 'med kort'}`;
-  throw new CheckoutError('LEG_ID_REUSED',
-    `Der er allerede registreret ${held}. Denne betaling er ikke registreret. Er pengene taget: ${undoDa(paymentType)}.`,
+  throw legIdReused(req, recorded);
+}
+
+/** The refusal for a leg id that stands for another payment: says what is held, and that this payment is on no record. */
+export function legIdReused(req: TakeLegRequest, held: Omit<RecordedLeg, 'orderId'>): CheckoutError {
+  const paymentType = legPaymentType(req.tender);
+  const what = `${formatDanishPrice(held.amountMinor)} ${held.paymentType === 'CASH' ? 'kontant' : 'med kort'}`;
+  return new CheckoutError('LEG_ID_REUSED',
+    `Der er allerede registreret ${what}. Denne betaling er ikke registreret. Er pengene taget: ${undoDa(paymentType)}.`,
     `leg ${req.legId} is recorded with another amount or payment type`);
 }
+
+/**
+ * A port approved and `finaliseSale` then refused the sale. Nothing is recorded, so the money must be given back: this is
+ * said first, so a refusal after the money was taken is never read as "try again".
+ */
+export const refusedAfterApprovalDa = (paymentType: LegPaymentType): string =>
+  `Salget kunne ikke registreres, så betalingen er ikke registreret. ${undoDa(paymentType)}.`;
+
+/**
+ * A payment on an order that is already sold, asked for before any port was called. `ours`: this service closed it with
+ * another payment, so this one is on no record. Otherwise it may be a retry of the payment that closed it, which a restart
+ * or another instance leaves no trace of: staff are told what to check, never to undo the one that closed the sale.
+ */
+export function lateLegError(tender: TenderRequest, ours: boolean): CheckoutError {
+  const type = legPaymentType(tender);
+  if (tender.method === 'card-manual' && tender.confirmation === 'declined') {
+    return new CheckoutError('ORDER_LOCKED', 'Ordren er allerede betalt.', 'a declined card leg on a sold order');
+  }
+  const check = type === 'CASH' ? 'kassen' : 'kortterminalens kvitteringer';
+  const messageDa = ours
+    ? `${WHY_DA.SALE_SETTLED} ${undoDa(type)}.`
+    : `Ordren er allerede betalt, men det kan ikke ses, om denne betaling er den, der betalte den. Tjek ${check}: `
+      + `er pengene taget to gange, så ${type === 'CASH' ? 'giv det ene beløb tilbage' : 'annullér den sidste betaling'}.`;
+  return new CheckoutError('ORDER_LOCKED', messageDa, `a ${type} leg on a sold order${ours ? ' that another leg closed' : ''}`);
+}
+
+const NOT_RECORDED_CODE: Readonly<Record<NotRecordedReason, CheckoutErrorCode>> = {
+  LEG_ALREADY_TAKEN: 'ORDER_CHANGED', SALE_SETTLED: 'ORDER_LOCKED', ORDER_CHANGED: 'ORDER_CHANGED', DRAWER_CLOSED: 'DRAWER_NOT_OPEN',
+};
+
+/**
+ * D-744 for a whole-order finalise, whose frozen outcome has no `approved-not-recorded`: the same reason and the same
+ * Danish undo text, as an error. The port approved, so the error says the money is on no record.
+ */
+export const notRecordedError = (reason: NotRecordedReason, paymentType: LegPaymentType, detail: string): CheckoutError =>
+  new CheckoutError(NOT_RECORDED_CODE[reason], notRecordedDa(reason, paymentType), detail);

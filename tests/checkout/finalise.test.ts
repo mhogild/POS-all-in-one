@@ -238,7 +238,7 @@ describe(`U-K3b · a sale the journal holds but the service cannot report locks 
     await refusal(second.updateLine(open.lines[0]!.orderLineId, { quantity: 2 }), 'ORDER_LOCKED');
     await refusal(second.removeLine(open.lines[0]!.orderLineId), 'ORDER_LOCKED');
     await refusal(second.finalise(CARD), 'ORDER_LOCKED');
-    expect(ports.calls).toEqual(['card-manual']);        // the locked order is never tendered again
+    expect(ports.calls).toEqual([]);                    // the journal already holds this sale: nothing is tendered (U-T4b), and never again
     expect(await discontinued(open.orderId)).toBe(0);
     expect(second.current().lines).toEqual(open.lines);
 
