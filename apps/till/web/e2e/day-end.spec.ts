@@ -231,7 +231,7 @@ test('AC-Z.49 · err.reasonRequired: the close is refused until a reason is pick
   expect(unexpected(problems)).toEqual([]);
 });
 
-test('AC-Z.49 · err.openOrder: the close succeeds but the Z refusal names the open order (Danish, nothing journalled by the refusal)', async ({ page }) => {
+test('AC-Z.49 · err.activeOrder: the close succeeds but the Z is refused while the order on screen has a line (Danish, nothing journalled by the refusal)', async ({ page }) => {
   const problems = await open(page);
   await apiPost(page, '/api/drawer/open', { floatMinor: '100000' });
   await tile(page, 'Espresso').click(); // an OPEN order (a line, never finalised)
@@ -242,7 +242,7 @@ test('AC-Z.49 · err.openOrder: the close succeeds but the Z refusal names the o
   await expect(page.getByTestId('de-diff')).toHaveText('0,00 kr');
   const before = await dayEndEvents();
   await page.getByTestId('de-confirm').click();
-  await expect(page.getByTestId('dayend-error')).toHaveText('Der er en åben ordre. Afslut eller ryd den før dagsafslutning.');
+  await expect(page.getByTestId('dayend-error')).toHaveText('Afslut eller ryd den aktive ordre før dagsafslutning.');
   expect(await dayEndEvents()).toBe(before + 1); // only the drawer.closed journalled; the Z refusal journalled nothing
   expect(unexpected(problems)).toEqual([]);
 });

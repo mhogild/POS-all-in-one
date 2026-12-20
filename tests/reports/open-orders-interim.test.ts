@@ -3,7 +3,7 @@
  * delegates to item 6's projection and since U-T3a the service journals v2 lines, removals and changes, so the two
  * residuals D-652 recorded are gone: what is pinned here is the projection's answer, not the interim SQL's.
  * Ports the S-R4 spike's cases to the shipped function and its `OpenOrdersView` shape. The Z-gate itself
- * (AC-Z.46-V1, `count > 0` refuses) belongs to U-D7b; the last test only pins the shape it will read.
+ * (AC-Z.46-V2, an `active` order refuses) is in `src/day-end/report-service.ts`; here only the shape it reads is pinned.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -101,9 +101,9 @@ describe('U-D6 interim listOpenOrders', () => {
     await svc.clear();
   });
 
-  it('Z-gate shape (AC-Z.46-V1): count > 0 is what U-D7b refuses on', async () => {
+  it('Z-gate shape (AC-Z.46-V2): an `active` order is what the Z refuses on', async () => {
     const svc = h.service();
-    const gate = async (): Promise<{ open: boolean }> => ({ open: (await read()).count > 0 });
+    const gate = async (): Promise<{ open: boolean }> => ({ open: (await read()).orders.some((o) => o.active) });
     expect(await gate()).toEqual({ open: false });
     await svc.addLine(h.line('Te'));
     expect(await gate()).toEqual({ open: true });

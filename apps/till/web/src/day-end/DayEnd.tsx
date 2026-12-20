@@ -8,7 +8,7 @@
 //  - A close answered COUNT_REQUIRED routes back to the count screen (D-908); DRAWER_STATE_INCONSISTENT
 //    shows its messageDa with NO retry loop (a wedged register reaches the support message in ≤ 2 taps
 //    from "Luk dagen": tap "Luk dagen", tap "Tæl kassen").
-//  - Screen order default (D-914): count first; the Z refusal (err.openOrder) names the open order.
+//  - Screen order default (D-914): count first; the Z refusal (err.activeOrder) says what to do with the order.
 //  - Danish only; every refusal renders the server's own messageDa (AC-Z.49) in a role="alert" — never a
 //    raw code, never a local rewording.
 //  - The X and Z screens show the provisional banner while payload.provisional (SPEC 5.1 z.provisional).
@@ -131,7 +131,7 @@ export function DayEnd({ api, start, onDone }: { api: TillApi; start: DayEndStar
         setScreen({ kind: 'close', step: 'count', count: null, reason: null, report: null });
         setError(err.messageDa);
       } else {
-        // err.openOrder names the open order (D-914); DRAWER_STATE_INCONSISTENT is the support message —
+        // err.activeOrder says what to do with the order (D-914); DRAWER_STATE_INCONSISTENT is the support message —
         // shown as-is, with NO retry loop.
         fail(e);
       }

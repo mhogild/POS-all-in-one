@@ -121,8 +121,7 @@ export const COPY = {
   // SPEC 5.1 err.* — the refusal texts. The HTTP surface renders the SERVER's messageDa verbatim
   // (AC-Z.49); the in-browser fake answers with these, so both surfaces show the same Danish.
   deErr: {
-    openOrder: 'Der er en åben ordre. Afslut eller ryd den før dagsafslutning.',
-    activeOrder: 'Parkér eller afslut den aktive ordre før dagsafslutning.',
+    activeOrder: 'Afslut eller ryd den aktive ordre før dagsafslutning.',
     drawerOpen: 'Kassen er allerede åben.',
     drawerNotOpen: 'Kassen er ikke åben.',
     cashNeedsDrawer: 'Åbn kassen før kontant betaling.',

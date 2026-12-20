@@ -203,8 +203,8 @@ is possible in-process (close + reopen) but gets no UI in M1.
 | count.reason | **Årsag til difference** | reason picker |
 | x.title / z.title | **X-rapport** / **Z-rapport** | report screens |
 | z.provisional | **Foreløbig – afventer rådgivers bekræftelse** | Z and X header, while `provisional: true` |
-| err.openOrder | **Der er en åben ordre. Afslut eller ryd den før dagsafslutning.** Under item 6 (labels exist): **Åbne ordrer: {labels}. Afslut dem før dagsafslutning.** | Z refused, V1 |
-| err.activeOrder | **Parkér eller afslut den aktive ordre før dagsafslutning.** | Z refused, V2 (D-673) |
+| ~~err.openOrder~~ (retired with V1, D-1425) | **Der er en åben ordre. Afslut eller ryd den før dagsafslutning.** Under item 6 (labels exist): **Åbne ordrer: {labels}. Afslut dem før dagsafslutning.** | Z refused, V1 |
+| err.activeOrder | **Afslut eller ryd den aktive ordre før dagsafslutning.** From U-T10b, when the till can park: **Parkér, afslut eller ryd den aktive ordre før dagsafslutning.** (D-1425; was *"Parkér eller afslut …"*) | Z refused, V2 (D-673) |
 | err.drawerOpen | **Kassen er allerede åben.** | second open refused |
 | err.drawerNotOpen | **Kassen er ikke åben.** | close without a session |
 | err.cashNeedsDrawer | **Åbn kassen før kontant betaling.** | cash tender without a session |
@@ -1125,3 +1125,6 @@ D-812 "selects stored Zs" against the existing per-date file (adopted by the sec
 > order's first line. Residual (2) stands: an order whose lines were all removed still counts, and still refuses the Z,
 > until it is cleared; its value is now 0, because values are as edited. Under V1 an
 > orphan refuses every later Z on that register, which today's in-memory till DB cannot reach; BACKLOG `B-orphan-z` must land before a stored till DB.
+
+> **Amended 2026-12-20 (D-1425), AC-Z.46.** V2 is built (item 6, U-T12) and V1 is retired with its code `open-order`. A Z refuses only an
+> un-parked order with lines. D-723's residual (2), as kept by D-1290, is gone: an order whose lines were all removed no longer refuses the Z.

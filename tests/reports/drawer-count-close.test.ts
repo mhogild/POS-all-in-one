@@ -240,7 +240,7 @@ describe('the register is the service\'s own (D-749) and the service holds the a
     await close(STAFF);                                                                 // the original instance still closes
   });
 
-  it('open orders do not block the CLOSE (AC-Z.46-V1 refuses the Z, P-6): the order stays, nothing about it is journalled, heldCashLegs is []', async () => {
+  it('open orders do not block the CLOSE (only the Z refuses, and only an active order, AC-Z.46-V2, P-6): the order stays, nothing about it is journalled, heldCashLegs is []', async () => {
     await open(STAFF, 10000n);
     const s = bindOperator(h.raw(), await signed(STAFF));
     await s.addLine(h.line('Chokoladekage'));

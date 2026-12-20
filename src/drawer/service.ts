@@ -43,7 +43,7 @@ function strictInput(input: unknown, keys: readonly string[], shape: string): Re
   return input as Record<string, unknown>;
 }
 
-/** Of the open-orders view, the CASH legs held by open orders: the close's `heldCashLegs` (empty under item 4 / V1). */
+/** Of the open-orders view, the CASH legs held by open orders: the close's `heldCashLegs`. */
 function cashLegsOf(view: { readonly orders: readonly { readonly legs: readonly { readonly legEventId: string; readonly saleEventId: string; readonly paymentType: string; readonly amountMinor: bigint }[] }[] }): CashLegRef[] {
   return view.orders.flatMap((o) => o.legs)
     .filter((l) => l.paymentType === PAYMENT_TYPE.cash.paymentType)

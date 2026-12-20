@@ -13,14 +13,14 @@ import { assemblePeriod } from './period-assembly';
 import type { ReportPayloadCommonV1, XReportV1, ZReportV1 } from './period-types';
 import { buildReportCommonV1 } from './report-events';
 
-export type DayEndReportErrorCode = 'invalid-input' | 'drawer-open' | 'open-order' | 'active-order' /* reserved, V2 */;
+export type DayEndReportErrorCode = 'invalid-input' | 'drawer-open' | 'active-order';
 
-/** PROPOSED wording, the product manager owns it (SPEC §5.1 keys err.countFirst / err.openOrder / err.activeOrder; `invalid-input` is new). */
+/** PROPOSED wording, the product manager owns it (SPEC §5.1 keys err.countFirst / err.activeOrder; `invalid-input` is new).
+ *  `active-order` does not say "parkér" yet: the till has no park button until U-T10b, which adds the word (D-1425). */
 export const DAY_END_REPORT_ERROR_DA: Readonly<Record<DayEndReportErrorCode, string>> = {
   'invalid-input': 'Ugyldig indtastning.',
   'drawer-open': 'Tæl kassen før Z-rapporten.',
-  'open-order': 'Der er en åben ordre. Afslut eller ryd den før dagsafslutning.',
-  'active-order': 'Parkér eller afslut den aktive ordre før dagsafslutning.',
+  'active-order': 'Afslut eller ryd den aktive ordre før dagsafslutning.',
 };
 
 export class DayEndReportError extends Error {

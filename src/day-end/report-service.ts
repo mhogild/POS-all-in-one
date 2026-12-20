@@ -1,5 +1,5 @@
 /**
- * The X and Z writers — item 7, build unit U-D7b (AC-Z.32, 35, 39, 41, 46-V1, 47-GA; D-650, D-939…D-945).
+ * The X and Z writers — item 7, build unit U-D7b (AC-Z.32, 35, 39, 41, 46-V2, 47-GA; D-650, D-939…D-945).
  *
  * Lives outside `src/reports` on purpose: it appends to the journal, takes the company counter lock and reads the operator registry,
  * none of which the S-4 boundary lets `src/reports` import (AC-Z.16, D-776). The interface, the refusal class and the pure period read stay
@@ -8,7 +8,7 @@
  * Both writers follow the drawer service's pattern (`src/drawer/service.ts`): attribution from the service's OWN register first (D-749; the
  * employee id is the operator context's, never input), inside `serial` if given, then ONE transaction that takes `lockCompanyCounter`
  * (D-650, D-821) before it reads, refuses, computes and appends. Order inside the transaction:
- *   Z: lock -> drawer state (`drawer-open`, AC-Z.32) -> open orders (`open-order`, AC-Z.46-V1) -> assemble -> grand totals -> build -> append.
+ *   Z: lock -> drawer state (`drawer-open`, AC-Z.32) -> active order (`active-order`, AC-Z.46-V2) -> assemble -> grand totals -> build -> append.
  *   X: lock -> assemble -> `xNumber` -> grand totals -> build -> append. An X never refuses on the drawer or on orders (AC-Z.39).
  * Every refusal is thrown BEFORE the append, so nothing is written (the lock is released with the rolled-back transaction).
  *
@@ -88,10 +88,12 @@ export function createReportService(deps: ReportServiceDeps): ReportService {
         // AC-Z.32 first. `deriveDrawerState` refuses a contradictory journal itself (D-827); the assembly below cross-checks it.
         const drawer = await deriveDrawerState(tx, own);
         if (drawer.open) throw new DayEndReportError('drawer-open', `session ${drawer.latest?.opened.sessionId ?? '?'} is still open`);
-        // AC-Z.46-V1: any open order refuses the Z, naming it; the CLOSE does not refuse (D-880).
+        // AC-Z.46-V2 (D-648, D-673): only an un-parked order with lines refuses the Z, which never parks it. Parked orders, with or
+        // without money taken, are listed in `openOrders` and roll into the next period. The CLOSE never refuses on orders (D-880).
         const orders = await readOpenOrders(tx, own);
-        if (orders.count > 0) {
-          throw new DayEndReportError('open-order', `${orders.count} open order(s): ${orders.orders.map((o) => o.orderId).join(', ') || '(unlisted)'}`);
+        const active = orders.orders.filter((o) => o.active);
+        if (active.length > 0) {
+          throw new DayEndReportError('active-order', `${active.length} un-parked order(s) with lines: ${active.map((o) => o.orderId).join(', ')}`);
         }
         const a = await assemblePeriod(tx, own);
         const payload = buildZReportV1(a, await computeGrandTotals(tx, a), orders);

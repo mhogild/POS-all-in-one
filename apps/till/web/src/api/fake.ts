@@ -264,7 +264,7 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
       call((): ReportGeneratedResponseDto => {
         if (wedged) wedgedRefusal();
         if (drawerOpen) throw new FakeRefusal('DRAWER_OPEN', COPY.deErr.countFirst); // err.countFirst
-        if (!sale && lines.length > 0) throw new FakeRefusal('OPEN_ORDER', COPY.deErr.openOrder); // err.openOrder (V1)
+        if (!sale && lines.length > 0) throw new FakeRefusal('ACTIVE_ORDER', COPY.deErr.activeOrder); // err.activeOrder (AC-Z.46-V2)
         const eventId = uuidv7();
         zCount += 1;
         reports.set(eventId, { eventId, eventType: 'report.z_generated', payload: reportPayload('z', zCount) });

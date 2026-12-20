@@ -204,7 +204,7 @@ describe('U-D9 KR instrument: KR2.1 counts + contiguity, KR2.2(a) AC-Z.30', () =
     expect(kr.kr22a.closesWhereConfirmedDiffersFromFirst).toBe(0);
     expect(kr.kr22a.closesWithXReports).toBe(1);
     expect(kr.kr22a.cashOutsideSessionsMinor).toBe(0n);
-    expect(kr.kr22a.cashLegsTakenOutsideSessionsMinor).toBe(0n);   // V1: carriedInCashLegs/heldCashLegs are []
+    expect(kr.kr22a.cashLegsTakenOutsideSessionsMinor).toBe(0n);   // this fixture's drawers carry and hold no legs
   });
 
   it("AC-Z.30: the same day closed with reasonCode UNKNOWN → unexplained 2000", async () => {
