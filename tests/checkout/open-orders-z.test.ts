@@ -210,6 +210,19 @@ describe(`U-T12 · part-paid orders across drawer sessions and Zs (D-731, D-764)
     expect((await z()).cashOutsideSessionsMinor).toBe('3000');
   });
 
+  it('held at closes of two periods, then sold with no drawer open: the 50,00 is taken out once', async () => {
+    const s = h.raw();
+    await open();
+    const orderId = await partPaid(s);
+    expect((await closeWith(FLOAT + 5000n)).heldCashLegs).toHaveLength(1);
+    await z();
+    await open();
+    expect((await closeWith(FLOAT)).heldCashLegs).toHaveLength(1);
+    await z();
+    await payRest(s, orderId);
+    expect((await z()).cashOutsideSessionsMinor).toBe('3000');
+  });
+
   it('held over two sessions and two Zs, sold in a third: no variance, the Z check finds nothing, the KR figures are 0', async () => {
     const s = h.raw({ requireDrawerSession: true });
     await open();

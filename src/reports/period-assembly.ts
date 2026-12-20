@@ -13,7 +13,7 @@
  *
  * Sessions: the register's `drawer.opened` with `periodZNumber` = the previous Z's number + 1. A closed one must lie inside the window;
  * an unclosed one from an earlier period, or two unclosed, is `period-state-inconsistent`. Strict v1 checks run on every drawer event read:
- * the sessions of this and the previous period and any unpaired open (U-D8c); older history is guarded by SQL key checks (orphan close,
+ * the sessions of this and the previous period, any unpaired open (U-D8c) and every close with held cash (U-T12); older history is guarded by SQL key checks (orphan close,
  * duplicate session id) and verified in full by U-D9. Held legs come from EVERY close of the
  * register that has any (AC-Z.33, D-747): a parked order can roll over several Zs, also ones with no session (U-T12).
  */
@@ -93,7 +93,7 @@ async function sessionsOf(tx: Db, companyId: string, cashRegisterId: string, per
   const cw = `company_id = $1 AND cash_register_id = $2 AND event_type = 'drawer.closed'`;
   // History guards, answered in SQL over text keys only (U-D8c, D-932; review N-3): nothing here parses a payload or moves a row to JS.
   // They keep the refusal families of the old whole-history read; the strict v1 check below runs on the rows READ (this period, the
-  // previous one, and any unpaired open), and whole-journal payload validation of older periods is U-D9's `verifyZSequence`.
+  // previous one, any unpaired open, and every close with held cash), and whole-journal payload validation of older periods is U-D9's `verifyZSequence`.
   const [orphan] = await tx.query<{ event_id: string; sid: string | null }>(
     `SELECT event_id, payload->>'sessionId' AS sid FROM journal_event WHERE ${cw}
         AND (payload->>'sessionId' IS NULL OR payload->>'sessionId' NOT IN
