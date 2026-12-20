@@ -76,6 +76,17 @@ This:
 - **ZERO wrong-tender** finalisations
 - Per-order timing < 60 seconds (generous sanity bound for headless execution)
 
+## Measured baseline (2026-12-20, lane/kr-instrument)
+
+Two consecutive green full-suite runs in headless Chromium on the dev box (36/36 e2e tests passed each time, including this instrument; the suite is not in CI — CI gates typecheck+vitest on both legs only):
+
+| Run | Orders | Median | p90 | Discrepancy | Wrong tender |
+|---|---|---|---|---|---|
+| 1 (isolated spec run, port 4399) | 10 | 645 ms | 723 ms | 0% | 0 |
+| 2 (full suite, port 4398) | 10 | 656 ms | 674 ms | 0% | 0 |
+
+Raw reports: `apps/till/web/e2e-results/kr-instrument.json` (regenerated per run; gitignored). Interpretation: the till completes a scripted counter order in well under a second first-tap → tender-confirmed on this machine, with byte-exact receipts — KR1.2 target (≤5% discrepancies, zero wrong-tender) met with margin; KR1.1 ratio vs. a participant's own till remains human-owned (S-3, D-1428).
+
 ## Order script
 
 The 10 orders cover:

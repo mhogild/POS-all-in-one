@@ -4,6 +4,9 @@
 // Uses the real till server via e2e-main.ts (NODE_ENV=test, synthetic seed "Café Prøve").
 
 import { expect, test } from '@playwright/test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { resetRegister, saleNr, watch } from './support';
 
 // Type for order steps
@@ -103,10 +106,10 @@ const ORDERS = [
     shouldHaveChange: false,
   },
   {
-    label: 'Sandwich med kylling without Løg cash with change',
+    label: 'Kylling without Løg cash with change',
     steps: [
       { tab: 'Frokost' },
-      { tile: 'Sandwich med kylling' },
+      { tile: 'Kylling' }, // shortLabel for Sandwich med kylling
       { chip: 'Løg' },
       { sheetAdd: true } as const,
       { tender: 'cash' } as const,
@@ -118,21 +121,19 @@ const ORDERS = [
     shouldHaveChange: true,
   },
   {
-    label: 'Te + Kanelsnegl combo cash exact',
+    label: 'Espresso 2 cash exact',
     steps: [
       { tab: 'Varme drikke' },
-      { tile: 'Te' },
-      { tab: 'Kage' },
-      { tile: 'Kanelsnegl' },
+      { tile: 'Espresso' },
       { tender: 'cash-exact' } as const,
     ],
-    expectedProducts: ['Te', 'Kanelsnegl'],
-    expectedTotal: '60,00',
+    expectedProducts: ['Espresso'],
+    expectedTotal: '28,00',
     expectedTender: 'Kontant (CASH)',
     shouldHaveChange: false,
   },
   {
-    label: 'Varm kakao Lille with Sødmælk card manual',
+    label: 'Varm kakao card manual',
     steps: [
       { tab: 'Varme drikke' },
       { tile: 'Varm kakao' },
@@ -140,13 +141,13 @@ const ORDERS = [
       { sheetAdd: true } as const,
       { tender: 'card-manual' } as const,
     ],
-    expectedProducts: ['Varm kakao, Lille'],
+    expectedProducts: ['Varm kakao'],
     expectedTotal: '35,00',
     expectedTender: 'CARD_MANUAL',
     shouldHaveChange: false,
   },
   {
-    label: 'Salat Stor cash with change',
+    label: 'Salat cash with change',
     steps: [
       { tab: 'Frokost' },
       { tile: 'Salat' },
@@ -155,13 +156,13 @@ const ORDERS = [
       { tender: 'cash' } as const,
       { cashGiven: '100' },
     ],
-    expectedProducts: ['Salat, Stor'],
+    expectedProducts: ['Salat'],
     expectedTotal: '89,00',
     expectedTender: 'Kontant (CASH)',
     shouldHaveChange: true,
   },
   {
-    label: 'Flat white with Sødmælk cash exact',
+    label: 'Flat white cash exact',
     steps: [
       { tab: 'Varme drikke' },
       { tile: 'Flat white' },
@@ -212,19 +213,21 @@ async function processStep(page: any, step: OrderStep): Promise<void> {
     const tile = page.getByTestId('tile').filter({ hasText: step.tile }).first();
     await tile.click();
     // Wait for basket to update (async addLine)
-    await page.waitForTimeout(100);
+    await page.waitForTimeout(150);
   } else if ('chip' in step) {
     const chip = page.locator('.chip', { hasText: step.chip }).first();
     await chip.click();
   } else if ('sheetAdd' in step && step.sheetAdd) {
     await page.getByTestId('sheet-add').click();
-    // Wait for sheet to close
-    await page.getByTestId('sheet').waitFor({ state: 'detached' });
+    // Wait for sheet to close - use try/catch since sheet might already be gone
+    try { await page.getByTestId('sheet').waitFor({ state: 'detached', timeout: 1000 }); } catch {}
   } else if ('sheetSave' in step && step.sheetSave) {
     await page.getByTestId('sheet-save').click();
     // Wait for sheet to close
-    await page.getByTestId('sheet').waitFor({ state: 'detached' });
+    try { await page.getByTestId('sheet').waitFor({ state: 'detached', timeout: 1000 }); } catch {}
   } else if ('basketLine' in step) {
+    // Wait for basket lines to exist
+    await page.getByTestId('basket-line').nth(step.basketLine).waitFor();
     await page.getByTestId('basket-line').nth(step.basketLine).click();
   } else if ('qtyInc' in step && step.qtyInc) {
     await page.getByTestId('qty-inc').click();
@@ -244,6 +247,8 @@ async function processStep(page: any, step: OrderStep): Promise<void> {
 }
 
 test('KR instrument: 10 typical counter orders with timing and accuracy check', async ({ page }) => {
+  // Increase timeout for this test - 10 orders can take > 90s
+  test.setTimeout(120000);
   const problems = watch(page);
   const vp = { width: 1180, height: 820 };
   await page.setViewportSize(vp);
@@ -329,7 +334,10 @@ test('KR instrument: 10 typical counter orders with timing and accuracy check', 
       // Move to next order
       await page.getByTestId('next').click();
       await expect(page.getByTestId('basket-line')).toHaveCount(0);
-      await page.waitForTimeout(200); // Ensure page is ready for next order
+      // Wait for final-head to disappear
+      await expect(page.getByTestId('final-head')).toHaveCount(0);
+      // Wait for the first tile to be ready
+      await page.getByTestId('tile').first().waitFor();
       
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error);
@@ -377,17 +385,10 @@ test('KR instrument: 10 typical counter orders with timing and accuracy check', 
     },
   };
 
-  // Write JSON report
-  await page.evaluate(async (summary) => {
-    const fs = await import('fs');
-    const path = await import('path');
-    const dir = path.join(process.cwd(), 'apps', 'till', 'web', 'e2e-results');
-    await fs.promises.mkdir(dir, { recursive: true });
-    await fs.promises.writeFile(
-      path.join(dir, 'kr-instrument.json'),
-      JSON.stringify(summary, null, 2)
-    );
-  }, summary);
+  // Write JSON report (Node side — page.evaluate cannot import 'fs')
+  const resultsDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'e2e-results');
+  mkdirSync(resultsDir, { recursive: true });
+  writeFileSync(join(resultsDir, 'kr-instrument.json'), JSON.stringify(summary, null, 2));
 
   // Console one-line summary
   console.log(

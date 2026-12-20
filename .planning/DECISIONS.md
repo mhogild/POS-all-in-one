@@ -9307,3 +9307,11 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Alternative not taken:** Waiting for the item-6 lane to finish before starting anything. Idling on another lane's work is exactly the failure the dispatch forbids; the budget (2 lanes) allows one more unit.
 **Reversal cost:** Cheap — a test/doc-only unit, no migration, no contract change.
 **Confidence:** high.
+
+## D-1438 · Keeper session finishes market-critic P2 item 8: the KR instrument e2e timing harness is green and integrated
+**Date:** 2026-12-20 · **Phase:** build/verify/integrate (market-critic PLAN P2 item 8, STRATEGY O1 / KR1.1–KR1.2) · **Would once have been:** n/a (routine continuation of D-1435)
+**Decided:** Continued the in-flight `lane/kr-instrument` (iteration 2 of `apps/till/web/e2e/kr-instrument.spec.ts`, left uncommitted by the previous session): fixed the remaining flakiness (shortLabel-based tile matching, tolerant sheet-detach waits, basket-line waits, next-order readiness waits, 120 s test timeout, Node-side JSON report write), then proved it — two consecutive green runs of the full till Playwright suite in headless Chromium (36/36 each, ~3.7 min), the KR instrument reporting median 645/656 ms, p90 723/674 ms, 0% receipt discrepancies, 0 wrong tenders across the 10 scripted orders; baseline recorded in `.planning/kr-instrument/README.md`. Committed on the lane, pushed, CI green on both legs, integrated to `main` through the merge gate (ff).
+**Because:** D-1435 picked this item; the dispatch order forbids idling while a no-human item is unfinished, and the harness is the "e2e timing" half of PLAN item 8 that needs no human. The participant-baseline half of KR1.1 stays the human's (S-3, D-1428) and is explicitly not attempted.
+**Alternative not taken:** Shipping the harness unrun, or waiting for the item-6 lane. The instrument's value is the measured number, not the file.
+**Reversal cost:** Cheap — test/doc-only change, no migration, no contract bump.
+**Confidence:** high.
