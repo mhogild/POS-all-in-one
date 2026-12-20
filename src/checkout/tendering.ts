@@ -67,8 +67,7 @@ export const legPaymentType = (tender: TenderRequest): LegPaymentType => (tender
  */
 export function legAmount(req: TakeLegRequest, remainingMinor: MinorUnits): { readonly amountMinor: MinorUnits; readonly closing: boolean } {
   const amountMinor = req.amount.kind === 'remaining' ? remainingMinor : req.amount.minor;
-  if (amountMinor > remainingMinor) throw new CheckoutError('LEG_EXCEEDS_DUE',
-      req.tender.method === 'card-manual' && req.tender.confirmation === 'approved' ? `${DA.exceeds} ${undoDa('CARD_MANUAL')}.` : DA.exceeds, `leg ${req.legId} is above the remaining due`);
+  if (amountMinor > remainingMinor) throw new CheckoutError('LEG_EXCEEDS_DUE', DA.exceeds, `leg ${req.legId} is above the remaining due`);
   const closing = amountMinor === remainingMinor;
   if (!closing && req.tender.method === 'cash' && amountMinor % COIN_MINOR !== 0n) {
     throw new CheckoutError('CASH_LEG_NOT_50', DA.notCoin, `cash leg ${req.legId} is not a multiple of 50 øre`);

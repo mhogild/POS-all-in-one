@@ -604,7 +604,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
   /**
    * A leg on an order that is already sold, and not a payment the journal holds (that is answered above). It is a retry of the
    * closing payment only if this service closed the order with that leg id. Another id is not proof of a second charge (the
-   * same terminal charge may have been confirmed again), so staff are told what to check, never to undo.
+   * same terminal charge may have been confirmed again), so what staff are told follows the payments recorded on the sale.
    */
   async function assertRetryOfClosing(order: HeldOrder, req: TakeLegRequest): Promise<void> {
     const by = closedBy.get(order.orderId);

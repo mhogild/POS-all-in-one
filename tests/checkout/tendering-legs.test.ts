@@ -203,8 +203,8 @@ describe(`U-T4a · refused before the port: nothing is written and nothing is ch
     ports.calls.length = 0;
     const before = await h.snapshot();
     await refusal(s.takeLeg(leg(1010n, CASH), h.op), 'CASH_LEG_NOT_50');
-    expect((await refusal(s.takeLeg(leg(2726n), h.op), 'LEG_EXCEEDS_DUE')).messageDa)      // 27,25 is left, not 47,25; the card may be charged
-      .toBe('Beløbet er større end det, der mangler at blive betalt. Annullér denne betaling på kortterminalen.');
+    // 27,25 is left, not 47,25. No "cancel it": the charge may be a part payment the journal already holds.
+    expect((await refusal(s.takeLeg(leg(2726n), h.op), 'LEG_EXCEEDS_DUE')).messageDa).toBe('Beløbet er større end det, der mangler at blive betalt.');
     expect((await refusal(s.takeLeg(leg(2750n, CASH), h.op), 'LEG_EXCEEDS_DUE')).messageDa).toBe('Beløbet er større end det, der mangler at blive betalt.');
     await refusal(s.takeLeg(leg(1000n, { method: 'cash', givenMinor: 900n }), h.op), 'CASH_GIVEN_TOO_LITTLE');
     expect(ports.calls).toEqual(['cash']);                              // only the cash port judges what was handed over
