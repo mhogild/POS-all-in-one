@@ -68,4 +68,9 @@ export interface OrderState {
   readonly totals: OrderTotals;
   readonly startedAt: Date | null;            // the sale.started instant; null until the first line
   readonly sale: SaleResult | null;           // set when status === 'finalised'
+  /**
+   * U-T4c: `finalise` was offered money on this order when it was already sold, so that payment is not on the sale, or may not
+   * be. Danish, for staff; it stays on the order until they leave it. With status 'open' the sale could not be shown.
+   */
+  readonly noticeDa?: string;
 }

@@ -185,7 +185,7 @@ export const ROUTES: readonly Route[] = Object.freeze([
     handler: async ({ checkout, operator, body }): Promise<FinaliseDto> => {
       const outcome = await checkout.finalise(toTenderRequest(body), operator); // strict: a `pan` (or any unknown key) is INVALID_TENDER
       return outcome.status === 'finalised'
-        ? { status: 'finalised', order: toOrderDto(outcome.order), ...(outcome.noticeDa === undefined ? {} : { noticeDa: outcome.noticeDa }) }
+        ? { status: 'finalised', order: toOrderDto(outcome.order) }
         : { status: 'declined', reasonDa: outcome.reasonDa, order: toOrderDto(outcome.order) };
     },
   },

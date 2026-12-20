@@ -201,6 +201,40 @@ describe('App flow', () => {
     return s;
   };
 
+  for (const shown of [true, false]) {
+    it(`U-T4c: money to give back on a sold order (${shown ? 'sale shown' : 'sale not showable'}) is still on screen after Lås and a new sign-in`, async () => {
+      const fake = fakeApi();
+      const text = 'Giv kontantbeløbet tilbage.';
+      let sold: Awaited<ReturnType<typeof fake.order>> | null = null;
+      const api = { ...fake, order: async () => sold ?? fake.order(), finalise: async () => {
+        const open = await fake.order();
+        const r = await fake.finalise({ method: 'card-manual', confirmation: 'approved' });
+        sold = shown ? { ...r.order, sale: { ...r.order.sale!, replayed: true }, noticeDa: text } : { ...open, noticeDa: text };
+        if (!shown) return Promise.reject({ code: 'CHECK_PAYMENT', messageDa: text });
+        return { ...r, order: sold } as typeof r;
+      } };
+      const makeApi = () => api;
+      render(<App fetchImpl={fakeServer().impl} makeApi={makeApi} />);
+      const enter = async () => {
+        await toPad();
+        await digits('4827');
+        await tapEl(screen.getByTestId('pin-ok'));
+        await screen.findByTestId('operator');
+      };
+      await enter();
+      await tapEl((await screen.findAllByTestId('tile')).find((t) => t.textContent?.includes('Kage'))!);
+      await tapEl(screen.getByTestId('tender-cash'));
+      await tapEl(screen.getByTestId('cash-exact'));
+      await tapEl(screen.getByTestId('commit'));
+      expect(screen.getByTestId('payment-notice').textContent).toBe(text);
+      await tapEl(screen.getByTestId('lock'));
+      await screen.findByTestId('tiles-screen');
+      await enter();
+      expect((await screen.findByTestId('payment-notice')).textContent).toBe(text);
+      expect(screen.queryByTestId('tender-panel')).toBeNull();   // nothing invites a second payment
+    });
+  }
+
   it('Skift medarbejder drops the token before the tiles show, with no request and no notice', async () => {
     const { calls } = await signedIn();
     const before = calls.length;

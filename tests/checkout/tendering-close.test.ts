@@ -283,6 +283,21 @@ describe(`U-T4b · D-744: the closing payment approved, but not recorded [${LEG}
     expect(charges).toBe(1);
   });
 
+  it('U-T4c: SALE_SETTLED for a whole-order finalise is CHECK_PAYMENT, and the order keeps what to undo', async () => {
+    const rival = h.raw();
+    const card = manualCardPort();
+    const slow: PaymentPort<ManualCardTender> = {
+      method: 'card-manual',
+      tender: async (r, c) => { const out = await card.tender(r, c); await rival.ready(); await rival.finalise(CASH, h.op); return out; },
+    };
+    const { s } = await orderOf('Skæv pris', { payments: { cash: cashPort(), 'card-manual': slow } });
+    const e = await refusal(s.finalise(CARD, h.op), 'CHECK_PAYMENT');
+    expect(e.messageDa).toBe('Ordren var allerede betalt, så beløbet hører ikke til noget salg. Annullér denne betaling på kortterminalen.');
+    expect(s.current().noticeDa).toBe(e.messageDa);
+    expect(await count(h.db, 'journal_transaction')).toBe(1);
+    expect(await s.next(h.op)).not.toHaveProperty('noticeDa');
+  });
+
   it('DRAWER_CLOSED: the drawer closed under the lock; the cash goes back and the sale is not written', async () => {
     const drawer = createDrawerService({
       ...REGISTER, db: h.db, sessions: h.kit.registry, locationId: ID.location, clock: () => new Date('2026-06-01T08:00:00.000Z'), standardFloatMinor: null,

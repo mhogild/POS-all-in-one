@@ -88,10 +88,10 @@ export interface OrderLineDto { orderLineId: string; productId: string; variantI
 export interface SaleDto { nr: string; transactionId: string; totalIncl: Ore; cashRounding: Ore | null;
   change: Ore | null; receiptText: string; replayed: boolean }
 export interface OrderDto { orderId: string; status: 'open' | 'finalised'; lines: OrderLineDto[]; totalIncl: Ore;
-  sale: SaleDto | null }
+  sale: SaleDto | null;
+  noticeDa?: string }   // U-T4c: money offered when the order was already sold; shown until "Næste ordre". 'open' with a notice = sold, but not showable
 export type TenderDto = { method: 'cash'; given?: Ore } | { method: 'card-manual'; confirmation: 'approved' | 'declined' };
-// noticeDa (U-T4c): the order was already sold when this payment was offered; what staff must do about the money.
-export type FinaliseDto = { status: 'finalised'; order: OrderDto; noticeDa?: string } | { status: 'declined'; reasonDa: string; order: OrderDto };
+export type FinaliseDto = { status: 'finalised'; order: OrderDto } | { status: 'declined'; reasonDa: string; order: OrderDto };
 export interface ApiErrorDto { code: string; messageDa: string }   // CheckoutErrorCode (U-D8b: incl. DRAWER_NOT_OPEN, AC-Z.31) or a non-checkout edge code; never a stack or SQL
 export interface TillApi {
   view(): Promise<TillViewDto>;

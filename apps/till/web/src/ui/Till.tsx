@@ -37,8 +37,10 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
   const [tender, setTender] = useState<TenderState>(NO_TENDER);
   const [paidWith, setPaidWith] = useState<'cash' | 'card' | null>(null);
   // D-434 (B): recorded in the journal, receipt not available; holds the change from our own tender.
-  const [recorded, setRecorded] = useState<{ change: string | null; notice?: string } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null); // U-T4c: money that may be on no record; shown until "Næste ordre"
+  const [recordedHere, setRecorded] = useState<{ change: string | null; notice?: string } | null>(null);
+  // U-T4c: an open order with a notice is sold but cannot be shown. The service keeps the notice, so it survives a new sign-in.
+  const notice = order?.noticeDa ?? null;
+  const recorded = recordedHere ?? (notice !== null && order?.status === 'open' ? { change: null, notice } : null);
   // U-D12: the day-end screens (Åbn kasse / X-rapport / Luk dagen) replace the main area while open.
   const [dayEnd, setDayEnd] = useState<DayEndStart | null>(null);
   // U-D12 (D-854 review F-6): a cash finalise refused DRAWER_NOT_OPEN offers "Åbn kasse" ONLY after a
@@ -167,9 +169,8 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
       say(r.reasonDa);
       setTender((cur) => ({ ...cur, approved: false }));
     } else {
-      // With a notice this payment did not pay the sale, or may not have: do not say it did.
-      setNotice(r.noticeDa ?? null);
-      setPaidWith(r.noticeDa !== undefined ? null : t.method === 'cash' ? 'cash' : 'card');
+      // A sale that was already there was not paid by this payment, or may not have been: do not say it was.
+      setPaidWith(r.order.sale?.replayed !== false ? null : t.method === 'cash' ? 'cash' : 'card');
       setTender(NO_TENDER);
     }
   };
@@ -360,10 +361,7 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
               busy={busy}
               nextRef={nextRef}
               onNext={async () => {
-                if (await run(() => api.next())) {
-                  setPaidWith(null);
-                  setNotice(null);
-                }
+                if (await run(() => api.next())) setPaidWith(null);
               }}
             />
           ) : (

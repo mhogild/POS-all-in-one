@@ -82,7 +82,8 @@ export function FinalBlock({ sale, paidWith, notice, busy, nextRef, onNext }: {
           <span className="num">−{formatKr(sale.cashRounding)}</span>
         </div>
       ) : null}
-      <ChangeRow change={sale.change} />
+      {/* With a notice the money in hand is not settled: change beside "give it back" could be paid out twice. */}
+      <ChangeRow change={notice === null ? sale.change : null} />
       <div className="locked-msg" data-testid="locked-msg">
         <strong>{COPY.lockedTitle}</strong>
       </div>

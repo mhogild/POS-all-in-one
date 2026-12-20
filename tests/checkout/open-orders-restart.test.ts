@@ -265,13 +265,13 @@ describe(`U-T3b · a commit that succeeded but was reported as failed [${LEG}]`,
     await refusal(s.park(h.op), 'ORDER_LOCKED');
     const retry = await s.finalise(tender, h.op);
     expect(retry).toMatchObject({ status: 'finalised', order: { orderId: a.orderId, sale: { replayed: true, totalInclMinor: a.totals.inclMinor, changeMinor: null, cashRoundingMinor: null } } });
-    // U-T4c: the sale holds the card only, so cash offered now is on no record; a card may be the one it holds.
-    expect(retry).toHaveProperty('noticeDa', tender.method === 'cash'
-      ? 'Ordren er allerede betalt, og denne betaling er ikke registreret på salget. Giv kontantbeløbet tilbage.'
-      : expect.stringContaining('Hvis der er trukket mere på kortterminalen end det, så annullér den ekstra betaling.'));
-    const declined = await s.finalise({ method: 'card-manual', confirmation: 'declined' }, h.op);
-    expect(declined).toMatchObject({ status: 'finalised' });
-    expect(declined).not.toHaveProperty('noticeDa');     // no money was taken
+    // U-T4c: the sale holds the card only, so cash offered now is on no record; a card may be the one it holds; a declined card took nothing.
+    const declined = tender.method === 'card-manual' && tender.confirmation === 'declined';
+    const notice = retry.order.noticeDa;
+    if (declined) expect(retry.order).not.toHaveProperty('noticeDa');
+    else if (tender.method === 'cash') expect(notice).toBe('Ordren er allerede betalt, og denne betaling er ikke registreret på salget. Giv kontantbeløbet tilbage.');
+    else expect(notice).toMatch(/registreret på salget \(kort [^)]+\)\. Hvis der er trukket mere på kortterminalen end det, så annullér den ekstra betaling\.$/);
+    expect(s.current().noticeDa).toBe(notice);           // it stays on the order: a new sign-in reads it again
     const sale = retry.order.sale!;
     const [row] = await h.db.query<{ nr: string }>('SELECT nr FROM journal_transaction WHERE id::text = $1', [sale.transactionId]);
     expect(sale.nr).toBe(row!.nr);
@@ -298,6 +298,7 @@ describe(`U-T3b · a commit that succeeded but was reported as failed [${LEG}]`,
     expect(sale).toMatchObject({ totalInclMinor: 4725n, cashRoundingMinor: row!.rounding, receiptDigest: row!.digest, changeMinor: null, replayed: true });
   });
 
+  const CANCEL_CARD = 'Ordren er allerede betalt, og denne betaling er ikke registreret på salget. Annullér denne betaling på kortterminalen.';
   it('U-T4c: a cash sale reported as failed, then a card: staff are told to cancel the card, and the sale is shown', async () => {
     const ports = countingPorts();
     const s = h.raw({ db: lostCommit('sale.finalised'), payments: ports.payments });
@@ -305,10 +306,14 @@ describe(`U-T3b · a commit that succeeded but was reported as failed [${LEG}]`,
     await expect(s.finalise({ method: 'cash' }, h.op)).rejects.toThrow(/reported as failed/);
     for (let i = 0; i < 2; i++) {                        // read from the journal, then from memory: the same answer
       expect(await s.finalise(CARD, h.op)).toMatchObject({
-        status: 'finalised', order: { sale: { replayed: true } },
-        noticeDa: 'Ordren er allerede betalt, og denne betaling er ikke registreret på salget. Annullér denne betaling på kortterminalen.',
+        status: 'finalised', order: { sale: { replayed: true }, noticeDa: CANCEL_CARD },
       });
     }
+    // A second payment adds to what staff must do, and a declined card takes nothing away.
+    const both = (await s.finalise({ method: 'cash' }, h.op)).order.noticeDa!;
+    expect(both.startsWith(`${CANCEL_CARD} Ordren er allerede betalt, men`)).toBe(true);
+    expect((await s.finalise({ method: 'card-manual', confirmation: 'declined' }, h.op)).order.noticeDa).toBe(both);
+    expect(await s.next(h.op)).not.toHaveProperty('noticeDa');
     expect(ports.calls).toEqual(['cash']);
     expect(await count(h.db, 'journal_transaction')).toBe(1);
   });
@@ -317,7 +322,7 @@ describe(`U-T3b · a commit that succeeded but was reported as failed [${LEG}]`,
     const lost = lostCommit('sale.finalised');
     let fail = false;
     const db: DbDriver = { ...lost, query: (async (sql: string, args?: never) => {
-      if (fail && sql.includes('receipt')) { fail = false; throw new Error('the receipt read failed'); }
+      if (fail && /FROM\s+rendered_receipt/i.test(sql)) { fail = false; throw new Error('the receipt read failed'); }
       return lost.query(sql, args);
     }) as DbDriver['query'] };
     const ports = countingPorts();

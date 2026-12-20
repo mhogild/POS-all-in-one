@@ -132,11 +132,7 @@ export interface CheckoutDeps {
   /** The preset park labels (D-614), which also cap the register's open orders (D-675). Default '1'…'20'. */
   readonly openOrderLabels?: readonly string[];
 }
-/**
- * `order.sale.replayed` tells a replay apart. `noticeDa` (U-T4c): the order was already sold when this payment was offered, so
- * the payment is not on the sale, or may not be. Staff must see it until they leave the order.
- */
-type FinalisedOutcome = { readonly status: 'finalised'; readonly order: OrderState; readonly noticeDa?: string };
+type FinalisedOutcome = { readonly status: 'finalised'; readonly order: OrderState };   // order.sale.replayed tells a replay apart
 export type FinaliseOutcome =
   | FinalisedOutcome
   | { readonly status: 'declined'; readonly reasonDa: string; readonly order: OrderState };
@@ -233,6 +229,13 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     }
   });
 
+  /** By order id, in memory only: an order object may be replaced by a rebuild. After a restart the till has no order on screen. */
+  const notices = new Map<string, string>();
+  const noticeOf = (o: HeldOrder): { readonly noticeDa?: string } => {
+    const noticeDa = notices.get(o.orderId);
+    return noticeDa === undefined ? {} : { noticeDa };
+  };
+
   const state = (o: HeldOrder): OrderState => ({
     orderId: o.orderId,
     status: o.sale === null ? 'open' : 'finalised',
@@ -240,6 +243,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     totals: o.totals,
     startedAt: o.startedAt,
     sale: o.sale,
+    ...noticeOf(o),
   });
 
   const openState = (o: HeldOrder): OpenOrderState => ({
@@ -529,22 +533,30 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     return rows.map((r) => ({ paymentType: r.payment_type, amountMinor: minorUnitsFromText(r.amount, 'amount') }));
   }
 
+  /** Keeps what staff must do about money offered on a sold order until they leave it; a second such payment adds to it. */
+  function addNotice(order: HeldOrder, da: string): string {
+    const held = notices.get(order.orderId);
+    const text = held === undefined ? da : held.includes(da) ? held : `${held} ${da}`;
+    notices.set(order.orderId, text);
+    return text;
+  }
+
   /**
    * `soldOrOpen` for `finalise` (U-T4c). Its payment has no id, so an approved one on a sold order is a retry or a second
    * payment, and staff are told which by what the sale holds. If the sale cannot be shown, the money is still answered for.
    */
   async function soldForFinalise(order: HeldOrder, request: TenderRequest): Promise<FinalisedOutcome | undefined> {
-    let sold: FinalisedOutcome | undefined;
+    const moneyTaken = !(request.method === 'card-manual' && request.confirmation === 'declined');
+    const late = async (): Promise<string> => addNotice(order, latePaymentDa(request, await recordedPayments(order))!);
     try {
-      sold = await soldOrOpen(order, request);
+      const sold = await soldOrOpen(order, request);
+      if (sold === undefined) return undefined;
+      if (moneyTaken) await late();
+      return { ...sold, order: { ...sold.order, ...noticeOf(order) } };
     } catch (e) {
-      if (!(e instanceof CheckoutError) || (e.code !== 'ORDER_LOCKED' && e.code !== 'RECEIPT_MISSING')) throw e;
-      const da = latePaymentDa(request, await recordedPayments(order));
-      throw da === null ? e : new CheckoutError('CHECK_PAYMENT', da, e.message, { cause: e });
+      if (!moneyTaken || !(e instanceof CheckoutError) || (e.code !== 'ORDER_LOCKED' && e.code !== 'RECEIPT_MISSING')) throw e;
+      throw new CheckoutError('CHECK_PAYMENT', await late(), e.message, { cause: e });
     }
-    if (sold === undefined) return undefined;
-    const noticeDa = latePaymentDa(request, await recordedPayments(order));
-    return noticeDa === null ? sold : { ...sold, noticeDa };
   }
 
   async function finaliseOrder(request: TenderRequest, operator: OperatorContext): Promise<FinaliseOutcome> {
@@ -556,6 +568,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     await assertDrawerForCash(order, request);   // AC-Z.31: after every idempotent path above, before the port and before any number
     const out = await closeOrder(order, request, null, operator);
     if (out.status !== 'not-recorded') return out;
+    if (out.reason === 'SALE_SETTLED') addNotice(order, notRecordedDa(out.reason, out.paymentType, out.undo));
     throw notRecordedError(out.reason, out.paymentType, `order ${order.orderId}: the payment was approved and not recorded (${out.reason})`, out.undo);
   }
 

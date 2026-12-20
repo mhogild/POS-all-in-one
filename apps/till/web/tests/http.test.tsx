@@ -97,7 +97,8 @@ describe('D-434 (B): recorded in the journal, receipt unavailable', () => {
         sold = false;
         if (!shown) return Promise.reject({ code: 'CHECK_PAYMENT', messageDa: text });
         const r = await fake.finalise({ method: 'card-manual', confirmation: 'approved' });
-        return r.status === 'finalised' ? { ...r, noticeDa: text } : r;
+        const sale = { ...r.order.sale!, replayed: true, change: '2300' };   // a lost answer: its change is still on the sale
+        return { ...r, order: { ...r.order, sale, noticeDa: text } } as typeof r;
       }, next: shown ? fake.next : fake.clear });
       const payCash = async () => {
         await tap(tile('Kage'));
@@ -119,6 +120,19 @@ describe('D-434 (B): recorded in the journal, receipt unavailable', () => {
       expect(screen.queryByTestId('payment-notice')).toBeNull();
     });
   }
+
+  it('U-T4c: a declined card on a sale already paid in cash does not say it was paid by card', async () => {
+    const fake = createFakeTillApi(TEST_VIEW);
+    await mount({ ...fake, finalise: async () => {
+      const r = await fake.finalise({ method: 'card-manual', confirmation: 'approved' });
+      return { ...r, order: { ...r.order, sale: { ...r.order.sale!, replayed: true } } } as typeof r;
+    } });
+    await tap(tile('Kage'));
+    await tap(screen.getByTestId('tender-card'));
+    await tap(screen.getByTestId('card-declined'));
+    expect(screen.getByTestId('final-block')).toBeTruthy();
+    expect(screen.queryByText(/^Betalt:/)).toBeNull();
+  });
 
   it('card: the recorded state has no change row (R-6 FINALISE_REFUSED copy stays in tender.test)', async () => {
     const fake = createFakeTillApi(TEST_VIEW);

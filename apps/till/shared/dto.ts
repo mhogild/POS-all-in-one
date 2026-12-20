@@ -62,6 +62,7 @@ export function toOrderDto(state: OrderState): OrderDto {
     lines: state.lines.map(toLineDto),
     totalIncl: state.totals.inclMinor.toString(),
     sale: state.sale === null ? null : toSaleDto(state.sale),
+    ...(state.noticeDa === undefined ? {} : { noticeDa: state.noticeDa }),
   };
 }
 

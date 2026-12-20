@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { BODY_MAX_BYTES, HEADERS_TIMEOUT_MS, LISTEN_HOST, REQUEST_TIMEOUT_MS, ROUTE_TABLE } from '../../../apps/till/server/server';
 import { CSP, SECURITY_HEADERS } from '../../../apps/till/server/headers';
 import { loadSite } from '../../../apps/till/server/static';
+import { CheckoutError } from '../../../src/checkout/errors';
 import { SigningKeyUnusableError } from '../../../src/signing/port';
 import { bearerOf, events, fakeDist, get, JS_BODY, journalRows, own, post, raw, simpleLine, startTestTill, type Res, type TestTill } from './helpers';
 
@@ -239,6 +240,29 @@ describe('U-K3a nit 6: a retried add after a lost response journals ONE sale.lin
     expect(reused.status).toBe(409);
     expect(await events(t.till, 'sale.line_added')).toBe(base + 3);
     expect((await post(t.port, '/api/order/clear')).status).toBe(200);
+  });
+});
+
+describe('U-T4c: money offered on an order that is already sold', () => {
+  it('the notice is on the finalise answer and on every later read of the order, until next; CHECK_PAYMENT is a 409', async () => {
+    const own3 = await startTestTill();
+    try {
+      await post(own3.port, '/api/order/lines', await simpleLine(own3.port));
+      const first = await post(own3.port, '/api/order/finalise', { method: 'card-manual', confirmation: 'approved' });
+      expect(first.json).toMatchObject({ status: 'finalised' });
+      expect(first.text).not.toContain('noticeDa');
+      const text = 'Ordren er allerede betalt, og denne betaling er ikke registreret på salget. Giv kontantbeløbet tilbage.';
+      expect((await post(own3.port, '/api/order/finalise', { method: 'cash' })).json).toMatchObject({ status: 'finalised', order: { noticeDa: text } });
+      expect((await get(own3.port, '/api/order')).json).toMatchObject({ status: 'finalised', noticeDa: text });
+      expect((await post(own3.port, '/api/order/next')).text).not.toContain('noticeDa');
+      vi.spyOn(own3.till.checkout, 'finalise').mockRejectedValue(new CheckoutError('CHECK_PAYMENT', text, 'detail that must not leave'));
+      const refused = await post(own3.port, '/api/order/finalise', { method: 'cash' });
+      expect(refused.status).toBe(409);
+      expect(refused.json).toEqual({ code: 'CHECK_PAYMENT', messageDa: text });
+    } finally {
+      vi.restoreAllMocks();
+      await own3.close();
+    }
   });
 });
 

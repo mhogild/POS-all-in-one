@@ -123,7 +123,9 @@ describe(`U-K3b · AC-7 idempotent finalise and the locked state (F3) [${LEG}]`,
     await s.addLine(h.line('Croissant'));
     const first = await s.finalise(CARD);
     const second = await s.finalise(CARD);
-    expect(second).toEqual({ ...first, order: { ...first.order, sale: { ...first.order.sale!, replayed: true } } });
+    expect(second).toEqual({ ...first, order: {
+      ...first.order, sale: { ...first.order.sale!, replayed: true }, noticeDa: expect.stringContaining('Ordren er allerede betalt') as string,   // U-T4c
+    } });
     expect(await sales(first.order.orderId)).toBe(1);
   });
 
@@ -230,14 +232,19 @@ describe(`U-K3b · a sale the journal holds but the service cannot report locks 
     const second = h.service({ newId: mintingSale(saleId), db: hidingReceipts(h.db), payments: ports.payments });
     const open = await second.addLine(h.line('Croissant'));
     const transactions = await count(h.db, 'journal_transaction');
-    await refusal(second.finalise(CARD), 'RECEIPT_MISSING');
+    await refusal(second.finalise({ method: 'card-manual', confirmation: 'declined' }), 'RECEIPT_MISSING');   // no money was taken
+    // U-T4c: the sale cannot be shown, but money that was taken is answered for, and the order keeps the answer.
+    const cash = await refusal(second.finalise({ method: 'cash' }), 'CHECK_PAYMENT');
+    expect(cash.messageDa).toBe('Ordren er allerede betalt, og denne betaling er ikke registreret på salget. Giv kontantbeløbet tilbage.');
+    expect(second.current()).toMatchObject({ status: 'open', sale: null, noticeDa: cash.messageDa });
     expect(await count(h.db, 'journal_transaction')).toBe(transactions);
 
     await refusal(second.clear(), 'ORDER_LOCKED');
     await refusal(second.addLine(h.line('Croissant')), 'ORDER_LOCKED');
     await refusal(second.updateLine(open.lines[0]!.orderLineId, { quantity: 2 }), 'ORDER_LOCKED');
     await refusal(second.removeLine(open.lines[0]!.orderLineId), 'ORDER_LOCKED');
-    await refusal(second.finalise(CARD), 'ORDER_LOCKED');
+    await refusal(second.finalise({ method: 'card-manual', confirmation: 'declined' }), 'ORDER_LOCKED');
+    expect((await refusal(second.finalise(CARD), 'CHECK_PAYMENT')).messageDa.startsWith(`${cash.messageDa} `)).toBe(true);
     expect(ports.calls).toEqual([]);                    // the journal already holds this sale: nothing is tendered (U-T4b), and never again
     expect(await discontinued(open.orderId)).toBe(0);
     expect(second.current().lines).toEqual(open.lines);
@@ -265,7 +272,7 @@ describe(`U-K3b · a sale the journal holds but the service cannot report locks 
 
     await refusal(second.clear(), 'ORDER_LOCKED');
     await refusal(second.addLine(h.line('Croissant')), 'ORDER_LOCKED');
-    await refusal(second.finalise(CARD), 'ORDER_LOCKED');
+    await refusal(second.finalise(CARD), 'CHECK_PAYMENT');   // U-T4c: locked, and the card is answered for
     expect(await discontinued(open.orderId)).toBe(0);
   });
 
