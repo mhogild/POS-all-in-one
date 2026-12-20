@@ -9086,3 +9086,19 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Contract:** unchanged. It covers the event core, and `0005`/`0007`'s catalogue columns are not in it either.
 **Alternative not taken:** letting the owner edit `art_id`. Sold lines point at it, so it must never change.
 **Reversal cost:** cheap while nothing reads the column. **Confidence:** high on the model, low on whether shop owners want this before a scanner (no interviews yet, OPEN-ASKS).
+
+## D-1420 · U-T3b (many open orders) is rebuilt on `main`; the stalled item-6 lane commits are not merged
+**Date:** 2026-12-19 · **Phase:** build (market-critic P1 item 6, roadmap item 6) · **Would once have been:** a human gate (scope)
+**Decided:** The next unit for "till UX gaps" is U-T3b, the first unmerged unit of item 6's chain. It is written fresh on `lane/item6-ut3b-v2`. `lane/item6-ut14` and the lanes under it (`f17e202`…`f7c900d`) are not merged and not built on.
+**Because:** those commits put six units in one change, have no tests for park, resume or restart, and edit migration `0014`, which is already on `main` and checksummed.
+**Choices inside the unit:**
+- `ready()` is new on the service. The rebuild is asynchronous and the factory is not, so the first call that needs the orders rebuilds them, and the till's boot awaits it. `openOrders()` throws before that instead of answering "none".
+- `UNKNOWN_LABEL` is a new error code: a label outside the preset set had none.
+- Leaving an order whose lines were all removed (`newOrder`, `resume`) writes `sale.discontinued` with 0 lines. There is nothing to park, leaving it open would strand it and block the Z, and reusing it would give the next customer's sale its start time (first built that way; the review reproduced the wrong `started_at`). SPEC AC-5, AC-21 and AC-22 are amended for an order with no lines. The re-ring query counts such an order in its denominator and never as a match, so it pulls both ratios down; item 8 of the market-critic PLAN must exclude it before the ratios are read (BACKLOG `B-orphan-z`).
+- After any unexpected failure the orders are read again from the journal, so a commit that succeeded but was reported as failed cannot make a retry write the same `orderSeq` twice, or park an order that is already sold. A sold order whose finalise was reported as failed stays on screen; a retry shows the sale from the journal, takes no payment and shows no change.
+- Own lines: the watermark moves when a different employee acts (D-745), so B can undo a line B just added. The same employee signing in again does not move it; this is looser than D-745's text, unchanged from U-T3a, and inside the human's 6-A = A answer.
+- An un-parked order left by an earlier start can be resumed; no `sale.resumed` is written because it was never parked, so the journal does not show who took it up.
+- An order rebuilt with a taken leg or a part refuses line edits, "Ryd ordre" and the whole-order finalise until U-T4b, so a payment already taken is not charged again.
+**Handed to U-T9:** `finalise` and `clear` act on whatever order is active, so a late retry after a switch could charge another order (reproduced in-process by the review). The routes must carry the expected `orderId` and the service must refuse a mismatch.
+**Not exposed:** no route and no screen. Those are U-T9 and U-T10a.
+**Reversal cost:** cheap. **Confidence:** high.

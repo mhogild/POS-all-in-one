@@ -164,6 +164,8 @@ rule (§4.7). "Operator" means the employee resolved from the request's `Operato
 - **AC-5 (T) Switch parks, never discontinues.** "Ny ordre", or picking another open order, while the active order
   has open lines parks the active order with the lowest free label (`sale.parked`). It never writes
   `sale.discontinued`. With no free label, the switch is refused `OPEN_ORDERS_FULL` and the active order stays active.
+  > **Amendment 2026-12-20 (D-1420).** This is the rule for an order with open lines. Leaving an order whose lines were
+  > all removed writes `sale.discontinued` with 0 lines (AC-21 and AC-22 likewise).
 - **AC-6 (T) Survives a till-server restart: the C3 proof.** Fixture: ≥ 3 open orders on one register, including
   one with a changed quantity, one with a removed line, one parked, one with a paid part [C], one with a taken
   tender leg, and [C] one with a part carrying a taken leg beside an undeclared sibling part (D-635). Stop the server process, start a fresh one on the same database, and rebuild the open orders **from
@@ -276,6 +278,8 @@ rule (§4.7). "Operator" means the employee resolved from the request's `Operato
   open lines and no taken leg. If parts are already paid [C], its payload (v1, unchanged) counts and totals only the
   **remaining open** lines. Whether clearing an order that holds another employee's line needs a grant is **in the
   S-1 ask** (§6, D-636). AC-26 is written to the gated reading.
+  > **Amendment 2026-12-20 (D-1420).** It is also written, with 0 lines, when the operator leaves an order whose
+  > lines were all removed ("Ny ordre", or picking another order). An order that has a line is never discontinued by a switch.
 - **AC-23 (T) Re-ring signature query (the DoD instrument).** The query defined in §2 exists as one named,
   versioned artefact (research names the file) and returns per register and day: discontinued count, signature
   count, R1, R2 and ratios (D-638). Fixture A: S1–S3 rung through item 6 → **0** on R1 and R2. Fixture B: S1 (with

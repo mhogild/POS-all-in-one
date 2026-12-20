@@ -387,6 +387,7 @@ refused; the journal dump shows `line_changed` and `line_removed` with A's `empl
 `main`** (U-A5b before it, D-579); **item 7's AC-Z.31 service change on `main`** (the third writer, item 7 D-651). **NOT READY** until those land.
 
 ### U-T3b · many open orders: park, resume, switch, labels, rebuild at start. Size ≈ 400.
+> **DONE 2026-12-19 @ `1111940` (D-1420).** Built fresh; `lane/item6-ut14` and the lanes under it are not merged. The service gained `ready()`.
 **spec-ref:** AC-1, AC-3, AC-4, AC-5, AC-6 (lines, edits and park), AC-8, AC-21 (park/resume/switch alone), AC-22 (no-leg clear), AC-25 (no grant for these).
 **Files:** `src/checkout/order-session.ts` (orders keyed by `orderId`; labels from the deps' preset set, default
 `OPEN_ORDER_LABELS_DEFAULT`; cap at `sale.started`, D-675), `src/checkout/service.ts` (`newOrder`, `park`, `resume`, `openOrders`; at
@@ -544,6 +545,7 @@ and act on the active order. The route-table test pins that no correction, void,
 `order.line_void` route before U-T8c. **§1 check:** inside 6-A. **security-architect confirms in writing, not the human, that these five routes fall within
 6-A's wording** before U-T9 is READY. A separate D-421 ask is needed **only** if the table grows beyond what 6-A names (a new kind of route, or any change to the
 transport conditions). An answer of **D** triggers no separate ask: it still approves these routes, and only the PIN route is moot (D-743).
+**Order id on `finalise` and `clear` (D-1420, binding):** the routes carry the `orderId` the screen shows and the service refuses a mismatch; otherwise a late retry after a switch charges or clears another order. `GET /api/order` awaits `ready()`.
 **Verifier smoke:** a real-browser smoke (D-388): the web app on the real server parks, resumes and takes a leg with a real `Origin`. **DoR:** U-A7b on `main`;
 **the 6-A answer (any of A–D) logged**, plus security-architect's written route confirmation; U-T3b and U-T4b on `main` (and U-T5 for the part target); U-T7 PASS or its follow-up
 unit on `main`; **D-648: V2 on `main` (from whichever writer M-5's rule picks, U-T12) or U-T8b on `main`**. This is item 7's hand-off rule: no long-lived open
