@@ -473,7 +473,8 @@ env flag, alone, on a quiet machine, D-435). **Pass:** `rebuildOpenOrders` < 2 s
 < 1 s. **On fail:** tech-lead inserts an index unit (an expression index on `(company_id, cash_register_id, (payload->>'orderId'))`) or a cache-table unit (grants + matrix)
 **before U-T9** (D-644's reversal). **DoR:** U-T2 and U-T6 on `main`. **READY after those.**
 
-### U-T8a · `order.line_void` grant, service side (AC-26, AC-27). Size ≈ 350. **NOT READY.**
+### U-T8a · `order.line_void` grant, service side (AC-26, AC-27). Size ≈ 350.
+> **DONE 2026-12-20 @ `8f3632d` (D-1424).** Binding design: `SECURITY-REVIEW-U-T8A.md`. U-T8c maps the new error codes in `src/checkout/errors.ts` to HTTP.
 > **2026-12-01 (D-1183, lane item6, 6-A = A per D-1128):** the grant-table half of U-T8a has LANDED on
 > `lane/item6-ut8a`: `order.line_void` (bind `{ orderId, orderLineId }` / `{ orderId }`) and, from 6-B = A,
 > `order.close_unpaid` (bind `{ orderId }`) are in the closed `AUTHORITY_ACTIONS` set, `acceptBind` validates

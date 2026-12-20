@@ -9151,3 +9151,19 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Alternative not taken:** a field on the finalise answer only. It was built first; review showed the idle lock would lose it.
 **Left open:** BACKLOG `B-orphan-z`, U-T4c lines.
 **Reversal cost:** cheap. **Confidence:** high on the money path, low on the Danish wording (no staff have read it).
+
+## D-1424 · U-T8a: a manager's PIN can approve lowering or removing a colleague's line, or clearing an order that holds one; the session rule for "own line" is gone
+**Date:** 2026-12-20 · **Phase:** build (market-critic P1 item 6, roadmap item 6) · **Would once have been:** a human gate (permission model). The owner answered it: 6-A = A (D-1128). Nothing here goes outside that answer; security-architect's review is `.planning/open-tabs-split-bills/SECURITY-REVIEW-U-T8A.md`.
+**Decided:**
+- A line is a colleague's if another employee added it, or if it was rung before the order's last park. This replaces the stricter interim rule (D-742, D-745). A person's own un-parked lines are theirs again after a colleague signed in, and after a restart.
+- `updateLine`, `removeLine` and `clear` take an optional approval: the order it is for, and the manager's id and PIN. The service checks the PIN itself; no method takes or returns a grant.
+- An approval that names another order than the active one is refused before the PIN, even if none was needed. Otherwise a late retry of a clear could clear the next customer's order.
+- Every other refusal comes before the PIN, so a request that would fail anyway uses no PIN attempt. An approval that is not needed is not checked.
+- The approval and the change are written in one transaction, after the counter lock and a check for another writer. If the operator was signed out during the PIN check, nothing is written.
+- The code that spends a grant moved from `finalise.ts` to `src/core/authority-spend.ts` and is shared. `src/staff/manage.ts` keeps its own copy, because its locking differs (BACKLOG `B-spend-dup`).
+- An update that changes nothing returns the order and writes no event.
+- The removals report follows the same rule, counts options in both amounts, and shows how many items a lower quantity removed (it always said 0). `QUERY_VERSION` is 2. An old v1 line counts as a colleague's after any park, because it has no sequence number.
+**Not exposed:** no route and no screen send an approval; the routes refuse the field. Until U-T8c the till still says "Leder skal godkende" with no way to do it.
+**Known limits:** BACKLOG `B-line-void`; mainly, a cleared order is not in the removals report.
+**Alternative not taken:** keeping the session rule beside the new one. It would ask for a manager after every change of operator, which teaches staff to share the manager's PIN (D-666).
+**Reversal cost:** cheap while no route uses it. **Confidence:** high on the rule and the transaction, low on the Danish wording (no staff have read it).

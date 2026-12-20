@@ -231,7 +231,7 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - **Record corrections (owner: driver/integrator, next docs batch).** (1) A dated note under D-889 (on `main`, append-only): Playwright was "not run: the library path was not known to the coder or reviewer", not "Chromium cannot launch". (2) The same note on B-U-A7bc's unproven line. (3) On `main` (the checkpoint merged at row 59), reword "Chromium lacks `libatk-1.0.so.0`" in `.planning/staff-authority/SUMMARY.md` §3, the CLAUDE.md staff row and ROADMAP to match. If `verify/till-e2e`'s `playwright test` run has finished, use its result; otherwise say "not run".
 
 ## B-orphan-z (review of `fix/ci-green-pg17`, 2026-12-19; pre-existing since U-T2/U-T3a; owner: item 6)
-- **Fixed in the service by U-T8a (2026-12-20, D-1424), not yet at the till:** after a restart or a switch, the person who rang an un-parked order's lines can clear it; an order with a colleague's line, or one that was parked, needs a manager's PIN, which the till can send only from U-T8c. Until then such an order must be sold before a Z can run.
+- **Fixed in the service by U-T8a (2026-12-20, D-1424), not yet at the till:** after a restart or a switch, the person who rang an un-parked order's lines can clear it; an order with a colleague's line, or one that was parked, needs a manager's PIN, which the till can send only from U-T8c. Until then such an order must be sold before a Z can run. **U-T8c must land before any stored till DB (D-640).**
 - **Before any stored till DB (U-T3b review):** on Postgres a lost connection can leave a commit in flight when the orders are reloaded, so a retry could still write an `orderSeq` twice. A unique constraint on (order, `orderSeq`) closes it.
 - **U-T9:** `finalise`, `clear` and `takeLeg` (U-T4a) must carry the expected `orderId` and refuse a mismatch (PLAN U-T9, D-1420).
 - **Item 10 (U-T4a review):** a port that approves another amount than it was asked for throws after the money is taken. Give it an `approved-not-recorded` answer before a real terminal is plugged in.
@@ -255,6 +255,8 @@ as the source entries (nothing deleted); this list points at them and adds what 
 - If B raises A's line, A can lower it again without a manager, because the line still counts as A's.
 - Own lines removed before a park need no manager: the removals list is the only control (accepted in 6-A = A).
 - A wrong **manager** PIN must not sign the operator out when U-T8c maps it to HTTP, and the dialog must show which order and change is approved and empty the PIN after each try.
+- **U-T8c (U-T8a re-review):** `server.ts` turns a raw `invalid-input` into 400 `BAD_REQUEST`, so a wiring fault there looks like a bad request; and the till must load the current order before it shows the "anden ordre" text, which says "den på skærmen".
+- No test holds that a wiring fault (a bad company, register or bind id) stays a raw error and is not shown as the manager's mistake.
 - The removals query reads every line, park and approval of the company, with no date limit.
 
 ## B-pg-two-stores (D-1292, 2026-12-19; owner: next test-infrastructure unit)
@@ -264,7 +266,7 @@ as the source entries (nothing deleted); this list points at them and adds what 
 
 - **The catalogue import-boundary exemption checks how `append` is called, not which event is written.** A hard-coded `sale.*` event added to one of the four exempted `src/staff` files would pass the guard. Require a literal `staff.*` or `authority.approved` type (`session.ts` passes `e.type` and needs a named exception), or widen the stated limit (`tests/catalogue/import-boundary.test.ts`, D-1289).
 - Stale headers saying Postgres never ran: `tests/reports/verify-z.test.ts`, `tests/reports/period-payload.test.ts`, `tests/journal/nr-range.test.ts`. `ci.yml`'s comment on the hidden Postgres verdict overstates the history.
-- **`B-orphan-z` needs scheduling in item 6:** after an operator switch and a refused clear, neither operator can clear the order, so it must be sold before a Z can run.
+- **`B-orphan-z`: scheduled as U-T8c.** Since U-T8a the person who rang the lines can clear the order; a colleague cannot without a manager, and the till cannot send that yet.
 
 ## B-payterm — for item 10 (2026-12-19)
 
