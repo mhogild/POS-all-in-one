@@ -3,10 +3,12 @@
 // comes from TillApi. Tender, finalise, the locked state and the receipt are U-K4b.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ApiErrorDto, OperatorDto, OrderDto, TenderDto, TillApi, TillProductDto, TillViewDto } from '../../../shared/api';
+import type { OpenOrdersApi } from '../../../shared/open-orders-api';
 import { DayEnd, type DayEndStart } from '../day-end/DayEnd';
 import { COPY } from '../copy';
 import { Basket } from './Basket';
 import { FinalBlock, FinalHead, Receipt, RecordedBlock } from './Final';
+import { OpenOrders } from './OpenOrders';
 import { breakable, categoryStyle, formatKr } from './parts';
 import { Sheet } from './Sheet';
 import * as S from './sheet-model';
@@ -49,6 +51,9 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
   const [openOffer, setOpenOffer] = useState<string | null>(null);
   // U-T9: what staff must do with money the server refused for this screen's order. Over the till until they confirm it.
   const [moneyNotice, setMoneyNotice] = useState<string | null>(null);
+  // U-T10a: open orders screen state
+  const [showOpenOrders, setShowOpenOrders] = useState(false);
+  const [orderLabel, setOrderLabel] = useState<string | null>(null);
   const inFlight = useRef(false); // the synchronous guard; `busy` is its rendered twin
   const opener = useRef<HTMLElement | null>(null);
   const nextRef = useRef<HTMLButtonElement | null>(null);
@@ -200,6 +205,75 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
     say(sheet?.mode === 'edit' ? COPY.toastSheetOpenEdit : COPY.toastSheetOpen);
   };
 
+  // U-T10a: OpenOrders handlers
+  const canOO = useCallback(() => (
+    typeof api === 'object' &&
+    api !== null &&
+    'openOrders' in api &&
+    typeof (api as Record<string, unknown>).openOrders === 'function' &&
+    'park' in api &&
+    typeof (api as Record<string, unknown>).park === 'function' &&
+    'resume' in api &&
+    typeof (api as Record<string, unknown>).resume === 'function' &&
+    'newOrder' in api &&
+    typeof (api as Record<string, unknown>).newOrder === 'function'
+  ), [api]);
+  const ooApi = (api as unknown) as TillApi & OpenOrdersApi | null;
+  
+  const handleOpenOO = useCallback(() => {
+    if (canOO()) setShowOpenOrders(true);
+  }, [canOO]);
+  const handleCloseOO = useCallback(() => setShowOpenOrders(false), []);
+  
+  const handlePark = useCallback(async () => {
+    if (!canOO() || !order || order.lines.length === 0) return;
+    try {
+      const result = await ooApi!.park();
+      setOrderLabel(result.label);
+      setOrder({ ...result, label: result.label } as unknown as OrderDto);
+      say(`Ordre ${result.label} parkeret`);
+      setShowOpenOrders(false);
+    } catch (e) {
+      const t = isApiError(e) ? e.messageDa : COPY.genericError;
+      say(t);
+    }
+  }, [canOO, ooApi, order, say]);
+  
+  const handleResume = useCallback(async (id: string) => {
+    if (!canOO()) return;
+    try {
+      const result = await ooApi!.resume(id);
+      setOrderLabel(result.label);
+      setOrder({ ...result, label: result.label } as unknown as OrderDto);
+      say(`Ordre ${result.label} genoptaget`);
+    } catch (e) {
+      const t = isApiError(e) ? e.messageDa : COPY.genericError;
+      say(t);
+    }
+  }, [canOO, ooApi, say]);
+  
+  const handleNew = useCallback(async () => {
+    if (!canOO()) return;
+    try {
+      const result = await ooApi!.newOrder();
+      setOrderLabel(result.label);
+      setOrder({ ...result, label: result.label } as unknown as OrderDto);
+      say('Ny ordre startet');
+    } catch (e) {
+      const t = isApiError(e) ? e.messageDa : COPY.genericError;
+      say(t);
+    }
+  }, [canOO, ooApi, say]);
+  
+  const handleSwitch = useCallback(async (orderId: string | 'new') => {
+    if (orderId === 'new') {
+      await handleNew();
+    } else {
+      await handleResume(orderId);
+    }
+    setShowOpenOrders(false);
+  }, [handleNew, handleResume]);
+
   if (load.kind !== 'ready' || !order) {
     return (
       <main className="till-status">
@@ -275,9 +349,31 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
             <button type="button" className="btn secondary" data-testid="switch" onClick={onSwitch}>
               {COPY.switchOperator}
             </button>
+            {canOO() && operator && (
+              <button
+                type="button"
+                className="btn secondary"
+                data-testid="open-orders"
+                onClick={handleOpenOO}
+                style={{ minHeight: '44px' }}
+              >
+                {COPY.openOrders.title}
+              </button>
+            )}
           </div>
         ) : null}
       </header>
+      {showOpenOrders && canOO() && (
+        <OpenOrders
+          api={api}
+          operator={operator}
+          order={order}
+          label={orderLabel}
+          onPark={handlePark}
+          onSwitch={handleSwitch}
+          onClose={handleCloseOO}
+        />
+      )}
       {dayEnd !== null ? (
         <DayEnd api={api} start={dayEnd} onDone={() => setDayEnd(null)} />
       ) : (

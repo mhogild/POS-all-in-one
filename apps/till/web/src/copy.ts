@@ -140,4 +140,11 @@ export const COPY = {
     countRequired: 'Tæl kassen, før dagen lukkes.',
     invalidInput: 'Ugyldig indtastning.',
   } as const,
+  // U-T10a open orders screen strings (SPEC §4.6)
+  openOrders: {
+    title: 'Åbne ordrer',
+    park: 'Parkér',
+    resume: 'Genoptag',
+    empty: 'Ingen parkere ordrer.',
+  } as const,
 } as const;
