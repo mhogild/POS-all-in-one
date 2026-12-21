@@ -76,7 +76,7 @@ test.describe('Split screen (Del regning) - U-T10b', () => {
   test.beforeEach(async ({ page }) => {
     trackBearer(page);
     await page.goto('/');
-    await resetRegister(page);
+    await resetRegister(page, 'manager', { sellForeignOrder: true });
   });
 
   test('split button visible when order has lines', async ({ page }) => {
@@ -124,7 +124,7 @@ test.describe('Split billing API - AC-33 S2 and AC-32 [C] S1', () => {
   test('AC-33 S2: even split, card then cash, ONE receipt with two payments + rounding', async ({ page }) => {
     trackBearer(page);
     await page.goto('/');
-    await resetRegister(page);
+    await resetRegister(page, 'manager', { sellForeignOrder: true });
     await signInAs(page, 'anna');
 
     // Add one item (Espresso at 2500 minor = 25,00 kr)
@@ -166,7 +166,7 @@ test.describe('Split billing API - AC-33 S2 and AC-32 [C] S1', () => {
   test('AC-32 [C] S1: split by item into three parts, tap paid part shows PART_LOCKED', async ({ page }) => {
     trackBearer(page);
     await page.goto('/');
-    await resetRegister(page);
+    await resetRegister(page, 'manager', { sellForeignOrder: true });
     await signInAs(page, 'anna');
 
     // Add 5 items (Espresso x5)
@@ -182,7 +182,7 @@ test.describe('Split billing API - AC-33 S2 and AC-32 [C] S1', () => {
     // Open split-by-item
     await page.getByTestId('split-bill').click();
     await page.getByTestId('split-by-item').click();
-    await expect(page.getByTestId('split-parts-header')).toBeVisible();
+    await expect(page.getByTestId('split-part-tabs')).toBeVisible();
     
     // Take part 0: lines 0 and 1
     expect(await apiPost<LegOutcome>(page, '/api/order/legs', {
@@ -235,7 +235,7 @@ test.describe('Split billing API - AC-33 S2 and AC-32 [C] S1', () => {
     await tile(page, 'Espresso').click();
     await page.getByTestId('split-bill').click();
     await page.getByTestId('split-by-item').click();
-    await expect(page.getByTestId('split-parts-header')).toBeVisible();
+    await expect(page.getByTestId('split-part-tabs')).toBeVisible();
   });
 
   test('AC-16: shows Tilbage at betale (remaining amount)', async ({ page }) => {
@@ -268,7 +268,7 @@ test.describe('Split billing API - AC-33 S2 and AC-32 [C] S1', () => {
     await expect(page.getByTestId('share-0-card')).toBeVisible();
   });
 
-  test('D-744: approved-not-recorded blocking notice shows Forstaaet button', async ({ page }) => {
+  test('D-744: approved-not-recorded blocking notice shows Forstået button', async ({ page }) => {
     await signInAs(page, 'anna');
     await tile(page, 'Espresso').click();
     await page.getByTestId('split-bill').click();
@@ -280,9 +280,11 @@ test.describe('Split billing API - AC-33 S2 and AC-32 [C] S1', () => {
       amount: { kind: 'remaining' } as const,
       tender: { method: 'card-manual', confirmation: 'approved-but-not-recorded' } as const,
     });
-    if ((resp.json as LegOutcome).status === 'approved-not-recorded') {
-      expect((resp.json as LegOutcome).reasonDa).toBeTruthy();
-      expect((resp.json as LegOutcome).amountIncl).toBeTruthy();
-    }
+    // Assert that the response UNCONDITIONALLY has approved-not-recorded status
+    expect((resp.json as LegOutcome).status).toBe('approved-not-recorded');
+    expect((resp.json as LegOutcome).reason).toBe('ORDER_CHANGED');
+    expect((resp.json as LegOutcome).reasonDa).toBeTruthy();
+    expect((resp.json as LegOutcome).amountIncl).toBeTruthy();
+    expect((resp.json as LegOutcome).paymentType).toBe('CARD_MANUAL');
   });
 });

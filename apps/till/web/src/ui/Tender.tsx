@@ -34,15 +34,12 @@ export function tenderOf(t: TenderState): TenderDto | null {
   return given === null ? null : { method: 'cash', given };
 }
 
-export type TenderMode = 'normal' | 'leg';
-
 export function TenderPanel({ 
   total, 
   empty, 
   blocked, 
   busy, 
   state: t, 
-  mode = 'normal',
   remaining, 
   onChange, 
   onBlocked, 
@@ -54,7 +51,6 @@ export function TenderPanel({
   blocked: boolean; // the sheet is open
   busy: boolean;
   state: TenderState;
-  mode?: TenderMode;
   remaining?: Ore; // for leg mode: the remaining amount to pay
   onChange(t: TenderState): void;
   onBlocked(): void;
@@ -63,28 +59,25 @@ export function TenderPanel({
 }) {
   const ready = tenderOf(t);
   
-  // For leg mode, use remaining or total
-  const effectiveTotal = mode === 'leg' && remaining !== undefined ? remaining : total;
+  // Use remaining if provided (leg mode), otherwise total
+  const effectiveTotal = remaining !== undefined ? remaining : total;
   const disabled = empty || ready === null || blocked || busy;
   const { payableMinor, roundingMinor } = roundCashDueDown(BigInt(effectiveTotal));
   // Cash collects the rounded-down amount (D-402), so that is what the button names; card takes the total.
   const amount = t.method === 'cash' ? formatKr(payableMinor) : formatKr(effectiveTotal);
   
-  // For leg mode, don't preselect any tender (D-a11)
-  const isLegMode = mode === 'leg';
-  
   // In leg mode, show remaining amount prominently
-  const isLegWithRemaining = mode === 'leg' && remaining !== undefined && BigInt(remaining) > 0n;
+  const isLegWithRemaining = remaining !== undefined && BigInt(remaining) > 0n;
   
   const label = empty ? COPY.commitEmpty : t.method === null ? COPY.commitNoTender : COPY.commitReady(amount);
   const pick = (method: 'cash' | 'card') => (blocked ? onBlocked() : onChange({ ...t, method }));
 
   return (
-    <div className="commit-block" data-testid="tender-panel" data-mode={mode}>
+    <div className="commit-block" data-testid="tender-panel">
       {/* Leg mode: show remaining amount at the top */}
       {isLegWithRemaining && (
         <div className="tender-remaining" data-testid="tender-remaining">
-          <span>{COPY.openOrders.title === 'Åbne ordrer' ? 'Tilbage at betale' : 'Tilbage at betale'}</span>
+          <span>{COPY.split.remaining}</span>
           <span className="num">{formatKr(BigInt(remaining))}</span>
         </div>
       )}
@@ -94,7 +87,7 @@ export function TenderPanel({
           <button 
             key={m} 
             type="button" 
-            className={`tender${t.method === m ? ' on' : ''}${isLegMode ? ' no-preselect' : ''}`} 
+            className={`tender${t.method === m ? ' on' : ''}`} 
             aria-pressed={t.method === m} 
             aria-disabled={blocked} 
             data-testid={`tender-${m}`}

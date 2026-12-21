@@ -154,7 +154,7 @@ export const COPY = {
     evenly: 'Del ligeligt',
     byAmount: 'Del beløb',
     evenSplit: (n: number) => `Del ligeligt (${n})`,
-    partOf: (n: number, total: number) => `Del ${n} af ${total}`,
+    partOf: (n: number, ways: number) => `Del i ${ways} veje`,
     partiallyPaid: 'Betalt delvist',
     remaining: 'Tilbage at betale',
     paidLabel: 'Betalt',

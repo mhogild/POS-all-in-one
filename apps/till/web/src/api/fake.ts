@@ -34,7 +34,7 @@ import { toLineDto, toTenderRequest, toViewDto } from '../../../shared/dto';
 import { COPY } from '../copy';
 import { SEED_SELLER } from './fixture';
 import { renderFakeReceipt } from './receipt';
-import { evenShares } from '../../../../../src/checkout/tendering'; // Pure function, safe to import
+import { evenShares } from '../../../../../src/checkout/tendering';
 
 const GENERIC: ApiErrorDto = { code: 'INTERNAL', messageDa: COPY.genericError };
 
@@ -104,8 +104,6 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
   const orderPaidParts = new Map<string, PaidPartDto[]>();
   // Store labels for all orders (active order can have a label if it was resumed from parked)
   const orderLabels = new Map<string, string | null>();
-  // Track the current split mode: 'order' (even split or by amount) or 'item'
-  let splitMode: 'order' | 'item' | null = null;
 
   const wedgedRefusal = (): never => {
     throw new FakeRefusal('DRAWER_STATE_INCONSISTENT', COPY.deErr.drawerState);
@@ -268,18 +266,6 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
     orderPaidParts.delete(oId);
   };
 
-  // U-T10b: Get part key for a set of lines (simple implementation for fake)
-  const getPartKeyForLines = (lineIds: string[]): string => {
-    return uuidv7();
-  };
-
-  // U-T10b: Calculate due for a part (from its lines)
-  const calculatePartDue = (part: DeclaredPartDto): bigint => {
-    // In a real implementation, this would sum the line amounts
-    // For the fake, we'll return a computed value based on the part's lines
-    return BigInt(part.dueIncl);
-  };
-
   return {
     view: () => call(() => toViewDto(view)),
     order: () => call(orderDto),
@@ -403,7 +389,7 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
       call(() => {
         const activeOrder: OpenOrderSummaryDto | null = lines.length > 0 ? {
           orderId,
-          label: null,
+          label: getOrderLabel(orderId),
           parked: false,
           active: true,
           lineCount: lines.length,
@@ -537,25 +523,29 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
           throw new FakeRefusal('INVALID_INPUT', 'Order ID is required');
         }
         
-        const orderTotal = req.orderId === orderId ? orderTotals(lines).inclMinor : calculateParkedOrderTotal(req.orderId);
+        // Guard: check if order can be modified (shown/unlocked)
+        shown(req.orderId);
+        unlocked();
+        
+        const isActiveOrder = req.orderId === orderId;
+        const orderTotal = isActiveOrder ? orderTotals(lines).inclMinor : calculateParkedOrderTotal(req.orderId);
         
         // If this is a 'remaining' amount, calculate what's left
         let amountMinor: bigint;
+        const takenLegs = orderLegs.get(req.orderId) ?? [];
+        const takenTotal = takenLegs.reduce((sum, leg) => sum + BigInt(leg.amountIncl), 0n);
+        
         if (req.amount.kind === 'remaining') {
-          const takenLegs = orderLegs.get(req.orderId) ?? [];
-          const takenTotal = takenLegs.reduce((sum, leg) => sum + BigInt(leg.amountIncl), 0n);
           amountMinor = orderTotal > takenTotal ? orderTotal - takenTotal : 0n;
         } else {
           amountMinor = BigInt(req.amount.minor);
         }
         
         // Check if amount exceeds what's due
-        const takenLegs = orderLegs.get(req.orderId) ?? [];
-        const takenTotal = takenLegs.reduce((sum, leg) => sum + BigInt(leg.amountIncl), 0n);
         const remaining = orderTotal - takenTotal;
         
         if (amountMinor > remaining) {
-          throw new FakeRefusal('LEG_EXCEEDS_DUE', 'Beløbet er større end det, der mangler at blive betalt.');
+          throw new FakeRefusal('LEG_EXCEEDS_DUE', 'Beløbet er størr end det, der mangler at blive betalt.');
         }
         
         // Check if cash leg is a multiple of 50 øre (AC-16)
@@ -566,12 +556,80 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
         const paymentType: 'CASH' | 'CARD_MANUAL' = req.tender.method === 'cash' ? 'CASH' : 'CARD_MANUAL';
         const legId = req.legId || uuidv7();
         
+        // Check for approved-not-recorded conditions
+        // TypeScript note: req.tender.confirmation is typed as 'approved' | 'declined', but the fake
+        // accepts 'approved-but-not-recorded' for testing approved-not-recorded paths
+        const confirmation = (req.tender as unknown as { method: string; confirmation: string }).confirmation;
+        if (req.tender.method === 'card-manual' && confirmation === 'approved-but-not-recorded') {
+          // Return approved-not-recorded with a valid reason
+          return {
+            status: 'approved-not-recorded',
+            reason: 'ORDER_CHANGED',
+            paymentType,
+            amountIncl: amountMinor.toString(),
+            reasonDa: 'Ordren på skærmen er ikke længere den, der er åben på kassen. Se ordren igennem, og prøv igen.',
+            order: getFullOrderDto(req.orderId),
+          } as LegOutcomeDto;
+        }
+        
+        // Handle part targets
+        if (req.target.kind === 'part') {
+          const partKey = req.target.partKey;
+          const partLines = req.target.lines;
+          
+          // Ensure we have part storage for this order
+          if (!orderParts.has(req.orderId)) {
+            orderParts.set(req.orderId, new Map());
+          }
+          
+          const partsMap = orderParts.get(req.orderId)!;
+          const saleEventId = uuidv7();
+          const partDueIncl = partLines.reduce((sum, line) => {
+            const orderLine = isActiveOrder
+              ? lines.find(l => l.orderLineId === line.orderLineId)
+              : (parkedOrders.get(req.orderId)?.lines.find(l => l.orderLineId === line.orderLineId));
+            if (orderLine) {
+              return sum + orderTotals([orderLine]).inclMinor;
+            }
+            return sum;
+          }, 0n);
+          
+          const declaredPart: DeclaredPartDto = {
+            partKey,
+            saleEventId,
+            lines: partLines.map(l => ({ orderLineId: l.orderLineId, qnt: l.qnt })),
+            dueIncl: partDueIncl.toString(),
+            legs: [{
+              legId,
+              paymentType,
+              amountIncl: amountMinor.toString(),
+              orderSeq: 0,
+            }],
+          };
+          
+          partsMap.set(partKey, declaredPart);
+          
+          // If this is a closing leg for the part (amount === part due), mark as paid
+          if (amountMinor === partDueIncl) {
+            if (!orderPaidParts.has(req.orderId)) {
+              orderPaidParts.set(req.orderId, []);
+            }
+            const paidPart: PaidPartDto = {
+              saleEventId,
+              transactionId: uuidv7(),
+              nr: String(++lastNr),
+              totalIncl: partDueIncl.toString(),
+            };
+            orderPaidParts.get(req.orderId)!.push(paidPart);
+          }
+        }
+        
         // Create the taken leg
         const newLeg: TakenLegDto = {
           legId,
           paymentType,
           amountIncl: amountMinor.toString(),
-          orderSeq: 0, // Simplified for fake
+          orderSeq: 0,
         };
         
         // Store the leg
@@ -585,36 +643,55 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
         
         // If this is the closing leg (remaining = 0), finalise the order
         if (newRemaining === 0n) {
-          // For the fake, we'll simulate a finalised state
-          // In a real implementation, this would be handled by service.finaliseSale
+          // Part payments are handled above, don't finalise whole order for parts
+          if (req.target.kind === 'part') {
+            return {
+              status: 'taken',
+              order: getFullOrderDto(req.orderId),
+            } as LegOutcomeDto;
+          }
           
-          // Generate a sale number
+          // For the fake, simulate a finalised state
           const nr = String(++lastNr);
           const saleEventId = uuidv7();
           
-          // Create a simple sale (fake implementation)
-          const saleResult: { 
+          const allLegs = orderLegs.get(req.orderId) ?? [];
+          const paymentLines = allLegs.map(leg => `${leg.paymentType}: ${formatKr(BigInt(leg.amountIncl))}`).join(' + ');
+          
+          const cashLegs = allLegs.filter(l => l.paymentType === 'CASH');
+          const cardLegsList = allLegs.filter(l => l.paymentType === 'CARD_MANUAL');
+          const cashAmount = cashLegs.reduce((sum, leg) => sum + BigInt(leg.amountIncl), 0n);
+          const cardAmount = cardLegsList.reduce((sum, leg) => sum + BigInt(leg.amountIncl), 0n);
+          const totalPaid = cashAmount + cardAmount;
+          const rounding = orderTotal > totalPaid ? orderTotal - totalPaid : 0n;
+          
+          // Set the lock/finalised state on the closing leg
+          if (isActiveOrder) {
+            sale = {
+              nr,
+              transactionId: saleEventId,
+              totalIncl: orderTotal.toString(),
+              cashRounding: rounding > 0n ? rounding.toString() : null,
+              change: null,
+              receiptText: `Salg nr. ${nr} - ${paymentLines}${rounding > 0n ? ' + ' + formatKr(rounding) : ''} = ${formatKr(orderTotal)}`,
+              replayed: false,
+            };
+          }
+          
+          const saleResult: {
             status: 'finalised';
             order: OpenOrderDto;
-            sale: { 
-              nr: string;
-              transactionId: string;
-              totalIncl: string;
-              cashRounding: string | null;
-              change: string | null;
-              receiptText: string;
-              replayed: boolean;
-            };
+            sale: SaleDto;
           } = {
             status: 'finalised',
             order: getFullOrderDto(req.orderId),
             sale: {
               nr,
-              transactionId: uuidv7(),
+              transactionId: saleEventId,
               totalIncl: orderTotal.toString(),
-              cashRounding: null,
+              cashRounding: rounding > 0n ? rounding.toString() : null,
               change: null,
-              receiptText: `Salg nr. ${nr} - Total: ${formatKr(orderTotal)}`,
+              receiptText: `Salg nr. ${nr} - ${paymentLines}${rounding > 0n ? ' + ' + formatKr(rounding) : ''} = ${formatKr(orderTotal)}`,
               replayed: false,
             },
           };
@@ -622,17 +699,15 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
           // Clear the legs for this order
           clearOrderLegs(req.orderId);
           
-          // Return finalised outcome
           return saleResult as LegOutcomeDto;
         } else {
-          // Return taken outcome
-          const takenOutcome: LegOutcomeDto = {
+          return {
             status: 'taken',
             order: getFullOrderDto(req.orderId),
-          };
-          return takenOutcome;
+          } as LegOutcomeDto;
         }
       }),
+
   } as TillApi & OpenOrdersApi;
 }
 

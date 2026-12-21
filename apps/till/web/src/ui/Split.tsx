@@ -5,7 +5,7 @@
 // approved-not-recorded is a BLOCKING notice (D-744): shows amount + instruction and requires "Forstået" tap.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { OrderDto, OperatorDto } from '../../../shared/api';
+import type { OrderDto, OperatorDto, TillApi } from '../../../shared/api';
 import type { 
   OpenOrdersApi, 
   OpenOrderDto, 
@@ -99,37 +99,45 @@ export function Split({ api, operator, order: orderDto, onClose, onSplitDone }: 
   const [activePartIndex, setActivePartIndex] = useState<number>(0);
   
   // Fetch and maintain order state
-  const fetchOrderState = useCallback(async () => {
+  const fetchOrderState = useCallback(async (): Promise<OpenOrderDto | null> => {
     if (!canSplit(api) || !orderDto) return null;
-    
+
     try {
-      const ooApi = api as OpenOrdersApi;
-      const response = await ooApi.openOrders();
-      
+      const combinedApi = api as TillApi & OpenOrdersApi;
+      const response = await combinedApi.openOrders();
+
       // Find our order (the active one or matching orderId)
-      const ourOrder = response.orders.find(o => o.orderId === orderDto.orderId);
-      if (!ourOrder) return null;
-      
-      // We need the full order state, not just the summary
-      // For the fake, we can call the order endpoint to get it
-      const fullOrder = await (api as any).order?.();
-      
+      const summary = response.orders.find(o => o.orderId === orderDto.orderId);
+      if (!summary) return null;
+
+      // Base fields come from the till order; legs/parts/paid/remaining come from the
+      // open-orders summary. Legs/parts/paid are NOT on the summary — they arrive via
+      // takeLeg outcomes, so a refetch must preserve any state we already hold (merged by
+      // the caller's functional setState).
+      const base: OrderDto = await combinedApi.order();
       return {
-        ...fullOrder,
+        ...base,
+        orderId: summary.orderId,
+        label: summary.label,
+        parked: summary.parked,
         legs: [],
         parts: [],
         paid: [],
-        remainingIncl: fullOrder?.totalIncl ?? orderDto.totalIncl,
-      } as OpenOrderDto;
+        remainingIncl: (BigInt(summary.openTotalIncl) - BigInt(summary.takenIncl)).toString(),
+      };
     } catch {
       return null;
     }
   }, [api, orderDto]);
-  
+
   useEffect(() => {
-    if (orderDto) {
-      fetchOrderState().then(setOrderState);
-    }
+    if (!orderDto) return;
+    fetchOrderState().then((fetched) => {
+      if (!fetched) return;
+      setOrderState((prev) =>
+        prev ? { ...fetched, legs: prev.legs, parts: prev.parts, paid: prev.paid } : fetched,
+      );
+    });
   }, [orderDto, fetchOrderState]);
   
   // Derived state
@@ -143,10 +151,6 @@ export function Split({ api, operator, order: orderDto, onClose, onSplitDone }: 
   
   const hasLegs = useMemo(() => {
     return orderState ? orderState.legs.length > 0 : false;
-  }, [orderState]);
-  
-  const hasPaid = useMemo(() => {
-    return orderState ? orderState.paid.length > 0 : false;
   }, [orderState]);
   
   const isPartiallyPaid = useMemo(() => {
@@ -169,11 +173,6 @@ export function Split({ api, operator, order: orderDto, onClose, onSplitDone }: 
     }
     return [];
   }, [remaining, splitWays]);
-  
-  // Capability gate (D-715): render nothing if api doesn't implement OpenOrdersApi
-  if (!canSplit(api) || !orderDto || orderDto.lines.length === 0) {
-    return null;
-  }
 
   // Handler for taking a leg
   const takeLeg = useCallback(async (
@@ -390,13 +389,16 @@ export function Split({ api, operator, order: orderDto, onClose, onSplitDone }: 
 
   // Check if a part is paid (from API response)
   const isPartPaidFn = useCallback((partKey: string): boolean => {
-    return orderState?.paid.some(p => p.saleEventId !== null) ?? false;
+    const part = orderState?.parts.find(p => p.partKey === partKey);
+    if (!part || !part.saleEventId) return false;
+    return orderState?.paid.some(p => p.saleEventId === part.saleEventId) ?? false;
   }, [orderState]);
 
   // Get paid part for display
-  const getPaidPartDisplay = useCallback((saleEventId: string | null): string => {
-    if (!saleEventId) return '';
-    const paid = orderState?.paid.find(p => p.saleEventId === saleEventId);
+  const getPaidPartDisplay = useCallback((partKey: string): string => {
+    const part = orderState?.parts.find(p => p.partKey === partKey);
+    if (!part || !part.saleEventId) return '';
+    const paid = orderState?.paid.find(p => p.saleEventId === part.saleEventId);
     return paid ? `Betalt · nr ${paid.nr}` : '';
   }, [orderState]);
   
@@ -570,7 +572,7 @@ export function Split({ api, operator, order: orderDto, onClose, onSplitDone }: 
           </div>
           
           <div className="split-shares" data-testid="split-shares">
-            <h3 data-testid="split-shares-title">Del {splitWays} af {orderDto?.lines.length ?? 0}</h3>
+            <h3 data-testid="split-shares-title">{COPY.split?.partOf?.(1, splitWays) ?? `Del i ${splitWays} veje`}</h3>
             <ul>
               {displayShares.map((share, idx) => (
                 <li key={idx} className="share-row" data-testid={`share-${idx}`}>
@@ -789,7 +791,7 @@ export function Split({ api, operator, order: orderDto, onClose, onSplitDone }: 
                   {orderDto.lines.map((line, lineIdx) => {
                     const isInThisPart = activePartIndex < parts.length && parts[activePartIndex]!.lines.has(line.orderLineId);
                     const isPaid = isPartPaidFn(parts.find(p => p.lines.has(line.orderLineId))?.partKey ?? '');
-                    const paidDisplay = getPaidPartDisplay(parts.find(p => p.lines.has(line.orderLineId))?.partKey ?? null);
+                    const paidDisplay = getPaidPartDisplay(parts.find(p => p.lines.has(line.orderLineId))?.partKey ?? '');
                     
                     return (
                       <button
@@ -872,6 +874,11 @@ export function Split({ api, operator, order: orderDto, onClose, onSplitDone }: 
         </main>
       </div>
     );
+  }
+  
+  // Capability gate (D-715): render nothing if api doesn't implement OpenOrdersApi
+  if (!canSplit(api) || !orderDto || orderDto.lines.length === 0) {
+    return null;
   }
   
   return null;
