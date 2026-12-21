@@ -74,10 +74,41 @@ export type LegOutcomeDto =
   | { status: 'approved-not-recorded'; reason: 'LEG_ALREADY_TAKEN' | 'SALE_SETTLED' | 'ORDER_CHANGED' | 'DRAWER_CLOSED';
       paymentType: 'CASH' | 'CARD_MANUAL'; amountIncl: Ore; reasonDa: string; order: OpenOrderDto };
 
+export interface LineChangeWithApprovalDto {
+  /** The line change request - for U-T8c, this carries the change details + manager approval */
+  orderLineId: string;
+  quantity?: string;
+  priceVatId?: string;
+  changeKind: 'remove' | 'update';
+  managerEmployeeId: string;
+  managerPin: string;
+}
+
+export interface CloseUnpaidDto {
+  /** For U-T8b: close an order with unpaid remainder, manager-gated */
+  managerEmployeeId: string;
+  managerPin: string;
+}
+
+export interface CloseUnpaidOutcomeDto {
+  status: 'closed' | 'replayed';
+  journalEventId: string;
+}
+
+export interface LineChangeWithApprovalOutcomeDto {
+  status: 'applied' | 'replayed';
+  orderId: string;
+  journalEventId: string;
+}
+
 export interface OpenOrdersApi {
   openOrders(): Promise<OpenOrdersDto>;
   newOrder(): Promise<OpenOrderDto>;
   park(label?: string): Promise<OpenOrderDto>;
   resume(orderId: string): Promise<OpenOrderDto>;
   takeLeg(req: TakeLegDto): Promise<LegOutcomeDto>;
+  /** U-T8c: change a foreign line with manager approval */
+  changeLineWithApproval(req: LineChangeWithApprovalDto): Promise<LineChangeWithApprovalOutcomeDto>;
+  /** U-T8b: close an order with unpaid remainder (stuck-order exit) */
+  closeUnpaid(orderId: string, req: CloseUnpaidDto): Promise<CloseUnpaidOutcomeDto>;
 }   // a rejected promise carries ApiErrorDto

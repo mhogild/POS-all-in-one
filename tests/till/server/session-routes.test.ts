@@ -370,13 +370,14 @@ describe('AC 10, 13 · the route table, and what GET /api/staff/tiles shows and 
       'POST /api/corrections',   // U-A4b (D-1128, PLAN-U-A4B): the single allowed correction route (sorted position)
       'POST /api/drawer/close', 'POST /api/drawer/count', 'POST /api/drawer/open',   // U-D11 (7-A = A, D-1128)
       'POST /api/drawer/recover',   // U-D14 (YES, D-1128): manager-only recovery route (exempted below like U_A4B_ROUTE)
-      'POST /api/order/clear', 'POST /api/order/finalise', 'POST /api/order/legs',   // U-T9 ('/api/order/legs' sorts with the /api/order/* routes)
-      'POST /api/order/lines', 'POST /api/order/lines/:id/remove', 'POST /api/order/lines/:id/update',
+      'POST /api/order/clear', 'POST /api/order/clear-with-approval', 'POST /api/order/finalise', 'POST /api/order/legs',   // U-T9 + U-T8c
+      'POST /api/order/lines', 'POST /api/order/lines/:id/change-with-approval', 'POST /api/order/lines/:id/remove', 'POST /api/order/lines/:id/update',
       'POST /api/order/next',
-      'POST /api/orders/:orderId/resume', 'POST /api/orders/new', 'POST /api/orders/park',   // U-T9 ('/api/orders/*' sorts after every '/api/order/*'; there is no bare POST /api/orders)
+      'POST /api/orders/:orderId/close-unpaid', 'POST /api/orders/:orderId/resume', 'POST /api/orders/new', 'POST /api/orders/park',   // U-T9 + U-T8b
       'POST /api/reports/x', 'POST /api/reports/z', 'POST /api/session/sign-in', 'POST /api/session/sign-out',
     ]);
     // D-107 as narrowed: exactly this one entry is exempt; every other entry still matches nothing.
+    // U-T8c: the order.line_void approval routes are allowed (D-745), still no correction/void/refund/recordCorrection
     const U_A4B_ROUTE = 'POST /api/corrections';
     const U_D14_ROUTE = 'POST /api/drawer/recover';   // U-D14 YES (D-1128): the approved recovery route; the 'recover' denylist token is exempted for exactly this one
     expect(ROUTE_TABLE.filter((r) => r === U_A4B_ROUTE)).toEqual([U_A4B_ROUTE]);

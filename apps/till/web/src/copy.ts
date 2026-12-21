@@ -166,4 +166,19 @@ export const COPY = {
     cashLegNot50: 'Et kontant delbeløb skal gå op i 50 øre.',
     moneyNoticeDone: 'Forstået',
   } as const,
+  // U-T8c manager approval strings (SPEC §4.6)
+  managerApproval: {
+    title: 'Godkend ændring',
+    message: 'Denne linje er tilføjet af en anden medarbejder. Skal den fjernes?',
+    manager: 'Leder',
+    selectManager: 'Vælg leder',
+    pin: 'PIN-kode',
+    enterPin: 'Indtast leder-PIN',
+    approve: 'Godkend',
+    managerRequired: 'Vælg en leder',
+    invalidPin: 'PIN-kode skal være 4-6 cifre',
+    close: 'Luk',
+    cancel: 'Annullér',
+    clear: 'Slet',
+  } as const,
 } as const;

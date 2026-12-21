@@ -25,15 +25,19 @@ const PLAN_ROUTES = [
   'GET /api/receipts/:transactionId',
   // U-T9 (6-A = A, D-1128; ROUTE-CONFIRMATIONS rows 1–5): open orders and payment legs
   'GET /api/orders', 'POST /api/orders/new', 'POST /api/orders/park', 'POST /api/orders/:orderId/resume', 'POST /api/order/legs',
+  // U-T8c (6-A = A, D-1128, D-717): manager-PIN line-change with approval (order.line_void grant)
+  'POST /api/order/lines/:id/change-with-approval', 'POST /api/order/clear-with-approval',
+  // U-T8b (6-B = A, D-1128): stuck-order exit, order.close_unpaid grant
+  'POST /api/orders/:orderId/close-unpaid',
   // U-D11/U-D13/U-D14 (7-A = A + U-D14 YES, D-1128): the day-end routes + the manager download + the recovery route
   'POST /api/drawer/open', 'POST /api/drawer/count', 'POST /api/drawer/close', 'POST /api/drawer/recover',
   'POST /api/reports/x', 'POST /api/reports/z', 'GET /api/drawer', 'GET /api/reports/:eventId',
   'GET /api/reports/summary',
   'POST /api/corrections',   // U-A4b (D-1128): the one reviewed correction route (PLAN-U-A4B)
 ];
-const POSTS = ['/api/order/lines', `/api/order/lines/${randomUUID()}/update`, `/api/order/lines/${randomUUID()}/remove`,
-  '/api/order/clear', '/api/order/finalise', '/api/order/next', '/api/corrections',
-  '/api/orders/new', '/api/orders/park', `/api/orders/${randomUUID()}/resume`, '/api/order/legs'];
+const POSTS = ['/api/order/lines', `/api/order/lines/${randomUUID()}/update`, `/api/order/lines/${randomUUID()}/remove`, `/api/order/lines/${randomUUID()}/change-with-approval`,
+  '/api/order/clear', '/api/order/clear-with-approval', '/api/order/finalise', '/api/order/next', '/api/corrections',
+  '/api/orders/new', '/api/orders/park', `/api/orders/${randomUUID()}/resume`, '/api/order/legs', `/api/orders/${randomUUID()}/close-unpaid`];
 
 function expectSecurityHeaders(r: Res): void {
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) expect(r.headers[name.toLowerCase()], name).toBe(value);
@@ -123,9 +127,16 @@ describe('the route table (AC-10, D-107)', () => {
   it('is exactly PLAN §3 U-K5b’s list plus the four U-A7b session routes plus U-A4b’s one correction route (exact allow-list), and no OTHER path names a correction, void, refund or discount', () => {
     expect([...ROUTE_TABLE].sort()).toEqual([...PLAN_ROUTES].sort());
     // D-107 as narrowed by U-A4b (D-1128): exactly this one entry is allowed; every other entry still matches nothing.
+    // D-107 as narrowed by U-A4b (D-1128), D-745: the correction route and the order.line_void/close_unpaid routes are allowed.
     const U_A4B_ROUTE = 'POST /api/corrections';
+    const U_T8C_ROUTES = ['POST /api/order/lines/:id/change-with-approval', 'POST /api/order/clear-with-approval'];
+    const U_T8B_ROUTES = ['POST /api/orders/:orderId/close-unpaid'];
     expect(ROUTE_TABLE.filter((r) => r === U_A4B_ROUTE)).toEqual([U_A4B_ROUTE]);
-    for (const r of ROUTE_TABLE) if (r !== U_A4B_ROUTE) expect(r).not.toMatch(/correct|void|refund|discount|annul|retur|rabat/i);
+    for (const r of U_T8C_ROUTES) expect(ROUTE_TABLE.filter((route) => route === r)).toEqual([r]);
+    for (const r of U_T8B_ROUTES) expect(ROUTE_TABLE.filter((route) => route === r)).toEqual([r]);
+    // Every other route still matches nothing
+    const allowedRoutes = [U_A4B_ROUTE, ...U_T8C_ROUTES, ...U_T8B_ROUTES];
+    for (const r of ROUTE_TABLE) if (!allowedRoutes.includes(r)) expect(r).not.toMatch(/correct|void|refund|discount|annul|retur|rabat/i);
   });
 
   it('post-sale paths are not answered, whatever the method', async () => {

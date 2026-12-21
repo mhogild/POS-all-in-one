@@ -194,6 +194,12 @@ export interface CheckoutService {
    * no payment; with another amount or type it is refused `LEG_ID_REUSED`. `approved-not-recorded` means the money was taken and is on no record (D-744).
    */
   takeLeg(req: TakeLegRequest, operator: OperatorContext, expectedOrderId?: string): Promise<LegOutcome>;
+  /**
+   * U-T8b (6-B = A, D-1128): the stuck-order exit. Records the unpaid remainder, gated by manager approval.
+   * One transaction: authority.approved + order-level events (no money moves). Takes the orderId, never the active order only.
+   * Bind: { orderId }. No reversal. Returns the id of the recorded `authority.approved` event.
+   */
+  closeUnpaid(orderId: string, operator: OperatorContext, approval: OrderApproval): Promise<{ readonly journalEventId: string }>;
   receipt(transactionId: string): Promise<string | undefined>; // stored bytes at the issued renderer version, reprint
 }
 
@@ -211,6 +217,7 @@ const DA = {
   notParked: 'Ordren er allerede åben.',
   tendering: 'Der er taget betaling, varerne kan ikke ændres',            // SPEC §4.7
   tenderTaken: 'Der er taget betaling på ordren, den kan ikke ryddes',    // SPEC §4.7
+  notStuck: 'Der er ikke taget betaling på ordren. Ryd ordren i stedet.',   // U-T8b (6-B = A): the exit is only for a stuck, part-paid order
   cashNeedsDrawer: 'Åbn kassen før kontant betaling.',   // SPEC §5.1 err.cashNeedsDrawer
   approvalOrderChanged: 'Ordren er blevet ændret et andet sted. Se ordren igennem, og prøv igen.',
   notOnScreen: 'Ordren på skærmen er ikke længere den, der er åben på kassen. Se ordren igennem, og prøv igen.',
@@ -438,7 +445,8 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
   async function writeWithApproval(
     order: HeldOrder, operator: OperatorContext, employeeId: string, approval: OrderApproval,
     eventType: EventType, payload: unknown, bind: Readonly<Record<string, string>>,
-  ): Promise<void> {
+    action: 'order.line_void' | 'order.close_unpaid' = 'order.line_void',
+  ): Promise<EventId> {
     const moved = await movedOn(deps.db, order);
     if (moved !== undefined) throw await approvalOrderMoved(order, `moved on before the approval (${moved})`);
 
@@ -456,7 +464,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
         cashRegisterId: ctx.cashRegisterId,
         approverEmployeeId,
         pin,
-        action: 'order.line_void',
+        action,
         forEventId: eventId,
         requestedBy: operator,
         bind,
@@ -482,7 +490,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
         await lockCompanyCounter(tx, ctx.companyId);   // before the employee row, as finalise does
         if (await movedOn(tx, order) !== undefined) throw new MovedOn();
         await matchAndSpend(tx, deps.finalise, grant, {
-          action: 'order.line_void',
+          action,
           companyId: ctx.companyId.toLowerCase(),
           cashRegisterId: ctx.cashRegisterId.toLowerCase(),
           forEventId: eventId.toLowerCase(),
@@ -498,6 +506,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       if (reason !== undefined) throw new ApprovalRefusal('APPROVAL_NOT_VALID', DA_NOT_VALID[reason], `the approval was not valid: ${reason}`, { reason });
       throw e;   // a database error stays raw: the commit may have succeeded, so `onOrders` reads the journal again
     }
+    return eventId;
   }
 
   function indexOf(order: HeldOrder, orderLineId: string): number {
@@ -1169,6 +1178,27 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     }),
 
     takeLeg: (req, operator, expectedOrderId) => onOrders(() => takeLegOnOrder(req, operator, expectedOrderId)),
+
+    closeUnpaid: (orderId, operator, approval) => onOrders(async () => {
+      // U-T8b (6-B = A, D-1128): the stuck-order exit (AC-19). A manager closes an order with a taken leg,
+      // the rest recorded unpaid, no money moves. One transaction: the grant's `authority.approved` +
+      // `sale.discontinued` (v1 payload) via the same approval path as a foreign-line change.
+      const { employeeId } = await operatorOf(operator);
+      const order = book.find(orderId);
+      if (order === undefined) throw await notOpenHere(orderId);
+      assertOpen(order);
+      if (!book.isOpen(order)) throw await notOpenHere(orderId);
+      if (!hasTender(order)) {
+        throw new CheckoutError('ORDER_NOT_STUCK', DA.notStuck, `order ${orderId} has no taken leg; clear it instead`);
+      }
+      await assertApprovalNamesOrder(order, approval);
+      const payload = saleDiscontinuedV1(order.orderId, order.lines.length, order.totals.inclMinor);
+      const journalEventId = await writeWithApproval(order, operator, employeeId, approval,
+        PREFINAL_EVENT_TYPE.discontinued, payload, { orderId: order.orderId }, 'order.close_unpaid');
+      book.close(order);
+      if (book.active() === order) book.activateEmpty();
+      return { journalEventId };
+    }),
 
     receipt: (transactionId) => serial(() => storedReceipt(transactionId)),
   };

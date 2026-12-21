@@ -11,6 +11,22 @@ import type { DeclaredPartDto, LegOutcomeDto, OpenOrderDto, OpenOrdersDto, Taken
 const toLegDto = (l: TakenLeg): TakenLegDto =>
   ({ legId: l.legId, paymentType: l.paymentType, amountIncl: l.amountMinor.toString(), orderSeq: l.orderSeq });
 
+// Helper parsers for U-T8c/U-T8b
+function parseQuantity(v: unknown): string | undefined {
+  if (v === undefined) return undefined;
+  if (typeof v !== 'string' || !QNT.test(v)) throw invalid('quantity is not whole units');
+  return v;
+}
+function parsePriceVatId(v: unknown): string | undefined {
+  if (v === undefined) return undefined;
+  if (typeof v !== 'string' || v.length === 0) throw invalid('priceVatId is not valid');
+  return v;
+}
+function parseManagerPin(v: unknown): string {
+  if (typeof v !== 'string' || !/^[0-9]{4,6}$/.test(v)) throw invalid('managerPin is not a valid PIN');
+  return v;
+}
+
 const toPartDto = (p: DeclaredPart): DeclaredPartDto => ({
   partKey: p.partKey,
   saleEventId: String(p.saleEventId),
@@ -126,5 +142,48 @@ export function parseTakeLeg(body: unknown): { readonly orderId: string; readonl
       amount: parseAmount(o['amount']),
       tender: toTenderRequest(o['tender']),
     },
+  };
+}
+
+/** Exactly `required` present, at most `optional` more — nothing else. */
+function exactOpt(v: unknown, required: readonly string[], optional: readonly string[], what: string): Record<string, unknown> {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) throw invalid(`${what} is not an object`);
+  const o = v as Record<string, unknown>;
+  const allowed = new Set([...required, ...optional]);
+  if (required.some((k) => !Object.hasOwn(o, k)) || Object.keys(o).some((k) => !allowed.has(k))) {
+    throw invalid(`${what} has a missing or an unknown key`);
+  }
+  return o;
+}
+
+/** U-T8c: `POST /api/order/lines/:id/change-with-approval` - strictly the documented keys (quantity/priceVatId optional) */
+export function parseLineChangeWithApproval(body: unknown): {
+  readonly orderLineId: string;
+  readonly quantity?: string;
+  readonly priceVatId?: string;
+  readonly changeKind: 'remove' | 'update';
+  readonly managerEmployeeId: string;
+  readonly managerPin: string;
+} {
+  const o = exactOpt(body, ['orderLineId', 'changeKind', 'managerEmployeeId', 'managerPin'], ['quantity', 'priceVatId'], 'the line-change-with-approval body');
+  const changeKind = o['changeKind'];
+  if (changeKind !== 'remove' && changeKind !== 'update') throw invalid('changeKind must be remove or update');
+  return {
+    orderLineId: uuid(o['orderLineId'], 'orderLineId'),
+    quantity: parseQuantity(o['quantity']),
+    priceVatId: parsePriceVatId(o['priceVatId']),
+    changeKind,
+    managerEmployeeId: uuid(o['managerEmployeeId'], 'managerEmployeeId'),
+    managerPin: parseManagerPin(o['managerPin']),
+  };
+}
+
+/** U-T8b: `POST /api/orders/:orderId/close-unpaid` - strictly exactly these keys */
+const CLOSE_UNPAID_KEYS = ['managerEmployeeId', 'managerPin'] as const;
+export function parseCloseUnpaid(body: unknown): { readonly managerEmployeeId: string; readonly managerPin: string } {
+  const o = exact(body, CLOSE_UNPAID_KEYS, 'the close-unpaid body');
+  return {
+    managerEmployeeId: uuid(o['managerEmployeeId'], 'managerEmployeeId'),
+    managerPin: parseManagerPin(o['managerPin']),
   };
 }
