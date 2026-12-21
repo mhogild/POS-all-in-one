@@ -9402,3 +9402,11 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Alternative not taken:** Weakening the scan to allow any object literal; keeping it strict except the named shape keeps the tripwire real.
 **Reversal cost:** cheap — test-only change.
 **Confidence:** high.
+
+## D-1446 · Owner notes N-p8s4i / N-pfm5i / N-3d2ho actioned by the keeper session
+**Date:** 2026-12-21 · **Phase:** driver dispatch (2026-12-21T16:40Z) · **Would once have been:** n/a (owner-note handling)
+**Decided:** N-p8s4i done: CI-restore already DONE 2026-12-20 (D-1436) — Actions billing fixed, real Postgres 17 leg green on every push since (latest main run 50815210903 on e0eef22); nothing left to do. N-pfm5i planned: interactive Archify pages for the Agent Lobby (docs/diagrams/architecture.html + .archify.json + agent-team page, Mermaid sources alongside) are queued in ROADMAP.md as the N-pfm5i checkbox (D-1441) for the next docs/scribe lane; not blocking any build unit. N-3d2ho done: acknowledged — this session runs inside the keeper's action-minute budget and spends it only on the in-flight U-T8c-UI/U-T8b-UI unit (PLAN P1 item 6), one item per session.
+**Because:** The owner asked for a one-line disposition of each note in this file, not a question.
+**Alternative not taken:** Asking the owner anything — all three notes are instructions or already-landed work.
+**Reversal cost:** cheap — text only.
+**Confidence:** high.
