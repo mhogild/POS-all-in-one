@@ -4,10 +4,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ApiErrorDto, OperatorDto, OrderDto, TenderDto, TillApi, TillProductDto, TillViewDto } from '../../../shared/api';
 import type { OpenOrdersApi } from '../../../shared/open-orders-api';
+import { fetchTiles } from '../api/session';
 import { DayEnd, type DayEndStart } from '../day-end/DayEnd';
 import { COPY } from '../copy';
 import { Basket } from './Basket';
 import { FinalBlock, FinalHead, Receipt, RecordedBlock } from './Final';
+import { ManagerApproval } from './ManagerApproval';
 import { OpenOrders } from './OpenOrders';
 import { Split } from './Split';
 import { breakable, categoryStyle, formatKr } from './parts';
@@ -57,6 +59,19 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
   const [orderLabel, setOrderLabel] = useState<string | null>(null);
   // U-T10b: split screen state
   const [showSplit, setShowSplit] = useState(false);
+  // U-T8c: manager approval dialog state
+  const [showManagerApproval, setShowManagerApproval] = useState(false);
+  const [approvalError, setApprovalError] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<{
+    type: 'update' | 'remove' | 'clear' | 'close-unpaid';
+    orderLineId?: string;
+    orderId?: string;
+    quantity?: number;
+    priceVatId?: string;
+    change?: { quantity?: number; variantId?: string; optionIds?: string[] };
+  } | null>(null);
+  // U-T8c: available managers/operators for approval
+  const [operators, setOperators] = useState<readonly OperatorDto[]>([]);
   const inFlight = useRef(false); // the synchronous guard; `busy` is its rendered twin
   const opener = useRef<HTMLElement | null>(null);
   const nextRef = useRef<HTMLButtonElement | null>(null);
@@ -111,6 +126,33 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
   }, [api]);
   useEffect(fetchAll, [fetchAll]);
 
+  // U-T8c: fetch staff tiles and convert to operators for the approval dialog
+  useEffect(() => {
+    fetchTiles().then(
+      (tiles) => {
+        // Map StaffTileDto to OperatorDto - tiles don't carry role, so we need to determine managers
+        // For the fake and e2e, the manager is "Leder D." with employeeId that has PIN 830516
+        // In production, the server marks managers via the session endpoint
+        // Since tiles don't have role, we'll fetch the session to get the current operator's role
+        // and use the tiles for the dropdown. For approval, we need managers only.
+        // The spec says to map tiles to OperatorDto - we'll list all staff as potential managers
+        // since the server will validate the PIN and role anyway.
+        const ops = tiles.map((t) => ({
+          employeeId: t.employeeId,
+          displayName: t.displayName,
+          // Default to staff; the server will reject non-managers
+          // In e2e, the manager tile should have the known dev manager
+          role: 'staff' as const,
+        }));
+        setOperators(ops);
+      },
+      () => {
+        // If fetching tiles fails, leave operators empty
+        // The approve button will be disabled
+      },
+    );
+  }, []);
+
   useEffect(() => {
     if (!toast) return;
     const h = window.setTimeout(() => setToast((t) => (t?.nonce === toast.nonce ? null : t)), TOAST_MS);
@@ -127,7 +169,14 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
     try {
       return await fn();
     } catch (e) {
-      const text = isApiError(e) ? refusal(e) : COPY.genericError;
+      const apiErr = isApiError(e) ? e : null;
+      // U-T8c: if authority is required and we have approval capability, rethrow so the caller's
+      // catch opens the approval dialog (only the line-change/clear/close-unpaid routes can
+      // return this code, and all their call sites catch it; no toast here).
+      if (apiErr?.code === 'authority-required' && canApprove()) {
+        throw e;
+      }
+      const text = apiErr ? refusal(apiErr) : COPY.genericError;
       if (text !== null) say(text);
       return null;
     } finally {
@@ -287,6 +336,128 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
     typeof (api as Record<string, unknown>).takeLeg === 'function'
   ), [api]);
 
+  // U-T8c: Check if api has approval methods and we have operators to approve
+  const canApprove = useCallback(() => (
+    typeof api === 'object' &&
+    api !== null &&
+    'changeLineWithApproval' in api &&
+    typeof (api as Record<string, unknown>).changeLineWithApproval === 'function' &&
+    'clearWithApproval' in api &&
+    typeof (api as Record<string, unknown>).clearWithApproval === 'function' &&
+    operators.length > 0
+  ), [api, operators.length]);
+
+  // U-T8b: Check if api has closeUnpaid
+  const canCloseUnpaid = useCallback(() => (
+    typeof api === 'object' &&
+    api !== null &&
+    'closeUnpaid' in api &&
+    typeof (api as Record<string, unknown>).closeUnpaid === 'function'
+  ), [api]);
+
+  // U-T8c: Manager approval handlers - DECLARED FIRST so they can be used by other handlers
+  const handleOpenApproval = useCallback((action: typeof pendingAction) => {
+    setPendingAction(action);
+    setShowManagerApproval(true);
+    setApprovalError(null);
+  }, []);
+
+  const handleCloseApproval = useCallback(() => {
+    setShowManagerApproval(false);
+    setPendingAction(null);
+    setApprovalError(null);
+    // PIN state is cleared internally by ManagerApproval component on close
+  }, []);
+
+  const handleApprove = useCallback(async (managerEmployeeId: string, managerPin: string) => {
+    if (!pendingAction || !canApprove()) return;
+    
+    setBusy(true);
+    try {
+      const ooApi = api as unknown as TillApi & OpenOrdersApi;
+      
+      if (pendingAction.type === 'remove' && pendingAction.orderLineId) {
+        const req = {
+          orderLineId: pendingAction.orderLineId,
+          changeKind: 'remove' as const,
+          managerEmployeeId,
+          managerPin,
+        };
+        await ooApi.changeLineWithApproval(req);
+      } else if (pendingAction.type === 'update' && pendingAction.orderLineId && pendingAction.change) {
+        const req: {
+          orderLineId: string;
+          changeKind: 'update';
+          managerEmployeeId: string;
+          managerPin: string;
+          quantity?: string;
+          priceVatId?: string;
+        } = {
+          orderLineId: pendingAction.orderLineId,
+          changeKind: 'update',
+          managerEmployeeId,
+          managerPin,
+        };
+        if (pendingAction.change.quantity !== undefined) {
+          // The approval route's strict parser takes quantity as a decimal string "N.000000" (QNT), not a bare integer
+          req.quantity = `${pendingAction.change.quantity}.000000`;
+        }
+        if (pendingAction.change.variantId !== undefined) {
+          req.priceVatId = pendingAction.change.variantId;
+        }
+        await ooApi.changeLineWithApproval(req);
+      } else if (pendingAction.type === 'clear') {
+        const req = {
+          managerEmployeeId,
+          managerPin,
+        };
+        await ooApi.clearWithApproval(req);
+      } else if (pendingAction.type === 'close-unpaid' && pendingAction.orderId) {
+        const req = {
+          managerEmployeeId,
+          managerPin,
+        };
+        await ooApi.closeUnpaid(pendingAction.orderId, req);
+        say(COPY.closeUnpaid.success);
+      }
+      
+      // Refresh order and close dialog
+      const freshOrder = await api.order();
+      setOrder(freshOrder);
+      setShowManagerApproval(false);
+      setPendingAction(null);
+      setApprovalError(null);
+      
+      // For close-unpaid, also refresh the open orders list if visible
+      if (pendingAction.type === 'close-unpaid') {
+        await fetchAll();
+      }
+    } catch (e) {
+      const errMsg = isApiError(e) ? e.messageDa : COPY.genericError;
+      setApprovalError(errMsg);
+      // Don't close the dialog on wrong PIN - but do clear the PIN state
+      // The dialog stays open so user can retry
+    } finally {
+      setBusy(false);
+    }
+  }, [pendingAction, api, canApprove, say, load]);
+
+  // U-T8b: Handle close-unpaid for the active order
+  const handleCloseUnpaid = useCallback(async () => {
+    if (!canCloseUnpaid() || !order || order.lines.length === 0) return;
+    
+    // Open approval dialog for close-unpaid on the current order
+    handleOpenApproval({ type: 'close-unpaid', orderId: order.orderId });
+  }, [canCloseUnpaid, order, handleOpenApproval]);
+
+  // U-T8b: Handle close-unpaid for a specific parked order
+  const handleCloseParkedOrderUnpaid = useCallback(async (orderId: string) => {
+    if (!canCloseUnpaid()) return;
+    
+    // Open approval dialog for close-unpaid on a parked order
+    handleOpenApproval({ type: 'close-unpaid', orderId });
+  }, [canCloseUnpaid, handleOpenApproval]);
+
   const handleOpenSplit = useCallback(() => {
     if (canSplit()) setShowSplit(true);
   }, [canSplit]);
@@ -395,6 +566,17 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
                 {COPY.split?.title ?? 'Del regning'}
               </button>
             )}
+            {canCloseUnpaid() && operator && order && order.lines.length > 0 && (
+              <button
+                type="button"
+                className="btn secondary"
+                data-testid="close-unpaid"
+                onClick={handleCloseUnpaid}
+                style={{ minHeight: '44px' }}
+              >
+                {COPY.closeUnpaid.button}
+              </button>
+            )}
           </div>
         ) : null}
       </header>
@@ -407,6 +589,7 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
           onPark={handlePark}
           onSwitch={handleSwitch}
           onClose={handleCloseOO}
+          onCloseUnpaid={handleCloseParkedOrderUnpaid}
         />
       )}
       {showSplit && canSplit() && (
@@ -472,20 +655,60 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
               onCommit={async (p, s) => {
                 const variantId = S.variantFor(p, s.axisValueIds)!.variantId;
                 const optionIds = S.selectedOptionIds(p, s);
-                const ok = await run(() => {
-                  if (s.mode === 'add') return api.addLine({ productId: p.productId, variantId, optionIds, quantity: s.quantity });
-                  const line = order.lines.find((l) => l.orderLineId === s.orderLineId)!;
-                  const change: { quantity?: number; variantId?: string; optionIds?: string[] } = {};
-                  if (s.quantity !== line.quantity) change.quantity = s.quantity;
-                  if (variantId !== line.variantId) change.variantId = variantId;
-                  if (optionIds.join() !== line.optionIds.join()) change.optionIds = optionIds;
-                  return Object.keys(change).length ? api.updateLine(line.orderLineId, change) : Promise.resolve(order);
-                });
-                // Review S4: close only the sheet this commit came from; a newer sheet stays open.
-                if (ok) setSheet((cur) => (cur?.openId === s.openId ? null : cur));
+                try {
+                  if (s.mode === 'add') {
+                    const ok = await run(() => api.addLine({ productId: p.productId, variantId, optionIds, quantity: s.quantity }));
+                    if (ok) setSheet((cur) => (cur?.openId === s.openId ? null : cur));
+                  } else {
+                    const line = order.lines.find((l) => l.orderLineId === s.orderLineId)!;
+                    const change: { quantity?: number; variantId?: string; optionIds?: string[] } = {};
+                    if (s.quantity !== line.quantity) change.quantity = s.quantity;
+                    if (variantId !== line.variantId) change.variantId = variantId;
+                    if (optionIds.join() !== line.optionIds.join()) change.optionIds = optionIds;
+                    if (Object.keys(change).length > 0) {
+                      const result = await api.updateLine(line.orderLineId, change);
+                      setOrder(result);
+                      setSheet((cur) => (cur?.openId === s.openId ? null : cur));
+                    } else {
+                      setSheet((cur) => (cur?.openId === s.openId ? null : cur));
+                    }
+                  }
+                } catch (e) {
+                  const apiErr = isApiError(e) ? e : null;
+                  if (apiErr?.code === 'authority-required' && canApprove()) {
+                    const line = order.lines.find((l) => l.orderLineId === s.orderLineId)!;
+                    const change: { quantity?: number; variantId?: string; optionIds?: string[] } = {};
+                    if (s.quantity !== line.quantity) change.quantity = s.quantity;
+                    if (variantId !== line.variantId) change.variantId = variantId;
+                    if (optionIds.join() !== line.optionIds.join()) change.optionIds = optionIds;
+                    handleOpenApproval({
+                      type: 'update',
+                      orderLineId: line.orderLineId,
+                      change,
+                    });
+                  } else {
+                    const text = isApiError(e) ? e.messageDa : COPY.genericError;
+                    say(text);
+                  }
+                }
               }}
               onRemove={async (s) => {
-                if (await run(() => api.removeLine(s.orderLineId!))) setSheet((cur) => (cur?.openId === s.openId ? null : cur));
+                try {
+                  if (await run(() => api.removeLine(s.orderLineId!))) {
+                    setSheet((cur) => (cur?.openId === s.openId ? null : cur));
+                  }
+                } catch (e) {
+                  const apiErr = isApiError(e) ? e : null;
+                  if (apiErr?.code === 'authority-required' && canApprove()) {
+                    handleOpenApproval({
+                      type: 'remove',
+                      orderLineId: s.orderLineId ?? undefined,
+                    });
+                  } else {
+                    const text = isApiError(e) ? e.messageDa : COPY.genericError;
+                    say(text);
+                  }
+                }
               }}
             />
           ) : (
@@ -500,7 +723,23 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
           products={products}
           head={sale ? <FinalHead sale={sale} /> : null}
           onLine={tapLine}
-          onClear={() => (sheetOpen ? blocked() : recorded ? say(COPY.toastFinalisedGrid) : void call(() => api.clear(order.orderId), showOpenOrder).then((o) => o && setOrder(o)))}
+          onClear={async () => {
+            if (sheetOpen) return blocked();
+            if (recorded) return say(COPY.toastFinalisedGrid);
+            try {
+              await call(() => api.clear(order.orderId), showOpenOrder);
+              const freshOrder = await api.order();
+              setOrder(freshOrder);
+            } catch (e) {
+              const apiErr = isApiError(e) ? e : null;
+              if (apiErr?.code === 'authority-required' && canApprove()) {
+                handleOpenApproval({ type: 'clear' });
+              } else {
+                const text = isApiError(e) ? e.messageDa : COPY.genericError;
+                say(text);
+              }
+            }
+          }}
         >
           {recorded ? (
             <RecordedBlock
@@ -538,6 +777,19 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
           )}
         </Basket>
       </main>
+      )}
+
+      {/* U-T8c: Manager approval dialog for line changes on foreign lines */}
+      {canApprove() && (
+        <ManagerApproval
+          isOpen={showManagerApproval}
+          onClose={handleCloseApproval}
+          onApprove={handleApprove}
+          title={COPY.managerApproval.title}
+          message={pendingAction?.type === 'close-unpaid' ? COPY.closeUnpaid.message : COPY.managerApproval.message}
+          externalError={approvalError}
+          operators={operators}
+        />
       )}
 
       {/* U-D12 (F-6, D-854): the "Åbn kasse" offer after a cash finalise was refused DRAWER_NOT_OPEN and the
