@@ -25,6 +25,16 @@ function canOpenOrders(api: unknown): api is TillApi & OpenOrdersApi {
   );
 }
 
+// Capability check for closeUnpaid
+function canCloseUnpaid(api: unknown): boolean {
+  return (
+    typeof api === 'object' &&
+    api !== null &&
+    'closeUnpaid' in api &&
+    typeof (api as Record<string, unknown>).closeUnpaid === 'function'
+  );
+}
+
 /** Format minutes since start. */
 function formatMinutes(startedAt: string): number {
   return Math.floor((Date.now() - new Date(startedAt).getTime()) / 60000);
@@ -38,6 +48,7 @@ interface OpenOrdersProps {
   onPark: () => Promise<void>;
   onSwitch: (target: string | 'new') => Promise<void>;
   onClose: () => void;
+  onCloseUnpaid: (orderId: string) => void;
 }
 
 export function OpenOrders({
@@ -48,6 +59,7 @@ export function OpenOrders({
   onPark,
   onSwitch,
   onClose,
+  onCloseUnpaid,
 }: OpenOrdersProps) {
   // NOTE: the capability gate returns null AFTER the hooks below, not before —
   // an early return above the useState/useCallback calls would violate the rules of hooks.
@@ -80,6 +92,10 @@ export function OpenOrders({
   const handleNew = useCallback(async () => {
     await onSwitch('new');
   }, [onSwitch]);
+
+  const handleCloseUnpaid = useCallback((orderId: string) => {
+    onCloseUnpaid(orderId);
+  }, [onCloseUnpaid]);
 
   // Capability gate (D-715): render nothing if api doesn't implement OpenOrdersApi
   if (!canOpenOrders(api)) return null;
@@ -126,6 +142,20 @@ export function OpenOrders({
                   {o.parkedByName && <span data-testid="order-parked-by">{o.parkedByName}</span>}
                   <span data-testid="order-genoptag">{COPY.openOrders.resume}</span>
                 </button>
+                {canCloseUnpaid(api) && operator && (
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleCloseUnpaid(o.orderId);
+                    }}
+                    style={{ minHeight: '44px' }}
+                    data-testid={`close-unpaid-${o.label || o.orderId}`}
+                  >
+                    {COPY.closeUnpaid.button}
+                  </button>
+                )}
               </li>
             ))}
           </ul>

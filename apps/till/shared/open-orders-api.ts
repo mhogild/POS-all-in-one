@@ -84,6 +84,12 @@ export interface LineChangeWithApprovalDto {
   managerPin: string;
 }
 
+export interface ClearWithApprovalDto {
+  /** U-T8c: clear with approval (variant) */
+  managerEmployeeId: string;
+  managerPin: string;
+}
+
 export interface CloseUnpaidDto {
   /** For U-T8b: close an order with unpaid remainder, manager-gated */
   managerEmployeeId: string;
@@ -109,6 +115,8 @@ export interface OpenOrdersApi {
   takeLeg(req: TakeLegDto): Promise<LegOutcomeDto>;
   /** U-T8c: change a foreign line with manager approval */
   changeLineWithApproval(req: LineChangeWithApprovalDto): Promise<LineChangeWithApprovalOutcomeDto>;
+  /** U-T8c: clear with approval (variant) */
+  clearWithApproval(req: ClearWithApprovalDto): Promise<LineChangeWithApprovalOutcomeDto>;
   /** U-T8b: close an order with unpaid remainder (stuck-order exit) */
   closeUnpaid(orderId: string, req: CloseUnpaidDto): Promise<CloseUnpaidOutcomeDto>;
 }   // a rejected promise carries ApiErrorDto

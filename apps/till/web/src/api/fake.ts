@@ -29,6 +29,11 @@ import type {
   DeclaredPartDto,
   PaidPartDto,
   LegTargetDto,
+  LineChangeWithApprovalDto,
+  LineChangeWithApprovalOutcomeDto,
+  ClearWithApprovalDto,
+  CloseUnpaidDto,
+  CloseUnpaidOutcomeDto,
 } from '../../../shared/open-orders-api';
 import { toLineDto, toTenderRequest, toViewDto } from '../../../shared/dto';
 import { COPY } from '../copy';
@@ -701,6 +706,90 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
             order: getFullOrderDto(req.orderId),
           } as LegOutcomeDto;
         }
+      }),
+    // U-T8c: changeLineWithApproval implementation
+    changeLineWithApproval: (req: LineChangeWithApprovalDto): Promise<LineChangeWithApprovalOutcomeDto> =>
+      call(async () => {
+        if (!req.orderLineId || !req.managerEmployeeId || !req.managerPin) {
+          throw new FakeRefusal('INVALID_INPUT', 'Missing required fields');
+        }
+        
+        // Check if the line exists
+        const line = lines.find(l => l.orderLineId === req.orderLineId);
+        if (!line) {
+          throw new FakeRefusal('UNKNOWN_ORDER_LINE', 'Linjen findes ikke');
+        }
+        
+        // Simulate approval - in real implementation, this would verify the manager PIN
+        // For the fake, we just apply the change
+        if (req.changeKind === 'remove') {
+          lines = lines.filter(l => l.orderLineId !== req.orderLineId);
+        } else if (req.changeKind === 'update') {
+          // Apply the change
+          lines = lines.map(l => {
+            if (l.orderLineId === req.orderLineId) {
+              const updated = { ...l };
+              if (req.quantity !== undefined) {
+                updated.quantity = Number(req.quantity);
+              }
+              if (req.priceVatId !== undefined) {
+                // In a real implementation, this would update the price
+                // For the fake, we just keep it as is
+              }
+              return updated;
+            }
+            return l;
+          });
+        }
+        
+        return {
+          status: 'applied',
+          orderId: orderId,
+          journalEventId: uuidv7(),
+        };
+      }),
+    // U-T8c: clearWithApproval implementation
+    clearWithApproval: (req: ClearWithApprovalDto): Promise<LineChangeWithApprovalOutcomeDto> =>
+      call(async () => {
+        if (!req.managerEmployeeId || !req.managerPin) {
+          throw new FakeRefusal('INVALID_INPUT', 'Missing required fields');
+        }
+        
+        // Clear the order
+        lines = [];
+        
+        return {
+          status: 'applied',
+          orderId: orderId,
+          journalEventId: uuidv7(),
+        };
+      }),
+    // U-T8b: closeUnpaid implementation
+    closeUnpaid: (orderIdParam: string, req: CloseUnpaidDto): Promise<CloseUnpaidOutcomeDto> =>
+      call(async () => {
+        if (!req.managerEmployeeId || !req.managerPin) {
+          throw new FakeRefusal('INVALID_INPUT', 'Missing required fields');
+        }
+        
+        // For the fake, we handle both the active order and parked orders
+        if (orderIdParam === orderId) {
+          // Close the active order
+          lines = [];
+          sale = null;
+        } else {
+          // Close a parked order
+          const parked = parkedOrders.get(orderIdParam);
+          if (parked) {
+            parkedOrders.delete(orderIdParam);
+            clearOrderLegs(orderIdParam);
+            orderLabels.delete(orderIdParam);
+          }
+        }
+        
+        return {
+          status: 'closed',
+          journalEventId: uuidv7(),
+        };
       }),
 
   } as TillApi & OpenOrdersApi;

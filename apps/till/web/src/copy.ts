@@ -181,4 +181,11 @@ export const COPY = {
     cancel: 'Annullér',
     clear: 'Slet',
   } as const,
+  // U-T8b close-unpaid strings
+  closeUnpaid: {
+    title: 'Luk uden betaling',
+    message: 'Denne ordre har ikke modtaget fuld betaling. Vil du lukke den uden betaling?',
+    button: 'Luk uden betaling',
+    success: 'Ordre lukket uden betaling',
+  } as const,
 } as const;

@@ -15,6 +15,7 @@ interface ManagerApprovalProps {
   title?: string;
   message?: string;
   operators?: readonly OperatorDto[];
+  externalError?: string | null;
 }
 
 const PIN_LENGTH_MIN = 4;
@@ -27,10 +28,11 @@ export function ManagerApproval({
   title,
   message,
   operators = [],
+  externalError = null,
 }: ManagerApprovalProps): React.ReactElement {
   const [selectedManagerId, setSelectedManagerId] = useState<string>('');
   const [pin, setPin] = useState<string>('');
-  const [error, setError] = useState<string | null>(null);
+  const [internalError, setInternalError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   // Open/close the dialog
@@ -39,9 +41,9 @@ export function ManagerApproval({
     if (isOpen) {
       dialogRef.current.showModal();
       setPin('');
-      setError(null);
+      setInternalError(null);
       // If there's only one manager, pre-select them
-      if (operators.length === 1) {
+      if (operators.length === 1 && operators[0]) {
         setSelectedManagerId(operators[0].employeeId);
       }
     } else {
@@ -51,18 +53,18 @@ export function ManagerApproval({
 
   const handleClose = useCallback(() => {
     setPin('');
-    setError(null);
+    setInternalError(null);
     onClose();
   }, [onClose]);
 
   const handleClearPin = useCallback(() => {
     setPin('');
-    setError(null);
+    setInternalError(null);
   }, []);
 
   const handleSelectManager = useCallback((employeeId: string) => {
     setSelectedManagerId(employeeId);
-    setError(null);
+    setInternalError(null);
   }, []);
 
   const handlePinChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -70,7 +72,7 @@ export function ManagerApproval({
     // Only allow digits
     if (/^[0-9]*$/.test(value)) {
       setPin(value);
-      setError(null);
+      setInternalError(null);
     }
   }, []);
 
@@ -85,11 +87,11 @@ export function ManagerApproval({
   const handleApprove = useCallback(() => {
     // Validate
     if (!selectedManagerId) {
-      setError(COPY.managerApproval.managerRequired);
+      setInternalError(COPY.managerApproval.managerRequired);
       return;
     }
     if (pin.length < PIN_LENGTH_MIN || pin.length > PIN_LENGTH_MAX) {
-      setError(COPY.managerApproval.invalidPin);
+      setInternalError(COPY.managerApproval.invalidPin);
       return;
     }
     
@@ -103,7 +105,7 @@ export function ManagerApproval({
   // Get the display name for a manager
   const getManagerName = useCallback((employeeId: string): string => {
     const op = operators.find((o) => o.employeeId === employeeId);
-    return op?.name ?? employeeId;
+    return op?.displayName ?? employeeId;
   }, [operators]);
 
   if (!isOpen) return <></>;
@@ -119,10 +121,11 @@ export function ManagerApproval({
           handleClose();
         }
       }}
+      data-testid="manager-approval-dialog"
     >
       <header className="modal-header">
         <h2>{title}</h2>
-        <button type="button" className="close-button" onClick={handleClose} aria-label={COPY.managerApproval.close}>
+        <button type="button" className="close-button" onClick={handleClose} aria-label={COPY.managerApproval.close} data-testid="manager-approval-close">
           &times;
         </button>
       </header>
@@ -137,13 +140,14 @@ export function ManagerApproval({
             value={selectedManagerId}
             onChange={(e) => handleSelectManager(e.target.value)}
             disabled={operators.length <= 1}
+            data-testid="manager-approval-select"
           >
             {operators.length === 0 ? (
               <option value="">{COPY.managerApproval.selectManager}</option>
             ) : (
               operators.map((op) => (
                 <option key={op.employeeId} value={op.employeeId}>
-                  {op.name}
+                  {op.displayName}
                 </option>
               ))
             )}
@@ -166,21 +170,22 @@ export function ManagerApproval({
               placeholder={COPY.managerApproval.enterPin}
               autoFocus={operators.length > 0}
               autoComplete="one-time-code"
+              data-testid="manager-approval-pin"
             />
             {pin && (
-              <button type="button" className="clear-button" onClick={handleClearPin} aria-label={COPY.managerApproval.clear}>
+              <button type="button" className="clear-button" onClick={handleClearPin} aria-label={COPY.managerApproval.clear} data-testid="manager-approval-clear-pin">
                 &times;
               </button>
             )}
           </div>
         </section>
 
-        {/* Error */}
-        {error && <div className="error">{error}</div>}
+        {/* Error - show external error from props, then internal error */}
+        {(externalError || internalError) && <div className="error" data-testid="manager-approval-error">{externalError ?? internalError}</div>}
 
         {/* Buttons */}
         <footer className="modal-buttons">
-          <button type="button" className="secondary" onClick={handleClose}>
+          <button type="button" className="secondary" onClick={handleClose} data-testid="manager-approval-cancel">
             {COPY.managerApproval.cancel}
           </button>
           <button
@@ -188,6 +193,7 @@ export function ManagerApproval({
             className="primary"
             onClick={handleApprove}
             disabled={!canApprove}
+            data-testid="manager-approval-approve"
           >
             {COPY.managerApproval.approve}
           </button>
