@@ -9315,3 +9315,33 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Not changed (BACKLOG `B-orphan-z`):** adding a line, parking and "Ny ordre" carry no order id, so a late request acts on the order then open. It can never charge or clear. To be settled before U-T10a adds the switch buttons.
 **Known limits:** the notice is lost on a reload, a lock or an idle sign-out, which must be fixed before U-T10a. The 202 is tested with a stubbed service answer, not a real race.
 **Reversal cost:** cheap. **Confidence:** high.
+## D-1435 · Keeper session picks market-critic PLAN P2 item 8 (the KR instrument) as the next no-human item, leaving item 6 to the active lane
+**Date:** 2026-12-20 · **Phase:** dispatch (market-critic PLAN P2 item 8 / STRATEGY O1, KR1.1–KR1.2) · **Would once have been:** n/a (routine sequencing)
+**Decided:** Of the open no-human PLAN items, item 6 (till UX) is actively owned by lane `item6` (U-T9 on `lane/item6-ut9-v2`, D-1434), so this session takes **item 8: the KR instrument** — queue-speed and accuracy measurement on the till, shipped as a Playwright e2e timing harness (`apps/till/web/e2e/kr-instrument.spec.ts`) that runs a scripted set of 10 counter orders, measures first-tap → tender-confirmed per order, diffs every receipt against the script key, and writes a machine-readable JSON report. It is the "e2e timing" half of PLAN item 8; the participant-baseline half of KR1.1 stays the human's (S-3, item 9 / D-1428) and is not attempted.
+**Because:** The dispatch order is P0 → P1 → P2 then ROADMAP. P0 items 2–3 and P1 items 5/7 are DONE; item 4's remainder needs an owner-opened sandbox account (D-1430); item 6 is in flight on a lane, and duplicating it would collide on the same files. Item 8 is the highest open item that needs no human and touches only new files under `apps/till/web/e2e/` plus a `.planning/kr-instrument/` doc — disjoint from the lane.
+**Alternative not taken:** Waiting for the item-6 lane to finish before starting anything. Idling on another lane's work is exactly the failure the dispatch forbids; the budget (2 lanes) allows one more unit.
+**Reversal cost:** Cheap — a test/doc-only unit, no migration, no contract change.
+**Confidence:** high.
+
+## D-1436 · N-p8s4i done: the CI-restore roadmap item is verified done — Postgres 17 leg green on main
+**Date:** 2026-12-20 · **Phase:** owner note N-p8s4i (roadmap item 4 "CI-restore" box) · **Would once have been:** n/a
+**Decided:** Marked the item-4 CI-restore box in ROADMAP.md done. Verified on live CI rather than assumed: GitHub Actions billing has been fixed since 2026-12-19 (D-1291), and the workflow's Postgres 17 service leg now runs on every push — latest green on `main` CI run 50656402503 (`c73b82d`) with steps "Provision roles on Postgres 17", "Migrate on Postgres 17 (as pos_migrator → pos_owner)" and "Test on Postgres 17 (as pos_app)" all `success`, plus PGlite leg success. Every unit merged since (rows 83–97, incl. all item-4-era follow-ups U-T4a…U-T12) went through those green both-leg runs, so "PG17-unproven" no longer applies to them. Nothing was re-run by hand; nothing human-gated was touched.
+**Because:** The note's only human dependency (Actions billing, S-3) was already resolved; what remained was to check reality and record it, which needed no human.
+**Reversal cost:** Cheap — re-open the box if a future run goes red.
+**Confidence:** high.
+
+*N-p8s4i done: item-4 CI-restore box ticked in ROADMAP.md — Postgres 17 leg verified green on main (CI run 50656402503, all PG17 steps success); D-1436.*
+
+## D-1437 · N-3d2ho acknowledged: the October "waiting on action minutes" note is obsolete; CI minutes are healthy
+**Date:** 2026-12-20 · **Phase:** owner note N-3d2ho (GitHub Actions minutes) · **Would once have been:** n/a
+**Decided:** No build action taken — the note itself retires the October concern. Verified the premise instead of assuming it: Actions billing was fixed 2026-12-19 (D-1291) and every push since runs the full CI (PGlite + real Postgres 17 legs) to green, e.g. run 50656402503 on `main`; current dispatch run 50668558407 in progress. The team keeps treating CI minutes as a shared resource (one push per unit branch, no redundant re-runs) but nothing is blocked on minutes.
+**Reversal cost:** n/a. **Confidence:** high.
+
+*N-3d2ho done: acknowledged and recorded — October action-minutes concern is obsolete (billing fixed 2026-12-19, D-1291; CI green on both legs since, run 50656402503); no roadmap change needed; D-1437.*
+## D-1438 · Keeper session finishes market-critic P2 item 8: the KR instrument e2e timing harness is green and integrated
+**Date:** 2026-12-20 · **Phase:** build/verify/integrate (market-critic PLAN P2 item 8, STRATEGY O1 / KR1.1–KR1.2) · **Would once have been:** n/a (routine continuation of D-1435)
+**Decided:** Continued the in-flight `lane/kr-instrument` (iteration 2 of `apps/till/web/e2e/kr-instrument.spec.ts`, left uncommitted by the previous session): fixed the remaining flakiness (shortLabel-based tile matching, tolerant sheet-detach waits, basket-line waits, next-order readiness waits, 120 s test timeout, Node-side JSON report write), then proved it — two consecutive green runs of the full till Playwright suite in headless Chromium (36/36 each, ~3.7 min), the KR instrument reporting median 645/656 ms, p90 723/674 ms, 0% receipt discrepancies, 0 wrong tenders across the 10 scripted orders; baseline recorded in `.planning/kr-instrument/README.md`. Committed on the lane, pushed, CI green on both legs, integrated to `main` through the merge gate (ff).
+**Because:** D-1435 picked this item; the dispatch order forbids idling while a no-human item is unfinished, and the harness is the "e2e timing" half of PLAN item 8 that needs no human. The participant-baseline half of KR1.1 stays the human's (S-3, D-1428) and is explicitly not attempted.
+**Alternative not taken:** Shipping the harness unrun, or waiting for the item-6 lane. The instrument's value is the measured number, not the file.
+**Reversal cost:** Cheap — test/doc-only change, no migration, no contract bump.
+**Confidence:** high.

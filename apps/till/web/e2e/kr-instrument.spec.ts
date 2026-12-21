@@ -1,0 +1,405 @@
+// KR instrument for O1: e2e timing harness (PLAN P2 item 8, D-1435)
+// Measures wall-clock time from first product tap to tender confirmation (KR1.1 proxy)
+// and receipt accuracy diff (KR1.2) across 10 typical counter orders.
+// Uses the real till server via e2e-main.ts (NODE_ENV=test, synthetic seed "Café Prøve").
+
+import { expect, test } from '@playwright/test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { resetRegister, saleNr, watch } from './support';
+
+// Type for order steps
+interface TabStep { tab: string; }
+interface TileStep { tile: string; }
+interface ChipStep { chip: string; }
+interface SheetAddStep { sheetAdd: true; }
+interface SheetSaveStep { sheetSave: true; }
+interface BasketLineStep { basketLine: number; }
+interface QtyIncStep { qtyInc: true; }
+interface TenderStep { tender: 'cash-exact' | 'cash' | 'card-manual'; }
+interface CashGivenStep { cashGiven: string; }
+
+type OrderStep = TabStep | TileStep | ChipStep | SheetAddStep | SheetSaveStep | BasketLineStep | QtyIncStep | TenderStep | CashGivenStep;
+
+/**
+ * 10 typical café counter orders based on seed menu (Varme drikke, Kolde drikke, Kage, Frokost).
+ * Expected receipt format based on actual till output:
+ * - Product lines: "1. <name>" with price on same or next line
+ * - Total: "TOTAL inkl. moms (DKK)             <amount>"
+ * - Cash tender: "Kontant (CASH)                     <amount>" with + for change
+ * - Card tender: "Betalt: Kort" appears in the receipt
+ *
+ * Note: Modifiers appear as separate items in the receipt with their delta.
+ */
+const ORDERS = [
+  {
+    label: 'Espresso cash exact',
+    steps: [
+      { tab: 'Varme drikke' },
+      { tile: 'Espresso' },
+      { tender: 'cash-exact' } as const,
+    ],
+    expectedProducts: ['Espresso'],
+    expectedTotal: '28,00',
+    expectedTender: 'Kontant (CASH)',
+    shouldHaveChange: false,
+  },
+  {
+    label: 'Cappuccino with Havre milk card manual',
+    steps: [
+      { tab: 'Varme drikke' },
+      { tile: 'Cappuccino' },
+      { chip: 'Havre' },
+      { sheetAdd: true } as const,
+      { tender: 'card-manual' } as const,
+    ],
+    expectedProducts: ['Cappuccino', 'Havre'],
+    expectedTotal: '43,00',
+    expectedTender: 'CARD_MANUAL',
+    shouldHaveChange: false,
+  },
+  {
+    label: 'Caffè latte Stor with Ekstra shot cash with change',
+    steps: [
+      { tab: 'Varme drikke' },
+      { tile: 'Caffè latte' },
+      { chip: 'Stor' },
+      { chip: 'Ekstra shot' },
+      { sheetAdd: true } as const,
+      { tender: 'cash' } as const,
+      { cashGiven: '100' },
+    ],
+    expectedProducts: ['Caffè latte, Stor', 'Ekstra shot'],
+    expectedTotal: '54,00',
+    expectedTender: 'Kontant (CASH)',
+    shouldHaveChange: true,
+  },
+  {
+    label: 'Two cookies cash exact',
+    steps: [
+      { tab: 'Kage' },
+      { tile: 'Cookie' },
+      { basketLine: 0 },
+      { qtyInc: true } as const,
+      { sheetSave: true } as const, // Need to save after edit
+      { tender: 'cash-exact' } as const,
+    ],
+    expectedProducts: ['Cookie', 'Cookie'],
+    expectedTotal: '44,00',
+    expectedTender: 'Kontant (CASH)',
+    shouldHaveChange: false,
+  },
+  {
+    label: 'Iskaffe with Soja and Vaniljesirup card manual',
+    steps: [
+      { tab: 'Kolde drikke' },
+      { tile: 'Iskaffe' },
+      { chip: 'Soja' },
+      { chip: 'Vaniljesirup' },
+      { sheetAdd: true } as const,
+      { tender: 'card-manual' } as const,
+    ],
+    expectedProducts: ['Iskaffe', 'Soja', 'Vaniljesirup'],
+    expectedTotal: '52,00',
+    expectedTender: 'CARD_MANUAL',
+    shouldHaveChange: false,
+  },
+  {
+    label: 'Kylling without Løg cash with change',
+    steps: [
+      { tab: 'Frokost' },
+      { tile: 'Kylling' }, // shortLabel for Sandwich med kylling
+      { chip: 'Løg' },
+      { sheetAdd: true } as const,
+      { tender: 'cash' } as const,
+      { cashGiven: '100' },
+    ],
+    expectedProducts: ['Sandwich med kylling', 'Uden Løg'],
+    expectedTotal: '85,00',
+    expectedTender: 'Kontant (CASH)',
+    shouldHaveChange: true,
+  },
+  {
+    label: 'Espresso 2 cash exact',
+    steps: [
+      { tab: 'Varme drikke' },
+      { tile: 'Espresso' },
+      { tender: 'cash-exact' } as const,
+    ],
+    expectedProducts: ['Espresso'],
+    expectedTotal: '28,00',
+    expectedTender: 'Kontant (CASH)',
+    shouldHaveChange: false,
+  },
+  {
+    label: 'Varm kakao card manual',
+    steps: [
+      { tab: 'Varme drikke' },
+      { tile: 'Varm kakao' },
+      { chip: 'Lille' },
+      { sheetAdd: true } as const,
+      { tender: 'card-manual' } as const,
+    ],
+    expectedProducts: ['Varm kakao'],
+    expectedTotal: '35,00',
+    expectedTender: 'CARD_MANUAL',
+    shouldHaveChange: false,
+  },
+  {
+    label: 'Salat cash with change',
+    steps: [
+      { tab: 'Frokost' },
+      { tile: 'Salat' },
+      { chip: 'Stor' },
+      { sheetAdd: true } as const,
+      { tender: 'cash' } as const,
+      { cashGiven: '100' },
+    ],
+    expectedProducts: ['Salat'],
+    expectedTotal: '89,00',
+    expectedTender: 'Kontant (CASH)',
+    shouldHaveChange: true,
+  },
+  {
+    label: 'Flat white cash exact',
+    steps: [
+      { tab: 'Varme drikke' },
+      { tile: 'Flat white' },
+      { chip: 'Sødmælk' },
+      { sheetAdd: true } as const,
+      { tender: 'cash-exact' } as const,
+    ],
+    expectedProducts: ['Flat white'],
+    expectedTotal: '42,00',
+    expectedTender: 'Kontant (CASH)',
+    shouldHaveChange: false,
+  },
+] as const;
+
+type Order = typeof ORDERS[number];
+
+interface OrderResult {
+  index: number;
+  label: string;
+  ms: number;
+  saleNr: number;
+  discrepancies: string[];
+}
+
+interface Summary {
+  runAt: string;
+  viewport: { width: number; height: number };
+  perOrder: OrderResult[];
+  summary: {
+    orders: number;
+    medianMs: number;
+    p90Ms: number;
+    meanMs: number;
+    discrepancyPct: number;
+    wrongTender: number;
+    kr12Target: string;
+    note: string;
+  };
+}
+
+// Helper to process a step
+async function processStep(page: any, step: OrderStep): Promise<void> {
+  if ('tab' in step) {
+    await page.locator('.tab', { hasText: step.tab }).click();
+    // Wait for tiles to be visible
+    await page.getByTestId('tile').first().waitFor();
+  } else if ('tile' in step) {
+    const tile = page.getByTestId('tile').filter({ hasText: step.tile }).first();
+    await tile.click();
+    // Wait for basket to update (async addLine)
+    await page.waitForTimeout(150);
+  } else if ('chip' in step) {
+    const chip = page.locator('.chip', { hasText: step.chip }).first();
+    await chip.click();
+  } else if ('sheetAdd' in step && step.sheetAdd) {
+    await page.getByTestId('sheet-add').click();
+    // Wait for sheet to close - use try/catch since sheet might already be gone
+    try { await page.getByTestId('sheet').waitFor({ state: 'detached', timeout: 1000 }); } catch {}
+  } else if ('sheetSave' in step && step.sheetSave) {
+    await page.getByTestId('sheet-save').click();
+    // Wait for sheet to close
+    try { await page.getByTestId('sheet').waitFor({ state: 'detached', timeout: 1000 }); } catch {}
+  } else if ('basketLine' in step) {
+    // Wait for basket lines to exist
+    await page.getByTestId('basket-line').nth(step.basketLine).waitFor();
+    await page.getByTestId('basket-line').nth(step.basketLine).click();
+  } else if ('qtyInc' in step && step.qtyInc) {
+    await page.getByTestId('qty-inc').click();
+  } else if ('tender' in step) {
+    if (step.tender === 'cash-exact') {
+      await page.getByTestId('tender-cash').click();
+      await page.getByTestId('cash-exact').click();
+    } else if (step.tender === 'cash') {
+      await page.getByTestId('tender-cash').click();
+    } else if (step.tender === 'card-manual') {
+      await page.getByTestId('tender-card').click();
+      await page.getByTestId('card-approved').check();
+    }
+  } else if ('cashGiven' in step) {
+    await page.getByTestId('cash-given').fill(step.cashGiven);
+  }
+}
+
+test('KR instrument: 10 typical counter orders with timing and accuracy check', async ({ page }) => {
+  // Increase timeout for this test - 10 orders can take > 90s
+  test.setTimeout(120000);
+  const problems = watch(page);
+  const vp = { width: 1180, height: 820 };
+  await page.setViewportSize(vp);
+  
+  // Reset register once at start with open drawer (cash sales need it)
+  await page.goto('/');
+  await resetRegister(page, 'manager', { openDrawer: true });
+
+  const results: OrderResult[] = [];
+  let previousSaleNr = 0;
+
+  for (let i = 0; i < ORDERS.length; i++) {
+    const ord = ORDERS[i]!;
+    const startTime = Date.now();
+    
+    let currentSaleNr: number = -1;
+    let elapsedMs: number = 0;
+    let discrepancies: string[] = [];
+    
+    try {
+      // Execute order steps
+      for (const step of ord.steps) {
+        await processStep(page, step);
+      }
+      
+      // Finalise the sale
+      await page.getByTestId('commit').click();
+      
+      // Wait for final-head to show sale number
+      await expect(page.getByTestId('final-head')).toBeVisible();
+      
+      const endTime = Date.now();
+      elapsedMs = endTime - startTime;
+      currentSaleNr = await saleNr(page);
+      
+      // Verify incrementing sale numbers
+      if (i > 0) {
+        expect(currentSaleNr).toBeGreaterThan(previousSaleNr);
+      }
+      previousSaleNr = currentSaleNr;
+      
+      // Read and validate receipt
+      const receiptText = (await page.getByTestId('receipt').textContent()) ?? '';
+      
+      // Check all expected products appear
+      for (const expectedProduct of ord.expectedProducts) {
+        if (!receiptText.includes(expectedProduct)) {
+          discrepancies.push(`Missing product: ${expectedProduct}`);
+        }
+      }
+      
+      // Check total is correct
+      if (!receiptText.includes(ord.expectedTotal)) {
+        discrepancies.push(`Total mismatch: expected "${ord.expectedTotal}"`);
+      }
+      
+      // Check tender line is correct
+      if (!receiptText.includes(ord.expectedTender)) {
+        discrepancies.push(`Tender mismatch: expected "${ord.expectedTender}"`);
+      }
+      
+
+      
+      // Check for wrong tender type
+      const hasCardManual = receiptText.includes('CARD_MANUAL');
+      const hasCash = receiptText.includes('Kontant') || receiptText.includes('CASH');
+      const isCardOrder = ord.expectedTender.includes('Kort');
+      const isCashOrder = ord.expectedTender.includes('Kontant') || ord.expectedTender.includes('CASH');
+      
+      if (isCardOrder && hasCash && !hasCardManual) {
+        discrepancies.push('Wrong tender: expected card, got cash');
+      }
+      if (isCashOrder && hasCardManual && !hasCash) {
+        discrepancies.push('Wrong tender: expected cash, got card');
+      }
+      
+      // Assert: zero discrepancies for KR1.2
+      expect(discrepancies, `Order ${i} (${ord.label}): ${discrepancies.join('; ')}`).toEqual([]);
+      
+      // Assert: generous sanity bound (< 60s for headless)
+      expect(elapsedMs).toBeLessThan(60000);
+      
+      // Move to next order
+      await page.getByTestId('next').click();
+      await expect(page.getByTestId('basket-line')).toHaveCount(0);
+      // Wait for final-head to disappear
+      await expect(page.getByTestId('final-head')).toHaveCount(0);
+      // Wait for the first tile to be ready
+      await page.getByTestId('tile').first().waitFor();
+      
+    } catch (error) {
+      const errorMsg = error instanceof Error ? error.message : String(error);
+      elapsedMs = Date.now() - startTime;
+      currentSaleNr = -1;
+      discrepancies = [`Exception: ${errorMsg}`];
+      throw error;
+    }
+    
+    results.push({
+      index: i,
+      label: ord.label,
+      ms: elapsedMs,
+      saleNr: currentSaleNr,
+      discrepancies,
+    });
+  }
+
+  // Calculate summary statistics
+  const elapsedTimes = results.map(r => r.ms);
+  const sortedTimes = [...elapsedTimes].sort((a, b) => a - b);
+  const medianMs = sortedTimes[Math.floor(sortedTimes.length / 2)]!;
+  const p90Index = Math.ceil(sortedTimes.length * 0.9) - 1;
+  const p90Ms = sortedTimes[p90Index]!;
+  const meanMs = elapsedTimes.reduce((a, b) => a + b, 0) / elapsedTimes.length;
+  const totalDiscrepancies = results.filter(r => r.discrepancies.length > 0).length;
+  const discrepancyPct = (totalDiscrepancies / results.length) * 100;
+  const wrongTenderCount = results.filter(r => 
+    r.discrepancies.some(d => d.includes('Wrong tender'))
+  ).length;
+
+  const summary: Summary = {
+    runAt: new Date().toISOString(),
+    viewport: vp,
+    perOrder: results,
+    summary: {
+      orders: results.length,
+      medianMs: medianMs,
+      p90Ms: p90Ms,
+      meanMs: meanMs,
+      discrepancyPct,
+      wrongTender: wrongTenderCount,
+      kr12Target: '<=5% and zero wrong-tender (STRATEGY KR1.2)',
+      note: 'KR1.1 ratio unmeasurable without participant baseline (human, S-3)',
+    },
+  };
+
+  // Write JSON report (Node side — page.evaluate cannot import 'fs')
+  const resultsDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'e2e-results');
+  mkdirSync(resultsDir, { recursive: true });
+  writeFileSync(join(resultsDir, 'kr-instrument.json'), JSON.stringify(summary, null, 2));
+
+  // Console one-line summary
+  console.log(
+    `KR instrument: ${summary.summary.orders} orders, ` +
+    `median=${summary.summary.medianMs}ms, p90=${summary.summary.p90Ms}ms, ` +
+    `discrepancy=${summary.summary.discrepancyPct}%, wrongTender=${summary.summary.wrongTender}`
+  );
+
+  // Final assertions
+  expect(problems).toEqual([]);
+  expect(totalDiscrepancies).toBe(0);
+  expect(wrongTenderCount).toBe(0);
+  expect(results.length).toBe(10);
+});

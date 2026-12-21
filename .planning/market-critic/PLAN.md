@@ -24,7 +24,7 @@ Existing roadmap items are reused, not duplicated. Human-gated items are marked.
 
 | # | Action | Covers | Human needed? |
 |---|---|---|---|
-| 8 | KR instrument: queue-speed + accuracy measurement on the till (O1), shipped in-product or as e2e timing | A6, S7 | no |
+| 8 | KR instrument: queue-speed + accuracy measurement on the till (O1), shipped in-product or as e2e timing — **DONE 2026-12-20 @ 4f570f2 (lane head 632975f, D-1438): Playwright e2e timing harness `apps/till/web/e2e/kr-instrument.spec.ts` runs 10 scripted counter orders against the real till server, measures first-tap → tender-confirmed and diffs every receipt; two consecutive green full-suite runs (36/36), median 645/656 ms, p90 723/674 ms, 0% discrepancy, 0 wrong tender; baseline in `.planning/kr-instrument/README.md`; CI green on both legs (run 50686368502 lane, integrate head 4f570f2). KR1.1 participant-baseline ratio stays the human's (S-3, D-1428)** | A6, S7 | no |
 | 9 | 5 café + 3 retail owner interviews (screener/script/consent prepared by team) | A1, A3, O3 | **Owner decided 2026-12-20 (D-1428): the team prepares the screener, script and consent text and builds on heuristic findings meanwhile. OPEN: the kit is not written yet. The team contacts nobody (S-3)** |
 | 10 | Pricing model: 2–3 price points benchmarked vs Zettle/SumUp/Sitoo; pick one | A2 | team drafts, human decides |
 

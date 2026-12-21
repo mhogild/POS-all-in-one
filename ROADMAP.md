@@ -112,7 +112,7 @@ O-4 units 1–2 merged — Postgres app role refused journal DML by privilege, b
 
 **Item 4's "not done" list, as trackable boxes** (detail and nits: `.planning/checkout/SUMMARY.md` §3/§6, `BACKLOG.md` → *B-4*):
 
-- [ ] **CI-restore:** re-run every item-4 unit on real Postgres 17 once GitHub Actions billing is fixed (the human's, S-3; D-224); `0011` grants and role-separation first.
+- [x] **CI-restore:** re-run every item-4 unit on real Postgres 17 once GitHub Actions billing is fixed (the human's, S-3; D-224); `0011` grants and role-separation first. **DONE 2026-12-20 (N-p8s4i, D-1436):** Actions billing was fixed 2026-12-19 (D-1291) and every push since runs the real Postgres 17 leg — latest green on `main` run 50656402503 (`c73b82d`): steps "Provision roles on Postgres 17", "Migrate on Postgres 17 (as pos_migrator → pos_owner)", "Test on Postgres 17 (as pos_app)" all success; the same green runs cover every item-4/5/6 unit merged since (rows 83–97).
 - [ ] **Item 4 follow-up:** re-run the 5 failing `apps/till/web` e2e cases with the design and a monospace font; explain the double-tap focus case (D-440).
 - [ ] **Item 4 follow-up (human, S-3):** UQ-1/UQ-2 and the KR1.1/KR1.2 round with real baristas on a disposable dataset (`SESSION-KIT.md`, SPEC §2).
 - [x] **Item 5 (staff), done at the 2026-11-01 checkpoint:** operator sign-in and attribution in the till UI (U-A7a/b/c; `TEST-FIXTURE` gone, D-867); the n1-guard / `import-boundary` tests that keep `signIn`/`verifyEmployeePin` out of `apps/` except the reviewed exceptions (D-691 retired, D-796, D-867).
