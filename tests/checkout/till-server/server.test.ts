@@ -243,6 +243,19 @@ describe('the API', () => {
     expect(receipts.length).toBeLessThanOrEqual(Number(listed[0]!.n));
     expect(Number(voids[0]!.n)).toBeGreaterThanOrEqual(0); // scoping asserted by the query in the service; sanity only
     await post(t.port, '/api/order/next');
+
+    // Review finding (nr is TEXT: `ORDER BY nr DESC` sorts 9 > 10): past the 9th sale the list must
+    // still be numerically newest-first — sell ten more and check the order.
+    for (let i = 0; i < 10; i++) {
+      await post(t.port, '/api/order/lines', await simpleLine(t.port));
+      await finalise(t.port, { method: 'card-manual', confirmation: 'approved' });
+      await post(t.port, '/api/order/next');
+    }
+    const after = (await get(t.port, '/api/receipts')).json as { receipts: { nr: string }[] };
+    const nrs = after.receipts.map((r) => Number(r.nr));
+    expect(nrs.length).toBeGreaterThanOrEqual(11);
+    expect(nrs[0]).toBe(Math.max(...nrs));
+    for (let i = 1; i < nrs.length; i++) expect(nrs[i - 1]!).toBeGreaterThan(nrs[i]!);
   });
 });
 

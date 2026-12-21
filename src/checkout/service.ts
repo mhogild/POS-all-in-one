@@ -1021,7 +1021,7 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
       `SELECT t.id::text AS id, t.nr::text AS nr, t.trans_date::text AS d, t.trans_time::text AS t, t.trans_amnt_in_minor::text AS incl
          FROM journal_transaction t
         WHERE t.company_id = $1 AND t.cash_register_id = $2 AND t.amnt_tp = 'C' AND t.void_transaction = false
-        ORDER BY t.nr DESC LIMIT $3`,
+        ORDER BY char_length(t.nr) DESC, t.nr COLLATE "C" DESC LIMIT $3`, // nr is text: length-then-C order, never `nr DESC` (contract §nr rule)
       [ctx.companyId, ctx.cashRegisterId, Math.min(Math.max(1, Math.trunc(limit)), 200)],
     );
     return rows.map((r) => ({
