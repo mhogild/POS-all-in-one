@@ -9353,3 +9353,11 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Alternative not taken:** Sorting the expected literal on both sides (robust but hides the ordering mistakes the pin exists to catch); or re-running CI without the fix.
 **Reversal cost:** Cheap — test-literal-only change, no src/ change, no migration, no contract bump.
 **Confidence:** high.
+
+## D-1440 · Keeper session finishes market-critic P1 item 6's U-T10a: review fixes, integrate the open-orders screen to main
+**Date:** 2026-12-21 · **Phase:** build/review/integrate (market-critic PLAN P1 item 6, roadmap item 6, unit U-T10a) · **Would once have been:** n/a (routine continuation of D-1439)
+**Decided:** Picked U-T10a (the next no-human unit of PLAN item 6 after U-T9, row 98) from the in-flight `lane/item6-ut10a`: the lane had pushed `dbe5e53` (screen + fake + 8 tests) but died before review/verify/integration. Driver ran the R-4 gates itself: root + till-web typecheck green, full till-web vitest suite 96/96 green locally, independent code-reviewer subagent verdict APPROVE-WITH-NITS (2 medium: rules-of-hooks early return in OpenOrders.tsx; parkedByName hardcoded null in fake.ts despite PLAN §287; 1 decorative test assertion). Fixed all three at `89d4834` (gate moved after hooks; fake records `parkedByName` from `opts.operatorName`; test asserts the rendered parker name), re-ran gates green (96/96), pushed. Integrated through `integrate/item6-ut10a-99` (row 99) and fast-forwarded `main` once CI is green on both legs.
+**Because:** The dispatch order says the highest unfinished no-human item first; PLAN P0 is done or human-gated, P1 items 5/7 done, item 6's next unit is U-T10a. The review findings were real (a latent React crash and an unimplemented spec field), cheap to fix.
+**Alternative not taken:** merging `dbe5e53` as-is with nits; or waiting for a lane to resume — no lane session was alive.
+**Reversal cost:** cheap — web-UI-only change on the fake, no migration, no contract bump, no route.
+**Confidence:** high.
