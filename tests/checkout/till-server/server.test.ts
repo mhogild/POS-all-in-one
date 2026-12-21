@@ -24,6 +24,8 @@ const PLAN_ROUTES = [
   'POST /api/order/clear', 'POST /api/order/finalise', 'POST /api/order/next',
   'GET /api/receipts',   // U-T13: the reprint list (this register's own sales)
   'GET /api/receipts/:transactionId',
+  // U-T14 (REVIEW S1 "86-item"): the 86-item toggle — catalogue master data, NOT a post-sale route
+  'POST /api/products/:productId/availability',
   // U-T9 (6-A = A, D-1128; ROUTE-CONFIRMATIONS rows 1–5): open orders and payment legs
   'GET /api/orders', 'POST /api/orders/new', 'POST /api/orders/park', 'POST /api/orders/:orderId/resume', 'POST /api/order/legs',
   // U-T8c (6-A = A, D-1128, D-717): manager-PIN line-change with approval (order.line_void grant)
