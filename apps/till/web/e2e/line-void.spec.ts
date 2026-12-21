@@ -101,13 +101,13 @@ for (const vp of VIEWPORTS) {
       await page.getByTestId('basket-line').first().click();
       await page.getByTestId('sheet-remove').click();
       
-      // Enter wrong PIN
+      // Enter wrong PIN (numeric so it passes client validation and reaches the server)
       await page.getByTestId('manager-approval-select').selectOption({ label: 'Leder D.' });
-      await page.getByTestId('manager-approval-pin').fill('WRONG');
+      await page.getByTestId('manager-approval-pin').fill('9999');
       await page.getByTestId('manager-approval-approve').click();
       
       // Error should be shown
-      await expect(page.getByText(/Forkert PIN|PIN-kode skal være 4-6 cifre/i)).toBeVisible();
+      await expect(page.getByText(/Forkert PIN/i)).toBeVisible();
       
       // Close the dialog
       await page.getByTestId('manager-approval-cancel').click();

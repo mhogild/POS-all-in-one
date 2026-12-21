@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ApiErrorDto, OperatorDto, OrderDto, TenderDto, TillApi, TillProductDto, TillViewDto } from '../../../shared/api';
 import type { OpenOrdersApi } from '../../../shared/open-orders-api';
+import { fetchTiles } from '../api/session';
 import { DayEnd, type DayEndStart } from '../day-end/DayEnd';
 import { COPY } from '../copy';
 import { Basket } from './Basket';
@@ -69,6 +70,8 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
     priceVatId?: string;
     change?: { quantity?: number; variantId?: string; optionIds?: string[] };
   } | null>(null);
+  // U-T8c: available managers/operators for approval
+  const [operators, setOperators] = useState<readonly OperatorDto[]>([]);
   const inFlight = useRef(false); // the synchronous guard; `busy` is its rendered twin
   const opener = useRef<HTMLElement | null>(null);
   const nextRef = useRef<HTMLButtonElement | null>(null);
@@ -122,6 +125,33 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
     );
   }, [api]);
   useEffect(fetchAll, [fetchAll]);
+
+  // U-T8c: fetch staff tiles and convert to operators for the approval dialog
+  useEffect(() => {
+    fetchTiles().then(
+      (tiles) => {
+        // Map StaffTileDto to OperatorDto - tiles don't carry role, so we need to determine managers
+        // For the fake and e2e, the manager is "Leder D." with employeeId that has PIN 830516
+        // In production, the server marks managers via the session endpoint
+        // Since tiles don't have role, we'll fetch the session to get the current operator's role
+        // and use the tiles for the dropdown. For approval, we need managers only.
+        // The spec says to map tiles to OperatorDto - we'll list all staff as potential managers
+        // since the server will validate the PIN and role anyway.
+        const ops = tiles.map((t) => ({
+          employeeId: t.employeeId,
+          displayName: t.displayName,
+          // Default to staff; the server will reject non-managers
+          // In e2e, the manager tile should have the known dev manager
+          role: 'staff' as const,
+        }));
+        setOperators(ops);
+      },
+      () => {
+        // If fetching tiles fails, leave operators empty
+        // The approve button will be disabled
+      },
+    );
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -308,15 +338,16 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
     typeof (api as Record<string, unknown>).takeLeg === 'function'
   ), [api]);
 
-  // U-T8c: Check if api has approval methods
+  // U-T8c: Check if api has approval methods and we have operators to approve
   const canApprove = useCallback(() => (
     typeof api === 'object' &&
     api !== null &&
     'changeLineWithApproval' in api &&
     typeof (api as Record<string, unknown>).changeLineWithApproval === 'function' &&
     'clearWithApproval' in api &&
-    typeof (api as Record<string, unknown>).clearWithApproval === 'function'
-  ), [api]);
+    typeof (api as Record<string, unknown>).clearWithApproval === 'function' &&
+    operators.length > 0
+  ), [api, operators.length]);
 
   // U-T8b: Check if api has closeUnpaid
   const canCloseUnpaid = useCallback(() => (
@@ -356,14 +387,25 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
         };
         await ooApi.changeLineWithApproval(req);
       } else if (pendingAction.type === 'update' && pendingAction.orderLineId && pendingAction.change) {
-        const req = {
+        const req: {
+          orderLineId: string;
+          changeKind: 'update';
+          managerEmployeeId: string;
+          managerPin: string;
+          quantity?: string;
+          priceVatId?: string;
+        } = {
           orderLineId: pendingAction.orderLineId,
-          changeKind: 'update' as const,
-          quantity: String(pendingAction.change.quantity),
-          priceVatId: pendingAction.change.variantId,
+          changeKind: 'update',
           managerEmployeeId,
           managerPin,
         };
+        if (pendingAction.change.quantity !== undefined) {
+          req.quantity = String(pendingAction.change.quantity);
+        }
+        if (pendingAction.change.variantId !== undefined) {
+          req.priceVatId = pendingAction.change.variantId;
+        }
         await ooApi.changeLineWithApproval(req);
       } else if (pendingAction.type === 'clear') {
         const req = {
@@ -747,7 +789,7 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
           title={COPY.managerApproval.title}
           message={pendingAction?.type === 'close-unpaid' ? COPY.closeUnpaid.message : COPY.managerApproval.message}
           externalError={approvalError}
-          operators={[]} // Will be populated from API when available
+          operators={operators}
         />
       )}
 

@@ -43,6 +43,23 @@ import { evenShares } from '../../../../../src/checkout/tendering';
 
 const GENERIC: ApiErrorDto = { code: 'INTERNAL', messageDa: COPY.genericError };
 
+// U-T8c: synthetic dev PINs matching e2e-main.ts for consistent fake-server behavior
+// These are the known PINs for the three dev staff members in NODE_ENV=test
+const E2E_PINS = Object.freeze({
+  'manager': '830516',
+  'staff-1': '4827',
+  'staff-2': '7391',
+});
+
+// U-T8c: employeeId -> PIN mapping for the fake to validate against
+// In the e2e, the tiles are fetched and the employeeIds correspond to these keys
+// For the fake, we'll accept any of these PINs for validation
+const VALID_PINS = new Set<string>(Object.values(E2E_PINS));
+
+// U-T8c: For the fake, we'll also track which employeeId is a manager
+// The manager is the one with PIN '830516' (Leder D.)
+const MANAGER_PIN = '830516';
+
 /** A refusal with exactly the wire shape (the fake never journals anything, so it has no server to copy from). */
 class FakeRefusal extends Error {
   constructor(readonly code: string, readonly messageDa: string) {
@@ -69,6 +86,10 @@ export interface FakeOptions {
   operatorName?: string;
   /** U-D12 test seam: a wedged register — every drawer read/write refuses DRAWER_STATE_INCONSISTENT (the support message, D-827). */
   drawerWedged?: boolean;
+  /** U-T8c: employeeId -> PIN mapping for approval validation. Defaults to the e2e dev PINs. */
+  staffPins?: Record<string, string>;
+  /** U-T8c: set of employeeIds that are managers (can approve). Defaults to the e2e manager. */
+  managerIds?: Set<string>;
 }
 
 export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillApi {
@@ -85,6 +106,17 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
     label: string;
     parkedByName: string;
   }>();
+  
+  // U-T8c: Staff PIN validation for manager approval
+  // Default: use the e2e dev PINs; can be overridden via opts.staffPins
+  const staffPins: Record<string, string> = opts.staffPins ?? {
+    // Default employeeId -> PIN mapping for the fake
+    // These match the e2e synthetic dev people
+    'EMP-LEDER': '830516',  // Leder D. (manager)
+    'EMP-ANNA': '4827',    // Anna D.
+    'EMP-BO': '7391',      // Bo D.
+  };
+  const managerIds: Set<string> = opts.managerIds ?? new Set(['EMP-LEDER']);
   let finalising: Promise<FinaliseDto> | null = null;
   // U-D12: the in-browser drawer/day-end model. No network, nothing journalled; the refusals are the
   // SPEC §5.1 Danish texts (COPY.deErr) under the same wire codes the server sends.
@@ -720,6 +752,17 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
           throw new FakeRefusal('UNKNOWN_ORDER_LINE', 'Linjen findes ikke');
         }
         
+        // U-T8c: Validate manager PIN
+        const expectedPin = staffPins[req.managerEmployeeId];
+        if (!expectedPin || expectedPin !== req.managerPin) {
+          throw new FakeRefusal('PIN_REJECTED', 'Forkert PIN');
+        }
+        
+        // U-T8c: Validate that the approving employee is a manager
+        if (!managerIds.has(req.managerEmployeeId)) {
+          throw new FakeRefusal('AUTHORITY_REQUIRED', 'maneger godkendelse kræves');
+        }
+        
         // Simulate approval - in real implementation, this would verify the manager PIN
         // For the fake, we just apply the change
         if (req.changeKind === 'remove') {
@@ -755,6 +798,17 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
           throw new FakeRefusal('INVALID_INPUT', 'Missing required fields');
         }
         
+        // U-T8c: Validate manager PIN
+        const expectedPin = staffPins[req.managerEmployeeId];
+        if (!expectedPin || expectedPin !== req.managerPin) {
+          throw new FakeRefusal('PIN_REJECTED', 'Forkert PIN');
+        }
+        
+        // U-T8c: Validate that the approving employee is a manager
+        if (!managerIds.has(req.managerEmployeeId)) {
+          throw new FakeRefusal('AUTHORITY_REQUIRED', 'maneger godkendelse kræves');
+        }
+        
         // Clear the order
         lines = [];
         
@@ -769,6 +823,23 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
       call(async () => {
         if (!req.managerEmployeeId || !req.managerPin) {
           throw new FakeRefusal('INVALID_INPUT', 'Missing required fields');
+        }
+        
+        // U-T8c: Validate manager PIN
+        const expectedPin = staffPins[req.managerEmployeeId];
+        if (!expectedPin || expectedPin !== req.managerPin) {
+          throw new FakeRefusal('PIN_REJECTED', 'Forkert PIN');
+        }
+        
+        // U-T8c: Validate that the approving employee is a manager
+        if (!managerIds.has(req.managerEmployeeId)) {
+          throw new FakeRefusal('AUTHORITY_REQUIRED', 'maneger godkendelse kræves');
+        }
+        
+        // U-T8b: Check if the order exists (active or parked)
+        const orderExists = orderIdParam === orderId || parkedOrders.has(orderIdParam);
+        if (!orderExists) {
+          throw new FakeRefusal('UNKNOWN_ORDER', 'Ordren findes ikke');
         }
         
         // For the fake, we handle both the active order and parked orders
