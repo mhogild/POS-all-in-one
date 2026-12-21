@@ -9361,3 +9361,13 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Alternative not taken:** merging `dbe5e53` as-is with nits; or waiting for a lane to resume — no lane session was alive.
 **Reversal cost:** cheap — web-UI-only change on the fake, no migration, no contract bump, no route.
 **Confidence:** high.
+
+## D-1441 · Keeper session 2026-12-21: land U-T10a on main, then build U-T10b; N-pfm5i planned into ROADMAP
+**Date:** 2026-12-21 · **Phase:** build/integrate (market-critic PLAN P1 item 6, roadmap item 6) · **Would once have been:** n/a (routine continuation of D-1440)
+**Decided:** (1) Finish the U-T10a merge gate: once CI run 50732004004 on `integrate/item6-ut10a-99` (head df6fe57) is green on both legs, fast-forward `main` to it and push. (2) Pick **U-T10b** (till web "Del regning" split UI on the fake) as the next no-human unit — its DoR is fully met (U-T10a + U-T4a's `evenShares` on main; U-T8c/U-T8b need the security-architect written confirmations of D-743/D-745 first and U-T8b is not yet sized, so U-T10b goes first) — and spawn a frontend-engineer on `lane/item6-ut10b` in a dedicated worktree. (3) Owner note **N-pfm5i** planned, not built this session: added as a tracked box in ROADMAP.md for the next docs/scribe lane (Archify pages for system architecture + agent-team workflow, Mermaid sources alongside).
+**Because:** The dispatch order says highest unfinished no-human item first: PLAN P0 done or human-gated (item 1 = S-1/S-2), P1 items 5/7 done, item 6 in progress with U-T10b's DoR met. N-p8s4i and N-3d2ho were already logged (D-1436/D-1437); N-pfm5i is a docs deliverable that does not block any build unit, so planning it into ROADMAP satisfies the owner note without stalling the item-6 critical path.
+**Alternative not taken:** Building the Archify pages inline this session (would starve the U-T10b critical path); starting U-T8c before its security-architect written confirmation exists (D-743/D-745 make that a gate, and it is not the human's).
+**Reversal cost:** Cheap — planning edits and a web-fake-only unit; no migration, no contract bump, no route.
+**Confidence:** high.
+
+*N-pfm5i planned: Archify pages (system architecture + agent-team workflow, docs/diagrams/ with Mermaid sources) queued as a ROADMAP.md box for the next docs/scribe lane; D-1441.*
