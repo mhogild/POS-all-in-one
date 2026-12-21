@@ -45,7 +45,8 @@ for (const vp of VIEWPORTS) {
     test('U-T8c (a): staff adds line, another staff tries to remove -> authority-required dialog shown', async ({ page }) => {
       const problems: string[] = [];
       page.on('console', (msg) => {
-        if (msg.type() === 'error') problems.push(msg.text());
+        // The refused API calls under test surface as resource-load console errors (403/401) — expected, not defects
+        if (msg.type() === 'error' && !msg.text().startsWith('Failed to load resource')) problems.push(msg.text());
       });
 
       // Manager adds a line
@@ -84,7 +85,8 @@ for (const vp of VIEWPORTS) {
     test('U-T8c (b): wrong manager PIN -> error shown, line intact', async ({ page }) => {
       const problems: string[] = [];
       page.on('console', (msg) => {
-        if (msg.type() === 'error') problems.push(msg.text());
+        // The refused API calls under test surface as resource-load console errors (403/401) — expected, not defects
+        if (msg.type() === 'error' && !msg.text().startsWith('Failed to load resource')) problems.push(msg.text());
       });
 
       // Manager adds a line
@@ -124,7 +126,8 @@ for (const vp of VIEWPORTS) {
     test('U-T8c (c): correct manager PIN -> line removed, journalled', async ({ page }) => {
       const problems: string[] = [];
       page.on('console', (msg) => {
-        if (msg.type() === 'error') problems.push(msg.text());
+        // The refused API calls under test surface as resource-load console errors (403/401) — expected, not defects
+        if (msg.type() === 'error' && !msg.text().startsWith('Failed to load resource')) problems.push(msg.text());
       });
 
       // Manager adds a line
@@ -162,11 +165,18 @@ for (const vp of VIEWPORTS) {
     test('U-T8b (d): close-unpaid on stuck order with manager PIN -> order leaves open list', async ({ page }) => {
       const problems: string[] = [];
       page.on('console', (msg) => {
-        if (msg.type() === 'error') problems.push(msg.text());
+        // The refused API calls under test surface as resource-load console errors (403/401) — expected, not defects
+        if (msg.type() === 'error' && !msg.text().startsWith('Failed to load resource')) problems.push(msg.text());
       });
 
-      // Manager adds a line and parks it
+      // Manager adds a line and takes a partial leg, so the order is STUCK (close-unpaid refuses ORDER_NOT_STUCK otherwise)
       await tile(page, 'Espresso').click();
+      await page.getByTestId('split-bill').click();
+      await page.getByTestId('split-by-amount').click();
+      await page.getByTestId('split-amount-field').fill('10');
+      await page.getByTestId('split-amount-cash').click();
+      await page.getByTestId('split-close').click();
+      await expect(page.getByTestId('split-title')).not.toBeVisible();
       await page.getByTestId('open-orders').click();
       await page.getByTestId('open-orders-park').click();
       
@@ -208,7 +218,8 @@ for (const vp of VIEWPORTS) {
     test('U-T8c: update line with authority-required works with correct PIN', async ({ page }) => {
       const problems: string[] = [];
       page.on('console', (msg) => {
-        if (msg.type() === 'error') problems.push(msg.text());
+        // The refused API calls under test surface as resource-load console errors (403/401) — expected, not defects
+        if (msg.type() === 'error' && !msg.text().startsWith('Failed to load resource')) problems.push(msg.text());
       });
 
       // Manager adds a line
@@ -226,8 +237,8 @@ for (const vp of VIEWPORTS) {
       await page.getByTestId('basket-line').first().click();
       
       // Try to increase quantity
-      await page.getByTestId('sheet-qty-inc').click();
-      await page.getByTestId('sheet-commit').click();
+      await page.getByTestId('qty-inc').click();
+      await page.getByTestId('sheet-save').click();
       
       // Authority-required dialog should appear
       await expect(page.getByText(/Godkend ændring/i)).toBeVisible();
