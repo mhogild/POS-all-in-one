@@ -170,9 +170,11 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
       return await fn();
     } catch (e) {
       const apiErr = isApiError(e) ? e : null;
-      // U-T8c: if authority is required and we have approval capability, show the dialog
+      // U-T8c: if authority is required and we have approval capability, rethrow so the caller's
+      // catch opens the approval dialog (only the line-change/clear/close-unpaid routes can
+      // return this code, and all their call sites catch it; no toast here).
       if (apiErr?.code === 'authority-required' && canApprove()) {
-        return null; // Don't show toast, we'll handle it via the dialog
+        throw e;
       }
       const text = apiErr ? refusal(apiErr) : COPY.genericError;
       if (text !== null) say(text);
@@ -183,11 +185,7 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
     }
   };
   const run = async (fn: () => Promise<OrderDto>): Promise<boolean> => {
-    const o = await call(fn, (e) => {
-      // U-T8c: Don't show toast for authority-required if we can show the dialog
-      if (e.code === 'authority-required' && canApprove()) return null;
-      return e.messageDa;
-    });
+    const o = await call(fn);
     if (o) setOrder(o);
     return o !== null;
   };
