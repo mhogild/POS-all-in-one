@@ -243,9 +243,9 @@ describe('U-T3a (D-647/D-742) · no grant path at the till yet: src/checkout nev
   });
 });
 
-describe('SECURITY-REVIEW-U-T8A · no till route hands the checkout service a manager approval before U-T8c', () => {
+describe('SECURITY-REVIEW-U-T8A · no till route hands the checkout service a manager approval (D-745: except the three approved U-T8c/U-T8b routes)', () => {
   /** The argument that is the `approval`, by method (`CheckoutService`). */
-  const APPROVAL_AT: Readonly<Record<string, number>> = { updateLine: 3, removeLine: 2, clear: 1 };
+  const APPROVAL_AT: Readonly<Record<string, number>> = { updateLine: 3, removeLine: 2, clear: 1, closeUnpaid: 2 };
   const approvals = (file: string, source: string): string[] => {
     const found: string[] = [];
     const visit = (node: ts.Node): void => {
@@ -261,10 +261,17 @@ describe('SECURITY-REVIEW-U-T8A · no till route hands the checkout service a ma
     return found;
   };
 
-  it('the real till server passes none, and the scan sees its calls', () => {
+  it('the real till server passes none beyond the three approved routes, and the scan sees its calls', () => {
     const files = realEntries().map(posix).filter((f) => f.startsWith('apps/till/server/'));
     expect(files).toContain('apps/till/server/routes.ts');
-    expect(files.flatMap((f) => approvals(f, disk(join(ROOT, f))))).toEqual([]);
+    const found = files.flatMap((f) => approvals(f, disk(join(ROOT, f))));
+    // D-745 (6-A/6-B = A, D-1128): exactly the three approved routes pass the manager's tile + PIN inline
+    // (combined-request shape 1) — change-with-approval (remove and update arms), clear-with-approval, close-unpaid.
+    // Anything else — an approval token, a spread, any other route — stays RED.
+    const APPROVED_SHAPE = 'approver: { employeeId: managerEmployeeId, pin: managerPin }';
+    expect(found.length).toBe(4);   // removeLine + updateLine arms of change-with-approval, clear-with-approval, close-unpaid
+    for (const call of found) expect(call).toContain(APPROVED_SHAPE);
+    expect(found.filter((c) => c.startsWith('checkout.closeUnpaid(')).length).toBe(1);
     expect(disk(join(ROOT, 'apps/till/server/routes.ts'))).toContain('checkout.clear(operator, undefined, ');
   });
 
