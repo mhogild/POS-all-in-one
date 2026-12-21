@@ -9394,3 +9394,11 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Alternative not taken:** Reverting the in-flight work and re-specing U-T8b from scratch — the design (reuse of `writeWithApproval`) was sound and already security-reviewed (D-743/D-745); only the wiring was broken.
 **Reversal cost:** cheap — no schema, no contract bump; the new route is inside 6-A/6-B's approval and the D-107 route-table pins still hold (only the three named routes added).
 **Confidence:** high.
+
+## D-1445 · U-T8c/U-T8b integration: CI caught the SECURITY-REVIEW-U-T8A boundary scan; amended per D-745, green on both legs, main fast-forwarded to e0eef22
+**Date:** 2026-12-21 · **Phase:** integrate (PLAN P1 item 6, row 101) · **Would once have been:** n/a
+**Decided:** The first integrate push (run 50805609137) failed only on `tests/checkout/boundary.test.ts` — its "no till route hands the checkout service a manager approval" scan still predated U-T8c. Amended the scan per D-745: exactly the three approved routes (`change-with-approval` remove+update arms, `clear-with-approval`, `close-unpaid`) may pass the manager's tile + PIN inline (combined-request shape 1); anything else stays RED, and `closeUnpaid` was added to the scanned methods. Fix commit `e0eef22`; CI run 50815210903 **success on both legs** (PGlite + Postgres 17); DECISIONS union clean (0 removed lines); fast-forwarded `main` 3b0f58a → e0eef22 and pushed. PLAN P1 item 6 row 101 marked DONE @ b2fdc58 (commit 6327470).
+**Because:** The scan's purpose is "no approval token flows from a route"; 6-A/6-B = A (D-1128) approved exactly these three routes with raw credentials in the body, so the pin had to name them — same amendment pattern as the D-107 route-table pins.
+**Alternative not taken:** Weakening the scan to allow any object literal; keeping it strict except the named shape keeps the tripwire real.
+**Reversal cost:** cheap — test-only change.
+**Confidence:** high.
