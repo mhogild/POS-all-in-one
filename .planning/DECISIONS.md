@@ -9371,3 +9371,10 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Confidence:** high.
 
 *N-pfm5i planned: Archify pages (system architecture + agent-team workflow, docs/diagrams/ with Mermaid sources) queued as a ROADMAP.md box for the next docs/scribe lane; D-1441.*
+## D-1442 · Keeper session finishes market-critic P1 item 6's U-T10b: review fixes, integrate the Del regning screen to main
+**Date:** 2026-12-21 · **Phase:** build/review/integrate (market-critic PLAN P1 item 6, roadmap item 6, unit U-T10b) · **Would once have been:** n/a (routine continuation of D-1441)
+**Decided:** Picked U-T10b (till web "Del regning" split-billing screen on the fake) from the in-flight `lane/item6-ut10b` @ `8d1ce5f` (lane session dead, no READY line; CI run 50737044020 green on both legs). Driver ran the R-4 gates: root + till-web typecheck green, lint:append-only green, till-web vitest 107/107 green. Independent code-reviewer verdict CHANGES-REQUESTED (2 high: rules-of-hooks early return in Split.tsx:178; fake never produces `approved-not-recorded` and the e2e case was decorative; 2 medium: part legs never recorded in orderParts/orderPaidParts, shown()/unlocked() guards not called in takeLeg; 3 nits). Coder child fixed all 7 at `ff7432e`, pushed; re-review APPROVE-WITH-NITS (all 7 verified fixed; remaining: part-closing leg never finalised, typo `størr`, fake-seam comment). Driver fixed those three itself at `ff3784a`, re-ran all gates green (107/107), pushed. Integrated through `integrate/item6-ut10b-100` (row 100) and fast-forwarded `main` once CI is green on both legs on the exact head.
+**Because:** Dispatch order: highest unfinished no-human item — PLAN P0 done or human-gated, P1 items 5/7 done, item 6's next unit is U-T10b with DoR met (U-T10a row 99 + U-T4a evenShares on main). The review findings were real (latent React crash; unimplemented D-744/AC-11 fake coverage).
+**Alternative not taken:** Merging `8d1ce5f` as-is with findings open; waiting for a lane to resume — none alive.
+**Reversal cost:** cheap — web-UI-on-fake only, no migration, no contract bump (stays 1.35.0), no route.
+**Confidence:** high.
