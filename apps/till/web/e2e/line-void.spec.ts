@@ -37,6 +37,7 @@ for (const vp of VIEWPORTS) {
     test.beforeEach(async ({ page }) => {
       await page.setViewportSize(vp);
       await page.goto('/');
+      trackBearer(page); // record the page's own Authorization header so apiGet/apiPost can replay it
       // Reset as the manager so every line left behind is the manager's own
       await resetRegister(page, 'manager', { sellForeignOrder: true });
     });
