@@ -2,6 +2,9 @@
 // is chosen and complete. Cash: "Præcist" or a "Modtaget" amount; payable and rounding come from
 // U-K2's real roundCashDueDown (D-402). Card: one in-panel confirmation checkbox, no modal (D-a10), and
 // NOTHING a card number could be typed into (F4).
+//
+// U-T10b: Added leg mode support for split billing. In leg mode, no tender is preselected on any leg (D-a11),
+// and the panel shows the remaining amount for the current order/part.
 import { roundCashDueDown } from '../../../../../src/checkout/payment';
 import type { Ore, TenderDto } from '../../../shared/api';
 import { COPY } from '../copy';
@@ -31,30 +34,65 @@ export function tenderOf(t: TenderState): TenderDto | null {
   return given === null ? null : { method: 'cash', given };
 }
 
-export function TenderPanel({ total, empty, blocked, busy, state: t, onChange, onBlocked, onFinalise, onDeclined }: {
+export function TenderPanel({ 
+  total, 
+  empty, 
+  blocked, 
+  busy, 
+  state: t, 
+  remaining, 
+  onChange, 
+  onBlocked, 
+  onFinalise, 
+  onDeclined 
+}: {
   total: Ore;
   empty: boolean;
   blocked: boolean; // the sheet is open
   busy: boolean;
   state: TenderState;
+  remaining?: Ore; // for leg mode: the remaining amount to pay
   onChange(t: TenderState): void;
   onBlocked(): void;
   onFinalise(tender: TenderDto): void;
   onDeclined(): void;
 }) {
   const ready = tenderOf(t);
+  
+  // Use remaining if provided (leg mode), otherwise total
+  const effectiveTotal = remaining !== undefined ? remaining : total;
   const disabled = empty || ready === null || blocked || busy;
-  const { payableMinor, roundingMinor } = roundCashDueDown(BigInt(total));
+  const { payableMinor, roundingMinor } = roundCashDueDown(BigInt(effectiveTotal));
   // Cash collects the rounded-down amount (D-402), so that is what the button names; card takes the total.
-  const amount = t.method === 'cash' ? formatKr(payableMinor) : formatKr(total);
+  const amount = t.method === 'cash' ? formatKr(payableMinor) : formatKr(effectiveTotal);
+  
+  // In leg mode, show remaining amount prominently
+  const isLegWithRemaining = remaining !== undefined && BigInt(remaining) > 0n;
+  
   const label = empty ? COPY.commitEmpty : t.method === null ? COPY.commitNoTender : COPY.commitReady(amount);
   const pick = (method: 'cash' | 'card') => (blocked ? onBlocked() : onChange({ ...t, method }));
 
   return (
     <div className="commit-block" data-testid="tender-panel">
+      {/* Leg mode: show remaining amount at the top */}
+      {isLegWithRemaining && (
+        <div className="tender-remaining" data-testid="tender-remaining">
+          <span>{COPY.split.remaining}</span>
+          <span className="num">{formatKr(BigInt(remaining))}</span>
+        </div>
+      )}
+
       <div className="tenders two" role="group" aria-label={COPY.paymentLabel}>
         {(['cash', 'card'] as const).map((m) => (
-          <button key={m} type="button" className={`tender${t.method === m ? ' on' : ''}`} aria-pressed={t.method === m} aria-disabled={blocked} data-testid={`tender-${m}`} onClick={() => pick(m)}>
+          <button 
+            key={m} 
+            type="button" 
+            className={`tender${t.method === m ? ' on' : ''}`} 
+            aria-pressed={t.method === m} 
+            aria-disabled={blocked} 
+            data-testid={`tender-${m}`}
+            onClick={() => pick(m)}
+          >
             {t.method === m ? <span className="check" aria-hidden="true">✓</span> : null}
             {m === 'cash' ? COPY.cash : COPY.card}
           </button>

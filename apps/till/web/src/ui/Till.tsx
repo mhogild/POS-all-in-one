@@ -9,6 +9,7 @@ import { COPY } from '../copy';
 import { Basket } from './Basket';
 import { FinalBlock, FinalHead, Receipt, RecordedBlock } from './Final';
 import { OpenOrders } from './OpenOrders';
+import { Split } from './Split';
 import { breakable, categoryStyle, formatKr } from './parts';
 import { Sheet } from './Sheet';
 import * as S from './sheet-model';
@@ -54,6 +55,8 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
   // U-T10a: open orders screen state
   const [showOpenOrders, setShowOpenOrders] = useState(false);
   const [orderLabel, setOrderLabel] = useState<string | null>(null);
+  // U-T10b: split screen state
+  const [showSplit, setShowSplit] = useState(false);
   const inFlight = useRef(false); // the synchronous guard; `busy` is its rendered twin
   const opener = useRef<HTMLElement | null>(null);
   const nextRef = useRef<HTMLButtonElement | null>(null);
@@ -274,6 +277,27 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
     setShowOpenOrders(false);
   }, [handleNew, handleResume]);
 
+  // U-T10b: Split handlers
+  const canSplit = useCallback(() => (
+    typeof api === 'object' &&
+    api !== null &&
+    'openOrders' in api &&
+    typeof (api as Record<string, unknown>).openOrders === 'function' &&
+    'takeLeg' in api &&
+    typeof (api as Record<string, unknown>).takeLeg === 'function'
+  ), [api]);
+
+  const handleOpenSplit = useCallback(() => {
+    if (canSplit()) setShowSplit(true);
+  }, [canSplit]);
+  
+  const handleCloseSplit = useCallback(() => setShowSplit(false), []);
+  const handleSplitDone = useCallback(() => {
+    setShowSplit(false);
+    // Refresh the order state
+    void api.order().then(setOrder, () => undefined);
+  }, [api]);
+
   if (load.kind !== 'ready' || !order) {
     return (
       <main className="till-status">
@@ -360,6 +384,17 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
                 {COPY.openOrders.title}
               </button>
             )}
+            {canSplit() && operator && order?.lines.length && order?.lines.length > 0 && (
+              <button
+                type="button"
+                className="btn secondary"
+                data-testid="split-bill"
+                onClick={handleOpenSplit}
+                style={{ minHeight: '44px' }}
+              >
+                {COPY.split?.title ?? 'Del regning'}
+              </button>
+            )}
           </div>
         ) : null}
       </header>
@@ -372,6 +407,15 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
           onPark={handlePark}
           onSwitch={handleSwitch}
           onClose={handleCloseOO}
+        />
+      )}
+      {showSplit && canSplit() && (
+        <Split
+          api={api}
+          operator={operator}
+          order={order}
+          onClose={handleCloseSplit}
+          onSplitDone={handleSplitDone}
         />
       )}
       {dayEnd !== null ? (

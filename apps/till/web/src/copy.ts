@@ -147,4 +147,23 @@ export const COPY = {
     resume: 'Genoptag',
     empty: 'Ingen parkere ordrer.',
   } as const,
+  // U-T10b split screen strings (SPEC §4.6)
+  split: {
+    title: 'Del regning',
+    byItem: 'Del pr. vare',
+    evenly: 'Del ligeligt',
+    byAmount: 'Del beløb',
+    evenSplit: (n: number) => `Del ligeligt (${n})`,
+    partOf: (n: number, ways: number) => `Del i ${ways} veje`,
+    partiallyPaid: 'Betalt delvist',
+    remaining: 'Tilbage at betale',
+    paidLabel: 'Betalt',
+    paidWithNr: (nr: string) => `Betalt · nr ${nr}`,
+    partLocked: 'Denne del er betalt og kan ikke ændres',
+    orderTendering: 'Der er taget betaling, varerne kan ikke ændres',
+    takeRemaining: (amount: string) => `Rest ${amount}`,
+    legExceedsDue: 'Beløbet er større end det, der mangler at blive betalt.',
+    cashLegNot50: 'Et kontant delbeløb skal gå op i 50 øre.',
+    moneyNoticeDone: 'Forstået',
+  } as const,
 } as const;
