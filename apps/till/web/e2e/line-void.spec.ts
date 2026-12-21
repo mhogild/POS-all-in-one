@@ -175,6 +175,8 @@ for (const vp of VIEWPORTS) {
       await page.getByTestId('split-by-amount').click();
       await page.getByTestId('split-amount-field').fill('10');
       await page.getByTestId('split-amount-cash').click();
+      // A taken leg can raise the D-744 money notice; dismiss it before closing the split screen
+      await page.getByTestId('money-notice-understood').click({ timeout: 5000 }).catch(() => {});
       await page.getByTestId('split-close').click();
       await expect(page.getByTestId('split-title')).not.toBeVisible();
       await page.getByTestId('open-orders').click();
@@ -222,22 +224,23 @@ for (const vp of VIEWPORTS) {
         if (msg.type() === 'error' && !msg.text().startsWith('Failed to load resource')) problems.push(msg.text());
       });
 
-      // Manager adds a line
+      // Manager adds a line with quantity 2 (raising a foreign line is allowed; lowering needs approval)
+      await tile(page, 'Espresso').click();
       await tile(page, 'Espresso').click();
       let order = await apiGet<OrderDto>(page, '/api/order');
       expect(order.lines.length).toBeGreaterThan(0);
       const lineId = order.lines[0]!.orderLineId;
+      expect(order.lines[0]!.quantity).toBe(2);
 
       // Switch to another staff member
       await page.getByTestId('switch').click();
       await signInAs(page, 'bo');
       await expect(page.getByTestId('operator')).toHaveText('Bo D.');
 
-      // Bo tries to update the line
+      // Bo tries to LOWER the foreign line's quantity
       await page.getByTestId('basket-line').first().click();
       
-      // Try to increase quantity
-      await page.getByTestId('qty-inc').click();
+      await page.getByTestId('qty-dec').click();
       await page.getByTestId('sheet-save').click();
       
       // Authority-required dialog should appear
@@ -248,11 +251,11 @@ for (const vp of VIEWPORTS) {
       await page.getByTestId('manager-approval-pin').fill(STAFF.manager.pin);
       await page.getByTestId('manager-approval-approve').click();
       
-      // Verify the line was updated
+      // Verify the line was lowered with the manager's approval
       order = await apiGet<OrderDto>(page, '/api/order');
       const line = order.lines.find(l => l.orderLineId === lineId);
       expect(line).toBeDefined();
-      // The quantity should have changed (assuming it was increased)
+      expect(line!.quantity).toBe(1);
       
       expect(problems).toEqual([]);
     });
