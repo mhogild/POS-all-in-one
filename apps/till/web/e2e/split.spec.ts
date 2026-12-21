@@ -278,6 +278,8 @@ test.describe('Split billing API - AC-33 S2 and AC-32 [C] S1', () => {
       legId: uuidv7(),
       target: { kind: 'order' } as const,
       amount: { kind: 'remaining' } as const,
+      // Fake-only test seam: 'approved-but-not-recorded' is not in the wire union
+      // ('approved' | 'declined') — the real server route would 400 on it.
       tender: { method: 'card-manual', confirmation: 'approved-but-not-recorded' } as const,
     });
     // Assert that the response UNCONDITIONALLY has approved-not-recorded status

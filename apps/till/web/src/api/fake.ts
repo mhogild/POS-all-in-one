@@ -545,7 +545,7 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
         const remaining = orderTotal - takenTotal;
         
         if (amountMinor > remaining) {
-          throw new FakeRefusal('LEG_EXCEEDS_DUE', 'Beløbet er størr end det, der mangler at blive betalt.');
+          throw new FakeRefusal('LEG_EXCEEDS_DUE', 'Beløbet er større end det, der mangler at blive betalt.');
         }
         
         // Check if cash leg is a multiple of 50 øre (AC-16)
@@ -643,13 +643,8 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
         
         // If this is the closing leg (remaining = 0), finalise the order
         if (newRemaining === 0n) {
-          // Part payments are handled above, don't finalise whole order for parts
-          if (req.target.kind === 'part') {
-            return {
-              status: 'taken',
-              order: getFullOrderDto(req.orderId),
-            } as LegOutcomeDto;
-          }
+          // A closing leg finalises the order also when it was a part leg:
+          // an order paid entirely by item parts must reach 'finalised' (PLAN U-T10b S1)
           
           // For the fake, simulate a finalised state
           const nr = String(++lastNr);
