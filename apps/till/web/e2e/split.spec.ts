@@ -72,12 +72,22 @@ interface LegOutcome {
   reason?: string;
 }
 
+/** Sell any open leftover by manual card so the next spec file starts from a clean register. */
+async function sellLeftover(page: Page): Promise<void> {
+  const order = await apiGet<OpenOrderDto>(page, '/api/order');
+  if (order.lines.length > 0) {
+    await apiPost(page, '/api/order/finalise', { orderId: order.orderId, tender: { method: 'card-manual', confirmation: 'approved' } });
+    await apiPost(page, '/api/order/next');
+  }
+}
+
 test.describe('Split screen (Del regning) - U-T10b', () => {
   test.beforeEach(async ({ page }) => {
     trackBearer(page);
     await page.goto('/');
     await resetRegister(page, 'manager', { sellForeignOrder: true });
   });
+  test.afterEach(({ page }) => sellLeftover(page));
 
   test('split button visible when order has lines', async ({ page }) => {
     await signInAs(page, 'anna');
@@ -126,6 +136,7 @@ test.describe('Split billing API - AC-33 S2 and AC-32 [C] S1', () => {
     await page.goto('/');
     await resetRegister(page, 'manager', { sellForeignOrder: true });
   });
+  test.afterEach(({ page }) => sellLeftover(page));
 
   test('AC-33 S2: even split, card then cash, ONE receipt with two payments + rounding', async ({ page }) => {
     await signInAs(page, 'anna');
