@@ -374,6 +374,7 @@ describe('AC 10, 13 · the route table, and what GET /api/staff/tiles shows and 
       'POST /api/order/lines', 'POST /api/order/lines/:id/change-with-approval', 'POST /api/order/lines/:id/remove', 'POST /api/order/lines/:id/update',
       'POST /api/order/next',
       'POST /api/orders/:orderId/close-unpaid', 'POST /api/orders/:orderId/resume', 'POST /api/orders/new', 'POST /api/orders/park',   // U-T9 + U-T8b
+      'POST /api/products/:productId/availability',   // U-T14 (REVIEW S1 "86-item"): catalogue master data, NOT a post-sale route
       'POST /api/reports/x', 'POST /api/reports/z', 'POST /api/session/sign-in', 'POST /api/session/sign-out',
     ]);
     // D-107 as narrowed: exactly this one entry is exempt; every other entry still matches nothing.

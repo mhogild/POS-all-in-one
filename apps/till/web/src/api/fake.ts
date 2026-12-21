@@ -16,8 +16,8 @@ import type { EventId } from '../../../../../src/contract/types';
 import type { OrderLine } from '../../../../../src/checkout/types';
 import type {
   ApiErrorDto, DrawerCloseRequestDto, DrawerCloseResponseDto, DrawerCountRequestDto, DrawerCountResponseDto,
-  DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto, FinaliseDto, OrderDto, ReceiptDto, ReceiptsDto,
-  ReportGeneratedResponseDto, SaleDto, StoredReportDto, TenderDto, TillApi,
+  DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto, FinaliseDto, OrderDto, ProductAvailabilityDto,
+  ReceiptDto, ReceiptsDto, ReportGeneratedResponseDto, SaleDto, StoredReportDto, TenderDto, TillApi,
 } from '../../../shared/api';
 import type { 
   OpenOrdersApi, 
@@ -93,6 +93,10 @@ export interface FakeOptions {
 }
 
 export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillApi {
+  // U-T14: the fake's own availability state — `viewState` starts as the given view and is replaced
+  // (immutably) by setProductAvailable, so view() reflects the toggle and snapshotLine refuses a
+  // sold-out product exactly like the real pricing does (PRODUCT_UNAVAILABLE).
+  let viewState: TillView = view;
   let orderId = uuidv7(); // clear() keeps the order; the service decides its own clear semantics (U-K3a)
   let lines: OrderLine[] = [];
   let sale: SaleDto | null = null; // set = finalised = locked (D-a12)
@@ -307,12 +311,12 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
   };
 
   return {
-    view: () => call(() => toViewDto(view)),
+    view: () => call(() => toViewDto(viewState)),
     order: () => call(orderDto),
-    addLine: (req) => call(() => commit([...lines, snapshotLine(view, req, uuidv7())])),
+    addLine: (req) => call(() => commit([...lines, snapshotLine(viewState, req, uuidv7())])),
     updateLine: (id, change) =>
       call(() => {
-        const updated = applyChange(view, find(id), change);
+        const updated = applyChange(viewState, find(id), change);
         return commit(lines.map((l) => (l.orderLineId === id ? updated : l)));
       }),
     removeLine: (id) =>
@@ -440,6 +444,25 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
         const s = salesHistory.find((x) => x.transactionId === transactionId.toLowerCase());
         if (s === undefined) throw new FakeRefusal('NOT_FOUND', 'Kvitteringen blev ikke fundet.'); // (till) fake-only text
         return { transactionId: s.transactionId, receiptText: s.receiptText };
+      }),
+    // U-T14: the 86-item toggle on the fake's own view state (see viewState above).
+    setProductAvailable: (productId: string, available: boolean) =>
+      call((): ProductAvailabilityDto => {
+        const id = productId.toLowerCase();
+        let found = false;
+        viewState = {
+          ...viewState,
+          categories: viewState.categories.map((c) => ({
+            ...c,
+            products: c.products.map((p) => {
+              if (p.productId !== id) return p;
+              found = true;
+              return { ...p, available };
+            }),
+          })),
+        };
+        if (!found) throw new FakeRefusal('NOT_FOUND', 'Varen blev ikke fundet.'); // (till) fake-only text
+        return { productId: id, available };
       }),
     // U-T10a: OpenOrdersApi implementation
     openOrders: (): Promise<{ count: number; openTotalIncl: string; takenIncl: string; latestStartedOrderId: string | null; orders: OpenOrderSummaryDto[] }> =>

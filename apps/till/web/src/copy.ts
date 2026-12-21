@@ -155,6 +155,16 @@ export const COPY = {
     print: 'Udskriv',
     loadingList: 'Henter kvitteringer …',
   } as const,
+  // U-T14 86-item screen strings (market-critic REVIEW S1)
+  stock: {
+    title: 'Varer',
+    soldOut: 'Udsolgt',
+    inStock: 'På lager',
+    markSoldOut: 'Sæt som udsolgt',
+    markInStock: 'Sæt som på lager',
+    empty: 'Ingen varer i kataloget.',
+    notFound: 'Varen blev ikke fundet.',
+  } as const,
   // U-T10b split screen strings (SPEC §4.6)
   split: {
     title: 'Del regning',

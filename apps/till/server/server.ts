@@ -243,6 +243,8 @@ async function handle(till: TillInstance, site: StaticSite, cache: IdempotencyCa
       checkout: till.checkout, correction: till.correction, auth: till.auth, params: hit.params, body, query,
       // U-D11: the drawer/report services + the till's own register (D-699's shared runner is inside both services).
       dayEnd: { drawer: till.drawer, reports: till.reports, db: till.db, companyId: till.ctx.companyId, cashRegisterId: till.ctx.cashRegisterId },
+      // U-T14: the 86-item route's catalogue handle — the till's own db and company only.
+      catalogue: { db: till.db, companyId: till.ctx.companyId },
     };
     const result = hit.route.auth === 'bearer'
       ? hit.route.handler({ ...base, operator: operator!, token: token! })

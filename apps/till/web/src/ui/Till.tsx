@@ -13,6 +13,7 @@ import { ManagerApproval } from './ManagerApproval';
 import { OpenOrders } from './OpenOrders';
 import { Receipts } from './Receipts';
 import { Split } from './Split';
+import { Stock } from './Stock';
 import { breakable, categoryStyle, formatKr } from './parts';
 import { Sheet } from './Sheet';
 import * as S from './sheet-model';
@@ -59,6 +60,8 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
   const [showOpenOrders, setShowOpenOrders] = useState(false);
   // U-T13: reprint receipts screen state
   const [showReceipts, setShowReceipts] = useState(false);
+  // U-T14: 86-item (Varer) screen state
+  const [showStock, setShowStock] = useState(false);
   const [orderLabel, setOrderLabel] = useState<string | null>(null);
   // U-T10b: split screen state
   const [showSplit, setShowSplit] = useState(false);
@@ -567,6 +570,15 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
             >
               {COPY.receipts.title}
             </button>
+            <button
+              type="button"
+              className="btn secondary"
+              data-testid="stock-open"
+              onClick={() => setShowStock(true)}
+              style={{ minHeight: '44px' }}
+            >
+              {COPY.stock.title}
+            </button>
             {canSplit() && operator && order?.lines.length && order?.lines.length > 0 && (
               <button
                 type="button"
@@ -615,6 +627,9 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
       )}
       {showReceipts && (
         <Receipts api={api} onClose={() => setShowReceipts(false)} />
+      )}
+      {showStock && load.kind === 'ready' && (
+        <Stock api={api} view={load.view} onChanged={fetchAll} onClose={() => setShowStock(false)} />
       )}
       {dayEnd !== null ? (
         <DayEnd api={api} start={dayEnd} onDone={() => setDayEnd(null)} />

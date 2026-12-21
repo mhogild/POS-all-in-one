@@ -100,6 +100,13 @@ export interface ReceiptSummaryDto { transactionId: string; nr: string; date: st
 export interface ReceiptsDto { receipts: ReceiptSummaryDto[] }
 /** `GET /api/receipts/:transactionId` — the stored receipt text at the issued renderer version. */
 export interface ReceiptDto { transactionId: string; receiptText: string }
+
+// ── U-T14: 86-item (market-critic PLAN P1 item 6, REVIEW S1). Catalogue master data, NOT a journal write:
+// no post-sale action, no approval, D-107 untouched. Any signed-in staff member may mark a product
+// sold out ("86") or back in stock; the tile greys and addLine refuses with PRODUCT_UNAVAILABLE. ──
+/** `POST /api/products/:productId/availability` body, strict: exactly `{ available }`. */
+export interface ProductAvailabilityRequestDto { available: boolean }
+export interface ProductAvailabilityDto { productId: string; available: boolean }
 export interface TillApi {
   view(): Promise<TillViewDto>;
   order(): Promise<OrderDto>;
@@ -124,6 +131,8 @@ export interface TillApi {
   // U-T13: today's sales on this register, newest first, and one stored receipt (reprint).
   receipts(): Promise<ReceiptsDto>;
   receipt(transactionId: string): Promise<ReceiptDto>;
+  // U-T14: mark a product sold out / back in stock (86-item). Returns the stored flag.
+  setProductAvailable(productId: string, available: boolean): Promise<ProductAvailabilityDto>;
 }   // a rejected promise carries ApiErrorDto
 
 // ── U-A7b: till sessions (PLAN-AUTH-UNITS §4.2, SA-2, SA-5; AUTH-DESIGN §3). Frozen. ─────────────────────────

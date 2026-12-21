@@ -1299,7 +1299,8 @@ button.tile:active {
    top bar with a solid background instead. */
 .open-orders,
 .split,
-.receipts {
+.receipts,
+.stock {
   position: fixed;
   inset: var(--topbar) 0 0 0;
   z-index: 50;
@@ -1312,7 +1313,8 @@ button.tile:active {
 }
 .open-orders-header,
 .split-header,
-.receipts-header {
+.receipts-header,
+.stock-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1320,12 +1322,14 @@ button.tile:active {
 }
 .open-orders-header h1,
 .split-header h1,
-.receipts-header h1 {
+.receipts-header h1,
+.stock-header h1 {
   margin: 0;
   font-size: 20px;
   font-weight: 700;
 }
-.receipts-list {
+.receipts-list,
+.stock-list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -1333,7 +1337,8 @@ button.tile:active {
   gap: var(--gap);
   align-content: start;
 }
-.receipts-row {
+.receipts-row,
+.stock-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1343,6 +1348,10 @@ button.tile:active {
   border-radius: var(--radius);
   background: var(--surface);
   border: 1px solid var(--line);
+}
+.stock-cat {
+  color: var(--muted, #666);
+  font-size: 13px;
 }
 .receipts-shown {
   display: grid;
