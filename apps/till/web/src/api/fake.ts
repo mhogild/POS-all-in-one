@@ -46,6 +46,8 @@ export interface FakeOptions {
   now?: () => Date;
   /** U-A7c: the signed-in employee's empId for the fake receipt's Ekspedient row (the real receipt prints empId, render.ts:1326). */
   empId?: string;
+  /** U-T10a: the signed-in operator's display name, recorded as parkedByName on parked orders (the fake has no employee master). */
+  operatorName?: string;
   /** U-D12 test seam: a wedged register — every drawer read/write refuses DRAWER_STATE_INCONSISTENT (the support message, D-827). */
   drawerWedged?: boolean;
 }
@@ -56,11 +58,13 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
   let sale: SaleDto | null = null; // set = finalised = locked (D-a12)
   let lastNr = 0;
   // U-T10a: parked orders state
+  const operatorName = opts.operatorName ?? 'Prøve Ekspedient';
   const parkedOrders = new Map<string, {
     orderId: string;
     lines: OrderLine[];
     startedAt: string;
     label: string;
+    parkedByName: string;
   }>();
   let finalising: Promise<FinaliseDto> | null = null;
   // U-D12: the in-browser drawer/day-end model. No network, nothing journalled; the refusals are the
@@ -315,7 +319,7 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
           openTotalIncl: orderTotals(po.lines).inclMinor.toString(),
           takenIncl: '0',
           startedAt: po.startedAt,
-          parkedByName: null,
+          parkedByName: po.parkedByName,
         }));
 
         const allOrders = activeOrder ? [activeOrder, ...parked] : parked;
@@ -349,6 +353,7 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
             lines: currentLines,
             startedAt: currentStartedAt,
             label: nextLabel,
+            parkedByName: operatorName,
           });
         }
         
@@ -398,6 +403,7 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
           lines: currentLines,
           startedAt: currentStartedAt,
           label,
+          parkedByName: operatorName,
         });
         
         const parked: OpenOrderDto = {

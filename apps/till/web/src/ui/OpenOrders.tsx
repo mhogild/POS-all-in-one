@@ -49,9 +49,8 @@ export function OpenOrders({
   onSwitch,
   onClose,
 }: OpenOrdersProps) {
-  // Capability gate: render nothing if api doesn't implement OpenOrdersApi
-  if (!canOpenOrders(api)) return null;
-
+  // NOTE: the capability gate returns null AFTER the hooks below, not before —
+  // an early return above the useState/useCallback calls would violate the rules of hooks.
   const [list, setList] = useState<OpenOrderSummaryDto[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -81,6 +80,9 @@ export function OpenOrders({
   const handleNew = useCallback(async () => {
     await onSwitch('new');
   }, [onSwitch]);
+
+  // Capability gate (D-715): render nothing if api doesn't implement OpenOrdersApi
+  if (!canOpenOrders(api)) return null;
 
   return (
     <div className="open-orders" role="dialog" aria-modal="true" aria-labelledby="oo-title">

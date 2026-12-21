@@ -22,7 +22,7 @@ function hasOpenOrdersApi(api: unknown): api is ReturnType<typeof createFakeTill
 }
 
 async function mount() {
-  const api = createFakeTillApi(TEST_VIEW, { empId: 'test-employee' });
+  const api = createFakeTillApi(TEST_VIEW, { empId: 'test-employee', operatorName: 'Test Employee' });
   if (!hasOpenOrdersApi(api)) {
     throw new Error('Fake API should implement OpenOrdersApi');
   }
@@ -133,9 +133,9 @@ describe('U-T10a park and resume flow', () => {
     const minutes = screen.getByTestId('order-minutes');
     expect(minutes.textContent).toMatch(/\d+ min/);
     
-    // Should show parker name (may be empty)
+    // Should show the parker's display name (fake records operatorName, PLAN §287)
     const parkedBy = screen.queryByTestId('order-parked-by');
-    expect(parkedBy).toBeDefined();
+    expect(parkedBy?.textContent).toBe('Test Employee');
     
     // Should show "Genoptag" action
     const resumeBtn = screen.getByTestId('order-genoptag');
