@@ -363,15 +363,18 @@ describe('AC 9 · SA-5 (2), (3): the reply cache and the session routes', () => 
 describe('AC 10, 13 · the route table, and what GET /api/staff/tiles shows and to whom', () => {
   it('the route table is exactly the frozen list plus U-A4b’s one correction route (exact allow-list, D-1128), and names nothing else an employee, lock, PIN or correction could hide behind', () => {
     expect([...ROUTE_TABLE].sort()).toEqual([
-      'GET /', 'GET /api/drawer', 'GET /api/order', 'GET /api/receipts/:transactionId', 'GET /api/reports/:eventId',
+      'GET /', 'GET /api/drawer', 'GET /api/order', 'GET /api/orders',   // U-T9 (sorted position: '/api/order' < '/api/orders')
+      'GET /api/receipts/:transactionId', 'GET /api/reports/:eventId',
       'GET /api/reports/summary',   // U-D13 (7-A = A, D-1128)
       'GET /api/session', 'GET /api/staff/tiles', 'GET /api/view', 'GET /assets/*',
       'POST /api/corrections',   // U-A4b (D-1128, PLAN-U-A4B): the single allowed correction route (sorted position)
       'POST /api/drawer/close', 'POST /api/drawer/count', 'POST /api/drawer/open',   // U-D11 (7-A = A, D-1128)
       'POST /api/drawer/recover',   // U-D14 (YES, D-1128): manager-only recovery route (exempted below like U_A4B_ROUTE)
-      'GET /api/orders', 'POST /api/orders/new', 'POST /api/orders/park', 'POST /api/orders/:orderId/resume', 'POST /api/order/legs', // U-T9
-      'POST /api/order/clear', 'POST /api/order/finalise', 'POST /api/order/lines', 'POST /api/order/lines/:id/remove', 'POST /api/order/lines/:id/update',
-      'POST /api/order/next', 'POST /api/reports/x', 'POST /api/reports/z', 'POST /api/session/sign-in', 'POST /api/session/sign-out',
+      'POST /api/order/clear', 'POST /api/order/finalise', 'POST /api/order/legs',   // U-T9 ('/api/order/legs' sorts with the /api/order/* routes)
+      'POST /api/order/lines', 'POST /api/order/lines/:id/remove', 'POST /api/order/lines/:id/update',
+      'POST /api/order/next',
+      'POST /api/orders/:orderId/resume', 'POST /api/orders/new', 'POST /api/orders/park',   // U-T9 ('/api/orders/*' sorts after every '/api/order/*'; there is no bare POST /api/orders)
+      'POST /api/reports/x', 'POST /api/reports/z', 'POST /api/session/sign-in', 'POST /api/session/sign-out',
     ]);
     // D-107 as narrowed: exactly this one entry is exempt; every other entry still matches nothing.
     const U_A4B_ROUTE = 'POST /api/corrections';

@@ -130,7 +130,7 @@ fixes, see 6.3 item 7), base `main` @ `1725505` · **Owner's answer:**
 **Method:** reading only. I ran no test, build or browser. "Test" below means a test that asserts it exists; I did not see it run.
 
 **Verdict: rows 1–5 are inside 6-A = A. Nothing needs a new ask.** This is the written route confirmation in U-T9's Definition
-of Ready. It does not make the unit READY: the code review (SR) and the real-browser run (RB) are pending.
+of Ready. On its own it did not make the unit READY; the code review (SR) and the real-browser run (RB) are in 6.2.
 
 ### 6.1 Per row
 
@@ -151,7 +151,7 @@ of Ready. It does not make the unit READY: the code review (SR) and the real-bro
 | **O** server-owned | met | **Code:** no body takes an employee, register, clock, expected figure or grant; the operator comes from the session. **Test:** an added `employeeId`, `cashRegisterId` or `saleEventId` is 400. The new `orderId` is discussed in 6.3 |
 | **D107** | met | **Code:** no new correction, void, refund or PIN route; no route passes an `approval` to the checkout service. **Test:** two exact route lists, the name denylist, the import boundary scans, and since `165676d` a scan that no `apps/till/server` file passes an `approval` (`tests/checkout/boundary.test.ts`) |
 | **SR** security review | met | independent code review with the security rubric: changes requested at `5fd50e1`, APPROVE-WITH-NITS at `165676d` (entered by the driver) |
-| **RB** real browser | **PENDING** | running separately. `apps/till/web/e2e/open-orders.spec.ts` exists for it (own Origin, cross-origin refusal); a written spec is not a run |
+| **RB** real browser | met | 2026-12-20, headless Chromium, run locally: the full suite 37/37 at `21bcf3d`, with `open-orders.spec.ts` (own Origin, cross-origin refusal), and an independent verifier run of the money notice at both screen sizes (entered by the driver) |
 
 ### 6.3 Changes since the rows were written (§5 re-check)
 
@@ -186,7 +186,7 @@ of Ready. It does not make the unit READY: the code review (SR) and the real-bro
 
 ### 6.4 Open, none of them outside 6-A
 
-- **SR and RB** (above) must pass before READY.
+- **SR and RB** (above) passed at `21bcf3d`, whose code is `165676d`'s.
 - **Closed at `165676d`:** the scan that no `approval` is passed from `apps/till/server` exists, with planted cases. U-T8c narrows it
   to its own route and must not remove it.
 - **Low, must be fixed before two registers share a database:** a `legId` recorded on another register must be refused without its
