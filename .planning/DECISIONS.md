@@ -9345,3 +9345,11 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Alternative not taken:** Shipping the harness unrun, or waiting for the item-6 lane. The instrument's value is the measured number, not the file.
 **Reversal cost:** Cheap — test/doc-only change, no migration, no contract bump.
 **Confidence:** high.
+
+## D-1439 · Keeper session finishes market-critic P1 item 6's U-T9: fix the route-table pin, get CI green on both legs, integrate to main
+**Date:** 2026-12-21 · **Phase:** build/integrate (market-critic PLAN P1 item 6, roadmap item 6, unit U-T9) · **Would once have been:** n/a (routine continuation of D-1434)
+**Decided:** Picked U-T9 (the next no-human unit of PLAN item 6 after U-T7b, row 97) from the in-flight `lane/item6-ut9-v2`: its CI runs 50666746918 (unit head 165676d) and 50667015431 (integrate head 21bcf3d) were red on a single failing pin — `tests/till/server/session-routes.test.ts`'s exact route-table assertion compared `[...ROUTE_TABLE].sort()` to a hand-ordered literal that placed the U-T9 `/api/orders/*` routes before `/api/order/*` and named a bare `POST /api/orders` that does not exist. A full local PGlite suite on the branch showed exactly that one failure (3886 passed / 1 failed / 199 files). Fixed the literal to true sorted order (2637d59); session-routes 50/50, typecheck and lint:append-only clean locally; CI run 50713200095 green on both legs on 2637d59; integrated through `integrate/item6-ut9-98` (row 98) and fast-forwarded `main`.
+**Because:** The dispatch order says the highest unfinished no-human item first: PLAN P0 is done or human-gated (item 1 is S-1/S-2, item 4's live-provider half needs the owner's sandbox account per D-1430), P1 items 5 and 7 are done, so item 6's next unit U-T9 is the pick. The failure was a stale pin, not a code defect — the routes themselves were correct and every other test passed.
+**Alternative not taken:** Sorting the expected literal on both sides (robust but hides the ordering mistakes the pin exists to catch); or re-running CI without the fix.
+**Reversal cost:** Cheap — test-literal-only change, no src/ change, no migration, no contract bump.
+**Confidence:** high.
