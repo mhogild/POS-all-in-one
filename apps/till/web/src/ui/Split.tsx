@@ -1,15 +1,22 @@
-// U-T10b: Split screen — "Del regning" with even split and by amount.
+// U-T10b: Split screen — "Del regning" with even split, by amount, by item [C].
 // SPEC §4.7 AC-32 [C], AC-33, AC-19 (UI half), AC-11 (locked "Betalt · nr …"), AC-16 ("Tilbage at betale"),
 // D-a11 (no tender preselected on any leg), AC-20 (no reference field on any leg).
 // Danish strings from SPEC §4.6. Touch targets ≥ 44 px. Capability gate D-715.
 // approved-not-recorded is a BLOCKING notice (D-744): shows amount + instruction and requires "Forstået" tap.
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { OrderDto, OperatorDto } from '../../../shared/api';
-import type { OpenOrdersApi, OpenOrderDto, TakeLegDto, LegOutcomeDto, TakenLegDto } from '../../../shared/open-orders-api';
+import type { 
+  OpenOrdersApi, 
+  OpenOrderDto, 
+  TakeLegDto, 
+  LegOutcomeDto,
+  TakenLegDto,
+} from '../../../shared/open-orders-api';
 import { COPY } from '../copy';
 import { formatKr } from './parts';
 import { uuidv7 } from '../../../../../src/checkout/ids';
+import { evenShares } from '../../../../../src/checkout/tendering';
 
 // Capability gate (D-715, M-7): structural type check
 function canSplit(api: unknown): api is OpenOrdersApi {
@@ -38,6 +45,26 @@ function formatAmount(amount: string | bigint): string {
   return formatKr(BigInt(amount));
 }
 
+/** Convert string to bigint safely */
+function toBigInt(value: string): bigint {
+  return BigInt(value);
+}
+
+/** Type guard for OpenOrderDto */
+function isOpenOrderDto(obj: unknown): obj is OpenOrderDto {
+  return (
+    typeof obj === 'object' &&
+    obj !== null &&
+    'orderId' in obj &&
+    'lines' in obj &&
+    'totalIncl' in obj &&
+    'remainingIncl' in obj &&
+    'legs' in obj &&
+    'parts' in obj &&
+    'paid' in obj
+  );
+}
+
 interface SplitProps {
   api: unknown;
   operator?: OperatorDto;
@@ -46,96 +73,115 @@ interface SplitProps {
   onSplitDone: () => void;
 }
 
-/**
- * Calculate even shares in 50-øre units.
- * The larger shares come first, with any remainder (< 50 øre) going on the closing leg.
- */
-function calculateEvenShares(dueMinor: bigint, ways: number): bigint[] {
-  const COIN_MINOR = 50n;
-  if (ways < 2 || ways > 6) {
-    return [];
-  }
-  const coins = dueMinor / COIN_MINOR;
-  const n = BigInt(ways);
-  return Array.from({ length: ways }, (_, i) =>
-    (coins / n + (BigInt(i) < coins % n ? 1n : 0n)) * COIN_MINOR + (i === ways - 1 ? dueMinor % COIN_MINOR : 0n));
-}
-
-/**
- * Convert OrderDto to OpenOrderDto for rendering
- * Creates a basic OpenOrderDto from OrderDto with empty legs/parts/paid
- */
-function toOpenOrderDto(orderDto: OrderDto): OpenOrderDto {
-  return {
-    orderId: orderDto.orderId,
-    status: orderDto.status,
-    lines: orderDto.lines,
-    totalIncl: orderDto.totalIncl,
-    sale: null,
-    label: null,
-    parked: false,
-    legs: [],
-    parts: [],
-    paid: [],
-    remainingIncl: orderDto.totalIncl,
-  };
-}
-
 export function Split({ api, operator, order: orderDto, onClose, onSplitDone }: SplitProps) {
   // State for split mode
   const [busy, setBusy] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   
-  // Split mode and state
-  const [splitMode, setSplitMode] = useState<'menu' | 'even' | 'amount'>('menu');
+  // Split mode: menu, even, amount, item
+  const [splitMode, setSplitMode] = useState<'menu' | 'even' | 'amount' | 'item'>('menu');
   const [splitWays, setSplitWays] = useState<number>(2);
   const [splitByAmount, setSplitByAmount] = useState<string>('');
+  
+  // Order state from API (not hardcoded)
+  const [orderState, setOrderState] = useState<OpenOrderDto | null>(null);
   
   // State for approved-not-recorded notice (D-744)
   const [moneyNotice, setMoneyNotice] = useState<{ text: string; amount: string } | null>(null);
   
-  // Get order from props
-  const effectiveOrder = useMemo(() => {
-    return orderDto ? toOpenOrderDto(orderDto) : null;
-  }, [orderDto]);
+  // State for part assignments in split-by-item mode
+  interface PartAssignment {
+    partKey: string;
+    lines: Set<string>;
+  }
+  const [parts, setParts] = useState<PartAssignment[]>([]);
+  const [activePartIndex, setActivePartIndex] = useState<number>(0);
   
-  // Calculate remaining from legs
+  // Fetch and maintain order state
+  const fetchOrderState = useCallback(async () => {
+    if (!canSplit(api) || !orderDto) return null;
+    
+    try {
+      const ooApi = api as OpenOrdersApi;
+      const response = await ooApi.openOrders();
+      
+      // Find our order (the active one or matching orderId)
+      const ourOrder = response.orders.find(o => o.orderId === orderDto.orderId);
+      if (!ourOrder) return null;
+      
+      // We need the full order state, not just the summary
+      // For the fake, we can call the order endpoint to get it
+      const fullOrder = await (api as any).order?.();
+      
+      return {
+        ...fullOrder,
+        legs: [],
+        parts: [],
+        paid: [],
+        remainingIncl: fullOrder?.totalIncl ?? orderDto.totalIncl,
+      } as OpenOrderDto;
+    } catch {
+      return null;
+    }
+  }, [api, orderDto]);
+  
+  useEffect(() => {
+    if (orderDto) {
+      fetchOrderState().then(setOrderState);
+    }
+  }, [orderDto, fetchOrderState]);
+  
+  // Derived state
+  const totalAmount = useMemo(() => {
+    return orderState ? toBigInt(orderState.totalIncl) : (orderDto ? toBigInt(orderDto.totalIncl) : 0n);
+  }, [orderState, orderDto]);
+  
   const remaining = useMemo(() => {
-    if (!effectiveOrder) return BigInt(0);
-    const orderTotal = BigInt(effectiveOrder.totalIncl);
-    const legsTotal = effectiveOrder.legs.reduce((sum, leg) => sum + BigInt(leg.amountIncl), 0n);
-    return orderTotal > legsTotal ? orderTotal - legsTotal : 0n;
-  }, [effectiveOrder]);
+    return orderState ? toBigInt(orderState.remainingIncl) : totalAmount;
+  }, [orderState, totalAmount]);
   
   const hasLegs = useMemo(() => {
-    return effectiveOrder?.legs.length ?? 0 > 0;
-  }, [effectiveOrder]);
+    return orderState ? orderState.legs.length > 0 : false;
+  }, [orderState]);
   
   const hasPaid = useMemo(() => {
-    return effectiveOrder?.paid.length ?? 0 > 0;
-  }, [effectiveOrder]);
+    return orderState ? orderState.paid.length > 0 : false;
+  }, [orderState]);
   
-  const totalAmount = useMemo(() => {
-    return effectiveOrder ? BigInt(effectiveOrder.totalIncl) : BigInt(0);
-  }, [effectiveOrder]);
+  const isPartiallyPaid = useMemo(() => {
+    return hasLegs && remaining > 0n;
+  }, [hasLegs, remaining]);
   
+  const hasPaidParts = useMemo(() => {
+    return orderState ? orderState.paid.length > 0 : false;
+  }, [orderState]);
+
   // Calculate shares for even split
   const shares = useMemo(() => {
     if (remaining > 0n && splitWays >= 2 && splitWays <= 6) {
-      return calculateEvenShares(remaining, splitWays);
+      try {
+        const sharesResult = evenShares(remaining, splitWays);
+        return Array.from(sharesResult);
+      } catch {
+        return [];
+      }
     }
     return [];
   }, [remaining, splitWays]);
   
   // Capability gate (D-715): render nothing if api doesn't implement OpenOrdersApi
-  if (!canSplit(api) || !effectiveOrder || effectiveOrder.lines.length === 0) {
+  if (!canSplit(api) || !orderDto || orderDto.lines.length === 0) {
     return null;
   }
-  
+
   // Handler for taking a leg
-  const takeLeg = useCallback(async (amount: bigint, paymentType: 'CASH' | 'CARD_MANUAL') => {
-    if (!canSplit(api) || !effectiveOrder) return;
+  const takeLeg = useCallback(async (
+    amount: bigint, 
+    paymentType: 'CASH' | 'CARD_MANUAL',
+    target?: { kind: 'part'; partKey: string; lines: { orderLineId: string; qnt: string }[] } | { kind: 'order' }
+  ) => {
+    if (!canSplit(api)) return;
     
     setBusy(true);
     setError(null);
@@ -145,19 +191,23 @@ export function Split({ api, operator, order: orderDto, onClose, onSplitDone }: 
       const legId = uuidv7();
       
       const request: TakeLegDto = {
-        orderId: effectiveOrder.orderId,
+        orderId: orderDto!.orderId,
         legId,
-        target: { kind: 'order' },
+        target: target ?? { kind: 'order' },
         amount: amount === remaining ? { kind: 'remaining' } : { kind: 'amount', minor: amount.toString() },
         tender: paymentType === 'CASH' ? { method: 'cash' } : { method: 'card-manual', confirmation: 'approved' },
       };
       
       const outcome: LegOutcomeDto = await ooApi.takeLeg(request);
       
+      // Update state from outcome
+      setOrderState(outcome.order);
+      
       if (outcome.status === 'taken') {
         setSuccess(`${paymentType === 'CASH' ? 'Kontant' : 'Kort'} ${formatAmount(amount)} registreret`);
+        
         // If no remaining, close the split screen
-        if (BigInt(outcome.order.remainingIncl) === 0n) {
+        if (toBigInt(outcome.order.remainingIncl) === 0n) {
           setSuccess(null);
           onSplitDone();
         }
@@ -169,7 +219,7 @@ export function Split({ api, operator, order: orderDto, onClose, onSplitDone }: 
       } else if (outcome.status === 'approved-not-recorded') {
         // D-744: blocking notice
         setMoneyNotice({
-          text: outcome.reasonDa || 'Betalingen er godkendt men ikke registreret',
+          text: outcome.reasonDa || `Betalingen er godkendt men ikke registreret.`,
           amount: formatAmount(outcome.amountIncl),
         });
       }
@@ -181,44 +231,205 @@ export function Split({ api, operator, order: orderDto, onClose, onSplitDone }: 
     } finally {
       setBusy(false);
     }
-  }, [api, effectiveOrder, remaining, onSplitDone]);
+  }, [api, orderDto, remaining, onSplitDone]);
   
   // Take remaining (closing leg)
   const takeRemaining = useCallback(async (paymentType: 'CASH' | 'CARD_MANUAL') => {
-    if (!canSplit(api) || !effectiveOrder || remaining <= 0n) return;
+    if (remaining <= 0n) return;
     await takeLeg(remaining, paymentType);
-  }, [api, effectiveOrder, remaining, takeLeg]);
+  }, [remaining, takeLeg]);
   
   // Take amount from by-amount mode
   const takeAmountLeg = useCallback(async (paymentType: 'CASH' | 'CARD_MANUAL') => {
-    if (!canSplit(api) || !effectiveOrder) return;
+    if (!canSplit(api)) return;
     
     const parsedAmount = parseKroner(splitByAmount);
-    if (parsedAmount === null || BigInt(parsedAmount) <= 0n) {
+    if (parsedAmount === null || toBigInt(parsedAmount) <= 0n) {
       setError('Indtast et gyldigt beløb');
       return;
     }
     
-    const amount = BigInt(parsedAmount);
+    const amount = toBigInt(parsedAmount);
     if (amount > remaining) {
       setError(`Beløbet er større end det resterende: ${formatAmount(remaining)}`);
       return;
     }
     
     await takeLeg(amount, paymentType);
-  }, [api, effectiveOrder, remaining, splitByAmount, takeLeg]);
-  
+  }, [api, remaining, splitByAmount, takeLeg]);
+
   // Handle money notice confirmation
   const handleMoneyNoticeConfirm = useCallback(() => {
     setMoneyNotice(null);
   }, []);
   
+  // Initialize parts for split-by-item
+  const initializeParts = useCallback(() => {
+    if (!orderDto) return;
+    
+    // Create 3 parts for split-by-item
+    const numParts = 3;
+    const newParts: PartAssignment[] = [];
+    
+    for (let i = 0; i < numParts; i++) {
+      newParts.push({
+        partKey: uuidv7(),
+        lines: new Set(),
+      });
+    }
+    
+    setParts(newParts);
+    setActivePartIndex(0);
+  }, [orderDto]);
+  
+  // Assign line to part
+  const assignLineToPart = useCallback((lineId: string, partIndex: number) => {
+    setParts(prev => {
+      const newParts = [...prev];
+      
+      // Remove from all parts first
+      for (const part of newParts) {
+        part.lines.delete(lineId);
+      }
+      
+      // Add to selected part
+      newParts[partIndex]!.lines.add(lineId);
+      
+      return newParts;
+    });
+  }, []);
+  
+  // Send the existing order metadata - no need for this helper
+  // Calculate part due
+  const calculatePartDue = useCallback((part: PartAssignment): bigint => {
+    if (!orderDto) return 0n;
+    let total = 0n;
+    for (const lineId of part.lines) {
+      const line = orderDto.lines.find(l => l.orderLineId === lineId);
+      if (line) {
+        total += toBigInt(line.lineTotalIncl);
+      }
+    }
+    return total;
+  }, [orderDto]);
+  
+  // Check if all lines are assigned
+  const allLinesAssigned = useMemo(() => {
+    if (!orderDto || orderDto.lines.length === 0) return false;
+    const assignedLineIds = new Set<string>();
+    for (const part of parts) {
+      for (const lineId of part.lines) {
+        assignedLineIds.add(lineId);
+      }
+    }
+    return assignedLineIds.size === orderDto.lines.length;
+  }, [parts, orderDto]);
+  
+  // Check if part has lines
+  const partHasLines = useCallback((partIndex: number): boolean => {
+    return partIndex < parts.length && parts[partIndex]!.lines.size > 0;
+  }, [parts]);
+  
+  // Send payment for a part
+  const takePartPayment = useCallback(async (
+    partIndex: number,
+    paymentType: 'CASH' | 'CARD_MANUAL'
+  ) => {
+    if (!orderDto || !partHasLines(partIndex)) return;
+    
+    const part = parts[partIndex]!;
+    const partDue = calculatePartDue(part);
+    
+    const target: { kind: 'part'; partKey: string; lines: { orderLineId: string; qnt: string }[] } = {
+      kind: 'part',
+      partKey: part.partKey,
+      lines: Array.from(part.lines).map(lineId => {
+        const line = orderDto.lines.find(l => l.orderLineId === lineId);
+        return { orderLineId: lineId, qnt: line ? line.quantity.toString() : '1' };
+      }),
+    };
+    
+    await takeLeg(partDue, paymentType, target);
+  }, [orderDto, parts, calculatePartDue, partHasLines, takeLeg]);
+
   // Go back to menu
   const goToMenu = useCallback(() => {
     setSplitMode('menu');
     setError(null);
     setSuccess(null);
   }, []);
+  
+  // Start even split
+  const startEvenSplit = useCallback((ways: number) => {
+    setSplitMode('even');
+    setSplitWays(ways);
+    setError(null);
+    setSuccess(null);
+  }, []);
+  
+  // Start by amount
+  const startByAmount = useCallback(() => {
+    setSplitMode('amount');
+    setSplitByAmount('');
+    setError(null);
+    setSuccess(null);
+  }, []);
+  
+  // Start by item
+  const startByItem = useCallback(() => {
+    setSplitMode('item');
+    initializeParts();
+    setError(null);
+    setSuccess(null);
+  }, [initializeParts]);
+
+  // Part dues
+  const partDues = useMemo(() => {
+    return parts.map(p => calculatePartDue(p));
+  }, [parts, calculatePartDue]);
+
+  // Check if a part is paid (from API response)
+  const isPartPaidFn = useCallback((partKey: string): boolean => {
+    return orderState?.paid.some(p => p.saleEventId !== null) ?? false;
+  }, [orderState]);
+
+  // Get paid part for display
+  const getPaidPartDisplay = useCallback((saleEventId: string | null): string => {
+    if (!saleEventId) return '';
+    const paid = orderState?.paid.find(p => p.saleEventId === saleEventId);
+    return paid ? `Betalt · nr ${paid.nr}` : '';
+  }, [orderState]);
+  
+  // Render the money notice overlay (D-744)
+  if (moneyNotice) {
+    return (
+      <div className="modal-overlay" role="alertdialog" aria-modal="true" data-testid="money-notice-overlay">
+        <div className="money-notice">
+          <div className="notice-content">
+            <p data-testid="money-notice-text">
+              {moneyNotice.text}
+              {moneyNotice.amount && (
+                <>
+                  <br />
+                  Beløb: {moneyNotice.amount}
+                </>
+              )}
+            </p>
+            <button
+              type="button"
+              className="btn primary"
+              autoFocus
+              data-testid="money-notice-understood"
+              onClick={handleMoneyNoticeConfirm}
+              style={{ minHeight: '44px' }}
+            >
+              {COPY.split?.moneyNoticeDone ?? 'Forstået'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   
   // Render main menu
   if (splitMode === 'menu') {
@@ -233,18 +444,20 @@ export function Split({ api, operator, order: orderDto, onClose, onSplitDone }: 
             style={{ minHeight: '44px', minWidth: '44px' }}
             data-testid="split-close"
           >
-            {COPY.deBack ?? COPY.split?.moneyNoticeDone ?? 'Tilbage'}
+            {COPY.deBack ?? 'Tilbage'}
           </button>
         </header>
         
         <main className="split-main">
           <div className="split-order-info" data-testid="split-order-info">
-            {hasPaid ? (
-              <span className="paid-status" data-testid="split-paid-status">
+            {hasLegs && isPartiallyPaid ? (
+              <span className="paid-partial" data-testid="split-paid-partial">
                 {COPY.split?.partiallyPaid ?? 'Betalt delvist'}
               </span>
             ) : null}
-            <span data-testid="split-total">Total: {formatAmount(totalAmount)}</span>
+            <span data-testid="split-total">
+              Total: {formatAmount(totalAmount)}
+            </span>
             {hasLegs && remaining > 0n ? (
               <span data-testid="split-remaining"> · {COPY.split?.remaining ?? 'Tilbage at betale'}: {formatAmount(remaining)}</span>
             ) : null}
@@ -254,43 +467,57 @@ export function Split({ api, operator, order: orderDto, onClose, onSplitDone }: 
             <button
               type="button"
               className="btn primary"
-              onClick={() => {
-                setSplitMode('even');
-                setSplitWays(2);
-              }}
+              onClick={() => startEvenSplit(2)}
               style={{ minHeight: '44px' }}
               data-testid="split-even-2"
             >
-              {COPY.split?.evenly ?? 'Del ligeligt'} (2)
+              Del ligeligt (2)
             </button>
             <button
               type="button"
               className="btn primary"
-              onClick={() => {
-                setSplitMode('even');
-                setSplitWays(3);
-              }}
+              onClick={() => startEvenSplit(3)}
               style={{ minHeight: '44px' }}
               data-testid="split-even-3"
             >
-              {COPY.split?.evenly ?? 'Del ligeligt'} (3)
+              Del ligeligt (3)
             </button>
             <button
               type="button"
               className="btn primary"
-              onClick={() => setSplitMode('amount')}
+              onClick={startByAmount}
               style={{ minHeight: '44px' }}
               data-testid="split-by-amount"
             >
               {COPY.split?.byAmount ?? 'Del beløb'}
             </button>
+            <button
+              type="button"
+              className="btn primary"
+              onClick={startByItem}
+              style={{ minHeight: '44px' }}
+              data-testid="split-by-item"
+            >
+              {COPY.split?.byItem ?? 'Del pr. vare'}
+            </button>
           </div>
           
-          {hasPaid && effectiveOrder && (
+          {hasLegs && orderState && (
+            <div className="split-legs-summary" data-testid="split-legs-summary">
+              <h4>Allerede betalt:</h4>
+              {orderState.legs.map((leg, idx) => (
+                <span key={leg.legId} className="leg-badge" data-testid={`split-leg-${idx}`}>
+                  {formatAmount(BigInt(leg.amountIncl))} {leg.paymentType === 'CASH' ? 'kontant' : 'kort'}
+                </span>
+              ))}
+            </div>
+          )}
+          
+          {hasPaidParts && orderState && (
             <div className="split-paid-badges" data-testid="split-paid-badges">
-              {effectiveOrder.paid.map((paid, idx) => (
-                <span key={paid.saleEventId} className="paid-badge" data-testid={`split-paid-${idx}`}>
-                  {COPY.split?.paidWithNr(paid.nr) ?? `Betalt · nr ${paid.nr}`}
+              {orderState.paid.map((paid, idx) => (
+                <span key={paid.saleEventId ?? idx} className="paid-badge" data-testid={`split-paid-${idx}`}>
+                  {COPY.split?.paidWithNr?.(paid.nr) ?? `Betalt · nr ${paid.nr}`}
                 </span>
               ))}
             </div>
@@ -309,14 +536,11 @@ export function Split({ api, operator, order: orderDto, onClose, onSplitDone }: 
   // Render even split mode
   if (splitMode === 'even') {
     const displayShares = shares;
-    const isClosing = remaining > 0n && remaining === displayShares.reduce((sum, share) => sum + share, 0n);
     
     return (
       <div className="split" role="dialog" aria-modal="true" aria-labelledby="split-title">
         <header className="split-header">
-          <h1 id="split-title" data-testid="split-title">
-            {COPY.split?.evenly ?? 'Del ligeligt'} ({splitWays})
-          </h1>
+          <h1 id="split-title" data-testid="split-title">{COPY.split?.evenly ?? 'Del ligeligt'} ({splitWays})</h1>
           <button
             type="button"
             className="btn secondary"
@@ -330,28 +554,28 @@ export function Split({ api, operator, order: orderDto, onClose, onSplitDone }: 
         
         <main className="split-main">
           <div className="split-amount-info" data-testid="split-amount-info">
-            <span data-testid="split-remainingكير">
+            <span data-testid="split-remaining">
               {COPY.split?.remaining ?? 'Tilbage at betale'}: {formatAmount(remaining)}
             </span>
-            {hasLegs && hasPaid ? (
+            {hasLegs && orderState && (
               <div className="split-legs-summary" data-testid="split-legs-summary">
                 <h4>Allerede betalt:</h4>
-                {effectiveOrder?.legs.map((leg, idx) => (
+                {orderState.legs.map((leg, idx) => (
                   <span key={leg.legId} className="leg-badge" data-testid={`split-leg-${idx}`}>
                     {formatAmount(BigInt(leg.amountIncl))} {leg.paymentType === 'CASH' ? 'kontant' : 'kort'}
                   </span>
                 ))}
               </div>
-            ) : null}
+            )}
           </div>
           
           <div className="split-shares" data-testid="split-shares">
-            <h3 data-testid="split-shares-title">Del {splitWays} af {effectiveOrder?.lines.length || 0}</h3>
+            <h3 data-testid="split-shares-title">Del {splitWays} af {orderDto?.lines.length ?? 0}</h3>
             <ul>
               {displayShares.map((share, idx) => (
                 <li key={idx} className="share-row" data-testid={`share-${idx}`}>
                   <span>
-                    {COPY.split?.partOf?.(idx + 1, splitWays) ?? `Del ${idx + 1} af ${splitWays}`}
+                    Del {idx + 1} af {splitWays}
                   </span>
                   <span className="amount">{formatAmount(share)}</span>
                   <div className="share-actions">
@@ -411,7 +635,7 @@ export function Split({ api, operator, order: orderDto, onClose, onSplitDone }: 
               {success}
             </div>
           )}
-          {error && !moneyNotice && (
+          {error && (
             <div className="split-error" role="alert" data-testid="split-error">
               {error}
             </div>
@@ -439,6 +663,17 @@ export function Split({ api, operator, order: orderDto, onClose, onSplitDone }: 
         </header>
         
         <main className="split-main">
+          {hasLegs && orderState && (
+            <div className="split-legs-summary" data-testid="split-legs-summary">
+              <h4>Allerede betalt:</h4>
+              {orderState.legs.map((leg, idx) => (
+                <span key={leg.legId} className="leg-badge" data-testid={`split-leg-${idx}`}>
+                  {formatAmount(BigInt(leg.amountIncl))} {leg.paymentType === 'CASH' ? 'kontant' : 'kort'}
+                </span>
+              ))}
+            </div>
+          )}
+          
           <div className="split-amount-input" data-testid="split-amount-input">
             <label htmlFor="split-amount">Beløb</label>
             <input
@@ -451,6 +686,7 @@ export function Split({ api, operator, order: orderDto, onClose, onSplitDone }: 
               aria-invalid={splitByAmount !== '' && parseKroner(splitByAmount) === null}
               data-testid="split-amount-field"
               placeholder="0"
+              style={{ minHeight: '44px' }}
             />
           </div>
           
@@ -477,7 +713,158 @@ export function Split({ api, operator, order: orderDto, onClose, onSplitDone }: 
             </button>
           </div>
           
-          {error && !moneyNotice && (
+          {error && (
+            <div className="split-error" role="alert" data-testid="split-error">
+              {error}
+            </div>
+          )}
+        </main>
+      </div>
+    );
+  }
+  
+  // Render by-item mode [C]
+  if (splitMode === 'item') {
+    return (
+      <div className="split" role="dialog" aria-modal="true" aria-labelledby="split-title">
+        <header className="split-header">
+          <h1 id="split-title" data-testid="split-title">{COPY.split?.byItem ?? 'Del pr. vare'}</h1>
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={goToMenu}
+            style={{ minHeight: '44px', minWidth: '44px' }}
+            data-testid="split-back"
+          >
+            {COPY.deBack ?? 'Tilbage'}
+          </button>
+        </header>
+        
+        <main className="split-main">
+          <p data-testid="split-item-hint">
+            Fordel varerne på delene. Vælg en del og derefter en vare for at tilføje den.
+          </p>
+          
+          {orderDto && parts.length > 0 && (
+            <div className="split-content" data-testid="split-content">
+              <div className="part-tabs" data-testid="split-part-tabs">
+                {parts.map((part, idx) => {
+                  const partDue = partDues[idx]!;
+                  const hasLines = partHasLines(idx);
+                  const display = getPaidPartDisplay(part.partKey);
+                  
+                  return (
+                    <button
+                      key={part.partKey}
+                      type="button"
+                      className={`btn ${activePartIndex === idx ? 'primary' : 'secondary'}`}
+                      onClick={() => setActivePartIndex(idx)}
+                      disabled={isPartPaidFn(part.partKey)}
+                      style={{ minHeight: '44px' }}
+                      data-testid={`split-part-tab-${idx}`}
+                      title={display || undefined}
+                    >
+                      Del {idx + 1}
+                      {hasLines && partDue > 0n && (
+                        <>
+                         · {formatAmount(partDue)}
+                        </>
+                      )}
+                      {display && (
+                        <span className="paid-badge" data-testid={`split-part-paid-${idx}`}>
+                          {display}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              
+              <div className="split-part-details" data-testid="split-part-details">
+                <h3 data-testid="split-part-label">
+                  Del {activePartIndex + 1} {partDues.length > activePartIndex && partDues[activePartIndex]! > 0n ? `· ${formatAmount(partDues[activePartIndex]!)}` : ''}
+                </h3>
+                
+                <div className="split-lines" data-testid="split-lines">
+                  {orderDto.lines.map((line, lineIdx) => {
+                    const isInThisPart = activePartIndex < parts.length && parts[activePartIndex]!.lines.has(line.orderLineId);
+                    const isPaid = isPartPaidFn(parts.find(p => p.lines.has(line.orderLineId))?.partKey ?? '');
+                    const paidDisplay = getPaidPartDisplay(parts.find(p => p.lines.has(line.orderLineId))?.partKey ?? null);
+                    
+                    return (
+                      <button
+                        key={line.orderLineId}
+                        type="button"
+                        className={`line-row ${isInThisPart ? 'in-part' : ''}`}
+                        onClick={() => {
+                          if (isPaid) {
+                            setError(COPY.split?.partLocked ?? 'Denne del er betalt og kan ikke ændres');
+                          } else {
+                            assignLineToPart(line.orderLineId, activePartIndex);
+                          }
+                        }}
+                        disabled={isPaid}
+                        style={{ minHeight: '44px' }}
+                        data-testid={`split-line-${lineIdx}`}
+                        aria-pressed={isInThisPart}
+                      >
+                        {paidDisplay ? (
+                          <span className="paid-badge" data-testid={`split-line-${lineIdx}-paid`}>
+                            {paidDisplay}
+                          </span>
+                        ) : (
+                          <>
+                            <span className="line-name">{line.description}</span>
+                            <span className="line-amount">{formatAmount(BigInt(line.lineTotalIncl))}</span>
+                            {isInThisPart && <span className="checkmark">✓</span>}
+                          </>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                
+                {activePartIndex < partDues.length && partDues[activePartIndex]! > 0n && partHasLines(activePartIndex) && (
+                  <div className="part-payment-actions" data-testid={`split-part-${activePartIndex}-actions`}>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      onClick={() => takePartPayment(activePartIndex, 'CASH')}
+                      disabled={busy}
+                      style={{ minHeight: '44px' }}
+                      data-testid={`split-part-${activePartIndex}-cash`}
+                    >
+                      Del {activePartIndex + 1} {formatAmount(partDues[activePartIndex]!)} kontant
+                    </button>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      onClick={() => takePartPayment(activePartIndex, 'CARD_MANUAL')}
+                      disabled={busy}
+                      style={{ minHeight: '44px' }}
+                      data-testid={`split-part-${activePartIndex}-card`}
+                    >
+                      Del {activePartIndex + 1} {formatAmount(partDues[activePartIndex]!)} kort
+                    </button>
+                  </div>
+                )}
+              </div>
+              
+              {allLinesAssigned && (
+                <div className="split-info" role="status" data-testid="split-all-assigned">
+                  Alle varer er fordelt. Du kan nu tage betaling for hver del.
+                </div>
+              )}
+              
+              {hasPaidParts && (
+                <div className="split-notice" role="note" data-testid="split-paid-notice">
+                  <p>{COPY.split?.partLocked ?? 'Denne del er betalt og kan ikke ændres'}</p>
+                </div>
+              )}
+            </div>
+          )}
+          
+          {error && (
             <div className="split-error" role="alert" data-testid="split-error">
               {error}
             </div>

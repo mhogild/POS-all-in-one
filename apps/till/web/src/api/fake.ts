@@ -34,7 +34,7 @@ import { toLineDto, toTenderRequest, toViewDto } from '../../../shared/dto';
 import { COPY } from '../copy';
 import { SEED_SELLER } from './fixture';
 import { renderFakeReceipt } from './receipt';
-// Note: evenShares is a pure function but we implement our own logic here to avoid import issues
+import { evenShares } from '../../../../../src/checkout/tendering'; // Pure function, safe to import
 
 const GENERIC: ApiErrorDto = { code: 'INTERNAL', messageDa: COPY.genericError };
 

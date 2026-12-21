@@ -287,8 +287,6 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
     typeof (api as Record<string, unknown>).takeLeg === 'function'
   ), [api]);
 
-  const ooSplitApi = (api as unknown) as TillApi & OpenOrdersApi | null;
-  
   const handleOpenSplit = useCallback(() => {
     if (canSplit()) setShowSplit(true);
   }, [canSplit]);
