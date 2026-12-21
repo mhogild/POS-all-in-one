@@ -169,16 +169,18 @@ for (const vp of VIEWPORTS) {
         if (msg.type() === 'error' && !msg.text().startsWith('Failed to load resource')) problems.push(msg.text());
       });
 
-      // Manager adds a line and takes a partial leg, so the order is STUCK (close-unpaid refuses ORDER_NOT_STUCK otherwise)
+      // Manager adds a line and takes a partial leg over the API, so the order is STUCK
+      // (close-unpaid refuses ORDER_NOT_STUCK otherwise; the split UI's notice overlay races the close click)
       await tile(page, 'Espresso').click();
-      await page.getByTestId('split-bill').click();
-      await page.getByTestId('split-by-amount').click();
-      await page.getByTestId('split-amount-field').fill('10');
-      await page.getByTestId('split-amount-cash').click();
-      // A taken leg can raise the D-744 money notice; dismiss it before closing the split screen
-      await page.getByTestId('money-notice-understood').click({ timeout: 5000 }).catch(() => {});
-      await page.getByTestId('split-close').click();
-      await expect(page.getByTestId('split-title')).not.toBeVisible();
+      const order0 = await apiGet<OrderDto>(page, '/api/order');
+      const leg = await apiPost(page, '/api/order/legs', {
+        orderId: order0.orderId,
+        legId: '018f3c2a-1111-7222-8333-444455556666',
+        target: { kind: 'order' },
+        amount: { kind: 'amount', minor: '1000' },
+        tender: { method: 'cash' },
+      });
+      expect(leg.status).toBe(200);
       await page.getByTestId('open-orders').click();
       await page.getByTestId('open-orders-park').click();
       
@@ -224,12 +226,15 @@ for (const vp of VIEWPORTS) {
         if (msg.type() === 'error' && !msg.text().startsWith('Failed to load resource')) problems.push(msg.text());
       });
 
-      // Manager adds a line with quantity 2 (raising a foreign line is allowed; lowering needs approval)
-      await tile(page, 'Espresso').click();
+      // Manager adds a line and raises its OWN quantity to 2 via the sheet (no approval needed for own line)
       await tile(page, 'Espresso').click();
       let order = await apiGet<OrderDto>(page, '/api/order');
       expect(order.lines.length).toBeGreaterThan(0);
       const lineId = order.lines[0]!.orderLineId;
+      await page.getByTestId('basket-line').first().click();
+      await page.getByTestId('qty-inc').click();
+      await page.getByTestId('sheet-save').click();
+      order = await apiGet<OrderDto>(page, '/api/order');
       expect(order.lines[0]!.quantity).toBe(2);
 
       // Switch to another staff member
