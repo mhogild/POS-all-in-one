@@ -21,6 +21,7 @@ export type CheckoutErrorCode =
   | 'ORDER_CHANGED'   // D-1421: another writer moved the order on; no port was called, but a manual card may already be charged
   | 'LEG_ID_REUSED'   // D-1421: the leg id is recorded with another amount or payment type
   | 'CASH_LEG_NOT_50' | 'LEG_EXCEEDS_DUE' | 'INVALID_PARTITION' | 'AUTHORITY_REQUIRED'
+  | 'ORDER_NOT_STUCK'   // item 6 U-T8b (6-B = A): the close-unpaid exit is only for an order with a taken leg
   // item 6 U-T8a (SECURITY-REVIEW-U-T8A condition 13): the manager's approval of a change to a colleague's line.
   | 'PIN_REJECTED' | 'NOT_A_MANAGER' | 'EMPLOYEE_LOCKED' | 'REGISTER_THROTTLED' | 'INVALID_APPROVAL' | 'APPROVAL_NOT_VALID';
 

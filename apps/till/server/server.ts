@@ -88,6 +88,10 @@ const CHECKOUT_STATUS: Readonly<Partial<Record<CheckoutErrorCode, number>>> = {
   // U-T9: open orders and legs. What is not listed (a label outside the presets, an amount, a partition) is a 400.
   OPEN_ORDERS_FULL: 409, LABEL_IN_USE: 409, ORDER_NOT_PARKED: 409, PART_LOCKED: 409, ORDER_TENDERING: 409,
   TENDER_TAKEN: 409, ORDER_CHANGED: 409, LEG_ID_REUSED: 409, LEG_EXCEEDS_DUE: 409,
+  // U-T8b (6-B = A): the close-unpaid exit is a state refusal on an order with no taken leg
+  ORDER_NOT_STUCK: 409,
+  // U-T8a/U-T8b approval refusals (ApprovalRefusal extends CheckoutError): same statuses as the U-A4b correction route
+  PIN_REJECTED: 401, NOT_A_MANAGER: 403, EMPLOYEE_LOCKED: 423, REGISTER_THROTTLED: 429,
 };
 /** The one CheckoutErrorCode spelt differently on the wire (SPEC item 6 §4.6; PLAN §4 U-T0). */
 const AUTHORITY_REQUIRED_WIRE = 'authority-required';

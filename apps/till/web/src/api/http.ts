@@ -64,6 +64,12 @@ export function createHttpTillApi(fetchImpl: typeof fetch = (...a) => fetch(...a
     park: (label) => post<OpenOrderDto>('/api/orders/park', label === undefined ? {} : { label }),
     resume: (orderId) => post<OpenOrderDto>(`/api/orders/${encodeURIComponent(orderId)}/resume`),
     takeLeg: (req: TakeLegDto) => post<LegOutcomeDto>('/api/order/legs', req),
+    // U-T8c: change a foreign line with manager approval
+    changeLineWithApproval: (req: any) => post<any>(`/api/order/lines/${encodeURIComponent(req.orderLineId)}/change-with-approval`, req),
+    // U-T8c: clear with approval (variant)
+    clearWithApproval: (req: any) => post<any>('/api/order/clear-with-approval', req),
+    // U-T8b: close an order with unpaid remainder
+    closeUnpaid: (orderId: string, req: any) => post<any>(`/api/orders/${encodeURIComponent(orderId)}/close-unpaid`, req),
     // U-D12 (PLAN §U-D12): the day-end routes of U-D11 — same send() pattern, bearer attached per attempt,
     // one Idempotency-Key per POST (re-sent unchanged on a retry after a lost response).
     drawerState: () => get<DrawerStateDto>('/api/drawer'),

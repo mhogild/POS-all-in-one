@@ -24,7 +24,7 @@ import type { OperatorContext } from '../../../src/staff';
 import type { FinaliseDto, OrderDto, SessionDto, SignInResponseDto, StaffTilesDto, TillViewDto } from '../shared/api';
 import { toOrderDto, toViewDto } from '../shared/dto';
 import type { OpenOrderDto, OpenOrdersDto } from '../shared/open-orders-api';
-import { parseFinalise, parseTakeLeg, toLegOutcomeDto, toOpenOrderDto, toOpenOrdersDto } from '../shared/open-orders-dto';
+import { parseCloseUnpaid, parseFinalise, parseLineChangeWithApproval, parseTakeLeg, toLegOutcomeDto, toOpenOrderDto, toOpenOrdersDto } from '../shared/open-orders-dto';
 import type { SignInOutcome, TillAuth } from './auth';
 import { CORRECTION_ROUTES } from './routes/correction';
 import { dayEndRoutes, type DayEndInput } from './routes/day-end';
@@ -247,6 +247,49 @@ export const ROUTES: readonly Route[] = Object.freeze([
       const { orderId, request } = parseTakeLeg(body);
       const outcome = toLegOutcomeDto(await checkout.takeLeg(request, operator, orderId));
       return outcome.status === 'approved-not-recorded' ? new StatusReply(APPROVED_NOT_RECORDED_STATUS, outcome) : outcome;
+    },
+  },
+  // U-T8c: manager-PIN line change route (6-A = A, D-717; combined-request shape 1)
+  {
+    method: 'POST', path: '/api/order/lines/:id/change-with-approval', auth: 'bearer',
+    handler: async ({ checkout, operator, params, body }): Promise<unknown> => {
+      const orderLineId = id(params, 'id');
+      const { quantity, priceVatId, changeKind, managerEmployeeId, managerPin } = parseLineChangeWithApproval({ ...(body as Record<string, unknown>), orderLineId });
+      // Call the service with the manager's tile + PIN inline (combined-request shape 1, 6-A = A): the AC-1 scan
+      // forbids an approval token under apps/till/server; raw credentials in the same body are the approved shape.
+      const activeOrder = checkout.current();
+      if (changeKind === 'remove') {
+        const outcome = await checkout.removeLine(orderLineId, operator, { orderId: activeOrder.orderId, approver: { employeeId: managerEmployeeId, pin: managerPin } });
+        return { status: 'applied', orderId: outcome.orderId };
+      }
+      const outcome = await checkout.updateLine(orderLineId, { quantity: quantity === undefined ? undefined : Number(quantity) }, operator, { orderId: activeOrder.orderId, approver: { employeeId: managerEmployeeId, pin: managerPin } });
+      return { status: 'applied', orderId: outcome.orderId };
+    },
+  },
+  // U-T8c: clear variant with approval
+  {
+    method: 'POST', path: '/api/order/clear-with-approval', auth: 'bearer',
+    handler: async ({ checkout, operator, body }): Promise<unknown> => {
+      const { managerEmployeeId, managerPin } = parseCloseUnpaid(body); // same body shape: manager tile + PIN
+      const activeOrder = checkout.current();
+      const outcome = await checkout.clear(operator, {
+        orderId: activeOrder.orderId,
+        approver: { employeeId: managerEmployeeId, pin: managerPin },
+      }, activeOrder.orderId);
+      return { status: 'cleared', orderId: outcome.orderId };
+    },
+  },
+  // U-T8b: stuck-order exit, manager-gated close-unpaid (6-B = A, D-1128)
+  {
+    method: 'POST', path: '/api/orders/:orderId/close-unpaid', auth: 'bearer',
+    handler: async ({ checkout, operator, params, body }): Promise<unknown> => {
+      const orderId = id(params, 'orderId');
+      const { managerEmployeeId, managerPin } = parseCloseUnpaid(body);
+      const outcome = await checkout.closeUnpaid(orderId, operator, {
+        orderId,
+        approver: { employeeId: managerEmployeeId, pin: managerPin },
+      });
+      return { status: 'closed', journalEventId: outcome.journalEventId };
     },
   },
   // U-D13 (7-A = A included the manager download): the bookkeeper-summary download, managers only. BEFORE the
