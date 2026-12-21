@@ -16,6 +16,7 @@ import type {
   DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto, FinaliseDto, OrderDto, ReportGeneratedResponseDto,
   SaleDto, StoredReportDto, TenderDto, TillApi,
 } from '../../../shared/api';
+import type { OpenOrdersApi, OpenOrderSummaryDto, OpenOrderDto, TakeLegDto, LegOutcomeDto, OpenOrdersDto } from '../../../shared/open-orders-api';
 import { toLineDto, toTenderRequest, toViewDto } from '../../../shared/dto';
 import { COPY } from '../copy';
 import { SEED_SELLER } from './fixture';
@@ -54,6 +55,13 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
   let lines: OrderLine[] = [];
   let sale: SaleDto | null = null; // set = finalised = locked (D-a12)
   let lastNr = 0;
+  // U-T10a: parked orders state
+  const parkedOrders = new Map<string, {
+    orderId: string;
+    lines: OrderLine[];
+    startedAt: string;
+    label: string;
+  }>();
   let finalising: Promise<FinaliseDto> | null = null;
   // U-D12: the in-browser drawer/day-end model. No network, nothing journalled; the refusals are the
   // SPEC §5.1 Danish texts (COPY.deErr) under the same wire codes the server sends.
@@ -283,5 +291,176 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
         if (r === undefined) throw new FakeRefusal('NOT_FOUND', 'Rapporten blev ikke fundet.'); // (till) fake-only text
         return r;
       }),
-  };
+    // U-T10a: OpenOrdersApi implementation
+    openOrders: (): Promise<OpenOrdersDto> =>
+      call(() => {
+        const activeOrder: OpenOrderSummaryDto | null = lines.length > 0 ? {
+          orderId,
+          label: null,
+          parked: false,
+          active: true,
+          lineCount: lines.length,
+          openTotalIncl: orderTotals(lines).inclMinor.toString(),
+          takenIncl: '0',
+          startedAt: new Date().toISOString(),
+          parkedByName: null,
+        } : null;
+
+        const parked: OpenOrderSummaryDto[] = Array.from(parkedOrders.values()).map((po) => ({
+          orderId: po.orderId,
+          label: po.label,
+          parked: true,
+          active: false,
+          lineCount: po.lines.length,
+          openTotalIncl: orderTotals(po.lines).inclMinor.toString(),
+          takenIncl: '0',
+          startedAt: po.startedAt,
+          parkedByName: null,
+        }));
+
+        const allOrders = activeOrder ? [activeOrder, ...parked] : parked;
+        const totalIncl = allOrders.reduce((sum, o) => sum + BigInt(o.openTotalIncl), 0n);
+
+        return {
+          count: allOrders.length,
+          openTotalIncl: totalIncl.toString(),
+          takenIncl: '0',
+          latestStartedOrderId: activeOrder?.orderId ?? null,
+          orders: allOrders,
+        };
+      }),
+    newOrder: (): Promise<OpenOrderDto> =>
+      call(() => {
+        // If there's an active order with lines, park it first (A-6)
+        if (lines.length > 0) {
+          const currentStartedAt = new Date().toISOString();
+          const currentLines = [...lines];
+          const currentOrderId = orderId;
+          
+          // Find the next available label
+          let nextLabel = '1';
+          while (Array.from(parkedOrders.values()).some(p => p.label === nextLabel)) {
+            nextLabel = (parseInt(nextLabel) + 1).toString();
+          }
+          
+          // Store the current order as parked
+          parkedOrders.set(currentOrderId, {
+            orderId: currentOrderId,
+            lines: currentLines,
+            startedAt: currentStartedAt,
+            label: nextLabel,
+          });
+        }
+        
+        // Start a new active order
+        orderId = uuidv7();
+        lines = [];
+        sale = null;
+        
+        return {
+          orderId,
+          status: 'open',
+          lines: [],
+          totalIncl: '0',
+          sale: null,
+          label: null,
+          parked: false,
+          legs: [],
+          parts: [],
+          paid: [],
+          remainingIncl: '0',
+        };
+      }),
+    park: (l?: string): Promise<OpenOrderDto> =>
+      call(() => {
+        if (lines.length === 0) {
+          return {
+            orderId,
+            status: 'open',
+            lines: [],
+            totalIncl: '0',
+            sale: null,
+            label: null,
+            parked: false,
+            legs: [],
+            parts: [],
+            paid: [],
+            remainingIncl: '0',
+          };
+        }
+        const label = l || '1';
+        const currentStartedAt = new Date().toISOString();
+        const currentLines = [...lines];
+        
+        // Store the current order as parked
+        parkedOrders.set(orderId, {
+          orderId,
+          lines: currentLines,
+          startedAt: currentStartedAt,
+          label,
+        });
+        
+        const parked: OpenOrderDto = {
+          orderId,
+          status: 'open',
+          lines: currentLines.map(toLineDto),
+          totalIncl: orderTotals(currentLines).inclMinor.toString(),
+          sale: null,
+          label,
+          parked: true,
+          legs: [],
+          parts: [],
+          paid: [],
+          remainingIncl: orderTotals(currentLines).inclMinor.toString(),
+        };
+        
+        // Start a new active order
+        orderId = uuidv7();
+        lines = [];
+        sale = null;
+        
+        return parked;
+      }),
+    resume: (id: string): Promise<OpenOrderDto> =>
+      call(() => {
+        const parked = parkedOrders.get(id);
+        if (!parked) {
+          return {
+            orderId: id,
+            status: 'open',
+            lines: [],
+            totalIncl: '0',
+            sale: null,
+            label: null,
+            parked: false,
+            legs: [],
+            parts: [],
+            paid: [],
+            remainingIncl: '0',
+          };
+        }
+        
+        // Remove from parked and make it active
+        parkedOrders.delete(id);
+        orderId = parked.orderId;
+        lines = [...parked.lines];
+        sale = null;
+        
+        return {
+          orderId: parked.orderId,
+          status: 'open',
+          lines: parked.lines.map(toLineDto),
+          totalIncl: orderTotals(parked.lines).inclMinor.toString(),
+          sale: null,
+          label: parked.label,
+          parked: false,
+          legs: [],
+          parts: [],
+          paid: [],
+          remainingIncl: orderTotals(parked.lines).inclMinor.toString(),
+        };
+      }),
+    takeLeg: (_req: TakeLegDto): Promise<LegOutcomeDto> =>
+      call(() => { throw new FakeRefusal('NOT_IMPLEMENTED', 'takeLeg not implemented in fake'); }),
+  } as TillApi & OpenOrdersApi;
 }
