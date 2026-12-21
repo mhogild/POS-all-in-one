@@ -95,6 +95,11 @@ export type TenderDto = { method: 'cash'; given?: Ore } | { method: 'card-manual
 export interface FinaliseRequestDto { orderId: string; tender: TenderDto }
 export type FinaliseDto = { status: 'finalised'; order: OrderDto } | { status: 'declined'; reasonDa: string; order: OrderDto };
 export interface ApiErrorDto { code: string; messageDa: string }   // CheckoutErrorCode (U-D8b: incl. DRAWER_NOT_OPEN, AC-Z.31) or a non-checkout edge code; never a stack or SQL
+// ── U-T13: reprint receipts (market-critic PLAN P1 item 6, REVIEW S1). Read-only: the list is this register's own sales. ──
+export interface ReceiptSummaryDto { transactionId: string; nr: string; date: string; time: string; totalIncl: Ore }
+export interface ReceiptsDto { receipts: ReceiptSummaryDto[] }
+/** `GET /api/receipts/:transactionId` — the stored receipt text at the issued renderer version. */
+export interface ReceiptDto { transactionId: string; receiptText: string }
 export interface TillApi {
   view(): Promise<TillViewDto>;
   order(): Promise<OrderDto>;
@@ -116,6 +121,9 @@ export interface TillApi {
   generateX(): Promise<ReportGeneratedResponseDto>;
   generateZ(): Promise<ReportGeneratedResponseDto>;
   report(eventId: string): Promise<StoredReportDto>;
+  // U-T13: today's sales on this register, newest first, and one stored receipt (reprint).
+  receipts(): Promise<ReceiptsDto>;
+  receipt(transactionId: string): Promise<ReceiptDto>;
 }   // a rejected promise carries ApiErrorDto
 
 // ── U-A7b: till sessions (PLAN-AUTH-UNITS §4.2, SA-2, SA-5; AUTH-DESIGN §3). Frozen. ─────────────────────────

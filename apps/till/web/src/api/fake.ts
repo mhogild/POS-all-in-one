@@ -16,8 +16,8 @@ import type { EventId } from '../../../../../src/contract/types';
 import type { OrderLine } from '../../../../../src/checkout/types';
 import type {
   ApiErrorDto, DrawerCloseRequestDto, DrawerCloseResponseDto, DrawerCountRequestDto, DrawerCountResponseDto,
-  DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto, FinaliseDto, OrderDto, ReportGeneratedResponseDto,
-  SaleDto, StoredReportDto, TenderDto, TillApi,
+  DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto, FinaliseDto, OrderDto, ReceiptDto, ReceiptsDto,
+  ReportGeneratedResponseDto, SaleDto, StoredReportDto, TenderDto, TillApi,
 } from '../../../shared/api';
 import type { 
   OpenOrdersApi, 
@@ -97,6 +97,8 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
   let lines: OrderLine[] = [];
   let sale: SaleDto | null = null; // set = finalised = locked (D-a12)
   let lastNr = 0;
+  // U-T13: the fake's reprint list — every finalised sale, newest first (the real route reads the journal).
+  const salesHistory: { transactionId: string; nr: string; at: Date; totalIncl: string; receiptText: string }[] = [];
   // U-T10a: parked orders state
   const operatorName = opts.operatorName ?? 'Prøve Ekspedient';
   const parkedOrders = new Map<string, {
@@ -293,6 +295,7 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
       receiptText: renderFakeReceipt({ seller: opts.seller ?? SEED_SELLER, nr, at: (opts.now ?? (() => new Date()))(), lines: toFinaliseLines(lines), legs: result.legs, clerk: opts.empId }),
       replayed: false,
     };
+    salesHistory.unshift({ transactionId: sale.transactionId, nr, at: (opts.now ?? (() => new Date()))(), totalIncl: sale.totalIncl, receiptText: sale.receiptText });
     return { status: 'finalised', order: orderDto() };
   }
 
@@ -420,6 +423,23 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
         const r = reports.get(eventId);
         if (r === undefined) throw new FakeRefusal('NOT_FOUND', 'Rapporten blev ikke fundet.'); // (till) fake-only text
         return r;
+      }),
+    // U-T13: the reprint pair on the fake's own sales history.
+    receipts: () =>
+      call((): ReceiptsDto => ({
+        receipts: salesHistory.slice(0, 50).map((s) => ({
+          transactionId: s.transactionId,
+          nr: s.nr,
+          date: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Copenhagen', dateStyle: 'short' }).format(s.at),
+          time: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Copenhagen', timeStyle: 'medium' }).format(s.at),
+          totalIncl: s.totalIncl,
+        })),
+      })),
+    receipt: (transactionId: string) =>
+      call((): ReceiptDto => {
+        const s = salesHistory.find((x) => x.transactionId === transactionId.toLowerCase());
+        if (s === undefined) throw new FakeRefusal('NOT_FOUND', 'Kvitteringen blev ikke fundet.'); // (till) fake-only text
+        return { transactionId: s.transactionId, receiptText: s.receiptText };
       }),
     // U-T10a: OpenOrdersApi implementation
     openOrders: (): Promise<{ count: number; openTotalIncl: string; takenIncl: string; latestStartedOrderId: string | null; orders: OpenOrderSummaryDto[] }> =>

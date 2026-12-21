@@ -201,6 +201,8 @@ export interface CheckoutService {
    */
   closeUnpaid(orderId: string, operator: OperatorContext, approval: OrderApproval): Promise<{ readonly journalEventId: string }>;
   receipt(transactionId: string): Promise<string | undefined>; // stored bytes at the issued renderer version, reprint
+  /** U-T13: this register's own sales, newest first — the reprint list. Read-only, voids excluded. */
+  recentReceipts(limit?: number): Promise<{ transactionId: string; nr: string; date: string; time: string; totalInclMinor: string }[]>;
 }
 
 const DA = {
@@ -1009,6 +1011,28 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     return stored === undefined ? undefined : receiptText(stored.bytes);
   }
 
+  /**
+   * U-T13: the reprint list — this register's own non-void sales, newest first. Scoped to
+   * company + register exactly like every other read here; `amnt_tp = 'C'` keeps corrections out
+   * (they are not receipts to reprint). Amounts come out as canonical minor-unit strings.
+   */
+  async function recentReceipts(limit = 50): Promise<{ transactionId: string; nr: string; date: string; time: string; totalInclMinor: string }[]> {
+    const rows = await deps.db.query<{ id: string; nr: string; d: string; t: string; incl: string }>(
+      `SELECT t.id::text AS id, t.nr::text AS nr, t.trans_date::text AS d, t.trans_time::text AS t, t.trans_amnt_in_minor::text AS incl
+         FROM journal_transaction t
+        WHERE t.company_id = $1 AND t.cash_register_id = $2 AND t.amnt_tp = 'C' AND t.void_transaction = false
+        ORDER BY t.nr DESC LIMIT $3`,
+      [ctx.companyId, ctx.cashRegisterId, Math.min(Math.max(1, Math.trunc(limit)), 200)],
+    );
+    return rows.map((r) => ({
+      transactionId: r.id.toLowerCase(),
+      nr: r.nr,
+      date: r.d,
+      time: r.t,
+      totalInclMinor: r.incl,
+    }));
+  }
+
   return {
     view: () => serial(tillView),
 
@@ -1201,5 +1225,6 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     }),
 
     receipt: (transactionId) => serial(() => storedReceipt(transactionId)),
+    recentReceipts: (limit) => serial(() => recentReceipts(limit)),
   };
 }

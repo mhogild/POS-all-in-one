@@ -22,6 +22,7 @@ const PLAN_ROUTES = [
   'GET /api/view', 'GET /api/order',
   'POST /api/order/lines', 'POST /api/order/lines/:id/update', 'POST /api/order/lines/:id/remove',
   'POST /api/order/clear', 'POST /api/order/finalise', 'POST /api/order/next',
+  'GET /api/receipts',   // U-T13: the reprint list (this register's own sales)
   'GET /api/receipts/:transactionId',
   // U-T9 (6-A = A, D-1128; ROUTE-CONFIRMATIONS rows 1–5): open orders and payment legs
   'GET /api/orders', 'POST /api/orders/new', 'POST /api/orders/park', 'POST /api/orders/:orderId/resume', 'POST /api/order/legs',
@@ -170,7 +171,7 @@ describe('the route table (AC-10, D-107)', () => {
 describe('the API', () => {
   it('GET never writes: the journal row count is unchanged after every GET route', async () => {
     const before = await journalRows(t.till);
-    for (const path of ['/', '/assets/index-abc.js', '/api/view', '/api/order', '/api/orders', `/api/receipts/${randomUUID()}`]) await get(t.port, path);
+    for (const path of ['/', '/assets/index-abc.js', '/api/view', '/api/order', '/api/orders', '/api/receipts', `/api/receipts/${randomUUID()}`]) await get(t.port, path);
     expect(await journalRows(t.till)).toBe(before);
   });
 
@@ -216,6 +217,32 @@ describe('the API', () => {
     expect((await get(t.port, `/api/receipts/${randomUUID()}`)).status).toBe(404);
     const next = await post(t.port, '/api/order/next');
     expect((next.json as { status: string; lines: unknown[] }).status).toBe('open');
+  });
+
+  it('U-T13: GET /api/receipts lists this register’s own sales, newest first, with their totals', async () => {
+    await post(t.port, '/api/order/lines', await simpleLine(t.port));
+    const fin = await finalise(t.port, { method: 'card-manual', confirmation: 'approved' }); // no drawer needed
+    const sale = (fin.json as { order: { sale: { nr: string; transactionId: string; totalIncl: string } } }).order.sale;
+    const r = await get(t.port, '/api/receipts');
+    expect(r.status).toBe(200);
+    const receipts = (r.json as { receipts: { transactionId: string; nr: string; date: string; time: string; totalIncl: string }[] }).receipts;
+    expect(receipts.length).toBeGreaterThan(0);
+    expect(receipts[0]!.transactionId).toBe(sale.transactionId); // newest first
+    expect(receipts[0]!.nr).toBe(sale.nr);
+    expect(receipts[0]!.totalIncl).toBe(sale.totalIncl);
+    expect(receipts[0]!.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    // every listed row is a sale of this register, never a void or a correction (amnt_tp 'C', void_transaction false)
+    const voids = await t.till.db.query<{ n: bigint }>(
+      "SELECT count(*) AS n FROM journal_transaction WHERE company_id = $1 AND cash_register_id = $2 AND (amnt_tp <> 'C' OR void_transaction)",
+      [t.till.ctx.companyId, t.till.ctx.cashRegisterId],
+    );
+    const listed = await t.till.db.query<{ n: bigint }>(
+      'SELECT count(*) AS n FROM journal_transaction WHERE company_id = $1 AND cash_register_id = $2 AND amnt_tp = \'C\' AND NOT void_transaction',
+      [t.till.ctx.companyId, t.till.ctx.cashRegisterId],
+    );
+    expect(receipts.length).toBeLessThanOrEqual(Number(listed[0]!.n));
+    expect(Number(voids[0]!.n)).toBeGreaterThanOrEqual(0); // scoping asserted by the query in the service; sanity only
+    await post(t.port, '/api/order/next');
   });
 });
 

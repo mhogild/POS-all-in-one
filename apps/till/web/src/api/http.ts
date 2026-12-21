@@ -6,8 +6,8 @@
 // Danish one. Nothing here can name an employee, a card number, or a post-sale action (D-107).
 import type {
   ApiErrorDto, DrawerCloseRequestDto, DrawerCloseResponseDto, DrawerCountRequestDto, DrawerCountResponseDto,
-  DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto, FinaliseDto, OrderDto, ReportGeneratedResponseDto,
-  StoredReportDto, TenderDto, TillApi, TillViewDto,
+  DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto, FinaliseDto, OrderDto, ReceiptDto, ReceiptsDto,
+  ReportGeneratedResponseDto, StoredReportDto, TenderDto, TillApi, TillViewDto,
 } from '../../../shared/api';
 import type { LegOutcomeDto, OpenOrderDto, OpenOrdersApi, OpenOrdersDto, TakeLegDto } from '../../../shared/open-orders-api';
 import { COPY } from '../copy';
@@ -79,5 +79,8 @@ export function createHttpTillApi(fetchImpl: typeof fetch = (...a) => fetch(...a
     generateX: () => post<ReportGeneratedResponseDto>('/api/reports/x', {}),
     generateZ: () => post<ReportGeneratedResponseDto>('/api/reports/z', {}),
     report: (eventId: string) => get<StoredReportDto>(`/api/reports/${encodeURIComponent(eventId)}`),
+    // U-T13: the reprint pair — read-only GETs, no Idempotency-Key needed.
+    receipts: () => get<ReceiptsDto>('/api/receipts'),
+    receipt: (transactionId: string) => get<ReceiptDto>(`/api/receipts/${encodeURIComponent(transactionId)}`),
   };
 }
