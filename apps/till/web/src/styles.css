@@ -1292,3 +1292,104 @@ button.tile:active {
   border-radius: var(--radius);
   background: var(--surface);
 }
+
+/* U-T10b fix: full-screen dialogs (open orders U-T10a, split U-T10b) are siblings of .till-main
+   inside the .till grid; unpositioned they auto-place into the same grid cell and .till-main
+   (later in the DOM) paints over them, intercepting taps on the dialog's buttons. Fixed below the
+   top bar with a solid background instead. */
+.open-orders,
+.split {
+  position: fixed;
+  inset: var(--topbar) 0 0 0;
+  z-index: 50;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--gap);
+  padding: var(--gap);
+  background: var(--bg);
+  overflow: auto;
+}
+.open-orders-header,
+.split-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+}
+.open-orders-header h1,
+.split-header h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+.open-orders-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--gap);
+  align-content: start;
+}
+.open-orders-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.open-orders-actions,
+.split-actions,
+.split-close-actions,
+.part-payment-actions,
+.share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap);
+}
+.split-main {
+  display: grid;
+  gap: var(--gap);
+  align-content: start;
+  min-height: 0;
+}
+.split-shares {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--gap);
+}
+.share-row,
+.part-tabs .tab {
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.part-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap);
+}
+.leg-badge,
+.paid-badge {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: 14px;
+  font-weight: 600;
+}
+.paid-badge {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+.split-error {
+  color: var(--danger);
+  font-weight: 600;
+}
