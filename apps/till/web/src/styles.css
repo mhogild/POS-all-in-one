@@ -1298,7 +1298,8 @@ button.tile:active {
    (later in the DOM) paints over them, intercepting taps on the dialog's buttons. Fixed below the
    top bar with a solid background instead. */
 .open-orders,
-.split {
+.split,
+.receipts {
   position: fixed;
   inset: var(--topbar) 0 0 0;
   z-index: 50;
@@ -1310,17 +1311,43 @@ button.tile:active {
   overflow: auto;
 }
 .open-orders-header,
-.split-header {
+.split-header,
+.receipts-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--gap);
 }
 .open-orders-header h1,
-.split-header h1 {
+.split-header h1,
+.receipts-header h1 {
   margin: 0;
   font-size: 20px;
   font-weight: 700;
+}
+.receipts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--gap);
+  align-content: start;
+}
+.receipts-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--gap);
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.receipts-shown {
+  display: grid;
+  gap: var(--gap);
+  justify-items: start;
 }
 .open-orders-list {
   list-style: none;

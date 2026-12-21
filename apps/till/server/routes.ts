@@ -6,7 +6,9 @@
  * `routes/day-end.ts`, `routes/z-download.ts`) and, since U-A4b (D-1128), the ONE reviewed correction route
  * `POST /api/corrections` from `./routes/correction` — loopback-only, combined request with the manager PIN, no
  * approval token (PLAN-U-A4B). Since U-T9 (6-A = A, D-1128; ROUTE-CONFIRMATIONS rows 1–5) also the five open-order routes:
- * list, new, park, resume and a payment leg. `finalise`, `clear` and `legs` name the order the screen shows (D-1420). Still no void, refund-by-other-means or discount route (D-107 as narrowed).
+ * list, new, park, resume and a payment leg. `finalise`, `clear` and `legs` name the order the screen shows (D-1420). U-T13 adds the
+ * read-only reprint pair `GET /api/receipts` (this register's own sales, newest first) + `GET /api/receipts/:transactionId` (U-K5b).
+ * Still no void, refund-by-other-means or discount route (D-107 as narrowed).
  * No route creates, changes or deactivates an employee, clears a lock, sets a PIN or reaches a bootstrap core
  * (D-499, D-737). Adding a route here is a review event; adding another post-sale route is an S-1 stop.
  *
@@ -21,7 +23,7 @@ import type { CheckoutService } from '../../../src/checkout/service';
 import type { CorrectionService } from '../../../src/checkout/correction';
 import type { AddLineRequest, LineChange } from '../../../src/checkout/types';
 import type { OperatorContext } from '../../../src/staff';
-import type { FinaliseDto, OrderDto, SessionDto, SignInResponseDto, StaffTilesDto, TillViewDto } from '../shared/api';
+import type { FinaliseDto, OrderDto, ReceiptDto, ReceiptsDto, SessionDto, SignInResponseDto, StaffTilesDto, TillViewDto } from '../shared/api';
 import { toOrderDto, toViewDto } from '../shared/dto';
 import type { OpenOrderDto, OpenOrdersDto } from '../shared/open-orders-api';
 import { parseCloseUnpaid, parseFinalise, parseLineChangeWithApproval, parseTakeLeg, toLegOutcomeDto, toOpenOrderDto, toOpenOrdersDto } from '../shared/open-orders-dto';
@@ -297,9 +299,18 @@ export const ROUTES: readonly Route[] = Object.freeze([
   zDownloadRoute(),
   // U-D11 (7-A = A, D-1128): the day-end routes live in their own module (disjoint from lane item6's correction route).
   ...dayEndRoutes(),
+  // U-T13: the reprint list — this register's own sales, newest first (read-only; not a post-sale route).
+  {
+    method: 'GET', path: '/api/receipts', auth: 'bearer',
+    handler: async ({ checkout }): Promise<ReceiptsDto> => ({
+      receipts: (await checkout.recentReceipts()).map((r) => ({
+        transactionId: r.transactionId, nr: r.nr, date: r.date, time: r.time, totalIncl: r.totalInclMinor,
+      })),
+    }),
+  },
   {
     method: 'GET', path: '/api/receipts/:transactionId', auth: 'bearer',
-    handler: async ({ checkout, params }): Promise<{ transactionId: string; receiptText: string }> => {
+    handler: async ({ checkout, params }): Promise<ReceiptDto> => {
       const transactionId = id(params, 'transactionId');
       const receiptText = await checkout.receipt(transactionId);
       if (receiptText === undefined) throw new RequestError(404, 'NOT_FOUND');

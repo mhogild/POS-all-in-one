@@ -11,6 +11,7 @@ import { Basket } from './Basket';
 import { FinalBlock, FinalHead, Receipt, RecordedBlock } from './Final';
 import { ManagerApproval } from './ManagerApproval';
 import { OpenOrders } from './OpenOrders';
+import { Receipts } from './Receipts';
 import { Split } from './Split';
 import { breakable, categoryStyle, formatKr } from './parts';
 import { Sheet } from './Sheet';
@@ -56,6 +57,8 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
   const [moneyNotice, setMoneyNotice] = useState<string | null>(null);
   // U-T10a: open orders screen state
   const [showOpenOrders, setShowOpenOrders] = useState(false);
+  // U-T13: reprint receipts screen state
+  const [showReceipts, setShowReceipts] = useState(false);
   const [orderLabel, setOrderLabel] = useState<string | null>(null);
   // U-T10b: split screen state
   const [showSplit, setShowSplit] = useState(false);
@@ -555,6 +558,15 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
                 {COPY.openOrders.title}
               </button>
             )}
+            <button
+              type="button"
+              className="btn secondary"
+              data-testid="receipts-open"
+              onClick={() => setShowReceipts(true)}
+              style={{ minHeight: '44px' }}
+            >
+              {COPY.receipts.title}
+            </button>
             {canSplit() && operator && order?.lines.length && order?.lines.length > 0 && (
               <button
                 type="button"
@@ -600,6 +612,9 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
           onClose={handleCloseSplit}
           onSplitDone={handleSplitDone}
         />
+      )}
+      {showReceipts && (
+        <Receipts api={api} onClose={() => setShowReceipts(false)} />
       )}
       {dayEnd !== null ? (
         <DayEnd api={api} start={dayEnd} onDone={() => setDayEnd(null)} />

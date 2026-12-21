@@ -147,6 +147,14 @@ export const COPY = {
     resume: 'Genoptag',
     empty: 'Ingen parkere ordrer.',
   } as const,
+  // U-T13 reprint receipts screen strings (market-critic REVIEW S1)
+  receipts: {
+    title: 'Kvitteringer',
+    empty: 'Ingen salg endnu på denne kasse.',
+    reprint: 'Udskriv igen',
+    print: 'Udskriv',
+    loadingList: 'Henter kvitteringer …',
+  } as const,
   // U-T10b split screen strings (SPEC §4.6)
   split: {
     title: 'Del regning',
