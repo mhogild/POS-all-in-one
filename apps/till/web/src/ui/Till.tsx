@@ -399,7 +399,8 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
           managerPin,
         };
         if (pendingAction.change.quantity !== undefined) {
-          req.quantity = String(pendingAction.change.quantity);
+          // The approval route's strict parser takes quantity as a decimal string "N.000000" (QNT), not a bare integer
+          req.quantity = `${pendingAction.change.quantity}.000000`;
         }
         if (pendingAction.change.variantId !== undefined) {
           req.priceVatId = pendingAction.change.variantId;
