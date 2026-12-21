@@ -8,7 +8,8 @@
  * approval token (PLAN-U-A4B). Since U-T9 (6-A = A, D-1128; ROUTE-CONFIRMATIONS rows 1–5) also the five open-order routes:
  * list, new, park, resume and a payment leg. `finalise`, `clear` and `legs` name the order the screen shows (D-1420). U-T13 adds the
  * read-only reprint pair `GET /api/receipts` (this register's own sales, newest first) + `GET /api/receipts/:transactionId` (U-K5b).
- * Still no void, refund-by-other-means or discount route (D-107 as narrowed).
+ * U-T14 adds `POST /api/products/:productId/availability` — the 86-item toggle, catalogue master data, not a
+ * post-sale route (REVIEW S1). Still no void, refund-by-other-means or discount route (D-107 as narrowed).
  * No route creates, changes or deactivates an employee, clears a lock, sets a PIN or reaches a bootstrap core
  * (D-499, D-737). Adding a route here is a review event; adding another post-sale route is an S-1 stop.
  *
@@ -23,7 +24,9 @@ import type { CheckoutService } from '../../../src/checkout/service';
 import type { CorrectionService } from '../../../src/checkout/correction';
 import type { AddLineRequest, LineChange } from '../../../src/checkout/types';
 import type { OperatorContext } from '../../../src/staff';
-import type { FinaliseDto, OrderDto, ReceiptDto, ReceiptsDto, SessionDto, SignInResponseDto, StaffTilesDto, TillViewDto } from '../shared/api';
+import { CatalogueError, setProductAvailable } from '../../../src/catalogue';
+import type { DbDriver } from '../../../src/db/port';
+import type { FinaliseDto, OrderDto, ProductAvailabilityDto, ReceiptDto, ReceiptsDto, SessionDto, SignInResponseDto, StaffTilesDto, TillViewDto } from '../shared/api';
 import { toOrderDto, toViewDto } from '../shared/dto';
 import type { OpenOrderDto, OpenOrdersDto } from '../shared/open-orders-api';
 import { parseCloseUnpaid, parseFinalise, parseLineChangeWithApproval, parseTakeLeg, toLegOutcomeDto, toOpenOrderDto, toOpenOrdersDto } from '../shared/open-orders-dto';
@@ -69,6 +72,8 @@ interface BaseInput {
   readonly auth: TillAuth;
   /** U-D11: the drawer + report services and the till's own register, wired at boot (D-699's shared `serial` inside both). */
   readonly dayEnd: DayEndInput;
+  /** U-T14: catalogue master-data writes (86-item); wired at boot with the till's own db and company. */
+  readonly catalogue: { readonly db: DbDriver; readonly companyId: string };
   readonly params: Readonly<Record<string, string>>;
   readonly query: URLSearchParams; // U-D13: only the download route reads it; session routes refuse a query string outright
   readonly body: unknown; // the parsed JSON of a POST; undefined for a GET
@@ -144,6 +149,13 @@ export function id(params: Readonly<Record<string, string>>, name: string): stri
   const v = params[name];
   if (v === undefined || !ID.test(v)) throw new RequestError(404, 'NOT_FOUND');
   return v.toLowerCase(); // ids are stored and compared as lower-case uuid text
+}
+/** `POST /api/products/:productId/availability` (U-T14): exactly `{ available: boolean }`. */
+function parseAvailability(body: unknown): boolean {
+  const o = object(body, ['available']);
+  const available = o['available'];
+  if (typeof available !== 'boolean') throw bad();
+  return available;
 }
 
 const LOWER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -315,6 +327,24 @@ export const ROUTES: readonly Route[] = Object.freeze([
       const receiptText = await checkout.receipt(transactionId);
       if (receiptText === undefined) throw new RequestError(404, 'NOT_FOUND');
       return { transactionId, receiptText };
+    },
+  },
+  // U-T14 (market-critic PLAN P1 item 6, REVIEW S1 "86-item"): any signed-in staff member marks a product
+  // sold out / back in stock. Catalogue master data only — NOT a journal write and NOT a post-sale route,
+  // so D-107's S-1 stop does not apply; no manager PIN, no money. The next GET /api/view reflects it and
+  // addLine refuses the product with PRODUCT_UNAVAILABLE (pricing.ts). A missing or foreign product is 404.
+  {
+    method: 'POST', path: '/api/products/:productId/availability', auth: 'bearer',
+    handler: async ({ catalogue, params, body }): Promise<ProductAvailabilityDto> => {
+      const productId = id(params, 'productId');
+      const available = parseAvailability(body);
+      try {
+        await setProductAvailable(catalogue.db, catalogue.companyId, productId, available);
+      } catch (e) {
+        if (e instanceof CatalogueError && e.code === 'NOT_FOUND') throw new RequestError(404, 'NOT_FOUND');
+        throw e;
+      }
+      return { productId, available };
     },
   },
   // U-A4b (D-1128): the one reviewed correction route; its own file owns the parser and the DTOs.
