@@ -381,7 +381,8 @@ describe('AC 9 · SA-5 (2), (3): the reply cache and the session routes', () => 
 describe('AC 10, 13 · the route table, and what GET /api/staff/tiles shows and to whom', () => {
   it('the route table is exactly the frozen list plus U-A4b’s one correction route (exact allow-list, D-1128), and names nothing else an employee, lock, PIN or correction could hide behind', () => {
     expect([...ROUTE_TABLE].sort()).toEqual([
-      'GET /', 'GET /api/drawer', 'GET /api/kitchen/tickets',   // U-K3 (item 8, D-1462)
+      'GET /', 'GET /api/catalogue/lookup',   // U-H1 (item 12): read-only scanner lookup (sorted position)
+      'GET /api/drawer', 'GET /api/kitchen/tickets',   // U-K3 (item 8, D-1462)
       'GET /api/order', 'GET /api/orders',   // U-T9 (sorted position: '/api/order' < '/api/orders')
       'GET /api/receipts', 'GET /api/receipts/:transactionId', 'GET /api/receipts/:transactionId/lines', 'GET /api/reports/:eventId',
       'GET /api/reports/summary',   // U-D13 (7-A = A, D-1128)
