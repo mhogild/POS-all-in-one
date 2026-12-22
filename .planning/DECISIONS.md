@@ -9508,3 +9508,16 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Because:** each exclusion removes a migration or a screen without touching PROJECT §7 criterion 5's wording; the ARCHITECTURE doc already schedules USB printing with the desktop shell.
 **Alternative not taken:** shipping routing config anyway "because owners will want it" — no evidence (KR3.4 not run); rejected per STRATEGY §0.
 **Reversal cost:** cheap — additive later. **Confidence:** high.
+
+---
+
+## D-1452 · Keeper dispatch 2026-12-22: merge gate run on lane/item6-ut16 + lane/kitchen8; item 8 DISCOVERY now on main, SPEC is next
+**Date:** 2026-12-22 · **Phase:** integrate (driver) · **Would once have been:** S-4 (push/merge to main in the owner's private repo — routine per ESCALATION §2)
+**Decided:** (1) Found local `main` 5 commits behind `lane/item6-ut16` — the previous session's U-T15/U-T16, P2 item 9 kit and P2 item 10 pricing draft (87f126b) had never been integrated; ran the R-5 merge gate on them. (2) Market-critic PLAN has no open no-human item left (P0 item 1 = S-1/S-2 human; P0 2/3, P1 4/5/6/7, P2 8 done; P2 9 interviews and P2 10 pick are the owner's), so per the dispatch order the next item is ROADMAP order: item 8 (kitchen cut-line) — its DISCOVERY (VALIDATED, narrowed; option C same-device KDS overlay) had sat unmerged on `lane/kitchen8` @ c3f4551 since 2026-12-05. Batched both into `integrate/ut16-kitchen8` (kitchen8's non-`.planning/` file set is empty → disjoint per D-213), verified the DECISIONS union on the integration head (0 removed lines vs main, 922 unique `## D-` headings), pushed, and fast-forwarded `main` to 5ee8ec5 on CI green on both legs for the exact head (run 50947335970; lane head run 50946150307 also green). The stale lane/kitchen8 CI (run 50947299661, 14 failures) is base staleness, not its docs-only diff — its tree predates rows 83+; the integrate head carries current main and is green. (3) Next item for the next keeper session: item 8 SPEC (DoR: DISCOVERY validated and on main; the validated option is same-device/loopback so no new S-1 is expected — a networked KDS stays deferred behind S-1 per the DISCOVERY).
+**Because:** The dispatch order says highest unfinished no-human item first; every market-critic PLAN row is done or human-gated, and ROADMAP's chain (7 → 6 → 8) has item 6 fully shipped (PLAN P1 item 6 closed by U-T16) and item 7's build units merged (rows 77/78), so item 8 is the head. Its discovery had been sitting unmerged for 17 days.
+**Alternative not taken:** Starting item 8 SPEC in this session — one shipped item per session per the dispatch; the merge gate + CI wait already filled it.
+**Reversal cost:** Cheap — both merges additive; the kitchen8 half is docs-only.
+**Confidence:** high.
+- N-p8s4i done: CI-restore verified done 2026-12-20 (D-1436) — Postgres 17 leg green on every push since; this session's pushes ran both legs again (runs 50946150307 / 50947335970, both success).
+- N-3d2ho done: acknowledged — action minutes spent on exactly one item this session (the lane/item6-ut16 + lane/kitchen8 merge gate).
+- N-pfm5i done: Archify pages on main since 2026-12-20 (D-1433); OPEN-ASKS phone-decision format reused for the pricing ask (D-1451).
