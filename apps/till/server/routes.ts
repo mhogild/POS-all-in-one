@@ -11,7 +11,8 @@
  * U-T16 adds the read-only `GET /api/receipts/:transactionId/lines` (the sale's lines for the partial-refund picker).
  * U-T14 adds `POST /api/products/:productId/availability` — the 86-item toggle, catalogue master data, not a
  * post-sale route (REVIEW S1). U-K3 (item 8) adds the kitchen screen's two routes, `GET /api/kitchen/tickets` and
- * `POST /api/kitchen/tickets/done` (`routes/kitchen.ts`): no money, no correction. Still no void, refund-by-other-means or discount route (D-107 as narrowed).
+ * `POST /api/kitchen/tickets/done` (`routes/kitchen.ts`): no money, no correction. U-H1 (item 12) adds the read-only
+ * catalogue lookup `GET /api/catalogue/lookup?code=` (`routes/catalogue-lookup.ts`) for the scanner. Still no void, refund-by-other-means or discount route (D-107 as narrowed).
  * No route creates, changes or deactivates an employee, clears a lock, sets a PIN or reaches a bootstrap core
  * (D-499, D-737). Adding a route here is a review event; adding another post-sale route is an S-1 stop.
  *
@@ -34,6 +35,7 @@ import { toOrderDto, toViewDto } from '../shared/dto';
 import type { OpenOrderDto, OpenOrdersDto } from '../shared/open-orders-api';
 import { parseCloseUnpaid, parseFinalise, parseLineChangeWithApproval, parseTakeLeg, toLegOutcomeDto, toOpenOrderDto, toOpenOrdersDto } from '../shared/open-orders-dto';
 import type { SignInOutcome, TillAuth } from './auth';
+import { catalogueLookupRoutes } from './routes/catalogue-lookup';
 import { CORRECTION_ROUTES } from './routes/correction';
 import { dayEndRoutes, type DayEndInput } from './routes/day-end';
 import { kitchenRoutes } from './routes/kitchen';
@@ -368,6 +370,8 @@ export const ROUTES: readonly Route[] = Object.freeze([
       return { productId, available };
     },
   },
+  // U-H1 (item 12): catalogue lookup by scanner code.
+  ...catalogueLookupRoutes(),
   // U-A4b (D-1128): the one reviewed correction route; its own file owns the parser and the DTOs.
   ...CORRECTION_ROUTES,
 ] satisfies Route[]);

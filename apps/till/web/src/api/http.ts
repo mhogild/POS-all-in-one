@@ -8,7 +8,7 @@
 import type {
   ApiErrorDto, CorrectionRequestDto, CorrectionResponseDto, DrawerCloseRequestDto, DrawerCloseResponseDto,
   DrawerCountRequestDto, DrawerCountResponseDto, DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto,
-  FinaliseDto, KitchenTicketDoneDto, KitchenTicketDoneRequestDto, KitchenTicketsDto, OrderDto, ProductAvailabilityDto,
+  FinaliseDto, KitchenTicketDoneDto, KitchenTicketDoneRequestDto, KitchenTicketsDto, LookupDto, OrderDto, ProductAvailabilityDto,
   ReceiptDto, ReceiptLinesDto, ReceiptsDto, ReportGeneratedResponseDto,
   StoredReportDto, TenderDto, TillApi, TillViewDto,
 } from '../../../shared/api';
@@ -97,5 +97,7 @@ export function createHttpTillApi(fetchImpl: typeof fetch = (...a) => fetch(...a
     // validate-only (D-1466); the done tap is a POST with its own Idempotency-Key.
     kitchenTickets: () => get<KitchenTicketsDto>('/api/kitchen/tickets'),
     kitchenDone: (req: KitchenTicketDoneRequestDto) => post<KitchenTicketDoneDto>('/api/kitchen/tickets/done', req),
+    // U-H1 (item 12): catalogue lookup for the scanner.
+    lookup: (code: string) => get<LookupDto>(`/api/catalogue/lookup?code=${encodeURIComponent(code)}`),
   };
 }

@@ -38,6 +38,7 @@ const PLAN_ROUTES = [
   'POST /api/reports/x', 'POST /api/reports/z', 'GET /api/drawer', 'GET /api/reports/:eventId',
   'GET /api/reports/summary',
   'GET /api/kitchen/tickets', 'POST /api/kitchen/tickets/done',   // U-K3 (item 8, D-1462): the kitchen screen, not a post-sale route
+  'GET /api/catalogue/lookup',   // U-H1 (item 12): catalogue lookup for the scanner
   'POST /api/corrections',   // U-A4b (D-1128): the one reviewed correction route (PLAN-U-A4B)
 ];
 const POSTS = ['/api/order/lines', `/api/order/lines/${randomUUID()}/update`, `/api/order/lines/${randomUUID()}/remove`, `/api/order/lines/${randomUUID()}/change-with-approval`,

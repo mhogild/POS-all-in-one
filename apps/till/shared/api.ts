@@ -164,6 +164,8 @@ export interface TillApi {
   // it does not refresh the session's idle clock; the done tap is an ordinary bearer POST.
   kitchenTickets(): Promise<KitchenTicketsDto>;
   kitchenDone(req: KitchenTicketDoneRequestDto): Promise<KitchenTicketDoneDto>;
+  // U-H1 (item 12): catalogue lookup by code (AC-D.1, AC-D.2).
+  lookup(code: string): Promise<LookupDto>;
 }   // a rejected promise carries ApiErrorDto
 
 // ── U-A7b: till sessions (PLAN-AUTH-UNITS §4.2, SA-2, SA-5; AUTH-DESIGN §3). Frozen. ─────────────────────────
@@ -217,3 +219,33 @@ export interface KitchenTicketDto {
 export interface KitchenTicketsDto { tickets: KitchenTicketDto[] }
 export interface KitchenTicketDoneRequestDto { orderId: string; orderLineId: string }
 export interface KitchenTicketDoneDto { eventId: string }
+
+// ── U-H1 (item 12): the read-only catalogue lookup route (PLAN .planning/desktop-shell/PLAN.md; SPEC AC-D.1, AC-D.2). --
+// The scanner reads the variant's SKU; a hit returns the sellable variant + product fields + open modifier groups.
+export interface LookupOptionGroupDto {
+  groupId: string;
+  name: string;
+  min: number;
+  max: number | null;
+  presentation: 'standard' | 'removal';
+  options: LookupOptionDto[];
+}
+export interface LookupOptionDto {
+  optionId: string;
+  name: string;
+  artId: string;
+  deltaInclMinor: string;
+  shortLabel: string | null;
+  available: boolean;
+  isDefault: boolean;
+}
+/** 200 response: the matched variant and its product's modifier groups (active, non-archived). */
+export interface LookupDto {
+  variantId: string;
+  productId: string;
+  description: string;
+  priceMinor: string;
+  vatCode: string;
+  available: boolean;
+  optionGroups: LookupOptionGroupDto[];
+}

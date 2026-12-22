@@ -110,6 +110,16 @@ describe('fake TillApi', () => {
     expect(ok.order.sale?.nr).toBe('1'); // the decline used no number
   });
 
+  it('U-H1 fake lookup: a scan of a variant artId hits, any other code 404s (review nit fix)', async () => {
+    const api = createFakeTillApi(TEST_VIEW);
+    const hit = await api.lookup('A-v-cola');
+    expect(hit).toMatchObject({ variantId: 'v-cola', productId: 'p-cola', priceMinor: '2800', available: true });
+    const miss = await api.lookup('NO-SUCH-CODE').catch((e: { code: string }) => e);
+    expect(miss).toEqual({ code: 'NOT_FOUND', messageDa: 'Varen med den angivne kode findes ikke.' });
+    const empty = (await api.lookup('   ').catch((e: unknown) => e)) as { code: string };
+    expect(empty.code).toBe('BAD_REQUEST');
+  });
+
   it('refuses card data and malformed cash with code + Danish text only', async () => {
     const api = createFakeTillApi(TEST_VIEW);
     await api.addLine({ productId: 'p-cola', variantId: 'v-cola', optionIds: [], quantity: 1 });
