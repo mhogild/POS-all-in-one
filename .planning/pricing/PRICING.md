@@ -1,6 +1,6 @@
 # PRICING — draft for market-critic PLAN P2 item 10 (covers A2)
 
-**Written:** 2026-12-22 · **Status:** DRAFT DONE — the pick is the owner's (OPEN-ASKS.md, recommended option B) · **Team part needs no human.**
+**Written:** 2026-12-22 · **Status:** DECIDED BY THE OWNER 2026-12-22 (D-1464): no paid pricing until the product has been tested a lot more — 0 kr for everything until the owner-interview (P2 item 9) and KR1.1/KR1.2 barista rounds have run; the pick is then revisited. Options A/B/C below stay as benchmarked reference only.
 
 Benchmarks searched 2026-12-22 (public price pages / comparisons; treat as directional, re-check at decision time):
 
@@ -50,8 +50,11 @@ signing) and takes **no** acquiring margin — card payments go through the caf�
 price-sensitive segment the interviews target); C (one-time kills the recurring line and invites
 "buy once, never update" — bad for a compliance product).
 
-## 4. What the owner decides
+## 4. What the owner decided (2026-12-22, D-1464)
 
-One question in OPEN-ASKS.md: pick A / B / C (recommend B). Default if unanswered: **B**, logged in
-DECISIONS.md. Nothing in the product build depends on this pick until Milestone 2 (STRATEGY §revenue
-KR stays cut), so the default is safe to build on.
+**Free for now: nothing is charged until the product has been tested a lot more.** The question was
+asked in OPEN-ASKS.md (team recommendation: B); the owner answered in the Agent Lobby that they will
+not pay for anything before much more testing, so no option A/B/C is activated. Revisit the pick
+after the testing rounds (owner interviews, KR1.1/KR1.2 with real baristas) have actually run —
+until then the whole product is 0 kr. Nothing in the product build depends on this until Milestone 2
+(STRATEGY §revenue KR stays cut).

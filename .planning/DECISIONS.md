@@ -9587,3 +9587,11 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Reversal cost:** cheap (private repo, fast-forward recorded; revert commit if needed).
 **Confidence:** high.
 **Next (no human needed to start, but three named settle-points gate U-K4):** PLAN U-K3's (a) paid-order visibility window — product-manager; (b) PIN on closing the KDS screen — security-architect; (c) feed must not replay the open-orders read on the serial runner — tech-lead, measured. Owner notes N-pfm5i/N-p8s4i/N-3d2ho remain logged done (D-1433/D-1436/D-1437); nothing new this session.
+
+## D-1464 · Owner's decision: no paid pricing until the product has been tested a lot more (pricing model question answered)
+**Date:** 2026-12-22 · **Phase:** market-critic PLAN P2 item 10 · **Source:** the human's answer in the Agent Lobby, 2026-12-22 ("I will not pay for anything before this product have been tested a lot more!")
+**Decided:** The pricing model is **free for now — 0 kr for the whole product, no paid tier activated**. None of PRICING.md's options A/B/C is adopted as a live price; the benchmark and the three price points stay as reference in `.planning/pricing/PRICING.md`, and the pick is revisited only after the testing rounds (owner interviews P2 item 9 + KR1.1/KR1.2 barista rounds) have actually run. The OPEN-ASKS.md question is closed and deleted; team default until then: charge nothing.
+**Because:** The owner answered the one open question directly; ESCALATION §4 says never re-ask an answered question. "Tested a lot more" maps to the already-planned human-owned testing (8 owner interviews, KR rounds on real baristas), so the revisit trigger is concrete, not vague.
+**Alternative not taken:** Defaulting to option B (0 kr core + 99 kr/md Pro) as OPEN-ASKS' "if nothing" said. Rejected — the owner did answer, and the answer overrides the default: nothing is charged before testing.
+**Reversal cost:** cheap — a pricing decision is docs + later a pricing page; no code depends on it until Milestone 2.
+**Confidence:** high — the answer is unambiguous about the now (free), and the revisit trigger is named.
