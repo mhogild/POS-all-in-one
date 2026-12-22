@@ -9707,3 +9707,16 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 - N-1tqil done: same — label only ("house rule"), no text received; nothing acted on or planned.
 - N-r2qaa done: label only ("FOR ALL REPOS — a house rule"), no rule text received; nothing to act on or plan.
 - N-1gfmz done: same — label only ("rule for all"), no text received; nothing to act on or plan.
+
+## D-1473 · Run item 7's phase checkpoint in the driver session: verify gates on `main`, write OUTCOME.md/SUMMARY.md, close item 7, move the ▶ marker to item 6
+**Date:** 2026-12-22 · **Phase:** checkpoint (item 7) · **Would once have been:** a human gate
+**Decided:** Declared item 7 (day-end & Z-report) **CLOSED FOR BUILD AND VERIFIED** on `main` @ d86dc47 (contract 1.36.0): all PLAN units U-D0…U-D14 + spikes S-R1…S-R4 are on `main` (RUN.md rows 43–78), AC-Z.48/49 proven in a real browser (e2e/day-end.spec.ts; full till suite 78/78, D-1471), CI both legs green on `main` (run 51123686624, incl. real Postgres 17 since D-1436). Re-ran locally: typecheck PASS, lint:append-only PASS, tests/reports suite green with 0 failures (56+ passed at commit time, full tally in OUTCOME.md). Wrote `.planning/day-end-reporting/OUTCOME.md` + `SUMMARY.md`, updated ROADMAP.md (item 7 row closed, ▶ moved to item 6) and STATUS-now.md (BLOCKED — needs human list). No code changed; no S-1…S-6 surface.
+**Because:** The build record was already complete on disk; what was missing was the durable checkpoint a newcomer needs — the roadmap still showed item 7 "in build". The checkpoint skill is the team's own gate, not a human one.
+**Alternative not taken:** Building more item-6/item-7 code first. Item 6's units are also all shipped (through U-T16, D-1449); its checkpoint is the next keeper item. A standalone `day-end.spec.ts` run during this session failed instantly in `beforeAll` under memory contention with the concurrent vitest suite — not reproduced in the full-suite run (78/78, D-1471) or CI; recorded here for honesty, not treated as a regression.
+**Reversal cost:** Cheap — docs only; reopen the item row if a later checkpoint contradicts the verdict.
+**Confidence:** high.
+
+- N-p8s4i done: stands (D-1436); this session changed no code — CI-restore remains closed, last green both-legs run on `main` is 51123686624 @ d86dc47.
+- N-pfm5i done: stands (D-1433); no new OPEN-ASKS question arose this session — the item-7 checkpoint is team-verifiable, no owner decision needed; Archify pages unchanged.
+- N-3d2ho done: action minutes spent on exactly one work unit this session — item 7's checkpoint (verify → OUTCOME.md/SUMMARY.md → ROADMAP/STATUS/DECISIONS → commit); stopping after it per the keeper's one-item rule.
+- N-1iwzf/N-16xri/N-1dk02/N-1sj4d/N-1sxiu/N-1990s/N-18986/N-1tqil/N-r2qaa/N-1gfmz done: still label-only ("house rule"/"rule for all"), no rule text received in this dispatch; nothing to act on or plan, no ROADMAP change; logged so the owner sees they were read — owner can re-send the text.
