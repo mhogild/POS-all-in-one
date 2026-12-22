@@ -15,9 +15,10 @@ import { applyChange, orderTotals, snapshotLine, toFinaliseLines } from '../../.
 import type { EventId } from '../../../../../src/contract/types';
 import type { OrderLine } from '../../../../../src/checkout/types';
 import type {
-  ApiErrorDto, DrawerCloseRequestDto, DrawerCloseResponseDto, DrawerCountRequestDto, DrawerCountResponseDto,
-  DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto, FinaliseDto, OrderDto, ProductAvailabilityDto,
-  ReceiptDto, ReceiptsDto, ReportGeneratedResponseDto, SaleDto, StoredReportDto, TenderDto, TillApi,
+  ApiErrorDto, CorrectionRequestDto, CorrectionResponseDto, DrawerCloseRequestDto, DrawerCloseResponseDto,
+  DrawerCountRequestDto, DrawerCountResponseDto, DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto,
+  FinaliseDto, OrderDto, ProductAvailabilityDto, ReceiptDto, ReceiptsDto, ReportGeneratedResponseDto,
+  SaleDto, StoredReportDto, TenderDto, TillApi,
 } from '../../../shared/api';
 import type { 
   OpenOrdersApi, 
@@ -444,6 +445,23 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
         const s = salesHistory.find((x) => x.transactionId === transactionId.toLowerCase());
         if (s === undefined) throw new FakeRefusal('NOT_FOUND', 'Kvitteringen blev ikke fundet.'); // (till) fake-only text
         return { transactionId: s.transactionId, receiptText: s.receiptText };
+      }),
+    // U-T15: the fake's correction (preview only — nothing is journalled). Full cancellation only; the
+    // refund must sum to the original's total, mirroring the real core's Σ rule (SPEC §4.8 AC-35).
+    correct: (req: CorrectionRequestDto) =>
+      call((): CorrectionResponseDto => {
+        const orig = salesHistory.find((x) => x.transactionId === req.correctsTransactionId.toLowerCase());
+        if (orig === undefined) throw new FakeRefusal('NOT_FOUND', 'Bonen blev ikke fundet.'); // (till) fake-only text
+        if (req.kind !== 'full_cancellation') throw new FakeRefusal('CORRECTION_REFUSED', 'Kun fuld annullering understøttes i forhåndsvisningen.'); // (till) fake-only text
+        const refunded = req.payments.reduce((a, p) => a + BigInt(p.amountMinor), 0n);
+        if (refunded !== BigInt(orig.totalIncl)) throw new FakeRefusal('CORRECTION_REFUSED', 'Refusionen skal svare til bonens total.'); // (till) fake-only text
+        const nr = String(++lastNr);
+        return {
+          status: 'recorded',
+          transactionId: uuidv7(),
+          nr,
+          receiptText: `** FULD ANNULLERING **\\nBon-nr.     ${nr}\\nAnnullerer bon-nr. ${orig.nr}\\n\\n${orig.receiptText}`,
+        };
       }),
     // U-T14: the 86-item toggle on the fake's own view state (see viewState above).
     setProductAvailable: (productId: string, available: boolean) =>

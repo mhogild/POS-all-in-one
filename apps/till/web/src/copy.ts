@@ -155,6 +155,16 @@ export const COPY = {
     print: 'Udskriv',
     loadingList: 'Henter kvitteringer …',
   } as const,
+  // U-T15 correction (full cancellation) from the receipts screen — calls the one approved route (U-A4b, D-1128)
+  correction: {
+    cancel: 'Annullér bon',
+    chooseMethod: 'Hvordan skal pengene tilbage?',
+    methodCash: 'Kontant',
+    methodCard: 'Kort (manuel)',
+    confirmTitle: 'Annullér bon',
+    confirmMessage: 'Hele bonnen annulleres og pengene betales tilbage. En leder skal godkende.',
+    done: 'Bonnen er annulleret.',
+  } as const,
   // U-T14 86-item screen strings (market-critic REVIEW S1)
   stock: {
     title: 'Varer',

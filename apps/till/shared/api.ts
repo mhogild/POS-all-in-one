@@ -2,8 +2,9 @@
  * The till's API contract — item 4, build unit U-K4a. FROZEN (PLAN §3, U-K4a).
  *
  * JSON-safe: money is base-10 øre TEXT (`Ore`), never a JS number and never a bigint. The web UI talks
- * to this through either the in-browser fake (U-K4a/b) or HTTP (U-K5b). There is deliberately no
- * correction, void, refund or discount method (D-107). Since U-A7b (PLAN-AUTH-UNITS §4.2, SA-5) the session
+ * to this through either the in-browser fake (U-K4a/b) or HTTP (U-K5b). D-107 as narrowed by U-A4b (D-1128):
+ * exactly ONE correction method exists (below, U-T15) — no void, no discount, no second correction path.
+ * Since U-A7b (PLAN-AUTH-UNITS §4.2, SA-5) the session
  * DTOs at the bottom exist; no order DTO carries an employee id (attribution comes from the bearer token).
  *
  * The UI imports this file type-only, so it is erased and never bundled.
@@ -107,6 +108,23 @@ export interface ReceiptDto { transactionId: string; receiptText: string }
 /** `POST /api/products/:productId/availability` body, strict: exactly `{ available }`. */
 export interface ProductAvailabilityRequestDto { available: boolean }
 export interface ProductAvailabilityDto { productId: string; available: boolean }
+
+// ── U-T15: the correction UI (market-critic PLAN P1 item 6, "refund/void UI"; calls the ONE approved route
+// `POST /api/corrections` from U-A4b, D-1128 — SPEC §4.8 AC-35…AC-39). D-107 stays narrowed: no void, no
+// discount, no second correction path; the wire carries a tender METHOD enum, never a payment-type string
+// (D-787). The client mints `eventId` (UUID v7) as the dedup key (AC-38). ──
+export interface CorrectionLineDto { correctsLineId: string; lineAmntInMinor: Ore; lineAmntExMinor: Ore; qnt?: string }
+export interface CorrectionPaymentDto { type: 'cash' | 'card-manual'; amountMinor: Ore }
+/** `POST /api/corrections` body, strict (the route allows exactly these keys). */
+export interface CorrectionRequestDto {
+  eventId: string;
+  correctsTransactionId: string;
+  kind: 'full_cancellation' | 'partial_refund';
+  lines?: CorrectionLineDto[];   // partial_refund only; full_cancellation carries none (the original's lines are used)
+  payments: CorrectionPaymentDto[];
+  approver: { employeeId: string; pin: string };
+}
+export interface CorrectionResponseDto { status: 'recorded' | 'replayed'; transactionId: string; nr: string; receiptText: string }
 export interface TillApi {
   view(): Promise<TillViewDto>;
   order(): Promise<OrderDto>;
@@ -133,6 +151,8 @@ export interface TillApi {
   receipt(transactionId: string): Promise<ReceiptDto>;
   // U-T14: mark a product sold out / back in stock (86-item). Returns the stored flag.
   setProductAvailable(productId: string, available: boolean): Promise<ProductAvailabilityDto>;
+  // U-T15: the one correction route (U-A4b, D-1128). POST carries its own Idempotency-Key (http.ts).
+  correct(req: CorrectionRequestDto): Promise<CorrectionResponseDto>;
 }   // a rejected promise carries ApiErrorDto
 
 // ── U-A7b: till sessions (PLAN-AUTH-UNITS §4.2, SA-2, SA-5; AUTH-DESIGN §3). Frozen. ─────────────────────────
