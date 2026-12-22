@@ -8,7 +8,7 @@
 import type {
   ApiErrorDto, CorrectionRequestDto, CorrectionResponseDto, DrawerCloseRequestDto, DrawerCloseResponseDto,
   DrawerCountRequestDto, DrawerCountResponseDto, DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto,
-  FinaliseDto, OrderDto, ProductAvailabilityDto, ReceiptDto, ReceiptsDto, ReportGeneratedResponseDto,
+  FinaliseDto, OrderDto, ProductAvailabilityDto, ReceiptDto, ReceiptLinesDto, ReceiptsDto, ReportGeneratedResponseDto,
   StoredReportDto, TenderDto, TillApi, TillViewDto,
 } from '../../../shared/api';
 import type { LegOutcomeDto, OpenOrderDto, OpenOrdersApi, OpenOrdersDto, TakeLegDto } from '../../../shared/open-orders-api';
@@ -84,6 +84,8 @@ export function createHttpTillApi(fetchImpl: typeof fetch = (...a) => fetch(...a
     // U-T13: the reprint pair — read-only GETs, no Idempotency-Key needed.
     receipts: () => get<ReceiptsDto>('/api/receipts'),
     receipt: (transactionId: string) => get<ReceiptDto>(`/api/receipts/${encodeURIComponent(transactionId)}`),
+    // U-T16: the sale's lines for the partial-refund picker — read-only GET, no Idempotency-Key.
+    receiptLines: (transactionId: string) => get<ReceiptLinesDto>(`/api/receipts/${encodeURIComponent(transactionId)}/lines`),
     // U-T14: the 86-item toggle — a POST with its own Idempotency-Key (re-sent unchanged on a lost response).
     setProductAvailable: (productId: string, available: boolean) =>
       post<ProductAvailabilityDto>(`/api/products/${encodeURIComponent(productId)}/availability`, { available }),

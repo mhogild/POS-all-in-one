@@ -7,7 +7,8 @@
  * `POST /api/corrections` from `./routes/correction` — loopback-only, combined request with the manager PIN, no
  * approval token (PLAN-U-A4B). Since U-T9 (6-A = A, D-1128; ROUTE-CONFIRMATIONS rows 1–5) also the five open-order routes:
  * list, new, park, resume and a payment leg. `finalise`, `clear` and `legs` name the order the screen shows (D-1420). U-T13 adds the
- * read-only reprint pair `GET /api/receipts` (this register's own sales, newest first) + `GET /api/receipts/:transactionId` (U-K5b).
+ * read-only reprint pair `GET /api/receipts` (this register's own sales, newest first) + `GET /api/receipts/:transactionId` (U-K5b);
+ * U-T16 adds the read-only `GET /api/receipts/:transactionId/lines` (the sale's lines for the partial-refund picker).
  * U-T14 adds `POST /api/products/:productId/availability` — the 86-item toggle, catalogue master data, not a
  * post-sale route (REVIEW S1). Still no void, refund-by-other-means or discount route (D-107 as narrowed).
  * No route creates, changes or deactivates an employee, clears a lock, sets a PIN or reaches a bootstrap core
@@ -26,7 +27,7 @@ import type { AddLineRequest, LineChange } from '../../../src/checkout/types';
 import type { OperatorContext } from '../../../src/staff';
 import { CatalogueError, setProductAvailable } from '../../../src/catalogue';
 import type { DbDriver } from '../../../src/db/port';
-import type { FinaliseDto, OrderDto, ProductAvailabilityDto, ReceiptDto, ReceiptsDto, SessionDto, SignInResponseDto, StaffTilesDto, TillViewDto } from '../shared/api';
+import type { FinaliseDto, OrderDto, ProductAvailabilityDto, ReceiptDto, ReceiptLinesDto, ReceiptsDto, SessionDto, SignInResponseDto, StaffTilesDto, TillViewDto } from '../shared/api';
 import { toOrderDto, toViewDto } from '../shared/dto';
 import type { OpenOrderDto, OpenOrdersDto } from '../shared/open-orders-api';
 import { parseCloseUnpaid, parseFinalise, parseLineChangeWithApproval, parseTakeLeg, toLegOutcomeDto, toOpenOrderDto, toOpenOrdersDto } from '../shared/open-orders-dto';
@@ -327,6 +328,18 @@ export const ROUTES: readonly Route[] = Object.freeze([
       const receiptText = await checkout.receipt(transactionId);
       if (receiptText === undefined) throw new RequestError(404, 'NOT_FOUND');
       return { transactionId, receiptText };
+    },
+  },
+  // U-T16: the original sale's lines for the partial-refund picker. Read-only like the reprint pair above —
+  // NOT a post-sale route (no write, no approval, D-107 untouched); 404 unless it is this register's own
+  // non-void sale (the service enforces the scope).
+  {
+    method: 'GET', path: '/api/receipts/:transactionId/lines', auth: 'bearer',
+    handler: async ({ checkout, params }): Promise<ReceiptLinesDto> => {
+      const transactionId = id(params, 'transactionId');
+      const lines = await checkout.receiptLines(transactionId);
+      if (lines === undefined) throw new RequestError(404, 'NOT_FOUND');
+      return { transactionId: lines.transactionId, lines: [...lines.lines] };
     },
   },
   // U-T14 (market-critic PLAN P1 item 6, REVIEW S1 "86-item"): any signed-in staff member marks a product

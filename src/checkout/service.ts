@@ -203,6 +203,26 @@ export interface CheckoutService {
   receipt(transactionId: string): Promise<string | undefined>; // stored bytes at the issued renderer version, reprint
   /** U-T13: this register's own sales, newest first — the reprint list. Read-only, voids excluded. */
   recentReceipts(limit?: number): Promise<{ transactionId: string; nr: string; date: string; time: string; totalInclMinor: string }[]>;
+  /**
+   * U-T16: the original sale's own lines, for the partial-refund picker. Read-only; `undefined` unless the id is a
+   * non-void SALE (amnt_tp 'C') of THIS company AND THIS register — the same scope as the reprint list, so the
+   * picker can only offer lines of a sale the list already shows. Lines are the sale's ('C'), nr numeric order.
+   */
+  receiptLines(transactionId: string): Promise<ReceiptLines | undefined>;
+}
+
+/** U-T16: one row of `transaction_line` as the wire sees it (amounts canonical minor-unit text, `qnt` Amount6decimals). */
+export interface ReceiptLine {
+  readonly lineId: string;
+  readonly nr: string;
+  readonly description: string | null;
+  readonly lineAmntInMinor: string;
+  readonly lineAmntExMinor: string;
+  readonly qnt: string | null;
+}
+export interface ReceiptLines {
+  readonly transactionId: string;
+  readonly lines: readonly ReceiptLine[];
 }
 
 const DA = {
@@ -1033,6 +1053,43 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
     }));
   }
 
+  /**
+   * U-T16: the sale's lines for the partial-refund picker. Same tenancy scope as `storedReceipt`/`recentReceipts`
+   * (company + register), plus the sale-only rule (`amnt_tp = 'C'`, not void) the reprint list already applies —
+   * a correction or a void is not a sale whose lines can be refunded. Lines carry `amnt_tp = 'C'` too.
+   * `nr` is text: length-then-C order, never `nr DESC` (contract §nr rule, D-1448).
+   */
+  async function receiptLines(transactionId: string): Promise<ReceiptLines | undefined> {
+    const owners = await deps.db.query<{ company_id: string; cash_register_id: string; amnt_tp: string; void_transaction: boolean }>(
+      `SELECT company_id, cash_register_id, amnt_tp, void_transaction FROM journal_transaction WHERE id::text = $1`,
+      [transactionId.toLowerCase()],
+    );
+    const owner = owners[0];
+    if (owner === undefined
+      || owner.company_id !== ctx.companyId
+      || owner.cash_register_id !== ctx.cashRegisterId
+      || owner.amnt_tp !== 'C'
+      || owner.void_transaction) return undefined;
+    const rows = await deps.db.query<{ line_id: string; nr: string; description: string | null; incl: string; ex: string; qnt: string | null }>(
+      `SELECT line_id, nr, description, line_amnt_in_minor::text AS incl, line_amnt_ex_minor::text AS ex, qnt::text AS qnt
+         FROM transaction_line
+        WHERE transaction_id = $1 AND amnt_tp = 'C'
+        ORDER BY char_length(nr), nr COLLATE "C"`,
+      [transactionId.toLowerCase()],
+    );
+    return {
+      transactionId: transactionId.toLowerCase(),
+      lines: rows.map((r) => ({
+        lineId: r.line_id,
+        nr: r.nr,
+        description: r.description,
+        lineAmntInMinor: r.incl,
+        lineAmntExMinor: r.ex,
+        qnt: r.qnt,
+      })),
+    };
+  }
+
   return {
     view: () => serial(tillView),
 
@@ -1226,5 +1283,6 @@ export function createCheckoutService(deps: CheckoutDeps, ctx: TillContext): Che
 
     receipt: (transactionId) => serial(() => storedReceipt(transactionId)),
     recentReceipts: (limit) => serial(() => recentReceipts(limit)),
+    receiptLines: (transactionId) => serial(() => receiptLines(transactionId)),
   };
 }

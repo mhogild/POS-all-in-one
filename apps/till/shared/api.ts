@@ -101,6 +101,11 @@ export interface ReceiptSummaryDto { transactionId: string; nr: string; date: st
 export interface ReceiptsDto { receipts: ReceiptSummaryDto[] }
 /** `GET /api/receipts/:transactionId` — the stored receipt text at the issued renderer version. */
 export interface ReceiptDto { transactionId: string; receiptText: string }
+// ── U-T16: the original sale's lines, for the partial-refund picker (PLAN P1 item 6 residual, D-1449 follow-up).
+// Read-only; the server scopes to this register's own non-void sales, 404 otherwise. `qnt` is Amount6decimals text. ──
+export interface ReceiptLineDto { lineId: string; nr: string; description: string | null; lineAmntInMinor: Ore; lineAmntExMinor: Ore; qnt: string | null }
+/** `GET /api/receipts/:transactionId/lines` — the original sale's lines (`correctsLineId` source for a partial refund). */
+export interface ReceiptLinesDto { transactionId: string; lines: ReceiptLineDto[] }
 
 // ── U-T14: 86-item (market-critic PLAN P1 item 6, REVIEW S1). Catalogue master data, NOT a journal write:
 // no post-sale action, no approval, D-107 untouched. Any signed-in staff member may mark a product
@@ -149,6 +154,8 @@ export interface TillApi {
   // U-T13: today's sales on this register, newest first, and one stored receipt (reprint).
   receipts(): Promise<ReceiptsDto>;
   receipt(transactionId: string): Promise<ReceiptDto>;
+  // U-T16: one sale's lines for the partial-refund picker (read-only; 404 unless this register's own non-void sale).
+  receiptLines(transactionId: string): Promise<ReceiptLinesDto>;
   // U-T14: mark a product sold out / back in stock (86-item). Returns the stored flag.
   setProductAvailable(productId: string, available: boolean): Promise<ProductAvailabilityDto>;
   // U-T15: the one correction route (U-A4b, D-1128). POST carries its own Idempotency-Key (http.ts).

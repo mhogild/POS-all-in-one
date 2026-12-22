@@ -55,14 +55,14 @@ afterEach(() => { vi.restoreAllMocks(); });
 describe('AC 1 · every API route but tiles and sign-in needs a bearer, resolved BEFORE the content type, key, body and service (SA-5 (1))', () => {
   const lineId = randomUUID();
   const protectedRoutes: [string, string][] = [
-    ['GET', '/api/view'], ['GET', '/api/order'], ['GET', '/api/receipts'], ['GET', `/api/receipts/${randomUUID()}`], ['GET', '/api/session'],
+    ['GET', '/api/view'], ['GET', '/api/order'], ['GET', '/api/receipts'], ['GET', `/api/receipts/${randomUUID()}`], ['GET', `/api/receipts/${randomUUID()}/lines`], ['GET', '/api/session'],
     ['POST', '/api/order/lines'], ['POST', `/api/order/lines/${lineId}/update`], ['POST', `/api/order/lines/${lineId}/remove`],
     ['POST', '/api/order/clear'], ['POST', '/api/order/finalise'], ['POST', '/api/order/next'],
     ['GET', '/api/orders'], ['POST', '/api/orders/new'], ['POST', '/api/orders/park'], ['POST', `/api/orders/${randomUUID()}/resume`], ['POST', '/api/order/legs'], ['POST', '/api/session/sign-out'],
     ['POST', '/api/corrections'],   // U-A4b (D-1128): bearer route like the rest
   ];
   it.each(protectedRoutes)('%s %s without a bearer is 401 NOT_SIGNED_IN and no service method runs', async (method, path) => {
-    const spies = (['view', 'ready', 'current', 'addLine', 'updateLine', 'removeLine', 'clear', 'finalise', 'next', 'receipt', 'recentReceipts', 'openOrders', 'newOrder', 'park', 'resume', 'takeLeg'] as const)
+    const spies = (['view', 'ready', 'current', 'addLine', 'updateLine', 'removeLine', 'clear', 'finalise', 'next', 'receipt', 'recentReceipts', 'receiptLines', 'openOrders', 'newOrder', 'park', 'resume', 'takeLeg'] as const)
       .map((m) => vi.spyOn(t.till.checkout, m));
     const before = await count(t, 'journal_event');
     // No Content-Type, no Idempotency-Key, no body: the 401 must win over 415 and 400.
@@ -364,7 +364,7 @@ describe('AC 10, 13 · the route table, and what GET /api/staff/tiles shows and 
   it('the route table is exactly the frozen list plus U-A4b’s one correction route (exact allow-list, D-1128), and names nothing else an employee, lock, PIN or correction could hide behind', () => {
     expect([...ROUTE_TABLE].sort()).toEqual([
       'GET /', 'GET /api/drawer', 'GET /api/order', 'GET /api/orders',   // U-T9 (sorted position: '/api/order' < '/api/orders')
-      'GET /api/receipts', 'GET /api/receipts/:transactionId', 'GET /api/reports/:eventId',
+      'GET /api/receipts', 'GET /api/receipts/:transactionId', 'GET /api/receipts/:transactionId/lines', 'GET /api/reports/:eventId',
       'GET /api/reports/summary',   // U-D13 (7-A = A, D-1128)
       'GET /api/session', 'GET /api/staff/tiles', 'GET /api/view', 'GET /assets/*',
       'POST /api/corrections',   // U-A4b (D-1128, PLAN-U-A4B): the single allowed correction route (sorted position)

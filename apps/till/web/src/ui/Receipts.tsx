@@ -6,10 +6,13 @@
 // POST /api/corrections (U-A4b, D-1128; SPEC §4.8 AC-35…AC-39) as a full cancellation: the refund method is
 // chosen here, the amount is the original's total from the list (Σ lines = Σ refund tenders, core-enforced),
 // the manager tile + PIN ride in the same request (shape 1). No new route, no void/discount (D-107 as narrowed).
+// U-T16: "Delvis refundering" per row opens a line picker fed by the NEW read-only route
+// GET /api/receipts/:transactionId/lines (the original sale's lineIds, this register's own sales only) and calls
+// the SAME one correction route with kind 'partial_refund' — the server recomputes the header as Σ lines.
 // Touch targets ≥ 44 px (D-a10). Danish strings in COPY.receipts / COPY.correction.
 
 import { useCallback, useEffect, useState } from 'react';
-import type { OperatorDto, ReceiptDto, ReceiptSummaryDto, TillApi } from '../../../shared/api';
+import type { OperatorDto, ReceiptDto, ReceiptLineDto, ReceiptSummaryDto, TillApi } from '../../../shared/api';
 import { uuidv7 } from '../../../../../src/checkout/ids';
 import { COPY } from '../copy';
 import { Receipt } from './Final';
@@ -35,6 +38,11 @@ export function Receipts({ api, operators, onClose }: ReceiptsProps) {
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [approvalError, setApprovalError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // U-T16: partial-refund mode — 'full' is U-T15's flow; 'partial' adds the line picker.
+  const [mode, setMode] = useState<'full' | 'partial'>('full');
+  const [origLines, setOrigLines] = useState<readonly ReceiptLineDto[] | null>(null);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [linesErr, setLinesErr] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
     api
@@ -71,37 +79,78 @@ export function Receipts({ api, operators, onClose }: ReceiptsProps) {
     }
   };
 
-  const openCancel = (r: ReceiptSummaryDto) => {
+  const openCancel = (r: ReceiptSummaryDto, m: 'full' | 'partial') => {
     if (busy) return;
     setDone(null);
     setErr(null);
     setApprovalError(null);
     setApprovalOpen(false);
     setCancelTarget(r);
+    setMode(m);
+    setOrigLines(null);
+    setSelected(new Set());
+    setLinesErr(null);
+    if (m === 'partial') {
+      // U-T16: fetch the original's lines (the new read-only route) for the picker.
+      api
+        .receiptLines(r.transactionId)
+        .then((res) => setOrigLines(res.lines))
+        .catch((e: unknown) => setLinesErr((e as { messageDa?: string } | undefined)?.messageDa ?? COPY.genericError));
+    }
   };
 
   const closeCancel = () => {
     setCancelTarget(null);
     setApprovalOpen(false);
     setApprovalError(null);
+    setOrigLines(null);
+    setSelected(new Set());
+    setLinesErr(null);
+  };
+
+  // U-T16: the selected lines' Σ (the partial refund's amount and header — the server recomputes it too).
+  const selectedTotal = (origLines ?? [])
+    .filter((l) => selected.has(l.lineId))
+    .reduce((sum, l) => sum + BigInt(l.lineAmntInMinor), 0n);
+
+  const toggleLine = (lineId: string) => {
+    const next = new Set(selected);
+    if (next.has(lineId)) next.delete(lineId);
+    else next.add(lineId);
+    setSelected(next);
+    setLinesErr(null);
   };
 
   // U-T15: the full cancellation — one refund leg for the original's total, manager tile + PIN in the same
   // request. eventId is minted here (UUID v7) and is the service's dedup key (AC-38).
+  // U-T16: the partial refund — the selected original lines (by their lineIds) and one refund leg for their Σ.
   const submitCorrection = async (managerEmployeeId: string, managerPin: string) => {
     if (!cancelTarget || busy) return;
+    if (mode === 'partial' && selected.size === 0) {
+      setLinesErr(COPY.correction.noLines);
+      return;
+    }
     setBusy(true);
     setApprovalError(null);
     try {
+      const partial = mode === 'partial'
+        ? (origLines ?? []).filter((l) => selected.has(l.lineId)).map((l) => ({
+            correctsLineId: l.lineId,
+            lineAmntInMinor: l.lineAmntInMinor,
+            lineAmntExMinor: l.lineAmntExMinor,
+            ...(l.qnt !== null ? { qnt: l.qnt } : {}),
+          }))
+        : undefined;
       const res = await api.correct({
         eventId: uuidv7(),
         correctsTransactionId: cancelTarget.transactionId,
-        kind: 'full_cancellation',
-        payments: [{ type: refundMethod, amountMinor: cancelTarget.totalIncl }],
+        kind: mode === 'partial' ? 'partial_refund' : 'full_cancellation',
+        ...(partial !== undefined ? { lines: partial } : {}),
+        payments: [{ type: refundMethod, amountMinor: (mode === 'partial' ? selectedTotal : BigInt(cancelTarget.totalIncl)).toString() }],
         approver: { employeeId: managerEmployeeId, pin: managerPin },
       });
       setShown({ transactionId: res.transactionId, receiptText: res.receiptText });
-      setDone(`${COPY.correction.done} (Bon nr. ${cancelTarget.nr} → ${res.nr})`);
+      setDone(`${mode === 'partial' ? COPY.correction.partialDone : COPY.correction.done} (Bon nr. ${cancelTarget.nr} → ${res.nr})`);
       setCancelTarget(null);
       setApprovalOpen(false);
       refresh();
@@ -170,9 +219,19 @@ export function Receipts({ api, operators, onClose }: ReceiptsProps) {
                     style={{ minHeight: '44px' }}
                     data-testid={`receipt-cancel-${r.nr}`}
                     aria-disabled={busy}
-                    onClick={() => openCancel(r)}
+                    onClick={() => openCancel(r, 'full')}
                   >
                     {COPY.correction.cancel}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    style={{ minHeight: '44px' }}
+                    data-testid={`receipt-partial-${r.nr}`}
+                    aria-disabled={busy}
+                    onClick={() => openCancel(r, 'partial')}
+                  >
+                    {COPY.correction.partial}
                   </button>
                 </div>
               </li>
@@ -199,6 +258,35 @@ export function Receipts({ api, operators, onClose }: ReceiptsProps) {
       {cancelTarget !== null && (
         <section className="correction-method" aria-label={COPY.correction.chooseMethod}>
           <p>{COPY.correction.chooseMethod} <strong data-testid="correction-target">Bon nr. {cancelTarget.nr} ({formatKr(cancelTarget.totalIncl)})</strong></p>
+          {mode === 'partial' && (
+            <div className="partial-lines" data-testid="partial-lines">
+              <p>{COPY.correction.pickLines}</p>
+              {linesErr !== null && (
+                <div role="alert" data-testid="partial-lines-error">{linesErr}</div>
+              )}
+              {origLines === null ? (
+                <p role="status">{COPY.correction.loadingLines}</p>
+              ) : (
+                <ul>
+                  {origLines.map((l) => (
+                    <li key={l.lineId}>
+                      <label style={{ minHeight: '44px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <input
+                          type="checkbox"
+                          style={{ minHeight: '44px', minWidth: '44px' }}
+                          data-testid={`partial-line-${l.lineId}`}
+                          checked={selected.has(l.lineId)}
+                          onChange={() => toggleLine(l.lineId)}
+                        />
+                        <span>{l.nr}. {l.description ?? l.lineId} — {formatKr(l.lineAmntInMinor)}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p>{COPY.correction.selectedTotal} <strong className="num" data-testid="partial-total">{formatKr(selectedTotal.toString())}</strong></p>
+            </div>
+          )}
           <div role="group" aria-label={COPY.correction.chooseMethod}>
             <button
               type="button"
@@ -226,11 +314,15 @@ export function Receipts({ api, operators, onClose }: ReceiptsProps) {
               style={{ minHeight: '44px' }}
               data-testid="correction-continue"
               onClick={() => {
+                if (mode === 'partial' && selected.size === 0) {
+                  setLinesErr(COPY.correction.noLines);
+                  return;
+                }
                 setApprovalError(null);
                 setApprovalOpen(true);
               }}
             >
-              {COPY.correction.confirmTitle}
+              {mode === 'partial' ? COPY.correction.partialTitle : COPY.correction.confirmTitle}
             </button>
           </div>
         </section>
@@ -240,8 +332,12 @@ export function Receipts({ api, operators, onClose }: ReceiptsProps) {
         isOpen={approvalOpen && cancelTarget !== null}
         onClose={closeCancel}
         onApprove={(id, pin) => void submitCorrection(id, pin)}
-        title={COPY.correction.confirmTitle}
-        message={cancelTarget !== null ? `${COPY.correction.confirmMessage} Bon nr. ${cancelTarget.nr} (${formatKr(cancelTarget.totalIncl)}).` : ''}
+        title={mode === 'partial' ? COPY.correction.partialTitle : COPY.correction.confirmTitle}
+        message={cancelTarget !== null
+          ? (mode === 'partial'
+            ? `${COPY.correction.partialMessage} Bon nr. ${cancelTarget.nr}: ${formatKr(selectedTotal.toString())}.`
+            : `${COPY.correction.confirmMessage} Bon nr. ${cancelTarget.nr} (${formatKr(cancelTarget.totalIncl)}).`)
+          : ''}
         operators={operators}
         externalError={approvalError}
       />
