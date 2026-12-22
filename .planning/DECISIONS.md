@@ -9426,3 +9426,14 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Alternative not taken:** Manager-PIN gating the toggle (heavier; nothing to correct — no money moves); refund/void UI in this session instead (bigger unit around the correction dialog; next session).
 **Reversal cost:** cheap — no migration, no contract bump, one route + one dialog.
 **Confidence:** high.
+
+## D-1449 · Keeper dispatch 2026-12-22: ship the refund/void UI slice (PLAN P1 item 6) as U-T15; owner notes actioned
+**Date:** 2026-12-22 · **Phase:** build (keeper dispatch) · **Would once have been:** a human gate
+**Decided:** Highest unfinished no-human item is market-critic PLAN P1 item 6's "Refund/void UI not started" (P0 items 2/3 done, item 1 is S-1/S-2 human; P1 item 4's remainder needs the owner's sandbox account, item 5 done; P2 item 8 done). This session builds **U-T15: the correction UI (full cancellation) on the till web's Kvitteringer screen**, calling the already-approved `POST /api/corrections` (U-A4b, D-1128) — no new route, no new authority surface. Partial-refund UI is deferred: it needs original lineIds on the client, i.e. a new read route (a pin amendment + security review), logged as follow-up.
+**Because:** The route and its SPEC §4.8 AC-35…AC-39 are on `main` and proven (correction-route.test.ts 33/33); only the client dialog is missing. A full cancellation needs just the receipt summary (nr, total) already served by `GET /api/receipts`, so no server change is required. D-107 stays narrowed to exactly that one route.
+**Alternative not taken:** Partial refund in the same unit (needs a new `GET` lines route → route-table pin amendment + security review; bigger unit). Building item 4's real-provider spike instead (needs the owner's sandbox account — human). N-pfm5i Archify pages instead (docs lane, lower priority than the open PLAN item).
+**Reversal cost:** cheap — no migration, no contract bump, UI + shared DTO + fake + e2e only.
+**Confidence:** high.
+- N-p8s4i done: CI-restore was already completed 2026-12-20 (D-1436) — Actions billing fixed 2026-12-19 (D-1291), every push since runs the real Postgres 17 leg green (latest main run 50656402503 @ c73b82d); ROADMAP checkbox already [x].
+- N-3d2ho done: note acknowledged — it referred to October action-minute scarcity; current runs have ample minutes and are spending them deliberately on one gated item per session (this one: U-T15).
+- N-pfm5i planned: interactive Archify pages (docs/diagrams/architecture.html + .archify.json and an agent-team page, Mermaid sources kept next to them) stay queued in ROADMAP.md's open checkbox for the next docs/scribe lane (D-1441); not blocking this build.
