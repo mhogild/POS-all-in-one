@@ -35,6 +35,7 @@ import type { DbDriver } from '../../../src/db/port';
 import { createCounterAllocator } from '../../../src/numbering/counter-allocator';
 import { createReportService } from '../../../src/day-end/report-service';
 import { createDrawerService, type DrawerService } from '../../../src/drawer/service';
+import { createKitchenService, type KitchenService } from '../../../src/kitchen';
 import type { ReportService } from '../../../src/reports/day-end';
 import type { SerialRunner } from '../../../src/drawer/types';
 import { InMemoryPrivateKeyProvider } from '../../../src/signing/key-store';
@@ -79,6 +80,8 @@ export interface TillInstance {
   /** U-D11: the day-end services, on the shared runner, the till's own register (D-749). */
   readonly drawer: DrawerService;
   readonly reports: ReportService;
+  /** U-K3 (item 8): the kitchen screen's feed and done tap, on the shared runner, the till's own register. */
+  readonly kitchen: KitchenService;
   close(): Promise<void>;
 }
 
@@ -165,6 +168,10 @@ export async function bootTill(opts: TillBootOptions): Promise<TillInstance> {
       companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId, db, sessions, locationId: ctx.locationId, clock, serial,
     });
 
+    // U-K3: on the SAME runner, so a done tap and a finalise or line change on its order cannot interleave.
+    const kitchen = createKitchenService({ db, clock, ctx, sessions, serial });
+    await kitchen.ready();   // the lines already marked done, from the journal
+
     // PLAN §4.2 / D-502: idle sessions end lazily; this writes their `staff.signed_out` (reason `idle`) within one period.
     // One sweep at a time. A failure is logged by class name ONLY (never a message, which could carry an id).
     let inFlight: Promise<void> | undefined;
@@ -177,7 +184,7 @@ export async function bootTill(opts: TillBootOptions): Promise<TillInstance> {
     }, opts.sweepMs ?? SESSION_SWEEP_MS);
     sweepTimer.unref();
     return {
-      checkout, correction, auth, db, ctx, sessions, staff, serial, drawer, reports,
+      checkout, correction, auth, db, ctx, sessions, staff, serial, drawer, reports, kitchen,
       close: async () => {
         clearInterval(sweepTimer);
         await inFlight;

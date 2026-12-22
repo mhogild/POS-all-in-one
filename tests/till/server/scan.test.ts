@@ -39,7 +39,7 @@ const specs = (sf: ts.SourceFile, valuesOnly = false): string[] => nodes(sf).fla
 describe('AC 11 · loopback, guard and headers are unchanged', () => {
   it('the files are the expected set (a new file in apps/till/server is a review event)', () => {
     expect(FILES.map((f) => f.slice(DIR.length + 1)).sort()).toEqual(
-      ['auth.ts', 'boot.ts', 'dev-key.ts', 'dev-staff.ts', 'e2e-main.ts', 'headers.ts', 'main.ts', 'routes.ts', 'routes/correction.ts', 'routes/day-end.ts', 'routes/z-download.ts', 'server.ts', 'static.ts']);
+      ['auth.ts', 'boot.ts', 'dev-key.ts', 'dev-staff.ts', 'e2e-main.ts', 'headers.ts', 'main.ts', 'routes.ts', 'routes/correction.ts', 'routes/day-end.ts', 'routes/kitchen.ts', 'routes/z-download.ts', 'server.ts', 'static.ts']);   // routes/kitchen.ts: U-K3 (item 8, D-1462)
   });
 
   it('LISTEN_HOST is the literal 127.0.0.1, server.ts imports the admin\'s guard and SECURITY_HEADERS, and no file names a wider address', () => {
