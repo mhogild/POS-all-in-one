@@ -9448,3 +9448,14 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 - N-p8s4i done: CI-restore verified done 2026-12-20 (D-1436) — Postgres 17 leg green on main since billing was fixed; no action this session.
 - N-3d2ho done: acknowledged — October action-minute scarcity is obsolete; this session spent its minutes on one item (PLAN P2 item 9 kit) and stopped.
 - N-pfm5i done: Archify pages (architecture + agent-team, .mmd sources alongside) already on main since 2026-12-20 (D-1433); ROADMAP checkbox ticked this session to match git reality.
+
+## D-1451 · Keeper dispatch 2026-12-22: ship market-critic PLAN P2 item 10's pricing draft; the pick itself is asked in OPEN-ASKS.md
+**Date:** 2026-12-22 · **Phase:** planning/research (keeper dispatch) · **Would once have been:** a human gate (pricing decision)
+**Decided:** Highest unfinished no-human item after U-T16 (P1 item 6's partial-refund residual, e0b10bd): PLAN P2 item 10's team half. Wrote `.planning/pricing/PRICING.md` — a 2026-12-22 benchmark of Zettle (1,95 %/0 kr/md), SumUp (0,89 %/0 kr), MobilePay Erhverv (0,99 %/0 kr), Nets (terminal leje fra 99 kr/md + Dankort max 0,46 % / kort fra 0,99 %, Alt-i-én 1 %) and Sitoo (fra ≈1.400 kr/md abonnement) — plus three price points (A: 0 kr + 149 kr/md Compliance+; B: 0 kr + 99 kr/md Pro, recommended; C: 1.499 kr once + 49 kr/md). The pick is the owner's and is asked in OPEN-ASKS.md in the N-pfm5i phone-decision format with default B; the team builds on B meanwhile (nothing in the build depends on it until M2 — STRATEGY keeps the revenue KR cut).
+**Because:** Dispatch order: PLAN P0 all done/human, P1 items 4 (rest human), 5, 6 (U-T16 landed e0b10bd), 7 done; P2 item 8 done, item 9's kit done (D-1450, interviews are S-3 human); item 10's "team drafts" half needs no human. Web benchmarks are directional and flagged for re-check at decision time.
+**Alternative not taken:** ROADMAP-order items instead (item 4 e2e re-run D-440, item 10 PaymentPort attempt rules, item 16 basics rows) — lower priority than the open PLAN item per the dispatch order; the real-provider spike needs the owner's sandbox account (S-3).
+**Reversal cost:** cheap — docs only; the pricing pick is reversible at M2 when the revenue KR is un-cut.
+**Confidence:** high on the draft; medium on the benchmark numbers (public pages, may drift — re-check before the owner decides).
+- N-p8s4i done: CI-restore verified done 2026-12-20 (D-1436) — Postgres 17 leg green on main since Actions billing was fixed; no action this session.
+- N-3d2ho done: acknowledged — October action-minute scarcity is obsolete; this session spent its minutes on one item (PLAN P2 item 10 pricing draft) and stopped.
+- N-pfm5i done: Archify pages already on main since 2026-12-20 (D-1433); the OPEN-ASKS phone-decision format applied again this session for the pricing question.
