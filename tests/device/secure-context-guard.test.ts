@@ -8,7 +8,7 @@
  * so the guard should report unavailable.
  */
 
-import { describe, expect, it, beforeEach, afterEach } from 'vitest';
+import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { createESCPOSDriver } from '../../src/device/drivers/escpos';
 import { createBrowserPrintDriver } from '../../src/device/drivers/browser-print';
 
@@ -40,15 +40,14 @@ describe('Secure-context guard', () => {
   });
 
   describe('with navigator.usb stubbed (simulated secure context)', () => {
-    const originalNavigator = globalThis.navigator;
-
     beforeEach(() => {
-      // Stub navigator.usb to simulate a secure context
-      globalThis.navigator = { ...originalNavigator, usb: {} } as any;
+      // Stub navigator.usb to simulate a secure context.
+      // Node 24 exposes `navigator` as a getter-only global, so assign via vi.stubGlobal.
+      vi.stubGlobal('navigator', { usb: {} });
     });
 
     afterEach(() => {
-      globalThis.navigator = originalNavigator as any;
+      vi.unstubAllGlobals();
     });
 
     it('ESCPOSDriver should report usb: true', async () => {
@@ -59,11 +58,8 @@ describe('Secure-context guard', () => {
   });
 
   describe('with full navigator.usb mock', () => {
-    const originalNavigator = globalThis.navigator;
-
     beforeEach(() => {
-      globalThis.navigator = {
-        ...originalNavigator,
+      vi.stubGlobal('navigator', {
         usb: {
           getDevices: async () => [
             {
@@ -82,11 +78,11 @@ describe('Secure-context guard', () => {
             transferOut: async () => {},
           }),
         },
-      } as any;
+      });
     });
 
     afterEach(() => {
-      globalThis.navigator = originalNavigator as any;
+      vi.unstubAllGlobals();
     });
 
     it('ESCPOSDriver listPaired should return the mocked devices', async () => {
