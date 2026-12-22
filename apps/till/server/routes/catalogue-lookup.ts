@@ -29,7 +29,7 @@ interface OptionGroupRow {
   group_name: string;
   min_select: number;
   max_select: number | null;
-  presentation: string;
+  presentation: 'standard' | 'removal';
   group_archived_at: Date | null;
   option_id: string;
   option_name: string;
@@ -61,7 +61,7 @@ async function doLookup(
     name: string;
     min: number;
     max: number | null;
-    presentation: string;
+    presentation: 'standard' | 'removal';
     options: Array<{
       optionId: string;
       name: string;
@@ -150,7 +150,7 @@ async function doLookup(
     name: string;
     min: number;
     max: number | null;
-    presentation: string;
+    presentation: 'standard' | 'removal';
     options: Array<{
       optionId: string;
       name: string;
@@ -223,7 +223,7 @@ async function lookupHandler(input: {
     name: string;
     min: number;
     max: number | null;
-    presentation: string;
+    presentation: 'standard' | 'removal';
     options: Array<{
       optionId: string;
       name: string;

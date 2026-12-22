@@ -1021,40 +1021,38 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
       call((): LookupDto => {
         const normalised = code.normalize('NFC').trim().toUpperCase();
         if (normalised === '') throw new FakeRefusal('BAD_REQUEST', 'Koden må ikke være tom.');
-        // Search through the view's products and variants for a matching SKU
+        // The fake's view state carries no SKU column, so the variant's article number (artId)
+        // stands in as the scannable code in fake/preview mode: a scan of that code hits, anything
+        // else 404s — the same hit/miss split the real route has on catalogue_variant.sku.
         for (const cat of viewState.categories) {
           for (const prod of cat.products) {
             for (const varn of prod.variants) {
-              // The fake doesn't store SKU on variants, so we simulate by failing for unknown codes
-              // In reality the fake would need the SKU data, but for now we return a success for any
-              // non-empty code that could be a valid product/variant combo
-              // For the scanner's sake, we match the first variant and return its data
-              return {
-                variantId: varn.variantId,
-                productId: varn.productId,
-                description: varn.description,
-                priceMinor: String(varn.unitPriceInclMinor),
-                vatCode: varn.vatCode,
-                available: prod.available,
-                optionGroups: prod.modifierGroups.map((g) => ({
-                  groupId: g.groupId,
-                  name: g.name,
-                  min: g.min,
-                  max: g.max,
-                  presentation: g.presentation,
-                  options: g.options.map((o) => ({
-                    optionId: o.optionId,
-                    groupId: o.groupId,
-                    artId: o.artId,
-                    name: o.name,
-                    deltaInclMinor: String(o.deltaInclMinor),
-                    shortLabel: o.shortLabel,
-                    available: o.available,
-                    receiptName: o.receiptName,
-                    isDefault: g.defaultOptionIds.includes(o.optionId),
+              if (String(varn.artId).normalize('NFC').trim().toUpperCase() === normalised) {
+                return {
+                  variantId: varn.variantId,
+                  productId: varn.productId,
+                  description: varn.description,
+                  priceMinor: String(varn.unitPriceInclMinor),
+                  vatCode: varn.vatCode,
+                  available: prod.available,
+                  optionGroups: prod.modifierGroups.map((g) => ({
+                    groupId: g.groupId,
+                    name: g.name,
+                    min: g.min,
+                    max: g.max,
+                    presentation: g.presentation,
+                    options: g.options.map((o) => ({
+                      optionId: o.optionId,
+                      name: o.name,
+                      artId: o.artId,
+                      deltaInclMinor: String(o.deltaInclMinor),
+                      shortLabel: o.shortLabel,
+                      available: o.available,
+                      isDefault: g.defaultOptionIds.includes(o.optionId),
+                    })),
                   })),
-                })),
-              };
+                };
+              }
             }
           }
         }
