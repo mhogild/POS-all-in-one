@@ -97,16 +97,16 @@ has `addedAt` (ISO, the journal's `occurred_at` of the line's `sale.line_added`)
 `apps/till/shared/api.ts` (`KitchenTicketDto`, `KitchenTicketsDto`, `KitchenTicketDoneRequestDto`,
 `KitchenTicketDoneDto`). (5) `UNKNOWN_ORDER` answers 404 `ORDER_NOT_ON_REGISTER`, the same bytes as the order routes.
 
-**Three things to settle before U-K4 is built** (found while building U-K3, D-1462): (a) a paid order leaves the feed at
-once, so where the guest pays at the counter before the item is made, the kitchen loses the ticket within seconds.
-AC-K.3/K.14 ask for exactly this, while SPEC §6.1 gives "criterion 5 needs the ticket" as the reason for a just-finalised
-window that no AC defines. product-manager decides. (b) Each poll refreshes the session on the server, so an open
-kitchen screen keeps the operator signed in for as long as it is open, and closing it gives a live till.
-security-architect says whether closing the overlay must ask for a PIN. (c) `tickets()` and `markDone` replay the open-orders read on the runner
-that sales wait for. D-1427 measured that read at 1.50 s with 109,500 orders and accepted it because it runs at till
-start, drawer and X/Z, not per sale; a 5 s poll breaks that premise and would stall sales on a year-old journal. No cost
-on today's in-memory till. tech-lead picks the fix (the checkout service's in-memory orders, or a rebuild cached until
-the journal grows) and measures it with `tests/checkout/perf-open-orders.test.ts`'s data.
+**Three things to settle before U-K4 is built** (found while building U-K3, D-1462) — **ALL SETTLED 2026-12-22 (D-1465…D-1467):**
+(a) **D-1465 (product-manager): no retention window** — a whole-finalised (paid) order's tickets leave the feed at
+finalisation, exactly as AC-K.3/AC-K.14 pin; criterion 5 is met by the ≤5 s poll while the order is open.
+(b) **D-1466 (security-architect): no PIN on overlay close** — instead `GET /api/kitchen/tickets` gets a validate-only
+bearer mode that does not refresh the session, so an open kitchen screen no longer extends sign-in; the existing
+idle sign-out closes the till as before (restrictive direction only, D-107 untouched).
+(c) **D-1467 (tech-lead, measured): cache the `rebuildOpenOrders` result in `src/kitchen/service.ts`, keyed by the
+register's journal event count (cheap index-only count per poll); rebuild only when the count changed — appends are
+serialized on the shared runner, so count change is the exact invalidation signal. `markDone` always rebuilds fresh.
+Re-measure with `tests/checkout/perf-open-orders.test.ts`'s seed (`PERF_S_T3=1`) in U-K4's test set.
 
 ## U-K4 — the KDS overlay (till web)
 
@@ -120,6 +120,8 @@ added-by display name (resolve via the existing parkedBy-name pattern from `/api
 added (from the line's addedSeq order time — the journal event's `occurred_at` is not in the DTO, so
 minutes-since = client clock vs. the feed's per-ticket `addedAt` — **add `addedAt` (ISO) to the U-K3 DTO
 now** so the card reads journal time, not the client clock). Poll ≤ 5 s + on `visibilitychange` to
+visible. **Also carries the settled pre-points (D-1465…D-1467):** the poll route's validate-only bearer mode
+(D-1466, `apps/till/server/`) and the journal-count-keyed rebuild cache in `src/kitchen/service.ts` (D-1467).
 visible; new line appears without reload; "Færdig" → POST done → card leaves on success, stays + Danish
 error line on refusal; no confirm modal, no layout shift (item-4 must-fixes); Danish strings, L-7 header
 labels, both viewports.

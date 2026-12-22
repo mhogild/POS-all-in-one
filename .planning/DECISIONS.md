@@ -9595,3 +9595,31 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Alternative not taken:** Defaulting to option B (0 kr core + 99 kr/md Pro) as OPEN-ASKS' "if nothing" said. Rejected — the owner did answer, and the answer overrides the default: nothing is charged before testing.
 **Reversal cost:** cheap — a pricing decision is docs + later a pricing page; no code depends on it until Milestone 2.
 **Confidence:** high — the answer is unambiguous about the now (free), and the revisit trigger is named.
+
+## D-1465 · Item 8 U-K4 pre-point (a): a whole-finalised (paid) order's tickets leave the kitchen feed at finalisation — no retention window (product-manager)
+**Date:** 2026-12-22 · **Phase:** item 8 (kitchen cut-line), settle PLAN U-K3 point (a) · **Would once have been:** n/a (team-decidable; no §1 trigger)
+**Decided:** Keep AC-K.3/AC-K.14 exactly as specified: a ticket disappears when its order finalises and its line is settled. No extra "just-paid" window. PROJECT §7 criterion 5 is met by the ≤5 s poll while the order is still open — the ticket reaches the kitchen surface *before* payment; retention after payment is not what the criterion asks.
+**Because:** AC-K.14's verifier scenario pins "finalise one order → its lines leave the feed", so a retention window would contradict a reviewed AC and add a per-poll query (point (c)'s premise). SPEC §6.1's just-finalised window covers split parts (order not finalised whole), which stay in the open-orders rebuild untouched.
+**Alternative not taken:** keep paid orders' tickets N minutes after finalisation — contradicts AC-K.14, extra query per poll, screen clutter.
+**Reversal cost:** cheap — one predicate plus one journal query in `src/kitchen/service.ts`.
+**Confidence:** high.
+
+## D-1466 · Item 8 U-K4 pre-point (b): closing the KDS overlay needs NO PIN; instead the kitchen poll stops refreshing the session (security-architect)
+**Date:** 2026-12-22 · **Phase:** item 8 (kitchen cut-line), settle PLAN U-K3 point (b) · **Would once have been:** possibly S-1 (session handling) — decided in the restrictive direction, no widening
+**Decided:** No PIN on overlay close. `GET /api/kitchen/tickets` gets a validate-only bearer mode (resolves the operator but does NOT refresh session idle), so an open kitchen screen no longer keeps the operator signed in; the till's existing idle sign-out (`useIdle`) closes the till exactly as before. No route gains access and no session lives longer — the change only removes the refresh the poll caused. D-107 tripwire untouched (the done tap is not a correction; SPEC §4 keeps manager PIN out of scope).
+**Because:** the only risk named was "each poll refreshes the session, so an open kitchen screen keeps the operator signed in for as long as it is open"; removing the refresh removes the risk without adding a PIN gate.
+**Alternative not taken:** PIN on overlay close — a gate SPEC §4 scopes out, friction on every open/close, and session-handling change in the widening direction.
+**Reversal cost:** cheap — one auth mode on one route in `apps/till/server/`.
+**Confidence:** high — if the owner ever wants PIN-on-close, it is a one-line route change.
+
+## D-1467 · Item 8 U-K4 pre-point (c): the kitchen feed caches the open-orders rebuild, invalidated by journal growth (tech-lead, measured)
+**Date:** 2026-12-22 · **Phase:** item 8 (kitchen cut-line), settle PLAN U-K3 point (c) · **Would once have been:** n/a (performance design, team-decidable)
+**Decided:** In `src/kitchen/service.ts`, cache the `rebuildOpenOrders` result keyed by the register's journal event count (one cheap index-only `SELECT count(*)` per poll on company+register); rebuild only when the count changed. Every append is serialized on the shared serial runner, so a count change is the exact invalidation signal. `markDone` always rebuilds fresh — the write path is rare and correctness comes first. Poll cost at year size (D-1427 measured the rebuild at 1.50 s with 109,500 orders) becomes a count query (~ms) plus a rebuild only when a sale/park/done event actually landed.
+**Because:** D-1427 accepted 1.5 s only because the read ran at till start, drawer and X/Z — not per sale; a ≤5 s poll breaks that premise. Count-keyed caching is provably correct because all appends go through the runner in-process and bump the count.
+**Alternative not taken:** reuse the checkout service's in-memory orders — couples the kitchen feed to checkout state and runner ordering, harder to prove restart-identical (RESEARCH §1 (4)).
+**Reversal cost:** cheap — one cached value plus one count query in `service.ts`.
+**Confidence:** high — to be re-measured with `tests/checkout/perf-open-orders.test.ts`'s seed (`PERF_S_T3=1`) as part of U-K4's test set.
+
+- N-p8s4i done: CI-restore stands verified (D-1436, 2026-12-20; U-K3 integrate runs 51002900028/51013060743 green on both legs); this session ships planning only and its push runs both legs again.
+- N-3d2ho done: action minutes spent on exactly one work unit this session — settling the three U-K4 pre-points (D-1465…D-1467); stopping after it per the keeper's one-item rule.
+- N-pfm5i done: Archify pages on main since 2026-12-20 (D-1433); no new OPEN-ASKS question arose — all three points were team-decidable and are logged as D-1465…D-1467.
