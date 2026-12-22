@@ -126,7 +126,7 @@ visible; new line appears without reload; "Færdig" → POST done → card leave
 error line on refusal; no confirm modal, no layout shift (item-4 must-fixes); Danish strings, L-7 header
 labels, both viewports.
 
-## U-K5 — e2e + KR instrument extension
+## U-K5 — e2e + KR instrument extension — **DONE 2026-12-22, on `main` @ fb73a2d (D-1469): `apps/till/web/e2e/kitchen.spec.ts` (3 tests: AC-K.9…K.13 at both viewports — overlay lists open-order lines as cards with qty/options/label/added-by/minutes, poll adds a new line ≤ 5 s, Færdig clears on success, a refused tap keeps the card + shows the server's Danish 409 text, a paid order's tickets leave the feed at finalisation; plus the AC-K.12 idle test proving the client sign-out is opted out while the overlay is open and fires again after close) and `kr-instrument.spec.ts` extended to 13 orders (10 baseline + 3 kitchen-bound, overlay closed during the timed leg per RESEARCH §4). Gates: till-web typecheck + vitest 107/107, full Playwright suite 76/78 in headless Chromium (the 2 failures are the pre-existing U-T4c `toBeInViewport` flake, reproduced on a clean `main` worktree — D-1469), kitchen.spec 3/3, KR 1/1 with median 663 ms / p90 678 ms / 0% discrepancy / 0 wrong tender against the 645/656 ms baseline (D-1438); CI both legs green on unit head 51073800259 and integrate head 51088121029.**
 
 **Owns:** `apps/till/web/e2e/kitchen.spec.ts`, `apps/till/web/e2e/kr-instrument.spec.ts` (add 3
 kitchen-bound scripted orders to the timed leg). Depends on U-K4.

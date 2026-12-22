@@ -9635,3 +9635,15 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 - N-3d2ho done: action minutes spent on exactly one work unit this session — U-K4 (build → verify → integrate); stopping after it per the keeper's one-item rule.
 - N-p8s4i done: CI-restore stands (D-1436); this unit's push ran both legs green (51036017057 unit head, 51048035426 integrate head).
 - N-pfm5i done: no new OPEN-ASKS question arose — U-K4's three design points were already settled (D-1465…D-1467) and needed no owner decision; Archify pages unchanged (D-1433).
+
+## D-1469 · Ship item 8 U-K5 (e2e + KR extension) as one driver-built unit; treat the 2 U-T4c e2e failures as pre-existing
+**Date:** 2026-12-22 · **Phase:** build/integrate (item 8 U-K5) · **Would once have been:** a human gate
+**Decided:** Built U-K5 directly in the driver session on `build/item8-uk5` (e2e-only diff: new `apps/till/web/e2e/kitchen.spec.ts`, `kr-instrument.spec.ts` +3 kitchen-bound orders), verified locally (kitchen.spec 3/3, KR 1/1 median 663 ms / p90 678 ms / 0% discrepancy vs the 645/656 ms baseline, till-web vitest 107/107, full Playwright suite 76/78), CI both legs green on unit head (run 51073800259) and integrate head (run 51088121029), fast-forwarded `main` to fb73a2d. The 2 failing tests (tender.spec.ts U-T4c `toBeInViewport` ratio 0.82) were reproduced on a clean `main` worktree — pre-existing flake on this machine, not caused by this diff; left as-is rather than fixed in a kitchen unit. The AC-K.12 e2e proof uses a session-refreshing call at t=10 s so the client idle opt-out is observable past the 15 s e2e server idle (D-1466 made the poll validate-only, so the server session still expires on its own — by design).
+**Because:** U-K5 touches only `apps/till/web/e2e/**` — no shared-file pins, no migration, no contract bump — so a lane/subagent would only re-read the PLAN; R-4 gates (review-equivalent local gates, real-browser suite, CI both legs) all ran. The pre-existing-flake call was verified by execution on a clean worktree, not assumed.
+**Alternative not taken:** Spawning a coder lane for an e2e-only unit, and fixing the U-T4c flake inside this unit (would mix an unrelated defect fix into the kitchen diff; it stays visible in the suite).
+**Reversal cost:** Cheap — the unit is test-only; reverting fb73a2d restores the suite as it was.
+**Confidence:** high.
+
+- N-pfm5i done: stands (D-1433); no new OPEN-ASKS question arose for U-K5 — the three design points were already settled (D-1465…D-1467), so nothing new to put to the owner; Archify pages unchanged.
+- N-p8s4i done: stands (D-1436); U-K5's pushes ran the real Postgres 17 leg green (runs 51073800259 + 51088121029), so CI-restore covers this unit too.
+- N-3d2ho done: action minutes spent on exactly one work unit this session — U-K5 (build → verify → integrate → main @ fb73a2d); stopping after it per the keeper's one-item rule.
