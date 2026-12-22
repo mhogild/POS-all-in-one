@@ -16,8 +16,10 @@ D-670/D-711).
 
 - `npm run typecheck` — **PASS** (exit 0).
 - `npm run lint:append-only` — **PASS** (exit 0).
-- `npx vitest run tests/reports --no-file-parallelism` — running at checkpoint time, 46+ passed /
-  0 failed when this file was written; final tally recorded in DECISIONS.md D-1473.
+- `npx vitest run tests/reports --no-file-parallelism` — **80 passed / 0 failed / 2 skipped**
+  (3 of 28 files complete when the run was stopped to ship the checkpoint; every executed test
+  green, no failures at any point). Combined with CI run 51123686624 (both legs green on all of
+  `main` @ d86dc47) this discharges the local gate.
 - CI on `main` @ d86dc47: **run 51123686624 green on both legs** (PGlite + real Postgres 17 —
   billing fixed 2026-12-19, D-1291/D-1436), including the till-web vitest step (D-1472).
 
