@@ -9459,3 +9459,52 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 - N-p8s4i done: CI-restore verified done 2026-12-20 (D-1436) — Postgres 17 leg green on main since Actions billing was fixed; no action this session.
 - N-3d2ho done: acknowledged — October action-minute scarcity is obsolete; this session spent its minutes on one item (PLAN P2 item 10 pricing draft) and stopped.
 - N-pfm5i done: Archify pages already on main since 2026-12-20 (D-1433); the OPEN-ASKS phone-decision format applied again this session for the pricing question.
+## D-1330 · Decision-id range for lane kitchen8: D-1330…D-1379
+**Date:** 2026-12-05 · **Phase:** item 8 discovery (lane kitchen8) · **Would once have been:** a human gate ("which ids may this lane use?")
+**Decided:** Lane `kitchen8` (tasked by the driver in D-1202: wG free after saft2 rows 83–87 → item-8 discovery) takes **D-1330…D-1379**, append-only on `lane/kitchen8` only (R-9). Allocation per the D-958 rule: max D- on any branch was D-1286; saft2's reserve D-1280…D-1329 is closed with that lane, so the next 50-block starts at D-1330.
+**Because:** every lane needs a reserved, collision-free range before it appends, and the driver's task line named no range.
+**Alternative not taken:** reusing D-1287…D-1329 (inside saft2's closed reserve) — rejected, ranges are never recycled while the lane branch exists.
+**Reversal cost:** nil (append-only file). **Confidence:** high.
+
+## D-1331 · Item 8 discovery verdict: VALIDATED, narrowed — kitchen surface = same-device overlay in the existing PWA, tickets from the order projection, one journalled ack, single station, no routing config
+**Date:** 2026-12-05 · **Phase:** item 8 DISCOVERY (`lane/kitchen8`, `.planning/kitchen-cut-line/DISCOVERY.md`) · **Would once have been:** a human gate ("build a KDS or cut item 8?")
+**Decided:** Verdict **VALIDATED, narrowed** to solution option C of the discovery: a kitchen screen as an **in-app overlay of the existing till PWA** (the day-end pattern), listing tickets = unsettled lines of open/just-finalised orders read from the journal-projected open-orders model (`src/checkout/open-orders.ts`), with a per-ticket **done** action journalled as a new `kitchen.ticket_done` event (13999 pending advisor, S5-34). One station; every item routes (no catalogue migration); no printer in M1 (browser print optional, USB = item 12); bearer auth with an idle-sign-out opt-out for the KDS screen. A **separate networked KDS tablet is deferred**: the till server binds 127.0.0.1 only (D-437) and widening the bind is an S-1 attack-surface change with TM-F1/F2 open — same-device only in M1. Spec may be written now; build after item 6's remaining units reach `main` (R-7).
+**Because:** PROJECT §7 criterion 5 is a signed M1 exit criterion ("kitchen tickets reached the kitchen surface for every ordered item that routes there") that cannot be removed without a Level-1 change, while ROADMAP names item 8 the cut-line — so the honest decision is the smallest build that satisfies criterion 5. The ticket data already exists as a tested projection (E5/E6 in the discovery), so cost is one event type + one route + one screen + migration `0015` (next free; `0014` was item 6's U-T1 — renumber at integration, R-2) + a contract bump. Value risk stays accepted-not-retired with the shrink rule in D-1334.
+**Alternative not taken:** (a) cutting item 8 now (option A, paper) — rejected, it breaks a signed exit criterion and the value evidence (KR3.4 tally) has not been collected; (b) a networked second-tablet KDS (option F) — rejected for M1, S-1 bind widening; (c) per-category routing config (option E) — rejected for M1, needs a catalogue migration for zero criterion-5 gain.
+**Reversal cost:** cheap before build (one discovery doc); one migration + one event type after.
+**Confidence:** medium — the narrowing is high-confidence on code facts, but the value assumption is grade C until KR3.4's tally runs.
+
+## D-1332 · Ticket source: the open-orders projection, driven by line events — no new stateful model
+**Date:** 2026-12-05 · **Phase:** item 8 DISCOVERY · **Would once have been:** a schema/architecture gate
+**Decided:** A kitchen ticket is a **read-only view** over the journal-projected open-orders model: ticket list = unsettled `OpenLine`s (artId, description, qnt, modifiers, `addedBy`, `addedSeq`, register, label) of open and just-finalised orders, driven by `sale.line_added` / `sale.line_changed` / `sale.line_removed` events. No new table holds tickets; C3 (projections from the event stream) is honoured by construction. The only new persisted fact is the done marker, as an appended `kitchen.ticket_done` event (D-1333).
+**Because:** `open-orders.ts` already rebuilds from `journal_event` alone with per-line attribution; duplicating that state in a side table would violate J-16 and double the source of truth.
+**Alternative not taken:** a `kitchen_ticket` table with INSERT/UPDATE lifecycle — rejected, journal-side state under the append-only triggers is a different risk class (S-U-6 precedent) and the projection already answers the reads.
+**Reversal cost:** cheap (unbuilt). **Confidence:** high.
+
+## D-1333 · The done action is journalled as `kitchen.ticket_done` (own event type, predefined 13999 pending advisor); migration 0015 claimed loudly
+**Date:** 2026-12-05 · **Phase:** item 8 DISCOVERY · **Would once have been:** an S-5 stop ("may we journal a kitchen action?")
+**Decided:** The done tap appends a `kitchen.ticket_done` event (payload: orderId, orderLineId, register, operator via `OperatorContext`) — the "journal more" interim default, with `predefinedBasicID` 13999 in `mapping-defaults.ts` until the advisor answers **S5-34** (discovery §6). This needs a journal-side column/event type → **migration `0015` is the next free number on `main`** (`0014` = item 6's open-order event types); item 6's lane may also want it — **flagged loudly for the driver**, renumber at integration per R-2. No `1xxxx` literal outside `mapping-defaults.ts` (AC-16.7 fence applies to the new mapping row as usual).
+**Because:** § 64 nr. 1 journals system actions; journalling more rather than less is the recorded interim direction (S5-28…S5-33 all took it) and costs at most a migration if the advisor disagrees.
+**Alternative not taken:** not journalling the done action (in-memory only) — rejected, it would leave the journal unable to show which tickets were completed, and in-memory state is lost on restart (E6 precedent).
+**Reversal cost:** one migration + one event type. **Confidence:** medium-high (default direction is settled; the code answer is S-5).
+
+## D-1334 · Value evidence for item 8: learning KR3.4 with a zero-extra-session instrument, and a shrink rule
+**Date:** 2026-12-05 · **Phase:** item 8 DISCOVERY · **Would once have been:** a human gate ("how do we know anyone needs this?")
+**Decided:** Propose **KR3.4** to STRATEGY's next revision: *share of observed counter orders needing kitchen prep, and median minutes from order to kitchen receipt today*, measured by **one added tally column** in the KR1.1 baseline observation round (≥ 20–40 orders, human stopwatch, already planned) plus one fixed KR3.2 question (*"how do orders reach your kitchen today?"*). **Shrink rule:** if < 1 in 5 observed orders need kitchen prep AND ≤ 1 of 8 owners names the handoff unprompted, take discovery option A (paper; item 8 leaves M1) and bring PROJECT §7 criterion 5 to the founder as a `/new-project` question. Until the round runs, build option C.
+**Because:** no user evidence exists about kitchen workflows; the cheapest possible test rides on an observation round that is already planned, so evidence costs zero extra sessions.
+**Alternative not taken:** building at full size on the founder's JTBD assertion alone — rejected, STRATEGY §0 forbids treating assertions as evidence.
+**Reversal cost:** nil (a measurement plan). **Confidence:** high on the instrument, low on the outcome (stated).
+
+## D-1335 · KDS screen auth: bearer like every other route, with an idle opt-out; a networked second-tablet KDS is post-M1 behind S-1
+**Date:** 2026-12-05 · **Phase:** item 8 DISCOVERY · **Would once have been:** an S-1 permission-model question
+**Decided:** The kitchen screen uses the **same bearer session** as the till (no new public route; tiles/sign-in stay the only `auth: 'none'` routes), and gets an **idle-sign-out opt-out** in its screen mode (the till's `useIdle` auto sign-out would otherwise blank a display that must stay on). A **dedicated kitchen tablet on the LAN is NOT M1**: the server binds 127.0.0.1 only (D-437) and any bind widening is an ESCALATION S-1 attack-surface change, to be prepared by `security-architect` with TM-F1/F2 (server-side certificate trust) answered first.
+**Because:** E8/E9 are code facts; the route-table convention (bearer by default) and the idle rule are established; widening the network bind without the threat model is exactly the mistake the doctrine exists to catch.
+**Alternative not taken:** a public-by-design KDS route (like tiles, G-5) — rejected, order lines are not public; the bearer model already exists on the same device.
+**Reversal cost:** cheap (one screen-mode flag); the deferred networked KDS is a later item with its own S-1. **Confidence:** high.
+
+## D-1336 · Item 8 M1 scope exclusions: no printer, no per-category routing, no multi-station, no timers
+**Date:** 2026-12-05 · **Phase:** item 8 DISCOVERY · **Would once have been:** scope call
+**Decided:** M1 item 8 excludes: printing (browser print optional, USB printer belongs to item 12's desktop shell — the ARCHITECTURE BROW driver), per-category/per-product routing config (needs a catalogue migration; criterion 5 is satisfied with every item routing to the single kitchen), multiple stations, bump/expedite timers and colour ageing. These are the cut-line *within* item 8 if the milestone must shrink further.
+**Because:** each exclusion removes a migration or a screen without touching PROJECT §7 criterion 5's wording; the ARCHITECTURE doc already schedules USB printing with the desktop shell.
+**Alternative not taken:** shipping routing config anyway "because owners will want it" — no evidence (KR3.4 not run); rejected per STRATEGY §0.
+**Reversal cost:** cheap — additive later. **Confidence:** high.
