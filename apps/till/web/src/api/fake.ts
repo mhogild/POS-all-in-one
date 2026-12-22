@@ -1033,7 +1033,7 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
                 variantId: varn.variantId,
                 productId: varn.productId,
                 description: varn.description,
-                priceMinor: varn.unitPriceInclMinor,
+                priceMinor: String(varn.unitPriceInclMinor),
                 vatCode: varn.vatCode,
                 available: prod.available,
                 optionGroups: prod.modifierGroups.map((g) => ({
@@ -1047,10 +1047,11 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
                     groupId: o.groupId,
                     artId: o.artId,
                     name: o.name,
-                    deltaInclMinor: o.deltaInclMinor,
+                    deltaInclMinor: String(o.deltaInclMinor),
                     shortLabel: o.shortLabel,
                     available: o.available,
                     receiptName: o.receiptName,
+                    isDefault: g.defaultOptionIds.includes(o.optionId),
                   })),
                 })),
               };
