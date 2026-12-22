@@ -9521,3 +9521,14 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 - N-p8s4i done: CI-restore verified done 2026-12-20 (D-1436) — Postgres 17 leg green on every push since; this session's pushes ran both legs again (runs 50946150307 / 50947335970, both success).
 - N-3d2ho done: acknowledged — action minutes spent on exactly one item this session (the lane/item6-ut16 + lane/kitchen8 merge gate).
 - N-pfm5i done: Archify pages on main since 2026-12-20 (D-1433); OPEN-ASKS phone-decision format reused for the pricing ask (D-1451).
+
+## D-1453 · Keeper dispatch 2026-12-22: item 8 SPEC written, reviewed, integrated to main @ f996a9f
+**Date:** 2026-12-22 · **Phase:** item 8 (kitchen cut-line) SPEC · **Would once have been:** a human gate
+**Decided:** Wrote `.planning/kitchen-cut-line/SPEC.md` from the VALIDATED discovery (D-1330…D-1336) on `spec/item8-kitchen`: option C exactly — same-device PWA overlay, tickets as read-only journal projection minus done lines, one journalled `kitchen.ticket_done` (13999 pending S5-34), migration 0017 + contract 1.36.0, bearer routes `GET /api/kitchen/tickets` + `POST /api/kitchen/tickets/done`, KDS overlay with display-only idle opt-out; AC-K.1…K.14 (T/V), out-of-scope list, DoR asserted, S-K1 research spike named. Independent code-reviewer review: CHANGES-REQUESTED (AC-K.3 done-ticket reappearance contradicted option C; EVENT_TYPES ordinal 17/18 false — 23 today, 24th new; qnt vs quantity; useIdle citation) → fix pass → **APPROVE**. Merged to main by fast-forward @ **f996a9f**, pushed. Next phase: /research (S-K1 ticket-shape spike), then /plan.
+**Because:** market-critic PLAN held no remaining no-human item (P0-3 residual, P1-4 end-to-end, P2-9 interviews, P2-10 pick are all the owner's; 5/6/8 done), and ROADMAP order names item 8 next — its DISCOVERY landed on main in D-1452 with "SPEC next". Item 7's remaining critical path sits on dayend2 lanes or NOT READY on human asks 7-A/7-B.
+**Alternative not taken:** continuing item 7's U-D7a1→U-D7a2→U-D7b→U-D9 critical path inline — those units belong to lane dayend2 worktrees already in flight; the driver does not collide with owned lanes (LANES.md R-3).
+**Reversal cost:** nil (docs artifact; build not started).
+**Confidence:** high.
+- N-p8s4i done: CI-restore verified done 2026-12-20 (D-1436) — Postgres 17 leg green on every push since; this session's pushes ran both legs.
+- N-3d2ho done: acknowledged — action minutes spent on exactly one item this session (item 8 SPEC); stopping now per the keeper's one-item rule.
+- N-pfm5i done: Archify pages on main since 2026-12-20 (D-1433); no new OPEN-ASKS question was needed this session (none arose).
