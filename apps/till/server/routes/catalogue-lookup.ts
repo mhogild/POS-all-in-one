@@ -182,7 +182,7 @@ async function doLookup(
       optionId: row.option_id,
       name: row.option_name,
       artId: row.option_art_id,
-      deltaInclMinor: row.delta_incl_minor,
+      deltaInclMinor: String(row.delta_incl_minor),
       shortLabel: row.option_short_label,
       available: row.option_available,
       isDefault: row.option_is_default,
@@ -196,7 +196,8 @@ async function doLookup(
     variantId: hit.variant_id,
     productId: hit.product_id,
     description: hit.name,
-    priceMinor: hit.price_incl_minor,
+    // int8 comes back as BigInt from the driver — the wire DTO is a string (Ore), and JSON.stringify throws on BigInt
+    priceMinor: String(hit.price_incl_minor),
     vatCode: hit.vat_code,
     available: hit.product_available,
     optionGroups,
