@@ -108,7 +108,7 @@ register's journal event count (cheap index-only count per poll); rebuild only w
 serialized on the shared runner, so count change is the exact invalidation signal. `markDone` always rebuilds fresh.
 Re-measure with `tests/checkout/perf-open-orders.test.ts`'s seed (`PERF_S_T3=1`) in U-K4's test set.
 
-## U-K4 — the KDS overlay (till web)
+## U-K4 — the KDS overlay (till web) — **DONE 2026-12-22, on `main` @ 57c19a4 (D-1468): `apps/till/web/src/kitchen/Kitchen.tsx` polls `GET /api/kitchen/tickets` every 5 s + on `visibilitychange`, one card per unsettled line (qty, description, modifiers, order label, added-by name, minutes-since-added from the journal's `addedAt`), "Færdig" POSTs done and clears the card on success / keeps it with the Danish error on refusal, close needs no PIN; header button `data-testid="kds-open"`; `App.tsx` opts the idle timer out while the overlay is open (display-only, AC-K.12). The two settled pre-points shipped in the same unit: the poll route is `validateOnly` (D-1466 — new `validateOperator` in `src/staff/session.ts`, `TillAuth.resolveNoRefresh`, wired in `server.ts`) and the feed caches the open-orders rebuild keyed by journal event count (D-1467 — `src/kitchen/service.ts`, `markDone` rebuilds fresh and invalidates). Gates: typecheck both apps green, targeted vitest 80/80 (incl. the D-1466 fake-clock idle test and the D-1467 cache-cost pin), till-web vitest 107/107, real-browser smoke in headless Chromium both viewports, CI both legs green on unit head 51036017057 and integrate head 51048035426.**
 
 **Owns:** `apps/till/web/src/kitchen/Kitchen.tsx` (+ `copy` strings), `apps/till/web/src/ui/Till.tsx`
 (header button `data-testid="kds-open"`, overlay mount), `apps/till/web/src/ui/App.tsx` (idle opt-out:
