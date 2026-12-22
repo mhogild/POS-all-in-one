@@ -460,7 +460,7 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
           status: 'recorded',
           transactionId: uuidv7(),
           nr,
-          receiptText: `** FULD ANNULLERING **\\nBon-nr.     ${nr}\\nAnnullerer bon-nr. ${orig.nr}\\n\\n${orig.receiptText}`,
+          receiptText: `** FULD ANNULLERING **\nBon-nr.     ${nr}\nAnnullerer bon-nr. ${orig.nr}\n\n${orig.receiptText}`,
         };
       }),
     // U-T14: the 86-item toggle on the fake's own view state (see viewState above).
