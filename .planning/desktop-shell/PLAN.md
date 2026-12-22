@@ -24,6 +24,8 @@ lane planning branch).
 
 ---
 
+**U-H1 DONE 2026-12-22 @ c1b5f99** (lane/item12-uh1 @ 031416f, CI 51177206153 + integrate 51185955325 green both legs; the two scattered exact pins — session-routes route allow-list, scan file set — amended at 031416f after red CI 51167399707, D-1482).
+
 ## U-H1 — read-only catalogue lookup route `GET /api/catalogue/lookup?code=` (server; AC-D.1, AC-D.2)
 
 **Owns:** `apps/till/server/routes/catalogue-lookup.ts` (new; `routes/kitchen.ts` is the template), one entry in
@@ -43,6 +45,8 @@ writes. Route-table pin gains exactly one entry.
 `PRODUCT_UNAVAILABLE` — that half lands in U-H3). **Tests:** 400 empty / 400 bad charset / 404 unknown /
 404 foreign-tenant / 200 hit with correct fields / archived variant → 404 / Udsolgt product → 200 with
 `available: false` / pin test updated in the same commit. Both CI legs.
+
+**U-H2 DONE 2026-12-22 @ 52d79f1** (lane/item12-uh2 @ 239edf0, CI 51162946565 + integrate 51177357387 green both legs; `src/device/` port + ESC/POS + browserPrint + mock transport, 34 device tests).
 
 ## U-H2 — the device port: `src/device/` + `escpos` driver + `browserPrint` fallback (client-side; AC-D.4…AC-D.6)
 
