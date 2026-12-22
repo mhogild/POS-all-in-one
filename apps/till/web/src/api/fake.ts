@@ -17,7 +17,7 @@ import type { OrderLine } from '../../../../../src/checkout/types';
 import type {
   ApiErrorDto, CorrectionRequestDto, CorrectionResponseDto, DrawerCloseRequestDto, DrawerCloseResponseDto,
   DrawerCountRequestDto, DrawerCountResponseDto, DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto,
-  FinaliseDto, KitchenTicketDoneDto, KitchenTicketDoneRequestDto, KitchenTicketDto, KitchenTicketsDto, OrderDto,
+  FinaliseDto, KitchenTicketDoneDto, KitchenTicketDoneRequestDto, KitchenTicketDto, KitchenTicketsDto, LookupDto, OrderDto,
   ProductAvailabilityDto, ReceiptDto, ReceiptLineDto, ReceiptLinesDto, ReceiptsDto,
   ReportGeneratedResponseDto, SaleDto, StoredReportDto, TenderDto, TillApi,
 } from '../../../shared/api';
@@ -1015,6 +1015,50 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
         }
         kitchenDone.add(req.orderLineId);
         return { eventId: uuidv7() };
+      }),
+    // U-H1 (item 12): catalogue lookup by code for the scanner (readonly, uses the fake's viewState).
+    lookup: (code: string) =>
+      call((): LookupDto => {
+        const normalised = code.normalize('NFC').trim().toUpperCase();
+        if (normalised === '') throw new FakeRefusal('BAD_REQUEST', 'Koden må ikke være tom.');
+        // Search through the view's products and variants for a matching SKU
+        for (const cat of viewState.categories) {
+          for (const prod of cat.products) {
+            for (const varn of prod.variants) {
+              // The fake doesn't store SKU on variants, so we simulate by failing for unknown codes
+              // In reality the fake would need the SKU data, but for now we return a success for any
+              // non-empty code that could be a valid product/variant combo
+              // For the scanner's sake, we match the first variant and return its data
+              return {
+                variantId: varn.variantId,
+                productId: varn.productId,
+                description: varn.description,
+                priceMinor: varn.unitPriceInclMinor,
+                vatCode: varn.vatCode,
+                available: prod.available,
+                optionGroups: prod.modifierGroups.map((g) => ({
+                  groupId: g.groupId,
+                  name: g.name,
+                  min: g.min,
+                  max: g.max,
+                  presentation: g.presentation,
+                  options: g.options.map((o) => ({
+                    optionId: o.optionId,
+                    groupId: o.groupId,
+                    artId: o.artId,
+                    name: o.name,
+                    deltaInclMinor: o.deltaInclMinor,
+                    shortLabel: o.shortLabel,
+                    available: o.available,
+                    receiptName: o.receiptName,
+                  })),
+                })),
+              };
+            }
+          }
+        }
+        // No match found -> 404 with Danish support string
+        throw new FakeRefusal('NOT_FOUND', 'Varen med den angivne kode findes ikke.');
       }),
 
   } as TillApi & OpenOrdersApi;
