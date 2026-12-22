@@ -20,7 +20,7 @@ import type { IncomingHttpHeaders } from 'node:http';
 import type { Db } from '../../../src/db/port';
 import type { SessionDto, StaffTileDto } from '../shared/api';
 import {
-  getEmployee, listEmployees, resolveOperator, signIn, signOut,
+  getEmployee, listEmployees, resolveOperator, signIn, signOut, validateOperator,
   type Employee, type OperatorContext, type OperatorSessionRegistry, type PepperPort,
 } from '../../../src/staff';
 
@@ -56,6 +56,8 @@ export interface TillAuth {
   startSession(employeeId: string, pin: string): Promise<SignInOutcome>;
   /** Bearer token -> the live operator (refreshing idle), or `undefined` (unknown, idle, other register: all one answer). */
   resolve(token: string): OperatorContext | undefined;
+  /** D-1466: the validate-only resolve — same checks, but does NOT refresh idle (the kitchen poll route). */
+  resolveNoRefresh(token: string): OperatorContext | undefined;
   session(operator: OperatorContext): Promise<SessionDto>;
   /** The tile name of one of the company's employees, active or not (who parked an order); null if unknown. */
   displayName(employeeId: string): Promise<string | null>;
@@ -96,6 +98,10 @@ export function createTillAuth(deps: TillAuthDeps): TillAuth {
     },
     resolve(token) {
       const resolved = resolveOperator(sessions, { token, cashRegisterId });
+      return resolved.ok ? resolved.context : undefined;
+    },
+    resolveNoRefresh(token) {
+      const resolved = validateOperator(sessions, { token, cashRegisterId });
       return resolved.ok ? resolved.context : undefined;
     },
     session: sessionOf,

@@ -19,6 +19,12 @@
  * register's shared runner at the till (D-699). Two concurrent taps give one event and one ALREADY_DONE, and no
  * sale can settle or change the line between the check and the append. `tickets()` must be called after
  * `ready()` (the done set is empty before it).
+ *
+ * Feed cache (U-K4, D-1467): `tickets()` reuses the last `rebuildOpenOrders` result while the register's
+ * journal event count is unchanged — one cheap index-only COUNT per poll instead of a full rebuild.
+ * Every append is serialized on the same runner, so a count change is the exact invalidation signal.
+ * `markDone` always rebuilds fresh (the write path is rare; correctness first) and invalidates the cache
+ * after its commit.
  */
 import { asEventId, type EventId } from '../contract/types';
 import type { Db } from '../db/port';
@@ -51,6 +57,24 @@ export function createKitchenService(deps: KitchenDeps): KitchenService {
 
   const openOrders = (): Promise<readonly OpenOrder[]> => rebuildOpenOrders(db, query);
 
+  /** D-1467: the register's journal event count — one index-only COUNT, the cache key. */
+  const journalCount = async (): Promise<number> =>
+    Number((await db.query<{ n: bigint }>(
+      `SELECT count(*) AS n FROM journal_event WHERE company_id = $1 AND cash_register_id = $2`,
+      [ctx.companyId, ctx.cashRegisterId],
+    ))[0]!.n);
+
+  /** D-1467: cached rebuild — reused while the journal count is unchanged; rebuilt on any growth. */
+  let cachedCount = -1;
+  let cachedOrders: readonly OpenOrder[] | null = null;
+  const openOrdersCached = async (): Promise<readonly OpenOrder[]> => {
+    const n = await journalCount();
+    if (cachedOrders !== null && n === cachedCount) return cachedOrders;
+    cachedOrders = await rebuildOpenOrders(db, query);
+    cachedCount = n;
+    return cachedOrders;
+  };
+
   async function ready(): Promise<void> {
     const rows = await db.query<{ line_id: string }>(
       `SELECT payload->>'orderLineId' AS line_id FROM journal_event
@@ -59,6 +83,8 @@ export function createKitchenService(deps: KitchenDeps): KitchenService {
     );
     done.clear();
     for (const row of rows) done.add(row.line_id.toLowerCase());
+    cachedOrders = null;   // a fresh boot (or re-ready) rebuilds on the next poll (D-1467)
+    cachedCount = -1;
   }
 
   /** Loads the added time of the lines not seen before, and drops those of lines that have left the open set. */
@@ -76,7 +102,7 @@ export function createKitchenService(deps: KitchenDeps): KitchenService {
   }
 
   async function tickets(): Promise<readonly KitchenTicket[]> {
-    const orders = await openOrders();
+    const orders = await openOrdersCached();   // D-1467: count-keyed cache, rebuilt only when the journal grew
     await loadAddedAt(orders);
     const out: KitchenTicket[] = [];
     // Orders in the rebuild's order (newest-started first, UUID v7, D-788); lines within an order by
@@ -128,6 +154,7 @@ export function createKitchenService(deps: KitchenDeps): KitchenService {
       }
       throw e;
     }
+    // D-1467: the write path always rebuilds fresh — never the poll's cache.
     const orders = await openOrders();
     const order = orders.find((o) => o.orderId.toLowerCase() === orderId.toLowerCase());
     if (order === undefined) {
@@ -166,6 +193,9 @@ export function createKitchenService(deps: KitchenDeps): KitchenService {
       saftPredefinedBasicId: null,
     }));
     done.add(line.orderLineId.toLowerCase());   // only after the commit
+    // The append grew the journal, so the poll's cache key moved: invalidate (D-1467).
+    cachedOrders = null;
+    cachedCount = -1;
     return { eventId };
   }
 

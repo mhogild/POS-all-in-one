@@ -225,4 +225,17 @@ export const COPY = {
     button: 'Luk uden betaling',
     success: 'Ordre lukket uden betaling',
   } as const,
+  // U-K4 (item 8) kitchen / KDS overlay strings (SPEC AC-K.9…AC-K.13)
+  kitchen: {
+    open: 'Køkken',           // header button (L-7 label)
+    title: 'Køkken',          // overlay heading
+    close: 'Tilbage',         // leave the overlay (no PIN, D-1466)
+    empty: 'Ingen åbne varer i køkkenet.',
+    loading: 'Henter køkkenordrer …',
+    done: 'Færdig',          // the one button on each card (AC-K.10)
+    minutes: (n: number) => `${n} min`,
+    addedBy: (name: string) => `Tilføjet af ${name}`,
+    orderLabel: (label: string) => `Ordre ${label}`,
+    loadFailed: 'Køkkenlisten kunne ikke hentes. Prøv igen.',
+  } as const,
 } as const;

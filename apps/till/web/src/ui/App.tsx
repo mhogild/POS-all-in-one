@@ -42,7 +42,10 @@ export function App({ fetchImpl, makeApi }: { fetchImpl?: typeof fetch; makeApi?
   // Any 401 NOT_SIGNED_IN from any call (the token is already dropped by http.ts).
   useEffect(() => onSignedOutByServer(() => toTiles(COPY.signedOut)), [toTiles]);
   const inTill = screen.kind === 'till';
-  useIdle(inTill, screen.kind === 'till' ? screen.idleSeconds : 0, () => toTiles(COPY.signedOut));
+  // U-K4 (AC-K.12, D-1466): with the KDS overlay open the idle timer does not fire — display-only opt-out,
+  // never auth (the kitchen poll itself is validate-only server-side, so the session still ends on idle).
+  const [kdsOpen, setKdsOpen] = useState(false);
+  useIdle(inTill && !kdsOpen, screen.kind === 'till' ? screen.idleSeconds : 0, () => toTiles(COPY.signedOut));
 
   // Re-enable the pad the moment a lock / throttle ends (a render timer, not a request).
   const pinId = screen.kind === 'pin' ? screen.tile.employeeId : null;
@@ -87,6 +90,7 @@ export function App({ fetchImpl, makeApi }: { fetchImpl?: typeof fetch; makeApi?
         operator={screen.operator}
         onLock={() => void signOut(fetchImpl).then(() => toTiles(null))}
         onSwitch={() => toTiles(null)}
+        onKdsOpenChange={setKdsOpen}
       />
     );
   }

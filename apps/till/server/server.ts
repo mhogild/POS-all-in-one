@@ -245,7 +245,8 @@ async function handle(till: TillInstance, site: StaticSite, cache: IdempotencyCa
   let token: string | undefined;
   if (hit.route.auth === 'bearer') {
     token = bearerToken(req.headers);
-    operator = token === undefined ? undefined : till.auth.resolve(token);
+    // D-1466: a `validateOnly` route (the kitchen poll) resolves the bearer without refreshing idle.
+    operator = token === undefined ? undefined : (hit.route.validateOnly === true ? till.auth.resolveNoRefresh(token) : till.auth.resolve(token));
     if (operator === undefined) return reply(req, res, fail(401, 'NOT_SIGNED_IN'));
   }
   // A session route reads nothing from the URL, so a query string on one (e.g. one naming a register) is refused outright.

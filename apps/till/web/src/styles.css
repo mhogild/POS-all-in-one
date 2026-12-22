@@ -1300,7 +1300,8 @@ button.tile:active {
 .open-orders,
 .split,
 .receipts,
-.stock {
+.stock,
+.kds {
   position: fixed;
   inset: var(--topbar) 0 0 0;
   z-index: 50;
@@ -1314,7 +1315,8 @@ button.tile:active {
 .open-orders-header,
 .split-header,
 .receipts-header,
-.stock-header {
+.stock-header,
+.kds-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1323,7 +1325,8 @@ button.tile:active {
 .open-orders-header h1,
 .split-header h1,
 .receipts-header h1,
-.stock-header h1 {
+.stock-header h1,
+.kds-header h1 {
   margin: 0;
   font-size: 20px;
   font-weight: 700;
@@ -1426,6 +1429,56 @@ button.tile:active {
   color: #fff;
 }
 .split-error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* U-K4 (item 8): the KDS overlay's ticket cards — big type, one card per unsettled line (AC-K.9). */
+.kds-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--gap);
+  align-content: start;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+.kds-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.kds-card-main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.kds-qty {
+  font-size: 28px;
+  font-weight: 700;
+}
+.kds-desc {
+  font-size: 22px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.kds-options {
+  font-size: 16px;
+  color: var(--muted, #666);
+}
+.kds-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 13px;
+  color: var(--muted, #666);
+}
+.kds-error {
   color: var(--danger);
   font-weight: 600;
 }

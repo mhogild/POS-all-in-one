@@ -287,4 +287,42 @@ describe(`U-K2 · kitchen service core [${LEG}]`, () => {
     expect(await h.snapshot()).toBe(snap);
     await k.markDone(a.orderId, l2.orderLineId, h.op);              // the unpaid sibling is still markable
   });
+
+  it('D-1467: the feed caches the open-orders rebuild keyed by journal count — an unchanged count is one COUNT query, growth rebuilds, markDone always rebuilds fresh', async () => {
+    const s = h.service();
+    const a = await s.addLine(h.line('Cappuccino', ['Havre'], 2));
+    // a db wrapper that records every query, so the poll's cost is observable
+    const queries: string[] = [];
+    const orig = h.db.query.bind(h.db);
+    const spied = { query: <T,>(sql: string, params?: unknown[]) => { queries.push(sql); return orig<T>(sql, params); }, transaction: h.db.transaction.bind(h.db) };
+    const k = createKitchenService({ db: spied, clock: () => new Date(), ctx: CTX, sessions: h.kit.registry });
+    await k.ready();
+
+    queries.length = 0;
+    const first = await k.tickets();                       // count + rebuild + addedAt load
+    expect(first).toHaveLength(1);
+    const firstCost = queries.length;
+    expect(firstCost).toBeGreaterThan(1);
+
+    queries.length = 0;
+    const second = await k.tickets();                      // journal unchanged: exactly the COUNT
+    expect(second.map((t) => t.orderLineId)).toEqual(first.map((t) => t.orderLineId));
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toContain('count(*)');
+
+    await s.addLine(h.line('Espresso'));                    // growth invalidates
+    queries.length = 0;
+    const third = await k.tickets();
+    expect(third).toHaveLength(2);
+    expect(queries.length).toBeGreaterThan(1);
+
+    // markDone always rebuilds fresh and its own append invalidates the cache (D-1467)
+    queries.length = 0;
+    await k.markDone(a.orderId, first[0]!.orderLineId, h.op);
+    expect(queries.length).toBeGreaterThan(1);            // the fresh rebuild ran inside markDone
+    queries.length = 0;
+    const after = await k.tickets();
+    expect(after).toHaveLength(1);                        // the done line is gone
+    expect(queries.length).toBeGreaterThan(1);           // the cache was invalidated by the append
+  });
 });

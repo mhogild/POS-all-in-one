@@ -6,6 +6,7 @@ import type { ApiErrorDto, OperatorDto, OrderDto, TenderDto, TillApi, TillProduc
 import type { OpenOrdersApi } from '../../../shared/open-orders-api';
 import { fetchTiles } from '../api/session';
 import { DayEnd, type DayEndStart } from '../day-end/DayEnd';
+import { canKitchen, Kitchen } from '../kitchen/Kitchen';
 import { COPY } from '../copy';
 import { Basket } from './Basket';
 import { FinalBlock, FinalHead, Receipt, RecordedBlock } from './Final';
@@ -26,7 +27,7 @@ type Load = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; view: Ti
 
 const isApiError = (e: unknown): e is ApiErrorDto => typeof e === 'object' && e !== null && 'messageDa' in e;
 
-export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operator?: OperatorDto; onLock?: () => void; onSwitch?: () => void }) {
+export function Till({ api, operator, onLock, onSwitch, onKdsOpenChange }: { api: TillApi; operator?: OperatorDto; onLock?: () => void; onSwitch?: () => void; onKdsOpenChange?: (open: boolean) => void }) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [order, setOrder] = useState<OrderDto | null>(null);
   const [cat, setCat] = useState(0);
@@ -65,6 +66,16 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
   const [orderLabel, setOrderLabel] = useState<string | null>(null);
   // U-T10b: split screen state
   const [showSplit, setShowSplit] = useState(false);
+  // U-K4 (item 8): the KDS overlay state; reported up so App's idle timer can opt out while open (D-1466/AC-K.12)
+  const [showKitchen, setShowKitchen] = useState(false);
+  const handleOpenKitchen = useCallback(() => {
+    setShowKitchen(true);
+    onKdsOpenChange?.(true);
+  }, [onKdsOpenChange]);
+  const handleCloseKitchen = useCallback(() => {
+    setShowKitchen(false);
+    onKdsOpenChange?.(false);
+  }, [onKdsOpenChange]);
   // U-T8c: manager approval dialog state
   const [showManagerApproval, setShowManagerApproval] = useState(false);
   const [approvalError, setApprovalError] = useState<string | null>(null);
@@ -579,6 +590,17 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
             >
               {COPY.stock.title}
             </button>
+            {canKitchen(api) && (
+              <button
+                type="button"
+                className="btn secondary"
+                data-testid="kds-open"
+                onClick={handleOpenKitchen}
+                style={{ minHeight: '44px' }}
+              >
+                {COPY.kitchen.open}
+              </button>
+            )}
             {canSplit() && operator && order?.lines.length && order?.lines.length > 0 && (
               <button
                 type="button"
@@ -631,6 +653,9 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
       )}
       {showStock && load.kind === 'ready' && (
         <Stock api={api} view={load.view} onChanged={fetchAll} onClose={() => setShowStock(false)} />
+      )}
+      {showKitchen && canKitchen(api) && (
+        <Kitchen api={api} onClose={handleCloseKitchen} />
       )}
       {dayEnd !== null ? (
         <DayEnd api={api} start={dayEnd} onDone={() => setDayEnd(null)} />

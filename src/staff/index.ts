@@ -89,6 +89,7 @@ export {
   endSessionsForEmployee,
   isOperatorContext,
   resolveOperator,
+  validateOperator,
   signIn,
   signOut,
   sweepOperatorSessions,

@@ -376,6 +376,20 @@ export function resolveOperator(registry: OperatorSessionRegistry, input: Resolv
   return { ok: true, context: found.context };
 }
 
+/**
+ * D-1466: the validate-only bearer resolve — `resolveOperator`'s exact checks (token shape and lookup,
+ * idle on the server clock, register; an idle end and a wrong-register end still end the session) but
+ * WITHOUT refreshing `lastActivityAt`. For poll routes whose only job is "may this screen still look",
+ * so an open screen does not keep the operator signed in. Restrictive direction only: nothing here
+ * lives longer, one refresh is removed.
+ */
+export function validateOperator(registry: OperatorSessionRegistry, input: ResolveOperatorInput): OperatorResolution {
+  const state = stateOf(registry);
+  const found = find(state, input);
+  if (!('key' in found)) return found;
+  return { ok: true, context: found.context };
+}
+
 /** The "lock" button: ends the session (`locked`) and journals it. A refused token is answered like `resolveOperator`. */
 export async function signOut(db: Db, registry: OperatorSessionRegistry, input: ResolveOperatorInput): Promise<OperatorResolution> {
   const state = stateOf(registry);

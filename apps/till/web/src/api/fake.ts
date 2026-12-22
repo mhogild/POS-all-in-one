@@ -17,7 +17,8 @@ import type { OrderLine } from '../../../../../src/checkout/types';
 import type {
   ApiErrorDto, CorrectionRequestDto, CorrectionResponseDto, DrawerCloseRequestDto, DrawerCloseResponseDto,
   DrawerCountRequestDto, DrawerCountResponseDto, DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto,
-  FinaliseDto, OrderDto, ProductAvailabilityDto, ReceiptDto, ReceiptLineDto, ReceiptLinesDto, ReceiptsDto,
+  FinaliseDto, KitchenTicketDoneDto, KitchenTicketDoneRequestDto, KitchenTicketDto, KitchenTicketsDto, OrderDto,
+  ProductAvailabilityDto, ReceiptDto, ReceiptLineDto, ReceiptLinesDto, ReceiptsDto,
   ReportGeneratedResponseDto, SaleDto, StoredReportDto, TenderDto, TillApi,
 } from '../../../shared/api';
 import type { 
@@ -149,6 +150,13 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
   const orderPaidParts = new Map<string, PaidPartDto[]>();
   // Store labels for all orders (active order can have a label if it was resumed from parked)
   const orderLabels = new Map<string, string | null>();
+
+  // U-K4 (item 8): the fake's KDS state — preview only, nothing is journalled. Tickets are the open
+  // orders' lines minus the done set, newest-added first (the fake's own seq, not the journal's).
+  const kitchenDone = new Set<string>();
+  const kitchenAddedAt = new Map<string, Date>();
+  const kitchenSeq = new Map<string, number>();
+  let kitchenSeqNext = 0;
 
   const wedgedRefusal = (): never => {
     throw new FakeRefusal('DRAWER_STATE_INCONSISTENT', COPY.deErr.drawerState);
@@ -955,6 +963,58 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
           status: 'closed',
           journalEventId: uuidv7(),
         };
+      }),
+    // U-K4 (item 8): the KDS overlay on the fake — the poll reads the open orders' lines minus the done
+    // set, newest first; the done tap moves one line into the set (ALREADY_DONE on a second tap).
+    kitchenTickets: () =>
+      call((): KitchenTicketsDto => {
+        const now = new Date();
+        const open: { orderId: string; label: string | null; byName: string; lines: OrderLine[] }[] = [
+          ...(sale === null && lines.length > 0
+            ? [{ orderId, label: getOrderLabel(orderId), byName: operatorName, lines }]
+            : []),
+          ...Array.from(parkedOrders.values()).map((po) => ({
+            orderId: po.orderId, label: po.label, byName: po.parkedByName, lines: po.lines,
+          })),
+        ];
+        const tickets: KitchenTicketDto[] = [];
+        for (const o of open) {
+          for (const l of o.lines) {
+            if (kitchenDone.has(l.orderLineId)) continue;
+            if (!kitchenAddedAt.has(l.orderLineId)) kitchenAddedAt.set(l.orderLineId, now);
+            if (!kitchenSeq.has(l.orderLineId)) kitchenSeq.set(l.orderLineId, ++kitchenSeqNext);
+            tickets.push({
+              orderId: o.orderId,
+              orderLineId: l.orderLineId,
+              label: o.label,
+              artId: l.artId,
+              description: l.description,
+              quantity: l.quantity,
+              options: l.options.map((x) => x.description),
+              addedByName: o.byName,
+              addedSeq: kitchenSeq.get(l.orderLineId)!,
+              addedAt: kitchenAddedAt.get(l.orderLineId)!.toISOString(),
+              registerId: 'FAKE',
+            });
+          }
+        }
+        tickets.sort((a, b) => b.addedSeq - a.addedSeq);
+        return { tickets };
+      }),
+    kitchenDone: (req: KitchenTicketDoneRequestDto) =>
+      call((): KitchenTicketDoneDto => {
+        const open = [
+          ...(sale === null ? lines : []),
+          ...Array.from(parkedOrders.values()).flatMap((po) => po.lines),
+        ];
+        if (!open.some((l) => l.orderLineId === req.orderLineId)) {
+          throw new FakeRefusal('ORDER_NOT_ON_REGISTER', 'Ordren er ikke åben på denne kasse.'); // (till) fake-only text
+        }
+        if (kitchenDone.has(req.orderLineId)) {
+          throw new FakeRefusal('ALREADY_DONE', 'Varen er allerede markeret som færdig.'); // (till) fake-only text
+        }
+        kitchenDone.add(req.orderLineId);
+        return { eventId: uuidv7() };
       }),
 
   } as TillApi & OpenOrdersApi;
