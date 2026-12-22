@@ -1,6 +1,6 @@
 // KR instrument for O1: e2e timing harness (PLAN P2 item 8, D-1435)
 // Measures wall-clock time from first product tap to tender confirmation (KR1.1 proxy)
-// and receipt accuracy diff (KR1.2) across 10 typical counter orders.
+// and receipt accuracy diff (KR1.2) across 13 typical counter orders (10 baseline + 3 kitchen-bound, U-K5).
 // Uses the real till server via e2e-main.ts (NODE_ENV=test, synthetic seed "Café Prøve").
 
 import { expect, test } from '@playwright/test';
@@ -175,6 +175,54 @@ const ORDERS = [
     expectedTender: 'Kontant (CASH)',
     shouldHaveChange: false,
   },
+  // U-K5 (item 8, SPEC §1 KR trace): 3 kitchen-bound orders (Frokost/Kage prep — in M1 every item routes,
+  // D-1336) added to the timed leg. The KDS overlay stays CLOSED during the timed leg, so the ≤ 5 s poll
+  // never runs while the first-tap → tender-confirmed time is measured (RESEARCH §4); these orders only
+  // extend the order count and the accuracy diff. Medians are reported against the 645/656 ms baseline (D-1438).
+  {
+    label: 'Kylling without Løg card manual (kitchen)',
+    steps: [
+      { tab: 'Frokost' },
+      { tile: 'Kylling' },
+      { chip: 'Løg' },
+      { sheetAdd: true } as const,
+      { tender: 'card-manual' } as const,
+    ],
+    expectedProducts: ['Sandwich med kylling', 'Uden Løg'],
+    expectedTotal: '85,00',
+    expectedTender: 'CARD_MANUAL',
+    shouldHaveChange: false,
+  },
+  {
+    label: 'Salat Stor cash exact (kitchen)',
+    steps: [
+      { tab: 'Frokost' },
+      { tile: 'Salat' },
+      { chip: 'Stor' },
+      { sheetAdd: true } as const,
+      { tender: 'cash-exact' } as const,
+    ],
+    expectedProducts: ['Salat'],
+    expectedTotal: '89,00',
+    expectedTender: 'Kontant (CASH)',
+    shouldHaveChange: false,
+  },
+  {
+    label: 'Two cookies cash with change (kitchen)',
+    steps: [
+      { tab: 'Kage' },
+      { tile: 'Cookie' },
+      { basketLine: 0 },
+      { qtyInc: true } as const,
+      { sheetSave: true } as const,
+      { tender: 'cash' } as const,
+      { cashGiven: '100' },
+    ],
+    expectedProducts: ['Cookie', 'Cookie'],
+    expectedTotal: '44,00',
+    expectedTender: 'Kontant (CASH)',
+    shouldHaveChange: true,
+  },
 ] as const;
 
 type Order = typeof ORDERS[number];
@@ -246,9 +294,9 @@ async function processStep(page: any, step: OrderStep): Promise<void> {
   }
 }
 
-test('KR instrument: 10 typical counter orders with timing and accuracy check', async ({ page }) => {
-  // Increase timeout for this test - 10 orders can take > 90s
-  test.setTimeout(120000);
+test('KR instrument: 13 typical counter orders (10 baseline + 3 kitchen-bound, U-K5) with timing and accuracy check', async ({ page }) => {
+  // Increase timeout for this test - 13 orders can take > 90s
+  test.setTimeout(150000);
   const problems = watch(page);
   const vp = { width: 1180, height: 820 };
   await page.setViewportSize(vp);
@@ -401,5 +449,5 @@ test('KR instrument: 10 typical counter orders with timing and accuracy check', 
   expect(problems).toEqual([]);
   expect(totalDiscrepancies).toBe(0);
   expect(wrongTenderCount).toBe(0);
-  expect(results.length).toBe(10);
+  expect(results.length).toBe(ORDERS.length);
 });
