@@ -9574,4 +9574,7 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Review:** CHANGES-REQUESTED on 3c48caa (one file-list pin missed, two tests weaker than they looked, records incomplete, finding (c)); all fixed or recorded as above.
 **To undo:** remove `...kitchenRoutes()` from `apps/till/server/routes.ts` and the pins; nothing else reads the service.
 **Reversal cost:** low (no schema, no event change). **Confidence:** high on the routes; (a) is a real product gap.
-
+**CI:** U-K2 and U-K3 go to `main` together on one CI run of this branch's head. The separate U-K2 run was cancelled, since this head contains it.
+- N-p8s4i done: CI-restore stays verified done 2026-12-20 (D-1436); this session's one CI run covers both legs (PGlite + Postgres 17).
+- N-3d2ho done: acknowledged. One branch CI run for two units, after the review and the local suites, instead of one per commit.
+- N-pfm5i done: the Archify pages have been on main since 2026-12-20 (D-1433); no new OPEN-ASKS question arose this session.
