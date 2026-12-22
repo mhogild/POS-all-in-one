@@ -9659,3 +9659,16 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 
 - N-r2qaa done: note arrived with label only ("FOR ALL REPOS — a house rule") and no rule text (checked the dispatch, the repo, and the local lobby/keeper state — nothing); nothing to act on or plan, no ROADMAP change; logged here rather than guessed at, owner can re-send the text.
 - N-1gfmz done: same — label only ("rule for all"), no text received anywhere this session; nothing acted on or planned, no ROADMAP change.
+
+## D-1470 · Run item 8's U-K6 AC-K.14 exit-gate verification directly in the driver session and record it VERIFIED
+**Date:** 2026-12-22 · **Phase:** verify/checkpoint (item 8 U-K6) · **Would once have been:** a human gate
+**Decided:** Ran the verifier's real-browser AC-K.14 run myself on `main` @ 70b17fe — `kitchen.spec.ts` 3/3 green in headless Chromium (153, via `~/.cache/pos-chromium-libs/env.sh`) both SPEC §4.7 viewports against the real till server, plus the full till Playwright suite 76/78 (the 2 failures are the known pre-existing U-T4c `toBeInViewport` flake from D-1469). AC-K.14 VERIFIED; verdict written to `.planning/kitchen-cut-line/OUTCOME.md`, PLAN U-K6 and ROADMAP item 8 marked DONE. No code changed.
+**Because:** U-K6 owns nothing in code — it is a verification run, and the verifier role for an e2e-only check is exactly "run the suite in a real browser and record the verdict"; spawning a lane for it would only re-read PLAN §U-K6. The first attempt failed on `libatk-1.0.so.0` missing; the fix was already on disk from the earlier browser work (`source ~/.cache/pos-chromium-libs/env.sh`, per the local-pg17-browser-test-env skill), so no new setup was needed.
+**Alternative not taken:** Spawning a verifier subagent; treating the 2 U-T4c failures as blocking (they were reproduced on clean `main` in D-1469 and are unrelated to item 8).
+**Reversal cost:** n/a — planning/verdict only, no code.
+**Confidence:** high.
+
+- N-pfm5i done: stands (D-1433); no new OPEN-ASKS question arose for U-K6 — it is team-verifiable, no owner decision needed; Archify pages unchanged.
+- N-p8s4i done: stands (D-1436); this session changed no code, so CI-restore is unaffected — last green both-legs runs remain the U-K5 heads (51073800259/51088121029).
+- N-3d2ho done: action minutes spent on exactly one work unit this session — U-K6 AC-K.14 verify (D-1470); stopping after it per the keeper's one-item rule.
+- N-r2qaa/N-1gfmz done: still label-only, no rule text received (lines 9660-9661); nothing to act on.

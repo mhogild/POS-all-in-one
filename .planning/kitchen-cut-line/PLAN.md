@@ -135,11 +135,21 @@ kitchen-bound scripted orders to the timed leg). Depends on U-K4.
 real gate — out of CI by design, D-1443). KR harness stays green with the 3 added orders; medians reported
 against the 645/656 ms baseline (D-1438); RESEARCH §4: the poll never runs during the timed leg.
 
-## U-K6 — exit-gate verification (AC-K.14)
+## U-K6 — exit-gate verification (AC-K.14) — **DONE 2026-12-22 (D-1470)**
 
 **Owns:** nothing in code — the verifier's real-browser run: ring 3 scripted orders incl. modifiers on
 the real till server, open the KDS overlay, all unsettled lines visible; finalise one order → its lines
 leave the feed; Færdig clears one (D-388). Recorded in the item's OUTCOME.md at checkpoint.
+
+**Verdict 2026-12-22 (main @ 70b17fe, headless Chromium 153 via `~/.cache/pos-chromium-libs/env.sh`, real
+till server `apps/till/server/e2e-main.ts` on 127.0.0.1):** `kitchen.spec.ts` **3/3 green** — both SPEC §4.7
+viewports (1180×820, 1024×768) ran the AC-K.14 scenario end to end (2 lines incl. a Havre modifier on a
+parked order + 1 line on the active order → 3 cards visible with qty/label/added-by; poll adds a new
+line ≤ 5 s; refused Færdig keeps the card and shows the Danish 409; live Færdig clears one; finalising the
+active order empties the feed) plus the AC-K.12 idle opt-out test. Full till Playwright suite on the same
+run: **76 passed / 2 failed** — the 2 failures are the known pre-existing U-T4c `toBeInViewport` flake
+(`tender.spec.ts:209`, viewport ratio 0.27, reproduced on clean `main` in D-1469), not kitchen-related.
+AC-K.14 **VERIFIED**. Evidence in `.planning/kitchen-cut-line/OUTCOME.md`.
 
 ---
 
