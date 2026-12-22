@@ -1,0 +1,133 @@
+# PLAN: item 8, kitchen ticket routing — same-device KDS overlay (option C)
+
+**Level 2 artifact (phase 3).** Owner: tech-lead. **Written:** 2026-12-22 · **Branch:**
+`research/item8-kitchen` (from `main` @ `6d134d4`) · **Decision IDs:** D-1454…D-1459 · **Inputs:**
+`SPEC.md` (AC-K.1…K.14, on `main` @ `f996a9f`) + `RESEARCH.md` (this branch; S-K1 spike PASS) +
+`DISCOVERY.md` (VALIDATED, NARROWED). **Contract today:** 1.35.0, migration 0016 — item 8 takes
+**0017 + 1.36.0**, renumber at integration per LANES R-2 if another lane lands first.
+
+**Shape of the build (option C, D-1331…D-1336):** one event type, one read route, one write route, one
+overlay screen. Six units, strictly ordered — U-K1 touches the shared migration/contract pins and must
+integrate **alone**; U-K2…U-K6 build on it. Concurrency: the server chain (U-K1→U-K3) and the web chain
+(U-K4→U-K5) touch disjoint files after U-K3 freezes the DTOs, so at most **2 lanes** (RAM budget, LANES §6).
+
+**CI commands for every unit** (root): `npm run typecheck && npm test` (vitest, both legs run in CI on
+push — Postgres 17 leg green since D-1436), plus `apps/till/web`: `npm run typecheck` + `npm test` there,
+plus the full Playwright suite in headless Chromium for UI units (deliberately out of CI, D-1443 — run it
+locally, it is the real gate). Gates per LANES R-4: independent code-reviewer on the diff, verifier smoke
+of the rendered till, CI green on both legs for the exact head.
+
+---
+
+## U-K1 — event type, migration 0017, contract 1.36.0 (schema unit; integrates ALONE)
+
+**Owns:** `db/migrations/0017_kitchen_ticket_done.sql` (drafted number; renumber per R-2),
+`src/contract/types.ts` (`EVENT_TYPES` +24th entry, `CONTRACT_VERSION` 1.36.0), `src/checkout/events.ts`
+(`KITCHEN_EVENT_TYPE` + `assertKitchenTicketDoneV1`), `src/export/mapping-defaults.ts` (the 13999
+pendingAdvisor row — **same commit**, `tests/export/contract.test.ts:107` hard-requires it),
+`docs/CONTRACT.md` (header 1.36.0 + changelog + new §7.19 UNNUMBERED-pending-R-2 for the v1 payload),
+`docs/ERD.md`, `tests/db/migrate.test.ts` (both applied lists + count 17n), `tests/db/role-separation.test.ts`
+(count), `tests/checkout/open-order-events-migration.test.ts` (extended pin), new
+`tests/checkout/kitchen-event-migration.test.ts` pinning EVENT_TYPES ↔ CHECK ↔ migration agreement.
+
+**Frozen contract:** `kitchen.ticket_done` v1 payload = `{ schemaVersion: 1, orderId: uuid, orderLineId:
+uuid, orderSeq: int ≥ 1 }`. Not transaction-bearing (no `transId`; `TRANSACTION_BEARING_EVENT_TYPES`
+unchanged). Migration is CHECK-only, 0014's exact idiom: `DROP CONSTRAINT IF EXISTS` (generated + explicit
+name) then wider `ADD CONSTRAINT` with all 24 names; no row writes, `0003`'s triggers untouched, same file
+on PGlite and Postgres 17.
+
+**ACs:** AC-K.5, AC-K.6, AC-K.7 (event-name half). **Tests:** migration applies on both legs; a
+`kitchen.ticket_done` append is accepted and replayed with nothing materialised; malformed payload refused
+by the assert before append.
+
+## U-K2 — kitchen service (core, no routes)
+
+**Owns:** new `src/kitchen/` (`service.ts`, `types.ts`, `index.ts`), `tests/kitchen/`. Depends on U-K1.
+
+**Frozen contract:**
+```ts
+interface KitchenTicket { orderId, orderLineId, label: string | null, artId, description,
+  quantity: number, options: readonly string[] /* descriptions */, addedBy, addedSeq, registerId }
+class KitchenError extends Error { code: 'UNKNOWN_ORDER' | 'LINE_SETTLED' | 'ALREADY_DONE' }
+createKitchenService(deps: { db, clock, ctx: TillContext }): {
+  ready(): Promise<void>;                     // boot-loads the done set from journal_event
+  tickets(): Promise<readonly KitchenTicket[]>; // rebuildOpenOrders(ctx) minus done, per RESEARCH §1
+  markDone(orderId, orderLineId, operator: OperatorContext): Promise<{ eventId }>;
+}
+```
+`markDone` validates against the current open set (unknown order → `UNKNOWN_ORDER` 404; line settled or
+absent → `LINE_SETTLED` 409; already done → `ALREADY_DONE` 409), then appends in its own transaction
+(`journal()` pattern, `src/checkout/service.ts:398`) and updates the in-memory done set **after commit**.
+Refusals throw before any append — zero journal rows (AC-K.8).
+
+**ACs:** AC-K.2, AC-K.3 (feed half), AC-K.4 (service half), AC-K.8. **Tests:** `tests/kitchen/service.test.ts`
+— feed reflects line_added/changed/removed on next read; rebuild-identical after re-`ready()` (S-K1
+pattern); done is a permanent per-line filter across finalisation; all four refusals write nothing
+(snapshot witness); second done is ALREADY_DONE, no second event; idempotent replay.
+
+## U-K3 — the two bearer routes + DTOs (server)
+
+**Owns:** `apps/till/server/routes/kitchen.ts`, `apps/till/server/shared/api.ts` (frozen
+`KitchenTicketsDto` / `KitchenTicketDoneDto`), `apps/till/server/routes.ts` (spread + header comment),
+`apps/till/server/server.ts` (wire the service at boot on the shared runner, like `dayEnd`), route-table
+pin tests (`tests/checkout/till-server/` pattern). Depends on U-K2.
+
+**Frozen routes:** `GET /api/kitchen/tickets` → `{ tickets: KitchenTicketsDto[] }` ·
+`POST /api/kitchen/tickets/done` body exactly `{ orderId, orderLineId }` (400 otherwise) →
+`{ eventId }` · both `auth: 'bearer'`. Error mapping like day-end's `DayEndRefusal`: 404/409 + Danish
+support strings. **ACs:** AC-K.1, AC-K.3 (409 on settled), AC-K.4 (route half), AC-K.7 (route-table pins:
+both routes present bearer; a test pins the exact 24-entry `EVENT_TYPES` set and refuses an
+`auth: 'none'` kitchen route), AC-K.8. **Tests:** route tests over real HTTP (8/8 pattern of U-T8c):
+register scoping, strict body, refusals, idempotent double-tap (server fingerprint + service 409).
+
+## U-K4 — the KDS overlay (till web)
+
+**Owns:** `apps/till/web/src/kitchen/Kitchen.tsx` (+ `copy` strings), `apps/till/web/src/ui/Till.tsx`
+(header button `data-testid="kds-open"`, overlay mount), `apps/till/web/src/ui/App.tsx` (idle opt-out:
+`useIdle(inTill && !kdsOpen, …)` — lifted state; display-only, 401 handling untouched), the web api
+client method in `shared/api.ts` + `api/http.ts`. Depends on U-K3's frozen DTOs.
+
+**ACs:** AC-K.9…AC-K.13 (V). Card: big type, description, quantity, modifier descriptions, order label,
+added-by display name (resolve via the existing parkedBy-name pattern from `/api/orders`), minutes-since
+added (from the line's addedSeq order time — the journal event's `occurred_at` is not in the DTO, so
+minutes-since = client clock vs. the feed's per-ticket `addedAt` — **add `addedAt` (ISO) to the U-K3 DTO
+now** so the card reads journal time, not the client clock). Poll ≤ 5 s + on `visibilitychange` to
+visible; new line appears without reload; "Færdig" → POST done → card leaves on success, stays + Danish
+error line on refusal; no confirm modal, no layout shift (item-4 must-fixes); Danish strings, L-7 header
+labels, both viewports.
+
+## U-K5 — e2e + KR instrument extension
+
+**Owns:** `apps/till/web/e2e/kitchen.spec.ts`, `apps/till/web/e2e/kr-instrument.spec.ts` (add 3
+kitchen-bound scripted orders to the timed leg). Depends on U-K4.
+
+**ACs:** AC-K.9…K.13 proven in headless Chromium both viewports; full till suite green (the suite is the
+real gate — out of CI by design, D-1443). KR harness stays green with the 3 added orders; medians reported
+against the 645/656 ms baseline (D-1438); RESEARCH §4: the poll never runs during the timed leg.
+
+## U-K6 — exit-gate verification (AC-K.14)
+
+**Owns:** nothing in code — the verifier's real-browser run: ring 3 scripted orders incl. modifiers on
+the real till server, open the KDS overlay, all unsettled lines visible; finalise one order → its lines
+leave the feed; Færdig clears one (D-388). Recorded in the item's OUTCOME.md at checkpoint.
+
+---
+
+## Integration order and collision surface
+
+1. **U-K1 alone** (migration + contract bump integrate solo per R-2/D-213).
+2. U-K2 → U-K3 (server chain; shared files: `routes.ts`, `server.ts`, `shared/api.ts` — serialized).
+3. U-K4 after U-K3's DTO freeze; U-K4 and U-K2/U-K3 touch disjoint files (`apps/till/web/**` vs
+   `src/kitchen/**`, `apps/till/server/**`), so 2 lanes max.
+4. U-K5 last (needs the UI); U-K6 is verification, no code.
+
+**Shared-file pins every unit must re-grep** (R-2): `tests/db/migrate.test.ts`, `tests/db/role-separation.test.ts`,
+`docs/ERD.md`, `docs/CONTRACT.md` (header, changelog, § numbers), `src/contract/types.ts`,
+`tests/export/contract.test.ts`, `tests/compliance/*`, route-table pins. **Driver-only files** (R-3) stay
+with the driver: ROADMAP.md, LANES.md, RUN.md.
+
+## Out of scope (SPEC §4, unchanged)
+
+Networked second-tablet KDS (S-1, TM-F1/F2) · printers · per-category routing config · multi-station /
+bump / timers / colour ageing · manager PIN on the done tap · tender data on tickets · any change to
+PROJECT §7 criterion 5.
