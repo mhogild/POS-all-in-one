@@ -116,7 +116,7 @@ describe('fake TillApi', () => {
     expect(hit).toMatchObject({ variantId: 'v-cola', productId: 'p-cola', priceMinor: '2800', available: true });
     const miss = await api.lookup('NO-SUCH-CODE').catch((e: { code: string }) => e);
     expect(miss).toEqual({ code: 'NOT_FOUND', messageDa: 'Varen med den angivne kode findes ikke.' });
-    const empty = await api.lookup('   ').catch((e: { code: string }) => e);
+    const empty = (await api.lookup('   ').catch((e: unknown) => e)) as { code: string };
     expect(empty.code).toBe('BAD_REQUEST');
   });
 
