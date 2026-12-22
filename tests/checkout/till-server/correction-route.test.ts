@@ -150,6 +150,31 @@ describe('U-A4b AC-4 · happy path: a manager-approved full cancellation over HT
       'SELECT line_id FROM transaction_line WHERE transaction_id::text = $1', [dto.transactionId]);
     expect(corrLine[0]?.line_id).toBe(orig.lineId);   // the join key is the ORIGINAL's lineId
   });
+
+  it('U-T16: the loop the till web drives — GET /api/receipts/:id/lines feeds correctsLineId of a partial refund', async () => {
+    const sale = await makeSale(t);   // one line
+    // The new read route is exactly where the UI's line picker gets its lineIds from.
+    const linesRes = await get(t.port, `/api/receipts/${sale.transactionId}/lines`);
+    expect(linesRes.status).toBe(200);
+    const linesDto = linesRes.json as { transactionId: string; lines: { lineId: string; lineAmntInMinor: string; lineAmntExMinor: string; qnt: string | null }[] };
+    expect(linesDto.lines.length).toBe(1);
+    const picked = linesDto.lines[0]!;
+    const body = {
+      eventId: randomUUID(),
+      correctsTransactionId: sale.transactionId,
+      kind: 'partial_refund',
+      lines: [{ correctsLineId: picked.lineId, lineAmntInMinor: picked.lineAmntInMinor, lineAmntExMinor: picked.lineAmntExMinor, qnt: picked.qnt }],
+      payments: [{ type: 'cash', amountMinor: picked.lineAmntInMinor }],
+      approver: manager(t),
+    };
+    const r = await postCorrection(t, body);
+    expect(r.status).toBe(200);
+    const dto = r.json as { status: string; receiptText: string };
+    expect(dto.status).toBe('recorded');
+    expect(dto.receiptText).toContain('DELVIS RETURNERING');
+    // And the picker's route refuses what it must: unknown id 404, no bearer 401 (pinned in session-routes).
+    expect((await get(t.port, `/api/receipts/${randomUUID()}/lines`)).status).toBe(404);
+  });
 });
 
 describe('U-A4b AC-5 · replay-safe: the Idempotency-Key cache AND findRecordedTransaction (before any PIN)', () => {

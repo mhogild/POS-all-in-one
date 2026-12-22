@@ -3,11 +3,13 @@
 // request may or may not have reached the server) the call is re-sent with the SAME key, so the server
 // answers the retry from its cache and never journals a second sale.line_added (U-K3a review nit 6).
 // A rejected promise always carries an ApiErrorDto: the server's own { code, messageDa }, or a generic
-// Danish one. Nothing here can name an employee, a card number, or a post-sale action (D-107).
+// Danish one. Nothing here can name an employee, a card number, or a post-sale action beyond the ONE
+// approved correction route (U-T15 → U-A4b, D-107 as narrowed by D-1128).
 import type {
-  ApiErrorDto, DrawerCloseRequestDto, DrawerCloseResponseDto, DrawerCountRequestDto, DrawerCountResponseDto,
-  DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto, FinaliseDto, OrderDto, ProductAvailabilityDto,
-  ReceiptDto, ReceiptsDto, ReportGeneratedResponseDto, StoredReportDto, TenderDto, TillApi, TillViewDto,
+  ApiErrorDto, CorrectionRequestDto, CorrectionResponseDto, DrawerCloseRequestDto, DrawerCloseResponseDto,
+  DrawerCountRequestDto, DrawerCountResponseDto, DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto,
+  FinaliseDto, OrderDto, ProductAvailabilityDto, ReceiptDto, ReceiptLinesDto, ReceiptsDto, ReportGeneratedResponseDto,
+  StoredReportDto, TenderDto, TillApi, TillViewDto,
 } from '../../../shared/api';
 import type { LegOutcomeDto, OpenOrderDto, OpenOrdersApi, OpenOrdersDto, TakeLegDto } from '../../../shared/open-orders-api';
 import { COPY } from '../copy';
@@ -82,8 +84,13 @@ export function createHttpTillApi(fetchImpl: typeof fetch = (...a) => fetch(...a
     // U-T13: the reprint pair — read-only GETs, no Idempotency-Key needed.
     receipts: () => get<ReceiptsDto>('/api/receipts'),
     receipt: (transactionId: string) => get<ReceiptDto>(`/api/receipts/${encodeURIComponent(transactionId)}`),
+    // U-T16: the sale's lines for the partial-refund picker — read-only GET, no Idempotency-Key.
+    receiptLines: (transactionId: string) => get<ReceiptLinesDto>(`/api/receipts/${encodeURIComponent(transactionId)}/lines`),
     // U-T14: the 86-item toggle — a POST with its own Idempotency-Key (re-sent unchanged on a lost response).
     setProductAvailable: (productId: string, available: boolean) =>
       post<ProductAvailabilityDto>(`/api/products/${encodeURIComponent(productId)}/availability`, { available }),
+    // U-T15: the one correction route (U-A4b, D-1128) — a POST with its own Idempotency-Key; the body's
+    // eventId (client-minted UUID v7) is the dedup key the service replays on (AC-38).
+    correct: (req: CorrectionRequestDto) => post<CorrectionResponseDto>('/api/corrections', req),
   };
 }

@@ -9426,3 +9426,36 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 **Alternative not taken:** Manager-PIN gating the toggle (heavier; nothing to correct — no money moves); refund/void UI in this session instead (bigger unit around the correction dialog; next session).
 **Reversal cost:** cheap — no migration, no contract bump, one route + one dialog.
 **Confidence:** high.
+
+## D-1449 · Keeper dispatch 2026-12-22: ship the refund/void UI slice (PLAN P1 item 6) as U-T15; owner notes actioned
+**Date:** 2026-12-22 · **Phase:** build (keeper dispatch) · **Would once have been:** a human gate
+**Decided:** Highest unfinished no-human item is market-critic PLAN P1 item 6's "Refund/void UI not started" (P0 items 2/3 done, item 1 is S-1/S-2 human; P1 item 4's remainder needs the owner's sandbox account, item 5 done; P2 item 8 done). This session builds **U-T15: the correction UI (full cancellation) on the till web's Kvitteringer screen**, calling the already-approved `POST /api/corrections` (U-A4b, D-1128) — no new route, no new authority surface. Partial-refund UI is deferred: it needs original lineIds on the client, i.e. a new read route (a pin amendment + security review), logged as follow-up.
+**Because:** The route and its SPEC §4.8 AC-35…AC-39 are on `main` and proven (correction-route.test.ts 33/33); only the client dialog is missing. A full cancellation needs just the receipt summary (nr, total) already served by `GET /api/receipts`, so no server change is required. D-107 stays narrowed to exactly that one route.
+**Alternative not taken:** Partial refund in the same unit (needs a new `GET` lines route → route-table pin amendment + security review; bigger unit). Building item 4's real-provider spike instead (needs the owner's sandbox account — human). N-pfm5i Archify pages instead (docs lane, lower priority than the open PLAN item).
+**Reversal cost:** cheap — no migration, no contract bump, UI + shared DTO + fake + e2e only.
+**Confidence:** high.
+- N-p8s4i done: CI-restore was already completed 2026-12-20 (D-1436) — Actions billing fixed 2026-12-19 (D-1291), every push since runs the real Postgres 17 leg green (latest main run 50656402503 @ c73b82d); ROADMAP checkbox already [x].
+- N-3d2ho done: note acknowledged — it referred to October action-minute scarcity; current runs have ample minutes and are spending them deliberately on one gated item per session (this one: U-T15).
+- N-pfm5i planned: interactive Archify pages (docs/diagrams/architecture.html + .archify.json and an agent-team page, Mermaid sources kept next to them) stay queued in ROADMAP.md's open checkbox for the next docs/scribe lane (D-1441); not blocking this build.
+
+## D-1450 · Keeper dispatch 2026-12-22: ship market-critic PLAN P2 item 9 (the owner-interview kit); P1 item 6 closed by U-T15
+**Date:** 2026-12-22 · **Phase:** planning/docs (keeper dispatch) · **Would once have been:** a human gate
+**Decided:** Highest unfinished no-human item after U-T15 landed (P1 item 6's refund/void slice, 27c96e0): P2 item 9's missing kit. Wrote `.planning/owner-interviews/` — README (round design, decision rules), SCREENER.md, SCRIPT.md (fixed Danish question set for KR3.2a/b/c + KR3.1 ask + A3 retail block), CONSENT.md (Danish GDPR consent, recording opt-in), CODING-SHEET.md (code-only, the sole artefact that returns to the team) — on branch `lane/item9-owner-interview-kit`. Participant-facing text in Danish per the SESSION-KIT language rule; the human alone recruits and runs the 8 conversations (S-3). Also: marked PLAN P1 item 6's U-T15 DONE and P2 item 9's kit DONE, and ticked ROADMAP's N-pfm5i checkbox (the Archify pages shipped 2026-12-20, D-1433 — the checkbox was stale).
+**Because:** D-1428 assigned the team exactly this preparation; it needs no human, no code, no route. KR3.1/KR3.2 stay unmeasured until the human runs the round — that half is S-3 and stays the human's, listed under BLOCKED in STATUS-now.md.
+**Alternative not taken:** P2 item 10 (pricing draft — also possible, but item 9 is higher in the PLAN's P2 order and unblocks the human's fieldwork sooner); partial-refund UI (deferred follow-up from D-1449, needs a new read route + pin amendment + security review).
+**Reversal cost:** cheap — docs only.
+**Confidence:** high.
+- N-p8s4i done: CI-restore verified done 2026-12-20 (D-1436) — Postgres 17 leg green on main since billing was fixed; no action this session.
+- N-3d2ho done: acknowledged — October action-minute scarcity is obsolete; this session spent its minutes on one item (PLAN P2 item 9 kit) and stopped.
+- N-pfm5i done: Archify pages (architecture + agent-team, .mmd sources alongside) already on main since 2026-12-20 (D-1433); ROADMAP checkbox ticked this session to match git reality.
+
+## D-1451 · Keeper dispatch 2026-12-22: ship market-critic PLAN P2 item 10's pricing draft; the pick itself is asked in OPEN-ASKS.md
+**Date:** 2026-12-22 · **Phase:** planning/research (keeper dispatch) · **Would once have been:** a human gate (pricing decision)
+**Decided:** Highest unfinished no-human item after U-T16 (P1 item 6's partial-refund residual, e0b10bd): PLAN P2 item 10's team half. Wrote `.planning/pricing/PRICING.md` — a 2026-12-22 benchmark of Zettle (1,95 %/0 kr/md), SumUp (0,89 %/0 kr), MobilePay Erhverv (0,99 %/0 kr), Nets (terminal leje fra 99 kr/md + Dankort max 0,46 % / kort fra 0,99 %, Alt-i-én 1 %) and Sitoo (fra ≈1.400 kr/md abonnement) — plus three price points (A: 0 kr + 149 kr/md Compliance+; B: 0 kr + 99 kr/md Pro, recommended; C: 1.499 kr once + 49 kr/md). The pick is the owner's and is asked in OPEN-ASKS.md in the N-pfm5i phone-decision format with default B; the team builds on B meanwhile (nothing in the build depends on it until M2 — STRATEGY keeps the revenue KR cut).
+**Because:** Dispatch order: PLAN P0 all done/human, P1 items 4 (rest human), 5, 6 (U-T16 landed e0b10bd), 7 done; P2 item 8 done, item 9's kit done (D-1450, interviews are S-3 human); item 10's "team drafts" half needs no human. Web benchmarks are directional and flagged for re-check at decision time.
+**Alternative not taken:** ROADMAP-order items instead (item 4 e2e re-run D-440, item 10 PaymentPort attempt rules, item 16 basics rows) — lower priority than the open PLAN item per the dispatch order; the real-provider spike needs the owner's sandbox account (S-3).
+**Reversal cost:** cheap — docs only; the pricing pick is reversible at M2 when the revenue KR is un-cut.
+**Confidence:** high on the draft; medium on the benchmark numbers (public pages, may drift — re-check before the owner decides).
+- N-p8s4i done: CI-restore verified done 2026-12-20 (D-1436) — Postgres 17 leg green on main since Actions billing was fixed; no action this session.
+- N-3d2ho done: acknowledged — October action-minute scarcity is obsolete; this session spent its minutes on one item (PLAN P2 item 10 pricing draft) and stopped.
+- N-pfm5i done: Archify pages already on main since 2026-12-20 (D-1433); the OPEN-ASKS phone-decision format applied again this session for the pricing question.

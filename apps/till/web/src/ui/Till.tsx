@@ -626,7 +626,8 @@ export function Till({ api, operator, onLock, onSwitch }: { api: TillApi; operat
         />
       )}
       {showReceipts && (
-        <Receipts api={api} onClose={() => setShowReceipts(false)} />
+        // U-T15: the receipts screen's "Annullér bon" reuses the U-T8c staff tiles for the approval dialog.
+        <Receipts api={api} operators={operators} onClose={() => setShowReceipts(false)} />
       )}
       {showStock && load.kind === 'ready' && (
         <Stock api={api} view={load.view} onChanged={fetchAll} onClose={() => setShowStock(false)} />

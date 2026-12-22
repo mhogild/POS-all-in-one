@@ -155,6 +155,25 @@ export const COPY = {
     print: 'Udskriv',
     loadingList: 'Henter kvitteringer …',
   } as const,
+  // U-T15 correction (full cancellation) from the receipts screen — calls the one approved route (U-A4b, D-1128)
+  // U-T16: the partial-refund half of the same flow (line picker on the same screen).
+  correction: {
+    cancel: 'Annullér bon',
+    partial: 'Delvis refundering',
+    chooseMethod: 'Hvordan skal pengene tilbage?',
+    methodCash: 'Kontant',
+    methodCard: 'Kort (manuel)',
+    confirmTitle: 'Annullér bon',
+    confirmMessage: 'Hele bonnen annulleres og pengene betales tilbage. En leder skal godkende.',
+    partialTitle: 'Delvis refundering',
+    partialMessage: 'De valgte linjer refunderes. En leder skal godkende.',
+    pickLines: 'Vælg de linjer, der skal refunderes:',
+    noLines: 'Vælg mindst én linje.',
+    selectedTotal: 'Refunderes:',
+    loadingLines: 'Henter bonens linjer …',
+    done: 'Bonnen er annulleret.',
+    partialDone: 'Delvis refundering registreret.',
+  } as const,
   // U-T14 86-item screen strings (market-critic REVIEW S1)
   stock: {
     title: 'Varer',

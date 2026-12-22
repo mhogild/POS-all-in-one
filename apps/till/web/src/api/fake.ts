@@ -15,9 +15,10 @@ import { applyChange, orderTotals, snapshotLine, toFinaliseLines } from '../../.
 import type { EventId } from '../../../../../src/contract/types';
 import type { OrderLine } from '../../../../../src/checkout/types';
 import type {
-  ApiErrorDto, DrawerCloseRequestDto, DrawerCloseResponseDto, DrawerCountRequestDto, DrawerCountResponseDto,
-  DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto, FinaliseDto, OrderDto, ProductAvailabilityDto,
-  ReceiptDto, ReceiptsDto, ReportGeneratedResponseDto, SaleDto, StoredReportDto, TenderDto, TillApi,
+  ApiErrorDto, CorrectionRequestDto, CorrectionResponseDto, DrawerCloseRequestDto, DrawerCloseResponseDto,
+  DrawerCountRequestDto, DrawerCountResponseDto, DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto,
+  FinaliseDto, OrderDto, ProductAvailabilityDto, ReceiptDto, ReceiptLineDto, ReceiptLinesDto, ReceiptsDto,
+  ReportGeneratedResponseDto, SaleDto, StoredReportDto, TenderDto, TillApi,
 } from '../../../shared/api';
 import type { 
   OpenOrdersApi, 
@@ -102,7 +103,8 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
   let sale: SaleDto | null = null; // set = finalised = locked (D-a12)
   let lastNr = 0;
   // U-T13: the fake's reprint list — every finalised sale, newest first (the real route reads the journal).
-  const salesHistory: { transactionId: string; nr: string; at: Date; totalIncl: string; receiptText: string }[] = [];
+  // U-T16: each sale keeps its lines (as the real journal's transaction_line rows) for the partial-refund picker.
+  const salesHistory: { transactionId: string; nr: string; at: Date; totalIncl: string; receiptText: string; lines: ReceiptLineDto[] }[] = [];
   // U-T10a: parked orders state
   const operatorName = opts.operatorName ?? 'Prøve Ekspedient';
   const parkedOrders = new Map<string, {
@@ -290,16 +292,26 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
       const cashLeg = result.legs.find((l: TenderLeg) => l.paymentType === 'CASH');
       if (cashLeg) cashSinceOpen += cashLeg.amountMinor;
     }
+    // U-T16: the journal lines as the wire's receipt-lines DTO sees them (lineId, amounts as øre text, qnt text).
+    const journalLines = toFinaliseLines(lines);
+    const receiptLineDtos: ReceiptLineDto[] = journalLines.map((l) => ({
+      lineId: l.lineId,
+      nr: l.nr,
+      description: l.description ?? null,
+      lineAmntInMinor: l.lineAmntInMinor.toString(),
+      lineAmntExMinor: l.lineAmntExMinor.toString(),
+      qnt: l.qnt ?? null,
+    }));
     sale = {
       nr,
       transactionId: uuidv7(),
       totalIncl: due.toString(),
       cashRounding: rounding ? rounding.amountMinor.toString() : null,
       change: result.changeMinor === null ? null : result.changeMinor.toString(), // display only (D-403)
-      receiptText: renderFakeReceipt({ seller: opts.seller ?? SEED_SELLER, nr, at: (opts.now ?? (() => new Date()))(), lines: toFinaliseLines(lines), legs: result.legs, clerk: opts.empId }),
+      receiptText: renderFakeReceipt({ seller: opts.seller ?? SEED_SELLER, nr, at: (opts.now ?? (() => new Date()))(), lines: journalLines, legs: result.legs, clerk: opts.empId }),
       replayed: false,
     };
-    salesHistory.unshift({ transactionId: sale.transactionId, nr, at: (opts.now ?? (() => new Date()))(), totalIncl: sale.totalIncl, receiptText: sale.receiptText });
+    salesHistory.unshift({ transactionId: sale.transactionId, nr, at: (opts.now ?? (() => new Date()))(), totalIncl: sale.totalIncl, receiptText: sale.receiptText, lines: receiptLineDtos });
     return { status: 'finalised', order: orderDto() };
   }
 
@@ -444,6 +456,45 @@ export function createFakeTillApi(view: TillView, opts: FakeOptions = {}): TillA
         const s = salesHistory.find((x) => x.transactionId === transactionId.toLowerCase());
         if (s === undefined) throw new FakeRefusal('NOT_FOUND', 'Kvitteringen blev ikke fundet.'); // (till) fake-only text
         return { transactionId: s.transactionId, receiptText: s.receiptText };
+      }),
+    // U-T16: the sale's lines for the partial-refund picker (same history the reprint pair reads).
+    receiptLines: (transactionId: string) =>
+      call((): ReceiptLinesDto => {
+        const s = salesHistory.find((x) => x.transactionId === transactionId.toLowerCase());
+        if (s === undefined) throw new FakeRefusal('NOT_FOUND', 'Bonen blev ikke fundet.'); // (till) fake-only text
+        return { transactionId: s.transactionId, lines: s.lines };
+      }),
+    // U-T15: the fake's correction (preview only — nothing is journalled). The refund must sum to what is
+    // cancelled: the original's total for a full cancellation, the Σ of the named lines for a partial refund —
+    // mirroring the real core's Σ rule (SPEC §4.8 AC-35). U-T16: partial_refund is supported too.
+    correct: (req: CorrectionRequestDto) =>
+      call((): CorrectionResponseDto => {
+        const orig = salesHistory.find((x) => x.transactionId === req.correctsTransactionId.toLowerCase());
+        if (orig === undefined) throw new FakeRefusal('NOT_FOUND', 'Bonen blev ikke fundet.'); // (till) fake-only text
+        const refunded = req.payments.reduce((a, p) => a + BigInt(p.amountMinor), 0n);
+        if (req.kind === 'full_cancellation') {
+          if (req.lines !== undefined && req.lines.length > 0) throw new FakeRefusal('CORRECTION_REFUSED', 'En fuld annullering må ikke nævne linjer.'); // (till) fake-only text
+          if (refunded !== BigInt(orig.totalIncl)) throw new FakeRefusal('CORRECTION_REFUSED', 'Refusionen skal svare til bonens total.'); // (till) fake-only text
+        } else {
+          const wanted = req.lines ?? [];
+          if (wanted.length === 0) throw new FakeRefusal('CORRECTION_REFUSED', 'En delvis refundering skal nævne linjer.'); // (till) fake-only text
+          const lineSum = wanted.reduce((a, l) => a + BigInt(l.lineAmntInMinor), 0n);
+          for (const l of wanted) {
+            if (!orig.lines.some((ol) => ol.lineId === l.correctsLineId)) {
+              throw new FakeRefusal('CORRECTION_REFUSED', 'Linjen findes ikke på bonnen.'); // (till) fake-only text
+            }
+          }
+          if (refunded !== lineSum) throw new FakeRefusal('CORRECTION_REFUSED', 'Refusionen skal svare til de valgte linjer.'); // (till) fake-only text
+        }
+        const nr = String(++lastNr);
+        const banner = req.kind === 'full_cancellation' ? 'FULD ANNULLERING' : 'DELVIS REFUNDERING';
+        const verb = req.kind === 'full_cancellation' ? 'Annullerer' : 'Refunderer del af';
+        return {
+          status: 'recorded',
+          transactionId: uuidv7(),
+          nr,
+          receiptText: `** ${banner} **\nBon-nr.     ${nr}\n${verb} bon-nr. ${orig.nr}\n\n${orig.receiptText}`,
+        };
       }),
     // U-T14: the 86-item toggle on the fake's own view state (see viewState above).
     setProductAvailable: (productId: string, available: boolean) =>

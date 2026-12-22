@@ -24,6 +24,7 @@ const PLAN_ROUTES = [
   'POST /api/order/clear', 'POST /api/order/finalise', 'POST /api/order/next',
   'GET /api/receipts',   // U-T13: the reprint list (this register's own sales)
   'GET /api/receipts/:transactionId',
+  'GET /api/receipts/:transactionId/lines',   // U-T16: the sale's lines for the partial-refund picker (read-only)
   // U-T14 (REVIEW S1 "86-item"): the 86-item toggle — catalogue master data, NOT a post-sale route
   'POST /api/products/:productId/availability',
   // U-T9 (6-A = A, D-1128; ROUTE-CONFIRMATIONS rows 1–5): open orders and payment legs
@@ -173,7 +174,7 @@ describe('the route table (AC-10, D-107)', () => {
 describe('the API', () => {
   it('GET never writes: the journal row count is unchanged after every GET route', async () => {
     const before = await journalRows(t.till);
-    for (const path of ['/', '/assets/index-abc.js', '/api/view', '/api/order', '/api/orders', '/api/receipts', `/api/receipts/${randomUUID()}`]) await get(t.port, path);
+    for (const path of ['/', '/assets/index-abc.js', '/api/view', '/api/order', '/api/orders', '/api/receipts', `/api/receipts/${randomUUID()}`, `/api/receipts/${randomUUID()}/lines`]) await get(t.port, path);
     expect(await journalRows(t.till)).toBe(before);
   });
 
@@ -258,6 +259,35 @@ describe('the API', () => {
     expect(nrs.length).toBeGreaterThanOrEqual(11);
     expect(nrs[0]).toBe(Math.max(...nrs));
     for (let i = 1; i < nrs.length; i++) expect(nrs[i - 1]!).toBeGreaterThan(nrs[i]!);
+  });
+
+  it('U-T16: GET /api/receipts/:transactionId/lines returns the sale’s own lines (lineIds, amounts, qnt); 404 for unknown ids', async () => {
+    await post(t.port, '/api/order/lines', await simpleLine(t.port));
+    await post(t.port, '/api/order/lines', await simpleLine(t.port));
+    const fin = await finalise(t.port, { method: 'card-manual', confirmation: 'approved' }); // no drawer needed
+    const sale = (fin.json as { order: { sale: { nr: string; transactionId: string; totalIncl: string } } }).order.sale;
+    const r = await get(t.port, `/api/receipts/${sale.transactionId}/lines`);
+    expect(r.status).toBe(200);
+    const dto = r.json as { transactionId: string; lines: { lineId: string; nr: string; description: string | null; lineAmntInMinor: string; lineAmntExMinor: string; qnt: string | null }[] };
+    expect(dto.transactionId).toBe(sale.transactionId);
+    expect(dto.lines.length).toBe(2);
+    expect(dto.lines.map((l) => l.nr)).toEqual(['1', '2']); // numeric nr order, never lexicographic (contract §nr rule, D-1448)
+    for (const l of dto.lines) {
+      expect(l.lineId).toMatch(/^L[1-9]\d*$/); // the lineId a partial refund's correctsLineId must name
+      expect(BigInt(l.lineAmntInMinor)).toBeGreaterThan(0n);
+      expect(BigInt(l.lineAmntExMinor)).toBeGreaterThan(0n);
+      expect(BigInt(l.lineAmntExMinor)).toBeLessThanOrEqual(BigInt(l.lineAmntInMinor)); // VAT is in − ex (D-35)
+      expect(l.qnt).toMatch(/^\d+\.\d{6}$/); // Amount6decimals, the correction route's qnt shape
+      expect(typeof l.description).toBe('string');
+    }
+    // the lines are the sale's own: their Σ is the sale's total
+    const sum = dto.lines.reduce((a, l) => a + BigInt(l.lineAmntInMinor), 0n);
+    expect(sum).toBe(BigInt(sale.totalIncl));
+    // scoping: unknown id 404; upper-case id resolves (ids are compared lower-case, review nit 3)
+    expect((await get(t.port, `/api/receipts/${randomUUID()}/lines`)).status).toBe(404);
+    const upper = await get(t.port, `/api/receipts/${sale.transactionId.toUpperCase()}/lines`);
+    expect(upper.status).toBe(200);
+    await post(t.port, '/api/order/next');
   });
 });
 
