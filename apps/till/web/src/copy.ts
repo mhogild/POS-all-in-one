@@ -53,6 +53,10 @@ export const COPY = {
   receipt: 'Kvittering', // (till)
   recordedNoReceipt: 'Salget er registreret — kvittering ikke tilgængelig — tryk Næste ordre', // D-434 (B)
 
+  // U-H3 (item 12): the keyboard-wedge scanner (AC-D.3, AC-D.2).
+  scanNoMatch: 'Ingen vare med den kode.', // (U-H3) a scanned code with no active variant
+  productUnavailable: 'Varen er ikke tilgængelig lige nu.', // (U-H3) the service's PRODUCT_UNAVAILABLE messageDa (src/checkout/pricing.ts)
+
   loading: 'Henter menuen …', // (till)
   loadFailed: 'Menuen kunne ikke hentes.', // (till)
   retry: 'Prøv igen', // (till)

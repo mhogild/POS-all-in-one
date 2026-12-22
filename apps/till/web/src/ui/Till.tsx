@@ -18,6 +18,7 @@ import { Stock } from './Stock';
 import { breakable, categoryStyle, formatKr } from './parts';
 import { Sheet } from './Sheet';
 import * as S from './sheet-model';
+import { useScanListener } from './useScanListener';
 import { NO_TENDER, TenderPanel, type TenderState } from './Tender';
 import { roundCashDueDown } from '../../../../../src/checkout/payment';
 
@@ -206,6 +207,20 @@ export function Till({ api, operator, onLock, onSwitch, onKdsOpenChange }: { api
     if (o) setOrder(o);
     return o !== null;
   };
+
+  // U-H3 (item 12): a keyboard-wedge scan (AC-D.3) looks the code up (U-H1's `GET /api/catalogue/lookup`)
+  // and adds the hit as one line with the product's default options. A miss shows the Danish no-match
+  // line; an udsolgt product (AC-D.2) shows the service's PRODUCT_UNAVAILABLE text — the scanner is a
+  // reader, not a bypass. A burst while a sale is locked is refused like a grid tap.
+  const handleScan = async (code: string): Promise<void> => {
+    if (order?.status === 'finalised' || recordedHere !== null || order?.noticeDa != null) return say(COPY.toastFinalisedGrid);
+    const hit = await call(() => api.lookup(code), () => COPY.scanNoMatch);
+    if (!hit) return;
+    if (!hit.available) return say(COPY.productUnavailable);
+    const optionIds = hit.optionGroups.flatMap((g) => g.options.filter((o) => o.isDefault && o.available).map((o) => o.optionId));
+    await run(() => api.addLine({ productId: hit.productId, variantId: hit.variantId, optionIds, quantity: 1 }));
+  };
+  useScanListener(handleScan);
 
   /** U-T9: the server refused because another order is open there than the one on screen: show that one, with no tender chosen. */
   const showOpenOrder = (e: ApiErrorDto): string => {
