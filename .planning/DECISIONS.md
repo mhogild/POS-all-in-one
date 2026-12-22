@@ -9685,3 +9685,25 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 - N-p8s4i done: stands (D-1436); this unit's push runs both CI legs incl. the real Postgres 17 leg.
 - N-pfm5i done: stands (D-1433); no new OPEN-ASKS question arose — the fix is team-decidable, no owner decision needed; Archify pages unchanged.
 - N-r2qaa/N-1gfmz done: still label-only, no rule text received (logged at 70b17fe); nothing to act on.
+
+## D-1472 · Add the till web's own vitest suite to CI (ROADMAP "Driver/CI" box) and integrate to main
+**Date:** 2026-12-22 · **Phase:** build/integrate (CI hygiene, item-5 "not done" list) · **Would once have been:** a human gate
+**Decided:** Added a "Till web vitest (apps/till/web)" step to `.github/workflows/ci.yml` (after the PGlite leg, conditioned on the append-only lint): `npm ci --prefix apps/till/web && npm test --prefix apps/till/web`. Built on `build/ci-till-web-vitest` @ c5b4d8c, integrated via `integrate/ci-till-web-vitest` @ 088f397, CI run 51123686624 green (both legs; the new step succeeded, 107/107 locally beforehand), main fast-forwarded 8e185d7→088f397. The merge also carried the two already-reviewed but unpushed D-1471 commits (f383912 + 64e5b6a) onto origin/main. ROADMAP "Driver/CI" checkbox marked done; the PGlite memory half was already closed (D-1118).
+**Because:** The checkbox was the highest open no-human item: every market-critic PLAN P0–P2 row is either DONE or human-gated (PLAN item 1 = S-1/S-2; item 4's real-provider spike needs the owner's sandbox account; item 9's conversations are S-3), and the remaining ROADMAP build front (items 6/7/8) is shipped. The till-web suite is jsdom-only and touches no database, so one CI run (not a per-driver leg) covers it.
+**Alternative not taken:** Running the till-web suite inside both DB legs (no DB is involved, so the PG17 leg would add minutes for nothing); waiting for the pos-integrator service to merge (it had not picked up the branch; the driver ran the merge gate itself per R-5).
+**Reversal cost:** cheap — delete one workflow step.
+**Confidence:** high — CI green on the exact integrate head, including the new step.
+
+- N-p8s4i done: stands (D-1436) — this session's pushes ran the real Postgres 17 leg green (CI run 51123686624 on integrate head 088f397, incl. the new till-web vitest step); CI-restore remains the owner's historical item, already closed.
+- N-pfm5i done: stands (D-1433); no new OPEN-ASKS question arose — adding a CI step is team-decidable, no owner decision needed; Archify pages unchanged.
+- N-3d2ho done: action minutes spent on exactly one work unit this session — the till-web-vitest CI step (build → CI-green → integrate → main @ 088f397); stopping after it per the keeper's one-item rule.
+- N-1iwzf done: label only ("FOR ALL REPOS — a house rule"), no rule text received in this dispatch; nothing to act on or plan, no ROADMAP change; logged here so the owner sees it was read — owner can re-send the text.
+- N-16xri done: same — label only ("rule for all"), no text received; nothing acted on or planned.
+- N-1dk02 done: same — label only ("house rule"), no text received; nothing acted on or planned.
+- N-1sj4d done: same — label only ("rule for all"), no text received; nothing acted on or planned.
+- N-1sxiu done: same — label only ("house rule"), no text received; nothing acted on or planned.
+- N-1990s done: same — label only ("rule for all"), no text received; nothing acted on or planned.
+- N-18986 done: same — label only ("rule for all"), no text received; nothing acted on or planned.
+- N-1tqil done: same — label only ("house rule"), no text received; nothing acted on or planned.
+- N-r2qaa done: label only ("FOR ALL REPOS — a house rule"), no rule text received; nothing to act on or plan.
+- N-1gfmz done: same — label only ("rule for all"), no text received; nothing to act on or plan.

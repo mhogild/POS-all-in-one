@@ -128,7 +128,7 @@ O-4 units 1–2 merged — Postgres app role refused journal DML by privilege, b
 - [ ] **Item 7:** cash count and variance from the journal's tender totals (cash given/change are not persisted, D-403).
 - [ ] **Item 10:** the terminal `PaymentPort` follows the attempt rules in `.planning/payment-terminal/SPIKE.md` (amends D-434 (C)). The till-side rules are proven on our own simulator (2026-12-19). The real-provider spike is still open and needs a sandbox account (OPEN-ASKS).
 - [ ] **Item 16:** `basics` rows for `CASH`, `CARD_MANUAL`, `CASH_ROUNDING` and `lineType` `article` (D-413).
-- [ ] **Driver/CI:** add `apps/till/web` vitest to CI; investigate PGlite test-memory growth (D-435).
+- [x] **Driver/CI:** add `apps/till/web` vitest to CI; investigate PGlite test-memory growth (D-435). Memory half DONE 2026-12-01 (D-1118); **CI half DONE 2026-12-22 @ c5b4d8c (D-1472):** new "Till web vitest (apps/till/web)" step in `ci.yml` (`npm ci` + `npm test --prefix apps/till/web`), green in CI run 51123686624 on integrate head `088f397`, main fast-forwarded 8e185d7→088f397.
 - [x] **N-pfm5i (owner note) — DONE 2026-12-20 (D-1433):** interactive Archify pages for the owner in the Agent Lobby — the system architecture (`docs/diagrams/architecture.html` + `architecture.archify.json` + `.mmd`) and the agent-team page (`agent-team.html` + `.archify.json` + `.mmd`), Mermaid sources kept next to them per the diagrams skill; OPEN-ASKS phone-decision format written into `.planning/OPEN-ASKS.md`'s header.
 
 *The 2b-era text below is kept as the record of how we got here.*
