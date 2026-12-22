@@ -22,7 +22,9 @@ function parseDone(body: unknown): [orderId: string, orderLineId: string] {
 export function kitchenRoutes(): Route[] {
   return [
     {
-      method: 'GET', path: '/api/kitchen/tickets', auth: 'bearer',
+      // D-1466: the poll is validate-only — it resolves the operator but does NOT refresh the session's
+      // idle clock, so an open kitchen screen no longer keeps the operator signed in.
+      method: 'GET', path: '/api/kitchen/tickets', auth: 'bearer', validateOnly: true,
       handler: async ({ kitchen, auth }): Promise<KitchenTicketsDto> => {
         const tickets = await kitchen.tickets();
         const names = new Map<string, string | null>();

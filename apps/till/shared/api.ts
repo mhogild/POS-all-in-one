@@ -160,6 +160,10 @@ export interface TillApi {
   setProductAvailable(productId: string, available: boolean): Promise<ProductAvailabilityDto>;
   // U-T15: the one correction route (U-A4b, D-1128). POST carries its own Idempotency-Key (http.ts).
   correct(req: CorrectionRequestDto): Promise<CorrectionResponseDto>;
+  // U-K4 (item 8): the KDS overlay's two calls. The poll GET is validate-only on the server (D-1466) —
+  // it does not refresh the session's idle clock; the done tap is an ordinary bearer POST.
+  kitchenTickets(): Promise<KitchenTicketsDto>;
+  kitchenDone(req: KitchenTicketDoneRequestDto): Promise<KitchenTicketDoneDto>;
 }   // a rejected promise carries ApiErrorDto
 
 // ── U-A7b: till sessions (PLAN-AUTH-UNITS §4.2, SA-2, SA-5; AUTH-DESIGN §3). Frozen. ─────────────────────────

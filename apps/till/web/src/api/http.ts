@@ -8,7 +8,8 @@
 import type {
   ApiErrorDto, CorrectionRequestDto, CorrectionResponseDto, DrawerCloseRequestDto, DrawerCloseResponseDto,
   DrawerCountRequestDto, DrawerCountResponseDto, DrawerOpenRequestDto, DrawerOpenResponseDto, DrawerStateDto,
-  FinaliseDto, OrderDto, ProductAvailabilityDto, ReceiptDto, ReceiptLinesDto, ReceiptsDto, ReportGeneratedResponseDto,
+  FinaliseDto, KitchenTicketDoneDto, KitchenTicketDoneRequestDto, KitchenTicketsDto, OrderDto, ProductAvailabilityDto,
+  ReceiptDto, ReceiptLinesDto, ReceiptsDto, ReportGeneratedResponseDto,
   StoredReportDto, TenderDto, TillApi, TillViewDto,
 } from '../../../shared/api';
 import type { LegOutcomeDto, OpenOrderDto, OpenOrdersApi, OpenOrdersDto, TakeLegDto } from '../../../shared/open-orders-api';
@@ -92,5 +93,9 @@ export function createHttpTillApi(fetchImpl: typeof fetch = (...a) => fetch(...a
     // U-T15: the one correction route (U-A4b, D-1128) — a POST with its own Idempotency-Key; the body's
     // eventId (client-minted UUID v7) is the dedup key the service replays on (AC-38).
     correct: (req: CorrectionRequestDto) => post<CorrectionResponseDto>('/api/corrections', req),
+    // U-K4 (item 8): the KDS overlay. The poll is a read-only GET — the server resolves its bearer
+    // validate-only (D-1466); the done tap is a POST with its own Idempotency-Key.
+    kitchenTickets: () => get<KitchenTicketsDto>('/api/kitchen/tickets'),
+    kitchenDone: (req: KitchenTicketDoneRequestDto) => post<KitchenTicketDoneDto>('/api/kitchen/tickets/done', req),
   };
 }

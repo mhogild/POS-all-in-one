@@ -290,6 +290,24 @@ describe('AC 6, 7 · one session per register; idle ends it and the sweep writes
     expect((await get(t.port, '/api/order', withToken(token))).status).toBe(401);
     useToken(t.port, tokenOf(await signIn(t, signInBody(t, 'staff-1'))));
   });
+
+  it('D-1466: the kitchen poll is validate-only — it answers 200 but does NOT refresh the idle clock, so an open kitchen screen does not keep the session alive', async () => {
+    clock = new Date();
+    const token = tokenOf(await signIn(t, signInBody(t, 'staff-1')));
+    clock = new Date(clock.getTime() + 59_000);
+    // the poll resolves the operator (validate-only) and answers, but must not extend the deadline
+    expect((await get(t.port, '/api/kitchen/tickets', withToken(token))).status).toBe(200);
+    clock = new Date(clock.getTime() + 2_000);   // 61 s since sign-in: the poll at 59 s did not refresh
+    expect((await get(t.port, '/api/kitchen/tickets', withToken(token))).status).toBe(401);
+    expect((await get(t.port, '/api/order', withToken(token))).status).toBe(401);
+    // contrast: a refreshing route at 59 s would have carried the session past 61 s
+    const token2 = tokenOf(await signIn(t, signInBody(t, 'staff-1')));
+    clock = new Date(clock.getTime() + 59_000);
+    expect((await get(t.port, '/api/order', withToken(token2))).status).toBe(200);   // refreshes
+    clock = new Date(clock.getTime() + 59_000);   // 118 s since sign-in, 59 s since the refresh
+    expect((await get(t.port, '/api/order', withToken(token2))).status).toBe(200);
+    useToken(t.port, tokenOf(await signIn(t, signInBody(t, 'staff-1'))));
+  });
 });
 
 describe('AC 9 · SA-5 (2), (3): the reply cache and the session routes', () => {

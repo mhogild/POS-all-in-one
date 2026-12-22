@@ -86,7 +86,7 @@ interface BaseInput {
 }
 export type PublicInput = BaseInput;
 export interface BearerInput extends BaseInput {
-  /** The operator the bearer token resolved to (refreshing idle). */
+  /** The operator the bearer token resolved to (refreshing idle — except on a `validateOnly` route, D-1466). */
   readonly operator: OperatorContext;
   /** The caller's own token; only `sign-out` uses it. */
   readonly token: string;
@@ -96,6 +96,8 @@ interface RouteBase {
   readonly path: string; // `:name` segments match one id
   /** `/api/session/*`: no `Idempotency-Key` is required or read and the reply cache is never touched (SA-5 (2), D-580). */
   readonly session?: true;
+  /** D-1466: the bearer is resolved validate-only — the session's idle clock is NOT refreshed (the kitchen poll). */
+  readonly validateOnly?: true;
 }
 export type Route =
   | (RouteBase & { readonly auth: 'none'; handler(input: PublicInput): Promise<unknown> })

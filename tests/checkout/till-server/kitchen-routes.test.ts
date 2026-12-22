@@ -55,9 +55,10 @@ async function lineOnOtherRegister(mine: KitchenTicketDto): Promise<{ orderId: s
 }
 
 describe('U-K3 · the kitchen routes', () => {
-  it('AC-K.7: both routes exist and both are bearer routes', () => {
+  it('AC-K.7: both routes exist and both are bearer routes; only the poll is validate-only (D-1466)', () => {
     const kitchen = ROUTES.filter((r) => r.path.startsWith('/api/kitchen'));
     expect(kitchen.map((r) => [r.method, r.path, r.auth])).toEqual([['GET', TICKETS, 'bearer'], ['POST', DONE, 'bearer']]);
+    expect(kitchen.map((r) => r.validateOnly === true)).toEqual([true, false]);   // the poll never refreshes the session
   });
 
   it('AC-K.1: one ticket per unsettled line, exactly these fields, newest first; no price, payment or employee id', async () => {
