@@ -10,7 +10,8 @@
  * read-only reprint pair `GET /api/receipts` (this register's own sales, newest first) + `GET /api/receipts/:transactionId` (U-K5b);
  * U-T16 adds the read-only `GET /api/receipts/:transactionId/lines` (the sale's lines for the partial-refund picker).
  * U-T14 adds `POST /api/products/:productId/availability` — the 86-item toggle, catalogue master data, not a
- * post-sale route (REVIEW S1). Still no void, refund-by-other-means or discount route (D-107 as narrowed).
+ * post-sale route (REVIEW S1). U-K3 (item 8) adds the kitchen screen's two routes, `GET /api/kitchen/tickets` and
+ * `POST /api/kitchen/tickets/done` (`routes/kitchen.ts`): no money, no correction. Still no void, refund-by-other-means or discount route (D-107 as narrowed).
  * No route creates, changes or deactivates an employee, clears a lock, sets a PIN or reaches a bootstrap core
  * (D-499, D-737). Adding a route here is a review event; adding another post-sale route is an S-1 stop.
  *
@@ -27,6 +28,7 @@ import type { AddLineRequest, LineChange } from '../../../src/checkout/types';
 import type { OperatorContext } from '../../../src/staff';
 import { CatalogueError, setProductAvailable } from '../../../src/catalogue';
 import type { DbDriver } from '../../../src/db/port';
+import type { KitchenService } from '../../../src/kitchen';
 import type { FinaliseDto, OrderDto, ProductAvailabilityDto, ReceiptDto, ReceiptLinesDto, ReceiptsDto, SessionDto, SignInResponseDto, StaffTilesDto, TillViewDto } from '../shared/api';
 import { toOrderDto, toViewDto } from '../shared/dto';
 import type { OpenOrderDto, OpenOrdersDto } from '../shared/open-orders-api';
@@ -34,6 +36,7 @@ import { parseCloseUnpaid, parseFinalise, parseLineChangeWithApproval, parseTake
 import type { SignInOutcome, TillAuth } from './auth';
 import { CORRECTION_ROUTES } from './routes/correction';
 import { dayEndRoutes, type DayEndInput } from './routes/day-end';
+import { kitchenRoutes } from './routes/kitchen';
 import { zDownloadRoute } from './routes/z-download';
 
 /**
@@ -73,6 +76,8 @@ interface BaseInput {
   readonly auth: TillAuth;
   /** U-D11: the drawer + report services and the till's own register, wired at boot (D-699's shared `serial` inside both). */
   readonly dayEnd: DayEndInput;
+  /** U-K3: the kitchen screen's service, for the till's own register; only `routes/kitchen.ts` uses it. */
+  readonly kitchen: KitchenService;
   /** U-T14: catalogue master-data writes (86-item); wired at boot with the till's own db and company. */
   readonly catalogue: { readonly db: DbDriver; readonly companyId: string };
   readonly params: Readonly<Record<string, string>>;
@@ -159,7 +164,7 @@ function parseAvailability(body: unknown): boolean {
   return available;
 }
 
-const LOWER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const LOWER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PIN_SHAPE = /^[0-9]{4,6}$/;
 
 /**
@@ -312,6 +317,7 @@ export const ROUTES: readonly Route[] = Object.freeze([
   zDownloadRoute(),
   // U-D11 (7-A = A, D-1128): the day-end routes live in their own module (disjoint from lane item6's correction route).
   ...dayEndRoutes(),
+  ...kitchenRoutes(),   // U-K3 (item 8)
   // U-T13: the reprint list — this register's own sales, newest first (read-only; not a post-sale route).
   {
     method: 'GET', path: '/api/receipts', auth: 'bearer',

@@ -15,9 +15,10 @@
  * `attributionFrom(sessions, operator, {companyId, cashRegisterId})`; an ended, idle, foreign or look-alike
  * context is `NOT_SIGNED_IN`, checked before anything is read or written.
  *
- * Running contract: markDone is check-then-append and is NOT atomic by itself. The service MUST run on the
- * register's shared serial runner (as `dayEnd` does at boot, U-K3), or two concurrent taps could both pass
- * the ALREADY_DONE check. `tickets()` must be called after `ready()` (the done set is empty before it).
+ * Serialisation (U-K3): markDone is check-then-append, so every method runs as one step of `deps.serial`, the
+ * register's shared runner at the till (D-699). Two concurrent taps give one event and one ALREADY_DONE, and no
+ * sale can settle or change the line between the check and the append. `tickets()` must be called after
+ * `ready()` (the done set is empty before it).
  */
 import { asEventId, type EventId } from '../contract/types';
 import type { Db } from '../db/port';
@@ -26,6 +27,7 @@ import { uuidv7 } from '../checkout/ids';
 import { assertKitchenTicketDoneV1, KITCHEN_EVENT_TYPE, PREFINAL_EVENT_SCHEMA_VERSION, PREFINAL_EVENT_TYPE } from '../checkout/events';
 import { rebuildOpenOrders } from '../checkout/open-orders';
 import type { OpenOrder } from '../checkout/orders';
+import type { SerialRunner } from '../drawer/types';
 import { append } from '../journal/repository';
 import type { KitchenDeps, KitchenService, KitchenTicket } from './types';
 import { KitchenError } from './types';
@@ -36,6 +38,16 @@ export function createKitchenService(deps: KitchenDeps): KitchenService {
   const query = { companyId: ctx.companyId, cashRegisterId: ctx.cashRegisterId } as const;
   /** orderLineId (lowercased) → done. In-memory mirror of the journal's kitchen.ticket_done rows. */
   const done = new Set<string>();
+  /** orderLineId (lowercased) → when it was added. A journalled time never changes, so a poll reads only lines it has not seen. */
+  const addedAt = new Map<string, Date>();
+
+  let chain: Promise<unknown> = Promise.resolve();
+  const ownChain: SerialRunner = (fn) => {
+    const run = chain.then(fn);
+    chain = run.catch(() => undefined);
+    return run;
+  };
+  const serial = deps.serial ?? ownChain;
 
   const openOrders = (): Promise<readonly OpenOrder[]> => rebuildOpenOrders(db, query);
 
@@ -49,8 +61,23 @@ export function createKitchenService(deps: KitchenDeps): KitchenService {
     for (const row of rows) done.add(row.line_id.toLowerCase());
   }
 
+  /** Loads the added time of the lines not seen before, and drops those of lines that have left the open set. */
+  async function loadAddedAt(orders: readonly OpenOrder[]): Promise<void> {
+    const open = new Set(orders.flatMap((o) => o.lines.map((l) => l.orderLineId.toLowerCase())));
+    for (const id of addedAt.keys()) if (!open.has(id)) addedAt.delete(id);
+    const unseen = orders.filter((o) => o.lines.some((l) => !addedAt.has(l.orderLineId.toLowerCase()))).map((o) => o.orderId);
+    if (unseen.length === 0) return;
+    const rows = await db.query<{ line_id: string; occurred_at: Date }>(
+      `SELECT payload->>'orderLineId' AS line_id, occurred_at FROM journal_event
+        WHERE company_id = $1 AND cash_register_id = $2 AND event_type = $3 AND payload->>'orderId' = ANY($4::text[])`,
+      [ctx.companyId, ctx.cashRegisterId, PREFINAL_EVENT_TYPE.lineAdded, unseen],
+    );
+    for (const row of rows) if (open.has(row.line_id.toLowerCase())) addedAt.set(row.line_id.toLowerCase(), row.occurred_at);
+  }
+
   async function tickets(): Promise<readonly KitchenTicket[]> {
     const orders = await openOrders();
+    await loadAddedAt(orders);
     const out: KitchenTicket[] = [];
     // Orders in the rebuild's order (newest-started first, UUID v7, D-788); lines within an order by
     // addedSeq DESC (addedSeq is per-order, RESEARCH §1 (2)) — never by occurred_at (D-641).
@@ -69,6 +96,7 @@ export function createKitchenService(deps: KitchenDeps): KitchenService {
           options: line.options.map((o) => o.description),
           addedBy: line.addedBy,
           addedSeq: line.addedSeq,
+          addedAt: addedAt.get(line.orderLineId.toLowerCase())!,   // every open line comes from a sale.line_added
           registerId: ctx.cashRegisterId,
         });
       }
@@ -141,5 +169,9 @@ export function createKitchenService(deps: KitchenDeps): KitchenService {
     return { eventId };
   }
 
-  return { ready, tickets, markDone };
+  return {
+    ready: () => serial(ready),
+    tickets: () => serial(tickets),
+    markDone: (orderId, orderLineId, operator) => serial(() => markDone(orderId, orderLineId, operator)),
+  };
 }

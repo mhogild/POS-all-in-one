@@ -6,6 +6,7 @@
 import type { EventId } from '../contract/types';
 import type { Db } from '../db/port';
 import type { TillContext } from '../checkout/service';
+import type { SerialRunner } from '../drawer/types';
 import type { OperatorContext, OperatorSessionRegistry } from '../staff';
 
 /**
@@ -22,6 +23,7 @@ export interface KitchenTicket {
   readonly options: readonly string[];    // option descriptions
   readonly addedBy: string;               // journal_event.employee_id of the line's sale.line_added
   readonly addedSeq: number;              // orderSeq of the line's sale.line_added
+  readonly addedAt: Date;                 // occurred_at of the line's sale.line_added; for display, never for ordering (D-641)
   readonly registerId: string;            // always the service's own register (the read is register-scoped)
 }
 
@@ -45,10 +47,12 @@ export interface KitchenDeps {
   readonly ctx: TillContext;              // the till this service reads and writes for
   readonly sessions: OperatorSessionRegistry; // the registry operators sign in on; attribution comes from it only
   readonly newId?: () => string;          // default uuidv7
+  /** The register's shared runner (D-699), as the checkout and drawer services take it. Absent: a chain of its own. */
+  readonly serial?: SerialRunner;
 }
 
 export interface KitchenService {
-  /** Boot-loads the done set from journal_event. Rebuild-identical by construction (RESEARCH §1 (4)). */
+  /** Boot-loads the done set from journal_event; call it before the first `tickets()`. Rebuild-identical by construction (RESEARCH §1 (4)). */
   ready(): Promise<void>;
   /**
    * The feed: open orders (newest-started first, the rebuild's order) whose unsettled lines are not

@@ -194,3 +194,22 @@ export interface DrawerCloseResponseDto { eventId: string; expectedMinor: string
 export interface ReportGeneratedResponseDto { eventId: string }
 /** A stored X/Z event of THIS register, read back (7-A condition 3 allows stored reports' figures). */
 export interface StoredReportDto { eventId: string; eventType: string; payload: unknown }
+
+// ── Item 8, U-K3: the kitchen screen (PLAN `.planning/kitchen-cut-line/PLAN.md`). ─────────────────────────
+/** One unsettled order line on the kitchen screen. No price, no payment and no employee id. */
+export interface KitchenTicketDto {
+  orderId: string;
+  orderLineId: string;
+  label: string | null;
+  artId: string;
+  description: string;
+  quantity: number;
+  options: string[];            // modifier descriptions
+  addedByName: string | null;   // the name on the tile of whoever added the line
+  addedSeq: number;             // the line's place within its own order
+  addedAt: string;              // ISO 8601, the journal's time
+  registerId: string;
+}
+export interface KitchenTicketsDto { tickets: KitchenTicketDto[] }
+export interface KitchenTicketDoneRequestDto { orderId: string; orderLineId: string }
+export interface KitchenTicketDoneDto { eventId: string }

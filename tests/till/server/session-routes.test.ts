@@ -58,7 +58,7 @@ describe('AC 1 · every API route but tiles and sign-in needs a bearer, resolved
     ['GET', '/api/view'], ['GET', '/api/order'], ['GET', '/api/receipts'], ['GET', `/api/receipts/${randomUUID()}`], ['GET', `/api/receipts/${randomUUID()}/lines`], ['GET', '/api/session'],
     ['POST', '/api/order/lines'], ['POST', `/api/order/lines/${lineId}/update`], ['POST', `/api/order/lines/${lineId}/remove`],
     ['POST', '/api/order/clear'], ['POST', '/api/order/finalise'], ['POST', '/api/order/next'],
-    ['GET', '/api/orders'], ['POST', '/api/orders/new'], ['POST', '/api/orders/park'], ['POST', `/api/orders/${randomUUID()}/resume`], ['POST', '/api/order/legs'], ['POST', '/api/session/sign-out'],
+    ['GET', '/api/orders'], ['POST', '/api/orders/new'], ['POST', '/api/orders/park'], ['POST', `/api/orders/${randomUUID()}/resume`], ['POST', '/api/order/legs'], ['GET', '/api/kitchen/tickets'], ['POST', '/api/kitchen/tickets/done'], ['POST', '/api/session/sign-out'],
     ['POST', '/api/corrections'],   // U-A4b (D-1128): bearer route like the rest
   ];
   it.each(protectedRoutes)('%s %s without a bearer is 401 NOT_SIGNED_IN and no service method runs', async (method, path) => {
@@ -363,13 +363,15 @@ describe('AC 9 · SA-5 (2), (3): the reply cache and the session routes', () => 
 describe('AC 10, 13 · the route table, and what GET /api/staff/tiles shows and to whom', () => {
   it('the route table is exactly the frozen list plus U-A4b’s one correction route (exact allow-list, D-1128), and names nothing else an employee, lock, PIN or correction could hide behind', () => {
     expect([...ROUTE_TABLE].sort()).toEqual([
-      'GET /', 'GET /api/drawer', 'GET /api/order', 'GET /api/orders',   // U-T9 (sorted position: '/api/order' < '/api/orders')
+      'GET /', 'GET /api/drawer', 'GET /api/kitchen/tickets',   // U-K3 (item 8, D-1462)
+      'GET /api/order', 'GET /api/orders',   // U-T9 (sorted position: '/api/order' < '/api/orders')
       'GET /api/receipts', 'GET /api/receipts/:transactionId', 'GET /api/receipts/:transactionId/lines', 'GET /api/reports/:eventId',
       'GET /api/reports/summary',   // U-D13 (7-A = A, D-1128)
       'GET /api/session', 'GET /api/staff/tiles', 'GET /api/view', 'GET /assets/*',
       'POST /api/corrections',   // U-A4b (D-1128, PLAN-U-A4B): the single allowed correction route (sorted position)
       'POST /api/drawer/close', 'POST /api/drawer/count', 'POST /api/drawer/open',   // U-D11 (7-A = A, D-1128)
       'POST /api/drawer/recover',   // U-D14 (YES, D-1128): manager-only recovery route (exempted below like U_A4B_ROUTE)
+      'POST /api/kitchen/tickets/done',   // U-K3 (item 8, D-1462): any signed-in operator, no money, no correction
       'POST /api/order/clear', 'POST /api/order/clear-with-approval', 'POST /api/order/finalise', 'POST /api/order/legs',   // U-T9 + U-T8c
       'POST /api/order/lines', 'POST /api/order/lines/:id/change-with-approval', 'POST /api/order/lines/:id/remove', 'POST /api/order/lines/:id/update',
       'POST /api/order/next',

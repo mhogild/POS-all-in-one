@@ -9565,3 +9565,11 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 - N-p8s4i done: CI-restore stays verified done 2026-12-20 (D-1436); this session's push runs both legs (PGlite + Postgres 17) in CI.
 - N-3d2ho done: acknowledged. I cancelled a superseded CI run rather than let it finish, and spent minutes on one unit only (U-K2).
 - N-pfm5i done: the Archify pages have been on main since 2026-12-20 (D-1433); no new OPEN-ASKS question arose this session.
+
+## D-1462 · Keeper dispatch 2026-12-22: item 8 U-K3, the kitchen screen's two bearer routes
+**Date:** 2026-12-22 · **Phase:** item 8 (kitchen cut-line) BUILD U-K3 · **Would once have been:** n/a (SPEC §5: bearer routes inside the existing 127.0.0.1 envelope; no correction, money or new secret)
+**Decided:** `GET /api/kitchen/tickets` and `POST /api/kitchen/tickets/done` as PLAN U-K3 freezes them, with these calls: (1) the shared serial runner is a dep of the kitchen service, so its check-then-append is one step by construction; (2) the wire carries `addedByName` instead of AC-K.1's `addedBy`, because no other till read lets an employee id out; (3) `addedAt` is read from the journal by the kitchen service and remembered per line, rather than added to `OpenLine`, which the checkout service also builds in memory; (4) an unknown order and another register's order give the same 404 bytes as the order routes.
+**Because:** (1) removes a rule that callers would have to remember; (2) follows `parkedByName` (U-T9); (3) keeps a display field out of the sale path; (4) is ROUTE-CONFIRMATIONS row 4.
+**Left for U-K4, not decided here:** (a) a paid order leaves the kitchen feed at once, which loses tickets where guests pay first; product-manager settles the visibility window in the SPEC. (b) the poll keeps the operator's session alive while the kitchen screen is open; security-architect says whether closing it needs a PIN. Both are in PLAN U-K3.
+**Reversal cost:** low (no schema, no event change). **Confidence:** high on the routes; (a) is a real product gap.
+

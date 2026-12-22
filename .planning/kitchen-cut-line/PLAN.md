@@ -90,6 +90,20 @@ register scoping, strict body, refusals, idempotent double-tap (server fingerpri
 runs on the shared serial runner; U-K2's check-then-append depends on it). U-K3 maps `NOT_SIGNED_IN` like the
 checkout routes do, wires `sessions` into the service, and passes the bearer's `OperatorContext` to `markDone`.
 
+**As built (D-1462):** (1) the shared runner is a dep of the service (`KitchenDeps.serial`, as the checkout and drawer
+services take it), so "one step at a time" holds inside the service and not only by how it is called. (2) The ticket on
+the wire has `addedByName` (the tile name), **not** `addedBy`: like `GET /api/orders`, no employee id leaves. (3) It also
+has `addedAt` (ISO, the journal's `occurred_at` of the line's `sale.line_added`). (4) The DTOs are in
+`apps/till/shared/api.ts` (`KitchenTicketDto`, `KitchenTicketsDto`, `KitchenTicketDoneRequestDto`,
+`KitchenTicketDoneDto`). (5) `UNKNOWN_ORDER` answers 404 `ORDER_NOT_ON_REGISTER`, the same bytes as the order routes.
+
+**Two things to settle before U-K4 is built** (found while building U-K3, D-1462): (a) a paid order leaves the feed at
+once, so where the guest pays at the counter before the item is made, the kitchen loses the ticket within seconds.
+AC-K.3/K.14 ask for exactly this, while SPEC §6.1 gives "criterion 5 needs the ticket" as the reason for a just-finalised
+window that no AC defines. product-manager decides. (b) Each poll refreshes the session on the server, so an open
+kitchen screen keeps the operator signed in for as long as it is open, and closing it gives a live till.
+security-architect says whether closing the overlay must ask for a PIN.
+
 ## U-K4 — the KDS overlay (till web)
 
 **Owns:** `apps/till/web/src/kitchen/Kitchen.tsx` (+ `copy` strings), `apps/till/web/src/ui/Till.tsx`

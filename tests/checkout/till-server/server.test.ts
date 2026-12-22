@@ -37,11 +37,12 @@ const PLAN_ROUTES = [
   'POST /api/drawer/open', 'POST /api/drawer/count', 'POST /api/drawer/close', 'POST /api/drawer/recover',
   'POST /api/reports/x', 'POST /api/reports/z', 'GET /api/drawer', 'GET /api/reports/:eventId',
   'GET /api/reports/summary',
+  'GET /api/kitchen/tickets', 'POST /api/kitchen/tickets/done',   // U-K3 (item 8, D-1462): the kitchen screen, not a post-sale route
   'POST /api/corrections',   // U-A4b (D-1128): the one reviewed correction route (PLAN-U-A4B)
 ];
 const POSTS = ['/api/order/lines', `/api/order/lines/${randomUUID()}/update`, `/api/order/lines/${randomUUID()}/remove`, `/api/order/lines/${randomUUID()}/change-with-approval`,
   '/api/order/clear', '/api/order/clear-with-approval', '/api/order/finalise', '/api/order/next', '/api/corrections',
-  '/api/orders/new', '/api/orders/park', `/api/orders/${randomUUID()}/resume`, '/api/order/legs', `/api/orders/${randomUUID()}/close-unpaid`];
+  '/api/kitchen/tickets/done', '/api/orders/new', '/api/orders/park', `/api/orders/${randomUUID()}/resume`, '/api/order/legs', `/api/orders/${randomUUID()}/close-unpaid`];
 
 function expectSecurityHeaders(r: Res): void {
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) expect(r.headers[name.toLowerCase()], name).toBe(value);

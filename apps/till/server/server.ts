@@ -7,7 +7,7 @@
  *   * `guard()` — IMPORTED from the catalogue admin, never copied (D-417) — runs first on every request:
  *     a loopback `Host` only, and a same-origin `Origin` on every write;
  *   * `SECURITY_HEADERS` (strict CSP, nosniff, same-origin referrer, no CORS ever) on every response;
- *   * the route table is the sale endpoints, the five open-order routes of U-T9 (6-A = A, D-1128), plus U-A7b's session routes plus, since U-A4b (D-1128), the ONE
+ *   * the route table is the sale endpoints, the kitchen screen's two routes (U-K3), the five open-order routes of U-T9 (6-A = A, D-1128), plus U-A7b's session routes plus, since U-A4b (D-1128), the ONE
  *     reviewed correction route `POST /api/corrections` — still no void, discount or other post-sale route
  *     (D-107 as narrowed by PLAN-U-A4B);
  *   * the data is `bootTill()`'s in-memory PGlite and its throwaway in-memory dev key (U-K5a, 1–9);
@@ -37,6 +37,7 @@ import type { Duplex } from 'node:stream';
 
 import { CorrectionRefusal } from '../../../src/checkout/correction';
 import { CheckoutError, type CheckoutErrorCode } from '../../../src/checkout/errors';
+import { KitchenError, type KitchenErrorCode } from '../../../src/kitchen';
 import { OperatorSessionError, PinInputError, StaffAuthError, type OperatorContext } from '../../../src/staff';
 import { guard } from '../../catalogue-admin/guard';
 import type { ApiErrorDto } from '../shared/api';
@@ -76,6 +77,9 @@ const DA: Readonly<Record<string, string>> = {
   RECEIPT_MISSING: 'Handlingen er gemt, men kvitteringen mangler. Kontakt ejeren.',
   TENANT_MISMATCH: 'Kassen er sat forkert op. Kontakt ejeren.',
   ORDER_NOT_ON_REGISTER: 'Ordren er ikke åben på denne kasse.',
+  // U-K3 (item 8) — PROPOSED Danish copy: the kitchen screen's refusals.
+  LINE_SETTLED: 'Varen er allerede betalt eller fjernet fra ordren.',
+  ALREADY_DONE: 'Varen er allerede markeret som færdig.',
 };
 
 /** HTTP status per CheckoutError code: a refusal of the request (400), a missing line (404), or the order's state (409). */
@@ -92,6 +96,13 @@ const CHECKOUT_STATUS: Readonly<Partial<Record<CheckoutErrorCode, number>>> = {
   ORDER_NOT_STUCK: 409,
   // U-T8a/U-T8b approval refusals (ApprovalRefusal extends CheckoutError): same statuses as the U-A4b correction route
   PIN_REJECTED: 401, NOT_A_MANAGER: 403, EMPLOYEE_LOCKED: 423, REGISTER_THROTTLED: 429,
+};
+/** U-K3: a kitchen refusal's status and wire code. An unknown order answers as it does on the order routes (ROUTE-CONFIRMATIONS row 4). */
+const KITCHEN_REPLY: Readonly<Record<KitchenErrorCode, readonly [status: number, code: string]>> = {
+  UNKNOWN_ORDER: [404, 'ORDER_NOT_ON_REGISTER'],
+  LINE_SETTLED: [409, 'LINE_SETTLED'],
+  ALREADY_DONE: [409, 'ALREADY_DONE'],
+  NOT_SIGNED_IN: [401, 'NOT_SIGNED_IN'],
 };
 /** The one CheckoutErrorCode spelt differently on the wire (SPEC item 6 §4.6; PLAN §4 U-T0). */
 const AUTHORITY_REQUIRED_WIRE = 'authority-required';
@@ -119,6 +130,7 @@ export function toErrorReply(error: unknown): Reply {
     const retry = error.status === 429 && typeof error.extra['retryAfterMs'] === 'number' ? { 'Retry-After': String(Math.ceil(error.extra['retryAfterMs'] / 1000)) } : undefined;
     return fail(error.status, error.code, retry, error.extra);
   }
+  if (error instanceof KitchenError) return fail(...KITCHEN_REPLY[error.code]);
   // A malformed PIN or id that got past the edge (it cannot; SA-2): the generic 400, never the value.
   if (error instanceof PinInputError || (error instanceof StaffAuthError && error.code === 'invalid-input')) return fail(400, 'BAD_REQUEST');
   // ROUTE-CONFIRMATIONS row 4: an order on another register and an id that never existed are the same bytes.
@@ -243,6 +255,7 @@ async function handle(till: TillInstance, site: StaticSite, cache: IdempotencyCa
       checkout: till.checkout, correction: till.correction, auth: till.auth, params: hit.params, body, query,
       // U-D11: the drawer/report services + the till's own register (D-699's shared runner is inside both services).
       dayEnd: { drawer: till.drawer, reports: till.reports, db: till.db, companyId: till.ctx.companyId, cashRegisterId: till.ctx.cashRegisterId },
+      kitchen: till.kitchen,
       // U-T14: the 86-item route's catalogue handle — the till's own db and company only.
       catalogue: { db: till.db, companyId: till.ctx.companyId },
     };
