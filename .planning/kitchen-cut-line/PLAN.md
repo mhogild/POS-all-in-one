@@ -72,7 +72,7 @@ pattern); done is a permanent per-line filter across finalisation; all four refu
 **Running contract:** `markDone` is check-then-append, not atomic by itself — the service must run on the
 register's shared serial runner. `tickets()` must be called after `ready()`.
 
-## U-K3 — the two bearer routes + DTOs (server)
+## U-K3 — the two bearer routes + DTOs (server) — **DONE 2026-12-22, on `main` @ d5a60fc (D-1462 build, D-1463 integrate; CI 51002900028 + 51013060743 both legs green)**
 
 **Owns:** `apps/till/server/routes/kitchen.ts`, `apps/till/server/shared/api.ts` (frozen
 `KitchenTicketsDto` / `KitchenTicketDoneDto`), `apps/till/server/routes.ts` (spread + header comment),

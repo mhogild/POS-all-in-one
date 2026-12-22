@@ -9578,3 +9578,12 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 - N-p8s4i done: CI-restore stays verified done 2026-12-20 (D-1436); this session's one CI run covers both legs (PGlite + Postgres 17).
 - N-3d2ho done: acknowledged. One branch CI run for two units, after the review and the local suites, instead of one per commit.
 - N-pfm5i done: the Archify pages have been on main since 2026-12-20 (D-1433); no new OPEN-ASKS question arose this session.
+
+## D-1463 · Keeper dispatch 2026-12-22 (driver): integrate U-K2+U-K3 to `main` through the merge gate on green CI, both legs
+**Date:** 2026-12-22 · **Phase:** item 8 (kitchen cut-line) INTEGRATE U-K2+U-K3 · **Would once have been:** S-4 (push/merge to main) — ordinary work in the owner's private repo per ESCALATION §2
+**Decided:** Merged `build/item8-uk3` (head `08a2b7e`) into `main` via `integrate/item8-uk3` (merge `d5a60fc`), fast-forwarded and pushed `main`. Gates: unit-head CI 51002900028 green on both legs (PGlite + Postgres 17); local typecheck + full vitest suite green on the same head (exit 0); union-merge check on DECISIONS.md clean (0 removed lines, D-1461/D-1462 each once, no duplicate headings); no renumbering needed (migration `0017` + contract 1.36.0 already on `main` from U-K1); integrate-head CI 51013060743 green on both legs before the fast-forward. Review had already returned CHANGES-REQUESTED on `3c48caa` and the fixes landed in `c09d378` (D-1462).
+**Because:** D-1462 planned exactly this — one branch carrying both units, one CI run; the merge gate's preconditions (review done, CI green on the exact head, clean union merge) all held, so integrating was mechanical, not a judgement call needing the human.
+**Alternative not taken:** Two separate merges (U-K2, then U-K3). More CI runs for zero signal — the U-K3 head contains U-K2, and D-1462 explicitly chose one run.
+**Reversal cost:** cheap (private repo, fast-forward recorded; revert commit if needed).
+**Confidence:** high.
+**Next (no human needed to start, but three named settle-points gate U-K4):** PLAN U-K3's (a) paid-order visibility window — product-manager; (b) PIN on closing the KDS screen — security-architect; (c) feed must not replay the open-orders read on the serial runner — tech-lead, measured. Owner notes N-pfm5i/N-p8s4i/N-3d2ho remain logged done (D-1433/D-1436/D-1437); nothing new this session.
