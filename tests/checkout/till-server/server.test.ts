@@ -283,7 +283,7 @@ describe('the API', () => {
     // the lines are the sale's own: their Σ is the sale's total
     const sum = dto.lines.reduce((a, l) => a + BigInt(l.lineAmntInMinor), 0n);
     expect(sum).toBe(BigInt(sale.totalIncl));
-    // scoping: unknown id 404; upper-case id resolves (ids are compared lower-case, review nit 3); a void/correction id 404s
+    // scoping: unknown id 404; upper-case id resolves (ids are compared lower-case, review nit 3)
     expect((await get(t.port, `/api/receipts/${randomUUID()}/lines`)).status).toBe(404);
     const upper = await get(t.port, `/api/receipts/${sale.transactionId.toUpperCase()}/lines`);
     expect(upper.status).toBe(200);
