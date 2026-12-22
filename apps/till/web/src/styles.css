@@ -115,6 +115,11 @@ button {
 .till {
   height: 100dvh;
   display: grid;
+  /* D-1471: without an explicit column, .till's implicit auto column sized to .till-main's
+     max-content (~1256 px in the locked state: 3 tile columns' max-content + --col 336 + --basket 312),
+     overflowing the 1024/1180 px viewports and pushing the basket + "Næste ordre" off the right edge
+     (U-T4c toBeInViewport ratio 0.27/0.82). minmax(0,1fr) keeps the frame at the viewport width. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--topbar) minmax(0, 1fr);
   overflow: hidden;
 }
@@ -126,6 +131,14 @@ button {
   gap: var(--gap);
   padding: 0 var(--gap) var(--gap);
   min-height: 0;
+}
+
+/* D-1471: grid items default to min-width:auto, so the product grid's and the tab strip's min-content
+   (~576 px) forced the 1fr column open and the whole .till-main ~1256 px wide — wider than the 1024/1180 px
+   e2e viewports, pushing the locked basket (and "Næste ordre") off the right edge (U-T4c toBeInViewport
+   ratio 0.27/0.82). Let them shrink; their children already clamp (tiles min-width:0, tabs overflow hidden). */
+.till-main > * {
+  min-width: 0;
 }
 
 /* ── top bar ────────────────────────────────────────────────────────────────────────────────── */
