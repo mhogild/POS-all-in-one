@@ -130,6 +130,15 @@ jobs:
       - name: Migrate and test on PGlite
         run: npm test
 
+      # The till web's own vitest suite (ROADMAP "Driver/CI" box; the PGlite memory half of that
+      # box was closed by D-1118). jsdom-based, never touches a database, so one run is enough —
+      # it is not a per-driver leg. D-1472.
+      - name: Till web vitest (apps/till/web)
+        if: ${{ !cancelled() && steps.append_only.outcome == 'success' }}
+        run: |
+          npm ci --prefix apps/till/web
+          npm test --prefix apps/till/web
+
       # Leg 2 — real Postgres 17 with O-4 unit 2's role split (PLAN-U2 §3-§5). Every password below is a
       # CI-ONLY THROWAWAY for this disposable service container, exactly like `pos:pos` (D-185). None of
       # them is, or may ever become, a real credential. The bootstrap superuser `pos` provisions only.

@@ -9672,3 +9672,16 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 - N-p8s4i done: stands (D-1436); this session changed no code, so CI-restore is unaffected — last green both-legs runs remain the U-K5 heads (51073800259/51088121029).
 - N-3d2ho done: action minutes spent on exactly one work unit this session — U-K6 AC-K.14 verify (D-1470); stopping after it per the keeper's one-item rule.
 - N-r2qaa/N-1gfmz done: still label-only, no rule text received (lines 9660-9661); nothing to act on.
+
+## D-1471 · Fix the pre-existing U-T4c e2e flake: the locked till overflowed the viewport width, pushing "Næste ordre" off-screen (driver-built CSS fix, integrated to main)
+**Date:** 2026-12-22 · **Phase:** build/integrate (till e2e hygiene, item 4/6 follow-up D-440 residual) · **Would once have been:** n/a (a CSS defect fix; no §1 trigger — no route, no auth, no data change)
+**Decided:** Root-caused the 2 pre-existing U-T4c failures (tender.spec.ts:235 `toBeInViewport({ratio:1})`, ratio 0.27 @1024×768 / 0.82 @1180×820, reproduced on clean main) to a real layout defect: `.till` had no explicit grid column, so its implicit auto column sized to `.till-main`'s max-content (~1256 px in the locked state: tile columns' max-content + `--col` 336 + `--basket` 312), overflowing the 1024/1180 px viewports and clipping the basket's right edge. Fix in `apps/till/web/src/styles.css`: `grid-template-columns: minmax(0,1fr)` on `.till` and `.till-main > * { min-width: 0 }`. Built on `build/till-ut4c-layout-fix` @ f383912. Gates: root + till-web typecheck green, lint:append-only green, till-web vitest 107/107, tender.spec 10/10, **full till Playwright suite 78/78 in headless Chromium (was 76/78)** — the 2 U-T4c flakes are gone; CI both legs on the unit head.
+**Because:** The flake was reproduced on clean `main` in D-1469/D-1470 and left visible deliberately; it is a genuine usability defect (the primary button of a sold order is partially unreachable at 1024×768), not just a strict assertion, so the fix belongs in the layout, not the test. Geometry verified in-browser before/after (button right edge 1237→1005 px @1024).
+**Alternative not taken:** relaxing the assertion to `ratio < 1` (would codify an off-screen primary button); shrinking `--col` in the locked state (breaks the 40-column receipt the widened column exists for, U-K4b).
+**Reversal cost:** cheap — two CSS rules; reverting restores the overflow.
+**Confidence:** high — 78/78 full suite green, both viewports, real browser.
+
+- N-3d2ho done: action minutes spent on exactly one work unit this session — the U-T4c layout fix (build → verify → integrate); stopping after it per the keeper's one-item rule.
+- N-p8s4i done: stands (D-1436); this unit's push runs both CI legs incl. the real Postgres 17 leg.
+- N-pfm5i done: stands (D-1433); no new OPEN-ASKS question arose — the fix is team-decidable, no owner decision needed; Archify pages unchanged.
+- N-r2qaa/N-1gfmz done: still label-only, no rule text received (logged at 70b17fe); nothing to act on.
