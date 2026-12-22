@@ -29,21 +29,23 @@ describe(`U-T1 · migration 0014 admits the six open-order types [${LEG}]`, () =
   });
   afterAll(closeAll);
 
-  it('the migration file exists by its suffix and 0014 is applied; schema_migrations has 16 rows (0015 is the D-1203 open-orders index, 0016 the variant SKU)', async () => {
+  it('the migration file exists by its suffix and 0014 is applied; schema_migrations has 17 rows (0015 is the D-1203 open-orders index, 0016 the variant SKU, 0017 item 8 U-K1)', async () => {
     const files = readdirSync(MIGRATIONS_DIR).filter((n) => n.endsWith('_open_order_event_types.sql'));
     expect(files).toEqual(['0014_open_order_event_types.sql']);
     const rows = await db.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations');
-    expect(rows[0]?.n).toBe(16n);
+    expect(rows[0]?.n).toBe(17n);
   });
 
-  it('EVENT_TYPES is 23, contains the six, and agrees with OPEN_ORDER_EVENT_TYPE; none is transaction-bearing', () => {
-    expect(EVENT_TYPES).toHaveLength(23);
+  it('EVENT_TYPES is 24, contains the six, and agrees with OPEN_ORDER_EVENT_TYPE; none is transaction-bearing', () => {
+    expect(EVENT_TYPES).toHaveLength(24);
     const six = Object.values(OPEN_ORDER_EVENT_TYPE);
     for (const t of six) {
       expect(EVENT_TYPES).toContain(t);
       expect(TRANSACTION_BEARING_EVENT_TYPES).not.toContain(t);
     }
-    expect([...EVENT_TYPES].slice(17).sort()).toEqual([...six].sort());
+    expect([...EVENT_TYPES].slice(17, 23).sort()).toEqual([...six].sort());
+    // U-K1 (item 8): the 24th is the kitchen done-ack — see kitchen-event-migration.test.ts for its full pin.
+    expect(EVENT_TYPES[23]).toBe('kitchen.ticket_done');
   });
 
   it('the CHECK admits each of the six through the real append path, and refuses an unknown name', async () => {

@@ -25,6 +25,8 @@ event-type CHECK to twenty-three (the six open-order types) and `0015` adds one 
 `journal_event`; no table or column added ·
 **re-checked against the variant SKU migration (market-critic P1 item 5)** (2026-12-19) — `0016` adds
 `catalogue_variant.sku` and its partial unique index, drawn in §7; contract unchanged ·
+**re-checked against v1.36.0 (item 8, U-K1)** (2026-12-22) — migration `0017` widens `journal_event`'s
+event-type CHECK to twenty-four (the kitchen done-ack); no table or column added ·
 **checked against:** the schema `db/migrations/0001_event_core.sql`,
 `db/migrations/0002_saft_and_replay_corrections.sql`, `db/migrations/0003_journal_immutability.sql`,
 `db/migrations/0004_role_grants.sql` (neither adds a table or column),
@@ -46,8 +48,9 @@ as they actually stand.
 sixteen types; no table or column) and
 `db/migrations/0014_open_order_event_types.sql` (item 6, build unit U-T1, 1.35.0 at merge; CHECK-only, twenty-three types) ·
 `db/migrations/0015_open_orders_index.sql` (item 6, the U-T7 index unit, D-1203; index-only) and
-`db/migrations/0016_variant_sku.sql` (market-critic P1 item 5; one `catalogue_variant` column) build together, as they
-actually stand.
+`db/migrations/0016_variant_sku.sql` (market-critic P1 item 5; one `catalogue_variant` column) and
+`db/migrations/0017_kitchen_ticket_done.sql` (item 8, build unit U-K1, 1.36.0; CHECK-only, twenty-fourth type) build
+together, as they actually stand.
 
 > **This file is machine-checked.** `tests/compliance/field-contract.test.ts` parses **every**
 > migration, applies each later `ALTER TABLE` to the tables `0001` creates, and asserts:

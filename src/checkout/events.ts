@@ -367,6 +367,31 @@ export function assertSalePartDeclaredV1(value: unknown, field = 'sale.part_decl
   };
 }
 
+// ── item 8 U-K1: the kitchen done-ack payload (schema v1) ─────────────────────────────────────────
+// PLAN `.planning/kitchen-cut-line/PLAN.md` U-K1, SPEC AC-K.5; EVENT_TYPES' 24th entry (migration 0017,
+// contract 1.36.0) must agree — tests/checkout/kitchen-event-migration.test.ts pins it. Not
+// transaction-bearing, no `transId`, no amount: the done tap moves no money.
+
+export const KITCHEN_EVENT_TYPE = {
+  ticketDone: 'kitchen.ticket_done',
+} as const;
+
+/** AC-K.5: exactly these three keys plus `schemaVersion` (journal-layer) — no field can hold tender data. */
+export interface KitchenTicketDoneV1 {
+  readonly orderId: string; readonly orderLineId: string; readonly orderSeq: number;
+}
+
+const KITCHEN_TICKET_DONE_KEYS = ['orderId', 'orderLineId', 'orderSeq'] as const;
+
+export function assertKitchenTicketDoneV1(value: unknown, field = 'kitchen.ticket_done'): KitchenTicketDoneV1 {
+  const r = record(value, field, KITCHEN_TICKET_DONE_KEYS);
+  return {
+    orderId: str(r, 'orderId', field, UUID_TEXT),
+    orderLineId: str(r, 'orderLineId', field, UUID_TEXT),
+    orderSeq: ORDER_SEQ(r, 'orderSeq', field),
+  };
+}
+
 export function assertSaleTenderTakenV1(value: unknown, field = 'sale.tender_taken'): SaleTenderTakenV1 {
   const r = record(value, field, TENDER_TAKEN_KEYS);
   const paymentType = r['paymentType'];
