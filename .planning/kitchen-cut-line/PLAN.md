@@ -30,8 +30,9 @@ pendingAdvisor row — **same commit**, `tests/export/contract.test.ts:107` hard
 (count), `tests/checkout/open-order-events-migration.test.ts` (extended pin), new
 `tests/checkout/kitchen-event-migration.test.ts` pinning EVENT_TYPES ↔ CHECK ↔ migration agreement.
 
-**Frozen contract:** `kitchen.ticket_done` v1 payload = `{ schemaVersion: 1, orderId: uuid, orderLineId:
-uuid, orderSeq: int ≥ 1 }`. Not transaction-bearing (no `transId`; `TRANSACTION_BEARING_EVENT_TYPES`
+**Frozen contract:** `kitchen.ticket_done` v1 payload = `{ orderId: uuid, orderLineId: uuid, orderSeq: int ≥ 1 }`
+(the schema version lives on the journal row, `schema_version` 1, not in the payload — as shipped by
+`assertKitchenTicketDoneV1`). Not transaction-bearing (no `transId`; `TRANSACTION_BEARING_EVENT_TYPES`
 unchanged). Migration is CHECK-only, 0014's exact idiom: `DROP CONSTRAINT IF EXISTS` (generated + explicit
 name) then wider `ADD CONSTRAINT` with all 24 names; no row writes, `0003`'s triggers untouched, same file
 on PGlite and Postgres 17.
@@ -48,15 +49,18 @@ by the assert before append.
 ```ts
 interface KitchenTicket { orderId, orderLineId, label: string | null, artId, description,
   quantity: number, options: readonly string[] /* descriptions */, addedBy, addedSeq, registerId }
-class KitchenError extends Error { code: 'UNKNOWN_ORDER' | 'LINE_SETTLED' | 'ALREADY_DONE' }
-createKitchenService(deps: { db, clock, ctx: TillContext }): {
+class KitchenError extends Error { code: 'UNKNOWN_ORDER' | 'LINE_SETTLED' | 'ALREADY_DONE' | 'NOT_SIGNED_IN' }
+createKitchenService(deps: { db, clock, ctx: TillContext, sessions: OperatorSessionRegistry }): {
   ready(): Promise<void>;                     // boot-loads the done set from journal_event
   tickets(): Promise<readonly KitchenTicket[]>; // rebuildOpenOrders(ctx) minus done, per RESEARCH §1
   markDone(orderId, orderLineId, operator: OperatorContext): Promise<{ eventId }>;
 }
 ```
-`markDone` validates against the current open set (unknown order → `UNKNOWN_ORDER` 404; line settled or
-absent → `LINE_SETTLED` 409; already done → `ALREADY_DONE` 409), then appends in its own transaction
+`markDone` first derives attribution from `attributionFrom(sessions, operator, {companyId, cashRegisterId})`
+ONLY (an ended, idle, foreign or look-alike context → `NOT_SIGNED_IN`, before any read or append; the S-1
+pattern of `src/checkout/service.ts` `operatorOf`). It then validates against the current open set (unknown
+order → `UNKNOWN_ORDER` 404; an order that has since been **finalised** → `LINE_SETTLED` 409, AC-K.3; line
+settled, paid by a part, or absent → `LINE_SETTLED` 409; already done → `ALREADY_DONE` 409), then appends in its own transaction
 (`journal()` pattern, `src/checkout/service.ts:398`) and updates the in-memory done set **after commit**.
 Refusals throw before any append — zero journal rows (AC-K.8).
 
@@ -64,6 +68,9 @@ Refusals throw before any append — zero journal rows (AC-K.8).
 — feed reflects line_added/changed/removed on next read; rebuild-identical after re-`ready()` (S-K1
 pattern); done is a permanent per-line filter across finalisation; all four refusals write nothing
 (snapshot witness); second done is ALREADY_DONE, no second event; idempotent replay.
+
+**Running contract:** `markDone` is check-then-append, not atomic by itself — the service must run on the
+register's shared serial runner. `tickets()` must be called after `ready()`.
 
 ## U-K3 — the two bearer routes + DTOs (server)
 
@@ -78,7 +85,10 @@ pin tests (`tests/checkout/till-server/` pattern). Depends on U-K2.
 support strings. **ACs:** AC-K.1, AC-K.3 (409 on settled), AC-K.4 (route half), AC-K.7 (route-table pins:
 both routes present bearer; a test pins the exact 24-entry `EVENT_TYPES` set and refuses an
 `auth: 'none'` kitchen route), AC-K.8. **Tests:** route tests over real HTTP (8/8 pattern of U-T8c):
-register scoping, strict body, refusals, idempotent double-tap (server fingerprint + service 409).
+register scoping, strict body, refusals, idempotent double-tap (server fingerprint + service 409); **must add a test that two CONCURRENT done calls
+(`Promise.all`) give exactly one `kitchen.ticket_done` event and one 409 `ALREADY_DONE`** (proves the service
+runs on the shared serial runner; U-K2's check-then-append depends on it). U-K3 maps `NOT_SIGNED_IN` like the
+checkout routes do, wires `sessions` into the service, and passes the bearer's `OperatorContext` to `markDone`.
 
 ## U-K4 — the KDS overlay (till web)
 
