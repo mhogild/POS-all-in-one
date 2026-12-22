@@ -73,6 +73,6 @@ describe(`U-T1 · the six open-order types replay byte-identically and materiali
     // F15: none of the six is transaction-bearing — replay materialises NO transaction
     const txs = await db.query<{ c: string }>('SELECT count(*)::text AS c FROM journal_transaction');
     expect(txs[0]?.c).toBe('0');
-    expect(EVENT_TYPES).toHaveLength(23);
+    expect(EVENT_TYPES).toHaveLength(24);   // + item 8 U-K1's kitchen.ticket_done (migration 0017)
   });
 });
