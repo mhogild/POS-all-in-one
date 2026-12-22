@@ -122,6 +122,33 @@ describe(`U-K2 · kitchen service core [${LEG}]`, () => {
     expect(await count(h.db, `journal_event WHERE event_type = '${KITCHEN_EVENT_TYPE.ticketDone}'`)).toBe(1);
   });
 
+  it('AC-K.4: two markDone calls started together give one event and one ALREADY_DONE (each call is one serial step)', async () => {
+    const s = h.service();
+    const a = await s.addLine(h.line('Te'));
+    const k = kitchen();
+    await k.ready();
+    const line = a.lines[0]!.orderLineId;
+    const both = await Promise.allSettled([k.markDone(a.orderId, line, h.op), k.markDone(a.orderId, line, h.op)]);
+    expect(both.map((r) => r.status)).toEqual(['fulfilled', 'rejected']);
+    expect((both[1] as PromiseRejectedResult).reason).toMatchObject({ code: 'ALREADY_DONE' });
+    expect(await kitchenEvents(line)).toHaveLength(1);
+  });
+
+  it('addedAt is the journal time of the line, also for a line added to an order the feed has already shown', async () => {
+    const s = h.service();
+    const k = kitchen();
+    await k.ready();
+    const journalled = async (): Promise<Map<string, Date>> => new Map((await h.db.query<{ id: string; at: Date }>(
+      "SELECT payload->>'orderLineId' AS id, occurred_at AS at FROM journal_event WHERE event_type = 'sale.line_added'")).map((r) => [r.id, r.at]));
+    for (const [name, lines] of [['Te', 1], ['Croissant', 2]] as const) {
+      await s.addLine(h.line(name));
+      const tickets = await k.tickets();
+      expect(tickets).toHaveLength(lines);
+      const at = await journalled();
+      for (const t of tickets) expect(t.addedAt, t.description).toEqual(at.get(t.orderLineId));
+    }
+  });
+
   it('AC-K.3: done-ness is permanent across finalisation; a done tap on the settled order is refused', async () => {
     const s = h.service();
     const a = await s.addLine(h.line('Cappuccino', ['Havre'], 2));

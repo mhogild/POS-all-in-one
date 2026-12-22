@@ -97,12 +97,16 @@ has `addedAt` (ISO, the journal's `occurred_at` of the line's `sale.line_added`)
 `apps/till/shared/api.ts` (`KitchenTicketDto`, `KitchenTicketsDto`, `KitchenTicketDoneRequestDto`,
 `KitchenTicketDoneDto`). (5) `UNKNOWN_ORDER` answers 404 `ORDER_NOT_ON_REGISTER`, the same bytes as the order routes.
 
-**Two things to settle before U-K4 is built** (found while building U-K3, D-1462): (a) a paid order leaves the feed at
+**Three things to settle before U-K4 is built** (found while building U-K3, D-1462): (a) a paid order leaves the feed at
 once, so where the guest pays at the counter before the item is made, the kitchen loses the ticket within seconds.
 AC-K.3/K.14 ask for exactly this, while SPEC §6.1 gives "criterion 5 needs the ticket" as the reason for a just-finalised
 window that no AC defines. product-manager decides. (b) Each poll refreshes the session on the server, so an open
 kitchen screen keeps the operator signed in for as long as it is open, and closing it gives a live till.
-security-architect says whether closing the overlay must ask for a PIN.
+security-architect says whether closing the overlay must ask for a PIN. (c) `tickets()` and `markDone` replay the open-orders read on the runner
+that sales wait for. D-1427 measured that read at 1.50 s with 109,500 orders and accepted it because it runs at till
+start, drawer and X/Z, not per sale; a 5 s poll breaks that premise and would stall sales on a year-old journal. No cost
+on today's in-memory till. tech-lead picks the fix (the checkout service's in-memory orders, or a rebuild cached until
+the journal grows) and measures it with `tests/checkout/perf-open-orders.test.ts`'s data.
 
 ## U-K4 — the KDS overlay (till web)
 

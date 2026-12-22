@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { KitchenTicketDto, KitchenTicketsDto, OrderDto, StaffTilesDto } from '../../../apps/till/shared/api';
+import type { KitchenTicketDto, KitchenTicketsDto, OrderDto, StaffTilesDto, TillViewDto } from '../../../apps/till/shared/api';
 import { ROUTES } from '../../../apps/till/server/routes';
 import { uuidv7 } from '../../../src/checkout/ids';
 import { events, finalise, get, journalRows, post, signInAs, simpleLine, staffId, startTestTill, useToken, type Res, type TestTill } from './helpers';
@@ -79,6 +79,21 @@ describe('U-K3 · the kitchen routes', () => {
     expect(JSON.stringify(tickets)).not.toContain(staff1);
   });
 
+  it('AC-K.1: the card carries the order’s label and the names of the chosen options, on a parked order too', async () => {
+    const view = (await get(t.port, '/api/view')).json as TillViewDto;
+    const product = view.categories.flatMap((c) => c.products).find((p) => p.available && p.modifierGroups.some((g) => g.options.length > 0))!;
+    // one option from every required group, plus the first of the first group
+    const chosen = [...new Set([product.modifierGroups.find((g) => g.options.length > 0)!, ...product.modifierGroups.filter((g) => g.required)])].map((g) => g.options[0]!);
+    const r = await post(t.port, '/api/order/lines', {
+      productId: product.productId, variantId: product.defaultVariantId, optionIds: chosen.map((o) => o.optionId), quantity: 1,
+    });
+    expect(r.status).toBe(200);
+    expect((await post(t.port, '/api/orders/park', { label: '7' })).status).toBe(200);
+    const [k] = await feed();
+    expect(k).toMatchObject({ label: '7', quantity: 1 });
+    expect([...k!.options].sort()).toEqual(chosen.map((o) => o.name).sort());
+  });
+
   it('AC-K.1: a line on another register is not on this feed, and a done tap on it is the bytes of an unknown order', async () => {
     await add();
     const [mine] = await feed();
@@ -122,6 +137,7 @@ describe('U-K3 · the kitchen routes', () => {
     expect(await events(t.till, 'kitchen.ticket_done')).toBe(1);
   });
 
+  // That each call is one serial step is proven in tests/kitchen/service.test.ts; over HTTP the taps rarely overlap.
   it('AC-K.4: two done taps at the same moment give one event and one 409', async () => {
     await add();
     const [k] = await feed();

@@ -50,6 +50,7 @@ CI legs not run for these rows (credential + billing, D-956/D-224) → **PG17-un
 
 | ID | What we decided | Alternative not taken (full reasoning in DECISIONS.md) |
 |---|---|---|
+| D-1462 | Two new addresses on the till's local server for the kitchen screen: read the tickets, mark one as done. Any signed-in employee may use them, no manager PIN | manager PIN on "færdig"; no kitchen screen in the first release |
 | D-1193 | Silent Telegram polls never pause the run; driver integrates autonomously under D-1128/D-1129 | halting all work until a human replies |
 | D-1194 | Adopted your 4-point direction today (Hermes trial, clipboard bridge, this overview, 24/7) | — (your request) |
 | D-1195 | Hermes v0.19.0 trial on your Mistral subscription (`custom:mistral`, key from env, never stored); model `mistral-medium-latest` because `mistral-large-latest` is rejected by Mistral's API for hermes's request shape (HTTP 400); runs in w8 `hermes` pane; **Vibe stays the driver** until you say switch | staying on Vibe only |

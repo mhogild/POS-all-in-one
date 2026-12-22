@@ -48,7 +48,7 @@ Re-read against the code and the grants at every checkpoint; a drifted or missin
 
 | Surface | Bind | Auth | Approved by | Widening is |
 |---|---|---|---|---|
-| Till server (`apps/till/server/server.ts`) | `127.0.0.1` literal; port via `TILL_PORT` (default 4318) | Host/Origin guard; since U-A7b every `/api/*` route but tiles and sign-in needs `Authorization: Bearer` (PIN sign-in, `Retry-After` throttle). Since U-T9 this includes the five open-order routes: `GET /api/orders`, `POST /api/orders/new`, `POST /api/orders/park`, `POST /api/orders/:orderId/resume`, `POST /api/order/legs` (ROUTE-CONFIRMATIONS §6) | D-421, D-229 (human); open-order routes: 6-A = A (D-1128) | new S-1 |
+| Till server (`apps/till/server/server.ts`) | `127.0.0.1` literal; port via `TILL_PORT` (default 4318) | Host/Origin guard; since U-A7b every `/api/*` route but tiles and sign-in needs `Authorization: Bearer` (PIN sign-in, `Retry-After` throttle). Since U-T9 this includes the five open-order routes: `GET /api/orders`, `POST /api/orders/new`, `POST /api/orders/park`, `POST /api/orders/:orderId/resume`, `POST /api/order/legs` (ROUTE-CONFIRMATIONS §6). Since U-K3 also the kitchen screen's `GET /api/kitchen/tickets` and `POST /api/kitchen/tickets/done` (§7.2) | D-421, D-229 (human); open-order routes: 6-A = A (D-1128); kitchen routes: PROJECT.md § Pre-authorised (1), D-1462 | new S-1 |
 | Catalogue admin (`apps/catalogue-admin/server.ts`) | `127.0.0.1` literal; `ADMIN_PORT` | manager PIN sign-in, cookie session (since U-A6, D-685…D-689; was "none"); Host/Origin guard | D-168 (human) | new S-1 |
 | Sync endpoint | does not exist | — | — | S-1 (transport) + B-saft-5 (trust) |
 | Export to authority | does not exist | — | — | S-4 |
