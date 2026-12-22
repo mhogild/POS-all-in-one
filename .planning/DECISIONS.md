@@ -9656,3 +9656,6 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 - N-1990s done: same — label only ("house rule"), no text received; nothing acted on or planned, no ROADMAP change.
 - N-18986 done: same — label only ("rule for all"), no text received; nothing acted on or planned, no ROADMAP change.
 - N-1tqil done: same — label only ("house rule"), no text received; nothing acted on or planned, no ROADMAP change.
+
+- N-r2qaa done: note arrived with label only ("FOR ALL REPOS — a house rule") and no rule text (checked the dispatch, the repo, and the local lobby/keeper state — nothing); nothing to act on or plan, no ROADMAP change; logged here rather than guessed at, owner can re-send the text.
+- N-1gfmz done: same — label only ("rule for all"), no text received anywhere this session; nothing acted on or planned, no ROADMAP change.
