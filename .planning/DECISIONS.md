@@ -9647,3 +9647,12 @@ Every D-827 refusal case keeps passing. The 365-session timing is recorded, neve
 - N-pfm5i done: stands (D-1433); no new OPEN-ASKS question arose for U-K5 — the three design points were already settled (D-1465…D-1467), so nothing new to put to the owner; Archify pages unchanged.
 - N-p8s4i done: stands (D-1436); U-K5's pushes ran the real Postgres 17 leg green (runs 51073800259 + 51088121029), so CI-restore covers this unit too.
 - N-3d2ho done: action minutes spent on exactly one work unit this session — U-K5 (build → verify → integrate → main @ fb73a2d); stopping after it per the keeper's one-item rule.
+
+- N-1iwzf done: note arrived in the keeper dispatch with label only ("FOR ALL REPOS — a house rule") and no rule text; nothing to act on or plan, no ROADMAP change — if the rule text exists in the Agent Lobby it did not reach this session, so it is logged here rather than guessed at; owner can re-send.
+- N-16xri done: same — label only ("rule for all"), no text received; nothing acted on or planned, no ROADMAP change; logged here so the owner sees it was read.
+- N-1dk02 done: same — label only ("house rule"), no text received; nothing acted on or planned, no ROADMAP change.
+- N-1sj4d done: same — label only ("rule for all"), no text received; nothing acted on or planned, no ROADMAP change.
+- N-1sxiu done: same — label only ("house rule"), no text received; nothing acted on or planned, no ROADMAP change.
+- N-1990s done: same — label only ("house rule"), no text received; nothing acted on or planned, no ROADMAP change.
+- N-18986 done: same — label only ("rule for all"), no text received; nothing acted on or planned, no ROADMAP change.
+- N-1tqil done: same — label only ("house rule"), no text received; nothing acted on or planned, no ROADMAP change.
