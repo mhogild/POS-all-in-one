@@ -84,6 +84,10 @@ export const PENDING_ADVISOR_MAPPING: SaftCodeMapping = Object.freeze({
     'sale.resumed': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Order resumed' }),
     'sale.part_declared': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Split part declared' }),
     'sale.tender_taken': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Payment leg taken' }),
+    // Item 8, U-K1 (D-1333, migration 0017): the kitchen done-ack. Own `basics` row, 13999 pending the
+    // advisor (S5-34) like the other system-action events, no transID, no eventReport. Same commit as the
+    // EVENT_TYPES change — tests/export/contract.test.ts hard-requires the row.
+    'kitchen.ticket_done': Object.freeze({ predefinedBasicID: '13999', basicDesc: 'Kitchen ticket marked done' }),
   }),
   // D-413: the payment pointers the till writes (src/checkout/payment.ts `PAYMENT_TYPE`). Keys are
   // the pointer values = the `basicID`s of the basicType 12 rows. `basicDesc` describes OUR pointer

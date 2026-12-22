@@ -264,6 +264,7 @@ describe('0001_event_core', () => {
       { version: '0014_open_order_event_types', skipped: false }, // item 6 U-T1
       { version: '0015_open_orders_index', skipped: false }, // item 6 U-T7 index
       { version: '0016_variant_sku', skipped: false }, // P1 item 5, D-1410
+      { version: '0017_kitchen_ticket_done', skipped: false }, // item 8 U-K1
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
   });
@@ -289,10 +290,11 @@ describe('0001_event_core', () => {
       { version: '0014_open_order_event_types', skipped: true }, // item 6 U-T1
       { version: '0015_open_orders_index', skipped: true }, // item 6 U-T7 index
       { version: '0016_variant_sku', skipped: true }, // P1 item 5, D-1410
+      { version: '0017_kitchen_ticket_done', skipped: true }, // item 8 U-K1
     ]);
     expect(await tableNames(db)).toEqual(EXPECTED_TABLES);
     const recorded = await db.query<{ n: bigint }>('SELECT count(*) AS n FROM schema_migrations');
-    expect(recorded[0]?.n).toBe(16n);
+    expect(recorded[0]?.n).toBe(17n);
   });
 
   it('is idempotent as raw SQL too — applying the file twice by hand is safe', async () => {

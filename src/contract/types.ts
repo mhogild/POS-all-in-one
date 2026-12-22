@@ -128,11 +128,11 @@ export interface EventTime {
 }
 
 // ---------------------------------------------------------------------------
-// §4.3 — the event types (twenty-three since item 6 U-T1 / migration 0014), and the two SAF-T fields PLAN.md §4.3 conflated.
+// §4.3 — the event types (twenty-four since 1.36.0, item 8 U-K1 / migration 0017), and the two SAF-T fields PLAN.md §4.3 conflated.
 // ---------------------------------------------------------------------------
 
 /**
- * The event types (twenty-three since 1.35.0, item 6 U-T1 / migration `0014`). `sale.discontinued` is the one RESEARCH §6 names as most likely to be
+ * The event types (twenty-four since 1.36.0, item 8 U-K1 / migration `0017`). `sale.discontinued` is the one RESEARCH §6 names as most likely to be
  * missed (J-01 + J-05) — it is here because an abandoned sale is itself a recordable event.
  *
  * `report.z_generated` is logged BEFORE the counter reset (J-19), not after.
@@ -148,6 +148,10 @@ export interface EventTime {
  *
  * The last six are item 6's open-order events (U-T1, migration `0014`): seventeen to twenty-three.
  * Not transaction-bearing, no `transId`. Payloads: `src/checkout/events.ts` (U-T0's shapes, U-T3a's writers).
+ *
+ * The twenty-fourth is item 8's kitchen done-ack (U-K1, migration `0017`, contract 1.36.0): twenty-fourth,
+ * not transaction-bearing, no `transId`. Payload: `src/checkout/events.ts` (`KITCHEN_EVENT_TYPE`,
+ * `assertKitchenTicketDoneV1`).
  */
 export const EVENT_TYPES = [
   'sale.started',
@@ -176,6 +180,10 @@ export const EVENT_TYPES = [
   'sale.resumed',
   'sale.part_declared',
   'sale.tender_taken',
+  // Item 8 U-K1 (migration 0017, 1.36.0): the kitchen done-ack. KITCHEN_EVENT_TYPE in
+  // src/checkout/events.ts must agree — tests/checkout/kitchen-event-migration.test.ts pins it.
+  // Not transaction-bearing; `sale.line_added` stays the transaction-bearing line event.
+  'kitchen.ticket_done',
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];
@@ -343,4 +351,4 @@ export const AUTHORITY_PINS = {
  * The version of `docs/CONTRACT.md` this file corresponds to. Both move together or neither does,
  * and `tests/db/migrate.test.ts` asserts that mechanically rather than trusting the sentence.
  */
-export const CONTRACT_VERSION = '1.35.0';
+export const CONTRACT_VERSION = '1.36.0';

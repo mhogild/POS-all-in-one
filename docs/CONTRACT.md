@@ -1,6 +1,9 @@
 # CONTRACT — the event core & sale contract
 
-**Version 1.35.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Version 1.36.0** · frozen 2026-09-02 by build unit **U-0** of roadmap item **2b**.
+**Changed in 1.36.0** (item 8, build unit U-K1; migration **`0017`** admits a twenty-fourth event type
+**`kitchen.ticket_done`** (§7.19) — CHECK-only, not transaction-bearing; the export mapping gains the 13999
+pendingAdvisor row (S5-34 interim default, D-1333)):
 **Changed in 1.35.0** (item 6, build unit U-T1, lane item6; numbered 1.35.0 at integration because row 78 took 1.34.0, R-2):
 migration **`0014`** admits six open-order event types — `sale.line_changed` · `sale.line_removed` · `sale.parked` ·
 `sale.resumed` · `sale.part_declared` · `sale.tender_taken` (§7.18) — CHECK-only, none transaction-bearing.
@@ -761,6 +764,7 @@ on `main`).
 `db/migrations/0011_transaction_line_art_group_ppu.sql` (`art_group_id`, `ppu` on the line, 1.19.0) ·
 `db/migrations/0012_drawer_event_types.sql` (event-type CHECK widened to sixteen, drawer types; 1.27.0) ·
 `db/migrations/0013_drawer_state_corrected_event_type.sql` (event-type CHECK widened to seventeen, the corrective drawer event; 1.34.0) ·
+`db/migrations/0017_kitchen_ticket_done.sql` (event-type CHECK widened to twenty-four, the kitchen done-ack; 1.36.0) ·
 `db/provision.ts` · `src/db/port.ts` · `src/db/role-check.ts`.
 
 > **What this document is.** The frozen agreement that units U-1 through U-6 build against, in
@@ -1023,7 +1027,7 @@ got its answer.
 
 ---
 
-## 4. The event types (seventeen through 1.34.0; twenty-three once item 6's `0014` merges)
+## 4. The event types (twenty-four since 1.36.0, item 8's `0017`)
 
 `sale.started` · `sale.line_added` · **`sale.discontinued`** · `sale.finalised` ·
 `correction.recorded` · `void.recorded` · `report.x_generated` (J-20) · `report.z_generated`
@@ -1032,11 +1036,12 @@ got its answer.
 `staff.signed_out` · `authority.approved` · `staff.account_changed` · since 1.27.0 (`0012`, item 7 U-D1): `drawer.opened` ·
 `drawer.closed` · since 1.34.0 (`0013`, item 7 U-D14): **`drawer.state_corrected`** (manager-attributed recovery, D-1128/D-1132) ·
 since 1.35.0 (`0014`, item 6 U-T1): `sale.line_changed` · `sale.line_removed` · `sale.parked` ·
-`sale.resumed` · `sale.part_declared` · `sale.tender_taken` (payloads: §7.18).
+`sale.resumed` · `sale.part_declared` · `sale.tender_taken` (payloads: §7.18) ·
+since 1.36.0 (`0017`, item 8 U-K1): **`kitchen.ticket_done`** (payload: §7.19).
 
 `sale.discontinued` is the row `RESEARCH.md` §6 names as most likely to be missed (J-01 + J-05): an
 abandoned sale is itself a recordable event. The list is a `CHECK` constraint on `journal_event` and
-a `const` in `src/contract/types.ts`; adding a type is a migration, on purpose (ten until 1.17.0, fourteen until 1.27.0, sixteen until 1.34.0, twenty-three since 1.35.0 (`0014`)).
+a `const` in `src/contract/types.ts`; adding a type is a migration, on purpose (ten until 1.17.0, fourteen until 1.27.0, sixteen until 1.34.0, twenty-three since 1.35.0 (`0014`), twenty-four since 1.36.0 (`0017`)).
 
 ### 4.1 `predefinedBasicID` and `eventType` are two different SAF-T fields
 
@@ -2257,6 +2262,18 @@ event's `employee_id`. `legPaymentLinks` derives from that rule: the `(transacti
 ordered by the `sale.started` event id (UUID v7), newest first — item 7 consumes it (D-649, D-652). The D-653 limits above
 apply to carried legs exactly as to Z figures. The §7.15 "NULL until lane staff lands" erratum was applied 2026-10-31
 (D-662) — nothing here revives it.
+
+### 7.19 Kitchen done-ack — payload v1 (item 8, U-K1; migration `0017`, contract 1.36.0)
+
+One shape, schema v1, written by the item-8 kitchen service's `markDone` (U-K2/U-K3). Not transaction-bearing:
+no `transId`, replay materialises nothing from it, and no field can hold tender data.
+
+| Type | Payload |
+|---|---|
+| `kitchen.ticket_done` | `{ orderId: UUID, orderLineId: UUID, orderSeq: int ≥ 1 }` — the ack of one unsettled open-order line. Strict check: `assertKitchenTicketDoneV1` (`src/checkout/events.ts`, `KITCHEN_EVENT_TYPE`), refusing malformed payloads before append. |
+
+The export mapping carries the type at interim default `predefinedBasicID` **13999** `pendingAdvisor` (S5-34, D-1333) —
+its own `basics` row, no transID, no eventReport; no other `1xxxx` value is chosen until the advisor answers.
 
 
 ---
