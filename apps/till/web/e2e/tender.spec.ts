@@ -249,3 +249,87 @@ for (const vp of VIEWPORTS) {
     expect(await apiGet<{ status: string; lines: unknown[] }>(page, '/api/order')).toMatchObject({ status: 'open', lines: [] });
   });
 }
+
+// U-H5 (item 12, AC-D.9): on a finalised CASH sale the device port fires exactly one drawer kick
+// (ESC p 0 25 250 = 1B 70 00 19 FA) on the mock transport — one per sale, never on card/manual.
+// The kick happens after the sale is journalled and never fails it (journal-first rule).
+const KICK = [0x1b, 0x70, 0x00, 0x19, 0xfa];
+
+async function kickCount(page: Page): Promise<number> {
+  return page.evaluate((kick) => {
+    const t = (window as unknown as Record<string, unknown>).__posDeviceMockTransport as
+      | { getAllBytes(): Uint8Array } | undefined;
+    if (!t) return 0;
+    const b = Array.from(t.getAllBytes());
+    let n = 0;
+    for (let i = 0; i + kick.length <= b.length; i++) {
+      if (kick.every((v, j) => b[i + j] === v)) n++;
+    }
+    return n;
+  }, KICK);
+}
+
+async function cashSale(page: Page, product: string): Promise<void> {
+  await page.locator('.tab', { hasText: 'Kage' }).click();
+  await tile(page, product).click();
+  await page.getByTestId('tender-cash').click();
+  await page.getByTestId('cash-exact').click();
+  await page.getByTestId('commit').click();
+  await expect(page.getByTestId('final-head')).toBeVisible();
+  await page.getByTestId('next').click();
+  await expect(page.getByTestId('basket-line')).toHaveCount(0);
+}
+
+for (const vp of VIEWPORTS) {
+  test(`U-H5 (AC-D.9): one drawer kick per finalised cash sale, none on card @ ${vp.width}x${vp.height}`, async ({ page }) => {
+    const problems = watch(page);
+    await page.setViewportSize(vp);
+    await page.addInitScript(() => {
+      (window as unknown as Record<string, unknown>).__posDeviceMock = true;
+    });
+    await page.goto('/');
+    await resetRegister(page, 'manager');
+
+    // Cash sale 1 → exactly one kick.
+    await cashSale(page, 'Cookie');
+    await page.waitForFunction((kick) => {
+      const t = (window as unknown as Record<string, unknown>).__posDeviceMockTransport as
+        | { getAllBytes(): Uint8Array } | undefined;
+      if (!t) return false;
+      const b = Array.from(t.getAllBytes());
+      for (let i = 0; i + kick.length <= b.length; i++) {
+        if (kick.every((v: number, j: number) => b[i + j] === v)) return true;
+      }
+      return false;
+    }, KICK);
+    expect(await kickCount(page)).toBe(1);
+
+    // Card sale → no kick.
+    await page.locator('.tab', { hasText: 'Varme drikke' }).click();
+    await tile(page, 'Espresso').click();
+    await page.getByTestId('tender-card').click();
+    await page.getByTestId('card-approved').check();
+    await page.getByTestId('commit').click();
+    await expect(page.getByTestId('final-head')).toBeVisible();
+    expect(await kickCount(page)).toBe(1);
+    await page.getByTestId('next').click();
+    await expect(page.getByTestId('basket-line')).toHaveCount(0);
+
+    // Cash sale 2 → exactly one more kick (one per finalised cash sale, never per leg).
+    await cashSale(page, 'Brownie');
+    await page.waitForFunction((n: number) => {
+      const t = (window as unknown as Record<string, unknown>).__posDeviceMockTransport as
+        | { getAllBytes(): Uint8Array } | undefined;
+      if (!t) return false;
+      const b = Array.from(t.getAllBytes());
+      let c = 0;
+      for (let i = 0; i + 5 <= b.length; i++) {
+        if (b[i] === 0x1b && b[i + 1] === 0x70 && b[i + 2] === 0x00 && b[i + 3] === 0x19 && b[i + 4] === 0xfa) c++;
+      }
+      return c >= n;
+    }, 2);
+    expect(await kickCount(page)).toBe(2);
+
+    expect(problems).toEqual([]);
+  });
+}
