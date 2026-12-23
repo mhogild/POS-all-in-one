@@ -12,6 +12,7 @@ import { Basket } from './Basket';
 import { FinalBlock, FinalHead, Receipt, RecordedBlock } from './Final';
 import { ManagerApproval } from './ManagerApproval';
 import { OpenOrders } from './OpenOrders';
+import { Hardware } from './Hardware';
 import { Receipts } from './Receipts';
 import { Split } from './Split';
 import { Stock } from './Stock';
@@ -64,6 +65,8 @@ export function Till({ api, operator, onLock, onSwitch, onKdsOpenChange }: { api
   const [showReceipts, setShowReceipts] = useState(false);
   // U-T14: 86-item (Varer) screen state
   const [showStock, setShowStock] = useState(false);
+  // U-H4 (item 12): the Hardware settings screen state
+  const [showHardware, setShowHardware] = useState(false);
   const [orderLabel, setOrderLabel] = useState<string | null>(null);
   // U-T10b: split screen state
   const [showSplit, setShowSplit] = useState(false);
@@ -605,6 +608,15 @@ export function Till({ api, operator, onLock, onSwitch, onKdsOpenChange }: { api
             >
               {COPY.stock.title}
             </button>
+            <button
+              type="button"
+              className="btn secondary"
+              data-testid="hardware-open"
+              onClick={() => setShowHardware(true)}
+              style={{ minHeight: '44px' }}
+            >
+              {COPY.hardware.title}
+            </button>
             {canKitchen(api) && (
               <button
                 type="button"
@@ -668,6 +680,9 @@ export function Till({ api, operator, onLock, onSwitch, onKdsOpenChange }: { api
       )}
       {showStock && load.kind === 'ready' && (
         <Stock api={api} view={load.view} onChanged={fetchAll} onClose={() => setShowStock(false)} />
+      )}
+      {showHardware && (
+        <Hardware onClose={() => setShowHardware(false)} />
       )}
       {showKitchen && canKitchen(api) && (
         <Kitchen api={api} onClose={handleCloseKitchen} />

@@ -65,3 +65,94 @@ for (const vp of VIEWPORTS) {
     expect(clean).toEqual([]);
   });
 }
+
+// U-H4 (item 12, AC-D.7/AC-D.8): the print button goes through the device port — with the e2e mock
+// (`window.__posDeviceMock`) the ESC/POS byte stream lands on the mock transport; without a USB printer
+// the browser fallback fires window.print. The Hardware settings screen lists paired devices and
+// persists the print choice in localStorage only.
+for (const vp of VIEWPORTS) {
+  test(`U-H4 (AC-D.8): with the mock device, "Udskriv" drives the mock transport's ESC/POS byte stream @ ${vp.width}x${vp.height}`, async ({ page }) => {
+    const problems = watch(page);
+    await page.setViewportSize(vp);
+    await page.addInitScript(() => {
+      (window as unknown as Record<string, unknown>).__posDeviceMock = true;
+    });
+    await page.goto('/');
+    await resetRegister(page, 'manager');
+
+    const sale = await sellOne(page);
+
+    await page.getByTestId('receipts-open').click();
+    await page.getByTestId(`receipt-reprint-${sale.nr}`).click();
+    await expect(page.getByTestId('receipt-print')).toBeVisible();
+    await page.getByTestId('receipt-print').click();
+
+    // The mock transport captured: ESC @ … receipt text (UTF-8) … GS V 66 0 (full cut).
+    await page.waitForFunction(() => {
+      const t = (window as unknown as Record<string, unknown>).__posDeviceMockTransport as
+        | { getAllBytes(): Uint8Array } | undefined;
+      return t !== undefined && t.getAllBytes().length > 0;
+    });
+    const bytes = await page.evaluate(() => {
+      const t = (window as unknown as { __posDeviceMockTransport: { getAllBytes(): Uint8Array } }).__posDeviceMockTransport;
+      return Array.from(t.getAllBytes());
+    });
+    expect(bytes.slice(0, 2)).toEqual([0x1b, 0x40]); // ESC @ initialise
+    expect(bytes.slice(-4)).toEqual([0x1d, 0x56, 0x42, 0x00]); // GS V 66 0 full cut
+    const text = new TextDecoder().decode(new Uint8Array(bytes));
+    expect(text).toContain(`Bon-nr.     ${sale.nr}`);
+    expect(text).toContain('SALG');
+
+    const clean = problems.filter((p) => !p.includes('Failed to load resource'));
+    expect(clean).toEqual([]);
+  });
+
+  test(`U-H4 (AC-D.8): fallback — with no USB printer selected the print button fires window.print @ ${vp.width}x${vp.height}`, async ({ page }) => {
+    const problems = watch(page);
+    await page.setViewportSize(vp);
+    await page.addInitScript(() => {
+      const w = window as unknown as Record<string, unknown>;
+      w.__printed = false;
+      w.print = () => { w.__printed = true; };
+    });
+    await page.goto('/');
+    await resetRegister(page, 'manager');
+
+    const sale = await sellOne(page);
+
+    await page.getByTestId('receipts-open').click();
+    await page.getByTestId(`receipt-reprint-${sale.nr}`).click();
+    await page.getByTestId('receipt-print').click();
+    expect(await page.evaluate(() => (window as unknown as Record<string, unknown>).__printed)).toBe(true);
+
+    const clean = problems.filter((p) => !p.includes('Failed to load resource'));
+    expect(clean).toEqual([]);
+  });
+
+  test(`U-H4 (AC-D.7): the Hardware screen lists paired devices and the print choice persists in localStorage @ ${vp.width}x${vp.height}`, async ({ page }) => {
+    const problems = watch(page);
+    await page.setViewportSize(vp);
+    await page.goto('/');
+    await resetRegister(page, 'manager');
+
+    await page.getByTestId('hardware-open').click();
+    await expect(page.getByTestId('hardware-title')).toBeVisible();
+    // Headless Chromium has no navigator.usb: the port reports no paired devices, no crash.
+    await expect(page.getByTestId('hardware-devices-empty')).toBeVisible();
+    await expect(page.getByTestId('print-driver-browser')).toBeChecked();
+
+    await page.getByTestId('print-driver-usb').click();
+    await expect(page.getByTestId('print-driver-usb')).toBeChecked();
+    expect(await page.evaluate(() => window.localStorage.getItem('pos.printDriver'))).toBe('usb');
+
+    await page.getByTestId('hardware-close').click();
+    await expect(page.getByTestId('hardware-title')).not.toBeVisible();
+    // Reopen: the persisted choice survived (localStorage only, no server state).
+    await page.getByTestId('hardware-open').click();
+    await expect(page.getByTestId('print-driver-usb')).toBeChecked();
+    await page.getByTestId('hardware-close').click();
+
+    const clean = problems.filter((p) => !p.includes('Failed to load resource'));
+    expect(clean).toEqual([]);
+  });
+}
