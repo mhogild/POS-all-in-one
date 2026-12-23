@@ -242,4 +242,17 @@ export const COPY = {
     orderLabel: (label: string) => `Ordre ${label}`,
     loadFailed: 'Køkkenlisten kunne ikke hentes. Prøv igen.',
   } as const,
+  // U-H4 (item 12) "Hardware" settings screen strings (SPEC AC-D.7)
+  hardware: {
+    title: 'Hardware',           // header button + screen heading
+    devicesLabel: 'Tilsluttede enheder',
+    loading: 'Henter tilsluttede enheder …',
+    noDevices: 'Ingen tilsluttede USB-enheder. Tilslut en printer og vælg den nedenfor.',
+    choosePrinter: 'Vælg USB-printer',
+    printLabel: 'Udskriv kvitteringer via',
+    printBrowser: 'Browseren',
+    printUsb: 'USB-printer',
+    printFailed: 'Udskrivningen fejlede. Prøv igen.',
+    loadFailed: 'Enhederne kunne ikke hentes. Prøv igen.',
+  } as const,
 } as const;

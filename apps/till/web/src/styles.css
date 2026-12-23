@@ -1314,6 +1314,7 @@ button.tile:active {
 .split,
 .receipts,
 .stock,
+.hardware,
 .kds {
   position: fixed;
   inset: var(--topbar) 0 0 0;
@@ -1329,6 +1330,7 @@ button.tile:active {
 .split-header,
 .receipts-header,
 .stock-header,
+.hardware-header,
 .kds-header {
   display: flex;
   align-items: center;
@@ -1339,13 +1341,15 @@ button.tile:active {
 .split-header h1,
 .receipts-header h1,
 .stock-header h1,
+.hardware-header h1,
 .kds-header h1 {
   margin: 0;
   font-size: 20px;
   font-weight: 700;
 }
 .receipts-list,
-.stock-list {
+.stock-list,
+.hardware-list {
   list-style: none;
   margin: 0;
   padding: 0;

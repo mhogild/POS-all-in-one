@@ -15,6 +15,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { OperatorDto, ReceiptDto, ReceiptLineDto, ReceiptSummaryDto, TillApi } from '../../../shared/api';
 import { uuidv7 } from '../../../../../src/checkout/ids';
 import { COPY } from '../copy';
+import { getDevicePort } from '../device-port';
 import { Receipt } from './Final';
 import { ManagerApproval } from './ManagerApproval';
 import { formatKr } from './parts';
@@ -247,7 +248,11 @@ export function Receipts({ api, operators, onClose }: ReceiptsProps) {
               className="btn primary"
               style={{ minHeight: '44px' }}
               data-testid="receipt-print"
-              onClick={() => window.print()}
+              onClick={() => {
+                // U-H4 (AC-D.8): print goes through the device port — USB printer when selected,
+                // browser fallback otherwise. A failed print never touches the sale.
+                void getDevicePort().print(shown.receiptText).catch(() => setErr(COPY.hardware.printFailed));
+              }}
             >
               {COPY.receipts.print}
             </button>
