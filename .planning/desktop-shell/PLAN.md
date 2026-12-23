@@ -82,6 +82,8 @@ reports unavailable without `navigator.usb`; boundary tests. jsdom — no hardwa
 
 ## U-H3 — keyboard-wedge scan listener in the till web (AC-D.3, AC-D.2 client half)
 
+**U-H3 DONE 2026-12-22 @ 43c4003** (lane/item12-uh3 @ fff2aef, lane CI 51203338718 + integrate CI green both legs, D-1483; `useScanListener.ts` + Till.tsx wiring + 2 COPY strings + `e2e/scanner.spec.ts` 8/8 both viewports, full till suite 86/86 locally; typecheck root+till-web green, till-web vitest 108/108).
+
 **Depends on U-H1** (api.lookup). **Owns:** new `apps/till/web/src/ui/useScanListener.ts` (accumulate printable
 keys, reset on non-printable, fire on Enter with length ≥ 3 and non-form target), wiring in `Till.tsx` (on
 hit: `api.lookup` → `api.addLine({ productId, variantId, quantity: 1 })`; on miss: Danish error line
