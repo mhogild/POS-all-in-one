@@ -253,6 +253,7 @@ export const COPY = {
     printBrowser: 'Browseren',
     printUsb: 'USB-printer',
     printFailed: 'Udskrivningen fejlede. Prøv igen.',
+    drawerFailed: 'Kasseåbningen fejlede — salget er registreret.',
     loadFailed: 'Enhederne kunne ikke hentes. Prøv igen.',
   } as const,
 } as const;

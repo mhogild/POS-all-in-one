@@ -6,6 +6,7 @@ import type { ApiErrorDto, OperatorDto, OrderDto, TenderDto, TillApi, TillProduc
 import type { OpenOrdersApi } from '../../../shared/open-orders-api';
 import { fetchTiles } from '../api/session';
 import { DayEnd, type DayEndStart } from '../day-end/DayEnd';
+import { getDevicePort } from '../device-port';
 import { canKitchen, Kitchen } from '../kitchen/Kitchen';
 import { COPY } from '../copy';
 import { Basket } from './Basket';
@@ -283,6 +284,15 @@ export function Till({ api, operator, onLock, onSwitch, onKdsOpenChange }: { api
       // A sale that was already there was not paid by this payment, or may not have been: do not say it was.
       setPaidWith(r.order.sale?.replayed !== false ? null : t.method === 'cash' ? 'cash' : 'card');
       setTender(NO_TENDER);
+      // U-H5 (item 12, AC-D.9): ONE drawer kick per finalised CASH sale, after the sale is journalled —
+      // never per payment leg (only the finalising call returns 'finalised'), never on card/manual.
+      // Journal-first: a failed kick is logged and said, it never fails the sale.
+      if (r.status === 'finalised' && t.method === 'cash') {
+        void getDevicePort().openDrawer().catch((e: unknown) => {
+          console.error('drawer kick failed', e);
+          say(COPY.hardware.drawerFailed);
+        });
+      }
     }
   };
 
