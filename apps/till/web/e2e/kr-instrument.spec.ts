@@ -7,7 +7,8 @@ import { expect, test } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resetRegister, saleNr, watch } from './support';
+import { SEED_COMPANY } from '../../../../src/catalogue/seed';
+import { apiGet, resetRegister, saleNr, startInProcessTill, watch } from './support';
 
 // Type for order steps
 interface TabStep { tab: string; }
@@ -450,4 +451,192 @@ test('KR instrument: 13 typical counter orders (10 baseline + 3 kitchen-bound, U
   expect(totalDiscrepancies).toBe(0);
   expect(wrongTenderCount).toBe(0);
   expect(results.length).toBe(ORDERS.length);
+});
+
+// ---------------------------------------------------------------------------
+// U-H6 (item 12, AC-D.10): the scan-path leg of the KR harness. The same scripted
+// orders run twice on the harness's OWN in-process till (port 4323, the scanner.spec.ts
+// pattern, so the seeded variants can be given scannable SKUs): once tap-path (tab+tile,
+// the existing ORDERS path) and once scan-path (2 wedge-scanned lines per order). The JSON
+// report gains tap vs scan median/p90 and their ratio. The KR1.1 participant ratio itself
+// stays the human's (S-3, SPEC §6.5).
+// ---------------------------------------------------------------------------
+
+const SCAN_PORT = 4323;
+const SCAN_ORIGIN = `http://127.0.0.1:${SCAN_PORT}`;
+/** EAN-13-shaped synthetic wedge payloads; digits pass normaliseSku's charset (src/catalogue/sku.ts). */
+const SCAN_SKUS = ['5901234123457', '5901234123464'];
+const SCAN_ORDER_COUNT = 6;
+
+interface ScanProduct {
+  sku: string;
+  variantId: string;
+  productId: string;
+  name: string;
+  shortLabel: string;
+  categoryName: string;
+  priceMinor: number;
+}
+
+interface LegResult {
+  label: string;
+  ms: number;
+  discrepancies: string[];
+}
+
+function medianP90(times: number[]): { medianMs: number; p90Ms: number; meanMs: number } {
+  const sorted = [...times].sort((a, b) => a - b);
+  return {
+    medianMs: sorted[Math.floor(sorted.length / 2)]!,
+    p90Ms: sorted[Math.ceil(sorted.length * 0.9) - 1]!,
+    meanMs: times.reduce((a, b) => a + b, 0) / times.length,
+  };
+}
+
+async function scanBurst(page: any, code: string, expectLines: number): Promise<void> {
+  await page.keyboard.type(code);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('basket-line')).toHaveCount(expectLines);
+}
+
+async function runLeg(
+  page: any,
+  products: [ScanProduct, ScanProduct],
+  mode: 'tap' | 'scan',
+  expectedTotal: string,
+): Promise<LegResult[]> {
+  const results: LegResult[] = [];
+  for (let i = 0; i < SCAN_ORDER_COUNT; i++) {
+    const start = Date.now();
+    const discrepancies: string[] = [];
+    for (let k = 0; k < 2; k++) {
+      const p = products[k]!;
+      if (mode === 'tap') {
+        const tab = page.locator('.tab', { hasText: p.categoryName });
+        if ((await tab.getAttribute('aria-pressed')) !== 'true') {
+          await tab.click(); // the active tab is aria-disabled — clicking it would hang
+          await page.getByTestId('tile').first().waitFor();
+        }
+        await page.getByTestId('tile').filter({ hasText: p.shortLabel }).first().click();
+        await expect(page.getByTestId('basket-line')).toHaveCount(k + 1);
+      } else {
+        await scanBurst(page, p.sku, k + 1);
+      }
+    }
+    await page.getByTestId('tender-cash').click();
+    await page.getByTestId('cash-exact').click();
+    await page.getByTestId('commit').click();
+    await expect(page.getByTestId('final-head')).toBeVisible();
+    const ms = Date.now() - start;
+
+    const receiptText = (await page.getByTestId('receipt').textContent()) ?? '';
+    for (const p of products) {
+      if (!receiptText.includes(p.name)) discrepancies.push(`Missing product: ${p.name}`);
+    }
+    if (!receiptText.includes(expectedTotal)) discrepancies.push(`Total mismatch: expected "${expectedTotal}"`);
+    if (!receiptText.includes('Kontant (CASH)')) discrepancies.push('Tender mismatch: expected Kontant (CASH)');
+    expect(discrepancies, `scan-leg order ${i}: ${discrepancies.join('; ')}`).toEqual([]);
+    expect(ms).toBeLessThan(60000);
+
+    results.push({ label: `${mode} order ${i}`, ms, discrepancies });
+    await page.getByTestId('next').click();
+    await expect(page.getByTestId('basket-line')).toHaveCount(0);
+    await expect(page.getByTestId('final-head')).toHaveCount(0);
+    await page.getByTestId('tile').first().waitFor();
+  }
+  return results;
+}
+
+test('KR instrument scan-path (U-H6, AC-D.10): 2 wedge-scanned lines per order vs the tap path, median/p90 + ratio in the JSON report', async ({ page }) => {
+  test.setTimeout(240000);
+  // Own in-process till so the seeded variants can be given scannable SKUs (scanner.spec.ts pattern).
+  process.env['NODE_ENV'] ??= 'test';
+  const server = await startInProcessTill(SCAN_PORT);
+  try {
+    const company = await server.till.db.query<{ id: string }>('SELECT id FROM company WHERE cvr = $1', [SEED_COMPANY.cvr]);
+    const picked = await server.till.db.query<{
+      variant_id: string; product_id: string; name: string; price_minor: string;
+    }>(
+      `SELECT v.id AS variant_id, v.product_id, p.name,
+              (SELECT vp.amount_incl_minor FROM catalogue_variant_price vp
+                WHERE vp.company_id = v.company_id AND vp.variant_id = v.id
+                ORDER BY vp.seq DESC LIMIT 1)::text AS price_minor
+         FROM catalogue_variant v
+         JOIN catalogue_product p ON p.company_id = v.company_id AND p.id = v.product_id
+        WHERE v.company_id = $1 AND v.archived_at IS NULL AND p.archived_at IS NULL AND p.available
+          AND v.axis_value_1_id IS NULL -- no size axis: a tile tap must add the line directly, not open a sheet
+          AND NOT EXISTS (
+            SELECT 1 FROM catalogue_product_modifier_group l
+            JOIN catalogue_modifier_group g ON g.company_id = l.company_id AND g.id = l.group_id
+            WHERE l.company_id = v.company_id AND l.product_id = v.product_id
+              AND l.archived_at IS NULL AND g.archived_at IS NULL AND g.min_select > 0)
+        ORDER BY p.name
+        LIMIT 2`,
+      [company[0]!.id],
+    );
+    expect(picked.length, 'two seeded scannable products exist').toBe(2);
+    for (let k = 0; k < 2; k++) {
+      await server.till.db.query('UPDATE catalogue_variant SET sku = $2 WHERE id = $1 AND company_id = $3', [
+        picked[k]!.variant_id, SCAN_SKUS[k], company[0]!.id,
+      ]);
+    }
+
+    const problems = watch(page, SCAN_ORIGIN);
+    const vp = { width: 1180, height: 820 };
+    await page.setViewportSize(vp);
+    await page.goto(`${SCAN_ORIGIN}/`);
+    await resetRegister(page, 'manager', { openDrawer: true });
+
+    // Resolve category/tab and tile label for the two products from the view the page itself reads.
+    interface ViewProduct { productId: string; name: string; shortLabel: string | null; defaultVariantId: string }
+    const view = await apiGet<{ categories: { name: string; products: ViewProduct[] }[] }>(page, '/api/view');
+    const products: ScanProduct[] = picked.map((row, k) => {
+      const cat = view.categories.find((c) => c.products.some((p) => p.productId === row.product_id))!;
+      const vp2 = cat.products.find((p) => p.productId === row.product_id)!;
+      return {
+        sku: SCAN_SKUS[k]!,
+        variantId: row.variant_id,
+        productId: row.product_id,
+        name: row.name,
+        shortLabel: vp2.shortLabel ?? vp2.name,
+        categoryName: cat.name,
+        priceMinor: Number(row.price_minor),
+      };
+    });
+    const expectedTotal = ((products[0]!.priceMinor + products[1]!.priceMinor) / 100)
+      .toFixed(2).replace('.', ',');
+
+    // Tap leg, then a clean reset, then the scan leg.
+    const tap = await runLeg(page, [products[0]!, products[1]!], 'tap', expectedTotal);
+    await resetRegister(page, 'manager', { openDrawer: true });
+    const scan = await runLeg(page, [products[0]!, products[1]!], 'scan', expectedTotal);
+
+    const tapStats = medianP90(tap.map((r) => r.ms));
+    const scanStats = medianP90(scan.map((r) => r.ms));
+    const report = {
+      runAt: new Date().toISOString(),
+      viewport: vp,
+      note: 'AC-D.10 (U-H6): scan-path vs tap-path on the same harness; KR1.1 participant ratio stays the human\'s (S-3)',
+      legs: {
+        tap: { perOrder: tap, ...tapStats },
+        scan: { perOrder: scan, ...scanStats },
+      },
+      scanToTapMedianRatio: scanStats.medianMs / tapStats.medianMs,
+      scanToTapP90Ratio: scanStats.p90Ms / tapStats.p90Ms,
+    };
+    const resultsDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'e2e-results');
+    mkdirSync(resultsDir, { recursive: true });
+    writeFileSync(join(resultsDir, 'kr-instrument-scan.json'), JSON.stringify(report, null, 2));
+    console.log(
+      `KR scan-path: tap median=${tapStats.medianMs}ms p90=${tapStats.p90Ms}ms · ` +
+      `scan median=${scanStats.medianMs}ms p90=${scanStats.p90Ms}ms · ` +
+      `ratio median=${report.scanToTapMedianRatio.toFixed(2)} p90=${report.scanToTapP90Ratio.toFixed(2)}`
+    );
+
+    expect(tap.every((r) => r.discrepancies.length === 0)).toBe(true);
+    expect(scan.every((r) => r.discrepancies.length === 0)).toBe(true);
+    expect(problems).toEqual([]);
+  } finally {
+    await server.close();
+  }
 });
