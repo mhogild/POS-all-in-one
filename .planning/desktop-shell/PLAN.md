@@ -95,6 +95,8 @@ viewports; PIN-pad non-interference case: burst while an input is focused does N
 
 ## U-H4 — "Hardware" settings line + print-through-port reroute (AC-D.7, AC-D.8)
 
+**U-H4 DONE 2026-12-23 @ 4f57877** (lane/item12-uh4 @ 656b3f2, lane CI 51227906552 + integrate CI 51239226201 green both legs, D-1484): `src/device-port.ts` port selector (localStorage-only choice, e2e `window.__posDeviceMock` hook) + `ui/Hardware.tsx` settings screen behind `hardware-open` + `Receipts.tsx` print button rerouted to `port.print` + overlay CSS; e2e/receipts.spec.ts 8/8 both viewports (mock byte stream ESC @ … GS V 66 0, window.print fallback, settings persistence), full till suite 92/92 locally, root vitest 207 files / 3984 tests green locally.
+
 **Depends on U-H2.** **Owns:** new settings section in the till web (Danish strings, both viewports) listing
 paired devices via `port.listPaired()` + `port.requestPrinter()` (per-origin grant, re-grantable), the
 "Udskriv via browser" / "Udskriv via USB-printer" choice persisted in localStorage only (no server state, no
@@ -106,6 +108,8 @@ with fallback, `window.print` fires (spy).
 **ACs:** AC-D.7, AC-D.8. **Gates:** Playwright locally both viewports, CI both legs.
 
 ## U-H5 — drawer kick on confirmed cash tender (AC-D.9)
+
+**U-H5 DONE 2026-12-23 @ 425daea** (lane/item12-uh5 @ 8985588, lane CI 51249899406 + integrate CI 51260710912 green both legs, D-1484): `Till.tsx` finalise fires one `port.openDrawer()` per finalised **cash** sale after journalling (never per leg, never card; failure = console + Danish toast, never fails the sale); e2e/tender.spec.ts U-H5 case 2/2 both viewports — mock transport sees exactly one `1B 70 00 19 FA` per cash sale and none on card.
 
 **Depends on U-H2.** **Owns:** the hook in the confirmed-cash branch of the tender/finalise flow
 (`Tender.tsx` :31-34/:102 area + wherever finalise confirms): after the sale is journalled, if method is
